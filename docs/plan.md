@@ -48,7 +48,6 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 Resume order: finish `wip/phase2` first, then merge `wip/sky` and `wip/mlevel` onto it, then the docs draft.
 
-
 1. Art pass: detailed props built from real shapes (candles with wax drips and animated flames, bread, silver goblet, purse, furniture) and detailed guards that follow the concept art. Owner feedback: no cheap scaled boxes.
 2. Game integration: animals in the world, both missions playable in fixed order with briefing and debrief, the journal on J (WISH-015), the medieval font in the UI, the pause-menu Quit fix (BUG-001).
 3. Quality: 100% line and branch coverage, mutation score at least 80% (WISH-010), GIF clips (WISH-001).
