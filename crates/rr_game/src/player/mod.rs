@@ -14,8 +14,10 @@ use crate::collision::{Aabb, CollisionWorld};
 use crate::input::{Action, ActionState, InputBindings, ReadInput, VirtualInput};
 use crate::level::StaticWorld;
 use crate::level::blueprint::{LevelLayout, SurfaceKind, surface_at};
+use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
+use bevy::time::TimeSystems;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use motor::{Body, Motion, MoveInput, MoveParams, Stance};
 
@@ -383,13 +385,13 @@ pub fn send_commands(
     );
 }
 
-/// One fixed movement step.
+/// One fixed movement step. It never runs while paused: the fixed loop
+/// is held then (see [`world_running`]).
 pub fn simulate_player(
     time: Res<Time>,
     world: Res<StaticWorld>,
     tuning: Res<MoveTuning>,
     speed: Res<SpeedFactor>,
-    paused: Res<Paused>,
     mut intent: ResMut<MoveIntent>,
     mut state: ResMut<PlayerState>,
     mut footsteps: MessageWriter<FootstepMessage>,
@@ -397,9 +399,6 @@ pub fn simulate_player(
 ) {
     let dt = time.delta_secs();
     state.previous = state.body.position;
-    if paused.0 || dt <= 0.0 {
-        return;
-    }
     let input = MoveInput {
         axis: intent.axis,
         yaw: state.yaw,
@@ -526,6 +525,22 @@ pub fn pause_and_cursor(
     }
 }
 
+/// True while the world simulation may run: not while the pause menu is up.
+pub fn world_running(paused: Res<Paused>) -> bool {
+    !paused.0
+}
+
+/// Stops the world clock while paused and starts it again on resume.
+/// Runs before the clock advances, so a pause set during one frame holds
+/// every timer from the next frame on.
+pub fn hold_world_clock(paused: Res<Paused>, mut time: ResMut<Time<Virtual>>) {
+    if paused.0 {
+        time.pause();
+    } else {
+        time.unpause();
+    }
+}
+
 /// Runs the player controller.
 #[derive(Debug, Default)]
 pub struct PlayerPlugin;
@@ -549,6 +564,13 @@ impl Plugin for PlayerPlugin {
                 (pause_and_cursor, gather_intent, mouse_look, send_commands)
                     .chain()
                     .after(ReadInput),
+            )
+            .add_systems(First, hold_world_clock.before(TimeSystems))
+            // The frame the game is paused already has its clock step, so
+            // the fixed-step world simulation is held back as well.
+            .configure_sets(
+                RunFixedMainLoop,
+                RunFixedMainLoopSystems::FixedMainLoop.run_if(world_running),
             )
             .add_systems(FixedUpdate, simulate_player)
             .add_systems(Update, update_posture)
@@ -960,6 +982,15 @@ mod tests {
         app.insert_resource(Phase::Dead);
         run(&mut app, 1);
         assert!(app.world().get::<CursorOptions>(window).unwrap().visible);
+        // A cursor that is free but hidden is shown again.
+        app.world_mut()
+            .get_mut::<CursorOptions>(window)
+            .unwrap()
+            .visible = false;
+        run(&mut app, 1);
+        let shown = app.world().get::<CursorOptions>(window).unwrap().clone();
+        assert_eq!(shown.grab_mode, CursorGrabMode::None);
+        assert!(shown.visible);
     }
 
     #[test]

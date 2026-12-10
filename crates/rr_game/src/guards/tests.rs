@@ -326,3 +326,52 @@ fn knocked_out_guards_slump_and_stop_walking() {
         .slump;
     assert!((slump - 1.0).abs() < 1e-6, "{slump}");
 }
+
+#[test]
+fn a_paused_world_stands_still_and_resumes() {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    let gf = feet(&app, g);
+    {
+        let mut s = app.world_mut().resource_mut::<PlayerState>();
+        let p = gf + Vec3::new(-1.2, 0.0, 0.0);
+        s.body.position = p;
+        s.previous = p;
+    }
+    app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.patrol = vec![v3(gf)];
+    let lit = PlayerExposure {
+        illumination: 1.0,
+        visibility: 1.0,
+        level: 4,
+    };
+    // Let Gerald notice the player, then pause.
+    while brain(&app, g).state != AwarenessState::Alerted {
+        app.world_mut().insert_resource(lit);
+        run(&mut app, 1);
+    }
+    app.insert_resource(crate::player::Paused(true));
+    run(&mut app, 1);
+    let frozen = (brain(&app, g), feet(&app, g));
+    let clock = app.world().resource::<Time<Virtual>>().elapsed();
+    for _ in 0..300 {
+        app.world_mut().insert_resource(lit);
+        run(&mut app, 1);
+    }
+    assert_eq!(brain(&app, g), frozen.0, "no thinking while paused");
+    assert_eq!(feet(&app, g), frozen.1, "no walking while paused");
+    assert_eq!(app.world().resource::<Time<Virtual>>().elapsed(), clock);
+    let hp = app.world().resource::<crate::vitals::PlayerHealth>().0.hp;
+    assert!((hp - 100.0).abs() < f32::EPSILON, "{hp}");
+    // Resume: the world goes on and Gerald catches the player.
+    app.insert_resource(crate::player::Paused(false));
+    let mut caught = false;
+    for _ in 0..300 {
+        app.world_mut().insert_resource(lit);
+        run(&mut app, 1);
+        if app.world().resource::<crate::vitals::PlayerHealth>().0.hp < 100.0 {
+            caught = true;
+            break;
+        }
+    }
+    assert!(caught, "state {:?}", brain(&app, g).state);
+}

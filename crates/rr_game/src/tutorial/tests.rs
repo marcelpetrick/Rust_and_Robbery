@@ -337,3 +337,23 @@ fn leaving_with_the_spoon_completes_the_mission() {
         "clock stops"
     );
 }
+
+#[test]
+fn the_mission_clock_stops_while_paused() {
+    let mut app = game_app();
+    run(&mut app, 30);
+    let started = app.world().resource::<Mission>().0.elapsed;
+    assert!(started > 0.4, "{started}");
+    app.insert_resource(crate::player::Paused(true));
+    run(&mut app, 1);
+    let paused_at = app.world().resource::<Mission>().0.elapsed;
+    run(&mut app, 120);
+    assert!(
+        (app.world().resource::<Mission>().0.elapsed - paused_at).abs() < f32::EPSILON,
+        "the clock ran on while paused"
+    );
+    app.insert_resource(crate::player::Paused(false));
+    run(&mut app, 61);
+    let resumed = app.world().resource::<Mission>().0.elapsed - paused_at;
+    assert!((resumed - 1.0).abs() < 0.02, "{resumed}");
+}
