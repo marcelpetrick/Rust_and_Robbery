@@ -1,0 +1,1103 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! "Old Benedikt's Practice Yard" as plain data.
+//!
+//! [`practice_yard`] describes every box, prop, light, ladder and floor zone
+//! of the tutorial yard. The engine spawner in the parent module only turns
+//! this description into entities, so tests can check the layout itself:
+//! that the capsule cannot leave the yard, that the tunnel needs a crouch,
+//! that ledges are within mantle reach and that patrol routes are clear.
+//!
+//! Coordinates: metres, +Y up. The yard interior spans x in [-20, 20] and
+//! z in [-15, 15]; north is -Z. The gate is in the south wall.
+
+use crate::collision::Aabb;
+use crate::textures::Mat;
+use bevy::math::{Quat, Vec3};
+use bevy::prelude::Resource;
+
+/// Floor material under the feet, for footstep sounds and noise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum SurfaceKind {
+    /// Packed earth and grass.
+    #[default]
+    Earth,
+    /// Cobblestones.
+    Cobble,
+    /// Wooden planks.
+    Wood,
+    /// Loose straw.
+    Straw,
+    /// Stone slabs.
+    Stone,
+}
+
+impl SurfaceKind {
+    /// Small numeric code for compact storage and messages.
+    pub fn code(self) -> u8 {
+        match self {
+            Self::Earth => 0,
+            Self::Cobble => 1,
+            Self::Wood => 2,
+            Self::Straw => 3,
+            Self::Stone => 4,
+        }
+    }
+}
+
+/// The kinds of light in the yard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LightKind {
+    /// A tallow candle.
+    Candle,
+    /// A pitch torch in a wall bracket.
+    Torch,
+    /// An iron brazier of coals.
+    Brazier,
+}
+
+impl LightKind {
+    /// Luminous power for rendering, in lumens.
+    pub fn lumens(self) -> f32 {
+        match self {
+            Self::Candle => 160.0,
+            Self::Torch => 1_100.0,
+            Self::Brazier => 1_800.0,
+        }
+    }
+
+    /// Gameplay reach in metres: beyond it the light does not reveal anyone.
+    pub fn radius(self) -> f32 {
+        match self {
+            Self::Candle => 3.0,
+            Self::Torch => 7.0,
+            Self::Brazier => 9.0,
+        }
+    }
+
+    /// Relative gameplay brightness; a brazier is 1.
+    pub fn intensity(self) -> f32 {
+        match self {
+            Self::Candle => 0.35,
+            Self::Torch => 0.8,
+            Self::Brazier => 1.0,
+        }
+    }
+
+    /// Light colour as sRGB.
+    pub fn color(self) -> [f32; 3] {
+        match self {
+            Self::Candle => [1.0, 0.74, 0.45],
+            Self::Torch => [1.0, 0.63, 0.34],
+            Self::Brazier => [1.0, 0.56, 0.29],
+        }
+    }
+
+    /// Render range: twice the gameplay radius so the falloff looks soft.
+    pub fn range(self) -> f32 {
+        self.radius() * 2.0
+    }
+
+    /// Size of the visible flame (sphere radius before stretching).
+    pub fn flame_size(self) -> f32 {
+        match self {
+            Self::Candle => 0.018,
+            Self::Torch => 0.07,
+            Self::Brazier => 0.16,
+        }
+    }
+}
+
+/// One light in the level.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LightSpec {
+    /// Stable id, unique in the level.
+    pub id: u32,
+    /// What kind of light it is.
+    pub kind: LightKind,
+    /// Position of the flame centre.
+    pub position: Vec3,
+    /// Casts shadow maps (kept to a few lights for speed).
+    pub shadows: bool,
+}
+
+/// A textured box. Colliding boxes must not be rotated.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Solid {
+    /// Centre in world space.
+    pub center: Vec3,
+    /// Half size along each local axis.
+    pub half: Vec3,
+    /// Rotation about the centre.
+    pub rotation: Quat,
+    /// Surface material.
+    pub mat: Mat,
+    /// Blocks the player.
+    pub collide: bool,
+}
+
+impl Solid {
+    /// World-space bounds (only exact for unrotated boxes).
+    pub fn aabb(&self) -> Aabb {
+        Aabb::from_center(self.center, self.half)
+    }
+}
+
+/// A round prop.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Prop {
+    /// Upright cylinder (before rotation).
+    Cylinder {
+        /// Centre.
+        center: Vec3,
+        /// Radius.
+        radius: f32,
+        /// Full height.
+        height: f32,
+        /// Rotation about the centre.
+        rotation: Quat,
+        /// Material.
+        mat: Mat,
+    },
+    /// A sphere stretched by `scale`.
+    Ball {
+        /// Centre.
+        center: Vec3,
+        /// Radius before scaling.
+        radius: f32,
+        /// Per-axis stretch.
+        scale: Vec3,
+        /// Material.
+        mat: Mat,
+    },
+}
+
+/// A climbable ladder.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LadderSpec {
+    /// Space in which climbing works.
+    pub volume: Aabb,
+    /// Foot of the ladder, centred between the rails, against the wall.
+    pub base: Vec3,
+    /// Rail length.
+    pub height: f32,
+}
+
+/// A floor area with a footstep material.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ZoneSpec {
+    /// Material of this floor.
+    pub surface: SurfaceKind,
+    /// Space the zone covers; later zones win where they overlap.
+    pub bounds: Aabb,
+}
+
+/// Points of interest that later systems (guards, mission, tutorial) use.
+#[derive(Resource, Debug, Clone, PartialEq)]
+pub struct LevelLayout {
+    /// Display name of the level.
+    pub name: String,
+    /// Player start (feet position).
+    pub spawn: Vec3,
+    /// Player start yaw in radians (0 looks north, -Z).
+    pub spawn_yaw: f32,
+    /// Training guard patrol, visited in order and looping.
+    pub patrol: Vec<Vec3>,
+    /// Centres of the straw archery targets.
+    pub targets: Vec<Vec3>,
+    /// Where loot lies.
+    pub loot: Vec<Vec3>,
+    /// Reaching this box ends the tutorial.
+    pub exit: Aabb,
+    /// Interior of the yard walls.
+    pub interior: Aabb,
+}
+
+/// Everything needed to build a level.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Blueprint {
+    /// Boxes, decorative or solid.
+    pub solids: Vec<Solid>,
+    /// Invisible collision boxes.
+    pub blockers: Vec<Aabb>,
+    /// Round props.
+    pub props: Vec<Prop>,
+    /// Lights.
+    pub lights: Vec<LightSpec>,
+    /// Ladders.
+    pub ladders: Vec<LadderSpec>,
+    /// Floor zones.
+    pub zones: Vec<ZoneSpec>,
+    /// Points of interest.
+    pub layout: LevelLayout,
+}
+
+impl Blueprint {
+    /// All collision boxes: solid boxes plus invisible blockers.
+    pub fn colliders(&self) -> Vec<Aabb> {
+        self.solids
+            .iter()
+            .filter(|s| s.collide)
+            .map(Solid::aabb)
+            .chain(self.blockers.iter().copied())
+            .collect()
+    }
+
+    /// Surface at a feet position: the last zone that contains it.
+    pub fn surface_at(&self, feet: Vec3) -> SurfaceKind {
+        surface_at(&self.zones, feet)
+    }
+}
+
+/// Surface at a feet position: the last zone containing it, else earth.
+pub fn surface_at(zones: &[ZoneSpec], feet: Vec3) -> SurfaceKind {
+    zones
+        .iter()
+        .rev()
+        .find(|z| z.bounds.contains(feet))
+        .map_or(SurfaceKind::Earth, |z| z.surface)
+}
+
+fn v(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3::new(x, y, z)
+}
+
+/// Box from two corners.
+fn corners(min: Vec3, max: Vec3) -> (Vec3, Vec3) {
+    ((min + max) * 0.5, (max - min) * 0.5)
+}
+
+/// Collects level pieces.
+#[derive(Debug, Default)]
+struct Builder {
+    solids: Vec<Solid>,
+    blockers: Vec<Aabb>,
+    props: Vec<Prop>,
+    lights: Vec<LightSpec>,
+    ladders: Vec<LadderSpec>,
+    zones: Vec<ZoneSpec>,
+}
+
+impl Builder {
+    fn block(&mut self, min: Vec3, max: Vec3, mat: Mat) {
+        let (center, half) = corners(min, max);
+        self.solids.push(Solid {
+            center,
+            half,
+            rotation: Quat::IDENTITY,
+            mat,
+            collide: true,
+        });
+    }
+
+    fn deco(&mut self, min: Vec3, max: Vec3, mat: Mat) {
+        let (center, half) = corners(min, max);
+        self.solids.push(Solid {
+            center,
+            half,
+            rotation: Quat::IDENTITY,
+            mat,
+            collide: false,
+        });
+    }
+
+    fn deco_rotated(&mut self, center: Vec3, half: Vec3, rotation: Quat, mat: Mat) {
+        self.solids.push(Solid {
+            center,
+            half,
+            rotation,
+            mat,
+            collide: false,
+        });
+    }
+
+    fn cylinder(&mut self, center: Vec3, radius: f32, height: f32, mat: Mat) {
+        self.props.push(Prop::Cylinder {
+            center,
+            radius,
+            height,
+            rotation: Quat::IDENTITY,
+            mat,
+        });
+    }
+
+    fn lying_cylinder(&mut self, center: Vec3, radius: f32, length: f32, rotation: Quat, mat: Mat) {
+        self.props.push(Prop::Cylinder {
+            center,
+            radius,
+            height: length,
+            rotation,
+            mat,
+        });
+    }
+
+    fn ball(&mut self, center: Vec3, radius: f32, scale: Vec3, mat: Mat) {
+        self.props.push(Prop::Ball {
+            center,
+            radius,
+            scale,
+            mat,
+        });
+    }
+
+    fn zone(&mut self, surface: SurfaceKind, min: Vec3, max: Vec3) {
+        self.zones.push(ZoneSpec {
+            surface,
+            bounds: Aabb { min, max },
+        });
+    }
+
+    fn light(&mut self, kind: LightKind, position: Vec3, shadows: bool) {
+        let id = self.lights.len() as u32 + 1;
+        self.lights.push(LightSpec {
+            id,
+            kind,
+            position,
+            shadows,
+        });
+        let s = kind.flame_size();
+        self.ball(position, s, v(1.0, 1.9, 1.0), Mat::Flame);
+    }
+
+    /// A stone wall with a plinth and a cap that overhang on both faces.
+    fn wall(&mut self, min: Vec3, max: Vec3) {
+        self.block(min, max, Mat::Limestone);
+        let along_x = (max.x - min.x) > (max.z - min.z);
+        let grow = if along_x {
+            v(0.0, 0.0, 0.1)
+        } else {
+            v(0.1, 0.0, 0.0)
+        };
+        self.block(
+            min - grow,
+            v(max.x, min.y + 0.5, max.z) + grow,
+            Mat::StoneTrim,
+        );
+        self.deco(
+            v(min.x, max.y, min.z) - grow,
+            v(max.x, max.y + 0.22, max.z) + grow,
+            Mat::StoneTrim,
+        );
+    }
+
+    /// Shallow buttress against a wall face, `facing` is the inward normal.
+    fn buttress(&mut self, at: Vec3, facing: Vec3, height: f32) {
+        let depth = 0.38;
+        let width = 0.3;
+        let sideways = v(facing.z.abs(), 0.0, facing.x.abs()) * width;
+        let out = facing * depth;
+        let lo = at - sideways + out.min(Vec3::ZERO);
+        let hi = at + sideways + out.max(Vec3::ZERO) + v(0.0, height, 0.0);
+        self.block(lo, hi, Mat::Limestone);
+        self.deco(
+            lo + v(0.0, height, 0.0) - sideways * 0.15 + out.min(Vec3::ZERO) * 0.1,
+            hi + v(0.0, 0.18, 0.0) + sideways * 0.15 + out.max(Vec3::ZERO) * 0.1,
+            Mat::StoneTrim,
+        );
+    }
+
+    fn torch(&mut self, wall_point: Vec3, facing: Vec3, shadows: bool) {
+        let bracket = wall_point + facing * 0.12;
+        self.deco(
+            bracket - v(0.04, 0.12, 0.04),
+            bracket + v(0.04, 0.02, 0.04),
+            Mat::Iron,
+        );
+        let handle = wall_point + facing * 0.2 + v(0.0, 0.08, 0.0);
+        self.cylinder(handle, 0.03, 0.42, Mat::OakDark);
+        self.cylinder(handle + v(0.0, 0.2, 0.0), 0.045, 0.1, Mat::Iron);
+        self.light(LightKind::Torch, handle + v(0.0, 0.36, 0.0), shadows);
+    }
+
+    fn brazier(&mut self, ground: Vec3, shadows: bool) {
+        for (dx, dz) in [(0.22, 0.0), (-0.11, 0.19), (-0.11, -0.19)] {
+            self.deco(
+                ground + v(dx - 0.025, 0.0, dz - 0.025),
+                ground + v(dx + 0.025, 0.8, dz + 0.025),
+                Mat::Iron,
+            );
+        }
+        self.cylinder(ground + v(0.0, 0.88, 0.0), 0.42, 0.2, Mat::Iron);
+        self.cylinder(ground + v(0.0, 0.99, 0.0), 0.36, 0.04, Mat::Ember);
+        self.blockers.push(Aabb {
+            min: ground + v(-0.42, 0.0, -0.42),
+            max: ground + v(0.42, 1.0, 0.42),
+        });
+        self.light(LightKind::Brazier, ground + v(0.0, 1.22, 0.0), shadows);
+    }
+
+    fn candle(&mut self, surface: Vec3) {
+        self.cylinder(surface + v(0.0, 0.08, 0.0), 0.03, 0.16, Mat::Linen);
+        self.light(LightKind::Candle, surface + v(0.0, 0.2, 0.0), false);
+    }
+
+    fn wooden_crate(&mut self, min: Vec3, max: Vec3, dark: bool) {
+        self.block(min, max, if dark { Mat::OakDark } else { Mat::Oak });
+        // Iron corner bands, slightly proud of the faces.
+        let h = (max.y - min.y) * 0.08;
+        for y in [min.y + h, max.y - h * 2.0] {
+            self.deco(
+                v(min.x - 0.01, y, min.z - 0.01),
+                v(max.x + 0.01, y + h, max.z + 0.01),
+                Mat::Iron,
+            );
+        }
+    }
+
+    fn barrel(&mut self, ground: Vec3) {
+        self.cylinder(ground + v(0.0, 0.45, 0.0), 0.33, 0.9, Mat::Oak);
+        for y in [0.15, 0.75] {
+            self.cylinder(ground + v(0.0, y, 0.0), 0.345, 0.05, Mat::Iron);
+        }
+        self.blockers.push(Aabb {
+            min: ground + v(-0.33, 0.0, -0.33),
+            max: ground + v(0.33, 0.9, 0.33),
+        });
+    }
+
+    fn target(&mut self, x: f32, z_front: f32) -> Vec3 {
+        let half_depth = 0.35;
+        let zc = z_front - half_depth;
+        self.block(
+            v(x - 0.6, 0.0, zc - half_depth),
+            v(x + 0.6, 0.7, zc + half_depth),
+            Mat::Straw,
+        );
+        self.block(
+            v(x - 0.55, 0.7, zc - half_depth),
+            v(x + 0.55, 1.4, zc + half_depth),
+            Mat::Straw,
+        );
+        let face = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+        let centre = v(x, 0.95, z_front + 0.03);
+        self.lying_cylinder(centre, 0.45, 0.05, face, Mat::Linen);
+        self.lying_cylinder(
+            centre + v(0.0, 0.0, 0.02),
+            0.3,
+            0.03,
+            face,
+            Mat::TargetPaint,
+        );
+        self.lying_cylinder(centre + v(0.0, 0.0, 0.035), 0.14, 0.03, face, Mat::Linen);
+        self.lying_cylinder(
+            centre + v(0.0, 0.0, 0.05),
+            0.05,
+            0.02,
+            face,
+            Mat::TargetPaint,
+        );
+        centre
+    }
+}
+
+/// Builds the tutorial yard.
+pub fn practice_yard() -> Blueprint {
+    let mut b = Builder::default();
+    ground_and_paths(&mut b);
+    outer_walls(&mut b);
+    hideout(&mut b);
+    tunnel(&mut b);
+    let crate_loot = crates(&mut b);
+    rampart(&mut b);
+    let targets = archery(&mut b);
+    yard_dressing(&mut b);
+
+    let layout = LevelLayout {
+        name: "Old Benedikt's Practice Yard".to_string(),
+        spawn: v(-16.4, 0.0, -12.0),
+        spawn_yaw: std::f32::consts::PI,
+        patrol: vec![
+            v(-9.5, 0.0, 4.0),
+            v(-3.0, 0.0, 11.0),
+            v(8.0, 0.0, 11.0),
+            v(14.5, 0.0, 6.5),
+            v(14.0, 0.0, -3.0),
+            v(8.0, 0.0, -9.5),
+            v(-1.0, 0.0, -10.5),
+            v(-9.5, 0.0, -4.0),
+        ],
+        targets,
+        loot: vec![
+            v(-19.3, 0.62, -10.2),
+            crate_loot,
+            v(19.0, 4.0, -6.5),
+            v(15.6, 0.35, -14.0),
+        ],
+        exit: Aabb {
+            min: v(-1.8, 0.0, 13.6),
+            max: v(1.8, 3.0, 15.0),
+        },
+        interior: Aabb {
+            min: v(-20.0, 0.0, -15.0),
+            max: v(20.0, 6.0, 15.0),
+        },
+    };
+    Blueprint {
+        solids: b.solids,
+        blockers: b.blockers,
+        props: b.props,
+        lights: b.lights,
+        ladders: b.ladders,
+        zones: b.zones,
+        layout,
+    }
+}
+
+fn ground_and_paths(b: &mut Builder) {
+    // The ground is one big slab; cobbles are thin visual layers on top.
+    b.block(v(-24.0, -0.5, -19.0), v(24.0, 0.0, 19.0), Mat::Ground);
+    let cobbles = [
+        (v(-6.0, 0.0, -1.0), v(6.0, 0.0, 9.0)),
+        (v(-1.8, 0.0, 9.0), v(1.8, 0.0, 15.0)),
+        (v(-8.0, 0.0, -9.0), v(-6.0, 0.0, -1.0)),
+        (v(-17.4, 0.0, -9.0), v(-8.0, 0.0, -7.0)),
+        (v(6.0, 0.0, 1.0), v(17.6, 0.0, 3.0)),
+    ];
+    for (lo, hi) in cobbles {
+        b.deco(lo, hi + v(0.0, 0.015, 0.0), Mat::Cobble);
+        b.zone(
+            SurfaceKind::Cobble,
+            lo - v(0.0, 0.1, 0.0),
+            hi + v(0.0, 0.3, 0.0),
+        );
+    }
+}
+
+fn outer_walls(b: &mut Builder) {
+    // North and west walls are 5 m; the east wall carries the rampart and is
+    // taller. The south wall is split by the gate.
+    b.wall(v(-20.8, 0.0, -15.8), v(20.8, 5.0, -15.0));
+    b.wall(v(-20.8, 0.0, -15.0), v(-20.0, 5.0, 15.0));
+    b.wall(v(20.0, 0.0, -15.8), v(20.8, 6.2, 15.8));
+    b.wall(v(-20.8, 0.0, 15.0), v(-1.8, 5.0, 15.8));
+    b.wall(v(1.8, 0.0, 15.0), v(20.0, 5.0, 15.8));
+    // Gate: stone lintel, posts and two closed oak leaves with iron straps.
+    b.block(v(-2.2, 3.4, 14.9), v(2.2, 5.0, 15.9), Mat::StoneTrim);
+    b.block(v(-2.2, 0.0, 14.85), v(-1.8, 3.4, 15.9), Mat::StoneTrim);
+    b.block(v(1.8, 0.0, 14.85), v(2.2, 3.4, 15.9), Mat::StoneTrim);
+    b.block(v(-1.8, 0.0, 15.3), v(0.0, 3.4, 15.45), Mat::Oak);
+    b.block(v(0.0, 0.0, 15.3), v(1.8, 3.4, 15.45), Mat::Oak);
+    for y in [0.5, 1.6, 2.7] {
+        b.deco(v(-1.75, y, 15.27), v(1.75, y + 0.1, 15.3), Mat::Iron);
+    }
+    // Buttresses break up the long faces.
+    for x in [-12.0, -4.0, 4.0, 12.0] {
+        b.buttress(v(x, 0.0, -15.0), Vec3::Z, 4.2);
+    }
+    for z in [6.0, 12.0] {
+        b.buttress(v(-20.0, 0.0, z), Vec3::X, 4.2);
+    }
+    for x in [-14.0, -8.0, 8.0, 14.0] {
+        b.buttress(v(x, 0.0, 15.0), Vec3::NEG_Z, 4.2);
+    }
+    for z in [8.0, 12.5] {
+        b.buttress(v(20.0, 0.0, z), Vec3::NEG_X, 5.0);
+    }
+    b.torch(v(-4.0, 2.7, -15.0), Vec3::Z, true);
+    b.torch(v(6.0, 2.7, -15.0), Vec3::Z, false);
+    b.torch(v(-2.6, 2.6, 15.0), Vec3::NEG_Z, false);
+    b.torch(v(2.6, 2.6, 15.0), Vec3::NEG_Z, false);
+    b.torch(v(-20.0, 2.7, 9.0), Vec3::X, false);
+}
+
+fn hideout(b: &mut Builder) {
+    // Timber-framed shed in the north-west corner, using the yard walls as
+    // its back walls. Door and window face south.
+    let (x0, x1, z0, z1, h) = (-20.0, -12.0, -15.0, -9.0, 3.0);
+    b.block(v(x1 - 0.2, 0.0, z0), v(x1, h, z1), Mat::Plaster);
+    let south = |b: &mut Builder, xa: f32, xb: f32, ya: f32, yb: f32| {
+        b.block(v(xa, ya, z1 - 0.2), v(xb, yb, z1), Mat::Plaster);
+    };
+    south(b, x0, -17.0, 0.0, h);
+    south(b, -17.0, -15.8, 2.2, h);
+    south(b, -15.8, -14.4, 0.0, h);
+    south(b, -14.4, -13.4, 0.0, 1.1);
+    south(b, -14.4, -13.4, 1.9, h);
+    south(b, -13.4, x1, 0.0, h);
+    // Oak frame posts and beams, proud of the plaster.
+    for x in [x0 + 0.1, -17.1, -15.7, -14.5, -13.3, x1 - 0.1] {
+        b.deco(
+            v(x - 0.09, 0.0, z1 - 0.24),
+            v(x + 0.09, h, z1 + 0.05),
+            Mat::OakDark,
+        );
+    }
+    for z in [z0 + 0.1, -12.0, z1 - 0.1] {
+        b.deco(
+            v(x1 - 0.24, 0.0, z - 0.09),
+            v(x1 + 0.05, h, z + 0.09),
+            Mat::OakDark,
+        );
+    }
+    b.deco(
+        v(x0, h - 0.18, z1 - 0.25),
+        v(x1 + 0.05, h, z1 + 0.06),
+        Mat::OakDark,
+    );
+    b.deco(
+        v(x1 - 0.25, h - 0.18, z0),
+        v(x1 + 0.06, h, z1),
+        Mat::OakDark,
+    );
+    b.deco(
+        v(x0, 0.95, z1 - 0.25),
+        v(-17.0, 1.08, z1 + 0.05),
+        Mat::OakDark,
+    );
+    // Window sill with a candle that shows from the yard.
+    b.deco(
+        v(-14.45, 1.06, z1 - 0.3),
+        v(-13.35, 1.12, z1 + 0.1),
+        Mat::Oak,
+    );
+    b.candle(v(-13.9, 1.12, z1 - 0.1));
+    // Sloping plank roof, high at the north wall.
+    let rise: f32 = 0.7;
+    let run = z1 - z0 + 0.7;
+    let angle = (rise / run).atan();
+    b.deco_rotated(
+        v(
+            f32::midpoint(x0, x1),
+            h + rise * 0.5 + 0.1,
+            f32::midpoint(z0, z1) + 0.35,
+        ),
+        v(
+            (x1 - x0) * 0.5 + 0.35,
+            0.07,
+            (run * run + rise * rise).sqrt() * 0.5,
+        ),
+        Quat::from_rotation_x(angle),
+        Mat::OakDark,
+    );
+    b.blockers.push(Aabb {
+        min: v(x0, h, z0),
+        max: v(x1, h + 0.3, z1),
+    });
+    // Interior: plank floor, table with a candle, bench, chest, straw bed.
+    b.deco(v(x0, 0.0, z0), v(x1 - 0.2, 0.02, z1 - 0.2), Mat::Oak);
+    b.zone(SurfaceKind::Wood, v(x0, -0.1, z0), v(x1, 0.5, z1));
+    b.block(v(-19.1, 0.72, -13.7), v(-18.1, 0.8, -11.9), Mat::Oak);
+    for (x, z) in [
+        (-19.0, -13.6),
+        (-18.2, -13.6),
+        (-19.0, -12.0),
+        (-18.2, -12.0),
+    ] {
+        b.deco(
+            v(x - 0.05, 0.0, z - 0.05),
+            v(x + 0.05, 0.72, z + 0.05),
+            Mat::OakDark,
+        );
+    }
+    b.blockers.push(Aabb {
+        min: v(-19.1, 0.0, -13.7),
+        max: v(-18.1, 0.72, -11.9),
+    });
+    b.candle(v(-18.6, 0.8, -12.4));
+    b.block(v(-17.75, 0.0, -13.5), v(-17.45, 0.45, -12.1), Mat::OakDark);
+    b.wooden_crate(v(-19.75, 0.0, -10.75), v(-18.85, 0.6, -9.65), true);
+    b.block(v(-14.0, 0.0, -14.95), v(-12.25, 0.3, -13.0), Mat::Straw);
+    b.zone(
+        SurfaceKind::Straw,
+        v(-14.0, 0.2, -14.95),
+        v(-12.25, 0.6, -13.0),
+    );
+}
+
+fn tunnel(b: &mut Builder) {
+    // A collapsed cellar passage: 1.1 m of headroom, crouch to pass.
+    b.block(v(-7.2, 0.0, -1.6), v(-6.6, 1.6, 1.6), Mat::Limestone);
+    b.block(v(-5.4, 0.0, -1.6), v(-4.8, 1.6, 1.6), Mat::Limestone);
+    b.block(v(-7.3, 1.1, -1.6), v(-4.7, 1.45, 1.6), Mat::StoneTrim);
+    b.block(v(-7.6, 1.45, -0.05), v(-4.4, 1.71, 0.21), Mat::OakDark);
+    b.deco(v(-6.6, 0.0, -1.6), v(-5.4, 0.02, 1.6), Mat::StoneTrim);
+    b.zone(SurfaceKind::Stone, v(-6.6, -0.1, -1.6), v(-5.4, 0.5, 1.6));
+}
+
+/// Crate stack for jumping and mantling. Returns the loot spot on top.
+fn crates(b: &mut Builder) -> Vec3 {
+    b.wooden_crate(v(2.05, 0.0, -7.45), v(2.95, 0.9, -6.55), false);
+    b.wooden_crate(v(3.55, 0.0, -7.65), v(4.45, 0.9, -6.75), true);
+    b.wooden_crate(v(3.7, 0.9, -7.5), v(4.3, 1.5, -6.9), false);
+    b.wooden_crate(v(4.9, 0.0, -7.6), v(6.1, 1.2, -6.4), false);
+    b.wooden_crate(v(5.1, 1.2, -7.4), v(5.9, 2.0, -6.6), true);
+    b.zone(SurfaceKind::Wood, v(2.0, 0.7, -7.7), v(6.2, 2.4, -6.3));
+    b.candle(v(2.5, 0.9, -7.1));
+    b.barrel(v(7.0, 0.0, -7.5));
+    b.barrel(v(7.6, 0.0, -6.6));
+    v(5.5, 2.0, -7.0)
+}
+
+fn rampart(b: &mut Builder) {
+    // Raised wall walk along the east wall, reached by a ladder.
+    b.block(v(17.6, 0.0, -8.0), v(20.0, 3.75, 4.0), Mat::Limestone);
+    b.block(v(17.6, 3.75, -8.0), v(20.0, 4.0, 4.0), Mat::Oak);
+    b.deco(v(17.58, 3.62, -8.02), v(17.64, 3.75, 4.02), Mat::OakDark);
+    b.zone(SurfaceKind::Wood, v(17.6, 3.8, -8.0), v(20.0, 4.6, 4.0));
+    // Railing with a gap at the ladder head.
+    for (za, zb) in [(-8.0, -0.6), (0.6, 4.0)] {
+        b.block(v(17.62, 4.85, za), v(17.72, 4.95, zb), Mat::OakDark);
+        b.blockers.push(Aabb {
+            min: v(17.62, 4.0, za),
+            max: v(17.72, 4.85, zb),
+        });
+        let mut z = za;
+        while z <= zb + 1e-3 {
+            b.deco(
+                v(17.62, 4.0, z - 0.05),
+                v(17.72, 4.85, z + 0.05),
+                Mat::OakDark,
+            );
+            z += (zb - za) / 4.0;
+        }
+    }
+    // Ladder against the rampart face.
+    let base = v(17.5, 0.0, 0.0);
+    let height = 4.9;
+    for z in [-0.28, 0.28] {
+        b.deco(
+            v(17.38, 0.0, z - 0.035),
+            v(17.48, height, z + 0.035),
+            Mat::OakDark,
+        );
+    }
+    let mut y = 0.3;
+    while y < height - 0.1 {
+        b.deco(
+            v(17.4, y - 0.025, -0.25),
+            v(17.46, y + 0.025, 0.25),
+            Mat::Oak,
+        );
+        y += 0.3;
+    }
+    b.ladders.push(LadderSpec {
+        volume: Aabb {
+            min: v(16.95, 0.0, -0.5),
+            max: v(17.6, 5.0, 0.5),
+        },
+        base,
+        height,
+    });
+    b.torch(v(20.0, 5.4, -4.0), Vec3::NEG_X, false);
+}
+
+/// Straw archery butts along the north wall. Returns the target centres.
+fn archery(b: &mut Builder) -> Vec<Vec3> {
+    b.deco(v(7.0, 0.0, -14.9), v(16.5, 0.03, -10.5), Mat::Straw);
+    b.zone(SurfaceKind::Straw, v(7.0, -0.1, -14.9), v(16.5, 0.5, -10.5));
+    let targets = vec![
+        b.target(8.5, -12.3),
+        b.target(11.5, -12.3),
+        b.target(14.5, -12.3),
+    ];
+    b.block(v(15.2, 0.0, -14.4), v(16.0, 0.35, -13.6), Mat::OakDark);
+    targets
+}
+
+fn yard_dressing(b: &mut Builder) {
+    b.brazier(v(0.0, 0.0, 4.0), true);
+    b.brazier(v(11.5, 0.0, -1.5), true);
+    b.brazier(v(-12.5, 0.0, 6.0), false);
+    // Training dummy: post, straw body, linen head, crossbar arms.
+    let d = v(6.5, 0.0, 6.0);
+    b.cylinder(d + v(0.0, 0.9, 0.0), 0.07, 1.8, Mat::OakDark);
+    b.cylinder(d + v(0.0, 1.25, 0.0), 0.22, 0.7, Mat::Straw);
+    b.ball(d + v(0.0, 1.78, 0.0), 0.15, Vec3::ONE, Mat::Linen);
+    b.deco(
+        d + v(-0.5, 1.45, -0.04),
+        d + v(0.5, 1.53, 0.04),
+        Mat::OakDark,
+    );
+    b.blockers.push(Aabb {
+        min: d + v(-0.22, 0.0, -0.22),
+        max: d + v(0.22, 1.9, 0.22),
+    });
+    // Woodpile against the hideout's east wall.
+    let along_z = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    for (i, (y, x)) in [
+        (0.14, -11.65),
+        (0.14, -11.35),
+        (0.14, -11.05),
+        (0.4, -11.5),
+        (0.4, -11.2),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let shift = if i % 2 == 0 { 0.0 } else { 0.08 };
+        b.lying_cylinder(v(x, y, -12.0 + shift), 0.13, 2.2, along_z, Mat::OakDark);
+    }
+    b.blockers.push(Aabb {
+        min: v(-11.8, 0.0, -13.1),
+        max: v(-10.9, 0.55, -10.9),
+    });
+    b.barrel(v(-10.6, 0.0, -8.0));
+    // Water trough by the gate.
+    b.block(v(-6.0, 0.0, 12.2), v(-3.6, 0.7, 13.2), Mat::StoneTrim);
+    b.deco(v(-5.85, 0.6, 12.35), v(-3.75, 0.66, 13.05), Mat::Iron);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collision::{CollisionWorld, SKIN};
+    use crate::player::motor::{Body, LadderVolume, MoveInput, MoveParams, Stance, step};
+    use bevy::math::Vec2;
+
+    const DT: f32 = 1.0 / 60.0;
+
+    fn world(bp: &Blueprint) -> CollisionWorld {
+        CollisionWorld::new(bp.colliders())
+    }
+
+    fn ladders(bp: &Blueprint) -> Vec<LadderVolume> {
+        bp.ladders
+            .iter()
+            .map(|l| LadderVolume { bounds: l.volume })
+            .collect()
+    }
+
+    /// Yaw (radians) that faces from `from` towards `to` on the ground plane.
+    fn yaw_towards(from: Vec3, to: Vec3) -> f32 {
+        let d = to - from;
+        (-d.x).atan2(-d.z)
+    }
+
+    fn walk(
+        bp: &Blueprint,
+        start: Vec3,
+        input: MoveInput,
+        seconds: f32,
+        stop: impl Fn(&Body) -> bool,
+    ) -> Body {
+        let w = world(bp);
+        let l = ladders(bp);
+        let p = MoveParams::default();
+        let mut body = Body::at(start);
+        let steps = (seconds / DT) as usize;
+        for i in 0..steps {
+            let mut this = input;
+            // Jump only on the very first step of the run.
+            this.jump = input.jump && i == 2;
+            step(&mut body, &this, &w, &l, &p, DT);
+            if stop(&body) {
+                break;
+            }
+        }
+        body
+    }
+
+    #[test]
+    fn surface_codes_and_lights_are_distinct() {
+        let codes: Vec<u8> = [
+            SurfaceKind::Earth,
+            SurfaceKind::Cobble,
+            SurfaceKind::Wood,
+            SurfaceKind::Straw,
+            SurfaceKind::Stone,
+        ]
+        .iter()
+        .map(|s| s.code())
+        .collect();
+        assert_eq!(codes, vec![0, 1, 2, 3, 4]);
+        for kind in [LightKind::Candle, LightKind::Torch, LightKind::Brazier] {
+            assert!((kind.range() - kind.radius() * 2.0).abs() < f32::EPSILON);
+            assert!(kind.color()[0] >= kind.color()[1] && kind.color()[1] >= kind.color()[2]);
+        }
+        assert!(LightKind::Candle.lumens() < LightKind::Torch.lumens());
+        assert!(LightKind::Torch.lumens() < LightKind::Brazier.lumens());
+        assert!((LightKind::Candle.intensity() - 0.35).abs() < f32::EPSILON);
+        assert!((LightKind::Torch.intensity() - 0.8).abs() < f32::EPSILON);
+        assert!((LightKind::Brazier.intensity() - 1.0).abs() < f32::EPSILON);
+        assert!((LightKind::Candle.radius() - 3.0).abs() < f32::EPSILON);
+        assert!((LightKind::Torch.radius() - 7.0).abs() < f32::EPSILON);
+        assert!((LightKind::Brazier.radius() - 9.0).abs() < f32::EPSILON);
+        assert!((LightKind::Candle.flame_size() - 0.018).abs() < f32::EPSILON);
+        assert!((LightKind::Torch.flame_size() - 0.07).abs() < f32::EPSILON);
+        assert!((LightKind::Brazier.flame_size() - 0.16).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn layout_has_the_tutorial_points_of_interest() {
+        let bp = practice_yard();
+        let l = &bp.layout;
+        assert_eq!(l.name, "Old Benedikt's Practice Yard");
+        assert_eq!(l.targets.len(), 3);
+        assert_eq!(l.loot.len(), 4);
+        assert_eq!(l.patrol.len(), 8);
+        assert!(l.interior.contains(l.spawn));
+        let size = l.interior.max - l.interior.min;
+        assert!((size.x - 40.0).abs() < 1e-3 && (size.z - 30.0).abs() < 1e-3);
+        assert!(l.interior.contains_xz(l.exit.center()));
+        // A handful of each light kind; light ids are unique and start at 1.
+        let ids: Vec<u32> = bp.lights.iter().map(|s| s.id).collect();
+        assert_eq!(ids, (1..=bp.lights.len() as u32).collect::<Vec<_>>());
+        let count = |k| bp.lights.iter().filter(|s| s.kind == k).count();
+        assert_eq!(count(LightKind::Candle), 3);
+        assert_eq!(count(LightKind::Torch), 6);
+        assert_eq!(count(LightKind::Brazier), 3);
+        let shadowed = bp.lights.iter().filter(|s| s.shadows).count();
+        assert_eq!(shadowed, 3);
+    }
+
+    #[test]
+    fn colliding_boxes_are_axis_aligned_and_non_degenerate() {
+        let bp = practice_yard();
+        for s in bp.solids.iter().filter(|s| s.collide) {
+            assert_eq!(s.rotation, Quat::IDENTITY);
+        }
+        for s in &bp.solids {
+            assert!(s.half.min_element() > 0.0, "{s:?}");
+        }
+        for a in bp.colliders() {
+            assert!((a.max - a.min).min_element() > 0.0, "{a:?}");
+        }
+    }
+
+    #[test]
+    fn surfaces_match_the_floors() {
+        let bp = practice_yard();
+        assert_eq!(bp.surface_at(v(0.0, 0.0, 12.0)), SurfaceKind::Cobble);
+        assert_eq!(bp.surface_at(v(-16.0, 0.0, -11.0)), SurfaceKind::Wood);
+        assert_eq!(bp.surface_at(v(-13.0, 0.3, -14.0)), SurfaceKind::Straw);
+        assert_eq!(bp.surface_at(v(-6.0, 0.0, 0.0)), SurfaceKind::Stone);
+        assert_eq!(bp.surface_at(v(10.0, 0.0, -11.0)), SurfaceKind::Straw);
+        assert_eq!(bp.surface_at(v(19.0, 4.0, -2.0)), SurfaceKind::Wood);
+        assert_eq!(bp.surface_at(v(5.5, 2.0, -7.0)), SurfaceKind::Wood);
+        assert_eq!(bp.surface_at(v(12.0, 0.0, 8.0)), SurfaceKind::Earth);
+        assert_eq!(surface_at(&[], Vec3::ZERO), SurfaceKind::Earth);
+    }
+
+    #[test]
+    fn spawn_loot_and_patrol_points_are_clear_of_colliders() {
+        let bp = practice_yard();
+        let w = world(&bp);
+        let p = MoveParams::default();
+        let standing = p.capsule(Stance::Standing);
+        let lift = Vec3::Y * (SKIN * 4.0);
+        assert!(!w.overlaps(bp.layout.spawn + lift, standing));
+        for point in bp.layout.patrol.iter().chain(bp.layout.loot.iter()) {
+            assert!(!w.overlaps(*point + lift, standing), "blocked at {point}");
+        }
+    }
+
+    #[test]
+    fn patrol_route_segments_are_walkable() {
+        let bp = practice_yard();
+        let w = world(&bp);
+        let guard = MoveParams::default().capsule(Stance::Standing);
+        let route = &bp.layout.patrol;
+        for i in 0..route.len() {
+            let a = route[i];
+            let b = route[(i + 1) % route.len()];
+            for s in 0..=40 {
+                let p = a.lerp(b, s as f32 / 40.0) + Vec3::Y * 0.01;
+                assert!(!w.overlaps(p, guard), "segment {i} blocked at {p}");
+            }
+        }
+    }
+
+    #[test]
+    fn walls_keep_the_player_inside() {
+        let bp = practice_yard();
+        let start = v(0.0, 0.0, 0.0);
+        for yaw_deg in [0.0_f32, 90.0, 180.0, 270.0, 45.0, 225.0] {
+            let input = MoveInput {
+                axis: Vec2::Y,
+                yaw: yaw_deg.to_radians(),
+                sprint: true,
+                ..MoveInput::default()
+            };
+            let body = walk(&bp, start, input, 12.0, |_| false);
+            assert!(
+                bp.layout.interior.contains_xz(body.position),
+                "escaped at {}",
+                body.position
+            );
+        }
+    }
+
+    #[test]
+    fn the_tunnel_needs_a_crouch() {
+        let bp = practice_yard();
+        let start = v(-6.0, 0.0, 3.0);
+        let north = MoveInput {
+            axis: Vec2::Y,
+            ..MoveInput::default()
+        };
+        let standing = walk(&bp, start, north, 4.0, |_| false);
+        assert!(
+            standing.position.z > 1.6,
+            "walked in standing: {}",
+            standing.position
+        );
+        let crouched = MoveInput {
+            crouch: true,
+            ..north
+        };
+        let sneaking = walk(&bp, start, crouched, 5.0, |b| b.position.z < -2.5);
+        assert!(sneaking.position.z < -2.5, "stuck at {}", sneaking.position);
+        assert_eq!(sneaking.stance, Stance::Crouching);
+    }
+
+    #[test]
+    fn the_crate_stack_can_be_mantled() {
+        let bp = practice_yard();
+        // Right in front of the 1.5 m stack, facing north.
+        let start = v(4.0, 0.0, -6.4);
+        let input = MoveInput {
+            axis: Vec2::Y,
+            jump: true,
+            ..MoveInput::default()
+        };
+        let body = walk(&bp, start, input, 2.0, |b| b.grounded && b.position.y > 1.4);
+        assert!((body.position.y - 1.5).abs() < 0.05, "{}", body.position);
+    }
+
+    #[test]
+    fn the_low_crate_can_be_jumped_onto() {
+        let bp = practice_yard();
+        let start = v(2.5, 0.0, -5.6);
+        let input = MoveInput {
+            axis: Vec2::Y,
+            jump: true,
+            ..MoveInput::default()
+        };
+        let body = walk(&bp, start, input, 2.0, |b| b.grounded && b.position.y > 0.8);
+        assert!((body.position.y - 0.9).abs() < 0.05, "{}", body.position);
+    }
+
+    #[test]
+    fn the_ladder_reaches_the_rampart() {
+        let bp = practice_yard();
+        let start = v(16.6, 0.0, 0.0);
+        let east = MoveInput {
+            axis: Vec2::Y,
+            yaw: -std::f32::consts::FRAC_PI_2,
+            ..MoveInput::default()
+        };
+        let body = walk(&bp, start, east, 8.0, |b| {
+            b.grounded && b.position.y > 3.9 && b.position.x > 18.0
+        });
+        assert!((body.position.y - 4.0).abs() < 0.05, "{}", body.position);
+        assert!(body.position.x > 18.0);
+    }
+
+    #[test]
+    fn the_hideout_door_lets_the_player_out() {
+        let bp = practice_yard();
+        let input = MoveInput {
+            axis: Vec2::Y,
+            yaw: bp.layout.spawn_yaw,
+            ..MoveInput::default()
+        };
+        let body = walk(&bp, bp.layout.spawn, input, 6.0, |b| b.position.z > -8.0);
+        assert!(body.position.z > -8.0, "stuck at {}", body.position);
+    }
+
+    #[test]
+    fn yaw_helper_matches_motor_convention() {
+        let yaw = yaw_towards(Vec3::ZERO, v(1.0, 0.0, 0.0));
+        let f = crate::player::motor::forward_from_yaw(yaw);
+        assert!(f.abs_diff_eq(Vec3::X, 1e-6));
+    }
+}

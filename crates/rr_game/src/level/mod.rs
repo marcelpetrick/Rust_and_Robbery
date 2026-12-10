@@ -1,0 +1,540 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The tutorial yard: layout data, meshes and the engine spawner.
+//!
+//! [`LevelPlugin`] spawns [`blueprint::practice_yard`] at startup: textured
+//! boxes and props, static [`Collider`] boxes, [`Ladder`] volumes,
+//! [`SurfaceZone`] floors, candles, torches and braziers as point lights with
+//! a [`GameLight`] each, and cool moonlight. It keeps a [`StaticWorld`]
+//! snapshot of the collision data for the player controller and flickers
+//! the flames.
+
+pub mod blueprint;
+pub mod mesh;
+
+use crate::collision::{Aabb, CollisionWorld};
+use crate::player::motor::LadderVolume;
+use crate::textures::noise::value_noise;
+use crate::textures::{BuildMaterials, GameMaterials};
+use bevy::light::{CascadeShadowConfigBuilder, GlobalAmbientLight, NotShadowCaster};
+use bevy::prelude::*;
+use blueprint::{Blueprint, Prop, SurfaceKind, ZoneSpec};
+
+/// A static axis-aligned collision box centred on the entity's translation.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Collider {
+    /// Half size along each axis.
+    pub half_extents: Vec3,
+}
+
+/// A climbable volume centred on the entity's translation.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Ladder {
+    /// Half size along each axis.
+    pub half_extents: Vec3,
+}
+
+/// Gameplay view of a light: where it reaches and whether it burns.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct GameLight {
+    /// Stable id from the level data.
+    pub id: u32,
+    /// Gameplay reach in metres.
+    pub radius: f32,
+    /// Relative brightness (a brazier is 1).
+    pub intensity: f32,
+    /// Burning; an extinguished light gives no light.
+    pub lit: bool,
+}
+
+/// A floor area with a footstep surface.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct SurfaceZone {
+    /// Surface material.
+    pub surface: SurfaceKind,
+    /// Covered space.
+    pub aabb: Aabb,
+}
+
+/// Visible flame belonging to a light; hidden when the light is out.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Flame {
+    /// Id of the owning [`GameLight`].
+    pub light_id: u32,
+}
+
+/// Gentle, deterministic flicker of a point light.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Flicker {
+    /// Rendered intensity in lumens when burning steadily.
+    pub lumens: f32,
+    /// Per-light variation.
+    pub seed: u32,
+}
+
+/// The level description in use.
+#[derive(Resource, Debug, Clone, PartialEq)]
+pub struct LevelBlueprint(pub Blueprint);
+
+impl Default for LevelBlueprint {
+    fn default() -> Self {
+        Self(blueprint::practice_yard())
+    }
+}
+
+/// Collision data gathered from the level entities, for movement code.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct StaticWorld {
+    /// Solid boxes.
+    pub collision: CollisionWorld,
+    /// Ladder volumes.
+    pub ladders: Vec<LadderVolume>,
+    /// Floor zones in spawn order.
+    pub zones: Vec<ZoneSpec>,
+}
+
+/// Brightness factor of a flame at time `t` seconds; stays in `[0.84, 1.06]`.
+pub fn flicker(t: f32, seed: u32) -> f32 {
+    let slow = value_noise(t * 1.7, seed as f32 * 0.37, 4096, seed);
+    let fast = value_noise(t * 9.0, 11.0, 4096, seed ^ 0xF1A);
+    0.84 + 0.14 * slow + 0.08 * fast
+}
+
+/// Sky colour behind the yard.
+pub const NIGHT_SKY: Color = Color::srgb(0.012, 0.016, 0.03);
+
+/// Direction the moonlight travels.
+pub fn moon_direction() -> Vec3 {
+    Vec3::new(0.45, -0.62, 0.64).normalize()
+}
+
+/// Spawns every entity of the level.
+pub fn spawn_level(
+    mut commands: Commands,
+    level: Res<LevelBlueprint>,
+    palette: Res<GameMaterials>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let bp = &level.0;
+    for s in &bp.solids {
+        let origin = if s.rotation == Quat::IDENTITY {
+            s.center
+        } else {
+            Vec3::ZERO
+        };
+        let mesh = meshes.add(mesh::to_mesh(mesh::box_data(
+            s.half,
+            origin,
+            s.mat.world_size(),
+        )));
+        let mut e = commands.spawn((
+            Mesh3d(mesh),
+            MeshMaterial3d(palette.get(s.mat)),
+            Transform::from_translation(s.center).with_rotation(s.rotation),
+        ));
+        if s.collide {
+            e.insert(Collider {
+                half_extents: s.half,
+            });
+        }
+    }
+    for b in &bp.blockers {
+        commands.spawn((
+            Transform::from_translation(b.center()),
+            Collider {
+                half_extents: (b.max - b.min) * 0.5,
+            },
+        ));
+    }
+    for prop in &bp.props {
+        spawn_prop(&mut commands, bp, &palette, &mut meshes, prop);
+    }
+    for spec in &bp.lights {
+        let [r, g, b] = spec.kind.color();
+        commands.spawn((
+            PointLight {
+                color: Color::srgb(r, g, b),
+                intensity: spec.kind.lumens(),
+                range: spec.kind.range(),
+                radius: spec.kind.flame_size(),
+                shadow_maps_enabled: spec.shadows,
+                ..default()
+            },
+            Transform::from_translation(spec.position),
+            GameLight {
+                id: spec.id,
+                radius: spec.kind.radius(),
+                intensity: spec.kind.intensity(),
+                lit: true,
+            },
+            Flicker {
+                lumens: spec.kind.lumens(),
+                seed: spec.id.wrapping_mul(7919),
+            },
+        ));
+    }
+    for l in &bp.ladders {
+        commands.spawn((
+            Transform::from_translation(l.volume.center()),
+            Ladder {
+                half_extents: (l.volume.max - l.volume.min) * 0.5,
+            },
+        ));
+    }
+    for z in &bp.zones {
+        commands.spawn(SurfaceZone {
+            surface: z.surface,
+            aabb: z.bounds,
+        });
+    }
+    spawn_sky(&mut commands, &mut meshes, &mut materials);
+    commands.insert_resource(bp.layout.clone());
+}
+
+fn spawn_prop(
+    commands: &mut Commands,
+    bp: &Blueprint,
+    palette: &GameMaterials,
+    meshes: &mut Assets<Mesh>,
+    prop: &Prop,
+) {
+    match *prop {
+        Prop::Cylinder {
+            center,
+            radius,
+            height,
+            rotation,
+            mat,
+        } => {
+            commands.spawn((
+                Mesh3d(meshes.add(with_tangents(Cylinder::new(radius, height).into()))),
+                MeshMaterial3d(palette.get(mat)),
+                Transform::from_translation(center).with_rotation(rotation),
+            ));
+        }
+        Prop::Ball {
+            center,
+            radius,
+            scale,
+            mat,
+        } => {
+            let mut e = commands.spawn((
+                Mesh3d(meshes.add(with_tangents(Sphere::new(radius).into()))),
+                MeshMaterial3d(palette.get(mat)),
+                Transform::from_translation(center).with_scale(scale),
+            ));
+            if let Some(light) = bp.lights.iter().find(|l| l.position == center) {
+                e.insert((
+                    Flame { light_id: light.id },
+                    NotShadowCaster,
+                    Visibility::Inherited,
+                ));
+            }
+        }
+    }
+}
+
+/// Adds tangents so normal maps apply; the shader skips them otherwise.
+/// Stock primitives always carry the needed normals and UVs; if generation
+/// ever failed the mesh would simply render without bumps.
+pub fn with_tangents(mut mesh: Mesh) -> Mesh {
+    let _ = mesh.generate_tangents();
+    mesh
+}
+
+/// Moonlight, faint sky light and a moon disc low over the north wall.
+fn spawn_sky(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) {
+    let dir = moon_direction();
+    commands.spawn((
+        DirectionalLight {
+            color: Color::srgb(0.62, 0.72, 1.0),
+            illuminance: 4.0,
+            shadow_maps_enabled: true,
+            ..default()
+        },
+        Transform::from_translation(-dir).looking_at(Vec3::ZERO, Vec3::Y),
+        CascadeShadowConfigBuilder {
+            num_cascades: 3,
+            maximum_distance: 60.0,
+            first_cascade_far_bound: 12.0,
+            ..default()
+        }
+        .build(),
+    ));
+    let moon = materials.add(StandardMaterial {
+        base_color: Color::BLACK,
+        emissive: LinearRgba::rgb(2.6, 2.8, 3.4),
+        fog_enabled: false,
+        ..default()
+    });
+    commands.spawn((
+        Mesh3d(meshes.add(Sphere::new(9.0))),
+        MeshMaterial3d(moon),
+        Transform::from_translation(-dir * 600.0),
+        NotShadowCaster,
+    ));
+}
+
+/// Rebuilds [`StaticWorld`] when level collision entities change.
+pub fn sync_static_world(
+    colliders: Query<(Ref<Collider>, Ref<Transform>)>,
+    ladders: Query<(Ref<Ladder>, Ref<Transform>)>,
+    zones: Query<Ref<SurfaceZone>>,
+    mut removed_colliders: RemovedComponents<Collider>,
+    mut world: ResMut<StaticWorld>,
+) {
+    let removed = removed_colliders.read().count() > 0;
+    let changed = removed
+        || colliders
+            .iter()
+            .any(|(c, t)| c.is_changed() || t.is_changed())
+        || ladders
+            .iter()
+            .any(|(l, t)| l.is_changed() || t.is_changed())
+        || zones.iter().any(|z| z.is_changed());
+    if !changed {
+        return;
+    }
+    world.collision = CollisionWorld::new(
+        colliders
+            .iter()
+            .map(|(c, t)| Aabb::from_center(t.translation, c.half_extents))
+            .collect(),
+    );
+    world.ladders = ladders
+        .iter()
+        .map(|(l, t)| LadderVolume {
+            bounds: Aabb::from_center(t.translation, l.half_extents),
+        })
+        .collect();
+    world.zones = zones
+        .iter()
+        .map(|z| ZoneSpec {
+            surface: z.surface,
+            bounds: z.aabb,
+        })
+        .collect();
+}
+
+/// Flickers burning lights and switches extinguished ones off.
+pub fn animate_lights(time: Res<Time>, mut lights: Query<(&mut PointLight, &Flicker, &GameLight)>) {
+    let t = time.elapsed_secs();
+    for (mut light, f, game) in &mut lights {
+        light.intensity = if game.lit {
+            f.lumens * flicker(t, f.seed)
+        } else {
+            0.0
+        };
+    }
+}
+
+/// Hides the flame mesh of extinguished lights.
+pub fn show_flames(lights: Query<&GameLight>, mut flames: Query<(&Flame, &mut Visibility)>) {
+    for (flame, mut visibility) in &mut flames {
+        let lit = lights.iter().any(|l| l.id == flame.light_id && l.lit);
+        let wanted = if lit {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if *visibility != wanted {
+            *visibility = wanted;
+        }
+    }
+}
+
+/// System set that spawns the level at startup.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SpawnLevel;
+
+/// Spawns the practice yard and keeps its collision snapshot current.
+#[derive(Debug, Default)]
+pub struct LevelPlugin;
+
+impl Plugin for LevelPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<LevelBlueprint>()
+            .init_resource::<StaticWorld>()
+            .insert_resource(GlobalAmbientLight {
+                color: Color::srgb(0.55, 0.62, 0.85),
+                brightness: 3.0,
+                affects_lightmapped_meshes: true,
+            })
+            .insert_resource(ClearColor(NIGHT_SKY))
+            .add_systems(
+                Startup,
+                spawn_level.in_set(SpawnLevel).after(BuildMaterials),
+            )
+            .add_systems(PreUpdate, sync_static_world)
+            .add_systems(Update, (animate_lights, show_flames));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::textures::{TexturePlugin, TextureSettings};
+    use blueprint::LevelLayout;
+
+    fn headless() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .insert_resource(TextureSettings { max_size: 8 })
+            .add_plugins((TexturePlugin, LevelPlugin));
+        app
+    }
+
+    #[test]
+    fn flicker_stays_gentle() {
+        for i in 0..500 {
+            let f = flicker(i as f32 * 0.037, 7);
+            assert!((0.84..=1.06).contains(&f), "{f}");
+        }
+        assert!((flicker(1.0, 3) - flicker(1.0, 3)).abs() < f32::EPSILON);
+        assert!((flicker(1.0, 3) - flicker(1.0, 4)).abs() > 1e-4);
+    }
+
+    #[test]
+    fn round_props_get_tangents() {
+        let mesh = with_tangents(Cylinder::new(0.3, 1.0).into());
+        assert!(mesh.attribute(Mesh::ATTRIBUTE_TANGENT).is_some());
+        let ball = with_tangents(Sphere::new(0.2).into());
+        assert!(ball.attribute(Mesh::ATTRIBUTE_TANGENT).is_some());
+    }
+
+    #[test]
+    fn moon_comes_from_above() {
+        let d = moon_direction();
+        assert!((d.length() - 1.0).abs() < 1e-5);
+        assert!(d.y < -0.5);
+    }
+
+    #[test]
+    fn spawns_the_whole_yard_and_snapshots_collision() {
+        let mut app = headless();
+        app.update();
+        app.update();
+        let bp = practice_yard_copy();
+        let world = app.world_mut();
+        let lights = world.query::<&GameLight>().iter(world).count();
+        assert_eq!(lights, bp.lights.len());
+        let flames = world.query::<&Flame>().iter(world).count();
+        assert_eq!(flames, bp.lights.len());
+        let colliders = world.query::<&Collider>().iter(world).count();
+        assert_eq!(colliders, bp.colliders().len());
+        let snapshot = world.resource::<StaticWorld>();
+        assert_eq!(snapshot.collision.boxes.len(), bp.colliders().len());
+        assert_eq!(snapshot.ladders.len(), 1);
+        assert_eq!(snapshot.zones.len(), bp.zones.len());
+        let ladder = snapshot.ladders[0].bounds;
+        assert!(ladder.min.abs_diff_eq(bp.ladders[0].volume.min, 1e-5));
+        assert!(ladder.max.abs_diff_eq(bp.ladders[0].volume.max, 1e-5));
+        assert_eq!(
+            world.resource::<LevelLayout>().name,
+            "Old Benedikt's Practice Yard"
+        );
+        let point_lights = world.query::<&PointLight>().iter(world).count();
+        assert_eq!(point_lights, bp.lights.len());
+        let shadowed = world
+            .query::<&PointLight>()
+            .iter(world)
+            .filter(|p| p.shadow_maps_enabled)
+            .count();
+        assert_eq!(shadowed, 3);
+        assert_eq!(world.query::<&DirectionalLight>().iter(world).count(), 1);
+    }
+
+    fn practice_yard_copy() -> Blueprint {
+        blueprint::practice_yard()
+    }
+
+    #[test]
+    fn snapshot_follows_removed_and_moved_colliders() {
+        let mut app = headless();
+        app.update();
+        let before = app.world().resource::<StaticWorld>().collision.boxes.len();
+        let first = app
+            .world_mut()
+            .query_filtered::<Entity, With<Collider>>()
+            .iter(app.world())
+            .next()
+            .unwrap();
+        app.world_mut().entity_mut(first).despawn();
+        app.update();
+        assert_eq!(
+            app.world().resource::<StaticWorld>().collision.boxes.len(),
+            before - 1
+        );
+        // A frame without changes keeps the snapshot.
+        app.world_mut()
+            .resource_mut::<StaticWorld>()
+            .collision
+            .boxes
+            .clear();
+        app.update();
+        assert_eq!(
+            app.world().resource::<StaticWorld>().collision.boxes,
+            Vec::<Aabb>::new()
+        );
+        // Moving a ladder triggers a rebuild.
+        let mut q = app.world_mut().query::<(&Ladder, &mut Transform)>();
+        for (_, mut t) in q.iter_mut(app.world_mut()) {
+            t.translation.y += 1.0;
+        }
+        app.update();
+        assert_eq!(
+            app.world().resource::<StaticWorld>().collision.boxes.len(),
+            before - 1
+        );
+    }
+
+    #[test]
+    fn zone_change_triggers_a_rebuild() {
+        let mut app = headless();
+        app.update();
+        app.world_mut().resource_mut::<StaticWorld>().zones.clear();
+        let mut q = app.world_mut().query::<&mut SurfaceZone>();
+        let mut zone = q.iter_mut(app.world_mut()).next().unwrap();
+        zone.surface = SurfaceKind::Straw;
+        app.update();
+        let zones = &app.world().resource::<StaticWorld>().zones;
+        assert_eq!(zones.len(), blueprint::practice_yard().zones.len());
+        assert_eq!(zones[0].surface, SurfaceKind::Straw);
+    }
+
+    #[test]
+    fn extinguished_lights_go_dark_and_hide_their_flame() {
+        let mut app = headless();
+        app.update();
+        let mut q = app.world_mut().query::<&mut GameLight>();
+        for mut l in q.iter_mut(app.world_mut()) {
+            if l.id == 1 {
+                l.lit = false;
+            }
+        }
+        app.update();
+        let world = app.world_mut();
+        for (light, game) in world.query::<(&PointLight, &GameLight)>().iter(world) {
+            if game.id == 1 {
+                assert!(light.intensity.abs() < f32::EPSILON);
+            } else {
+                assert!(light.intensity > 100.0);
+            }
+        }
+        for (flame, vis) in world.query::<(&Flame, &Visibility)>().iter(world) {
+            let expected = if flame.light_id == 1 {
+                Visibility::Hidden
+            } else {
+                Visibility::Inherited
+            };
+            assert_eq!(*vis, expected);
+        }
+    }
+}

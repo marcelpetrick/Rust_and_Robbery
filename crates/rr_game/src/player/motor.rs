@@ -1,0 +1,965 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Engine-free first-person movement rules.
+//!
+//! [`step`] advances a [`Body`] by one fixed time step from a [`MoveInput`]
+//! against a [`CollisionWorld`]. It handles walking, sprinting, crouching
+//! (with a safe stand-up check), gravity, jumping, step-up, mantling onto
+//! ledges and ladder climbing. Nothing here touches the engine, so every rule
+//! is covered by small unit tests.
+
+use crate::collision::{Aabb, Capsule, CollisionWorld, SKIN};
+use bevy::math::{Vec2, Vec3};
+
+/// Whether the player stands or crouches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Stance {
+    /// Full height.
+    #[default]
+    Standing,
+    /// Reduced height, quieter and slower.
+    Crouching,
+}
+
+/// What the body is doing this step; drives noise and the HUD.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Motion {
+    /// Not moving on the ground.
+    #[default]
+    Idle,
+    /// Moving while crouched.
+    Sneaking,
+    /// Normal walking speed.
+    Walking,
+    /// Sprinting.
+    Running,
+    /// In the air.
+    Airborne,
+    /// On a ladder.
+    Climbing,
+    /// Pulling up onto a ledge.
+    Mantling,
+}
+
+/// Tunable movement numbers.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MoveParams {
+    /// Capsule radius in metres.
+    pub radius: f32,
+    /// Standing height in metres.
+    pub stand_height: f32,
+    /// Crouched height in metres.
+    pub crouch_height: f32,
+    /// Eye height above the feet while standing.
+    pub stand_eye: f32,
+    /// Eye height above the feet while crouched.
+    pub crouch_eye: f32,
+    /// Walking speed in m/s.
+    pub walk_speed: f32,
+    /// Sprinting speed in m/s.
+    pub sprint_speed: f32,
+    /// Crouched speed in m/s.
+    pub crouch_speed: f32,
+    /// Ground acceleration in m/s².
+    pub ground_accel: f32,
+    /// Air acceleration in m/s².
+    pub air_accel: f32,
+    /// Gravity in m/s² (positive number, pulls down).
+    pub gravity: f32,
+    /// Upward speed given by a jump in m/s.
+    pub jump_speed: f32,
+    /// Highest step climbed without jumping.
+    pub step_height: f32,
+    /// Highest ledge (above the feet) that can be mantled.
+    pub mantle_height: f32,
+    /// Duration of a mantle in seconds.
+    pub mantle_time: f32,
+    /// Ladder climbing speed in m/s.
+    pub climb_speed: f32,
+    /// Distance below the feet within which the body snaps to the ground.
+    pub snap_distance: f32,
+}
+
+impl Default for MoveParams {
+    fn default() -> Self {
+        Self {
+            radius: 0.3,
+            stand_height: 1.75,
+            crouch_height: 1.0,
+            stand_eye: 1.62,
+            crouch_eye: 0.88,
+            walk_speed: 3.0,
+            sprint_speed: 5.5,
+            crouch_speed: 1.6,
+            ground_accel: 30.0,
+            air_accel: 6.0,
+            gravity: 9.81,
+            jump_speed: 4.6,
+            step_height: 0.35,
+            mantle_height: 1.6,
+            mantle_time: 0.55,
+            climb_speed: 2.0,
+            snap_distance: 0.2,
+        }
+    }
+}
+
+impl MoveParams {
+    /// Collision capsule for a stance.
+    pub fn capsule(&self, stance: Stance) -> Capsule {
+        let height = match stance {
+            Stance::Standing => self.stand_height,
+            Stance::Crouching => self.crouch_height,
+        };
+        Capsule {
+            radius: self.radius,
+            height,
+        }
+    }
+
+    /// Eye height above the feet for a stance.
+    pub fn eye_height(&self, stance: Stance) -> f32 {
+        match stance {
+            Stance::Standing => self.stand_eye,
+            Stance::Crouching => self.crouch_eye,
+        }
+    }
+}
+
+/// Player intent for one step, already mapped from raw input.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct MoveInput {
+    /// Local move direction: `x` right, `y` forward, each in `-1..=1`.
+    pub axis: Vec2,
+    /// View yaw in radians (0 looks towards -Z, positive turns left).
+    pub yaw: f32,
+    /// Jump was pressed since the last step.
+    pub jump: bool,
+    /// The player wants to crouch.
+    pub crouch: bool,
+    /// Sprint is held.
+    pub sprint: bool,
+}
+
+/// An in-progress mantle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Mantle {
+    /// Feet position when the mantle started.
+    pub from: Vec3,
+    /// Feet position on top of the ledge.
+    pub to: Vec3,
+    /// Seconds elapsed.
+    pub elapsed: f32,
+}
+
+/// A ladder volume: inside it, forward/back input climbs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LadderVolume {
+    /// Space in which climbing is possible.
+    pub bounds: Aabb,
+}
+
+/// The simulated player body.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Body {
+    /// Point under the feet.
+    pub position: Vec3,
+    /// Velocity in m/s.
+    pub velocity: Vec3,
+    /// Current stance.
+    pub stance: Stance,
+    /// Standing on walkable ground.
+    pub grounded: bool,
+    /// Holding on to a ladder.
+    pub climbing: bool,
+    /// Active mantle, if any.
+    pub mantle: Option<Mantle>,
+    /// What the body did in the last step.
+    pub motion: Motion,
+}
+
+impl Body {
+    /// A standing body at rest.
+    pub fn at(position: Vec3) -> Self {
+        Self {
+            position,
+            velocity: Vec3::ZERO,
+            stance: Stance::Standing,
+            grounded: false,
+            climbing: false,
+            mantle: None,
+            motion: Motion::Idle,
+        }
+    }
+
+    /// Horizontal speed in m/s.
+    pub fn horizontal_speed(&self) -> f32 {
+        Vec2::new(self.velocity.x, self.velocity.z).length()
+    }
+}
+
+/// Things that happened during a step, for noise and feedback.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct StepEvents {
+    /// The body left the ground by jumping.
+    pub jumped: bool,
+    /// The body touched down; value is the downward speed at impact.
+    pub landed: Option<f32>,
+    /// A mantle started.
+    pub mantled: bool,
+    /// A stand-up was requested but blocked by an obstruction.
+    pub stand_blocked: bool,
+}
+
+/// Forward direction on the ground plane for a yaw angle.
+pub fn forward_from_yaw(yaw: f32) -> Vec3 {
+    Vec3::new(-yaw.sin(), 0.0, -yaw.cos())
+}
+
+/// Right direction on the ground plane for a yaw angle.
+pub fn right_from_yaw(yaw: f32) -> Vec3 {
+    Vec3::new(yaw.cos(), 0.0, -yaw.sin())
+}
+
+/// Moves `current` towards `target` by at most `max_delta`.
+pub fn approach(current: Vec3, target: Vec3, max_delta: f32) -> Vec3 {
+    let diff = target - current;
+    let len = diff.length();
+    if len <= max_delta {
+        target
+    } else {
+        current + diff / len * max_delta
+    }
+}
+
+/// Classifies motion from the body's state and horizontal speed.
+pub fn classify_motion(body: &Body, sprinting: bool) -> Motion {
+    if body.mantle.is_some() {
+        Motion::Mantling
+    } else if body.climbing {
+        Motion::Climbing
+    } else if !body.grounded {
+        Motion::Airborne
+    } else if body.horizontal_speed() < 0.2 {
+        Motion::Idle
+    } else if body.stance == Stance::Crouching {
+        Motion::Sneaking
+    } else if sprinting {
+        Motion::Running
+    } else {
+        Motion::Walking
+    }
+}
+
+/// Resolves the wanted stance, refusing to stand where there is no headroom.
+/// Returns the stance and whether a stand-up was blocked.
+pub fn resolve_stance(
+    world: &CollisionWorld,
+    params: &MoveParams,
+    position: Vec3,
+    current: Stance,
+    want_crouch: bool,
+) -> (Stance, bool) {
+    if want_crouch {
+        return (Stance::Crouching, false);
+    }
+    if current == Stance::Standing {
+        return (Stance::Standing, false);
+    }
+    if world.overlaps(position, params.capsule(Stance::Standing)) {
+        (Stance::Crouching, true)
+    } else {
+        (Stance::Standing, false)
+    }
+}
+
+/// The ladder whose volume holds the body's centre, if any.
+pub fn ladder_at(ladders: &[LadderVolume], center: Vec3) -> Option<&LadderVolume> {
+    ladders.iter().find(|l| l.bounds.contains(center))
+}
+
+/// Advances the body by one fixed step.
+pub fn step(
+    body: &mut Body,
+    input: &MoveInput,
+    world: &CollisionWorld,
+    ladders: &[LadderVolume],
+    params: &MoveParams,
+    dt: f32,
+) -> StepEvents {
+    let mut events = StepEvents::default();
+
+    if let Some(mut mantle) = body.mantle {
+        advance_mantle(body, &mut mantle, params, dt);
+        body.motion = classify_motion(body, false);
+        return events;
+    }
+
+    let (stance, blocked) = resolve_stance(world, params, body.position, body.stance, input.crouch);
+    body.stance = stance;
+    events.stand_blocked = blocked;
+    let capsule = params.capsule(body.stance);
+
+    let forward = forward_from_yaw(input.yaw);
+    let right = right_from_yaw(input.yaw);
+    let axis = input.axis.clamp_length_max(1.0);
+    let wish = right * axis.x + forward * axis.y;
+
+    let center = body.position + Vec3::Y * (capsule.height * 0.5);
+    let ladder = ladder_at(ladders, center);
+    let was_grounded = body.grounded;
+
+    if input.jump
+        && (body.grounded || ladder.is_some())
+        && let Some(target) = world.find_ledge(
+            body.position,
+            capsule,
+            forward,
+            params.step_height,
+            params.mantle_height,
+        )
+    {
+        body.mantle = Some(Mantle {
+            from: body.position,
+            to: target,
+            elapsed: 0.0,
+        });
+        body.velocity = Vec3::ZERO;
+        body.grounded = false;
+        body.climbing = false;
+        body.motion = Motion::Mantling;
+        events.mantled = true;
+        return events;
+    }
+
+    body.climbing = ladder.is_some() && !(input.jump || (was_grounded && axis.y <= 0.0));
+    if body.climbing {
+        // Forward climbs (and leans into the rungs so the body steps off on
+        // top), back descends straight down; sideways input still nudges.
+        let push = forward * axis.y.max(0.0) + right * axis.x;
+        let horizontal = push * (params.crouch_speed * 0.5);
+        body.velocity = Vec3::new(horizontal.x, axis.y * params.climb_speed, horizontal.z);
+    } else {
+        let max_speed = match (body.stance, input.sprint) {
+            (Stance::Crouching, _) => params.crouch_speed,
+            (Stance::Standing, true) => params.sprint_speed,
+            (Stance::Standing, false) => params.walk_speed,
+        };
+        let target = wish * max_speed;
+        let accel = if body.grounded {
+            params.ground_accel
+        } else {
+            params.air_accel
+        };
+        let horizontal = approach(
+            Vec3::new(body.velocity.x, 0.0, body.velocity.z),
+            target,
+            accel * dt,
+        );
+        body.velocity.x = horizontal.x;
+        body.velocity.z = horizontal.z;
+        if input.jump && body.grounded {
+            body.velocity.y = params.jump_speed;
+            body.grounded = false;
+            events.jumped = true;
+        } else if ladder.is_some() && input.jump {
+            // Kick away from the ladder.
+            body.velocity = -forward * 2.0 + Vec3::Y * 1.5;
+        } else {
+            body.velocity.y -= params.gravity * dt;
+        }
+    }
+
+    let fall_speed = -body.velocity.y;
+    let start = body.position;
+    let slide = world.move_and_slide(start, capsule, body.velocity, dt);
+    let mut position = slide.position;
+    let mut velocity = slide.velocity;
+
+    if was_grounded && slide.wall_normal.is_some() && !events.jumped {
+        let delta = Vec3::new(body.velocity.x, 0.0, body.velocity.z) * dt;
+        let plain = Vec3::new(position.x - start.x, 0.0, position.z - start.z).length();
+        if let Some(stepped) = world.try_step_up(start, capsule, delta, params.step_height, plain) {
+            position = stepped;
+            velocity = Vec3::new(body.velocity.x, 0.0, body.velocity.z);
+        }
+    }
+
+    let mut grounded = slide.hit_floor && velocity.y <= 0.0;
+    if !grounded && was_grounded && !events.jumped && !body.climbing && velocity.y <= 0.0 {
+        // Stay glued to the ground when walking down small steps.
+        if let Some(gap) = world.ground_gap(position, capsule, params.snap_distance) {
+            position.y -= gap - SKIN;
+            grounded = true;
+        }
+    }
+    if !grounded && velocity.y <= 0.0 {
+        grounded = world.ground_gap(position, capsule, SKIN * 4.0).is_some();
+    }
+    if grounded {
+        velocity.y = 0.0;
+        if !was_grounded && !body.climbing {
+            events.landed = Some(fall_speed.max(0.0));
+        }
+    }
+
+    body.position = position;
+    body.velocity = velocity;
+    body.grounded = grounded;
+    body.motion = classify_motion(body, input.sprint);
+    events
+}
+
+/// Moves a mantle forward: first straight up, then over the ledge.
+fn advance_mantle(body: &mut Body, mantle: &mut Mantle, params: &MoveParams, dt: f32) {
+    mantle.elapsed += dt;
+    let t = (mantle.elapsed / params.mantle_time).min(1.0);
+    let lift_share = 0.6;
+    let raised = Vec3::new(mantle.from.x, mantle.to.y, mantle.from.z);
+    body.position = if t < lift_share {
+        mantle.from.lerp(raised, t / lift_share)
+    } else {
+        raised.lerp(mantle.to, (t - lift_share) / (1.0 - lift_share))
+    };
+    body.velocity = Vec3::ZERO;
+    if t >= 1.0 {
+        body.mantle = None;
+        body.grounded = true;
+    } else {
+        body.mantle = Some(*mantle);
+    }
+}
+
+/// Seconds between footsteps for a motion, or `None` when silent.
+pub fn footstep_interval(motion: Motion) -> Option<f32> {
+    match motion {
+        Motion::Sneaking => Some(0.75),
+        Motion::Walking => Some(0.55),
+        Motion::Running => Some(0.34),
+        Motion::Climbing => Some(0.6),
+        Motion::Idle | Motion::Airborne | Motion::Mantling => None,
+    }
+}
+
+/// Advances the footstep timer. Returns the new timer and whether a step
+/// sounded during this tick.
+pub fn advance_footsteps(timer: f32, motion: Motion, dt: f32) -> (f32, bool) {
+    match footstep_interval(motion) {
+        None => (0.0, false),
+        Some(interval) => {
+            let t = timer + dt;
+            if t >= interval {
+                (t - interval, true)
+            } else {
+                (t, false)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DT: f32 = 1.0 / 60.0;
+
+    fn floor() -> Aabb {
+        Aabb::from_center(Vec3::new(0.0, -0.5, 0.0), Vec3::new(30.0, 0.5, 30.0))
+    }
+
+    fn flat_world() -> CollisionWorld {
+        CollisionWorld::new(vec![floor()])
+    }
+
+    fn near(a: f32, b: f32, tol: f32) -> bool {
+        (a - b).abs() < tol
+    }
+
+    fn settle(body: &mut Body, world: &CollisionWorld, input: &MoveInput, steps: usize) {
+        let p = MoveParams::default();
+        for _ in 0..steps {
+            step(body, input, world, &[], &p, DT);
+        }
+    }
+
+    fn forward_input() -> MoveInput {
+        MoveInput {
+            axis: Vec2::Y,
+            ..MoveInput::default()
+        }
+    }
+
+    #[test]
+    fn params_map_stances() {
+        let p = MoveParams::default();
+        assert!(near(p.capsule(Stance::Standing).height, 1.75, 1e-6));
+        assert!(near(p.capsule(Stance::Crouching).height, 1.0, 1e-6));
+        assert!(near(p.capsule(Stance::Crouching).radius, 0.3, 1e-6));
+        assert!(near(p.eye_height(Stance::Standing), 1.62, 1e-6));
+        assert!(near(p.eye_height(Stance::Crouching), 0.88, 1e-6));
+        // Crouched body fits the 1.1 m tunnel of the practice yard.
+        assert!(p.crouch_height < 1.1);
+    }
+
+    #[test]
+    fn yaw_directions() {
+        assert!(forward_from_yaw(0.0).abs_diff_eq(Vec3::NEG_Z, 1e-6));
+        assert!(right_from_yaw(0.0).abs_diff_eq(Vec3::X, 1e-6));
+        let quarter = std::f32::consts::FRAC_PI_2;
+        assert!(forward_from_yaw(quarter).abs_diff_eq(Vec3::NEG_X, 1e-6));
+        assert!(right_from_yaw(quarter).abs_diff_eq(Vec3::NEG_Z, 1e-6));
+    }
+
+    #[test]
+    fn approach_clamps_the_change() {
+        assert_eq!(approach(Vec3::ZERO, Vec3::X * 2.0, 0.5), Vec3::X * 0.5);
+        assert_eq!(approach(Vec3::ZERO, Vec3::X * 0.2, 0.5), Vec3::X * 0.2);
+    }
+
+    #[test]
+    fn body_basics() {
+        let mut b = Body::at(Vec3::ONE);
+        assert_eq!(b.position, Vec3::ONE);
+        assert_eq!(b.stance, Stance::Standing);
+        assert!(!b.grounded);
+        b.velocity = Vec3::new(3.0, 9.0, 4.0);
+        assert!(near(b.horizontal_speed(), 5.0, 1e-6));
+    }
+
+    #[test]
+    fn motion_classification_covers_every_state() {
+        let mut b = Body::at(Vec3::ZERO);
+        assert_eq!(classify_motion(&b, false), Motion::Airborne);
+        b.grounded = true;
+        assert_eq!(classify_motion(&b, false), Motion::Idle);
+        b.velocity = Vec3::X * 2.0;
+        assert_eq!(classify_motion(&b, false), Motion::Walking);
+        assert_eq!(classify_motion(&b, true), Motion::Running);
+        b.stance = Stance::Crouching;
+        assert_eq!(classify_motion(&b, true), Motion::Sneaking);
+        b.climbing = true;
+        assert_eq!(classify_motion(&b, false), Motion::Climbing);
+        b.mantle = Some(Mantle {
+            from: Vec3::ZERO,
+            to: Vec3::Y,
+            elapsed: 0.0,
+        });
+        assert_eq!(classify_motion(&b, false), Motion::Mantling);
+    }
+
+    #[test]
+    fn falls_and_lands_with_impact_speed() {
+        let world = flat_world();
+        let mut body = Body::at(Vec3::new(0.0, 1.0, 0.0));
+        let p = MoveParams::default();
+        let mut landed = None;
+        for _ in 0..120 {
+            let e = step(&mut body, &MoveInput::default(), &world, &[], &p, DT);
+            if e.landed.is_some() {
+                landed = e.landed;
+                break;
+            }
+        }
+        let impact = landed.expect("should land");
+        // v = sqrt(2 g h) ≈ 4.43 m/s for a 1 m drop.
+        assert!(near(impact, 4.43, 0.25), "{impact}");
+        assert!(body.grounded);
+        assert!(near(body.position.y, 0.0, 0.01));
+        assert_eq!(body.velocity.y, 0.0);
+        assert_eq!(body.motion, Motion::Idle);
+    }
+
+    #[test]
+    fn walking_reaches_walk_speed_and_sprinting_is_faster() {
+        let world = flat_world();
+        let mut body = Body::at(Vec3::ZERO);
+        settle(&mut body, &world, &forward_input(), 60);
+        assert!(near(body.horizontal_speed(), 3.0, 1e-3));
+        assert!(body.velocity.z < 0.0);
+        assert_eq!(body.motion, Motion::Walking);
+        let sprint = MoveInput {
+            sprint: true,
+            ..forward_input()
+        };
+        settle(&mut body, &world, &sprint, 60);
+        assert!(near(body.horizontal_speed(), 5.5, 1e-3));
+        assert_eq!(body.motion, Motion::Running);
+    }
+
+    #[test]
+    fn diagonal_input_is_not_faster() {
+        let world = flat_world();
+        let mut body = Body::at(Vec3::ZERO);
+        let diag = MoveInput {
+            axis: Vec2::new(1.0, 1.0),
+            ..MoveInput::default()
+        };
+        settle(&mut body, &world, &diag, 60);
+        assert!(near(body.horizontal_speed(), 3.0, 1e-3));
+    }
+
+    #[test]
+    fn movement_is_frame_rate_independent() {
+        let world = flat_world();
+        let p = MoveParams::default();
+        let mut a = Body::at(Vec3::ZERO);
+        let mut b = Body::at(Vec3::ZERO);
+        for _ in 0..60 {
+            step(&mut a, &forward_input(), &world, &[], &p, 1.0 / 60.0);
+        }
+        for _ in 0..120 {
+            step(&mut b, &forward_input(), &world, &[], &p, 1.0 / 120.0);
+        }
+        assert!(
+            a.position.distance(b.position) < 0.03,
+            "{} vs {}",
+            a.position,
+            b.position
+        );
+    }
+
+    #[test]
+    fn jump_rises_and_lands() {
+        let world = flat_world();
+        let p = MoveParams::default();
+        let mut body = Body::at(Vec3::ZERO);
+        settle(&mut body, &world, &MoveInput::default(), 2);
+        assert!(body.grounded);
+        let jump = MoveInput {
+            jump: true,
+            ..MoveInput::default()
+        };
+        let e = step(&mut body, &jump, &world, &[], &p, DT);
+        assert!(e.jumped);
+        assert!(!body.grounded);
+        assert_eq!(body.motion, Motion::Airborne);
+        let mut peak: f32 = 0.0;
+        let mut landed = false;
+        for _ in 0..120 {
+            let e = step(&mut body, &MoveInput::default(), &world, &[], &p, DT);
+            peak = peak.max(body.position.y);
+            if e.landed.is_some() {
+                landed = true;
+                break;
+            }
+        }
+        assert!(landed);
+        // h = v² / 2g ≈ 1.08 m
+        assert!(near(peak, 1.08, 0.06), "{peak}");
+    }
+
+    #[test]
+    fn cannot_jump_in_the_air() {
+        let world = flat_world();
+        let p = MoveParams::default();
+        let mut body = Body::at(Vec3::new(0.0, 3.0, 0.0));
+        let jump = MoveInput {
+            jump: true,
+            ..MoveInput::default()
+        };
+        let e = step(&mut body, &jump, &world, &[], &p, DT);
+        assert!(!e.jumped);
+        assert!(body.velocity.y < 0.0);
+    }
+
+    fn tunnel_world() -> CollisionWorld {
+        // A roof slab with 1.1 m clearance over the origin.
+        let roof = Aabb::from_center(Vec3::new(0.0, 1.3, 0.0), Vec3::new(1.0, 0.2, 1.0));
+        CollisionWorld::new(vec![floor(), roof])
+    }
+
+    #[test]
+    fn crouching_is_always_allowed_and_slower() {
+        let world = flat_world();
+        let mut body = Body::at(Vec3::ZERO);
+        let crouch_walk = MoveInput {
+            crouch: true,
+            sprint: true,
+            ..forward_input()
+        };
+        settle(&mut body, &world, &crouch_walk, 60);
+        assert_eq!(body.stance, Stance::Crouching);
+        assert!(near(body.horizontal_speed(), 1.6, 1e-3));
+        assert_eq!(body.motion, Motion::Sneaking);
+    }
+
+    #[test]
+    fn standing_up_under_a_low_roof_is_refused() {
+        let world = tunnel_world();
+        let p = MoveParams::default();
+        let mut body = Body::at(Vec3::ZERO);
+        body.stance = Stance::Crouching;
+        body.grounded = true;
+        let e = step(&mut body, &MoveInput::default(), &world, &[], &p, DT);
+        assert!(e.stand_blocked);
+        assert_eq!(body.stance, Stance::Crouching);
+        // Out from under the roof, standing works again.
+        body.position = Vec3::new(3.0, 0.0, 0.0);
+        let e = step(&mut body, &MoveInput::default(), &world, &[], &p, DT);
+        assert!(!e.stand_blocked);
+        assert_eq!(body.stance, Stance::Standing);
+    }
+
+    #[test]
+    fn resolve_stance_cases() {
+        let world = tunnel_world();
+        let p = MoveParams::default();
+        assert_eq!(
+            resolve_stance(&world, &p, Vec3::ZERO, Stance::Standing, true),
+            (Stance::Crouching, false)
+        );
+        assert_eq!(
+            resolve_stance(
+                &world,
+                &p,
+                Vec3::new(5.0, 0.0, 0.0),
+                Stance::Standing,
+                false
+            ),
+            (Stance::Standing, false)
+        );
+        assert_eq!(
+            resolve_stance(&world, &p, Vec3::ZERO, Stance::Crouching, false),
+            (Stance::Crouching, true)
+        );
+    }
+
+    #[test]
+    fn a_standing_body_cannot_walk_into_the_tunnel_but_a_crouched_one_can() {
+        let world = tunnel_world();
+        let p = MoveParams::default();
+        let start = Vec3::new(2.0, 0.0, 0.0);
+        let walk_west = MoveInput {
+            axis: Vec2::Y,
+            yaw: std::f32::consts::FRAC_PI_2,
+            ..MoveInput::default()
+        };
+        let mut standing = Body::at(start);
+        for _ in 0..120 {
+            step(&mut standing, &walk_west, &world, &[], &p, DT);
+        }
+        assert!(standing.position.x > 1.0 + 0.29, "{}", standing.position.x);
+        let crouched = MoveInput {
+            crouch: true,
+            ..walk_west
+        };
+        let mut sneaking = Body::at(start);
+        for _ in 0..120 {
+            step(&mut sneaking, &crouched, &world, &[], &p, DT);
+        }
+        assert!(sneaking.position.x < 0.0, "{}", sneaking.position.x);
+        assert!(near(sneaking.position.y, 0.0, 0.01));
+    }
+
+    #[test]
+    fn walks_up_a_small_step() {
+        let step_box = Aabb::from_center(Vec3::new(0.0, 0.15, -2.0), Vec3::new(2.0, 0.15, 1.0));
+        let world = CollisionWorld::new(vec![floor(), step_box]);
+        let mut body = Body::at(Vec3::ZERO);
+        settle(&mut body, &world, &forward_input(), 60);
+        assert!(body.position.z < -1.2, "{}", body.position.z);
+        assert!(near(body.position.y, 0.3, 0.01), "{}", body.position.y);
+        assert!(body.grounded);
+    }
+
+    #[test]
+    fn a_wall_too_tall_to_step_blocks_walking() {
+        let wall = Aabb::from_center(Vec3::new(0.0, 1.0, -2.0), Vec3::new(2.0, 1.0, 0.5));
+        let world = CollisionWorld::new(vec![floor(), wall]);
+        let mut body = Body::at(Vec3::ZERO);
+        settle(&mut body, &world, &forward_input(), 90);
+        assert!(
+            near(body.position.z, -1.5 + 0.3, 0.01),
+            "{}",
+            body.position.z
+        );
+        assert!(near(body.position.y, 0.0, 0.01));
+    }
+
+    #[test]
+    fn walking_down_a_small_step_stays_grounded() {
+        let high = Aabb::from_center(Vec3::new(0.0, -0.1, 0.0), Vec3::new(1.0, 0.1, 1.0));
+        let low = Aabb::from_center(Vec3::new(0.0, -0.6, 0.0), Vec3::new(30.0, 0.4, 30.0));
+        let world = CollisionWorld::new(vec![high, low]);
+        let p = MoveParams::default();
+        let mut body = Body::at(Vec3::ZERO);
+        settle(&mut body, &world, &MoveInput::default(), 2);
+        assert!(body.grounded);
+        let mut always_grounded = true;
+        for _ in 0..60 {
+            let e = step(&mut body, &forward_input(), &world, &[], &p, DT);
+            always_grounded &= body.grounded;
+            assert_eq!(e.landed, None);
+        }
+        assert!(always_grounded);
+        assert!(near(body.position.y, -0.2, 0.01), "{}", body.position.y);
+    }
+
+    fn crate_world(top: f32) -> CollisionWorld {
+        let crate_box = Aabb::from_center(
+            Vec3::new(0.0, top * 0.5, -1.0),
+            Vec3::new(1.0, top * 0.5, 0.5),
+        );
+        CollisionWorld::new(vec![floor(), crate_box])
+    }
+
+    #[test]
+    fn jump_against_a_ledge_mantles_onto_it() {
+        let world = crate_world(1.5);
+        let p = MoveParams::default();
+        let mut body = Body::at(Vec3::new(0.0, 0.0, -0.15));
+        settle(&mut body, &world, &MoveInput::default(), 2);
+        let jump = MoveInput {
+            jump: true,
+            ..forward_input()
+        };
+        let e = step(&mut body, &jump, &world, &[], &p, DT);
+        assert!(e.mantled);
+        assert!(!e.jumped);
+        assert_eq!(body.motion, Motion::Mantling);
+        let mut mid_seen = false;
+        for _ in 0..60 {
+            step(&mut body, &MoveInput::default(), &world, &[], &p, DT);
+            if body.mantle.is_some() {
+                mid_seen = true;
+                assert_eq!(body.motion, Motion::Mantling);
+            }
+        }
+        assert!(mid_seen);
+        assert!(body.mantle.is_none());
+        assert!(near(body.position.y, 1.5, 0.02), "{}", body.position.y);
+        assert!(body.position.z < -0.6);
+        assert!(body.grounded);
+    }
+
+    #[test]
+    fn jump_without_a_ledge_is_a_plain_jump() {
+        let world = crate_world(2.5);
+        let p = MoveParams::default();
+        let mut body = Body::at(Vec3::new(0.0, 0.0, -0.15));
+        settle(&mut body, &world, &MoveInput::default(), 2);
+        let jump = MoveInput {
+            jump: true,
+            ..forward_input()
+        };
+        let e = step(&mut body, &jump, &world, &[], &p, DT);
+        assert!(e.jumped);
+        assert!(!e.mantled);
+    }
+
+    fn ladder_world() -> (CollisionWorld, Vec<LadderVolume>) {
+        // Platform 4 m high to the north, ladder volume in front of it.
+        let platform = Aabb::from_center(Vec3::new(0.0, 2.0, -2.0), Vec3::new(2.0, 2.0, 1.0));
+        let ladder = LadderVolume {
+            bounds: Aabb::from_center(Vec3::new(0.0, 2.5, -0.7), Vec3::new(0.5, 2.5, 0.35)),
+        };
+        (CollisionWorld::new(vec![floor(), platform]), vec![ladder])
+    }
+
+    #[test]
+    fn ladder_lookup() {
+        let (_, ladders) = ladder_world();
+        assert!(ladder_at(&ladders, Vec3::new(0.0, 1.0, -0.7)).is_some());
+        assert!(ladder_at(&ladders, Vec3::new(3.0, 1.0, -0.7)).is_none());
+    }
+
+    #[test]
+    fn climbs_a_ladder_and_steps_off_on_top() {
+        let (world, ladders) = ladder_world();
+        let p = MoveParams::default();
+        let mut body = Body::at(Vec3::new(0.0, 0.0, -0.69));
+        let mut climbed = false;
+        for _ in 0..240 {
+            step(&mut body, &forward_input(), &world, &ladders, &p, DT);
+            climbed |= body.motion == Motion::Climbing;
+            if body.grounded && body.position.y > 3.9 && body.position.z < -1.2 {
+                break;
+            }
+        }
+        assert!(climbed);
+        assert!(near(body.position.y, 4.0, 0.02), "{}", body.position);
+        assert!(body.position.z < -1.2, "{}", body.position);
+        assert!(body.grounded);
+    }
+
+    #[test]
+    fn climbing_down_reaches_the_ground_and_stops_climbing() {
+        let (world, ladders) = ladder_world();
+        let p = MoveParams::default();
+        let mut body = Body::at(Vec3::new(0.0, 2.0, -0.69));
+        let back = MoveInput {
+            axis: Vec2::NEG_Y,
+            ..MoveInput::default()
+        };
+        step(&mut body, &back, &world, &ladders, &p, DT);
+        assert_eq!(body.motion, Motion::Climbing);
+        assert!(body.velocity.y < 0.0);
+        // Descending does not drift backwards off the ladder.
+        assert!(near(body.velocity.z, 0.0, 1e-6));
+        for _ in 0..200 {
+            step(&mut body, &back, &world, &ladders, &p, DT);
+        }
+        assert!(near(body.position.y, 0.0, 0.02));
+        assert!(!body.climbing);
+    }
+
+    #[test]
+    fn idle_on_a_ladder_holds_position() {
+        let (world, ladders) = ladder_world();
+        let p = MoveParams::default();
+        let mut body = Body::at(Vec3::new(0.0, 2.0, -0.69));
+        for _ in 0..30 {
+            step(&mut body, &MoveInput::default(), &world, &ladders, &p, DT);
+        }
+        assert!(near(body.position.y, 2.0, 1e-3));
+        assert!(body.climbing);
+    }
+
+    #[test]
+    fn jumping_off_a_ladder_kicks_away() {
+        let (world, ladders) = ladder_world();
+        let p = MoveParams::default();
+        let mut body = Body::at(Vec3::new(0.0, 2.0, -0.69));
+        step(&mut body, &MoveInput::default(), &world, &ladders, &p, DT);
+        let jump = MoveInput {
+            jump: true,
+            ..MoveInput::default()
+        };
+        let e = step(&mut body, &jump, &world, &ladders, &p, DT);
+        assert!(!e.mantled);
+        assert!(!body.climbing);
+        assert!(body.velocity.z > 0.0);
+        assert!(body.velocity.y > 0.0);
+    }
+
+    #[test]
+    fn jump_from_ladder_top_mantles_onto_the_platform() {
+        let (world, ladders) = ladder_world();
+        let p = MoveParams::default();
+        // Feet 3 m up: the 4 m platform edge is within mantle reach.
+        let mut body = Body::at(Vec3::new(0.0, 3.0, -0.69));
+        let jump = MoveInput {
+            jump: true,
+            ..forward_input()
+        };
+        let e = step(&mut body, &jump, &world, &ladders, &p, DT);
+        assert!(e.mantled);
+    }
+
+    #[test]
+    fn footstep_intervals_and_timer() {
+        assert_eq!(footstep_interval(Motion::Idle), None);
+        assert_eq!(footstep_interval(Motion::Airborne), None);
+        assert_eq!(footstep_interval(Motion::Mantling), None);
+        assert_eq!(footstep_interval(Motion::Sneaking), Some(0.75));
+        assert_eq!(footstep_interval(Motion::Walking), Some(0.55));
+        assert_eq!(footstep_interval(Motion::Running), Some(0.34));
+        assert_eq!(footstep_interval(Motion::Climbing), Some(0.6));
+        assert_eq!(advance_footsteps(0.3, Motion::Idle, 0.1), (0.0, false));
+        let (t, fired) = advance_footsteps(0.5, Motion::Walking, 0.1);
+        assert!(fired);
+        assert!(near(t, 0.05, 1e-6));
+        let (t, fired) = advance_footsteps(0.1, Motion::Walking, 0.1);
+        assert!(!fired);
+        assert!(near(t, 0.2, 1e-6));
+    }
+}

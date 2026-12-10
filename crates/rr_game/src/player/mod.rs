@@ -1,0 +1,960 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! First-person player: movement rules and their engine systems.
+//!
+//! Input is read every frame into a [`MoveIntent`]. The body is simulated in
+//! `FixedUpdate` with [`motor::step`], so movement does not depend on the
+//! frame rate. The camera is placed every frame between the previous and the
+//! current fixed position (interpolation), plus eye height, lean and look.
+//! [`PlayerState`] is the public view for other systems; footsteps and
+//! landings are sent as messages so later code can turn them into noise.
+
+pub mod motor;
+
+use crate::collision::{Aabb, CollisionWorld};
+use crate::input::{Action, ActionState, InputBindings, ReadInput};
+use crate::level::StaticWorld;
+use crate::level::blueprint::{LevelLayout, SurfaceKind, surface_at};
+use bevy::input::mouse::AccumulatedMouseMotion;
+use bevy::prelude::*;
+use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
+use motor::{Body, Motion, MoveInput, MoveParams, Stance};
+
+/// Marks the camera that follows the player's eyes.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct PlayerCamera;
+
+/// Movement tuning in use.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq)]
+pub struct MoveTuning(pub MoveParams);
+
+/// Overrides the level's spawn point (feet position, yaw in radians).
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct SpawnOverride(pub Vec3, pub f32);
+
+/// Player intent gathered from input, consumed by the fixed step.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq)]
+pub struct MoveIntent {
+    /// Local move axis: x right, y forward.
+    pub axis: Vec2,
+    /// Jump pressed and not yet consumed by a fixed step.
+    pub jump: bool,
+    /// Wants to crouch (after applying hold or toggle mode).
+    pub crouch: bool,
+    /// Sprint held.
+    pub sprint: bool,
+    /// Lean wanted: -1 left, +1 right.
+    pub lean: f32,
+}
+
+/// Whether the game is paused (cursor released).
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Paused(pub bool);
+
+/// Whether the game may capture the mouse; off for automated runs.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CursorPolicy {
+    /// Grab and hide the cursor while playing.
+    pub grab: bool,
+}
+
+impl Default for CursorPolicy {
+    fn default() -> Self {
+        Self { grab: true }
+    }
+}
+
+/// Public view of the player for HUD, noise and AI code.
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct PlayerState {
+    /// Simulated body (position is the point under the feet).
+    pub body: Body,
+    /// Feet position before the last fixed step, for interpolation.
+    pub previous: Vec3,
+    /// View yaw in radians (0 looks north, -Z).
+    pub yaw: f32,
+    /// View pitch in radians (positive looks up).
+    pub pitch: f32,
+    /// Current smoothed lean in `-1..=1`.
+    pub lean: f32,
+    /// Current smoothed eye height above the feet.
+    pub eye_height: f32,
+    /// Seconds accumulated towards the next footstep.
+    pub footstep_timer: f32,
+    /// Floor material under the feet.
+    pub surface: SurfaceKind,
+    /// The last stand-up attempt was blocked by something overhead.
+    pub stand_blocked: bool,
+}
+
+impl Default for PlayerState {
+    fn default() -> Self {
+        Self {
+            body: Body::at(Vec3::ZERO),
+            previous: Vec3::ZERO,
+            yaw: 0.0,
+            pitch: 0.0,
+            lean: 0.0,
+            eye_height: MoveParams::default().stand_eye,
+            footstep_timer: 0.0,
+            surface: SurfaceKind::Earth,
+            stand_blocked: false,
+        }
+    }
+}
+
+impl PlayerState {
+    /// Current stance.
+    pub fn stance(&self) -> Stance {
+        self.body.stance
+    }
+
+    /// Current motion.
+    pub fn motion(&self) -> Motion {
+        self.body.motion
+    }
+
+    /// Feet position.
+    pub fn position(&self) -> Vec3 {
+        self.body.position
+    }
+
+    /// Standing on the ground.
+    pub fn grounded(&self) -> bool {
+        self.body.grounded
+    }
+}
+
+/// A footstep sounded.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct FootstepMessage {
+    /// Feet position.
+    pub position: Vec3,
+    /// Floor material.
+    pub surface: SurfaceKind,
+    /// How the player was moving.
+    pub motion: Motion,
+}
+
+/// The player touched down after a fall or jump.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct LandedMessage {
+    /// Feet position.
+    pub position: Vec3,
+    /// Downward speed at impact in m/s.
+    pub impact_speed: f32,
+    /// Floor material.
+    pub surface: SurfaceKind,
+}
+
+/// One-shot requests that later phases act on.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameCommand {
+    /// Interact with what is in front.
+    Interact,
+    /// Primary weapon action.
+    Primary,
+    /// Secondary action.
+    Secondary,
+    /// Cancel a drawn bow.
+    Cancel,
+    /// Select equipment slot 1, 2 or 3.
+    SelectSlot(u8),
+    /// Open or close the map.
+    ToggleMap,
+    /// Open or close the inventory.
+    ToggleInventory,
+    /// Quicksave.
+    QuickSave,
+    /// Quickload.
+    QuickLoad,
+}
+
+/// Commands triggered by actions pressed this frame, in a stable order.
+pub fn commands_from(actions: &ActionState) -> Vec<GameCommand> {
+    [
+        (Action::Interact, GameCommand::Interact),
+        (Action::Primary, GameCommand::Primary),
+        (Action::Secondary, GameCommand::Secondary),
+        (Action::Cancel, GameCommand::Cancel),
+        (Action::Slot1, GameCommand::SelectSlot(1)),
+        (Action::Slot2, GameCommand::SelectSlot(2)),
+        (Action::Slot3, GameCommand::SelectSlot(3)),
+        (Action::Map, GameCommand::ToggleMap),
+        (Action::Inventory, GameCommand::ToggleInventory),
+        (Action::QuickSave, GameCommand::QuickSave),
+        (Action::QuickLoad, GameCommand::QuickLoad),
+    ]
+    .into_iter()
+    .filter(|(a, _)| actions.just_pressed(*a))
+    .map(|(_, c)| c)
+    .collect()
+}
+
+/// Updates the intent from this frame's actions. A jump press stays latched
+/// until a fixed step consumes it; crouch honours the toggle option.
+pub fn next_intent(
+    previous: MoveIntent,
+    actions: &ActionState,
+    bindings: &InputBindings,
+) -> MoveIntent {
+    let axis_of = |neg: Action, pos: Action| {
+        f32::from(u8::from(actions.held(pos))) - f32::from(u8::from(actions.held(neg)))
+    };
+    let crouch = if bindings.crouch_toggle {
+        previous.crouch ^ actions.just_pressed(Action::Crouch)
+    } else {
+        actions.held(Action::Crouch)
+    };
+    MoveIntent {
+        axis: Vec2::new(
+            axis_of(Action::Left, Action::Right),
+            axis_of(Action::Back, Action::Forward),
+        ),
+        jump: previous.jump || actions.just_pressed(Action::Jump),
+        crouch,
+        sprint: actions.held(Action::Sprint),
+        lean: axis_of(Action::LeanLeft, Action::LeanRight),
+    }
+}
+
+/// Applies mouse motion to yaw and pitch; pitch stays short of vertical.
+pub fn apply_look(yaw: f32, pitch: f32, delta: Vec2, bindings: &InputBindings) -> (f32, f32) {
+    let s = bindings.mouse_sensitivity;
+    let dy = if bindings.invert_y { delta.y } else { -delta.y };
+    let limit = 1.5;
+    let yaw = (yaw - delta.x * s).rem_euclid(std::f32::consts::TAU);
+    (yaw, (pitch + dy * s).clamp(-limit, limit))
+}
+
+/// Largest lean offset (signed, metres) towards `desired` that keeps the eye
+/// at least `margin` away from every box.
+pub fn lean_room(world: &CollisionWorld, eye: Vec3, right: Vec3, desired: f32, margin: f32) -> f32 {
+    let blocked = |p: Vec3| {
+        world.boxes.iter().any(|b| {
+            Aabb {
+                min: b.min - Vec3::splat(margin),
+                max: b.max + Vec3::splat(margin),
+            }
+            .contains(p)
+        })
+    };
+    let mut allowed = 0.0;
+    for i in 1..=8 {
+        let offset = desired * i as f32 / 8.0;
+        if blocked(eye + right * offset) {
+            break;
+        }
+        allowed = offset;
+    }
+    allowed
+}
+
+/// Maximum sideways lean of the eye in metres.
+pub const LEAN_DISTANCE: f32 = 0.35;
+
+/// Maximum camera roll while leaning, in radians.
+pub const LEAN_ROLL: f32 = 0.1;
+
+/// Places the player at the spawn point once the level exists.
+pub fn place_player(
+    layout: Option<Res<LevelLayout>>,
+    spawn: Option<Res<SpawnOverride>>,
+    mut state: ResMut<PlayerState>,
+) {
+    let (position, yaw) = match (spawn, layout) {
+        (Some(s), _) => (s.0, s.1),
+        (None, Some(l)) => (l.spawn, l.spawn_yaw),
+        (None, None) => (Vec3::ZERO, 0.0),
+    };
+    state.body = Body::at(position);
+    state.previous = position;
+    state.yaw = yaw;
+}
+
+/// Reads actions into the movement intent.
+pub fn gather_intent(
+    actions: Res<ActionState>,
+    bindings: Res<InputBindings>,
+    paused: Res<Paused>,
+    mut intent: ResMut<MoveIntent>,
+) {
+    *intent = if paused.0 {
+        MoveIntent {
+            crouch: intent.crouch,
+            ..MoveIntent::default()
+        }
+    } else {
+        next_intent(*intent, &actions, &bindings)
+    };
+}
+
+/// Turns the view with the mouse.
+pub fn mouse_look(
+    motion: Option<Res<AccumulatedMouseMotion>>,
+    bindings: Res<InputBindings>,
+    paused: Res<Paused>,
+    policy: Res<CursorPolicy>,
+    mut state: ResMut<PlayerState>,
+) {
+    let Some(motion) = motion else { return };
+    // Without a captured cursor (paused, or an automated run) a mouse that
+    // merely passes over the window must not turn the view.
+    if paused.0 || !policy.grab {
+        return;
+    }
+    let (yaw, pitch) = apply_look(state.yaw, state.pitch, motion.delta, &bindings);
+    state.yaw = yaw;
+    state.pitch = pitch;
+}
+
+/// Sends one-shot commands for pressed actions. Nothing is sent while
+/// paused, nor on the frame the pause state changed, so the click that
+/// resumes the game does not also swing a weapon.
+pub fn send_commands(
+    actions: Res<ActionState>,
+    paused: Res<Paused>,
+    mut out: MessageWriter<GameCommand>,
+) {
+    if paused.0 || paused.is_changed() {
+        return;
+    }
+    out.write_batch(commands_from(&actions));
+}
+
+/// One fixed movement step.
+pub fn simulate_player(
+    time: Res<Time>,
+    world: Res<StaticWorld>,
+    tuning: Res<MoveTuning>,
+    paused: Res<Paused>,
+    mut intent: ResMut<MoveIntent>,
+    mut state: ResMut<PlayerState>,
+    mut footsteps: MessageWriter<FootstepMessage>,
+    mut landings: MessageWriter<LandedMessage>,
+) {
+    let dt = time.delta_secs();
+    state.previous = state.body.position;
+    if paused.0 || dt <= 0.0 {
+        return;
+    }
+    let input = MoveInput {
+        axis: intent.axis,
+        yaw: state.yaw,
+        jump: intent.jump,
+        crouch: intent.crouch,
+        sprint: intent.sprint,
+    };
+    intent.jump = false;
+    let mut body = state.body;
+    let events = motor::step(
+        &mut body,
+        &input,
+        &world.collision,
+        &world.ladders,
+        &tuning.0,
+        dt,
+    );
+    let surface = surface_at(&world.zones, body.position);
+    let (timer, stepped) = motor::advance_footsteps(state.footstep_timer, body.motion, dt);
+    if stepped {
+        footsteps.write(FootstepMessage {
+            position: body.position,
+            surface,
+            motion: body.motion,
+        });
+    }
+    if let Some(impact_speed) = events.landed {
+        landings.write(LandedMessage {
+            position: body.position,
+            impact_speed,
+            surface,
+        });
+    }
+    state.body = body;
+    state.footstep_timer = timer;
+    state.surface = surface;
+    state.stand_blocked = events.stand_blocked;
+}
+
+/// Smooths eye height and lean towards their targets.
+pub fn update_posture(
+    time: Res<Time>,
+    intent: Res<MoveIntent>,
+    tuning: Res<MoveTuning>,
+    mut state: ResMut<PlayerState>,
+) {
+    let dt = time.delta_secs();
+    let target_eye = tuning.0.eye_height(state.body.stance);
+    let eye_step = 3.0 * dt;
+    state.eye_height += (target_eye - state.eye_height).clamp(-eye_step, eye_step);
+    let lean_step = 5.0 * dt;
+    let lean_target = if state.body.grounded {
+        intent.lean
+    } else {
+        0.0
+    };
+    state.lean += (lean_target - state.lean).clamp(-lean_step, lean_step);
+}
+
+/// Camera transform for the player: interpolated feet + eye + lean + look.
+pub fn camera_transform(state: &PlayerState, world: &CollisionWorld, alpha: f32) -> Transform {
+    let feet = state
+        .previous
+        .lerp(state.body.position, alpha.clamp(0.0, 1.0));
+    let eye = feet + Vec3::Y * state.eye_height;
+    let right = motor::right_from_yaw(state.yaw);
+    let offset = lean_room(world, eye, right, state.lean * LEAN_DISTANCE, 0.12);
+    let rotation = Quat::from_euler(
+        EulerRot::YXZ,
+        state.yaw,
+        state.pitch,
+        -state.lean * LEAN_ROLL,
+    );
+    Transform::from_translation(eye + right * offset).with_rotation(rotation)
+}
+
+/// Moves the player camera.
+pub fn follow_camera(
+    fixed: Res<Time<Fixed>>,
+    world: Res<StaticWorld>,
+    state: Res<PlayerState>,
+    mut cameras: Query<&mut Transform, With<PlayerCamera>>,
+) {
+    let t = camera_transform(&state, &world.collision, fixed.overstep_fraction());
+    for mut transform in &mut cameras {
+        *transform = t;
+    }
+}
+
+/// Pause state after this frame's input: Esc toggles, a click resumes.
+pub fn next_paused(paused: bool, actions: &ActionState) -> bool {
+    if actions.just_pressed(Action::Pause) {
+        !paused
+    } else if paused && actions.just_pressed(Action::Primary) {
+        false
+    } else {
+        paused
+    }
+}
+
+/// Handles pause and cursor capture.
+pub fn pause_and_cursor(
+    actions: Res<ActionState>,
+    policy: Res<CursorPolicy>,
+    mut paused: ResMut<Paused>,
+    mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>,
+) {
+    let now = next_paused(paused.0, &actions);
+    if now != paused.0 {
+        paused.0 = now;
+    }
+    let grab = policy.grab && !paused.0;
+    for mut options in &mut cursor {
+        let mode = if grab {
+            CursorGrabMode::Locked
+        } else {
+            CursorGrabMode::None
+        };
+        if options.grab_mode != mode || options.visible == grab {
+            options.grab_mode = mode;
+            options.visible = !grab;
+        }
+    }
+}
+
+/// Runs the player controller.
+#[derive(Debug, Default)]
+pub struct PlayerPlugin;
+
+impl Plugin for PlayerPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<MoveTuning>()
+            .init_resource::<MoveIntent>()
+            .init_resource::<PlayerState>()
+            .init_resource::<Paused>()
+            .init_resource::<CursorPolicy>()
+            .insert_resource(Time::<Fixed>::from_hz(60.0))
+            .add_message::<FootstepMessage>()
+            .add_message::<LandedMessage>()
+            .add_message::<GameCommand>()
+            .add_systems(Startup, place_player.after(crate::level::SpawnLevel))
+            .add_systems(
+                PreUpdate,
+                (pause_and_cursor, gather_intent, mouse_look, send_commands)
+                    .chain()
+                    .after(ReadInput),
+            )
+            .add_systems(FixedUpdate, simulate_player)
+            .add_systems(Update, update_posture)
+            .add_systems(
+                PostUpdate,
+                follow_camera.before(TransformSystems::Propagate),
+            );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::InputActionsPlugin;
+    use crate::level::LevelPlugin;
+    use crate::textures::{TexturePlugin, TextureSettings};
+    use bevy::input::ButtonInput;
+    use bevy::input::keyboard::KeyCode;
+    use bevy::input::mouse::MouseButton;
+    use bevy::time::TimeUpdateStrategy;
+    use std::time::Duration;
+
+    fn near(a: f32, b: f32, tol: f32) -> bool {
+        (a - b).abs() < tol
+    }
+
+    #[test]
+    fn intent_axes_and_modes() {
+        let b = InputBindings::default();
+        let mut a = ActionState::default();
+        a.press(Action::Forward);
+        a.press(Action::Left);
+        a.press(Action::Sprint);
+        a.press(Action::LeanRight);
+        let i = next_intent(MoveIntent::default(), &a, &b);
+        assert_eq!(i.axis, Vec2::new(-1.0, 1.0));
+        assert!(i.sprint);
+        assert!(!i.crouch);
+        assert!((i.lean - 1.0).abs() < f32::EPSILON);
+        let mut opposite = ActionState::default();
+        opposite.press(Action::Back);
+        opposite.press(Action::Right);
+        opposite.press(Action::LeanLeft);
+        let i = next_intent(MoveIntent::default(), &opposite, &b);
+        assert_eq!(i.axis, Vec2::new(1.0, -1.0));
+        assert!((i.lean + 1.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn jump_latches_until_consumed() {
+        let b = InputBindings::default();
+        let mut a = ActionState::default();
+        a.press(Action::Jump);
+        let i = next_intent(MoveIntent::default(), &a, &b);
+        assert!(i.jump);
+        a.settle();
+        // Still latched on the next frame if no fixed step ran.
+        let i = next_intent(i, &a, &b);
+        assert!(i.jump);
+        let consumed = MoveIntent { jump: false, ..i };
+        assert!(!next_intent(consumed, &a, &b).jump);
+    }
+
+    #[test]
+    fn crouch_hold_and_toggle() {
+        let mut b = InputBindings::default();
+        let mut a = ActionState::default();
+        a.press(Action::Crouch);
+        assert!(next_intent(MoveIntent::default(), &a, &b).crouch);
+        b.crouch_toggle = true;
+        let on = next_intent(MoveIntent::default(), &a, &b);
+        assert!(on.crouch);
+        a.settle();
+        let still = next_intent(on, &a, &b);
+        assert!(still.crouch);
+        a.press(Action::Crouch);
+        assert!(!next_intent(still, &a, &b).crouch);
+    }
+
+    #[test]
+    fn look_wraps_yaw_clamps_pitch_and_inverts() {
+        let mut b = InputBindings {
+            mouse_sensitivity: 0.01,
+            ..InputBindings::default()
+        };
+        let (yaw, pitch) = apply_look(0.0, 0.0, Vec2::new(10.0, 10.0), &b);
+        assert!(near(yaw, std::f32::consts::TAU - 0.1, 1e-5));
+        assert!(near(pitch, -0.1, 1e-6));
+        let (_, up) = apply_look(0.0, 0.0, Vec2::new(0.0, -1000.0), &b);
+        assert!(near(up, 1.5, 1e-6));
+        b.invert_y = true;
+        let (_, inv) = apply_look(0.0, 0.0, Vec2::new(0.0, 10.0), &b);
+        assert!(near(inv, 0.1, 1e-6));
+    }
+
+    #[test]
+    fn commands_follow_pressed_actions() {
+        let mut a = ActionState::default();
+        assert_eq!(commands_from(&a), Vec::<GameCommand>::new());
+        for act in [
+            Action::Interact,
+            Action::Primary,
+            Action::Secondary,
+            Action::Cancel,
+            Action::Slot1,
+            Action::Slot2,
+            Action::Slot3,
+            Action::Map,
+            Action::Inventory,
+            Action::QuickSave,
+            Action::QuickLoad,
+        ] {
+            a.press(act);
+        }
+        assert_eq!(
+            commands_from(&a),
+            vec![
+                GameCommand::Interact,
+                GameCommand::Primary,
+                GameCommand::Secondary,
+                GameCommand::Cancel,
+                GameCommand::SelectSlot(1),
+                GameCommand::SelectSlot(2),
+                GameCommand::SelectSlot(3),
+                GameCommand::ToggleMap,
+                GameCommand::ToggleInventory,
+                GameCommand::QuickSave,
+                GameCommand::QuickLoad,
+            ]
+        );
+    }
+
+    #[test]
+    fn lean_room_stops_at_walls() {
+        let wall = Aabb::from_center(Vec3::new(1.0, 1.5, 0.0), Vec3::new(0.5, 1.5, 2.0));
+        let world = CollisionWorld::new(vec![wall]);
+        let eye = Vec3::new(0.0, 1.6, 0.0);
+        // Free to the left, blocked 0.38 m to the right (wall at 0.5 - margin 0.12).
+        assert!(near(
+            lean_room(&world, eye, Vec3::X, -0.35, 0.12),
+            -0.35,
+            1e-6
+        ));
+        let right = lean_room(&world, eye, Vec3::X, 0.35, 0.12);
+        assert!((0.3..=0.38).contains(&right), "{right}");
+        let pressed = lean_room(&world, Vec3::new(0.45, 1.6, 0.0), Vec3::X, 0.35, 0.12);
+        assert!(near(pressed, 0.0, 1e-6));
+    }
+
+    #[test]
+    fn pause_transitions() {
+        let mut esc = ActionState::default();
+        esc.press(Action::Pause);
+        assert!(next_paused(false, &esc));
+        assert!(!next_paused(true, &esc));
+        let mut click = ActionState::default();
+        click.press(Action::Primary);
+        assert!(!next_paused(true, &click));
+        assert!(!next_paused(false, &click));
+        assert!(next_paused(true, &ActionState::default()));
+    }
+
+    #[test]
+    fn camera_interpolates_and_applies_eye_and_lean() {
+        let mut s = PlayerState {
+            previous: Vec3::ZERO,
+            eye_height: 1.6,
+            ..PlayerState::default()
+        };
+        s.body.position = Vec3::new(1.0, 0.0, 0.0);
+        let world = CollisionWorld::default();
+        let t = camera_transform(&s, &world, 0.25);
+        assert!(t.translation.abs_diff_eq(Vec3::new(0.25, 1.6, 0.0), 1e-6));
+        let t = camera_transform(&s, &world, 7.0);
+        assert!(t.translation.abs_diff_eq(Vec3::new(1.0, 1.6, 0.0), 1e-6));
+        s.lean = 1.0;
+        let t = camera_transform(&s, &world, 1.0);
+        assert!(
+            t.translation
+                .abs_diff_eq(Vec3::new(1.0 + LEAN_DISTANCE, 1.6, 0.0), 1e-6)
+        );
+        let (_, _, roll) = t.rotation.to_euler(EulerRot::YXZ);
+        assert!(near(roll, -LEAN_ROLL, 1e-5));
+    }
+
+    #[test]
+    fn state_accessors() {
+        let mut s = PlayerState::default();
+        s.body.grounded = true;
+        s.body.position = Vec3::ONE;
+        s.body.stance = Stance::Crouching;
+        s.body.motion = Motion::Sneaking;
+        assert!(s.grounded());
+        assert_eq!(s.position(), Vec3::ONE);
+        assert_eq!(s.stance(), Stance::Crouching);
+        assert_eq!(s.motion(), Motion::Sneaking);
+        assert!(CursorPolicy::default().grab);
+    }
+
+    #[derive(Resource, Default)]
+    struct Heard(Vec<SurfaceKind>);
+
+    #[derive(Resource, Default)]
+    struct Landings(usize);
+
+    #[derive(Resource, Default)]
+    struct Got(Vec<GameCommand>);
+
+    /// Headless game with the level, input and player plugins.
+    fn game(frame: Duration) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .insert_resource(TextureSettings { max_size: 8 })
+            .insert_resource(TimeUpdateStrategy::ManualDuration(frame))
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_plugins((InputActionsPlugin, TexturePlugin, LevelPlugin, PlayerPlugin));
+        app.world_mut().spawn((PlayerCamera, Transform::default()));
+        app
+    }
+
+    fn press(app: &mut App, key: KeyCode) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+    }
+
+    fn release_all(app: &mut App) {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release_all();
+        keys.clear();
+    }
+
+    fn run(app: &mut App, frames: usize) {
+        for _ in 0..frames {
+            app.update();
+            // Without the input plugin nothing clears "just pressed".
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .clear();
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .clear();
+        }
+    }
+
+    #[test]
+    fn spawns_at_the_level_start_and_walks_out_of_the_hideout() {
+        let mut app = game(Duration::from_millis(16));
+        run(&mut app, 3);
+        let layout = app.world().resource::<LevelLayout>().clone();
+        let start = app.world().resource::<PlayerState>().position();
+        assert!(start.distance(layout.spawn) < 0.05, "{start}");
+        assert!(near(
+            app.world().resource::<PlayerState>().yaw,
+            layout.spawn_yaw,
+            1e-6
+        ));
+        press(&mut app, KeyCode::KeyW);
+        run(&mut app, 240);
+        let s = *app.world().resource::<PlayerState>();
+        assert!(s.position().z > -8.0, "{}", s.position());
+        assert_eq!(s.motion(), Motion::Walking);
+        assert!(s.grounded());
+        let cam = app
+            .world_mut()
+            .query_filtered::<&Transform, With<PlayerCamera>>()
+            .single(app.world())
+            .unwrap();
+        assert!(near(cam.translation.y, s.position().y + s.eye_height, 0.05));
+    }
+
+    #[test]
+    fn footsteps_report_the_surface() {
+        let mut app = game(Duration::from_millis(16));
+        app.insert_resource(SpawnOverride(Vec3::new(0.0, 0.0, 12.0), 0.0));
+        app.init_resource::<Heard>();
+        app.add_systems(
+            Update,
+            |mut r: MessageReader<FootstepMessage>, mut h: ResMut<Heard>| {
+                h.0.extend(r.read().map(|m| m.surface));
+            },
+        );
+        run(&mut app, 3);
+        press(&mut app, KeyCode::KeyW);
+        run(&mut app, 120);
+        let heard = &app.world().resource::<Heard>().0;
+        assert!(heard.len() >= 2, "{heard:?}");
+        assert_eq!(heard[0], SurfaceKind::Cobble);
+    }
+
+    #[test]
+    fn a_jump_press_is_not_lost_between_fixed_steps() {
+        // 5 ms frames: most frames run no fixed step at 60 Hz.
+        let mut app = game(Duration::from_millis(5));
+        app.insert_resource(SpawnOverride(Vec3::new(10.0, 0.0, 8.0), 0.0));
+        run(&mut app, 20);
+        assert!(app.world().resource::<PlayerState>().grounded());
+        press(&mut app, KeyCode::Space);
+        run(&mut app, 1);
+        release_all(&mut app);
+        run(&mut app, 12);
+        let s = *app.world().resource::<PlayerState>();
+        assert!(s.position().y > 0.1, "{}", s.position());
+    }
+
+    #[test]
+    fn a_long_frame_jumps_only_once() {
+        // 50 ms frames: three fixed steps per frame consume one press once.
+        let mut app = game(Duration::from_millis(50));
+        app.insert_resource(SpawnOverride(Vec3::new(10.0, 0.0, 8.0), 0.0));
+        app.init_resource::<Landings>();
+        app.add_systems(
+            Update,
+            |mut r: MessageReader<LandedMessage>, mut l: ResMut<Landings>| {
+                l.0 += r.read().count();
+            },
+        );
+        run(&mut app, 10);
+        app.world_mut().resource_mut::<Landings>().0 = 0;
+        press(&mut app, KeyCode::Space);
+        run(&mut app, 1);
+        // Keep holding: holding must not re-jump.
+        run(&mut app, 40);
+        assert_eq!(app.world().resource::<Landings>().0, 1);
+        assert!(!app.world().resource::<MoveIntent>().jump);
+    }
+
+    #[test]
+    fn escape_pauses_and_freezes_movement() {
+        let mut app = game(Duration::from_millis(16));
+        app.insert_resource(SpawnOverride(Vec3::new(10.0, 0.0, 8.0), 0.0));
+        run(&mut app, 3);
+        press(&mut app, KeyCode::Escape);
+        run(&mut app, 1);
+        assert!(app.world().resource::<Paused>().0);
+        release_all(&mut app);
+        press(&mut app, KeyCode::KeyW);
+        run(&mut app, 30);
+        let p = app.world().resource::<PlayerState>().position();
+        assert!(near(p.z, 8.0, 1e-3), "{p}");
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        run(&mut app, 30);
+        assert!(!app.world().resource::<Paused>().0);
+        assert!(app.world().resource::<PlayerState>().position().z < 7.5);
+    }
+
+    #[test]
+    fn cursor_is_grabbed_only_while_playing() {
+        let mut app = game(Duration::from_millis(16));
+        let window = app
+            .world_mut()
+            .spawn((PrimaryWindow, CursorOptions::default()))
+            .id();
+        run(&mut app, 2);
+        let grabbed = app.world().get::<CursorOptions>(window).unwrap().clone();
+        assert_eq!(grabbed.grab_mode, CursorGrabMode::Locked);
+        assert!(!grabbed.visible);
+        press(&mut app, KeyCode::Escape);
+        run(&mut app, 1);
+        let free = app.world().get::<CursorOptions>(window).unwrap().clone();
+        assert_eq!(free.grab_mode, CursorGrabMode::None);
+        assert!(free.visible);
+        app.insert_resource(CursorPolicy { grab: false });
+        release_all(&mut app);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        run(&mut app, 2);
+        assert!(!app.world().resource::<Paused>().0);
+        assert_eq!(
+            app.world().get::<CursorOptions>(window).unwrap().grab_mode,
+            CursorGrabMode::None
+        );
+    }
+
+    #[test]
+    fn mouse_motion_turns_the_view_unless_paused() {
+        let mut app = game(Duration::from_millis(16));
+        app.insert_resource(AccumulatedMouseMotion {
+            delta: Vec2::new(-100.0, 0.0),
+        });
+        run(&mut app, 3);
+        let yaw = app.world().resource::<PlayerState>().yaw;
+        let layout_yaw = app.world().resource::<LevelLayout>().spawn_yaw;
+        assert!(yaw > layout_yaw, "{yaw}");
+        app.insert_resource(Paused(true));
+        run(&mut app, 3);
+        assert!(near(app.world().resource::<PlayerState>().yaw, yaw, 1e-6));
+        app.insert_resource(Paused(false));
+        app.insert_resource(CursorPolicy { grab: false });
+        run(&mut app, 3);
+        assert!(near(app.world().resource::<PlayerState>().yaw, yaw, 1e-6));
+    }
+
+    #[test]
+    fn crouching_lowers_the_eyes_and_leaning_shifts_them() {
+        let mut app = game(Duration::from_millis(16));
+        app.insert_resource(SpawnOverride(Vec3::new(10.0, 0.0, 8.0), 0.0));
+        run(&mut app, 3);
+        press(&mut app, KeyCode::KeyC);
+        press(&mut app, KeyCode::KeyE);
+        run(&mut app, 60);
+        let s = *app.world().resource::<PlayerState>();
+        assert_eq!(s.stance(), Stance::Crouching);
+        assert!(near(s.eye_height, 0.88, 1e-3));
+        assert!(near(s.lean, 1.0, 1e-6));
+    }
+
+    #[test]
+    fn commands_are_sent_while_playing_only() {
+        let mut app = game(Duration::from_millis(16));
+        app.init_resource::<Got>();
+        app.add_systems(
+            Update,
+            |mut r: MessageReader<GameCommand>, mut g: ResMut<Got>| {
+                g.0.extend(r.read().copied());
+            },
+        );
+        run(&mut app, 2);
+        press(&mut app, KeyCode::F5);
+        run(&mut app, 1);
+        assert_eq!(
+            app.world().resource::<Got>().0,
+            vec![GameCommand::QuickSave]
+        );
+        app.insert_resource(Paused(true));
+        press(&mut app, KeyCode::F9);
+        run(&mut app, 1);
+        assert_eq!(
+            app.world().resource::<Got>().0,
+            vec![GameCommand::QuickSave]
+        );
+        // The click that resumes play is not also a primary action.
+        release_all(&mut app);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        run(&mut app, 1);
+        assert!(!app.world().resource::<Paused>().0);
+        assert_eq!(
+            app.world().resource::<Got>().0,
+            vec![GameCommand::QuickSave]
+        );
+        // The next click while playing is.
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
+        run(&mut app, 1);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        run(&mut app, 1);
+        assert_eq!(
+            app.world().resource::<Got>().0,
+            vec![GameCommand::QuickSave, GameCommand::Primary]
+        );
+    }
+
+    #[test]
+    fn without_a_level_the_player_starts_at_the_origin() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<PlayerState>()
+            .add_systems(Startup, place_player);
+        app.world_mut().resource_mut::<PlayerState>().body.position = Vec3::ONE;
+        app.update();
+        assert_eq!(app.world().resource::<PlayerState>().position(), Vec3::ZERO);
+    }
+}
