@@ -107,6 +107,7 @@ On a machine without a display, the E2E stage needs `xvfb-run` and a Vulkan driv
 - [Architecture (C4)](docs/architecture.md)
 - [Requirements traceability](docs/traceability.md)
 - [Decisions: project inputs](docs/decisions/0001-project-inputs.md)
+- [Plan and milestones](docs/plan.md)
 - [Decisions: owner wishes](docs/decisions/0002-owner-wishes.md)
 - [Dependencies and tools](docs/dependencies.md)
 - [Asset provenance](docs/provenance.md)
