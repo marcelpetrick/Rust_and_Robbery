@@ -382,15 +382,18 @@ pub fn build_scene(theme: Theme, layout: &Layout) -> MissionScene {
         spawn: to_vec(layout.spawn),
         spawn_yaw: layout.spawn_yaw,
         patrol: Vec::new(),
+        gate_patrol: Vec::new(),
         targets: Vec::new(),
-        loot: layout
+        dummy: Vec3::ZERO,
+        spots: layout
             .items
             .iter()
             .filter(|i| matches!(i.role, ItemRole::Loot | ItemRole::Target))
-            .map(|i| to_vec(i.pos))
+            .map(|i| (i.id.to_string(), to_vec(i.pos)))
             .collect(),
         exit: extraction,
         interior: aabb(to_vec(layout.bounds.min), to_vec(layout.bounds.max)),
+        mist: Vec::new(),
     };
     MissionScene {
         boxes: b.boxes,

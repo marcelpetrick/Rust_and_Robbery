@@ -171,7 +171,7 @@ fn both_missions_build_complete_scenes() {
             .iter()
             .filter(|i| matches!(i.role, ItemRole::Loot | ItemRole::Target))
             .count();
-        assert_eq!(s.layout.loot.len(), valued);
+        assert_eq!(s.layout.spots.len(), valued);
         assert!(s.layout.interior.contains(s.layout.spawn));
         // Colliders are never rotated and never degenerate.
         for b in s.boxes.iter().filter(|b| b.collide) {
@@ -540,7 +540,10 @@ fn odd_layouts_fall_back_gracefully() {
     assert_eq!(s.doors[0].id, "gap");
     assert!(s.doors[0].blocker.is_some());
     assert!(s.layout.patrol.is_empty());
-    assert_eq!(s.layout.loot, vec![v(-8.0, 0.8, -6.0)]);
+    assert_eq!(
+        s.layout.spots.iter().map(|(_, p)| *p).collect::<Vec<_>>(),
+        vec![v(-8.0, 0.8, -6.0)]
+    );
 }
 
 #[test]

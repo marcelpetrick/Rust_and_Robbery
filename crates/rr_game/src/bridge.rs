@@ -61,7 +61,9 @@ pub fn surface(s: SurfaceKind) -> Surface {
         SurfaceKind::Earth => Surface::Grass,
         SurfaceKind::Cobble | SurfaceKind::Stone => Surface::Stone,
         SurfaceKind::Wood => Surface::Wood,
-        SurfaceKind::Straw => Surface::Carpet,
+        SurfaceKind::Straw | SurfaceKind::Carpet => Surface::Carpet,
+        SurfaceKind::Grass => Surface::Grass,
+        SurfaceKind::Gravel => Surface::Gravel,
     }
 }
 

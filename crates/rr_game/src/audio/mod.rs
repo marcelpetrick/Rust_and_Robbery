@@ -30,8 +30,9 @@ pub const BANK_SEED: u32 = 0x5EED;
 /// Floor sound for a level surface.
 pub fn floor_of(surface: SurfaceKind) -> Floor {
     match surface {
-        SurfaceKind::Earth => Floor::Earth,
-        SurfaceKind::Cobble => Floor::Cobble,
+        SurfaceKind::Earth | SurfaceKind::Grass => Floor::Earth,
+        SurfaceKind::Cobble | SurfaceKind::Gravel => Floor::Cobble,
+        SurfaceKind::Carpet => Floor::Straw,
         SurfaceKind::Stone => Floor::Stone,
         SurfaceKind::Wood => Floor::Wood,
         SurfaceKind::Straw => Floor::Straw,

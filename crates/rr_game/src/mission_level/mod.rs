@@ -147,6 +147,7 @@ pub fn select_level(
         lights: Vec::new(),
         ladders: Vec::new(),
         zones: Vec::new(),
+        doors: Vec::new(),
         layout: scene.layout.clone(),
     };
     commands.insert_resource(MissionLevel {
@@ -270,6 +271,7 @@ pub fn spawn_mission_level(
             Transform::from_translation(l.position),
             GameLight {
                 id: l.id,
+                kind: l.kind,
                 radius: l.radius,
                 intensity: l.intensity,
                 lit: true,
