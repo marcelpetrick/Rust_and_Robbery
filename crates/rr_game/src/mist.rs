@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Low ground mist in a few places of a level.
+//!
+//! Each [`MistPatch`] of the level layout becomes one Bevy [`FogVolume`]: a
+//! box of fog that the renderer ray-marches only where the box covers the
+//! screen. A small 3D density texture from [`density_voxels`] gives every
+//! patch soft edges and a lumpy top, so the box itself never shows. The
+//! moonlight scatters in the mist; the patches drift and swell slowly and
+//! thin out with distance.
+//!
+//! [`MistPlugin`] also switches on what the fog pass needs: a
+//! [`VolumetricFog`] on the player camera and a [`VolumetricLight`] on the
+//! moonlight.
+
+use crate::level::blueprint::LevelLayout;
+use crate::player::PlayerCamera;
+use bevy::asset::RenderAssetUsages;
+use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::light::{FogVolume, VolumetricFog, VolumetricLight};
+use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+
+use crate::textures::noise::fbm;
+
+/// A patch of ground mist in level data.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MistPatch {
+    /// Ground point at the middle of the patch.
+    pub center: Vec3,
+    /// Horizontal radius in metres; the mist thins out towards it.
+    pub radius: f32,
+    /// Thickness of the mist layer in metres.
+    pub height: f32,
+    /// Fog density at the thickest point (about 0.3 thin to 0.7 thick).
+    pub density: f32,
+}
+
+/// A spawned mist patch.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct MistVolume {
+    /// The level data it was made from.
+    pub patch: MistPatch,
+    /// Per-patch variation of drift, swell and shape.
+    pub seed: u32,
+}
+
+/// The shared density texture of all patches.
+#[derive(Resource, Debug, Clone, PartialEq, Eq)]
+pub struct MistTexture(pub Handle<Image>);
+
+/// Density texture size: x, y (up) and z voxels.
+pub const VOXELS: (u32, u32, u32) = (32, 16, 32);
+/// How far the mist box reaches below the ground, so its floor is hidden.
+pub const SINK: f32 = 0.2;
+/// Largest drift of a patch from its place, in metres.
+pub const DRIFT: f32 = 0.35;
+/// Mist is at full strength up to this distance from the eye.
+pub const FADE_START: f32 = 22.0;
+/// Mist has faded out completely at this distance.
+pub const FADE_END: f32 = 48.0;
+/// Colour of the mist droplets.
+pub const MIST_COLOR: Color = Color::srgb(0.78, 0.82, 0.9);
+/// Ray-march steps per pixel; low because the patches are small.
+pub const STEPS: u32 = 24;
+
+/// Hermite smoothstep from 0 at `edge0` to 1 at `edge1`.
+pub fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Density of the mist texture at a point in the unit box (`0..1` on each
+/// axis, y up): thick in the middle and low down, zero on every side face
+/// and on the top, with lumpy noise.
+pub fn density_at(p: Vec3, seed: u32) -> f32 {
+    let dx = p.x * 2.0 - 1.0;
+    let dz = p.z * 2.0 - 1.0;
+    let r = (dx * dx + dz * dz).sqrt();
+    let across = 1.0 - smoothstep(0.35, 1.0, r);
+    let up = (1.0 - p.y).clamp(0.0, 1.0).powf(1.6);
+    let lumps = fbm(p.x * 4.0, p.z * 4.0 + p.y * 2.5, 4, 3, seed);
+    across * up * (0.35 + 0.65 * lumps)
+}
+
+/// Voxels of the density texture, x fastest, then y, then z, one byte each.
+pub fn density_voxels(size: (u32, u32, u32), seed: u32) -> Vec<u8> {
+    let (w, h, d) = size;
+    let mut data = Vec::with_capacity((w * h * d) as usize);
+    for z in 0..d {
+        for y in 0..h {
+            for x in 0..w {
+                let p = Vec3::new(
+                    x as f32 / (w - 1) as f32,
+                    y as f32 / (h - 1) as f32,
+                    z as f32 / (d - 1) as f32,
+                );
+                data.push((density_at(p, seed) * 255.0).round() as u8);
+            }
+        }
+    }
+    data
+}
+
+/// The density texture as a 3D image with clamped, filtered sampling.
+pub fn density_image(size: (u32, u32, u32), seed: u32) -> Image {
+    let mut image = Image::new(
+        Extent3d {
+            width: size.0,
+            height: size.1,
+            depth_or_array_layers: size.2,
+        },
+        TextureDimension::D3,
+        density_voxels(size, seed),
+        TextureFormat::R8Unorm,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::ClampToEdge,
+        address_mode_v: ImageAddressMode::ClampToEdge,
+        address_mode_w: ImageAddressMode::ClampToEdge,
+        ..ImageSamplerDescriptor::linear()
+    });
+    image
+}
+
+/// Slow wander of a patch around its place, at most [`DRIFT`] metres.
+pub fn drift_offset(t: f32, seed: u32) -> Vec3 {
+    let phase = (seed % 360) as f32 * 0.017_453_3;
+    let a = t * 0.05 + phase;
+    let b = t * 0.031 + phase * 1.7;
+    Vec3::new(a.sin(), 0.0, b.cos()) * (DRIFT * std::f32::consts::FRAC_1_SQRT_2)
+}
+
+/// Slow swelling of a patch's density; stays in `[0.8, 1.0]`.
+pub fn swell(t: f32, seed: u32) -> f32 {
+    let phase = (seed % 97) as f32 * 0.31;
+    0.9 + 0.1 * (t * 0.09 + phase).sin()
+}
+
+/// Fade with distance from the eye: 1 up to [`FADE_START`], 0 from
+/// [`FADE_END`] on.
+pub fn distance_fade(distance: f32) -> f32 {
+    1.0 - smoothstep(FADE_START, FADE_END, distance)
+}
+
+/// Density of a patch at time `t`, seen from `distance` metres.
+pub fn patch_density(patch: &MistPatch, t: f32, seed: u32, distance: f32) -> f32 {
+    patch.density * swell(t, seed) * distance_fade(distance)
+}
+
+/// Seed of the `index`-th patch of a level.
+pub fn patch_seed(index: usize) -> u32 {
+    (index as u32).wrapping_add(1).wrapping_mul(0x9E37_79B9)
+}
+
+/// Where the fog box of a patch is at time `t`: it covers the patch
+/// footprint, reaches [`SINK`] below the ground and `height` above it, and
+/// turns by a per-patch angle so the patches do not look alike.
+pub fn volume_transform(patch: &MistPatch, t: f32, seed: u32) -> Transform {
+    let size = Vec3::new(patch.radius * 2.0, patch.height + SINK, patch.radius * 2.0);
+    let middle = patch.center + Vec3::Y * ((patch.height - SINK) * 0.5);
+    let yaw = (seed % 628) as f32 * 0.01;
+    Transform::from_translation(middle + drift_offset(t, seed))
+        .with_rotation(Quat::from_rotation_y(yaw))
+        .with_scale(size)
+}
+
+/// The fog settings of a patch.
+pub fn fog_volume(texture: Handle<Image>, density: f32) -> FogVolume {
+    FogVolume {
+        fog_color: MIST_COLOR,
+        density_factor: density,
+        density_texture: Some(texture),
+        absorption: 0.04,
+        scattering: 0.5,
+        scattering_asymmetry: 0.25,
+        light_intensity: 2.0,
+        ..default()
+    }
+}
+
+/// Camera settings for the fog pass. The fog pass adds the ambient term
+/// over the whole box regardless of density, so ambient must stay at zero
+/// or the box outline would show.
+pub fn camera_fog() -> VolumetricFog {
+    VolumetricFog {
+        ambient_color: Color::BLACK,
+        ambient_intensity: 0.0,
+        jitter: 0.0,
+        step_count: STEPS,
+    }
+}
+
+/// Startup system: builds the shared density texture.
+pub fn create_mist_texture(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    let handle = images.add(density_image(VOXELS, 0x0005_7EA3));
+    commands.insert_resource(MistTexture(handle));
+}
+
+/// Replaces all mist patches with those of the current level layout.
+pub fn spawn_mist(
+    mut commands: Commands,
+    layout: Res<LevelLayout>,
+    texture: Res<MistTexture>,
+    old: Query<Entity, With<MistVolume>>,
+) {
+    for entity in &old {
+        commands.entity(entity).despawn();
+    }
+    for (index, patch) in layout.mist.iter().enumerate() {
+        let seed = patch_seed(index);
+        commands.spawn((
+            MistVolume {
+                patch: *patch,
+                seed,
+            },
+            fog_volume(texture.0.clone(), patch.density),
+            volume_transform(patch, 0.0, seed),
+        ));
+    }
+}
+
+/// Lets the patches drift and swell, and thins them with distance.
+pub fn animate_mist(
+    time: Res<Time>,
+    cameras: Query<&GlobalTransform, With<PlayerCamera>>,
+    mut volumes: Query<(&MistVolume, &mut Transform, &mut FogVolume)>,
+) {
+    let t = time.elapsed_secs();
+    let eye = cameras.iter().next().map(GlobalTransform::translation);
+    for (mist, mut transform, mut fog) in &mut volumes {
+        *transform = volume_transform(&mist.patch, t, mist.seed);
+        let distance = eye.map_or(0.0, |e| e.distance(mist.patch.center));
+        fog.density_factor = patch_density(&mist.patch, t, mist.seed, distance);
+    }
+}
+
+/// Gives the player camera the fog pass and lets the moonlight light the mist.
+pub fn enable_volumetrics(
+    mut commands: Commands,
+    cameras: Query<Entity, (With<PlayerCamera>, Without<VolumetricFog>)>,
+    lights: Query<Entity, (With<DirectionalLight>, Without<VolumetricLight>)>,
+) {
+    for camera in &cameras {
+        commands.entity(camera).insert(camera_fog());
+    }
+    for light in &lights {
+        commands.entity(light).insert(VolumetricLight);
+    }
+}
+
+/// Spawns the mist patches of the level and keeps them moving.
+#[derive(Debug, Default)]
+pub struct MistPlugin;
+
+impl Plugin for MistPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, create_mist_texture).add_systems(
+            Update,
+            (
+                enable_volumetrics,
+                spawn_mist.run_if(resource_exists_and_changed::<LevelLayout>),
+                animate_mist,
+            )
+                .chain(),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -11,6 +11,7 @@
 //! z in [-15, 15]; north is -Z. The gate is in the south wall.
 
 use crate::collision::Aabb;
+use crate::mist::MistPatch;
 use crate::textures::Mat;
 use bevy::math::{Quat, Vec3};
 use bevy::prelude::Resource;
@@ -258,6 +259,8 @@ pub struct LevelLayout {
     pub exit: Aabb,
     /// Interior of the yard walls.
     pub interior: Aabb,
+    /// Patches of low ground mist.
+    pub mist: Vec<MistPatch>,
 }
 
 impl LevelLayout {
@@ -602,6 +605,7 @@ pub fn practice_yard() -> Blueprint {
             min: v(-20.0, 0.0, -15.0),
             max: v(20.0, 6.0, 15.0),
         },
+        mist: yard_mist(),
     };
     Blueprint {
         solids: b.solids,
@@ -620,6 +624,22 @@ pub fn practice_yard() -> Blueprint {
         }],
         layout,
     }
+}
+
+/// Mist by the water trough and in three quiet corners of the yard.
+fn yard_mist() -> Vec<MistPatch> {
+    let patch = |x: f32, z: f32, radius: f32, height: f32, density: f32| MistPatch {
+        center: v(x, 0.0, z),
+        radius,
+        height,
+        density,
+    };
+    vec![
+        patch(-4.8, 10.8, 2.6, 1.1, 0.55),
+        patch(-17.0, 11.8, 3.2, 1.0, 0.45),
+        patch(16.0, 11.5, 3.0, 0.9, 0.4),
+        patch(17.0, -12.0, 2.4, 0.8, 0.35),
+    ]
 }
 
 fn ground_and_paths(b: &mut Builder) {
