@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+globs:
+  - "**/*.md"
+config:
+  default: true
+  MD013: false        # long lines: prose and tables are wrapped by the viewer
+  MD033: false        # inline HTML used for centered images
+  MD060: false        # compact |---| table separators are used throughout
+  MD024:
+    siblings_only: true
+ignores:
+  - "target/**"
+  - "node_modules/**"
