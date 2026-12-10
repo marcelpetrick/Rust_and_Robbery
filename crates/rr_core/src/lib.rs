@@ -13,6 +13,7 @@ pub mod health;
 pub mod inventory;
 pub mod light;
 pub mod math;
+pub mod menu;
 pub mod mission;
 pub mod rng;
 pub mod save;
