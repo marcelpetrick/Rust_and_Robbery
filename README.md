@@ -1,0 +1,117 @@
+# Rust & Robbery
+
+[![CI](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/marcelpetrick/Rust_and_Robbery?sort=semver)](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest)
+[![Line coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/line-coverage.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
+[![Branch coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/branch-coverage.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
+[![Mutation score](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/mutation-score.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
+[![Rust 1.100.1](https://img.shields.io/badge/rust-1.100.1-orange.svg)](rust-toolchain.toml)
+
+A first-person medieval stealth game written in Rust.
+You are a thief. Stay in the shadows, listen to the guards, take the loot and leave unseen.
+The setting is grounded and muted. The writing is not.
+
+> "Crouch. Lower. No, lower. Think like a disappointed cat." — Old Benedikt, your mentor
+
+![In-game screenshot of the practice yard](docs/screenshots/tutorial-yard.png)
+
+## What you can do
+
+The first playable mission is the tutorial, **Old Benedikt's Practice Yard**. It starts on first launch.
+
+- Walk, sprint, crouch, jump, mantle crates and climb a ladder.
+- Watch the light gem. Douse candles to make the yard darker.
+- Sneak past Gerald, a nervous guard who sees, hears, investigates and gives up.
+- Pick up the bow, draw it, hold it (your arms get tired) and shoot straw targets.
+- Use water arrows on flames and blunt arrows as distractions.
+- Knock out the straw dummy with the blackjack and carry it away.
+- Collect loot, check the explored map, and leave through the gate.
+- Save and load at any moment with F5 and F9.
+
+## Controls
+
+| Action | Default key |
+|---|---|
+| Move | W A S D or arrow keys |
+| Look | Mouse |
+| Jump / mantle | Space |
+| Crouch | Ctrl or C |
+| Sprint | Shift |
+| Lean left / right | Q / E |
+| Interact, pick up, carry | F |
+| Use weapon (hold to draw the bow) | Left mouse button |
+| Cancel bow draw | Right mouse button |
+| Select blackjack / sword / bow | 1 / 2 / 3 |
+| Change arrow type | Mouse wheel |
+| Objectives | Tab or J |
+| Map | M |
+| Quicksave / quickload | F5 / F9 |
+| Debug overlay | F3 |
+| Pause | Esc |
+
+## Install
+
+1. Open the [latest release](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest).
+2. Download the archive for your system (Linux `x86_64` or Windows `x86_64`).
+3. Check the download against `SHA256SUMS.txt`: `sha256sum -c SHA256SUMS.txt --ignore-missing`.
+   You see `OK` next to the file name.
+4. Unpack it and run `rust_and_robbery` (Linux) or `rust_and_robbery.exe` (Windows).
+   The game window opens in the practice yard.
+
+## Build from source
+
+Prerequisites:
+
+- [rustup](https://rustup.rs/). It installs the pinned toolchain from `rust-toolchain.toml` by itself.
+- On Linux, the system libraries for audio, input and windowing:
+  `sudo apt-get install libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev`.
+
+Steps:
+
+1. Clone the repository: `git clone https://github.com/marcelpetrick/Rust_and_Robbery.git`.
+2. Enter it: `cd Rust_and_Robbery`.
+3. Build and start the game: `cargo run --release -p rr_game`.
+   The game window opens.
+
+Useful command-line options:
+
+| Option | Effect |
+|---|---|
+| `--save-dir <dir>` | Where save files go (default `saves/`). |
+| `--frames <n>` | Quit after `n` frames (smoke test). |
+| `--screenshot <path>` | Save a screenshot and quit. |
+| `--autoplay` | A scripted thief plays the whole tutorial. Exit code 0 means it succeeded. |
+
+## Test
+
+Run the whole pipeline, the same one CI runs:
+
+```sh
+./localPipeline.sh
+```
+
+It installs the pinned tools, then runs formatting, lints, tests, docs, the release build,
+the end-to-end autoplay run, coverage (at least 99% line and branch), mutation testing (at least 80%),
+shell, YAML, workflow, Markdown and Mermaid checks, and the security and license audits.
+It stops at the first failure. When everything passes, the last line is `PIPELINE PASSED`.
+
+Run one stage only, for example the unit and integration tests: `./localPipeline.sh test`.
+
+Extra prerequisites for the full pipeline: `shellcheck`, [uv](https://docs.astral.sh/uv/) and Node.js with `npx`.
+On a machine without a display, the E2E stage needs `xvfb-run` and a Vulkan driver such as Mesa lavapipe.
+
+## Documentation
+
+- [Vision and requirements](docs/vision.md)
+- [Architecture (C4)](docs/architecture.md)
+- [Requirements traceability](docs/traceability.md)
+- [Decisions](docs/decisions/0001-project-inputs.md)
+- [Dependencies and tools](docs/dependencies.md)
+- [Asset provenance](docs/provenance.md)
+- [Changelog](CHANGELOG.md)
+
+## License
+
+Rust & Robbery is free software under the GNU General Public License v3.0 or later.
+See [LICENSE](LICENSE). All textures, meshes and sounds are generated by the game's own source code.
