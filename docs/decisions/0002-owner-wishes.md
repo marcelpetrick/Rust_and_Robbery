@@ -14,6 +14,9 @@ Git history gives the timestamp. Status: **Planned**, **In progress**, **Done** 
 | WISH-007 | Dogs get suspicious and may bark. Meat pieces calm dogs. | Should | Rule tests: a dog's suspicion rises with the player's smell and sight and noise; a bark is a noise event; thrown or dropped meat distracts and calms. | v0.2.0 | Planned |
 | WISH-008 | The first time the player meets each kind of animal, a short explanation appears. | Should | Test: the explanation shows once per animal kind and is saved with the game. | v0.2.0 | Planned |
 | WISH-009 | A medieval-style font that may be used without royalties. | Should | Font bundled with its license file and recorded in `docs/provenance.md`; license allows bundling with GPL software. | v0.2.0 | Planned |
+| WISH-010 | Everything works, is tested and verified: 100% line and 100% branch coverage, mutation score at least 80%. | Must | `./localPipeline.sh coverage` gate set to 100% line and branch; `./localPipeline.sh mutants` gate at 80%; both green in CI on `main`. | v0.1.0 | Planned |
+| WISH-011 | The C4 architecture documentation is complete and kept up to date with the code. | Must | `docs/architecture.md` has context, container and component views for both crates that match the modules in the source tree; reviewed at each release. | v0.1.0 | Planned |
+| WISH-012 | Mermaid diagrams use colour. | Should | Every Mermaid diagram defines colour classes or styles, and renders in the pipeline's `mermaid` stage. | v0.1.0 | Planned |
 
 ## Notes and assumptions
 
