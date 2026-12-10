@@ -40,7 +40,7 @@ flowchart LR
 - **Partial success:** every required objective is done, but the loot target is missed. The mission still counts as completed and the next one unlocks. The contact grumbles.
 - **Reward:** loot value, plus 50 crowns for each optional objective done, plus 100 crowns for meeting every required objective (`mission_reward`). Kills, knockouts and alarms change nothing (PRD-007).
 - **Replays:** a completed mission may be played again. It pays nothing the second time, so money cannot be farmed.
-- **Profile:** progress is saved as JSON with a version number. A file with another version, unknown mission ids, or missions out of order is refused with a clear error.
+- **Profile:** progress is saved as JSON with a version number. A file with another version, unknown mission ids, or missions out of order is refused with a clear error. The optional `best` list keeps the most loot and the fastest time of each completed mission for the main menu; see [the menu design](menu.md#3-mission-list).
 
 ### Mother Wrenna
 

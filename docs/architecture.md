@@ -93,7 +93,7 @@ At this commit `rr_game` uses its own light estimate for the light gem and does 
 
 ## 3. Components of `rr_core`
 
-**View level:** C4 level 3, components. **Scope:** crate `rr_core`, all 11 modules and the 7 files of `campaign`.
+**View level:** C4 level 3, components. **Scope:** crate `rr_core`: every module except `animal` (see [the animal design](design/animals.md)), and the 7 files of `campaign`.
 **Purpose:** show which rule modules depend on which, and how the campaign data is built from them.
 
 ```mermaid
@@ -107,6 +107,7 @@ flowchart LR
         health[health<br/>hit points, injuries, food]
         mission[mission<br/>objectives, tutorial steps, reward]
         save[save<br/>versioned JSON save format]
+        menu[menu<br/>main menu pages, navigation, mission list]
     end
     subgraph helpers[Helpers]
         math[math<br/>vectors, clamping]
@@ -142,6 +143,8 @@ flowchart LR
     profile -->|computes pay with mission_reward from| mission
     profile -->|reads MissionId and outcome from| cmod
     cmod -->|re-exports Profile from| profile
+    menu -->|reads MissionId and mission titles from| cmod
+    menu -->|reads unlocks and best runs from| profile
     cmod -->|re-exports Layout from| layout
     cmod -->|returns the mission 1 layout from| mansion
     cmod -->|returns the mission 2 layout from| warehouse
@@ -165,7 +168,7 @@ flowchart LR
     classDef data fill:#8A7346,stroke:#4D392C,color:#FFFFFF,stroke-width:2px
     classDef helper fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef store fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
-    class light,stealth,bow,mission rule
+    class light,stealth,bow,mission,menu rule
     class ai,inv,health state
     class save store
     class math,rng helper
@@ -186,8 +189,9 @@ flowchart LR
 | `health` | 100 hit points, injury levels, food, falls, stamina and death messages. |
 | `mission` | Objectives, loot total, reward, tutorial steps with mentor lines and hints. |
 | `save` | The save game as versioned JSON; refuses damaged, invalid or other-version files. |
+| `menu` | The main menu as a state machine: entries, sub-pages, up/down/confirm/back navigation, the mission list with lock reasons and best runs, the commands for the game, and one table of every menu string for the font glyph check. |
 | `math`, `rng` | Small vector maths and a seeded random number generator, so every rule is deterministic. |
-| `campaign` | Mission order and briefings (`mod`), the profile with progress and pay-outs, level layouts and their constructors, the reachability checker, and the mansion and warehouse levels. |
+| `campaign` | Mission order and briefings (`mod`), the profile with progress, pay-outs and best runs, level layouts and their constructors, the reachability checker, and the mansion and warehouse levels. |
 
 ## 4. Components of `rr_game`
 
