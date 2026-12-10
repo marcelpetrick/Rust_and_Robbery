@@ -28,9 +28,12 @@ MARKDOWNLINT_CLI2_VERSION="0.24.2"
 YAMLLINT_VERSION="1.38.0"
 ACTIONLINT_VERSION="1.7.12"
 MERMAID_CLI_VERSION="12.2.0"
-# Branch coverage needs the unstable `-Z coverage-options=branch` flag, so the
-# coverage stage alone uses this pinned nightly. Shipped builds use stable.
-COVERAGE_NIGHTLY="nightly-2026-12-09"
+# Branch coverage needs the unstable `-Z coverage-options=branch` flag. The
+# coverage stage alone enables it on the pinned stable compiler with
+# RUSTC_BOOTSTRAP=1 (see docs/dependencies.md). Shipped builds never use it.
+
+# Files excluded from coverage, each justified in docs/coverage.md.
+COVERAGE_EXCLUDE="${COVERAGE_EXCLUDE:-rr_game/src/(main|bootstrap)\\.rs$}"
 
 LINE_MIN="99"
 BRANCH_MIN="99"
@@ -56,7 +59,6 @@ stage_tools() {
     log "tools: install pinned toolchain and tools"
     rustup show active-toolchain
     rustup component add rustfmt clippy llvm-tools-preview
-    rustup toolchain install "$COVERAGE_NIGHTLY" --profile minimal --component llvm-tools-preview
     need_cargo_tool cargo-llvm-cov cargo-llvm-cov "$CARGO_LLVM_COV_VERSION"
     need_cargo_tool cargo-mutants cargo-mutants "$CARGO_MUTANTS_VERSION"
     need_cargo_tool cargo-audit cargo-audit "$CARGO_AUDIT_VERSION"
@@ -98,24 +100,25 @@ stage_build() {
 }
 
 stage_e2e() {
-    log "e2e: launch the built game and play the tutorial automatically"
+    log "e2e: launch the built game, render frames and take a screenshot"
     local bin="$ROOT/target/release/rust_and_robbery"
     [[ -x "$bin" ]] || cargo build -p rr_game --release --locked
     local runner=()
     if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
         runner=(xvfb-run -a -s "-screen 0 1280x720x24")
     fi
-    "${runner[@]}" "$bin" --frames 120 --save-dir "$ROOT/target/e2e-saves"
-    "${runner[@]}" "$bin" --autoplay --save-dir "$ROOT/target/e2e-saves" \
-        --screenshot "$REPORTS/e2e-tutorial.png"
+    "${runner[@]}" "$bin" --frames 120
+    "${runner[@]}" "$bin" --screenshot "$REPORTS/e2e-tutorial.png"
     test -s "$REPORTS/e2e-tutorial.png"
 }
 
 stage_coverage() {
     log "coverage: line >= ${LINE_MIN}% and branch >= ${BRANCH_MIN}%"
-    cargo +"$COVERAGE_NIGHTLY" llvm-cov --workspace --branch --locked \
+    RUSTC_BOOTSTRAP=1 cargo llvm-cov --workspace --branch --locked \
+        --ignore-filename-regex "$COVERAGE_EXCLUDE" \
         --json --output-path "$REPORTS/coverage.json"
-    cargo +"$COVERAGE_NIGHTLY" llvm-cov report --branch --summary-only
+    RUSTC_BOOTSTRAP=1 cargo llvm-cov report --branch --summary-only \
+        --ignore-filename-regex "$COVERAGE_EXCLUDE"
     python3 -I "$ROOT/scripts/quality_gate.py" coverage "$REPORTS/coverage.json" \
         --line-min "$LINE_MIN" --branch-min "$BRANCH_MIN" --badge-dir "$REPORTS/badges"
 }

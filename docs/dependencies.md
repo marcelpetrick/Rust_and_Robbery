@@ -18,7 +18,7 @@ Versions were checked against their registries on 2026-12-10.
 | Tool | Version | Used by stage | Notes |
 |---|---|---|---|
 | Rust stable | 1.100.1 | all | Pinned in `rust-toolchain.toml`. |
-| Rust nightly | nightly-2026-12-09 | coverage | Exception: branch coverage (`--branch`) is unstable in stable Rust. Only measurement uses nightly; shipped binaries use stable. Review when branch coverage stabilizes. |
+| `RUSTC_BOOTSTRAP=1` | — | coverage | Exception: branch coverage (`--branch`) is unstable. The coverage stage alone unlocks it on the pinned stable compiler instead of installing a nightly toolchain (saves about 1.6 GB). Shipped binaries never use it. Review when branch coverage stabilizes. |
 | cargo-llvm-cov | 0.9.4 | coverage | Line and branch coverage. |
 | cargo-mutants | 27.1.0 | mutants | Mutation testing. |
 | cargo-audit | 0.23.0 | audit | RustSec advisories. |
