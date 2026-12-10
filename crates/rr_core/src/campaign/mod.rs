@@ -21,7 +21,9 @@ use serde::{Deserialize, Serialize};
 use crate::mission::{MissionState, Objective};
 
 pub use layout::Layout;
-pub use profile::{CompletionError, PROFILE_VERSION, Profile, ProfileError};
+pub use profile::{
+    BestRun, CompletionError, PROFILE_VERSION, Profile, ProfileError, whole_seconds,
+};
 
 /// A mission of the campaign.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

@@ -28,6 +28,32 @@ pub struct Profile {
     pub completed: Vec<MissionId>,
     /// Crowns earned and not yet spent.
     pub money: u32,
+    /// Best result per completed mission, for the mission list of the main
+    /// menu. Added after version 1 shipped, so it is optional in the file
+    /// and left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub best: Vec<BestRun>,
+}
+
+/// The best result of one mission over all completed runs. Loot and time
+/// are kept independently: the most loot of any run and the fastest run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BestRun {
+    /// Which mission.
+    pub mission: MissionId,
+    /// Most loot value (crowns) carried out in one run.
+    pub loot: u32,
+    /// Fastest run in whole seconds.
+    pub seconds: u32,
+}
+
+/// Mission seconds as whole seconds: rounded to the nearest second;
+/// negative and NaN give 0, too large values give `u32::MAX`.
+// The float-to-int `as` cast saturates and maps NaN to 0 by definition,
+// which is exactly the clamping wanted here.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub fn whole_seconds(seconds: f32) -> u32 {
+    seconds.round() as u32
 }
 
 impl Default for Profile {
@@ -112,6 +138,7 @@ impl Profile {
             version: PROFILE_VERSION,
             completed: Vec::new(),
             money: 0,
+            best: Vec::new(),
         }
     }
 
@@ -129,6 +156,26 @@ impl Profile {
     /// The first mission not yet completed, or `None` when the campaign is done.
     pub fn next_mission(&self) -> Option<MissionId> {
         MissionId::ALL.into_iter().find(|&m| !self.is_completed(m))
+    }
+
+    /// The best run of a mission, or `None` before its first completion.
+    pub fn best(&self, id: MissionId) -> Option<BestRun> {
+        self.best.iter().find(|b| b.mission == id).copied()
+    }
+
+    /// Merges a finished run into the best runs: keeps the higher loot and
+    /// the lower time.
+    pub fn record_best(&mut self, id: MissionId, loot: u32, seconds: u32) {
+        if let Some(best) = self.best.iter_mut().find(|b| b.mission == id) {
+            best.loot = best.loot.max(loot);
+            best.seconds = best.seconds.min(seconds);
+        } else {
+            self.best.push(BestRun {
+                mission: id,
+                loot,
+                seconds,
+            });
+        }
     }
 
     /// Records a completed mission and credits `reward` crowns. Returns the
@@ -154,6 +201,7 @@ impl Profile {
 
     /// Records a mission from its final state, paying [`mission_reward`].
     /// A partial success (loot target missed) still counts as completed.
+    /// Every accepted run, replays included, updates the best run.
     ///
     /// # Errors
     /// [`CompletionError::Unfinished`] while a required objective is open,
@@ -166,7 +214,9 @@ impl Profile {
         if outcome(state) == Outcome::Incomplete {
             return Err(CompletionError::Unfinished(id));
         }
-        self.record_completion(id, mission_reward(state))
+        let paid = self.record_completion(id, mission_reward(state))?;
+        self.record_best(id, state.loot_collected, whole_seconds(state.elapsed));
+        Ok(paid)
     }
 
     /// Serialises to pretty-printed UTF-8 JSON.
@@ -413,6 +463,131 @@ mod tests {
         let all =
             r#"{"version": 1, "completed": ["tutorial", "mansion", "warehouse"], "money": 3}"#;
         assert_eq!(Profile::from_json(all).unwrap().next_mission(), None);
+    }
+
+    #[test]
+    fn whole_seconds_rounds_and_clamps() {
+        assert_eq!(whole_seconds(0.0), 0);
+        assert_eq!(whole_seconds(61.4), 61);
+        assert_eq!(whole_seconds(61.5), 62);
+        assert_eq!(whole_seconds(-3.0), 0);
+        assert_eq!(whole_seconds(f32::NAN), 0);
+        assert_eq!(whole_seconds(1.0e12), u32::MAX);
+        assert_eq!(whole_seconds(f32::INFINITY), u32::MAX);
+    }
+
+    #[test]
+    fn best_keeps_most_loot_and_fastest_time_independently() {
+        let mut p = Profile::new();
+        assert_eq!(p.best(MissionId::Tutorial), None);
+        p.record_best(MissionId::Tutorial, 40, 300);
+        let first = BestRun {
+            mission: MissionId::Tutorial,
+            loot: 40,
+            seconds: 300,
+        };
+        assert_eq!(p.best(MissionId::Tutorial), Some(first));
+        assert_eq!(p.best(MissionId::Mansion), None);
+        // Equal values change nothing.
+        p.record_best(MissionId::Tutorial, 40, 300);
+        assert_eq!(p.best(MissionId::Tutorial), Some(first));
+        // More loot but slower: loot rises, time stays.
+        p.record_best(MissionId::Tutorial, 41, 301);
+        assert_eq!(
+            p.best(MissionId::Tutorial),
+            Some(BestRun { loot: 41, ..first })
+        );
+        // Less loot but faster: time falls, loot stays.
+        p.record_best(MissionId::Tutorial, 39, 299);
+        assert_eq!(
+            p.best(MissionId::Tutorial),
+            Some(BestRun {
+                mission: MissionId::Tutorial,
+                loot: 41,
+                seconds: 299
+            })
+        );
+        p.record_best(MissionId::Mansion, 7, 9);
+        assert_eq!(p.best.len(), 2);
+        assert_eq!(
+            p.best(MissionId::Mansion),
+            Some(BestRun {
+                mission: MissionId::Mansion,
+                loot: 7,
+                seconds: 9
+            })
+        );
+    }
+
+    #[test]
+    fn finishing_records_the_best_run_also_on_replays() {
+        let mut p = Profile::new();
+        let mut run = finished(MissionId::Tutorial, 15);
+        run.elapsed = 125.6;
+        p.finish_mission(MissionId::Tutorial, &run).unwrap();
+        assert_eq!(
+            p.best(MissionId::Tutorial),
+            Some(BestRun {
+                mission: MissionId::Tutorial,
+                loot: 15,
+                seconds: 126
+            })
+        );
+        let mut replay = finished(MissionId::Tutorial, 30);
+        replay.elapsed = 200.0;
+        assert_eq!(p.finish_mission(MissionId::Tutorial, &replay), Ok(0));
+        assert_eq!(
+            p.best(MissionId::Tutorial),
+            Some(BestRun {
+                mission: MissionId::Tutorial,
+                loot: 30,
+                seconds: 126
+            })
+        );
+    }
+
+    #[test]
+    fn failed_finishes_record_no_best_run() {
+        let mut p = Profile::new();
+        let open = new_mission_state(MissionId::Tutorial);
+        assert!(p.finish_mission(MissionId::Tutorial, &open).is_err());
+        let locked = finished(MissionId::Mansion, 500);
+        assert_eq!(
+            p.finish_mission(MissionId::Mansion, &locked),
+            Err(CompletionError::Locked(MissionId::Mansion))
+        );
+        assert_eq!(p.best, Vec::<BestRun>::new());
+    }
+
+    #[test]
+    fn best_runs_round_trip_and_old_files_still_load() {
+        let mut p = Profile::new();
+        p.record_completion(MissionId::Tutorial, 5).unwrap();
+        p.record_best(MissionId::Tutorial, 15, 61);
+        let json = p.to_json();
+        assert_eq!(
+            json,
+            r#"{
+  "version": 1,
+  "completed": [
+    "tutorial"
+  ],
+  "money": 5,
+  "best": [
+    {
+      "mission": "tutorial",
+      "loot": 15,
+      "seconds": 61
+    }
+  ]
+}"#
+        );
+        assert_eq!(Profile::from_json(&json), Ok(p));
+        // A file from before best runs existed has no "best" field.
+        let old =
+            Profile::from_json(r#"{"version": 1, "completed": ["tutorial"], "money": 5}"#).unwrap();
+        assert_eq!(old.best, Vec::<BestRun>::new());
+        assert_eq!(old.best(MissionId::Tutorial), None);
     }
 
     #[test]

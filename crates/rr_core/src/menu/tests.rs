@@ -1,0 +1,482 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Tests for the main menu rules.
+
+use super::*;
+use crate::campaign::{BestRun, MissionId, Profile, mission_def};
+
+fn profile(done: &[MissionId]) -> Profile {
+    let mut p = Profile::new();
+    for &id in done {
+        p.record_completion(id, 10).unwrap();
+    }
+    p
+}
+
+fn press(menu: &mut MainMenu, inputs: &[MenuInput]) -> Vec<MenuCommand> {
+    inputs.iter().map(|&i| menu.apply(i)).collect()
+}
+
+const ALL_INPUTS: [MenuInput; 4] = [
+    MenuInput::Up,
+    MenuInput::Down,
+    MenuInput::Confirm,
+    MenuInput::Back,
+];
+
+#[test]
+fn entries_have_fixed_order_and_labels() {
+    assert_eq!(
+        MenuEntry::ALL,
+        [
+            MenuEntry::Continue,
+            MenuEntry::NewGame,
+            MenuEntry::Missions,
+            MenuEntry::Controls,
+            MenuEntry::Credits,
+            MenuEntry::Quit,
+        ]
+    );
+    let labels: Vec<&str> = MenuEntry::ALL.iter().map(|e| e.label()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Continue", "New game", "Missions", "Controls", "Credits", "Quit"
+        ]
+    );
+}
+
+#[test]
+fn pages_have_titles() {
+    assert_eq!(MenuPage::Main.title(), "Rust & Robbery");
+    assert_eq!(MenuPage::Missions.title(), "Jobs");
+    assert_eq!(MenuPage::Controls.title(), "Controls");
+    assert_eq!(MenuPage::Credits.title(), "Credits");
+    assert_eq!(MenuPage::ConfirmNewGame.title(), "Start over?");
+}
+
+#[test]
+fn pages_have_body_text() {
+    assert_eq!(MenuPage::Main.body(), ["A quiet hand is a rich hand."]);
+    assert_eq!(MenuPage::Missions.body(), [text::MISSIONS_NOTE]);
+    assert_eq!(MenuPage::Controls.body(), [text::CONTROLS_NOTE]);
+    assert_eq!(MenuPage::Credits.body(), text::CREDITS);
+    assert_eq!(MenuPage::Credits.body().len(), 7);
+    assert_eq!(MenuPage::ConfirmNewGame.body(), [text::CONFIRM_TEXT]);
+}
+
+#[test]
+fn fresh_profile_starts_on_new_game_with_continue_disabled() {
+    let menu = MainMenu::new(&Profile::new(), false);
+    assert_eq!(menu.page(), MenuPage::Main);
+    assert_eq!(menu.selected_entry(), MenuEntry::NewGame);
+    assert!(!menu.is_enabled(MenuEntry::Continue));
+    for e in &MenuEntry::ALL[1..] {
+        assert!(menu.is_enabled(*e), "{e:?}");
+    }
+    assert_eq!(
+        menu.entry_note(MenuEntry::Continue),
+        Some(text::CONTINUE_DISABLED)
+    );
+    assert_eq!(menu.entry_note(MenuEntry::NewGame), None);
+}
+
+#[test]
+fn a_quicksave_starts_on_continue() {
+    let mut menu = MainMenu::new(&Profile::new(), true);
+    assert_eq!(menu.selected_entry(), MenuEntry::Continue);
+    assert!(menu.is_enabled(MenuEntry::Continue));
+    assert_eq!(menu.entry_note(MenuEntry::Continue), None);
+    assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::Continue);
+}
+
+#[test]
+fn up_and_down_wrap_and_skip_continue_when_disabled() {
+    let mut menu = MainMenu::new(&Profile::new(), false);
+    let mut seen = Vec::new();
+    for _ in 0..6 {
+        assert_eq!(menu.apply(MenuInput::Down), MenuCommand::None);
+        seen.push(menu.selected_entry());
+    }
+    assert_eq!(
+        seen,
+        [
+            MenuEntry::Missions,
+            MenuEntry::Controls,
+            MenuEntry::Credits,
+            MenuEntry::Quit,
+            MenuEntry::NewGame,
+            MenuEntry::Missions,
+        ]
+    );
+    // Up from New game wraps to Quit, skipping the disabled Continue.
+    menu.apply(MenuInput::Up);
+    assert_eq!(menu.selected_entry(), MenuEntry::NewGame);
+    menu.apply(MenuInput::Up);
+    assert_eq!(menu.selected_entry(), MenuEntry::Quit);
+}
+
+#[test]
+fn up_and_down_reach_continue_when_enabled() {
+    let mut menu = MainMenu::new(&Profile::new(), true);
+    menu.apply(MenuInput::Up);
+    assert_eq!(menu.selected_entry(), MenuEntry::Quit);
+    menu.apply(MenuInput::Down);
+    assert_eq!(menu.selected_entry(), MenuEntry::Continue);
+    menu.apply(MenuInput::Down);
+    assert_eq!(menu.selected_entry(), MenuEntry::NewGame);
+    menu.apply(MenuInput::Up);
+    assert_eq!(menu.selected_entry(), MenuEntry::Continue);
+}
+
+#[test]
+fn back_on_the_main_page_moves_to_quit_and_quit_quits() {
+    let mut menu = MainMenu::new(&Profile::new(), false);
+    assert_eq!(menu.apply(MenuInput::Back), MenuCommand::None);
+    assert_eq!(menu.selected_entry(), MenuEntry::Quit);
+    assert_eq!(menu.page(), MenuPage::Main);
+    assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::Quit);
+}
+
+#[test]
+fn new_game_without_progress_starts_at_once() {
+    let mut menu = MainMenu::new(&Profile::new(), false);
+    assert!(!menu.has_progress());
+    assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::NewGame);
+}
+
+#[test]
+fn new_game_with_progress_asks_first_and_defaults_to_no() {
+    for (done, quicksave) in [(&[MissionId::Tutorial][..], false), (&[][..], true)] {
+        let mut menu = MainMenu::new(&profile(done), quicksave);
+        assert!(menu.has_progress());
+        if quicksave {
+            menu.apply(MenuInput::Down);
+        }
+        assert_eq!(menu.selected_entry(), MenuEntry::NewGame);
+        assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::None);
+        assert_eq!(menu.page(), MenuPage::ConfirmNewGame);
+        assert_eq!(menu.confirm_choice(), ConfirmChoice::No);
+        // No: back to the main page, nothing happens.
+        assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::None);
+        assert_eq!(menu.page(), MenuPage::Main);
+        assert_eq!(menu.selected_entry(), MenuEntry::NewGame);
+    }
+}
+
+#[test]
+fn confirm_page_toggles_and_yes_starts_a_new_game() {
+    let mut menu = MainMenu::new(&profile(&[MissionId::Tutorial]), false);
+    menu.apply(MenuInput::Confirm);
+    menu.apply(MenuInput::Down);
+    assert_eq!(menu.confirm_choice(), ConfirmChoice::Yes);
+    menu.apply(MenuInput::Down);
+    assert_eq!(menu.confirm_choice(), ConfirmChoice::No);
+    menu.apply(MenuInput::Up);
+    assert_eq!(menu.confirm_choice(), ConfirmChoice::Yes);
+    menu.apply(MenuInput::Up);
+    assert_eq!(menu.confirm_choice(), ConfirmChoice::No);
+    menu.apply(MenuInput::Up);
+    assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::NewGame);
+}
+
+#[test]
+fn back_cancels_the_confirm_page_and_reopening_resets_to_no() {
+    let mut menu = MainMenu::new(&profile(&[MissionId::Tutorial]), false);
+    menu.apply(MenuInput::Confirm);
+    menu.apply(MenuInput::Down);
+    assert_eq!(menu.apply(MenuInput::Back), MenuCommand::None);
+    assert_eq!(menu.page(), MenuPage::Main);
+    menu.apply(MenuInput::Confirm);
+    assert_eq!(menu.confirm_choice(), ConfirmChoice::No);
+}
+
+#[test]
+fn confirm_choice_labels() {
+    assert_eq!(ConfirmChoice::Yes.label(), "Yes, start over");
+    assert_eq!(ConfirmChoice::No.label(), "No, keep my ill-gotten gains");
+}
+
+#[test]
+fn controls_and_credits_are_read_only_pages() {
+    for (downs, page) in [(2, MenuPage::Controls), (3, MenuPage::Credits)] {
+        for leave in [MenuInput::Confirm, MenuInput::Back] {
+            let mut menu = MainMenu::new(&Profile::new(), false);
+            for _ in 0..downs {
+                menu.apply(MenuInput::Down);
+            }
+            assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::None);
+            assert_eq!(menu.page(), page);
+            assert_eq!(
+                press(&mut menu, &[MenuInput::Up, MenuInput::Down]),
+                [MenuCommand::None, MenuCommand::None]
+            );
+            assert_eq!(menu.page(), page);
+            assert_eq!(menu.apply(leave), MenuCommand::None);
+            assert_eq!(menu.page(), MenuPage::Main);
+            assert_eq!(menu.selected_entry(), MenuEntry::ALL[1 + downs]);
+        }
+    }
+}
+
+#[test]
+fn locked_reasons_are_funny_and_specific() {
+    assert_eq!(
+        locked_reason(MissionId::Tutorial),
+        "The practice yard is never locked. Old Benedikt lost the key years ago."
+    );
+    assert_eq!(
+        locked_reason(MissionId::Mansion),
+        "Wrenna does not hire strangers. Finish the practice yard first."
+    );
+    assert_eq!(
+        locked_reason(MissionId::Warehouse),
+        "The Harbour Guild only fears thieves with a reputation. Rob the merchant's mansion first."
+    );
+}
+
+#[test]
+fn mission_rows_follow_campaign_order_and_lock_rules() {
+    let rows = mission_rows(&Profile::new());
+    let ids: Vec<MissionId> = rows.iter().map(|r| r.id).collect();
+    assert_eq!(ids, MissionId::ALL);
+    for row in &rows {
+        assert_eq!(row.title, mission_def(row.id).title);
+    }
+    assert_eq!(rows[0].status, MissionStatus::Playable);
+    assert_eq!(rows[1].status, MissionStatus::Locked);
+    assert_eq!(rows[2].status, MissionStatus::Locked);
+    assert!(rows[0].is_playable());
+    assert!(!rows[1].is_playable());
+
+    let mut p = profile(&[MissionId::Tutorial]);
+    p.record_best(MissionId::Tutorial, 15, 754);
+    let rows = mission_rows(&p);
+    assert_eq!(
+        rows[0].status,
+        MissionStatus::Completed(Some(BestRun {
+            mission: MissionId::Tutorial,
+            loot: 15,
+            seconds: 754
+        }))
+    );
+    assert_eq!(rows[1].status, MissionStatus::Playable);
+    assert_eq!(rows[2].status, MissionStatus::Locked);
+    assert!(rows[0].is_playable());
+
+    let rows = mission_rows(&profile(&MissionId::ALL));
+    for row in &rows {
+        assert_eq!(row.status, MissionStatus::Completed(None));
+    }
+}
+
+#[test]
+fn mission_details_show_best_runs_open_jobs_and_lock_reasons() {
+    let mut p = profile(&[MissionId::Tutorial, MissionId::Mansion]);
+    p.record_best(MissionId::Mansion, 340, 725);
+    let rows = mission_rows(&p);
+    assert_eq!(rows[0].detail(), "Done. Nobody wrote down the numbers.");
+    assert_eq!(rows[1].detail(), "Best haul: 340 crowns. Fastest: 12:05.");
+    assert_eq!(rows[2].detail(), "Not done yet. The job is waiting.");
+    let fresh = mission_rows(&Profile::new());
+    assert_eq!(fresh[1].detail(), locked_reason(MissionId::Mansion));
+    assert_eq!(fresh[2].detail(), locked_reason(MissionId::Warehouse));
+}
+
+#[test]
+fn clock_formats_minutes_and_seconds() {
+    assert_eq!(clock(0), "0:00");
+    assert_eq!(clock(9), "0:09");
+    assert_eq!(clock(59), "0:59");
+    assert_eq!(clock(60), "1:00");
+    assert_eq!(clock(725), "12:05");
+    assert_eq!(clock(3725), "62:05");
+    assert_eq!(clock(u32::MAX), "71582788:15");
+}
+
+#[test]
+fn missions_page_starts_on_the_next_job() {
+    for (done, expected) in [
+        (&[][..], MissionId::Tutorial),
+        (&[MissionId::Tutorial][..], MissionId::Mansion),
+        (
+            &[MissionId::Tutorial, MissionId::Mansion][..],
+            MissionId::Warehouse,
+        ),
+        (&MissionId::ALL[..], MissionId::Warehouse),
+    ] {
+        let mut menu = MainMenu::new(&profile(done), false);
+        assert_eq!(menu.selected_mission(), expected, "{done:?}");
+        press(&mut menu, &[MenuInput::Down, MenuInput::Confirm]);
+        assert_eq!(menu.page(), MenuPage::Missions);
+        assert_eq!(menu.missions(), mission_rows(&profile(done)).as_slice());
+    }
+}
+
+#[test]
+fn missions_page_wraps_and_starts_playable_jobs_only() {
+    let mut menu = MainMenu::new(&profile(&[MissionId::Tutorial]), false);
+    menu.apply(MenuInput::Down);
+    assert_eq!(menu.selected_entry(), MenuEntry::Missions);
+    menu.apply(MenuInput::Confirm);
+    assert_eq!(menu.selected_mission(), MissionId::Mansion);
+    // Locked jobs can be selected to read the reason, but not started.
+    menu.apply(MenuInput::Down);
+    assert_eq!(menu.selected_mission(), MissionId::Warehouse);
+    assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::None);
+    assert_eq!(menu.page(), MenuPage::Missions);
+    menu.apply(MenuInput::Down);
+    assert_eq!(menu.selected_mission(), MissionId::Tutorial);
+    assert_eq!(
+        menu.apply(MenuInput::Confirm),
+        MenuCommand::StartMission(MissionId::Tutorial)
+    );
+    menu.apply(MenuInput::Up);
+    assert_eq!(menu.selected_mission(), MissionId::Warehouse);
+    menu.apply(MenuInput::Up);
+    assert_eq!(menu.selected_mission(), MissionId::Mansion);
+    assert_eq!(
+        menu.apply(MenuInput::Confirm),
+        MenuCommand::StartMission(MissionId::Mansion)
+    );
+    assert_eq!(menu.apply(MenuInput::Back), MenuCommand::None);
+    assert_eq!(menu.page(), MenuPage::Main);
+    assert_eq!(menu.selected_entry(), MenuEntry::Missions);
+}
+
+#[test]
+fn text_table_has_every_static_string_once_and_clean() {
+    let table = static_text();
+    let mut sorted = table.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(sorted, table, "the table is sorted and has no duplicates");
+    for s in &table {
+        assert_ne!(*s, "");
+        assert_eq!(s.trim(), *s, "{s:?} has outer whitespace");
+        assert!(!s.chars().any(char::is_control), "{s:?}");
+    }
+    for id in MissionId::ALL {
+        assert!(table.contains(&mission_def(id).title));
+        assert!(table.contains(&locked_reason(id)));
+    }
+    for e in MenuEntry::ALL {
+        assert!(table.contains(&e.label()));
+    }
+    for c in [ConfirmChoice::Yes, ConfirmChoice::No] {
+        assert!(table.contains(&c.label()));
+    }
+    for p in [
+        MenuPage::Main,
+        MenuPage::Missions,
+        MenuPage::Controls,
+        MenuPage::Credits,
+        MenuPage::ConfirmNewGame,
+    ] {
+        assert!(table.contains(&p.title()));
+    }
+    for s in text::CREDITS {
+        assert!(table.contains(&s));
+    }
+    for s in [
+        text::TAGLINE,
+        text::CONTINUE_DISABLED,
+        text::CONTROLS_NOTE,
+        text::CONFIRM_TEXT,
+        text::MISSION_OPEN,
+        text::MISSION_DONE_NO_RECORD,
+    ] {
+        assert!(table.contains(&s), "{s:?}");
+    }
+}
+
+/// Every reachable state: all profiles, with and without a quicksave,
+/// after every input sequence of up to four inputs.
+fn every_shown_string() -> Vec<String> {
+    let mut shown = Vec::new();
+    let profiles = [Profile::new(), profile(&[MissionId::Tutorial]), {
+        let mut p = profile(&MissionId::ALL);
+        p.record_best(MissionId::Warehouse, 1234, 4321);
+        p
+    }];
+    for p in &profiles {
+        for quicksave in [false, true] {
+            let mut stack = vec![MainMenu::new(p, quicksave)];
+            for _ in 0..5 {
+                let mut next = Vec::new();
+                for menu in &stack {
+                    shown.push(menu.page().title().to_owned());
+                    shown.extend(menu.page().body().iter().map(|s| (*s).to_owned()));
+                    for e in MenuEntry::ALL {
+                        shown.push(e.label().to_owned());
+                        shown.extend(menu.entry_note(e).map(str::to_owned));
+                    }
+                    for row in menu.missions() {
+                        shown.push(row.title.to_owned());
+                        shown.push(row.detail());
+                    }
+                    shown.push(menu.confirm_choice().label().to_owned());
+                    for i in ALL_INPUTS {
+                        let mut m = menu.clone();
+                        m.apply(i);
+                        next.push(m);
+                    }
+                }
+                stack = next;
+            }
+        }
+    }
+    shown
+}
+
+#[test]
+fn every_shown_string_uses_only_table_glyphs() {
+    let glyphs = required_glyphs();
+    let table = static_text();
+    for s in every_shown_string() {
+        for c in s.chars() {
+            assert!(
+                glyphs.contains(&c),
+                "{c:?} in {s:?} is not in the glyph set"
+            );
+        }
+        if !s.starts_with(text::BEST_LOOT) {
+            assert!(table.contains(&s.as_str()), "{s:?} is not in the table");
+        }
+    }
+}
+
+#[test]
+fn required_glyphs_are_sorted_unique_and_include_digits() {
+    let glyphs = required_glyphs();
+    let mut sorted = glyphs.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(glyphs, sorted);
+    for c in "0123456789: &'?,.".chars() {
+        assert!(glyphs.contains(&c), "{c:?}");
+    }
+    assert!(!glyphs.contains(&'\n'));
+}
+
+#[test]
+fn glyphs_of_counts_code_points_once() {
+    assert_eq!(glyphs_of(["Café", "東京", "a🗝️a"]), {
+        let mut v = vec!['C', 'a', 'f', 'é', '東', '京', '🗝', '\u{FE0F}'];
+        v.sort_unstable();
+        v
+    });
+    assert_eq!(glyphs_of(Vec::<&str>::new()), Vec::<char>::new());
+}
+
+#[test]
+fn missing_glyphs_lists_what_a_font_lacks() {
+    assert_eq!(missing_glyphs(|_| true), Vec::<char>::new());
+    let all = required_glyphs();
+    assert_eq!(missing_glyphs(|_| false), all);
+    // A font without digits and without the ampersand.
+    let missing = missing_glyphs(|c| !c.is_ascii_digit() && c != '&');
+    assert_eq!(
+        missing,
+        ['&', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9']
+    );
+}

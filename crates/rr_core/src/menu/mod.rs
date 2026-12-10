@@ -1,0 +1,462 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The main menu: entries, sub-pages, navigation and what the game should
+//! do next (requirement WISH-016, design in `docs/design/menu.md`).
+//!
+//! The menu is a plain state machine. The game feeds it [`MenuInput`]s
+//! (from keyboard or gamepad), draws the state it reports, and acts on the
+//! returned [`MenuCommand`]. All fixed strings live in [`text`].
+
+pub mod text;
+
+use crate::campaign::{BestRun, MissionId, Profile, mission_def};
+
+/// An entry of the main page, in display order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MenuEntry {
+    /// Resume the newest quicksave.
+    Continue,
+    /// Start over at the tutorial.
+    NewGame,
+    /// Open the mission list.
+    Missions,
+    /// Show the key bindings.
+    Controls,
+    /// Show the credits.
+    Credits,
+    /// Leave the game.
+    Quit,
+}
+
+impl MenuEntry {
+    /// Every entry in display order.
+    pub const ALL: [Self; 6] = [
+        Self::Continue,
+        Self::NewGame,
+        Self::Missions,
+        Self::Controls,
+        Self::Credits,
+        Self::Quit,
+    ];
+
+    /// The text on the button.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Continue => text::CONTINUE,
+            Self::NewGame => text::NEW_GAME,
+            Self::Missions => text::MISSIONS,
+            Self::Controls => text::CONTROLS,
+            Self::Credits => text::CREDITS_LABEL,
+            Self::Quit => text::QUIT,
+        }
+    }
+
+    /// Position in [`Self::ALL`].
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// A page of the menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MenuPage {
+    /// The entry list.
+    Main,
+    /// The mission list.
+    Missions,
+    /// The read-only key bindings.
+    Controls,
+    /// The read-only credits.
+    Credits,
+    /// "Start over?" before a new game wipes the progress.
+    ConfirmNewGame,
+}
+
+impl MenuPage {
+    /// The page heading.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Main => text::TITLE,
+            Self::Missions => text::MISSIONS_TITLE,
+            Self::Controls => text::CONTROLS,
+            Self::Credits => text::CREDITS_LABEL,
+            Self::ConfirmNewGame => text::CONFIRM_TITLE,
+        }
+    }
+
+    /// The fixed lines under the heading. The game adds the rows: entries,
+    /// missions, its key bindings or the two answers.
+    pub fn body(self) -> &'static [&'static str] {
+        match self {
+            Self::Main => &[text::TAGLINE],
+            Self::Missions => &[text::MISSIONS_NOTE],
+            Self::Controls => &[text::CONTROLS_NOTE],
+            Self::Credits => &text::CREDITS,
+            Self::ConfirmNewGame => &[text::CONFIRM_TEXT],
+        }
+    }
+}
+
+/// One menu input, from keyboard or gamepad.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MenuInput {
+    /// Previous row (wraps).
+    Up,
+    /// Next row (wraps).
+    Down,
+    /// Choose the selected row.
+    Confirm,
+    /// Go back one page.
+    Back,
+}
+
+/// What the game should do after an input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MenuCommand {
+    /// Nothing; redraw the menu.
+    None,
+    /// Load the newest quicksave of the profile.
+    Continue,
+    /// Start this mission from its beginning, keeping the profile.
+    StartMission(MissionId),
+    /// Reset the profile and start the tutorial.
+    NewGame,
+    /// Leave the game.
+    Quit,
+}
+
+/// The answer selected on the new-game confirmation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ConfirmChoice {
+    /// Wipe the progress and start over.
+    Yes,
+    /// Keep the progress.
+    No,
+}
+
+impl ConfirmChoice {
+    /// The text of the answer.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Yes => text::CONFIRM_YES,
+            Self::No => text::CONFIRM_NO,
+        }
+    }
+
+    fn other(self) -> Self {
+        match self {
+            Self::Yes => Self::No,
+            Self::No => Self::Yes,
+        }
+    }
+}
+
+/// Whether a mission can be started from the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MissionStatus {
+    /// Completed before; may be replayed. Carries the best run when one is
+    /// recorded (profiles from before best runs have none).
+    Completed(Option<BestRun>),
+    /// The next mission after the last completed one.
+    Playable,
+    /// The previous mission is not completed yet.
+    Locked,
+}
+
+/// One row of the mission list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MissionRow {
+    /// Which mission.
+    pub id: MissionId,
+    /// Its title, from the campaign data.
+    pub title: &'static str,
+    /// Completed, playable or locked.
+    pub status: MissionStatus,
+}
+
+impl MissionRow {
+    /// True when Confirm starts the mission.
+    pub fn is_playable(&self) -> bool {
+        self.status != MissionStatus::Locked
+    }
+
+    /// The second line of the row: best run, an open job, or why it is
+    /// locked.
+    pub fn detail(&self) -> String {
+        match self.status {
+            MissionStatus::Completed(Some(best)) => format!(
+                "{} {} {} {}.",
+                text::BEST_LOOT,
+                best.loot,
+                text::BEST_CROWNS,
+                clock(best.seconds)
+            ),
+            MissionStatus::Completed(None) => text::MISSION_DONE_NO_RECORD.to_owned(),
+            MissionStatus::Playable => text::MISSION_OPEN.to_owned(),
+            MissionStatus::Locked => locked_reason(self.id).to_owned(),
+        }
+    }
+}
+
+/// Why a mission is locked. The tutorial never is; its line exists so
+/// every mission has one.
+pub fn locked_reason(id: MissionId) -> &'static str {
+    match id {
+        MissionId::Tutorial => text::LOCKED_TUTORIAL,
+        MissionId::Mansion => text::LOCKED_MANSION,
+        MissionId::Warehouse => text::LOCKED_WAREHOUSE,
+    }
+}
+
+/// The mission list in campaign order. A mission is playable when it was
+/// completed before or is the next one after the last completed mission.
+pub fn mission_rows(profile: &Profile) -> Vec<MissionRow> {
+    MissionId::ALL
+        .into_iter()
+        .map(|id| {
+            let status = if profile.is_completed(id) {
+                MissionStatus::Completed(profile.best(id))
+            } else if profile.unlocked(id) {
+                MissionStatus::Playable
+            } else {
+                MissionStatus::Locked
+            };
+            MissionRow {
+                id,
+                title: mission_def(id).title,
+                status,
+            }
+        })
+        .collect()
+}
+
+/// Whole seconds as minutes and seconds, for example `725` as `"12:05"`.
+/// Minutes are not wrapped into hours.
+pub fn clock(seconds: u32) -> String {
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+/// The main menu state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MainMenu {
+    page: MenuPage,
+    entry: MenuEntry,
+    mission: usize,
+    choice: ConfirmChoice,
+    missions: Vec<MissionRow>,
+    can_continue: bool,
+    has_progress: bool,
+}
+
+impl MainMenu {
+    /// The menu for a profile. `has_quicksave` tells whether the profile has
+    /// a quicksave to continue. The main page starts on Continue when it is
+    /// enabled, otherwise on New game; the mission list starts on the next
+    /// mission (the last one when the campaign is done).
+    pub fn new(profile: &Profile, has_quicksave: bool) -> Self {
+        let missions = mission_rows(profile);
+        let mission = MissionId::ALL
+            .iter()
+            .position(|&m| Some(m) == profile.next_mission())
+            .unwrap_or(MissionId::ALL.len() - 1);
+        Self {
+            page: MenuPage::Main,
+            entry: if has_quicksave {
+                MenuEntry::Continue
+            } else {
+                MenuEntry::NewGame
+            },
+            mission,
+            choice: ConfirmChoice::No,
+            missions,
+            can_continue: has_quicksave,
+            has_progress: has_quicksave || !profile.completed.is_empty(),
+        }
+    }
+
+    /// The page on screen.
+    pub fn page(&self) -> MenuPage {
+        self.page
+    }
+
+    /// The highlighted entry of the main page.
+    pub fn selected_entry(&self) -> MenuEntry {
+        self.entry
+    }
+
+    /// False only for Continue without a quicksave. Navigation skips
+    /// disabled entries.
+    pub fn is_enabled(&self, entry: MenuEntry) -> bool {
+        entry != MenuEntry::Continue || self.can_continue
+    }
+
+    /// A short note shown beside a disabled entry.
+    pub fn entry_note(&self, entry: MenuEntry) -> Option<&'static str> {
+        (!self.is_enabled(entry)).then_some(text::CONTINUE_DISABLED)
+    }
+
+    /// True when a new game would throw progress away: a completed mission
+    /// or a quicksave exists. Then New game asks first.
+    pub fn has_progress(&self) -> bool {
+        self.has_progress
+    }
+
+    /// The rows of the mission list.
+    pub fn missions(&self) -> &[MissionRow] {
+        &self.missions
+    }
+
+    /// The highlighted mission of the mission list.
+    pub fn selected_mission(&self) -> MissionId {
+        self.missions[self.mission].id
+    }
+
+    /// The highlighted answer of the new-game confirmation.
+    pub fn confirm_choice(&self) -> ConfirmChoice {
+        self.choice
+    }
+
+    /// Applies one input and says what the game should do. After a command
+    /// other than [`MenuCommand::None`] the game leaves the menu.
+    pub fn apply(&mut self, input: MenuInput) -> MenuCommand {
+        match self.page {
+            MenuPage::Main => self.on_main(input),
+            MenuPage::Missions => self.on_missions(input),
+            MenuPage::Controls | MenuPage::Credits => self.on_read_only(input),
+            MenuPage::ConfirmNewGame => self.on_confirm(input),
+        }
+    }
+
+    fn on_main(&mut self, input: MenuInput) -> MenuCommand {
+        match input {
+            MenuInput::Up => self.entry = self.step(false),
+            MenuInput::Down => self.entry = self.step(true),
+            MenuInput::Back => self.entry = MenuEntry::Quit,
+            MenuInput::Confirm => return self.choose(),
+        }
+        MenuCommand::None
+    }
+
+    /// The next enabled entry up or down, wrapping around.
+    fn step(&self, down: bool) -> MenuEntry {
+        let n = MenuEntry::ALL.len();
+        let at = self.entry.index();
+        (1..=n)
+            .map(|k| if down { (at + k) % n } else { (at + n - k) % n })
+            .map(|i| MenuEntry::ALL[i])
+            .find(|&e| self.is_enabled(e))
+            .unwrap_or(self.entry)
+    }
+
+    fn choose(&mut self) -> MenuCommand {
+        match self.entry {
+            MenuEntry::Continue => MenuCommand::Continue,
+            MenuEntry::NewGame if self.has_progress => {
+                self.choice = ConfirmChoice::No;
+                self.open(MenuPage::ConfirmNewGame)
+            }
+            MenuEntry::NewGame => MenuCommand::NewGame,
+            MenuEntry::Missions => self.open(MenuPage::Missions),
+            MenuEntry::Controls => self.open(MenuPage::Controls),
+            MenuEntry::Credits => self.open(MenuPage::Credits),
+            MenuEntry::Quit => MenuCommand::Quit,
+        }
+    }
+
+    fn open(&mut self, page: MenuPage) -> MenuCommand {
+        self.page = page;
+        MenuCommand::None
+    }
+
+    fn on_missions(&mut self, input: MenuInput) -> MenuCommand {
+        let n = self.missions.len();
+        match input {
+            MenuInput::Up => self.mission = (self.mission + n - 1) % n,
+            MenuInput::Down => self.mission = (self.mission + 1) % n,
+            MenuInput::Back => self.page = MenuPage::Main,
+            MenuInput::Confirm => {
+                let row = self.missions[self.mission];
+                if row.is_playable() {
+                    return MenuCommand::StartMission(row.id);
+                }
+            }
+        }
+        MenuCommand::None
+    }
+
+    fn on_read_only(&mut self, input: MenuInput) -> MenuCommand {
+        if matches!(input, MenuInput::Confirm | MenuInput::Back) {
+            self.page = MenuPage::Main;
+        }
+        MenuCommand::None
+    }
+
+    fn on_confirm(&mut self, input: MenuInput) -> MenuCommand {
+        match (input, self.choice) {
+            (MenuInput::Up | MenuInput::Down, _) => self.choice = self.choice.other(),
+            (MenuInput::Confirm, ConfirmChoice::Yes) => return MenuCommand::NewGame,
+            (MenuInput::Confirm, ConfirmChoice::No) | (MenuInput::Back, _) => {
+                self.page = MenuPage::Main;
+            }
+        }
+        MenuCommand::None
+    }
+}
+
+/// Every fixed string the menu can show, sorted and without duplicates:
+/// the [`text`] table plus the mission titles from the campaign.
+pub fn static_text() -> Vec<&'static str> {
+    let mut all = vec![
+        text::TITLE,
+        text::TAGLINE,
+        text::CONTINUE_DISABLED,
+        text::MISSIONS_TITLE,
+        text::MISSIONS_NOTE,
+        text::CONTROLS,
+        text::CONTROLS_NOTE,
+        text::CREDITS_LABEL,
+        text::CONFIRM_TITLE,
+        text::CONFIRM_TEXT,
+        text::MISSION_OPEN,
+        text::MISSION_DONE_NO_RECORD,
+        text::BEST_LOOT,
+        text::BEST_CROWNS,
+    ];
+    all.extend(MenuEntry::ALL.map(MenuEntry::label));
+    all.extend([ConfirmChoice::Yes, ConfirmChoice::No].map(ConfirmChoice::label));
+    all.extend(text::CREDITS);
+    all.extend(MissionId::ALL.map(locked_reason));
+    all.extend(MissionId::ALL.map(|id| mission_def(id).title));
+    all.sort_unstable();
+    all.dedup();
+    all
+}
+
+/// The distinct characters (Unicode scalar values) of some texts, sorted.
+/// A font needs one glyph per character; combining marks and emoji
+/// sequences are listed per code point, as the font maps them.
+pub fn glyphs_of<'a>(texts: impl IntoIterator<Item = &'a str>) -> Vec<char> {
+    let mut glyphs: Vec<char> = texts.into_iter().flat_map(str::chars).collect();
+    glyphs.sort_unstable();
+    glyphs.dedup();
+    glyphs
+}
+
+/// Every character the menu can show: [`static_text`] plus the digits and
+/// separator of numbers ([`text::NUMBER_GLYPHS`]).
+pub fn required_glyphs() -> Vec<char> {
+    let mut texts = static_text();
+    texts.push(text::NUMBER_GLYPHS);
+    glyphs_of(texts)
+}
+
+/// The characters of [`required_glyphs`] that a font lacks, given a test
+/// for whether the font has a glyph.
+pub fn missing_glyphs(has_glyph: impl Fn(char) -> bool) -> Vec<char> {
+    required_glyphs()
+        .into_iter()
+        .filter(|&c| !has_glyph(c))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;
