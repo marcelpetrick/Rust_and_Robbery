@@ -7,8 +7,11 @@
 //! - `--spawn x,y,z,yaw`: start at a given feet position and yaw in degrees.
 //! - `--offscreen`: render into an image instead of a window (for machines
 //!   without a display, such as CI); combine with `--screenshot`.
+//! - `--mission <tutorial|mansion|warehouse>`: the level to build at
+//!   startup (default: the tutorial).
 
 use bevy::math::Vec3;
+use rr_core::campaign::MissionId;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -30,6 +33,8 @@ pub struct LaunchOptions {
     pub spawn: Option<(Vec3, f32)>,
     /// Render without a window.
     pub offscreen: bool,
+    /// Level to build; `None` means the tutorial.
+    pub mission: Option<MissionId>,
 }
 
 impl LaunchOptions {
@@ -38,14 +43,19 @@ impl LaunchOptions {
     pub fn is_automated(&self) -> bool {
         self.screenshot.is_some() || self.frames.is_some()
     }
+
+    /// The level to build at startup.
+    pub fn selected_mission(&self) -> MissionId {
+        self.mission.unwrap_or(MissionId::Tutorial)
+    }
 }
 
 /// Parses arguments (without the program name).
 ///
 /// # Errors
 ///
-/// Returns a readable message for an unknown flag, a missing value or a
-/// value that is not a number.
+/// Returns a readable message for an unknown flag, a missing value, a
+/// value that is not a number or an unknown mission.
 pub fn parse<I>(args: I) -> Result<LaunchOptions, String>
 where
     I: IntoIterator<Item = OsString>,
@@ -68,6 +78,12 @@ where
             }
             "--spawn" => options.spawn = Some(parse_spawn(&value()?.to_string_lossy())?),
             "--offscreen" => options.offscreen = true,
+            "--mission" => {
+                let raw = value()?;
+                let text = raw.to_string_lossy();
+                let id: MissionId = text.parse().map_err(|e| format!("--mission: {e}"))?;
+                options.mission = Some(id);
+            }
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
@@ -150,6 +166,39 @@ mod tests {
         let o = parse(args(&[])).unwrap();
         assert_eq!(o, LaunchOptions::default());
         assert!(!o.is_automated());
+        assert_eq!(o.selected_mission(), MissionId::Tutorial);
+    }
+
+    #[test]
+    fn parses_the_mission() {
+        for (text, id) in [
+            ("tutorial", MissionId::Tutorial),
+            ("mansion", MissionId::Mansion),
+            ("warehouse", MissionId::Warehouse),
+        ] {
+            let o = parse(args(&["--mission", text])).unwrap();
+            assert_eq!(o.mission, Some(id));
+            assert_eq!(o.selected_mission(), id);
+            assert!(!o.is_automated());
+        }
+        assert_eq!(
+            parse(args(&["--mission"])),
+            Err("--mission needs a value".to_string())
+        );
+        assert_eq!(
+            parse(args(&["--mission", "Mansion"])),
+            Err(
+                "--mission: unknown mission \"Mansion\" (expected tutorial, mansion or warehouse)"
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            parse(args(&["--mission", "häuschen 🏠"])),
+            Err(
+                "--mission: unknown mission \"häuschen 🏠\" (expected tutorial, mansion or warehouse)"
+                    .to_string()
+            )
+        );
     }
 
     #[test]
@@ -162,9 +211,12 @@ mod tests {
             "--spawn",
             "1, 2.5,-3,90",
             "--offscreen",
+            "--mission",
+            "warehouse",
         ]))
         .unwrap();
         assert!(o.offscreen);
+        assert_eq!(o.selected_mission(), MissionId::Warehouse);
         assert_eq!(o.screenshot, Some(PathBuf::from("/tmp/shot ö 🗡.png")));
         assert_eq!(o.frames, Some(12));
         let (p, yaw) = o.spawn.unwrap();

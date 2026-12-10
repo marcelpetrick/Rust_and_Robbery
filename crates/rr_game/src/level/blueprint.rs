@@ -29,6 +29,12 @@ pub enum SurfaceKind {
     Straw,
     /// Stone slabs.
     Stone,
+    /// Lawn.
+    Grass,
+    /// Carpet.
+    Carpet,
+    /// Loose gravel.
+    Gravel,
 }
 
 impl SurfaceKind {
@@ -40,6 +46,9 @@ impl SurfaceKind {
             Self::Wood => 2,
             Self::Straw => 3,
             Self::Stone => 4,
+            Self::Grass => 5,
+            Self::Carpet => 6,
+            Self::Gravel => 7,
         }
     }
 }
@@ -894,11 +903,14 @@ mod tests {
             SurfaceKind::Wood,
             SurfaceKind::Straw,
             SurfaceKind::Stone,
+            SurfaceKind::Grass,
+            SurfaceKind::Carpet,
+            SurfaceKind::Gravel,
         ]
         .iter()
         .map(|s| s.code())
         .collect();
-        assert_eq!(codes, vec![0, 1, 2, 3, 4]);
+        assert_eq!(codes, vec![0, 1, 2, 3, 4, 5, 6, 7]);
         for kind in [LightKind::Candle, LightKind::Torch, LightKind::Brazier] {
             assert!((kind.range() - kind.radius() * 2.0).abs() < f32::EPSILON);
             assert!(kind.color()[0] >= kind.color()[1] && kind.color()[1] >= kind.color()[2]);

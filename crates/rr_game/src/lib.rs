@@ -11,12 +11,14 @@ pub mod collision;
 pub mod hud;
 pub mod input;
 pub mod level;
+pub mod mission_level;
 pub mod player;
 pub mod textures;
 
 use bevy::prelude::*;
 
-/// All gameplay plugins: input, textures, the level, the player and the HUD.
+/// All gameplay plugins: input, textures, the level (tutorial yard or
+/// mission), the player and the HUD.
 #[derive(Debug, Default)]
 pub struct GamePlugin;
 
@@ -26,6 +28,7 @@ impl Plugin for GamePlugin {
             input::InputActionsPlugin,
             textures::TexturePlugin,
             level::LevelPlugin,
+            mission_level::MissionLevelPlugin,
             player::PlayerPlugin,
             hud::HudPlugin,
         ));

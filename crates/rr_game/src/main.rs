@@ -9,7 +9,7 @@ fn main() -> AppExit {
         Err(message) => {
             eprintln!("rust_and_robbery: {message}");
             eprintln!(
-                "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] [--spawn x,y,z,yaw]"
+                "usage: rust_and_robbery [--mission tutorial|mansion|warehouse] [--screenshot <path>] [--frames <n>] [--spawn x,y,z,yaw]"
             );
             AppExit::from_code(2)
         }
