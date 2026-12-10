@@ -1,0 +1,363 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Equipment in hand: choosing slots and arrows, the bow's draw and
+//! release, blackjack and sword blows, and eating.
+//!
+//! Holding the attack button draws the bow (`rr_core::bow`); letting go
+//! looses an arrow whose speed follows the draw power and whose spread
+//! follows the sway, which grows while a full draw is held. The cancel
+//! button eases the string back, and it stays slack until attack is let go. The blackjack knocks out a guard (or tips
+//! the straw dummy) only from behind.
+
+use crate::arrows::Arrow;
+use crate::bridge::v3;
+use crate::guards::{Carried, GuardBrain, GuardInfo};
+use crate::input::{Action, ActionState};
+use crate::interact::{Dummy, Mission, Notify, PlayerInventory, view_forward};
+use crate::player::{GameCommand, Paused, Phase, PlayerState};
+use crate::sfx::{Sfx, SoundId};
+use crate::stealth::Noise;
+use crate::vitals::PlayerHealth;
+use bevy::prelude::*;
+use rr_core::ai::{HitOutcome, hit_by_sword, knock_out};
+use rr_core::bow::BowState;
+use rr_core::inventory::{ArrowKind, Equip, FoodKind, Inventory, ItemKind};
+use rr_core::rng::SplitMix64;
+use rr_core::stealth::{NoiseEvent, NoiseKind};
+
+/// Reach of a blackjack or sword blow in metres.
+pub const MELEE_REACH: f32 = 1.9;
+/// Seconds between two blows.
+pub const SWING_TIME: f32 = 0.55;
+/// Arrow speed at no draw.
+pub const MIN_ARROW_SPEED: f32 = 12.0;
+/// Extra arrow speed at full draw.
+pub const DRAW_SPEED_GAIN: f32 = 38.0;
+/// Spread angle in radians per unit of sway.
+pub const SPREAD_PER_SWAY: f32 = 0.08;
+
+/// The hands: bow draw and the blow in progress.
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct Hands {
+    /// Bow draw state.
+    pub bow: BowState,
+    /// Seconds left of the current blow (0 when idle).
+    pub swing: f32,
+    /// The draw was cancelled; the bow stays slack until attack is let go.
+    pub held_off: bool,
+}
+
+impl Default for Hands {
+    fn default() -> Self {
+        Self {
+            bow: BowState::Idle,
+            swing: 0.0,
+            held_off: false,
+        }
+    }
+}
+
+/// Seeded aim jitter, so runs repeat exactly.
+#[derive(Resource, Debug, Clone, PartialEq)]
+pub struct AimRng(pub SplitMix64);
+
+impl Default for AimRng {
+    fn default() -> Self {
+        Self(SplitMix64::new(0xB0_57_12))
+    }
+}
+
+/// Display name of an arrow kind.
+pub fn arrow_name(kind: ArrowKind) -> &'static str {
+    match kind {
+        ArrowKind::Broadhead => "Broadhead",
+        ArrowKind::Water => "Water",
+        ArrowKind::Fire => "Fire",
+        ArrowKind::Blunt => "Blunt",
+        ArrowKind::Poison => "Poison",
+    }
+}
+
+/// Status line part for what is in hand.
+pub fn equipment_text(inv: &Inventory) -> String {
+    match inv.selected {
+        None => "Hands empty".to_string(),
+        Some(Equip::Blackjack) => "Blackjack".to_string(),
+        Some(Equip::Sword) => "Sword".to_string(),
+        Some(Equip::Bow) => format!(
+            "Bow: {} x{}",
+            arrow_name(inv.arrow_kind),
+            inv.arrows[inv.arrow_kind.index()]
+        ),
+    }
+}
+
+/// Switches to the previous arrow kind that has arrows left.
+pub fn previous_arrow(inv: &mut Inventory) -> Option<ArrowKind> {
+    let n = ArrowKind::ALL.len();
+    let start = inv.arrow_kind.index();
+    let prev = (1..=n)
+        .map(|step| ArrowKind::ALL[(start + n - step) % n])
+        .find(|k| inv.arrows[k.index()] > 0)?;
+    inv.arrow_kind = prev;
+    Some(prev)
+}
+
+/// Display name of a food.
+pub fn food_name(food: FoodKind) -> &'static str {
+    match food {
+        FoodKind::Apple => "apple",
+        FoodKind::Bread => "bread",
+        FoodKind::Cheese => "cheese",
+        FoodKind::RoastChicken => "roast chicken",
+    }
+}
+
+/// Makes sure the selected arrow kind has arrows, if any are left.
+pub fn ensure_arrow(inv: &mut Inventory) {
+    if inv.arrows[inv.arrow_kind.index()] == 0 {
+        let _ = inv.cycle_arrow();
+    }
+}
+
+/// Eats the most filling food carried. Returns what was eaten.
+pub fn eat_best(inv: &mut Inventory, health: &mut rr_core::health::Health) -> Option<FoodKind> {
+    let food = FoodKind::ALL
+        .into_iter()
+        .filter(|f| inv.food[f.index()] > 0)
+        .max_by(|a, b| a.heal_amount().total_cmp(&b.heal_amount()))?;
+    let _ = inv.remove(&ItemKind::Food(food));
+    health.eat(food);
+    Some(food)
+}
+
+/// Direction of a loosed arrow: the view direction tilted by sway.
+pub fn arrow_direction(forward: Vec3, sway: f32, rng: &mut SplitMix64) -> Vec3 {
+    let spread = sway * SPREAD_PER_SWAY;
+    let yaw = rng.range_f32(-spread, spread);
+    let pitch = rng.range_f32(-spread, spread);
+    (Quat::from_rotation_y(yaw) * Quat::from_axis_angle(Vec3::X, pitch) * forward).normalize()
+}
+
+/// True when `attacker` stands behind someone at `pos` facing `facing`.
+pub fn is_behind(pos: Vec3, facing: Vec3, attacker: Vec3) -> bool {
+    let to_attacker = (attacker - pos).with_y(0.0).normalize_or_zero();
+    facing.with_y(0.0).normalize_or_zero().dot(to_attacker) < -0.2
+}
+
+/// True when `target` is within reach and in front of the eye.
+pub fn in_reach(eye: Vec3, forward: Vec3, target: Vec3) -> bool {
+    let d = target - eye;
+    d.length() <= MELEE_REACH && d.normalize_or_zero().dot(forward) > 0.6
+}
+
+/// Slot, arrow and food commands.
+pub fn choose_equipment(
+    mut cmds: MessageReader<GameCommand>,
+    mut inventory: ResMut<PlayerInventory>,
+    mut health: ResMut<PlayerHealth>,
+    mut hands: ResMut<Hands>,
+    mut notify: MessageWriter<Notify>,
+    mut sfx: MessageWriter<Sfx>,
+) {
+    for c in cmds.read() {
+        match *c {
+            GameCommand::SelectSlot(n) => match inventory.0.select(n) {
+                Ok(_) => {
+                    hands.bow.cancel();
+                    ensure_arrow(&mut inventory.0);
+                }
+                Err(e) => {
+                    notify.write(Notify(format!("Not yet: {e}.")));
+                }
+            },
+            GameCommand::NextArrow => {
+                let _ = inventory.0.cycle_arrow();
+            }
+            GameCommand::PrevArrow => {
+                let _ = previous_arrow(&mut inventory.0);
+            }
+            GameCommand::Eat => match eat_best(&mut inventory.0, &mut health.0) {
+                Some(f) => {
+                    notify.write(Notify(format!("You eat the {}. Delicious.", food_name(f))));
+                    sfx.write(Sfx::ui(SoundId::Eat));
+                }
+                None => {
+                    notify.write(Notify("Nothing to eat.".to_string()));
+                }
+            },
+            GameCommand::Cancel => {
+                hands.bow.cancel();
+                hands.held_off = true;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Draws and looses the bow.
+#[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
+pub fn use_bow(
+    mut commands: Commands,
+    time: Res<Time>,
+    actions: Res<ActionState>,
+    paused: Res<Paused>,
+    phase: Res<Phase>,
+    state: Res<PlayerState>,
+    mut inventory: ResMut<PlayerInventory>,
+    mut health: ResMut<PlayerHealth>,
+    mut hands: ResMut<Hands>,
+    mut rng: ResMut<AimRng>,
+    mut sfx: MessageWriter<Sfx>,
+) {
+    if inventory.0.selected != Some(Equip::Bow) || paused.0 || !phase.is_playing() {
+        hands.bow.cancel();
+        return;
+    }
+    let has_arrow = inventory.0.arrows[inventory.0.arrow_kind.index()] > 0;
+    let was_idle = hands.bow == BowState::Idle;
+    hands.held_off &= actions.held(Action::Primary);
+    let holding = actions.held(Action::Primary) && has_arrow && !hands.held_off;
+    let drain = hands
+        .bow
+        .update(time.delta_secs(), holding, health.0.stamina);
+    if drain > 0.0 {
+        health.0.drain_stamina(drain);
+    } else if !holding {
+        health.0.regen_stamina(time.delta_secs());
+    }
+    if was_idle && hands.bow != BowState::Idle {
+        sfx.write(Sfx::ui(SoundId::BowCreak));
+    }
+    if !actions.just_released(Action::Primary) || hands.bow == BowState::Idle {
+        return;
+    }
+    let Some(shot) = hands.bow.release() else {
+        return;
+    };
+    let Some(kind) = inventory.0.take_arrow() else {
+        return;
+    };
+    ensure_arrow(&mut inventory.0);
+    let forward = view_forward(state.yaw, state.pitch);
+    let eye = state.position() + Vec3::Y * state.eye_height;
+    let sway = shot.sway * health.0.aim_sway_multiplier();
+    let dir = arrow_direction(forward, sway, &mut rng.0);
+    let vel = dir * (MIN_ARROW_SPEED + DRAW_SPEED_GAIN * shot.power);
+    commands.spawn((
+        Arrow {
+            vel,
+            kind,
+            stuck: false,
+            age: 0.0,
+        },
+        Transform::from_translation(eye + forward * 0.3)
+            .with_rotation(crate::arrows::arrow_rotation(vel)),
+        crate::viewmodel::ArrowLook,
+    ));
+    sfx.write(Sfx::ui(SoundId::BowRelease));
+}
+
+/// Swings the blackjack or sword.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)] // One blow, many targets.
+pub fn melee(
+    time: Res<Time>,
+    mut cmds: MessageReader<GameCommand>,
+    state: Res<PlayerState>,
+    inventory: Res<PlayerInventory>,
+    mut hands: ResMut<Hands>,
+    mut guards: Query<(&mut GuardBrain, &GuardInfo, &Transform), Without<Carried>>,
+    mut dummies: Query<(&mut Dummy, &Transform), Without<GuardBrain>>,
+    mut mission: ResMut<Mission>,
+    mut notify: MessageWriter<Notify>,
+    mut noise: MessageWriter<Noise>,
+    mut sfx: MessageWriter<Sfx>,
+) {
+    hands.swing = (hands.swing - time.delta_secs()).max(0.0);
+    let swung = cmds.read().any(|c| *c == GameCommand::Primary);
+    let Some(weapon @ (Equip::Blackjack | Equip::Sword)) = inventory.0.selected else {
+        return;
+    };
+    if !swung || hands.swing > 0.0 {
+        return;
+    }
+    hands.swing = SWING_TIME;
+    let eye = state.position() + Vec3::Y * state.eye_height;
+    let forward = view_forward(state.yaw, state.pitch);
+    let me = state.position();
+    if weapon == Equip::Sword {
+        sfx.write(Sfx::ui(SoundId::SwordSwing));
+    }
+    for (mut brain, info, t) in &mut guards {
+        let body = t.translation + Vec3::Y * 1.2;
+        if !in_reach(eye, forward, body) || brain.0.state.is_incapacitated() {
+            continue;
+        }
+        if weapon == Equip::Blackjack {
+            let behind = is_behind(t.translation, crate::bridge::vec3(brain.0.facing), me);
+            if behind && knock_out(&mut brain.0) {
+                mission.0.record_knockout();
+                sfx.write(Sfx::at(SoundId::BlackjackThud, body));
+                noise.write(Noise(NoiseEvent::new(
+                    NoiseKind::BodyDrop,
+                    v3(t.translation),
+                )));
+                notify.write(Notify(format!("{} has a lovely nap.", info.name)));
+            } else {
+                notify.write(Notify("Never the front. He saw that coming.".to_string()));
+                // A clumsy bonk startles like a splash: the guard turns to look.
+                rr_core::ai::hit_by_arrow(&mut brain.0, ArrowKind::Water, v3(me));
+            }
+        } else if hit_by_sword(&mut brain.0, v3(me)) == HitOutcome::Killed {
+            mission.0.record_kill();
+        }
+        return;
+    }
+    for (mut dummy, t) in &mut dummies {
+        let body = t.translation + Vec3::Y * 1.2;
+        if dummy.down || !in_reach(eye, forward, body) {
+            continue;
+        }
+        dummy.wobble = 0.6;
+        if weapon == Equip::Sword {
+            dummy.cuts += 1;
+            notify.write(Notify(
+                "Straw everywhere. The dummy forgives you.".to_string(),
+            ));
+            continue;
+        }
+        sfx.write(Sfx::at(SoundId::BlackjackThud, body));
+        // The dummy faces south (+Z) like the target range's archers.
+        if is_behind(t.translation, Vec3::Z, me) {
+            dummy.down = true;
+            notify.write(Notify("The dummy has a lovely nap.".to_string()));
+        } else {
+            notify.write(Notify("Never the front. Go round behind it.".to_string()));
+        }
+    }
+}
+
+/// Shows what is in hand on the status line.
+pub fn show_equipment(inventory: Res<PlayerInventory>, mut extra: ResMut<crate::hud::StatusExtra>) {
+    let text = equipment_text(&inventory.0);
+    if extra.0 != text {
+        extra.0 = text;
+    }
+}
+
+/// Equipment use.
+#[derive(Debug, Default)]
+pub struct EquipmentPlugin;
+
+impl Plugin for EquipmentPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Hands>()
+            .init_resource::<AimRng>()
+            .add_systems(
+                Update,
+                (choose_equipment, use_bow, melee, show_equipment).chain(),
+            );
+    }
+}
+
+#[cfg(test)]
+mod tests;

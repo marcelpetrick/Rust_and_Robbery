@@ -108,7 +108,7 @@ stage_e2e() {
         runner=(xvfb-run -a -s "-screen 0 1280x720x24")
     fi
     "${runner[@]}" "$bin" --frames 120
-    "${runner[@]}" "$bin" --screenshot "$REPORTS/e2e-tutorial.png"
+    "${runner[@]}" "$bin" --autoplay --save-dir "$ROOT/target/e2e-saves" --screenshot "$REPORTS/e2e-tutorial.png"
     test -s "$REPORTS/e2e-tutorial.png"
 }
 

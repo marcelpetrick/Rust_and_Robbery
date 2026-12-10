@@ -1,0 +1,328 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::*;
+use crate::level::blueprint::practice_yard;
+use crate::text::tests::assert_font_safe;
+use bevy::time::TimeUpdateStrategy;
+use rr_core::light::{AabbOccluders, NoOcclusion};
+use rr_core::stealth::NoiseKind;
+use std::f32::consts::{FRAC_PI_2, PI};
+use std::time::Duration;
+
+fn brain_at(pos: Vec3, facing: Vec3) -> Guard {
+    let mut g = Guard::new(GuardId(9), v3(pos), vec![v3(pos)], 7);
+    g.facing = v3(facing);
+    g
+}
+
+fn wall(min: Vec3, max: Vec3) -> AabbOccluders {
+    AabbOccluders(vec![rr_core::light::Aabb::new(v3(min), v3(max))])
+}
+
+#[test]
+fn yaw_and_turning_take_the_short_way() {
+    assert!(yaw_towards(Vec3::NEG_Z).abs() < 1e-6);
+    assert!((yaw_towards(Vec3::NEG_X) - FRAC_PI_2).abs() < 1e-6);
+    let q = Quat::from_rotation_y(yaw_towards(Vec3::X));
+    assert!((q * Vec3::NEG_Z).abs_diff_eq(Vec3::X, 1e-5));
+    assert!((turn_towards(0.0, 1.0, 0.25) - 0.25).abs() < 1e-6);
+    assert!((turn_towards(0.0, 0.1, 0.25) - 0.1).abs() < 1e-6);
+    // From just below +PI to just above -PI is a short step, not a full turn.
+    let t = turn_towards(PI - 0.05, -PI + 0.05, 1.0);
+    assert!((t - (PI + 0.05)).abs() < 1e-5, "{t}");
+    assert!((turn_towards(0.5, 0.0, 0.2) - 0.3).abs() < 1e-6);
+}
+
+#[test]
+fn sight_needs_range_cone_and_a_clear_line() {
+    let g = brain_at(Vec3::new(0.0, 1.6, 0.0), Vec3::NEG_Z);
+    assert!(can_see(&g, V3::new(0.0, 1.6, -5.0), &NoOcclusion));
+    assert!(!can_see(&g, V3::new(0.0, 1.6, 5.0), &NoOcclusion), "behind");
+    assert!(
+        !can_see(&g, V3::new(0.0, 1.6, -30.0), &NoOcclusion),
+        "too far"
+    );
+    let occ = wall(Vec3::new(-2.0, 0.0, -3.0), Vec3::new(2.0, 3.0, -2.5));
+    assert!(!can_see(&g, V3::new(0.0, 1.6, -5.0), &occ));
+}
+
+#[test]
+fn perception_hears_quieter_from_afar_and_sees_over_low_cover() {
+    let g = brain_at(Vec3::new(0.0, 1.6, 0.0), Vec3::NEG_Z);
+    let step = NoiseEvent::new(NoiseKind::Door, V3::new(0.0, 0.0, -4.0));
+    // A crate hides the chest but not the head.
+    let occ = wall(Vec3::new(-1.0, 0.0, -3.0), Vec3::new(1.0, 1.2, -2.8));
+    let p = perceive(
+        &g,
+        V3::new(0.0, 1.6, -5.0),
+        V3::new(0.0, 1.1, -5.0),
+        0.4,
+        &[step],
+        &[V3::new(0.0, 1.6, 0.0), V3::new(3.0, 1.6, 0.0)],
+        &[
+            V3::new(0.0, 0.2, -3.5),
+            V3::new(1.5, 0.2, -2.0),
+            V3::new(0.0, 0.2, 3.0),
+        ],
+        &occ,
+    );
+    assert!(p.line_of_sight);
+    assert!((p.player_visibility - 0.4).abs() < f32::EPSILON);
+    assert_eq!(p.noises.len(), 1);
+    assert!(p.noises[0].loudness < step.loudness);
+    assert_eq!(p.allies_calling, vec![V3::new(3.0, 1.6, 0.0)], "not itself");
+    // Not the one behind the crate, nor the one behind Gerald.
+    assert_eq!(p.bodies_seen, vec![V3::new(1.5, 0.2, -2.0)]);
+    let hidden = perceive(
+        &g,
+        V3::new(0.0, 0.8, -5.0),
+        V3::new(0.0, 0.5, -5.0),
+        0.4,
+        &[],
+        &[],
+        &[],
+        &occ,
+    );
+    assert!(!hidden.line_of_sight);
+}
+
+#[test]
+fn paths_are_followed_in_order() {
+    let mut path = vec![Vec3::new(1.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 2.0)];
+    let p = follow_path(Vec3::ZERO, &mut path, 0.5);
+    assert!(p.abs_diff_eq(Vec3::new(0.5, 0.0, 0.0), 1e-6));
+    assert_eq!(path.len(), 2);
+    let p = follow_path(p, &mut path, 1.5);
+    assert!(p.abs_diff_eq(Vec3::new(1.0, 0.0, 1.0), 1e-6));
+    assert_eq!(path.len(), 1);
+    let p = follow_path(p, &mut path, 5.0);
+    assert!(p.abs_diff_eq(Vec3::new(1.0, 0.0, 2.0), 1e-6));
+    assert_eq!(path, Vec::<Vec3>::new());
+    assert_eq!(follow_path(p, &mut path, 1.0), p);
+}
+
+#[test]
+fn intents_flatten_goals_to_the_ground() {
+    let out = GuardOutput {
+        desired_move: Some(V3::new(1.0, 1.6, 2.0)),
+        speed: 1.4,
+        face: Some(V3::new(0.0, 1.0, 0.0)),
+        ..GuardOutput::default()
+    };
+    let i = intent_from(&out);
+    assert_eq!(i.goal, Some(Vec3::new(1.0, 0.0, 2.0)));
+    assert!((i.speed - 1.4).abs() < f32::EPSILON);
+    assert_eq!(i.face, Some(Vec3::Y));
+    assert_eq!(intent_from(&GuardOutput::default()), GuardIntent::default());
+}
+
+#[test]
+fn gerald_starts_on_his_patrol_with_trainee_eyes() {
+    let layout = practice_yard().layout;
+    let (info, brain) = gerald(&layout);
+    assert_eq!(info.name, "Gerald");
+    assert_eq!(info.voice, VoiceId::Trainee);
+    assert!((brain.pos.x - layout.patrol[0].x).abs() < 1e-6);
+    assert!((brain.pos.y - model::eye_height(&model::GERALD)).abs() < 1e-6);
+    assert_eq!(brain.patrol.len(), layout.patrol.len());
+    assert!((brain.params.view_distance - 12.0).abs() < f32::EPSILON);
+    assert!((brain.params.fov_deg - 100.0).abs() < f32::EPSILON);
+    let line = guard_line(&info, "Hello?");
+    assert_eq!(line.formatted(), "Gerald: Hello?");
+    for l in CAUGHT_LINES {
+        assert_font_safe(l);
+    }
+}
+
+#[test]
+fn the_head_turns_only_while_looking_around() {
+    assert!(head_turn(AwarenessState::Routine, 1.0).abs() < f32::EPSILON);
+    assert!(head_turn(AwarenessState::Pursuit, 1.0).abs() < f32::EPSILON);
+    for s in [
+        AwarenessState::Suspicious,
+        AwarenessState::Investigating,
+        AwarenessState::Searching,
+        AwarenessState::Guarded,
+    ] {
+        assert!((head_turn(s, 1.0) - 1.4f32.sin() * 0.7).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn the_yard_grid_lets_guards_walk_between_patrol_points() {
+    let bp = practice_yard();
+    let nav = build_nav(bp.layout.interior, &bp.colliders());
+    for pair in [&bp.layout.patrol, &bp.layout.gate_patrol] {
+        let path = nav.find_path(pair[0], pair[1]).expect("patrol path");
+        assert!(path.last().unwrap().distance(pair[1]) < 0.3);
+    }
+    let path = nav
+        .find_path(bp.layout.patrol[0], bp.layout.gate_patrol[0])
+        .expect("archery line to gate");
+    let end = *path.last().expect("at least one waypoint");
+    assert!(end.distance(bp.layout.gate_patrol[0]) < 0.3, "{end}");
+}
+
+// ---- Headless app tests ----
+
+pub(crate) fn guard_app() -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
+        .init_asset::<Image>()
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .insert_resource(crate::textures::TextureSettings { max_size: 8 })
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+            1.0 / 60.0,
+        )))
+        .add_plugins((
+            crate::input::InputActionsPlugin,
+            crate::textures::TexturePlugin,
+            crate::level::LevelPlugin,
+            crate::player::PlayerPlugin,
+            crate::vitals::VitalsPlugin,
+            crate::stealth::StealthPlugin,
+            crate::hud::HudPlugin,
+            GuardsPlugin,
+        ));
+    app.update();
+    app
+}
+
+fn gerald_entity(app: &mut App) -> Entity {
+    app.world_mut()
+        .query_filtered::<Entity, With<GuardBrain>>()
+        .single(app.world())
+        .unwrap()
+}
+
+fn brain(app: &App, e: Entity) -> Guard {
+    app.world().get::<GuardBrain>(e).unwrap().0.clone()
+}
+
+fn feet(app: &App, e: Entity) -> Vec3 {
+    app.world().get::<Transform>(e).unwrap().translation
+}
+
+fn run(app: &mut App, frames: usize) {
+    for _ in 0..frames {
+        app.update();
+    }
+}
+
+#[test]
+fn gerald_is_built_from_limbs_and_walks_his_patrol() {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    let pivots = app
+        .world_mut()
+        .query::<&LimbPivot>()
+        .iter(app.world())
+        .count();
+    assert_eq!(pivots, Limb::ALL.len());
+    let start = feet(&app, g);
+    run(&mut app, 110);
+    assert_eq!(feet(&app, g), start, "waits at his first post");
+    assert_eq!(app.world().resource::<Nav>().0.width(), 160);
+    run(&mut app, 130);
+    let now = feet(&app, g);
+    // Then walks towards the second patrol point (west) at walking pace.
+    let walked = start.distance(now);
+    assert!(walked > 2.0 && walked < 3.0, "walked {walked}");
+    assert!(now.x < start.x);
+    let b = brain(&app, g);
+    assert_eq!(b.state, AwarenessState::Routine);
+    assert!(b.facing.x < -0.9, "faces where he walks: {:?}", b.facing);
+    let stride = app.world().get::<GuardWalk>(g).unwrap().stride;
+    assert!(stride > 0.5, "{stride}");
+}
+
+#[test]
+fn a_footstep_noise_makes_gerald_investigate_and_then_return() {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    // Freeze Gerald's patrol at his start point so only the noise matters.
+    let start = feet(&app, g);
+    app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.patrol = vec![v3(start)];
+    // Keep the player far away and out of sight in the shed.
+    let noise_at = start + Vec3::new(-3.0, 0.0, 1.5);
+    for _ in 0..3 {
+        app.world_mut().write_message(Noise(NoiseEvent {
+            pos: v3(noise_at),
+            loudness: 1.8,
+            kind: NoiseKind::Footstep(rr_core::stealth::Surface::Stone),
+        }));
+        run(&mut app, 1);
+    }
+    let b = brain(&app, g);
+    assert_eq!(b.state, AwarenessState::Investigating, "{b:?}");
+    let lk = vec3(b.last_known.unwrap());
+    assert!(lk.xz().distance(noise_at.xz()) < 1.6);
+    run(&mut app, 240);
+    let walked_to = feet(&app, g);
+    assert!(
+        walked_to.xz().distance(lk.xz()) < 0.8,
+        "went to look: {walked_to} vs {lk}"
+    );
+    // Looks around, gives up, and walks back to the patrol point.
+    run(&mut app, 60 * 12);
+    let b = brain(&app, g);
+    assert_eq!(b.state, AwarenessState::Routine);
+    assert!(feet(&app, g).distance(start) < 0.6);
+}
+
+#[test]
+fn being_seen_up_close_leads_to_a_catch_and_damage() {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    let gf = feet(&app, g);
+    // Light the player up right in front of Gerald.
+    {
+        let mut s = app.world_mut().resource_mut::<PlayerState>();
+        let p = gf + Vec3::new(-1.2, 0.0, 0.0);
+        s.body.position = p;
+        s.previous = p;
+    }
+    app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.patrol = vec![v3(gf)];
+    let mut alarms = 0;
+    let mut caught = false;
+    for _ in 0..300 {
+        app.world_mut().insert_resource(PlayerExposure {
+            illumination: 1.0,
+            visibility: 1.0,
+            level: 4,
+        });
+        run(&mut app, 1);
+        let health = app.world().resource::<crate::vitals::PlayerHealth>().0.hp;
+        if health < 100.0 {
+            caught = true;
+            break;
+        }
+        if brain(&app, g).state == AwarenessState::Alerted {
+            alarms += 1;
+        }
+    }
+    assert!(alarms > 0, "was alerted first");
+    assert!(caught, "state {:?}", brain(&app, g).state);
+    assert!((app.world().resource::<CatchCooldown>().0 - CATCH_COOLDOWN).abs() < 0.05);
+    let bark = app.world().resource::<Subtitles>().bark_text().unwrap();
+    assert_eq!(bark, format!("Gerald: {}", CAUGHT_LINES[0]));
+}
+
+#[test]
+fn knocked_out_guards_slump_and_stop_walking() {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    assert!(rr_core::ai::knock_out(
+        &mut app.world_mut().get_mut::<GuardBrain>(g).unwrap().0
+    ));
+    let before = feet(&app, g);
+    run(&mut app, 90);
+    assert_eq!(feet(&app, g), before);
+    let slump = app
+        .world_mut()
+        .query::<&GuardBody>()
+        .single(app.world())
+        .unwrap()
+        .slump;
+    assert!((slump - 1.0).abs() < 1e-6, "{slump}");
+}

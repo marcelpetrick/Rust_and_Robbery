@@ -160,7 +160,7 @@ pub enum TutorialEvent {
     HitTarget,
     /// Knocked out the training dummy.
     KnockedOutDummy,
-    /// Left the yard with the practice purse.
+    /// Left the yard with the lucky spoon.
     LeftWithLoot,
 }
 
@@ -187,7 +187,7 @@ pub enum TutorialStep {
     ShootTarget,
     /// Practise the blackjack on a dummy.
     Blackjack,
-    /// Take the purse and leave unseen.
+    /// Take the lucky spoon and leave unseen.
     GrabLootAndLeave,
 }
 
@@ -224,10 +224,10 @@ impl TutorialStep {
                 "Up the ladder. The rungs are the flat bits. Hands and feet, ideally both."
             }
             Self::DouseLight => {
-                "See that candle? It's a snitch. Put it out and the shadows start liking you."
+                "See that candle? It's a snitch. Put it out and watch your light gem go dim. Dim gem, happy thief."
             }
             Self::SneakPastGuard => {
-                "That's Ulf. Ulf is a guard today. Ulf takes it very seriously. Get past him unseen."
+                "That's Gerald. Gerald is a guard today. Gerald takes it very seriously. Get past him unseen."
             }
             Self::PickUpBow => "Take the bow. Pointy end away from you. That's lesson one.",
             Self::ShootTarget => {
@@ -237,48 +237,54 @@ impl TutorialStep {
                 "The blackjack. One tap behind the ear and the dummy has a lovely nap. Never the front."
             }
             Self::GrabLootAndLeave => {
-                "Grab the purse and slip out. A good thief leaves nothing behind but confusion."
+                "Grab my lucky spoon and slip out by the gate. A good thief leaves nothing behind but confusion."
             }
         }
     }
 
-    /// Short instruction with a `{key}` placeholder for the bound key.
+    /// Short instruction with a `{key}` placeholder for the bound key (and,
+    /// for shooting, an `{attack}` placeholder for the attack key).
     pub fn hint(self) -> &'static str {
         match self {
             Self::LookAndMove => "Move with {key} and look around with the mouse.",
             Self::Sprint => "Hold {key} while moving to sprint.",
             Self::CrouchUnder => "Press {key} to crouch, then pass under the beam.",
             Self::JumpObstacle => "Press {key} to jump onto the crate.",
-            Self::ClimbLadder => "Face the ladder and press {key} to climb it.",
-            Self::DouseLight => "Stand by the candle and press {key} to pinch it out.",
+            Self::ClimbLadder => "Walk into the ladder with {key} to climb it.",
+            Self::DouseLight => {
+                "Stand by the candle and press {key} to pinch it out. Watch the light gem go dim."
+            }
             Self::SneakPastGuard => "Stay in the dark. Press {key} to crouch and move slowly.",
             Self::PickUpBow => "Press {key} to pick up the bow.",
             Self::ShootTarget => {
-                "Press {key} to take out the bow. Hold attack to draw, release to shoot."
+                "Press {key} to take out the bow. Hold {attack} to draw, release to hit two targets."
             }
             Self::Blackjack => "Press {key} for the blackjack, then strike the dummy from behind.",
-            Self::GrabLootAndLeave => "Press {key} to take the purse, then leave by the gate.",
+            Self::GrabLootAndLeave => {
+                "Press {key} to take the spoon, then leave by the gate unseen."
+            }
         }
     }
 
     /// Name of the input action whose key fills the `{key}` placeholder.
     pub fn action(self) -> &'static str {
         match self {
-            Self::LookAndMove => "move",
+            Self::LookAndMove | Self::ClimbLadder => "move",
             Self::Sprint => "sprint",
             Self::CrouchUnder | Self::SneakPastGuard => "crouch",
             Self::JumpObstacle => "jump",
-            Self::ClimbLadder | Self::DouseLight | Self::PickUpBow | Self::GrabLootAndLeave => {
-                "interact"
-            }
+            Self::DouseLight | Self::PickUpBow | Self::GrabLootAndLeave => "interact",
             Self::ShootTarget => "slot_3",
             Self::Blackjack => "slot_1",
         }
     }
 
-    /// The hint with `{key}` replaced by the player's actual binding.
-    pub fn hint_with(self, key: &str) -> String {
-        self.hint().replace("{key}", key)
+    /// The hint with `{key}` replaced by the player's binding for
+    /// [`Self::action`] and `{attack}` by the binding for attacking.
+    pub fn hint_with(self, key: &str, attack: &str) -> String {
+        self.hint()
+            .replace("{key}", key)
+            .replace("{attack}", attack)
     }
 
     /// The player action that completes this step.
@@ -463,7 +469,8 @@ mod tests {
             assert!(line.chars().count() > 20, "{step:?}");
             lines.push(line);
             assert!(step.hint().contains("{key}"), "{step:?}");
-            assert!(!step.hint_with("X").contains("{key}"));
+            let filled = step.hint_with("X", "Y");
+            assert!(!filled.contains('{') && !filled.contains('}'), "{filled}");
             assert_ne!(step.action(), "");
         }
         lines.sort_unstable();
@@ -478,17 +485,26 @@ mod tests {
     #[test]
     fn hints_use_actual_bindings_including_unicode() {
         assert_eq!(
-            TutorialStep::Sprint.hint_with("⇧ Shift"),
+            TutorialStep::Sprint.hint_with("⇧ Shift", "Maus links"),
             "Hold ⇧ Shift while moving to sprint."
         );
         assert_eq!(
-            TutorialStep::LookAndMove.hint_with("W A S D / ↑ ← ↓ →"),
+            TutorialStep::LookAndMove.hint_with("W A S D / ↑ ← ↓ →", "-"),
             "Move with W A S D / ↑ ← ↓ → and look around with the mouse."
         );
         assert_eq!(
-            TutorialStep::CrouchUnder.hint_with("Strg"),
+            TutorialStep::CrouchUnder.hint_with("Strg", "-"),
             "Press Strg to crouch, then pass under the beam."
         );
+        assert_eq!(
+            TutorialStep::ShootTarget.hint_with("3", "Maus links 🖱"),
+            "Press 3 to take out the bow. Hold Maus links 🖱 to draw, release to hit two targets."
+        );
+        assert_eq!(
+            TutorialStep::DouseLight.hint_with("F", "-"),
+            "Stand by the candle and press F to pinch it out. Watch the light gem go dim."
+        );
+        assert!(TutorialStep::DouseLight.mentor_line().contains("gem"));
     }
 
     #[test]
@@ -497,7 +513,7 @@ mod tests {
         assert_eq!(
             actions,
             vec![
-                "move", "sprint", "crouch", "jump", "interact", "interact", "crouch", "interact",
+                "move", "sprint", "crouch", "jump", "move", "interact", "crouch", "interact",
                 "slot_3", "slot_1", "interact"
             ]
         );

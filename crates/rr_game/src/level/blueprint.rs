@@ -114,8 +114,10 @@ pub struct LightSpec {
     pub id: u32,
     /// What kind of light it is.
     pub kind: LightKind,
-    /// Position of the flame centre.
+    /// Position of the light source.
     pub position: Vec3,
+    /// Centre of the visible flame (below the light for braziers).
+    pub flame: Vec3,
     /// Casts shadow maps (kept to a few lights for speed).
     pub shadows: bool,
 }
@@ -182,6 +184,48 @@ pub struct LadderSpec {
     pub height: f32,
 }
 
+/// A hinged door leaf. Closed, it lies along +X from the hinge; opening
+/// turns it about the vertical axis through the hinge.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DoorSpec {
+    /// Stable id, used in saves.
+    pub id: String,
+    /// Bottom of the hinge edge.
+    pub hinge: Vec3,
+    /// Leaf width (along +X when closed).
+    pub width: f32,
+    /// Leaf height.
+    pub height: f32,
+    /// Leaf thickness.
+    pub thickness: f32,
+    /// Angle in radians when fully open (positive swings the free edge towards +Z).
+    pub open_angle: f32,
+}
+
+impl DoorSpec {
+    /// Rotation of the leaf for an opening fraction `t` (0 closed, 1 open).
+    pub fn rotation(&self, t: f32) -> Quat {
+        Quat::from_rotation_y(-self.open_angle * t.clamp(0.0, 1.0))
+    }
+
+    /// Centre of the leaf for an opening fraction `t`.
+    pub fn center(&self, t: f32) -> Vec3 {
+        self.hinge + self.rotation(t) * Vec3::new(self.width * 0.5, self.height * 0.5, 0.0)
+    }
+
+    /// Axis-aligned bounds of the leaf for an opening fraction `t`.
+    pub fn bounds(&self, t: f32) -> Aabb {
+        let r = self.rotation(t);
+        let half = Vec3::new(self.width * 0.5, self.height * 0.5, self.thickness * 0.5);
+        let extent = Vec3::new(
+            (r * Vec3::X).abs().x * half.x + (r * Vec3::Z).abs().x * half.z,
+            half.y,
+            (r * Vec3::X).abs().z * half.x + (r * Vec3::Z).abs().z * half.z,
+        );
+        Aabb::from_center(self.center(t), extent)
+    }
+}
+
 /// A floor area with a footstep material.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ZoneSpec {
@@ -200,16 +244,30 @@ pub struct LevelLayout {
     pub spawn: Vec3,
     /// Player start yaw in radians (0 looks north, -Z).
     pub spawn_yaw: f32,
-    /// Training guard patrol, visited in order and looping.
+    /// Training guard patrol in front of the archery range, looping.
     pub patrol: Vec<Vec3>,
+    /// Training guard patrol at the gate, used for the final lesson.
+    pub gate_patrol: Vec<Vec3>,
     /// Centres of the straw archery targets.
     pub targets: Vec<Vec3>,
-    /// Where loot lies.
-    pub loot: Vec<Vec3>,
+    /// Foot of the straw training dummy; it faces south (+Z).
+    pub dummy: Vec3,
+    /// Named places where items lie (`"lucky_spoon"`, `"bow"`...).
+    pub spots: Vec<(String, Vec3)>,
     /// Reaching this box ends the tutorial.
     pub exit: Aabb,
     /// Interior of the yard walls.
     pub interior: Aabb,
+}
+
+impl LevelLayout {
+    /// Position of a named item spot.
+    pub fn spot(&self, id: &str) -> Option<Vec3> {
+        self.spots
+            .iter()
+            .find(|(name, _)| name == id)
+            .map(|(_, p)| *p)
+    }
 }
 
 /// Everything needed to build a level.
@@ -227,6 +285,8 @@ pub struct Blueprint {
     pub ladders: Vec<LadderSpec>,
     /// Floor zones.
     pub zones: Vec<ZoneSpec>,
+    /// Hinged doors (spawned by the interaction code, which moves them).
+    pub doors: Vec<DoorSpec>,
     /// Points of interest.
     pub layout: LevelLayout,
 }
@@ -347,15 +407,21 @@ impl Builder {
     }
 
     fn light(&mut self, kind: LightKind, position: Vec3, shadows: bool) {
+        self.light_over_flame(kind, position, position, shadows);
+    }
+
+    /// A light whose visible flame sits at `flame`, below the light itself.
+    fn light_over_flame(&mut self, kind: LightKind, position: Vec3, flame: Vec3, shadows: bool) {
         let id = self.lights.len() as u32 + 1;
         self.lights.push(LightSpec {
             id,
             kind,
             position,
+            flame,
             shadows,
         });
         let s = kind.flame_size();
-        self.ball(position, s, v(1.0, 1.9, 1.0), Mat::Flame);
+        self.ball(flame, s, v(1.0, 1.9, 1.0), Mat::Flame);
     }
 
     /// A stone wall with a plinth and a cap that overhang on both faces.
@@ -422,7 +488,14 @@ impl Builder {
             min: ground + v(-0.42, 0.0, -0.42),
             max: ground + v(0.42, 1.0, 0.42),
         });
-        self.light(LightKind::Brazier, ground + v(0.0, 1.22, 0.0), shadows);
+        // The light sits well above the rim, so the bowl throws only a small
+        // shadow on the ground below it; the flame stays on the coals.
+        self.light_over_flame(
+            LightKind::Brazier,
+            ground + v(0.0, 1.42, 0.0),
+            ground + v(0.0, 1.22, 0.0),
+            shadows,
+        );
     }
 
     fn candle(&mut self, surface: Vec3) {
@@ -499,29 +572,28 @@ pub fn practice_yard() -> Blueprint {
     let crate_loot = crates(&mut b);
     rampart(&mut b);
     let targets = archery(&mut b);
-    yard_dressing(&mut b);
+    let dummy = yard_dressing(&mut b);
 
     let layout = LevelLayout {
         name: "Old Benedikt's Practice Yard".to_string(),
         spawn: v(-16.4, 0.0, -12.0),
         spawn_yaw: std::f32::consts::PI,
-        patrol: vec![
-            v(-9.5, 0.0, 4.0),
-            v(-3.0, 0.0, 11.0),
-            v(8.0, 0.0, 11.0),
-            v(14.5, 0.0, 6.5),
-            v(14.0, 0.0, -3.0),
-            v(8.0, 0.0, -9.5),
-            v(-1.0, 0.0, -10.5),
-            v(-9.5, 0.0, -4.0),
-        ],
+        patrol: vec![v(13.0, 0.0, -9.0), v(1.5, 0.0, -9.5)],
+        gate_patrol: vec![v(-0.5, 0.0, 11.5), v(7.5, 0.0, 8.5)],
         targets,
-        loot: vec![
-            v(-19.3, 0.62, -10.2),
-            crate_loot,
-            v(19.0, 4.0, -6.5),
-            v(15.6, 0.35, -14.0),
-        ],
+        dummy,
+        spots: [
+            ("coin_purse", v(18.4, 4.0, -7.4)),
+            ("silver_goblet", crate_loot),
+            ("bread", v(-18.6, 0.8, -12.0)),
+            ("apple", v(-19.3, 0.6, -10.2)),
+            ("bow", v(15.4, 0.35, -14.0)),
+            ("quiver", v(15.8, 0.35, -13.75)),
+            ("lucky_spoon", v(-4.8, 0.7, 12.4)),
+        ]
+        .into_iter()
+        .map(|(id, p)| (id.to_string(), p))
+        .collect(),
         exit: Aabb {
             min: v(-1.8, 0.0, 13.6),
             max: v(1.8, 3.0, 15.0),
@@ -538,6 +610,14 @@ pub fn practice_yard() -> Blueprint {
         lights: b.lights,
         ladders: b.ladders,
         zones: b.zones,
+        doors: vec![DoorSpec {
+            id: "shed".to_string(),
+            hinge: v(-17.0, 0.0, -8.96),
+            width: 1.2,
+            height: 2.15,
+            thickness: 0.07,
+            open_angle: 1.75,
+        }],
         layout,
     }
 }
@@ -592,7 +672,7 @@ fn outer_walls(b: &mut Builder) {
     for z in [8.0, 12.5] {
         b.buttress(v(20.0, 0.0, z), Vec3::NEG_X, 5.0);
     }
-    b.torch(v(-4.0, 2.7, -15.0), Vec3::Z, true);
+    b.torch(v(-8.0, 2.7, -15.0), Vec3::Z, true);
     b.torch(v(6.0, 2.7, -15.0), Vec3::Z, false);
     b.torch(v(-2.6, 2.6, 15.0), Vec3::NEG_Z, false);
     b.torch(v(2.6, 2.6, 15.0), Vec3::NEG_Z, false);
@@ -777,7 +857,10 @@ fn rampart(b: &mut Builder) {
         base,
         height,
     });
-    b.torch(v(20.0, 5.4, -4.0), Vec3::NEG_X, false);
+    b.torch(v(20.0, 5.4, 2.5), Vec3::NEG_X, false);
+    // A practice candle on a crate at the dark end of the walk.
+    b.wooden_crate(v(18.9, 4.0, -6.3), v(19.5, 4.5, -5.7), true);
+    b.candle(v(19.2, 4.5, -6.0));
 }
 
 /// Straw archery butts along the north wall. Returns the target centres.
@@ -793,24 +876,13 @@ fn archery(b: &mut Builder) -> Vec<Vec3> {
     targets
 }
 
-fn yard_dressing(b: &mut Builder) {
+/// Braziers, the woodpile, a barrel and the trough. Returns the foot of the
+/// training dummy, which the interaction code spawns (it can be knocked over).
+fn yard_dressing(b: &mut Builder) -> Vec3 {
     b.brazier(v(0.0, 0.0, 4.0), true);
     b.brazier(v(11.5, 0.0, -1.5), true);
     b.brazier(v(-12.5, 0.0, 6.0), false);
-    // Training dummy: post, straw body, linen head, crossbar arms.
-    let d = v(6.5, 0.0, 6.0);
-    b.cylinder(d + v(0.0, 0.9, 0.0), 0.07, 1.8, Mat::OakDark);
-    b.cylinder(d + v(0.0, 1.25, 0.0), 0.22, 0.7, Mat::Straw);
-    b.ball(d + v(0.0, 1.78, 0.0), 0.15, Vec3::ONE, Mat::Linen);
-    b.deco(
-        d + v(-0.5, 1.45, -0.04),
-        d + v(0.5, 1.53, 0.04),
-        Mat::OakDark,
-    );
-    b.blockers.push(Aabb {
-        min: d + v(-0.22, 0.0, -0.22),
-        max: d + v(0.22, 1.9, 0.22),
-    });
+    let dummy = v(5.0, 0.0, -12.0);
     // Woodpile against the hideout's east wall.
     let along_z = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
     for (i, (y, x)) in [
@@ -834,6 +906,7 @@ fn yard_dressing(b: &mut Builder) {
     // Water trough by the gate.
     b.block(v(-6.0, 0.0, 12.2), v(-3.6, 0.7, 13.2), Mat::StoneTrim);
     b.deco(v(-5.85, 0.6, 12.35), v(-3.75, 0.66, 13.05), Mat::Iron);
+    dummy
 }
 
 #[cfg(test)]
@@ -922,8 +995,14 @@ mod tests {
         let l = &bp.layout;
         assert_eq!(l.name, "Old Benedikt's Practice Yard");
         assert_eq!(l.targets.len(), 3);
-        assert_eq!(l.loot.len(), 4);
-        assert_eq!(l.patrol.len(), 8);
+        assert_eq!(l.spots.len(), 7);
+        assert_eq!(l.spot("lucky_spoon"), Some(v(-4.8, 0.7, 12.4)));
+        assert_eq!(l.spot("teapot"), None);
+        assert_eq!(l.patrol.len(), 2);
+        assert_eq!(l.gate_patrol.len(), 2);
+        assert_eq!(l.dummy, v(5.0, 0.0, -12.0));
+        assert_eq!(bp.doors.len(), 1);
+        assert_eq!(bp.doors[0].id, "shed");
         assert!(l.interior.contains(l.spawn));
         let size = l.interior.max - l.interior.min;
         assert!((size.x - 40.0).abs() < 1e-3 && (size.z - 30.0).abs() < 1e-3);
@@ -932,7 +1011,7 @@ mod tests {
         let ids: Vec<u32> = bp.lights.iter().map(|s| s.id).collect();
         assert_eq!(ids, (1..=bp.lights.len() as u32).collect::<Vec<_>>());
         let count = |k| bp.lights.iter().filter(|s| s.kind == k).count();
-        assert_eq!(count(LightKind::Candle), 3);
+        assert_eq!(count(LightKind::Candle), 4);
         assert_eq!(count(LightKind::Torch), 6);
         assert_eq!(count(LightKind::Brazier), 3);
         let shadowed = bp.lights.iter().filter(|s| s.shadows).count();
@@ -975,9 +1054,70 @@ mod tests {
         let standing = p.capsule(Stance::Standing);
         let lift = Vec3::Y * (SKIN * 4.0);
         assert!(!w.overlaps(bp.layout.spawn + lift, standing));
-        for point in bp.layout.patrol.iter().chain(bp.layout.loot.iter()) {
+        let routes = bp.layout.patrol.iter().chain(bp.layout.gate_patrol.iter());
+        for point in routes.chain(std::iter::once(&bp.layout.dummy)) {
             assert!(!w.overlaps(*point + lift, standing), "blocked at {point}");
         }
+        for (name, p) in &bp.layout.spots {
+            let inside = w.boxes.iter().any(|b| b.contains(*p + Vec3::Y * 0.02));
+            assert!(!inside, "{name} is buried at {p}");
+            assert!(bp.layout.interior.contains_xz(*p), "{name}");
+        }
+    }
+
+    #[test]
+    fn no_light_sits_inside_a_collider() {
+        let bp = practice_yard();
+        let boxes = bp.colliders();
+        for l in &bp.lights {
+            let inside = boxes.iter().find(|b| b.contains(l.position));
+            assert_eq!(inside, None, "light {} at {}", l.id, l.position);
+        }
+    }
+
+    #[test]
+    fn door_swings_about_its_hinge() {
+        let door = DoorSpec {
+            id: "d".to_string(),
+            hinge: Vec3::ZERO,
+            width: 1.0,
+            height: 2.0,
+            thickness: 0.1,
+            open_angle: std::f32::consts::FRAC_PI_2,
+        };
+        let closed = door.bounds(0.0);
+        assert!(
+            closed.min.abs_diff_eq(v(0.0, 0.0, -0.05), 1e-5),
+            "{closed:?}"
+        );
+        assert!(
+            closed.max.abs_diff_eq(v(1.0, 2.0, 0.05), 1e-5),
+            "{closed:?}"
+        );
+        // Fully open, the free edge points along +Z.
+        let open = door.bounds(1.0);
+        assert!(open.min.abs_diff_eq(v(-0.05, 0.0, 0.0), 1e-5), "{open:?}");
+        assert!(open.max.abs_diff_eq(v(0.05, 2.0, 1.0), 1e-5), "{open:?}");
+        assert!(door.center(1.0).abs_diff_eq(v(0.0, 1.0, 0.5), 1e-5));
+        // Fractions outside 0..=1 are clamped.
+        assert_eq!(door.bounds(2.0), open);
+        assert_eq!(door.rotation(-1.0), Quat::IDENTITY);
+    }
+
+    #[test]
+    fn the_shed_door_fills_its_opening_when_closed() {
+        let bp = practice_yard();
+        let d = &bp.doors[0];
+        let closed = d.bounds(0.0);
+        assert!((closed.min.x + 17.0).abs() < 1e-4);
+        assert!((closed.max.x + 15.8).abs() < 1e-4);
+        let w = CollisionWorld::new(bp.colliders());
+        // The open leaf stays clear of the hut wall.
+        let open = d.bounds(1.0);
+        let hits = w.boxes.iter().filter(|b| {
+            b.min.cmplt(open.max).all() && b.max.cmpgt(open.min).all() && b.max.y > 0.1
+        });
+        assert_eq!(hits.count(), 0, "{open:?}");
     }
 
     #[test]

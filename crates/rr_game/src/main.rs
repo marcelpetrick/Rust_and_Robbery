@@ -8,9 +8,7 @@ fn main() -> AppExit {
         Ok(options) => rr_game::bootstrap::build_app(options).run(),
         Err(message) => {
             eprintln!("rust_and_robbery: {message}");
-            eprintln!(
-                "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] [--spawn x,y,z,yaw]"
-            );
+            eprintln!("{}", rr_game::cli::USAGE);
             AppExit::from_code(2)
         }
     }

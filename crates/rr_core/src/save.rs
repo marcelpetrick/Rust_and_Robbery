@@ -52,6 +52,11 @@ pub struct SaveGame {
     pub tutorial: TutorialProgress,
     /// World clock (seconds).
     pub time: f32,
+    /// Named one-off changes to the world that are not items, for example
+    /// an open door or a straw target that has been hit. Missing in older
+    /// files of the same version, so it defaults to empty.
+    #[serde(default)]
+    pub world_flags: Vec<String>,
 }
 
 /// Why a save could not be loaded.
@@ -120,7 +125,20 @@ impl SaveGame {
             mission,
             tutorial,
             time,
+            world_flags: Vec::new(),
         }
+    }
+
+    /// The same save with these world flags.
+    #[must_use]
+    pub fn with_world_flags(mut self, flags: Vec<String>) -> Self {
+        self.world_flags = flags;
+        self
+    }
+
+    /// True when the save records `flag`.
+    pub fn has_flag(&self, flag: &str) -> bool {
+        self.world_flags.iter().any(|f| f == flag)
     }
 
     /// Serialises to pretty-printed UTF-8 JSON.
@@ -218,6 +236,22 @@ mod tests {
         assert!(json.contains("💍"));
         let back = SaveGame::from_json(&json).unwrap();
         assert_eq!(back, save);
+    }
+
+    #[test]
+    fn world_flags_round_trip_and_default_to_empty() {
+        let save =
+            sample().with_world_flags(vec!["door:shed:open".to_owned(), "target:2:hit".to_owned()]);
+        assert!(save.has_flag("door:shed:open"));
+        assert!(!save.has_flag("door:gate:open"));
+        let back = SaveGame::from_json(&save.to_json()).unwrap();
+        assert_eq!(back.world_flags, save.world_flags);
+        // A file written before the field existed still loads.
+        let mut value: serde_json::Value = serde_json::from_str(&sample().to_json()).unwrap();
+        value.as_object_mut().unwrap().remove("world_flags");
+        let old = SaveGame::from_json(&value.to_string()).unwrap();
+        assert_eq!(old.world_flags, Vec::<String>::new());
+        assert_eq!(old, sample());
     }
 
     #[test]

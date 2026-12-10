@@ -7,10 +7,21 @@
 //! - `--spawn x,y,z,yaw`: start at a given feet position and yaw in degrees.
 //! - `--offscreen`: render into an image instead of a window (for machines
 //!   without a display, such as CI); combine with `--screenshot`.
+//! - `--save-dir <dir>`: folder for quicksaves (default `saves`).
+//! - `--autoplay`: a scripted player completes the tutorial, quicksaving and
+//!   quickloading once on the way; the run exits with 0 when the mission is
+//!   complete and with 1 on death or timeout. With `--screenshot` the picture
+//!   is taken at the end.
+//! - `--headless`: run the game rules without a window or renderer (no GPU
+//!   needed); combine with `--autoplay` or `--frames`.
 
 use bevy::math::Vec3;
 use std::ffi::OsString;
 use std::path::PathBuf;
+
+/// One-line usage summary printed after a command-line error.
+pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] \
+[--spawn x,y,z,yaw] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
 /// lights have settled.
@@ -30,13 +41,27 @@ pub struct LaunchOptions {
     pub spawn: Option<(Vec3, f32)>,
     /// Render without a window.
     pub offscreen: bool,
+    /// Folder for quicksaves.
+    pub save_dir: Option<PathBuf>,
+    /// Let the scripted player complete the tutorial.
+    pub autoplay: bool,
+    /// Run without a window or renderer.
+    pub headless: bool,
 }
 
 impl LaunchOptions {
-    /// True when the run is automated (screenshot or frame limit), so the
-    /// game must not grab the mouse.
+    /// True when the run is automated (screenshot, frame limit, autoplay or
+    /// headless), so the game must not grab the mouse.
     pub fn is_automated(&self) -> bool {
-        self.screenshot.is_some() || self.frames.is_some()
+        self.screenshot.is_some() || self.frames.is_some() || self.autoplay || self.headless
+    }
+
+    /// Folder for quicksaves: `--save-dir`, else `saves` in the working
+    /// directory.
+    pub fn save_dir(&self) -> PathBuf {
+        self.save_dir
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("saves"))
     }
 }
 
@@ -44,8 +69,9 @@ impl LaunchOptions {
 ///
 /// # Errors
 ///
-/// Returns a readable message for an unknown flag, a missing value or a
-/// value that is not a number.
+/// Returns a readable message for an unknown flag, a missing value, a
+/// value that is not a number, or `--headless` combined with a flag that
+/// needs the renderer.
 pub fn parse<I>(args: I) -> Result<LaunchOptions, String>
 where
     I: IntoIterator<Item = OsString>,
@@ -68,8 +94,14 @@ where
             }
             "--spawn" => options.spawn = Some(parse_spawn(&value()?.to_string_lossy())?),
             "--offscreen" => options.offscreen = true,
+            "--save-dir" => options.save_dir = Some(PathBuf::from(value()?)),
+            "--autoplay" => options.autoplay = true,
+            "--headless" => options.headless = true,
             other => return Err(format!("unknown argument {other:?}")),
         }
+    }
+    if options.headless && (options.offscreen || options.screenshot.is_some()) {
+        return Err("--headless cannot render: drop --screenshot and --offscreen".to_string());
     }
     Ok(options)
 }
@@ -113,14 +145,41 @@ pub struct CaptureProgress {
     pub requested_at: Option<u32>,
     /// The screenshot file has been written.
     pub saved: bool,
+    /// How the autoplay run ended: `Some(true)` complete, `Some(false)` failed.
+    pub finished: Option<bool>,
+}
+
+/// The one-line result of an autoplay run that `--frames` stopped before
+/// the scripted player finished.
+pub fn cut_short_line(frame: u32) -> String {
+    format!("autoplay: FAILED | stopped by --frames after {frame} frames")
 }
 
 /// Decides the capture action for `frame` (counted from 0).
+///
+/// With `--autoplay` the run waits for the scripted player: a failure fails
+/// the run, success takes the screenshot (if asked for) and exits. A frame
+/// limit reached before the end counts as a timeout.
 pub fn capture_action(
     options: &LaunchOptions,
     progress: CaptureProgress,
     frame: u32,
 ) -> CaptureAction {
+    if options.autoplay {
+        return match progress.finished {
+            None => match options.frames {
+                Some(n) if frame >= n => CaptureAction::Fail,
+                _ => CaptureAction::Continue,
+            },
+            Some(false) => CaptureAction::Fail,
+            Some(true) if options.screenshot.is_none() || progress.saved => CaptureAction::Exit,
+            Some(true) => match progress.requested_at {
+                None => CaptureAction::RequestScreenshot,
+                Some(at) if frame >= at + SCREENSHOT_TIMEOUT => CaptureAction::Fail,
+                Some(_) => CaptureAction::Continue,
+            },
+        };
+    }
     if options.screenshot.is_some() {
         if progress.saved {
             return CaptureAction::Exit;
@@ -150,6 +209,7 @@ mod tests {
         let o = parse(args(&[])).unwrap();
         assert_eq!(o, LaunchOptions::default());
         assert!(!o.is_automated());
+        assert_eq!(o.save_dir(), PathBuf::from("saves"));
     }
 
     #[test]
@@ -162,9 +222,15 @@ mod tests {
             "--spawn",
             "1, 2.5,-3,90",
             "--offscreen",
+            "--save-dir",
+            "/tmp/saves ü 🗝",
+            "--autoplay",
         ]))
         .unwrap();
         assert!(o.offscreen);
+        assert!(o.autoplay);
+        assert!(!o.headless);
+        assert_eq!(o.save_dir(), PathBuf::from("/tmp/saves ü 🗝"));
         assert_eq!(o.screenshot, Some(PathBuf::from("/tmp/shot ö 🗡.png")));
         assert_eq!(o.frames, Some(12));
         let (p, yaw) = o.spawn.unwrap();
@@ -172,6 +238,43 @@ mod tests {
         assert!((yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
         assert!(o.is_automated());
         assert!(parse(args(&["--frames", "3"])).unwrap().is_automated());
+        assert!(parse(args(&["--autoplay"])).unwrap().is_automated());
+        let headless = parse(args(&["--headless"])).unwrap();
+        assert!(headless.headless);
+        assert!(headless.is_automated());
+        assert!(!parse(args(&["--save-dir", "x"])).unwrap().is_automated());
+    }
+
+    #[test]
+    fn headless_refuses_render_flags() {
+        let message =
+            Err("--headless cannot render: drop --screenshot and --offscreen".to_string());
+        assert_eq!(parse(args(&["--headless", "--offscreen"])), message);
+        assert_eq!(
+            parse(args(&["--screenshot", "a.png", "--headless"])),
+            message
+        );
+        assert_eq!(
+            parse(args(&["--save-dir"])),
+            Err("--save-dir needs a value".to_string())
+        );
+    }
+
+    #[test]
+    fn usage_names_every_flag() {
+        for flag in [
+            "--screenshot",
+            "--frames",
+            "--spawn",
+            "--offscreen",
+            "--save-dir",
+            "--autoplay",
+            "--headless",
+        ] {
+            assert!(USAGE.contains(flag), "{flag}");
+        }
+        assert!(USAGE.starts_with("usage: rust_and_robbery ["));
+        assert!(!USAGE.contains('\n'));
     }
 
     #[test]
@@ -224,7 +327,7 @@ mod tests {
         );
         let waiting = CaptureProgress {
             requested_at: Some(90),
-            saved: false,
+            ..CaptureProgress::default()
         };
         assert_eq!(capture_action(&o, waiting, 91), CaptureAction::Continue);
         assert_eq!(
@@ -238,8 +341,80 @@ mod tests {
         let done = CaptureProgress {
             requested_at: Some(90),
             saved: true,
+            finished: None,
         };
         assert_eq!(capture_action(&o, done, 92), CaptureAction::Exit);
+    }
+
+    #[test]
+    fn autoplay_runs_wait_for_the_bot() {
+        let o = LaunchOptions {
+            autoplay: true,
+            ..LaunchOptions::default()
+        };
+        let p = CaptureProgress::default();
+        assert_eq!(capture_action(&o, p, 1_000_000), CaptureAction::Continue);
+        let won = CaptureProgress {
+            finished: Some(true),
+            ..p
+        };
+        let lost = CaptureProgress {
+            finished: Some(false),
+            ..p
+        };
+        assert_eq!(capture_action(&o, won, 5), CaptureAction::Exit);
+        assert_eq!(capture_action(&o, lost, 5), CaptureAction::Fail);
+        let limited = LaunchOptions {
+            frames: Some(10),
+            ..o.clone()
+        };
+        assert_eq!(capture_action(&limited, p, 9), CaptureAction::Continue);
+        assert_eq!(capture_action(&limited, p, 10), CaptureAction::Fail);
+        assert_eq!(capture_action(&limited, won, 10), CaptureAction::Exit);
+    }
+
+    #[test]
+    fn a_cut_short_run_says_so() {
+        assert_eq!(
+            cut_short_line(600),
+            "autoplay: FAILED | stopped by --frames after 600 frames"
+        );
+    }
+
+    #[test]
+    fn autoplay_screenshot_is_taken_at_the_end() {
+        let o = LaunchOptions {
+            autoplay: true,
+            ..shot()
+        };
+        let playing = CaptureProgress::default();
+        assert_eq!(capture_action(&o, playing, 500), CaptureAction::Continue);
+        let won = CaptureProgress {
+            finished: Some(true),
+            ..playing
+        };
+        assert_eq!(
+            capture_action(&o, won, 500),
+            CaptureAction::RequestScreenshot
+        );
+        let waiting = CaptureProgress {
+            requested_at: Some(500),
+            ..won
+        };
+        assert_eq!(capture_action(&o, waiting, 501), CaptureAction::Continue);
+        assert_eq!(
+            capture_action(&o, waiting, 500 + SCREENSHOT_TIMEOUT - 1),
+            CaptureAction::Continue
+        );
+        assert_eq!(
+            capture_action(&o, waiting, 500 + SCREENSHOT_TIMEOUT),
+            CaptureAction::Fail
+        );
+        let saved = CaptureProgress {
+            saved: true,
+            ..waiting
+        };
+        assert_eq!(capture_action(&o, saved, 502), CaptureAction::Exit);
     }
 
     #[test]

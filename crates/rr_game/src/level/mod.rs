@@ -17,7 +17,7 @@ use crate::textures::noise::value_noise;
 use crate::textures::{BuildMaterials, GameMaterials};
 use bevy::light::{CascadeShadowConfigBuilder, GlobalAmbientLight, NotShadowCaster};
 use bevy::prelude::*;
-use blueprint::{Blueprint, Prop, SurfaceKind, ZoneSpec};
+use blueprint::{Blueprint, LightKind, Prop, SurfaceKind, ZoneSpec};
 
 /// A static axis-aligned collision box centred on the entity's translation.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -38,6 +38,8 @@ pub struct Ladder {
 pub struct GameLight {
     /// Stable id from the level data.
     pub id: u32,
+    /// Candle, torch or brazier.
+    pub kind: LightKind,
     /// Gameplay reach in metres.
     pub radius: f32,
     /// Relative brightness (a brazier is 1).
@@ -163,6 +165,7 @@ pub fn spawn_level(
             Transform::from_translation(spec.position),
             GameLight {
                 id: spec.id,
+                kind: spec.kind,
                 radius: spec.kind.radius(),
                 intensity: spec.kind.intensity(),
                 lit: true,
@@ -223,7 +226,7 @@ fn spawn_prop(
                 MeshMaterial3d(palette.get(mat)),
                 Transform::from_translation(center).with_scale(scale),
             ));
-            if let Some(light) = bp.lights.iter().find(|l| l.position == center) {
+            if let Some(light) = bp.lights.iter().find(|l| l.flame == center) {
                 e.insert((
                     Flame { light_id: light.id },
                     NotShadowCaster,

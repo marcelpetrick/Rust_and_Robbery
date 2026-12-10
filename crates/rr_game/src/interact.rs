@@ -1,0 +1,739 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Using things with the interact key: loot, food, the bow and quiver,
+//! candles, the shed door and unconscious bodies.
+//!
+//! Each frame the thing under the crosshair within reach becomes the
+//! focus, and the HUD shows a prompt with the bound key. Pressing the key
+//! acts on the focus. [`YardState`] records the one-off changes to the yard
+//! (door, targets hit, dummy, dousing) that the tutorial and saves need.
+
+use crate::collision::Aabb;
+use crate::guards::{Carried, GuardBrain, GuardInfo};
+use crate::input::{Action, InputBindings};
+use crate::level::blueprint::{DoorSpec, LevelLayout, LightKind};
+use crate::level::{Collider, GameLight, LevelBlueprint};
+use crate::player::motor::{forward_from_yaw, right_from_yaw};
+use crate::player::{GameCommand, PlayerState, SpeedFactor};
+use crate::sfx::{Sfx, SoundId};
+use crate::stealth::Noise;
+use crate::textures::{GameMaterials, Mat};
+use bevy::prelude::*;
+use rr_core::inventory::{ArrowKind, FoodKind, Inventory, ItemKind};
+use rr_core::mission::{MissionState, Objective};
+use rr_core::stealth::{NoiseEvent, NoiseKind};
+use std::collections::BTreeSet;
+
+/// Farthest reach of a hand in metres.
+pub const REACH: f32 = 2.3;
+/// Walking speed while carrying a body.
+pub const CARRY_SPEED: f32 = 0.6;
+/// Door swing speed (fraction of the full swing per second).
+pub const DOOR_SPEED: f32 = 1.6;
+/// Arrows in the quiver: broadhead, water, blunt.
+pub const QUIVER: [(ArrowKind, u32); 3] = [
+    (ArrowKind::Broadhead, 4),
+    (ArrowKind::Water, 3),
+    (ArrowKind::Blunt, 3),
+];
+
+/// What a pickup gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PickupKind {
+    /// Valuables worth `value` coins.
+    Loot {
+        /// Shown name.
+        name: String,
+        /// Value in coins.
+        value: u32,
+    },
+    /// One portion of food.
+    Food(FoodKind),
+    /// The bow.
+    Bow,
+    /// A quiver of mixed arrows.
+    Quiver,
+}
+
+impl PickupKind {
+    /// The prompt verb and name.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Loot { name, .. } => format!("Take {name}"),
+            Self::Food(FoodKind::Apple) => "Take the apple".to_string(),
+            Self::Food(FoodKind::Bread) => "Take the bread".to_string(),
+            Self::Food(_) => "Take the food".to_string(),
+            Self::Bow => "Take the bow".to_string(),
+            Self::Quiver => "Take the quiver".to_string(),
+        }
+    }
+}
+
+/// What lies at a named spot of the yard; `None` for unknown ids.
+pub fn pickup_for(id: &str) -> Option<PickupKind> {
+    let loot = |name: &str, value| PickupKind::Loot {
+        name: name.to_string(),
+        value,
+    };
+    Some(match id {
+        "coin_purse" => loot("the coin purse", 40),
+        "silver_goblet" => loot("the silver goblet", 120),
+        "lucky_spoon" => loot("Benedikt's lucky spoon", 5),
+        "bread" => PickupKind::Food(FoodKind::Bread),
+        "apple" => PickupKind::Food(FoodKind::Apple),
+        "bow" => PickupKind::Bow,
+        "quiver" => PickupKind::Quiver,
+        _ => return None,
+    })
+}
+
+/// Mission objective completed by taking the item at `id`, if any.
+pub fn objective_for(id: &str) -> Option<&'static str> {
+    match id {
+        "lucky_spoon" => Some("spoon"),
+        "silver_goblet" => Some("goblet"),
+        "coin_purse" => Some("purse"),
+        _ => None,
+    }
+}
+
+/// The tutorial's mission: required spoon and exit, optional extra loot.
+pub fn tutorial_mission() -> MissionState {
+    MissionState::new(
+        vec![
+            Objective::new("spoon", "Take Benedikt's lucky spoon", false),
+            Objective::new("leave", "Leave through the gate unseen", false),
+            Objective::new("goblet", "Find the silver goblet on the crates", true),
+            Objective::new("purse", "Pocket the coin purse on the rampart", true),
+        ],
+        5,
+    )
+}
+
+/// Adds a pickup to the inventory. Returns what to tell the player.
+pub fn take(inventory: &mut Inventory, kind: &PickupKind) -> String {
+    match kind {
+        PickupKind::Loot { name, value } => {
+            // Loot always fits; the pocket has no bottom.
+            let _ = inventory.add(ItemKind::Loot {
+                name: name.clone(),
+                value: *value,
+            });
+            format!("Took {name} ({value} coins)")
+        }
+        PickupKind::Food(f) => match inventory.add(ItemKind::Food(*f)) {
+            Ok(()) => "Food for later".to_string(),
+            Err(e) => format!("No room: {e}"),
+        },
+        PickupKind::Bow => match inventory.add(ItemKind::Bow) {
+            Ok(()) => "Took the bow".to_string(),
+            Err(e) => format!("No: {e}"),
+        },
+        PickupKind::Quiver => {
+            let added: u32 = QUIVER
+                .iter()
+                .map(|(k, n)| inventory.add_arrows(*k, *n))
+                .sum();
+            format!("Took {added} arrows")
+        }
+    }
+}
+
+/// Distance along a ray to where it first enters a sphere, if it does.
+pub fn ray_sphere(origin: Vec3, dir: Vec3, center: Vec3, radius: f32) -> Option<f32> {
+    let oc = origin - center;
+    let b = oc.dot(dir);
+    let c = oc.length_squared() - radius * radius;
+    if c <= 0.0 {
+        return Some(0.0);
+    }
+    let disc = b * b - c;
+    if b > 0.0 || disc < 0.0 {
+        return None;
+    }
+    Some(-b - disc.sqrt())
+}
+
+/// A thing that can be used.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Candidate {
+    /// Its entity.
+    pub entity: Entity,
+    /// Centre of its grab sphere.
+    pub center: Vec3,
+    /// Radius of its grab sphere.
+    pub radius: f32,
+}
+
+/// Index of the nearest candidate hit by the view ray within reach.
+pub fn pick_focus(eye: Vec3, forward: Vec3, candidates: &[Candidate]) -> Option<usize> {
+    candidates
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| {
+            ray_sphere(eye, forward, c.center, c.radius)
+                .filter(|d| *d <= REACH)
+                .map(|d| (i, d))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+}
+
+/// View direction for yaw and pitch.
+pub fn view_forward(yaw: f32, pitch: f32) -> Vec3 {
+    Quat::from_euler(EulerRot::YXZ, yaw, pitch, 0.0) * Vec3::NEG_Z
+}
+
+/// A world item that can be picked up.
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub struct Pickup {
+    /// Spot id from the level layout.
+    pub id: String,
+    /// What it gives.
+    pub kind: PickupKind,
+}
+
+/// A door that swings on its hinge.
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct Door {
+    /// Shape and hinge.
+    pub spec: DoorSpec,
+    /// Wanted state.
+    pub open: bool,
+    /// Swing `0` closed to `1` open.
+    pub t: f32,
+}
+
+/// The visible leaf of a door.
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub struct DoorLeaf(pub String);
+
+/// The straw training dummy.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
+pub struct Dummy {
+    /// Knocked over.
+    pub down: bool,
+    /// Sword cuts taken.
+    pub cuts: u32,
+    /// Remaining wobble after a hit, in seconds.
+    pub wobble: f32,
+}
+
+/// A straw archery target.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct StrawTarget {
+    /// Index in the layout.
+    pub index: usize,
+    /// Centre of the painted face.
+    pub center: Vec3,
+}
+
+/// The player's inventory.
+#[derive(Resource, Debug, Clone, PartialEq, Eq)]
+pub struct PlayerInventory(pub Inventory);
+
+impl Default for PlayerInventory {
+    fn default() -> Self {
+        let mut inv = Inventory::new();
+        inv.blackjack = true;
+        inv.sword = true;
+        Self(inv)
+    }
+}
+
+/// Mission progress and statistics.
+#[derive(Resource, Debug, Clone, PartialEq)]
+pub struct Mission(pub MissionState);
+
+impl Default for Mission {
+    fn default() -> Self {
+        Self(tutorial_mission())
+    }
+}
+
+/// One-off changes to the yard.
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct YardState {
+    /// Spot ids already taken.
+    pub collected: BTreeSet<String>,
+    /// Straw targets hit at least once.
+    pub targets_hit: BTreeSet<usize>,
+    /// The player has put out a light.
+    pub doused_by_player: bool,
+}
+
+/// The current focus and its prompt.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct Focus {
+    /// Focused entity.
+    pub entity: Option<Entity>,
+    /// Prompt text without the key.
+    pub label: Option<String>,
+}
+
+pub use crate::hud::Notify;
+
+/// Builds the visible meshes of a pickup.
+fn pickup_bundle(
+    kind: &PickupKind,
+    id: &str,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    palette: &GameMaterials,
+) -> (Handle<Mesh>, Handle<StandardMaterial>, Vec3) {
+    let tint = |materials: &mut Assets<StandardMaterial>, r, g, b, metal: f32| {
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(r, g, b),
+            metallic: metal,
+            perceptual_roughness: 0.5 + 0.4 * (1.0 - metal),
+            ..default()
+        })
+    };
+    match (kind, id) {
+        (_, "silver_goblet") => (
+            meshes.add(Cylinder::new(0.05, 0.16)),
+            tint(materials, 0.72, 0.72, 0.74, 0.9),
+            Vec3::new(0.0, 0.08, 0.0),
+        ),
+        (_, "lucky_spoon") => (
+            meshes.add(Cuboid::new(0.04, 0.012, 0.18)),
+            tint(materials, 0.66, 0.6, 0.48, 0.85),
+            Vec3::new(0.0, 0.006, 0.0),
+        ),
+        (PickupKind::Loot { .. }, _) => (
+            meshes.add(Sphere::new(0.07)),
+            palette.get(Mat::Linen),
+            Vec3::new(0.0, 0.06, 0.0),
+        ),
+        (PickupKind::Food(FoodKind::Apple), _) => (
+            meshes.add(Sphere::new(0.045)),
+            tint(materials, 0.5, 0.16, 0.1, 0.0),
+            Vec3::new(0.0, 0.045, 0.0),
+        ),
+        (PickupKind::Food(_), _) => (
+            meshes.add(Capsule3d::new(0.06, 0.14)),
+            tint(materials, 0.62, 0.45, 0.25, 0.0),
+            Vec3::new(0.0, 0.06, 0.0),
+        ),
+        (PickupKind::Bow, _) => (
+            meshes.add(Cuboid::new(1.2, 0.03, 0.05)),
+            palette.get(Mat::Oak),
+            Vec3::new(0.0, 0.02, 0.0),
+        ),
+        (PickupKind::Quiver, _) => (
+            meshes.add(Cylinder::new(0.07, 0.6)),
+            tint(materials, 0.3, 0.2, 0.12, 0.0),
+            Vec3::new(0.0, 0.07, 0.0),
+        ),
+    }
+}
+
+/// Spawns every pickup not yet collected.
+pub fn spawn_pickups(
+    commands: &mut Commands,
+    layout: &LevelLayout,
+    collected: &BTreeSet<String>,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    palette: &GameMaterials,
+) {
+    for (id, at) in &layout.spots {
+        let Some(kind) = pickup_for(id) else {
+            continue;
+        };
+        if collected.contains(id) {
+            continue;
+        }
+        let (mesh, material, lift) = pickup_bundle(&kind, id, meshes, materials, palette);
+        let rotation = if kind == PickupKind::Quiver {
+            Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)
+        } else {
+            Quat::IDENTITY
+        };
+        commands.spawn((
+            Mesh3d(mesh),
+            MeshMaterial3d(material),
+            Transform::from_translation(*at + lift).with_rotation(rotation),
+            Pickup {
+                id: id.clone(),
+                kind,
+            },
+        ));
+    }
+}
+
+/// Startup: pickups, the shed door, the dummy and the target faces.
+pub fn spawn_interactables(
+    mut commands: Commands,
+    level: Res<LevelBlueprint>,
+    palette: Res<GameMaterials>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let layout = &level.0.layout;
+    spawn_pickups(
+        &mut commands,
+        layout,
+        &BTreeSet::new(),
+        &mut meshes,
+        &mut materials,
+        &palette,
+    );
+    for spec in &level.0.doors {
+        let b = spec.bounds(0.0);
+        commands.spawn((
+            Door {
+                spec: spec.clone(),
+                open: false,
+                t: 0.0,
+            },
+            Transform::from_translation(b.center()),
+            Collider {
+                half_extents: (b.max - b.min) * 0.5,
+            },
+        ));
+        commands.spawn((
+            Mesh3d(meshes.add(Cuboid::new(spec.width, spec.height, spec.thickness))),
+            MeshMaterial3d(palette.get(Mat::OakDark)),
+            Transform::from_translation(spec.center(0.0)).with_rotation(spec.rotation(0.0)),
+            DoorLeaf(spec.id.clone()),
+        ));
+    }
+    let straw = palette.get(Mat::Straw);
+    let sack = palette.get(Mat::Linen);
+    let post = palette.get(Mat::OakDark);
+    commands
+        .spawn((
+            Dummy::default(),
+            Transform::from_translation(layout.dummy),
+            Visibility::default(),
+        ))
+        .with_children(|d| {
+            d.spawn((
+                Mesh3d(meshes.add(Cylinder::new(0.05, 1.7))),
+                MeshMaterial3d(post),
+                Transform::from_xyz(0.0, 0.85, 0.0),
+            ));
+            d.spawn((
+                Mesh3d(meshes.add(Capsule3d::new(0.22, 0.55))),
+                MeshMaterial3d(straw.clone()),
+                Transform::from_xyz(0.0, 1.15, 0.0),
+            ));
+            d.spawn((
+                Mesh3d(meshes.add(Cylinder::new(0.06, 0.9))),
+                MeshMaterial3d(straw),
+                Transform::from_xyz(0.0, 1.35, 0.0)
+                    .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+            ));
+            d.spawn((
+                Mesh3d(meshes.add(Sphere::new(0.15))),
+                MeshMaterial3d(sack),
+                Transform::from_xyz(0.0, 1.68, 0.0),
+            ));
+        });
+    for (index, center) in layout.targets.iter().enumerate() {
+        commands.spawn((
+            StrawTarget {
+                index,
+                center: *center,
+            },
+            Transform::from_translation(*center),
+        ));
+    }
+    commands.init_resource::<YardState>();
+}
+
+/// Things that can be used right now and their grab spheres.
+#[allow(clippy::type_complexity)] // Read-only views of four kinds of things.
+fn candidates(
+    pickups: &Query<(Entity, &Transform, &Pickup)>,
+    lights: &Query<(Entity, &Transform, &GameLight)>,
+    doors: &Query<(Entity, &Door)>,
+    bodies: &Query<(Entity, &Transform, &GuardBrain, &GuardInfo), Without<Carried>>,
+) -> Vec<(Candidate, String)> {
+    let mut out = Vec::new();
+    for (e, t, p) in pickups {
+        out.push((
+            Candidate {
+                entity: e,
+                center: t.translation,
+                radius: 0.3,
+            },
+            p.kind.label(),
+        ));
+    }
+    for (e, t, l) in lights {
+        if l.lit && l.kind == LightKind::Candle {
+            out.push((
+                Candidate {
+                    entity: e,
+                    center: t.translation,
+                    radius: 0.3,
+                },
+                "Pinch out the candle".to_string(),
+            ));
+        }
+    }
+    for (e, d) in doors {
+        let verb = if d.open { "Close" } else { "Open" };
+        out.push((
+            Candidate {
+                entity: e,
+                center: d.spec.center(d.t),
+                radius: 0.7,
+            },
+            format!("{verb} the door"),
+        ));
+    }
+    for (e, t, b, info) in bodies {
+        if b.0.state.is_incapacitated() {
+            out.push((
+                Candidate {
+                    entity: e,
+                    center: t.translation + Vec3::Y * 0.3,
+                    radius: 0.6,
+                },
+                format!("Pick up {}", info.name),
+            ));
+        }
+    }
+    out
+}
+
+/// True when the player's body overlaps `b`.
+pub fn player_overlaps(feet: Vec3, b: &Aabb) -> bool {
+    let body = Aabb {
+        min: feet + Vec3::new(-0.3, 0.05, -0.3),
+        max: feet + Vec3::new(0.3, 1.7, 0.3),
+    };
+    body.min.x < b.max.x
+        && body.max.x > b.min.x
+        && body.min.y < b.max.y
+        && body.max.y > b.min.y
+        && body.min.z < b.max.z
+        && body.max.z > b.min.z
+}
+
+/// Finds what the player looks at, for the prompt.
+#[allow(clippy::type_complexity)] // Read-only views of four kinds of things.
+pub fn update_focus(
+    state: Res<PlayerState>,
+    carrying: Query<(), With<Carried>>,
+    pickups: Query<(Entity, &Transform, &Pickup)>,
+    lights: Query<(Entity, &Transform, &GameLight)>,
+    doors: Query<(Entity, &Door)>,
+    bodies: Query<(Entity, &Transform, &GuardBrain, &GuardInfo), Without<Carried>>,
+    mut focus: ResMut<Focus>,
+) {
+    if !carrying.is_empty() {
+        *focus = Focus {
+            entity: None,
+            label: Some("Put the body down".to_string()),
+        };
+        return;
+    }
+    let eye = state.position() + Vec3::Y * state.eye_height;
+    let forward = view_forward(state.yaw, state.pitch);
+    let all = candidates(&pickups, &lights, &doors, &bodies);
+    let list: Vec<Candidate> = all.iter().map(|(c, _)| c.clone()).collect();
+    let next = pick_focus(eye, forward, &list).map(|i| (list[i].entity, all[i].1.clone()));
+    let new = Focus {
+        entity: next.as_ref().map(|n| n.0),
+        label: next.map(|n| n.1),
+    };
+    if *focus != new {
+        *focus = new;
+    }
+}
+
+/// Text of the interaction prompt, for example "F: Take the bow".
+pub fn prompt_text(focus: &Focus, bindings: &InputBindings) -> Option<String> {
+    focus
+        .label
+        .as_ref()
+        .map(|l| format!("{}: {l}", bindings.label(Action::Interact)))
+}
+
+/// Writes the prompt for the HUD.
+pub fn show_prompt(
+    focus: Res<Focus>,
+    bindings: Res<InputBindings>,
+    mut prompt: ResMut<crate::hud::Prompt>,
+) {
+    let text = prompt_text(&focus, &bindings);
+    if prompt.0 != text {
+        prompt.0 = text;
+    }
+}
+
+/// Acts on the focus when the interact key is pressed.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)] // One system, many things to use.
+pub fn interact(
+    mut commands: Commands,
+    mut cmds: MessageReader<GameCommand>,
+    focus: Res<Focus>,
+    state: Res<PlayerState>,
+    pickups: Query<(Entity, &Transform, &Pickup)>,
+    mut lights: Query<(&Transform, &mut GameLight)>,
+    mut doors: Query<&mut Door>,
+    mut carried: Query<
+        (Entity, &mut Transform),
+        (With<Carried>, Without<Pickup>, Without<GameLight>),
+    >,
+    mut inventory: ResMut<PlayerInventory>,
+    mut mission: ResMut<Mission>,
+    mut yard: ResMut<YardState>,
+    mut speed: ResMut<SpeedFactor>,
+    mut notify: MessageWriter<Notify>,
+    mut noise: MessageWriter<Noise>,
+    mut sfx: MessageWriter<Sfx>,
+) {
+    let pressed = cmds.read().filter(|c| **c == GameCommand::Interact).count() > 0;
+    if !pressed {
+        return;
+    }
+    let feet = state.position();
+    if let Ok((body, mut t)) = carried.single_mut() {
+        let forward = forward_from_yaw(state.yaw);
+        t.translation = feet + forward * 0.7;
+        commands.entity(body).remove::<Carried>();
+        speed.0 = 1.0;
+        noise.write(Noise(NoiseEvent::new(
+            NoiseKind::BodyDrop,
+            crate::bridge::v3(t.translation),
+        )));
+        sfx.write(Sfx::at(SoundId::BodyDrop, t.translation));
+        return;
+    }
+    let Some(target) = focus.entity else {
+        return;
+    };
+    if let Ok((e, t, p)) = pickups.get(target) {
+        notify.write(Notify(take(&mut inventory.0, &p.kind)));
+        if let PickupKind::Loot { value, .. } = p.kind {
+            mission.0.add_loot(value);
+            sfx.write(Sfx::at(SoundId::CoinJingle, t.translation));
+        } else {
+            sfx.write(Sfx::at(SoundId::Pickup, t.translation));
+        }
+        if let Some(objective) = objective_for(&p.id) {
+            mission.0.complete(objective);
+        }
+        yard.collected.insert(p.id.clone());
+        commands.entity(e).despawn();
+        return;
+    }
+    if let Ok((t, mut light)) = lights.get_mut(target) {
+        light.lit = false;
+        yard.doused_by_player = true;
+        sfx.write(Sfx::at(SoundId::Hiss, t.translation));
+        notify.write(Notify("Psst. Out it goes.".to_string()));
+        return;
+    }
+    if let Ok(mut door) = doors.get_mut(target) {
+        let wanted = !door.open;
+        let blocking = door.spec.bounds(if wanted { 1.0 } else { 0.0 });
+        if player_overlaps(feet, &blocking) {
+            notify.write(Notify("Step back first.".to_string()));
+            return;
+        }
+        door.open = wanted;
+        let hinge = door.spec.hinge;
+        noise.write(Noise(NoiseEvent::new(
+            NoiseKind::Door,
+            crate::bridge::v3(hinge),
+        )));
+        sfx.write(Sfx::at(SoundId::DoorCreak, hinge));
+        return;
+    }
+    if !carried.is_empty() {
+        return;
+    }
+    commands.entity(target).insert(Carried);
+    speed.0 = CARRY_SPEED;
+}
+
+/// Swings doors and moves their collision box at the ends of the swing.
+pub fn swing_doors(
+    time: Res<Time>,
+    mut doors: Query<(&mut Door, &mut Transform, &mut Collider)>,
+    mut leaves: Query<(&DoorLeaf, &mut Transform), Without<Door>>,
+) {
+    let dt = time.delta_secs();
+    for (mut door, mut t, mut collider) in &mut doors {
+        let target = if door.open { 1.0 } else { 0.0 };
+        let step = (target - door.t).clamp(-DOOR_SPEED * dt, DOOR_SPEED * dt);
+        if step == 0.0 {
+            continue;
+        }
+        door.t += step;
+        // The blocking box jumps to the end state at once, so nothing can
+        // walk through the half-open door's sweep.
+        let b = door.spec.bounds(target);
+        let half = (b.max - b.min) * 0.5;
+        if collider.half_extents != half || t.translation != b.center() {
+            collider.half_extents = half;
+            t.translation = b.center();
+        }
+        for (leaf, mut lt) in &mut leaves {
+            if leaf.0 == door.spec.id {
+                lt.translation = door.spec.center(door.t);
+                lt.rotation = door.spec.rotation(door.t);
+            }
+        }
+    }
+}
+
+/// Keeps a carried body on the player's shoulder.
+pub fn carry_body(state: Res<PlayerState>, mut carried: Query<&mut Transform, With<Carried>>) {
+    for mut t in &mut carried {
+        let right = right_from_yaw(state.yaw);
+        t.translation = state.position() + right * 0.25 + Vec3::Y * 1.05;
+        t.rotation = Quat::from_rotation_y(state.yaw + std::f32::consts::FRAC_PI_2);
+    }
+}
+
+/// Wobbles and tips the dummy.
+pub fn animate_dummy(time: Res<Time>, mut dummies: Query<(&mut Dummy, &mut Transform)>) {
+    let dt = time.delta_secs();
+    for (mut d, mut t) in &mut dummies {
+        d.wobble = (d.wobble - dt).max(0.0);
+        let lean = if d.down {
+            1.35
+        } else {
+            (d.wobble * 18.0).sin() * d.wobble * 0.3
+        };
+        t.rotation = Quat::from_rotation_x(-lean);
+    }
+}
+
+/// Using things in the yard.
+#[derive(Debug, Default)]
+pub struct InteractPlugin;
+
+impl Plugin for InteractPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<PlayerInventory>()
+            .init_resource::<Mission>()
+            .init_resource::<YardState>()
+            .init_resource::<Focus>()
+            .add_message::<Sfx>()
+            .add_message::<Noise>()
+            .add_systems(
+                Startup,
+                spawn_interactables
+                    .after(crate::level::SpawnLevel)
+                    .after(crate::textures::BuildMaterials),
+            )
+            .add_systems(
+                Update,
+                (update_focus, show_prompt, interact, animate_dummy).chain(),
+            )
+            .add_systems(
+                FixedUpdate,
+                (swing_doors, carry_body).after(crate::player::simulate_player),
+            );
+    }
+}
+
+#[cfg(test)]
+mod tests;
