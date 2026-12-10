@@ -353,6 +353,11 @@ pub fn spawn_guards(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+    // Gerald only drills in the practice yard; a mission layout has no
+    // training patrol and brings its own guards.
+    if layout.patrol.is_empty() {
+        return;
+    }
     let (info, brain) = gerald(&layout);
     spawn_guard(&mut commands, &mut meshes, &mut materials, info, brain);
 }

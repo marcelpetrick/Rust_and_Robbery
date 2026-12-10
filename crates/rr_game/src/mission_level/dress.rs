@@ -581,11 +581,11 @@ fn barrel(b: &mut Builder, ground: Vec3, r: f32, h: f32) {
 fn bookcase(b: &mut Builder, bx: &Aabb) {
     b.blocker(bx.min, bx.max);
     let along_x = (bx.max.x - bx.min.x) >= (bx.max.z - bx.min.z);
-    let c = bx.center();
+    let centre = bx.center();
     let sign = if along_x {
-        -c.z.signum()
+        -centre.z.signum()
     } else {
-        -c.x.signum()
+        -centre.x.signum()
     };
     let front = Face::of(bx, along_x, sign);
     let depth = if along_x {
@@ -601,10 +601,10 @@ fn bookcase(b: &mut Builder, bx: &Aabb) {
         [-depth, -depth + 0.05],
         Look::OakDark,
     );
-    for (a, z) in [(front.l0, front.l0 + 0.05), (front.l1 - 0.05, front.l1)] {
+    for (from, to) in [(front.l0, front.l0 + 0.05), (front.l1 - 0.05, front.l1)] {
         front.slab(
             b,
-            [a, z],
+            [from, to],
             [bx.min.y, bx.max.y],
             [-depth, 0.0],
             Look::OakDark,
@@ -622,15 +622,15 @@ fn bookcase(b: &mut Builder, bx: &Aabb) {
         // Books in blocks of varied height and colour.
         let mut l = front.l0 + 0.07;
         while l < front.l1 - 0.2 {
-            let w = 0.18 + 0.08 * pick(l, y, 4) as f32;
-            let end = (l + w).min(front.l1 - 0.07);
-            let h = 0.24 + 0.03 * pick(y, l, 4) as f32;
+            let width = 0.18 + 0.08 * pick(l, y, 4) as f32;
+            let end = (l + width).min(front.l1 - 0.07);
+            let height = 0.24 + 0.03 * pick(y, l, 4) as f32;
             let look =
                 [Look::BookRed, Look::BookGreen, Look::BookBrown][pick(l, y + 1.0, 3) as usize];
             front.slab(
                 b,
                 [l, end],
-                [y + 0.03, y + 0.03 + h],
+                [y + 0.03, y + 0.03 + height],
                 [-depth + 0.07, -0.04],
                 look,
             );
@@ -1033,9 +1033,9 @@ fn garden(b: &mut Builder) {
         for i in 0..n {
             let t = (i as f32 + 0.5) / n as f32;
             let c = if along_x {
-                v(lo.x + size.x * t, hi.y, (lo.z + hi.z) * 0.5)
+                v(lo.x + size.x * t, hi.y, f32::midpoint(lo.z, hi.z))
             } else {
-                v((lo.x + hi.x) * 0.5, hi.y, lo.z + size.z * t)
+                v(f32::midpoint(lo.x, hi.x), hi.y, lo.z + size.z * t)
             };
             b.ball(c, 0.5, v(1.0, 0.45, 1.0), Look::Foliage);
         }
@@ -1201,7 +1201,7 @@ fn rooms(b: &mut Builder) {
     for (i, y) in [0.05, 0.65, 1.25].into_iter().enumerate() {
         let mut z = 4.85;
         while z < 6.3 {
-            let look = if (i + (z * 2.0) as usize) % 2 == 0 {
+            let look = if (i + (z * 2.0) as usize).is_multiple_of(2) {
                 Look::Iron
             } else {
                 Look::Terracotta

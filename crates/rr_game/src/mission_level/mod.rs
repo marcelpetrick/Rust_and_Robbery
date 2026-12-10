@@ -6,7 +6,8 @@
 //! layout into the same kinds of entities the tutorial yard uses:
 //! textured boxes with [`Collider`]s, [`Ladder`] volumes, [`SurfaceZone`]s,
 //! flickering lights with a [`GameLight`] and a [`Flame`] each, plus the
-//! [`LevelLayout`] resource with the spawn point and the extraction zone.
+//! [`LevelLayout`](crate::level::blueprint::LevelLayout) resource with the
+//! spawn point and the extraction zone.
 //!
 //! Characters and items are not spawned here. Instead marker entities
 //! ([`ItemSpawn`], [`GuardSpawn`], [`AnimalSpawn`]) carry their ids at their

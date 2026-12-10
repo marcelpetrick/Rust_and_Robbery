@@ -430,7 +430,10 @@ mod tests {
         let far = aabb(v(10.0, 0.0, 0.0), v(11.0, 1.0, 1.0));
         assert_eq!(subtract(a, &far), vec![a]);
         // Cutting everything leaves nothing.
-        assert!(subtract(a, &aabb(v(-1.0, -1.0, -1.0), v(5.0, 5.0, 5.0))).is_empty());
+        assert_eq!(
+            subtract(a, &aabb(v(-1.0, -1.0, -1.0), v(5.0, 5.0, 5.0))),
+            Vec::<Aabb>::new()
+        );
         let two = subtract_all(a, &[hole, aabb(v(3.0, 0.0, 0.0), v(4.0, 3.0, 1.0))]);
         let rest: f32 = two.iter().map(volume).sum();
         assert!((rest - 7.0).abs() < 1e-4);

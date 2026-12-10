@@ -5,8 +5,10 @@
 //! - floor slabs are walkable on top; stairs and hatches cut holes in the
 //!   slabs whose top equals their own top;
 //! - doors and windows cut openings in the walls they overlap;
-//! - stairs become steps of at most 0.25 m, which the player's step-up
-//!   climbs without jumping;
+//! - stairs become steps the player's step-up climbs without jumping
+//!   (about [`STEP_RISE`], or a little over the foot's radius on steep
+//!   stairs; see [`step_count`]), and open sides get a banister that holds
+//!   the player wherever a fall of more than a metre lies beside a step;
 //! - trees and climbables get ladder volumes, so the player can climb them.
 //!
 //! On top of that the converter adds what makes the boxes look like a
@@ -22,13 +24,44 @@ use super::scene::{
 };
 use crate::collision::Aabb;
 use crate::level::blueprint::{LevelLayout, LightKind, SurfaceKind};
+use crate::player::motor::MoveParams;
 use bevy::math::{Quat, Vec3};
 use rr_core::campaign::layout::{DoorAccess, ItemRole, Layout, Link, Piece, PieceKind, Surface};
 use rr_core::light::LightKind as CoreLight;
 use rr_core::math::V3;
 
-/// Highest rise of one stair step; below the player's 0.35 m step-up.
-pub const STEP_RISE: f32 = 0.25;
+/// Rise of a stair step where the treads are deep enough for it.
+///
+/// The player's step-up reaches 0.35 m, but its round foot (radius 0.3 m)
+/// meets a riser of 0.25 m almost level with its centre. Climbing such a
+/// riser throws the body up into a small hop, and a hop that ends against
+/// the next riser leaves it hanging on that edge, never grounded again.
+/// With risers of about 0.2 m the body lands on the tread before the next
+/// riser, as long as the tread leaves the foot room to stand; see
+/// [`step_count`].
+pub const STEP_RISE: f32 = 0.2;
+
+/// How much taller than the foot's radius the risers of a steep stair are.
+const TALL_MARGIN: f32 = 0.01;
+
+/// Number of steps of a stair that climbs `rise` over `run`.
+///
+/// The foot stands flat on a tread only where the next riser's edge is out
+/// of its reach, which needs a tread longer than `sqrt(2 r h - h²)` for a
+/// riser `h` below the radius `r`. Steep stairs, whose treads are too
+/// short for that, get risers a little taller than the radius instead: the
+/// body then meets them with its straight side and steps up cleanly.
+pub fn step_count(rise: f32, run: f32) -> usize {
+    let radius = MoveParams::default().radius;
+    let low = (rise / STEP_RISE).ceil().max(1.0);
+    let (step, tread) = (rise / low, run / low);
+    let n = if tread * tread > step * (2.0 * radius - step) {
+        low
+    } else {
+        (rise / (radius + TALL_MARGIN)).floor().max(1.0)
+    };
+    n as usize
+}
 
 /// Height of railings along drops.
 pub const RAIL_HEIGHT: f32 = 1.0;
@@ -618,6 +651,8 @@ pub fn stair_direction(link: Option<&Link>) -> (bool, f32) {
 /// Steps, zones and banisters.
 fn stairs(b: &mut Builder, theme: Theme, ctx: &Ctx) {
     let walls: Vec<Aabb> = ctx.walls.iter().map(|w| piece_box(w)).collect();
+    let colliders = b.colliders();
+    let body = MoveParams::default();
     for s in ctx
         .layout
         .pieces
@@ -627,12 +662,12 @@ fn stairs(b: &mut Builder, theme: Theme, ctx: &Ctx) {
         let bx = piece_box(s);
         let (along_x, sign) = stair_direction(link(ctx.layout, s.id));
         let rise = bx.max.y - bx.min.y;
-        let n = (rise / STEP_RISE).ceil().max(1.0) as usize;
         let (l0, l1, c0, c1) = if along_x {
             (bx.min.x, bx.max.x, bx.min.z, bx.max.z)
         } else {
             (bx.min.z, bx.max.z, bx.min.x, bx.max.x)
         };
+        let n = step_count(rise, l1 - l0);
         let tread = (l1 - l0) / n as f32;
         // Position along the run of the low edge of step `i`.
         let at = |i: f32| {
@@ -662,9 +697,10 @@ fn stairs(b: &mut Builder, theme: Theme, ctx: &Ctx) {
             bx.max + v(0.0, 0.45, 0.0),
         );
         // Banisters on sides that no wall closes.
-        for (side, inward) in [(c0, 0.06), (c1, -0.06)] {
-            let high_probe = point((l0 + l1) * 0.5, bx.max.y - 0.1, side - inward);
-            let low_probe = point((l0 + l1) * 0.5, bx.min.y + 0.5, side - inward);
+        for (side, into) in [(c0, 1.0), (c1, -1.0)] {
+            let inward = 0.06 * into;
+            let high_probe = point(f32::midpoint(l0, l1), bx.max.y - 0.1, side - inward);
+            let low_probe = point(f32::midpoint(l0, l1), bx.min.y + 0.5, side - inward);
             let walled = walls
                 .iter()
                 .any(|w| w.contains(high_probe) || w.contains(low_probe));
@@ -672,7 +708,7 @@ fn stairs(b: &mut Builder, theme: Theme, ctx: &Ctx) {
                 continue;
             }
             let rail_c = side + inward;
-            let low = point(at(0.0), bx.min.y + STEP_RISE + 0.9, rail_c);
+            let low = point(at(0.0), bx.min.y + rise / n as f32 + 0.9, rail_c);
             let high = point(at(n as f32), bx.max.y + 0.9, rail_c);
             b.beam(low, high, 0.07, Look::Timber);
             for i in (0..n).step_by(2) {
@@ -684,6 +720,31 @@ fn stairs(b: &mut Builder, theme: Theme, ctx: &Ctx) {
                     point(mid + 0.025, rail_y, rail_c + 0.025),
                     Look::OakDark,
                 );
+            }
+            // Like a railing, the banister stops the player on every step
+            // with a drop of more than a metre beside it, unless something
+            // beside already stands in the body's way. A floor within a
+            // step's height beside the step is no drop: it can be walked onto.
+            for i in 0..n {
+                let step_top = bx.min.y + rise * (i + 1) as f32 / n as f32;
+                let beside = point(at(i as f32 + 0.5), step_top, side - into * 0.3);
+                let held = colliders.iter().any(|c| {
+                    c.contains_xz(beside)
+                        && c.max.y > step_top + body.step_height
+                        && c.min.y < step_top + body.stand_height
+                });
+                let drop = top_below(&colliders, beside + Vec3::Y * body.step_height)
+                    .is_some_and(|h| step_top - h > 1.0);
+                if drop && !held {
+                    b.blocker(
+                        point(at(i as f32), step_top, side + into * 0.01),
+                        point(
+                            at((i + 1) as f32),
+                            step_top + RAIL_HEIGHT,
+                            side + into * 0.09,
+                        ),
+                    );
+                }
             }
         }
     }
@@ -775,14 +836,14 @@ fn shaft(b: &mut Builder, c: &Chute) {
 /// A knotted rope hanging into a hatch on the side of the link's high end.
 fn rope(b: &mut Builder, hole: &Aabb, l: &Link) {
     let (low, high) = ends(l);
-    let c = hole.center();
-    let d = high - c;
-    let along_x = d.x.abs() >= d.z.abs();
-    let sign = if along_x { d.x } else { d.z }.signum();
+    let centre = hole.center();
+    let to_high = high - centre;
+    let along_x = to_high.x.abs() >= to_high.z.abs();
+    let sign = if along_x { to_high.x } else { to_high.z }.signum();
     let (rim, mid) = if along_x {
-        (if sign < 0.0 { hole.min.x } else { hole.max.x }, c.z)
+        (if sign < 0.0 { hole.min.x } else { hole.max.x }, centre.z)
     } else {
-        (if sign < 0.0 { hole.min.z } else { hole.max.z }, c.x)
+        (if sign < 0.0 { hole.min.z } else { hole.max.z }, centre.x)
     };
     let inside = rim - sign * 0.08;
     let point = |a: f32, y: f32, m: f32| if along_x { v(a, y, m) } else { v(m, y, a) };
@@ -809,6 +870,13 @@ fn rope(b: &mut Builder, hole: &Aabb, l: &Link) {
         point(rim - sign * 0.65, top + 1.0, mid + 0.45),
     );
     b.ladders.push(volume);
+    // Climbing leans towards the rim; this blocker, above head height so
+    // people walk under it, keeps the climber on the rope like the wall
+    // behind ivy or a drainpipe.
+    b.blocker(
+        point(rim, low.y + 2.0, mid - 0.45),
+        point(rim + sign * 0.1, hole.min.y, mid + 0.45),
+    );
     // The glass lid, propped open on the far side.
     let far = if along_x {
         if sign < 0.0 { hole.max.x } else { hole.min.x }
@@ -849,42 +917,42 @@ fn trees(b: &mut Builder, ctx: &Ctx) {
         .filter(|p| p.kind == PieceKind::Tree)
     {
         let bx = piece_box(t);
-        let c = bx.center();
+        let centre = bx.center();
         let radius = (bx.max.x - bx.min.x).min(bx.max.z - bx.min.z) * 0.5;
-        let l = link(ctx.layout, t.id);
-        let (fork, low, high) = match l {
-            Some(l) => {
-                let (lo, hi) = ends(l);
+        let found = link(ctx.layout, t.id);
+        let (fork, low, high) = match found {
+            Some(found) => {
+                let (lo, hi) = ends(found);
                 (hi.y.min(bx.max.y), lo, hi)
             }
-            None => (bx.max.y, c - v(0.0, 0.0, radius + 0.75), c),
+            None => (bx.max.y, centre - v(0.0, 0.0, radius + 0.75), centre),
         };
         b.blocker(bx.min, v(bx.max.x, fork, bx.max.z));
         b.post(
-            v(c.x, bx.min.y, c.z),
+            v(centre.x, bx.min.y, centre.z),
             radius,
             fork - bx.min.y + 0.3,
             Look::Bark,
         );
         b.ball(
-            v(c.x, bx.min.y + 0.1, c.z),
+            v(centre.x, bx.min.y + 0.1, centre.z),
             radius * 1.5,
             v(1.0, 0.3, 1.0),
             Look::Bark,
         );
         // Climb on the side of the low end.
-        let d = low - c;
-        let side = if d.x.abs() > d.z.abs() {
-            let x = if d.x < 0.0 { bx.min.x } else { bx.max.x };
+        let to_low = low - centre;
+        let side = if to_low.x.abs() > to_low.z.abs() {
+            let x = if to_low.x < 0.0 { bx.min.x } else { bx.max.x };
             aabb(
                 v(x, bx.min.y, bx.min.z),
-                v(x + d.x.signum() * 0.65, fork + 1.0, bx.max.z),
+                v(x + to_low.x.signum() * 0.65, fork + 1.0, bx.max.z),
             )
         } else {
-            let z = if d.z < 0.0 { bx.min.z } else { bx.max.z };
+            let z = if to_low.z < 0.0 { bx.min.z } else { bx.max.z };
             aabb(
                 v(bx.min.x, bx.min.y, z),
-                v(bx.max.x, fork + 1.0, z + d.z.signum() * 0.65),
+                v(bx.max.x, fork + 1.0, z + to_low.z.signum() * 0.65),
             )
         };
         b.ladders.push(side);
@@ -892,7 +960,7 @@ fn trees(b: &mut Builder, ctx: &Ctx) {
         let mut y = bx.min.y + 0.6;
         while y < fork {
             let face = v(side.center().x, y, side.center().z);
-            b.ball(face.lerp(c, 0.55), 0.09, v(1.6, 0.7, 1.6), Look::Bark);
+            b.ball(face.lerp(centre, 0.55), 0.09, v(1.6, 0.7, 1.6), Look::Bark);
             y += 0.45;
         }
         bough(b, ctx, &bx, fork, high);
@@ -903,8 +971,8 @@ fn trees(b: &mut Builder, ctx: &Ctx) {
 /// A walkable bough from the trunk to the floor at the fork's height in the
 /// direction of `high`.
 fn bough(b: &mut Builder, ctx: &Ctx, trunk: &Aabb, fork: f32, high: Vec3) {
-    let c = trunk.center();
-    let d = high - c;
+    let centre = trunk.center();
+    let d = high - centre;
     if d.x.abs() < EPS && d.z.abs() < EPS {
         return;
     }
@@ -919,9 +987,9 @@ fn bough(b: &mut Builder, ctx: &Ctx, trunk: &Aabb, fork: f32, high: Vec3) {
         .filter(|f| (f.max.y - fork).abs() < EPS)
         .filter(|f| {
             if along_x {
-                f.min.z <= c.z && c.z <= f.max.z
+                f.min.z <= centre.z && centre.z <= f.max.z
             } else {
-                f.min.x <= c.x && c.x <= f.max.x
+                f.min.x <= centre.x && centre.x <= f.max.x
             }
         })
         .map(|f| (edge(&f, along_x, -sign) - start) * sign)
@@ -930,13 +998,19 @@ fn bough(b: &mut Builder, ctx: &Ctx, trunk: &Aabb, fork: f32, high: Vec3) {
         .unwrap_or(1.5);
     let end = start + sign * reach;
     let half = 0.4;
-    let (a, z) = if along_x {
-        (v(start, fork - 0.3, c.z - half), v(end, fork, c.z + half))
+    let (lo, hi) = if along_x {
+        (
+            v(start, fork - 0.3, centre.z - half),
+            v(end, fork, centre.z + half),
+        )
     } else {
-        (v(c.x - half, fork - 0.3, start), v(c.x + half, fork, end))
+        (
+            v(centre.x - half, fork - 0.3, start),
+            v(centre.x + half, fork, end),
+        )
     };
-    b.blocker(a, z);
-    let mid_low = (a + z) * 0.5 - v(0.0, 0.12, 0.0);
+    b.blocker(lo, hi);
+    let mid_low = (lo + hi) * 0.5 - v(0.0, 0.12, 0.0);
     let dir = if along_x { Vec3::X } else { Vec3::Z };
     b.rod(
         mid_low - dir * (reach * 0.5 + 0.3),
@@ -1021,7 +1095,7 @@ fn climbables(b: &mut Builder, ctx: &Ctx) {
             }
         } else {
             b.blocker(bx.min, bx.max);
-            let pipe = face.at((face.l0 + face.l1) * 0.5, 0.0, -0.1);
+            let pipe = face.at(f32::midpoint(face.l0, face.l1), 0.0, -0.1);
             let (px, pz) = (pipe.x, pipe.z);
             b.rod(v(px, bx.min.y, pz), v(px, bx.max.y, pz), 0.07, Look::Lead);
             b.post(v(px, bx.max.y - 0.3, pz), 0.16, 0.3, Look::Lead);
@@ -1132,7 +1206,7 @@ fn doors(b: &mut Builder, theme: Theme, ctx: &Ctx) {
                     );
                 }
                 let lock = if l1 - l0 >= 1.9 {
-                    (l0 + l1) * 0.5
+                    f32::midpoint(l0, l1)
                 } else {
                     l1 - 0.18
                 };
@@ -1322,43 +1396,39 @@ fn torch_mount(b: &mut Builder, colliders: &[Aabb], flame: Vec3) {
     let handle = flame - v(0.0, 0.36, 0.0);
     b.post(handle - v(0.0, 0.21, 0.0), 0.03, 0.42, Look::OakDark);
     b.post(handle + v(0.0, 0.15, 0.0), 0.045, 0.1, Look::Iron);
-    match nearest_side(colliders, handle, 0.8) {
-        Some((wall, n)) => {
-            let side = v(n.z.abs(), 0.0, n.x.abs()) * 0.04;
-            b.deco(
-                wall - side + v(0.0, -0.12, 0.0),
-                handle + side + v(0.0, -0.08, 0.0),
-                Look::Iron,
-            );
-            b.deco(
-                wall - side * 2.0 - v(0.0, 0.3, 0.0),
-                wall + side * 2.0 + n * 0.02 + v(0.0, 0.05, 0.0),
-                Look::Iron,
-            );
-        }
-        None => {
-            let floor = top_below(colliders, handle).unwrap_or(handle.y - 2.0);
-            b.post(
-                v(handle.x, floor, handle.z),
-                0.06,
-                handle.y - 0.2 - floor,
-                Look::OakDark,
-            );
-        }
+    if let Some((wall, n)) = nearest_side(colliders, handle, 0.8) {
+        let side = v(n.z.abs(), 0.0, n.x.abs()) * 0.04;
+        b.deco(
+            wall - side + v(0.0, -0.12, 0.0),
+            handle + side + v(0.0, -0.08, 0.0),
+            Look::Iron,
+        );
+        b.deco(
+            wall - side * 2.0 - v(0.0, 0.3, 0.0),
+            wall + side * 2.0 + n * 0.02 + v(0.0, 0.05, 0.0),
+            Look::Iron,
+        );
+    } else {
+        let floor = top_below(colliders, handle).unwrap_or(handle.y - 2.0);
+        b.post(
+            v(handle.x, floor, handle.z),
+            0.06,
+            handle.y - 0.2 - floor,
+            Look::OakDark,
+        );
     }
 }
 
 /// A candle on the surface below, or on an iron stand from the floor.
 fn candle_mount(b: &mut Builder, colliders: &[Aabb], flame: Vec3) {
-    let base = match top_below(colliders, flame).filter(|t| flame.y - t <= 0.5) {
-        Some(t) => t,
-        None => {
-            let floor = top_below(colliders, flame).unwrap_or(flame.y - 1.0);
-            let dish = flame.y - 0.22;
-            b.post(v(flame.x, floor, flame.z), 0.02, dish - floor, Look::Iron);
-            b.post(v(flame.x, floor, flame.z), 0.14, 0.03, Look::Iron);
-            dish
-        }
+    let base = if let Some(t) = top_below(colliders, flame).filter(|t| flame.y - t <= 0.5) {
+        t
+    } else {
+        let floor = top_below(colliders, flame).unwrap_or(flame.y - 1.0);
+        let dish = flame.y - 0.22;
+        b.post(v(flame.x, floor, flame.z), 0.02, dish - floor, Look::Iron);
+        b.post(v(flame.x, floor, flame.z), 0.14, 0.03, Look::Iron);
+        dish
     };
     b.post(v(flame.x, base, flame.z), 0.06, 0.015, Look::Brass);
     let wick = flame.y - 0.03;
@@ -1416,21 +1486,18 @@ fn item_supports(b: &mut Builder, layout: &Layout) {
         if rests_on(&colliders, p) {
             continue;
         }
-        match nearest_side(&colliders, p, 0.8) {
-            Some((wall, n)) => {
-                let cross = v(n.z.abs(), 0.0, n.x.abs()) * 0.25;
-                let a = v(wall.x, p.y - 0.04, wall.z) - cross;
-                let c = v(p.x, p.y, p.z) + n * 0.15 + cross;
-                b.solid(a, c, Look::Oak);
-            }
-            None => {
-                let floor = top_below(&colliders, p).unwrap_or(p.y - 1.0);
-                b.solid(
-                    v(p.x - 0.2, floor, p.z - 0.2),
-                    v(p.x + 0.2, p.y, p.z + 0.2),
-                    Look::StoneTrim,
-                );
-            }
+        if let Some((wall, n)) = nearest_side(&colliders, p, 0.8) {
+            let cross = v(n.z.abs(), 0.0, n.x.abs()) * 0.25;
+            let lo = v(wall.x, p.y - 0.04, wall.z) - cross;
+            let hi = v(p.x, p.y, p.z) + n * 0.15 + cross;
+            b.solid(lo, hi, Look::Oak);
+        } else {
+            let floor = top_below(&colliders, p).unwrap_or(p.y - 1.0);
+            b.solid(
+                v(p.x - 0.2, floor, p.z - 0.2),
+                v(p.x + 0.2, p.y, p.z + 0.2),
+                Look::StoneTrim,
+            );
         }
     }
 }

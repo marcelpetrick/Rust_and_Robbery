@@ -3,7 +3,7 @@
 //! it, and the spawner in a headless app.
 
 use super::convert::{
-    Face, build_scene, ends, light_kind, nearest_side, rests_on, runs, stair_direction,
+    Face, build_scene, ends, light_kind, nearest_side, rests_on, runs, stair_direction, step_count,
     surface_kind, top_below,
 };
 use super::dress::{Facade, Theme, WallStyle};
@@ -187,7 +187,7 @@ fn both_missions_build_complete_scenes() {
     assert_eq!(m.windows.len(), 1);
     let w = scene(MissionId::Warehouse);
     assert_eq!(w.ladders.len(), 2, "drainpipe and skylight rope");
-    assert!(w.windows.is_empty());
+    assert_eq!(w.windows, Vec::<super::scene::SceneWindow>::new());
 }
 
 fn to_v(p: V3) -> Vec3 {
@@ -365,6 +365,45 @@ fn the_walnut_tree_and_the_window_lead_into_the_study() {
 }
 
 #[test]
+fn stairs_leave_the_foot_room_on_every_tread() {
+    // Shallow stairs: risers of about 0.2 m.
+    assert_eq!(step_count(3.5, 7.0), 18, "main stair");
+    assert_eq!(step_count(4.0, 6.0), 20, "warehouse stair");
+    // Steep stairs: risers taller than the foot's radius.
+    assert_eq!(step_count(3.5, 4.0), 11, "servants' stair");
+    assert_eq!(step_count(3.0, 3.0), 9, "cellar stair");
+}
+
+#[test]
+fn every_stair_walks_up_and_down() {
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let layout = campaign::layout(id).unwrap();
+        let s = scene(id);
+        for stair in layout.pieces.iter().filter(|p| p.kind == PieceKind::Stair) {
+            let (low, high) = ends(super::convert::link(&layout, stair.id).unwrap());
+            for (from, to) in [(low, high), (high, low)] {
+                for speed in [1.0, 0.5] {
+                    let mut w = Walker::new(&s, from);
+                    let mut input = forward(yaw_towards(from, to));
+                    input.axis *= speed;
+                    let flat = v(to.x - from.x, 0.0, to.z - from.z);
+                    let arrived = w.hold(input, 8.0, |b| {
+                        b.grounded
+                            && (b.position.y - to.y).abs() < 0.05
+                            && (b.position - from).dot(flat.normalize()) > flat.length() - 0.3
+                    });
+                    assert!(
+                        arrived,
+                        "{id} {}: stuck at {} on the way to {to}",
+                        stair.id, w.body.position
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn railings_and_closed_doors_hold_the_player() {
     let s = scene(MissionId::Mansion);
     // Walking off the gallery edge into the hall is stopped by the railing.
@@ -539,7 +578,7 @@ fn odd_layouts_fall_back_gracefully() {
     assert_eq!(s.windows.len(), 1);
     assert_eq!(s.doors[0].id, "gap");
     assert!(s.doors[0].blocker.is_some());
-    assert!(s.layout.patrol.is_empty());
+    assert_eq!(s.layout.patrol, Vec::<bevy::math::Vec3>::new());
     assert_eq!(
         s.layout.spots.iter().map(|(_, p)| *p).collect::<Vec<_>>(),
         vec![v(-8.0, 0.8, -6.0)]
@@ -549,10 +588,10 @@ fn odd_layouts_fall_back_gracefully() {
 #[test]
 fn helpers_behave() {
     assert_eq!(
-        runs(0.0, 2.0, 0.5, |l| l < 0.6 || l > 1.4),
+        runs(0.0, 2.0, 0.5, |l| l < 0.8 || l > 1.4),
         vec![(0.0, 1.0), (1.5, 2.0)]
     );
-    assert!(runs(0.0, 1.0, 0.5, |_| false).is_empty());
+    assert_eq!(runs(0.0, 1.0, 0.5, |_| false), Vec::<(f32, f32)>::new());
     let boxes = [
         aabb(v(0.0, 0.0, 0.0), v(2.0, 1.0, 2.0)),
         aabb(v(0.0, 0.0, 0.0), v(1.0, 3.0, 1.0)),
@@ -606,7 +645,7 @@ fn themes_pick_their_styles() {
     assert_eq!(Theme::for_mission(MissionId::Warehouse), Theme::Warehouse);
     assert!(Theme::Plain.building().is_none());
     assert_eq!(Theme::Plain.wall_style("house_north"), WallStyle::Perimeter);
-    assert!(Theme::Plain.storeys().is_empty());
+    assert_eq!(Theme::Plain.storeys(), [0.0_f32; 0]);
     assert_eq!(Theme::Mansion.floor_look(Surface::Carpet), Look::Oak);
     assert_eq!(Theme::Warehouse.floor_look(Surface::Wood), Look::OakDark);
     assert_eq!(Theme::Plain.floor_look(Surface::Lead), Look::Lead);
@@ -683,7 +722,7 @@ fn the_plugin_spawns_each_mission() {
         let world = app.world_mut();
         for (spawn, t) in world.query::<(&GuardSpawn, &Transform)>().iter(world) {
             assert_eq!(t.translation, spawn.route[0]);
-            assert!(!spawn.name.is_empty());
+            assert_ne!(spawn.name, "");
         }
         for (item, t) in world.query::<(&ItemSpawn, &Transform)>().iter(world) {
             let def = s.items.iter().find(|i| i.id == item.id).unwrap();
@@ -734,95 +773,4 @@ fn the_tutorial_stays_the_default() {
     assert_eq!(count::<MissionGeometry>(&mut app), 0);
     let tutorial = headless(MissionId::Tutorial);
     assert!(tutorial.world().get_resource::<MissionLevel>().is_none());
-}
-
-#[test]
-fn zz_debug() {
-    for (id, p) in [
-        (MissionId::Mansion, v(-1.95, 0.25, 2.2)),
-        (MissionId::Warehouse, v(-10.0, 3.25, -2.7)),
-        (MissionId::Warehouse, v(5.25, 4.0, -10.25)),
-    ] {
-        let s = scene(id);
-        for b in s.boxes.iter().filter(|b| b.collide) {
-            let a = b.aabb();
-            if a.max.x > p.x - 0.6
-                && a.min.x < p.x + 0.6
-                && a.max.z > p.z - 0.6
-                && a.min.z < p.z + 0.6
-                && a.max.y > p.y - 0.1
-                && a.min.y < p.y + 1.9
-            {
-                println!("{id} {p}: {:?} {:?} {:?}", a.min, a.max, b.look);
-            }
-        }
-    }
-}
-
-#[test]
-fn zz_debug2() {
-    for (name, rise, run) in [
-        ("main", 3.5f32, 7.0f32),
-        ("servants", 3.5, 4.0),
-        ("cellar", 3.0, 3.0),
-        ("warehouse", 4.0, 6.0),
-    ] {
-        let mut good = Vec::new();
-        for n in 8..=40usize {
-            let r = rise / n as f32;
-            let t = run / n as f32;
-            if r > 0.3 {
-                continue;
-            }
-            let mut boxes = vec![
-                aabb(v(-10.0, -0.2, 0.0), v(10.0, 0.0, 10.0)),
-                aabb(v(-10.0, rise - 0.5, -30.0), v(10.0, rise, -run)),
-            ];
-            for i in 0..n {
-                let z0 = -(i as f32) * t;
-                boxes.push(aabb(v(-1.0, 0.0, z0 - t), v(1.0, r * (i + 1) as f32, z0)));
-            }
-            let w = CollisionWorld::new(boxes);
-            let p = MoveParams::default();
-            let mut ok = true;
-            for speed in [1.0f32, 0.5] {
-                for x in [0.0f32, 0.37] {
-                    let mut body = Body::at(v(x, 0.0, 1.0));
-                    let mut input = forward(0.0);
-                    input.axis *= speed;
-                    for _ in 0..1200 {
-                        step(&mut body, &input, &w, &[], &p, DT);
-                        if body.position.z < -run - 1.0 {
-                            break;
-                        }
-                    }
-                    ok &= body.position.z < -run - 1.0 && (body.position.y - rise).abs() < 0.05;
-                    let mut body = Body::at(v(x, rise, -run - 1.0));
-                    let mut input = forward(PI);
-                    input.axis *= speed;
-                    for _ in 0..1200 {
-                        step(&mut body, &input, &w, &[], &p, DT);
-                        if body.position.z > 1.0 {
-                            break;
-                        }
-                    }
-                    ok &= body.position.z > 1.0 && body.position.y.abs() < 0.05;
-                    // Idle mid-stair.
-                    let mut body = Body::at(v(x, rise * 0.5 + 0.1, -run * 0.5 - t * 0.3));
-                    for _ in 0..60 {
-                        step(&mut body, &MoveInput::default(), &w, &[], &p, DT);
-                    }
-                    let z0 = body.position.z;
-                    for _ in 0..240 {
-                        step(&mut body, &MoveInput::default(), &w, &[], &p, DT);
-                    }
-                    ok &= (body.position.z - z0).abs() < 0.01;
-                }
-            }
-            if ok {
-                good.push((n, r, t));
-            }
-        }
-        println!("{name}: {good:?}");
-    }
 }

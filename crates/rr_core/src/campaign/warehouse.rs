@@ -242,7 +242,7 @@ fn guards() -> Vec<GuardDef> {
             5,
             "Pieter",
             Servant,
-            &[[10.75, UPPER, -4.75], [5.25, UPPER, -10.25]],
+            &[[10.75, UPPER, -4.75], [5.25, UPPER, -9.75]],
         ),
     ]
 }
