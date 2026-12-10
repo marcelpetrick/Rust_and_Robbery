@@ -91,9 +91,11 @@ jobs:
           if-no-files-found: ignore
 
   mutants:
-    name: Mutation score gate
+    name: Mutation score (informational)
     runs-on: ubuntu-24.04
     timeout-minutes: 300
+    # Owner decision 2026-12-10: mutation testing does not block for now.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Install system packages
@@ -123,7 +125,7 @@ jobs:
 
   badges:
     name: Publish metric badges
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [coverage, mutants]
     runs-on: ubuntu-24.04
     permissions:
