@@ -520,18 +520,9 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
 
 ### Clips
 
-Short GIF clips come from the scripted autoplay run. Make them with:
-
-```sh
-./localPipeline.sh clips
-```
-
-The clips are written to `docs/media/`:
-
-- [Sneaking past the guard](media/sneak.gif)
-- [Drawing and shooting the bow](media/bow.gif)
-- [Dousing a candle](media/douse.gif)
-- [Completing the tutorial](media/complete.gif)
+Short GIF clips of the scripted autoplay run are planned (WISH-001): sneaking past the guard,
+drawing and shooting the bow, dousing a candle and completing the tutorial. They will be
+recorded by the pipeline into `docs/media/`. Until then, see the screenshot in the README.
 
 ### Checks
 
