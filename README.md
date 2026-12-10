@@ -103,6 +103,7 @@ On a machine without a display, the E2E stage needs `xvfb-run` and a Vulkan driv
 
 ## Documentation
 
+- [User manual](docs/user_manual.md)
 - [Vision and requirements](docs/vision.md)
 - [Architecture (C4)](docs/architecture.md)
 - [Requirements traceability](docs/traceability.md)
