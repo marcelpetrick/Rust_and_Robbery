@@ -17,6 +17,8 @@ Git history gives the timestamp. Status: **Planned**, **In progress**, **Done** 
 | WISH-010 | Everything works, is tested and verified: 100% line and 100% branch coverage, mutation score at least 80%. | Must | `./localPipeline.sh coverage` gate set to 100% line and branch; `./localPipeline.sh mutants` gate at 80%; both green in CI on `main`. | v0.1.0 | Planned |
 | WISH-011 | The C4 architecture documentation is complete and kept up to date with the code. | Must | `docs/architecture.md` has context, container and component views for both crates that match the modules in the source tree; reviewed at each release. | v0.1.0 | Planned |
 | WISH-012 | Mermaid diagrams use colour. | Should | Every Mermaid diagram defines colour classes or styles, and renders in the pipeline's `mermaid` stage. | v0.1.0 | Planned |
+| WISH-013 | A night sky with stars and a visible moon that matches the moonlight direction. | Should | Screenshot review shows stars and the moon in the sky; a test checks the moon disc lies along the moonlight direction and the star field is seeded and deterministic. | v0.2.0 | Planned |
+| WISH-014 | Local fog: small, low patches of mist in places (yard corners, garden, river), not only uniform distance fog. | Should | Screenshot review shows separate fog patches; patches are placed from level data, are soft-edged, and cost is measured in the FPS counter. | v0.2.0 | Planned |
 
 ## Notes and assumptions
 
