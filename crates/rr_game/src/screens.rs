@@ -434,6 +434,73 @@ mod tests {
         assert!(app.world().resource::<Paused>().0);
         tap(&mut app, Action::Quit);
         assert_eq!(app.world().resource::<Seen>().1, 1);
+        assert_eq!(app.should_exit(), Some(AppExit::Success));
+    }
+
+    #[test]
+    fn a_mouse_click_on_quit_exits_the_app() {
+        use bevy::camera::NormalizedRenderTarget;
+        use bevy::picking::backend::HitData;
+        use bevy::picking::events::{Pointer, PointerClick, PointerPress, PointerRelease};
+        use bevy::picking::pointer::{Location, PointerButton, PointerId};
+        use std::time::Duration;
+        let mut app = game_app();
+        // The real button widget turns press and click into `Activate`.
+        app.add_plugins(bevy::ui_widgets::ButtonPlugin);
+        // Pointer events bubble with a query that includes `Window`; a
+        // headless app has no window plugin to register it.
+        app.world_mut().register_component::<Window>();
+        tap(&mut app, Action::Pause);
+        assert!(app.world().resource::<Paused>().0);
+        assert_eq!(app.should_exit(), None);
+        let quit = app
+            .world_mut()
+            .query::<(Entity, &MenuButton)>()
+            .iter(app.world())
+            .find(|(_, b)| **b == MenuButton::Quit)
+            .map(|(e, _)| e)
+            .unwrap();
+        // The pointer lands on the caption; the events bubble to the button.
+        let caption = app.world().get::<Children>(quit).unwrap()[0];
+        let pointer = Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: NormalizedRenderTarget::None {
+                    width: 1600,
+                    height: 900,
+                },
+                position: Vec2::new(800.0, 450.0),
+            },
+        );
+        let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
+        // Button down on one frame, up (click, then release) on a later one.
+        app.world_mut().trigger(PointerPress {
+            entity: caption,
+            pointer: pointer.clone(),
+            button: PointerButton::Primary,
+            hit: hit.clone(),
+            count: 1,
+        });
+        run(&mut app, 1);
+        assert!(app.world().get::<bevy::ui::Pressed>(quit).is_some());
+        assert_eq!(app.should_exit(), None);
+        let world = app.world_mut();
+        world.trigger(PointerClick {
+            entity: caption,
+            pointer: pointer.clone(),
+            button: PointerButton::Primary,
+            hit: hit.clone(),
+            duration: Duration::from_millis(90),
+            count: 1,
+        });
+        world.trigger(PointerRelease {
+            entity: caption,
+            pointer,
+            button: PointerButton::Primary,
+            hit,
+        });
+        run(&mut app, 1);
+        assert_eq!(app.should_exit(), Some(AppExit::Success));
     }
 
     #[test]
@@ -511,6 +578,16 @@ mod tests {
             .0
             .clone();
         assert!(text.starts_with("Mission complete"));
+        // On the summary the pause key leaves the game.
+        assert_eq!(app.should_exit(), None);
+        app.world_mut()
+            .resource_mut::<crate::input::VirtualInput>()
+            .set(Action::Pause, true);
+        run(&mut app, 1);
+        assert_eq!(app.should_exit(), Some(AppExit::Success));
+        app.world_mut()
+            .resource_mut::<crate::input::VirtualInput>()
+            .set(Action::Pause, false);
         app.insert_resource(Phase::Playing);
         run(&mut app, 1);
         assert_eq!(display::<EndOverlay>(&mut app), Display::None);
