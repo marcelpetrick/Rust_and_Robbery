@@ -33,4 +33,4 @@ Versions were checked against their registries on 2026-12-10.
 
 ## Deferred updates
 
-None at the moment.
+See [maintenance deferrals](maintenance-deferrals.md) (DEF-001: `ttf-parser` advisory).

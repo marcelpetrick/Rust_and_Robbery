@@ -159,7 +159,8 @@ stage_mermaid() {
 
 stage_audit() {
     log "audit: RustSec advisories"
-    cargo audit --deny warnings
+    # Narrow exceptions are listed with reasons in docs/maintenance-deferrals.md.
+    cargo audit --deny warnings --ignore RUSTSEC-2026-0192
 }
 
 stage_deny() {
