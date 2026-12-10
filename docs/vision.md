@@ -72,7 +72,6 @@ A typical mission should alternate quiet observation, tense movement, exploratio
 
 Mission rewards depend on collected loot and completed objectives. Killing, sparing or knocking out guards, servants or other NPCs must neither award nor deduct money, points or progression. Optional neutral statistics may describe actions without moral ranking; their presentation remains open. Physical consequences (noise, blood, witnesses and guard response) still apply.
 
-
 ## 5. Player movement and interaction
 
 Mouse look and keyboard controls are required. Provide both arrow-key movement and WASD by default, with fully remappable controls.
@@ -499,7 +498,6 @@ The first release must be a standalone, polished 3D game in which the player can
 
 Supply the executable and assets, reproducible Rust source/build instructions, controls, architecture documentation, asset provenance, automated test results, benchmark and profiling reports, known limitations and release notes. Actual validation results must substantiate release claims. A compelling playable experience is the ultimate acceptance criterion, alongside functional correctness and performance.
 
-
 ---
 
 ## 22. Software and game requirements specification (SRS)
@@ -509,7 +507,6 @@ Supply the executable and assets, reproducible Rust source/build instructions, c
 **Status:** C = confirmed owner requirement; P = proposed implementation/default (not an owner commitment); O = open; D = deferred. Only C requirements are binding product scope. P items can be implemented as reversible defaults if they do not contradict C. A test listed for P is a candidate, not a release gate until adopted. C requirements can have proposed quantitative thresholds; label those thresholds separately.
 
 **Verification:** T = automated unit/integration test; E = executable end-to-end scenario; V = visual/audio inspection or playtest; B = benchmark; I = inspection of build, source, documentation or provenance. Require actual recorded evidence, not checkboxes alone.
-
 
 ### 22.1 Product and campaign
 

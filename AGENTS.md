@@ -68,4 +68,4 @@ Document the architecture with C4. Start with a system context view showing user
 
 Keep editable Mermaid blocks in version-controlled Markdown. State each diagram’s purpose and label its relationships. For C4 views, state the view level and scope. Verify the diagram renders in the intended viewer and update it when the architecture changes.
 
-Made with AgentsTemplateMaker v0.7.0 from https://github.com/marcelpetrick/AgentsTemplateMaker
+Made with AgentsTemplateMaker v0.7.0 from <https://github.com/marcelpetrick/AgentsTemplateMaker>
