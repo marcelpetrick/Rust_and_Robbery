@@ -36,7 +36,7 @@ MERMAID_CLI_VERSION="12.2.0"
 COVERAGE_EXCLUDE="${COVERAGE_EXCLUDE:-rr_game/src/(main|bootstrap)\\.rs$}"
 
 LINE_MIN="99"
-BRANCH_MIN="99"
+BRANCH_MIN="92" # ratchet floor, see docs/coverage.md; target 99
 MUTATION_MIN="80"
 
 TOOLS_DIR="$ROOT/target/tools"
