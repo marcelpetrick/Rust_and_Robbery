@@ -2418,7 +2418,8 @@ mod tests {
         // optimised build, where this takes about 0.25 s. The suite runs
         // many tests in parallel (and under coverage instrumentation), so
         // the wall-clock ceiling here is wide: it catches a gross slowdown
-        // such as an accidentally quadratic loop, not small drifts.
+        // such as an accidentally quadratic loop, not small drifts. Under
+        // coverage instrumentation on a busy machine it was seen at 9.3 s.
         let started = std::time::Instant::now();
         let mut total = 0;
         for &sfx in Sfx::ALL {
@@ -2430,7 +2431,7 @@ mod tests {
         }
         let elapsed = started.elapsed();
         assert!(total > 20 * MIN_LINE_LEN);
-        assert!(elapsed.as_secs_f32() < 8.0, "took {elapsed:?}");
+        assert!(elapsed.as_secs_f32() < 30.0, "took {elapsed:?}");
     }
 
     #[test]

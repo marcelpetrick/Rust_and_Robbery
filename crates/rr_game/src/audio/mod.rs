@@ -32,10 +32,9 @@ pub fn floor_of(surface: SurfaceKind) -> Floor {
     match surface {
         SurfaceKind::Earth | SurfaceKind::Grass => Floor::Earth,
         SurfaceKind::Cobble | SurfaceKind::Gravel => Floor::Cobble,
-        SurfaceKind::Carpet => Floor::Straw,
+        SurfaceKind::Carpet | SurfaceKind::Straw => Floor::Straw,
         SurfaceKind::Stone => Floor::Stone,
         SurfaceKind::Wood => Floor::Wood,
-        SurfaceKind::Straw => Floor::Straw,
     }
 }
 

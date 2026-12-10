@@ -58,11 +58,10 @@ pub fn motion_state(m: Motion) -> MotionState {
 /// loose straw is as soft as a rug, cobbles and slabs are stone.
 pub fn surface(s: SurfaceKind) -> Surface {
     match s {
-        SurfaceKind::Earth => Surface::Grass,
+        SurfaceKind::Earth | SurfaceKind::Grass => Surface::Grass,
         SurfaceKind::Cobble | SurfaceKind::Stone => Surface::Stone,
         SurfaceKind::Wood => Surface::Wood,
         SurfaceKind::Straw | SurfaceKind::Carpet => Surface::Carpet,
-        SurfaceKind::Grass => Surface::Grass,
         SurfaceKind::Gravel => Surface::Gravel,
     }
 }
