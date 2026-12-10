@@ -1,0 +1,36 @@
+# Dependencies and tools
+
+This page records every direct dependency and pinned tool, why it is used, and any held-back update.
+Versions were checked against their registries on 2026-12-10.
+
+## Rust crates
+
+| Crate | Version | License | Why |
+|---|---|---|---|
+| bevy | 0.20.1 | MIT OR Apache-2.0 | Game engine: windowing, rendering, input, audio, ECS. Vision TEC-001. |
+| serde | 1 (resolved in `Cargo.lock`) | MIT OR Apache-2.0 | Serialization of save games. |
+| serde_json | 1 (resolved in `Cargo.lock`) | MIT OR Apache-2.0 | JSON save format. |
+
+`Cargo.lock` is committed. Every build uses `--locked`, so the exact resolved versions are pinned.
+
+## Toolchain and tools
+
+| Tool | Version | Used by stage | Notes |
+|---|---|---|---|
+| Rust stable | 1.100.1 | all | Pinned in `rust-toolchain.toml`. |
+| Rust nightly | nightly-2026-12-09 | coverage | Exception: branch coverage (`--branch`) is unstable in stable Rust. Only measurement uses nightly; shipped binaries use stable. Review when branch coverage stabilizes. |
+| cargo-llvm-cov | 0.9.4 | coverage | Line and branch coverage. |
+| cargo-mutants | 27.1.0 | mutants | Mutation testing. |
+| cargo-audit | 0.23.0 | audit | RustSec advisories. |
+| cargo-deny | 0.22.3 | deny | License, source and advisory policy (`deny.toml`). |
+| cargo-cyclonedx | 0.5.10 | release | CycloneDX SBOM. |
+| git-cliff (action v4.9.1) | 2.x | release | Changelog from Conventional Commits. |
+| actionlint | 1.7.12 | actions | Workflow lint. |
+| yamllint | 1.38.0 | yaml | YAML lint (run through `uvx`). |
+| markdownlint-cli2 | 0.24.2 | markdown | Markdown lint (run through `npx`). |
+| mermaid-cli | 12.2.0 | mermaid | Renders every diagram. |
+| shellcheck | system package | shell | Shell lint. |
+
+## Deferred updates
+
+None at the moment.
