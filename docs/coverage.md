@@ -23,6 +23,6 @@ All production code in `crates/rr_core` and `crates/rr_game` is measured. Tests 
 | File | Why it is excluded | How it is still checked |
 |---|---|---|
 | `crates/rr_game/src/main.rs` | Two-line entry point that only calls the app builder and exits with its code. | The E2E stage runs the built binary. |
-| `crates/rr_game/src/bootstrap.rs` | Opens the window, creates the GPU renderer and saves screenshots. These need a real display and GPU, which unit tests do not have. | The E2E stage runs it on a virtual display and keeps a screenshot. |
+| `crates/rr_game/src/bootstrap.rs` | Opens the window, creates the GPU renderer and saves screenshots. These need a real display and GPU, which unit tests do not have. | The E2E stage runs it headless on every run, and in CI (or with `RR_E2E_RENDER=1`) also on a virtual display with a screenshot. |
 
 Add an exclusion only with a row in this table.

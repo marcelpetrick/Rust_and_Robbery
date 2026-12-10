@@ -99,7 +99,10 @@ It stops at the first failure. When everything passes, the last line is `PIPELIN
 Run one stage only, for example the unit and integration tests: `./localPipeline.sh test`.
 
 Extra prerequisites for the full pipeline: `shellcheck`, [uv](https://docs.astral.sh/uv/) and Node.js with `npx`.
-On a machine without a display, the E2E stage needs `xvfb-run` and a Vulkan driver such as Mesa lavapipe.
+The E2E stage always plays the whole tutorial with the scripted player in the built game,
+headless (no window, no GPU). It passes when the game prints `autoplay: mission complete` and exits with code 0.
+In CI, or with `RR_E2E_RENDER=1`, it also renders frames and saves an end-of-run screenshot.
+That part needs a GPU; on a machine without a display it also needs `xvfb-run` and a Vulkan driver such as Mesa lavapipe.
 
 ## Documentation
 
