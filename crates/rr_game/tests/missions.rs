@@ -76,7 +76,12 @@ fn both_missions_start_and_run_with_every_plugin() {
         run(&mut app, 30);
         let saved_at = app.world().resource::<PlayerState>().position();
         tap(&mut app, Action::QuickSave);
-        assert!(dir.join("quicksave.json").is_file(), "{id}: no save file");
+        let name = format!("quicksave-{id}.json");
+        assert!(dir.join(&name).is_file(), "{id}: no save file");
+        let saved =
+            rr_core::save::SaveGame::from_json(&std::fs::read_to_string(dir.join(&name)).unwrap())
+                .unwrap();
+        assert_eq!(saved.mission_id, id);
         app.world_mut()
             .resource_mut::<VirtualInput>()
             .set(Action::Back, true);

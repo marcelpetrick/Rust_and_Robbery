@@ -274,7 +274,8 @@ fn quicksave_and_quickload_round_trip_the_world() {
     run(&mut app, 60);
     command(&mut app, GameCommand::QuickSave);
     run(&mut app, 1);
-    let text = std::fs::read_to_string(dir.join("quicksave.json")).expect("quicksave written");
+    let text =
+        std::fs::read_to_string(dir.join("quicksave-tutorial.json")).expect("quicksave written");
     let file = rr_core::save::SaveGame::from_json(&text).expect("valid save");
     let saved_yard = app.world().resource::<YardState>().clone();
     let saved_feet = app.world().resource::<PlayerState>().position();

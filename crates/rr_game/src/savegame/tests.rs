@@ -2,8 +2,10 @@
 use super::*;
 use crate::level::blueprint::LevelLayout;
 use crate::testing::{command, game_app, place, run};
-use rr_core::ai::AwarenessState;
+use rr_core::ai::{AwarenessState, GuardId};
+use rr_core::campaign::MissionId;
 use rr_core::inventory::{ArrowKind, Equip};
+use rr_core::save::WorldState;
 
 /// A fresh, empty directory under the system temp dir for one test.
 fn temp_dir(name: &str) -> PathBuf {
@@ -23,54 +25,106 @@ fn atomic_writes_replace_the_old_file_and_leave_no_temp() {
     // A file where the directory should be makes the write fail cleanly.
     let blocked = dir.join("a.json");
     assert!(write_atomic(&blocked, "b.json", "x").is_err());
+    // So does a directory where the temporary file should be ...
+    fs::create_dir_all(dir.join("c.json.tmp")).unwrap();
+    assert!(write_atomic(&dir, "c.json", "x").is_err());
+    // ... or where the save itself should be.
+    fs::create_dir_all(dir.join("d.json").join("full")).unwrap();
+    assert!(write_atomic(&dir, "d.json", "x").is_err());
+    assert_eq!(fs::read_to_string(dir.join("d.json.tmp")).unwrap(), "x");
     fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn reading_tells_missing_damaged_and_unreadable_apart() {
     let dir = temp_dir("read");
-    assert_eq!(read_save(&dir, QUICKSAVE), Err(LoadError::Missing));
-    write_atomic(&dir, QUICKSAVE, "{ \"version\": 1, \"player\": ").unwrap();
+    let name = quicksave_name(MissionId::Tutorial);
+    assert_eq!(read_save(&dir, &name), Err(LoadError::Missing));
+    write_atomic(&dir, &name, "{ \"version\": 1, \"player\": ").unwrap();
     assert!(matches!(
-        read_save(&dir, QUICKSAVE),
+        read_save(&dir, &name),
         Err(LoadError::Bad(SaveError::Malformed(_)))
     ));
-    fs::write(dir.join(QUICKSAVE), [0xff, 0xfe, 0x00]).unwrap();
-    assert!(matches!(read_save(&dir, QUICKSAVE), Err(LoadError::Io(_))));
+    fs::write(dir.join(&name), [0xff, 0xfe, 0x00]).unwrap();
+    assert!(matches!(read_save(&dir, &name), Err(LoadError::Io(_))));
     fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
-fn flags_list_every_change() {
+fn every_mission_has_its_own_quicksave_file() {
+    assert_eq!(
+        quicksave_name(MissionId::Tutorial),
+        "quicksave-tutorial.json"
+    );
+    assert_eq!(quicksave_name(MissionId::Mansion), "quicksave-mansion.json");
+    assert_eq!(
+        quicksave_name(MissionId::Warehouse),
+        "quicksave-warehouse.json"
+    );
+}
+
+#[test]
+fn quicksaves_fall_back_to_the_old_shared_file() {
+    let dir = temp_dir("legacy");
+    let mansion = quicksave_name(MissionId::Mansion);
+    assert_eq!(
+        read_quicksave(&dir, MissionId::Mansion),
+        Err(LoadError::Missing)
+    );
+    write_atomic(&dir, LEGACY_QUICKSAVE, "🐟").unwrap();
+    assert!(matches!(
+        read_quicksave(&dir, MissionId::Mansion),
+        Err(LoadError::Bad(SaveError::Malformed(_)))
+    ));
+    write_atomic(&dir, &mansion, "{}").unwrap();
+    assert!(matches!(
+        read_quicksave(&dir, MissionId::Mansion),
+        Err(LoadError::Bad(SaveError::Invalid(_)))
+    ));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_world_state_lists_every_change() {
     let mut yard = YardState::default();
     yard.targets_hit.insert(2);
     yard.targets_hit.insert(0);
     yard.doused_by_player = true;
-    let flags = yard_flags(
+    let world = yard_world(
         &yard,
         &[("shed".to_string(), true), ("gate".to_string(), false)],
         true,
         true,
         Some(1),
-        "a0",
+        "a0".to_string(),
     );
     assert_eq!(
-        flags,
-        vec![
-            "door:shed",
-            "target:0",
-            "target:2",
-            "doused",
-            "dummy:down",
-            "spoiled",
-            "carried:1",
-            "map:a0"
-        ]
+        world,
+        WorldState {
+            open_doors: ["shed".to_string()].into(),
+            targets_hit: [0, 2].into(),
+            doused_by_player: true,
+            dummy_down: true,
+            lesson_spoiled: true,
+            carried: Some(GuardId(1)),
+            explored_map: Some("a0".to_string()),
+        }
     );
-    assert_eq!(flag_value(&flags, "carried:"), Some("1"));
-    assert_eq!(flag_value(&flags, "nothing:"), None);
-    let quiet = yard_flags(&YardState::default(), &[], false, false, None, "");
-    assert_eq!(quiet, vec!["map:"]);
+    let quiet = yard_world(
+        &YardState::default(),
+        &[],
+        false,
+        false,
+        None,
+        String::new(),
+    );
+    assert_eq!(
+        quiet,
+        WorldState {
+            explored_map: Some(String::new()),
+            ..WorldState::default()
+        }
+    );
 }
 
 fn save_app(name: &str) -> (App, PathBuf) {
@@ -145,11 +199,14 @@ fn quicksave_and_quickload_restore_the_world() {
     let explored = app.world().resource::<ExploredMap>().count();
     command(&mut app, GameCommand::QuickSave);
     run(&mut app, 1);
-    assert!(dir.join(QUICKSAVE).exists());
-    let saved = read_save(&dir, QUICKSAVE).unwrap();
-    assert!(saved.has_flag("door:shed"));
-    assert!(saved.has_flag("target:1"));
-    assert!(saved.has_flag("dummy:down"));
+    let name = quicksave_name(MissionId::Tutorial);
+    assert!(dir.join(&name).exists());
+    assert!(!dir.join(LEGACY_QUICKSAVE).exists());
+    let saved = read_save(&dir, &name).unwrap();
+    assert_eq!(saved.mission_id, MissionId::Tutorial);
+    assert!(saved.world.open_doors.contains("shed"));
+    assert!(saved.world.targets_hit.contains(&1));
+    assert!(saved.world.dummy_down);
     assert_eq!(saved.collected, vec!["lucky_spoon".to_string()]);
 
     // Undo it all with a restart, then load.
@@ -267,7 +324,7 @@ fn a_fishy_save_is_refused_without_a_crash() {
         app.world().resource::<crate::hud::Notice>().text,
         "No quicksave yet."
     );
-    write_atomic(&dir, QUICKSAVE, "🐟 not json").unwrap();
+    write_atomic(&dir, &quicksave_name(MissionId::Tutorial), "🐟 not json").unwrap();
     let before = *app.world().resource::<PlayerState>();
     command(&mut app, GameCommand::QuickLoad);
     run(&mut app, 1);
@@ -306,5 +363,138 @@ fn death_can_be_undone_by_loading() {
     run(&mut app, 1);
     assert_eq!(*app.world().resource::<Phase>(), Phase::Playing);
     assert!((app.world().resource::<PlayerHealth>().0.hp - 100.0).abs() < f32::EPSILON);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_save_from_another_mission_is_refused() {
+    let (mut app, dir) = save_app("wrong-job");
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    let name = quicksave_name(MissionId::Tutorial);
+    let mut save = read_save(&dir, &name).unwrap();
+    save.mission_id = MissionId::Warehouse;
+    save.player.health.hp = 7.0;
+    save.player.pos = rr_core::math::V3::new(40.0, 0.0, 40.0);
+    write_atomic(&dir, &name, &save.to_json()).unwrap();
+    let before = *app.world().resource::<PlayerState>();
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 1);
+    assert_eq!(
+        app.world().resource::<Subtitles>().bark_text(),
+        Some(format!("Benedikt: {WRONG_JOB}"))
+    );
+    let now = app.world().resource::<PlayerState>().position();
+    assert!(now.distance(before.position()) < 0.01, "{now}");
+    assert!((app.world().resource::<PlayerHealth>().0.hp - 100.0).abs() < f32::EPSILON);
+    assert_ne!(
+        app.world().resource::<crate::hud::Notice>().text,
+        "Quickloaded."
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_old_shared_quicksave_still_loads_in_the_tutorial() {
+    let (mut app, dir) = save_app("legacy-load");
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    let name = quicksave_name(MissionId::Tutorial);
+    // Turn the new file into a version 1 file under the old name.
+    let mut value: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.join(&name)).unwrap()).unwrap();
+    let fields = value.as_object_mut().unwrap();
+    fields.insert("version".to_owned(), 1.into());
+    fields.remove("mission_id");
+    fields.remove("world");
+    fields.insert("world_flags".to_owned(), vec!["dummy:down"].into());
+    fs::remove_file(dir.join(&name)).unwrap();
+    write_atomic(&dir, LEGACY_QUICKSAVE, &value.to_string()).unwrap();
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 1);
+    assert_eq!(
+        app.world().resource::<crate::hud::Notice>().text,
+        "Quickloaded."
+    );
+    assert!(
+        app.world_mut()
+            .query::<&Dummy>()
+            .single(app.world())
+            .unwrap()
+            .down
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn loading_keeps_what_the_save_does_not_mention() {
+    let (mut app, dir) = save_app("partial");
+    run(&mut app, 2);
+    let g = gerald(&mut app);
+    app.world_mut()
+        .get_mut::<GuardBrain>(g)
+        .unwrap()
+        .0
+        .suspicion = 0.3;
+    let stray = app
+        .world_mut()
+        .spawn((
+            DoorLeaf("no such door".to_string()),
+            Transform::from_xyz(1.0, 2.0, 3.0),
+        ))
+        .id();
+    // A second guard with a lower id is saved first.
+    app.world_mut().spawn(GuardBrain(rr_core::ai::Guard::new(
+        GuardId(0),
+        rr_core::math::V3::new(0.0, 1.6, 0.0),
+        Vec::new(),
+        3,
+    )));
+    let mut save = capture(app.world_mut());
+    let ids: Vec<u32> = save.guards.iter().map(|g| g.id.0).collect();
+    assert_eq!(ids, vec![0, 1]);
+    save.player.stance = stealth::Stance::Crouched;
+    save.guards.clear();
+    save.lights.clear();
+    for mut l in app
+        .world_mut()
+        .query::<&mut GameLight>()
+        .iter_mut(app.world_mut())
+    {
+        l.lit = false;
+    }
+    apply(app.world_mut(), &save);
+    assert_eq!(
+        app.world().resource::<PlayerState>().stance(),
+        Stance::Crouching
+    );
+    assert!(app.world().resource::<MoveIntent>().crouch);
+    let suspicion = app.world().get::<GuardBrain>(g).unwrap().0.suspicion;
+    assert!((suspicion - 0.3).abs() < f32::EPSILON, "{suspicion}");
+    assert!(
+        app.world_mut()
+            .query::<&GameLight>()
+            .iter(app.world())
+            .all(|l| !l.lit)
+    );
+    assert_eq!(
+        app.world().get::<Transform>(stray).unwrap().translation,
+        Vec3::new(1.0, 2.0, 3.0)
+    );
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_failed_write_is_reported() {
+    let dir = temp_dir("blocked");
+    fs::create_dir_all(&dir).unwrap();
+    let blocked = dir.join("not-a-dir");
+    fs::write(&blocked, "in the way").unwrap();
+    let mut app = game_app();
+    app.insert_resource(SaveDir(blocked));
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    let notice = app.world().resource::<crate::hud::Notice>().text.clone();
+    assert!(notice.starts_with("Could not save: "), "{notice}");
     fs::remove_dir_all(&dir).unwrap();
 }

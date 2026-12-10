@@ -118,7 +118,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 
 ### E2E-009 Damaged save shows a message
 
-- Entry point: headless run with a save folder that holds a cut-off or garbled `quicksave.json`.
+- Entry point: headless run with a save folder that holds a cut-off or garbled `quicksave-tutorial.json` (one quicksave file per mission).
 - Steps: press F9.
 - Expected: a message says the save is damaged; the game keeps running and the file is not overwritten.
 - Failure paths: a save of another version gives the version message.
