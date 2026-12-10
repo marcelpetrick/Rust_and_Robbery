@@ -7,6 +7,7 @@
 
 pub mod ai;
 pub mod bow;
+pub mod campaign;
 pub mod health;
 pub mod inventory;
 pub mod light;
