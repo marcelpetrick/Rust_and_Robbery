@@ -38,13 +38,16 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 | Slice | Requirements | State |
 |---|---|---|
-| Guards in the yard, bow and arrows, loot, sound, tutorial flow, map, F5/F9 saves, autoplay E2E | TUT-003..005, WPN-002..008, UI-001, UI-003, AI-001..006 | Being finished; autoplay must complete the tutorial headless and in the built game |
-| Cat and dog rules with first-encounter explanations | WISH-006..008 | Rules and design doc being written |
-| Night sky with stars and moon, local ground fog | WISH-013, WISH-014 | Being written |
-| Mansion and warehouse built as 3D levels from the layout data, `--mission` flag | WISH-005, MSN-005 | Being written |
-| User manual and C4 architecture refresh with coloured diagrams | WISH-002, WISH-011, WISH-012 | Draft ready; second pass after the gameplay slice is merged |
+| Guards in the yard, bow and arrows, loot, sound, tutorial flow, map, F5/F9 saves, autoplay E2E | TUT-003..005, WPN-002..008, UI-001, UI-003, AI-001..006 | Paused on branch `wip/phase2`: compiles; clippy errors and the autoplay test (stuck at the shed door) remain |
+| Cat and dog rules with first-encounter explanations | WISH-006..008 | Rules merged (`crates/rr_core/src/animal`, 100% coverage); game integration next |
+| Night sky with stars and moon, local ground fog | WISH-013, WISH-014 | Paused on branch `wip/sky`, unverified |
+| Mansion and warehouse built as 3D levels from the layout data, `--mission` flag | WISH-005, MSN-005 | Paused on branch `wip/mlevel`: compiles, tests unverified |
+| User manual and C4 architecture refresh with coloured diagrams | WISH-002, WISH-011, WISH-012 | Draft on branch `wip/missions`; second pass after the gameplay slice is merged |
 
 ## Next
+
+Resume order: finish `wip/phase2` first, then merge `wip/sky` and `wip/mlevel` onto it, then the docs draft.
+
 
 1. Art pass: detailed props built from real shapes (candles with wax drips and animated flames, bread, silver goblet, purse, furniture) and detailed guards that follow the concept art. Owner feedback: no cheap scaled boxes.
 2. Game integration: animals in the world, both missions playable in fixed order with briefing and debrief, the journal on J (WISH-015), the medieval font in the UI, the pause-menu Quit fix (BUG-001).
