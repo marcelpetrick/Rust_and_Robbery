@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Engine-independent game rules for Rust & Robbery.
+//!
+//! Everything here is plain, deterministic Rust: no engine types, no global
+//! state, no hidden randomness. The game crate feeds in positions and events,
+//! calls these rules, and applies the results.
+
+pub mod ai;
+pub mod bow;
+pub mod health;
+pub mod inventory;
+pub mod light;
+pub mod math;
+pub mod mission;
+pub mod rng;
+pub mod save;
+pub mod stealth;

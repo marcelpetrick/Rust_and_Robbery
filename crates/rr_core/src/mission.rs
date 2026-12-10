@@ -1,0 +1,536 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Mission objectives, statistics, rewards and the tutorial steps.
+//!
+//! Rewards depend only on loot and objectives. Kills, knockouts and alarms
+//! are neutral statistics (requirement PRD-007: no morality system).
+
+use serde::{Deserialize, Serialize};
+
+/// Coins paid for each completed optional objective.
+pub const OPTIONAL_OBJECTIVE_BONUS: u32 = 50;
+/// Coins paid when every required objective is done.
+pub const SUCCESS_BONUS: u32 = 100;
+
+/// One mission goal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Objective {
+    /// Stable identifier, for example `"steal_ledger"`.
+    pub id: String,
+    /// Text shown to the player.
+    pub text: String,
+    /// Optional objectives are not needed for success.
+    pub optional: bool,
+    /// Completed.
+    pub done: bool,
+}
+
+impl Objective {
+    /// A new, open objective.
+    pub fn new(id: &str, text: &str, optional: bool) -> Self {
+        Self {
+            id: id.to_owned(),
+            text: text.to_owned(),
+            optional,
+            done: false,
+        }
+    }
+}
+
+/// Progress and neutral statistics of the running mission.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MissionState {
+    /// All objectives.
+    pub objectives: Vec<Objective>,
+    /// Loot value the briefing asks for.
+    pub loot_target: u32,
+    /// Loot value collected so far.
+    pub loot_collected: u32,
+    /// Times a guard raised the alarm.
+    pub alarms_raised: u32,
+    /// People knocked out.
+    pub knockouts: u32,
+    /// People killed.
+    pub kills: u32,
+    /// Seconds played.
+    pub elapsed: f32,
+}
+
+impl MissionState {
+    /// A fresh mission with these objectives and loot target.
+    pub fn new(objectives: Vec<Objective>, loot_target: u32) -> Self {
+        Self {
+            objectives,
+            loot_target,
+            ..Self::default()
+        }
+    }
+
+    /// Looks up an objective.
+    pub fn objective(&self, id: &str) -> Option<&Objective> {
+        self.objectives.iter().find(|o| o.id == id)
+    }
+
+    /// Marks an objective done. Returns true only when it was open before.
+    pub fn complete(&mut self, id: &str) -> bool {
+        self.objectives
+            .iter_mut()
+            .find(|o| o.id == id && !o.done)
+            .map(|o| o.done = true)
+            .is_some()
+    }
+
+    /// True when every required (non-optional) objective is done.
+    pub fn is_success(&self) -> bool {
+        self.objectives
+            .iter()
+            .filter(|o| !o.optional)
+            .all(|o| o.done)
+    }
+
+    /// True when the collected loot reaches the briefing's target.
+    pub fn loot_target_met(&self) -> bool {
+        self.loot_collected >= self.loot_target
+    }
+
+    /// Adds collected loot value.
+    pub fn add_loot(&mut self, value: u32) {
+        self.loot_collected = self.loot_collected.saturating_add(value);
+    }
+
+    /// Counts a raised alarm.
+    pub fn record_alarm(&mut self) {
+        self.alarms_raised = self.alarms_raised.saturating_add(1);
+    }
+
+    /// Counts a knockout.
+    pub fn record_knockout(&mut self) {
+        self.knockouts = self.knockouts.saturating_add(1);
+    }
+
+    /// Counts a kill.
+    pub fn record_kill(&mut self) {
+        self.kills = self.kills.saturating_add(1);
+    }
+
+    /// Advances the mission clock.
+    pub fn tick(&mut self, dt: f32) {
+        self.elapsed += dt;
+    }
+}
+
+/// Coins earned for the mission: loot value, a bonus per optional objective
+/// done, and a success bonus. Kills, knockouts and alarms do not count.
+pub fn mission_reward(mission: &MissionState) -> u32 {
+    let optional_done = mission
+        .objectives
+        .iter()
+        .filter(|o| o.optional && o.done)
+        .count() as u32;
+    let success = if mission.is_success() {
+        SUCCESS_BONUS
+    } else {
+        0
+    };
+    mission
+        .loot_collected
+        .saturating_add(optional_done.saturating_mul(OPTIONAL_OBJECTIVE_BONUS))
+        .saturating_add(success)
+}
+
+/// Something the player did that a tutorial step may be waiting for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TutorialEvent {
+    /// Looked around and walked a few steps.
+    Moved,
+    /// Sprinted.
+    Sprinted,
+    /// Crouched through the low opening.
+    CrouchedUnder,
+    /// Jumped or mantled the obstacle.
+    Jumped,
+    /// Reached the top of the ladder.
+    Climbed,
+    /// Put out the practice candle.
+    DousedLight,
+    /// Passed the training guard unseen.
+    SneakedPast,
+    /// Picked up the bow.
+    PickedUpBow,
+    /// Hit the straw target.
+    HitTarget,
+    /// Knocked out the training dummy.
+    KnockedOutDummy,
+    /// Left the yard with the practice purse.
+    LeftWithLoot,
+}
+
+/// Steps of the apprentice tutorial, in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TutorialStep {
+    /// Look around and walk.
+    LookAndMove,
+    /// Walk versus sprint.
+    Sprint,
+    /// Crouch through a low opening.
+    CrouchUnder,
+    /// Jump or mantle an obstacle.
+    JumpObstacle,
+    /// Climb a ladder.
+    ClimbLadder,
+    /// Put out a light and compare visibility.
+    DouseLight,
+    /// Get past the training guard.
+    SneakPastGuard,
+    /// Collect the bow.
+    PickUpBow,
+    /// Draw, hold and hit the straw target.
+    ShootTarget,
+    /// Practise the blackjack on a dummy.
+    Blackjack,
+    /// Take the purse and leave unseen.
+    GrabLootAndLeave,
+}
+
+impl TutorialStep {
+    /// All steps in order.
+    pub const ALL: [Self; 11] = [
+        Self::LookAndMove,
+        Self::Sprint,
+        Self::CrouchUnder,
+        Self::JumpObstacle,
+        Self::ClimbLadder,
+        Self::DouseLight,
+        Self::SneakPastGuard,
+        Self::PickUpBow,
+        Self::ShootTarget,
+        Self::Blackjack,
+        Self::GrabLootAndLeave,
+    ];
+
+    /// What Old Benedikt, the mentor, says at the start of the step.
+    pub fn mentor_line(self) -> &'static str {
+        match self {
+            Self::LookAndMove => {
+                "Right, apprentice. Look about. Walk about. Try not to trip over your own ambitions."
+            }
+            Self::Sprint => {
+                "Now run. Running is for emergencies, cowards and the late. You are all three."
+            }
+            Self::CrouchUnder => "Crouch. Lower. No, lower. Think like a disappointed cat.",
+            Self::JumpObstacle => {
+                "Over the crate. Jump it. Don't scale it like a toddler conquering a sofa."
+            }
+            Self::ClimbLadder => {
+                "Up the ladder. The rungs are the flat bits. Hands and feet, ideally both."
+            }
+            Self::DouseLight => {
+                "See that candle? It's a snitch. Put it out and the shadows start liking you."
+            }
+            Self::SneakPastGuard => {
+                "That's Ulf. Ulf is a guard today. Ulf takes it very seriously. Get past him unseen."
+            }
+            Self::PickUpBow => "Take the bow. Pointy end away from you. That's lesson one.",
+            Self::ShootTarget => {
+                "Draw, hold, loose. Hold too long and your arms will file a complaint."
+            }
+            Self::Blackjack => {
+                "The blackjack. One tap behind the ear and the dummy has a lovely nap. Never the front."
+            }
+            Self::GrabLootAndLeave => {
+                "Grab the purse and slip out. A good thief leaves nothing behind but confusion."
+            }
+        }
+    }
+
+    /// Short instruction with a `{key}` placeholder for the bound key.
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::LookAndMove => "Move with {key} and look around with the mouse.",
+            Self::Sprint => "Hold {key} while moving to sprint.",
+            Self::CrouchUnder => "Press {key} to crouch, then pass under the beam.",
+            Self::JumpObstacle => "Press {key} to jump onto the crate.",
+            Self::ClimbLadder => "Face the ladder and press {key} to climb it.",
+            Self::DouseLight => "Stand by the candle and press {key} to pinch it out.",
+            Self::SneakPastGuard => "Stay in the dark. Press {key} to crouch and move slowly.",
+            Self::PickUpBow => "Press {key} to pick up the bow.",
+            Self::ShootTarget => {
+                "Press {key} to take out the bow. Hold attack to draw, release to shoot."
+            }
+            Self::Blackjack => "Press {key} for the blackjack, then strike the dummy from behind.",
+            Self::GrabLootAndLeave => "Press {key} to take the purse, then leave by the gate.",
+        }
+    }
+
+    /// Name of the input action whose key fills the `{key}` placeholder.
+    pub fn action(self) -> &'static str {
+        match self {
+            Self::LookAndMove => "move",
+            Self::Sprint => "sprint",
+            Self::CrouchUnder | Self::SneakPastGuard => "crouch",
+            Self::JumpObstacle => "jump",
+            Self::ClimbLadder | Self::DouseLight | Self::PickUpBow | Self::GrabLootAndLeave => {
+                "interact"
+            }
+            Self::ShootTarget => "slot_3",
+            Self::Blackjack => "slot_1",
+        }
+    }
+
+    /// The hint with `{key}` replaced by the player's actual binding.
+    pub fn hint_with(self, key: &str) -> String {
+        self.hint().replace("{key}", key)
+    }
+
+    /// The player action that completes this step.
+    pub fn completed_by(self) -> TutorialEvent {
+        match self {
+            Self::LookAndMove => TutorialEvent::Moved,
+            Self::Sprint => TutorialEvent::Sprinted,
+            Self::CrouchUnder => TutorialEvent::CrouchedUnder,
+            Self::JumpObstacle => TutorialEvent::Jumped,
+            Self::ClimbLadder => TutorialEvent::Climbed,
+            Self::DouseLight => TutorialEvent::DousedLight,
+            Self::SneakPastGuard => TutorialEvent::SneakedPast,
+            Self::PickUpBow => TutorialEvent::PickedUpBow,
+            Self::ShootTarget => TutorialEvent::HitTarget,
+            Self::Blackjack => TutorialEvent::KnockedOutDummy,
+            Self::GrabLootAndLeave => TutorialEvent::LeftWithLoot,
+        }
+    }
+}
+
+/// How far the player got in the tutorial.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TutorialProgress {
+    /// Index into [`TutorialStep::ALL`] of the current step.
+    pub step_index: usize,
+}
+
+impl TutorialProgress {
+    /// Starts at the first step.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The step in progress, or `None` when the tutorial is finished.
+    pub fn current(&self) -> Option<TutorialStep> {
+        TutorialStep::ALL.get(self.step_index).copied()
+    }
+
+    /// Moves to the next step when `event` completes the current one.
+    /// Returns true when it advanced. Events for other steps are ignored.
+    pub fn advance_if(&mut self, event: TutorialEvent) -> bool {
+        let done = self
+            .current()
+            .is_some_and(|step| step.completed_by() == event);
+        if done {
+            self.step_index += 1;
+        }
+        done
+    }
+
+    /// True when every step is done.
+    pub fn is_complete(&self) -> bool {
+        self.current().is_none()
+    }
+
+    /// Starts over, for replaying the tutorial.
+    pub fn restart(&mut self) {
+        self.step_index = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mansion() -> MissionState {
+        MissionState::new(
+            vec![
+                Objective::new("ledger", "Steal the merchant's ledger.", false),
+                Objective::new("escape", "Leave the grounds.", false),
+                Objective::new(
+                    "portrait",
+                    "Take the ugly portrait. Optional, regrettably.",
+                    true,
+                ),
+            ],
+            500,
+        )
+    }
+
+    #[test]
+    fn objective_completion() {
+        let mut m = mansion();
+        assert!(!m.is_success());
+        assert!(m.complete("ledger"));
+        assert!(!m.complete("ledger"));
+        assert!(!m.complete("nonexistent"));
+        assert!(m.objective("ledger").unwrap().done);
+        assert!(!m.objective("escape").unwrap().done);
+        assert!(m.objective("nope").is_none());
+        assert!(!m.is_success());
+        assert!(m.complete("escape"));
+        assert!(m.is_success());
+    }
+
+    #[test]
+    fn optional_objectives_are_not_required() {
+        let mut m = mansion();
+        m.complete("portrait");
+        assert!(!m.is_success());
+        let no_required = MissionState::new(vec![Objective::new("x", "x", true)], 0);
+        assert!(no_required.is_success());
+    }
+
+    #[test]
+    fn loot_and_statistics() {
+        let mut m = mansion();
+        assert!(!m.loot_target_met());
+        m.add_loot(499);
+        assert!(!m.loot_target_met());
+        m.add_loot(1);
+        assert!(m.loot_target_met());
+        m.add_loot(u32::MAX);
+        assert_eq!(m.loot_collected, u32::MAX);
+        m.record_alarm();
+        m.record_knockout();
+        m.record_knockout();
+        m.record_kill();
+        m.tick(1.5);
+        m.tick(0.5);
+        assert_eq!((m.alarms_raised, m.knockouts, m.kills), (1, 2, 1));
+        assert!((m.elapsed - 2.0).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn reward_counts_loot_objectives_and_success() {
+        let mut m = mansion();
+        m.add_loot(320);
+        assert_eq!(mission_reward(&m), 320);
+        m.complete("portrait");
+        assert_eq!(mission_reward(&m), 370);
+        m.complete("ledger");
+        m.complete("escape");
+        assert_eq!(mission_reward(&m), 470);
+    }
+
+    #[test]
+    fn reward_and_counters_saturate() {
+        let mut m = mansion();
+        m.loot_collected = u32::MAX - 10;
+        m.complete("portrait");
+        m.complete("ledger");
+        m.complete("escape");
+        assert_eq!(mission_reward(&m), u32::MAX);
+        m.kills = u32::MAX;
+        m.knockouts = u32::MAX;
+        m.alarms_raised = u32::MAX;
+        m.record_kill();
+        m.record_knockout();
+        m.record_alarm();
+        assert_eq!(
+            (m.kills, m.knockouts, m.alarms_raised),
+            (u32::MAX, u32::MAX, u32::MAX)
+        );
+    }
+
+    #[test]
+    fn reward_ignores_kills_knockouts_and_alarms() {
+        // PRD-007: same loot and objectives, different violence, identical reward.
+        let mut pacifist = mansion();
+        pacifist.add_loot(640);
+        pacifist.complete("ledger");
+        pacifist.complete("escape");
+        let mut brute = pacifist.clone();
+        for _ in 0..7 {
+            brute.record_kill();
+            brute.record_knockout();
+            brute.record_alarm();
+        }
+        let mut ghost_with_naps = pacifist.clone();
+        ghost_with_naps.knockouts = 12;
+        assert_eq!(mission_reward(&pacifist), 740);
+        assert_eq!(mission_reward(&brute), mission_reward(&pacifist));
+        assert_eq!(mission_reward(&ghost_with_naps), mission_reward(&pacifist));
+    }
+
+    #[test]
+    fn tutorial_steps_have_text_and_placeholders() {
+        let mut lines = Vec::new();
+        for step in TutorialStep::ALL {
+            let line = step.mentor_line();
+            assert!(line.chars().count() > 20, "{step:?}");
+            lines.push(line);
+            assert!(step.hint().contains("{key}"), "{step:?}");
+            assert!(!step.hint_with("X").contains("{key}"));
+            assert_ne!(step.action(), "");
+        }
+        lines.sort_unstable();
+        lines.dedup();
+        assert_eq!(lines.len(), TutorialStep::ALL.len());
+        assert_eq!(
+            TutorialStep::CrouchUnder.mentor_line(),
+            "Crouch. Lower. No, lower. Think like a disappointed cat."
+        );
+    }
+
+    #[test]
+    fn hints_use_actual_bindings_including_unicode() {
+        assert_eq!(
+            TutorialStep::Sprint.hint_with("⇧ Shift"),
+            "Hold ⇧ Shift while moving to sprint."
+        );
+        assert_eq!(
+            TutorialStep::LookAndMove.hint_with("W A S D / ↑ ← ↓ →"),
+            "Move with W A S D / ↑ ← ↓ → and look around with the mouse."
+        );
+        assert_eq!(
+            TutorialStep::CrouchUnder.hint_with("Strg"),
+            "Press Strg to crouch, then pass under the beam."
+        );
+    }
+
+    #[test]
+    fn actions_map_to_bindings() {
+        let actions: Vec<&str> = TutorialStep::ALL.iter().map(|s| s.action()).collect();
+        assert_eq!(
+            actions,
+            vec![
+                "move", "sprint", "crouch", "jump", "interact", "interact", "crouch", "interact",
+                "slot_3", "slot_1", "interact"
+            ]
+        );
+    }
+
+    #[test]
+    fn every_step_has_its_own_completion_event() {
+        let events: std::collections::HashSet<TutorialEvent> =
+            TutorialStep::ALL.iter().map(|s| s.completed_by()).collect();
+        assert_eq!(events.len(), TutorialStep::ALL.len());
+        assert_eq!(
+            TutorialStep::ShootTarget.completed_by(),
+            TutorialEvent::HitTarget
+        );
+    }
+
+    #[test]
+    fn progress_advances_only_on_the_right_event() {
+        let mut t = TutorialProgress::new();
+        assert_eq!(t.current(), Some(TutorialStep::LookAndMove));
+        assert!(!t.advance_if(TutorialEvent::Sprinted));
+        assert_eq!(t.step_index, 0);
+        assert!(t.advance_if(TutorialEvent::Moved));
+        assert_eq!(t.current(), Some(TutorialStep::Sprint));
+        for step in &TutorialStep::ALL[1..] {
+            assert!(!t.is_complete());
+            assert!(t.advance_if(step.completed_by()));
+        }
+        assert!(t.is_complete());
+        assert_eq!(t.current(), None);
+        assert!(!t.advance_if(TutorialEvent::LeftWithLoot));
+        assert_eq!(t.step_index, TutorialStep::ALL.len());
+        t.restart();
+        assert_eq!(t.current(), Some(TutorialStep::LookAndMove));
+    }
+}

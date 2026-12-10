@@ -1,0 +1,782 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Guard brain: perception, suspicion, memory and a state machine.
+//!
+//! The brain is pure. The game gathers a [`Perception`] for each guard, calls
+//! [`tick`], and applies the returned [`GuardOutput`] (movement, facing, voice
+//! line, alarm shout). The game also writes the guard's new `pos` and
+//! `facing` back after moving it.
+//!
+//! The guard never reads the player's position unless it has line of sight;
+//! pursuit and search steer from remembered positions only.
+
+mod bark;
+
+use std::f32::consts::TAU;
+
+use serde::{Deserialize, Serialize};
+
+pub use self::bark::Bark;
+use crate::inventory::ArrowKind;
+use crate::math::{V3, clamp01};
+use crate::rng::SplitMix64;
+use crate::stealth::NoiseEvent;
+
+/// Suspicion at which a guard stops and looks.
+pub const SUSPICIOUS_AT: f32 = 0.3;
+/// Suspicion at which a guard walks over to check.
+pub const INVESTIGATE_AT: f32 = 0.6;
+/// Suspicion at which the threat counts as confirmed.
+pub const CONFIRMED_AT: f32 = 1.0;
+/// A suspicious guard calms down below this suspicion.
+pub const CALM_AT: f32 = 0.1;
+/// Most suspicion that noises alone can cause. Noise never confirms a threat.
+pub const NOISE_SUSPICION_CAP: f32 = 0.9;
+/// Suspicion added by a noise exactly at the hearing threshold.
+pub const NOISE_GAIN: f32 = 0.35;
+/// Largest error (metres) in where a barely audible noise seems to come from.
+pub const NOISE_POSITION_ERROR: f32 = 1.5;
+/// Horizontal distance at which a guard counts as arrived.
+pub const ARRIVE_RADIUS: f32 = 0.5;
+/// A pursuing guard with line of sight catches the player at this distance.
+pub const CATCH_DISTANCE: f32 = 1.6;
+/// Seconds an investigating guard looks around at the spot before giving up.
+pub const INVESTIGATE_LOOK_TIME: f32 = 4.0;
+/// Seconds a searching guard pauses at each search point.
+pub const SEARCH_PAUSE: f32 = 1.5;
+/// Number of search points, including the last known position.
+pub const SEARCH_POINT_COUNT: usize = 4;
+/// Nearest distance of a random search point from the last known position.
+pub const SEARCH_RADIUS_MIN: f32 = 2.0;
+/// Farthest distance of a random search point from the last known position.
+pub const SEARCH_RADIUS_MAX: f32 = 6.0;
+/// Sighting strength needed to resume a chase during a search.
+pub const REACQUIRE_SIGHT: f32 = 0.2;
+/// Seconds a guard stays on guard before returning to routine.
+pub const GUARDED_DURATION: f32 = 15.0;
+/// Suspicion level while on guard after a search.
+pub const GUARDED_SUSPICION: f32 = 0.5;
+/// Seconds from a poison hit until the guard collapses.
+pub const POISON_DELAY: f32 = 5.0;
+/// An alert guard resists the blackjack when facing this much towards the threat
+/// (cosine of the angle).
+pub const KNOCKOUT_FACING_DOT: f32 = 0.3;
+/// Bodies closer than this to a known body are the same body.
+pub const BODY_MATCH_RADIUS: f32 = 1.0;
+/// Wounds that kill a guard who saw the attack coming.
+pub const LETHAL_WOUNDS: u8 = 2;
+
+/// What a guard currently believes and does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum AwarenessState {
+    /// Patrolling.
+    #[default]
+    Routine,
+    /// Noticed something odd; standing and looking.
+    Suspicious,
+    /// Walking to the odd spot.
+    Investigating,
+    /// Threat confirmed; reacting.
+    Alerted,
+    /// Chasing a visible intruder.
+    Pursuit,
+    /// Lost the intruder; checking nearby spots.
+    Searching,
+    /// Standing watch after a search.
+    Guarded,
+    /// Knocked out.
+    Unconscious,
+    /// Dead.
+    Dead,
+}
+
+impl AwarenessState {
+    /// Unconscious or dead.
+    pub fn is_incapacitated(self) -> bool {
+        matches!(self, Self::Unconscious | Self::Dead)
+    }
+
+    /// Actively hunting an intruder (alerted, pursuing or searching).
+    pub fn is_alert(self) -> bool {
+        matches!(self, Self::Alerted | Self::Pursuit | Self::Searching)
+    }
+}
+
+/// Tunable senses and reactions of one guard. Difficulty changes these, never
+/// what the guard is allowed to know.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GuardParams {
+    /// Farthest sighting distance (metres).
+    pub view_distance: f32,
+    /// Full width of the view cone (degrees).
+    pub fov_deg: f32,
+    /// Quietest perceived loudness the guard reacts to.
+    pub hearing_threshold: f32,
+    /// Suspicion gained per second at full sighting strength.
+    pub suspicion_rise: f32,
+    /// Suspicion lost per second without stimulus.
+    pub suspicion_decay: f32,
+    /// Seconds between confirming a threat and acting on it.
+    pub reaction_delay: f32,
+    /// Longest search (seconds).
+    pub search_duration: f32,
+    /// Distance (metres) at which this guard hears a colleague's alarm call.
+    pub alert_call_radius: f32,
+    /// Patrol and investigation speed (m/s).
+    pub walk_speed: f32,
+    /// Chase speed (m/s).
+    pub run_speed: f32,
+    /// Seconds spent at each patrol point.
+    pub patrol_wait: f32,
+}
+
+impl Default for GuardParams {
+    fn default() -> Self {
+        Self {
+            view_distance: 18.0,
+            fov_deg: 110.0,
+            hearing_threshold: 0.12,
+            suspicion_rise: 1.2,
+            suspicion_decay: 0.08,
+            reaction_delay: 0.6,
+            search_duration: 25.0,
+            alert_call_radius: 15.0,
+            walk_speed: 1.4,
+            run_speed: 3.8,
+            patrol_wait: 2.0,
+        }
+    }
+}
+
+/// Stable identifier of a guard in a level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct GuardId(pub u32);
+
+/// One guard's body state, memory and brain. All of it is saved.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Guard {
+    /// Stable identifier.
+    pub id: GuardId,
+    /// Position of the guard's eyes, written back by the game after moving.
+    /// Must use the same height reference as [`Perception::player_pos`]
+    /// (eye height for both): the view cone and the catch distance are 3D.
+    pub pos: V3,
+    /// Direction the guard looks, written back by the game.
+    pub facing: V3,
+    /// Current state.
+    pub state: AwarenessState,
+    /// Confidence that something is wrong, `0.0..=1.0`.
+    pub suspicion: f32,
+    /// Where the guard last perceived the threat (seen, heard or told).
+    pub last_known: Option<V3>,
+    /// Patrol points, visited in order and looping.
+    pub patrol: Vec<V3>,
+    /// Index of the current patrol point.
+    pub patrol_index: usize,
+    /// Seconds waited at the current patrol, investigation or search point.
+    pub wait_timer: f32,
+    /// Seconds spent in the current state.
+    pub state_timer: f32,
+    /// Points to check while searching.
+    pub search_points: Vec<V3>,
+    /// Index of the current search point.
+    pub search_index: usize,
+    /// Seconds until poison takes effect, if poisoned.
+    pub poison_timer: Option<f32>,
+    /// Wounds taken while alert.
+    pub wounds: u8,
+    /// Bodies this guard has already reacted to.
+    pub known_bodies: Vec<V3>,
+    /// Voice line to say on the next tick (after being hit).
+    pub pending_bark: Option<Bark>,
+    /// Shout an alarm on the next tick.
+    pub pending_shout: bool,
+    /// Senses and reactions.
+    pub params: GuardParams,
+    /// Seeded generator for voice lines, search points and hearing error.
+    pub rng: SplitMix64,
+}
+
+impl Guard {
+    /// A calm guard with default parameters, facing [`V3::FORWARD`].
+    pub fn new(id: GuardId, pos: V3, patrol: Vec<V3>, seed: u64) -> Self {
+        Self {
+            id,
+            pos,
+            facing: V3::FORWARD,
+            state: AwarenessState::Routine,
+            suspicion: 0.0,
+            last_known: None,
+            patrol,
+            patrol_index: 0,
+            wait_timer: 0.0,
+            state_timer: 0.0,
+            search_points: Vec::new(),
+            search_index: 0,
+            poison_timer: None,
+            wounds: 0,
+            known_bodies: Vec::new(),
+            pending_bark: None,
+            pending_shout: false,
+            params: GuardParams::default(),
+            rng: SplitMix64::new(seed),
+        }
+    }
+}
+
+/// What one guard can sense this tick. The game builds this per guard.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Perception {
+    /// Player position at eye height (same reference as [`Guard::pos`]).
+    /// Only used when `line_of_sight` is true.
+    pub player_pos: V3,
+    /// Player visibility from [`crate::stealth::player_visibility`].
+    pub player_visibility: f32,
+    /// True when nothing solid lies between the guard's eyes and the player.
+    pub line_of_sight: bool,
+    /// Sounds this tick, each carrying its loudness *as perceived at this
+    /// guard* (see [`crate::stealth::perceive`]). The guard ignores those
+    /// below its own hearing threshold.
+    pub noises: Vec<NoiseEvent>,
+    /// Positions of colleagues shouting an alarm this tick.
+    pub allies_calling: Vec<V3>,
+    /// Positions of unconscious or dead people this guard can see.
+    pub bodies_seen: Vec<V3>,
+}
+
+/// What the guard wants to do this tick.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct GuardOutput {
+    /// Point to walk or run to, if any.
+    pub desired_move: Option<V3>,
+    /// Movement speed (m/s).
+    pub speed: f32,
+    /// Point to look at, if any (otherwise look where you walk).
+    pub face: Option<V3>,
+    /// Voice line to play and subtitle.
+    pub bark: Option<Bark>,
+    /// The guard shouts an alarm; deliver its position to nearby guards'
+    /// `allies_calling` next tick.
+    pub shout_alert: bool,
+    /// The guard caught the player.
+    pub caught_player: bool,
+}
+
+/// Result of hitting a guard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HitOutcome {
+    /// The guard died.
+    Killed,
+    /// The guard was knocked unconscious.
+    KnockedOut,
+    /// The guard is hurt and now alerted.
+    Wounded,
+    /// The guard will collapse after [`POISON_DELAY`].
+    Poisoned,
+    /// The guard is startled and looks for the source.
+    Startled,
+    /// Nothing happened (already down).
+    NoEffect,
+}
+
+/// Sighting strength `0.0..=1.0`.
+///
+/// Zero without line of sight, beyond view distance or outside the view cone.
+/// Otherwise grows with player visibility and closeness: a lit player close
+/// by gives 1.0, a dark player far away gives almost nothing.
+pub fn sees_player(guard: &Guard, perception: &Perception) -> f32 {
+    if !perception.line_of_sight {
+        return 0.0;
+    }
+    let to_player = perception.player_pos - guard.pos;
+    let distance = to_player.len();
+    if distance > guard.params.view_distance {
+        return 0.0;
+    }
+    let cos_half_fov = (guard.params.fov_deg.to_radians() * 0.5).cos();
+    if guard.facing.normalize().dot(to_player.normalize()) < cos_half_fov {
+        return 0.0;
+    }
+    let proximity = 1.0 - distance / guard.params.view_distance;
+    clamp01(2.0 * clamp01(perception.player_visibility) * proximity)
+}
+
+/// Advances the guard by `dt` seconds.
+pub fn tick(guard: &mut Guard, perception: &Perception, dt: f32) -> GuardOutput {
+    let mut out = think(guard, perception, dt);
+    out.bark = out.bark.or(guard.pending_bark.take());
+    out.shout_alert |= std::mem::take(&mut guard.pending_shout);
+    out
+}
+
+fn think(g: &mut Guard, p: &Perception, dt: f32) -> GuardOutput {
+    if g.state.is_incapacitated() || poison_takes_effect(g, dt) {
+        return GuardOutput::default();
+    }
+    g.state_timer += dt;
+    let sight = sees_player(g, p);
+    let heard = loudest_heard(g, p);
+    let call = nearest_call(g, p);
+    if let Some(body) = notice_body(g, p)
+        && g.state != AwarenessState::Pursuit
+    {
+        return found_body(g, body);
+    }
+    match g.state {
+        AwarenessState::Alerted => alerted(g, p, sight),
+        AwarenessState::Pursuit => pursuit(g, p, sight),
+        AwarenessState::Searching => searching(g, p, sight, heard, dt),
+        _ => calm(g, p, sight, heard, call, dt),
+    }
+}
+
+fn enter(g: &mut Guard, state: AwarenessState) {
+    g.state = state;
+    g.state_timer = 0.0;
+    g.wait_timer = 0.0;
+}
+
+fn incapacitate(g: &mut Guard, state: AwarenessState) {
+    enter(g, state);
+    g.suspicion = 0.0;
+    g.poison_timer = None;
+    g.pending_bark = None;
+    g.pending_shout = false;
+}
+
+fn say(g: &mut Guard, kind: fn(u8) -> Bark) -> Bark {
+    Bark::pick(kind, &mut g.rng)
+}
+
+fn flat_distance(a: V3, b: V3) -> f32 {
+    (a - b).horizontal().len()
+}
+
+fn poison_takes_effect(g: &mut Guard, dt: f32) -> bool {
+    let Some(left) = g.poison_timer else {
+        return false;
+    };
+    let left = left - dt;
+    if left > 0.0 {
+        g.poison_timer = Some(left);
+        return false;
+    }
+    incapacitate(g, AwarenessState::Dead);
+    true
+}
+
+/// Loudest audible noise, with a seeded position error that shrinks as the
+/// noise gets louder.
+fn loudest_heard(g: &mut Guard, p: &Perception) -> Option<(V3, f32)> {
+    let threshold = g.params.hearing_threshold;
+    let noise = p
+        .noises
+        .iter()
+        .filter(|n| n.loudness >= threshold)
+        .max_by(|a, b| a.loudness.total_cmp(&b.loudness))?;
+    let error = NOISE_POSITION_ERROR * (1.0 - clamp01(noise.loudness));
+    let angle = g.rng.range_f32(0.0, TAU);
+    let r = g.rng.next_f32() * error;
+    let offset = V3::new(angle.cos() * r, 0.0, angle.sin() * r);
+    Some((noise.pos + offset, noise.loudness))
+}
+
+fn nearest_call(g: &Guard, p: &Perception) -> Option<V3> {
+    p.allies_calling
+        .iter()
+        .copied()
+        .filter(|c| c.distance(g.pos) <= g.params.alert_call_radius)
+        .min_by(|a, b| a.distance(g.pos).total_cmp(&b.distance(g.pos)))
+}
+
+fn notice_body(g: &mut Guard, p: &Perception) -> Option<V3> {
+    let body = p.bodies_seen.iter().copied().find(|b| {
+        !g.known_bodies
+            .iter()
+            .any(|k| k.distance(*b) <= BODY_MATCH_RADIUS)
+    })?;
+    g.known_bodies.push(body);
+    Some(body)
+}
+
+fn found_body(g: &mut Guard, body: V3) -> GuardOutput {
+    g.last_known = Some(body);
+    g.suspicion = 1.0;
+    enter(g, AwarenessState::Alerted);
+    GuardOutput {
+        face: Some(body),
+        bark: Some(say(g, Bark::BodyFound)),
+        shout_alert: true,
+        ..GuardOutput::default()
+    }
+}
+
+fn update_suspicion(g: &mut Guard, p: &Perception, sight: f32, heard: Option<(V3, f32)>, dt: f32) {
+    let mut s = g.suspicion;
+    if let Some((pos, loudness)) = heard {
+        let bumped =
+            (s + NOISE_GAIN * loudness / g.params.hearing_threshold).min(NOISE_SUSPICION_CAP);
+        s = s.max(bumped);
+        g.last_known = Some(pos);
+    }
+    if sight > 0.0 {
+        s += sight * g.params.suspicion_rise * dt;
+        g.last_known = Some(p.player_pos);
+    } else if heard.is_none() {
+        s -= g.params.suspicion_decay * dt;
+    }
+    g.suspicion = clamp01(s);
+}
+
+/// Routine, Suspicious, Investigating and Guarded.
+fn calm(
+    g: &mut Guard,
+    p: &Perception,
+    sight: f32,
+    heard: Option<(V3, f32)>,
+    call: Option<V3>,
+    dt: f32,
+) -> GuardOutput {
+    if let Some(caller) = call {
+        g.last_known = Some(caller);
+        g.suspicion = 1.0;
+        enter(g, AwarenessState::Alerted);
+        return GuardOutput {
+            face: Some(caller),
+            bark: Some(say(g, Bark::AllyCall)),
+            ..GuardOutput::default()
+        };
+    }
+    update_suspicion(g, p, sight, heard, dt);
+    if g.suspicion >= CONFIRMED_AT {
+        enter(g, AwarenessState::Alerted);
+        return GuardOutput {
+            face: g.last_known,
+            bark: Some(say(g, Bark::Alerted)),
+            shout_alert: true,
+            ..GuardOutput::default()
+        };
+    }
+    match g.state {
+        AwarenessState::Routine => routine(g, dt),
+        AwarenessState::Suspicious => suspicious(g),
+        AwarenessState::Investigating => investigating(g, heard.is_some(), dt),
+        _ => guarded(g),
+    }
+}
+
+fn routine(g: &mut Guard, dt: f32) -> GuardOutput {
+    if g.suspicion >= INVESTIGATE_AT {
+        return begin_investigating(g);
+    }
+    if g.suspicion >= SUSPICIOUS_AT {
+        enter(g, AwarenessState::Suspicious);
+        return GuardOutput {
+            face: g.last_known,
+            bark: Some(say(g, Bark::Suspicious)),
+            ..GuardOutput::default()
+        };
+    }
+    patrol(g, dt)
+}
+
+fn patrol(g: &mut Guard, dt: f32) -> GuardOutput {
+    let Some(&target) = g.patrol.get(g.patrol_index % g.patrol.len().max(1)) else {
+        return GuardOutput::default();
+    };
+    if flat_distance(g.pos, target) > ARRIVE_RADIUS {
+        return GuardOutput {
+            desired_move: Some(target),
+            speed: g.params.walk_speed,
+            ..GuardOutput::default()
+        };
+    }
+    g.wait_timer += dt;
+    if g.wait_timer >= g.params.patrol_wait {
+        g.patrol_index = (g.patrol_index + 1) % g.patrol.len();
+        g.wait_timer = 0.0;
+    }
+    GuardOutput::default()
+}
+
+fn begin_investigating(g: &mut Guard) -> GuardOutput {
+    enter(g, AwarenessState::Investigating);
+    GuardOutput {
+        desired_move: g.last_known,
+        speed: g.params.walk_speed,
+        bark: Some(say(g, Bark::Investigating)),
+        ..GuardOutput::default()
+    }
+}
+
+fn stand_down(g: &mut Guard) -> GuardOutput {
+    enter(g, AwarenessState::Routine);
+    g.suspicion = 0.0;
+    g.last_known = None;
+    GuardOutput {
+        bark: Some(say(g, Bark::BackToRoutine)),
+        ..GuardOutput::default()
+    }
+}
+
+fn suspicious(g: &mut Guard) -> GuardOutput {
+    if g.suspicion >= INVESTIGATE_AT {
+        return begin_investigating(g);
+    }
+    if g.suspicion < CALM_AT {
+        return stand_down(g);
+    }
+    GuardOutput {
+        face: g.last_known,
+        ..GuardOutput::default()
+    }
+}
+
+/// Investigation ends after looking around at the spot, or after
+/// `search_duration` in total even if the spot cannot be reached.
+fn investigating(g: &mut Guard, heard_something: bool, dt: f32) -> GuardOutput {
+    if g.state_timer >= g.params.search_duration {
+        return give_up_investigation(g);
+    }
+    if heard_something {
+        g.wait_timer = 0.0;
+    }
+    let target = g.last_known.unwrap_or(g.pos);
+    if flat_distance(g.pos, target) > ARRIVE_RADIUS {
+        return GuardOutput {
+            desired_move: Some(target),
+            speed: g.params.walk_speed,
+            ..GuardOutput::default()
+        };
+    }
+    g.wait_timer += dt;
+    if g.wait_timer >= INVESTIGATE_LOOK_TIME {
+        return give_up_investigation(g);
+    }
+    GuardOutput::default()
+}
+
+fn give_up_investigation(g: &mut Guard) -> GuardOutput {
+    enter(g, AwarenessState::Routine);
+    g.suspicion = 0.0;
+    g.last_known = None;
+    GuardOutput {
+        bark: Some(say(g, Bark::SearchGiveUp)),
+        ..GuardOutput::default()
+    }
+}
+
+fn guarded(g: &mut Guard) -> GuardOutput {
+    if g.state_timer >= GUARDED_DURATION {
+        return stand_down(g);
+    }
+    GuardOutput {
+        face: g.last_known,
+        ..GuardOutput::default()
+    }
+}
+
+fn alerted(g: &mut Guard, p: &Perception, sight: f32) -> GuardOutput {
+    if sight > 0.0 {
+        g.last_known = Some(p.player_pos);
+    }
+    if g.state_timer < g.params.reaction_delay {
+        return GuardOutput {
+            face: g.last_known,
+            ..GuardOutput::default()
+        };
+    }
+    if sight >= REACQUIRE_SIGHT {
+        return start_pursuit(g, p);
+    }
+    if let Some(center) = g.last_known {
+        return begin_search(g, center);
+    }
+    enter(g, AwarenessState::Guarded);
+    g.suspicion = GUARDED_SUSPICION;
+    GuardOutput::default()
+}
+
+fn start_pursuit(g: &mut Guard, p: &Perception) -> GuardOutput {
+    enter(g, AwarenessState::Pursuit);
+    let mut out = pursue(g, p);
+    out.bark = Some(say(g, Bark::Spotted));
+    out
+}
+
+fn pursue(g: &mut Guard, p: &Perception) -> GuardOutput {
+    g.last_known = Some(p.player_pos);
+    GuardOutput {
+        desired_move: Some(p.player_pos),
+        speed: g.params.run_speed,
+        face: Some(p.player_pos),
+        caught_player: g.pos.distance(p.player_pos) <= CATCH_DISTANCE,
+        ..GuardOutput::default()
+    }
+}
+
+fn pursuit(g: &mut Guard, p: &Perception, sight: f32) -> GuardOutput {
+    if sight > 0.0 {
+        return pursue(g, p);
+    }
+    let center = g.last_known.unwrap_or(g.pos);
+    let mut out = begin_search(g, center);
+    out.bark = Some(say(g, Bark::LostTarget));
+    out
+}
+
+/// Seeded search points: `center` first, then random spots around it.
+pub fn search_points(center: V3, rng: &mut SplitMix64) -> Vec<V3> {
+    std::iter::once(center)
+        .chain((1..SEARCH_POINT_COUNT).map(|_| {
+            let angle = rng.range_f32(0.0, TAU);
+            let r = rng.range_f32(SEARCH_RADIUS_MIN, SEARCH_RADIUS_MAX);
+            center + V3::new(angle.cos() * r, 0.0, angle.sin() * r)
+        }))
+        .collect()
+}
+
+fn begin_search(g: &mut Guard, center: V3) -> GuardOutput {
+    enter(g, AwarenessState::Searching);
+    g.search_points = search_points(center, &mut g.rng);
+    g.search_index = 0;
+    GuardOutput {
+        desired_move: Some(center),
+        speed: g.params.run_speed,
+        ..GuardOutput::default()
+    }
+}
+
+fn searching(
+    g: &mut Guard,
+    p: &Perception,
+    sight: f32,
+    heard: Option<(V3, f32)>,
+    dt: f32,
+) -> GuardOutput {
+    if sight >= REACQUIRE_SIGHT {
+        return start_pursuit(g, p);
+    }
+    if let Some((pos, _)) = heard {
+        let at = g.search_index.min(g.search_points.len());
+        g.search_points.insert(at, pos);
+        g.wait_timer = 0.0;
+        g.last_known = Some(pos);
+    }
+    if g.state_timer >= g.params.search_duration || g.search_index >= g.search_points.len() {
+        enter(g, AwarenessState::Guarded);
+        g.suspicion = GUARDED_SUSPICION;
+        return GuardOutput {
+            bark: Some(say(g, Bark::SearchGiveUp)),
+            ..GuardOutput::default()
+        };
+    }
+    let target = g.search_points[g.search_index];
+    if flat_distance(g.pos, target) > ARRIVE_RADIUS {
+        let speed = if g.search_index == 0 {
+            g.params.run_speed
+        } else {
+            g.params.walk_speed
+        };
+        return GuardOutput {
+            desired_move: Some(target),
+            speed,
+            ..GuardOutput::default()
+        };
+    }
+    g.wait_timer += dt;
+    if g.wait_timer >= SEARCH_PAUSE {
+        g.search_index += 1;
+        g.wait_timer = 0.0;
+    }
+    GuardOutput::default()
+}
+
+fn faces_last_known(g: &Guard) -> bool {
+    g.last_known
+        .is_some_and(|lk| g.facing.normalize().dot((lk - g.pos).normalize()) >= KNOCKOUT_FACING_DOT)
+}
+
+/// Blackjack takedown. Succeeds unless the guard is already down, or is
+/// alerted or pursuing while facing its last known threat position (it sees
+/// the blow coming). Returns true when the guard is now unconscious.
+pub fn knock_out(guard: &mut Guard) -> bool {
+    let braced = matches!(
+        guard.state,
+        AwarenessState::Alerted | AwarenessState::Pursuit
+    ) && faces_last_known(guard);
+    if guard.state.is_incapacitated() || braced {
+        return false;
+    }
+    incapacitate(guard, AwarenessState::Unconscious);
+    true
+}
+
+fn alarm(g: &mut Guard) {
+    g.suspicion = 1.0;
+    g.pending_bark = Some(say(g, Bark::Hurt));
+    g.pending_shout = true;
+    if g.state != AwarenessState::Pursuit {
+        enter(g, AwarenessState::Alerted);
+    }
+}
+
+fn wound(g: &mut Guard, from: V3) -> HitOutcome {
+    g.wounds = g.wounds.saturating_add(1);
+    if !g.state.is_alert() || g.wounds >= LETHAL_WOUNDS {
+        incapacitate(g, AwarenessState::Dead);
+        return HitOutcome::Killed;
+    }
+    g.last_known = Some(from);
+    alarm(g);
+    HitOutcome::Wounded
+}
+
+fn startle(g: &mut Guard, from: V3) -> HitOutcome {
+    g.last_known = Some(from);
+    g.pending_bark = Some(say(g, Bark::Hurt));
+    if !g.state.is_alert() {
+        g.suspicion = g.suspicion.max(INVESTIGATE_AT);
+        enter(g, AwarenessState::Investigating);
+    }
+    HitOutcome::Startled
+}
+
+/// An arrow of `kind`, shot from `from`, hits the guard.
+///
+/// * Broadhead and fire arrows kill an unaware guard; an alert guard survives
+///   one wound, raises the alarm and dies from the second.
+/// * Blunt arrows knock out an unaware guard and only startle an alert one.
+/// * Water arrows startle; an unaware guard goes to look where it came from.
+/// * Poison alerts the guard, who collapses dead after [`POISON_DELAY`].
+/// * An unconscious guard can be killed by broadhead and fire arrows; other
+///   arrows do nothing to it. Nothing affects a dead guard.
+pub fn hit_by_arrow(guard: &mut Guard, kind: ArrowKind, from: V3) -> HitOutcome {
+    match (guard.state, kind) {
+        (AwarenessState::Dead, _) => HitOutcome::NoEffect,
+        (_, ArrowKind::Broadhead | ArrowKind::Fire) => wound(guard, from),
+        (AwarenessState::Unconscious, _) => HitOutcome::NoEffect,
+        (_, ArrowKind::Blunt) if !guard.state.is_alert() => {
+            incapacitate(guard, AwarenessState::Unconscious);
+            HitOutcome::KnockedOut
+        }
+        (_, ArrowKind::Blunt | ArrowKind::Water) => startle(guard, from),
+        (_, ArrowKind::Poison) => {
+            guard.last_known = Some(from);
+            guard.poison_timer.get_or_insert(POISON_DELAY);
+            alarm(guard);
+            HitOutcome::Poisoned
+        }
+    }
+}
+
+/// A sword blow from `from` hits the guard. Same lethality as a broadhead,
+/// including on an unconscious guard.
+pub fn hit_by_sword(guard: &mut Guard, from: V3) -> HitOutcome {
+    if guard.state == AwarenessState::Dead {
+        return HitOutcome::NoEffect;
+    }
+    wound(guard, from)
+}
+
+#[cfg(test)]
+mod tests;

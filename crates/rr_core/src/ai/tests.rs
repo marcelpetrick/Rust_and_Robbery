@@ -1,0 +1,1010 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Tests for the guard brain. Each state-diagram edge has at least one test.
+
+use super::*;
+use crate::math::tests::{close, close_v};
+use crate::stealth::NoiseKind;
+
+const DT: f32 = 0.1;
+
+fn guard() -> Guard {
+    Guard::new(GuardId(1), V3::ZERO, Vec::new(), 7)
+}
+
+fn guard_in(state: AwarenessState, last_known: Option<V3>) -> Guard {
+    Guard {
+        state,
+        suspicion: 1.0,
+        last_known,
+        ..guard()
+    }
+}
+
+fn seeing(pos: V3, visibility: f32) -> Perception {
+    Perception {
+        player_pos: pos,
+        player_visibility: visibility,
+        line_of_sight: true,
+        ..Perception::default()
+    }
+}
+
+fn hearing(pos: V3, loudness: f32) -> Perception {
+    Perception {
+        noises: vec![NoiseEvent {
+            pos,
+            loudness,
+            kind: NoiseKind::Door,
+        }],
+        ..Perception::default()
+    }
+}
+
+fn quiet() -> Perception {
+    Perception::default()
+}
+
+fn ahead(d: f32) -> V3 {
+    V3::new(0.0, 0.0, -d)
+}
+
+fn run(g: &mut Guard, p: &Perception, ticks: usize, dt: f32) -> Vec<GuardOutput> {
+    (0..ticks).map(|_| tick(g, p, dt)).collect()
+}
+
+fn is_kind(bark: Option<Bark>, kind: fn(u8) -> Bark) -> bool {
+    bark.is_some_and(|b| b == kind(b.variant()))
+}
+
+// ---- basics ---------------------------------------------------------------
+
+#[test]
+fn defaults() {
+    let p = GuardParams::default();
+    close(p.view_distance, 18.0);
+    close(p.fov_deg, 110.0);
+    close(p.hearing_threshold, 0.12);
+    close(p.suspicion_rise, 1.2);
+    close(p.suspicion_decay, 0.08);
+    close(p.reaction_delay, 0.6);
+    close(p.search_duration, 25.0);
+    close(p.alert_call_radius, 15.0);
+    close(p.walk_speed, 1.4);
+    close(p.run_speed, 3.8);
+    close(p.patrol_wait, 2.0);
+    let g = Guard::new(GuardId(4), V3::new(1.0, 2.0, 3.0), vec![V3::ZERO], 9);
+    assert_eq!(g.id, GuardId(4));
+    assert_eq!(g.pos, V3::new(1.0, 2.0, 3.0));
+    assert_eq!(g.facing, V3::FORWARD);
+    assert_eq!(g.state, AwarenessState::Routine);
+    assert_eq!(g.last_known, None);
+    assert_eq!(g.rng, SplitMix64::new(9));
+    assert_eq!(AwarenessState::default(), AwarenessState::Routine);
+}
+
+#[test]
+fn state_helpers() {
+    use AwarenessState as S;
+    let all = [
+        S::Routine,
+        S::Suspicious,
+        S::Investigating,
+        S::Alerted,
+        S::Pursuit,
+        S::Searching,
+        S::Guarded,
+        S::Unconscious,
+        S::Dead,
+    ];
+    let incap: Vec<bool> = all.iter().map(|s| s.is_incapacitated()).collect();
+    let alert: Vec<bool> = all.iter().map(|s| s.is_alert()).collect();
+    assert_eq!(
+        incap,
+        [false, false, false, false, false, false, false, true, true]
+    );
+    assert_eq!(
+        alert,
+        [false, false, false, true, true, true, false, false, false]
+    );
+}
+
+// ---- vision ---------------------------------------------------------------
+
+#[test]
+fn sight_scales_with_visibility_and_distance() {
+    let g = guard();
+    close(sees_player(&g, &seeing(ahead(9.0), 0.5)), 0.5);
+    close(sees_player(&g, &seeing(ahead(1.8), 1.0)), 1.0);
+    close(sees_player(&g, &seeing(ahead(16.2), 0.1)), 0.02);
+    // Visibility above 1 is clamped before scaling.
+    close(sees_player(&g, &seeing(ahead(13.5), 3.0)), 0.5);
+    close(sees_player(&g, &seeing(ahead(9.0), 0.0)), 0.0);
+}
+
+#[test]
+fn no_sight_without_line_of_sight_or_beyond_range() {
+    let g = guard();
+    let mut p = seeing(ahead(2.0), 1.0);
+    p.line_of_sight = false;
+    close(sees_player(&g, &p), 0.0);
+    close(sees_player(&g, &seeing(ahead(18.5), 1.0)), 0.0);
+    assert!(sees_player(&g, &seeing(ahead(17.9), 1.0)) > 0.0);
+}
+
+#[test]
+fn view_cone_edges() {
+    let g = guard();
+    let at_angle = |deg: f32| {
+        let r = deg.to_radians();
+        V3::new(r.sin() * 5.0, 0.0, -r.cos() * 5.0)
+    };
+    assert!(sees_player(&g, &seeing(at_angle(54.0), 1.0)) > 0.0);
+    assert!(sees_player(&g, &seeing(at_angle(-54.0), 1.0)) > 0.0);
+    close(sees_player(&g, &seeing(at_angle(56.0), 1.0)), 0.0);
+    close(sees_player(&g, &seeing(ahead(-5.0), 1.0)), 0.0);
+    // An unnormalised facing vector works the same.
+    let long_facing = Guard {
+        facing: V3::new(0.0, 0.0, -10.0),
+        ..guard()
+    };
+    close(sees_player(&long_facing, &seeing(ahead(9.0), 0.5)), 0.5);
+}
+
+// ---- incapacitation -------------------------------------------------------
+
+#[test]
+fn incapacitated_guards_ignore_everything() {
+    let everything = Perception {
+        noises: vec![NoiseEvent::new(NoiseKind::Shout, V3::ZERO)],
+        allies_calling: vec![V3::ZERO],
+        bodies_seen: vec![ahead(1.0)],
+        ..seeing(ahead(1.0), 1.0)
+    };
+    for state in [AwarenessState::Unconscious, AwarenessState::Dead] {
+        let mut g = Guard { state, ..guard() };
+        let before = g.clone();
+        let outs = run(&mut g, &everything, 5, DT);
+        assert!(outs.iter().all(|o| *o == GuardOutput::default()));
+        assert_eq!(g, before);
+    }
+}
+
+// ---- routine and patrol ---------------------------------------------------
+
+#[test]
+fn patrol_walks_waits_and_loops() {
+    let a = V3::new(0.0, 0.0, -5.0);
+    let b = V3::new(5.0, 0.0, -5.0);
+    let mut g = Guard::new(GuardId(1), V3::ZERO, vec![a, b], 1);
+    let out = tick(&mut g, &quiet(), 0.5);
+    assert_eq!(out.desired_move, Some(a));
+    close(out.speed, 1.4);
+    // Arrive (a different height still counts) and wait 2 s.
+    g.pos = V3::new(0.0, 1.7, -5.0);
+    let outs = run(&mut g, &quiet(), 3, 0.5);
+    assert!(outs.iter().all(|o| o.desired_move.is_none()));
+    assert_eq!(g.patrol_index, 0);
+    tick(&mut g, &quiet(), 0.5);
+    assert_eq!(g.patrol_index, 1);
+    close(g.wait_timer, 0.0);
+    assert_eq!(tick(&mut g, &quiet(), 0.5).desired_move, Some(b));
+    g.pos = b;
+    run(&mut g, &quiet(), 4, 0.5);
+    assert_eq!(g.patrol_index, 0);
+}
+
+#[test]
+fn empty_patrol_stands_still_and_bad_index_wraps() {
+    let mut g = guard();
+    assert_eq!(tick(&mut g, &quiet(), DT), GuardOutput::default());
+    let mut g = Guard {
+        patrol_index: 5,
+        ..Guard::new(GuardId(1), V3::ZERO, vec![ahead(1.0), ahead(9.0)], 1)
+    };
+    assert_eq!(tick(&mut g, &quiet(), DT).desired_move, Some(ahead(9.0)));
+}
+
+// ---- sight-driven escalation ---------------------------------------------
+
+#[test]
+fn close_lit_sighting_escalates_within_a_second() {
+    let mut g = guard();
+    let outs = run(&mut g, &seeing(ahead(3.0), 0.9), 10, DT);
+    assert_eq!(g.state, AwarenessState::Alerted);
+    let alert_tick = outs.iter().position(|o| o.shout_alert).unwrap();
+    assert!(alert_tick <= 9, "alerted at tick {alert_tick}");
+    assert!(is_kind(outs[alert_tick].bark, Bark::Alerted));
+    assert!(outs.iter().any(|o| is_kind(o.bark, Bark::Suspicious)));
+    assert!(outs.iter().any(|o| is_kind(o.bark, Bark::Investigating)));
+    assert_eq!(g.last_known, Some(ahead(3.0)));
+}
+
+#[test]
+fn far_dark_sighting_builds_slowly() {
+    let mut g = guard();
+    run(&mut g, &seeing(ahead(15.0), 0.1), 50, DT);
+    assert_eq!(g.state, AwarenessState::Routine);
+    assert!((g.suspicion - 0.2).abs() < 1.0e-3, "{}", g.suspicion);
+}
+
+// ---- hearing --------------------------------------------------------------
+
+#[test]
+fn quiet_noise_makes_suspicious_but_not_alerted() {
+    let mut g = guard();
+    let out = tick(&mut g, &hearing(V3::new(3.0, 0.0, 0.0), 0.12), DT);
+    assert_eq!(g.state, AwarenessState::Suspicious);
+    close(g.suspicion, 0.35);
+    assert!(is_kind(out.bark, Bark::Suspicious));
+    assert!(!out.shout_alert);
+    assert_eq!(out.face, g.last_known);
+}
+
+#[test]
+fn noise_below_threshold_is_ignored() {
+    let mut g = guard();
+    let out = tick(&mut g, &hearing(V3::new(3.0, 0.0, 0.0), 0.11), DT);
+    assert_eq!(g.state, AwarenessState::Routine);
+    close(g.suspicion, 0.0);
+    assert_eq!(out, GuardOutput::default());
+    assert_eq!(g.last_known, None);
+}
+
+#[test]
+fn loud_noise_sends_guard_to_investigate() {
+    let mut g = guard();
+    let src = V3::new(3.0, 0.0, 0.0);
+    let out = tick(&mut g, &hearing(src, 0.3), DT);
+    assert_eq!(g.state, AwarenessState::Investigating);
+    close(g.suspicion, 0.875);
+    assert!(is_kind(out.bark, Bark::Investigating));
+    let target = out.desired_move.unwrap();
+    assert!(target.distance(src) <= 1.05 + 1.0e-5);
+    close(out.speed, 1.4);
+}
+
+#[test]
+fn noises_alone_never_confirm_a_threat() {
+    let mut g = guard();
+    let outs = run(&mut g, &hearing(V3::new(3.0, 0.0, 0.0), 2.0), 50, DT);
+    assert!(outs.iter().all(|o| !o.shout_alert));
+    assert_eq!(g.state, AwarenessState::Investigating);
+    close(g.suspicion, NOISE_SUSPICION_CAP);
+}
+
+#[test]
+fn heard_position_error_shrinks_with_loudness() {
+    let src = V3::new(3.0, 0.0, 0.0);
+    for seed in 0..20 {
+        let mut g = Guard::new(GuardId(1), V3::ZERO, Vec::new(), seed);
+        tick(&mut g, &hearing(src, 0.12), DT);
+        let lk = g.last_known.unwrap();
+        assert!(lk.distance(src) <= 1.32 + 1.0e-5);
+        close(lk.y, 0.0);
+    }
+    let mut g = guard();
+    tick(&mut g, &hearing(src, 1.0), DT);
+    close_v(g.last_known.unwrap(), src);
+}
+
+#[test]
+fn loudest_noise_wins() {
+    let mut g = guard();
+    let p = Perception {
+        noises: vec![
+            NoiseEvent {
+                pos: V3::new(-5.0, 0.0, 0.0),
+                loudness: 0.5,
+                kind: NoiseKind::Thrown,
+            },
+            NoiseEvent {
+                pos: V3::new(5.0, 0.0, 0.0),
+                loudness: 1.5,
+                kind: NoiseKind::BodyDrop,
+            },
+        ],
+        ..Perception::default()
+    };
+    tick(&mut g, &p, DT);
+    close_v(g.last_known.unwrap(), V3::new(5.0, 0.0, 0.0));
+}
+
+// ---- suspicious -----------------------------------------------------------
+
+#[test]
+fn suspicion_decays_back_to_routine() {
+    let mut g = guard();
+    tick(&mut g, &hearing(V3::new(3.0, 0.0, 0.0), 0.12), DT);
+    let outs = run(&mut g, &quiet(), 6, 0.5);
+    assert_eq!(g.state, AwarenessState::Suspicious);
+    for o in &outs {
+        assert_eq!(o.face, g.last_known);
+        assert_eq!(o.bark, None);
+    }
+    close(g.suspicion, 0.11);
+    let out = tick(&mut g, &quiet(), 0.5);
+    assert_eq!(g.state, AwarenessState::Routine);
+    assert!(is_kind(out.bark, Bark::BackToRoutine));
+    close(g.suspicion, 0.0);
+    assert_eq!(g.last_known, None);
+}
+
+#[test]
+fn second_noise_turns_suspicion_into_investigation() {
+    let mut g = guard();
+    let p = hearing(V3::new(3.0, 0.0, 0.0), 0.12);
+    tick(&mut g, &p, DT);
+    let out = tick(&mut g, &p, DT);
+    assert_eq!(g.state, AwarenessState::Investigating);
+    close(g.suspicion, 0.7);
+    assert!(is_kind(out.bark, Bark::Investigating));
+}
+
+// ---- investigating --------------------------------------------------------
+
+#[test]
+fn investigation_looks_around_then_gives_up() {
+    let mut g = guard();
+    tick(&mut g, &hearing(V3::new(3.0, 0.0, 0.0), 0.3), DT);
+    assert_eq!(g.state, AwarenessState::Investigating);
+    let walking = tick(&mut g, &quiet(), 0.5);
+    assert_eq!(walking.desired_move, g.last_known);
+    g.pos = g.last_known.unwrap();
+    let outs = run(&mut g, &quiet(), 7, 0.5);
+    assert!(outs.iter().all(|o| *o == GuardOutput::default()));
+    assert_eq!(g.state, AwarenessState::Investigating);
+    let out = tick(&mut g, &quiet(), 0.5);
+    assert_eq!(g.state, AwarenessState::Routine);
+    assert!(is_kind(out.bark, Bark::SearchGiveUp));
+    close(g.suspicion, 0.0);
+    assert_eq!(g.last_known, None);
+}
+
+#[test]
+fn new_noise_restarts_the_look_around() {
+    let mut g = guard();
+    tick(&mut g, &hearing(V3::new(3.0, 0.0, 0.0), 0.3), DT);
+    g.pos = g.last_known.unwrap();
+    run(&mut g, &quiet(), 6, 0.5);
+    close(g.wait_timer, 3.0);
+    // A loud noise right here: exact position, so the guard stays put.
+    let here = g.pos;
+    tick(&mut g, &hearing(here, 1.0), 0.5);
+    close(g.wait_timer, 0.5);
+    run(&mut g, &quiet(), 6, 0.5);
+    assert_eq!(g.state, AwarenessState::Investigating);
+    tick(&mut g, &quiet(), 0.5);
+    assert_eq!(g.state, AwarenessState::Routine);
+}
+
+#[test]
+fn unreachable_investigation_still_ends() {
+    // The spot is on a roof the guard can never reach.
+    let mut g = guard_in(AwarenessState::Investigating, Some(V3::new(30.0, 0.0, 0.0)));
+    g.suspicion = 0.7;
+    g.params.search_duration = 1.0;
+    let walking = tick(&mut g, &quiet(), 0.5);
+    assert_eq!(g.state, AwarenessState::Investigating);
+    assert_eq!(walking.desired_move, Some(V3::new(30.0, 0.0, 0.0)));
+    // 0.75 s in: still going.
+    let walking = tick(&mut g, &quiet(), 0.25);
+    assert_eq!(g.state, AwarenessState::Investigating);
+    assert!(walking.desired_move.is_some());
+    // Exactly 1.0 s in: gives up.
+    let out = tick(&mut g, &quiet(), 0.25);
+    assert_eq!(g.state, AwarenessState::Routine);
+    assert!(is_kind(out.bark, Bark::SearchGiveUp));
+    assert_eq!(g.last_known, None);
+}
+
+#[test]
+fn investigation_without_target_looks_around_where_it_stands() {
+    let mut g = guard_in(AwarenessState::Investigating, None);
+    g.suspicion = 0.7;
+    assert_eq!(tick(&mut g, &quiet(), 0.5), GuardOutput::default());
+    close(g.wait_timer, 0.5);
+}
+
+#[test]
+fn investigating_guard_confirms_on_sight() {
+    let mut g = guard();
+    tick(&mut g, &hearing(V3::new(3.0, 0.0, 0.0), 0.3), DT);
+    let outs = run(&mut g, &seeing(ahead(3.0), 1.0), 2, DT);
+    assert_eq!(g.state, AwarenessState::Alerted);
+    assert!(outs[1].shout_alert);
+    assert!(is_kind(outs[1].bark, Bark::Alerted));
+    assert_eq!(outs[1].face, Some(ahead(3.0)));
+}
+
+// ---- alerted --------------------------------------------------------------
+
+#[test]
+fn alerted_guard_reacts_after_delay_then_pursues() {
+    let mut g = guard_in(AwarenessState::Alerted, Some(ahead(9.0)));
+    let p = seeing(ahead(5.0), 1.0);
+    let first = tick(&mut g, &p, 0.3);
+    assert_eq!(g.state, AwarenessState::Alerted);
+    assert_eq!(first.face, Some(ahead(5.0)));
+    assert_eq!(first.desired_move, None);
+    let out = tick(&mut g, &p, 0.3);
+    assert_eq!(g.state, AwarenessState::Pursuit);
+    assert_eq!(out.desired_move, Some(ahead(5.0)));
+    assert_eq!(out.face, Some(ahead(5.0)));
+    close(out.speed, 3.8);
+    assert!(is_kind(out.bark, Bark::Spotted));
+    assert!(!out.caught_player);
+}
+
+#[test]
+fn alerted_guard_needs_a_clear_sighting_to_chase() {
+    // 2 * 0.05 * 0.5 = 0.05: a faint shape. Search there instead of chasing.
+    let mut g = guard_in(AwarenessState::Alerted, Some(ahead(2.0)));
+    let faint = seeing(ahead(9.0), 0.05);
+    tick(&mut g, &faint, 0.3);
+    let out = tick(&mut g, &faint, 0.3);
+    assert_eq!(g.state, AwarenessState::Searching);
+    assert_eq!(g.search_points[0], ahead(9.0));
+    assert_eq!(out.bark, None);
+    // 2 * 0.2 * 0.5 = 0.2: exactly enough.
+    let mut g = guard_in(AwarenessState::Alerted, Some(ahead(2.0)));
+    let clear = seeing(ahead(9.0), 0.2);
+    tick(&mut g, &clear, 0.3);
+    tick(&mut g, &clear, 0.3);
+    assert_eq!(g.state, AwarenessState::Pursuit);
+}
+
+#[test]
+fn alerted_without_sight_searches_last_known() {
+    let lk = V3::new(4.0, 0.0, 0.0);
+    let mut g = guard_in(AwarenessState::Alerted, Some(lk));
+    tick(&mut g, &quiet(), 0.3);
+    let out = tick(&mut g, &quiet(), 0.3);
+    assert_eq!(g.state, AwarenessState::Searching);
+    assert_eq!(g.search_points.len(), SEARCH_POINT_COUNT);
+    assert_eq!(g.search_points[0], lk);
+    assert_eq!(g.search_index, 0);
+    assert_eq!(out.desired_move, Some(lk));
+    close(out.speed, 3.8);
+}
+
+#[test]
+fn alerted_with_no_target_stands_guard() {
+    let mut g = guard_in(AwarenessState::Alerted, None);
+    tick(&mut g, &quiet(), 0.3);
+    let out = tick(&mut g, &quiet(), 0.3);
+    assert_eq!(g.state, AwarenessState::Guarded);
+    close(g.suspicion, GUARDED_SUSPICION);
+    assert_eq!(out, GuardOutput::default());
+}
+
+// ---- pursuit --------------------------------------------------------------
+
+#[test]
+fn pursuit_catches_only_within_reach() {
+    for (d, caught) in [(1.5, true), (1.6, true), (1.7, false)] {
+        let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(5.0)));
+        let out = tick(&mut g, &seeing(ahead(d), 1.0), DT);
+        assert_eq!(out.caught_player, caught, "distance {d}");
+        assert_eq!(g.last_known, Some(ahead(d)));
+        assert_eq!(g.state, AwarenessState::Pursuit);
+    }
+}
+
+#[test]
+fn losing_sight_turns_pursuit_into_search() {
+    let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(5.0)));
+    let out = tick(&mut g, &quiet(), DT);
+    assert_eq!(g.state, AwarenessState::Searching);
+    assert!(is_kind(out.bark, Bark::LostTarget));
+    assert_eq!(out.desired_move, Some(ahead(5.0)));
+    close(out.speed, 3.8);
+    assert!(!out.caught_player);
+}
+
+#[test]
+fn pursuit_without_memory_searches_where_it_stands() {
+    let mut g = guard_in(AwarenessState::Pursuit, None);
+    g.pos = V3::new(2.0, 0.0, 2.0);
+    let out = tick(&mut g, &quiet(), DT);
+    assert_eq!(g.search_points[0], V3::new(2.0, 0.0, 2.0));
+    assert_eq!(out.desired_move, Some(V3::new(2.0, 0.0, 2.0)));
+}
+
+#[test]
+fn guards_are_not_omniscient() {
+    for state in [
+        AwarenessState::Routine,
+        AwarenessState::Alerted,
+        AwarenessState::Pursuit,
+        AwarenessState::Searching,
+    ] {
+        let mut a = guard_in(state, Some(ahead(5.0)));
+        let mut b = a.clone();
+        let hidden = |pos| Perception {
+            player_pos: pos,
+            player_visibility: 1.0,
+            line_of_sight: false,
+            ..Perception::default()
+        };
+        let oa = run(&mut a, &hidden(ahead(2.0)), 10, DT);
+        let ob = run(&mut b, &hidden(V3::new(40.0, 0.0, 40.0)), 10, DT);
+        assert_eq!(oa, ob, "{state:?}");
+        assert_eq!(a, b);
+        assert_ne!(a.last_known, Some(ahead(2.0)));
+    }
+}
+
+// ---- searching ------------------------------------------------------------
+
+/// Teleports the guard to wherever it wants to go.
+fn follow(g: &mut Guard, p: &Perception, dt: f32) -> GuardOutput {
+    let out = tick(g, p, dt);
+    if let Some(t) = out.desired_move {
+        g.pos = t;
+    }
+    out
+}
+
+#[test]
+fn search_visits_points_then_guards_then_returns_to_routine() {
+    let lk = V3::new(4.0, 0.0, 0.0);
+    let mut g = guard_in(AwarenessState::Alerted, Some(lk));
+    g.params.reaction_delay = 0.0;
+    let start = follow(&mut g, &quiet(), 0.5);
+    assert_eq!(g.state, AwarenessState::Searching);
+    close(start.speed, 3.8);
+    let points = g.search_points.clone();
+    let mut visited = vec![lk];
+    let mut speeds = Vec::new();
+    let mut give_up = None;
+    let mut ticks = 0;
+    for _ in 0..40 {
+        ticks += 1;
+        let out = follow(&mut g, &quiet(), 0.5);
+        if let Some(t) = out.desired_move {
+            visited.push(t);
+            speeds.push(out.speed);
+        }
+        if g.state != AwarenessState::Searching {
+            give_up = Some(out);
+            break;
+        }
+    }
+    assert_eq!(visited, points);
+    // 1.5 s pause = 3 ticks at the first point, then 1 walk + 3 pause ticks for
+    // each of the other three points, then the tick that ends the search.
+    assert_eq!(ticks, 16);
+    assert!(speeds.iter().all(|s| (s - 1.4).abs() < 1.0e-5));
+    assert!(is_kind(give_up.unwrap().bark, Bark::SearchGiveUp));
+    assert_eq!(g.state, AwarenessState::Guarded);
+    close(g.suspicion, GUARDED_SUSPICION);
+
+    let outs = run(&mut g, &quiet(), 29, 0.5);
+    assert!(outs.iter().all(|o| o.face == g.last_known));
+    assert_eq!(g.state, AwarenessState::Guarded);
+    let out = tick(&mut g, &quiet(), 0.5);
+    assert_eq!(g.state, AwarenessState::Routine);
+    assert!(is_kind(out.bark, Bark::BackToRoutine));
+}
+
+#[test]
+fn first_search_leg_runs_until_arrival() {
+    let mut g = guard_in(AwarenessState::Searching, Some(ahead(8.0)));
+    g.search_points = vec![ahead(8.0), ahead(12.0)];
+    let out = tick(&mut g, &quiet(), DT);
+    assert_eq!(out.desired_move, Some(ahead(8.0)));
+    close(out.speed, 3.8);
+}
+
+#[test]
+fn search_ends_after_search_duration() {
+    let mut g = guard_in(AwarenessState::Alerted, Some(ahead(50.0)));
+    g.params.reaction_delay = 0.0;
+    g.params.search_duration = 1.0;
+    tick(&mut g, &quiet(), 0.5);
+    tick(&mut g, &quiet(), 0.5);
+    assert_eq!(g.state, AwarenessState::Searching);
+    let out = tick(&mut g, &quiet(), 0.5);
+    assert_eq!(g.state, AwarenessState::Guarded);
+    assert!(is_kind(out.bark, Bark::SearchGiveUp));
+}
+
+#[test]
+fn search_reacquires_only_a_clear_sighting() {
+    let mut g = guard_in(AwarenessState::Searching, Some(ahead(8.0)));
+    g.search_points = vec![ahead(8.0)];
+    // 2 * 0.05 * 0.5 = 0.05: too faint.
+    tick(&mut g, &seeing(ahead(9.0), 0.05), DT);
+    assert_eq!(g.state, AwarenessState::Searching);
+    // 2 * 0.2 * 0.5 = 0.2: exactly enough.
+    let out = tick(&mut g, &seeing(ahead(9.0), 0.2), DT);
+    assert_eq!(g.state, AwarenessState::Pursuit);
+    assert!(is_kind(out.bark, Bark::Spotted));
+    assert_eq!(out.desired_move, Some(ahead(9.0)));
+}
+
+#[test]
+fn noise_during_search_becomes_next_point() {
+    let mut g = guard_in(AwarenessState::Searching, Some(ahead(8.0)));
+    g.search_points = vec![ahead(8.0), ahead(12.0)];
+    let src = V3::new(9.0, 0.0, 9.0);
+    let out = tick(&mut g, &hearing(src, 1.0), DT);
+    assert_eq!(g.search_points.len(), 3);
+    close_v(g.search_points[0], src);
+    close_v(out.desired_move.unwrap(), src);
+    close_v(g.last_known.unwrap(), src);
+}
+
+#[test]
+fn search_points_are_seeded_and_nearby() {
+    let center = V3::new(1.0, 2.0, 3.0);
+    let a = search_points(center, &mut SplitMix64::new(3));
+    let b = search_points(center, &mut SplitMix64::new(3));
+    let c = search_points(center, &mut SplitMix64::new(4));
+    assert_eq!(a, b);
+    assert_ne!(a, c);
+    assert_eq!(a.len(), SEARCH_POINT_COUNT);
+    assert_eq!(a[0], center);
+    for p in &a[1..] {
+        let d = p.distance(center);
+        assert!((SEARCH_RADIUS_MIN..=SEARCH_RADIUS_MAX).contains(&d), "{d}");
+        close(p.y, 2.0);
+    }
+}
+
+// ---- evidence and communication -------------------------------------------
+
+#[test]
+fn finding_a_body_raises_the_alarm_once() {
+    let mut g = guard();
+    let body = V3::new(2.0, 0.0, -2.0);
+    let p = Perception {
+        bodies_seen: vec![body],
+        ..Perception::default()
+    };
+    let out = tick(&mut g, &p, DT);
+    assert_eq!(g.state, AwarenessState::Alerted);
+    assert!(is_kind(out.bark, Bark::BodyFound));
+    assert!(out.shout_alert);
+    assert_eq!(out.face, Some(body));
+    assert_eq!(g.last_known, Some(body));
+    // Same body (or one within a metre of it) is not news.
+    let near = Perception {
+        bodies_seen: vec![body, V3::new(2.5, 0.0, -2.0)],
+        ..Perception::default()
+    };
+    let out = tick(&mut g, &near, DT);
+    assert!(!out.shout_alert);
+    assert_eq!(out.bark, None);
+    assert_eq!(g.known_bodies, vec![body]);
+}
+
+#[test]
+fn bodies_do_not_interrupt_a_chase() {
+    let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(3.0)));
+    let p = Perception {
+        bodies_seen: vec![V3::new(1.0, 0.0, 0.0)],
+        ..seeing(ahead(3.0), 1.0)
+    };
+    let out = tick(&mut g, &p, DT);
+    assert_eq!(g.state, AwarenessState::Pursuit);
+    assert_eq!(out.bark, None);
+    assert_eq!(g.known_bodies.len(), 1);
+}
+
+#[test]
+fn ally_call_brings_nearby_guards_only() {
+    let mut g = guard();
+    let p = Perception {
+        allies_calling: vec![V3::new(14.0, 0.0, 0.0), V3::new(8.0, 0.0, 0.0)],
+        ..Perception::default()
+    };
+    let out = tick(&mut g, &p, DT);
+    assert_eq!(g.state, AwarenessState::Alerted);
+    assert!(is_kind(out.bark, Bark::AllyCall));
+    assert!(!out.shout_alert);
+    assert_eq!(out.face, Some(V3::new(8.0, 0.0, 0.0)));
+    assert_eq!(g.last_known, Some(V3::new(8.0, 0.0, 0.0)));
+
+    let mut far = guard();
+    let p = Perception {
+        allies_calling: vec![V3::new(15.5, 0.0, 0.0)],
+        ..Perception::default()
+    };
+    tick(&mut far, &p, DT);
+    assert_eq!(far.state, AwarenessState::Routine);
+
+    let mut edge = guard();
+    let p = Perception {
+        allies_calling: vec![V3::new(15.0, 0.0, 0.0)],
+        ..Perception::default()
+    };
+    tick(&mut edge, &p, DT);
+    assert_eq!(edge.state, AwarenessState::Alerted);
+}
+
+#[test]
+fn searching_guard_ignores_calls() {
+    let mut g = guard_in(AwarenessState::Searching, Some(ahead(8.0)));
+    g.search_points = vec![ahead(8.0)];
+    let p = Perception {
+        allies_calling: vec![V3::new(3.0, 0.0, 0.0)],
+        ..Perception::default()
+    };
+    tick(&mut g, &p, DT);
+    assert_eq!(g.state, AwarenessState::Searching);
+    assert_eq!(g.last_known, Some(ahead(8.0)));
+}
+
+#[test]
+fn guarded_guard_reacts_to_a_clear_sighting() {
+    let mut g = guard_in(AwarenessState::Guarded, Some(ahead(5.0)));
+    g.suspicion = GUARDED_SUSPICION;
+    let out = tick(&mut g, &seeing(ahead(3.0), 1.0), 0.5);
+    assert_eq!(g.state, AwarenessState::Alerted);
+    assert!(out.shout_alert);
+}
+
+// ---- blackjack ------------------------------------------------------------
+
+#[test]
+fn blackjack_works_on_unaware_guards() {
+    for state in [
+        AwarenessState::Routine,
+        AwarenessState::Suspicious,
+        AwarenessState::Investigating,
+        AwarenessState::Searching,
+        AwarenessState::Guarded,
+    ] {
+        let mut g = guard_in(state, Some(ahead(5.0)));
+        g.poison_timer = Some(1.0);
+        assert!(knock_out(&mut g), "{state:?}");
+        assert_eq!(g.state, AwarenessState::Unconscious);
+        assert_eq!(g.poison_timer, None);
+        close(g.suspicion, 0.0);
+    }
+}
+
+#[test]
+fn alert_guard_facing_the_threat_resists() {
+    for state in [AwarenessState::Alerted, AwarenessState::Pursuit] {
+        let mut g = guard_in(state, Some(ahead(1.0)));
+        assert!(!knock_out(&mut g));
+        assert_eq!(g.state, state);
+        // Facing away from the threat: vulnerable.
+        let mut g = guard_in(state, Some(ahead(-1.0)));
+        assert!(knock_out(&mut g));
+        assert_eq!(g.state, AwarenessState::Unconscious);
+        // No memory of a threat: nothing to face.
+        let mut g = guard_in(state, None);
+        assert!(knock_out(&mut g));
+    }
+}
+
+#[test]
+fn facing_threshold_for_blackjack() {
+    // 70 degrees off: cos = 0.342 >= 0.3, braced.
+    let r = 70.0_f32.to_radians();
+    let mut g = guard_in(
+        AwarenessState::Alerted,
+        Some(V3::new(r.sin(), 0.0, -r.cos())),
+    );
+    assert!(!knock_out(&mut g));
+    // 75 degrees off: cos = 0.259 < 0.3, vulnerable.
+    let r = 75.0_f32.to_radians();
+    let mut g = guard_in(
+        AwarenessState::Alerted,
+        Some(V3::new(r.sin(), 0.0, -r.cos())),
+    );
+    assert!(knock_out(&mut g));
+}
+
+#[test]
+fn cannot_knock_out_the_already_down() {
+    for state in [AwarenessState::Unconscious, AwarenessState::Dead] {
+        let mut g = Guard { state, ..guard() };
+        assert!(!knock_out(&mut g));
+        assert_eq!(g.state, state);
+    }
+}
+
+// ---- arrows and swords ----------------------------------------------------
+
+#[test]
+fn broadhead_and_fire_kill_unaware_guards() {
+    for kind in [ArrowKind::Broadhead, ArrowKind::Fire] {
+        let mut g = guard();
+        assert_eq!(hit_by_arrow(&mut g, kind, ahead(10.0)), HitOutcome::Killed);
+        assert_eq!(g.state, AwarenessState::Dead);
+        assert_eq!(tick(&mut g, &quiet(), DT), GuardOutput::default());
+    }
+}
+
+#[test]
+fn alert_guard_survives_one_wound_and_shouts() {
+    let mut g = guard_in(AwarenessState::Searching, Some(ahead(3.0)));
+    let from = V3::new(7.0, 0.0, 0.0);
+    assert_eq!(
+        hit_by_arrow(&mut g, ArrowKind::Broadhead, from),
+        HitOutcome::Wounded
+    );
+    assert_eq!(g.state, AwarenessState::Alerted);
+    assert_eq!(g.last_known, Some(from));
+    assert_eq!(g.wounds, 1);
+    let out = tick(&mut g, &quiet(), DT);
+    assert!(is_kind(out.bark, Bark::Hurt));
+    assert!(out.shout_alert);
+    // Pending reactions are said once.
+    let out = tick(&mut g, &quiet(), DT);
+    assert_eq!(out.bark, None);
+    assert!(!out.shout_alert);
+    assert_eq!(
+        hit_by_arrow(&mut g, ArrowKind::Fire, from),
+        HitOutcome::Killed
+    );
+    assert_eq!(g.state, AwarenessState::Dead);
+}
+
+#[test]
+fn wounded_pursuer_keeps_chasing() {
+    let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(3.0)));
+    assert_eq!(hit_by_sword(&mut g, ahead(1.0)), HitOutcome::Wounded);
+    assert_eq!(g.state, AwarenessState::Pursuit);
+}
+
+#[test]
+fn sword_kills_unaware_and_ignores_the_dead() {
+    let mut g = guard();
+    assert_eq!(hit_by_sword(&mut g, ahead(1.0)), HitOutcome::Killed);
+    assert_eq!(hit_by_sword(&mut g, ahead(1.0)), HitOutcome::NoEffect);
+}
+
+#[test]
+fn blunt_arrow_knocks_out_unaware_but_never_kills() {
+    let mut g = guard();
+    assert_eq!(
+        hit_by_arrow(&mut g, ArrowKind::Blunt, ahead(10.0)),
+        HitOutcome::KnockedOut
+    );
+    assert_eq!(g.state, AwarenessState::Unconscious);
+
+    let mut alert = guard_in(AwarenessState::Pursuit, Some(ahead(2.0)));
+    let from = V3::new(0.0, 0.0, 9.0);
+    assert_eq!(
+        hit_by_arrow(&mut alert, ArrowKind::Blunt, from),
+        HitOutcome::Startled
+    );
+    assert_eq!(alert.state, AwarenessState::Pursuit);
+    assert_eq!(alert.last_known, Some(from));
+    assert!(is_kind(alert.pending_bark, Bark::Hurt));
+}
+
+#[test]
+fn water_arrow_startles_into_investigation() {
+    let mut g = guard();
+    let from = V3::new(0.0, 0.0, 12.0);
+    assert_eq!(
+        hit_by_arrow(&mut g, ArrowKind::Water, from),
+        HitOutcome::Startled
+    );
+    assert_eq!(g.state, AwarenessState::Investigating);
+    close(g.suspicion, INVESTIGATE_AT);
+    assert_eq!(g.last_known, Some(from));
+    let out = tick(&mut g, &quiet(), DT);
+    assert!(is_kind(out.bark, Bark::Hurt));
+    assert_eq!(out.desired_move, Some(from));
+    assert!(!out.shout_alert);
+}
+
+#[test]
+fn water_arrow_keeps_higher_suspicion() {
+    let mut g = guard_in(AwarenessState::Investigating, Some(ahead(1.0)));
+    g.suspicion = 0.8;
+    hit_by_arrow(&mut g, ArrowKind::Water, ahead(4.0));
+    close(g.suspicion, 0.8);
+}
+
+#[test]
+fn poison_acts_after_a_delay() {
+    let mut g = guard();
+    let from = V3::new(5.0, 0.0, 5.0);
+    assert_eq!(
+        hit_by_arrow(&mut g, ArrowKind::Poison, from),
+        HitOutcome::Poisoned
+    );
+    assert_eq!(g.state, AwarenessState::Alerted);
+    assert_eq!(g.last_known, Some(from));
+    let first = tick(&mut g, &quiet(), 1.0);
+    assert!(is_kind(first.bark, Bark::Hurt));
+    assert!(first.shout_alert);
+    run(&mut g, &quiet(), 3, 1.0);
+    assert!(!g.state.is_incapacitated());
+    close(g.poison_timer.unwrap(), 1.0);
+    // A second dart does not reset the clock.
+    hit_by_arrow(&mut g, ArrowKind::Poison, from);
+    close(g.poison_timer.unwrap(), 1.0);
+    let out = tick(&mut g, &quiet(), 1.0);
+    assert_eq!(g.state, AwarenessState::Dead);
+    assert_eq!(out, GuardOutput::default());
+    assert_eq!(g.poison_timer, None);
+}
+
+#[test]
+fn poisoned_pursuer_keeps_chasing() {
+    let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(3.0)));
+    hit_by_arrow(&mut g, ArrowKind::Poison, ahead(3.0));
+    assert_eq!(g.state, AwarenessState::Pursuit);
+    close(g.poison_timer.unwrap(), POISON_DELAY);
+}
+
+#[test]
+fn nothing_affects_the_dead() {
+    for kind in ArrowKind::ALL {
+        let mut g = Guard {
+            state: AwarenessState::Dead,
+            ..guard()
+        };
+        let before = g.clone();
+        assert_eq!(hit_by_arrow(&mut g, kind, ahead(1.0)), HitOutcome::NoEffect);
+        assert_eq!(g, before);
+    }
+}
+
+#[test]
+fn only_lethal_hits_affect_the_unconscious() {
+    for kind in [ArrowKind::Water, ArrowKind::Blunt, ArrowKind::Poison] {
+        let mut g = Guard {
+            state: AwarenessState::Unconscious,
+            ..guard()
+        };
+        let before = g.clone();
+        assert_eq!(hit_by_arrow(&mut g, kind, ahead(1.0)), HitOutcome::NoEffect);
+        assert_eq!(g, before);
+    }
+    for kind in [ArrowKind::Broadhead, ArrowKind::Fire] {
+        let mut g = Guard {
+            state: AwarenessState::Unconscious,
+            ..guard()
+        };
+        assert_eq!(hit_by_arrow(&mut g, kind, ahead(1.0)), HitOutcome::Killed);
+        assert_eq!(g.state, AwarenessState::Dead);
+    }
+    let mut g = Guard {
+        state: AwarenessState::Unconscious,
+        ..guard()
+    };
+    assert_eq!(hit_by_sword(&mut g, ahead(1.0)), HitOutcome::Killed);
+    assert_eq!(g.state, AwarenessState::Dead);
+}
+
+// ---- determinism and persistence -------------------------------------------
+
+#[test]
+fn same_seed_same_story() {
+    let script = [
+        hearing(V3::new(3.0, 0.0, 0.0), 0.2),
+        quiet(),
+        seeing(ahead(6.0), 0.8),
+        seeing(ahead(6.0), 0.8),
+        quiet(),
+        hearing(V3::new(-3.0, 0.0, 1.0), 0.5),
+    ];
+    let mut a = Guard::new(GuardId(1), V3::ZERO, vec![ahead(10.0)], 1234);
+    let mut b = a.clone();
+    for _ in 0..20 {
+        for p in &script {
+            assert_eq!(tick(&mut a, p, 0.25), tick(&mut b, p, 0.25));
+        }
+    }
+    assert_eq!(a, b);
+}
+
+#[test]
+fn guard_round_trips_through_json() {
+    let mut g = Guard::new(GuardId(3), V3::new(1.0, 0.0, 2.0), vec![ahead(4.0)], 77);
+    hit_by_arrow(&mut g, ArrowKind::Poison, ahead(3.0));
+    g.known_bodies.push(V3::new(5.0, 0.0, 5.0));
+    let json = serde_json::to_string(&g).unwrap();
+    let back: Guard = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, g);
+}
