@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::animal::AnimalSound;
 use crate::light::Occlusion;
 use crate::math::{V3, clamp01};
 
@@ -127,6 +128,8 @@ pub enum NoiseKind {
     Shout,
     /// A body hitting the floor.
     BodyDrop,
+    /// A cat or dog making itself heard.
+    Animal(AnimalSound),
 }
 
 impl NoiseKind {
@@ -140,6 +143,7 @@ impl NoiseKind {
             Self::Thrown => 0.8,
             Self::Shout => 2.0,
             Self::BodyDrop => 0.9,
+            Self::Animal(sound) => sound.loudness(),
         }
     }
 }
@@ -379,6 +383,16 @@ mod tests {
         close(NoiseKind::Thrown.default_loudness(), 0.8);
         close(NoiseKind::Shout.default_loudness(), 2.0);
         close(NoiseKind::BodyDrop.default_loudness(), 0.9);
+        close(NoiseKind::Animal(AnimalSound::Hiss).default_loudness(), 0.4);
+        close(
+            NoiseKind::Animal(AnimalSound::Scream).default_loudness(),
+            1.8,
+        );
+        close(
+            NoiseKind::Animal(AnimalSound::Growl).default_loudness(),
+            0.3,
+        );
+        close(NoiseKind::Animal(AnimalSound::Bark).default_loudness(), 1.5);
         let e = NoiseEvent::new(NoiseKind::Door, V3::new(1.0, 0.0, 2.0));
         assert_eq!(e.kind, NoiseKind::Door);
         assert_eq!(e.pos, V3::new(1.0, 0.0, 2.0));

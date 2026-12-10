@@ -6,6 +6,7 @@
 //! calls these rules, and applies the results.
 
 pub mod ai;
+pub mod animal;
 pub mod bow;
 pub mod campaign;
 pub mod health;
