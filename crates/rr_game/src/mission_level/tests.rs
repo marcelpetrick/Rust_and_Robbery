@@ -151,7 +151,12 @@ fn both_missions_build_complete_scenes() {
             .count();
         assert_eq!(s.doors.len(), doors);
         for d in &s.doors {
-            assert_eq!(d.blocker.is_none(), d.access == DoorAccess::Open, "{}", d.id);
+            assert_eq!(
+                d.blocker.is_none(),
+                d.access == DoorAccess::Open,
+                "{}",
+                d.id
+            );
             assert_eq!(d.open, d.access == DoorAccess::Open);
         }
         assert_eq!(s.layout.name, layout.name);
@@ -191,7 +196,14 @@ fn to_v(p: V3) -> Vec3 {
 
 /// A point lies on walkable ground: something's top is right under it,
 /// and a body of `radius` and `height` fits there.
-fn assert_stands(w: &CollisionWorld, boxes: &[crate::collision::Aabb], p: Vec3, radius: f32, height: f32, what: &str) {
+fn assert_stands(
+    w: &CollisionWorld,
+    boxes: &[crate::collision::Aabb],
+    p: Vec3,
+    radius: f32,
+    height: f32,
+    what: &str,
+) {
     assert!(rests_on(boxes, p), "{what} floats at {p}");
     let body = crate::collision::Capsule { radius, height };
     assert!(
@@ -280,7 +292,8 @@ fn the_player_walks_from_the_street_up_the_mansion_stairs() {
     w.go_to(6.5, 11.0, false);
     w.go_to(6.5, 9.0, true);
     assert!(
-        w.hold(MoveInput::default(), 3.0, |b| b.grounded && b.position.y < -2.9),
+        w.hold(MoveInput::default(), 3.0, |b| b.grounded
+            && b.position.y < -2.9),
         "did not drop down the chute: {}",
         w.body.position
     );
@@ -357,7 +370,11 @@ fn railings_and_closed_doors_hold_the_player() {
     // Walking off the gallery edge into the hall is stopped by the railing.
     let mut w = Walker::new(&s, v(1.0, 3.5, -6.0));
     w.hold(forward(PI), 3.0, |_| false);
-    assert!((w.body.position.y - 3.5).abs() < 0.05, "{}", w.body.position);
+    assert!(
+        (w.body.position.y - 3.5).abs() < 0.05,
+        "{}",
+        w.body.position
+    );
     // The barred front gate stops a walk from the street.
     let mut w = Walker::new(&s, v(0.0, 0.0, 24.0));
     w.hold(forward(0.0), 3.0, |_| false);
@@ -382,14 +399,16 @@ fn the_warehouse_stair_drainpipe_and_rope_work() {
     // Up the drainpipe onto the roof.
     let mut w = Walker::new(&s, v(-13.0, 0.0, 0.25));
     assert!(
-        w.hold(forward(-FRAC_PI_2), 10.0, |b| b.grounded && b.position.y > 7.9),
+        w.hold(forward(-FRAC_PI_2), 10.0, |b| b.grounded
+            && b.position.y > 7.9),
         "could not climb the drainpipe: {}",
         w.body.position
     );
     // From the office floor up the rope and out through the skylight.
     let mut w = Walker::new(&s, v(7.6, 4.0, -8.0));
     assert!(
-        w.hold(forward(FRAC_PI_2), 10.0, |b| b.grounded && b.position.y > 7.9),
+        w.hold(forward(FRAC_PI_2), 10.0, |b| b.grounded
+            && b.position.y > 7.9),
         "could not climb the rope: {}",
         w.body.position
     );
@@ -398,19 +417,69 @@ fn the_warehouse_stair_drainpipe_and_rope_work() {
 /// A tiny layout that uses every fallback of the converter.
 fn odd_layout() -> Layout {
     let pieces = vec![
-        Piece::new("yard", PieceKind::Floor(Surface::Earth), [-10.0, -0.2, -10.0], [10.0, 0.0, 10.0]),
-        Piece::new("loft", PieceKind::Floor(Surface::Wood), [0.0, 2.5, -10.0], [10.0, 3.0, -5.0]),
-        Piece::new("roof", PieceKind::Floor(Surface::Lead), [-10.0, 5.5, 5.0], [-5.0, 6.0, 10.0]),
-        Piece::new("wall", PieceKind::Wall, [-10.0, 0.0, -10.5], [10.0, 3.0, -10.0]),
-        Piece::new("post_wall", PieceKind::Wall, [-6.0, 0.0, 0.0], [-5.5, 2.0, 4.0]),
-        Piece::new("gap", PieceKind::Door(DoorAccess::Key("k")), [-2.0, 0.0, -10.5], [-1.0, 2.0, -10.0]),
-        Piece::new("pane", PieceKind::Window, [3.0, 1.0, -10.5], [4.0, 2.0, -10.0]),
-        Piece::new("ladderless", PieceKind::Stair, [0.0, 0.0, -5.0], [1.0, 3.0, -2.0]),
+        Piece::new(
+            "yard",
+            PieceKind::Floor(Surface::Earth),
+            [-10.0, -0.2, -10.0],
+            [10.0, 0.0, 10.0],
+        ),
+        Piece::new(
+            "loft",
+            PieceKind::Floor(Surface::Wood),
+            [0.0, 2.5, -10.0],
+            [10.0, 3.0, -5.0],
+        ),
+        Piece::new(
+            "roof",
+            PieceKind::Floor(Surface::Lead),
+            [-10.0, 5.5, 5.0],
+            [-5.0, 6.0, 10.0],
+        ),
+        Piece::new(
+            "wall",
+            PieceKind::Wall,
+            [-10.0, 0.0, -10.5],
+            [10.0, 3.0, -10.0],
+        ),
+        Piece::new(
+            "post_wall",
+            PieceKind::Wall,
+            [-6.0, 0.0, 0.0],
+            [-5.5, 2.0, 4.0],
+        ),
+        Piece::new(
+            "gap",
+            PieceKind::Door(DoorAccess::Key("k")),
+            [-2.0, 0.0, -10.5],
+            [-1.0, 2.0, -10.0],
+        ),
+        Piece::new(
+            "pane",
+            PieceKind::Window,
+            [3.0, 1.0, -10.5],
+            [4.0, 2.0, -10.0],
+        ),
+        Piece::new(
+            "ladderless",
+            PieceKind::Stair,
+            [0.0, 0.0, -5.0],
+            [1.0, 3.0, -2.0],
+        ),
         Piece::new("trap", PieceKind::Hatch, [2.0, 2.5, -8.0], [3.0, 3.0, -7.0]),
         Piece::new("pit", PieceKind::Hatch, [-3.0, -0.2, 3.0], [-2.0, 0.0, 4.0]),
         Piece::new("oak", PieceKind::Tree, [5.0, 0.0, 5.0], [6.0, 6.0, 6.0]),
-        Piece::new("vine", PieceKind::Climbable, [-5.5, 0.0, 1.0], [-5.0, 2.0, 1.5]),
-        Piece::new("pole", PieceKind::Climbable, [8.0, 0.0, 8.0], [8.5, 4.0, 8.5]),
+        Piece::new(
+            "vine",
+            PieceKind::Climbable,
+            [-5.5, 0.0, 1.0],
+            [-5.0, 2.0, 1.5],
+        ),
+        Piece::new(
+            "pole",
+            PieceKind::Climbable,
+            [8.0, 0.0, 8.0],
+            [8.5, 4.0, 8.5],
+        ),
         Piece::new("box", PieceKind::Solid, [7.0, 0.0, -2.0], [8.0, 1.0, -1.0]),
     ];
     let light = |id, kind, pos: [f32; 3]| LightDef {
@@ -476,9 +545,15 @@ fn odd_layouts_fall_back_gracefully() {
 
 #[test]
 fn helpers_behave() {
-    assert_eq!(runs(0.0, 2.0, 0.5, |l| l < 0.6 || l > 1.4), vec![(0.0, 1.0), (1.5, 2.0)]);
+    assert_eq!(
+        runs(0.0, 2.0, 0.5, |l| l < 0.6 || l > 1.4),
+        vec![(0.0, 1.0), (1.5, 2.0)]
+    );
     assert!(runs(0.0, 1.0, 0.5, |_| false).is_empty());
-    let boxes = [aabb(v(0.0, 0.0, 0.0), v(2.0, 1.0, 2.0)), aabb(v(0.0, 0.0, 0.0), v(1.0, 3.0, 1.0))];
+    let boxes = [
+        aabb(v(0.0, 0.0, 0.0), v(2.0, 1.0, 2.0)),
+        aabb(v(0.0, 0.0, 0.0), v(1.0, 3.0, 1.0)),
+    ];
     assert_eq!(top_below(&boxes, v(0.5, 5.0, 0.5)), Some(3.0));
     assert_eq!(top_below(&boxes, v(1.5, 5.0, 1.5)), Some(1.0));
     assert_eq!(top_below(&boxes, v(5.0, 5.0, 5.0)), None);
@@ -488,7 +563,10 @@ fn helpers_behave() {
     let (_, n) = nearest_side(&boxes, v(1.5, 0.5, 2.4), 1.0).unwrap();
     assert_eq!(n, Vec3::Z);
     assert!(nearest_side(&boxes, v(5.0, 0.5, 5.0), 1.0).is_none());
-    assert!(nearest_side(&boxes, v(1.0, 0.5, 1.0), 1.0).is_none(), "inside");
+    assert!(
+        nearest_side(&boxes, v(1.0, 0.5, 1.0), 1.0).is_none(),
+        "inside"
+    );
     let east = Link::both("s", [0.0, 0.0, 0.0], [4.0, 3.0, 0.0]);
     assert_eq!(stair_direction(Some(&east)), (true, 1.0));
     let down = Link::both("s", [0.0, 3.0, 0.0], [0.0, 0.0, -4.0]);
@@ -607,7 +685,10 @@ fn the_plugin_spawns_each_mission() {
         for (item, t) in world.query::<(&ItemSpawn, &Transform)>().iter(world) {
             let def = s.items.iter().find(|i| i.id == item.id).unwrap();
             assert_eq!(t.translation, to_v(def.pos));
-            assert_eq!((item.name, item.role, item.value), (def.name, def.role, def.value));
+            assert_eq!(
+                (item.name, item.role, item.value),
+                (def.name, def.role, def.value)
+            );
         }
         for (a, t) in world.query::<(&AnimalSpawn, &Transform)>().iter(world) {
             let def = s.animals.iter().find(|d| d.name == a.name).unwrap();
@@ -654,11 +735,21 @@ fn the_tutorial_stays_the_default() {
 
 #[test]
 fn zz_debug() {
-    for (id, p) in [(MissionId::Mansion, v(-1.95, 0.25, 2.2)), (MissionId::Warehouse, v(-10.0, 3.25, -2.7)), (MissionId::Warehouse, v(5.25, 4.0, -10.25))] {
+    for (id, p) in [
+        (MissionId::Mansion, v(-1.95, 0.25, 2.2)),
+        (MissionId::Warehouse, v(-10.0, 3.25, -2.7)),
+        (MissionId::Warehouse, v(5.25, 4.0, -10.25)),
+    ] {
         let s = scene(id);
         for b in s.boxes.iter().filter(|b| b.collide) {
             let a = b.aabb();
-            if a.max.x > p.x - 0.6 && a.min.x < p.x + 0.6 && a.max.z > p.z - 0.6 && a.min.z < p.z + 0.6 && a.max.y > p.y - 0.1 && a.min.y < p.y + 1.9 {
+            if a.max.x > p.x - 0.6
+                && a.min.x < p.x + 0.6
+                && a.max.z > p.z - 0.6
+                && a.min.z < p.z + 0.6
+                && a.max.y > p.y - 0.1
+                && a.min.y < p.y + 1.9
+            {
                 println!("{id} {p}: {:?} {:?} {:?}", a.min, a.max, b.look);
             }
         }
@@ -667,13 +758,23 @@ fn zz_debug() {
 
 #[test]
 fn zz_debug2() {
-    for (name, rise, run) in [("main", 3.5f32, 7.0f32), ("servants", 3.5, 4.0), ("cellar", 3.0, 3.0), ("warehouse", 4.0, 6.0)] {
+    for (name, rise, run) in [
+        ("main", 3.5f32, 7.0f32),
+        ("servants", 3.5, 4.0),
+        ("cellar", 3.0, 3.0),
+        ("warehouse", 4.0, 6.0),
+    ] {
         let mut good = Vec::new();
         for n in 8..=40usize {
             let r = rise / n as f32;
             let t = run / n as f32;
-            if r > 0.3 { continue; }
-            let mut boxes = vec![aabb(v(-10.0, -0.2, 0.0), v(10.0, 0.0, 10.0)), aabb(v(-10.0, rise - 0.5, -30.0), v(10.0, rise, -run))];
+            if r > 0.3 {
+                continue;
+            }
+            let mut boxes = vec![
+                aabb(v(-10.0, -0.2, 0.0), v(10.0, 0.0, 10.0)),
+                aabb(v(-10.0, rise - 0.5, -30.0), v(10.0, rise, -run)),
+            ];
             for i in 0..n {
                 let z0 = -(i as f32) * t;
                 boxes.push(aabb(v(-1.0, 0.0, z0 - t), v(1.0, r * (i + 1) as f32, z0)));
@@ -686,22 +787,38 @@ fn zz_debug2() {
                     let mut body = Body::at(v(x, 0.0, 1.0));
                     let mut input = forward(0.0);
                     input.axis *= speed;
-                    for _ in 0..1200 { step(&mut body, &input, &w, &[], &p, DT); if body.position.z < -run - 1.0 { break; } }
+                    for _ in 0..1200 {
+                        step(&mut body, &input, &w, &[], &p, DT);
+                        if body.position.z < -run - 1.0 {
+                            break;
+                        }
+                    }
                     ok &= body.position.z < -run - 1.0 && (body.position.y - rise).abs() < 0.05;
                     let mut body = Body::at(v(x, rise, -run - 1.0));
                     let mut input = forward(PI);
                     input.axis *= speed;
-                    for _ in 0..1200 { step(&mut body, &input, &w, &[], &p, DT); if body.position.z > 1.0 { break; } }
+                    for _ in 0..1200 {
+                        step(&mut body, &input, &w, &[], &p, DT);
+                        if body.position.z > 1.0 {
+                            break;
+                        }
+                    }
                     ok &= body.position.z > 1.0 && body.position.y.abs() < 0.05;
                     // Idle mid-stair.
                     let mut body = Body::at(v(x, rise * 0.5 + 0.1, -run * 0.5 - t * 0.3));
-                    for _ in 0..60 { step(&mut body, &MoveInput::default(), &w, &[], &p, DT); }
+                    for _ in 0..60 {
+                        step(&mut body, &MoveInput::default(), &w, &[], &p, DT);
+                    }
                     let z0 = body.position.z;
-                    for _ in 0..240 { step(&mut body, &MoveInput::default(), &w, &[], &p, DT); }
+                    for _ in 0..240 {
+                        step(&mut body, &MoveInput::default(), &w, &[], &p, DT);
+                    }
                     ok &= (body.position.z - z0).abs() < 0.01;
                 }
             }
-            if ok { good.push((n, r, t)); }
+            if ok {
+                good.push((n, r, t));
+            }
         }
         println!("{name}: {good:?}");
     }

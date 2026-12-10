@@ -126,11 +126,9 @@ impl Look {
     /// The painted texture, if any.
     pub fn texture(self) -> Option<TextureKind> {
         match self {
-            Self::Stone
-            | Self::StoneTrim
-            | Self::Flagstone
-            | Self::RoofTile
-            | Self::Slate => Some(TextureKind::Limestone),
+            Self::Stone | Self::StoneTrim | Self::Flagstone | Self::RoofTile | Self::Slate => {
+                Some(TextureKind::Limestone)
+            }
             Self::Plaster
             | Self::Carpet
             | Self::CarpetBorder
@@ -147,9 +145,12 @@ impl Look {
             Self::Earth | Self::Grass | Self::Foliage => Some(TextureKind::Ground),
             Self::Straw => Some(TextureKind::Straw),
             Self::Iron | Self::Lead => Some(TextureKind::Iron),
-            Self::Brass | Self::Water | Self::WindowLit | Self::WindowDark | Self::Flame | Self::Ember => {
-                None
-            }
+            Self::Brass
+            | Self::Water
+            | Self::WindowLit
+            | Self::WindowDark
+            | Self::Flame
+            | Self::Ember => None,
         }
     }
 
@@ -265,7 +266,12 @@ mod tests {
             assert!((0.0..=1.0).contains(&m.perceptual_roughness));
         }
         assert!((Look::Brass.material(&HashMap::<_, _>::new()).metallic - 1.0).abs() < 1e-6);
-        assert!(Look::Water.material(&HashMap::<_, _>::new()).perceptual_roughness < 0.2);
+        assert!(
+            Look::Water
+                .material(&HashMap::<_, _>::new())
+                .perceptual_roughness
+                < 0.2
+        );
         assert!(Look::WindowLit.emissive().red > 1.0);
         assert_eq!(Look::Flame.emissive(), Mat::Flame.emissive());
         assert_eq!(Look::Ember.emissive(), Mat::Ember.emissive());

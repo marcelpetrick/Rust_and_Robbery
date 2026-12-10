@@ -177,8 +177,18 @@ pub fn gable_data(
     let faces: [Vec<Vec3>; 4] = [
         vec![p(-hl, 0.0, -hw), p(-hl, 0.0, hw), p(-hl, h, 0.0)],
         vec![p(hl, 0.0, -hw), p(hl, h, 0.0), p(hl, 0.0, hw)],
-        vec![p(-hl, 0.0, -hw), p(-hl, h, 0.0), p(hl, h, 0.0), p(hl, 0.0, -hw)],
-        vec![p(-hl, 0.0, hw), p(hl, 0.0, hw), p(hl, h, 0.0), p(-hl, h, 0.0)],
+        vec![
+            p(-hl, 0.0, -hw),
+            p(-hl, h, 0.0),
+            p(hl, h, 0.0),
+            p(hl, 0.0, -hw),
+        ],
+        vec![
+            p(-hl, 0.0, hw),
+            p(hl, 0.0, hw),
+            p(hl, h, 0.0),
+            p(-hl, h, 0.0),
+        ],
     ];
     for corners in faces {
         let base = data.positions.len() as u32;
@@ -306,7 +316,13 @@ pub fn spawn_mission_level(
             None => e.insert(Transform::from_translation(d.opening.center())),
         };
         for part in &d.parts {
-            spawn_box(&mut commands, &mut meshes, &looks, part, DoorLeaf { door: d.id });
+            spawn_box(
+                &mut commands,
+                &mut meshes,
+                &looks,
+                part,
+                DoorLeaf { door: d.id },
+            );
         }
     }
     for w in &scene.windows {

@@ -118,7 +118,11 @@ impl Face {
 
     /// A decorative box on the face.
     pub fn slab(&self, b: &mut Builder, l: [f32; 2], y: [f32; 2], out: [f32; 2], look: Look) {
-        b.deco(self.at(l[0], y[0], out[0]), self.at(l[1], y[1], out[1]), look);
+        b.deco(
+            self.at(l[0], y[0], out[0]),
+            self.at(l[1], y[1], out[1]),
+            look,
+        );
     }
 }
 
@@ -159,7 +163,11 @@ pub fn nearest_side(boxes: &[Aabb], p: Vec3, reach: f32) -> Option<(Vec3, Vec3)>
         .iter()
         .filter(|b| b.min.y < p.y && p.y < b.max.y)
         .filter_map(|b| {
-            let c = v(p.x.clamp(b.min.x, b.max.x), p.y, p.z.clamp(b.min.z, b.max.z));
+            let c = v(
+                p.x.clamp(b.min.x, b.max.x),
+                p.y,
+                p.z.clamp(b.min.z, b.max.z),
+            );
             let d = p - c;
             let dist = d.length();
             (dist > EPS && dist <= reach).then_some((dist, c, d))
@@ -411,7 +419,12 @@ fn floors(b: &mut Builder, theme: Theme, ctx: &Ctx) -> Vec<(Aabb, Surface)> {
             .iter()
             .map(|h| piece_box(h))
             .filter(|h| (h.max.y - top).abs() < EPS && overlaps_xz(h, &bx))
-            .map(|h| aabb(v(h.min.x, bx.min.y - 1.0, h.min.z), v(h.max.x, top + 1.0, h.max.z)))
+            .map(|h| {
+                aabb(
+                    v(h.min.x, bx.min.y - 1.0, h.min.z),
+                    v(h.max.x, top + 1.0, h.max.z),
+                )
+            })
             .collect();
         for part in subtract_all(bx, &cuts) {
             b.solid(part.min, part.max, theme.floor_look(*surface));
@@ -496,7 +509,11 @@ fn wall_part(
                 }
             }
             if (part.max.y - wall_top).abs() < EPS {
-                let grow = if along_x { v(0.0, 0.0, 0.08) } else { v(0.08, 0.0, 0.0) };
+                let grow = if along_x {
+                    v(0.0, 0.0, 0.08)
+                } else {
+                    v(0.08, 0.0, 0.0)
+                };
                 b.deco(
                     v(part.min.x, wall_top - 0.14, part.min.z) - grow,
                     v(part.max.x, wall_top + 0.06 + lift, part.max.z) + grow,
@@ -510,10 +527,18 @@ fn wall_part(
             building,
         } => {
             if part.min.y < split - EPS {
-                b.solid(part.min, v(part.max.x, part.max.y.min(split), part.max.z), Look::Stone);
+                b.solid(
+                    part.min,
+                    v(part.max.x, part.max.y.min(split), part.max.z),
+                    Look::Stone,
+                );
             }
             if part.max.y > split + EPS {
-                b.solid(v(part.min.x, part.min.y.max(split), part.min.z), part.max, facade.look());
+                b.solid(
+                    v(part.min.x, part.min.y.max(split), part.min.z),
+                    part.max,
+                    facade.look(),
+                );
             }
             let c = building.center();
             let outward = if along_x {
@@ -553,8 +578,20 @@ fn wainscot(b: &mut Builder, ctx: &Ctx, theme: Theme, face: &Face, part: &Aabb) 
             })
         };
         for (a, c) in runs(face.l0, face.l1, 0.5, has_floor) {
-            face.slab(b, [a, c], [base, base + 0.95], [-0.01, 0.025], Look::OakDark);
-            face.slab(b, [a, c], [base + 0.95, base + 1.02], [-0.01, 0.045], Look::Timber);
+            face.slab(
+                b,
+                [a, c],
+                [base, base + 0.95],
+                [-0.01, 0.025],
+                Look::OakDark,
+            );
+            face.slab(
+                b,
+                [a, c],
+                [base + 0.95, base + 1.02],
+                [-0.01, 0.045],
+                Look::Timber,
+            );
         }
     }
 }
@@ -578,7 +615,12 @@ pub fn stair_direction(link: Option<&Link>) -> (bool, f32) {
 /// Steps, zones and banisters.
 fn stairs(b: &mut Builder, theme: Theme, ctx: &Ctx) {
     let walls: Vec<Aabb> = ctx.walls.iter().map(|w| piece_box(w)).collect();
-    for s in ctx.layout.pieces.iter().filter(|p| p.kind == PieceKind::Stair) {
+    for s in ctx
+        .layout
+        .pieces
+        .iter()
+        .filter(|p| p.kind == PieceKind::Stair)
+    {
         let bx = piece_box(s);
         let (along_x, sign) = stair_direction(link(ctx.layout, s.id));
         let rise = bx.max.y - bx.min.y;
@@ -590,7 +632,13 @@ fn stairs(b: &mut Builder, theme: Theme, ctx: &Ctx) {
         };
         let tread = (l1 - l0) / n as f32;
         // Position along the run of the low edge of step `i`.
-        let at = |i: f32| if sign > 0.0 { l0 + tread * i } else { l1 - tread * i };
+        let at = |i: f32| {
+            if sign > 0.0 {
+                l0 + tread * i
+            } else {
+                l1 - tread * i
+            }
+        };
         let point = |l: f32, y: f32, c: f32| if along_x { v(l, y, c) } else { v(c, y, l) };
         let look = theme.stair_look(s.id);
         for i in 0..n {
@@ -640,15 +688,32 @@ fn stairs(b: &mut Builder, theme: Theme, ctx: &Ctx) {
 
 /// Frames around hatches, coal chute shafts and skylight ropes.
 fn hatches(b: &mut Builder, ctx: &Ctx) {
-    for h in ctx.layout.pieces.iter().filter(|p| p.kind == PieceKind::Hatch) {
+    for h in ctx
+        .layout
+        .pieces
+        .iter()
+        .filter(|p| p.kind == PieceKind::Hatch)
+    {
         let hole = piece_box(h);
         let top = hole.max.y;
         let w = 0.12;
         for (a, c) in [
-            (v(hole.min.x - w, top, hole.min.z - w), v(hole.max.x + w, top + 0.05, hole.min.z)),
-            (v(hole.min.x - w, top, hole.max.z), v(hole.max.x + w, top + 0.05, hole.max.z + w)),
-            (v(hole.min.x - w, top, hole.min.z), v(hole.min.x, top + 0.05, hole.max.z)),
-            (v(hole.max.x, top, hole.min.z), v(hole.max.x + w, top + 0.05, hole.max.z)),
+            (
+                v(hole.min.x - w, top, hole.min.z - w),
+                v(hole.max.x + w, top + 0.05, hole.min.z),
+            ),
+            (
+                v(hole.min.x - w, top, hole.max.z),
+                v(hole.max.x + w, top + 0.05, hole.max.z + w),
+            ),
+            (
+                v(hole.min.x - w, top, hole.min.z),
+                v(hole.min.x, top + 0.05, hole.max.z),
+            ),
+            (
+                v(hole.max.x, top, hole.min.z),
+                v(hole.max.x + w, top + 0.05, hole.max.z),
+            ),
         ] {
             b.deco(a, c, Look::Timber);
         }
@@ -665,12 +730,32 @@ fn shaft(b: &mut Builder, c: &Chute) {
     let i = c.interior;
     let t = 0.3;
     let (y0, y1) = (i.min.y - 0.2, i.max.y);
-    b.solid(v(i.min.x - t, y0, i.min.z - t), v(i.max.x + t, i.min.y, i.max.z + t), Look::Stone);
+    b.solid(
+        v(i.min.x - t, y0, i.min.z - t),
+        v(i.max.x + t, i.min.y, i.max.z + t),
+        Look::Stone,
+    );
     let sides = [
-        (true, -1.0, aabb(v(i.min.x - t, y0, i.min.z - t), v(i.max.x + t, y1, i.min.z))),
-        (true, 1.0, aabb(v(i.min.x - t, y0, i.max.z), v(i.max.x + t, y1, i.max.z + t))),
-        (false, -1.0, aabb(v(i.min.x - t, y0, i.min.z), v(i.min.x, y1, i.max.z))),
-        (false, 1.0, aabb(v(i.max.x, y0, i.min.z), v(i.max.x + t, y1, i.max.z))),
+        (
+            true,
+            -1.0,
+            aabb(v(i.min.x - t, y0, i.min.z - t), v(i.max.x + t, y1, i.min.z)),
+        ),
+        (
+            true,
+            1.0,
+            aabb(v(i.min.x - t, y0, i.max.z), v(i.max.x + t, y1, i.max.z + t)),
+        ),
+        (
+            false,
+            -1.0,
+            aabb(v(i.min.x - t, y0, i.min.z), v(i.min.x, y1, i.max.z)),
+        ),
+        (
+            false,
+            1.0,
+            aabb(v(i.max.x, y0, i.min.z), v(i.max.x + t, y1, i.max.z)),
+        ),
     ];
     for (normal_z, sign, side) in sides {
         // The side facing the tunnel stays open.
@@ -699,13 +784,23 @@ fn rope(b: &mut Builder, hole: &Aabb, l: &Link) {
     let inside = rim - sign * 0.08;
     let point = |a: f32, y: f32, m: f32| if along_x { v(a, y, m) } else { v(m, y, a) };
     let top = hole.max.y;
-    b.rod(point(inside, low.y + 0.3, mid), point(inside, top + 0.1, mid), 0.025, Look::Canvas);
+    b.rod(
+        point(inside, low.y + 0.3, mid),
+        point(inside, top + 0.1, mid),
+        0.025,
+        Look::Canvas,
+    );
     let mut y = low.y + 0.6;
     while y < top - 0.2 {
         b.ball(point(inside, y, mid), 0.045, Vec3::ONE, Look::Canvas);
         y += 0.5;
     }
-    b.rod(point(rim, top + 0.12, mid - 0.7), point(rim, top + 0.12, mid + 0.7), 0.06, Look::Timber);
+    b.rod(
+        point(rim, top + 0.12, mid - 0.7),
+        point(rim, top + 0.12, mid + 0.7),
+        0.06,
+        Look::Timber,
+    );
     let volume = aabb(
         point(rim, low.y, mid - 0.45),
         point(rim - sign * 0.65, top + 1.0, mid + 0.45),
@@ -724,18 +819,32 @@ fn rope(b: &mut Builder, hole: &Aabb, l: &Link) {
     } else {
         Quat::from_rotation_x(-sign * 1.1)
     };
-    let half_span = if along_x { hole.max.z - hole.min.z } else { hole.max.x - hole.min.x } * 0.5;
+    let half_span = if along_x {
+        hole.max.z - hole.min.z
+    } else {
+        hole.max.x - hole.min.x
+    } * 0.5;
     let half = if along_x {
         v(0.5, 0.03, half_span)
     } else {
         v(half_span, 0.03, 0.5)
     };
-    b.deco_rotated(point(far - sign * 0.2, top + 0.5, mid), half, tilt, Look::WindowDark);
+    b.deco_rotated(
+        point(far - sign * 0.2, top + 0.5, mid),
+        half,
+        tilt,
+        Look::WindowDark,
+    );
 }
 
 /// Tree trunks: a climbable bole, a bough to the link's high end, a crown.
 fn trees(b: &mut Builder, ctx: &Ctx) {
-    for t in ctx.layout.pieces.iter().filter(|p| p.kind == PieceKind::Tree) {
+    for t in ctx
+        .layout
+        .pieces
+        .iter()
+        .filter(|p| p.kind == PieceKind::Tree)
+    {
         let bx = piece_box(t);
         let c = bx.center();
         let radius = (bx.max.x - bx.min.x).min(bx.max.z - bx.min.z) * 0.5;
@@ -748,16 +857,32 @@ fn trees(b: &mut Builder, ctx: &Ctx) {
             None => (bx.max.y, c - v(0.0, 0.0, radius + 0.75), c),
         };
         b.blocker(bx.min, v(bx.max.x, fork, bx.max.z));
-        b.post(v(c.x, bx.min.y, c.z), radius, fork - bx.min.y + 0.3, Look::Bark);
-        b.ball(v(c.x, bx.min.y + 0.1, c.z), radius * 1.5, v(1.0, 0.3, 1.0), Look::Bark);
+        b.post(
+            v(c.x, bx.min.y, c.z),
+            radius,
+            fork - bx.min.y + 0.3,
+            Look::Bark,
+        );
+        b.ball(
+            v(c.x, bx.min.y + 0.1, c.z),
+            radius * 1.5,
+            v(1.0, 0.3, 1.0),
+            Look::Bark,
+        );
         // Climb on the side of the low end.
         let d = low - c;
         let side = if d.x.abs() > d.z.abs() {
             let x = if d.x < 0.0 { bx.min.x } else { bx.max.x };
-            aabb(v(x, bx.min.y, bx.min.z), v(x + d.x.signum() * 0.65, fork + 1.0, bx.max.z))
+            aabb(
+                v(x, bx.min.y, bx.min.z),
+                v(x + d.x.signum() * 0.65, fork + 1.0, bx.max.z),
+            )
         } else {
             let z = if d.z < 0.0 { bx.min.z } else { bx.max.z };
-            aabb(v(bx.min.x, bx.min.y, z), v(bx.max.x, fork + 1.0, z + d.z.signum() * 0.65))
+            aabb(
+                v(bx.min.x, bx.min.y, z),
+                v(bx.max.x, fork + 1.0, z + d.z.signum() * 0.65),
+            )
         };
         b.ladders.push(side);
         // Knots and stubs to climb by, on the climbing side.
@@ -789,7 +914,13 @@ fn bough(b: &mut Builder, ctx: &Ctx, trunk: &Aabb, fork: f32, high: Vec3) {
         .iter()
         .map(|(f, _)| piece_box(f))
         .filter(|f| (f.max.y - fork).abs() < EPS)
-        .filter(|f| if along_x { f.min.z <= c.z && c.z <= f.max.z } else { f.min.x <= c.x && c.x <= f.max.x })
+        .filter(|f| {
+            if along_x {
+                f.min.z <= c.z && c.z <= f.max.z
+            } else {
+                f.min.x <= c.x && c.x <= f.max.x
+            }
+        })
         .map(|f| (edge(&f, along_x, -sign) - start) * sign)
         .filter(|gap| *gap >= -EPS)
         .reduce(f32::min)
@@ -819,8 +950,18 @@ fn crown(b: &mut Builder, trunk: &Aabb, fork: f32) {
     let base = v(trunk.max.x - 0.15, fork, c.z - 0.2);
     let head = v(c.x + 1.2, top - 1.0, c.z - 1.6);
     b.rod(base, head, 0.32, Look::Bark);
-    for (dx, dy, dz) in [(-2.2, -1.2, -0.8), (2.0, -0.6, 0.6), (0.4, 0.6, -2.2), (-1.0, 0.2, 1.6)] {
-        b.rod(head - v(0.0, 1.2, 0.0), head + v(dx, dy, dz), 0.12, Look::Bark);
+    for (dx, dy, dz) in [
+        (-2.2, -1.2, -0.8),
+        (2.0, -0.6, 0.6),
+        (0.4, 0.6, -2.2),
+        (-1.0, 0.2, 1.6),
+    ] {
+        b.rod(
+            head - v(0.0, 1.2, 0.0),
+            head + v(dx, dy, dz),
+            0.12,
+            Look::Bark,
+        );
     }
     for (dx, dy, dz, r) in [
         (0.0, 0.8, 0.0, 2.4),
@@ -837,7 +978,12 @@ fn crown(b: &mut Builder, trunk: &Aabb, fork: f32) {
 /// Ivy and drainpipes: a collider, a ladder volume and, when the climb goes
 /// over a wall top, a second volume on the far side.
 fn climbables(b: &mut Builder, ctx: &Ctx) {
-    for p in ctx.layout.pieces.iter().filter(|p| p.kind == PieceKind::Climbable) {
+    for p in ctx
+        .layout
+        .pieces
+        .iter()
+        .filter(|p| p.kind == PieceKind::Climbable)
+    {
         let bx = piece_box(p);
         let wall = ctx
             .walls
@@ -854,7 +1000,10 @@ fn climbables(b: &mut Builder, ctx: &Ctx) {
         };
         let top = bx.max.y + 1.0;
         let face = Face::of(&bx, along_x, sign);
-        b.ladders.push(aabb(face.at(face.l0, bx.min.y, 0.0), face.at(face.l1, top, 0.65)));
+        b.ladders.push(aabb(
+            face.at(face.l0, bx.min.y, 0.0),
+            face.at(face.l1, top, 0.65),
+        ));
         let wide = (face.l1 - face.l0) >= 1.0;
         if wide {
             b.solid(bx.min, bx.max, Look::Foliage);
@@ -884,9 +1033,16 @@ fn climbables(b: &mut Builder, ctx: &Ctx) {
             let far = Face::of(&w, along_x, -sign);
             let l0 = face.l0.max(far.l0);
             let l1 = face.l1.min(far.l1);
-            b.ladders.push(aabb(far.at(l0, bx.min.y, 0.0), far.at(l1, top, 0.65)));
+            b.ladders
+                .push(aabb(far.at(l0, bx.min.y, 0.0), far.at(l1, top, 0.65)));
             if wide {
-                far.slab(b, [l0, l1], [bx.min.y + 0.8, bx.max.y], [0.0, 0.12], Look::Foliage);
+                far.slab(
+                    b,
+                    [l0, l1],
+                    [bx.min.y + 0.8, bx.max.y],
+                    [0.0, 0.12],
+                    Look::Foliage,
+                );
             }
         }
     }
@@ -901,17 +1057,36 @@ fn doors(b: &mut Builder, theme: Theme, ctx: &Ctx) {
         };
         let o = piece_box(d);
         let along_x = (o.max.x - o.min.x) >= (o.max.z - o.min.z);
-        let stone = ctx.walls.iter().any(|w| {
-            overlaps(&piece_box(w), &o) && theme.wall_style(w.id) == WallStyle::Perimeter
-        });
+        let stone = ctx
+            .walls
+            .iter()
+            .any(|w| overlaps(&piece_box(w), &o) && theme.wall_style(w.id) == WallStyle::Perimeter);
         let frame = if stone { Look::StoneTrim } else { Look::Timber };
         let arch = d.id.ends_with("arch");
         for sign in [-1.0, 1.0] {
             let face = Face::of(&o, along_x, sign);
             let (l0, l1) = (face.l0, face.l1);
-            face.slab(b, [l0 - 0.14, l0], [o.min.y, o.max.y + 0.14], [-0.01, 0.05], frame);
-            face.slab(b, [l1, l1 + 0.14], [o.min.y, o.max.y + 0.14], [-0.01, 0.05], frame);
-            face.slab(b, [l0 - 0.14, l1 + 0.14], [o.max.y, o.max.y + 0.16], [-0.01, 0.06], frame);
+            face.slab(
+                b,
+                [l0 - 0.14, l0],
+                [o.min.y, o.max.y + 0.14],
+                [-0.01, 0.05],
+                frame,
+            );
+            face.slab(
+                b,
+                [l1, l1 + 0.14],
+                [o.min.y, o.max.y + 0.14],
+                [-0.01, 0.05],
+                frame,
+            );
+            face.slab(
+                b,
+                [l0 - 0.14, l1 + 0.14],
+                [o.max.y, o.max.y + 0.16],
+                [-0.01, 0.06],
+                frame,
+            );
         }
         let open = access == DoorAccess::Open;
         let mut door = SceneDoor {
@@ -945,12 +1120,34 @@ fn doors(b: &mut Builder, theme: Theme, ctx: &Ctx) {
                     ..mid
                 };
                 for y in [0.35, 1.25, o.max.y - o.min.y - 0.45] {
-                    skin.slab(&mut leaf, [l0 + 0.04, l1 - 0.04], [o.min.y + y, o.min.y + y + 0.08], [0.0, 0.012], Look::Iron);
+                    skin.slab(
+                        &mut leaf,
+                        [l0 + 0.04, l1 - 0.04],
+                        [o.min.y + y, o.min.y + y + 0.08],
+                        [0.0, 0.012],
+                        Look::Iron,
+                    );
                 }
-                let lock = if l1 - l0 >= 1.9 { (l0 + l1) * 0.5 } else { l1 - 0.18 };
-                skin.slab(&mut leaf, [lock - 0.06, lock + 0.06], [o.min.y + 0.95, o.min.y + 1.15], [0.0, 0.02], Look::Iron);
+                let lock = if l1 - l0 >= 1.9 {
+                    (l0 + l1) * 0.5
+                } else {
+                    l1 - 0.18
+                };
+                skin.slab(
+                    &mut leaf,
+                    [lock - 0.06, lock + 0.06],
+                    [o.min.y + 0.95, o.min.y + 1.15],
+                    [0.0, 0.02],
+                    Look::Iron,
+                );
                 if l1 - l0 >= 1.9 {
-                    skin.slab(&mut leaf, [lock - 0.015, lock + 0.015], [o.min.y, o.max.y], [0.0, 0.006], Look::Timber);
+                    skin.slab(
+                        &mut leaf,
+                        [lock - 0.015, lock + 0.015],
+                        [o.min.y, o.max.y],
+                        [0.0, 0.006],
+                        Look::Timber,
+                    );
                 }
             }
         }
@@ -962,7 +1159,11 @@ fn doors(b: &mut Builder, theme: Theme, ctx: &Ctx) {
 /// An open leaf resting flat against the wall beside the opening, on the
 /// first side where it does not run into anything.
 fn open_leaf(leaf: &mut Builder, colliders: &[Aabb], o: &Aabb, along_x: bool) {
-    let width = if along_x { o.max.x - o.min.x } else { o.max.z - o.min.z };
+    let width = if along_x {
+        o.max.x - o.min.x
+    } else {
+        o.max.z - o.min.z
+    };
     let candidates: Vec<Aabb> = [(1.0, true), (1.0, false), (-1.0, true), (-1.0, false)]
         .into_iter()
         .map(|(sign, before)| {
@@ -972,7 +1173,10 @@ fn open_leaf(leaf: &mut Builder, colliders: &[Aabb], o: &Aabb, along_x: bool) {
             } else {
                 (face.l1, face.l1 + width)
             };
-            aabb(face.at(a, o.min.y + 0.02, 0.012), face.at(c, o.max.y - 0.04, 0.07))
+            aabb(
+                face.at(a, o.min.y + 0.02, 0.012),
+                face.at(c, o.max.y - 0.04, 0.07),
+            )
         })
         .collect();
     let free = candidates
@@ -984,7 +1188,12 @@ fn open_leaf(leaf: &mut Builder, colliders: &[Aabb], o: &Aabb, along_x: bool) {
 
 /// Windows: a sill and open shutters on the outside.
 fn windows(b: &mut Builder, theme: Theme, ctx: &Ctx) {
-    for w in ctx.layout.pieces.iter().filter(|p| p.kind == PieceKind::Window) {
+    for w in ctx
+        .layout
+        .pieces
+        .iter()
+        .filter(|p| p.kind == PieceKind::Window)
+    {
         let o = piece_box(w);
         let along_x = (o.max.x - o.min.x) >= (o.max.z - o.min.z);
         let outward = theme.building().map_or(1.0, |bld| {
@@ -1006,10 +1215,25 @@ fn windows(b: &mut Builder, theme: Theme, ctx: &Ctx) {
             Look::StoneTrim,
         );
         for (a, c) in [(l0 - width * 0.5, l0 - 0.02), (l1 + 0.02, l1 + width * 0.5)] {
-            out.slab(b, [a, c], [o.min.y + 0.03, o.max.y - 0.03], [0.01, 0.05], Look::OakDark);
-            out.slab(b, [a + 0.04, c - 0.04], [o.min.y + 0.4, o.min.y + 0.48], [0.05, 0.07], Look::Iron);
+            out.slab(
+                b,
+                [a, c],
+                [o.min.y + 0.03, o.max.y - 0.03],
+                [0.01, 0.05],
+                Look::OakDark,
+            );
+            out.slab(
+                b,
+                [a + 0.04, c - 0.04],
+                [o.min.y + 0.4, o.min.y + 0.48],
+                [0.05, 0.07],
+                Look::Iron,
+            );
         }
-        b.windows.push(SceneWindow { id: w.id, opening: o });
+        b.windows.push(SceneWindow {
+            id: w.id,
+            opening: o,
+        });
     }
 }
 
@@ -1032,20 +1256,34 @@ fn railings(b: &mut Builder, ctx: &Ctx, parts: &[(Aabb, Surface)]) {
             let face = Face::of(part, along_x, sign);
             let drop = |l: f32| {
                 let probe = face.at(l, top, 0.3);
-                let blocked = colliders.iter().any(|c| c.contains(probe + v(0.0, 0.5, 0.0)));
+                let blocked = colliders
+                    .iter()
+                    .any(|c| c.contains(probe + v(0.0, 0.5, 0.0)));
                 let hatch = hatches.iter().any(|h| h.contains_xz(probe));
                 !blocked && !hatch && top_below(&colliders, probe).is_some_and(|h| top - h > 1.0)
             };
             for (a, c) in runs(face.l0, face.l1, 0.5, drop) {
                 face.slab(b, [a, c], [top, top + 0.06], [-0.1, 0.0], Look::Timber);
-                face.slab(b, [a, c], [top + RAIL_HEIGHT - 0.08, top + RAIL_HEIGHT], [-0.1, 0.0], Look::Timber);
+                face.slab(
+                    b,
+                    [a, c],
+                    [top + RAIL_HEIGHT - 0.08, top + RAIL_HEIGHT],
+                    [-0.1, 0.0],
+                    Look::Timber,
+                );
                 let blocker_a = face.at(a, top, -0.09);
                 let blocker_c = face.at(c, top + RAIL_HEIGHT, -0.01);
                 b.blocker(blocker_a, blocker_c);
                 let n = ((c - a) / 0.3).round().max(1.0) as usize;
                 for i in 0..=n {
                     let l = (a + (c - a) * i as f32 / n as f32).clamp(a + 0.03, c - 0.03);
-                    face.slab(b, [l - 0.025, l + 0.025], [top + 0.06, top + RAIL_HEIGHT - 0.08], [-0.075, -0.025], Look::OakDark);
+                    face.slab(
+                        b,
+                        [l - 0.025, l + 0.025],
+                        [top + 0.06, top + RAIL_HEIGHT - 0.08],
+                        [-0.075, -0.025],
+                        Look::OakDark,
+                    );
                 }
             }
         }
@@ -1084,12 +1322,25 @@ fn torch_mount(b: &mut Builder, colliders: &[Aabb], flame: Vec3) {
     match nearest_side(colliders, handle, 0.8) {
         Some((wall, n)) => {
             let side = v(n.z.abs(), 0.0, n.x.abs()) * 0.04;
-            b.deco(wall - side + v(0.0, -0.12, 0.0), handle + side + v(0.0, -0.08, 0.0), Look::Iron);
-            b.deco(wall - side * 2.0 - v(0.0, 0.3, 0.0), wall + side * 2.0 + n * 0.02 + v(0.0, 0.05, 0.0), Look::Iron);
+            b.deco(
+                wall - side + v(0.0, -0.12, 0.0),
+                handle + side + v(0.0, -0.08, 0.0),
+                Look::Iron,
+            );
+            b.deco(
+                wall - side * 2.0 - v(0.0, 0.3, 0.0),
+                wall + side * 2.0 + n * 0.02 + v(0.0, 0.05, 0.0),
+                Look::Iron,
+            );
         }
         None => {
             let floor = top_below(colliders, handle).unwrap_or(handle.y - 2.0);
-            b.post(v(handle.x, floor, handle.z), 0.06, handle.y - 0.2 - floor, Look::OakDark);
+            b.post(
+                v(handle.x, floor, handle.z),
+                0.06,
+                handle.y - 0.2 - floor,
+                Look::OakDark,
+            );
         }
     }
 }
@@ -1108,7 +1359,12 @@ fn candle_mount(b: &mut Builder, colliders: &[Aabb], flame: Vec3) {
     };
     b.post(v(flame.x, base, flame.z), 0.06, 0.015, Look::Brass);
     let wick = flame.y - 0.03;
-    b.post(v(flame.x, base, flame.z), 0.025, (wick - base).max(0.03), Look::Linen);
+    b.post(
+        v(flame.x, base, flame.z),
+        0.025,
+        (wick - base).max(0.03),
+        Look::Linen,
+    );
 }
 
 /// A fire inside a hearth, or a brazier on three legs.
@@ -1116,7 +1372,12 @@ fn brazier_mount(b: &mut Builder, colliders: &[Aabb], flame: Vec3) {
     if colliders.iter().any(|c| c.contains(flame)) {
         b.post(flame - v(0.0, 0.32, 0.0), 0.36, 0.06, Look::Ember);
         for (dx, dz) in [(-0.2, 0.0), (0.2, 0.05)] {
-            b.rod(flame + v(dx - 0.25, -0.24, dz), flame + v(dx + 0.25, -0.2, dz - 0.1), 0.06, Look::OakDark);
+            b.rod(
+                flame + v(dx - 0.25, -0.24, dz),
+                flame + v(dx + 0.25, -0.2, dz - 0.1),
+                0.06,
+                Look::OakDark,
+            );
         }
         return;
     }
@@ -1131,7 +1392,10 @@ fn brazier_mount(b: &mut Builder, colliders: &[Aabb], flame: Vec3) {
     }
     b.post(v(flame.x, bowl - 0.1, flame.z), 0.42, 0.18, Look::Iron);
     b.post(v(flame.x, bowl + 0.07, flame.z), 0.36, 0.04, Look::Ember);
-    b.blocker(v(flame.x - 0.42, floor, flame.z - 0.42), v(flame.x + 0.42, bowl + 0.1, flame.z + 0.42));
+    b.blocker(
+        v(flame.x - 0.42, floor, flame.z - 0.42),
+        v(flame.x + 0.42, bowl + 0.1, flame.z + 0.42),
+    );
 }
 
 /// True when something's top lies at `p`.
@@ -1158,7 +1422,11 @@ fn item_supports(b: &mut Builder, layout: &Layout) {
             }
             None => {
                 let floor = top_below(&colliders, p).unwrap_or(p.y - 1.0);
-                b.solid(v(p.x - 0.2, floor, p.z - 0.2), v(p.x + 0.2, p.y, p.z + 0.2), Look::StoneTrim);
+                b.solid(
+                    v(p.x - 0.2, floor, p.z - 0.2),
+                    v(p.x + 0.2, p.y, p.z + 0.2),
+                    Look::StoneTrim,
+                );
             }
         }
     }

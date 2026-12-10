@@ -169,13 +169,18 @@ impl Theme {
 
     /// Lights that cast shadow maps (a few per level, for speed).
     pub fn shadowed(self, id: u32) -> bool {
-        matches!((self, id), (Self::Mansion, 1 | 3 | 6 | 10) | (Self::Warehouse, 1 | 2 | 4))
+        matches!(
+            (self, id),
+            (Self::Mansion, 1 | 3 | 6 | 10) | (Self::Warehouse, 1 | 2 | 4)
+        )
     }
 }
 
 /// Deterministic pseudo-random choice from a position.
 fn pick(a: f32, b: f32, n: u32) -> u32 {
-    let h = ((a * 12.9898 + b * 78.233).sin() * 43_758.547).fract().abs();
+    let h = ((a * 12.9898 + b * 78.233).sin() * 43_758.547)
+        .fract()
+        .abs();
     (h * n as f32) as u32 % n
 }
 
@@ -191,21 +196,63 @@ pub fn window(b: &mut Builder, face: &Face, c: f32, y: [f32; 2], width: f32, fra
     face.slab(b, [l0, l1], [y0, y1], [0.0, 0.03], glass);
     face.slab(b, [l0 - 0.1, l0], [y0, y1], [-0.01, 0.07], frame);
     face.slab(b, [l1, l1 + 0.1], [y0, y1], [-0.01, 0.07], frame);
-    face.slab(b, [l0 - 0.14, l1 + 0.14], [y0 - 0.12, y0], [-0.01, 0.1], frame);
-    face.slab(b, [l0 - 0.12, l1 + 0.12], [y1, y1 + 0.1], [-0.01, 0.08], frame);
-    face.slab(b, [c - 0.025, c + 0.025], [y0, y1], [0.0, 0.05], Look::Timber);
+    face.slab(
+        b,
+        [l0 - 0.14, l1 + 0.14],
+        [y0 - 0.12, y0],
+        [-0.01, 0.1],
+        frame,
+    );
+    face.slab(
+        b,
+        [l0 - 0.12, l1 + 0.12],
+        [y1, y1 + 0.1],
+        [-0.01, 0.08],
+        frame,
+    );
+    face.slab(
+        b,
+        [c - 0.025, c + 0.025],
+        [y0, y1],
+        [0.0, 0.05],
+        Look::Timber,
+    );
     let t = y0 + (y1 - y0) * 0.62;
-    face.slab(b, [l0, l1], [t - 0.025, t + 0.025], [0.0, 0.05], Look::Timber);
+    face.slab(
+        b,
+        [l0, l1],
+        [t - 0.025, t + 0.025],
+        [0.0, 0.05],
+        Look::Timber,
+    );
 }
 
 /// A pair of closed shutters.
 fn shutters(b: &mut Builder, face: &Face, c: f32, y: [f32; 2], width: f32) {
     let (l0, l1) = (c - width * 0.5, c + width * 0.5);
     face.slab(b, [l0, l1], y, [0.0, 0.04], Look::Timber);
-    face.slab(b, [l0 + 0.03, c - 0.01], [y[0] + 0.03, y[1] - 0.03], [0.04, 0.06], Look::OakDark);
-    face.slab(b, [c + 0.01, l1 - 0.03], [y[0] + 0.03, y[1] - 0.03], [0.04, 0.06], Look::OakDark);
+    face.slab(
+        b,
+        [l0 + 0.03, c - 0.01],
+        [y[0] + 0.03, y[1] - 0.03],
+        [0.04, 0.06],
+        Look::OakDark,
+    );
+    face.slab(
+        b,
+        [c + 0.01, l1 - 0.03],
+        [y[0] + 0.03, y[1] - 0.03],
+        [0.04, 0.06],
+        Look::OakDark,
+    );
     for yy in [y[0] + 0.2, y[1] - 0.28] {
-        face.slab(b, [l0 + 0.05, l1 - 0.05], [yy, yy + 0.06], [0.06, 0.07], Look::Iron);
+        face.slab(
+            b,
+            [l0 + 0.05, l1 - 0.05],
+            [yy, yy + 0.06],
+            [0.06, 0.07],
+            Look::Iron,
+        );
     }
 }
 
@@ -243,7 +290,13 @@ pub fn facade(b: &mut Builder, style: Facade, face: &Face, part: &Aabb, split: f
                 let (n, step) = panels(face.l0, face.l1, 3.0);
                 for i in 0..=n {
                     let l = (face.l0 + step * i as f32).clamp(face.l0 + 0.1, face.l1 - 0.1);
-                    face.slab(b, [l - 0.1, l + 0.1], [split, top], [-0.01, 0.06], Look::Timber);
+                    face.slab(
+                        b,
+                        [l - 0.1, l + 0.1],
+                        [split, top],
+                        [-0.01, 0.06],
+                        Look::Timber,
+                    );
                 }
                 for i in (0..n).step_by(2) {
                     let c = face.l0 + step * (i as f32 + 0.5);
@@ -251,7 +304,13 @@ pub fn facade(b: &mut Builder, style: Facade, face: &Face, part: &Aabb, split: f
                 }
             }
             if (part.max.y - top).abs() < EPS {
-                face.slab(b, [face.l0, face.l1], [top - 0.25, top], [-0.01, 0.12], Look::Timber);
+                face.slab(
+                    b,
+                    [face.l0, face.l1],
+                    [top - 0.25, top],
+                    [-0.01, 0.12],
+                    Look::Timber,
+                );
             }
         }
     }
@@ -270,18 +329,37 @@ fn half_timber(b: &mut Builder, face: &Face, part: &Aabb, y0: f32, y1: f32) {
     let (n, step) = panels(face.l0, face.l1, 1.6);
     for i in 0..=n {
         let l = (face.l0 + step * i as f32).clamp(face.l0 + 0.09, face.l1 - 0.09);
-        face.slab(b, [l - 0.09, l + 0.09], [y0, y1], [-0.01, 0.055], Look::Timber);
+        face.slab(
+            b,
+            [l - 0.09, l + 0.09],
+            [y0, y1],
+            [-0.01, 0.055],
+            Look::Timber,
+        );
     }
     for i in 0..n {
         let a = face.l0 + step * i as f32;
         if i % 2 == 0 && step > 1.1 {
-            window(b, face, a + step * 0.5, [y0 + 0.95, y0 + 2.45], 0.7, Look::Timber);
+            window(
+                b,
+                face,
+                a + step * 0.5,
+                [y0 + 0.95, y0 + 2.45],
+                0.7,
+                Look::Timber,
+            );
         } else {
             let (lo, hi) = (y0 + 0.9, y1 - 0.2);
             let (from, to) = if i % 4 == 1 {
-                (face.at(a + 0.15, lo, 0.03), face.at(a + step - 0.15, hi, 0.03))
+                (
+                    face.at(a + 0.15, lo, 0.03),
+                    face.at(a + step - 0.15, hi, 0.03),
+                )
             } else {
-                (face.at(a + 0.15, hi, 0.03), face.at(a + step - 0.15, lo, 0.03))
+                (
+                    face.at(a + 0.15, hi, 0.03),
+                    face.at(a + step - 0.15, lo, 0.03),
+                )
             };
             b.beam(from, to, 0.14, Look::Timber);
         }
@@ -301,7 +379,8 @@ pub fn solid(b: &mut Builder, theme: Theme, p: &Piece) {
             bookcase(b, &bx);
         }
         (Theme::Mansion, "dining_table" | "kitchen_table") => table(b, &bx),
-        (Theme::Mansion, "steward_desk" | "study_desk") | (Theme::Warehouse, "foremans_desk" | "office_desk") => {
+        (Theme::Mansion, "steward_desk" | "study_desk")
+        | (Theme::Warehouse, "foremans_desk" | "office_desk") => {
             desk(b, &bx);
         }
         (Theme::Mansion, "hearth") => hearth(b, &bx),
@@ -339,7 +418,11 @@ fn crate_stack(b: &mut Builder, bx: &Aabb) {
             let lo = v(bx.min.x + sx * i as f32, bx.min.y, bx.min.z + sz * k as f32);
             let hi = lo + v(sx, size.y, sz);
             let gap = v(0.02, 0.0, 0.02);
-            let look = if (i + k) % 2 == 0 { Look::Oak } else { Look::OakDark };
+            let look = if (i + k) % 2 == 0 {
+                Look::Oak
+            } else {
+                Look::OakDark
+            };
             b.deco(lo + gap, hi - gap, look);
             for y in [lo.y + 0.08, hi.y - 0.16] {
                 b.deco(
@@ -377,7 +460,11 @@ fn bench(b: &mut Builder, bx: &Aabb) {
     let top = bx.max.y;
     b.deco(v(bx.min.x, top - 0.06, bx.min.z), bx.max, Look::Oak);
     for x in [bx.min.x + 0.1, bx.max.x - 0.18] {
-        b.deco(v(x, bx.min.y, bx.min.z + 0.05), v(x + 0.08, top - 0.06, bx.max.z - 0.05), Look::StoneTrim);
+        b.deco(
+            v(x, bx.min.y, bx.min.z + 0.05),
+            v(x + 0.08, top - 0.06, bx.max.z - 0.05),
+            Look::StoneTrim,
+        );
     }
     b.deco(
         v(bx.min.x, top, bx.min.z),
@@ -414,7 +501,12 @@ fn flowerpot(b: &mut Builder, bx: &Aabb) {
     let r = (bx.max.x - bx.min.x) * 0.5;
     let h = bx.max.y - bx.min.y;
     b.post(v(c.x, bx.min.y, c.z), r, h * 0.7, Look::Terracotta);
-    b.ball(v(c.x, bx.min.y + h * 0.85, c.z), r * 1.1, v(1.0, 0.8, 1.0), Look::Foliage);
+    b.ball(
+        v(c.x, bx.min.y + h * 0.85, c.z),
+        r * 1.1,
+        v(1.0, 0.8, 1.0),
+        Look::Foliage,
+    );
 }
 
 /// Wine racks: a frame with bottle ends.
@@ -424,15 +516,28 @@ fn wine_rack(b: &mut Builder, bx: &Aabb) {
     let rows = ((bx.max.y - bx.min.y) / 0.4).floor() as usize;
     for r in 0..=rows {
         let y = bx.min.y + 0.4 * r as f32;
-        b.deco(v(bx.min.x, y.min(bx.max.y - 0.04), bx.min.z), v(bx.max.x, (y + 0.04).min(bx.max.y), bx.max.z), Look::OakDark);
+        b.deco(
+            v(bx.min.x, y.min(bx.max.y - 0.04), bx.min.z),
+            v(bx.max.x, (y + 0.04).min(bx.max.y), bx.max.z),
+            Look::OakDark,
+        );
     }
     let mut x = bx.min.x + 0.2;
     while x < bx.max.x - 0.1 {
-        b.deco(v(x - 0.03, bx.min.y, bx.max.z - 0.06), v(x + 0.03, bx.max.y, bx.max.z), Look::OakDark);
+        b.deco(
+            v(x - 0.03, bx.min.y, bx.max.z - 0.06),
+            v(x + 0.03, bx.max.y, bx.max.z),
+            Look::OakDark,
+        );
         for r in 0..rows {
             let y = bx.min.y + 0.4 * r as f32 + 0.2;
             for dx in [-0.11, 0.11] {
-                b.ball(v(x + 0.2 + dx, y, bx.max.z - 0.05), 0.045, Vec3::ONE, Look::WindowDark);
+                b.ball(
+                    v(x + 0.2 + dx, y, bx.max.z - 0.05),
+                    0.045,
+                    Vec3::ONE,
+                    Look::WindowDark,
+                );
             }
         }
         x += 0.5;
@@ -464,7 +569,12 @@ fn barrel(b: &mut Builder, ground: Vec3, r: f32, h: f32) {
     for f in [0.15, 0.82] {
         b.post(ground + v(0.0, h * f, 0.0), r + 0.015, 0.05, Look::Iron);
     }
-    b.post(ground + v(0.0, h - 0.01, 0.0), r * 0.92, 0.012, Look::OakDark);
+    b.post(
+        ground + v(0.0, h - 0.01, 0.0),
+        r * 0.92,
+        0.012,
+        Look::OakDark,
+    );
 }
 
 /// A bookcase against the wall nearest its back, open towards the room.
@@ -472,30 +582,69 @@ fn bookcase(b: &mut Builder, bx: &Aabb) {
     b.blocker(bx.min, bx.max);
     let along_x = (bx.max.x - bx.min.x) >= (bx.max.z - bx.min.z);
     let c = bx.center();
-    let sign = if along_x { -c.z.signum() } else { -c.x.signum() };
+    let sign = if along_x {
+        -c.z.signum()
+    } else {
+        -c.x.signum()
+    };
     let front = Face::of(bx, along_x, sign);
-    let depth = if along_x { bx.max.z - bx.min.z } else { bx.max.x - bx.min.x };
+    let depth = if along_x {
+        bx.max.z - bx.min.z
+    } else {
+        bx.max.x - bx.min.x
+    };
     // Back panel, sides and shelves.
-    front.slab(b, [front.l0, front.l1], [bx.min.y, bx.max.y], [-depth, -depth + 0.05], Look::OakDark);
+    front.slab(
+        b,
+        [front.l0, front.l1],
+        [bx.min.y, bx.max.y],
+        [-depth, -depth + 0.05],
+        Look::OakDark,
+    );
     for (a, z) in [(front.l0, front.l0 + 0.05), (front.l1 - 0.05, front.l1)] {
-        front.slab(b, [a, z], [bx.min.y, bx.max.y], [-depth, 0.0], Look::OakDark);
+        front.slab(
+            b,
+            [a, z],
+            [bx.min.y, bx.max.y],
+            [-depth, 0.0],
+            Look::OakDark,
+        );
     }
     let mut y = bx.min.y;
     while y < bx.max.y - 0.1 {
-        front.slab(b, [front.l0 + 0.05, front.l1 - 0.05], [y, y + 0.03], [-depth + 0.05, 0.0], Look::OakDark);
+        front.slab(
+            b,
+            [front.l0 + 0.05, front.l1 - 0.05],
+            [y, y + 0.03],
+            [-depth + 0.05, 0.0],
+            Look::OakDark,
+        );
         // Books in blocks of varied height and colour.
         let mut l = front.l0 + 0.07;
         while l < front.l1 - 0.2 {
             let w = 0.18 + 0.08 * pick(l, y, 4) as f32;
             let end = (l + w).min(front.l1 - 0.07);
             let h = 0.24 + 0.03 * pick(y, l, 4) as f32;
-            let look = [Look::BookRed, Look::BookGreen, Look::BookBrown][pick(l, y + 1.0, 3) as usize];
-            front.slab(b, [l, end], [y + 0.03, y + 0.03 + h], [-depth + 0.07, -0.04], look);
+            let look =
+                [Look::BookRed, Look::BookGreen, Look::BookBrown][pick(l, y + 1.0, 3) as usize];
+            front.slab(
+                b,
+                [l, end],
+                [y + 0.03, y + 0.03 + h],
+                [-depth + 0.07, -0.04],
+                look,
+            );
             l = end + 0.02;
         }
         y += 0.4;
     }
-    front.slab(b, [front.l0, front.l1], [bx.max.y - 0.06, bx.max.y], [-depth, 0.03], Look::Timber);
+    front.slab(
+        b,
+        [front.l0, front.l1],
+        [bx.max.y - 0.06, bx.max.y],
+        [-depth, 0.03],
+        Look::Timber,
+    );
 }
 
 /// A table: a board on four legs.
@@ -509,7 +658,11 @@ fn table(b: &mut Builder, bx: &Aabb) {
         (bx.min.x + 0.12, bx.max.z - 0.12),
         (bx.max.x - 0.12, bx.max.z - 0.12),
     ] {
-        b.deco(v(x - 0.05, bx.min.y, z - 0.05), v(x + 0.05, top - 0.07, z + 0.05), Look::OakDark);
+        b.deco(
+            v(x - 0.05, bx.min.y, z - 0.05),
+            v(x + 0.05, top - 0.07, z + 0.05),
+            Look::OakDark,
+        );
     }
     b.deco(
         v(bx.min.x + 0.15, bx.min.y + 0.15, bx.center().z - 0.03),
@@ -530,11 +683,19 @@ fn desk(b: &mut Builder, bx: &Aabb) {
     );
     let w = ((bx.max.x - bx.min.x) * 0.3).min(0.5);
     for (a, z) in [(bx.min.x, bx.min.x + w), (bx.max.x - w, bx.max.x)] {
-        b.deco(v(a, bx.min.y, bx.min.z + 0.03), v(z, top - 0.06, bx.max.z - 0.03), Look::Oak);
+        b.deco(
+            v(a, bx.min.y, bx.min.z + 0.03),
+            v(z, top - 0.06, bx.max.z - 0.03),
+            Look::Oak,
+        );
         let mut y = bx.min.y + 0.12;
         while y < top - 0.2 {
             for (z0, z1) in [(bx.min.z, bx.min.z + 0.03), (bx.max.z - 0.03, bx.max.z)] {
-                b.deco(v(a + 0.04, y, z0 - 0.004), v(z - 0.04, y + 0.18, z1 + 0.004), Look::OakDark);
+                b.deco(
+                    v(a + 0.04, y, z0 - 0.004),
+                    v(z - 0.04, y + 0.18, z1 + 0.004),
+                    Look::OakDark,
+                );
             }
             y += 0.24;
         }
@@ -547,9 +708,17 @@ fn hearth(b: &mut Builder, bx: &Aabb) {
     let c = bx.center();
     let stone = bx.min.y + 0.65;
     b.deco(bx.min, v(bx.max.x, stone, bx.max.z), Look::StoneTrim);
-    b.deco(v(bx.min.x, stone, bx.max.z - 0.2), bx.max + v(0.0, 1.8, 0.0), Look::Stone);
+    b.deco(
+        v(bx.min.x, stone, bx.max.z - 0.2),
+        bx.max + v(0.0, 1.8, 0.0),
+        Look::Stone,
+    );
     for (a, z) in [(bx.min.x, bx.min.x + 0.25), (bx.max.x - 0.25, bx.max.x)] {
-        b.deco(v(a, stone, bx.min.z), v(z, bx.max.y + 0.4, bx.max.z), Look::Stone);
+        b.deco(
+            v(a, stone, bx.min.z),
+            v(z, bx.max.y + 0.4, bx.max.z),
+            Look::Stone,
+        );
     }
     b.deco(
         v(bx.min.x - 0.1, bx.max.y + 0.4, bx.min.z - 0.1),
@@ -562,8 +731,18 @@ fn hearth(b: &mut Builder, bx: &Aabb) {
         Look::Plaster,
     );
     // A pot hanging over the fire.
-    b.rod(v(c.x, bx.max.y + 0.4, c.z), v(c.x, bx.max.y - 0.05, c.z), 0.01, Look::Iron);
-    b.ball(v(c.x, bx.max.y - 0.18, c.z), 0.17, v(1.0, 0.8, 1.0), Look::Iron);
+    b.rod(
+        v(c.x, bx.max.y + 0.4, c.z),
+        v(c.x, bx.max.y - 0.05, c.z),
+        0.01,
+        Look::Iron,
+    );
+    b.ball(
+        v(c.x, bx.max.y - 0.18, c.z),
+        0.17,
+        v(1.0, 0.8, 1.0),
+        Look::Iron,
+    );
 }
 
 /// A four-poster bed with its head on the low-Z side (`head_min`) or the
@@ -589,7 +768,12 @@ fn bed(b: &mut Builder, bx: &Aabb, head_min: bool) {
         v(bx.max.x - 0.02, top, fold.max(foot)),
         Look::Blanket,
     );
-    b.ball(v(bx.center().x, top - 0.02, head + dir * 0.35), 0.3, v(2.0, 0.45, 1.0), Look::Linen);
+    b.ball(
+        v(bx.center().x, top - 0.02, head + dir * 0.35),
+        0.3,
+        v(2.0, 0.45, 1.0),
+        Look::Linen,
+    );
     for x in [bx.min.x + 0.05, bx.max.x - 0.05] {
         for z in [bx.min.z + 0.05, bx.max.z - 0.05] {
             b.post(v(x, bx.min.y, z), 0.05, 2.1, Look::OakDark);
@@ -614,8 +798,17 @@ fn chair(b: &mut Builder, seat_center: Vec3, towards: Vec3) {
     let hi = v(seat_center.x + s, seat_center.y + 0.46, seat_center.z + s);
     b.blocker(lo, hi);
     b.deco(v(lo.x, hi.y - 0.05, lo.z), hi, Look::Oak);
-    for (x, z) in [(lo.x, lo.z), (hi.x - 0.05, lo.z), (lo.x, hi.z - 0.05), (hi.x - 0.05, hi.z - 0.05)] {
-        b.deco(v(x, lo.y, z), v(x + 0.05, hi.y - 0.05, z + 0.05), Look::OakDark);
+    for (x, z) in [
+        (lo.x, lo.z),
+        (hi.x - 0.05, lo.z),
+        (lo.x, hi.z - 0.05),
+        (hi.x - 0.05, hi.z - 0.05),
+    ] {
+        b.deco(
+            v(x, lo.y, z),
+            v(x + 0.05, hi.y - 0.05, z + 0.05),
+            Look::OakDark,
+        );
     }
     let back = seat_center - towards * (s - 0.03);
     let side = v(towards.z.abs(), 0.0, towards.x.abs()) * s;
@@ -642,7 +835,11 @@ fn building(b: &mut Builder, bx: &Aabb, split: f32, faces: &[(bool, f32)], slate
     }
     let size = bx.max - bx.min;
     let along_x = size.x >= size.z;
-    let (len, wid) = if along_x { (size.x, size.z) } else { (size.z, size.x) };
+    let (len, wid) = if along_x {
+        (size.x, size.z)
+    } else {
+        (size.z, size.x)
+    };
     b.props.push(SceneProp::Gable {
         base: v(bx.center().x, bx.max.y, bx.center().z),
         along_x,
@@ -658,7 +855,13 @@ fn hut(b: &mut Builder, bx: &Aabb) {
     b.solid(bx.min, bx.max, Look::OakDark);
     let west = Face::of(bx, false, -1.0);
     let c = bx.center();
-    west.slab(b, [c.z - 1.3, c.z - 0.5], [bx.min.y, bx.min.y + 2.0], [0.0, 0.04], Look::Oak);
+    west.slab(
+        b,
+        [c.z - 1.3, c.z - 0.5],
+        [bx.min.y, bx.min.y + 2.0],
+        [0.0, 0.04],
+        Look::Oak,
+    );
     shutters(b, &west, c.z + 1.0, [1.0, 1.7], 0.6);
     let south = Face::of(bx, true, 1.0);
     window(b, &south, c.x, [1.0, 1.8], 0.7, Look::Timber);
@@ -701,7 +904,12 @@ fn roof(b: &mut Builder, base: Vec3, half_x: f32, half_z: f32, height: f32, look
         // Rake boards along the gable edges.
         for end in [-1.0, 1.0] {
             let x = end * (half_x + 0.04);
-            b.beam(v(x, apex.y, apex.z), v(x, base.y, apex.z + side * half_z), 0.12, Look::Timber);
+            b.beam(
+                v(x, apex.y, apex.z),
+                v(x, base.y, apex.z + side * half_z),
+                0.12,
+                Look::Timber,
+            );
         }
     }
     b.deco(
@@ -724,10 +932,18 @@ pub fn extras(b: &mut Builder, theme: Theme, ctx: &Ctx) {
 fn mansion(b: &mut Builder, ctx: &Ctx) {
     let h = MANSION_HOUSE;
     // Ceiling over the upper floor, with beams, and the roof above.
-    b.solid(v(h.min.x, 7.0, h.min.z), v(h.max.x, 7.25, h.max.z), Look::Plaster);
+    b.solid(
+        v(h.min.x, 7.0, h.min.z),
+        v(h.max.x, 7.25, h.max.z),
+        Look::Plaster,
+    );
     let mut x = h.min.x + 1.2;
     while x < h.max.x {
-        b.deco(v(x - 0.11, 6.78, h.min.z + 0.5), v(x + 0.11, 7.0, h.max.z - 0.5), Look::Timber);
+        b.deco(
+            v(x - 0.11, 6.78, h.min.z + 0.5),
+            v(x + 0.11, 7.0, h.max.z - 0.5),
+            Look::Timber,
+        );
         x += 2.4;
     }
     roof(b, v(0.0, 7.25, 0.0), h.max.x, h.max.z, 5.0, Look::RoofTile);
@@ -736,7 +952,11 @@ fn mansion(b: &mut Builder, ctx: &Ctx) {
         (v(-8.6, 7.0, -1.0), v(-7.4, 13.0, -0.2)),
     ] {
         b.deco(lo, hi, Look::Stone);
-        b.deco(lo + v(-0.1, hi.y - lo.y - 0.25, -0.1), hi + v(0.1, 0.0, 0.1), Look::StoneTrim);
+        b.deco(
+            lo + v(-0.1, hi.y - lo.y - 0.25, -0.1),
+            hi + v(0.1, 0.0, 0.1),
+            Look::StoneTrim,
+        );
     }
     // Gable windows.
     for sign in [-1.0, 1.0] {
@@ -774,7 +994,10 @@ fn ground_floor_beams(b: &mut Builder, ctx: &Ctx) {
         }
         let mut x = fb.min.x + 0.8;
         while x < fb.max.x - 0.2 {
-            let beam = aabb(v(x - 0.1, fb.min.y - 0.22, fb.min.z), v(x + 0.1, fb.min.y, fb.max.z));
+            let beam = aabb(
+                v(x - 0.1, fb.min.y - 0.22, fb.min.z),
+                v(x + 0.1, fb.min.y, fb.max.z),
+            );
             for part in subtract_all(beam, &holes) {
                 b.deco(part.min, part.max, Look::Timber);
             }
@@ -792,7 +1015,11 @@ fn garden(b: &mut Builder) {
         (v(-12.0, 0.0, 9.6), v(-1.0, 0.0, 10.8), 0.012),
     ] {
         b.deco(lo, hi + v(0.0, lift, 0.0), Look::Gravel);
-        b.zone(SurfaceKind::Gravel, lo - v(0.0, 0.15, 0.0), hi + v(0.0, 0.45, 0.0));
+        b.zone(
+            SurfaceKind::Gravel,
+            lo - v(0.0, 0.15, 0.0),
+            hi + v(0.0, 0.45, 0.0),
+        );
     }
     // Hedges along the north and west walls.
     for (lo, hi) in [
@@ -819,7 +1046,12 @@ fn garden(b: &mut Builder) {
         let mut x = x0 + 0.3;
         while x < x1 - 0.2 {
             let look = [Look::Carpet, Look::CarpetBorder, Look::Foliage][pick(x, 1.0, 3) as usize];
-            b.ball(v(x, 0.2, -8.8 + 0.2 * pick(x, 2.0, 3) as f32 - 0.2), 0.16, v(1.0, 0.8, 1.0), look);
+            b.ball(
+                v(x, 0.2, -8.8 + 0.2 * pick(x, 2.0, 3) as f32 - 0.2),
+                0.16,
+                v(1.0, 0.8, 1.0),
+                look,
+            );
             x += 0.45;
         }
     }
@@ -827,13 +1059,21 @@ fn garden(b: &mut Builder) {
     for (x, z) in [(-19.0, -11.5), (17.0, -11.5), (-19.5, 4.0)] {
         b.blocker(v(x - 0.2, 0.0, z - 0.2), v(x + 0.2, 2.4, z + 0.2));
         b.post(v(x, 0.0, z), 0.17, 2.6, Look::Bark);
-        for (dx, dy, dz, r) in [(0.0, 3.2, 0.0, 1.4), (0.8, 2.8, 0.4, 0.9), (-0.7, 2.9, -0.5, 1.0)] {
+        for (dx, dy, dz, r) in [
+            (0.0, 3.2, 0.0, 1.4),
+            (0.8, 2.8, 0.4, 0.9),
+            (-0.7, 2.9, -0.5, 1.0),
+        ] {
             b.ball(v(x + dx, dy, z + dz), r, v(1.0, 0.8, 1.0), Look::Foliage);
         }
     }
     // Planters with bay trees beside the front door, and its step.
     for x in [-2.8, 2.8] {
-        b.solid(v(x - 0.4, 0.0, 8.15), v(x + 0.4, 0.7, 8.95), Look::StoneTrim);
+        b.solid(
+            v(x - 0.4, 0.0, 8.15),
+            v(x + 0.4, 0.7, 8.95),
+            Look::StoneTrim,
+        );
         b.ball(v(x, 1.25, 8.55), 0.55, v(1.0, 1.2, 1.0), Look::Foliage);
     }
     b.solid(v(-1.4, 0.0, 8.0), v(1.4, 0.15, 8.6), Look::StoneTrim);
@@ -882,13 +1122,28 @@ fn street(b: &mut Builder) {
     for z in [27.9, 28.4] {
         b.beam(v(-24.9, 0.55, z), v(-24.2, 0.55, z), 0.06, Look::OakDark);
     }
-    b.beam(v(-24.9, 0.5, 27.8), v(-24.9, 0.35, 29.6), 0.07, Look::OakDark);
-    b.beam(v(-24.2, 0.5, 27.8), v(-24.2, 0.35, 29.6), 0.07, Look::OakDark);
+    b.beam(
+        v(-24.9, 0.5, 27.8),
+        v(-24.9, 0.35, 29.6),
+        0.07,
+        Look::OakDark,
+    );
+    b.beam(
+        v(-24.2, 0.5, 27.8),
+        v(-24.2, 0.35, 29.6),
+        0.07,
+        Look::OakDark,
+    );
     let mut z = lo.z + 0.25;
     while z < hi.z - 0.1 {
         let mut x = lo.x + 0.25;
         while x < hi.x - 0.1 {
-            b.ball(v(x, 0.78 + 0.08 * pick(x, z, 3) as f32, z), 0.13, v(1.0, 0.9, 1.0), Look::Turnip);
+            b.ball(
+                v(x, 0.78 + 0.08 * pick(x, z, 3) as f32, z),
+                0.13,
+                v(1.0, 0.9, 1.0),
+                Look::Turnip,
+            );
             x += 0.28;
         }
         z += 0.28;
@@ -922,8 +1177,17 @@ fn rooms(b: &mut Builder) {
     // Hall: banners high on the east wall.
     for z in [-2.5, 2.0] {
         b.deco(v(2.97, 3.8, z - 0.6), v(3.0, 6.4, z + 0.6), Look::Carpet);
-        b.deco(v(2.955, 4.6, z - 0.25), v(2.97, 5.6, z + 0.25), Look::CarpetBorder);
-        b.rod(v(2.9, 6.45, z - 0.75), v(2.9, 6.45, z + 0.75), 0.03, Look::Brass);
+        b.deco(
+            v(2.955, 4.6, z - 0.25),
+            v(2.97, 5.6, z + 0.25),
+            Look::CarpetBorder,
+        );
+        b.rod(
+            v(2.9, 6.45, z - 0.75),
+            v(2.9, 6.45, z + 0.75),
+            0.03,
+            Look::Brass,
+        );
     }
     // Steward's room: ledger shelves, a chest, a chair.
     bookcase(b, &aabb(v(11.0, 0.0, -7.0), v(11.5, 2.0, -1.2)));
@@ -937,7 +1201,11 @@ fn rooms(b: &mut Builder) {
     for (i, y) in [0.05, 0.65, 1.25].into_iter().enumerate() {
         let mut z = 4.85;
         while z < 6.3 {
-            let look = if (i + (z * 2.0) as usize) % 2 == 0 { Look::Iron } else { Look::Terracotta };
+            let look = if (i + (z * 2.0) as usize) % 2 == 0 {
+                Look::Iron
+            } else {
+                Look::Terracotta
+            };
             b.ball(v(11.3, y + 0.15, z), 0.15, v(1.0, 0.9, 1.0), look);
             z += 0.42;
         }
@@ -994,10 +1262,28 @@ fn warehouse(b: &mut Builder) {
         barrel(b, v(x, 0.0, 8.6), 0.34, 0.9);
     }
     // Neighbours: closing the level on the north, west and east.
-    building(b, &aabb(v(-21.0, 0.0, -17.0), v(21.0, 9.0, -14.5)), 3.0, &[(true, 1.0)], true);
+    building(
+        b,
+        &aabb(v(-21.0, 0.0, -17.0), v(21.0, 9.0, -14.5)),
+        3.0,
+        &[(true, 1.0)],
+        true,
+    );
     b.solid(v(-12.0, 0.0, -14.5), v(12.0, 5.5, -12.0), Look::Stone);
-    building(b, &aabb(v(-23.0, 0.0, -14.5), v(-20.0, 8.0, 22.0)), 3.0, &[(false, 1.0)], false);
-    building(b, &aabb(v(20.0, 0.0, 8.0), v(23.0, 8.0, 22.0)), 3.0, &[(false, -1.0)], true);
+    building(
+        b,
+        &aabb(v(-23.0, 0.0, -14.5), v(-20.0, 8.0, 22.0)),
+        3.0,
+        &[(false, 1.0)],
+        false,
+    );
+    building(
+        b,
+        &aabb(v(20.0, 0.0, 8.0), v(23.0, 8.0, 22.0)),
+        3.0,
+        &[(false, -1.0)],
+        true,
+    );
     // Hall: crates, sacks and barrels along the walls.
     crate_stack(b, &aabb(v(9.5, 0.0, -10.5), v(11.4, 2.0, -7.5)));
     crate_stack(b, &aabb(v(10.0, 0.0, -2.5), v(11.4, 1.5, 0.0)));
