@@ -14,14 +14,18 @@
 //!   is taken at the end.
 //! - `--headless`: run the game rules without a window or renderer (no GPU
 //!   needed); combine with `--autoplay` or `--frames`.
+//! - `--mission <tutorial|mansion|warehouse>`: the level to build at
+//!   startup (default: the tutorial).
 
 use bevy::math::Vec3;
+use rr_core::campaign::MissionId;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
 /// One-line usage summary printed after a command-line error.
 pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] \
-[--spawn x,y,z,yaw] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless]";
+[--spawn x,y,z,yaw] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
+[--mission tutorial|mansion|warehouse]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
 /// lights have settled.
@@ -47,6 +51,8 @@ pub struct LaunchOptions {
     pub autoplay: bool,
     /// Run without a window or renderer.
     pub headless: bool,
+    /// Level to build; `None` means the tutorial.
+    pub mission: Option<MissionId>,
 }
 
 impl LaunchOptions {
@@ -63,6 +69,11 @@ impl LaunchOptions {
             .clone()
             .unwrap_or_else(|| PathBuf::from("saves"))
     }
+
+    /// The level to build at startup.
+    pub fn selected_mission(&self) -> MissionId {
+        self.mission.unwrap_or(MissionId::Tutorial)
+    }
 }
 
 /// Parses arguments (without the program name).
@@ -70,8 +81,8 @@ impl LaunchOptions {
 /// # Errors
 ///
 /// Returns a readable message for an unknown flag, a missing value, a
-/// value that is not a number, or `--headless` combined with a flag that
-/// needs the renderer.
+/// value that is not a number, an unknown mission, or `--headless` combined
+/// with a flag that needs the renderer.
 pub fn parse<I>(args: I) -> Result<LaunchOptions, String>
 where
     I: IntoIterator<Item = OsString>,
@@ -97,6 +108,12 @@ where
             "--save-dir" => options.save_dir = Some(PathBuf::from(value()?)),
             "--autoplay" => options.autoplay = true,
             "--headless" => options.headless = true,
+            "--mission" => {
+                let raw = value()?;
+                let text = raw.to_string_lossy();
+                let id: MissionId = text.parse().map_err(|e| format!("--mission: {e}"))?;
+                options.mission = Some(id);
+            }
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
@@ -210,6 +227,39 @@ mod tests {
         assert_eq!(o, LaunchOptions::default());
         assert!(!o.is_automated());
         assert_eq!(o.save_dir(), PathBuf::from("saves"));
+        assert_eq!(o.selected_mission(), MissionId::Tutorial);
+    }
+
+    #[test]
+    fn parses_the_mission() {
+        for (text, id) in [
+            ("tutorial", MissionId::Tutorial),
+            ("mansion", MissionId::Mansion),
+            ("warehouse", MissionId::Warehouse),
+        ] {
+            let o = parse(args(&["--mission", text])).unwrap();
+            assert_eq!(o.mission, Some(id));
+            assert_eq!(o.selected_mission(), id);
+            assert!(!o.is_automated());
+        }
+        assert_eq!(
+            parse(args(&["--mission"])),
+            Err("--mission needs a value".to_string())
+        );
+        assert_eq!(
+            parse(args(&["--mission", "Mansion"])),
+            Err(
+                "--mission: unknown mission \"Mansion\" (expected tutorial, mansion or warehouse)"
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            parse(args(&["--mission", "häuschen 🏠"])),
+            Err(
+                "--mission: unknown mission \"häuschen 🏠\" (expected tutorial, mansion or warehouse)"
+                    .to_string()
+            )
+        );
     }
 
     #[test]
@@ -225,12 +275,15 @@ mod tests {
             "--save-dir",
             "/tmp/saves ü 🗝",
             "--autoplay",
+            "--mission",
+            "warehouse",
         ]))
         .unwrap();
         assert!(o.offscreen);
         assert!(o.autoplay);
         assert!(!o.headless);
         assert_eq!(o.save_dir(), PathBuf::from("/tmp/saves ü 🗝"));
+        assert_eq!(o.selected_mission(), MissionId::Warehouse);
         assert_eq!(o.screenshot, Some(PathBuf::from("/tmp/shot ö 🗡.png")));
         assert_eq!(o.frames, Some(12));
         let (p, yaw) = o.spawn.unwrap();

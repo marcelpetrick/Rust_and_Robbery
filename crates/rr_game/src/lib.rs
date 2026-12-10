@@ -20,6 +20,7 @@ pub mod input;
 pub mod interact;
 pub mod level;
 pub mod map;
+pub mod mission_level;
 pub mod mist;
 pub mod nav;
 pub mod player;
@@ -39,8 +40,8 @@ pub(crate) mod testing;
 
 use bevy::prelude::*;
 
-/// All gameplay plugins: input, textures, the level, the sky, the mist, the
-/// player and the HUD.
+/// All gameplay plugins: input, textures, the level (tutorial yard or
+/// mission), the sky, the mist, the player and the HUD.
 #[derive(Debug, Default)]
 pub struct GamePlugin;
 
@@ -52,6 +53,7 @@ impl Plugin for GamePlugin {
             level::LevelPlugin,
             sky::SkyPlugin,
             mist::MistPlugin,
+            mission_level::MissionLevelPlugin,
             player::PlayerPlugin,
             vitals::VitalsPlugin,
             stealth::StealthPlugin,

@@ -19,6 +19,7 @@ use crate::cli::{CaptureAction, CaptureProgress, LaunchOptions, capture_action, 
 use crate::debug_overlay::{DebugOverlay, debug_shapes};
 use crate::guards::GuardBrain;
 use crate::level::NIGHT_SKY;
+use crate::mission_level::SelectedMission;
 use crate::player::{CursorPolicy, PlayerCamera, SpawnOverride};
 use crate::savegame::SaveDir;
 use bevy::app::ScheduleRunnerPlugin;
@@ -89,6 +90,7 @@ pub fn build_app(options: LaunchOptions) -> App {
     app.add_plugins((FrameTimeDiagnosticsPlugin::default(), GamePlugin))
         .insert_resource(CursorPolicy { grab: !automated })
         .insert_resource(SaveDir(options.save_dir()))
+        .insert_resource(SelectedMission(options.selected_mission()))
         .add_systems(Last, drive_capture);
     if options.headless {
         app.world_mut().spawn((PlayerCamera, Transform::default()));
