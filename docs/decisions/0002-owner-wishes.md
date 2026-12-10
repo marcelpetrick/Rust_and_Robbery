@@ -19,6 +19,8 @@ Git history gives the timestamp. Status: **Planned**, **In progress**, **Done** 
 | WISH-012 | Mermaid diagrams use colour. | Should | Every Mermaid diagram defines colour classes or styles, and renders in the pipeline's `mermaid` stage. | v0.1.0 | Planned |
 | WISH-013 | A night sky with stars and a visible moon that matches the moonlight direction. | Should | Screenshot review shows stars and the moon in the sky; a test checks the moon disc lies along the moonlight direction and the star field is seeded and deterministic. | v0.2.0 | Planned |
 | WISH-014 | Local fog: small, low patches of mist in places (yard corners, garden, river), not only uniform distance fog. | Should | Screenshot review shows separate fog patches; patches are placed from level data, are soft-edged, and cost is measured in the FPS counter. | v0.2.0 | Planned |
+| WISH-015 | A journal on the J key that shows the current task, what to do next, with hints, and the tasks already done. | Must | Pressing J opens the journal over the game; it lists the active objective with a hint that names the player's real key bindings, optional objectives, and done items ticked; a headless test checks the journal text follows mission progress. | v0.1.0 | Planned |
+| BUG-001 | The Quit button in the Esc pause menu does not close the game. | Must | Clicking Quit (and choosing Quit by keyboard) exits the application with code 0; a headless test checks that Quit sends the app-exit message. | v0.1.0 | Planned |
 
 ## Notes and assumptions
 
