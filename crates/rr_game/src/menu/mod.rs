@@ -163,13 +163,34 @@ pub struct RowClicked(pub RowButton);
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RowHovered(pub RowButton);
 
-/// A menu sound to play: a page rustle or a mug clunk.
-#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+/// A menu sound to play: a knock on the table, a parchment rustle, a coin
+/// clink or a soft thud (WISH-016).
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MenuSound {
-    /// The highlight moved or a page turned.
-    Turn,
+    /// The highlight moved to another row.
+    Move,
+    /// A page turned: another page of the menu or a briefing opened.
+    Page,
     /// Something was chosen.
     Confirm,
+    /// Back one page.
+    Back,
+}
+
+impl MenuSound {
+    /// Every menu sound.
+    pub const ALL: [Self; 4] = [Self::Move, Self::Page, Self::Confirm, Self::Back];
+}
+
+/// The sound of a menu input; `page_turned` tells that a confirm opened
+/// another page instead of choosing something.
+pub fn menu_sound(input: MenuInput, page_turned: bool) -> MenuSound {
+    match input {
+        MenuInput::Up | MenuInput::Down => MenuSound::Move,
+        MenuInput::Back => MenuSound::Back,
+        MenuInput::Confirm if page_turned => MenuSound::Page,
+        MenuInput::Confirm => MenuSound::Confirm,
+    }
 }
 
 /// How much the candle flares after a choice (`0..=1`, fading).
@@ -879,13 +900,14 @@ pub fn drive_menu(
         if let (Screen::MainMenu, RowAction::Pick(i)) = (*screen, hover.0.action)
             && select_row(&mut state, i)
         {
-            sound.write(MenuSound::Turn);
+            sound.write(MenuSound::Move);
         }
     }
     for click in clicks.read().filter(|c| c.0.owner == RowOwner::Menu) {
         inputs.extend(click_inputs(&mut state, click.0.action));
     }
     for input in inputs {
+        let page = state.page();
         let request = match *screen {
             Screen::MainMenu => match state.apply(input) {
                 MenuCommand::None => None,
@@ -900,13 +922,9 @@ pub fn drive_menu(
             Screen::Briefing(id) => briefing_request(id, input),
             Screen::Game => break,
         };
-        let confirm = input == MenuInput::Confirm;
-        sound.write(if confirm {
-            MenuSound::Confirm
-        } else {
-            MenuSound::Turn
-        });
-        if confirm {
+        let turned = state.page() != page || matches!(request, Some(FlowRequest::Brief(_)));
+        sound.write(menu_sound(input, turned));
+        if input == MenuInput::Confirm {
             flare.0 = 1.0;
         }
         if let Some(request) = request {

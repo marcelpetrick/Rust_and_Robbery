@@ -84,5 +84,5 @@ Do these steps in the repository root. You need a machine with a GPU.
 
 ## 5. Known limits
 
-- The menu sounds (tavern murmur, lute, page rustle, mug clunk) are not made yet. The menu sends a `MenuSound` message (`Turn` or `Confirm`) for the sound module to play.
+- Menu sounds: the menu sends a `MenuSound` message (`Move`, `Page`, `Confirm` or `Back`). The sound module plays a knock on the table, a parchment rustle, a coin clink or a soft thud ([DEC-SND-009](../decisions/0003-sound-effects.md)). A tavern murmur and a lute are not made yet.
 - The game behind the pause card is darkened, not blurred.
