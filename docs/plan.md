@@ -54,16 +54,21 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-11 evening: work resumed. The release plan with decisions, checklist and status is
-`plans/v0.3.0.md` on branch `rc/v0.3.0`, which already holds the chest polish and health regeneration.
+State on 2026-12-11 21:20 Berlin: releases go out in steps (owner: "make public releases", "so people can see progress").
+The release plan with decisions, checklist and status is `plans/v0.3.0.md` on branch `rc/v0.3.0`.
 
 | Slice | Requirements | Branch | State |
 |---|---|---|---|
 | Chest polish: contents on a quilt, menu tavern sounds, yard smoke shot | WISH-019, WISH-016 | `rc/v0.3.0` | Merged into the release branch |
 | Idle health regeneration: 1 health every 2 s while standing still | WISH-023 (owner 2026-12-11) | `rc/v0.3.0` | Merged into the release branch |
-| Journal on J | WISH-015 | `wip/journal` | In work, resumed |
-| Cats and dogs in the levels, meat, first-encounter notes | WISH-006..008 | `wip/animals` | In work, resumed |
-| More natural guard and prop models | WISH-024 (owner 2026-12-11) | `wip/models2`, `wip/models2-guards`, `wip/models2-fixtures` | In work: props, guards and fixtures in parallel |
+| Version line at startup, `--version`, menu corner and credits | WISH-025 | `rc/v0.3.0` | Merged, reviewed; release v0.3.0 |
+| Journal on J | WISH-015 | `wip/journal` | Done in its branch, in review; release v0.4.0 |
+| Cats and dogs in the levels, meat, first-encounter notes | WISH-006..008 | `wip/animals` | Done in its branch, in review; release v0.4.0 |
+| About page: Garlic Buddies, author, mail, project page, libraries | WISH-028 (owner 2026-12-11) | `wip/about` | In work; release v0.4.0 |
+| More natural guard and prop models | WISH-024 (owner 2026-12-11) | `wip/models2`, `wip/models2-guards`, `wip/models2-fixtures` | Props and fixtures done, guards in work; release v0.5.0 |
+| Trees and bushes to hide in, with rustle noise | WISH-027 (owner 2026-12-11) | `wip/foliage` | In work; release v0.5.0 |
+| Photo-scanned CC0 textures (ambientCG) | WISH-029 (owner 2026-12-11) | `wip/textures` | In work; release v0.5.0 |
+| Some guards with a wooden peg leg, limp and "tock" steps | WISH-030 (owner 2026-12-11) | after `wip/models2-guards` | Queued; release v0.5.0 |
 
 The WISH-023 to WISH-025 rows are added to [decision record 0002](decisions/0002-owner-wishes.md) by their branches.
 Assumptions for WISH-023: idle means no movement input in any stance; moving or taking damage restarts the 2 s timer;
