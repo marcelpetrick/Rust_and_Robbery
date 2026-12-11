@@ -53,16 +53,17 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-11, after a managed stop at the owner's request. Every slice can be resumed from its branch. Each slice lives on its own branch in its own Git worktree
-next to the repository (`../RR_wt_<name>`). Nothing below is merged into `main` yet.
+State on 2026-12-11 evening: work resumed. The release plan with decisions, checklist and status is
+`plans/v0.3.0.md` on branch `rc/v0.3.0`, which already holds the chest polish and health regeneration.
 
 | Slice | Requirements | Branch | State |
 |---|---|---|---|
-| Chest polish: contents on a quilt, menu tavern sounds, yard smoke shot | WISH-019, WISH-016 | `wip/polish` | 5 commits, reviewed, review findings fixed; full pipeline rerun pending |
+| Chest polish: contents on a quilt, menu tavern sounds, yard smoke shot | WISH-019, WISH-016 | `rc/v0.3.0` | Merged into the release branch |
+| Idle health regeneration: 1 health every 2 s while standing still | WISH-023 (owner 2026-12-11) | `rc/v0.3.0` | Merged into the release branch |
 | Version line at startup, `--version`, version in the menu | WISH-025 (owner 2026-12-11) | `wip/version` | Written, not committed; unit tests pass; end-to-end, coverage and screenshot pending |
-| Journal on J | WISH-015 | `wip/journal` | Far along, not committed; build not checked after the stop |
-| Cats and dogs in the levels, meat, first-encounter notes | WISH-006..008 | `wip/animals` | Mid-way, not committed; build not checked after the stop |
-| More natural guard and prop models | WISH-024 (owner 2026-12-11) | `wip/models2` | Audit screenshots and a list of crude parts only; modelling not started |
+| Journal on J | WISH-015 | `wip/journal` | In work, resumed |
+| Cats and dogs in the levels, meat, first-encounter notes | WISH-006..008 | `wip/animals` | In work, resumed |
+| More natural guard and prop models | WISH-024 (owner 2026-12-11) | `wip/models2`, `wip/models2-guards`, `wip/models2-fixtures` | In work: props, guards and fixtures in parallel |
 
 The WISH-023 to WISH-025 rows are added to [decision record 0002](decisions/0002-owner-wishes.md) by their branches.
 Assumptions for WISH-023: idle means no movement input in any stance; moving or taking damage restarts the 2 s timer;
