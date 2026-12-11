@@ -319,10 +319,9 @@ fn an_alarm_spoils_the_quiet_exit() {
     assert_eq!(app.world().resource::<Debrief>().0.unwrap().paid, 0);
 }
 
-#[test]
-fn a_key_opens_its_doors() {
-    let mut app = game_app();
-    request(&mut app, FlowRequest::Start(MissionId::Mansion));
+/// A locked door of the mansion with a visible leaf (archways have
+/// none): its entity, id and key.
+fn locked_door(app: &mut App) -> (Entity, &'static str, &'static str) {
     let locked: Vec<(Entity, &'static str, &'static str)> = app
         .world_mut()
         .query_filtered::<(Entity, &MissionDoor), With<Collider>>()
@@ -338,31 +337,104 @@ fn a_key_opens_its_doors() {
         .iter(app.world())
         .map(|l| l.door)
         .collect();
-    // A locked door with a visible leaf (archways have none).
-    let (door, id, key_id) = *locked
+    *locked
         .iter()
         .find(|(_, id, _)| leaves.contains(id))
-        .expect("a locked door with a leaf");
-    run(&mut app, 1);
-    assert!(app.world().get::<Collider>(door).is_some());
+        .expect("a locked door with a leaf")
+}
+
+/// The visibility of every leaf of door `id`.
+fn leaf_looks(app: &mut App, id: &str) -> Vec<Option<Visibility>> {
     app.world_mut()
-        .resource_mut::<YardState>()
-        .collected
-        .insert(key_id.to_string());
-    run(&mut app, 1);
-    assert!(app.world().get::<Collider>(door).is_none());
-    let hidden = app
-        .world_mut()
         .query::<(&DoorLeaf, Option<&Visibility>)>()
         .iter(app.world())
         .filter(|(l, _)| l.door == id)
         .map(|(_, v)| v.copied())
-        .collect::<Vec<_>>();
+        .collect()
+}
+
+fn take_key(app: &mut App, key: &str) {
+    app.world_mut()
+        .resource_mut::<YardState>()
+        .collected
+        .insert(key.to_string());
+    run(app, 1);
+}
+
+#[test]
+fn a_key_opens_its_doors() {
+    let mut app = game_app();
+    request(&mut app, FlowRequest::Start(MissionId::Mansion));
+    let (door, id, key_id) = locked_door(&mut app);
+    run(&mut app, 1);
+    assert!(app.world().get::<Collider>(door).is_some());
+    take_key(&mut app, key_id);
+    assert!(app.world().get::<Collider>(door).is_none());
+    let hidden = leaf_looks(&mut app, id);
     assert_ne!(hidden.len(), 0);
     assert!(
         hidden.iter().all(|v| *v == Some(Visibility::Hidden)),
         "{hidden:?}"
     );
+}
+
+/// True when the door blocks with its first collider and every leaf
+/// shows; false when it is open and every leaf is hidden.
+fn door_locked(app: &mut App, door: Entity, id: &str, first: Collider) -> bool {
+    let collider = app.world().get::<Collider>(door).copied();
+    let looks = leaf_looks(app, id);
+    if collider.is_some() {
+        assert_eq!(collider, Some(first));
+        assert!(
+            looks.iter().all(|v| *v != Some(Visibility::Hidden)),
+            "{looks:?}"
+        );
+        true
+    } else {
+        assert!(
+            looks.iter().all(|v| *v == Some(Visibility::Hidden)),
+            "{looks:?}"
+        );
+        false
+    }
+}
+
+#[test]
+fn restart_and_quickload_lock_a_door_again_until_its_key_is_taken() {
+    let mut app = game_app();
+    request(&mut app, FlowRequest::Start(MissionId::Mansion));
+    let (door, id, key_id) = locked_door(&mut app);
+    let first = *app.world().get::<Collider>(door).unwrap();
+    app.world_mut()
+        .write_message(crate::player::GameCommand::QuickSave);
+    run(&mut app, 1);
+    take_key(&mut app, key_id);
+    assert!(!door_locked(&mut app, door, id, first));
+    // Restart: the key lies there again, so the door is locked again.
+    app.world_mut()
+        .write_message(crate::screens::RestartRequest);
+    run(&mut app, 2);
+    assert!(door_locked(&mut app, door, id, first));
+    // Quickload to before the key was taken: locked as well.
+    take_key(&mut app, key_id);
+    assert!(!door_locked(&mut app, door, id, first));
+    app.world_mut()
+        .write_message(crate::player::GameCommand::QuickLoad);
+    run(&mut app, 2);
+    assert!(door_locked(&mut app, door, id, first));
+    // A save with the key taken keeps the door open.
+    take_key(&mut app, key_id);
+    app.world_mut()
+        .write_message(crate::player::GameCommand::QuickSave);
+    run(&mut app, 1);
+    app.world_mut()
+        .write_message(crate::screens::RestartRequest);
+    run(&mut app, 2);
+    assert!(door_locked(&mut app, door, id, first));
+    app.world_mut()
+        .write_message(crate::player::GameCommand::QuickLoad);
+    run(&mut app, 2);
+    assert!(!door_locked(&mut app, door, id, first));
 }
 
 #[test]

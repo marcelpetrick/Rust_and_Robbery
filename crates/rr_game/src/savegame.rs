@@ -332,6 +332,7 @@ pub fn apply(world: &mut World, save: &SaveGame) {
             ..Dummy::default()
         };
     }
+    crate::flow::reset_key_doors(world, &collected);
     *world.resource_mut::<YardState>() = YardState {
         collected,
         targets_hit: save.world.targets_hit.clone(),

@@ -37,6 +37,7 @@ use rr_core::campaign::layout::DoorAccess;
 use rr_core::campaign::{MissionId, Outcome, Profile, mission_def, new_mission_state, outcome};
 use rr_core::menu::{MainMenu, MenuEntry, MenuInput};
 use rr_core::mission::{MissionState, TutorialProgress, TutorialStep};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 /// File name of the campaign profile in the save folder.
@@ -393,6 +394,57 @@ pub fn unlock_doors(
             commands.entity(part).insert(Visibility::Hidden);
         }
         notify.write(Notify("The key turns. The door gives.".to_string()));
+    }
+}
+
+/// Puts every locked door back as the collected items say, after a
+/// restart or a load: the door blocks and shows its leaves while its key
+/// still lies in the level, and stands open once the key is taken. Doors
+/// that start open and the tutorial yard have nothing to reset.
+pub fn reset_key_doors(world: &mut World, collected: &BTreeSet<String>) {
+    let Some(level) = world.get_resource::<MissionLevel>() else {
+        return;
+    };
+    let locks: Vec<(&'static str, Option<Collider>)> = level
+        .scene
+        .doors
+        .iter()
+        .filter_map(|d| match d.access {
+            DoorAccess::Key(key) => d.blocker.map(|b| {
+                let locked = !collected.contains(key);
+                let collider = Collider {
+                    half_extents: (b.max - b.min) * 0.5,
+                };
+                (d.id, locked.then_some(collider))
+            }),
+            _ => None,
+        })
+        .collect();
+    let doors: Vec<(Entity, &'static str)> = world
+        .query::<(Entity, &MissionDoor)>()
+        .iter(world)
+        .map(|(e, d)| (e, d.id))
+        .collect();
+    let leaves: Vec<(Entity, &'static str)> = world
+        .query::<(Entity, &DoorLeaf)>()
+        .iter(world)
+        .map(|(e, l)| (e, l.door))
+        .collect();
+    for (id, lock) in locks {
+        let look = match lock {
+            Some(_) => Visibility::Inherited,
+            None => Visibility::Hidden,
+        };
+        for (e, _) in doors.iter().filter(|(_, d)| *d == id) {
+            let mut door = world.entity_mut(*e);
+            match lock {
+                Some(collider) => door.insert(collider),
+                None => door.remove::<Collider>(),
+            };
+        }
+        for (e, _) in leaves.iter().filter(|(_, d)| *d == id) {
+            world.entity_mut(*e).insert(look);
+        }
     }
 }
 
