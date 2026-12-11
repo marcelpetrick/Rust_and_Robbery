@@ -34,6 +34,8 @@ use rr_core::inventory::{FoodKind, ItemKind, KeyId};
 pub const LID_OPEN_ANGLE: f32 = 1.75;
 /// Share of the inner width used to lay out the contents.
 pub const CONTENT_SPREAD: f32 = 0.7;
+/// Size of a thing in a chest against the same thing lying on the ground.
+pub const CONTENT_SCALE: f32 = 1.6;
 
 /// A chest in the level. The entity sits at the middle of the chest's box.
 #[derive(Component, Debug, Clone, PartialEq)]
@@ -341,7 +343,7 @@ pub fn refresh_contents(
         for (index, (item, x)) in tc.chest.contents.iter().zip(xs).enumerate() {
             let thing = commands
                 .spawn((
-                    Transform::from_xyz(x, tc.floor, 0.0),
+                    Transform::from_xyz(x, tc.floor, 0.0).with_scale(Vec3::splat(CONTENT_SCALE)),
                     Visibility::default(),
                     ChestItem { chest: e, index },
                     ChildOf(e),

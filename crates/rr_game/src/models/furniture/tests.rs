@@ -527,7 +527,7 @@ fn an_openable_chest_has_a_hinge_a_floor_and_a_lined_bottom() {
             "{}",
             parts.hinge
         );
-        assert!((parts.floor - 0.024).abs() < 1e-6);
+        assert!((parts.floor - (s.body - CHEST_QUILT_GAP)).abs() < 1e-6);
         assert!(parts.floor > 0.0 && parts.floor < parts.hinge.y);
         assert_clean(&parts.body);
         assert_clean(&parts.lid);
@@ -576,6 +576,41 @@ fn an_openable_chest_has_a_hinge_a_floor_and_a_lined_bottom() {
 }
 
 #[test]
+fn a_quilt_raises_the_contents_close_to_the_rim() {
+    // WISH-019: seen from eye height, the floor of a deep chest hides
+    // behind its front wall. A padded quilt lifts the contents up.
+    for size in [v(1.0, 0.6, 0.55), v(1.2, 0.55, 0.5), v(1.0, 0.7, 1.0)] {
+        for seed in [seed_where(1, 0.5, true), seed_where(1, 0.5, false)] {
+            let parts = chest_parts(size, seed, false);
+            let s = chest_shape(size, seed);
+            assert!(parts.floor > s.body * 0.6, "{} {}", parts.floor, s.body);
+            assert!(parts.floor < s.body - 0.05, "{} {}", parts.floor, s.body);
+            let quilt = Model {
+                pieces: parts
+                    .body
+                    .pieces
+                    .iter()
+                    .filter(|(m, _)| *m == Mat::Quilt)
+                    .cloned()
+                    .collect(),
+            };
+            assert_clean(&quilt);
+            let (lo, hi) = quilt.bounds();
+            // From the lined bottom up to where the contents rest, filling
+            // the lined inside.
+            assert!((lo.y - (CHEST_BOTTOM + CHEST_LINING)).abs() < 1e-4, "{lo}");
+            assert!((hi.y - parts.floor).abs() < 1e-4, "{hi}");
+            let (ix, iz) = (
+                s.wx - CHEST_BOARD - CHEST_LINING,
+                s.wz - CHEST_BOARD - CHEST_LINING,
+            );
+            assert!(lo.abs_diff_eq(v(-ix, lo.y, -iz), 1e-4), "{lo}");
+            assert!(hi.abs_diff_eq(v(ix, hi.y, iz), 1e-4), "{hi}");
+        }
+    }
+}
+
+#[test]
 fn an_opened_lid_lies_behind_and_above_the_body() {
     let size = v(1.0, 0.6, 0.6);
     for seed in [seed_where(1, 0.5, true), seed_where(1, 0.5, false)] {
@@ -611,7 +646,7 @@ fn a_padlock_hangs_in_front_of_the_hasp_only_when_asked() {
     assert!(open_hi.z <= 0.3 + 1e-4);
     assert!(hi.z > 0.3 + 0.015, "{hi}");
     assert_eq!(lo, open.body.bounds().0);
-    // The padlock hangs below the lid line, above the floor.
+    // The padlock hangs below the lid line, above the bottom.
     let iron = |m: &Model| {
         m.pieces
             .iter()
@@ -627,7 +662,7 @@ fn a_padlock_hangs_in_front_of_the_hasp_only_when_asked() {
     assert!(
         added[before..]
             .iter()
-            .all(|q| q[2] > 0.3 && q[1] < locked.hinge.y && q[1] > locked.floor)
+            .all(|q| q[2] > 0.3 && q[1] < locked.hinge.y && q[1] > CHEST_BOTTOM)
     );
     assert_eq!(chest(size, seed), chest(size, seed));
     assert_eq!(chest_parts(size, seed, false), open);

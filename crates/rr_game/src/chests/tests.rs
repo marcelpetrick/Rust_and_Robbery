@@ -289,7 +289,7 @@ fn the_shed_chest_stands_in_the_shed_and_blocks() {
     assert_eq!(tc.chest.id, "shed_chest");
     assert_eq!(tc.name, "Benedikt's chest");
     assert_eq!(tc.chest.contents, vec![bread(), coins()]);
-    assert!(tc.floor > -0.3 && tc.floor < 0.0, "{}", tc.floor);
+    assert!(tc.floor > -0.1 && tc.floor < 0.1, "{}", tc.floor);
     let t = app.world().get::<Transform>(e).unwrap().translation;
     assert!(t.abs_diff_eq(SHED_CHEST, 1e-4), "{t}");
     // Inside the shed walls.
@@ -470,6 +470,13 @@ fn the_top_item_comes_first_then_all_the_rest() {
     assert_eq!(notice(&app), "Took the bread");
     let inv = app.world().resource::<PlayerInventory>().0.clone();
     assert_eq!(inv.count(&bread()), 1);
+    // The coins now lie alone in the middle: look past them at the chest.
+    place(
+        &mut app,
+        Vec3::new(-16.4, 0.0, -13.3),
+        SHED_CHEST + Vec3::new(0.3, 0.2, 0.0),
+    );
+    run(&mut app, 2);
     assert_eq!(label(&app).as_deref(), Some("Take all (1)"));
     command(&mut app, GameCommand::Interact);
     run(&mut app, 2);
@@ -487,6 +494,38 @@ fn the_top_item_comes_first_then_all_the_rest() {
     command(&mut app, GameCommand::Interact);
     run(&mut app, 2);
     assert_eq!(notice(&app), EMPTY_LINE);
+}
+
+#[test]
+fn the_contents_lie_large_and_centred_on_the_quilt() {
+    // WISH-019: centred front to back, spread across the width, resting on
+    // the raised quilt and a little larger than on the ground.
+    let mut app = game_app();
+    let e = shed_chest(&mut app);
+    set_state(&mut app, e, ChestState::Open);
+    run(&mut app, 2);
+    let tc = app.world().get::<TreasureChest>(e).unwrap().clone();
+    let mut shown: Vec<(usize, Transform)> = app
+        .world_mut()
+        .query::<(&ChestItem, &Transform)>()
+        .iter(app.world())
+        .map(|(i, t)| (i.index, *t))
+        .collect();
+    shown.sort_by_key(|(i, _)| *i);
+    assert_eq!(shown.len(), 2);
+    let width = tc.size.x * CONTENT_SPREAD;
+    for (x, (_, t)) in content_offsets(2, width).into_iter().zip(&shown) {
+        assert!(
+            t.translation.abs_diff_eq(Vec3::new(x, tc.floor, 0.0), 1e-6),
+            "{t:?}"
+        );
+        assert!(t.scale.abs_diff_eq(Vec3::splat(CONTENT_SCALE), 1e-6));
+    }
+    assert!(shown[1].1.translation.x - shown[0].1.translation.x > tc.size.x * 0.3);
+    const { assert!(CONTENT_SCALE > 1.0 && CONTENT_SCALE < 2.0) };
+    // The quilt lifts them to within a hand of the rim.
+    let body = tc.size.y * 0.5 + tc.floor;
+    assert!(body > tc.size.y * 0.4, "{body}");
 }
 
 #[test]
