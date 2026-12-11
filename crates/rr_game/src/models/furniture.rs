@@ -472,7 +472,7 @@ const CHEST_STRAP: f32 = 0.045;
 /// Parts of an openable chest.
 ///
 /// All coordinates are chest-local: the origin is the bottom centre and the
-/// lock faces +Z. The lid is given relative to [`hinge`]: place it
+/// lock faces +Z. The lid is given relative to [`hinge`](ChestParts::hinge): place it
 /// as a child at `translation = hinge` and turn it about +X (a negative
 /// angle raises the front).
 #[derive(Debug, Clone, PartialEq)]
