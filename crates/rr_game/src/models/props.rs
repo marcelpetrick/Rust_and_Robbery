@@ -1,0 +1,678 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Small props and tableware: candles, torches, braziers, food, silver,
+//! the coin purse, the lucky spoon, the bow and the quiver.
+//!
+//! Every builder returns a [`Model`] standing on the origin (Y up) unless
+//! its documentation says otherwise. Seeds vary proportions, drips and
+//! lumps, so neighbouring candles or loaves never look stamped out.
+
+use super::Model;
+use super::geom::{
+    bezier, ellipsoid, extrude, lathe, lathe_warped, sphere_profile, transformed, tube,
+};
+use crate::level::mesh::MeshData;
+use crate::textures::Mat;
+use crate::textures::noise::{hash2, unit, value_noise};
+use crate::textures::patterns::smoothstep;
+use bevy::math::{Mat4, Quat, Vec2, Vec3};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+/// Seeded number in `0..1` for the `k`-th choice of a prop.
+pub fn rnd(seed: u32, k: i32) -> f32 {
+    unit(hash2(k, 0x0B1E, seed))
+}
+
+fn p(x: f32, y: f32) -> Vec2 {
+    Vec2::new(x, y)
+}
+
+fn moved(data: &MeshData, offset: Vec3) -> MeshData {
+    transformed(data, Mat4::from_translation(offset))
+}
+
+/// Smooth, closed noise around a circle: `angle` in radians.
+fn ring_noise(angle: f32, bumps: i32, seed: u32) -> f32 {
+    value_noise(angle / TAU * bumps as f32, 0.5, bumps, seed)
+}
+
+/// Height of the wick top above the dish of a candle on its default
+/// holder: the flame of a blueprint candle starts here.
+pub const CANDLE_WICK: f32 = 0.18;
+/// Height of the candle dish (the wax starts here).
+pub const DISH_TOP: f32 = 0.012;
+
+/// A tallow candle in an iron or brass dish. `height` is the top of the
+/// wick above the base; the wax body has an irregular melted top, a well
+/// around the wick and two to four drips running down its side.
+pub fn candle(height: f32, seed: u32) -> Model {
+    let height = height.max(0.06);
+    let brass = rnd(seed, 0) > 0.5;
+    let metal = if brass { Mat::Brass } else { Mat::Iron };
+    let mut model = Model::default();
+    // Dish: flat foot, raised rim, shallow floor, socket for the candle.
+    let dish = lathe(
+        &[
+            p(0.0, 0.0),
+            p(0.052, 0.0),
+            p(0.052, 0.0),
+            p(0.058, 0.01),
+            p(0.056, 0.014),
+            p(0.051, 0.012),
+            p(0.046, 0.005),
+            p(0.027, 0.005),
+            p(0.027, 0.005),
+            p(0.027, 0.03),
+            p(0.024, 0.032),
+            p(0.021, DISH_TOP),
+            p(0.0, DISH_TOP),
+        ],
+        20,
+    );
+    model.add(metal, &dish);
+    if brass {
+        // A finger ring on the side of a chamberstick.
+        let ring: Vec<Vec3> = (0..=16)
+            .map(|k| {
+                let a = k as f32 / 16.0 * TAU;
+                Vec3::new(0.07 + 0.014 * a.cos(), 0.018 + 0.014 * a.sin(), 0.0)
+            })
+            .collect();
+        model.add(metal, &tube(&ring, |_| 0.0035, 6, false));
+    } else {
+        for k in 0..3 {
+            let a = k as f32 / 3.0 * TAU + 0.4;
+            let foot = ellipsoid(Vec3::new(0.008, 0.004, 0.008), 4, 6);
+            model.add(
+                metal,
+                &moved(&foot, Vec3::new(0.04 * a.cos(), 0.0, 0.04 * a.sin())),
+            );
+        }
+    }
+    let radius = 0.018 + 0.004 * rnd(seed, 1);
+    let rim = height - 0.012;
+    let well = rim - 0.005;
+    let body_profile = [
+        p(0.0, DISH_TOP),
+        p(radius, DISH_TOP),
+        p(radius, DISH_TOP),
+        p(radius, DISH_TOP + (rim - DISH_TOP) * 0.5),
+        p(radius * 0.97, rim - 0.008),
+        p(radius * 0.99, rim),
+        p(radius * 0.8, rim - 0.002),
+        p(radius * 0.35, well),
+        p(0.0, well),
+    ];
+    let mut body = lathe_warped(&body_profile, 18, |a, v| {
+        1.0 + smoothstep(0.55, 0.75, v) * 0.12 * (ring_noise(a, 5, seed) - 0.5)
+    });
+    // A rim that has burnt down unevenly.
+    for (pos, uv) in body.positions.iter_mut().zip(&body.uvs) {
+        let lift = smoothstep(0.5, 0.62, uv[1]) * (1.0 - smoothstep(0.7, 0.9, uv[1]));
+        pos[1] += lift * 0.006 * (ring_noise(uv[0] * TAU, 3, seed ^ 0x51) - 0.5);
+    }
+    super::geom::smooth_normals(&mut body);
+    super::geom::compute_tangents(&mut body);
+    model.add(Mat::Wax, &body);
+    let drips = 2 + (rnd(seed, 2) * 3.0) as i32;
+    for d in 0..drips {
+        let a = rnd(seed, 10 + d) * TAU;
+        let len = 0.02 + 0.06 * rnd(seed, 20 + d);
+        let wander = (rnd(seed, 30 + d) - 0.5) * 0.25;
+        let path: Vec<Vec3> = (0..=6)
+            .map(|k| {
+                let t = k as f32 / 6.0;
+                let y = rim - 0.002 - len * t;
+                let ang = a + wander * t;
+                let out = radius + 0.0012 + 0.0015 * (t * PI).sin();
+                Vec3::new(out * ang.cos(), y, out * ang.sin())
+            })
+            .collect();
+        let drip = tube(
+            &path,
+            |t| 0.0032 * (1.0 - 0.45 * t) + 0.0022 * smoothstep(0.75, 1.0, t),
+            6,
+            true,
+        );
+        model.add(Mat::Wax, &drip);
+    }
+    let wick = tube(
+        &[
+            Vec3::new(0.0, well - 0.002, 0.0),
+            Vec3::new(0.0004, well + 0.006, 0.0),
+            Vec3::new(0.0016, height, 0.0004),
+        ],
+        |_| 0.0011,
+        5,
+        true,
+    );
+    model.add(Mat::LeatherDark, &wick);
+    model
+}
+
+/// An iron floor stand: a round foot, a rod and a drip pan whose top is
+/// at `height`.
+pub fn candle_stand(height: f32) -> Model {
+    let mut m = Model::default();
+    let foot = lathe(
+        &[
+            p(0.0, 0.0),
+            p(0.14, 0.0),
+            p(0.14, 0.0),
+            p(0.135, 0.02),
+            p(0.05, 0.04),
+            p(0.0, 0.05),
+        ],
+        16,
+    );
+    m.add(Mat::Iron, &foot);
+    m.add(
+        Mat::Iron,
+        &tube(
+            &[
+                Vec3::new(0.0, 0.04, 0.0),
+                Vec3::new(0.0, height - 0.012, 0.0),
+            ],
+            |_| 0.012,
+            8,
+            false,
+        ),
+    );
+    let pan = lathe(
+        &[
+            p(0.0, height - 0.016),
+            p(0.06, height - 0.008),
+            p(0.065, height),
+            p(0.0, height),
+        ],
+        16,
+    );
+    m.add(Mat::Iron, &pan);
+    m
+}
+
+/// A pitch torch. Its origin is the top of the burning head (the base of
+/// the flame); the handle hangs about half a metre below.
+pub fn torch(seed: u32) -> Model {
+    let mut m = Model::default();
+    let handle = lathe(
+        &[
+            p(0.0, -0.5),
+            p(0.021, -0.5),
+            p(0.021, -0.5),
+            p(0.026, -0.3),
+            p(0.03, -0.12),
+            p(0.0, -0.12),
+        ],
+        10,
+    );
+    m.add(Mat::OakDark, &handle);
+    let head = lathe_warped(
+        &[
+            p(0.0, -0.14),
+            p(0.033, -0.14),
+            p(0.045, -0.1),
+            p(0.046, -0.05),
+            p(0.038, -0.01),
+            p(0.02, 0.0),
+            p(0.0, 0.004),
+        ],
+        12,
+        |a, v| 1.0 + 0.14 * (ring_noise(a + v * 3.0, 6, seed) - 0.5),
+    );
+    m.add(Mat::LeatherDark, &head);
+    for y in [-0.125, -0.06] {
+        let band = lathe(
+            &[
+                p(0.044, y - 0.008),
+                p(0.05, y - 0.006),
+                p(0.05, y + 0.006),
+                p(0.044, y + 0.008),
+            ],
+            12,
+        );
+        m.add(Mat::Iron, &band);
+    }
+    for k in 0..5 {
+        let a = rnd(seed, k) * TAU;
+        let y = -0.02 - 0.08 * rnd(seed, 40 + k);
+        let coal = ellipsoid(Vec3::new(0.009, 0.006, 0.008), 3, 5);
+        m.add(
+            Mat::Ember,
+            &moved(&coal, Vec3::new(0.044 * a.cos(), y, 0.044 * a.sin())),
+        );
+    }
+    m
+}
+
+/// An iron brazier on three curved legs, filled with glowing and dead
+/// coals. `height` is the rim above the ground.
+pub fn brazier(height: f32, seed: u32) -> Model {
+    let height = height.max(0.4);
+    let mut m = Model::default();
+    let bottom = height - 0.22;
+    let bowl = lathe(
+        &[
+            p(0.0, bottom),
+            p(0.14, bottom),
+            p(0.33, bottom + 0.07),
+            p(0.42, bottom + 0.17),
+            p(0.445, height),
+            p(0.445, height),
+            p(0.42, height + 0.01),
+            p(0.4, height - 0.01),
+            p(0.4, height - 0.01),
+            p(0.31, bottom + 0.09),
+            p(0.0, bottom + 0.06),
+        ],
+        24,
+    );
+    m.add(Mat::Iron, &bowl);
+    for k in 0..3 {
+        let a = k as f32 / 3.0 * TAU;
+        let dir = Vec3::new(a.cos(), 0.0, a.sin());
+        let top = dir * 0.3 + Vec3::Y * (bottom + 0.06);
+        let knee = dir * 0.48 + Vec3::Y * (bottom * 0.45);
+        let foot = dir * 0.36;
+        m.add(
+            Mat::Iron,
+            &tube(&bezier(top, knee, foot, 10), |t| 0.024 - 0.006 * t, 7, true),
+        );
+        m.add(
+            Mat::Iron,
+            &moved(&ellipsoid(Vec3::new(0.04, 0.014, 0.04), 4, 8), foot),
+        );
+    }
+    let coals = 14;
+    for k in 0..coals {
+        let a = rnd(seed, k) * TAU;
+        let d = 0.3 * rnd(seed, 100 + k).sqrt();
+        let size = 0.035 + 0.03 * rnd(seed, 200 + k);
+        let y = bottom + 0.09 + 0.05 * (1.0 - d / 0.3) + size * 0.4;
+        let lump = transformed(
+            &lathe_warped(&sphere_profile(4), 7, |ang, _| {
+                1.0 + 0.3 * (ring_noise(ang, 3, seed ^ k as u32) - 0.5)
+            }),
+            Mat4::from_scale_rotation_translation(
+                Vec3::new(size, size * 0.6, size * 0.85),
+                Quat::from_rotation_y(a),
+                Vec3::new(d * a.cos(), y, d * a.sin()),
+            ),
+        );
+        let mat = if k % 3 == 0 {
+            Mat::LeatherDark
+        } else {
+            Mat::Ember
+        };
+        m.add(mat, &lump);
+    }
+    m
+}
+
+/// A round-topped loaf with three diagonal cuts showing pale crumb.
+pub fn bread(seed: u32) -> Model {
+    let mut m = Model::default();
+    let len = 0.11 + 0.02 * rnd(seed, 0);
+    let wide = 0.065 + 0.01 * rnd(seed, 1);
+    let tall = 0.07 + 0.012 * rnd(seed, 2);
+    let profile = [
+        p(0.0, 0.0),
+        p(0.85, 0.0),
+        p(0.97, 0.08),
+        p(1.0, 0.25),
+        p(0.9, 0.6),
+        p(0.62, 0.88),
+        p(0.3, 0.99),
+        p(0.0, 1.0),
+    ];
+    let dome = lathe_warped(&profile, 20, |a, v| {
+        1.0 + 0.06 * (ring_noise(a, 5, seed) - 0.5) * (0.4 + v)
+    });
+    m.add(
+        Mat::Crust,
+        &transformed(&dome, Mat4::from_scale(Vec3::new(len, tall, wide))),
+    );
+    // A slash is a thin lens of crumb that follows the top of the dome.
+    let lens: Vec<Vec2> = (0..12)
+        .map(|k| {
+            let a = k as f32 / 12.0 * TAU;
+            p(0.03 * a.cos(), 0.006 * a.sin())
+        })
+        .collect();
+    let slit = extrude(&lens, 0.004, 0.05);
+    for k in 0..3 {
+        let x = (k as f32 - 1.0) * len * 0.5;
+        // Height of the dome surface above the cut's centre.
+        let rel = (x / len).abs();
+        let top = tall * (1.0 - rel * rel).max(0.0).sqrt() * 0.98;
+        let tilt = -(x / len) * 0.9;
+        let cut = transformed(
+            &slit,
+            Mat4::from_scale_rotation_translation(
+                Vec3::ONE,
+                Quat::from_rotation_z(tilt)
+                    * Quat::from_rotation_y(0.7)
+                    * Quat::from_rotation_x(-FRAC_PI_2),
+                Vec3::new(x, top - 0.0015, 0.0),
+            ),
+        );
+        m.add(Mat::Linen, &cut);
+    }
+    m
+}
+
+/// An apple with a dimpled top and a short stem.
+pub fn apple(seed: u32) -> Model {
+    let mut m = Model::default();
+    let s = 0.9 + 0.2 * rnd(seed, 0);
+    let body = lathe_warped(
+        &[
+            p(0.0, 0.008),
+            p(0.014, 0.0),
+            p(0.032, 0.008),
+            p(0.042, 0.03),
+            p(0.04, 0.055),
+            p(0.03, 0.068),
+            p(0.012, 0.064),
+            p(0.0, 0.056),
+        ],
+        18,
+        |a, _| 1.0 + 0.05 * (ring_noise(a, 5, seed) - 0.5),
+    );
+    m.add(
+        Mat::Apple,
+        &transformed(&body, Mat4::from_scale(Vec3::splat(s))),
+    );
+    let stem = tube(
+        &bezier(
+            Vec3::new(0.0, 0.054 * s, 0.0),
+            Vec3::new(0.0, 0.07 * s, 0.002),
+            Vec3::new(0.006, 0.078 * s, 0.004),
+            4,
+        ),
+        |t| 0.0022 - 0.0008 * t,
+        5,
+        true,
+    );
+    m.add(Mat::OakDark, &stem);
+    m
+}
+
+/// A wedge cut from a round cheese, standing on its flat side.
+pub fn cheese(seed: u32) -> Model {
+    let mut m = Model::default();
+    let angle = 0.7 + 0.3 * rnd(seed, 0);
+    let radius = 0.11;
+    let rind = 0.006;
+    let arc = |r: f32| -> Vec<Vec2> {
+        (0..=16)
+            .map(|k| {
+                let a = -angle * 0.5 + angle * k as f32 / 16.0;
+                p(r * a.cos(), r * a.sin())
+            })
+            .collect()
+    };
+    let height = 0.06;
+    let stand = Mat4::from_translation(Vec3::new(-radius * 0.5, height * 0.5, 0.0))
+        * Mat4::from_rotation_x(-FRAC_PI_2);
+    let mut outline = vec![p(0.0, 0.0)];
+    outline.extend(arc(radius - rind));
+    m.add(
+        Mat::Cheese,
+        &transformed(&extrude(&outline, height, 0.2), stand),
+    );
+    // The rind: a curved band around the outside of the wheel.
+    let mut band = arc(radius);
+    band.extend(arc(radius - rind).into_iter().rev());
+    m.add(
+        Mat::Crust,
+        &transformed(&extrude(&band, height, 0.2), stand),
+    );
+    m
+}
+
+/// A silver goblet: a stepped foot, a stem with a knop and a flared cup.
+pub fn goblet(seed: u32) -> Model {
+    let tall = 1.0 + 0.1 * rnd(seed, 0);
+    let profile: Vec<Vec2> = [
+        p(0.0, 0.0),
+        p(0.036, 0.0),
+        p(0.036, 0.0),
+        p(0.037, 0.004),
+        p(0.03, 0.009),
+        p(0.013, 0.015),
+        p(0.008, 0.03),
+        p(0.014, 0.044),
+        p(0.008, 0.058),
+        p(0.011, 0.07),
+        p(0.03, 0.085),
+        p(0.04, 0.11),
+        p(0.042, 0.148),
+        p(0.0405, 0.152),
+        p(0.039, 0.148),
+        p(0.037, 0.11),
+        p(0.028, 0.09),
+        p(0.0, 0.083),
+    ]
+    .iter()
+    .map(|q| p(q.x, q.y * tall))
+    .collect();
+    let mut m = Model::default();
+    m.add(Mat::Silver, &lathe(&profile, 24));
+    m
+}
+
+/// A silver lidded jar with a bulbous body and a knob on the lid.
+pub fn jar(seed: u32) -> Model {
+    let w = 1.0 + 0.15 * rnd(seed, 0);
+    let mut m = Model::default();
+    let body = lathe(
+        &[
+            p(0.0, 0.0),
+            p(0.04 * w, 0.0),
+            p(0.04 * w, 0.0),
+            p(0.055 * w, 0.03),
+            p(0.06 * w, 0.07),
+            p(0.045 * w, 0.11),
+            p(0.035 * w, 0.12),
+            p(0.0, 0.12),
+        ],
+        24,
+    );
+    m.add(Mat::Silver, &body);
+    let lid = lathe(
+        &[
+            p(0.0, 0.118),
+            p(0.042 * w, 0.118),
+            p(0.042 * w, 0.118),
+            p(0.04 * w, 0.126),
+            p(0.02 * w, 0.138),
+            p(0.008, 0.142),
+            p(0.014, 0.152),
+            p(0.0, 0.158),
+        ],
+        24,
+    );
+    m.add(Mat::Silver, &lid);
+    m
+}
+
+/// A leather coin purse gathered at the neck by a drawstring.
+pub fn coin_purse(seed: u32) -> Model {
+    let mut m = Model::default();
+    let neck = 0.086;
+    let sack = lathe_warped(
+        &[
+            p(0.0, 0.0),
+            p(0.03, 0.003),
+            p(0.05, 0.02),
+            p(0.056, 0.045),
+            p(0.046, 0.07),
+            p(0.019, neck),
+            p(0.017, neck + 0.004),
+            p(0.026, 0.1),
+            p(0.028, 0.106),
+            p(0.02, 0.104),
+            p(0.0, 0.098),
+        ],
+        20,
+        |a, v| {
+            let folds = 0.16 * (a * 9.0).sin() * smoothstep(0.72, 0.9, v);
+            let sag = 0.08 * (ring_noise(a, 4, seed) - 0.5) * (1.0 - v);
+            1.0 + folds + sag
+        },
+    );
+    m.add(Mat::Leather, &sack);
+    let ring: Vec<Vec3> = (0..=16)
+        .map(|k| {
+            let a = k as f32 / 16.0 * TAU;
+            Vec3::new(0.0205 * a.cos(), neck + 0.002, 0.0205 * a.sin())
+        })
+        .collect();
+    m.add(Mat::Cloth, &tube(&ring, |_| 0.0022, 5, false));
+    for side in [-1.0_f32, 1.0] {
+        let start = Vec3::new(0.02, neck + 0.002, side * 0.003);
+        let end = Vec3::new(0.05, 0.01 + 0.02 * rnd(seed, 3), side * 0.02);
+        let string = tube(
+            &bezier(start, Vec3::new(0.05, neck, side * 0.01), end, 8),
+            |_| 0.002,
+            5,
+            true,
+        );
+        m.add(Mat::Cloth, &string);
+    }
+    m
+}
+
+/// Benedikt's lucky spoon: an oval bowl and a gently curved handle with a
+/// flattened end, lying on its back along +Z.
+pub fn spoon(seed: u32) -> Model {
+    let mut m = Model::default();
+    let bowl = lathe(
+        &[
+            p(0.0, 0.0),
+            p(0.012, 0.002),
+            p(0.02, 0.008),
+            p(0.021, 0.0095),
+            p(0.019, 0.009),
+            p(0.011, 0.0045),
+            p(0.0, 0.003),
+        ],
+        18,
+    );
+    m.add(
+        Mat::Brass,
+        &transformed(&bowl, Mat4::from_scale(Vec3::new(1.0, 1.0, 1.45))),
+    );
+    let bend = 0.004 * rnd(seed, 0);
+    let handle = tube(
+        &bezier(
+            Vec3::new(0.0, 0.008, 0.027),
+            Vec3::new(bend, 0.004, 0.09),
+            Vec3::new(0.0, 0.012, 0.15),
+            10,
+        ),
+        |t| 0.0032 - 0.0009 * t,
+        6,
+        true,
+    );
+    m.add(Mat::Brass, &handle);
+    let end = transformed(
+        &ellipsoid(Vec3::new(0.008, 0.0028, 0.014), 4, 10),
+        Mat4::from_translation(Vec3::new(0.0, 0.012, 0.158)),
+    );
+    m.add(Mat::Brass, &end);
+    m
+}
+
+/// An unstrung-looking longbow lying flat: tapering limbs on a gentle arc,
+/// a leather grip and the string.
+pub fn bow(seed: u32) -> Model {
+    let mut m = Model::default();
+    let half = 0.62 + 0.04 * rnd(seed, 0);
+    let arc = bezier(
+        Vec3::new(-half, 0.018, 0.0),
+        Vec3::new(0.0, 0.018, -0.18),
+        Vec3::new(half, 0.018, 0.0),
+        24,
+    );
+    m.add(
+        Mat::Oak,
+        &tube(&arc, |t| 0.006 + 0.01 * (t * PI).sin(), 7, true),
+    );
+    let grip = bezier(
+        Vec3::new(-0.06, 0.018, -0.089),
+        Vec3::new(0.0, 0.018, -0.091),
+        Vec3::new(0.06, 0.018, -0.089),
+        4,
+    );
+    m.add(Mat::Leather, &tube(&grip, |_| 0.0185, 8, true));
+    m.add(
+        Mat::Cloth,
+        &tube(
+            &[Vec3::new(-half, 0.018, 0.0), Vec3::new(half, 0.018, 0.0)],
+            |_| 0.0015,
+            4,
+            true,
+        ),
+    );
+    m
+}
+
+/// A leather quiver with a handful of fletched arrows, lying on its side
+/// along +X.
+pub fn quiver(seed: u32) -> Model {
+    let mut upright = Model::default();
+    let body = lathe(
+        &[
+            p(0.0, 0.0),
+            p(0.04, 0.0),
+            p(0.04, 0.0),
+            p(0.045, 0.05),
+            p(0.05, 0.52),
+            p(0.052, 0.53),
+            p(0.047, 0.53),
+            p(0.0, 0.5),
+        ],
+        14,
+    );
+    upright.add(Mat::Leather, &body);
+    for y in [0.08, 0.48] {
+        let strap = lathe(
+            &[
+                p(0.046, y - 0.012),
+                p(0.051, y - 0.01),
+                p(0.053, y + 0.01),
+                p(0.049, y + 0.012),
+            ],
+            14,
+        );
+        upright.add(Mat::LeatherDark, &strap);
+    }
+    for k in 0..5 {
+        let a = k as f32 / 5.0 * TAU + rnd(seed, k);
+        let base = Vec3::new(0.022 * a.cos(), 0.3, 0.022 * a.sin());
+        let tip = base + Vec3::new(0.01 * a.cos(), 0.36, 0.01 * a.sin());
+        upright.add(Mat::Oak, &tube(&[base, tip], |_| 0.004, 5, true));
+        for f in 0..3 {
+            let fa = f as f32 / 3.0 * TAU + a;
+            let vane = transformed(
+                &super::geom::card(0.012, 0.07),
+                Mat4::from_translation(tip - Vec3::Y * 0.08) * Mat4::from_rotation_y(fa),
+            );
+            upright.add(Mat::Linen, &vane);
+            upright.add(
+                Mat::Linen,
+                &transformed(
+                    &vane,
+                    Mat4::from_rotation_translation(Quat::IDENTITY, Vec3::ZERO),
+                ),
+            );
+        }
+    }
+    upright.moved(
+        Mat4::from_translation(Vec3::new(0.0, 0.052, 0.0)) * Mat4::from_rotation_z(-FRAC_PI_2),
+    )
+}
+
+#[cfg(test)]
+mod tests;

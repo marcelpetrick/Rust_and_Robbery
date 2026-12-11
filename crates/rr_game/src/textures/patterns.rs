@@ -6,6 +6,7 @@
 //! painter over a square grid and derives a tangent-space normal map from the
 //! height field. Everything is plain data, so it is tested without an engine.
 
+use super::craft;
 use super::noise::{cellular, fbm, hash2, unit, value_noise, value_noise_xy};
 
 /// Linear-light-agnostic RGB triple in the `0..=1` range (sRGB encoded).
@@ -41,11 +42,27 @@ pub enum TextureKind {
     Straw,
     /// Dark forged iron with rust.
     Iron,
+    /// Quilted gambeson linen.
+    Quilt,
+    /// Tanned leather.
+    Leather,
+    /// Plain-woven linen cloth.
+    Cloth,
+    /// Felted wool.
+    Wool,
+    /// Tallow candle wax.
+    Wax,
+    /// Baked bread crust.
+    Crust,
+    /// Polished, slightly tarnished silver.
+    Silver,
+    /// Worn brass.
+    Brass,
 }
 
 impl TextureKind {
     /// Every kind, in a stable order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 15] = [
         Self::Limestone,
         Self::Plaster,
         Self::Oak,
@@ -53,13 +70,32 @@ impl TextureKind {
         Self::Ground,
         Self::Straw,
         Self::Iron,
+        Self::Quilt,
+        Self::Leather,
+        Self::Cloth,
+        Self::Wool,
+        Self::Wax,
+        Self::Crust,
+        Self::Silver,
+        Self::Brass,
     ];
 
     /// Edge length of the generated image in pixels.
     pub fn size(self) -> u32 {
         match self {
             Self::Limestone | Self::Cobble | Self::Ground => 512,
-            Self::Plaster | Self::Oak | Self::Straw | Self::Iron => 256,
+            Self::Plaster
+            | Self::Oak
+            | Self::Straw
+            | Self::Iron
+            | Self::Quilt
+            | Self::Leather
+            | Self::Cloth
+            | Self::Wool
+            | Self::Wax
+            | Self::Crust
+            | Self::Silver
+            | Self::Brass => 256,
         }
     }
 
@@ -70,7 +106,16 @@ impl TextureKind {
             Self::Oak => 1.5,
             Self::Cobble => 1.6,
             Self::Ground => 3.0,
-            Self::Straw | Self::Iron => 1.0,
+            Self::Straw
+            | Self::Iron
+            | Self::Quilt
+            | Self::Leather
+            | Self::Cloth
+            | Self::Wool
+            | Self::Wax
+            | Self::Crust
+            | Self::Silver
+            | Self::Brass => 1.0,
         }
     }
 
@@ -80,7 +125,10 @@ impl TextureKind {
             Self::Limestone | Self::Cobble => 6.0,
             Self::Plaster | Self::Ground => 2.5,
             Self::Oak | Self::Straw => 3.5,
-            Self::Iron => 2.0,
+            Self::Iron | Self::Silver | Self::Brass => 2.0,
+            Self::Quilt | Self::Crust => 4.0,
+            Self::Leather | Self::Cloth | Self::Wool => 3.0,
+            Self::Wax => 1.5,
         }
     }
 
@@ -94,6 +142,14 @@ impl TextureKind {
             Self::Ground => 0x5107_E005,
             Self::Straw => 0x5107_E006,
             Self::Iron => 0x5107_E007,
+            Self::Quilt => 0x5107_E008,
+            Self::Leather => 0x5107_E009,
+            Self::Cloth => 0x5107_E00A,
+            Self::Wool => 0x5107_E00B,
+            Self::Wax => 0x5107_E00C,
+            Self::Crust => 0x5107_E00D,
+            Self::Silver => 0x5107_E00E,
+            Self::Brass => 0x5107_E00F,
         }
     }
 
@@ -108,6 +164,14 @@ impl TextureKind {
             Self::Ground => ground(u, v, seed),
             Self::Straw => straw(u, v, seed),
             Self::Iron => iron(u, v, seed),
+            Self::Quilt => craft::quilt(u, v, seed),
+            Self::Leather => craft::leather(u, v, seed),
+            Self::Cloth => craft::cloth(u, v, seed),
+            Self::Wool => craft::wool(u, v, seed),
+            Self::Wax => craft::wax(u, v, seed),
+            Self::Crust => craft::crust(u, v, seed),
+            Self::Silver => craft::silver(u, v, seed),
+            Self::Brass => craft::brass(u, v, seed),
         }
     }
 }
@@ -555,7 +619,13 @@ mod tests {
         }
         let seeds: std::collections::HashSet<u32> =
             TextureKind::ALL.iter().map(|k| k.seed()).collect();
-        assert_eq!(seeds.len(), 7);
+        assert_eq!(seeds.len(), TextureKind::ALL.len());
+        assert_eq!(TextureKind::Quilt.size(), 256);
+        assert!((TextureKind::Brass.world_size() - 1.0).abs() < f32::EPSILON);
+        assert!((TextureKind::Silver.bump() - 2.0).abs() < f32::EPSILON);
+        assert!((TextureKind::Crust.bump() - 4.0).abs() < f32::EPSILON);
+        assert!((TextureKind::Wool.bump() - 3.0).abs() < f32::EPSILON);
+        assert!((TextureKind::Wax.bump() - 1.5).abs() < f32::EPSILON);
         assert_eq!(TextureKind::Limestone.size(), 512);
         assert_eq!(TextureKind::Iron.size(), 256);
         assert!((TextureKind::Ground.world_size() - 3.0).abs() < f32::EPSILON);
@@ -599,6 +669,14 @@ mod tests {
             (TextureKind::Ground, hex(0x4E_4B_38), 0.08),
             (TextureKind::Straw, hex(0x8C_7C_5C), 0.12),
             (TextureKind::Iron, hex(IRON), 0.09),
+            (TextureKind::Quilt, hex(0x8C_80_6A), 0.1),
+            (TextureKind::Leather, hex(craft::LEATHER), 0.08),
+            (TextureKind::Cloth, hex(LINEN), 0.1),
+            (TextureKind::Wool, hex(craft::WOOL), 0.08),
+            (TextureKind::Wax, hex(craft::WAX), 0.08),
+            (TextureKind::Crust, hex(craft::CRUST), 0.12),
+            (TextureKind::Silver, hex(craft::SILVER), 0.15),
+            (TextureKind::Brass, hex(craft::BRASS), 0.12),
         ];
         for (kind, expected, tol) in cases {
             let maps = paint_with(64, kind.bump(), |u, v| kind.sample(u, v));

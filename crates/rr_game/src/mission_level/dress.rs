@@ -12,6 +12,8 @@ use super::convert::{Ctx, Face, piece_box};
 use super::look::Look;
 use super::scene::{Builder, EPS, SceneProp, aabb, subtract_all, v};
 use crate::collision::Aabb;
+use crate::models::PropKind;
+use crate::models::furniture::{fit, lengthwise, seed_at};
 use bevy::math::{Quat, Vec3};
 use rr_core::campaign::MissionId;
 use rr_core::campaign::layout::{Piece, Surface};
@@ -393,20 +395,24 @@ pub fn solid(b: &mut Builder, theme: Theme, p: &Piece) {
     }
 }
 
-/// A crate with iron bands.
+/// A crate standing in its box.
 pub fn wooden_crate(b: &mut Builder, bx: &Aabb) {
-    b.solid(bx.min, bx.max, Look::Oak);
-    let h = (bx.max.y - bx.min.y) * 0.08;
-    for y in [bx.min.y + h, bx.max.y - h * 2.0] {
-        b.deco(
-            v(bx.min.x - 0.01, y, bx.min.z - 0.01),
-            v(bx.max.x + 0.01, y + h, bx.max.z + 0.01),
-            Look::Iron,
-        );
-    }
+    b.blocker(bx.min, bx.max);
+    let (size, origin, yaw) = fit(bx.min, bx.max, lengthwise(bx.min, bx.max));
+    let seed = seed_at(bx.min);
+    b.model(
+        PropKind::Crate {
+            size,
+            dark: seed.is_multiple_of(3),
+            seed,
+        },
+        origin,
+        yaw,
+    );
 }
 
-/// A stack of crates filling a box, flat on top.
+/// A stack of crates filling a box, flat on top, light and dark oak in
+/// turn.
 fn crate_stack(b: &mut Builder, bx: &Aabb) {
     b.blocker(bx.min, bx.max);
     let size = bx.max - bx.min;
@@ -416,60 +422,59 @@ fn crate_stack(b: &mut Builder, bx: &Aabb) {
     for i in 0..nx {
         for k in 0..nz {
             let lo = v(bx.min.x + sx * i as f32, bx.min.y, bx.min.z + sz * k as f32);
-            let hi = lo + v(sx, size.y, sz);
             let gap = v(0.02, 0.0, 0.02);
-            let look = if (i + k) % 2 == 0 {
-                Look::Oak
-            } else {
-                Look::OakDark
-            };
-            b.deco(lo + gap, hi - gap, look);
-            for y in [lo.y + 0.08, hi.y - 0.16] {
-                b.deco(
-                    v(lo.x + 0.01, y, lo.z + 0.01),
-                    v(hi.x - 0.01, y + 0.06, hi.z - 0.01),
-                    Look::Iron,
-                );
-            }
+            let (min, max) = (lo + gap, lo + v(sx, size.y, sz) - gap);
+            let (size, origin, yaw) = fit(min, max, lengthwise(min, max));
+            b.model(
+                PropKind::Crate {
+                    size,
+                    dark: (i + k) % 2 == 1,
+                    seed: seed_at(min),
+                },
+                origin,
+                yaw,
+            );
         }
     }
 }
 
-/// An iron-bound chest.
-fn chest(b: &mut Builder, bx: &Aabb) {
-    b.solid(bx.min, bx.max, Look::OakDark);
+/// The side of a box against the wall faces away from the level centre;
+/// the front faces towards it, along the box's short side.
+pub fn front_towards_centre(bx: &Aabb) -> Vec3 {
     let c = bx.center();
-    let s = (bx.max - bx.min) * 0.5;
-    for dx in [-0.6, 0.6] {
-        b.deco(
-            v(c.x + s.x * dx - 0.03, bx.min.y - 0.0, bx.min.z - 0.012),
-            v(c.x + s.x * dx + 0.03, bx.max.y + 0.012, bx.max.z + 0.012),
-            Look::Iron,
-        );
+    if bx.max.x - bx.min.x >= bx.max.z - bx.min.z {
+        Vec3::Z * -c.z.signum()
+    } else {
+        Vec3::X * -c.x.signum()
     }
-    b.deco(
-        v(c.x - 0.06, bx.max.y - 0.22, bx.max.z),
-        v(c.x + 0.06, bx.max.y - 0.06, bx.max.z + 0.025),
-        Look::Brass,
+}
+
+/// An iron-bound chest, its lock towards the room.
+fn chest(b: &mut Builder, bx: &Aabb) {
+    b.blocker(bx.min, bx.max);
+    let (size, origin, yaw) = fit(bx.min, bx.max, front_towards_centre(bx));
+    b.model(
+        PropKind::Chest {
+            size,
+            seed: seed_at(bx.min),
+        },
+        origin,
+        yaw,
     );
 }
 
-/// A garden bench: seat, legs and a back.
+/// A garden bench with a back rail along its far side.
 fn bench(b: &mut Builder, bx: &Aabb) {
     b.blocker(bx.min, bx.max);
-    let top = bx.max.y;
-    b.deco(v(bx.min.x, top - 0.06, bx.min.z), bx.max, Look::Oak);
-    for x in [bx.min.x + 0.1, bx.max.x - 0.18] {
-        b.deco(
-            v(x, bx.min.y, bx.min.z + 0.05),
-            v(x + 0.08, top - 0.06, bx.max.z - 0.05),
-            Look::StoneTrim,
-        );
-    }
-    b.deco(
-        v(bx.min.x, top, bx.min.z),
-        v(bx.max.x, top + 0.45, bx.min.z + 0.06),
-        Look::OakDark,
+    let (size, origin, yaw) = fit(bx.min, bx.max, lengthwise(bx.min, bx.max));
+    b.model(
+        PropKind::Bench {
+            size,
+            back: 0.45,
+            seed: seed_at(bx.min),
+        },
+        origin,
+        yaw,
     );
 }
 
@@ -563,143 +568,60 @@ fn barrels(b: &mut Builder, bx: &Aabb) {
     }
 }
 
-/// One barrel standing on `ground`.
+/// One barrel standing on `ground`, turned by its seed.
 fn barrel(b: &mut Builder, ground: Vec3, r: f32, h: f32) {
-    b.post(ground, r, h, Look::Oak);
-    for f in [0.15, 0.82] {
-        b.post(ground + v(0.0, h * f, 0.0), r + 0.015, 0.05, Look::Iron);
-    }
-    b.post(
-        ground + v(0.0, h - 0.01, 0.0),
-        r * 0.92,
-        0.012,
-        Look::OakDark,
+    let seed = seed_at(ground);
+    b.model(
+        PropKind::Barrel {
+            radius: r,
+            height: h,
+            seed,
+        },
+        ground,
+        seed as f32,
     );
 }
 
 /// A bookcase against the wall nearest its back, open towards the room.
 fn bookcase(b: &mut Builder, bx: &Aabb) {
     b.blocker(bx.min, bx.max);
-    let along_x = (bx.max.x - bx.min.x) >= (bx.max.z - bx.min.z);
-    let centre = bx.center();
-    let sign = if along_x {
-        -centre.z.signum()
-    } else {
-        -centre.x.signum()
-    };
-    let front = Face::of(bx, along_x, sign);
-    let depth = if along_x {
-        bx.max.z - bx.min.z
-    } else {
-        bx.max.x - bx.min.x
-    };
-    // Back panel, sides and shelves.
-    front.slab(
-        b,
-        [front.l0, front.l1],
-        [bx.min.y, bx.max.y],
-        [-depth, -depth + 0.05],
-        Look::OakDark,
-    );
-    for (from, to) in [(front.l0, front.l0 + 0.05), (front.l1 - 0.05, front.l1)] {
-        front.slab(
-            b,
-            [from, to],
-            [bx.min.y, bx.max.y],
-            [-depth, 0.0],
-            Look::OakDark,
-        );
-    }
-    let mut y = bx.min.y;
-    while y < bx.max.y - 0.1 {
-        front.slab(
-            b,
-            [front.l0 + 0.05, front.l1 - 0.05],
-            [y, y + 0.03],
-            [-depth + 0.05, 0.0],
-            Look::OakDark,
-        );
-        // Books in blocks of varied height and colour.
-        let mut l = front.l0 + 0.07;
-        while l < front.l1 - 0.2 {
-            let width = 0.18 + 0.08 * pick(l, y, 4) as f32;
-            let end = (l + width).min(front.l1 - 0.07);
-            let height = 0.24 + 0.03 * pick(y, l, 4) as f32;
-            let look =
-                [Look::BookRed, Look::BookGreen, Look::BookBrown][pick(l, y + 1.0, 3) as usize];
-            front.slab(
-                b,
-                [l, end],
-                [y + 0.03, y + 0.03 + height],
-                [-depth + 0.07, -0.04],
-                look,
-            );
-            l = end + 0.02;
-        }
-        y += 0.4;
-    }
-    front.slab(
-        b,
-        [front.l0, front.l1],
-        [bx.max.y - 0.06, bx.max.y],
-        [-depth, 0.03],
-        Look::Timber,
+    let (size, origin, yaw) = fit(bx.min, bx.max, front_towards_centre(bx));
+    b.model(
+        PropKind::Bookcase {
+            size,
+            seed: seed_at(bx.min),
+        },
+        origin,
+        yaw,
     );
 }
 
-/// A table: a board on four legs.
+/// A table: boards on legs with aprons, long side along the box.
 fn table(b: &mut Builder, bx: &Aabb) {
     b.blocker(bx.min, bx.max);
-    let top = bx.max.y;
-    b.deco(v(bx.min.x, top - 0.07, bx.min.z), bx.max, Look::Oak);
-    for (x, z) in [
-        (bx.min.x + 0.12, bx.min.z + 0.12),
-        (bx.max.x - 0.12, bx.min.z + 0.12),
-        (bx.min.x + 0.12, bx.max.z - 0.12),
-        (bx.max.x - 0.12, bx.max.z - 0.12),
-    ] {
-        b.deco(
-            v(x - 0.05, bx.min.y, z - 0.05),
-            v(x + 0.05, top - 0.07, z + 0.05),
-            Look::OakDark,
-        );
-    }
-    b.deco(
-        v(bx.min.x + 0.15, bx.min.y + 0.15, bx.center().z - 0.03),
-        v(bx.max.x - 0.15, bx.min.y + 0.22, bx.center().z + 0.03),
-        Look::OakDark,
+    let (size, origin, yaw) = fit(bx.min, bx.max, lengthwise(bx.min, bx.max));
+    b.model(
+        PropKind::Table {
+            size,
+            seed: seed_at(bx.min),
+        },
+        origin,
+        yaw,
     );
 }
 
-/// A writing desk with drawers and a leather top.
+/// A pedestal desk with drawers and a leather top.
 fn desk(b: &mut Builder, bx: &Aabb) {
     b.blocker(bx.min, bx.max);
-    let top = bx.max.y;
-    b.deco(v(bx.min.x, top - 0.06, bx.min.z), bx.max, Look::OakDark);
-    b.deco(
-        v(bx.min.x + 0.15, top, bx.min.z + 0.12),
-        v(bx.max.x - 0.15, top + 0.004, bx.max.z - 0.12),
-        Look::BookGreen,
+    let (size, origin, yaw) = fit(bx.min, bx.max, lengthwise(bx.min, bx.max));
+    b.model(
+        PropKind::Desk {
+            size,
+            seed: seed_at(bx.min),
+        },
+        origin,
+        yaw,
     );
-    let w = ((bx.max.x - bx.min.x) * 0.3).min(0.5);
-    for (a, z) in [(bx.min.x, bx.min.x + w), (bx.max.x - w, bx.max.x)] {
-        b.deco(
-            v(a, bx.min.y, bx.min.z + 0.03),
-            v(z, top - 0.06, bx.max.z - 0.03),
-            Look::Oak,
-        );
-        let mut y = bx.min.y + 0.12;
-        while y < top - 0.2 {
-            for (z0, z1) in [(bx.min.z, bx.min.z + 0.03), (bx.max.z - 0.03, bx.max.z)] {
-                b.deco(
-                    v(a + 0.04, y, z0 - 0.004),
-                    v(z - 0.04, y + 0.18, z1 + 0.004),
-                    Look::OakDark,
-                );
-            }
-            y += 0.24;
-        }
-    }
 }
 
 /// A raised kitchen hearth under a plastered hood.

@@ -23,6 +23,7 @@ pub mod level;
 pub mod map;
 pub mod mission_level;
 pub mod mist;
+pub mod models;
 pub mod nav;
 pub mod player;
 pub mod savegame;
@@ -54,6 +55,7 @@ impl Plugin for GamePlugin {
             level::LevelPlugin,
             sky::SkyPlugin,
             mist::MistPlugin,
+            models::ModelsPlugin,
             mission_level::MissionLevelPlugin,
             player::PlayerPlugin,
             vitals::VitalsPlugin,

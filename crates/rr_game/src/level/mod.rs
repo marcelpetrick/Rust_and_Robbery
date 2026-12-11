@@ -12,6 +12,8 @@ pub mod blueprint;
 pub mod mesh;
 
 use crate::collision::{Aabb, CollisionWorld};
+use crate::models::flame::FlameLook;
+use crate::models::{ModelLibrary, spawn_prop as spawn_model};
 use crate::player::motor::LadderVolume;
 use crate::textures::noise::value_noise;
 use crate::textures::{BuildMaterials, GameMaterials};
@@ -131,6 +133,7 @@ pub fn spawn_level(
     level: Res<LevelBlueprint>,
     palette: Res<GameMaterials>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut library: ResMut<ModelLibrary>,
 ) {
     let bp = &level.0;
     for s in &bp.solids {
@@ -164,7 +167,7 @@ pub fn spawn_level(
         ));
     }
     for prop in &bp.props {
-        spawn_prop(&mut commands, bp, &palette, &mut meshes, prop);
+        spawn_prop(&mut commands, bp, &palette, &mut meshes, &mut library, prop);
     }
     for spec in &bp.lights {
         let [r, g, b] = spec.kind.color();
@@ -214,6 +217,7 @@ fn spawn_prop(
     bp: &Blueprint,
     palette: &GameMaterials,
     meshes: &mut Assets<Mesh>,
+    library: &mut ModelLibrary,
     prop: &Prop,
 ) {
     match *prop {
@@ -236,18 +240,26 @@ fn spawn_prop(
             scale,
             mat,
         } => {
-            let mut e = commands.spawn((
-                Mesh3d(meshes.add(with_tangents(Sphere::new(radius).into()))),
-                MeshMaterial3d(palette.get(mat)),
-                Transform::from_translation(center).with_scale(scale),
-            ));
+            // The ball of a light is only a marker: the flame is drawn by
+            // its tongues (see crate::models::flame).
             if let Some(light) = bp.lights.iter().find(|l| l.flame == center) {
-                e.insert((
+                commands.spawn((
+                    Transform::from_translation(center),
                     Flame { light_id: light.id },
+                    FlameLook::for_light(light.kind, light.id),
                     NotShadowCaster,
                     Visibility::Inherited,
                 ));
+            } else {
+                commands.spawn((
+                    Mesh3d(meshes.add(with_tangents(Sphere::new(radius).into()))),
+                    MeshMaterial3d(palette.get(mat)),
+                    Transform::from_translation(center).with_scale(scale),
+                ));
             }
+        }
+        Prop::Model { kind, at, yaw } => {
+            spawn_model(commands, library, meshes, palette, kind, at, yaw, ());
         }
     }
 }
@@ -361,6 +373,7 @@ impl Plugin for LevelPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LevelBlueprint>()
             .init_resource::<StaticWorld>()
+            .init_resource::<ModelLibrary>()
             .insert_resource(GlobalAmbientLight {
                 color: Color::srgb(0.55, 0.62, 0.85),
                 brightness: 3.0,

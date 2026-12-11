@@ -1,0 +1,447 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Procedural models: mesh building blocks, props, flames and their engine
+//! glue.
+//!
+//! A [`Model`] is plain data: one mesh per [`Mat`]. [`PropKind`] names
+//! every prop the levels place; [`build`] makes its model. The
+//! [`ModelLibrary`] resource turns each distinct prop into engine meshes
+//! once and hands out shared handles, so a room full of candles costs a
+//! few meshes, not hundreds.
+
+pub mod flame;
+pub mod furniture;
+pub mod geom;
+pub mod pickups;
+pub mod props;
+
+use crate::level::mesh::{MeshData, to_mesh};
+use crate::textures::{GameMaterials, Mat};
+use bevy::math::Mat4;
+use bevy::prelude::*;
+use std::collections::HashMap;
+
+/// A finished model: one mesh per material.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Model {
+    /// Mesh of each material, in the order first used.
+    pub pieces: Vec<(Mat, MeshData)>,
+}
+
+impl Model {
+    /// Adds a mesh, merging it into the piece of the same material.
+    pub fn add(&mut self, mat: Mat, mesh: &MeshData) {
+        match self.pieces.iter_mut().find(|(m, _)| *m == mat) {
+            Some((_, data)) => geom::append(data, mesh),
+            None => self.pieces.push((mat, mesh.clone())),
+        }
+    }
+
+    /// The model moved by an affine transform.
+    #[must_use]
+    pub fn moved(&self, m: Mat4) -> Self {
+        Self {
+            pieces: self
+                .pieces
+                .iter()
+                .map(|(mat, data)| (*mat, geom::transformed(data, m)))
+                .collect(),
+        }
+    }
+
+    /// Smallest and largest corner of all vertices (zero for an empty
+    /// model).
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        let mut points = self
+            .pieces
+            .iter()
+            .flat_map(|(_, d)| d.positions.iter().map(|p| Vec3::from_array(*p)))
+            .peekable();
+        if points.peek().is_none() {
+            return (Vec3::ZERO, Vec3::ZERO);
+        }
+        points.fold(
+            (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+            |(lo, hi), p| (lo.min(p), hi.max(p)),
+        )
+    }
+
+    /// Number of triangles over all pieces.
+    pub fn triangles(&self) -> usize {
+        self.pieces.iter().map(|(_, d)| d.indices.len() / 3).sum()
+    }
+
+    /// True when this model uses `mat`.
+    pub fn uses(&self, mat: Mat) -> bool {
+        self.pieces.iter().any(|(m, _)| *m == mat)
+    }
+}
+
+/// Every prop a level can place. Sizes are in metres; seeds pick one of a
+/// few variants.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PropKind {
+    /// A candle in its dish; `height` is the wick top above the base.
+    Candle {
+        /// Wick top above the base.
+        height: f32,
+        /// Variant.
+        seed: u32,
+    },
+    /// An iron floor stand for a candle, its pan at `height`.
+    CandleStand {
+        /// Top of the drip pan.
+        height: f32,
+    },
+    /// A torch whose origin is the base of its flame.
+    Torch {
+        /// Variant.
+        seed: u32,
+    },
+    /// A brazier on legs, its rim at `height`.
+    Brazier {
+        /// Rim height.
+        height: f32,
+        /// Variant.
+        seed: u32,
+    },
+    /// A loaf of bread.
+    Bread {
+        /// Variant.
+        seed: u32,
+    },
+    /// An apple.
+    Apple {
+        /// Variant.
+        seed: u32,
+    },
+    /// A wedge of cheese.
+    Cheese {
+        /// Variant.
+        seed: u32,
+    },
+    /// A silver goblet.
+    Goblet {
+        /// Variant.
+        seed: u32,
+    },
+    /// A silver lidded jar.
+    Jar {
+        /// Variant.
+        seed: u32,
+    },
+    /// A leather coin purse.
+    CoinPurse {
+        /// Variant.
+        seed: u32,
+    },
+    /// The lucky spoon.
+    Spoon {
+        /// Variant.
+        seed: u32,
+    },
+    /// A bow lying flat.
+    Bow {
+        /// Variant.
+        seed: u32,
+    },
+    /// A quiver lying on its side.
+    Quiver {
+        /// Variant.
+        seed: u32,
+    },
+    /// A table filling `size` (length along X), its top at `size.y`.
+    Table {
+        /// Width, height and depth.
+        size: Vec3,
+        /// Variant.
+        seed: u32,
+    },
+    /// A trestle bench filling `size`, with a back rail `back` metres
+    /// above the seat on its -Z side (none at zero).
+    Bench {
+        /// Width, seat height and depth.
+        size: Vec3,
+        /// Height of the back above the seat.
+        back: f32,
+        /// Variant.
+        seed: u32,
+    },
+    /// A chair facing +Z (a stool when `back` is not above the seat).
+    Chair {
+        /// Seat width, seat height and seat depth.
+        size: Vec3,
+        /// Top of the back above the floor.
+        back: f32,
+        /// Variant.
+        seed: u32,
+    },
+    /// An iron-bound chest filling `size`, its lock on +Z.
+    Chest {
+        /// Width, height and depth.
+        size: Vec3,
+        /// Variant.
+        seed: u32,
+    },
+    /// A slatted crate filling `size`, flat on top.
+    Crate {
+        /// Width, height and depth.
+        size: Vec3,
+        /// Dark oak instead of light.
+        dark: bool,
+        /// Variant.
+        seed: u32,
+    },
+    /// A standing barrel, `radius` at its belly.
+    Barrel {
+        /// Radius at the belly.
+        radius: f32,
+        /// Height.
+        height: f32,
+        /// Variant.
+        seed: u32,
+    },
+    /// A bookcase filling `size`, open to +Z, full of books.
+    Bookcase {
+        /// Width, height and depth.
+        size: Vec3,
+        /// Variant.
+        seed: u32,
+    },
+    /// A pedestal desk filling `size`, its top at `size.y`.
+    Desk {
+        /// Width, height and depth.
+        size: Vec3,
+        /// Variant.
+        seed: u32,
+    },
+}
+
+/// Number of distinct variants per seeded prop; seeds wrap to it so the
+/// library stays small.
+pub const VARIANTS: u32 = 4;
+
+impl PropKind {
+    /// The same prop with its seed wrapped to one of [`VARIANTS`] and
+    /// sizes rounded to millimetres, so equal-looking props share meshes.
+    #[must_use]
+    pub fn canonical(self) -> Self {
+        let mm = |x: f32| (x * 1000.0).round() / 1000.0;
+        let s = |seed: u32| seed % VARIANTS;
+        match self {
+            Self::Candle { height, seed } => Self::Candle {
+                height: mm(height),
+                seed: s(seed),
+            },
+            Self::CandleStand { height } => Self::CandleStand { height: mm(height) },
+            Self::Torch { seed } => Self::Torch { seed: s(seed) },
+            Self::Brazier { height, seed } => Self::Brazier {
+                height: mm(height),
+                seed: s(seed),
+            },
+            Self::Bread { seed } => Self::Bread { seed: s(seed) },
+            Self::Apple { seed } => Self::Apple { seed: s(seed) },
+            Self::Cheese { seed } => Self::Cheese { seed: s(seed) },
+            Self::Goblet { seed } => Self::Goblet { seed: s(seed) },
+            Self::Jar { seed } => Self::Jar { seed: s(seed) },
+            Self::CoinPurse { seed } => Self::CoinPurse { seed: s(seed) },
+            Self::Spoon { seed } => Self::Spoon { seed: s(seed) },
+            Self::Bow { seed } => Self::Bow { seed: s(seed) },
+            Self::Quiver { seed } => Self::Quiver { seed: s(seed) },
+            Self::Table { size, seed } => Self::Table {
+                size: size.map(mm),
+                seed: s(seed),
+            },
+            Self::Bench { size, back, seed } => Self::Bench {
+                size: size.map(mm),
+                back: mm(back),
+                seed: s(seed),
+            },
+            Self::Chair { size, back, seed } => Self::Chair {
+                size: size.map(mm),
+                back: mm(back),
+                seed: s(seed),
+            },
+            Self::Chest { size, seed } => Self::Chest {
+                size: size.map(mm),
+                seed: s(seed),
+            },
+            Self::Crate { size, dark, seed } => Self::Crate {
+                size: size.map(mm),
+                dark,
+                seed: s(seed),
+            },
+            Self::Barrel {
+                radius,
+                height,
+                seed,
+            } => Self::Barrel {
+                radius: mm(radius),
+                height: mm(height),
+                seed: s(seed),
+            },
+            Self::Bookcase { size, seed } => Self::Bookcase {
+                size: size.map(mm),
+                seed: s(seed),
+            },
+            Self::Desk { size, seed } => Self::Desk {
+                size: size.map(mm),
+                seed: s(seed),
+            },
+        }
+    }
+}
+
+/// Builds the model of a prop.
+pub fn build(kind: PropKind) -> Model {
+    match kind {
+        PropKind::Candle { height, seed } => props::candle(height, seed),
+        PropKind::CandleStand { height } => props::candle_stand(height),
+        PropKind::Torch { seed } => props::torch(seed),
+        PropKind::Brazier { height, seed } => props::brazier(height, seed),
+        PropKind::Bread { seed } => props::bread(seed),
+        PropKind::Apple { seed } => props::apple(seed),
+        PropKind::Cheese { seed } => props::cheese(seed),
+        PropKind::Goblet { seed } => props::goblet(seed),
+        PropKind::Jar { seed } => props::jar(seed),
+        PropKind::CoinPurse { seed } => props::coin_purse(seed),
+        PropKind::Spoon { seed } => props::spoon(seed),
+        PropKind::Bow { seed } => props::bow(seed),
+        PropKind::Quiver { seed } => props::quiver(seed),
+        PropKind::Table { size, seed } => furniture::table(size, seed),
+        PropKind::Bench { size, back, seed } => furniture::bench(size, back, seed),
+        PropKind::Chair { size, back, seed } => furniture::chair(size, back, seed),
+        PropKind::Chest { size, seed } => furniture::chest(size, seed),
+        PropKind::Crate { size, dark, seed } => furniture::wooden_crate(size, dark, seed),
+        PropKind::Barrel {
+            radius,
+            height,
+            seed,
+        } => furniture::barrel(radius, height, seed),
+        PropKind::Bookcase { size, seed } => furniture::bookcase(size, seed),
+        PropKind::Desk { size, seed } => furniture::desk(size, seed),
+    }
+}
+
+/// Engine meshes of every prop built so far, shared between all copies.
+#[derive(Resource, Debug, Clone, Default)]
+pub struct ModelLibrary {
+    built: HashMap<String, Built>,
+}
+
+/// One built prop: its mesh handles and its bounds.
+#[derive(Debug, Clone)]
+struct Built {
+    parts: Vec<(Handle<Mesh>, Mat)>,
+    bounds: (Vec3, Vec3),
+}
+
+impl ModelLibrary {
+    /// Mesh handles and materials of `kind`, building them on first use.
+    pub fn parts(&mut self, kind: PropKind, meshes: &mut Assets<Mesh>) -> Vec<(Handle<Mesh>, Mat)> {
+        self.entry(kind, meshes).parts.clone()
+    }
+
+    /// Bounds of the model of `kind` (see [`Model::bounds`]).
+    pub fn bounds(&mut self, kind: PropKind, meshes: &mut Assets<Mesh>) -> (Vec3, Vec3) {
+        self.entry(kind, meshes).bounds
+    }
+
+    fn entry(&mut self, kind: PropKind, meshes: &mut Assets<Mesh>) -> &Built {
+        let kind = kind.canonical();
+        self.built.entry(format!("{kind:?}")).or_insert_with(|| {
+            let model = build(kind);
+            let bounds = model.bounds();
+            Built {
+                parts: model
+                    .pieces
+                    .into_iter()
+                    .map(|(mat, data)| (meshes.add(to_mesh(data)), mat))
+                    .collect(),
+                bounds,
+            }
+        })
+    }
+
+    /// Number of distinct props built.
+    pub fn len(&self) -> usize {
+        self.built.len()
+    }
+
+    /// True before any prop was built.
+    pub fn is_empty(&self) -> bool {
+        self.built.is_empty()
+    }
+}
+
+/// Spawns the parts of `kind` as children of `parent`.
+pub fn attach_model(
+    commands: &mut Commands,
+    library: &mut ModelLibrary,
+    meshes: &mut Assets<Mesh>,
+    palette: &GameMaterials,
+    parent: Entity,
+    kind: PropKind,
+    local: Transform,
+) {
+    for (mesh, mat) in library.parts(kind, meshes) {
+        commands.spawn((
+            Mesh3d(mesh),
+            MeshMaterial3d(palette.get(mat)),
+            local,
+            ChildOf(parent),
+        ));
+    }
+}
+
+/// Spawns a prop at `at`, turned by `yaw` about +Y, with `tag` on the
+/// root. Returns the root entity.
+pub fn spawn_prop(
+    commands: &mut Commands,
+    library: &mut ModelLibrary,
+    meshes: &mut Assets<Mesh>,
+    palette: &GameMaterials,
+    kind: PropKind,
+    at: Vec3,
+    yaw: f32,
+    tag: impl Bundle,
+) -> Entity {
+    let root = commands
+        .spawn((
+            Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)),
+            Visibility::default(),
+            tag,
+        ))
+        .id();
+    attach_model(
+        commands,
+        library,
+        meshes,
+        palette,
+        root,
+        kind,
+        Transform::IDENTITY,
+    );
+    root
+}
+
+/// Shared model meshes for levels and pickups.
+#[derive(Debug, Default)]
+pub struct ModelsPlugin;
+
+impl Plugin for ModelsPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<ModelLibrary>()
+            .add_plugins(flame::FlamePlugin)
+            // After every Update command is applied, so a pickup spawned
+            // and removed in the same frame (a quickload) is never dressed.
+            .add_systems(
+                PostUpdate,
+                (pickups::dress_pickups, pickups::show_glint)
+                    .chain()
+                    .before(TransformSystems::Propagate),
+            );
+    }
+}
+
+#[cfg(test)]
+mod tests;

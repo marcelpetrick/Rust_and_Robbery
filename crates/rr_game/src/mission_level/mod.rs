@@ -29,6 +29,8 @@ use crate::level::{
     Collider, Flame, Flicker, GameLight, Ladder, LevelBlueprint, SpawnLevel, SurfaceZone,
     spawn_level, with_tangents,
 };
+use crate::models::flame::FlameLook;
+use crate::models::{ModelLibrary, spawn_prop as spawn_model};
 use crate::textures::{BuildMaterials, GameMaterials};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -246,6 +248,7 @@ pub fn spawn_mission_level(
     painted: Res<GameMaterials>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut library: ResMut<ModelLibrary>,
 ) {
     let Some(level) = level else {
         return;
@@ -256,7 +259,13 @@ pub fn spawn_mission_level(
         spawn_box(&mut commands, &mut meshes, &looks, b, MissionGeometry);
     }
     for prop in &scene.props {
-        spawn_prop(&mut commands, &mut meshes, &looks, prop);
+        spawn_prop(
+            &mut commands,
+            &mut meshes,
+            &looks,
+            (&mut library, &painted),
+            prop,
+        );
     }
     for l in &scene.lights {
         let [r, g, bl] = l.kind.color();
@@ -410,11 +419,12 @@ fn spawn_box(
     }
 }
 
-/// Spawns a prop mesh.
+/// Spawns a prop mesh; models come from the shared library.
 fn spawn_prop(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     looks: &HashMap<Look, Handle<StandardMaterial>>,
+    (library, painted): (&mut ModelLibrary, &GameMaterials),
     prop: &SceneProp,
 ) {
     match *prop {
@@ -447,18 +457,31 @@ fn spawn_prop(
         }
         SceneProp::Flame {
             light_id,
+            kind,
             center,
-            radius,
+            radius: _,
         } => {
+            // Drawn by its tongues (see crate::models::flame).
             commands.spawn((
-                Mesh3d(meshes.add(Sphere::new(radius))),
-                MeshMaterial3d(looks[&Look::Flame].clone()),
-                Transform::from_translation(center).with_scale(Vec3::new(1.0, 1.9, 1.0)),
+                Transform::from_translation(center),
                 Flame { light_id },
+                FlameLook::for_light(kind, light_id),
                 NotShadowCaster,
                 Visibility::Inherited,
                 MissionGeometry,
             ));
+        }
+        SceneProp::Model { kind, at, yaw } => {
+            spawn_model(
+                commands,
+                library,
+                meshes,
+                painted,
+                kind,
+                at,
+                yaw,
+                MissionGeometry,
+            );
         }
         SceneProp::Gable {
             base,
@@ -485,16 +508,18 @@ pub struct MissionLevelPlugin;
 
 impl Plugin for MissionLevelPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<SelectedMission>().add_systems(
-            Startup,
-            (
-                select_level.before(spawn_level),
-                spawn_mission_level
-                    .in_set(SpawnLevel)
-                    .after(select_level)
-                    .after(BuildMaterials),
-            ),
-        );
+        app.init_resource::<SelectedMission>()
+            .init_resource::<ModelLibrary>()
+            .add_systems(
+                Startup,
+                (
+                    select_level.before(spawn_level),
+                    spawn_mission_level
+                        .in_set(SpawnLevel)
+                        .after(select_level)
+                        .after(BuildMaterials),
+                ),
+            );
     }
 }
 

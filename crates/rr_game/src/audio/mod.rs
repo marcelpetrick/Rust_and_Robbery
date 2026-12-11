@@ -62,6 +62,7 @@ pub fn floor_of(surface: SurfaceKind) -> Floor {
         SurfaceKind::Cobble => Floor::Cobble,
         SurfaceKind::Gravel => Floor::Gravel,
         SurfaceKind::Carpet => Floor::Carpet,
+        SurfaceKind::Straw => Floor::Straw,
         SurfaceKind::Stone => Floor::Stone,
         SurfaceKind::Wood => Floor::Wood,
     }

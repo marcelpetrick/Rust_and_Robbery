@@ -12,6 +12,9 @@
 
 use crate::collision::Aabb;
 use crate::mist::MistPatch;
+use crate::models::PropKind;
+use crate::models::furniture::{fit, lengthwise, seed_at};
+use crate::models::props::CANDLE_WICK;
 use crate::textures::Mat;
 use bevy::math::{Quat, Vec3};
 use bevy::prelude::Resource;
@@ -180,6 +183,15 @@ pub enum Prop {
         scale: Vec3,
         /// Material.
         mat: Mat,
+    },
+    /// A procedural model standing at `at`, turned by `yaw` about +Y.
+    Model {
+        /// Which model.
+        kind: PropKind,
+        /// Origin of the model.
+        at: Vec3,
+        /// Turn about +Y in radians.
+        yaw: f32,
     },
 }
 
@@ -382,16 +394,6 @@ impl Builder {
         });
     }
 
-    fn cylinder(&mut self, center: Vec3, radius: f32, height: f32, mat: Mat) {
-        self.props.push(Prop::Cylinder {
-            center,
-            radius,
-            height,
-            rotation: Quat::IDENTITY,
-            mat,
-        });
-    }
-
     fn lying_cylinder(&mut self, center: Vec3, radius: f32, length: f32, rotation: Quat, mat: Mat) {
         self.props.push(Prop::Cylinder {
             center,
@@ -473,6 +475,10 @@ impl Builder {
         );
     }
 
+    fn model(&mut self, kind: PropKind, at: Vec3, yaw: f32) {
+        self.props.push(Prop::Model { kind, at, yaw });
+    }
+
     fn torch(&mut self, wall_point: Vec3, facing: Vec3, shadows: bool) {
         let bracket = wall_point + facing * 0.12;
         self.deco(
@@ -481,21 +487,15 @@ impl Builder {
             Mat::Iron,
         );
         let handle = wall_point + facing * 0.2 + v(0.0, 0.08, 0.0);
-        self.cylinder(handle, 0.03, 0.42, Mat::OakDark);
-        self.cylinder(handle + v(0.0, 0.2, 0.0), 0.045, 0.1, Mat::Iron);
-        self.light(LightKind::Torch, handle + v(0.0, 0.36, 0.0), shadows);
+        let flame = handle + v(0.0, 0.36, 0.0);
+        let seed = self.lights.len() as u32;
+        self.model(PropKind::Torch { seed }, flame - v(0.0, 0.1, 0.0), 0.0);
+        self.light(LightKind::Torch, flame, shadows);
     }
 
     fn brazier(&mut self, ground: Vec3, shadows: bool) {
-        for (dx, dz) in [(0.22, 0.0), (-0.11, 0.19), (-0.11, -0.19)] {
-            self.deco(
-                ground + v(dx - 0.025, 0.0, dz - 0.025),
-                ground + v(dx + 0.025, 0.8, dz + 0.025),
-                Mat::Iron,
-            );
-        }
-        self.cylinder(ground + v(0.0, 0.88, 0.0), 0.42, 0.2, Mat::Iron);
-        self.cylinder(ground + v(0.0, 0.99, 0.0), 0.36, 0.04, Mat::Ember);
+        let seed = self.lights.len() as u32;
+        self.model(PropKind::Brazier { height: 0.98, seed }, ground, 0.0);
         self.blockers.push(Aabb {
             min: ground + v(-0.42, 0.0, -0.42),
             max: ground + v(0.42, 1.0, 0.42),
@@ -511,28 +511,44 @@ impl Builder {
     }
 
     fn candle(&mut self, surface: Vec3) {
-        self.cylinder(surface + v(0.0, 0.08, 0.0), 0.03, 0.16, Mat::Linen);
-        self.light(LightKind::Candle, surface + v(0.0, 0.2, 0.0), false);
+        let seed = self.lights.len() as u32;
+        let height = CANDLE_WICK;
+        self.model(PropKind::Candle { height, seed }, surface, seed as f32);
+        self.light(
+            LightKind::Candle,
+            surface + v(0.0, height + 0.02, 0.0),
+            false,
+        );
+    }
+
+    /// Furniture filling `min..max`: an invisible blocker and the model
+    /// `kind` (made from the local size) facing `front`.
+    fn furniture(&mut self, min: Vec3, max: Vec3, front: Vec3, kind: impl Fn(Vec3) -> PropKind) {
+        self.blockers.push(Aabb { min, max });
+        let (size, origin, yaw) = fit(min, max, front);
+        self.model(kind(size), origin, yaw);
     }
 
     fn wooden_crate(&mut self, min: Vec3, max: Vec3, dark: bool) {
-        self.block(min, max, if dark { Mat::OakDark } else { Mat::Oak });
-        // Iron corner bands, slightly proud of the faces.
-        let h = (max.y - min.y) * 0.08;
-        for y in [min.y + h, max.y - h * 2.0] {
-            self.deco(
-                v(min.x - 0.01, y, min.z - 0.01),
-                v(max.x + 0.01, y + h, max.z + 0.01),
-                Mat::Iron,
-            );
-        }
+        let seed = seed_at(min);
+        self.furniture(min, max, lengthwise(min, max), |size| PropKind::Crate {
+            size,
+            dark,
+            seed,
+        });
     }
 
     fn barrel(&mut self, ground: Vec3) {
-        self.cylinder(ground + v(0.0, 0.45, 0.0), 0.33, 0.9, Mat::Oak);
-        for y in [0.15, 0.75] {
-            self.cylinder(ground + v(0.0, y, 0.0), 0.345, 0.05, Mat::Iron);
-        }
+        let seed = seed_at(ground);
+        self.model(
+            PropKind::Barrel {
+                radius: 0.33,
+                height: 0.9,
+                seed,
+            },
+            ground,
+            seed as f32,
+        );
         self.blockers.push(Aabb {
             min: ground + v(-0.33, 0.0, -0.33),
             max: ground + v(0.33, 0.9, 0.33),
@@ -785,25 +801,18 @@ fn hideout(b: &mut Builder) {
     // Interior: plank floor, table with a candle, bench, chest, straw bed.
     b.deco(v(x0, 0.0, z0), v(x1 - 0.2, 0.02, z1 - 0.2), Mat::Oak);
     b.zone(SurfaceKind::Wood, v(x0, -0.1, z0), v(x1, 0.5, z1));
-    b.block(v(-19.1, 0.72, -13.7), v(-18.1, 0.8, -11.9), Mat::Oak);
-    for (x, z) in [
-        (-19.0, -13.6),
-        (-18.2, -13.6),
-        (-19.0, -12.0),
-        (-18.2, -12.0),
-    ] {
-        b.deco(
-            v(x - 0.05, 0.0, z - 0.05),
-            v(x + 0.05, 0.72, z + 0.05),
-            Mat::OakDark,
-        );
-    }
-    b.blockers.push(Aabb {
-        min: v(-19.1, 0.0, -13.7),
-        max: v(-18.1, 0.72, -11.9),
+    let (min, max) = (v(-19.1, 0.0, -13.7), v(-18.1, 0.8, -11.9));
+    b.furniture(min, max, lengthwise(min, max), |size| PropKind::Table {
+        size,
+        seed: 3,
     });
     b.candle(v(-18.6, 0.8, -12.4));
-    b.block(v(-17.75, 0.0, -13.5), v(-17.45, 0.45, -12.1), Mat::OakDark);
+    let (min, max) = (v(-17.75, 0.0, -13.5), v(-17.45, 0.45, -12.1));
+    b.furniture(min, max, lengthwise(min, max), |size| PropKind::Bench {
+        size,
+        back: 0.0,
+        seed: 1,
+    });
     b.wooden_crate(v(-19.75, 0.0, -10.75), v(-18.85, 0.6, -9.65), true);
     b.block(v(-14.0, 0.0, -14.95), v(-12.25, 0.3, -13.0), Mat::Straw);
     b.zone(

@@ -25,6 +25,8 @@ use super::scene::{
 use crate::collision::Aabb;
 use crate::level::blueprint::{LevelLayout, LightKind, SurfaceKind};
 use crate::mist::MistPatch;
+use crate::models::PropKind;
+use crate::models::furniture::seed_at;
 use crate::player::motor::MoveParams;
 use bevy::math::{Quat, Vec3};
 use rr_core::campaign::layout::{DoorAccess, ItemRole, Layout, Link, Piece, PieceKind, Surface};
@@ -1431,8 +1433,13 @@ fn lights(b: &mut Builder, theme: Theme, layout: &Layout) {
 /// A torch in an iron bracket on the nearest wall, or on a pole.
 fn torch_mount(b: &mut Builder, colliders: &[Aabb], flame: Vec3) {
     let handle = flame - v(0.0, 0.36, 0.0);
-    b.post(handle - v(0.0, 0.21, 0.0), 0.03, 0.42, Look::OakDark);
-    b.post(handle + v(0.0, 0.15, 0.0), 0.045, 0.1, Look::Iron);
+    b.model(
+        PropKind::Torch {
+            seed: seed_at(flame),
+        },
+        flame - v(0.0, 0.1, 0.0),
+        0.0,
+    );
     if let Some((wall, n)) = nearest_side(colliders, handle, 0.8) {
         let side = v(n.z.abs(), 0.0, n.x.abs()) * 0.04;
         b.deco(
@@ -1463,17 +1470,23 @@ fn candle_mount(b: &mut Builder, colliders: &[Aabb], flame: Vec3) {
     } else {
         let floor = top_below(colliders, flame).unwrap_or(flame.y - 1.0);
         let dish = flame.y - 0.22;
-        b.post(v(flame.x, floor, flame.z), 0.02, dish - floor, Look::Iron);
-        b.post(v(flame.x, floor, flame.z), 0.14, 0.03, Look::Iron);
+        b.model(
+            PropKind::CandleStand {
+                height: dish - floor,
+            },
+            v(flame.x, floor, flame.z),
+            0.0,
+        );
         dish
     };
-    b.post(v(flame.x, base, flame.z), 0.06, 0.015, Look::Brass);
-    let wick = flame.y - 0.03;
-    b.post(
+    let seed = seed_at(flame);
+    b.model(
+        PropKind::Candle {
+            height: flame.y - 0.02 - base,
+            seed,
+        },
         v(flame.x, base, flame.z),
-        0.025,
-        (wick - base).max(0.03),
-        Look::Linen,
+        seed as f32,
     );
 }
 
@@ -1493,15 +1506,14 @@ fn brazier_mount(b: &mut Builder, colliders: &[Aabb], flame: Vec3) {
     }
     let floor = top_below(colliders, flame).unwrap_or(flame.y - 1.0);
     let bowl = flame.y - 0.2;
-    for (dx, dz) in [(0.22, 0.0), (-0.11, 0.19), (-0.11, -0.19)] {
-        b.deco(
-            v(flame.x + dx - 0.025, floor, flame.z + dz - 0.025),
-            v(flame.x + dx + 0.025, bowl, flame.z + dz + 0.025),
-            Look::Iron,
-        );
-    }
-    b.post(v(flame.x, bowl - 0.1, flame.z), 0.42, 0.18, Look::Iron);
-    b.post(v(flame.x, bowl + 0.07, flame.z), 0.36, 0.04, Look::Ember);
+    b.model(
+        PropKind::Brazier {
+            height: flame.y - 0.24 - floor,
+            seed: seed_at(flame),
+        },
+        v(flame.x, floor, flame.z),
+        0.0,
+    );
     b.blocker(
         v(flame.x - 0.42, floor, flame.z - 0.42),
         v(flame.x + 0.42, bowl + 0.1, flame.z + 0.42),
