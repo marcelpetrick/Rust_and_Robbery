@@ -1,0 +1,457 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Game flow: which screen is up, the player's campaign profile, and the
+//! moves between the main menu, a briefing, a mission and the debrief.
+//!
+//! [`Screen`] says what the player looks at. Menus and briefings keep
+//! [`Paused`] set, so no gameplay input reaches the world, and game time
+//! (`Time<Virtual>`) stops while the game is paused or a menu is up.
+//! Everything that changes the screen is a [`FlowRequest`]; [`apply_flow`]
+//! carries the requests out in order. Starting a mission clears the old
+//! level, resets the run state and builds the new level
+//! ([`start_mission`]). The profile lives in `profile.json` in the save
+//! folder; a completed mission is recorded the moment its summary opens.
+//!
+//! Mission rules that the tutorial yard does not need live here too:
+//! leaving through the extraction zone ends a mission, and a key opens the
+//! locked doors that name it.
+
+use crate::arrows::Arrow;
+use crate::cli::MenuStart;
+use crate::collision::Aabb;
+use crate::equipment::Hands;
+use crate::guards::{AlarmCalls, CatchCooldown, Nav};
+use crate::hud::{Notify, Subtitles};
+use crate::interact::{Mission, Pickup, PlayerInventory, YardState, tutorial_mission};
+use crate::level::{Collider, LevelBlueprint, LevelBuild, SpawnLevel, build_level, clear_level};
+use crate::map::ExploredMap;
+use crate::mission_level::{DoorLeaf, MissionDoor, MissionLevel, SelectedMission, select_level};
+use crate::player::{MoveIntent, Paused, Phase, PlayerState, SpeedFactor};
+use crate::savegame::{
+    FISHY, LoadError, QUICKSAVE, SaveDir, apply, flag_value, read_save, write_atomic,
+};
+use crate::tutorial::{LessonTracker, ObjectivesShown, Tutorial};
+use crate::vitals::{DeathCause, PlayerHealth};
+use bevy::prelude::*;
+use rr_core::campaign::layout::DoorAccess;
+use rr_core::campaign::{MissionId, Outcome, Profile, mission_def, new_mission_state, outcome};
+use rr_core::menu::{MainMenu, MenuEntry, MenuInput};
+use rr_core::mission::{MissionState, TutorialProgress, TutorialStep};
+use std::path::Path;
+
+/// File name of the campaign profile in the save folder.
+pub const PROFILE_FILE: &str = "profile.json";
+
+/// What the player looks at.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Screen {
+    /// The main menu with its pages (job board, controls, credits).
+    MainMenu,
+    /// The briefing of a mission, before it starts.
+    Briefing(MissionId),
+    /// The level, with the HUD, the pause menu and the end screens.
+    #[default]
+    Game,
+}
+
+impl Screen {
+    /// True while the level is on screen.
+    pub fn is_game(self) -> bool {
+        self == Self::Game
+    }
+}
+
+/// The menu screen to open at startup (set by the launcher; tests start in
+/// the level).
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StartInMenu(pub Option<MenuStart>);
+
+/// The campaign profile of the player.
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct CurrentProfile(pub Profile);
+
+/// The main menu state while it is open.
+#[derive(Resource, Debug, Clone, PartialEq, Eq)]
+pub struct MenuState(pub MainMenu);
+
+impl Default for MenuState {
+    fn default() -> Self {
+        Self(MainMenu::new(&Profile::new(), false))
+    }
+}
+
+/// A short message on the menu card, for example a damaged save.
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct MenuNotice(pub Option<String>);
+
+/// How the last mission ended, for the debrief.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DebriefInfo {
+    /// Which mission.
+    pub mission: MissionId,
+    /// Success, partial or incomplete.
+    pub outcome: Outcome,
+    /// Crowns credited to the profile (0 for a replay).
+    pub paid: u32,
+}
+
+/// The debrief of the mission on the summary screen, if one is up.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Debrief(pub Option<DebriefInfo>);
+
+/// A request to change the screen.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlowRequest {
+    /// Open the main menu; on the job board when `jobs` is set.
+    OpenMenu {
+        /// Open the mission list instead of the main page.
+        jobs: bool,
+    },
+    /// Show the briefing of a mission.
+    Brief(MissionId),
+    /// Build the mission and play it.
+    Start(MissionId),
+    /// Load the newest quicksave.
+    Continue,
+    /// Forget the profile and the quicksave, then brief the tutorial.
+    NewGame,
+    /// Open a read-only page of the main menu (controls or credits).
+    OpenPage(MenuEntry),
+}
+
+/// The mission state a run starts with.
+pub fn mission_state_for(id: MissionId) -> MissionState {
+    match id {
+        MissionId::Tutorial => tutorial_mission(),
+        _ => new_mission_state(id),
+    }
+}
+
+/// The tutorial progress a run starts with: the lessons in the yard,
+/// nothing to learn on a real job.
+pub fn tutorial_for(id: MissionId) -> TutorialProgress {
+    match id {
+        MissionId::Tutorial => TutorialProgress::new(),
+        _ => TutorialProgress {
+            step_index: TutorialStep::ALL.len(),
+        },
+    }
+}
+
+/// The profile in `dir`; a new one when there is none or it is damaged.
+pub fn load_profile(dir: &Path) -> Profile {
+    std::fs::read_to_string(dir.join(PROFILE_FILE))
+        .ok()
+        .and_then(|text| Profile::from_json(&text).ok())
+        .unwrap_or_default()
+}
+
+/// Writes the profile to `dir`.
+///
+/// # Errors
+/// Any error creating the folder or writing the file.
+pub fn save_profile(dir: &Path, profile: &Profile) -> std::io::Result<()> {
+    write_atomic(dir, PROFILE_FILE, &profile.to_json()).map(|_| ())
+}
+
+/// True when `dir` holds a quicksave.
+pub fn has_quicksave(dir: &Path) -> bool {
+    dir.join(QUICKSAVE).is_file()
+}
+
+/// The menu for a profile, with the page of `open` opened (the job
+/// board for Missions); `None` keeps the main page.
+pub fn menu_for(profile: &Profile, quicksave: bool, open: Option<MenuEntry>) -> MainMenu {
+    let mut menu = MainMenu::new(profile, quicksave);
+    if let Some(entry) = open {
+        while menu.selected_entry() != entry {
+            menu.apply(MenuInput::Down);
+        }
+        menu.apply(MenuInput::Confirm);
+    }
+    menu
+}
+
+/// The mission a quicksave belongs to (the tutorial for saves that do not
+/// say).
+pub fn save_mission(flags: &[String]) -> MissionId {
+    flag_value(flags, "mission:")
+        .and_then(|m| m.parse().ok())
+        .unwrap_or(MissionId::Tutorial)
+}
+
+/// Sets the mission and tutorial state for the level being built.
+pub fn prepare_run(
+    selected: Res<SelectedMission>,
+    mut mission: ResMut<Mission>,
+    mut tutorial: ResMut<Tutorial>,
+) {
+    mission.0 = mission_state_for(selected.0);
+    tutorial.0 = tutorial_for(selected.0);
+}
+
+/// The request that opens a start screen (`None` for the pause menu,
+/// which is not a menu screen).
+pub fn start_request(start: MenuStart, profile: &Profile) -> Option<FlowRequest> {
+    match start {
+        MenuStart::Main => Some(FlowRequest::OpenMenu { jobs: false }),
+        MenuStart::Jobs => Some(FlowRequest::OpenMenu { jobs: true }),
+        MenuStart::Controls => Some(FlowRequest::OpenPage(MenuEntry::Controls)),
+        MenuStart::Credits => Some(FlowRequest::OpenPage(MenuEntry::Credits)),
+        MenuStart::Briefing => Some(FlowRequest::Brief(
+            profile.next_mission().unwrap_or(MissionId::Tutorial),
+        )),
+        MenuStart::Pause => None,
+    }
+}
+
+/// Loads the profile when the game starts and opens the menu screen the
+/// launch asks for (or the pause menu over the level).
+pub fn open_start_screen(
+    dir: Res<SaveDir>,
+    start: Res<StartInMenu>,
+    mut profile: ResMut<CurrentProfile>,
+    mut paused: ResMut<Paused>,
+    mut requests: MessageWriter<FlowRequest>,
+) {
+    profile.0 = load_profile(&dir.0);
+    let Some(page) = start.0 else {
+        return;
+    };
+    match start_request(page, &profile.0) {
+        Some(request) => {
+            requests.write(request);
+        }
+        None => paused.0 = true,
+    }
+}
+
+/// Clears the old level, resets the run and builds mission `id`.
+pub fn start_mission(world: &mut World, id: MissionId) {
+    world.insert_resource(SelectedMission(id));
+    clear_level(world);
+    // Pickups put back by a quickload and flying arrows are not part of
+    // the build; they go too.
+    let loose: Vec<Entity> = world
+        .query_filtered::<Entity, Or<(With<Pickup>, With<Arrow>)>>()
+        .iter(world)
+        .collect();
+    for e in loose {
+        world.despawn(e);
+    }
+    world.remove_resource::<Nav>();
+    world.remove_resource::<MissionLevel>();
+    world.insert_resource(LevelBlueprint::default());
+    world.insert_resource(YardState::default());
+    world.insert_resource(ExploredMap::default());
+    world.insert_resource(PlayerInventory::default());
+    world.insert_resource(PlayerHealth::default());
+    world.insert_resource(DeathCause::default());
+    world.insert_resource(Hands::default());
+    world.insert_resource(SpeedFactor::default());
+    world.insert_resource(CatchCooldown::default());
+    world.insert_resource(AlarmCalls::default());
+    world.insert_resource(MoveIntent::default());
+    world.insert_resource(LessonTracker::default());
+    world.insert_resource(ObjectivesShown::default());
+    world.insert_resource(Subtitles::default());
+    world.insert_resource(Debrief::default());
+    world.insert_resource(Phase::Playing);
+    build_level(world);
+}
+
+/// Carries out the screen requests of this frame.
+pub fn apply_flow(world: &mut World) {
+    let requests: Vec<FlowRequest> = world
+        .resource_mut::<Messages<FlowRequest>>()
+        .drain()
+        .collect();
+    for request in requests {
+        handle(world, request);
+    }
+}
+
+fn show(world: &mut World, screen: Screen) {
+    world.insert_resource(screen);
+    world.resource_mut::<Paused>().0 = !screen.is_game();
+}
+
+fn open_menu(world: &mut World, dir: &Path, open: Option<MenuEntry>) {
+    let menu = menu_for(
+        &world.resource::<CurrentProfile>().0,
+        has_quicksave(dir),
+        open,
+    );
+    world.insert_resource(MenuState(menu));
+    show(world, Screen::MainMenu);
+}
+
+fn handle(world: &mut World, request: FlowRequest) {
+    let dir = world.resource::<SaveDir>().0.clone();
+    match request {
+        FlowRequest::OpenMenu { jobs } => {
+            open_menu(world, &dir, jobs.then_some(MenuEntry::Missions));
+        }
+        FlowRequest::OpenPage(entry) => open_menu(world, &dir, Some(entry)),
+        FlowRequest::Brief(id) => show(world, Screen::Briefing(id)),
+        FlowRequest::Start(id) => {
+            start_mission(world, id);
+            world.insert_resource(MenuNotice::default());
+            show(world, Screen::Game);
+        }
+        FlowRequest::Continue => match read_save(&dir, QUICKSAVE) {
+            Ok(save) => {
+                start_mission(world, save_mission(&save.world_flags));
+                apply(world, &save);
+                world.insert_resource(MenuNotice::default());
+                show(world, Screen::Game);
+            }
+            Err(LoadError::Missing) => {
+                world.insert_resource(MenuNotice(Some("No quicksave yet.".to_string())));
+            }
+            Err(LoadError::Io(_) | LoadError::Bad(_)) => {
+                world.insert_resource(MenuNotice(Some(FISHY.to_string())));
+            }
+        },
+        FlowRequest::NewGame => {
+            let fresh = Profile::new();
+            let _ = save_profile(&dir, &fresh);
+            let _ = std::fs::remove_file(dir.join(QUICKSAVE));
+            world.insert_resource(CurrentProfile(fresh));
+            show(world, Screen::Briefing(MissionId::Tutorial));
+        }
+    }
+}
+
+/// Stops game time while the game is paused or a menu is up.
+pub fn sync_clock(paused: Res<Paused>, screen: Res<Screen>, mut time: ResMut<Time<Virtual>>) {
+    let stop = paused.0 || !screen.is_game();
+    if stop != time.is_paused() {
+        if stop {
+            time.pause();
+        } else {
+            time.unpause();
+        }
+    }
+}
+
+/// True when the player stands in the extraction zone with every
+/// required objective but the escape itself done.
+pub fn may_leave(mission: &MissionState, zone: &Aabb, feet: Vec3) -> bool {
+    zone.contains(feet + Vec3::Y * 0.5)
+        && mission
+            .objectives
+            .iter()
+            .all(|o| o.optional || o.done || o.id == "escape")
+}
+
+/// Ends a mission when the player leaves through the extraction zone.
+pub fn leave_mission(
+    level: Option<Res<MissionLevel>>,
+    state: Res<PlayerState>,
+    mut phase: ResMut<Phase>,
+    mut mission: ResMut<Mission>,
+) {
+    let Some(level) = level else {
+        return;
+    };
+    if !phase.is_playing() || !may_leave(&mission.0, &level.scene.extraction, state.position()) {
+        return;
+    }
+    mission.0.complete("escape");
+    if mission.0.alarms_raised == 0 {
+        mission.0.complete("no_alarm");
+    }
+    *phase = Phase::Complete;
+}
+
+/// Unlocks the doors whose key the player has taken: the leaf swings
+/// out of sight and stops blocking.
+pub fn unlock_doors(
+    mut commands: Commands,
+    yard: Res<YardState>,
+    doors: Query<(Entity, &MissionDoor), With<Collider>>,
+    leaves: Query<(Entity, &DoorLeaf)>,
+    mut notify: MessageWriter<Notify>,
+) {
+    for (e, door) in &doors {
+        let DoorAccess::Key(key) = door.access else {
+            continue;
+        };
+        if !yard.collected.contains(key) {
+            continue;
+        }
+        commands.entity(e).remove::<Collider>();
+        // Inserted, not changed: a leaf has no Visibility until rendering
+        // asks for one.
+        for (part, _) in leaves.iter().filter(|(_, l)| l.door == door.id) {
+            commands.entity(part).insert(Visibility::Hidden);
+        }
+        notify.write(Notify("The key turns. The door gives.".to_string()));
+    }
+}
+
+/// Records a finished mission in the profile once its summary opens and
+/// forgets the debrief when play goes on (restart or load).
+pub fn record_debrief(
+    phase: Res<Phase>,
+    selected: Res<SelectedMission>,
+    mission: Res<Mission>,
+    dir: Res<SaveDir>,
+    mut profile: ResMut<CurrentProfile>,
+    mut debrief: ResMut<Debrief>,
+) {
+    match (*phase, debrief.0) {
+        (Phase::Complete, None) => {
+            let id = selected.0;
+            let paid = profile.0.finish_mission(id, &mission.0).unwrap_or(0);
+            let _ = save_profile(&dir.0, &profile.0);
+            debrief.0 = Some(DebriefInfo {
+                mission: id,
+                outcome: outcome(&mission.0),
+                paid,
+            });
+        }
+        (Phase::Playing, Some(_)) => debrief.0 = None,
+        _ => {}
+    }
+}
+
+/// The debrief text: the mission title and what the contact says.
+pub fn debrief_line(info: &DebriefInfo) -> String {
+    let def = mission_def(info.mission);
+    let said = def
+        .debrief(info.outcome)
+        .unwrap_or("You are back, which is something.");
+    format!("{}\n{}: \"{}\"", def.title, def.contact, said)
+}
+
+/// Screens, profile and mission rules.
+#[derive(Debug, Default)]
+pub struct FlowPlugin;
+
+impl Plugin for FlowPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Screen>()
+            .init_resource::<StartInMenu>()
+            .init_resource::<CurrentProfile>()
+            .init_resource::<MenuState>()
+            .init_resource::<MenuNotice>()
+            .init_resource::<Debrief>()
+            .add_message::<FlowRequest>()
+            .add_message::<Notify>()
+            .add_systems(
+                LevelBuild,
+                prepare_run.after(select_level).before(SpawnLevel),
+            )
+            .add_systems(PostStartup, open_start_screen)
+            .add_systems(
+                FixedUpdate,
+                leave_mission.after(crate::tutorial::TutorialUpdate),
+            )
+            .add_systems(Update, (unlock_doors, record_debrief))
+            .add_systems(Last, (apply_flow, sync_clock).chain());
+    }
+}
+
+#[cfg(test)]
+mod tests;

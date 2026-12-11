@@ -177,7 +177,7 @@ pub fn capture(world: &mut World) -> SaveGame {
     let dummy_down = world.query::<&Dummy>().iter(world).any(|d| d.down);
     let yard = world.resource::<YardState>().clone();
     let mission = world.resource::<Mission>().0.clone();
-    let flags = yard_flags(
+    let mut flags = yard_flags(
         &yard,
         &doors,
         dummy_down,
@@ -185,6 +185,10 @@ pub fn capture(world: &mut World) -> SaveGame {
         carried,
         &world.resource::<ExploredMap>().encode(),
     );
+    // Continue in the main menu needs to know which level to build.
+    if let Some(selected) = world.get_resource::<crate::mission_level::SelectedMission>() {
+        flags.push(format!("mission:{}", selected.0));
+    }
     SaveGame::new(
         player,
         guards.into_iter().map(|(g, _)| g).collect(),
@@ -414,7 +418,7 @@ impl Plugin for SavePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SaveDir>()
             .init_resource::<PendingSaveOps>()
-            .add_systems(PostStartup, take_snapshot)
+            .add_systems(crate::level::LevelBuilt, take_snapshot)
             .add_systems(Update, (queue_save_ops, perform_save_ops).chain());
     }
 }

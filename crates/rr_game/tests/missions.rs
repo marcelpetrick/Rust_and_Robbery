@@ -57,9 +57,16 @@ fn both_missions_start_and_run_with_every_plugin() {
         assert_eq!(layout.name, expected.name, "{id}");
         let feet = app.world().resource::<PlayerState>().position();
         assert!(feet.distance(layout.spawn) < 0.05, "{id}: {feet}");
-        // The tutorial's trainee stays in the practice yard.
+        // The tutorial's trainee stays in the practice yard; the mission's
+        // own people are on their routes.
         let world = app.world_mut();
-        assert_eq!(world.query::<&GuardInfo>().iter(world).count(), 0, "{id}");
+        let names: Vec<String> = world
+            .query::<&GuardInfo>()
+            .iter(world)
+            .map(|g| g.name.clone())
+            .collect();
+        assert_eq!(names.len(), expected.guards.len(), "{id}");
+        assert!(!names.contains(&"Gerald".to_string()), "{id}");
         // Ten seconds of standing still at the spawn.
         run(&mut app, 600);
         assert_eq!(*app.world().resource::<Phase>(), Phase::Playing, "{id}");

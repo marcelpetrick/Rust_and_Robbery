@@ -26,10 +26,10 @@ use crate::collision::Aabb;
 use crate::level::blueprint::Blueprint;
 use crate::level::mesh::{MeshData, box_data, to_mesh};
 use crate::level::{
-    Collider, Flame, Flicker, GameLight, Ladder, LevelBlueprint, SpawnLevel, SurfaceZone,
-    spawn_level, with_tangents,
+    Collider, Flame, Flicker, GameLight, Ladder, LevelBlueprint, LevelBuild, SpawnLevel,
+    SurfaceZone, spawn_level, with_tangents,
 };
-use crate::textures::{BuildMaterials, GameMaterials};
+use crate::textures::GameMaterials;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use look::Look;
@@ -486,13 +486,10 @@ pub struct MissionLevelPlugin;
 impl Plugin for MissionLevelPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SelectedMission>().add_systems(
-            Startup,
+            LevelBuild,
             (
                 select_level.before(spawn_level),
-                spawn_mission_level
-                    .in_set(SpawnLevel)
-                    .after(select_level)
-                    .after(BuildMaterials),
+                spawn_mission_level.in_set(SpawnLevel).after(select_level),
             ),
         );
     }

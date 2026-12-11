@@ -337,3 +337,13 @@ fn leaving_with_the_spoon_completes_the_mission() {
         "clock stops"
     );
 }
+
+#[test]
+fn a_job_panel_has_no_lessons() {
+    let mut p = TutorialProgress::new();
+    p.step_index = TutorialStep::ALL.len();
+    let m = crate::interact::tutorial_mission();
+    let text = objectives_text(&p, &m);
+    assert!(text.starts_with("Objectives\n"), "{text}");
+    assert!(!text.contains("Lessons"));
+}

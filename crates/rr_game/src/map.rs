@@ -238,7 +238,7 @@ pub fn setup_map(
         ))
         .with_children(|o| {
             o.spawn((
-                Text::new("Old Benedikt's Practice Yard"),
+                Text::new(layout.name.clone()),
                 TextFont::from_font_size(24.0),
                 TextColor(PARCHMENT),
             ));
@@ -336,7 +336,10 @@ impl Plugin for MapPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<MapShown>()
             .init_resource::<ExploredMap>()
-            .add_systems(Startup, setup_map.after(crate::level::SpawnLevel))
+            .add_systems(
+                crate::level::LevelBuild,
+                setup_map.after(crate::level::SpawnLevel),
+            )
             .add_systems(FixedUpdate, explore.after(crate::player::simulate_player))
             .add_systems(Update, show_map);
     }

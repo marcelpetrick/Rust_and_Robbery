@@ -157,16 +157,21 @@ pub fn clock(seconds: f32) -> String {
 
 /// Lines of the objectives panel.
 pub fn objectives_text(progress: &TutorialProgress, mission: &MissionState) -> String {
-    let mut out = vec!["Lessons".to_string()];
-    for (i, step) in TutorialStep::ALL.iter().enumerate() {
-        let mark = match i.cmp(&progress.step_index) {
-            std::cmp::Ordering::Less => "[x]",
-            std::cmp::Ordering::Equal => "[>]",
-            std::cmp::Ordering::Greater => "[ ]",
-        };
-        out.push(format!("{mark} {}", lesson_name(*step)));
+    let mut out = Vec::new();
+    // A real job has no lessons (they start out complete there), and a
+    // finished yard needs no list of them either.
+    if !progress.is_complete() {
+        out.push("Lessons".to_string());
+        for (i, step) in TutorialStep::ALL.iter().enumerate() {
+            let mark = match i.cmp(&progress.step_index) {
+                std::cmp::Ordering::Less => "[x]",
+                std::cmp::Ordering::Equal => "[>]",
+                std::cmp::Ordering::Greater => "[ ]",
+            };
+            out.push(format!("{mark} {}", lesson_name(*step)));
+        }
+        out.push(String::new());
     }
-    out.push(String::new());
     out.push("Objectives".to_string());
     for o in &mission.objectives {
         let mark = if o.done { "[x]" } else { "[ ]" };

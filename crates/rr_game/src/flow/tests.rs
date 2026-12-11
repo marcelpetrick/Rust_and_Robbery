@@ -1,0 +1,473 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::*;
+use crate::guards::GuardInfo;
+use crate::input::{Action, VirtualInput};
+use crate::level::GameLight;
+use crate::level::blueprint::LevelLayout;
+use crate::savegame::SaveDir;
+use crate::testing::{game_app, key, run, temp_save_dir};
+use bevy::ecs::system::RunSystemOnce;
+use rr_core::campaign::layout::DoorAccess;
+use rr_core::menu::{MenuEntry, MenuPage};
+
+#[test]
+fn a_run_starts_with_its_mission_and_lessons() {
+    assert_eq!(mission_state_for(MissionId::Tutorial), tutorial_mission());
+    let mansion = mission_state_for(MissionId::Mansion);
+    assert_eq!(mansion, new_mission_state(MissionId::Mansion));
+    assert!(mansion.objective("escape").is_some());
+    assert_eq!(tutorial_for(MissionId::Tutorial), TutorialProgress::new());
+    let job = tutorial_for(MissionId::Warehouse);
+    assert!(job.is_complete());
+    assert_eq!(job.current(), None);
+    assert!(Screen::Game.is_game());
+    assert!(!Screen::MainMenu.is_game());
+    assert!(!Screen::Briefing(MissionId::Mansion).is_game());
+}
+
+#[test]
+fn the_profile_is_saved_and_loaded() {
+    let dir = temp_save_dir();
+    assert_eq!(load_profile(&dir), Profile::new());
+    assert!(!has_quicksave(&dir));
+    let mut p = Profile::new();
+    p.completed.push(MissionId::Tutorial);
+    p.money = 315;
+    save_profile(&dir, &p).unwrap();
+    assert_eq!(load_profile(&dir), p);
+    std::fs::write(dir.join(PROFILE_FILE), "{ not json").unwrap();
+    assert_eq!(load_profile(&dir), Profile::new());
+    std::fs::write(dir.join(QUICKSAVE), "x").unwrap();
+    assert!(has_quicksave(&dir));
+    // A file where the folder should be: saving fails, nothing panics.
+    let blocked = dir.join("blocked");
+    std::fs::write(&blocked, "").unwrap();
+    assert!(save_profile(&blocked, &p).is_err());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_menu_can_open_on_the_job_board() {
+    let main = menu_for(&Profile::new(), false, None);
+    assert_eq!(main.page(), MenuPage::Main);
+    assert_eq!(main.selected_entry(), MenuEntry::NewGame);
+    let jobs = menu_for(&Profile::new(), true, Some(MenuEntry::Missions));
+    assert_eq!(jobs.page(), MenuPage::Missions);
+    assert_eq!(jobs.selected_mission(), MissionId::Tutorial);
+    assert_eq!(
+        MenuState::default().0,
+        MainMenu::new(&Profile::new(), false)
+    );
+}
+
+#[test]
+fn a_save_names_its_mission() {
+    assert_eq!(save_mission(&[]), MissionId::Tutorial);
+    assert_eq!(
+        save_mission(&["map:x".to_string(), "mission:warehouse".to_string()]),
+        MissionId::Warehouse
+    );
+    assert_eq!(
+        save_mission(&["mission:moon".to_string()]),
+        MissionId::Tutorial
+    );
+}
+
+#[test]
+fn leaving_needs_the_zone_and_the_required_objectives() {
+    let zone = Aabb {
+        min: Vec3::new(0.0, 0.0, 0.0),
+        max: Vec3::new(2.0, 2.0, 2.0),
+    };
+    let mut m = new_mission_state(MissionId::Mansion);
+    let inside = Vec3::new(1.0, 0.0, 1.0);
+    assert!(!may_leave(&m, &zone, inside), "the box is still upstairs");
+    m.complete("silver_reliquary");
+    assert!(may_leave(&m, &zone, inside));
+    assert!(!may_leave(&m, &zone, Vec3::new(5.0, 0.0, 1.0)));
+}
+
+#[test]
+fn the_debrief_quotes_the_contact() {
+    let info = DebriefInfo {
+        mission: MissionId::Mansion,
+        outcome: Outcome::Partial,
+        paid: 10,
+    };
+    let line = debrief_line(&info);
+    assert!(line.starts_with("The Merchant's Mansion\nMother Wrenna: \"You brought the box"));
+    let none = DebriefInfo {
+        outcome: Outcome::Incomplete,
+        ..info
+    };
+    assert!(debrief_line(&none).ends_with("\"You are back, which is something.\""));
+}
+
+fn menu_app() -> App {
+    let mut app = App::new();
+    crate::add_headless_engine(&mut app)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_secs_f64(1.0 / 60.0),
+        ))
+        .insert_resource(SaveDir(temp_save_dir()))
+        .insert_resource(StartInMenu(Some(MenuStart::Main)))
+        .add_plugins(crate::GamePlugin);
+    app.world_mut()
+        .spawn((crate::player::PlayerCamera, Transform::default()));
+    app.update();
+    app
+}
+
+fn screen(app: &App) -> Screen {
+    *app.world().resource::<Screen>()
+}
+
+fn dir(app: &App) -> std::path::PathBuf {
+    app.world().resource::<SaveDir>().0.clone()
+}
+
+#[test]
+fn the_game_opens_at_the_menu_with_time_stopped() {
+    let mut app = menu_app();
+    run(&mut app, 1);
+    assert_eq!(screen(&app), Screen::MainMenu);
+    assert!(app.world().resource::<Paused>().0);
+    assert!(app.world().resource::<Time<Virtual>>().is_paused());
+    // Esc belongs to the menu: it does not unpause the level behind it.
+    app.world_mut()
+        .resource_mut::<VirtualInput>()
+        .set(Action::Pause, true);
+    run(&mut app, 1);
+    assert!(app.world().resource::<Paused>().0);
+    // Fresh profile: New game is preselected; one key starts the tutorial
+    // briefing, a second one the tutorial.
+    assert_eq!(
+        app.world().resource::<MenuState>().0.selected_entry(),
+        MenuEntry::NewGame
+    );
+    key(&mut app, KeyCode::Enter);
+    run(&mut app, 1);
+    assert_eq!(screen(&app), Screen::Briefing(MissionId::Tutorial));
+    key(&mut app, KeyCode::Enter);
+    run(&mut app, 1);
+    assert_eq!(screen(&app), Screen::Game);
+    assert!(!app.world().resource::<Paused>().0);
+    assert!(!app.world().resource::<Time<Virtual>>().is_paused());
+    assert!(
+        dir(&app).join(PROFILE_FILE).is_file(),
+        "new game saved the profile"
+    );
+    assert!(app.world().resource::<Tutorial>().0.current().is_some());
+}
+
+fn request(app: &mut App, r: FlowRequest) {
+    app.world_mut().write_message(r);
+    run(app, 2);
+}
+
+fn count<C: Component>(app: &mut App) -> usize {
+    let world = app.world_mut();
+    world.query::<&C>().iter(world).count()
+}
+
+#[test]
+fn starting_a_mission_swaps_the_level_and_its_rules() {
+    let mut app = game_app();
+    let yard_lights = count::<GameLight>(&mut app);
+    // A loose arrow (not part of any level build) is swept away too.
+    let arrow = app
+        .world_mut()
+        .spawn(crate::arrows::Arrow {
+            vel: Vec3::ZERO,
+            kind: rr_core::inventory::ArrowKind::Broadhead,
+            stuck: true,
+            age: 0.0,
+        })
+        .id();
+    request(&mut app, FlowRequest::Start(MissionId::Mansion));
+    assert!(app.world().get_entity(arrow).is_err());
+    let layout = rr_core::campaign::layout(MissionId::Mansion).unwrap();
+    assert_eq!(
+        app.world().resource::<LevelLayout>().name,
+        layout.name.to_string()
+    );
+    assert_eq!(count::<GuardInfo>(&mut app), layout.guards.len());
+    assert_eq!(count::<GameLight>(&mut app), layout.lights.len());
+    assert_eq!(count::<crate::interact::Dummy>(&mut app), 0);
+    let mission = app.world().resource::<Mission>().0.clone();
+    assert_eq!(
+        mission.objectives,
+        new_mission_state(MissionId::Mansion).objectives
+    );
+    assert_eq!(mission.loot_target, 300);
+    assert!(
+        app.world().resource::<Tutorial>().0.is_complete(),
+        "no lessons on a job"
+    );
+    let pickups: Vec<String> = app
+        .world_mut()
+        .query::<&Pickup>()
+        .iter(app.world())
+        .map(|p| p.id.clone())
+        .collect();
+    assert!(
+        pickups.contains(&"silver_reliquary".to_string()),
+        "{pickups:?}"
+    );
+    let feet = app.world().resource::<PlayerState>().position();
+    assert!(feet.distance(crate::bridge::vec3(layout.spawn)) < 0.05);
+    // Back to the yard: Gerald and the lessons return.
+    request(&mut app, FlowRequest::Start(MissionId::Tutorial));
+    assert_eq!(count::<GameLight>(&mut app), yard_lights);
+    assert_eq!(count::<GuardInfo>(&mut app), 1);
+    assert!(app.world().get_resource::<MissionLevel>().is_none());
+    assert_eq!(
+        app.world().resource::<Mission>().0.objectives,
+        tutorial_mission().objectives
+    );
+    assert_eq!(count::<crate::interact::Dummy>(&mut app), 1);
+}
+
+#[test]
+fn leaving_a_mission_records_it_in_the_profile() {
+    let mut app = game_app();
+    let mut profile = Profile::new();
+    profile.completed.push(MissionId::Tutorial);
+    app.insert_resource(CurrentProfile(profile));
+    request(&mut app, FlowRequest::Start(MissionId::Mansion));
+    let zone = app.world().resource::<MissionLevel>().scene.extraction;
+    let place = |app: &mut App, feet: Vec3| {
+        let mut s = app.world_mut().resource_mut::<PlayerState>();
+        s.body = crate::player::motor::Body::at(feet);
+        s.previous = feet;
+    };
+    let exit = Vec3::new(zone.center().x, zone.min.y, zone.center().z);
+    place(&mut app, exit);
+    run(&mut app, 3);
+    assert_eq!(
+        *app.world().resource::<Phase>(),
+        Phase::Playing,
+        "no box yet"
+    );
+    app.world_mut()
+        .resource_mut::<Mission>()
+        .0
+        .complete("silver_reliquary");
+    app.world_mut().resource_mut::<Mission>().0.add_loot(300);
+    place(&mut app, exit);
+    run(&mut app, 3);
+    assert_eq!(*app.world().resource::<Phase>(), Phase::Complete);
+    let m = app.world().resource::<Mission>().0.clone();
+    assert!(m.objective("escape").unwrap().done);
+    assert!(m.objective("no_alarm").unwrap().done);
+    let debrief = app.world().resource::<Debrief>().0.unwrap();
+    assert_eq!(debrief.mission, MissionId::Mansion);
+    assert_eq!(debrief.outcome, Outcome::Success);
+    assert!(debrief.paid > 0);
+    let saved = load_profile(&dir(&app));
+    assert!(saved.is_completed(MissionId::Mansion));
+    assert_eq!(saved.money, debrief.paid);
+    // Replaying clears the debrief.
+    app.world_mut()
+        .write_message(crate::screens::RestartRequest);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Debrief>().0, None);
+}
+
+#[test]
+fn an_alarm_spoils_the_quiet_exit() {
+    let mut app = game_app();
+    request(&mut app, FlowRequest::Start(MissionId::Warehouse));
+    let zone = app.world().resource::<MissionLevel>().scene.extraction;
+    {
+        let mut m = app.world_mut().resource_mut::<Mission>();
+        m.0.complete("toll_seal");
+        m.0.record_alarm();
+    }
+    let feet = Vec3::new(zone.center().x, zone.min.y, zone.center().z);
+    let mut s = app.world_mut().resource_mut::<PlayerState>();
+    s.body = crate::player::motor::Body::at(feet);
+    s.previous = feet;
+    run(&mut app, 3);
+    let m = app.world().resource::<Mission>().0.clone();
+    assert!(m.objective("escape").unwrap().done);
+    assert!(!m.objective("no_alarm").unwrap().done);
+    // Locked out of the warehouse: the profile refuses, nothing is paid.
+    assert_eq!(app.world().resource::<Debrief>().0.unwrap().paid, 0);
+}
+
+#[test]
+fn a_key_opens_its_doors() {
+    let mut app = game_app();
+    request(&mut app, FlowRequest::Start(MissionId::Mansion));
+    let locked: Vec<(Entity, &'static str, &'static str)> = app
+        .world_mut()
+        .query_filtered::<(Entity, &MissionDoor), With<Collider>>()
+        .iter(app.world())
+        .filter_map(|(e, d)| match d.access {
+            DoorAccess::Key(k) => Some((e, d.id, k)),
+            _ => None,
+        })
+        .collect();
+    let leaves: Vec<&'static str> = app
+        .world_mut()
+        .query::<&DoorLeaf>()
+        .iter(app.world())
+        .map(|l| l.door)
+        .collect();
+    // A locked door with a visible leaf (archways have none).
+    let (door, id, key_id) = *locked
+        .iter()
+        .find(|(_, id, _)| leaves.contains(id))
+        .expect("a locked door with a leaf");
+    run(&mut app, 1);
+    assert!(app.world().get::<Collider>(door).is_some());
+    app.world_mut()
+        .resource_mut::<YardState>()
+        .collected
+        .insert(key_id.to_string());
+    run(&mut app, 1);
+    assert!(app.world().get::<Collider>(door).is_none());
+    let hidden = app
+        .world_mut()
+        .query::<(&DoorLeaf, Option<&Visibility>)>()
+        .iter(app.world())
+        .filter(|(l, _)| l.door == id)
+        .map(|(_, v)| v.copied())
+        .collect::<Vec<_>>();
+    assert_ne!(hidden.len(), 0);
+    assert!(
+        hidden.iter().all(|v| *v == Some(Visibility::Hidden)),
+        "{hidden:?}"
+    );
+}
+
+#[test]
+fn continue_loads_the_quicksave_into_its_mission() {
+    let mut app = game_app();
+    request(&mut app, FlowRequest::Start(MissionId::Warehouse));
+    let feet = app.world().resource::<PlayerState>().position() + Vec3::new(0.5, 0.0, 0.0);
+    app.world_mut().resource_mut::<PlayerState>().body.position = feet;
+    app.world_mut()
+        .write_message(crate::player::GameCommand::QuickSave);
+    run(&mut app, 1);
+    assert!(has_quicksave(&dir(&app)));
+    request(&mut app, FlowRequest::OpenMenu { jobs: false });
+    assert_eq!(
+        app.world().resource::<MenuState>().0.selected_entry(),
+        MenuEntry::Continue
+    );
+    request(&mut app, FlowRequest::Start(MissionId::Tutorial));
+    request(&mut app, FlowRequest::Continue);
+    assert_eq!(screen(&app), Screen::Game);
+    assert_eq!(
+        app.world().resource::<SelectedMission>().0,
+        MissionId::Warehouse
+    );
+    let at = app.world().resource::<PlayerState>().position();
+    assert!(at.distance(feet) < 0.05, "{at} vs {feet}");
+}
+
+#[test]
+fn continue_without_a_good_save_stays_in_the_menu() {
+    let mut app = game_app();
+    request(&mut app, FlowRequest::OpenMenu { jobs: false });
+    request(&mut app, FlowRequest::Continue);
+    assert_eq!(screen(&app), Screen::MainMenu);
+    assert_eq!(
+        app.world().resource::<MenuNotice>().0.as_deref(),
+        Some("No quicksave yet.")
+    );
+    let d = dir(&app);
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join(QUICKSAVE), "fish").unwrap();
+    request(&mut app, FlowRequest::Continue);
+    assert_eq!(
+        app.world().resource::<MenuNotice>().0.as_deref(),
+        Some(FISHY)
+    );
+    // A save that cannot be read at all (here: a folder) is fishy too.
+    app.insert_resource(MenuNotice::default());
+    std::fs::remove_file(d.join(QUICKSAVE)).unwrap();
+    std::fs::create_dir_all(d.join(QUICKSAVE)).unwrap();
+    request(&mut app, FlowRequest::Continue);
+    assert_eq!(
+        app.world().resource::<MenuNotice>().0.as_deref(),
+        Some(FISHY)
+    );
+}
+
+#[test]
+fn a_new_game_forgets_the_career() {
+    let mut app = game_app();
+    let d = dir(&app);
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join(QUICKSAVE), "old").unwrap();
+    let mut p = Profile::new();
+    p.completed.push(MissionId::Tutorial);
+    app.insert_resource(CurrentProfile(p));
+    request(&mut app, FlowRequest::NewGame);
+    assert_eq!(screen(&app), Screen::Briefing(MissionId::Tutorial));
+    assert!(app.world().resource::<Paused>().0);
+    assert_eq!(app.world().resource::<CurrentProfile>().0, Profile::new());
+    assert!(!has_quicksave(&d));
+    assert_eq!(load_profile(&d), Profile::new());
+}
+
+#[test]
+fn each_start_screen_has_its_request() {
+    let mut p = Profile::new();
+    assert_eq!(
+        start_request(MenuStart::Main, &p),
+        Some(FlowRequest::OpenMenu { jobs: false })
+    );
+    assert_eq!(
+        start_request(MenuStart::Jobs, &p),
+        Some(FlowRequest::OpenMenu { jobs: true })
+    );
+    assert_eq!(
+        start_request(MenuStart::Controls, &p),
+        Some(FlowRequest::OpenPage(MenuEntry::Controls))
+    );
+    assert_eq!(
+        start_request(MenuStart::Credits, &p),
+        Some(FlowRequest::OpenPage(MenuEntry::Credits))
+    );
+    assert_eq!(
+        start_request(MenuStart::Briefing, &p),
+        Some(FlowRequest::Brief(MissionId::Tutorial))
+    );
+    p.completed = MissionId::ALL.to_vec();
+    assert_eq!(
+        start_request(MenuStart::Briefing, &p),
+        Some(FlowRequest::Brief(MissionId::Tutorial))
+    );
+    p.completed = vec![MissionId::Tutorial];
+    assert_eq!(
+        start_request(MenuStart::Briefing, &p),
+        Some(FlowRequest::Brief(MissionId::Mansion))
+    );
+    assert_eq!(start_request(MenuStart::Pause, &p), None);
+}
+
+#[test]
+fn a_launch_can_open_a_page_or_the_pause_menu() {
+    for (start, page) in [
+        (MenuStart::Controls, MenuPage::Controls),
+        (MenuStart::Credits, MenuPage::Credits),
+        (MenuStart::Jobs, MenuPage::Missions),
+    ] {
+        let mut app = game_app();
+        app.insert_resource(StartInMenu(Some(start)));
+        app.world_mut().run_system_once(open_start_screen).unwrap();
+        run(&mut app, 1);
+        assert_eq!(screen(&app), Screen::MainMenu);
+        assert_eq!(app.world().resource::<MenuState>().0.page(), page);
+    }
+    let mut app = game_app();
+    app.insert_resource(StartInMenu(Some(MenuStart::Pause)));
+    app.world_mut().run_system_once(open_start_screen).unwrap();
+    run(&mut app, 1);
+    assert_eq!(screen(&app), Screen::Game);
+    assert!(app.world().resource::<Paused>().0);
+}
