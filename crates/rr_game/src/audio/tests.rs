@@ -1,0 +1,590 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::*;
+use crate::collision::Aabb;
+use crate::hud::SubtitleLine;
+use crate::level::blueprint::{DoorSpec, ZoneSpec};
+use crate::player::motor::Motion;
+use mix::{STEPS_DB, db, distance_gain, level_db, step_volume};
+use rr_core::stealth::{BOARD_CREAK_CHANCE, step_roll};
+use std::collections::HashSet;
+use variety::{LEVEL_RANGE, SPEED_RANGE};
+
+const SURFACES: [SurfaceKind; 8] = [
+    SurfaceKind::Earth,
+    SurfaceKind::Cobble,
+    SurfaceKind::Wood,
+    SurfaceKind::Straw,
+    SurfaceKind::Stone,
+    SurfaceKind::Grass,
+    SurfaceKind::Carpet,
+    SurfaceKind::Gravel,
+];
+
+#[test]
+fn every_surface_has_its_own_floor_sound() {
+    let floors: HashSet<Floor> = SURFACES.iter().map(|s| floor_of(*s)).collect();
+    assert_eq!(floors.len(), Floor::ALL.len());
+    assert_eq!(floor_of(SurfaceKind::Gravel), Floor::Gravel);
+    assert_eq!(floor_of(SurfaceKind::Carpet), Floor::Carpet);
+    assert_eq!(floor_of(SurfaceKind::Grass), Floor::Grass);
+    assert_eq!(floor_of(SurfaceKind::Cobble), Floor::Cobble);
+    assert_eq!(floor_of(SurfaceKind::Earth), Floor::Earth);
+    assert_eq!(floor_of(SurfaceKind::Stone), Floor::Stone);
+    assert_eq!(floor_of(SurfaceKind::Wood), Floor::Wood);
+    assert_eq!(floor_of(SurfaceKind::Straw), Floor::Straw);
+}
+
+#[test]
+fn mappings_cover_every_case() {
+    let recipes: HashSet<synth::Sfx> = SoundId::ALL.iter().map(|s| recipe(*s)).collect();
+    assert_eq!(recipes.len(), SoundId::ALL.len());
+    assert_eq!(recipe(SoundId::ChestLid), synth::Sfx::ChestLid);
+    assert_eq!(arrow_recipe(Floor::Wood), synth::Sfx::ArrowImpactWood);
+    for f in [Floor::Stone, Floor::Cobble, Floor::Gravel] {
+        assert_eq!(arrow_recipe(f), synth::Sfx::ArrowImpactStone);
+    }
+    for f in [Floor::Straw, Floor::Grass, Floor::Earth, Floor::Carpet] {
+        assert_eq!(arrow_recipe(f), synth::Sfx::ArrowImpactStraw);
+    }
+    assert_eq!(
+        impact_recipe(ImpactKind::Body, Floor::Wood),
+        synth::Sfx::BodyDrop
+    );
+    assert_eq!(
+        impact_recipe(ImpactKind::Item, Floor::Gravel),
+        synth::Sfx::Drop(Floor::Gravel)
+    );
+    assert_eq!(
+        impact_recipe(ImpactKind::Meat, Floor::Stone),
+        synth::Sfx::MeatSlap
+    );
+    assert_eq!(takes(synth::Sfx::Footstep(Floor::Wood)), 6);
+    assert_eq!(takes(synth::Sfx::BoardCreak), 4);
+    assert_eq!(takes(synth::Sfx::Landing(Floor::Wood)), 3);
+    assert_eq!(takes(synth::Sfx::Drop(Floor::Wood)), 3);
+    assert_eq!(takes(synth::Sfx::DoorThud), 2);
+    assert_eq!(take_seed(0), BANK_SEED);
+    assert_eq!(take_seed(2), BANK_SEED + 2 * TAKE_STRIDE);
+    assert_eq!(voice_of(VoiceId::Caption), None);
+    assert_eq!(voice_of(VoiceId::Mentor), Some(Voice::mentor()));
+    assert_eq!(voice_of(VoiceId::Trainee), Some(Voice::trainee()));
+    assert_eq!(voice_of(VoiceId::Sergeant), Some(Voice::sergeant()));
+}
+
+#[test]
+fn feet_come_down_twice_per_walk_cycle() {
+    assert!(foot_down(PI - 0.05, PI + 0.05));
+    assert!(foot_down(2.0 * PI - 0.05, 0.05));
+    assert!(!foot_down(0.5, 0.6));
+    assert!(!foot_down(PI + 0.1, PI + 0.3));
+    assert!(!foot_down(1.0, 1.0));
+}
+
+#[test]
+fn guards_in_boots_are_louder_than_the_thief_and_follow_the_floor() {
+    let thief = step_volume(0.6);
+    let guard = guard_step_volume(SurfaceKind::Stone);
+    assert!((guard - step_volume(0.6 * GUARD_BOOTS)).abs() < 1e-6);
+    assert!(guard > thief);
+    assert!(guard_step_volume(SurfaceKind::Grass) < guard_step_volume(SurfaceKind::Wood));
+    assert!(guard_step_volume(SurfaceKind::Wood) < guard);
+}
+
+#[test]
+fn a_guard_walking_ten_metres_away_is_still_heard() {
+    // Level at the listener in dBFS: the bus level, the step's volume and
+    // the distance. -50 dBFS is about where a quiet effect stops being heard.
+    let at = |d: f32| STEPS_DB + db(guard_step_volume(SurfaceKind::Stone)) + db(distance_gain(d));
+    assert!(at(10.0) > -50.0, "{}", at(10.0));
+    assert!(at(20.0) < at(10.0) - 10.0);
+    assert!((at(2.0) - at(3.0)).abs() < 1e-4, "full volume up close");
+    let grass = STEPS_DB + db(guard_step_volume(SurfaceKind::Grass)) + db(distance_gain(10.0));
+    assert!(grass < at(10.0));
+}
+
+fn audio_app() -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .add_plugins(AudioPlugin);
+    app.update();
+    app
+}
+
+fn samples(app: &App, h: &Handle<SynthSound>) -> Vec<f32> {
+    app.world()
+        .resource::<Assets<SynthSound>>()
+        .get(h)
+        .unwrap()
+        .samples
+        .to_vec()
+}
+
+#[test]
+fn the_bank_holds_every_take_at_its_bus_level() {
+    let app = audio_app();
+    let bank = app.world().resource::<SoundBank>().clone();
+    assert_eq!(bank.clips.len(), synth::Sfx::ALL.len());
+    let mut handles = HashSet::new();
+    for &sfx in synth::Sfx::ALL {
+        let clips = &bank.clips[&sfx];
+        assert_eq!(clips.len(), takes(sfx), "{sfx:?}");
+        let target = mix::bus_of(sfx).target_db();
+        for clip in clips {
+            assert!(handles.insert(clip.handle.id()));
+            let s = samples(&app, &clip.handle);
+            let peak = s.iter().fold(0.0_f32, |p, x| p.max(x.abs()));
+            let level = level_db(&s).unwrap() + db(clip.gain);
+            assert!(peak * clip.gain <= mix::CEILING + 1e-5, "{sfx:?} clips");
+            let at_target = (level - target).abs() < 0.05;
+            let at_ceiling = (peak * clip.gain - mix::CEILING).abs() < 1e-4;
+            assert!(at_target || at_ceiling, "{sfx:?} at {level} dB");
+            assert!(level <= target + 0.05, "{sfx:?} too loud");
+        }
+    }
+}
+
+#[test]
+fn played_footsteps_follow_the_owners_order() {
+    let app = audio_app();
+    let bank = app.world().resource::<SoundBank>();
+    let order = [
+        SurfaceKind::Carpet,
+        SurfaceKind::Grass,
+        SurfaceKind::Earth,
+        SurfaceKind::Straw,
+        SurfaceKind::Wood,
+        SurfaceKind::Stone,
+        SurfaceKind::Gravel,
+    ];
+    let played = |surface: SurfaceKind, motion: Motion, crouched: bool| {
+        let step = FootstepMessage {
+            position: Vec3::ZERO,
+            surface,
+            motion,
+        };
+        let stance = if crouched {
+            Stance::Crouched
+        } else {
+            Stance::Standing
+        };
+        let volume = step_volume(footstep_noise(&step, stance).loudness);
+        let clips = &bank.clips[&synth::Sfx::Footstep(floor_of(surface))];
+        clips
+            .iter()
+            .map(|c| level_db(&samples(&app, &c.handle)).unwrap() + db(c.gain * volume))
+            .sum::<f32>()
+            / clips.len() as f32
+    };
+    for (motion, crouched) in [
+        (Motion::Walking, false),
+        (Motion::Sneaking, true),
+        (Motion::Running, false),
+    ] {
+        for pair in order.windows(2) {
+            let quiet = played(pair[0], motion, crouched);
+            let loud = played(pair[1], motion, crouched);
+            assert!(quiet < loud, "{pair:?} {motion:?}: {quiet} vs {loud}");
+        }
+    }
+    let sneak = played(SurfaceKind::Carpet, Motion::Sneaking, true);
+    let run = played(SurfaceKind::Gravel, Motion::Running, false);
+    assert!(run - sneak > 12.0, "{sneak} {run}");
+}
+
+/// Cues sent since the last call, sorted for comparison.
+fn cues(app: &mut App) -> Vec<Cue> {
+    let mut all: Vec<Cue> = app
+        .world_mut()
+        .resource_mut::<Messages<Cue>>()
+        .drain()
+        .collect();
+    all.sort_by_key(|c| format!("{:?}{:?}", c.sfx, c.at));
+    all
+}
+
+fn players(app: &mut App) -> Vec<(Entity, Handle<SynthSound>, PlaybackSettings)> {
+    let mut all: Vec<_> = app
+        .world_mut()
+        .query::<(Entity, &AudioPlayer<SynthSound>, &PlaybackSettings)>()
+        .iter(app.world())
+        .map(|(e, a, p)| (e, a.0.clone(), *p))
+        .collect();
+    all.sort_by_key(|p| p.0);
+    all
+}
+
+/// A step at `x` on `surface` whose board creaks (or not).
+fn step_at(surface: SurfaceKind, creaks: bool) -> FootstepMessage {
+    let x = (0..10_000)
+        .map(|i| i as f32 * 0.05)
+        .find(|x| (step_roll(bridge::v3(Vec3::new(*x, 0.0, 0.0))) < BOARD_CREAK_CHANCE) == creaks)
+        .unwrap();
+    FootstepMessage {
+        position: Vec3::new(x, 0.0, 0.0),
+        surface,
+        motion: Motion::Walking,
+    }
+}
+
+#[test]
+fn requests_steps_landings_and_impacts_become_cues_and_players() {
+    let mut app = audio_app();
+    let step = step_at(SurfaceKind::Wood, false);
+    let landing = LandedMessage {
+        position: Vec3::Z,
+        impact_speed: 3.0,
+        surface: SurfaceKind::Straw,
+    };
+    let purse = Impact {
+        position: Vec3::Y,
+        kind: ImpactKind::Item,
+        mass_kg: 0.3,
+        speed: 4.0,
+        surface: SurfaceKind::Stone,
+    };
+    app.world_mut()
+        .write_message(Sfx::at(SoundId::Hiss, Vec3::X));
+    app.world_mut().write_message(Sfx::ui(SoundId::Pickup));
+    app.world_mut().write_message(step);
+    app.world_mut().write_message(landing);
+    app.world_mut().write_message(purse);
+    app.update();
+    let mut expected = vec![
+        Cue {
+            sfx: synth::Sfx::Hiss,
+            at: Some(Vec3::X),
+            volume: EFFECT_VOLUME,
+        },
+        Cue {
+            sfx: synth::Sfx::Pickup,
+            at: None,
+            volume: EFFECT_VOLUME,
+        },
+        Cue {
+            sfx: synth::Sfx::Footstep(Floor::Wood),
+            at: Some(step.position),
+            volume: step_volume(0.45),
+        },
+        Cue {
+            sfx: synth::Sfx::Landing(Floor::Straw),
+            at: Some(Vec3::Z),
+            volume: step_volume(landing_noise(&landing).loudness),
+        },
+        Cue {
+            sfx: synth::Sfx::Drop(Floor::Stone),
+            at: Some(Vec3::Y),
+            volume: mix::impact_volume(purse.loudness()),
+        },
+    ];
+    expected.sort_by_key(|c| format!("{:?}{:?}", c.sfx, c.at));
+    assert_eq!(cues(&mut app), expected);
+    let bank = app.world().resource::<SoundBank>().clone();
+    let played = players(&mut app);
+    assert_eq!(played.len(), expected.len());
+    for (_, handle, settings) in played {
+        let (sfx, clip) = bank
+            .clips
+            .iter()
+            .find_map(|(sfx, clips)| clips.iter().find(|c| c.handle == handle).map(|c| (*sfx, c)))
+            .unwrap();
+        let cue = expected.iter().find(|c| c.sfx == sfx).unwrap();
+        assert_eq!(settings.spatial, cue.at.is_some(), "{sfx:?}");
+        let scale = settings.spatial_scale.map(|s| s.0);
+        assert_eq!(scale, cue.at.map(|_| Vec3::splat(mix::WORLD_SCALE)));
+        assert!((SPEED_RANGE[0]..SPEED_RANGE[1]).contains(&settings.speed));
+        let Volume::Linear(v) = settings.volume else {
+            panic!("linear volume expected");
+        };
+        let full = clip.gain * cue.volume;
+        assert!(
+            v >= full * LEVEL_RANGE[0] - 1e-6 && v <= full,
+            "{sfx:?} {v} {full}"
+        );
+    }
+}
+
+#[test]
+fn creaky_boards_add_a_creak_and_body_and_meat_sound_their_part() {
+    let mut app = audio_app();
+    let creaky = step_at(SurfaceKind::Wood, true);
+    app.world_mut().write_message(creaky);
+    app.world_mut()
+        .write_message(Impact::body(Vec3::X, 3.0, SurfaceKind::Wood));
+    app.world_mut().write_message(Impact {
+        kind: ImpactKind::Meat,
+        mass_kg: 0.5,
+        ..Impact::body(Vec3::Y, 3.0, SurfaceKind::Grass)
+    });
+    app.update();
+    let sent = cues(&mut app);
+    let sfx: Vec<synth::Sfx> = sent.iter().map(|c| c.sfx).collect();
+    assert_eq!(
+        sfx,
+        vec![
+            synth::Sfx::BoardCreak,
+            synth::Sfx::BodyDrop,
+            synth::Sfx::Footstep(Floor::Wood),
+            synth::Sfx::MeatSlap,
+        ]
+    );
+    let creak = sent[0];
+    assert_eq!(creak.at, Some(creaky.position));
+    assert!((creak.volume - step_volume(rr_core::stealth::BOARD_CREAK_LOUDNESS)).abs() < 1e-6);
+}
+
+#[test]
+fn crouching_makes_the_players_steps_quieter() {
+    let mut app = audio_app();
+    let step = step_at(SurfaceKind::Stone, false);
+    app.world_mut().write_message(step);
+    app.update();
+    let standing = cues(&mut app)[0].volume;
+    let mut state = PlayerState::default();
+    state.body.stance = crate::player::motor::Stance::Crouching;
+    app.insert_resource(state);
+    app.world_mut().write_message(step);
+    app.update();
+    let crouched = cues(&mut app)[0].volume;
+    assert!((standing - step_volume(0.6)).abs() < 1e-6);
+    assert!((crouched - step_volume(0.3)).abs() < 1e-6, "{crouched}");
+}
+
+fn world_with(surface: SurfaceKind) -> StaticWorld {
+    StaticWorld {
+        zones: vec![ZoneSpec {
+            surface,
+            bounds: Aabb::from_center(Vec3::ZERO, Vec3::new(10.0, 3.0, 10.0)),
+        }],
+        ..default()
+    }
+}
+
+#[test]
+fn arrows_sound_like_the_floor_they_hit() {
+    let mut app = audio_app();
+    app.world_mut()
+        .write_message(Sfx::at(SoundId::ArrowImpact, Vec3::ZERO));
+    app.update();
+    assert_eq!(
+        cues(&mut app)[0].sfx,
+        synth::Sfx::ArrowImpactStraw,
+        "earth outside any level"
+    );
+    for (surface, expected) in [
+        (SurfaceKind::Stone, synth::Sfx::ArrowImpactStone),
+        (SurfaceKind::Wood, synth::Sfx::ArrowImpactWood),
+        (SurfaceKind::Straw, synth::Sfx::ArrowImpactStraw),
+    ] {
+        app.insert_resource(world_with(surface));
+        app.world_mut()
+            .write_message(Sfx::at(SoundId::ArrowImpact, Vec3::new(1.0, 0.5, 1.0)));
+        app.update();
+        assert_eq!(cues(&mut app)[0].sfx, expected, "{surface:?}");
+    }
+    // A request without a place has no floor: it keeps its plain recipe.
+    app.world_mut().write_message(Sfx::ui(SoundId::ArrowImpact));
+    app.update();
+    assert_eq!(cues(&mut app)[0].sfx, synth::Sfx::ArrowImpactWood);
+}
+
+#[test]
+fn walking_guards_step_on_every_footfall_but_carried_ones_do_not() {
+    let mut app = audio_app();
+    app.insert_resource(world_with(SurfaceKind::Stone));
+    let at = Vec3::new(2.0, 0.0, -3.0);
+    let walk = |phase, stride| GuardWalk {
+        phase,
+        stride,
+        ..default()
+    };
+    let g = app
+        .world_mut()
+        .spawn((Transform::from_translation(at), walk(3.0, 1.0)))
+        .id();
+    let carried = app
+        .world_mut()
+        .spawn((Transform::default(), walk(3.0, 1.0), Carried))
+        .id();
+    app.update();
+    assert_eq!(cues(&mut app).len(), 0, "first sight is no footfall");
+    for e in [g, carried] {
+        app.world_mut().get_mut::<GuardWalk>(e).unwrap().phase = 3.3;
+    }
+    app.update();
+    assert_eq!(
+        cues(&mut app),
+        vec![Cue {
+            sfx: synth::Sfx::Footstep(Floor::Stone),
+            at: Some(at),
+            volume: guard_step_volume(SurfaceKind::Stone),
+        }]
+    );
+    // Mid-stride: nothing. Barely moving: nothing.
+    app.world_mut().get_mut::<GuardWalk>(g).unwrap().phase = 4.0;
+    app.update();
+    assert_eq!(cues(&mut app).len(), 0);
+    *app.world_mut().get_mut::<GuardWalk>(g).unwrap() = walk(0.1, 0.1);
+    app.update();
+    assert_eq!(cues(&mut app).len(), 0);
+    app.world_mut().despawn(g);
+    app.update();
+    assert_eq!(app.world().resource::<GuardPhases>().0.len(), 0);
+}
+
+#[test]
+fn a_guard_outside_any_level_walks_on_earth() {
+    let mut app = audio_app();
+    let g = app
+        .world_mut()
+        .spawn((
+            Transform::default(),
+            GuardWalk {
+                phase: 6.2,
+                stride: 0.8,
+                ..default()
+            },
+        ))
+        .id();
+    app.update();
+    app.world_mut().get_mut::<GuardWalk>(g).unwrap().phase = 0.1;
+    app.update();
+    assert_eq!(cues(&mut app)[0].sfx, synth::Sfx::Footstep(Floor::Earth));
+}
+
+#[test]
+fn a_door_that_swings_shut_slams_once() {
+    let mut app = audio_app();
+    let hinge = Vec3::new(4.0, 0.0, 1.0);
+    let spec = DoorSpec {
+        id: "test_door".to_string(),
+        hinge,
+        width: 1.0,
+        height: 2.0,
+        thickness: 0.1,
+        open_angle: 1.5,
+    };
+    let door = app
+        .world_mut()
+        .spawn(Door {
+            spec,
+            open: true,
+            t: 0.0,
+        })
+        .id();
+    app.update();
+    // Opening makes no slam.
+    app.world_mut().get_mut::<Door>(door).unwrap().t = 0.5;
+    app.update();
+    assert_eq!(cues(&mut app).len(), 0);
+    // Swinging back part of the way makes no slam either.
+    app.world_mut().get_mut::<Door>(door).unwrap().t = 0.2;
+    app.update();
+    assert_eq!(cues(&mut app).len(), 0);
+    app.world_mut().get_mut::<Door>(door).unwrap().t = 0.0;
+    app.update();
+    assert_eq!(
+        cues(&mut app),
+        vec![Cue {
+            sfx: synth::Sfx::DoorThud,
+            at: Some(hinge),
+            volume: DOOR_SLAM_VOLUME,
+        }]
+    );
+    app.update();
+    assert_eq!(cues(&mut app).len(), 0);
+    app.world_mut().despawn(door);
+    app.update();
+    assert_eq!(app.world().resource::<DoorSwings>().0.len(), 0);
+}
+
+#[test]
+fn the_same_take_never_plays_twice_in_a_row() {
+    let mut app = audio_app();
+    let mut seen = HashSet::new();
+    let mut last: Option<Handle<SynthSound>> = None;
+    let mut known: HashSet<Entity> = players(&mut app).into_iter().map(|p| p.0).collect();
+    for i in 0..24 {
+        app.world_mut().write_message(FootstepMessage {
+            position: Vec3::new(i as f32, 0.0, 0.0),
+            surface: SurfaceKind::Gravel,
+            motion: Motion::Walking,
+        });
+        app.update();
+        let new: Vec<_> = players(&mut app)
+            .into_iter()
+            .filter(|p| known.insert(p.0))
+            .collect();
+        assert_eq!(new.len(), 1);
+        let handle = new[0].1.clone();
+        assert_ne!(Some(&handle), last.as_ref(), "step {i}");
+        seen.insert(handle.id());
+        last = Some(handle);
+    }
+    assert_eq!(seen.len(), takes(synth::Sfx::Footstep(Floor::Gravel)));
+}
+
+#[test]
+fn voices_play_at_the_voice_level_and_captions_stay_silent() {
+    let mut app = audio_app();
+    app.world_mut()
+        .write_message(LineStarted(SubtitleLine::mentor("Hello, apprentice!", 2.0)));
+    app.world_mut().write_message(LineStarted(SubtitleLine::new(
+        "Sign",
+        "No entry.",
+        2.0,
+        VoiceId::Caption,
+    )));
+    app.update();
+    let played = players(&mut app);
+    assert_eq!(played.len(), 1);
+    let (_, handle, settings) = &played[0];
+    assert!(!settings.spatial);
+    let s = samples(&app, handle);
+    let Volume::Linear(v) = settings.volume else {
+        panic!("linear volume expected");
+    };
+    assert!((v - mix::gain_to(&s, mix::VOICE_DB)).abs() < 1e-6);
+    assert!((level_db(&s).unwrap() + db(v) - mix::VOICE_DB).abs() < 0.05);
+    let count = app.world().resource::<Assets<SynthSound>>().len();
+    let bank: usize = synth::Sfx::ALL.iter().map(|s| takes(*s)).sum();
+    assert_eq!(count, bank + 1);
+}
+
+#[test]
+fn the_plugin_reuses_an_existing_sound_store() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<SynthSound>();
+    let early = app
+        .world_mut()
+        .resource_mut::<Assets<SynthSound>>()
+        .add(SynthSound::from_pcm(&synth(synth::Sfx::MenuClick, 1)));
+    app.add_plugins(AudioPlugin);
+    app.update();
+    let sounds = app.world().resource::<Assets<SynthSound>>();
+    assert!(sounds.get(&early).is_some());
+    let bank: usize = synth::Sfx::ALL.iter().map(|s| takes(*s)).sum();
+    assert_eq!(sounds.len(), bank + 1);
+}
+
+#[test]
+fn cues_without_a_bank_or_a_take_are_skipped() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<SynthSound>()
+        .init_resource::<Shuffle>()
+        .add_message::<Cue>()
+        .add_systems(Update, play_cues);
+    let cue = Cue {
+        sfx: synth::Sfx::DoorThud,
+        at: None,
+        volume: 1.0,
+    };
+    app.world_mut().write_message(cue);
+    app.update();
+    assert_eq!(players(&mut app).len(), 0);
+    app.insert_resource(SoundBank::default());
+    app.world_mut().write_message(cue);
+    app.update();
+    assert_eq!(players(&mut app).len(), 0);
+}

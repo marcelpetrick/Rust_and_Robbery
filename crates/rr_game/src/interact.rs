@@ -8,6 +8,7 @@
 //! (door, targets hit, dummy, dousing) that the tutorial and saves need.
 
 use crate::collision::Aabb;
+use crate::falls::{Impact, SHOULDER_DROP_SPEED};
 use crate::guards::{Carried, GuardBrain, GuardInfo};
 use crate::input::{Action, InputBindings};
 use crate::level::blueprint::{DoorSpec, LevelLayout, LightKind};
@@ -586,6 +587,7 @@ pub fn interact(
     mut notify: MessageWriter<Notify>,
     mut noise: MessageWriter<Noise>,
     mut sfx: MessageWriter<Sfx>,
+    mut impacts: MessageWriter<Impact>,
 ) {
     let pressed = cmds.read().filter(|c| **c == GameCommand::Interact).count() > 0;
     if !pressed {
@@ -597,11 +599,11 @@ pub fn interact(
         t.translation = feet + forward * 0.7;
         commands.entity(body).remove::<Carried>();
         speed.0 = 1.0;
-        noise.write(Noise(NoiseEvent::new(
-            NoiseKind::BodyDrop,
-            crate::bridge::v3(t.translation),
-        )));
-        sfx.write(Sfx::at(SoundId::BodyDrop, t.translation));
+        impacts.write(Impact::body(
+            t.translation,
+            SHOULDER_DROP_SPEED,
+            state.surface,
+        ));
         return;
     }
     let Some(target) = focus.entity else {
@@ -718,6 +720,7 @@ impl Plugin for InteractPlugin {
             .init_resource::<Focus>()
             .add_message::<Sfx>()
             .add_message::<Noise>()
+            .add_message::<Impact>()
             .add_systems(
                 Startup,
                 spawn_interactables

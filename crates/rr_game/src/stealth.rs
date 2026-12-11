@@ -14,8 +14,8 @@ use crate::player::{FootstepMessage, LandedMessage, PlayerState, simulate_player
 use bevy::prelude::*;
 use rr_core::light::{AabbOccluders, LightField, LightId, LightKind, LightSource, Occlusion};
 use rr_core::stealth::{
-    self, NoiseEvent, NoiseKind, exposure_level, footstep_loudness, landing_loudness,
-    player_visibility,
+    self, NoiseEvent, NoiseKind, board_creak, exposure_level, footstep_loudness, landing_loudness,
+    player_visibility, step_roll,
 };
 
 /// Light present everywhere, even in the darkest corner.
@@ -105,6 +105,19 @@ pub fn footstep_noise(step: &FootstepMessage, stance: stealth::Stance) -> NoiseE
     }
 }
 
+/// The creak of a floorboard under a step, if this board creaks. The roll
+/// comes from the step's position, so the sound and the noise always agree.
+pub fn creak_noise(step: &FootstepMessage, stance: stealth::Stance) -> Option<NoiseEvent> {
+    let pos = bridge::v3(step.position);
+    let surface = bridge::surface(step.surface);
+    let motion = bridge::motion_state(step.motion);
+    board_creak(surface, motion, stance, step_roll(pos)).map(|loudness| NoiseEvent {
+        pos,
+        loudness,
+        kind: NoiseKind::Creak,
+    })
+}
+
 /// The noise of a landing.
 pub fn landing_noise(landing: &LandedMessage) -> NoiseEvent {
     let surface = bridge::surface(landing.surface);
@@ -156,6 +169,9 @@ pub fn emit_movement_noise(
     let stance = bridge::stance(state.stance());
     for step in steps.read() {
         noise.write(Noise(footstep_noise(step, stance)));
+        if let Some(creak) = creak_noise(step, stance) {
+            noise.write(Noise(creak));
+        }
     }
     for landing in landings.read() {
         noise.write(Noise(landing_noise(landing)));
@@ -270,7 +286,8 @@ mod tests {
             ..step
         };
         let quiet = footstep_noise(&sneaking, Stance::Crouched);
-        assert!((quiet.loudness - 0.15 * 0.5).abs() < 1e-5);
+        assert_eq!(quiet.kind, NoiseKind::Footstep(Surface::Straw));
+        assert!((quiet.loudness - 0.3 * 0.5).abs() < 1e-5);
         let landing = LandedMessage {
             position: Vec3::ZERO,
             impact_speed: 4.0,
@@ -279,5 +296,64 @@ mod tests {
         let thump = landing_noise(&landing);
         assert_eq!(thump.kind, NoiseKind::Landing(Surface::Wood));
         assert!((thump.loudness - landing_loudness(Surface::Wood, 4.0)).abs() < 1e-6);
+    }
+
+    /// A wooden step at `x` whose roll is below (creaks) or above the chance.
+    fn wood_step(creaks: bool) -> FootstepMessage {
+        let x = (0..10_000)
+            .map(|i| i as f32 * 0.05)
+            .find(|x| {
+                let roll = step_roll(bridge::v3(Vec3::new(*x, 0.0, 0.0)));
+                (roll < stealth::BOARD_CREAK_CHANCE) == creaks
+            })
+            .unwrap();
+        FootstepMessage {
+            position: Vec3::new(x, 0.0, 0.0),
+            surface: SurfaceKind::Wood,
+            motion: Motion::Walking,
+        }
+    }
+
+    #[test]
+    fn some_boards_creak_and_the_creak_is_extra_noise() {
+        let creaky = wood_step(true);
+        let n = creak_noise(&creaky, Stance::Standing).unwrap();
+        assert_eq!(n.kind, NoiseKind::Creak);
+        assert_eq!(n.pos, bridge::v3(creaky.position));
+        assert!((n.loudness - stealth::BOARD_CREAK_LOUDNESS).abs() < 1e-6);
+        assert_eq!(creak_noise(&wood_step(false), Stance::Standing), None);
+        let stone = FootstepMessage {
+            surface: SurfaceKind::Stone,
+            ..creaky
+        };
+        assert_eq!(creak_noise(&stone, Stance::Standing), None);
+    }
+
+    #[test]
+    fn a_creaky_step_sends_two_noises_and_a_quiet_one_sends_one() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(PlayerState::default())
+            .add_message::<FootstepMessage>()
+            .add_message::<LandedMessage>()
+            .add_message::<Noise>()
+            .add_systems(Update, emit_movement_noise);
+        app.world_mut().write_message(wood_step(true));
+        app.world_mut().write_message(wood_step(false));
+        app.update();
+        let kinds: Vec<NoiseKind> = app
+            .world_mut()
+            .resource_mut::<Messages<Noise>>()
+            .drain()
+            .map(|n| n.0.kind)
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![
+                NoiseKind::Footstep(Surface::Wood),
+                NoiseKind::Creak,
+                NoiseKind::Footstep(Surface::Wood),
+            ]
+        );
     }
 }

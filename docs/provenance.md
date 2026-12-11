@@ -7,7 +7,7 @@ No texture, mesh, sound or voice file is downloaded or bundled. Rebuilding from 
 |---|---|---|---|---|
 | Textures (stone, plaster, oak, cobbles, grass, straw, iron) | `crates/rr_game/src/textures.rs` | Seeded value noise and fractal noise, painted with the vision palette | Fixed seeds in source | GPL-3.0-or-later |
 | Level geometry, props, characters, weapons | `crates/rr_game/src/` (level and model modules) | Boxes, cylinders and custom meshes built in code | Layout constants in source | GPL-3.0-or-later |
-| Sound effects and mumble voices | `crates/rr_game/src/` (audio module) | Synthesized waveforms written as WAV bytes in memory | Fixed seeds in source | GPL-3.0-or-later |
+| Sound effects and mumble voices | `crates/rr_game/src/audio/` (`synth`, `synth/steps.rs` for footsteps, drops and creaks) | Synthesized mono PCM in memory: filtered noise, decaying modes, stick-slip creaks, formant voices | Fixed seeds in source | GPL-3.0-or-later |
 | Mentor and guard dialogue text | `crates/rr_core/src/` | Written for this game | — | GPL-3.0-or-later |
 
 ## Reference material (not shipped)

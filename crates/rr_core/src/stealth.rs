@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::animal::AnimalSound;
 use crate::light::Occlusion;
 use crate::math::{V3, clamp01};
+use crate::rng::SplitMix64;
 
 /// Distance (metres) at which a sound has lost half of its loudness.
 pub const HEARING_REFERENCE_DISTANCE: f32 = 4.0;
@@ -13,6 +14,16 @@ pub const HEARING_REFERENCE_DISTANCE: f32 = 4.0;
 pub const WALL_MUFFLE: f32 = 0.35;
 /// Upper bound for landing noise.
 pub const MAX_LANDING_LOUDNESS: f32 = 2.5;
+/// Share of steps on floorboards that make a board creak.
+pub const BOARD_CREAK_CHANCE: f32 = 0.3;
+/// Loudness of a board creak under a normal standing walking step.
+pub const BOARD_CREAK_LOUDNESS: f32 = 0.15;
+/// Loudness of a 1 kg thing hitting floorboards at 1 m/s.
+pub const IMPACT_SCALE: f32 = 0.3;
+/// Upper bound for the noise of anything that falls.
+pub const MAX_IMPACT_LOUDNESS: f32 = 2.5;
+/// Positions closer than this (m) give the same [`step_roll`].
+pub const STEP_ROLL_GRID: f32 = 0.01;
 
 /// Body posture of the player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -77,7 +88,7 @@ impl MotionState {
 /// Floor material under a footstep or landing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Surface {
-    /// Flagstones. Loud.
+    /// Flagstones and cobbles. Loud.
     Stone,
     /// Floorboards. Creaky.
     Wood,
@@ -87,16 +98,22 @@ pub enum Surface {
     Grass,
     /// Crunchy. Every step is a confession.
     Gravel,
+    /// Packed soil. Nearly as quiet as grass.
+    Earth,
+    /// Loose straw. Rustles, but forgives.
+    Straw,
 }
 
 impl Surface {
     /// Every surface, for tables and tests.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Stone,
         Self::Wood,
         Self::Carpet,
         Self::Grass,
         Self::Gravel,
+        Self::Earth,
+        Self::Straw,
     ];
 
     /// Loudness of a normal standing walking step on this surface.
@@ -104,9 +121,25 @@ impl Surface {
         match self {
             Self::Carpet => 0.15,
             Self::Grass => 0.2,
+            Self::Earth => 0.22,
+            Self::Straw => 0.3,
             Self::Wood => 0.45,
             Self::Stone => 0.6,
             Self::Gravel => 0.75,
+        }
+    }
+
+    /// How much of a falling thing's noise this floor passes on. Hard floors
+    /// ring, soft ones swallow the blow; loose gravel spreads it a little.
+    pub fn impact_factor(self) -> f32 {
+        match self {
+            Self::Carpet => 0.35,
+            Self::Straw => 0.45,
+            Self::Grass => 0.5,
+            Self::Earth => 0.6,
+            Self::Gravel => 0.9,
+            Self::Wood => 1.0,
+            Self::Stone => 1.15,
         }
     }
 }
@@ -130,6 +163,8 @@ pub enum NoiseKind {
     BodyDrop,
     /// A cat or dog making itself heard.
     Animal(AnimalSound),
+    /// A floorboard creaking under a foot.
+    Creak,
 }
 
 impl NoiseKind {
@@ -144,6 +179,7 @@ impl NoiseKind {
             Self::Shout => 2.0,
             Self::BodyDrop => 0.9,
             Self::Animal(sound) => sound.loudness(),
+            Self::Creak => BOARD_CREAK_LOUDNESS,
         }
     }
 }
@@ -194,6 +230,39 @@ pub fn exposure_level(visibility: f32) -> u8 {
 /// Loudness of one footstep.
 pub fn footstep_loudness(surface: Surface, motion: MotionState, stance: Stance) -> f32 {
     surface.base_loudness() * motion.loudness_factor() * stance.loudness_factor()
+}
+
+/// A repeatable roll in `0.0..1.0` for a step at `pos`.
+///
+/// The step's position is the seed, so every system that sees the same step
+/// (the noise for guards and the sound for the player) rolls the same
+/// number without sharing state.
+pub fn step_roll(pos: V3) -> f32 {
+    let cell = |v: f32| u64::from((v / STEP_ROLL_GRID).round() as i32 as u32);
+    let seed = (cell(pos.x) << 42) ^ (cell(pos.y) << 21) ^ cell(pos.z);
+    SplitMix64::new(seed).next_f32()
+}
+
+/// Extra loudness of a floorboard creak, or `None` when the step is silent
+/// or this board holds its peace. `roll` is in `0.0..1.0`, see [`step_roll`].
+pub fn board_creak(
+    surface: Surface,
+    motion: MotionState,
+    stance: Stance,
+    roll: f32,
+) -> Option<f32> {
+    let loudness = BOARD_CREAK_LOUDNESS * motion.loudness_factor() * stance.loudness_factor();
+    (surface == Surface::Wood && loudness > 0.0 && roll < BOARD_CREAK_CHANCE).then_some(loudness)
+}
+
+/// Loudness of something of `mass_kg` hitting `surface` at `speed` m/s.
+///
+/// Grows with the cube root of the mass (a body is louder than a purse, but
+/// not a hundred times louder) and with the speed of the hit.
+pub fn impact_loudness(mass_kg: f32, speed: f32, surface: Surface) -> f32 {
+    let weight = mass_kg.max(0.0).cbrt();
+    let blow = 0.6 + 0.1 * speed.max(0.0);
+    (IMPACT_SCALE * weight * blow * surface.impact_factor()).min(MAX_IMPACT_LOUDNESS)
 }
 
 /// Loudness of a landing at `impact_speed` metres per second.
@@ -325,6 +394,17 @@ mod tests {
         assert_eq!(exposure_level(-1.0), 0);
     }
 
+    /// Quiet to loud, as the owner ordered it.
+    const QUIET_TO_LOUD: [Surface; 7] = [
+        Surface::Carpet,
+        Surface::Grass,
+        Surface::Earth,
+        Surface::Straw,
+        Surface::Wood,
+        Surface::Stone,
+        Surface::Gravel,
+    ];
+
     #[test]
     fn surface_order_quiet_to_loud() {
         let walk = |s| footstep_loudness(s, MotionState::Walking, Stance::Standing);
@@ -332,9 +412,127 @@ mod tests {
         assert!(walk(Surface::Grass) < walk(Surface::Wood));
         assert!(walk(Surface::Wood) < walk(Surface::Stone));
         assert!(walk(Surface::Stone) < walk(Surface::Gravel));
-        let expected = [0.6, 0.45, 0.15, 0.2, 0.75];
+        let expected = [0.6, 0.45, 0.15, 0.2, 0.75, 0.22, 0.3];
+        assert_eq!(Surface::ALL.len(), expected.len());
         for (s, e) in Surface::ALL.iter().zip(expected) {
             close(s.base_loudness(), e);
+        }
+        let mut seen = Vec::new();
+        for s in QUIET_TO_LOUD {
+            assert!(Surface::ALL.contains(&s), "{s:?}");
+            assert!(!seen.contains(&s), "{s:?}");
+            seen.push(s);
+        }
+    }
+
+    #[test]
+    fn surface_order_holds_for_every_gait() {
+        let gaits = [
+            (MotionState::Walking, Stance::Standing),
+            (MotionState::Walking, Stance::Crouched),
+            (MotionState::Running, Stance::Standing),
+            (MotionState::Running, Stance::Crouched),
+        ];
+        for (motion, stance) in gaits {
+            for pair in QUIET_TO_LOUD.windows(2) {
+                let quiet = footstep_loudness(pair[0], motion, stance);
+                let loud = footstep_loudness(pair[1], motion, stance);
+                assert!(quiet < loud, "{pair:?} {motion:?} {stance:?}");
+            }
+        }
+        for s in Surface::ALL {
+            let walk = footstep_loudness(s, MotionState::Walking, Stance::Standing);
+            let run = footstep_loudness(s, MotionState::Running, Stance::Standing);
+            let crouch = footstep_loudness(s, MotionState::Walking, Stance::Crouched);
+            assert!(crouch < walk, "{s:?}");
+            assert!(walk < run, "{s:?}");
+            close(
+                footstep_loudness(s, MotionState::Still, Stance::Standing),
+                0.0,
+            );
+        }
+    }
+
+    #[test]
+    fn step_rolls_are_repeatable_spread_and_in_range() {
+        let a = V3::new(1.234, 0.0, -7.5);
+        assert_eq!(step_roll(a), step_roll(a));
+        // Below the grid the roll stays the same; one cell further it changes.
+        assert_eq!(step_roll(a), step_roll(V3::new(1.2341, 0.0, -7.5)));
+        assert_ne!(step_roll(a), step_roll(V3::new(1.244, 0.0, -7.5)));
+        assert_ne!(step_roll(a), step_roll(V3::new(1.234, 0.01, -7.5)));
+        assert_ne!(step_roll(a), step_roll(V3::new(1.234, 0.0, -7.49)));
+        assert_ne!(step_roll(a), step_roll(V3::new(-1.234, 0.0, -7.5)));
+        close(step_roll(V3::ZERO), SplitMix64::new(0).next_f32());
+        let rolls: Vec<f32> = (0..400)
+            .map(|i| step_roll(V3::new(i as f32 * 0.37, 0.0, i as f32 * -0.61)))
+            .collect();
+        assert!(rolls.iter().all(|r| (0.0..1.0).contains(r)));
+        let creaky = rolls.iter().filter(|r| **r < BOARD_CREAK_CHANCE).count();
+        assert!((90..150).contains(&creaky), "{creaky} of 400 steps creak");
+    }
+
+    #[test]
+    fn only_moving_feet_on_boards_creak_and_crouching_softens_it() {
+        let walk = (MotionState::Walking, Stance::Standing);
+        assert_eq!(
+            board_creak(Surface::Wood, walk.0, walk.1, 0.0),
+            Some(BOARD_CREAK_LOUDNESS)
+        );
+        let just_below = BOARD_CREAK_CHANCE - 1e-4;
+        assert!(board_creak(Surface::Wood, walk.0, walk.1, just_below).is_some());
+        assert_eq!(
+            board_creak(Surface::Wood, walk.0, walk.1, BOARD_CREAK_CHANCE),
+            None
+        );
+        for s in Surface::ALL.into_iter().filter(|s| *s != Surface::Wood) {
+            assert_eq!(board_creak(s, walk.0, walk.1, 0.0), None, "{s:?}");
+        }
+        assert_eq!(
+            board_creak(Surface::Wood, MotionState::Still, Stance::Standing, 0.0),
+            None
+        );
+        let crouched = board_creak(Surface::Wood, MotionState::Walking, Stance::Crouched, 0.1);
+        close(crouched.unwrap(), BOARD_CREAK_LOUDNESS * 0.5);
+        let run = board_creak(Surface::Wood, MotionState::Running, Stance::Standing, 0.1);
+        close(run.unwrap(), BOARD_CREAK_LOUDNESS * 1.8);
+        // A creak is a small extra next to the step itself.
+        assert!(BOARD_CREAK_LOUDNESS < Surface::Wood.base_loudness() / 2.0);
+    }
+
+    #[test]
+    fn falling_things_are_louder_when_heavier_faster_and_on_hard_floors() {
+        close(impact_loudness(1.0, 4.0, Surface::Wood), 0.3);
+        close(impact_loudness(8.0, 4.0, Surface::Wood), 0.6);
+        close(impact_loudness(1.0, 0.0, Surface::Wood), 0.18);
+        close(impact_loudness(1.0, -5.0, Surface::Wood), 0.18);
+        close(impact_loudness(-3.0, 4.0, Surface::Stone), 0.0);
+        close(impact_loudness(1.0, 4.0, Surface::Stone), 0.345);
+        close(
+            impact_loudness(10_000.0, 30.0, Surface::Stone),
+            MAX_IMPACT_LOUDNESS,
+        );
+        let expected = [1.15, 1.0, 0.35, 0.5, 0.9, 0.6, 0.45];
+        for (s, e) in Surface::ALL.iter().zip(expected) {
+            close(s.impact_factor(), e);
+        }
+        // A body dropped on boards is heard further than a purse on a rug.
+        let body = impact_loudness(75.0, 3.0, Surface::Wood);
+        let purse = impact_loudness(0.3, 3.0, Surface::Carpet);
+        assert!(body > 1.0, "{body}");
+        assert!(purse < 0.1, "{purse}");
+        for pair in [
+            Surface::Carpet,
+            Surface::Straw,
+            Surface::Grass,
+            Surface::Earth,
+        ]
+        .windows(2)
+        {
+            assert!(
+                pair[0].impact_factor() < pair[1].impact_factor(),
+                "{pair:?}"
+            );
         }
     }
 
@@ -393,6 +591,9 @@ mod tests {
             0.3,
         );
         close(NoiseKind::Animal(AnimalSound::Bark).default_loudness(), 1.5);
+        close(NoiseKind::Creak.default_loudness(), BOARD_CREAK_LOUDNESS);
+        close(NoiseKind::Footstep(Surface::Straw).default_loudness(), 0.3);
+        close(NoiseKind::Footstep(Surface::Earth).default_loudness(), 0.22);
         let e = NoiseEvent::new(NoiseKind::Door, V3::new(1.0, 0.0, 2.0));
         assert_eq!(e.kind, NoiseKind::Door);
         assert_eq!(e.pos, V3::new(1.0, 0.0, 2.0));

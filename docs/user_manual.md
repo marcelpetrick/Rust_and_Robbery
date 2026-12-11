@@ -178,8 +178,10 @@ Guards hear you. Every step makes a sound. How loud it is depends on three thing
 |---|---|---|
 | Carpet | 0.15 | Walk on it. Thank the owner silently. |
 | Grass | 0.2 | Quiet and forgiving. |
-| Wood | 0.45 | Creaks. Crouch. |
-| Stone | 0.6 | Echoes. Crouch and walk. |
+| Earth | 0.22 | Packed soil. Nearly as kind as grass. |
+| Straw | 0.3 | Rustles. The stable cat will judge you. |
+| Wood | 0.45 | About one board in three creaks: a small extra noise. Crouch. |
+| Stone, cobbles | 0.6 | Heel and toe go clack-clack, and the hall echoes. Crouch and walk. |
 | Gravel | 0.75 | Crunchy. Every step is a confession. |
 
 Other sounds guards can hear:
@@ -189,11 +191,14 @@ Other sounds guards can hear:
 | A door | 0.5 |
 | An arrow hitting something | 0.7 |
 | A thrown object landing | 0.8 |
-| A body dropped on the floor | 0.9 |
+| A body dropped on the floor, or a guard collapsing | About 1.3 on boards, 1.5 on stone, 0.45 on a rug |
+| Anything else that falls | Louder when it is heavier, falls faster or hits a harder floor |
 | A shout | 2.0 |
 | You landing from a jump | Louder the faster you land |
 
 Sound gets weaker with distance. At 4 m a guard hears half of it. A wall in between leaves about a third.
+
+You hear the guards too. Their boots are louder than your soft shoes, and you hear each step on stone from about 15 m away. Put a carried body down on a rug or on grass when you can.
 
 ## 7. Guards and their moods
 
