@@ -505,3 +505,130 @@ fn furniture_kinds_round_to_millimetres() {
         barrel(0.3, 0.8, 1)
     );
 }
+
+/// Every piece of a model is a clean, outward-facing mesh.
+fn assert_clean(m: &Model) {
+    assert_ne!(m.pieces.len(), 0);
+    for (_, data) in &m.pieces {
+        assert_well_formed(data);
+        assert_outward(data);
+    }
+}
+
+#[test]
+fn an_openable_chest_has_a_hinge_a_floor_and_a_lined_bottom() {
+    let size = v(1.0, 0.6, 0.6);
+    for seed in [seed_where(1, 0.5, true), seed_where(1, 0.5, false)] {
+        let parts = chest_parts(size, seed, false);
+        let s = chest_shape(size, seed);
+        assert_eq!(parts.hinge, v(0.0, s.body, -(0.3 - 0.006)));
+        assert!(
+            parts.hinge.y > 0.37 && parts.hinge.y < 0.41,
+            "{}",
+            parts.hinge
+        );
+        assert!((parts.floor - 0.024).abs() < 1e-6);
+        assert!(parts.floor > 0.0 && parts.floor < parts.hinge.y);
+        assert_clean(&parts.body);
+        assert_clean(&parts.lid);
+        // The body has a bottom and stands on the ground, below the hinge.
+        let (lo, hi) = parts.body.bounds();
+        assert!(lo.y.abs() < 1e-5, "{lo}");
+        assert!(hi.y <= parts.hinge.y + 1e-4, "{hi}");
+        assert!(hi.z <= 0.3 + 1e-4 && lo.z >= -0.3 - 1e-4, "{lo} {hi}");
+        // The lining is the only dark cloth: floor on top of the bottom, up
+        // to the wall tops, and the lid has none.
+        let cloth = Model {
+            pieces: parts
+                .body
+                .pieces
+                .iter()
+                .filter(|(m, _)| *m == Mat::Cloth)
+                .cloned()
+                .collect(),
+        };
+        let (clo, chi) = cloth.bounds();
+        assert!(
+            (clo.y - 0.02).abs() < 1e-4 && (chi.y - s.body).abs() < 1e-4,
+            "{clo} {chi}"
+        );
+        assert!(chi.x < 0.5 - 0.025 && clo.x > -0.5 + 0.025, "{clo} {chi}");
+        assert!(!parts.lid.uses(Mat::Cloth));
+        // The lid is relative to the hinge: it touches the origin.
+        let (llo, lhi) = parts.lid.bounds();
+        // The knuckle sits on the pivot; the hasp reaches below it.
+        assert!(llo.y > -0.05 && llo.y < -0.004, "{llo}");
+        assert!((llo.z + 0.006).abs() < 1e-4 && lhi.z > 0.55, "{llo} {lhi}");
+        assert!(llo.x < 0.0 && lhi.x > 0.0);
+        // Closed, body and lid make up the chest.
+        let closed = chest(size, seed);
+        check(&closed, v(-0.5, 0.0, -0.3), v(0.5, 0.6, 0.3), 1.5e-3);
+        assert_eq!(
+            closed.triangles(),
+            parts.body.triangles() + parts.lid.triangles()
+        );
+        let lid_back = parts.lid.moved(Mat4::from_translation(parts.hinge));
+        for (mat, data) in &lid_back.pieces {
+            let (_, lid_data) = closed.pieces.iter().find(|(m, _)| m == mat).unwrap();
+            assert!(lid_data.positions.ends_with(&data.positions));
+        }
+    }
+}
+
+#[test]
+fn an_opened_lid_lies_behind_and_above_the_body() {
+    let size = v(1.0, 0.6, 0.6);
+    for seed in [seed_where(1, 0.5, true), seed_where(1, 0.5, false)] {
+        let parts = chest_parts(size, seed, false);
+        let open = parts
+            .lid
+            .moved(Mat4::from_translation(parts.hinge) * Mat4::from_rotation_x(-1.9));
+        let (lo, hi) = open.bounds();
+        // Above the wall tops and behind the back face: clear of the front.
+        assert!(lo.y > parts.hinge.y - 0.1, "{lo}");
+        assert!(hi.z < parts.hinge.z + 0.01, "{hi}");
+        assert!(lo.z > parts.hinge.z - 0.6, "{lo}");
+        let (_, body_hi) = parts.body.bounds();
+        assert!(hi.y > body_hi.y + 0.5, "the front is raised: {hi}");
+        // A positive angle would instead sink the front into the body.
+        let shut = parts.lid.moved(Mat4::from_rotation_x(0.5));
+        assert!(shut.bounds().0.y < -0.2);
+    }
+}
+
+#[test]
+fn a_padlock_hangs_in_front_of_the_hasp_only_when_asked() {
+    let size = v(1.0, 0.6, 0.6);
+    let seed = seed_where(2, 0.5, false);
+    let open = chest_parts(size, seed, false);
+    let locked = chest_parts(size, seed, true);
+    assert_eq!(open.lid, locked.lid);
+    assert_eq!((open.hinge, open.floor), (locked.hinge, locked.floor));
+    assert!(tris(&locked.body, Mat::Iron) > tris(&open.body, Mat::Iron));
+    assert_clean(&locked.body);
+    let (_, open_hi) = open.body.bounds();
+    let (lo, hi) = locked.body.bounds();
+    assert!(open_hi.z <= 0.3 + 1e-4);
+    assert!(hi.z > 0.3 + 0.015, "{hi}");
+    assert_eq!(lo, open.body.bounds().0);
+    // The padlock hangs below the lid line, above the floor.
+    let iron = |m: &Model| {
+        m.pieces
+            .iter()
+            .find(|(mat, _)| *mat == Mat::Iron)
+            .unwrap()
+            .1
+            .positions
+            .clone()
+    };
+    let before = iron(&open.body).len();
+    let added = iron(&locked.body);
+    assert!(added.len() > before);
+    assert!(
+        added[before..]
+            .iter()
+            .all(|q| q[2] > 0.3 && q[1] < locked.hinge.y && q[1] > locked.floor)
+    );
+    assert_eq!(chest(size, seed), chest(size, seed));
+    assert_eq!(chest_parts(size, seed, false), open);
+}

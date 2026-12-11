@@ -4,8 +4,8 @@
 //! A save is an `rr_core` [`SaveGame`]: the mission it belongs to, the
 //! player, every guard with its memory, the lights, collected items,
 //! mission and tutorial, plus the world state: the doors, the straw targets
-//! hit, the dummy, a carried body, the sneaking attempt and the explored
-//! map. Each mission has its own quicksave file; an old shared file is
+//! hit, the dummy, a carried body, the sneaking attempt, the explored
+//! map and every treasure chest. Each mission has its own quicksave file; an old shared file is
 //! still read when a mission has none yet. The file is written next to a
 //! temporary copy and then renamed over the old one, so a crash during the
 //! write never leaves a half-written save. A damaged save, or one from
@@ -14,6 +14,7 @@
 
 use crate::arrows::Arrow;
 use crate::bridge::{v3, vec3};
+use crate::chests::{HeldChest, TreasureChest, restored, starting_chests};
 use crate::equipment::Hands;
 use crate::guards::{
     AlarmCalls, Carried, CatchCooldown, GuardBrain, GuardInfo, GuardIntent, GuardWalk, model,
@@ -35,7 +36,8 @@ use crate::tutorial::{LessonTracker, Tutorial};
 use crate::vitals::{DeathCause, PlayerHealth};
 use bevy::prelude::*;
 use rr_core::ai::GuardId;
-use rr_core::campaign::MissionId;
+use rr_core::campaign::{MissionId, chests};
+use rr_core::chest::Chest;
 use rr_core::light::LightId;
 use rr_core::save::{PlayerSave, SaveError, SaveGame, WorldState};
 use rr_core::stealth;
@@ -142,6 +144,7 @@ pub fn yard_world(
         lesson_spoiled: spoiled,
         carried: carried.map(GuardId),
         explored_map: Some(map),
+        chests: Vec::new(),
     }
 }
 
@@ -187,9 +190,15 @@ pub fn capture(world: &mut World) -> SaveGame {
         .map(|d| (d.spec.id.clone(), d.open))
         .collect();
     let dummy_down = world.query::<&Dummy>().iter(world).any(|d| d.down);
+    let mut boxes: Vec<Chest> = world
+        .query::<&TreasureChest>()
+        .iter(world)
+        .map(|c| c.chest.clone())
+        .collect();
+    boxes.sort_by(|a, b| a.id.cmp(&b.id));
     let yard = world.resource::<YardState>().clone();
     let mission = world.resource::<Mission>().0.clone();
-    let changes = yard_world(
+    let mut changes = yard_world(
         &yard,
         &doors,
         dummy_down,
@@ -197,6 +206,7 @@ pub fn capture(world: &mut World) -> SaveGame {
         carried,
         world.resource::<ExploredMap>().encode(),
     );
+    changes.chests = boxes;
     SaveGame::new(
         world.resource::<SelectedMission>().0,
         player,
@@ -326,6 +336,11 @@ pub fn apply(world: &mut World, save: &SaveGame) {
             t.rotation = *r;
         }
     }
+    let defaults = starting_chests(&chests(world.resource::<SelectedMission>().0));
+    for mut tc in world.query::<&mut TreasureChest>().iter_mut(world) {
+        tc.chest = restored(&tc.chest, &save.world.chests, &defaults);
+    }
+    world.resource_mut::<HeldChest>().0 = None;
     for mut d in world.query::<&mut Dummy>().iter_mut(world) {
         *d = Dummy {
             down: save.world.dummy_down,

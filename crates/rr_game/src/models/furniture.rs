@@ -458,33 +458,96 @@ fn arc(half: f32, base: f32, crown: f32, count: u32) -> Vec<Vec2> {
         .collect()
 }
 
-/// An iron-bound chest filling \`size\`, its front (hasp and lock plate) on
-/// +Z: planked walls, a flat or domed lid, straps, corner fittings and a
-/// grab handle on each end. Fittings are iron or brass.
-#[allow(clippy::many_single_char_names)] // Coordinates and sizes read best as x, y, z, w, h.
-pub fn chest(size: Vec3, seed: u32) -> Model {
+/// Plank thickness of the chest walls.
+const CHEST_BOARD: f32 = 0.025;
+/// Gap between the planked walls and the outer face of the iron fittings.
+const CHEST_EDGE: f32 = 0.006;
+/// Thickness of the planked bottom.
+const CHEST_BOTTOM: f32 = 0.02;
+/// Thickness of the dark lining inside the chest.
+const CHEST_LINING: f32 = 0.004;
+/// Width of the iron straps.
+const CHEST_STRAP: f32 = 0.045;
+
+/// Parts of an openable chest.
+///
+/// All coordinates are chest-local: the origin is the bottom centre and the
+/// lock faces +Z. The lid is given relative to [`hinge`]: place it
+/// as a child at `translation = hinge` and turn it about +X (a negative
+/// angle raises the front).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChestParts {
+    /// Everything that never moves: walls, bottom, lining, fittings and, when
+    /// asked for, the padlock.
+    pub body: Model,
+    /// The lid with its straps, hasp and hinge knuckles, relative to
+    /// `hinge`.
+    pub lid: Model,
+    /// The pivot: back-top edge of the body walls.
+    pub hinge: Vec3,
+    /// Height of the inside floor, where the contents rest.
+    pub floor: f32,
+}
+
+/// Measures shared by the body and the lid of one chest.
+struct ChestShape {
+    hz: f32,
+    wx: f32,
+    wz: f32,
+    reach: f32,
+    body: f32,
+    domed: bool,
+    fitting: Mat,
+    wood: Mat,
+    lid_base: f32,
+    lid_top: f32,
+    strap_xs: [f32; 2],
+    hinge_xs: [f32; 2],
+    lock: f32,
+    size_y: f32,
+}
+
+fn chest_shape(size: Vec3, seed: u32) -> ChestShape {
     let (hx, hz) = (size.x * 0.5, size.z * 0.5);
-    let mut m = Model::default();
-    let e = 0.006;
     let reach = (hx * 0.15).min(0.035);
-    let (wx, wz) = (hx - reach, hz - e);
+    let wx = hx - reach;
     let body = size.y * (0.62 + 0.06 * rnd(seed, 0));
-    let domed = rnd(seed, 1) > 0.5;
-    let fitting = if rnd(seed, 2) > 0.5 {
-        Mat::Brass
-    } else {
-        Mat::Iron
-    };
-    let wood = wood(seed, 3);
-    let board = 0.025;
+    ChestShape {
+        hz,
+        wx,
+        wz: hz - CHEST_EDGE,
+        reach,
+        body,
+        domed: rnd(seed, 1) > 0.5,
+        fitting: if rnd(seed, 2) > 0.5 {
+            Mat::Brass
+        } else {
+            Mat::Iron
+        },
+        wood: wood(seed, 3),
+        lid_base: body + 0.004,
+        lid_top: size.y - CHEST_EDGE,
+        strap_xs: [-0.62 * wx, 0.62 * wx],
+        hinge_xs: [-0.3 * wx, 0.3 * wx],
+        lock: (body * 0.3).min(0.12),
+        size_y: size.y,
+    }
+}
+
+/// Planked walls, bottom and lining, the body straps and fittings, the
+/// grab handles, the hinge straps on the back and, with `padlock`, a padlock.
+#[allow(clippy::many_single_char_names)] // Coordinates and sizes read best as x, y, z, w, h.
+fn chest_body(s: &ChestShape, seed: u32, padlock: bool) -> Model {
+    let mut m = Model::default();
+    let (wx, wz, hz, body) = (s.wx, s.wz, s.hz, s.body);
     for (i, (y0, y1)) in boards(0.0, body, board_count(body, 0.18, 1), 0.003)
         .into_iter()
         .enumerate()
     {
-        for s in [-1.0, 1.0] {
-            let (z0, z1) = (s * wz, s * (wz - board));
+        for sign in [-1.0, 1.0] {
+            let (z0, z1) = (sign * wz, sign * (wz - CHEST_BOARD));
             m.add(
-                wood,
+                s.wood,
                 &timber(
                     v(-wx, y0, z0.min(z1)),
                     v(wx, y1, z0.max(z1)),
@@ -494,23 +557,181 @@ pub fn chest(size: Vec3, seed: u32) -> Model {
             );
         }
     }
-    for s in [-1.0, 1.0] {
-        let (x0, x1) = (s * wx, s * (wx - board));
+    for sign in [-1.0, 1.0] {
+        let (x0, x1) = (sign * wx, sign * (wx - CHEST_BOARD));
         m.add(
-            wood,
+            s.wood,
             &timber(
-                v(x0.min(x1), 0.0, -wz + board),
-                v(x0.max(x1), body, wz - board),
+                v(x0.min(x1), 0.0, -wz + CHEST_BOARD),
+                v(x0.max(x1), body, wz - CHEST_BOARD),
                 0.004,
                 key(seed, 9),
             ),
         );
     }
-    let lid_base = body + 0.004;
-    let lid_top = size.y - e;
-    let strap_xs = [-0.62 * wx, 0.62 * wx];
-    let strap = 0.045;
-    let rim = if domed {
+    // Planked bottom, boards running along X inside the walls.
+    let (ix, iz) = (wx - CHEST_BOARD, wz - CHEST_BOARD);
+    for (i, (a, b)) in boards(-iz, iz, board_count(2.0 * iz, 0.15, 2), 0.0)
+        .into_iter()
+        .enumerate()
+    {
+        m.add(
+            s.wood,
+            &timber(
+                v(-ix, 0.0, a),
+                v(ix, CHEST_BOTTOM, b),
+                0.003,
+                key(seed, 20 + i as u32),
+            ),
+        );
+    }
+    // Dark lining on the floor and the four inner walls.
+    let floor = CHEST_BOTTOM + CHEST_LINING;
+    let lining = |lo: Vec3, hi: Vec3| plate(lo, hi, Mat::Cloth);
+    m.add(
+        Mat::Cloth,
+        &lining(v(-ix, CHEST_BOTTOM, -iz), v(ix, floor, iz)),
+    );
+    for sign in [-1.0, 1.0] {
+        let (z0, z1) = (sign * iz, sign * (iz - CHEST_LINING));
+        m.add(
+            Mat::Cloth,
+            &lining(v(-ix, floor, z0.min(z1)), v(ix, body, z0.max(z1))),
+        );
+        let (x0, x1) = (sign * ix, sign * (ix - CHEST_LINING));
+        m.add(
+            Mat::Cloth,
+            &lining(
+                v(x0.min(x1), floor, -iz + CHEST_LINING),
+                v(x0.max(x1), body, iz - CHEST_LINING),
+            ),
+        );
+    }
+    // Straps down the front and back of the body.
+    for x in s.strap_xs {
+        for sign in [-1.0, 1.0] {
+            let (z0, z1) = (sign * wz, sign * hz);
+            m.add(
+                Mat::Iron,
+                &plate(
+                    v(x - CHEST_STRAP * 0.5, 0.0, z0.min(z1)),
+                    v(x + CHEST_STRAP * 0.5, body, z0.max(z1)),
+                    Mat::Iron,
+                ),
+            );
+        }
+    }
+    // Corner fittings: little plates at every corner of the body.
+    let c = (wx * 0.25).min(0.08);
+    for sx in [-1.0, 1.0] {
+        for sz in [-1.0, 1.0] {
+            for (y0, y1) in [(0.0, c), (body - c, body)] {
+                let (x0, x1) = (sx * wx, sx * (wx - c));
+                let (z0, z1) = (sz * wz, sz * hz);
+                m.add(
+                    s.fitting,
+                    &plate(
+                        v(x0.min(x1), y0, z0.min(z1)),
+                        v(x0.max(x1), y1, z0.max(z1)),
+                        s.fitting,
+                    ),
+                );
+            }
+        }
+    }
+    // Lock plate with a keyhole.
+    let lock = s.lock;
+    m.add(
+        s.fitting,
+        &plate(
+            v(-0.05, body - lock - 0.01, wz),
+            v(0.05, body - 0.01, wz + 0.004),
+            s.fitting,
+        ),
+    );
+    m.add(
+        Mat::LeatherDark,
+        &plate(
+            v(-0.005, body - lock * 0.75, wz + 0.004),
+            v(0.005, body - lock * 0.45, wz + 0.0045),
+            Mat::LeatherDark,
+        ),
+    );
+    // Grab handles on the ends, on two small mounts.
+    let y = body * 0.72;
+    let a = (wz * 0.5).min(0.08);
+    let r = 0.007;
+    for sign in [-1.0, 1.0] {
+        let out = sign * (wx + s.reach - r);
+        let bend = a * 0.3;
+        let mut path = bezier(v(sign * wx, y, -a), v(out, y, -a), v(out, y, -a + bend), 3);
+        path.extend(bezier(
+            v(out, y, a - bend),
+            v(out, y, a),
+            v(sign * wx, y, a),
+            3,
+        ));
+        m.add(Mat::Iron, &tube(&path, |_| r, 8, true));
+        for z in [-a, a] {
+            let (x0, x1) = (sign * wx, sign * (wx + 0.006));
+            m.add(
+                Mat::Iron,
+                &plate(
+                    v(x0.min(x1), y - 0.025, z - 0.015),
+                    v(x0.max(x1), y + 0.025, z + 0.015),
+                    Mat::Iron,
+                ),
+            );
+        }
+    }
+    // The body halves of the two hinge straps, running down the back.
+    let drop = (body * 0.5).min(0.16);
+    for x in s.hinge_xs {
+        m.add(
+            Mat::Iron,
+            &plate(
+                v(x - CHEST_STRAP * 0.5, body - drop, -hz),
+                v(x + CHEST_STRAP * 0.5, body, -wz),
+                Mat::Iron,
+            ),
+        );
+    }
+    if padlock {
+        m.add_all(&chest_padlock(s));
+    }
+    m
+}
+
+/// A small iron padlock hanging in front of the hasp.
+fn chest_padlock(s: &ChestShape) -> Model {
+    let mut m = Model::default();
+    let top = s.body - s.lock * 0.4 - 0.02;
+    let z = s.hz + 0.012;
+    m.add(
+        Mat::Iron,
+        &plate(
+            v(-0.022, top - 0.036, z - 0.01),
+            v(0.022, top, z + 0.01),
+            Mat::Iron,
+        ),
+    );
+    let shackle = bezier(
+        v(-0.012, top, z),
+        v(0.0, top + 0.05, z),
+        v(0.012, top, z),
+        6,
+    );
+    m.add(Mat::Iron, &tube(&shackle, |_| 0.003, 6, true));
+    m
+}
+
+/// The lid in closed position (chest-local coordinates): flat or domed
+/// planks, straps, the hasp over the lock and the hinge knuckles.
+fn chest_lid(s: &ChestShape, seed: u32) -> Model {
+    let mut m = Model::default();
+    let (wx, wz, hz) = (s.wx, s.wz, s.hz);
+    let (lid_base, lid_top) = (s.lid_base, s.lid_top);
+    let rim = if s.domed {
         let rim = (lid_top - lid_base) * 0.35;
         let mut outline = vec![p(-wz, lid_base), p(wz, lid_base)];
         outline.extend(arc(wz, lid_base + rim, lid_top, 10));
@@ -520,13 +741,13 @@ pub fn chest(size: Vec3, seed: u32) -> Model {
         }
         grain(&mut lid, 0.2, key(seed, 10));
         let sideways = Mat4::from_rotation_y(FRAC_PI_2);
-        m.add(wood, &transformed(&lid, sideways));
+        m.add(s.wood, &transformed(&lid, sideways));
         // Straps over the dome: a thin ring sector outside the lid.
-        let mut band = arc(wz, lid_base + rim, lid_top + e, 10);
+        let mut band = arc(wz, lid_base + rim, lid_top + CHEST_EDGE, 10);
         let inner = arc(wz, lid_base + rim, lid_top, 10);
         band.extend(inner[1..inner.len() - 1].iter().rev());
-        let band = extrude(&band, strap, 0.3);
-        for x in strap_xs {
+        let band = extrude(&band, CHEST_STRAP, 0.3);
+        for x in s.strap_xs {
             m.add(
                 Mat::Iron,
                 &transformed(&band, Mat4::from_translation(v(x, 0.0, 0.0)) * sideways),
@@ -539,7 +760,7 @@ pub fn chest(size: Vec3, seed: u32) -> Model {
             .enumerate()
         {
             m.add(
-                wood,
+                s.wood,
                 &timber(
                     v(-wx, lid_base, a),
                     v(wx, lid_top, b),
@@ -548,105 +769,81 @@ pub fn chest(size: Vec3, seed: u32) -> Model {
                 ),
             );
         }
-        for x in strap_xs {
+        for x in s.strap_xs {
             m.add(
                 Mat::Iron,
                 &plate(
-                    v(x - strap * 0.5, lid_top, -hz),
-                    v(x + strap * 0.5, size.y, hz),
+                    v(x - CHEST_STRAP * 0.5, lid_top, -hz),
+                    v(x + CHEST_STRAP * 0.5, s.size_y, hz),
                     Mat::Iron,
                 ),
             );
         }
         lid_top
     };
-    // Straps down the front and back of body and lid.
-    for x in strap_xs {
-        for s in [-1.0, 1.0] {
-            let (z0, z1) = (s * wz, s * hz);
-            for (y0, y1) in [(0.0, body), (lid_base, rim)] {
-                m.add(
-                    Mat::Iron,
-                    &plate(
-                        v(x - strap * 0.5, y0, z0.min(z1)),
-                        v(x + strap * 0.5, y1, z0.max(z1)),
-                        Mat::Iron,
-                    ),
-                );
-            }
-        }
-    }
-    // Corner fittings: little plates at every corner of the body.
-    let c = (wx * 0.25).min(0.08);
-    for sx in [-1.0, 1.0] {
-        for sz in [-1.0, 1.0] {
-            for (y0, y1) in [(0.0, c), (body - c, body)] {
-                let (x0, x1) = (sx * wx, sx * (wx - c));
-                let (z0, z1) = (sz * wz, sz * hz);
-                m.add(
-                    fitting,
-                    &plate(
-                        v(x0.min(x1), y0, z0.min(z1)),
-                        v(x0.max(x1), y1, z0.max(z1)),
-                        fitting,
-                    ),
-                );
-            }
-        }
-    }
-    // Lock plate with a keyhole, and the hasp hanging over it from the lid.
-    let lock = (body * 0.3).min(0.12);
-    m.add(
-        fitting,
-        &plate(
-            v(-0.05, body - lock - 0.01, wz),
-            v(0.05, body - 0.01, wz + 0.004),
-            fitting,
-        ),
-    );
-    m.add(
-        Mat::LeatherDark,
-        &plate(
-            v(-0.005, body - lock * 0.75, wz + 0.004),
-            v(0.005, body - lock * 0.45, wz + 0.0045),
-            Mat::LeatherDark,
-        ),
-    );
-    m.add(
-        fitting,
-        &plate(
-            v(-0.018, body - lock * 0.4, wz + 0.004),
-            v(0.018, (rim - 0.01).max(body + 0.02), hz),
-            fitting,
-        ),
-    );
-    // Grab handles on the ends, on two small mounts.
-    let y = body * 0.72;
-    let a = (wz * 0.5).min(0.08);
-    let r = 0.007;
-    for s in [-1.0, 1.0] {
-        let out = s * (wx + reach - r);
-        let bend = a * 0.3;
-        let mut path = bezier(v(s * wx, y, -a), v(out, y, -a), v(out, y, -a + bend), 3);
-        path.extend(bezier(
-            v(out, y, a - bend),
-            v(out, y, a),
-            v(s * wx, y, a),
-            3,
-        ));
-        m.add(Mat::Iron, &tube(&path, |_| r, 8, true));
-        for z in [-a, a] {
-            let (x0, x1) = (s * wx, s * (wx + 0.006));
+    // Straps down the front and back of the lid.
+    for x in s.strap_xs {
+        for sign in [-1.0, 1.0] {
+            let (z0, z1) = (sign * wz, sign * hz);
             m.add(
                 Mat::Iron,
                 &plate(
-                    v(x0.min(x1), y - 0.025, z - 0.015),
-                    v(x0.max(x1), y + 0.025, z + 0.015),
+                    v(x - CHEST_STRAP * 0.5, lid_base, z0.min(z1)),
+                    v(x + CHEST_STRAP * 0.5, rim, z0.max(z1)),
                     Mat::Iron,
                 ),
             );
         }
     }
+    // The hasp hangs over the lock plate.
+    m.add(
+        s.fitting,
+        &plate(
+            v(-0.018, s.body - s.lock * 0.4, wz + 0.004),
+            v(0.018, (rim - 0.01).max(s.body + 0.02), hz),
+            s.fitting,
+        ),
+    );
+    // The lid halves of the hinge straps, with a knuckle at the pivot.
+    for x in s.hinge_xs {
+        m.add(
+            Mat::Iron,
+            &plate(
+                v(x - CHEST_STRAP * 0.5, lid_base, -hz),
+                v(x + CHEST_STRAP * 0.5, rim, -wz),
+                Mat::Iron,
+            ),
+        );
+        let knuckle = [
+            v(x - CHEST_STRAP * 0.5, s.body, -wz),
+            v(x + CHEST_STRAP * 0.5, s.body, -wz),
+        ];
+        m.add(Mat::Iron, &tube(&knuckle, |_| CHEST_EDGE, 8, true));
+    }
+    m
+}
+
+/// An openable chest filling `size`: the fixed body and the lid, which
+/// pivots at the back (see [`ChestParts`]). With `padlock` a small iron
+/// padlock hangs from the hasp and belongs to the body.
+pub fn chest_parts(size: Vec3, seed: u32, padlock: bool) -> ChestParts {
+    let s = chest_shape(size, seed);
+    let hinge = v(0.0, s.body, -s.wz);
+    ChestParts {
+        body: chest_body(&s, seed, padlock),
+        lid: chest_lid(&s, seed).moved(Mat4::from_translation(-hinge)),
+        hinge,
+        floor: CHEST_BOTTOM + CHEST_LINING,
+    }
+}
+
+/// An iron-bound chest filling `size`, its front (hasp and lock plate) on
+/// +Z, closed: planked walls, a flat or domed lid, straps, corner fittings
+/// and a grab handle on each end. Fittings are iron or brass.
+pub fn chest(size: Vec3, seed: u32) -> Model {
+    let parts = chest_parts(size, seed, false);
+    let mut m = parts.body;
+    m.add_all(&parts.lid.moved(Mat4::from_translation(parts.hinge)));
     m
 }
 

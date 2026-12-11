@@ -39,6 +39,9 @@ fn mappings_cover_every_case() {
     let recipes: HashSet<synth::Sfx> = SoundId::ALL.iter().map(|s| recipe(*s)).collect();
     assert_eq!(recipes.len(), SoundId::ALL.len());
     assert_eq!(recipe(SoundId::ChestLid), synth::Sfx::ChestLid);
+    assert_eq!(recipe(SoundId::ChestCreakFast), synth::Sfx::ChestCreakFast);
+    assert_eq!(recipe(SoundId::ChestCreakSlow), synth::Sfx::ChestCreakSlow);
+    assert_eq!(recipe(SoundId::LockRattle), synth::Sfx::LockRattle);
     assert_eq!(arrow_recipe(Floor::Wood), synth::Sfx::ArrowImpactWood);
     for f in [Floor::Stone, Floor::Cobble, Floor::Gravel] {
         assert_eq!(arrow_recipe(f), synth::Sfx::ArrowImpactStone);

@@ -4,7 +4,9 @@
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
+use rr_core::chest::ChestState;
 use rr_game::autoplay::{Autoplay, AutoplayPlugin, FRAME_LIMIT, Outcome};
+use rr_game::chests::TreasureChest;
 use rr_game::player::{Phase, PlayerCamera};
 use rr_game::savegame::SaveDir;
 use rr_game::textures::TextureSettings;
@@ -36,5 +38,15 @@ fn autoplay_completes_the_tutorial_headless() {
     assert!(bot.reloaded, "{line}");
     assert!(line.starts_with("autoplay: mission complete"), "{line}");
     assert_eq!(*app.world().resource::<Phase>(), Phase::Complete);
+    // On the way the bot eased Benedikt's chest open and emptied it.
+    let chest = app
+        .world_mut()
+        .query::<&TreasureChest>()
+        .single(app.world())
+        .unwrap()
+        .chest
+        .clone();
+    assert_eq!(chest.state, ChestState::Open);
+    assert!(chest.contents.is_empty(), "{:?}", chest.contents);
     let _ = std::fs::remove_dir_all(dir);
 }

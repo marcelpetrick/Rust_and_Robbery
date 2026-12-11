@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Listening tests in numbers: each floor must sound like what it is.
 
+use super::chest::clank_times;
 use super::*;
+use std::collections::HashSet;
 
 /// Root mean square of a buffer.
 fn rms(samples: &[f32]) -> f32 {
@@ -211,7 +213,14 @@ fn every_floor_sound_is_clean() {
     let floors = Floor::ALL
         .iter()
         .flat_map(|&f| [Sfx::Footstep(f), Sfx::Landing(f), Sfx::Drop(f)]);
-    let extra = [Sfx::BoardCreak, Sfx::MeatSlap, Sfx::ChestLid];
+    let extra = [
+        Sfx::BoardCreak,
+        Sfx::MeatSlap,
+        Sfx::ChestLid,
+        Sfx::ChestCreakFast,
+        Sfx::ChestCreakSlow,
+        Sfx::LockRattle,
+    ];
     for sfx in floors.chain(extra) {
         for seed in 0..3 {
             let s = synth(sfx, seed).samples;
@@ -240,4 +249,62 @@ fn analysis_finds_a_tone_and_two_hits() {
     let found = onsets(&hits, 0.5, 0.04);
     assert_eq!(found.len(), 2);
     assert!((found[1] - found[0] - 0.1).abs() < 0.002);
+}
+
+#[test]
+fn a_yanked_lid_squeals_upward_and_knocks_at_the_end() {
+    for seed in 0..4 {
+        let pcm = synth(Sfx::ChestCreakFast, seed);
+        let s = &pcm.samples;
+        let early = centroid(&s[..secs(0.2)]);
+        let late = centroid(&s[secs(0.3)..secs(0.48)]);
+        assert!(late > 1.2 * early, "seed {seed}: {early} -> {late}");
+        // The knock is the loudest thing, right where the squeal ends.
+        let knock = onsets(s, 0.6, 0.05);
+        assert!((knock[0] - 0.5).abs() < 0.02, "seed {seed}: {knock:?}");
+        let tail = &s[secs(0.52)..];
+        assert!(share_below(tail, 300.0) > 0.3, "seed {seed}");
+    }
+}
+
+#[test]
+fn an_eased_lid_is_longer_softer_and_lower_than_a_yanked_one() {
+    for seed in 0..4 {
+        let fast = synth(Sfx::ChestCreakFast, seed);
+        let slow = synth(Sfx::ChestCreakSlow, seed);
+        assert!(
+            slow.duration_secs() > 2.0 * fast.duration_secs(),
+            "seed {seed}"
+        );
+        assert!(slow.peak() < 0.5 * fast.peak(), "seed {seed}");
+        assert!(rms(&slow.samples) < 0.3 * rms(&fast.samples), "seed {seed}");
+        assert!(
+            centroid(&slow.samples) < 0.7 * centroid(&fast.samples),
+            "seed {seed}"
+        );
+        // Not silent: the creak is soft but present throughout.
+        let (a, b) = slow.samples.split_at(slow.samples.len() / 2);
+        assert!(rms(a) > 0.005 && rms(b) > 0.005, "seed {seed}");
+    }
+}
+
+#[test]
+fn a_rattle_has_three_to_five_bright_clanks() {
+    let mut counts = HashSet::new();
+    for seed in 0..40 {
+        let at = clank_times(&mut Rng::new(seed));
+        counts.insert(at.len());
+        assert_eq!(at[0], 0.0);
+        for pair in at.windows(2) {
+            let gap = pair[1] - pair[0];
+            assert!((0.06..0.1).contains(&gap), "seed {seed}: gap {gap}");
+        }
+    }
+    assert_eq!(counts, HashSet::from([3, 4, 5]));
+    for seed in 0..4 {
+        let pcm = synth(Sfx::LockRattle, seed);
+        assert!(centroid(&pcm.samples) > 2000.0, "seed {seed}");
+        assert!(share_below(&pcm.samples, 300.0) < 0.01, "seed {seed}");
+        assert!(onsets(&pcm.samples, 0.3, 0.03).len() >= 3, "seed {seed}");
+    }
 }

@@ -1,0 +1,683 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::*;
+use crate::bridge::v3;
+use crate::guards::GuardBrain;
+use crate::hud::Notice;
+use crate::input::VirtualInput;
+use crate::level::StaticWorld;
+use crate::testing::{command, game_app, place, run};
+use bevy::ecs::system::RunSystemOnce;
+use rr_core::ai::AwarenessState;
+use rr_core::campaign::MissionId;
+use rr_core::chest::OpenStyle;
+use rr_core::inventory::{FOOD_STACK_LIMIT, InventoryError};
+use rr_core::stealth::{NoiseEvent, NoiseKind};
+
+const SHED_CHEST: Vec3 = Vec3::new(-16.4, 0.3, -14.325);
+
+fn coins() -> ItemKind {
+    ItemKind::Loot {
+        name: "Benedikt's Rainy-Day Coins".to_owned(),
+        value: 8,
+    }
+}
+
+fn bread() -> ItemKind {
+    ItemKind::Food(FoodKind::Bread)
+}
+
+fn shed_chest(app: &mut App) -> Entity {
+    app.world_mut()
+        .query_filtered::<Entity, With<TreasureChest>>()
+        .single(app.world())
+        .unwrap()
+}
+
+fn chest_of(app: &App, e: Entity) -> Chest {
+    app.world().get::<TreasureChest>(e).unwrap().chest.clone()
+}
+
+fn set_state(app: &mut App, e: Entity, state: ChestState) {
+    app.world_mut()
+        .get_mut::<TreasureChest>(e)
+        .unwrap()
+        .chest
+        .state = state;
+}
+
+/// Stands in front of the shed chest, looking at its lid.
+fn face_chest(app: &mut App) {
+    place(
+        app,
+        Vec3::new(-16.4, 0.0, -13.3),
+        SHED_CHEST + Vec3::Y * 0.2,
+    );
+}
+
+fn label(app: &App) -> Option<String> {
+    app.world().resource::<Focus>().label.clone()
+}
+
+fn notice(app: &App) -> String {
+    app.world().resource::<Notice>().text.clone()
+}
+
+/// Runs `frames` updates and returns every chest-lid noise made.
+fn lid_noises(app: &mut App, frames: usize) -> Vec<NoiseEvent> {
+    let mut out = Vec::new();
+    for _ in 0..frames {
+        app.update();
+        // Read without draining: the guards hear it on the next fixed step.
+        out.extend(
+            app.world()
+                .resource::<Messages<Noise>>()
+                .iter_current_update_messages()
+                .map(|n| n.0)
+                .filter(|n| n.kind == NoiseKind::ChestLid),
+        );
+    }
+    out
+}
+
+/// Puts Gerald in the shed, standing still and blindfolded, so only his
+/// ears can give the thief away.
+fn gerald_in_the_shed(app: &mut App) -> Entity {
+    let g = app
+        .world_mut()
+        .query_filtered::<Entity, With<GuardBrain>>()
+        .single(app.world())
+        .unwrap();
+    let feet = Vec3::new(-13.0, 0.0, -12.0);
+    let eye = feet + Vec3::Y * 1.6;
+    let mut brain = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+    brain.0.pos = v3(eye);
+    brain.0.facing = v3(Vec3::X);
+    brain.0.patrol = vec![v3(feet)];
+    brain.0.params.view_distance = 0.0;
+    app.world_mut().get_mut::<Transform>(g).unwrap().translation = feet;
+    g
+}
+
+/// Forgets whatever Gerald heard while the thief was put in place.
+fn calm_down(app: &mut App, g: Entity) {
+    let mut brain = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+    brain.0.state = AwarenessState::Routine;
+    brain.0.suspicion = 0.0;
+    brain.0.last_known = None;
+    brain.0.state_timer = 0.0;
+}
+
+fn gerald(app: &App, g: Entity) -> rr_core::ai::Guard {
+    app.world().get::<GuardBrain>(g).unwrap().0.clone()
+}
+
+#[test]
+fn labels_name_items_and_values() {
+    assert_eq!(
+        item_label(&coins()),
+        "Benedikt's Rainy-Day Coins - 8 crowns"
+    );
+    let letter = ItemKind::Loot {
+        name: "Liebesbrief 💌".to_owned(),
+        value: 0,
+    };
+    assert_eq!(item_label(&letter), "Liebesbrief 💌");
+    assert_eq!(item_label(&ItemKind::Food(FoodKind::Apple)), "an apple");
+    assert_eq!(item_label(&bread()), "the bread");
+    assert_eq!(item_label(&ItemKind::Food(FoodKind::Cheese)), "the cheese");
+    assert_eq!(
+        item_label(&ItemKind::Food(FoodKind::RoastChicken)),
+        "the roast chicken"
+    );
+    assert_eq!(item_label(&ItemKind::Bow), "something");
+}
+
+#[test]
+fn chest_prompts_follow_the_state() {
+    let mut c = Chest::new("c", vec![bread(), coins()], 1.0);
+    assert_eq!(
+        chest_label("the chest", &c).as_deref(),
+        Some("Open the chest (hold: quietly)")
+    );
+    let locked = c.clone().locked("k");
+    assert_eq!(
+        chest_label("the chest", &locked).as_deref(),
+        Some("Open the chest (locked)")
+    );
+    c.state = ChestState::Opening {
+        progress: 0.3,
+        style: Some(OpenStyle::Fast),
+    };
+    assert_eq!(chest_label("the chest", &c), None);
+    c.state = ChestState::Open;
+    assert_eq!(
+        chest_label("the chest", &c).as_deref(),
+        Some("Take the bread")
+    );
+    c.picked = true;
+    assert_eq!(
+        chest_label("the chest", &c).as_deref(),
+        Some("Take all (2)")
+    );
+    c.contents.clear();
+    assert_eq!(
+        chest_label("the chest", &c).as_deref(),
+        Some("Look in the chest")
+    );
+}
+
+#[test]
+fn took_lines_list_items_and_refusals() {
+    let full = InventoryError::StackFull {
+        item: bread(),
+        limit: 5,
+    };
+    let both = Taken {
+        items: vec![coins(), ItemKind::Food(FoodKind::Apple)],
+        refused: vec![full.clone()],
+    };
+    assert_eq!(
+        took_line(&both),
+        "Took Benedikt's Rainy-Day Coins - 8 crowns, an apple. No room: you cannot carry more than 5"
+    );
+    let none = Taken {
+        items: Vec::new(),
+        refused: vec![full.clone()],
+    };
+    assert_eq!(took_line(&none), "No room: you cannot carry more than 5");
+    let one = Taken {
+        items: vec![bread()],
+        refused: Vec::new(),
+    };
+    assert_eq!(took_line(&one), "Took the bread");
+    assert_eq!(take_press(Ok(bread())), Some(Press::Took(one)));
+    assert_eq!(
+        take_press(Err(TakeError::Refused(full))),
+        Some(Press::Took(none))
+    );
+    assert_eq!(take_press(Err(TakeError::NotOpen)), None);
+    assert_eq!(take_press(Err(TakeError::NoSuchItem(4))), None);
+}
+
+#[test]
+fn sounds_lines_and_lid_motion() {
+    assert_eq!(take_sound(&[bread(), coins()]), Some(SoundId::CoinJingle));
+    assert_eq!(take_sound(&[bread()]), Some(SoundId::Pickup));
+    assert_eq!(take_sound(&[]), None);
+    let full = Chest::new("c", vec![bread()], 1.0);
+    let empty = Chest::new("c", Vec::new(), 1.0);
+    assert_eq!(opened_line(&full, "A note."), "A note.");
+    assert_eq!(opened_line(&empty, "A note."), EMPTY_LINE);
+    assert!(ease(-1.0).abs() < 1e-6);
+    assert!((ease(0.5) - 0.5).abs() < 1e-6);
+    assert!((ease(2.0) - 1.0).abs() < 1e-6);
+    assert!(ease(0.25) < 0.25, "slow start");
+    assert!(lid_rotation(0.0).abs_diff_eq(Quat::IDENTITY, 1e-6));
+    assert!(lid_rotation(1.0).abs_diff_eq(Quat::from_rotation_x(-LID_OPEN_ANGLE), 1e-6));
+    // A negative turn about X lifts the front (+Z) of the lid.
+    let front = lid_rotation(1.0) * Vec3::new(0.0, 0.0, 0.5);
+    assert!(front.y > 0.4, "{front}");
+}
+
+#[test]
+fn contents_have_models_and_room() {
+    let loot = |name: &str| ItemKind::Loot {
+        name: name.to_owned(),
+        value: 10,
+    };
+    assert_eq!(
+        content_prop(&ItemKind::Food(FoodKind::Apple), 3),
+        PropKind::Apple { seed: 3 }
+    );
+    assert_eq!(
+        content_prop(&ItemKind::Food(FoodKind::Cheese), 3),
+        PropKind::Cheese { seed: 3 }
+    );
+    assert_eq!(content_prop(&bread(), 3), PropKind::Bread { seed: 3 });
+    assert_eq!(
+        content_prop(&loot("Purse of Gold Crowns"), 1),
+        PropKind::CoinPurse { seed: 1 }
+    );
+    assert_eq!(
+        content_prop(&loot("Signet Ring of Albrecht Fuchs"), 1),
+        PropKind::Goblet { seed: 1 }
+    );
+    assert_eq!(
+        content_prop(&loot("Captain's Gold Tooth"), 1),
+        PropKind::Goblet { seed: 1 }
+    );
+    assert_eq!(content_prop(&coins(), 2), PropKind::Coins { seed: 2 });
+    let xs = content_offsets(2, 0.8);
+    assert!((xs[0] + 0.2).abs() < 1e-6 && (xs[1] - 0.2).abs() < 1e-6);
+    assert_eq!(content_offsets(1, 0.8), vec![0.0]);
+    assert_eq!(content_offsets(0, 0.8), Vec::<f32>::new());
+}
+
+#[test]
+fn saves_restore_chests_by_id() {
+    let now = Chest::new("a", vec![bread()], 1.0);
+    let mut saved = now.clone();
+    saved.state = ChestState::Open;
+    let fresh = Chest::new("a", vec![bread(), coins()], 1.0);
+    let other = Chest::new("b", Vec::new(), 1.0);
+    let defaults = vec![fresh.clone(), other];
+    assert_eq!(
+        restored(&now, std::slice::from_ref(&saved), &defaults),
+        saved
+    );
+    assert_eq!(restored(&now, &[], &defaults), fresh);
+    assert_eq!(restored(&now, &[], &[]), now);
+    let defs = chests(MissionId::Mansion);
+    let start = starting_chests(&defs);
+    assert_eq!(start.len(), 2);
+    assert_eq!(start[0].id, "study_strongbox");
+}
+
+#[test]
+fn the_shed_chest_stands_in_the_shed_and_blocks() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    let e = shed_chest(&mut app);
+    let tc = app.world().get::<TreasureChest>(e).unwrap().clone();
+    assert_eq!(tc.chest.id, "shed_chest");
+    assert_eq!(tc.name, "Benedikt's chest");
+    assert_eq!(tc.chest.contents, vec![bread(), coins()]);
+    assert!(tc.floor > -0.3 && tc.floor < 0.0, "{}", tc.floor);
+    let t = app.world().get::<Transform>(e).unwrap().translation;
+    assert!(t.abs_diff_eq(SHED_CHEST, 1e-4), "{t}");
+    // Inside the shed walls.
+    assert!(t.x > -20.0 && t.x < -12.2 && t.z > -15.0 && t.z < -9.2);
+    let boxes = app
+        .world()
+        .resource::<StaticWorld>()
+        .collision
+        .boxes
+        .clone();
+    assert!(boxes.iter().any(|b| {
+        b.min.abs_diff_eq(Vec3::new(-16.9, 0.0, -14.6), 1e-4)
+            && b.max.abs_diff_eq(Vec3::new(-15.9, 0.6, -14.05), 1e-4)
+    }));
+    let lids: Vec<Quat> = app
+        .world_mut()
+        .query::<(&ChestLid, &Transform)>()
+        .iter(app.world())
+        .map(|(_, t)| t.rotation)
+        .collect();
+    assert_eq!(lids.len(), 1);
+    assert!(lids[0].abs_diff_eq(Quat::IDENTITY, 1e-6));
+    let bodies: Vec<ChestBody> = app
+        .world_mut()
+        .query::<&ChestBody>()
+        .iter(app.world())
+        .copied()
+        .collect();
+    assert_eq!(
+        bodies,
+        vec![ChestBody {
+            chest: e,
+            padlock: false
+        }]
+    );
+    let mut items: Vec<usize> = app
+        .world_mut()
+        .query::<&ChestItem>()
+        .iter(app.world())
+        .map(|i| i.index)
+        .collect();
+    items.sort_unstable();
+    assert_eq!(items, vec![0, 1]);
+    face_chest(&mut app);
+    run(&mut app, 2);
+    assert_eq!(
+        label(&app).as_deref(),
+        Some("Open Benedikt's chest (hold: quietly)")
+    );
+}
+
+#[test]
+fn a_tap_yanks_the_lid_and_gerald_hears_it() {
+    let mut app = game_app();
+    let e = shed_chest(&mut app);
+    let g = gerald_in_the_shed(&mut app);
+    face_chest(&mut app);
+    run(&mut app, 2);
+    calm_down(&mut app, g);
+    command(&mut app, GameCommand::Interact);
+    let noises = lid_noises(&mut app, 3);
+    assert_eq!(noises.len(), 1, "{noises:?}");
+    assert!((noises[0].loudness - 1.0).abs() < 1e-6);
+    assert!(noises[0].pos.x < -16.0);
+    assert!(matches!(
+        chest_of(&app, e).state,
+        ChestState::Opening {
+            style: Some(OpenStyle::Fast),
+            ..
+        }
+    ));
+    // No label while the lid swings.
+    assert_eq!(label(&app), None);
+    run(&mut app, 60);
+    assert_eq!(chest_of(&app, e).state, ChestState::Open);
+    assert!(notice(&app).contains("EMERGENCY BREAD"));
+    let lid = app
+        .world_mut()
+        .query::<(&ChestLid, &Transform)>()
+        .single(app.world())
+        .unwrap()
+        .1
+        .rotation;
+    assert!(lid.abs_diff_eq(lid_rotation(1.0), 1e-5));
+    let heard = gerald(&app, g);
+    assert_ne!(heard.state, AwarenessState::Routine, "{heard:?}");
+}
+
+#[test]
+fn holding_the_key_opens_the_lid_in_silence() {
+    let mut app = game_app();
+    let e = shed_chest(&mut app);
+    let g = gerald_in_the_shed(&mut app);
+    face_chest(&mut app);
+    run(&mut app, 2);
+    calm_down(&mut app, g);
+    app.world_mut()
+        .resource_mut::<VirtualInput>()
+        .set(Action::Interact, true);
+    let noises = lid_noises(&mut app, 30);
+    assert!(matches!(
+        chest_of(&app, e).state,
+        ChestState::Opening {
+            style: Some(OpenStyle::Slow),
+            ..
+        }
+    ));
+    app.world_mut()
+        .resource_mut::<VirtualInput>()
+        .set(Action::Interact, false);
+    let later = lid_noises(&mut app, 100);
+    assert!(
+        noises.is_empty() && later.is_empty(),
+        "{noises:?} {later:?}"
+    );
+    assert_eq!(chest_of(&app, e).state, ChestState::Open);
+    let calm = gerald(&app, g);
+    assert_eq!(calm.state, AwarenessState::Routine, "{calm:?}");
+    assert!(calm.suspicion < 0.05, "{calm:?}");
+}
+
+#[test]
+fn a_locked_chest_rattles_until_its_key_is_found() {
+    let mut app = game_app();
+    let e = shed_chest(&mut app);
+    set_state(
+        &mut app,
+        e,
+        ChestState::Locked {
+            key: KeyId("practice_key".to_owned()),
+        },
+    );
+    face_chest(&mut app);
+    run(&mut app, 2);
+    let padlocks: Vec<bool> = app
+        .world_mut()
+        .query::<&ChestBody>()
+        .iter(app.world())
+        .map(|b| b.padlock)
+        .collect();
+    assert_eq!(padlocks, vec![true]);
+    assert_eq!(
+        label(&app).as_deref(),
+        Some("Open Benedikt's chest (locked)")
+    );
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    assert_eq!(notice(&app), LOCKED_LINE);
+    assert!(matches!(chest_of(&app, e).state, ChestState::Locked { .. }));
+    app.world_mut()
+        .resource_mut::<YardState>()
+        .collected
+        .insert("practice_key".to_owned());
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    assert_eq!(notice(&app), UNLOCKED_LINE);
+    run(&mut app, 60);
+    assert_eq!(chest_of(&app, e).state, ChestState::Open);
+    let padlocks: Vec<bool> = app
+        .world_mut()
+        .query::<&ChestBody>()
+        .iter(app.world())
+        .map(|b| b.padlock)
+        .collect();
+    assert_eq!(padlocks, vec![false]);
+}
+
+#[test]
+fn the_top_item_comes_first_then_all_the_rest() {
+    let mut app = game_app();
+    let e = shed_chest(&mut app);
+    set_state(&mut app, e, ChestState::Open);
+    face_chest(&mut app);
+    run(&mut app, 2);
+    assert_eq!(label(&app).as_deref(), Some("Take the bread"));
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    assert_eq!(notice(&app), "Took the bread");
+    let inv = app.world().resource::<PlayerInventory>().0.clone();
+    assert_eq!(inv.count(&bread()), 1);
+    assert_eq!(label(&app).as_deref(), Some("Take all (1)"));
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    assert_eq!(notice(&app), "Took Benedikt's Rainy-Day Coins - 8 crowns");
+    assert_eq!(app.world().resource::<Mission>().0.loot_collected, 8);
+    assert_eq!(app.world().resource::<PlayerInventory>().0.loot_total(), 8);
+    assert_eq!(
+        app.world_mut()
+            .query::<&ChestItem>()
+            .iter(app.world())
+            .count(),
+        0
+    );
+    assert_eq!(label(&app).as_deref(), Some("Look in Benedikt's chest"));
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    assert_eq!(notice(&app), EMPTY_LINE);
+}
+
+#[test]
+fn looking_at_one_thing_in_the_chest_takes_just_that() {
+    let mut app = game_app();
+    let e = shed_chest(&mut app);
+    set_state(&mut app, e, ChestState::Open);
+    run(&mut app, 2);
+    let at = app
+        .world_mut()
+        .query::<(&ChestItem, &GlobalTransform)>()
+        .iter(app.world())
+        .find(|(i, _)| i.index == 1)
+        .map(|(_, t)| t.translation())
+        .unwrap();
+    place(&mut app, Vec3::new(at.x, 0.0, -13.4), at + Vec3::Y * 0.05);
+    run(&mut app, 2);
+    assert_eq!(
+        label(&app).as_deref(),
+        Some("Take Benedikt's Rainy-Day Coins - 8 crowns")
+    );
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    assert_eq!(chest_of(&app, e).contents, vec![bread()]);
+    assert_eq!(app.world().resource::<Mission>().0.loot_collected, 8);
+    let left: Vec<usize> = app
+        .world_mut()
+        .query::<&ChestItem>()
+        .iter(app.world())
+        .map(|i| i.index)
+        .collect();
+    assert_eq!(left, vec![0]);
+    // The focus pointed at an item that is gone: a press does nothing.
+    let stale = app.world_mut().spawn(ChestItem { chest: e, index: 7 }).id();
+    app.world_mut().resource_mut::<Focus>().entity = Some(stale);
+    let before = app.world().resource::<PlayerInventory>().0.clone();
+    app.world_mut().write_message(GameCommand::Interact);
+    app.world_mut().run_system_once(use_chests).unwrap();
+    assert_eq!(app.world().resource::<PlayerInventory>().0, before);
+}
+
+#[test]
+fn bread_that_does_not_fit_stays_in_the_chest() {
+    let mut app = game_app();
+    let e = shed_chest(&mut app);
+    set_state(&mut app, e, ChestState::Open);
+    app.world_mut().resource_mut::<PlayerInventory>().0.food[FoodKind::Bread.index()] =
+        FOOD_STACK_LIMIT;
+    face_chest(&mut app);
+    run(&mut app, 2);
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    assert_eq!(notice(&app), "No room: you cannot carry more than 5");
+    assert_eq!(chest_of(&app, e).contents, vec![bread(), coins()]);
+}
+
+#[test]
+fn a_lid_stands_still_while_the_game_is_over() {
+    let mut app = game_app();
+    let e = shed_chest(&mut app);
+    face_chest(&mut app);
+    run(&mut app, 2);
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 1);
+    let before = chest_of(&app, e).state;
+    *app.world_mut().resource_mut::<Phase>() = Phase::Dead;
+    run(&mut app, 30);
+    assert_eq!(chest_of(&app, e).state, before);
+}
+
+#[test]
+fn chests_survive_quicksave_quickload_and_restart() {
+    let mut app = game_app();
+    let e = shed_chest(&mut app);
+    set_state(&mut app, e, ChestState::Open);
+    face_chest(&mut app);
+    run(&mut app, 2);
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 2);
+    set_state(&mut app, e, ChestState::Closed);
+    app.world_mut()
+        .get_mut::<TreasureChest>(e)
+        .unwrap()
+        .chest
+        .contents
+        .clear();
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 2);
+    let c = chest_of(&app, e);
+    assert_eq!(c.state, ChestState::Open);
+    assert_eq!(c.contents, vec![coins()]);
+    assert!(c.picked);
+    let shown = app
+        .world_mut()
+        .query::<&ChestItem>()
+        .iter(app.world())
+        .count();
+    assert_eq!(shown, 1);
+    // A restart puts the chest back as the yard made it.
+    app.world_mut()
+        .write_message(crate::screens::RestartRequest);
+    run(&mut app, 2);
+    let c = chest_of(&app, e);
+    assert_eq!(c.state, ChestState::Closed);
+    assert_eq!(c.contents, vec![bread(), coins()]);
+    assert_eq!(app.world().resource::<HeldChest>().0, None);
+}
+
+#[test]
+fn mission_levels_bring_their_own_chests() {
+    let mut app = game_app();
+    crate::flow::start_mission(app.world_mut(), MissionId::Mansion);
+    run(&mut app, 2);
+    let mut found: Vec<(String, bool)> = app
+        .world_mut()
+        .query::<&TreasureChest>()
+        .iter(app.world())
+        .map(|c| {
+            (
+                c.chest.id.clone(),
+                matches!(c.chest.state, ChestState::Locked { .. }),
+            )
+        })
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        vec![
+            ("linen_chest".to_owned(), false),
+            ("study_strongbox".to_owned(), true)
+        ]
+    );
+    let padlocks = app
+        .world_mut()
+        .query::<&ChestBody>()
+        .iter(app.world())
+        .filter(|b| b.padlock)
+        .count();
+    assert_eq!(padlocks, 1);
+}
+
+#[test]
+fn chests_can_start_open_for_pictures() {
+    let mut app = game_app();
+    app.insert_resource(ChestStart { open: true });
+    crate::flow::start_mission(app.world_mut(), MissionId::Tutorial);
+    run(&mut app, 2);
+    let e = shed_chest(&mut app);
+    assert_eq!(chest_of(&app, e).state, ChestState::Open);
+}
+
+/// World box of each chest's lid when fully open, with the chest's own box.
+fn open_lids(app: &mut App) -> Vec<(String, (Vec3, Vec3), (Vec3, Vec3))> {
+    app.world_mut()
+        .query::<(&TreasureChest, &Transform)>()
+        .iter(app.world())
+        .map(|(tc, t)| {
+            let parts = chest_parts(tc.size, tc.seed, false);
+            let hinge = Mat4::from_rotation_translation(
+                lid_rotation(1.0),
+                parts.hinge - Vec3::Y * tc.size.y * 0.5,
+            );
+            let lid = parts.lid.moved(t.to_matrix() * hinge).bounds();
+            let own = (t.translation - tc.size * 0.5, t.translation + tc.size * 0.5);
+            (tc.chest.id.clone(), lid, own)
+        })
+        .collect()
+}
+
+#[test]
+fn open_lids_stay_out_of_the_walls() {
+    let mut cuts = Vec::new();
+    for mission in [
+        MissionId::Tutorial,
+        MissionId::Mansion,
+        MissionId::Warehouse,
+    ] {
+        let mut app = game_app();
+        crate::flow::start_mission(app.world_mut(), mission);
+        run(&mut app, 2);
+        let boxes = app
+            .world()
+            .resource::<StaticWorld>()
+            .collision
+            .boxes
+            .clone();
+        let lids = open_lids(&mut app);
+        assert!(!lids.is_empty(), "{mission:?}");
+        for (id, (lo, hi), (own_lo, own_hi)) in lids {
+            for b in &boxes {
+                let own = b.min.abs_diff_eq(own_lo, 1e-3) && b.max.abs_diff_eq(own_hi, 1e-3);
+                if !own && lo.cmplt(b.max).all() && hi.cmpgt(b.min).all() {
+                    cuts.push(format!("{id}: open lid {lo}..{hi} cuts {b:?}"));
+                }
+            }
+        }
+    }
+    assert_eq!(cuts, Vec::<String>::new());
+}

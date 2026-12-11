@@ -7,6 +7,7 @@
 //! acts on the focus. [`YardState`] records the one-off changes to the yard
 //! (door, targets hit, dummy, dousing) that the tutorial and saves need.
 
+use crate::chests::{ChestItem, TreasureChest, chest_label, item_label};
 use crate::collision::Aabb;
 use crate::falls::{Impact, SHOULDER_DROP_SPEED};
 use crate::guards::{Carried, GuardBrain, GuardInfo};
@@ -60,7 +61,8 @@ impl PickupKind {
     /// The prompt verb and name.
     pub fn label(&self) -> String {
         match self {
-            Self::Loot { name, .. } => format!("Take {name}"),
+            Self::Loot { name, value: 0 } => format!("Take {name}"),
+            Self::Loot { name, value } => format!("Take {name} - {value} crowns"),
             Self::Food(FoodKind::Apple) => "Take the apple".to_string(),
             Self::Food(FoodKind::Bread) => "Take the bread".to_string(),
             Self::Food(_) => "Take the food".to_string(),
@@ -532,8 +534,72 @@ pub fn player_overlaps(feet: Vec3, b: &Aabb) -> bool {
         && body.max.z > b.min.z
 }
 
+/// Chests that can be used and their grab spheres. A chest whose lid is
+/// moving offers nothing.
+pub fn chest_candidates(
+    chests: &Query<(Entity, &Transform, &TreasureChest)>,
+) -> Vec<(Candidate, String)> {
+    chests
+        .iter()
+        .filter_map(|(e, t, c)| {
+            chest_label(c.name, &c.chest).map(|label| {
+                (
+                    Candidate {
+                        entity: e,
+                        center: t.translation,
+                        radius: (c.size.x * 0.5).min(0.6),
+                    },
+                    label,
+                )
+            })
+        })
+        .collect()
+}
+
+/// Things lying in open chests and their grab spheres.
+pub fn chest_item_candidates(
+    chests: &Query<(Entity, &Transform, &TreasureChest)>,
+    items: &Query<(Entity, &GlobalTransform, &ChestItem)>,
+) -> Vec<(Candidate, String)> {
+    chests
+        .iter()
+        .filter(|(_, _, c)| c.chest.state == rr_core::chest::ChestState::Open)
+        .flat_map(|(chest, _, c)| {
+            items
+                .iter()
+                .filter(move |(_, _, i)| i.chest == chest)
+                .filter_map(move |(e, t, i)| {
+                    c.chest.contents.get(i.index).map(|thing| {
+                        (
+                            Candidate {
+                                entity: e,
+                                center: t.translation() + Vec3::Y * 0.05,
+                                radius: 0.13,
+                            },
+                            format!("Take {}", item_label(thing)),
+                        )
+                    })
+                })
+        })
+        .collect()
+}
+
+/// The nearest candidate on the view ray: things in open chests first,
+/// because they lie inside the chest's own grab sphere.
+pub fn pick_with_priority(
+    eye: Vec3,
+    forward: Vec3,
+    first: &[(Candidate, String)],
+    rest: &[(Candidate, String)],
+) -> Option<(Entity, String)> {
+    [first, rest].into_iter().find_map(|list| {
+        let spheres: Vec<Candidate> = list.iter().map(|(c, _)| c.clone()).collect();
+        pick_focus(eye, forward, &spheres).map(|i| (list[i].0.entity, list[i].1.clone()))
+    })
+}
+
 /// Finds what the player looks at, for the prompt.
-#[allow(clippy::type_complexity)] // Read-only views of four kinds of things.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)] // Read-only views of six kinds of things.
 pub fn update_focus(
     state: Res<PlayerState>,
     carrying: Query<(), With<Carried>>,
@@ -541,6 +607,8 @@ pub fn update_focus(
     lights: Query<(Entity, &Transform, &GameLight)>,
     doors: Query<(Entity, &Door)>,
     bodies: Query<(Entity, &Transform, &GuardBrain, &GuardInfo), Without<Carried>>,
+    chests: Query<(Entity, &Transform, &TreasureChest)>,
+    chest_items: Query<(Entity, &GlobalTransform, &ChestItem)>,
     mut focus: ResMut<Focus>,
 ) {
     if !carrying.is_empty() {
@@ -552,9 +620,10 @@ pub fn update_focus(
     }
     let eye = state.position() + Vec3::Y * state.eye_height;
     let forward = view_forward(state.yaw, state.pitch);
-    let all = candidates(&pickups, &lights, &doors, &bodies);
-    let list: Vec<Candidate> = all.iter().map(|(c, _)| c.clone()).collect();
-    let next = pick_focus(eye, forward, &list).map(|i| (list[i].entity, all[i].1.clone()));
+    let mut all = candidates(&pickups, &lights, &doors, &bodies);
+    all.extend(chest_candidates(&chests));
+    let inside = chest_item_candidates(&chests, &chest_items);
+    let next = pick_with_priority(eye, forward, &inside, &all);
     let new = Focus {
         entity: next.as_ref().map(|n| n.0),
         label: next.map(|n| n.1),
@@ -605,7 +674,7 @@ pub fn interact(
     mut notify: MessageWriter<Notify>,
     mut noise: MessageWriter<Noise>,
     mut sfx: MessageWriter<Sfx>,
-    mut impacts: MessageWriter<Impact>,
+    (mut impacts, people): (MessageWriter<Impact>, Query<(), With<GuardBrain>>),
 ) {
     let pressed = cmds.read().filter(|c| **c == GameCommand::Interact).count() > 0;
     if !pressed {
@@ -667,7 +736,8 @@ pub fn interact(
         sfx.write(Sfx::at(SoundId::DoorCreak, hinge));
         return;
     }
-    if !carried.is_empty() {
+    // Chests answer the same press in their own system.
+    if !carried.is_empty() || !people.contains(target) {
         return;
     }
     commands.entity(target).insert(Carried);

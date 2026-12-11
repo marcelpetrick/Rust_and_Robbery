@@ -10,6 +10,7 @@ pub mod audio;
 pub mod autoplay;
 pub mod bootstrap;
 pub mod bridge;
+pub mod chests;
 pub mod cli;
 pub mod collision;
 pub mod debug_overlay;
@@ -67,6 +68,7 @@ impl Plugin for GamePlugin {
         ))
         .add_plugins((
             interact::InteractPlugin,
+            chests::ChestPlugin,
             equipment::EquipmentPlugin,
             arrows::ArrowsPlugin,
             viewmodel::ViewModelPlugin,
