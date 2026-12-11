@@ -29,6 +29,7 @@ use crate::level::{
     Collider, Flame, Flicker, GameLight, Ladder, LevelBlueprint, LevelBuild, SpawnLevel,
     SurfaceZone, spawn_level, with_tangents,
 };
+use crate::models::fixtures;
 use crate::models::flame::FlameLook;
 use crate::models::{ModelLibrary, spawn_prop as spawn_model};
 use crate::textures::GameMaterials;
@@ -327,12 +328,15 @@ pub fn spawn_mission_level(
             )),
             None => e.insert(Transform::from_translation(d.opening.center())),
         };
-        for part in &d.parts {
-            spawn_box(
+        for leaf in &d.leaves {
+            spawn_model(
                 &mut commands,
+                &mut library,
                 &mut meshes,
-                &looks,
-                part,
+                &painted,
+                leaf.kind,
+                leaf.at,
+                leaf.yaw,
                 DoorLeaf { door: d.id },
             );
         }
@@ -482,6 +486,19 @@ fn spawn_prop(
                 yaw,
                 MissionGeometry,
             );
+        }
+        SceneProp::Fabric {
+            fabric,
+            at,
+            yaw,
+            look,
+        } => {
+            commands.spawn((
+                Mesh3d(meshes.add(to_mesh(fixtures::fabric(fabric, look.tile())))),
+                MeshMaterial3d(looks[&look].clone()),
+                Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)),
+                MissionGeometry,
+            ));
         }
         SceneProp::Gable {
             base,

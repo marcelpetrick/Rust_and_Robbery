@@ -8,6 +8,7 @@
 //! once and hands out shared handles, so a room full of candles costs a
 //! few meshes, not hundreds.
 
+pub mod fixtures;
 pub mod flame;
 pub mod furniture;
 pub mod geom;
@@ -244,6 +245,73 @@ pub enum PropKind {
         /// Variant.
         seed: u32,
     },
+    /// A four-poster bed filling `size`, its head at -Z (see
+    /// [`fixtures::bed`]).
+    Bed {
+        /// Width, mattress top and length.
+        size: Vec3,
+        /// Variant.
+        seed: u32,
+    },
+    /// A straw pallet with a blanket filling `size`, its head at -Z.
+    StrawPallet {
+        /// Width, height and length.
+        size: Vec3,
+        /// Variant.
+        seed: u32,
+    },
+    /// A ladder `height` tall with its rails `width` apart across X.
+    Ladder {
+        /// Rail length.
+        height: f32,
+        /// Distance between the rail axes.
+        width: f32,
+        /// Variant.
+        seed: u32,
+    },
+    /// A plank door leaf filling `size`, hinged on -X (see
+    /// [`fixtures::door_leaf`]); a pair of leaves when `double`.
+    DoorLeaf {
+        /// Width, height and thickness.
+        size: Vec3,
+        /// Two leaves meeting in the middle.
+        double: bool,
+        /// Variant.
+        seed: u32,
+    },
+    /// A knotted rope hanging `length` metres below a bar along Z through
+    /// the origin (see [`fixtures::rope`]).
+    Rope {
+        /// Drop from the bar to the rope's foot.
+        length: f32,
+        /// Variant.
+        seed: u32,
+    },
+    /// A pan hanging by the loop of its handle from the origin.
+    Pan {
+        /// Variant.
+        seed: u32,
+    },
+    /// A kitchen pot, cauldron or jug.
+    Pot {
+        /// Variant.
+        seed: u32,
+    },
+    /// An open shelf rack filling `size`, open to +Z.
+    Shelf {
+        /// Width, height and depth.
+        size: Vec3,
+        /// Number of shelf boards.
+        boards: u32,
+        /// Variant.
+        seed: u32,
+    },
+    /// A straw archery butt with a painted face (see
+    /// [`fixtures::archery_butt`]).
+    ArcheryButt {
+        /// Variant.
+        seed: u32,
+    },
 }
 
 /// Number of distinct variants per seeded prop; seeds wrap to it so the
@@ -331,6 +399,40 @@ impl PropKind {
                 size: size.map(mm),
                 seed: s(seed),
             },
+            Self::Bed { size, seed } => Self::Bed {
+                size: size.map(mm),
+                seed: s(seed),
+            },
+            Self::StrawPallet { size, seed } => Self::StrawPallet {
+                size: size.map(mm),
+                seed: s(seed),
+            },
+            Self::Ladder {
+                height,
+                width,
+                seed,
+            } => Self::Ladder {
+                height: mm(height),
+                width: mm(width),
+                seed: s(seed),
+            },
+            Self::DoorLeaf { size, double, seed } => Self::DoorLeaf {
+                size: size.map(mm),
+                double,
+                seed: s(seed),
+            },
+            Self::Rope { length, seed } => Self::Rope {
+                length: mm(length),
+                seed: s(seed),
+            },
+            Self::Pan { seed } => Self::Pan { seed: s(seed) },
+            Self::Pot { seed } => Self::Pot { seed: s(seed) },
+            Self::Shelf { size, boards, seed } => Self::Shelf {
+                size: size.map(mm),
+                boards,
+                seed: s(seed),
+            },
+            Self::ArcheryButt { seed } => Self::ArcheryButt { seed: s(seed) },
         }
     }
 }
@@ -370,6 +472,19 @@ pub fn build(kind: PropKind) -> Model {
         } => furniture::barrel(radius, height, seed),
         PropKind::Bookcase { size, seed } => furniture::bookcase(size, seed),
         PropKind::Desk { size, seed } => furniture::desk(size, seed),
+        PropKind::Bed { size, seed } => fixtures::bed(size, seed),
+        PropKind::StrawPallet { size, seed } => fixtures::straw_pallet(size, seed),
+        PropKind::Ladder {
+            height,
+            width,
+            seed,
+        } => fixtures::ladder(height, width, seed),
+        PropKind::DoorLeaf { size, double, seed } => fixtures::door_leaf(size, double, seed),
+        PropKind::Rope { length, seed } => fixtures::rope(length, seed),
+        PropKind::Pan { seed } => fixtures::pan(seed),
+        PropKind::Pot { seed } => fixtures::pot(seed),
+        PropKind::Shelf { size, boards, seed } => fixtures::shelf(size, boards, seed),
+        PropKind::ArcheryButt { seed } => fixtures::archery_butt(seed),
     }
 }
 

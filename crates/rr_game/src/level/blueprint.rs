@@ -13,6 +13,7 @@
 use crate::collision::Aabb;
 use crate::mist::MistPatch;
 use crate::models::PropKind;
+use crate::models::fixtures::BUTT_FACE;
 use crate::models::furniture::{fit, lengthwise, seed_at};
 use crate::models::props::CANDLE_WICK;
 use crate::textures::Mat;
@@ -555,38 +556,22 @@ impl Builder {
         });
     }
 
+    /// A straw archery butt whose painted face is `z_front` at `x`;
+    /// returns the centre of the face.
     fn target(&mut self, x: f32, z_front: f32) -> Vec3 {
         let half_depth = 0.35;
         let zc = z_front - half_depth;
-        self.block(
-            v(x - 0.6, 0.0, zc - half_depth),
-            v(x + 0.6, 0.7, zc + half_depth),
-            Mat::Straw,
-        );
-        self.block(
-            v(x - 0.55, 0.7, zc - half_depth),
-            v(x + 0.55, 1.4, zc + half_depth),
-            Mat::Straw,
-        );
-        let face = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
-        let centre = v(x, 0.95, z_front + 0.03);
-        self.lying_cylinder(centre, 0.45, 0.05, face, Mat::Linen);
-        self.lying_cylinder(
-            centre + v(0.0, 0.0, 0.02),
-            0.3,
-            0.03,
-            face,
-            Mat::TargetPaint,
-        );
-        self.lying_cylinder(centre + v(0.0, 0.0, 0.035), 0.14, 0.03, face, Mat::Linen);
-        self.lying_cylinder(
-            centre + v(0.0, 0.0, 0.05),
-            0.05,
-            0.02,
-            face,
-            Mat::TargetPaint,
-        );
-        centre
+        self.blockers.push(Aabb {
+            min: v(x - 0.6, 0.0, zc - half_depth),
+            max: v(x + 0.6, 0.7, zc + half_depth),
+        });
+        self.blockers.push(Aabb {
+            min: v(x - 0.55, 0.7, zc - half_depth),
+            max: v(x + 0.55, 1.4, zc + half_depth),
+        });
+        let foot = v(x, 0.0, zc);
+        self.model(PropKind::ArcheryButt { seed: x as u32 }, foot, 0.0);
+        foot + BUTT_FACE
     }
 }
 
@@ -814,7 +799,11 @@ fn hideout(b: &mut Builder) {
         seed: 1,
     });
     b.wooden_crate(v(-19.75, 0.0, -10.75), v(-18.85, 0.6, -9.65), true);
-    b.block(v(-14.0, 0.0, -14.95), v(-12.25, 0.3, -13.0), Mat::Straw);
+    let (min, max) = (v(-14.0, 0.0, -14.95), v(-12.25, 0.3, -13.0));
+    b.furniture(min, max, Vec3::Z, |size| PropKind::StrawPallet {
+        size,
+        seed: 4,
+    });
     b.zone(
         SurfaceKind::Straw,
         v(-14.0, 0.2, -14.95),
@@ -869,25 +858,18 @@ fn rampart(b: &mut Builder) {
             z += (zb - za) / 4.0;
         }
     }
-    // Ladder against the rampart face.
+    // Ladder against the rampart face, its rails 0.56 m apart along Z.
     let base = v(17.5, 0.0, 0.0);
     let height = 4.9;
-    for z in [-0.28, 0.28] {
-        b.deco(
-            v(17.38, 0.0, z - 0.035),
-            v(17.48, height, z + 0.035),
-            Mat::OakDark,
-        );
-    }
-    let mut y = 0.3;
-    while y < height - 0.1 {
-        b.deco(
-            v(17.4, y - 0.025, -0.25),
-            v(17.46, y + 0.025, 0.25),
-            Mat::Oak,
-        );
-        y += 0.3;
-    }
+    b.model(
+        PropKind::Ladder {
+            height,
+            width: 0.56,
+            seed: 2,
+        },
+        v(17.43, 0.0, 0.0),
+        -std::f32::consts::FRAC_PI_2,
+    );
     b.ladders.push(LadderSpec {
         volume: Aabb {
             min: v(16.95, 0.0, -0.5),
@@ -956,6 +938,43 @@ mod tests {
     use bevy::math::Vec2;
 
     const DT: f32 = 1.0 / 60.0;
+
+    #[test]
+    fn fixtures_keep_the_old_places_and_colliders() {
+        let bp = practice_yard();
+        let colliders = bp.colliders();
+        let has = |min: Vec3, max: Vec3| {
+            colliders
+                .iter()
+                .any(|c| c.min.abs_diff_eq(min, 1e-5) && c.max.abs_diff_eq(max, 1e-5))
+        };
+        for (i, x) in [8.5_f32, 11.5, 14.5].into_iter().enumerate() {
+            let (front, half) = (-12.3_f32, 0.35_f32);
+            let zc = front - half;
+            assert!(bp.layout.targets[i].abs_diff_eq(v(x, 0.95, front + 0.03), 1e-5));
+            assert!(has(v(x - 0.6, 0.0, zc - half), v(x + 0.6, 0.7, zc + half)));
+            assert!(has(
+                v(x - 0.55, 0.7, zc - half),
+                v(x + 0.55, 1.4, zc + half)
+            ));
+        }
+        assert!(has(v(-14.0, 0.0, -14.95), v(-12.25, 0.3, -13.0)));
+        let kinds: Vec<PropKind> = bp
+            .props
+            .iter()
+            .filter_map(|p| match *p {
+                Prop::Model { kind, .. } => Some(kind),
+                _ => None,
+            })
+            .collect();
+        let count = |f: fn(&PropKind) -> bool| kinds.iter().filter(|k| f(k)).count();
+        assert_eq!(count(|k| matches!(k, PropKind::ArcheryButt { .. })), 3);
+        assert_eq!(count(|k| matches!(k, PropKind::StrawPallet { .. })), 1);
+        assert_eq!(
+            count(|k| matches!(k, PropKind::Ladder { height, .. } if (*height - 4.9).abs() < 1e-6)),
+            1
+        );
+    }
 
     fn world(bp: &Blueprint) -> CollisionWorld {
         CollisionWorld::new(bp.colliders())

@@ -14,6 +14,7 @@ use crate::guards::{Carried, GuardBrain, GuardInfo};
 use crate::input::{Action, InputBindings};
 use crate::level::blueprint::{DoorSpec, LevelLayout, LightKind};
 use crate::level::{Collider, GameLight, LevelBlueprint};
+use crate::models::{ModelLibrary, PropKind, attach_model};
 use crate::player::motor::{forward_from_yaw, right_from_yaw};
 use crate::player::{GameCommand, PlayerState, SpeedFactor};
 use crate::sfx::{Sfx, SoundId};
@@ -385,6 +386,7 @@ pub fn spawn_interactables(
     palette: Res<GameMaterials>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut library: ResMut<ModelLibrary>,
 ) {
     let layout = &level.0.layout;
     spawn_pickups(
@@ -408,12 +410,28 @@ pub fn spawn_interactables(
                 half_extents: (b.max - b.min) * 0.5,
             },
         ));
-        commands.spawn((
-            Mesh3d(meshes.add(Cuboid::new(spec.width, spec.height, spec.thickness))),
-            MeshMaterial3d(palette.get(Mat::OakDark)),
-            Transform::from_translation(spec.center(0.0)).with_rotation(spec.rotation(0.0)),
-            DoorLeaf(spec.id.clone()),
-        ));
+        // The leaf turns about its centre's entity; its plank model hangs
+        // from it, hinged on the leaf's -X edge like the spec.
+        let leaf = commands
+            .spawn((
+                Transform::from_translation(spec.center(0.0)).with_rotation(spec.rotation(0.0)),
+                Visibility::default(),
+                DoorLeaf(spec.id.clone()),
+            ))
+            .id();
+        attach_model(
+            &mut commands,
+            &mut library,
+            &mut meshes,
+            &palette,
+            leaf,
+            PropKind::DoorLeaf {
+                size: Vec3::new(spec.width, spec.height, spec.thickness),
+                double: false,
+                seed: 5,
+            },
+            Transform::from_xyz(0.0, -spec.height * 0.5, 0.0),
+        );
     }
     for (index, center) in layout.targets.iter().enumerate() {
         commands.spawn((
@@ -805,6 +823,7 @@ pub struct InteractPlugin;
 impl Plugin for InteractPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PlayerInventory>()
+            .init_resource::<ModelLibrary>()
             .init_resource::<Mission>()
             .init_resource::<YardState>()
             .init_resource::<Focus>()

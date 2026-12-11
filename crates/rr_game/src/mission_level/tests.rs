@@ -6,14 +6,17 @@ use super::convert::{
     Face, build_scene, ends, light_kind, nearest_side, rests_on, runs, stair_direction, step_count,
     surface_kind, top_below,
 };
+use super::convert::{leaf_yaw, rope_yaw};
 use super::dress::{Facade, Theme, WallStyle};
-use super::scene::{MissionScene, SceneProp, aabb, v};
+use super::scene::{MissionScene, SceneProp, aabb, overlaps, v};
 use super::*;
 use crate::collision::{CollisionWorld, SKIN};
 use crate::level::blueprint::{LevelLayout, LightKind, SurfaceKind, surface_at};
 use crate::level::{LevelPlugin, StaticWorld};
+use crate::models::{PropKind, build, fixtures};
 use crate::player::motor::{Body, LadderVolume, MoveInput, MoveParams, Stance, step};
 use crate::textures::{TexturePlugin, TextureSettings};
+use bevy::math::Mat4;
 use bevy::math::Vec2;
 use rr_core::campaign::layout::{
     AnimalDef, AnimalKind, DoorAccess, GuardDef, GuardRole, ItemDef, ItemRole, Layout, LightDef,
@@ -838,4 +841,118 @@ fn layouts_without_those_floors_have_no_mist() {
         [1.0, 1.0, 1.0],
     ));
     assert_eq!(convert::mission_mist(&layout), Vec::new());
+}
+
+/// World bounds of a model placed at `at`, turned by `yaw`.
+fn placed(kind: PropKind, at: Vec3, yaw: f32) -> Aabb {
+    let (lo, hi) = build(kind)
+        .moved(Mat4::from_translation(at) * Mat4::from_rotation_y(yaw))
+        .bounds();
+    aabb(lo, hi)
+}
+
+fn models(s: &MissionScene) -> Vec<(PropKind, Vec3, f32)> {
+    s.props
+        .iter()
+        .filter_map(|p| match *p {
+            SceneProp::Model { kind, at, yaw } => Some((kind, at, yaw)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn leaves_and_ropes_turn_the_right_way() {
+    // A leaf model is hinged on its local -X edge.
+    let hinge = |yaw: f32| Quat::from_rotation_y(yaw) * Vec3::NEG_X;
+    assert!(hinge(leaf_yaw(true, false)).abs_diff_eq(Vec3::NEG_X, 1e-6));
+    assert!(hinge(leaf_yaw(true, true)).abs_diff_eq(Vec3::X, 1e-6));
+    assert!(hinge(leaf_yaw(false, false)).abs_diff_eq(Vec3::Z, 1e-6));
+    assert!(hinge(leaf_yaw(false, true)).abs_diff_eq(Vec3::NEG_Z, 1e-6));
+    // A rope's local +X, where its tail hangs, turns to the rim's outside.
+    let out = |yaw: f32| Quat::from_rotation_y(yaw) * Vec3::X;
+    assert!(out(rope_yaw(true, 1.0)).abs_diff_eq(Vec3::X, 1e-6));
+    assert!(out(rope_yaw(true, -1.0)).abs_diff_eq(Vec3::NEG_X, 1e-6));
+    assert!(out(rope_yaw(false, 1.0)).abs_diff_eq(Vec3::Z, 1e-6));
+    assert!(out(rope_yaw(false, -1.0)).abs_diff_eq(Vec3::NEG_Z, 1e-6));
+}
+
+#[test]
+fn door_leaves_fill_their_slabs_or_rest_beside_the_opening() {
+    let mut open = 0;
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let s = scene(id);
+        for d in &s.doors {
+            assert_eq!(
+                d.leaves.len(),
+                usize::from(!d.id.ends_with("arch")),
+                "{}",
+                d.id
+            );
+            for leaf in &d.leaves {
+                let b = placed(leaf.kind, leaf.at, leaf.yaw);
+                if let Some(slab) = d.blocker {
+                    let grown = aabb(slab.min - Vec3::splat(2e-3), slab.max + Vec3::splat(2e-3));
+                    assert!(
+                        grown.contains(b.min) && grown.contains(b.max),
+                        "{}: {b:?} {slab:?}",
+                        d.id
+                    );
+                } else {
+                    open += 1;
+                    assert!(!overlaps(&b, &d.opening), "{}", d.id);
+                    // Plank ends are a little uneven at the foot.
+                    let lift = b.min.y - d.opening.min.y;
+                    assert!((0.02..0.035).contains(&lift), "{} {lift}", d.id);
+                }
+            }
+        }
+    }
+    assert!(open > 0);
+}
+
+#[test]
+fn fixtures_dress_the_beds_the_kitchen_and_the_skylight() {
+    let mansion = scene(MissionId::Mansion);
+    let kinds: Vec<PropKind> = models(&mansion).into_iter().map(|(k, _, _)| k).collect();
+    let count = |f: fn(&PropKind) -> bool| kinds.iter().filter(|k| f(k)).count();
+    assert_eq!(count(|k| matches!(k, PropKind::Bed { .. })), 4);
+    assert_eq!(count(|k| matches!(k, PropKind::Pan { .. })), 4);
+    assert_eq!(count(|k| matches!(k, PropKind::Pot { .. })), 12);
+    assert_eq!(count(|k| matches!(k, PropKind::Shelf { .. })), 1);
+    let cloth = mansion
+        .props
+        .iter()
+        .filter(|p| matches!(p, SceneProp::Fabric { .. }))
+        .count();
+    assert_eq!(cloth, 8);
+    // Every bed stays inside its blocker, apart from the canopy's overhang.
+    for (kind, at, yaw) in models(&mansion) {
+        if matches!(kind, PropKind::Bed { .. }) {
+            let b = placed(kind, at, yaw);
+            assert!(
+                mansion.colliders().iter().any(|c| {
+                    let e = 1e-3;
+                    b.min.cmpge(c.min - Vec3::splat(e)).all()
+                        && b.max.x <= c.max.x + e
+                        && b.max.z <= c.max.z + e
+                }),
+                "{b:?}"
+            );
+        }
+    }
+    let warehouse = scene(MissionId::Warehouse);
+    let ropes: Vec<(PropKind, Vec3, f32)> = models(&warehouse)
+        .into_iter()
+        .filter(|(k, _, _)| matches!(k, PropKind::Rope { .. }))
+        .collect();
+    assert_eq!(ropes.len(), 1);
+    let (kind, at, yaw) = ropes[0];
+    let PropKind::Rope { length, .. } = kind else {
+        unreachable!()
+    };
+    // Its foot hangs 0.3 m above the upper floor, inside the climb volume.
+    assert!((at.y - length - 4.3).abs() < 1e-3, "{at} {length}");
+    let foot = at + Quat::from_rotation_y(yaw) * v(-fixtures::ROPE_WRAP, -length, 0.0);
+    assert!(warehouse.ladders.iter().any(|l| l.contains(foot)), "{foot}");
 }

@@ -13,6 +13,7 @@ use super::look::Look;
 use super::scene::{Builder, EPS, SceneProp, aabb, subtract_all, v};
 use crate::collision::Aabb;
 use crate::models::PropKind;
+use crate::models::fixtures::{Fabric, shelf_tops};
 use crate::models::furniture::{fit, lengthwise, seed_at};
 use bevy::math::{Quat, Vec3};
 use rr_core::campaign::MissionId;
@@ -670,49 +671,24 @@ fn hearth(b: &mut Builder, bx: &Aabb) {
 }
 
 /// A four-poster bed with its head on the low-Z side (`head_min`) or the
-/// high-Z side.
+/// high-Z side: the bed model, its blanket and its canopy.
 fn bed(b: &mut Builder, bx: &Aabb, head_min: bool) {
     b.blocker(bx.min, bx.max);
-    let top = bx.max.y;
-    let (head, foot) = if head_min {
-        (bx.min.z, bx.max.z)
-    } else {
-        (bx.max.z, bx.min.z)
-    };
-    let dir = (foot - head).signum();
-    b.deco(bx.min, v(bx.max.x, top - 0.25, bx.max.z), Look::OakDark);
-    b.deco(
-        v(bx.min.x + 0.05, top - 0.25, bx.min.z + 0.05),
-        v(bx.max.x - 0.05, top - 0.06, bx.max.z - 0.05),
-        Look::Linen,
-    );
-    let fold = head + dir * (bx.max.z - bx.min.z) * 0.3;
-    b.deco(
-        v(bx.min.x + 0.02, top - 0.12, fold.min(foot)),
-        v(bx.max.x - 0.02, top, fold.max(foot)),
-        Look::Blanket,
-    );
-    b.ball(
-        v(bx.center().x, top - 0.02, head + dir * 0.35),
-        0.3,
-        v(2.0, 0.45, 1.0),
-        Look::Linen,
-    );
-    for x in [bx.min.x + 0.05, bx.max.x - 0.05] {
-        for z in [bx.min.z + 0.05, bx.max.z - 0.05] {
-            b.post(v(x, bx.min.y, z), 0.05, 2.1, Look::OakDark);
-        }
+    let foot = if head_min { Vec3::Z } else { Vec3::NEG_Z };
+    let (size, origin, yaw) = fit(bx.min, bx.max, foot);
+    let seed = seed_at(bx.min);
+    b.model(PropKind::Bed { size, seed }, origin, yaw);
+    for (fabric, look) in [
+        (Fabric::Blanket { size, seed }, Look::Blanket),
+        (Fabric::Canopy { size }, Look::Carpet),
+    ] {
+        b.props.push(SceneProp::Fabric {
+            fabric,
+            at: origin,
+            yaw,
+            look,
+        });
     }
-    b.deco(
-        v(bx.min.x, head - 0.03, bx.min.z.min(head)),
-        v(bx.max.x, top + 0.9, head + 0.03),
-        Look::OakDark,
-    );
-    b.deco(
-        v(bx.min.x - 0.05, bx.min.y + 2.0, bx.min.z - 0.05),
-        v(bx.max.x + 0.05, bx.min.y + 2.12, bx.max.z + 0.05),
-        Look::Carpet,
-    );
 }
 
 /// A chair facing `towards` (a horizontal unit axis).
@@ -1117,26 +1093,32 @@ fn rooms(b: &mut Builder) {
     bookcase(b, &aabb(v(11.0, 0.0, -7.0), v(11.5, 2.0, -1.2)));
     chest(b, &aabb(v(4.0, 0.0, -7.4), v(5.0, 0.6, -6.8)));
     chair(b, v(9.0, 0.0, -3.65), Vec3::NEG_Z);
-    // Kitchen: a shelf of pots and herbs drying over the table.
-    b.blocker(v(11.1, 0.0, 4.6), v(11.5, 1.9, 6.4));
-    for y in [0.0, 0.6, 1.2, 1.85] {
-        b.deco(v(11.1, y, 4.6), v(11.5, y + 0.05, 6.4), Look::OakDark);
-    }
-    for (i, y) in [0.05, 0.65, 1.25].into_iter().enumerate() {
-        let mut z = 4.85;
-        while z < 6.3 {
-            let look = if (i + (z * 2.0) as usize).is_multiple_of(2) {
-                Look::Iron
-            } else {
-                Look::Terracotta
-            };
-            b.ball(v(11.3, y + 0.15, z), 0.15, v(1.0, 0.9, 1.0), look);
-            z += 0.42;
+    // Kitchen: a rack of pots and pans hanging over the table.
+    let (lo, hi) = (v(11.1, 0.0, 4.6), v(11.5, 1.9, 6.4));
+    b.blocker(lo, hi);
+    let (size, origin, yaw) = fit(lo, hi, Vec3::NEG_X);
+    b.model(
+        PropKind::Shelf {
+            size,
+            boards: 4,
+            seed: 3,
+        },
+        origin,
+        yaw,
+    );
+    for (i, top) in shelf_tops(size.y, 4).into_iter().take(3).enumerate() {
+        for (k, z) in [4.85, 5.27, 5.69, 6.11].into_iter().enumerate() {
+            let seed = (i * 3 + k) as u32;
+            b.model(PropKind::Pot { seed }, v(11.3, top, z), seed as f32 * 1.3);
         }
     }
-    for x in [6.4, 7.2, 8.0, 8.8] {
-        b.rod(v(x, 3.0, 3.75), v(x, 2.6, 3.75), 0.008, Look::Canvas);
-        b.ball(v(x, 2.5, 3.75), 0.12, v(0.8, 1.4, 0.8), Look::Foliage);
+    for (i, x) in [6.4, 7.2, 8.0, 8.8].into_iter().enumerate() {
+        b.rod(v(x, 3.0, 3.75), v(x, 2.62, 3.75), 0.006, Look::Iron);
+        b.model(
+            PropKind::Pan { seed: i as u32 },
+            v(x, 2.62, 3.75),
+            -std::f32::consts::FRAC_PI_2,
+        );
     }
     // Bedroom: chest, wardrobe.
     chest(b, &aabb(v(-9.6, 3.5, -2.95), v(-8.4, 4.05, -2.5)));
