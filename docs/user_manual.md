@@ -63,10 +63,16 @@ Each release has archives for Linux and Windows, a checksum file and a parts lis
 1. Start the game.
    - Linux: run `./rust_and_robbery` in the unpacked folder.
    - Windows: double-click `rust_and_robbery.exe`.
-2. The window opens in the practice yard at night. No menu is in the way.
-3. Old Benedikt starts talking. The words appear as subtitles at the bottom.
-4. Move the mouse. The view turns. The game has captured the mouse.
-5. To get the mouse back, press **Esc**. You see "Paused. Click to carry on."
+2. The window opens at a tavern table: the main menu. **New game** is selected.
+
+   ![The tavern main menu](screenshots/main-menu.png)
+
+3. Press **Enter**. The briefing of the tutorial appears. Press **Enter** again.
+4. You stand in the practice yard at night. Old Benedikt starts talking. The words appear as subtitles at the bottom.
+5. Move the mouse. The view turns. The game has captured the mouse.
+6. To get the mouse back, press **Esc**. The parchment pause card opens over the stopped game.
+
+   ![The pause card](screenshots/pause-card.png)
 
 ## 3. Controls
 
@@ -114,7 +120,7 @@ The screen stays almost empty. Everything on it has a job.
 | Bottom centre | A round gem in a brass ring | The **light gem**. How lit you are. See [Light and shadow](#5-light-and-shadow). |
 | Above the gem | A dark panel with text | **Subtitles.** Spoken lines, written as `Speaker: text`. One line at a time. |
 | Bottom left | `Standing, still · Health: unhurt` | Your stance, how you move, and your health. |
-| Middle | `Paused. Click to carry on.` | The game is paused. Click to play on. |
+| Middle | The parchment pause card | The game is paused. Choose **Resume** or press **Esc** to play on. |
 
 The status line changes as you move. Examples:
 
@@ -129,6 +135,8 @@ If you change a binding, the hint shows the new key.
 ## 5. Light and shadow
 
 Guards see you when you are lit, close and moving. They see little of you in the dark.
+
+![The moon and the stars over the practice yard](screenshots/moon-sky.png)
 
 ### The light gem
 
@@ -281,6 +289,8 @@ You carry three pieces of equipment, one per number key.
 | 2 | Sword | Melee attack. Kills an unaware guard; an alert guard falls at the second blow. Fighting several guards is a bad idea. | "A sword. Fine for duels, terrible for a career in quiet burglary." |
 | 3 | Bow | Hold the primary button to draw, release to shoot, R to cancel. | "A yew bow. Points arrows at problems. Occasionally at the right ones." |
 
+![The sword in hand](screenshots/sword.png)
+
 ### The bow
 
 1. Press **3**. The bow is in your hands.
@@ -350,6 +360,12 @@ Every level has at least one chest. Look at it and use F.
 
 You can see it worked: the lid is up and the notice line names what you took. Details: [the chest design](design/chests.md).
 
+| Closed | Open |
+|---|---|
+| ![Benedikt's chest, closed](screenshots/chest-closed.png) | ![Benedikt's chest, open, with bread and coins](screenshots/chest-open.png) |
+
+![Fuchs's strongbox in the study, open, with the ring and the purse](screenshots/chest-strongbox.png)
+
 ## 9. Map
 
 1. Press **M**. The map opens.
@@ -407,7 +423,9 @@ The tutorial has two objectives: lift the practice purse and leave the yard. Com
 
 ## 12. Missions
 
-**Coming in v0.2.0.** The levels are designed and their data is tested. They are not playable yet.
+Pick a job on the job board: **Missions** in the main menu. Read the briefing and press **Enter** to start.
+
+![The job board](screenshots/job-board.png)
 
 Missions are played in a fixed order. Each one unlocks when the one before it is complete.
 
@@ -442,6 +460,8 @@ Both jobs come from **Mother Wrenna**, a fence behind a turnip stall. She calls 
 ### Mission 1: The Merchant's Mansion
 
 Albrecht Fuchs, cloth merchant, keeps a Silver Reliquary Box in his upstairs study. It holds a saint's toe, allegedly.
+
+![The merchant's mansion at night](screenshots/mansion.png)
 
 | Objective | Kind |
 |---|---|
@@ -527,15 +547,25 @@ The controls table must match the defaults in `crates/rr_game/src/input.rs`.
 
 The game takes its own screenshots. It waits 90 frames for the scene to settle, saves a PNG and quits.
 
-1. Pick a camera position: feet position `x,y,z` in metres and a turn (yaw) in degrees.
-2. Run, for example:
+1. Build the release binary: `cargo build --release -p rr_game`. Done when it prints `Finished`.
+2. Pick a camera position: feet position `x,y,z` in metres, a turn (yaw) in degrees and, if you like, a pitch in degrees.
+3. Run one command per picture. Each uses a fresh save folder, so only the tutorial is open:
 
-   ```sh
-   cargo run --release -p rr_game -- --spawn -16.4,0,-12,180 --screenshot docs/screenshots/tutorial-yard.png
-   ```
+   | Picture | Options after `./target/release/rust_and_robbery --offscreen --save-dir /tmp/rr-shots --screenshot docs/screenshots/<name>.png` |
+   |---|---|
+   | `tutorial-yard.png` | `--spawn 0,0,-6,180,5` |
+   | `main-menu.png` | `--menu main` |
+   | `job-board.png` | `--menu jobs` |
+   | `pause-card.png` | `--menu pause` |
+   | `sword.png` | `--spawn 0,0,-6,180,5 --equip sword --pose rest` |
+   | `moon-sky.png` | `--spawn 0,0,6,45,15` |
+   | `mansion.png` | `--mission mansion --spawn -5,0,20,10,8` |
+   | `chest-closed.png` | `--spawn -16.4,0,-12.8,0,-35` |
+   | `chest-open.png` | `--open-chests --spawn -16.4,0,-13.3,0,-70` |
+   | `chest-strongbox.png` | `--mission mansion --open-chests --spawn 10.2,3.5,-5.7,0,-60` |
 
-3. Without a display (CI, a server), add `--offscreen`.
-4. Done: the PNG exists and the game has exited with code 0.
+4. `--offscreen` draws without a window; leave it out to watch. A display or a GPU is still needed.
+5. Done: each PNG exists and the game has exited with code 0. Look at every picture before you commit it.
 
 ### Clips
 

@@ -18,7 +18,9 @@ The setting is grounded and muted. The writing is not.
 
 ## What you can do
 
-The first playable mission is the tutorial, **Old Benedikt's Practice Yard**. It starts on first launch.
+The game opens at a tavern table: the main menu. Pick **New game** to start the tutorial,
+**Old Benedikt's Practice Yard**, or pick an unlocked job on the job board.
+Two missions follow the tutorial: **The Merchant's Mansion** and **The Guild Warehouse**.
 
 - Walk, sprint, crouch, jump, mantle crates and climb a ladder.
 - Watch the light gem. Douse candles to make the yard darker.
@@ -27,7 +29,24 @@ The first playable mission is the tutorial, **Old Benedikt's Practice Yard**. It
 - Use water arrows on flames and blunt arrows as distractions.
 - Knock out the straw dummy with the blackjack and carry it away.
 - Collect loot, check the explored map, and leave through the gate.
+- Open treasure chests: tap F to yank the lid (loud) or hold F to ease it open (silent).
 - Save and load at any moment with F5 and F9.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![The tavern main menu](docs/screenshots/main-menu.png) | ![The job board with the three jobs](docs/screenshots/job-board.png) |
+| Main menu | Job board |
+| ![The parchment pause card over the level](docs/screenshots/pause-card.png) | ![The moon and the stars over the practice yard](docs/screenshots/moon-sky.png) |
+| Pause card | Moon and stars over the yard |
+| ![The sword in hand in the practice yard](docs/screenshots/sword.png) | ![The merchant's mansion at night](docs/screenshots/mansion.png) |
+| Sword in hand | The Merchant's Mansion |
+| ![Benedikt's chest, closed](docs/screenshots/chest-closed.png) | ![Benedikt's chest, open, with bread and coins](docs/screenshots/chest-open.png) |
+| A chest, closed | The same chest, open |
+
+Short clips of the scripted tutorial run: [sneaking](docs/media/sneak.gif), [the bow](docs/media/bow.gif),
+[a candle put out](docs/media/douse.gif) and [the end of the tutorial](docs/media/complete.gif).
 
 ## Controls
 
@@ -57,7 +76,7 @@ The first playable mission is the tutorial, **Old Benedikt's Practice Yard**. It
 3. Check the download against `SHA256SUMS.txt`: `sha256sum -c SHA256SUMS.txt --ignore-missing`.
    You see `OK` next to the file name.
 4. Unpack it and run `rust_and_robbery` (Linux) or `rust_and_robbery.exe` (Windows).
-   The game window opens in the practice yard.
+   The game window opens at the tavern main menu.
 
 ## Build from source
 

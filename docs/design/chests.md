@@ -133,8 +133,8 @@ Run these from the repository root on a machine with a GPU. Each command is done
 ```sh
 # Benedikt's chest, closed, seen from the middle of the shed.
 cargo run --release -- --spawn -16.4,0,-12.8,0,-35 --screenshot docs/screenshots/chest-closed.png
-# The same chest open, with the bread and the coins inside.
-cargo run --release -- --open-chests --spawn -16.4,0,-12.8,0,-45 --screenshot docs/screenshots/chest-open.png
-# Fuchs's strongbox in the study, padlocked.
-cargo run --release -- --mission mansion --spawn 10.2,3.5,-5.3,0,-35 --screenshot docs/screenshots/chest-strongbox.png
+# The same chest open, seen from above, with the bread and the coins inside.
+cargo run --release -- --open-chests --spawn -16.4,0,-13.3,0,-70 --screenshot docs/screenshots/chest-open.png
+# Fuchs's strongbox in the study, open, with the ring (goblet model) and the purse.
+cargo run --release -- --mission mansion --open-chests --spawn 10.2,3.5,-5.7,0,-60 --screenshot docs/screenshots/chest-strongbox.png
 ```
