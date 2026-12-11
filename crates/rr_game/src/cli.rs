@@ -16,16 +16,24 @@
 //!   needed); combine with `--autoplay` or `--frames`.
 //! - `--mission <tutorial|mansion|warehouse>`: the level to build at
 //!   startup (default: the tutorial).
+//! - `--equip <bow|sword|blackjack>`: put this weapon in hand at the start
+//!   (the bow comes with one arrow if the quiver is empty). Meant for
+//!   screenshots of the weapons in hand.
+//! - `--pose <rest|swing|draw>`: hold the weapon in this pose for the whole
+//!   run: at rest, mid-blow (sword or blackjack) or at full draw (bow).
+//!   Needs `--equip`.
 
 use bevy::math::Vec3;
 use rr_core::campaign::MissionId;
+use rr_core::inventory::Equip;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
 /// One-line usage summary printed after a command-line error.
 pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] \
 [--spawn x,y,z,yaw] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
-[--mission tutorial|mansion|warehouse]";
+[--mission tutorial|mansion|warehouse] [--equip bow|sword|blackjack] \
+[--pose rest|swing|draw]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
 /// lights have settled.
@@ -33,6 +41,17 @@ pub const SCREENSHOT_FRAME: u32 = 90;
 
 /// Frames to wait for a requested screenshot before giving up.
 pub const SCREENSHOT_TIMEOUT: u32 = 300;
+
+/// A pose to hold the weapon in for a screenshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pose {
+    /// The weapon at rest.
+    Rest,
+    /// The sword or blackjack in the middle of a blow.
+    Swing,
+    /// The bow at full draw.
+    Draw,
+}
 
 /// Options parsed from the command line.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -53,6 +72,10 @@ pub struct LaunchOptions {
     pub headless: bool,
     /// Level to build; `None` means the tutorial.
     pub mission: Option<MissionId>,
+    /// Weapon to put in hand at the start.
+    pub equip: Option<Equip>,
+    /// Pose to hold the weapon in for the whole run.
+    pub pose: Option<Pose>,
 }
 
 impl LaunchOptions {
@@ -81,7 +104,8 @@ impl LaunchOptions {
 /// # Errors
 ///
 /// Returns a readable message for an unknown flag, a missing value, a
-/// value that is not a number, an unknown mission, or `--headless` combined
+/// value that is not a number, an unknown mission, weapon or pose, a pose
+/// that does not fit the weapon (or no weapon), or `--headless` combined
 /// with a flag that needs the renderer.
 pub fn parse<I>(args: I) -> Result<LaunchOptions, String>
 where
@@ -114,13 +138,67 @@ where
                 let id: MissionId = text.parse().map_err(|e| format!("--mission: {e}"))?;
                 options.mission = Some(id);
             }
+            "--equip" => options.equip = Some(parse_equip(&value()?.to_string_lossy())?),
+            "--pose" => options.pose = Some(parse_pose(&value()?.to_string_lossy())?),
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
     if options.headless && (options.offscreen || options.screenshot.is_some()) {
         return Err("--headless cannot render: drop --screenshot and --offscreen".to_string());
     }
+    check_pose(options.equip, options.pose)?;
     Ok(options)
+}
+
+/// Parses a weapon name for `--equip`.
+///
+/// # Errors
+///
+/// Returns a message naming the accepted weapons for anything else.
+pub fn parse_equip(text: &str) -> Result<Equip, String> {
+    match text {
+        "bow" => Ok(Equip::Bow),
+        "sword" => Ok(Equip::Sword),
+        "blackjack" => Ok(Equip::Blackjack),
+        _ => Err(format!(
+            "--equip: unknown weapon {text:?} (expected bow, sword or blackjack)"
+        )),
+    }
+}
+
+/// Parses a pose name for `--pose`.
+///
+/// # Errors
+///
+/// Returns a message naming the accepted poses for anything else.
+pub fn parse_pose(text: &str) -> Result<Pose, String> {
+    match text {
+        "rest" => Ok(Pose::Rest),
+        "swing" => Ok(Pose::Swing),
+        "draw" => Ok(Pose::Draw),
+        _ => Err(format!(
+            "--pose: unknown pose {text:?} (expected rest, swing or draw)"
+        )),
+    }
+}
+
+/// Checks that a pinned pose fits the weapon in hand.
+///
+/// # Errors
+///
+/// A pose needs `--equip`; only the bow draws and only the sword and the
+/// blackjack swing.
+pub fn check_pose(equip: Option<Equip>, pose: Option<Pose>) -> Result<(), String> {
+    match (equip, pose) {
+        (None, Some(_)) => Err("--pose needs --equip".to_string()),
+        (Some(Equip::Bow), Some(Pose::Swing)) => {
+            Err("--pose swing needs --equip sword or blackjack".to_string())
+        }
+        (Some(Equip::Sword | Equip::Blackjack), Some(Pose::Draw)) => {
+            Err("--pose draw needs --equip bow".to_string())
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Parses `x,y,z,yaw_degrees` into a feet position and yaw in radians.
@@ -323,11 +401,85 @@ mod tests {
             "--save-dir",
             "--autoplay",
             "--headless",
+            "--mission",
+            "--equip",
+            "--pose",
         ] {
             assert!(USAGE.contains(flag), "{flag}");
         }
         assert!(USAGE.starts_with("usage: rust_and_robbery ["));
         assert!(!USAGE.contains('\n'));
+    }
+
+    #[test]
+    fn parses_the_weapon_and_pose() {
+        for (text, equip) in [
+            ("bow", Equip::Bow),
+            ("sword", Equip::Sword),
+            ("blackjack", Equip::Blackjack),
+        ] {
+            let o = parse(args(&["--equip", text])).unwrap();
+            assert_eq!(o.equip, Some(equip));
+            assert_eq!(o.pose, None);
+            assert!(!o.is_automated());
+        }
+        for (weapon, pose, expected) in [
+            ("bow", "rest", Pose::Rest),
+            ("bow", "draw", Pose::Draw),
+            ("sword", "rest", Pose::Rest),
+            ("sword", "swing", Pose::Swing),
+            ("blackjack", "swing", Pose::Swing),
+        ] {
+            let o = parse(args(&["--pose", pose, "--equip", weapon])).unwrap();
+            assert_eq!(o.pose, Some(expected), "{weapon} {pose}");
+        }
+    }
+
+    #[test]
+    fn rejects_unknown_weapons_and_poses() {
+        assert_eq!(
+            parse(args(&["--equip"])),
+            Err("--equip needs a value".to_string())
+        );
+        assert_eq!(
+            parse(args(&["--pose"])),
+            Err("--pose needs a value".to_string())
+        );
+        assert_eq!(
+            parse(args(&["--equip", "Bow"])),
+            Err("--equip: unknown weapon \"Bow\" (expected bow, sword or blackjack)".to_string())
+        );
+        assert_eq!(
+            parse(args(&["--equip", "bögen 🏹"])),
+            Err(
+                "--equip: unknown weapon \"bögen 🏹\" (expected bow, sword or blackjack)"
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            parse(args(&["--equip", "sword", "--pose", "schwüng 🗡"])),
+            Err("--pose: unknown pose \"schwüng 🗡\" (expected rest, swing or draw)".to_string())
+        );
+    }
+
+    #[test]
+    fn rejects_poses_that_do_not_fit() {
+        assert_eq!(
+            parse(args(&["--pose", "rest"])),
+            Err("--pose needs --equip".to_string())
+        );
+        assert_eq!(
+            parse(args(&["--equip", "bow", "--pose", "swing"])),
+            Err("--pose swing needs --equip sword or blackjack".to_string())
+        );
+        for weapon in ["sword", "blackjack"] {
+            assert_eq!(
+                parse(args(&["--pose", "draw", "--equip", weapon])),
+                Err("--pose draw needs --equip bow".to_string())
+            );
+        }
+        assert_eq!(check_pose(None, None), Ok(()));
+        assert_eq!(check_pose(Some(Equip::Bow), None), Ok(()));
     }
 
     #[test]

@@ -12,6 +12,14 @@
 //! With `--offscreen` no window is opened: the camera renders into an image
 //! of the same size and the screenshot is read from that image. This lets
 //! machines without a display (CI, sandboxes) produce review screenshots.
+//!
+//! Two cameras draw each frame. The world camera (order 0) draws the level
+//! with bloom and fog but leaves the picture in linear HDR
+//! (`Tonemapping::None`). The viewmodel camera (order 1, a child of the
+//! world camera, see [`crate::viewmodel::camera`]) shares its target and
+//! main texture, draws the weapon in hand on top with depth cleared,
+//! tonemaps the whole frame once, and, as the default UI camera, draws the
+//! HUD over everything. Both cameras get the offscreen image as target.
 
 use crate::GamePlugin;
 use crate::autoplay::{Autoplay, AutoplayPlugin};
@@ -22,6 +30,7 @@ use crate::level::NIGHT_SKY;
 use crate::mission_level::SelectedMission;
 use crate::player::{CursorPolicy, PlayerCamera, SpawnOverride};
 use crate::savegame::SaveDir;
+use crate::viewmodel::{EXPOSURE_EV100, ViewModelPin, viewmodel_camera};
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::camera::{Exposure, Hdr, RenderTarget};
 use bevy::core_pipeline::tonemapping::Tonemapping;
@@ -30,6 +39,7 @@ use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::render_resource::{TextureFormat, TextureUsages};
+use bevy::render::view::DebandDither;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
 use bevy::ui::IsDefaultUiCamera;
 use bevy::window::{CursorGrabMode, CursorOptions, ExitCondition, WindowResolution};
@@ -91,6 +101,7 @@ pub fn build_app(options: LaunchOptions) -> App {
         .insert_resource(CursorPolicy { grab: !automated })
         .insert_resource(SaveDir(options.save_dir()))
         .insert_resource(SelectedMission(options.selected_mission()))
+        .insert_resource(ViewModelPin::from_options(&options))
         .add_systems(Last, drive_capture);
     if options.headless {
         app.world_mut().spawn((PlayerCamera, Transform::default()));
@@ -113,28 +124,48 @@ pub fn build_app(options: LaunchOptions) -> App {
     app
 }
 
-/// Spawns the first-person camera with night-time exposure and fog.
+/// Spawns the first-person camera with night-time exposure and fog, and
+/// the viewmodel camera that draws the weapon in hand, tonemaps the frame
+/// and draws the HUD.
 fn spawn_camera(
     mut commands: Commands,
     mut run: ResMut<CaptureRun>,
     mut images: ResMut<Assets<Image>>,
 ) {
+    let target = run.options.offscreen.then(|| {
+        let mut image = Image::new_target_texture(
+            RESOLUTION.0,
+            RESOLUTION.1,
+            TextureFormat::Rgba8UnormSrgb,
+            None,
+        );
+        image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+        let handle = images.add(image);
+        run.target = Some(handle.clone());
+        RenderTarget::from(handle)
+    });
     let mut camera = commands.spawn((
         Camera3d::default(),
         PlayerCamera,
-        IsDefaultUiCamera,
         Projection::from(PerspectiveProjection {
             fov: 72.0_f32.to_radians(),
             near: 0.05,
             ..default()
         }),
         Hdr,
-        Tonemapping::TonyMcMapface,
+        // The viewmodel camera tonemaps the shared picture once, after the
+        // weapon is drawn; tonemapping here as well would apply it twice.
+        Tonemapping::None,
+        // Dithering belongs to the tonemapping pass, which runs on the
+        // viewmodel camera.
+        DebandDither::Disabled,
         Bloom {
             intensity: 0.12,
             ..Bloom::NATURAL
         },
-        Exposure { ev100: 2.0 },
+        Exposure {
+            ev100: EXPOSURE_EV100,
+        },
         DistanceFog {
             color: NIGHT_SKY.mix(&Color::srgb(0.07, 0.08, 0.11), 0.7),
             directional_light_color: Color::srgba(0.35, 0.4, 0.55, 0.25),
@@ -147,17 +178,13 @@ fn spawn_camera(
         // clear left/right without hard panning.
         SpatialListener::new(0.5),
     ));
-    if run.options.offscreen {
-        let mut image = Image::new_target_texture(
-            RESOLUTION.0,
-            RESOLUTION.1,
-            TextureFormat::Rgba8UnormSrgb,
-            None,
-        );
-        image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
-        let handle = images.add(image);
-        camera.insert(RenderTarget::from(handle.clone()));
-        run.target = Some(handle);
+    if let Some(target) = &target {
+        camera.insert(target.clone());
+    }
+    let world = camera.id();
+    let mut viewmodel = commands.spawn((viewmodel_camera(), IsDefaultUiCamera, ChildOf(world)));
+    if let Some(target) = target {
+        viewmodel.insert(target);
     }
 }
 
