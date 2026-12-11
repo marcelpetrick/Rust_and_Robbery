@@ -203,7 +203,8 @@ fn fog_settings_keep_the_box_invisible() {
     assert!(close(fog.absorption, 0.04));
     assert!(close(fog.scattering, 0.5));
     assert!(close(fog.scattering_asymmetry, 0.25));
-    assert!(close(fog.light_intensity, 2.0));
+    assert!(close(fog.light_intensity, MIST_LIGHT));
+    assert!(close(MIST_LIGHT, 12.0));
     assert_eq!(fog.density_texture_offset, Vec3::ZERO);
     let cam = camera_fog();
     assert!(close(cam.ambient_intensity, 0.0));
@@ -231,11 +232,16 @@ fn yard_has_mist_on_open_ground_inside_the_walls() {
             assert!(!overlap, "{:?} overlaps {s:?}", p.center);
         }
     }
-    // One patch hangs by the water trough near the gate.
+    // One patch hangs by the water trough, one in the gateway.
     assert!(
         patches
             .iter()
             .any(|p| p.center.distance(Vec3::new(-4.8, 0.0, 12.7)) < 3.0)
+    );
+    assert!(
+        patches
+            .iter()
+            .any(|p| p.center.distance(Vec3::new(0.0, 0.0, 13.0)) < 1.5)
     );
 }
 
@@ -352,6 +358,7 @@ fn camera_and_moonlight_get_the_fog_pass() {
         .spawn((PlayerCamera, Transform::default()))
         .id();
     let moon = app.world_mut().spawn(DirectionalLight::default()).id();
+    let torch = app.world_mut().spawn(PointLight::default()).id();
     let other = app.world_mut().spawn(Transform::default()).id();
     app.update();
     app.update();
@@ -360,6 +367,8 @@ fn camera_and_moonlight_get_the_fog_pass() {
     assert_eq!(fog.step_count, STEPS);
     assert!(close(fog.ambient_intensity, 0.0));
     assert!(world.get::<VolumetricLight>(moon).is_some());
+    // Torches and braziers light the mist near them.
+    assert!(world.get::<VolumetricLight>(torch).is_some());
     assert!(world.get::<VolumetricFog>(other).is_none());
     assert!(world.get::<VolumetricLight>(other).is_none());
 }

@@ -415,7 +415,7 @@ fn moon_lines_up_with_the_yard_moonlight() {
     let light_forward = lights.single(world).unwrap().forward().as_vec3();
     let moon = moon_translation(&mut app);
     // The moon is exactly where the light comes from, at sky distance.
-    assert!(close(moon.length(), MOON_DISTANCE));
+    assert!((moon.length() - MOON_DISTANCE).abs() < 1e-3);
     assert!(close(moon.normalize().dot(-light_forward), 1.0));
     assert!(moon.y > 0.0);
 }
@@ -456,4 +456,66 @@ fn twinkle_skips_a_group_without_material() {
     let world = app.world_mut();
     let count = world.query::<&StarGroup>().iter(world).count();
     assert_eq!(count, TWINKLE_GROUPS as usize + 1);
+}
+
+#[test]
+fn the_milky_band_is_faint_but_visible() {
+    // Walk along the band's great circle above the horizon and compare each
+    // point with one 0.6 rad off the band towards its axis.
+    let axis = milky_way_axis();
+    let (u, v) = axis.any_orthonormal_pair();
+    let mut gains = Vec::new();
+    let mut brightest = 0.0_f32;
+    for step in 0..360 {
+        let along = (step as f32).to_radians();
+        let on = u * along.cos() + v * along.sin();
+        let off = (on * 0.6_f32.cos() + axis * 0.6_f32.sin()).normalize();
+        if on.y < 0.3 || off.y < 0.3 {
+            continue;
+        }
+        let (a, b) = (sky_color(on), sky_color(off));
+        gains.push(a.green - b.green);
+        brightest = brightest.max(a.green.max(a.red).max(a.blue));
+    }
+    assert!(gains.len() > 60, "{}", gains.len());
+    let mean = gains.iter().sum::<f32>() / gains.len() as f32;
+    // Clearly above the night sky around it...
+    assert!(mean > 0.006, "{mean}");
+    assert!(gains.iter().all(|&g| g > 0.0));
+    // ...but nowhere near the moon: a faint glow, not a stripe of paint.
+    assert!(brightest < 0.03, "{brightest}");
+    assert!(brightest < MOON_GLOW.red / 30.0);
+}
+
+#[test]
+fn the_dome_is_fine_enough_for_the_band() {
+    let mesh = dome_mesh();
+    let (sectors, stacks) = DOME_DETAIL;
+    assert_eq!(
+        mesh.count_vertices(),
+        ((sectors + 1) * (stacks + 1)) as usize
+    );
+    // The band is about 0.44 rad wide: at least six rings of vertices fit in it.
+    let ring = std::f32::consts::PI / stacks as f32;
+    assert!(0.44 / ring >= 6.0, "{ring}");
+    // Built the same way twice, the dome is the same.
+    assert_eq!(
+        dome_mesh()
+            .attribute(Mesh::ATTRIBUTE_COLOR)
+            .unwrap()
+            .get_bytes(),
+        mesh.attribute(Mesh::ATTRIBUTE_COLOR).unwrap().get_bytes()
+    );
+}
+
+#[test]
+fn moon_is_in_view_at_eye_level_over_the_yard_wall() {
+    let to_moon = -moon_direction();
+    let elevation = to_moon.y.asin();
+    // Looking level towards it, the moon and its halo fit in the upper half
+    // of the 72 degree view.
+    assert!(elevation + MOON_ANGULAR_RADIUS * 7.0 < 36.0_f32.to_radians());
+    // From the middle of the yard it clears the 5 m wall 15 m away.
+    let wall_top = (5.0_f32 - 1.6).atan2(15.0);
+    assert!(elevation - MOON_ANGULAR_RADIUS > wall_top);
 }

@@ -27,9 +27,13 @@ pub struct PlayerCamera;
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq)]
 pub struct MoveTuning(pub MoveParams);
 
-/// Overrides the level's spawn point (feet position, yaw in radians).
+/// Overrides the level's spawn point (feet position, yaw and pitch in
+/// radians; positive pitch looks up).
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
-pub struct SpawnOverride(pub Vec3, pub f32);
+pub struct SpawnOverride(pub Vec3, pub f32, pub f32);
+
+/// Largest view pitch up or down in radians; short of vertical.
+pub const PITCH_LIMIT: f32 = 1.5;
 
 /// Player intent gathered from input, consumed by the fixed step.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq)]
@@ -269,9 +273,8 @@ pub fn next_intent(
 pub fn apply_look(yaw: f32, pitch: f32, delta: Vec2, bindings: &InputBindings) -> (f32, f32) {
     let s = bindings.mouse_sensitivity;
     let dy = if bindings.invert_y { delta.y } else { -delta.y };
-    let limit = 1.5;
     let yaw = (yaw - delta.x * s).rem_euclid(std::f32::consts::TAU);
-    (yaw, (pitch + dy * s).clamp(-limit, limit))
+    (yaw, (pitch + dy * s).clamp(-PITCH_LIMIT, PITCH_LIMIT))
 }
 
 /// Largest lean offset (signed, metres) towards `desired` that keeps the eye
@@ -309,14 +312,15 @@ pub fn place_player(
     spawn: Option<Res<SpawnOverride>>,
     mut state: ResMut<PlayerState>,
 ) {
-    let (position, yaw) = match (spawn, layout) {
-        (Some(s), _) => (s.0, s.1),
-        (None, Some(l)) => (l.spawn, l.spawn_yaw),
-        (None, None) => (Vec3::ZERO, 0.0),
+    let (position, yaw, pitch) = match (spawn, layout) {
+        (Some(s), _) => (s.0, s.1, s.2),
+        (None, Some(l)) => (l.spawn, l.spawn_yaw, 0.0),
+        (None, None) => (Vec3::ZERO, 0.0, 0.0),
     };
     state.body = Body::at(position);
     state.previous = position;
     state.yaw = yaw;
+    state.pitch = pitch.clamp(-PITCH_LIMIT, PITCH_LIMIT);
 }
 
 /// Reads actions into the movement intent. Nothing moves while paused,
@@ -852,7 +856,7 @@ mod tests {
     #[test]
     fn footsteps_report_the_surface() {
         let mut app = game(Duration::from_millis(16));
-        app.insert_resource(SpawnOverride(Vec3::new(0.0, 0.0, 12.0), 0.0));
+        app.insert_resource(SpawnOverride(Vec3::new(0.0, 0.0, 12.0), 0.0, 0.0));
         app.init_resource::<Heard>();
         app.add_systems(
             Update,
@@ -872,7 +876,7 @@ mod tests {
     fn a_jump_press_is_not_lost_between_fixed_steps() {
         // 5 ms frames: most frames run no fixed step at 60 Hz.
         let mut app = game(Duration::from_millis(5));
-        app.insert_resource(SpawnOverride(Vec3::new(10.0, 0.0, 8.0), 0.0));
+        app.insert_resource(SpawnOverride(Vec3::new(10.0, 0.0, 8.0), 0.0, 0.0));
         run(&mut app, 20);
         assert!(app.world().resource::<PlayerState>().grounded());
         press(&mut app, KeyCode::Space);
@@ -887,7 +891,7 @@ mod tests {
     fn a_long_frame_jumps_only_once() {
         // 50 ms frames: three fixed steps per frame consume one press once.
         let mut app = game(Duration::from_millis(50));
-        app.insert_resource(SpawnOverride(Vec3::new(10.0, 0.0, 8.0), 0.0));
+        app.insert_resource(SpawnOverride(Vec3::new(10.0, 0.0, 8.0), 0.0, 0.0));
         app.init_resource::<Landings>();
         app.add_systems(
             Update,
@@ -908,7 +912,7 @@ mod tests {
     #[test]
     fn escape_pauses_and_freezes_movement() {
         let mut app = game(Duration::from_millis(16));
-        app.insert_resource(SpawnOverride(Vec3::new(10.0, 0.0, 8.0), 0.0));
+        app.insert_resource(SpawnOverride(Vec3::new(10.0, 0.0, 8.0), 0.0, 0.0));
         run(&mut app, 3);
         press(&mut app, KeyCode::Escape);
         run(&mut app, 1);
@@ -998,7 +1002,7 @@ mod tests {
     #[test]
     fn crouching_lowers_the_eyes_and_leaning_shifts_them() {
         let mut app = game(Duration::from_millis(16));
-        app.insert_resource(SpawnOverride(Vec3::new(10.0, 0.0, 8.0), 0.0));
+        app.insert_resource(SpawnOverride(Vec3::new(10.0, 0.0, 8.0), 0.0, 0.0));
         run(&mut app, 3);
         press(&mut app, KeyCode::KeyC);
         press(&mut app, KeyCode::KeyE);
@@ -1088,5 +1092,27 @@ mod tests {
         app.world_mut().resource_mut::<PlayerState>().body.position = Vec3::ONE;
         app.update();
         assert_eq!(app.world().resource::<PlayerState>().position(), Vec3::ZERO);
+        assert_eq!(app.world().resource::<PlayerState>().pitch, 0.0);
+    }
+
+    #[test]
+    fn a_spawn_override_sets_the_pitch_within_the_limit() {
+        let place = |pitch: f32| {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .init_resource::<PlayerState>()
+                .insert_resource(SpawnOverride(Vec3::new(1.0, 0.0, 2.0), 0.5, pitch))
+                .add_systems(Startup, place_player);
+            app.update();
+            let state = app.world().resource::<PlayerState>();
+            assert_eq!(state.position(), Vec3::new(1.0, 0.0, 2.0));
+            assert!(near(state.yaw, 0.5, 1e-6));
+            state.pitch
+        };
+        assert!(near(place(0.35), 0.35, 1e-6));
+        assert!(near(place(-0.2), -0.2, 1e-6));
+        // Straight up or down is clamped like the mouse look.
+        assert!(near(place(3.0), PITCH_LIMIT, 1e-6));
+        assert!(near(place(-3.0), -PITCH_LIMIT, 1e-6));
     }
 }

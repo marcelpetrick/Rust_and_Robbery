@@ -4,7 +4,8 @@
 //! Supported flags:
 //! - `--screenshot <path>`: wait for the scene to settle, save a PNG, exit.
 //! - `--frames <n>`: exit after `n` frames (smoke test).
-//! - `--spawn x,y,z,yaw`: start at a given feet position and yaw in degrees.
+//! - `--spawn x,y,z,yaw[,pitch]`: start at a given feet position, yaw and
+//!   optional pitch (positive looks up), both in degrees.
 //! - `--offscreen`: render into an image instead of a window (for machines
 //!   without a display, such as CI); combine with `--screenshot`.
 //! - `--save-dir <dir>`: folder for quicksaves (default `saves`).
@@ -24,7 +25,7 @@ use std::path::PathBuf;
 
 /// One-line usage summary printed after a command-line error.
 pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] \
-[--spawn x,y,z,yaw] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
+[--spawn x,y,z,yaw[,pitch]] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
 [--mission tutorial|mansion|warehouse]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
@@ -41,8 +42,8 @@ pub struct LaunchOptions {
     pub screenshot: Option<PathBuf>,
     /// Exit after this many frames.
     pub frames: Option<u32>,
-    /// Start position (feet) and yaw in radians.
-    pub spawn: Option<(Vec3, f32)>,
+    /// Start position (feet), yaw and pitch in radians.
+    pub spawn: Option<(Vec3, f32, f32)>,
     /// Render without a window.
     pub offscreen: bool,
     /// Folder for quicksaves.
@@ -123,22 +124,29 @@ where
     Ok(options)
 }
 
-/// Parses `x,y,z,yaw_degrees` into a feet position and yaw in radians.
+/// Parses `x,y,z,yaw_degrees[,pitch_degrees]` into a feet position, a yaw
+/// and a pitch in radians. Without a pitch the view is level.
 ///
 /// # Errors
 ///
-/// Returns a message unless the text holds exactly four finite numbers.
-pub fn parse_spawn(text: &str) -> Result<(Vec3, f32), String> {
+/// Returns a message unless the text holds four or five finite numbers.
+pub fn parse_spawn(text: &str) -> Result<(Vec3, f32, f32), String> {
     let parts: Vec<f32> = text
         .split(',')
         .map(|p| p.trim().parse::<f32>())
         .collect::<Result<_, _>>()
-        .map_err(|_| format!("--spawn expects x,y,z,yaw numbers, got {text:?}"))?;
-    match parts.as_slice() {
-        &[x, y, z, yaw] if parts.iter().all(|v| v.is_finite()) => {
-            Ok((Vec3::new(x, y, z), yaw.to_radians()))
-        }
-        _ => Err(format!("--spawn expects four finite numbers, got {text:?}")),
+        .map_err(|_| format!("--spawn expects x,y,z,yaw[,pitch] numbers, got {text:?}"))?;
+    if !parts.iter().all(|v| v.is_finite()) {
+        return Err(format!(
+            "--spawn expects four or five finite numbers, got {text:?}"
+        ));
+    }
+    match *parts.as_slice() {
+        [x, y, z, yaw] => Ok((Vec3::new(x, y, z), yaw.to_radians(), 0.0)),
+        [x, y, z, yaw, pitch] => Ok((Vec3::new(x, y, z), yaw.to_radians(), pitch.to_radians())),
+        _ => Err(format!(
+            "--spawn expects four or five finite numbers, got {text:?}"
+        )),
     }
 }
 
@@ -286,9 +294,10 @@ mod tests {
         assert_eq!(o.selected_mission(), MissionId::Warehouse);
         assert_eq!(o.screenshot, Some(PathBuf::from("/tmp/shot ö 🗡.png")));
         assert_eq!(o.frames, Some(12));
-        let (p, yaw) = o.spawn.unwrap();
+        let (p, yaw, pitch) = o.spawn.unwrap();
         assert_eq!(p, Vec3::new(1.0, 2.5, -3.0));
         assert!((yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        assert_eq!(pitch, 0.0);
         assert!(o.is_automated());
         assert!(parse(args(&["--frames", "3"])).unwrap().is_automated());
         assert!(parse(args(&["--autoplay"])).unwrap().is_automated());
@@ -346,16 +355,38 @@ mod tests {
         );
         assert_eq!(
             parse(args(&["--spawn", "1,2,3"])),
-            Err("--spawn expects four finite numbers, got \"1,2,3\"".to_string())
+            Err("--spawn expects four or five finite numbers, got \"1,2,3\"".to_string())
+        );
+        assert_eq!(
+            parse_spawn("1,2,3,4,5,6"),
+            Err("--spawn expects four or five finite numbers, got \"1,2,3,4,5,6\"".to_string())
         );
         assert_eq!(
             parse_spawn("1,2,x,4"),
-            Err("--spawn expects x,y,z,yaw numbers, got \"1,2,x,4\"".to_string())
+            Err("--spawn expects x,y,z,yaw[,pitch] numbers, got \"1,2,x,4\"".to_string())
         );
         assert_eq!(
             parse_spawn("1,2,inf,4"),
-            Err("--spawn expects four finite numbers, got \"1,2,inf,4\"".to_string())
+            Err("--spawn expects four or five finite numbers, got \"1,2,inf,4\"".to_string())
         );
+        assert_eq!(
+            parse_spawn("1,2,3,4,NaN"),
+            Err("--spawn expects four or five finite numbers, got \"1,2,3,4,NaN\"".to_string())
+        );
+    }
+
+    #[test]
+    fn spawn_takes_an_optional_pitch_in_degrees() {
+        let (p, yaw, pitch) = parse_spawn("0, 0, 6, -35, 20").unwrap();
+        assert_eq!(p, Vec3::new(0.0, 0.0, 6.0));
+        assert!((yaw - (-35.0_f32).to_radians()).abs() < 1e-6);
+        assert!((pitch - 20.0_f32.to_radians()).abs() < 1e-6);
+        let (_, _, down) = parse_spawn("1,2,3,4,-12.5").unwrap();
+        assert!((down - (-12.5_f32).to_radians()).abs() < 1e-6);
+        let (_, _, level) = parse_spawn("1,2,3,4").unwrap();
+        assert_eq!(level, 0.0);
+        let o = parse(args(&["--spawn", "1,2,3,90,45"])).unwrap();
+        assert!((o.spawn.unwrap().2 - std::f32::consts::FRAC_PI_4).abs() < 1e-6);
     }
 
     fn shot() -> LaunchOptions {
