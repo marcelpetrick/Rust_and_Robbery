@@ -16,9 +16,10 @@ use rr_game::level::GameLight;
 use rr_game::level::blueprint::LevelLayout;
 use rr_game::map::{ExploredMap, MapShown};
 use rr_game::player::motor::Body;
-use rr_game::player::{GameCommand, PlayerCamera, PlayerState};
+use rr_game::player::{GameCommand, Paused, PlayerCamera, PlayerState};
 use rr_game::savegame::SaveDir;
 use rr_game::stealth::{Noise, PlayerExposure};
+use rr_game::vitals::{IdleRecovery, PlayerHealth};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -360,5 +361,59 @@ fn walking_reveals_the_map() {
     hold(&mut app, Action::Map, false);
     run(&mut app, 1);
     assert!(app.world().resource::<MapShown>().0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn hp(app: &App) -> f32 {
+    app.world().resource::<PlayerHealth>().0.hp
+}
+
+/// Sets the hit points and restarts the idle count.
+fn hurt_to(app: &mut App, hp: f32) {
+    app.world_mut().resource_mut::<PlayerHealth>().0.hp = hp;
+    app.world_mut().insert_resource(IdleRecovery::default());
+}
+
+#[test]
+fn standing_still_heals_but_walking_and_pausing_do_not() {
+    // WISH-023: 1 health every 2 seconds of standing still.
+    let (mut app, dir) = game_app("regen");
+    place(
+        &mut app,
+        Vec3::new(-8.0, 0.0, -7.5),
+        Vec3::new(10.0, 1.6, -7.5),
+    );
+    run(&mut app, 30);
+    hurt_to(&mut app, 50.0);
+    run(&mut app, 600);
+    assert!((hp(&app) - 55.0).abs() < 1e-3, "idle: {}", hp(&app));
+
+    hurt_to(&mut app, 50.0);
+    app.world_mut().resource_mut::<Paused>().0 = true;
+    run(&mut app, 600);
+    assert!((hp(&app) - 50.0).abs() < 1e-3, "paused: {}", hp(&app));
+    app.world_mut().resource_mut::<Paused>().0 = false;
+    run(&mut app, 130);
+    assert!((hp(&app) - 51.0).abs() < 1e-3, "resumed: {}", hp(&app));
+    hurt_to(&mut app, 50.0);
+    hold(&mut app, Action::Forward, true);
+    run(&mut app, 150);
+    hold(&mut app, Action::Forward, false);
+    assert!((hp(&app) - 50.0).abs() < 1e-3, "walking: {}", hp(&app));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_quickload_restarts_the_idle_count() {
+    let (mut app, dir) = game_app("regen_load");
+    run(&mut app, 30);
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    run(&mut app, 60);
+    assert!(app.world().resource::<IdleRecovery>().0.idle_secs > 0.5);
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 1);
+    let left = app.world().resource::<IdleRecovery>().0.idle_secs;
+    assert!(left < 0.05, "{left}");
     let _ = std::fs::remove_dir_all(dir);
 }

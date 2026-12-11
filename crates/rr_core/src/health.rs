@@ -171,7 +171,13 @@ impl Health {
         if self.is_dead() {
             return 0.0;
         }
-        let healed = food.heal_amount().min(self.max - self.hp);
+        self.heal(food.heal_amount())
+    }
+
+    /// Restores up to `amount` hit points, never above max, and returns the
+    /// hit points restored. Lifts the injury, except a severe wound.
+    fn heal(&mut self, amount: f32) -> f32 {
+        let healed = amount.min(self.max - self.hp);
         self.hp += healed;
         if self.injury != InjuryLevel::SeverelyWounded {
             self.injury = InjuryLevel::from_fraction(self.fraction());
@@ -214,6 +220,40 @@ impl Health {
     /// Resets to full health for the start of a new mission.
     pub fn restore_for_new_mission(&mut self) {
         *self = Self::new(self.max);
+    }
+}
+
+/// Seconds of continuous idleness that restore [`IDLE_REGEN_HP`] (WISH-023).
+pub const IDLE_REGEN_SECS: f32 = 2.0;
+/// Hit points restored per full [`IDLE_REGEN_SECS`] of idleness (WISH-023).
+pub const IDLE_REGEN_HP: f32 = 1.0;
+
+/// Rounding slack when summing many small time steps, in seconds.
+const IDLE_REGEN_SLACK: f32 = 1.0e-4;
+
+/// Slow recovery while the player stands still (WISH-023).
+///
+/// Counts continuous idle seconds. Every full [`IDLE_REGEN_SECS`] restores
+/// [`IDLE_REGEN_HP`], up to max health. Moving, taking damage or being dead
+/// resets the count; unfinished progress is lost. The count is not saved.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct IdleRegen {
+    /// Idle seconds towards the next hit point.
+    pub idle_secs: f32,
+}
+
+impl IdleRegen {
+    /// Advances by `dt` seconds and returns the hit points restored.
+    pub fn tick(&mut self, health: &mut Health, dt: f32, idle: bool, hurt: bool) -> f32 {
+        if !idle || hurt || health.is_dead() {
+            self.idle_secs = 0.0;
+            return 0.0;
+        }
+        self.idle_secs += dt.max(0.0);
+        // A little slack, so 120 steps of 1/60 s count as two full seconds.
+        let whole = ((self.idle_secs + IDLE_REGEN_SLACK) / IDLE_REGEN_SECS).floor();
+        self.idle_secs = (self.idle_secs - whole * IDLE_REGEN_SECS).max(0.0);
+        health.heal(whole * IDLE_REGEN_HP)
     }
 }
 
@@ -425,5 +465,101 @@ mod tests {
             DamageCause::Fall.death_message(),
             "Gravity remains undefeated."
         );
+    }
+
+    fn hurt() -> Health {
+        let mut h = Health::default();
+        h.damage(50.0, DamageCause::Blunt);
+        h
+    }
+
+    /// Ticks `steps` idle steps of `dt` and returns the total healed.
+    fn idle_for(r: &mut IdleRegen, h: &mut Health, steps: usize, dt: f32) -> f32 {
+        (0..steps).map(|_| r.tick(h, dt, true, false)).sum()
+    }
+
+    #[test]
+    fn idle_regen_gives_one_point_per_two_seconds() {
+        let mut h = hurt();
+        let mut r = IdleRegen::default();
+        close(r.tick(&mut h, 1.99, true, false), 0.0);
+        close(h.hp, 50.0);
+        close(r.tick(&mut h, 0.01, true, false), 1.0);
+        close(h.hp, 51.0);
+        let mut r = IdleRegen::default();
+        close(r.tick(&mut h, 2.0, true, false), 1.0);
+        close(h.hp, 52.0);
+        // Ten seconds at 60 steps a second: exactly five points.
+        let mut h = hurt();
+        let mut r = IdleRegen::default();
+        close(idle_for(&mut r, &mut h, 600, 1.0 / 60.0), 5.0);
+        close(h.hp, 55.0);
+        // 119 steps (1.983 s) are not enough; the 120th is.
+        let mut h = hurt();
+        let mut r = IdleRegen::default();
+        close(idle_for(&mut r, &mut h, 119, 1.0 / 60.0), 0.0);
+        close(idle_for(&mut r, &mut h, 1, 1.0 / 60.0), 1.0);
+        // One long step catches up on every whole interval.
+        let mut r = IdleRegen::default();
+        close(r.tick(&mut h, 10.5, true, false), 5.0);
+        close(r.idle_secs, 0.5);
+    }
+
+    #[test]
+    fn idle_regen_stops_at_max_health() {
+        let mut h = Health::default();
+        h.damage(1.5, DamageCause::Fall);
+        let mut r = IdleRegen::default();
+        close(r.tick(&mut h, 2.0, true, false), 1.0);
+        close(r.tick(&mut h, 2.0, true, false), 0.5);
+        close(h.hp, 100.0);
+        close(r.tick(&mut h, 20.0, true, false), 0.0);
+        close(h.hp, 100.0);
+    }
+
+    #[test]
+    fn moving_or_damage_resets_the_idle_count() {
+        let mut h = hurt();
+        let mut r = IdleRegen::default();
+        close(r.tick(&mut h, 1.5, true, false), 0.0);
+        close(r.tick(&mut h, 0.1, false, false), 0.0);
+        close(r.idle_secs, 0.0);
+        close(r.tick(&mut h, 1.5, true, false), 0.0);
+        close(h.hp, 50.0);
+        close(r.tick(&mut h, 1.0, true, true), 0.0);
+        close(r.idle_secs, 0.0);
+        close(r.tick(&mut h, 1.5, true, false), 0.0);
+        close(h.hp, 50.0);
+        close(r.tick(&mut h, 0.5, true, false), 1.0);
+    }
+
+    #[test]
+    fn idle_regen_never_revives_or_runs_backwards() {
+        let mut h = Health::default();
+        h.damage(500.0, DamageCause::Fall);
+        let mut r = IdleRegen { idle_secs: 1.9 };
+        close(r.tick(&mut h, 10.0, true, false), 0.0);
+        close(h.hp, 0.0);
+        close(r.idle_secs, 0.0);
+        let mut h = hurt();
+        let mut r = IdleRegen { idle_secs: 1.0 };
+        close(r.tick(&mut h, -5.0, true, false), 0.0);
+        close(r.idle_secs, 1.0);
+    }
+
+    #[test]
+    fn idle_regen_lifts_injury_like_food_but_not_a_severe_wound() {
+        let mut h = Health::default();
+        h.damage(21.0, DamageCause::Blunt);
+        assert_eq!(h.injury, InjuryLevel::Bruised);
+        let mut r = IdleRegen::default();
+        r.tick(&mut h, 2.0, true, false);
+        close(h.hp, 80.0);
+        assert_eq!(h.injury, InjuryLevel::Healthy);
+        let mut h = Health::default();
+        h.damage(80.0, DamageCause::Blade);
+        r.tick(&mut h, 200.0, true, false);
+        close(h.hp, 100.0);
+        assert_eq!(h.injury, InjuryLevel::SeverelyWounded);
     }
 }

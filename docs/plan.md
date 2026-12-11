@@ -49,6 +49,7 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 | Release notes from a stdlib script (git-cliff cannot read SHA-256 repositories) | WISH-004 | `scripts/release_notes.py` |
 | Coverage badges published from the SHA-256 checkout | WISH-003 | `scripts/publish_badges.sh`, `badges` branch |
 | Mutation testing postponed, manual CI job only (owner decision 2026-12-11) | WISH-010 | `.github/workflows/ci.yml`, decision record 0002 |
+| Health regenerates while standing still | WISH-023 | `crates/rr_core/src/health.rs`, `crates/rr_game/src/vitals.rs` |
 
 ## In progress
 
@@ -58,7 +59,6 @@ next to the repository (`../RR_wt_<name>`). Nothing below is merged into `main` 
 | Slice | Requirements | Branch | State |
 |---|---|---|---|
 | Chest polish: contents on a quilt, menu tavern sounds, yard smoke shot | WISH-019, WISH-016 | `wip/polish` | 5 commits, reviewed, review findings fixed; full pipeline rerun pending |
-| Idle health regeneration: 1 health every 2 s while standing still | WISH-023 (owner 2026-12-11) | `wip/regen` | 3 commits; format, lint and tests pass; coverage and Markdown checks pending |
 | Version line at startup, `--version`, version in the menu | WISH-025 (owner 2026-12-11) | `wip/version` | Written, not committed; unit tests pass; end-to-end, coverage and screenshot pending |
 | Journal on J | WISH-015 | `wip/journal` | Far along, not committed; build not checked after the stop |
 | Cats and dogs in the levels, meat, first-encounter notes | WISH-006..008 | `wip/animals` | Mid-way, not committed; build not checked after the stop |
