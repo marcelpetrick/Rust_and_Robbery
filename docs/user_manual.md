@@ -84,7 +84,7 @@ These are the default bindings. Several keys can do the same thing.
 | Sprint (hold) | Left Shift or Right Shift |
 | Lean left (hold) | Q |
 | Lean right (hold) | E |
-| Interact: pick up, use a door, climb a ladder, pinch out a candle | F |
+| Interact: pick up, use a door, climb a ladder, pinch out a candle, open a chest (tap: fast and loud, hold: slow and quiet) | F |
 | Primary weapon action (hold to draw the bow, release to shoot) | Left mouse button |
 | Secondary action | Right mouse button |
 | Cancel a drawn bow | R |
@@ -335,6 +335,20 @@ Injuries slow you down:
 - **Loot** has a value in crowns. Missions ask for a loot total.
 - **Keys** open locked doors. "Opens a door. Which door? That's the fun part."
 - **Mission items** are what the job is about. "Important. Do not sell, lose, or eat."
+- The prompt names the thing and its value, for example `F: Take Benedikt's lucky spoon - 5 crowns`. The item you look at glints softly. Valuable loot twinkles now and then, but only where light falls on it.
+
+### Treasure chests
+
+Every level has at least one chest. Look at it and use F.
+
+- **Tap F** (let go at once): the lid swings up in under a second and creaks loudly. A guard within about 10 m hears it.
+- **Hold F** for a moment: the lid eases up over two seconds and makes no sound. Once it moves slowly, you can let go.
+- **Locked chests** need their key from the same level. Without it you only rattle the padlock. With it, the lock opens and the lid starts to move.
+- **Taking:** the first F on an open chest takes the top item, the second F takes everything else. Look straight at one item to take only that one.
+- An empty chest tells you: "Someone got here first. Possibly you."
+- Chests stay as you left them when you save and load.
+
+You can see it worked: the lid is up and the notice line names what you took. Details: [the chest design](design/chests.md).
 
 ## 9. Map
 
@@ -348,18 +362,18 @@ Press **Tab** or **J** to open the inventory and the objectives. Press it again 
 1. Press **F5** to quicksave.
 2. Press **F9** to load the quicksave.
 
-A save holds your position and view, your health, your inventory and stance, every guard, which lights are on, which items you took, the mission state, the tutorial progress and the time.
+A save holds your position and view, your health, your inventory and stance, every guard, which lights are on, which items you took, every treasure chest (open, shut, locked and what is still inside), the mission state, the tutorial progress and the time.
 
-The save file is plain JSON text with a version number (version 1).
+The save file is plain JSON text with a version number (version 3). Saves of versions 1 and 2 from older game versions are converted when they load.
 If the game cannot use a save file, it refuses it and tells you why:
 
 | Message | Meaning | What to do |
 |---|---|---|
 | `save file is damaged: ...` | The file is not valid JSON. It was cut short or edited. | Load an older save. |
 | `save file content is invalid: ...` | The JSON is fine but fields are wrong or missing. | Load an older save. Do not hand-edit saves. |
-| `save file version N is not supported (expected 1)` | The save comes from an older or newer game version. | Use the game version that wrote it. |
+| `save file version N is not supported (expected 3)` | The save comes from a newer game version, or its version number is unknown. | Use the game version that wrote it. |
 
-The version is checked first. A save from another version is refused before anything else is read.
+The version is checked first. A save with an unknown or newer version is refused before anything else is read.
 
 ## 11. Tutorial walkthrough
 
