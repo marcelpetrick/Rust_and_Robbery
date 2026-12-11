@@ -65,7 +65,8 @@ Short clips of the scripted tutorial run: [sneaking](docs/media/sneak.gif), [the
 | Cancel bow draw | Right mouse button |
 | Select blackjack / sword / bow | 1 / 2 / 3 |
 | Change arrow type | Mouse wheel |
-| Objectives | Tab or J |
+| Objectives at a glance | Tab |
+| Journal (stops the game) | J |
 | Map | M |
 | Quicksave / quickload | F5 / F9 |
 | Debug overlay | F3 |
