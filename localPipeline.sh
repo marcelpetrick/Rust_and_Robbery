@@ -171,7 +171,7 @@ lesson_frame() {
 
 # make_clip <name> <first frame> <end frame> <start|end>: at most 10 s of
 # the recorded frames in the range (its start or its end), 480 px wide at
-# 10 frames per second, under 3 MiB.
+# 10 frames per second, under 3 MB (fewer colours when needed).
 make_clip() {
     local name="$1" first="$2" end="$3" keep="$4"
     local work="$ROOT/target/clips/$name"
@@ -191,13 +191,17 @@ make_clip() {
     done
     ((i > 0)) || { echo "clips: no frames for $name ($first..$end)"; return 1; }
     local gif="$ROOT/docs/media/$name.gif"
-    ffmpeg -y -loglevel error -framerate 10 -i "$work/%04d.png" \
-        -vf "scale=480:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" \
-        "$gif"
-    local size
-    size="$(stat -c %s "$gif")"
-    echo "clips: $name.gif has $i frames, $size bytes"
-    ((size < 3 * 1024 * 1024)) || { echo "clips: $name.gif is 3 MiB or more"; return 1; }
+    # A busy clip compresses worse: fewer colours until it fits in 3 MB.
+    local colours size=0
+    for colours in 128 96 64 48; do
+        ffmpeg -y -loglevel error -framerate 10 -i "$work/%04d.png" \
+            -vf "scale=480:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=$colours:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" \
+            "$gif"
+        size="$(stat -c %s "$gif")"
+        ((size < 3000000)) && break
+    done
+    echo "clips: $name.gif has $i frames, $colours colours, $size bytes"
+    ((size < 3000000)) || { echo "clips: $name.gif is 3 MB or more"; return 1; }
 }
 
 stage_coverage() {
