@@ -7,6 +7,7 @@
 //! repeat sampling, and publishes one [`StandardMaterial`] per [`Mat`] in the
 //! [`GameMaterials`] resource.
 
+pub mod craft;
 pub mod noise;
 pub mod patterns;
 
@@ -48,11 +49,33 @@ pub enum Mat {
     Flame,
     /// Glowing coals in a brazier.
     Ember,
+    /// Tallow candle wax.
+    Wax,
+    /// Bread crust.
+    Crust,
+    /// Silver plate.
+    Silver,
+    /// Brass fittings.
+    Brass,
+    /// Brown leather.
+    Leather,
+    /// Nearly black, oiled leather.
+    LeatherDark,
+    /// Quilted gambeson.
+    Quilt,
+    /// Natural wool cloth.
+    Wool,
+    /// Linen cloth for shirts and sacks.
+    Cloth,
+    /// Apple skin, red going to green.
+    Apple,
+    /// Pale yellow cheese.
+    Cheese,
 }
 
 impl Mat {
     /// Every material, in a stable order.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 24] = [
         Self::Limestone,
         Self::StoneTrim,
         Self::Plaster,
@@ -66,6 +89,17 @@ impl Mat {
         Self::TargetPaint,
         Self::Flame,
         Self::Ember,
+        Self::Wax,
+        Self::Crust,
+        Self::Silver,
+        Self::Brass,
+        Self::Leather,
+        Self::LeatherDark,
+        Self::Quilt,
+        Self::Wool,
+        Self::Cloth,
+        Self::Apple,
+        Self::Cheese,
     ];
 
     /// The painted texture this material uses, if any.
@@ -78,7 +112,15 @@ impl Mat {
             Self::Ground => Some(TextureKind::Ground),
             Self::Straw => Some(TextureKind::Straw),
             Self::Iron => Some(TextureKind::Iron),
-            Self::Flame | Self::Ember => None,
+            Self::Wax | Self::Cheese => Some(TextureKind::Wax),
+            Self::Crust => Some(TextureKind::Crust),
+            Self::Silver => Some(TextureKind::Silver),
+            Self::Brass => Some(TextureKind::Brass),
+            Self::Leather | Self::LeatherDark => Some(TextureKind::Leather),
+            Self::Quilt => Some(TextureKind::Quilt),
+            Self::Wool => Some(TextureKind::Wool),
+            Self::Cloth => Some(TextureKind::Cloth),
+            Self::Flame | Self::Ember | Self::Apple => None,
         }
     }
 
@@ -94,6 +136,9 @@ impl Mat {
             Self::OakDark => Color::srgb(0.72, 0.7, 0.68),
             Self::Linen => Color::srgb(1.0, 0.98, 0.92),
             Self::TargetPaint => Color::srgb(0.75, 0.33, 0.24),
+            Self::LeatherDark => Color::srgb(0.42, 0.4, 0.4),
+            Self::Apple => Color::srgb(0.5, 0.17, 0.1),
+            Self::Cheese => Color::srgb(1.0, 0.86, 0.52),
             Self::Flame | Self::Ember => Color::BLACK,
             Self::Limestone
             | Self::Plaster
@@ -101,7 +146,15 @@ impl Mat {
             | Self::Cobble
             | Self::Ground
             | Self::Straw
-            | Self::Iron => Color::WHITE,
+            | Self::Iron
+            | Self::Wax
+            | Self::Crust
+            | Self::Silver
+            | Self::Brass
+            | Self::Leather
+            | Self::Quilt
+            | Self::Wool
+            | Self::Cloth => Color::WHITE,
         }
     }
 
@@ -346,6 +399,21 @@ mod tests {
         assert_eq!(Mat::Straw.texture(), Some(TextureKind::Straw));
         assert_eq!(Mat::Iron.texture(), Some(TextureKind::Iron));
         assert_eq!(Mat::Flame.texture(), None);
+        assert_eq!(Mat::Wax.texture(), Some(TextureKind::Wax));
+        assert_eq!(Mat::Crust.texture(), Some(TextureKind::Crust));
+        assert_eq!(Mat::Silver.texture(), Some(TextureKind::Silver));
+        assert_eq!(Mat::Brass.texture(), Some(TextureKind::Brass));
+        assert_eq!(Mat::Leather.texture(), Some(TextureKind::Leather));
+        assert_eq!(Mat::LeatherDark.texture(), Some(TextureKind::Leather));
+        assert_eq!(Mat::Quilt.texture(), Some(TextureKind::Quilt));
+        assert_eq!(Mat::Wool.texture(), Some(TextureKind::Wool));
+        assert_eq!(Mat::Cloth.texture(), Some(TextureKind::Cloth));
+        assert_eq!(Mat::LeatherDark.tint(), Color::srgb(0.42, 0.4, 0.4));
+        assert_eq!(Mat::Silver.tint(), Color::WHITE);
+        assert_eq!(Mat::Apple.texture(), None);
+        assert_eq!(Mat::Cheese.texture(), Some(TextureKind::Wax));
+        assert_eq!(Mat::Apple.tint(), Color::srgb(0.5, 0.17, 0.1));
+        assert_eq!(Mat::Cheese.tint(), Color::srgb(1.0, 0.86, 0.52));
         assert!((Mat::Flame.world_size() - 1.0).abs() < f32::EPSILON);
         assert!((Mat::Cobble.world_size() - 1.6).abs() < f32::EPSILON);
         assert_eq!(Mat::Limestone.tint(), Color::WHITE);
