@@ -330,6 +330,18 @@ mod tests {
     }
 
     #[test]
+    fn the_toll_chest_fills_the_warehouse_strongbox_solid() {
+        // The level blocks the strongbox box; the chest must sit exactly
+        // there, or the player walks into its lid or through its body.
+        let l = layout(MissionId::Warehouse).unwrap();
+        let solid = l.piece("strongbox").unwrap();
+        let toll = &chests(MissionId::Warehouse)[0];
+        assert_eq!(toll.id, "toll_chest");
+        assert!((toll.min - solid.min).len() < 1e-6, "{:?}", toll.min);
+        assert!((toll.max - solid.max).len() < 1e-6, "{:?}", toll.max);
+    }
+
+    #[test]
     fn valuables_carry_their_look() {
         let mansion = chests(MissionId::Mansion);
         let strongbox = &mansion[0].contents;
