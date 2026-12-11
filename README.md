@@ -81,7 +81,12 @@ Useful command-line options:
 | `--save-dir <dir>` | Where save files go (default `saves/`). |
 | `--frames <n>` | Quit after `n` frames (smoke test). |
 | `--screenshot <path>` | Save a screenshot and quit. |
-| `--autoplay` | A scripted thief plays the whole tutorial. Exit code 0 means it succeeded. |
+| `--autoplay` | A scripted thief plays the whole tutorial (or the mission named by `--mission`). Exit code 0 means it succeeded. |
+| `--headless` | Run the game rules without a window or GPU (with `--autoplay`, `--script` or `--frames`). |
+| `--mission <tutorial\|mansion\|warehouse>` | Start straight in this level. |
+| `--menu [main\|jobs\|controls\|credits\|briefing\|pause]` | Open a menu screen even in an automated run. |
+| `--script <file>` | Play timed input from a file (see the [end-to-end plan](docs/testing/e2e-plan.md#input-scripts)). |
+| `--record <dir>`, `--record-every <n>` | Save every (n-th) rendered frame as a PNG, for clips. |
 
 ## Test
 
@@ -92,17 +97,20 @@ Run the whole pipeline, the same one CI runs:
 ```
 
 It installs the pinned tools, then runs formatting, lints, tests, docs, the release build,
-the end-to-end autoplay run, coverage (at least 99% line and branch), mutation testing (at least 80%),
+the end-to-end journeys, coverage (at least 99% line and 92% branch),
 shell, YAML, workflow, Markdown and Mermaid checks, and the security and license audits.
 It stops at the first failure. When everything passes, the last line is `PIPELINE PASSED`.
+Mutation testing (target 80%, informational) runs only on request: `./localPipeline.sh mutants`.
 
 Run one stage only, for example the unit and integration tests: `./localPipeline.sh test`.
 
 Extra prerequisites for the full pipeline: `shellcheck`, [uv](https://docs.astral.sh/uv/) and Node.js with `npx`.
-The E2E stage always plays the whole tutorial with the scripted player in the built game,
-headless (no window, no GPU). It passes when the game prints `autoplay: mission complete` and exits with code 0.
-In CI, or with `RR_E2E_RENDER=1`, it also renders frames and saves an end-of-run screenshot.
+The E2E stage (`./localPipeline.sh e2e`, once per batch of commits) runs the end-to-end journeys
+in the built game, headless (no window, no GPU): the tutorial, both missions, the main menu, saves and
+command-line errors. See the [end-to-end plan](docs/testing/e2e-plan.md).
+When a display or `xvfb-run` is available, it also renders screenshots and checks that none is blank.
 That part needs a GPU; on a machine without a display it also needs `xvfb-run` and a Vulkan driver such as Mesa lavapipe.
+Without either it prints a line starting with `e2e: SKIP`; `RR_E2E_RENDER=0` skips it on purpose.
 
 ## Documentation
 

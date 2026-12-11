@@ -5,7 +5,8 @@ Purpose: list every user journey of Rust & Robbery that an end-to-end test must 
 ## 1. Terms
 
 - **End-to-end test (E2E):** starts the built game through its normal entry point, the `rust_and_robbery` binary, follows a complete player journey and checks the final result and the exit code.
-- **Headless run:** the game runs its rules without a window or a graphics card: `--headless`. A scripted player (`--autoplay`) presses the keys.
+- **Headless run:** the game runs its rules without a window or a graphics card: `--headless`. A scripted player (`--autoplay`) presses the keys, or an input script (`--script <file>`, see section 3) does.
+- **Input script:** a text file of timed logical actions (`10 menu confirm`, `40 press quicksave`). It goes through the same action layer as the keyboard. Its `report` command prints one state line that a test can check.
 - **Rendered smoke run:** the game draws real frames on Linux under a virtual display (`xvfb-run`) or into an offscreen image (`--offscreen`), saves a screenshot (`--screenshot <path>`) and exits.
 - **In-process journey test:** a `cargo test` that builds the real game plugins inside the test process and drives them frame by frame. It is faster than an E2E run but does not start the binary. Where only such a test exists, the status says so.
 - **Status:** **Exists** (an automated check runs today), **Partial** (part of the journey is checked, the gap is named), **Planned** (no check yet).
@@ -14,43 +15,89 @@ Purpose: list every user journey of Rust & Robbery that an end-to-end test must 
 
 | Where | When | Command |
 |---|---|---|
-| Local | Once per batch of commits, before you push. Not after every small commit: the suite builds a release binary and renders frames, which takes minutes. | `./localPipeline.sh e2e` (it builds the release binary when it is missing; run `./localPipeline.sh build e2e` to rebuild it first) |
-| Local, every commit | The fast stages only. They include the in-process journey tests. | `./localPipeline.sh fmt clippy test` |
-| CI | Every push and every pull request, job "Build, test, lint and E2E (Linux)" in `.github/workflows/ci.yml`. | `./localPipeline.sh tools fmt clippy test doc build e2e ...` |
+| Local | Once per batch of commits, before you push. Not after every small commit: the suite builds a release binary and renders frames, which takes minutes. | `./localPipeline.sh e2e` |
+| Local, every commit | The fast stages only. They include the in-process journey tests (`tests/autoplay_*.rs`, `tests/gameplay.rs`, `tests/missions.rs`). | `./localPipeline.sh fmt clippy test` |
+| CI | Every push and every pull request, job "End-to-end journeys (Linux)" in `.github/workflows/ci.yml`. It starts after the job "Build, test and lint (Linux)" passes. | `./localPipeline.sh e2e` |
 
-How to see that the run is complete: the last line printed is `==== PIPELINE PASSED ====` and the exit code is 0. In CI, the screenshot is uploaded as the artifact `e2e-screenshot`.
+The `e2e` stage does three things:
+
+1. It runs the end-to-end tests `crates/rr_game/tests/e2e_*.rs` against the release binary: `cargo test -p rr_game --release --locked --features e2e --test 'e2e_*'`. The tests sit behind the cargo feature `e2e`, so a plain `cargo test` (the per-commit `test` stage) skips them.
+2. It checks the blank-frame checker on made-up pictures: `python3 -I scripts/check_png.py --self-test`.
+3. When a display or `xvfb-run` is available, it runs the rendered smoke runs: `scripts/e2e_render.sh target/release/rust_and_robbery target/reports/render`. Otherwise it prints a line that starts with `e2e: SKIP`. On a machine with `xvfb-run` but no GPU at all, set `RR_E2E_RENDER=0` to skip them on purpose.
+
+How to see that the run is complete: the last line printed is `==== PIPELINE PASSED ====` and the exit code is 0. In CI, the screenshots are uploaded as the artifact `e2e-render`.
 
 ## 3. How to run one journey by hand
 
 1. Build the game: `cargo build -p rr_game --release --locked`. Done when `target/release/rust_and_robbery` exists.
-2. Run the tutorial headless: `target/release/rust_and_robbery --headless --autoplay --save-dir target/e2e-saves`. Done when the last line starts with `autoplay: mission complete` and `echo $?` prints 0.
-3. Run a rendered smoke run on a machine without a display: `xvfb-run -a -s "-screen 0 1280x720x24" target/release/rust_and_robbery --autoplay --save-dir target/e2e-saves --screenshot target/reports/e2e-tutorial.png`. Done when the PNG exists and is not empty.
+2. Run the tutorial headless: `target/release/rust_and_robbery --headless --autoplay --save-dir target/e2e-saves`. Done when the last line starts with `autoplay: mission complete | mission tutorial` and `echo $?` prints 0.
+3. Run a mission the same way: add `--mission mansion` or `--mission warehouse`.
+4. Run one end-to-end test file: `cargo test -p rr_game --release --features e2e --test e2e_menu`. Done when the summary says `test result: ok`.
+5. Run the rendered smoke runs on a machine with a GPU: `scripts/e2e_render.sh target/release/rust_and_robbery`. Done when the last line is `e2e_render: all pictures passed`. To refresh the pictures for the documentation, give `docs/media` as the second argument and review the files before you commit them.
+
+### Input scripts
+
+`--script <file>` plays a text file of timed commands. Each line is `<frame> <command> [<word>]`. Frames count from the start of the run; game time moves one 60th of a second per frame. Lines starting with `#` are comments.
+
+| Command | Effect |
+|---|---|
+| `press <action>` | Holds the action for one frame. |
+| `hold <action>`, `release <action>` | Holds the action until it is released. |
+| `menu up`, `menu down`, `menu confirm`, `menu back` | Sends one menu key. |
+| `report` | Prints `script: frame … \| screen … \| mission … \| phase … \| paused … \| at x,y,z \| notice … \| bark … \| menu notice …`. |
+| `exit` | Ends the run with exit code 0. |
+
+Action names: `forward`, `back`, `left`, `right`, `jump`, `crouch`, `sprint`, `lean-left`, `lean-right`, `interact`, `attack`, `cancel`, `slot-1` to `slot-3`, `next-arrow`, `previous-arrow`, `eat`, `map`, `journal`, `quicksave`, `quickload`, `restart`, `debug-overlay`, `pause`, `quit`.
+
+Add `--menu main` to start in the main menu. With `--autoplay` as well, the script drives the menus and the scripted player plays once a level is on screen. Example: `target/release/rust_and_robbery --headless --menu main --autoplay --script newgame.txt --save-dir /tmp/rr` with `newgame.txt` holding `10 menu confirm` and `20 menu confirm` starts a new game, confirms the briefing and plays the tutorial.
+
+A bad script stops the game before it starts: exit code 2 and a message that names the file and the line.
 
 ## 4. Journey list
 
 | ID | Journey | Requirements | Runner | Status |
 |---|---|---|---|---|
-| E2E-001 | Tutorial completed by the scripted player | TUT-001, TUT-003, TUT-004, UI-003 | Rendered (binary); headless (in-process) | Exists |
-| E2E-002 | Start → main menu → New game → tutorial complete | WISH-016, TUT-001 | Headless | Planned |
-| E2E-003 | Continue from the newest quicksave | WISH-016, UI-003, UI-006 | Headless | Planned |
-| E2E-004 | Mission select respects the lock order | WISH-016, PRD-003, MSN-001 | Headless | Partial |
-| E2E-005 | Main menu Quit and New game confirmation | WISH-016 | Headless | Planned |
-| E2E-006 | Mansion completed | WISH-005, MSN-001, MSN-003, PRD-004 | Headless and rendered | Planned |
-| E2E-007 | Warehouse completed | WISH-005, PRD-003 | Headless and rendered | Planned |
-| E2E-008 | Death and reload | UI-003, HLT-001 | Headless | Partial |
-| E2E-009 | Damaged save shows a message | UI-006 | Headless | Partial |
-| E2E-010 | F5 quicksave and F9 quickload round trip | UI-003, UI-005, UI-006 | Rendered (binary, inside E2E-001); headless (in-process) | Exists |
-| E2E-011 | Pause menu Quit exits the game | BUG-001 | Headless | Partial |
-| E2E-012 | Walking reveals the map | UI-001 | Headless | Partial |
+| E2E-001 | Tutorial completed by the scripted player | TUT-001, TUT-003, TUT-004, UI-003 | Headless (binary and in-process) | Exists |
+| E2E-002 | Start → main menu → New game → tutorial complete | WISH-016, TUT-001 | Headless (binary) | Exists |
+| E2E-003 | Continue from the newest quicksave | WISH-016, UI-003, UI-006 | Headless (binary) | Exists |
+| E2E-004 | Mission select respects the lock order | WISH-016, PRD-003, MSN-001 | Headless (binary) | Exists |
+| E2E-005 | Main menu Quit and New game confirmation | WISH-016 | Headless (binary) | Exists |
+| E2E-006 | Mansion completed | WISH-005, MSN-001, MSN-003, PRD-004 | Headless (binary and in-process) | Exists |
+| E2E-007 | Warehouse completed | WISH-005, PRD-003 | Headless (binary and in-process) | Partial |
+| E2E-008 | Death and reload | UI-003, HLT-001 | Headless (binary) | Partial |
+| E2E-009 | Damaged save shows a message | UI-006 | Headless (binary) | Exists |
+| E2E-010 | F5 quicksave and F9 quickload round trip | UI-003, UI-005, UI-006 | Headless (binary, inside E2E-001; in-process) | Exists |
+| E2E-011 | Pause menu Quit exits the game | BUG-001 | Headless (binary) | Exists |
+| E2E-012 | Walking reveals the map | UI-001 | Headless (in-process) | Partial |
 | E2E-013 | Journal shows the current task | WISH-015 | Headless and rendered | Planned |
-| E2E-014 | Sword drawn and used | WPN-009, WPN-010, CTRL-002 | Rendered | Planned |
-| E2E-015 | Blackjack drawn and used | WPN-001, CTRL-002 | Rendered | Planned |
-| E2E-016 | Bow drawn and each arrow type used | WPN-002 to WPN-008, TUT-004 | Rendered | Planned |
+| E2E-014 | Sword drawn and used | WPN-009, WPN-010, CTRL-002 | Rendered | Partial |
+| E2E-015 | Blackjack drawn and used | WPN-001, CTRL-002 | Rendered | Partial |
+| E2E-016 | Bow drawn and each arrow type used | WPN-002 to WPN-008, TUT-004 | Rendered | Partial |
 | E2E-017 | A cat calms down | WISH-006 | Headless | Planned |
 | E2E-018 | A dog eats meat | WISH-007 | Headless | Planned |
 | E2E-019 | First-encounter notes appear once | WISH-008 | Headless | Planned |
-| E2E-020 | Command-line errors exit with code 2 and usage | ENG-010 | Binary only | Partial |
-| E2E-021 | Rendered frames are not blank | ENG-010, TEC-003 | Rendered | Partial |
+| E2E-020 | Command-line errors exit with code 2 and usage | ENG-010 | Binary only | Exists |
+| E2E-021 | Rendered frames are not blank | ENG-010, TEC-003 | Rendered | Exists |
+
+The automated checks per journey:
+
+| ID | Automated check (file: test) |
+|---|---|
+| E2E-001 | `e2e_tutorial.rs`: `the_scripted_player_completes_the_tutorial`; `e2e_cli.rs`: `an_autoplay_run_cut_short_fails_with_code_1`; in-process `autoplay_tutorial.rs`: `autoplay_completes_the_tutorial_headless` |
+| E2E-002 | `e2e_menu.rs`: `new_game_from_the_main_menu_plays_the_tutorial` |
+| E2E-003 | `e2e_saves.rs`: `continue_resumes_the_newest_quicksave` |
+| E2E-004 | `e2e_menu.rs`: `the_job_board_starts_only_unlocked_jobs` |
+| E2E-005 | `e2e_menu.rs`: `new_game_asks_before_wiping_progress`, `back_then_confirm_quits_from_the_main_menu` |
+| E2E-006 | `e2e_missions.rs`: `the_scripted_player_completes_the_mansion`, `reaching_the_cart_without_the_box_completes_nothing`; in-process `autoplay_missions.rs`: `autoplay_completes_the_mansion_headless` |
+| E2E-007 | `e2e_missions.rs`: `the_scripted_player_completes_the_warehouse`, `a_job_out_of_campaign_order_is_not_recorded`; in-process `autoplay_missions.rs`: `autoplay_completes_the_warehouse_headless` |
+| E2E-008 | `e2e_saves.rs`: `a_deadly_fall_shows_the_death_screen_until_restart` |
+| E2E-009 | `e2e_saves.rs`: `a_damaged_quicksave_is_reported_and_kept` |
+| E2E-010 | `e2e_tutorial.rs`: `the_scripted_player_completes_the_tutorial` (`quickload ok`); in-process `gameplay.rs`: `quicksave_and_quickload_round_trip_the_world` |
+| E2E-011 | `e2e_saves.rs`: `quit_ends_the_game_only_from_the_pause_menu` |
+| E2E-012 | in-process `gameplay.rs`: `walking_reveals_the_map` |
+| E2E-014 to E2E-016 | `scripts/e2e_render.sh`: screenshots `sword.png`, `blackjack.png`, `bow.png` (weapon in hand, posed) |
+| E2E-020 | `e2e_cli.rs`: `bad_arguments_exit_with_code_2_and_the_usage_line`, `a_frame_limited_headless_run_exits_cleanly` |
+| E2E-021 | `scripts/e2e_render.sh` with `scripts/check_png.py` (six pictures); the checker's own `--self-test` |
 
 ## 5. Journeys
 
@@ -58,75 +105,81 @@ Each journey lists its entry point, the steps, the expected result and the failu
 
 ### E2E-001 Tutorial completed by the scripted player
 
-- Entry point: `rust_and_robbery --autoplay --save-dir <dir> --screenshot <png>` under `xvfb-run` (rendered). Planned: the same with `--headless` instead of `--screenshot`.
+- Entry point: `rust_and_robbery --headless --autoplay --save-dir <dir>`.
 - Steps: the scripted player walks every tutorial step, quicksaves and quickloads once, lifts the purse and leaves by the gate.
-- Expected: exit code 0; the last line starts with `autoplay: mission complete` and names time, loot, reward, alarms and the quickload.
+- Expected: exit code 0; the last line starts with `autoplay: mission complete | mission tutorial` and names time, loot, reward, alarms and the quickload; one line per lesson with its frame number; `quicksave-tutorial.json` and `profile.json` (tutorial completed, with a best run) in the save folder.
 - Failure paths: the player dies or the frame limit runs out: exit code 1 and a line that says why.
-- Evidence today: the rendered binary run in the `e2e` stage of `localPipeline.sh`; the headless journey as the in-process test `autoplay_completes_the_tutorial_headless` (`crates/rr_game/tests/autoplay_tutorial.rs`). No headless binary run yet.
+- Evidence today: `e2e_tutorial.rs` and `e2e_cli.rs` (binary, the frame-limit failure path); the in-process test `autoplay_completes_the_tutorial_headless`. The player-dies path is checked only by the unit rules of the result line.
 
 ### E2E-002 Start → main menu → New game → tutorial complete
 
-- Entry point: `rust_and_robbery --headless --autoplay --save-dir <empty dir>` after the main menu screen exists, with the scripted player choosing menu entries.
-- Steps: launch with an empty profile; the menu appears (or not, see the open TUT-001 decision in [the menu design](../design/menu.md#6-decision-tut-001-and-the-start-screen)); choose New game; complete the tutorial.
-- Expected: exit code 0; the profile file in the save folder lists `tutorial` as completed and has a best run for it.
-- Failure paths: Continue is disabled with an empty profile; New game with an existing profile asks "Start over?" first.
-- Evidence today: menu rules in `rr_core::menu` tests. The game screen does not exist yet.
+- Entry point: `rust_and_robbery --headless --menu main --autoplay --script <file> --save-dir <empty dir>`.
+- Steps: launch with an empty profile; the main menu appears with New game selected; Confirm (New game, no question with an empty profile); Confirm on the tutorial briefing; the scripted player completes the tutorial.
+- Expected: exit code 0; the reports show the main menu, then the tutorial briefing; the profile file in the save folder lists `tutorial` as completed.
+- Failure paths: Continue is disabled with an empty profile (the menu starts on New game); New game with an existing profile asks "Start over?" first (E2E-005).
+- Evidence today: `e2e_menu.rs`: `new_game_from_the_main_menu_plays_the_tutorial`.
 
 ### E2E-003 Continue from the newest quicksave
 
-- Entry point: headless run with a save folder that holds a quicksave from an earlier run.
-- Steps: first run: start the tutorial, quicksave (F5), quit. Second run: the menu starts on Continue; choose it.
-- Expected: the world matches the quicksave: player position, items, guards and lights (UI-005).
-- Failure paths: without a quicksave, Continue is skipped by the navigation; a damaged quicksave shows the message of E2E-009 and stays in the menu.
+- Entry point: two headless runs with one save folder and an input script each.
+- Steps: first run (`--mission tutorial`): walk forward, quicksave (F5), report, exit. Second run (`--menu main`): the menu starts on Continue; choose it; report.
+- Expected: the second run is in the tutorial level, playing, within 5 cm of the position reported at the quicksave. The full world comparison (items, guards, lights, UI-005) is the in-process test of E2E-010.
+- Failure paths: without a quicksave, Continue is skipped by the navigation (rules test); a damaged quicksave shows the message of E2E-009 and stays in the menu (`a_damaged_quicksave_is_reported_and_kept`).
+- Evidence today: `e2e_saves.rs`: `continue_resumes_the_newest_quicksave`.
 
 ### E2E-004 Mission select respects the lock order
 
-- Entry point: headless run with a prepared profile in the save folder.
-- Steps: for each profile (none completed, tutorial completed, all completed) open Missions and try to start every row.
-- Expected: only completed missions and the next mission start; a locked row shows its reason and starts nothing.
-- Failure paths: a profile with missions out of order is refused with a message (`ProfileError::OutOfOrder`).
-- Evidence today: rules only, in `rr_core`: `menu::tests::mission_rows_follow_campaign_order_and_lock_rules`, `menu::tests::missions_page_wraps_and_starts_playable_jobs_only`, `campaign::profile::tests::completed_missions_must_follow_campaign_order`.
+- Entry point: `rust_and_robbery --headless --menu main --script <file>` with a prepared profile in the save folder.
+- Steps: open Missions; with nothing completed try the mansion; with the tutorial completed try the mansion and the warehouse.
+- Expected: the next mission opens its briefing; a locked row starts nothing and the main menu screen stays up.
+- Failure paths: a profile with missions out of order is refused with a message (`ProfileError::OutOfOrder`): rules test only.
+- Evidence today: `e2e_menu.rs`: `the_job_board_starts_only_unlocked_jobs`; rules in `rr_core`: `menu::tests::mission_rows_follow_campaign_order_and_lock_rules`, `menu::tests::missions_page_wraps_and_starts_playable_jobs_only`, `campaign::profile::tests::completed_missions_must_follow_campaign_order`. The locked reason on screen is not checked by a binary run.
 
 ### E2E-005 Main menu Quit and New game confirmation
 
-- Entry point: headless run with a profile that has progress.
-- Steps: choose New game, answer No; choose New game, answer Yes; then from the menu press Back and Confirm.
-- Expected: No keeps the profile; Yes resets it and starts the tutorial; Back then Confirm quits with exit code 0.
+- Entry point: `rust_and_robbery --headless --menu main --script <file>` with a profile that has progress.
+- Steps: choose New game, answer No; choose New game, press Back; choose New game, answer Yes; in another run press Back and Confirm on the main page.
+- Expected: No and Back keep the profile and the main menu; Yes resets the profile and opens the tutorial briefing; Back then Confirm quits with exit code 0 (the run has no frame limit, so only Quit can end it in time).
 - Failure paths: Back on "Start over?" acts as No.
+- Evidence today: `e2e_menu.rs`: `new_game_asks_before_wiping_progress`, `back_then_confirm_quits_from_the_main_menu`.
 
 ### E2E-006 Mansion completed
 
-- Entry point: `rust_and_robbery --headless --autoplay --mission mansion --save-dir <dir>`. Today `--mission` builds the level, but `--autoplay` only knows the tutorial.
-- Steps: the scripted player follows one documented route of [the mission design](../design/missions.md), takes the Silver Reliquary Box and reaches the turnip cart.
-- Expected: exit code 0; the completion line names the mission and the reward; the profile lists `mansion` as completed.
-- Failure paths: leaving without the box does not complete the mission; an alarm does not change the reward (PRD-007).
+- Entry point: `rust_and_robbery --headless --autoplay --mission mansion --save-dir <dir>`, with a profile in which the tutorial is completed.
+- Steps: the scripted player follows the Walnut Tree route of [the mission design](../design/missions.md): over the ivy, across the garden behind Henrike, up the walnut tree, through the study window; it pinches the desk candle, takes the Silver Reliquary Box, the inkwell and the petty cash, and goes back the same way to the turnip cart.
+- Expected: exit code 0; the completion line names the mission and the reward; the profile lists `mansion` as completed and has a best run for it.
+- Failure paths: reaching the cart without the box does not complete the mission (`reaching_the_cart_without_the_box_completes_nothing`). That an alarm does not change the reward (PRD-007) is a rules test in `rr_core` only.
+- Evidence today: `e2e_missions.rs` and the in-process `autoplay_missions.rs`. The route is in `crates/rr_game/src/autoplay/routes.rs`.
 
 ### E2E-007 Warehouse completed
 
 - Entry point: `rust_and_robbery --headless --autoplay --mission warehouse --save-dir <dir>`, with a profile in which the mansion is completed.
-- Steps: the scripted player follows one documented route of [the mission design](../design/missions.md), takes the Harbour Toll Seal from the guild office and reaches the rowing boat at the quay steps.
+- Steps: the scripted player follows the Dirty Skylight route of [the mission design](../design/missions.md): along the dark water's edge, up the drainpipe, across the roof behind Matthias, down the skylight rope while Pieter walks away; it pinches the desk candle, takes the Harbour Toll Seal and the astrolabe, climbs out and reaches the rowing boat at the quay steps.
 - Expected: exit code 0; the completion line names the mission and the reward; the profile lists `warehouse` as completed and has a best run for it.
-- Failure paths: reaching the boat without the seal does not complete the mission; starting the warehouse with a profile in which the mansion is not completed is refused (locked).
+- Failure paths: a warehouse run on a profile in which the mansion is not completed is not recorded in the profile (`a_job_out_of_campaign_order_is_not_recorded`); the menu does not start it (E2E-004).
+- Evidence today: `e2e_missions.rs` and the in-process `autoplay_missions.rs`.
+- Gaps (why Partial): "reaching the boat without the seal does not complete the mission" has no binary run (the boat is far from the start and Sigrun walks the quay). The route meets one alarm on the way and takes 230 of the 250 crowns, so the run ends as a partial success.
 
 ### E2E-008 Death and reload
 
-- Entry point: headless run with a scenario that makes the player fall to death.
-- Steps: quicksave, die, read the death screen, quickload.
-- Expected: the death screen names the cause; after F9 the player is alive at the quicksave position.
-- Failure paths: F9 without a quicksave shows "No quicksave yet." and stays on the death screen.
-- Evidence today: in-process test `savegame::tests::death_can_be_undone_by_loading`. No binary run.
+- Entry point: `rust_and_robbery --headless --mission tutorial --spawn -4,40,-5,0 --script <file>`: the player starts 40 m above the yard.
+- Steps: fall and die; press F9 without a quicksave; press R.
+- Expected: the phase is `dead` after the landing; F9 shows "No quicksave yet." and the phase stays `dead`; R restarts the run (phase `playing`, back at the start position).
+- Failure paths: F9 without a quicksave stays on the death screen.
+- Evidence today: `e2e_saves.rs`: `a_deadly_fall_shows_the_death_screen_until_restart`; in-process `savegame::tests::death_can_be_undone_by_loading`.
+- Gaps (why Partial): quicksave, die, quickload back to life is in-process only; the death cause text on the screen is not checked by a binary run.
 
 ### E2E-009 Damaged save shows a message
 
-- Entry point: headless run with a save folder that holds a cut-off or garbled `quicksave-tutorial.json` (one quicksave file per mission).
-- Steps: press F9.
-- Expected: a message says the save is damaged; the game keeps running and the file is not overwritten.
-- Failure paths: a save of another version gives the version message.
-- Evidence today: `savegame::tests::reading_tells_missing_damaged_and_unreadable_apart` in `rr_game` and the `rr_core::save` tests. No binary run.
+- Entry point: `rust_and_robbery --headless --mission tutorial --script <file>` with a save folder that holds a cut-off `quicksave-tutorial.json` (one quicksave file per mission); then `--menu main` with the same folder.
+- Steps: press F9 in the level; choose Continue in the menu.
+- Expected: Benedikt says "That save file smells of fish." and the game keeps running; in the menu the same message shows on the card and the menu stays up; the file is not changed; both runs exit with code 0.
+- Failure paths: a save of another version gives the version message (rules test only).
+- Evidence today: `e2e_saves.rs`: `a_damaged_quicksave_is_reported_and_kept`; `savegame::tests::reading_tells_missing_damaged_and_unreadable_apart` in `rr_game` and the `rr_core::save` tests.
 
 ### E2E-010 F5 quicksave and F9 quickload round trip
 
-- Entry point: the rendered binary run of E2E-001 (the scripted player quicksaves and quickloads once), and an in-process test.
+- Entry point: the headless binary run of E2E-001 (the scripted player quicksaves and quickloads once), and an in-process test.
 - Steps: walk, change the world (pick up an item, open a door, put out a light), press F5, change the world again, press F9.
 - Expected: guards, items, lights, doors, mission progress and time match the moment of F5; the E2E-001 completion line reports the quickload.
 - Failure paths: F9 without a quicksave shows "No quicksave yet." and changes nothing; a damaged quicksave is E2E-009.
@@ -134,11 +187,11 @@ Each journey lists its entry point, the steps, the expected result and the failu
 
 ### E2E-011 Pause menu Quit exits the game
 
-- Entry point: `rust_and_robbery --headless` with the scripted player, once for a mouse click and once for the keyboard.
-- Steps: press Esc to open the pause menu; choose Quit.
-- Expected: the process exits with code 0 within a few frames (BUG-001).
-- Failure paths: Esc again closes the pause menu and the game goes on; the Quit key does nothing outside the pause menu.
-- Evidence today: unit tests `screens::tests::the_pause_menu_resumes_restarts_and_quits` and `the_quit_key_leaves_only_from_the_menu`. No binary run that checks the exit code.
+- Entry point: `rust_and_robbery --headless --mission tutorial --script <file>`, without a frame limit.
+- Steps: press Q while playing; press Esc to open the pause menu; press Q.
+- Expected: Q while playing does nothing (the run goes on, not paused); after Esc the game is paused; Q then ends the process with code 0 (BUG-001). Without a frame limit only Quit can end the run before the test's time limit.
+- Failure paths: the Quit key does nothing outside the pause menu (checked); Esc again closes the pause menu (unit test only).
+- Evidence today: `e2e_saves.rs`: `quit_ends_the_game_only_from_the_pause_menu`; unit tests `screens::tests::the_pause_menu_resumes_restarts_and_quits`, `the_quit_key_leaves_only_from_the_menu` and `hovered_and_clicked_rows_act` (the mouse click).
 
 ### E2E-012 Walking reveals the map
 
@@ -157,7 +210,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 
 ### E2E-014 to E2E-016 Weapons drawn and used
 
-- Entry point: rendered run with `--screenshot`, one run per weapon, with a scenario that gives the weapon and places a target.
+- Entry point: rendered run with `--screenshot`, one run per weapon, with a scenario that gives the weapon and places a target. Today: `scripts/e2e_render.sh` takes one screenshot per weapon with `--equip <weapon> --pose <draw|swing>` and checks that it is not blank. Using the weapon on a target is still planned (why Partial).
 - Steps: select the weapon by its number key, draw it, use it on the target.
 - Expected: sword: the hit connects and the target reacts (WPN-009). Blackjack: an unaware guard is knocked out, not killed (WPN-001). Bow: draw, hold and release; one shot per arrow type: broadhead, water (a flame goes out), fire, blunt, poison (delayed effect). Each run saves a screenshot of the drawn weapon in the player's hands (the viewmodel); the image passes the check of E2E-021.
 - Failure paths: an empty slot number does nothing; a bow without arrows does not fire.
@@ -185,25 +238,22 @@ Each journey lists its entry point, the steps, the expected result and the failu
 
 ### E2E-020 Command-line errors exit with code 2 and usage
 
-- Entry point: the binary with bad arguments, for example `--frames abc`, `--mission häuschen 🏠`, `--headless --screenshot a.png`, an unknown flag.
-- Expected: exit code 2; standard error shows the error line and the usage line; no window opens.
-- Evidence today: the parser unit tests in `crates/rr_game/src/cli.rs` check every message, including non-Latin text and emoji. No test runs the binary and checks the exit code.
+- Entry point: the binary with bad arguments, for example `--frames abc`, `--mission häuschen 🏠`, `--headless --screenshot a.png`, an unknown flag, `--record-every 0`, a bad or missing `--script` file.
+- Expected: exit code 2; standard error shows the error line and the usage line; standard output stays empty; no window opens.
+- Evidence today: `e2e_cli.rs`: `bad_arguments_exit_with_code_2_and_the_usage_line`; the parser unit tests in `crates/rr_game/src/cli.rs` and `crates/rr_game/src/script/tests.rs` check every message, including non-Latin text and emoji.
 
 ### E2E-021 Rendered frames are not blank
 
-- Entry point: every rendered run that saves a screenshot (E2E-001, E2E-013 to E2E-016).
-- Steps: run the game with `--screenshot <png>`; then run the pixel check on the file.
-- Expected: the PNG exists, has the requested size and is not blank: its pixels are not all one colour and not all near black.
-- Failure paths: a missing file, a zero-byte file, a black frame or a one-colour frame fails the `e2e` stage with the file name in the message.
-- Evidence today: the `e2e` stage checks only that the file is not empty (`test -s`). The pixel check is planned as a Python script under `scripts/` that the `e2e` stage calls for every screenshot.
+- Entry point: `scripts/e2e_render.sh`: the yard, the bow drawn, the sword and the blackjack mid-swing, the main menu (all `--offscreen`, 1600 × 900), and the yard through a real window under `xvfb-run`. Each run is limited to 600 seconds.
+- Steps: run the game with `--screenshot <png>`; then run `scripts/check_png.py` on the files.
+- Expected: the PNG exists, has the render size and is not blank: the brightness varies (standard deviation at least 3 of 255) and at least 1 % of the pixels are brighter than 24 of 255. The tutorial yard screenshot in `docs/screenshots` measures a mean of 47, a spread of 27 and 85 % lit pixels.
+- Failure paths: a missing file, a zero-byte file, a broken or cut-off PNG, a black frame or a one-colour frame fails the `e2e` stage with the file name in the message. `check_png.py --self-test` proves each of these verdicts on made-up pictures in every `e2e` run, also where nothing can be rendered.
+- Evidence today: `scripts/e2e_render.sh` and `scripts/check_png.py` in the `e2e` stage.
 
 ## 6. Planned work, in order
 
-1. Profile load and save in the game (`rr_core::campaign::Profile` is not yet written to disk). E2E-002 to E2E-007 depend on a profile file.
-2. Pixel check for screenshots (E2E-021), then add it to every rendered run.
-3. Binary checks for exit codes: CLI errors (E2E-020) and pause menu Quit (E2E-011).
-4. Main menu screen in the game, then E2E-002 to E2E-005.
-5. Mission routes for the scripted player, then E2E-006 and E2E-007.
-6. A scenario option for focused runs (death, damaged save, weapons, animals): E2E-008, E2E-009 and E2E-013 to E2E-019.
+1. A scenario option for focused runs (animals, weapons on a target, the journal): E2E-013 to E2E-019, and the open parts of E2E-008.
+2. A binary run that reaches the warehouse boat without the seal (E2E-007).
+3. The map reveal through a binary run with a quicksave and quickload (E2E-012).
 
-Each new check is added to the `e2e` stage of `localPipeline.sh`, so CI and the local run stay the same. Update the status column in section 4 in the same commit as the check.
+Each new check is added to the `e2e` stage of `localPipeline.sh` (a new `crates/rr_game/tests/e2e_*.rs` file also needs a `[[test]]` entry with `required-features = ["e2e"]` in `crates/rr_game/Cargo.toml`), so CI and the local run stay the same. Update the status column in section 4 in the same commit as the check.

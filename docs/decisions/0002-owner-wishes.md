@@ -5,7 +5,7 @@ Git history gives the timestamp. Status: **Planned**, **In progress**, **Done** 
 
 | ID | Wish | Priority | Acceptance check | Target | Status |
 |---|---|---|---|---|---|
-| WISH-001 | Capture short GIF clips of gameplay. | Should | `docs/media/*.gif` exist, are made by a documented, repeatable command from the autoplay run, and the README shows one. | v0.1.0 | Planned |
+| WISH-001 | Capture short GIF clips of gameplay. | Should | `docs/media/*.gif` exist, are made by a documented, repeatable command from the autoplay run, and the README shows one. | v0.1.0 | In progress |
 | WISH-002 | A user manual `docs/user_manual.md`: how to play, controls, tips, and how the manual and its pictures are created. | Must | File exists, passes Markdown lint and link check, and matches the current controls. | v0.1.0 | Planned |
 | WISH-003 | All README badges are green. | Must | CI, license, release, line coverage, branch coverage and mutation badges show passing values from CI on `main`. | v0.1.0 | Planned |
 | WISH-004 | First GitHub release made by the pipeline. | Must | Tag `v0.1.0` triggers `release.yml`; the release has Linux and Windows archives, `SHA256SUMS.txt`, an SBOM and generated notes. | v0.1.0 | Planned |
@@ -33,12 +33,13 @@ Git history gives the timestamp. Status: **Planned**, **In progress**, **Done** 
 ## Notes and assumptions
 
 - 2026-12-10 owner decisions: keep the high line coverage gate (99%); the branch gate is a ratchet that starts at 92% (measured 92.4% after the gameplay merge) and rises with every slice toward 99% (owner approved "92% ratchet now" for v0.1.0); mutation testing is informational and does not block the pipeline for now ("we need progress"). Run the slow end-to-end suite once per batch of commits and in CI, not after every commit. Releases: v0.1.0 when the tutorial slice is merged and CI is green, v0.2.0 with menu, missions, art, chests and sound; both tagged and built by the release pipeline.
+- How the end-to-end suite, the clips and the informational mutation stage are built: [decision record 0004](0004-end-to-end-tests.md) (DEC-E2E-001 to DEC-E2E-006).
 - WISH-021: the owner allows Creative Commons sounds. Only CC0 samples are used, so no attribution or share-alike terms mix with GPL-3.0-or-later; each file gets a provenance row with source URL and SHA-256.
 
 - WISH-009: The owner asked for a Creative Commons font. Nearly all suitable free fonts use the SIL Open Font License 1.1 (OFL) instead. The OFL is royalty-free and explicitly allows bundling with any software, including GPL software. Assumption: an OFL font meets the intent. This changes DEC-IN-006 (no downloaded assets) for fonts only.
 - WISH-005: The vision (MSN-001) names the merchant's mansion as the first mission. The second mission is a new, smaller job chosen from the vision's proposed list.
 - BUG-001: Quit in the pause menu writes `AppExit::Success` for the Quit key and for a click on the button. Headless evidence: `screens::tests::the_quit_key_leaves_only_from_the_menu` and `screens::tests::a_mouse_click_on_quit_exits_the_app` (press and click events go through Bevy's real button widget). Still open: a manual check in a window (Esc, click Quit, the game closes with exit code 0), because on-screen hit testing needs a GPU.
-- E2E stage: the release binary plays the tutorial headless (`--headless --autoplay`) on every run, so the stage also passes on machines without a GPU. The rendered runs (frame limit and the end-of-run screenshot) run in CI or with `RR_E2E_RENDER=1`. Reason: a sandbox or remote shell may set `DISPLAY` but have no GPU, so a display check cannot decide whether rendering works.
+- E2E stage (replaced by DEC-E2E-005 in [decision record 0004](0004-end-to-end-tests.md)): the rendered runs used to be opt-in (in CI or with `RR_E2E_RENDER=1`), because a remote shell may set `DISPLAY` but have no GPU. The stage now renders whenever a display or `xvfb-run` is available; `RR_E2E_RENDER=0` skips the rendered runs on such a machine.
 - WISH-021 and WISH-022: decisions, mix levels and open items are in [decision 0003](0003-sound-effects.md). Recorded CC0 samples were allowed, but no CC0 pack had been handed over on 2026-12-10, so the sounds stay synthesized for now.
 - WISH-006 to WISH-008 extend AI-001 and AI-006: animals use the same noise events as guards, so a screaming cat or barking dog is heard through the normal hearing rules.
 - WISH-016 and WISH-017: source is the owner, 2026-12-10. WISH-016: "How do we select the missions? Can there be a main menu at the beginning?" WISH-017: "Plan end-to-end tests so that we can test everything." The owner also asked to run the slow end-to-end suite once per batch of commits, not on every small commit.
