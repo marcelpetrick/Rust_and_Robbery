@@ -8,7 +8,8 @@
 
 use super::Model;
 use super::geom::{
-    bezier, ellipsoid, extrude, lathe, lathe_warped, sphere_profile, transformed, tube,
+    bezier, circle, ellipsoid, extrude, faceted, lathe, lathe_warped, sphere_profile, transformed,
+    tube,
 };
 use crate::level::mesh::MeshData;
 use crate::textures::Mat;
@@ -149,8 +150,8 @@ pub fn candle(height: f32, seed: u32) -> Model {
     model
 }
 
-/// An iron floor stand: a round foot, a rod and a drip pan whose top is
-/// at `height`.
+/// An iron floor stand: a moulded round foot, a turned rod with two knops
+/// and a drip pan whose flat top is at `height`.
 pub fn candle_stand(height: f32) -> Model {
     let mut m = Model::default();
     let foot = lathe(
@@ -158,152 +159,257 @@ pub fn candle_stand(height: f32) -> Model {
             p(0.0, 0.0),
             p(0.14, 0.0),
             p(0.14, 0.0),
-            p(0.135, 0.02),
-            p(0.05, 0.04),
-            p(0.0, 0.05),
+            p(0.139, 0.008),
+            p(0.128, 0.016),
+            p(0.09, 0.026),
+            p(0.05, 0.038),
+            p(0.03, 0.05),
+            p(0.024, 0.062),
+            p(0.0, 0.066),
         ],
-        16,
+        24,
     );
     m.add(Mat::Iron, &foot);
-    m.add(
-        Mat::Iron,
-        &tube(
-            &[
-                Vec3::new(0.0, 0.04, 0.0),
-                Vec3::new(0.0, height - 0.012, 0.0),
-            ],
-            |_| 0.012,
-            8,
-            false,
-        ),
-    );
+    // The rod swells into a knop at a third and at two thirds of its run.
+    let (y0, y1) = (0.058, height - 0.026);
+    let span = y1 - y0;
+    let mut rod = vec![p(0.0, y0), p(0.012, y0)];
+    for (at, r) in [
+        (0.3, 0.012),
+        (0.33, 0.021),
+        (0.36, 0.012),
+        (0.64, 0.011),
+        (0.67, 0.018),
+        (0.7, 0.011),
+    ] {
+        rod.push(p(r, y0 + span * at));
+    }
+    rod.extend([p(0.01, y1 - 0.01), p(0.016, y1), p(0.0, y1)]);
+    m.add(Mat::Iron, &lathe(&rod, 12));
     let pan = lathe(
         &[
-            p(0.0, height - 0.016),
-            p(0.06, height - 0.008),
-            p(0.065, height),
+            p(0.0, height - 0.03),
+            p(0.016, height - 0.03),
+            p(0.03, height - 0.021),
+            p(0.056, height - 0.011),
+            p(0.068, height - 0.004),
+            p(0.068, height),
+            p(0.068, height),
             p(0.0, height),
         ],
-        16,
+        24,
     );
     m.add(Mat::Iron, &pan);
     m
 }
 
+/// Radius of a torch head at height `y`: it swells from the collar at
+/// -0.15 and rounds off into a blunt, charred dome at 0.
+fn torch_head_radius(y: f32) -> f32 {
+    let t = ((y + 0.15) / 0.15).clamp(0.0, 1.0);
+    let dome = ((t - 0.72).max(0.0) / 0.28).min(1.0);
+    (0.03 + 0.018 * (t * 2.2).min(1.0)) * (1.0 - dome * dome).sqrt()
+}
+
 /// A pitch torch. Its origin is the top of the burning head (the base of
-/// the flame); the handle hangs about half a metre below.
+/// the flame); the handle hangs about half a metre below. A rough handle
+/// with a rounded butt, an iron socket where the wall bracket holds it, a
+/// lumpy pitch-soaked head bound with an iron collar and a wound rag, and
+/// embers glowing in the charred top.
 pub fn torch(seed: u32) -> Model {
     let mut m = Model::default();
-    let handle = lathe(
+    let handle = lathe_warped(
         &[
             p(0.0, -0.5),
-            p(0.021, -0.5),
-            p(0.021, -0.5),
-            p(0.026, -0.3),
-            p(0.03, -0.12),
-            p(0.0, -0.12),
-        ],
-        10,
-    );
-    m.add(Mat::OakDark, &handle);
-    let head = lathe_warped(
-        &[
-            p(0.0, -0.14),
-            p(0.033, -0.14),
-            p(0.045, -0.1),
-            p(0.046, -0.05),
-            p(0.038, -0.01),
-            p(0.02, 0.0),
-            p(0.0, 0.004),
+            p(0.012, -0.5),
+            p(0.019, -0.494),
+            p(0.0215, -0.47),
+            p(0.024, -0.32),
+            p(0.027, -0.18),
+            p(0.029, -0.13),
+            p(0.0, -0.13),
         ],
         12,
-        |a, v| 1.0 + 0.14 * (ring_noise(a + v * 3.0, 6, seed) - 0.5),
+        |a, v| 1.0 + 0.07 * (ring_noise(a + v * 4.0, 5, seed ^ 0x77) - 0.5),
     );
+    m.add(Mat::OakDark, &handle);
+    // The socket of the bracket arm: a short iron sleeve round the handle.
+    let socket = lathe(
+        &[
+            p(0.022, -0.412),
+            p(0.031, -0.41),
+            p(0.033, -0.4),
+            p(0.033, -0.322),
+            p(0.031, -0.312),
+            p(0.024, -0.31),
+        ],
+        16,
+    );
+    m.add(Mat::Iron, &socket);
+    let mut outline = vec![p(0.0, -0.15)];
+    outline.extend((0..=10).map(|k| {
+        let y = -0.15 + 0.15 * k as f32 / 10.0;
+        p(torch_head_radius(y), y)
+    }));
+    let head = lathe_warped(&outline, 16, |a, v| {
+        1.0 + 0.16 * (ring_noise(a + v * 5.0, 6, seed) - 0.5)
+    });
     m.add(Mat::LeatherDark, &head);
-    for y in [-0.125, -0.06] {
-        let band = lathe(
-            &[
-                p(0.044, y - 0.008),
-                p(0.05, y - 0.006),
-                p(0.05, y + 0.006),
-                p(0.044, y + 0.008),
-            ],
-            12,
-        );
-        m.add(Mat::Iron, &band);
-    }
-    for k in 0..5 {
+    let collar = lathe(
+        &[
+            p(0.028, -0.152),
+            p(0.036, -0.15),
+            p(0.039, -0.143),
+            p(0.039, -0.127),
+            p(0.036, -0.12),
+            p(0.03, -0.118),
+        ],
+        16,
+    );
+    m.add(Mat::Iron, &collar);
+    // A pitch-soaked rag wound round the head: a sleeve whose radius steps
+    // out along a spiral, so each turn overlaps the one below.
+    let rag_profile: Vec<Vec2> = (0..=6)
+        .map(|k| {
+            let y = -0.118 + 0.08 * k as f32 / 6.0;
+            p(torch_head_radius(y) * 1.05 + 0.002, y)
+        })
+        .collect();
+    let rag = lathe_warped(&rag_profile, 18, |a, v| {
+        let turn = (a / TAU + v * 2.6 + rnd(seed, 50)).fract();
+        1.0 + 0.07 * turn + 0.04 * (ring_noise(a + v * 3.0, 5, seed ^ 0x2A) - 0.5)
+    });
+    m.add(Mat::Leather, &rag);
+    for k in 0..6 {
         let a = rnd(seed, k) * TAU;
-        let y = -0.02 - 0.08 * rnd(seed, 40 + k);
-        let coal = ellipsoid(Vec3::new(0.009, 0.006, 0.008), 3, 5);
+        let y = -0.008 - 0.03 * rnd(seed, 40 + k);
+        let r = torch_head_radius(y) * 0.9;
+        let coal = ellipsoid(Vec3::new(0.008, 0.004, 0.007), 3, 5);
         m.add(
             Mat::Ember,
-            &moved(&coal, Vec3::new(0.044 * a.cos(), y, 0.044 * a.sin())),
+            &transformed(
+                &coal,
+                Mat4::from_rotation_translation(
+                    Quat::from_rotation_y(-a),
+                    Vec3::new(r * a.cos(), y, r * a.sin()),
+                ),
+            ),
         );
     }
     m
 }
 
-/// An iron brazier on three curved legs, filled with glowing and dead
-/// coals. `height` is the rim above the ground.
+/// One lump of charcoal: an irregular, flattened and faceted ball of
+/// `size` turned by `spin` and placed at `at`.
+fn coal_lump(size: f32, spin: Quat, at: Vec3, seed: u32) -> MeshData {
+    let lump = lathe_warped(&sphere_profile(3), 5, |a, v| {
+        1.0 + 0.6 * (ring_noise(a + v * 2.0, 3, seed) - 0.5)
+    });
+    faceted(&transformed(
+        &lump,
+        Mat4::from_scale_rotation_translation(Vec3::new(size, size * 0.62, size * 0.85), spin, at),
+    ))
+}
+
+/// Path of a brazier leg at `angle` round the bowl whose bottom is at
+/// `bottom`: from under the bowl out to a knee and in to its foot.
+fn brazier_leg(angle: f32, bottom: f32) -> Vec<Vec3> {
+    let dir = Vec3::new(angle.cos(), 0.0, angle.sin());
+    bezier(
+        dir * 0.27 + Vec3::Y * (bottom + 0.03),
+        dir * 0.5 + Vec3::Y * (bottom * 0.55),
+        dir * 0.37 + Vec3::Y * 0.024,
+        14,
+    )
+}
+
+/// An iron brazier, `height` the rim above the ground: a hammered bowl
+/// with its rim rolled over a rod, three sturdy curved legs on ball feet
+/// held by a ring, and a heap of dark charcoal on a glowing bed that shows
+/// only in the gaps between the lumps.
 pub fn brazier(height: f32, seed: u32) -> Model {
     let height = height.max(0.4);
     let mut m = Model::default();
-    let bottom = height - 0.22;
-    let bowl = lathe(
+    let bottom = height - 0.24;
+    let bowl = lathe_warped(
         &[
-            p(0.0, bottom),
-            p(0.14, bottom),
-            p(0.33, bottom + 0.07),
-            p(0.42, bottom + 0.17),
-            p(0.445, height),
-            p(0.445, height),
-            p(0.42, height + 0.01),
-            p(0.4, height - 0.01),
-            p(0.4, height - 0.01),
-            p(0.31, bottom + 0.09),
-            p(0.0, bottom + 0.06),
+            p(0.0, bottom - 0.014),
+            p(0.1, bottom - 0.012),
+            p(0.22, bottom + 0.018),
+            p(0.33, bottom + 0.078),
+            p(0.4, bottom + 0.16),
+            p(0.424, height - 0.014),
+            p(0.408, height - 0.012),
+            p(0.39, height - 0.04),
+            p(0.31, bottom + 0.1),
+            p(0.2, bottom + 0.06),
+            p(0.0, bottom + 0.05),
+        ],
+        32,
+        |a, v| 1.0 + 0.012 * (ring_noise(a + v * 6.0, 7, seed ^ 0xB0) - 0.5),
+    );
+    m.add(Mat::Iron, &bowl);
+    m.add(
+        Mat::Iron,
+        &tube(&circle(0.428, height - 0.012, 40), |_| 0.016, 8, false),
+    );
+    // Three legs, held by a ring where they pass its height.
+    let ring_y = bottom * 0.42;
+    for k in 0..3 {
+        let a = k as f32 / 3.0 * TAU + FRAC_PI_2;
+        let path = brazier_leg(a, bottom);
+        m.add(Mat::Iron, &tube(&path, |t| 0.026 - 0.007 * t, 8, true));
+        m.add(
+            Mat::Iron,
+            &moved(
+                &ellipsoid(Vec3::new(0.038, 0.03, 0.038), 4, 10),
+                path[path.len() - 1],
+            ),
+        );
+    }
+    let reach = brazier_leg(0.0, bottom)
+        .into_iter()
+        .min_by(|x, y| (x.y - ring_y).abs().total_cmp(&(y.y - ring_y).abs()))
+        .map_or(0.0, |q| q.x);
+    m.add(
+        Mat::Iron,
+        &tube(&circle(reach, ring_y, 36), |_| 0.011, 6, false),
+    );
+    // The glowing bed: a low dome in the middle of the bowl, under the
+    // lumps, so it shows only in the gaps between them.
+    let bed = lathe(
+        &[
+            p(0.25, height - 0.062),
+            p(0.17, height - 0.041),
+            p(0.09, height - 0.029),
+            p(0.0, height - 0.024),
         ],
         24,
     );
-    m.add(Mat::Iron, &bowl);
-    for k in 0..3 {
-        let a = k as f32 / 3.0 * TAU;
-        let dir = Vec3::new(a.cos(), 0.0, a.sin());
-        let top = dir * 0.3 + Vec3::Y * (bottom + 0.06);
-        let knee = dir * 0.48 + Vec3::Y * (bottom * 0.45);
-        let foot = dir * 0.36;
+    m.add(Mat::Ember, &bed);
+    // The heap rises from the edge of the bowl to its middle.
+    let heap = |d: f32| height - 0.022 - 0.05 * (d / 0.33).powi(2);
+    for k in 0..48 {
+        let a = rnd(seed, k) * TAU;
+        let d = 0.33 * rnd(seed, 100 + k).powf(0.6);
+        let size = 0.052 + 0.03 * rnd(seed, 200 + k);
+        let spin =
+            Quat::from_rotation_y(a) * Quat::from_rotation_x(0.5 * (rnd(seed, 300 + k) - 0.5));
+        let at = Vec3::new(d * a.cos(), heap(d) + size * 0.1, d * a.sin());
         m.add(
-            Mat::Iron,
-            &tube(&bezier(top, knee, foot, 10), |t| 0.024 - 0.006 * t, 7, true),
-        );
-        m.add(
-            Mat::Iron,
-            &moved(&ellipsoid(Vec3::new(0.04, 0.014, 0.04), 4, 8), foot),
+            Mat::LeatherDark,
+            &coal_lump(size, spin, at, seed ^ k as u32),
         );
     }
-    let coals = 14;
-    for k in 0..coals {
-        let a = rnd(seed, k) * TAU;
-        let d = 0.3 * rnd(seed, 100 + k).sqrt();
-        let size = 0.035 + 0.03 * rnd(seed, 200 + k);
-        let y = bottom + 0.09 + 0.05 * (1.0 - d / 0.3) + size * 0.4;
-        let lump = transformed(
-            &lathe_warped(&sphere_profile(4), 7, |ang, _| {
-                1.0 + 0.3 * (ring_noise(ang, 3, seed ^ k as u32) - 0.5)
-            }),
-            Mat4::from_scale_rotation_translation(
-                Vec3::new(size, size * 0.6, size * 0.85),
-                Quat::from_rotation_y(a),
-                Vec3::new(d * a.cos(), y, d * a.sin()),
-            ),
+    // A few small embers glowing on top of the heap.
+    for k in 0..4 {
+        let a = rnd(seed, 400 + k) * TAU;
+        let d = 0.25 * rnd(seed, 500 + k);
+        let at = Vec3::new(d * a.cos(), heap(d) + 0.04, d * a.sin());
+        m.add(
+            Mat::Ember,
+            &coal_lump(0.02, Quat::from_rotation_y(a), at, seed ^ 0xE0 ^ k as u32),
         );
-        let mat = if k % 3 == 0 {
-            Mat::LeatherDark
-        } else {
-            Mat::Ember
-        };
-        m.add(mat, &lump);
     }
     m
 }
@@ -432,6 +538,12 @@ pub fn cheese(seed: u32) -> Model {
 
 /// A silver goblet: a stepped foot, a stem with a knop and a flared cup.
 pub fn goblet(seed: u32) -> Model {
+    goblet_turned(seed, 24)
+}
+
+/// A goblet turned with `segments` sides (fewer for one far back on a
+/// shelf).
+pub fn goblet_turned(seed: u32, segments: u32) -> Model {
     let tall = 1.0 + 0.1 * rnd(seed, 0);
     let profile: Vec<Vec2> = [
         p(0.0, 0.0),
@@ -457,12 +569,17 @@ pub fn goblet(seed: u32) -> Model {
     .map(|q| p(q.x, q.y * tall))
     .collect();
     let mut m = Model::default();
-    m.add(Mat::Silver, &lathe(&profile, 24));
+    m.add(Mat::Silver, &lathe(&profile, segments));
     m
 }
 
 /// A silver lidded jar with a bulbous body and a knob on the lid.
 pub fn jar(seed: u32) -> Model {
+    jar_turned(seed, 24)
+}
+
+/// A jar turned with `segments` sides (fewer for one far back on a shelf).
+pub fn jar_turned(seed: u32, segments: u32) -> Model {
     let w = 1.0 + 0.15 * rnd(seed, 0);
     let mut m = Model::default();
     let body = lathe(
@@ -476,7 +593,7 @@ pub fn jar(seed: u32) -> Model {
             p(0.035 * w, 0.12),
             p(0.0, 0.12),
         ],
-        24,
+        segments,
     );
     m.add(Mat::Silver, &body);
     let lid = lathe(
@@ -490,7 +607,7 @@ pub fn jar(seed: u32) -> Model {
             p(0.014, 0.152),
             p(0.0, 0.158),
         ],
-        24,
+        segments,
     );
     m.add(Mat::Silver, &lid);
     m
