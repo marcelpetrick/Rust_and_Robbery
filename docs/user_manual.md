@@ -561,8 +561,8 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
    | `moon-sky.png` | `--spawn 0,0,6,45,15` |
    | `mansion.png` | `--mission mansion --spawn -5,0,20,10,8` |
    | `chest-closed.png` | `--spawn -16.4,0,-12.8,0,-35` |
-   | `chest-open.png` | `--open-chests --spawn -16.4,0,-13.3,0,-70` |
-   | `chest-strongbox.png` | `--mission mansion --open-chests --spawn 10.2,3.5,-5.7,0,-60` |
+   | `chest-open.png` | `--open-chests --spawn -16.4,0,-13.0,0,-28` |
+   | `chest-strongbox.png` | `--mission mansion --open-chests --spawn 10.2,3.5,-5.5,0,-28` |
 
 4. `--offscreen` draws without a window; leave it out to watch. A display or a GPU is still needed.
 5. Done: each PNG exists and the game has exited with code 0. Look at every picture before you commit it.
