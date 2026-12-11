@@ -87,6 +87,14 @@ pub fn recipe(sound: SoundId) -> synth::Sfx {
         SoundId::ChestCreakFast => synth::Sfx::ChestCreakFast,
         SoundId::ChestCreakSlow => synth::Sfx::ChestCreakSlow,
         SoundId::LockRattle => synth::Sfx::LockRattle,
+        SoundId::CatHiss => synth::Sfx::CatHiss,
+        SoundId::CatScream => synth::Sfx::CatScream,
+        SoundId::CatMeow => synth::Sfx::CatMeow,
+        SoundId::CatPurr => synth::Sfx::CatPurr,
+        SoundId::DogBark => synth::Sfx::DogBark,
+        SoundId::DogGrowl => synth::Sfx::DogGrowl,
+        SoundId::DogChew => synth::Sfx::DogChew,
+        SoundId::DogWhine => synth::Sfx::DogWhine,
     }
 }
 
@@ -115,7 +123,16 @@ pub fn takes(sfx: synth::Sfx) -> usize {
     match sfx {
         synth::Sfx::Footstep(_) => 6,
         synth::Sfx::BoardCreak => 4,
-        synth::Sfx::Landing(_) | synth::Sfx::Drop(_) => 3,
+        synth::Sfx::Landing(_)
+        | synth::Sfx::Drop(_)
+        | synth::Sfx::CatHiss
+        | synth::Sfx::CatScream
+        | synth::Sfx::CatMeow
+        | synth::Sfx::CatPurr
+        | synth::Sfx::DogBark
+        | synth::Sfx::DogGrowl
+        | synth::Sfx::DogChew
+        | synth::Sfx::DogWhine => 3,
         _ => 2,
     }
 }

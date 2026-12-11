@@ -11,6 +11,9 @@
 //! inputs give the same samples. A seed varies the small details, so ten
 //! footsteps in a row do not sound like one footstep ten times.
 
+#[cfg(test)]
+mod animal_tests;
+mod animals;
 mod chest;
 #[cfg(test)]
 mod floor_tests;
@@ -612,6 +615,22 @@ pub enum Sfx {
     ChestCreakSlow,
     /// A padlock and hasp rattled without the key.
     LockRattle,
+    /// An angry cat: a spit and a long breathy hiss, about 0.8 s.
+    CatHiss,
+    /// A cat's yowl: a wavering, harsh swoop up and down, about 1.2 s.
+    CatScream,
+    /// A short questioning meow, about 0.5 s.
+    CatMeow,
+    /// A low purr: soft breathy pulses 25 times a second, about 1.4 s.
+    CatPurr,
+    /// A big dog's two sharp barks, about 0.5 s.
+    DogBark,
+    /// A low, rough, rumbling growl, about 1.2 s.
+    DogGrowl,
+    /// Wet chewing and a crunch, about 1 s.
+    DogChew,
+    /// A high, nasal, falling whine, about 0.8 s.
+    DogWhine,
 }
 
 impl Sfx {
@@ -666,6 +685,14 @@ impl Sfx {
         Sfx::ChestCreakFast,
         Sfx::ChestCreakSlow,
         Sfx::LockRattle,
+        Sfx::CatHiss,
+        Sfx::CatScream,
+        Sfx::CatMeow,
+        Sfx::CatPurr,
+        Sfx::DogBark,
+        Sfx::DogGrowl,
+        Sfx::DogChew,
+        Sfx::DogWhine,
     ];
 }
 
@@ -683,6 +710,14 @@ pub fn synth(sfx: Sfx, seed: u32) -> Pcm {
         Sfx::ChestCreakFast => (chest::creak_fast(rng), 0.8),
         Sfx::ChestCreakSlow => (chest::creak_slow(rng), 0.25),
         Sfx::LockRattle => (chest::lock_rattle(rng), 0.6),
+        Sfx::CatHiss => (animals::cat_hiss(rng), 0.55),
+        Sfx::CatScream => (animals::cat_scream(rng), 0.85),
+        Sfx::CatMeow => (animals::cat_meow(rng), 0.6),
+        Sfx::CatPurr => (animals::cat_purr(rng), 0.4),
+        Sfx::DogBark => (animals::dog_bark(rng), 0.8),
+        Sfx::DogGrowl => (animals::dog_growl(rng), 0.6),
+        Sfx::DogChew => (animals::dog_chew(rng), 0.5),
+        Sfx::DogWhine => (animals::dog_whine(rng), 0.5),
         Sfx::BowCreak => (bow_creak(rng), 0.5),
         Sfx::BowRelease => (bow_release(rng), 0.7),
         Sfx::ArrowImpactWood => (arrow_wood(rng), 0.75),
@@ -1888,8 +1923,8 @@ mod tests {
 
     #[test]
     fn sfx_all_lists_every_effect_once() {
-        assert_eq!(Sfx::ALL.len(), 49);
-        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 49);
+        assert_eq!(Sfx::ALL.len(), 57);
+        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 57);
         assert_eq!(Floor::ALL.iter().collect::<HashSet<_>>().len(), 8);
         for floor in Floor::ALL {
             assert!(Sfx::ALL.contains(&Sfx::Footstep(floor)));
@@ -1908,6 +1943,12 @@ mod tests {
             Sfx::ChestLid,
             Sfx::ChestCreakFast,
             Sfx::LockRattle,
+            Sfx::CatHiss,
+            Sfx::CatScream,
+            Sfx::CatPurr,
+            Sfx::DogGrowl,
+            Sfx::DogChew,
+            Sfx::DogWhine,
         ];
         for &sfx in Sfx::ALL {
             let pcm = synth(sfx, 1);
@@ -1992,6 +2033,14 @@ mod tests {
             (Sfx::ChestCreakFast, 16_538),
             (Sfx::ChestCreakSlow, 44_100),
             (Sfx::LockRattle, 12_128),
+            (Sfx::CatHiss, 17_640),
+            (Sfx::CatScream, 26_460),
+            (Sfx::CatMeow, 11_025),
+            (Sfx::CatPurr, 30_870),
+            (Sfx::DogBark, 11_025),
+            (Sfx::DogGrowl, 26_460),
+            (Sfx::DogChew, 22_050),
+            (Sfx::DogWhine, 17_640),
         ];
         for (sfx, len) in expected {
             assert_eq!(synth(sfx, 9).samples.len(), len, "{sfx:?}");
@@ -2460,6 +2509,14 @@ mod tests {
             (Sfx::ChestCreakFast, 0.08922, 0.10370),
             (Sfx::ChestCreakSlow, 0.01712, 0.01887),
             (Sfx::LockRattle, 0.04890, 0.11774),
+            (Sfx::CatHiss, 0.06900, 0.48356),
+            (Sfx::CatScream, 0.26522, 0.08632),
+            (Sfx::CatMeow, 0.24621, 0.05333),
+            (Sfx::CatPurr, 0.06533, 0.13294),
+            (Sfx::DogBark, 0.16000, 0.03519),
+            (Sfx::DogGrowl, 0.12479, 0.02109),
+            (Sfx::DogChew, 0.07047, 0.09270),
+            (Sfx::DogWhine, 0.12183, 0.09751),
         ];
         assert_eq!(expected.len(), Sfx::ALL.len());
         for (sfx, want_rms, want_zcr) in expected {

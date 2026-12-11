@@ -42,6 +42,14 @@ fn mappings_cover_every_case() {
     assert_eq!(recipe(SoundId::ChestCreakFast), synth::Sfx::ChestCreakFast);
     assert_eq!(recipe(SoundId::ChestCreakSlow), synth::Sfx::ChestCreakSlow);
     assert_eq!(recipe(SoundId::LockRattle), synth::Sfx::LockRattle);
+    assert_eq!(recipe(SoundId::CatHiss), synth::Sfx::CatHiss);
+    assert_eq!(recipe(SoundId::CatScream), synth::Sfx::CatScream);
+    assert_eq!(recipe(SoundId::CatMeow), synth::Sfx::CatMeow);
+    assert_eq!(recipe(SoundId::CatPurr), synth::Sfx::CatPurr);
+    assert_eq!(recipe(SoundId::DogBark), synth::Sfx::DogBark);
+    assert_eq!(recipe(SoundId::DogGrowl), synth::Sfx::DogGrowl);
+    assert_eq!(recipe(SoundId::DogChew), synth::Sfx::DogChew);
+    assert_eq!(recipe(SoundId::DogWhine), synth::Sfx::DogWhine);
     assert_eq!(arrow_recipe(Floor::Wood), synth::Sfx::ArrowImpactWood);
     for f in [Floor::Stone, Floor::Cobble, Floor::Gravel] {
         assert_eq!(arrow_recipe(f), synth::Sfx::ArrowImpactStone);
@@ -72,6 +80,24 @@ fn mappings_cover_every_case() {
     assert_eq!(voice_of(VoiceId::Mentor), Some(Voice::mentor()));
     assert_eq!(voice_of(VoiceId::Trainee), Some(Voice::trainee()));
     assert_eq!(voice_of(VoiceId::Sergeant), Some(Voice::sergeant()));
+}
+
+#[test]
+fn every_animal_sound_has_three_takes_on_the_effects_bus() {
+    let animals = [
+        synth::Sfx::CatHiss,
+        synth::Sfx::CatScream,
+        synth::Sfx::CatMeow,
+        synth::Sfx::CatPurr,
+        synth::Sfx::DogBark,
+        synth::Sfx::DogGrowl,
+        synth::Sfx::DogChew,
+        synth::Sfx::DogWhine,
+    ];
+    for sfx in animals {
+        assert_eq!(takes(sfx), 3, "{sfx:?}");
+        assert_eq!(mix::bus_of(sfx), mix::Bus::Effects, "{sfx:?}");
+    }
 }
 
 #[test]
