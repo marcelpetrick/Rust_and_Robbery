@@ -36,11 +36,17 @@ pub enum SoundId {
     Eat,
     /// A chest lid falling shut.
     ChestLid,
+    /// A chest lid yanked open: a quick, loud hinge squeal and a knock.
+    ChestCreakFast,
+    /// A chest lid eased open: a long, soft, low creak.
+    ChestCreakSlow,
+    /// A locked chest's padlock and hasp rattled without the key.
+    LockRattle,
 }
 
 impl SoundId {
     /// Every sound, in bank order.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 16] = [
         Self::BowCreak,
         Self::BowRelease,
         Self::ArrowImpact,
@@ -54,6 +60,9 @@ impl SoundId {
         Self::BodyDrop,
         Self::Eat,
         Self::ChestLid,
+        Self::ChestCreakFast,
+        Self::ChestCreakSlow,
+        Self::LockRattle,
     ];
 }
 

@@ -43,6 +43,16 @@ fn every_kind() -> Vec<PropKind> {
             size: Vec3::new(1.0, 0.6, 0.6),
             seed: 20,
         },
+        PropKind::ChestBody {
+            size: Vec3::new(1.0, 0.6, 0.6),
+            seed: 26,
+            padlock: true,
+        },
+        PropKind::ChestLid {
+            size: Vec3::new(1.0, 0.6, 0.6),
+            seed: 27,
+        },
+        PropKind::Coins { seed: 28 },
         PropKind::Crate {
             size: Vec3::new(0.9, 0.9, 0.9),
             dark: true,
@@ -122,9 +132,57 @@ fn canonical_kinds_wrap_seeds_and_round_sizes() {
         PropKind::CandleStand { height: 1.0 }
     );
     assert_eq!(
+        PropKind::ChestBody {
+            size: Vec3::new(1.000_2, 0.6, 0.599_8),
+            seed: 6,
+            padlock: true,
+        }
+        .canonical(),
+        PropKind::ChestBody {
+            size: Vec3::new(1.0, 0.6, 0.6),
+            seed: 2,
+            padlock: true,
+        }
+    );
+    assert_eq!(
+        PropKind::ChestLid {
+            size: Vec3::new(1.000_2, 0.6, 0.599_8),
+            seed: 7,
+        }
+        .canonical(),
+        PropKind::ChestLid {
+            size: Vec3::new(1.0, 0.6, 0.6),
+            seed: 3,
+        }
+    );
+    assert_eq!(
+        PropKind::Coins { seed: 9 }.canonical(),
+        PropKind::Coins { seed: 1 }
+    );
+    assert_eq!(
         PropKind::Bow { seed: 7 }.canonical(),
         PropKind::Bow { seed: 3 }
     );
+}
+
+#[test]
+fn chest_parts_and_coins_build_from_their_kinds() {
+    let size = Vec3::new(1.0, 0.6, 0.6);
+    for padlock in [false, true] {
+        assert_eq!(
+            build(PropKind::ChestBody {
+                size,
+                seed: 3,
+                padlock
+            }),
+            furniture::chest_parts(size, 3, padlock).body
+        );
+    }
+    assert_eq!(
+        build(PropKind::ChestLid { size, seed: 3 }),
+        furniture::chest_parts(size, 3, false).lid
+    );
+    assert_eq!(build(PropKind::Coins { seed: 3 }), props::coins(3));
 }
 
 #[test]

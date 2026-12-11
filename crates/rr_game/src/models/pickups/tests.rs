@@ -160,7 +160,7 @@ fn without_palette_pickups_keep_their_placeholder() {
     let mut app = App::new();
     crate::add_headless_engine(&mut app);
     app.init_resource::<ModelLibrary>()
-        .add_systems(Update, (dress_pickups, show_glint));
+        .add_systems(Update, (dress_pickups, show_glint, show_sparkles));
     let e = app
         .world_mut()
         .spawn((
@@ -173,4 +173,105 @@ fn without_palette_pickups_keep_their_placeholder() {
         .id();
     app.update();
     assert!(app.world().get::<Children>(e).is_none());
+}
+
+#[test]
+fn glints_breathe_and_valuables_twinkle_now_and_then() {
+    let loot = |value| PickupKind::Loot {
+        name: "Silberbecher 🏆".to_string(),
+        value,
+    };
+    assert!(sparkles(&loot(SPARKLE_MIN_VALUE)));
+    assert!(sparkles(&loot(120)));
+    assert!(!sparkles(&loot(SPARKLE_MIN_VALUE - 1)));
+    assert!(!sparkles(&PickupKind::Food(FoodKind::Bread)));
+    assert!((glint_pulse(0.0) - 0.75).abs() < 1e-6);
+    for i in 0..100 {
+        let s = glint_pulse(i as f32 * 0.07);
+        assert!((0.5..=1.0).contains(&s), "{s}");
+    }
+    let full = glint_emissive(1.0);
+    assert!((full.red - 2.2).abs() < 1e-6 && (full.green - 1.8).abs() < 1e-6);
+    assert!((full.blue - 1.1).abs() < 1e-6);
+    assert!(glint_emissive(0.5).red < full.red);
+    // A twinkle peaks briefly and is nothing most of the time.
+    let peak = std::f32::consts::FRAC_PI_2 / 1.3;
+    assert!((sparkle_size(peak, 0.0) - 0.03).abs() < 1e-6);
+    assert!(sparkle_size(peak, std::f32::consts::PI).abs() < 1e-9);
+    let lit = (0..1000)
+        .filter(|i| sparkle_size(*i as f32 * 0.01, 0.4) > 0.003)
+        .count();
+    assert!(lit > 0 && lit < 300, "{lit}");
+    assert!(sparkle_visible(SPARKLE_LIGHT, false));
+    assert!(!sparkle_visible(SPARKLE_LIGHT - 0.01, false));
+    assert!(!sparkle_visible(0.9, true), "the glint takes over");
+}
+
+fn sparkle_of(app: &mut App, pickup: Entity) -> Visibility {
+    let world = app.world_mut();
+    world
+        .query::<(&Sparkle, &Visibility)>()
+        .iter(world)
+        .find(|(s, _)| s.pickup == pickup)
+        .map(|(_, v)| *v)
+        .unwrap()
+}
+
+#[test]
+fn valuables_twinkle_only_in_the_light() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    let world = app.world_mut();
+    let mut twinkling: Vec<String> = world
+        .query::<&Sparkle>()
+        .iter(world)
+        .map(|s| world.get::<Pickup>(s.pickup).unwrap().id.clone())
+        .collect();
+    twinkling.sort();
+    assert_eq!(twinkling, vec!["coin_purse", "silver_goblet"]);
+    let goblet = world
+        .query::<(Entity, &Pickup)>()
+        .iter(world)
+        .find(|(_, p)| p.id == "silver_goblet")
+        .unwrap()
+        .0;
+    let at = world.get::<Transform>(goblet).unwrap().translation;
+    // Every light out: the goblet stays dark.
+    for mut light in world
+        .query::<&mut crate::level::GameLight>()
+        .iter_mut(world)
+    {
+        light.lit = false;
+    }
+    run(&mut app, 3);
+    assert_eq!(sparkle_of(&mut app, goblet), Visibility::Hidden);
+    // A lantern beside it: now it twinkles.
+    app.world_mut().spawn((
+        Transform::from_translation(at + Vec3::new(0.0, 0.6, 0.4)),
+        crate::level::GameLight {
+            id: 99,
+            kind: crate::level::blueprint::LightKind::Brazier,
+            radius: 6.0,
+            intensity: 1.0,
+            lit: true,
+        },
+    ));
+    run(&mut app, 3);
+    assert_eq!(sparkle_of(&mut app, goblet), Visibility::Inherited);
+    // The glint's light pulses over time.
+    let look = app.world().resource::<GlintLook>().0.clone();
+    let first = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(&look)
+        .unwrap()
+        .emissive;
+    run(&mut app, 20);
+    let later = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(&look)
+        .unwrap()
+        .emissive;
+    assert_ne!(first, later);
 }

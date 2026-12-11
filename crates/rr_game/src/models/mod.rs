@@ -36,6 +36,13 @@ impl Model {
         }
     }
 
+    /// Adds every piece of `other`, merging by material.
+    pub fn add_all(&mut self, other: &Self) {
+        for (mat, data) in &other.pieces {
+            self.add(*mat, data);
+        }
+    }
+
     /// The model moved by an affine transform.
     #[must_use]
     pub fn moved(&self, m: Mat4) -> Self {
@@ -182,6 +189,29 @@ pub enum PropKind {
         /// Variant.
         seed: u32,
     },
+    /// The fixed body of an openable chest filling `size`, its lock on +Z;
+    /// with a padlock hanging on the hasp when `padlock` is set.
+    ChestBody {
+        /// Width, height and depth.
+        size: Vec3,
+        /// Variant.
+        seed: u32,
+        /// A padlock hangs on the hasp.
+        padlock: bool,
+    },
+    /// The lid of an openable chest, relative to its hinge (see
+    /// [`furniture::ChestParts`]).
+    ChestLid {
+        /// Width, height and depth of the whole chest.
+        size: Vec3,
+        /// Variant.
+        seed: u32,
+    },
+    /// A small heap of silver and brass coins on the ground.
+    Coins {
+        /// Variant.
+        seed: u32,
+    },
     /// A slatted crate filling `size`, flat on top.
     Crate {
         /// Width, height and depth.
@@ -265,6 +295,20 @@ impl PropKind {
                 size: size.map(mm),
                 seed: s(seed),
             },
+            Self::ChestBody {
+                size,
+                seed,
+                padlock,
+            } => Self::ChestBody {
+                size: size.map(mm),
+                seed: s(seed),
+                padlock,
+            },
+            Self::ChestLid { size, seed } => Self::ChestLid {
+                size: size.map(mm),
+                seed: s(seed),
+            },
+            Self::Coins { seed } => Self::Coins { seed: s(seed) },
             Self::Crate { size, dark, seed } => Self::Crate {
                 size: size.map(mm),
                 dark,
@@ -311,6 +355,13 @@ pub fn build(kind: PropKind) -> Model {
         PropKind::Bench { size, back, seed } => furniture::bench(size, back, seed),
         PropKind::Chair { size, back, seed } => furniture::chair(size, back, seed),
         PropKind::Chest { size, seed } => furniture::chest(size, seed),
+        PropKind::ChestBody {
+            size,
+            seed,
+            padlock,
+        } => furniture::chest_parts(size, seed, padlock).body,
+        PropKind::ChestLid { size, seed } => furniture::chest_parts(size, seed, false).lid,
+        PropKind::Coins { seed } => props::coins(seed),
         PropKind::Crate { size, dark, seed } => furniture::wooden_crate(size, dark, seed),
         PropKind::Barrel {
             radius,
@@ -431,12 +482,17 @@ pub struct ModelsPlugin;
 impl Plugin for ModelsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ModelLibrary>()
+            .init_resource::<pickups::GlintLook>()
             .add_plugins(flame::FlamePlugin)
             // After every Update command is applied, so a pickup spawned
             // and removed in the same frame (a quickload) is never dressed.
             .add_systems(
                 PostUpdate,
-                (pickups::dress_pickups, pickups::show_glint)
+                (
+                    pickups::dress_pickups,
+                    pickups::show_glint,
+                    pickups::show_sparkles,
+                )
                     .chain()
                     .before(TransformSystems::Propagate),
             );

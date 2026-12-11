@@ -17,7 +17,12 @@ fn spots_map_to_pickups_and_objectives() {
     assert_eq!(pickup_for("nothing"), None);
     assert_eq!(
         pickup_for("lucky_spoon").unwrap().label(),
-        "Take Benedikt's lucky spoon"
+        "Take Benedikt's lucky spoon - 5 crowns"
+    );
+    // Keys and letters are worth nothing, so no value is shown.
+    assert_eq!(
+        pickup_for("strongbox_key").unwrap().label(),
+        "Take Strongbox Key"
     );
     assert_eq!(objective_for("lucky_spoon"), Some("spoon"));
     assert_eq!(objective_for("silver_goblet"), Some("goblet"));
@@ -125,11 +130,14 @@ fn picking_up_the_spoon_completes_its_objective() {
     place(&mut app, at + Vec3::new(0.0, -0.7, 1.4), at);
     run(&mut app, 2);
     let f = app.world().resource::<Focus>().clone();
-    assert_eq!(f.label.as_deref(), Some("Take Benedikt's lucky spoon"));
+    assert_eq!(
+        f.label.as_deref(),
+        Some("Take Benedikt's lucky spoon - 5 crowns")
+    );
     let bindings = app.world().resource::<InputBindings>().clone();
     assert_eq!(
         prompt_text(&f, &bindings).as_deref(),
-        Some("F: Take Benedikt's lucky spoon")
+        Some("F: Take Benedikt's lucky spoon - 5 crowns")
     );
     command(&mut app, GameCommand::Interact);
     run(&mut app, 2);

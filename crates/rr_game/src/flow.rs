@@ -261,6 +261,7 @@ pub fn start_mission(world: &mut World, id: MissionId) {
     world.insert_resource(PlayerHealth::default());
     world.insert_resource(DeathCause::default());
     world.insert_resource(Hands::default());
+    world.insert_resource(crate::chests::HeldChest::default());
     world.insert_resource(SpeedFactor::default());
     world.insert_resource(CatchCooldown::default());
     world.insert_resource(AlarmCalls::default());

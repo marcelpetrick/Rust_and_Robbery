@@ -93,7 +93,7 @@ At this commit `rr_game` uses its own light estimate for the light gem and does 
 
 ## 3. Components of `rr_core`
 
-**View level:** C4 level 3, components. **Scope:** crate `rr_core`: every module except `animal` (see [the animal design](design/animals.md)), and the 7 files of `campaign`.
+**View level:** C4 level 3, components. **Scope:** crate `rr_core`: every module except `animal` (see [the animal design](design/animals.md)), and the 8 files of `campaign`.
 **Purpose:** show which rule modules depend on which, and how the campaign data is built from them.
 
 ```mermaid
@@ -107,6 +107,7 @@ flowchart LR
         health[health<br/>hit points, injuries, food]
         mission[mission<br/>objectives, tutorial steps, reward]
         save[save<br/>versioned JSON save format]
+        chest[chest<br/>lid, lock, tap or hold, taking]
         menu[menu<br/>main menu pages, navigation, mission list]
     end
     subgraph helpers[Helpers]
@@ -121,6 +122,7 @@ flowchart LR
         nav[campaign::nav<br/>reachability grid]
         mansion[campaign::mansion<br/>mission 1 level]
         warehouse[campaign::warehouse<br/>mission 2 level]
+        cchests[campaign::chests<br/>chests per level]
     end
 
     stealth -->|blocks sight and sound with Occlusion| light
@@ -134,6 +136,10 @@ flowchart LR
     save -->|stores lit LightId values from| light
     save -->|stores mission and tutorial progress from| mission
     save -->|stores Stance from| stealth
+    save -->|stores Chest from| chest
+    chest -->|makes ChestLid NoiseEvent with| stealth
+    chest -->|moves items into| inv
+    cchests -->|builds Chest from| chest
     light -->|uses vectors and clamping from| math
     stealth -->|uses vectors and clamping from| math
     ai -->|uses vectors and clamping from| math
@@ -169,10 +175,10 @@ flowchart LR
     classDef helper fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef store fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
     class light,stealth,bow,mission,menu rule
-    class ai,inv,health state
+    class ai,inv,health,chest state
     class save store
     class math,rng helper
-    class cmod,profile,layout,build,nav,mansion,warehouse data
+    class cmod,profile,layout,build,nav,mansion,warehouse,cchests data
     linkStyle default stroke:#77736B,stroke-width:2px
     style rules fill:#F3EBDD,stroke:#555D43,color:#1E1A16
     style helpers fill:#F3EBDD,stroke:#A19A87,color:#1E1A16
@@ -188,10 +194,11 @@ flowchart LR
 | `inventory` | Item kinds, stack limits, the three equipment slots and item descriptions. |
 | `health` | 100 hit points, injury levels, food, falls, stamina and death messages. |
 | `mission` | Objectives, loot total, reward, tutorial steps with mentor lines and hints. |
-| `save` | The save game as versioned JSON; refuses damaged, invalid or other-version files. |
+| `save` | The save game as versioned JSON (version 3, older files are migrated); refuses damaged, invalid, unknown-version or newer files. |
+| `chest` | Treasure chests: locked, closed, opening and open; a tap opens fast with a creak noise, a hold opens slowly and silently; taking the top item, then all. See [the chest design](design/chests.md). |
 | `menu` | The main menu as a state machine: entries, sub-pages, up/down/confirm/back navigation, the mission list with lock reasons and best runs, the commands for the game, and one table of every menu string for the font glyph check. |
 | `math`, `rng` | Small vector maths and a seeded random number generator, so every rule is deterministic. |
-| `campaign` | Mission order and briefings (`mod`), the profile with progress, pay-outs and best runs, level layouts and their constructors, the reachability checker, and the mansion and warehouse levels. |
+| `campaign` | Mission order and briefings (`mod`), the profile with progress, pay-outs and best runs, level layouts and their constructors, the reachability checker, the mansion and warehouse levels, and the treasure chests of every level (`chests`). |
 
 ## 4. Components of `rr_game`
 
@@ -266,6 +273,7 @@ flowchart LR
     player[player<br/>FootstepMessage, LandedMessage]
     interact[interact and equipment<br/>Sfx requests, body put down]
     falls[falls<br/>Impact, collapse watcher]
+    chests[chests<br/>lids, lock rattle, creak]
     stealth[stealth bridge<br/>footstep, creak and landing noise]
     guards[guards<br/>hear Noise, walk cycle]
     audio[audio<br/>cues, bank, mix, variety]
@@ -279,6 +287,9 @@ flowchart LR
     guards -->|incapacitated state| falls
     guards -->|walk phase and stride| audio
     falls -->|Noise| guards
+    chests -->|Noise for a tapped lid| guards
+    chests -->|Sfx requests: creak, rattle, coins| audio
+    chests -->|creak loudness from rr_core::chest| rules
     falls -->|Impact| audio
     stealth -->|Noise| guards
     stealth -->|loudness, creak roll, impact loudness| rules
@@ -289,7 +300,7 @@ flowchart LR
     classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef rule fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
     class player,interact,guards,audio module
-    class falls,stealth,synth support
+    class falls,stealth,synth,chests support
     class rules rule
     linkStyle default stroke:#77736B,stroke-width:2px
 ```
@@ -297,6 +308,7 @@ flowchart LR
 | Component | Responsibility |
 |---|---|
 | `falls` | The `Impact` message for anything that falls, its noise for guards, and the watcher that turns a guard going down into an impact. |
+| `chests` | Spawns the treasure chests of the level, turns F into chest presses, moves the lid, sends the creak `Noise` of a tapped lid and asks for creak, rattle and coin sounds. |
 | `stealth` | Turns steps, board creaks and landings into `Noise`. The creak roll comes from the step position, so audio and noise agree. |
 | `audio` | Turns requests, steps, guard footfalls, impacts and door slams into cues; plays one take per cue with pitch and level variation; spatial with a scale of 0.3. |
 | `audio::mix` | Bus levels (gated RMS, not LUFS), peak ceiling, distance gain, loudness-to-volume curves. |

@@ -27,6 +27,8 @@
 //!   screen even in an automated run (for menu screenshots); `pause` opens
 //!   the pause menu over the level. Without automation flags the game always
 //!   opens the main menu.
+//! - `--open-chests`: every treasure chest starts with its lid up (for
+//!   screenshots of the contents).
 
 use bevy::math::Vec3;
 use rr_core::campaign::MissionId;
@@ -38,7 +40,8 @@ use std::path::PathBuf;
 pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] \
 [--spawn x,y,z,yaw[,pitch]] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
 [--mission tutorial|mansion|warehouse] [--equip bow|sword|blackjack] \
-[--pose rest|swing|draw] [--menu [main|jobs|controls|credits|briefing|pause]]";
+[--pose rest|swing|draw] [--menu [main|jobs|controls|credits|briefing|pause]] \
+[--open-chests]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
 /// lights have settled.
@@ -123,6 +126,8 @@ pub struct LaunchOptions {
     pub pose: Option<Pose>,
     /// Open this menu screen even in an automated run.
     pub menu: Option<MenuStart>,
+    /// Every treasure chest starts open.
+    pub open_chests: bool,
 }
 
 impl LaunchOptions {
@@ -188,6 +193,7 @@ where
             "--save-dir" => options.save_dir = Some(PathBuf::from(value()?)),
             "--autoplay" => options.autoplay = true,
             "--headless" => options.headless = true,
+            "--open-chests" => options.open_chests = true,
             "--menu" => {
                 let page = match iter.peek().map(|a| a.to_string_lossy().into_owned()) {
                     Some(next) if !next.starts_with("--") => {
@@ -469,8 +475,11 @@ mod tests {
             "--autoplay",
             "--mission",
             "warehouse",
+            "--open-chests",
         ]))
         .unwrap();
+        assert!(o.open_chests);
+        assert!(!parse(args(&["--autoplay"])).unwrap().open_chests);
         assert!(o.offscreen);
         assert!(o.autoplay);
         assert!(!o.headless);
@@ -519,6 +528,7 @@ mod tests {
             "--mission",
             "--equip",
             "--pose",
+            "--open-chests",
         ] {
             assert!(USAGE.contains(flag), "{flag}");
         }

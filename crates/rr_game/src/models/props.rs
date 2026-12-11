@@ -543,6 +543,61 @@ pub fn coin_purse(seed: u32) -> Model {
     m
 }
 
+/// Radius of one coin.
+const COIN_RADIUS: f32 = 0.012;
+/// Thickness of one coin.
+const COIN_THICK: f32 = 0.002;
+/// Coins per layer of the heap.
+const COINS_PER_LAYER: i32 = 6;
+
+/// Where coin `i` of a heap lies: the base layer is flat on the ground, the
+/// layers above lean a little and rest on the ones below.
+fn coin_spot(seed: u32, i: i32) -> Mat4 {
+    let k = 10 + 4 * i;
+    let layer = (i / COINS_PER_LAYER) as f32;
+    let angle = i as f32 * 2.399_963 + rnd(seed, k) * 0.6;
+    let reach = (0.012 + 0.03 * rnd(seed, k + 1)) * (1.0 - 0.18 * layer);
+    let lean = layer.min(1.0);
+    let (tilt_x, tilt_z) = (
+        0.5 * (rnd(seed, k + 2) - 0.5) * lean,
+        0.5 * (rnd(seed, k + 3) - 0.5) * lean,
+    );
+    let lift = layer * COIN_THICK + COIN_RADIUS * (tilt_x.abs() + tilt_z.abs());
+    Mat4::from_rotation_translation(
+        Quat::from_rotation_y(angle)
+            * Quat::from_rotation_x(tilt_x)
+            * Quat::from_rotation_z(tilt_z),
+        Vec3::new(angle.cos() * reach, lift, angle.sin() * reach),
+    )
+}
+
+/// A small heap of 12 to 19 flat silver and brass coins about 0.12 m
+/// across, resting on `y = 0`.
+pub fn coins(seed: u32) -> Model {
+    let disc = lathe(
+        &[
+            p(0.0, 0.0),
+            p(COIN_RADIUS, 0.0),
+            p(COIN_RADIUS, 0.0),
+            p(COIN_RADIUS, COIN_THICK),
+            p(COIN_RADIUS, COIN_THICK),
+            p(0.0, COIN_THICK),
+        ],
+        12,
+    );
+    let count = 12 + (rnd(seed, 0) * 8.0) as i32;
+    let mut m = Model::default();
+    for i in 0..count {
+        let mat = if rnd(seed, 1 + i) > 0.5 {
+            Mat::Silver
+        } else {
+            Mat::Brass
+        };
+        m.add(mat, &transformed(&disc, coin_spot(seed, i)));
+    }
+    m
+}
+
 /// Benedikt's lucky spoon: an oval bowl and a gently curved handle with a
 /// flattened end, lying on its back along +Z.
 pub fn spoon(seed: u32) -> Model {

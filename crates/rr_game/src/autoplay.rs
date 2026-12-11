@@ -106,6 +106,16 @@ pub enum Task {
         /// Lower-case text the prompt must contain.
         label: &'static str,
     },
+    /// Aim at a point and, once the prompt contains `label`, hold
+    /// interact for `frames` frames (a chest eased open).
+    Hold {
+        /// Point to look at.
+        at: Vec3,
+        /// Lower-case text the prompt must contain.
+        label: &'static str,
+        /// Frames to keep the key down.
+        frames: u32,
+    },
     /// Press an action for one frame.
     Press(Action),
     /// Do nothing for some frames.
@@ -430,6 +440,27 @@ pub fn tick(task: Task, view: &View, mem: &mut Memory, nav: Option<&NavGrid>) ->
                 }
             }
         }
+        Task::Hold { at, label, frames } => {
+            let (look, error) = aim_at(view, at);
+            let offered = view
+                .focus
+                .as_deref()
+                .is_some_and(|f| f.to_lowercase().contains(label));
+            let start = mem
+                .mark
+                .or((error < AIM_TOLERANCE && offered).then_some(mem.frames));
+            mem.mark = start;
+            let holding = start.is_some_and(|s| mem.frames - s < frames);
+            Control {
+                held: if holding {
+                    vec![Action::Interact]
+                } else {
+                    Vec::new()
+                },
+                look,
+                done: start.is_some() && !holding,
+            }
+        }
         Task::Press(action) => {
             if mem.frames == 0 {
                 Control {
@@ -546,9 +577,29 @@ pub fn plan(layout: &LevelLayout) -> Vec<Task> {
     let hide = (-9.5, 14.2);
     // Where the spoon is in arm's length, west of the trough.
     let reach_spoon = (-6.3, 13.6);
+    // Benedikt's chest by the north wall of the shed.
+    let chest = rr_core::campaign::chests(rr_core::campaign::MissionId::Tutorial)
+        .first()
+        .map_or(Vec3::ZERO, |c| crate::bridge::vec3(c.base()));
     vec![
-        // Out of the shed, look around and run.
         Task::Wait(20),
+        // Ease Benedikt's chest open (held, so nobody hears it) and empty it.
+        go(chest.x, chest.z + 1.3, Gait::Walk),
+        Task::Hold {
+            at: chest + Vec3::Y * 0.5,
+            label: "open benedikt",
+            frames: 40,
+        },
+        Task::Use {
+            at: chest + Vec3::Y * 0.4,
+            label: "take",
+        },
+        Task::Wait(10),
+        Task::Use {
+            at: chest + Vec3::Y * 0.4,
+            label: "take",
+        },
+        // Out of the shed, look around and run.
         go(-16.4, -10.4, Gait::Walk),
         Task::Use {
             at: v(-16.4, 1.1, -8.96),

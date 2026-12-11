@@ -157,3 +157,34 @@ fn purse_spoon_bow_and_quiver() {
     assert!(lo.y > -0.01 && hi.y < 0.12, "{lo} {hi}");
     assert!(q.uses(Mat::Linen) && q.uses(Mat::LeatherDark));
 }
+
+#[test]
+fn a_heap_of_coins_rests_on_the_ground_within_a_hand() {
+    let mut mats = std::collections::HashSet::new();
+    let mut counts = std::collections::HashSet::new();
+    for seed in 0..16 {
+        let m = coins(seed);
+        let (lo, hi) = m.bounds();
+        assert!(lo.y.abs() < 1e-6, "{seed}: rests on y=0: {lo}");
+        assert!(hi.y > 0.002 && hi.y < 0.03, "{seed}: {hi}");
+        assert!(
+            lo.x > -0.075 && hi.x < 0.075 && lo.z > -0.075 && hi.z < 0.075,
+            "{lo} {hi}"
+        );
+        assert!(hi.x - lo.x > 0.05 && hi.z - lo.z > 0.05, "{lo} {hi}");
+        for (mat, data) in &m.pieces {
+            assert!(matches!(mat, Mat::Silver | Mat::Brass));
+            mats.insert(*mat);
+            assert_well_formed(data);
+            assert_outward(data);
+        }
+        // One disc is 5 rings of 12 sides, 2 triangles each.
+        assert_eq!(m.triangles() % 120, 0);
+        counts.insert(m.triangles() / 120);
+    }
+    assert_eq!(mats.len(), 2, "both metals appear");
+    assert!(counts.iter().all(|c| (12..=19).contains(c)), "{counts:?}");
+    assert!(counts.len() > 1, "the count varies by seed: {counts:?}");
+    assert_ne!(coins(1), coins(2));
+    assert_eq!(coins(5), coins(5));
+}

@@ -23,6 +23,7 @@
 
 use crate::GamePlugin;
 use crate::autoplay::{Autoplay, AutoplayPlugin};
+use crate::chests::ChestStart;
 use crate::cli::{CaptureAction, CaptureProgress, LaunchOptions, capture_action, cut_short_line};
 use crate::debug_overlay::{DebugOverlay, debug_shapes};
 use crate::flow::StartInMenu;
@@ -104,6 +105,9 @@ pub fn build_app(options: LaunchOptions) -> App {
         .insert_resource(SelectedMission(options.selected_mission()))
         .insert_resource(ViewModelPin::from_options(&options))
         .insert_resource(StartInMenu(options.start_menu()))
+        .insert_resource(ChestStart {
+            open: options.open_chests,
+        })
         .add_systems(Last, drive_capture);
     if options.headless {
         app.world_mut().spawn((PlayerCamera, Transform::default()));

@@ -11,6 +11,7 @@
 //! inputs give the same samples. A seed varies the small details, so ten
 //! footsteps in a row do not sound like one footstep ten times.
 
+mod chest;
 #[cfg(test)]
 mod floor_tests;
 mod steps;
@@ -605,6 +606,12 @@ pub enum Sfx {
     MeatSlap,
     /// A chest lid falling shut: hinge, thunk and latch.
     ChestLid,
+    /// A chest lid yanked open: a rising hinge squeal and a wooden knock.
+    ChestCreakFast,
+    /// A chest lid eased open: a long, soft, low creak.
+    ChestCreakSlow,
+    /// A padlock and hasp rattled without the key.
+    LockRattle,
 }
 
 impl Sfx {
@@ -656,6 +663,9 @@ impl Sfx {
         Sfx::BoardCreak,
         Sfx::MeatSlap,
         Sfx::ChestLid,
+        Sfx::ChestCreakFast,
+        Sfx::ChestCreakSlow,
+        Sfx::LockRattle,
     ];
 }
 
@@ -670,6 +680,9 @@ pub fn synth(sfx: Sfx, seed: u32) -> Pcm {
         Sfx::BoardCreak => (steps::board_creak(rng), 0.4),
         Sfx::MeatSlap => (steps::meat_slap(rng), 0.6),
         Sfx::ChestLid => (steps::chest_lid(rng), 0.7),
+        Sfx::ChestCreakFast => (chest::creak_fast(rng), 0.8),
+        Sfx::ChestCreakSlow => (chest::creak_slow(rng), 0.25),
+        Sfx::LockRattle => (chest::lock_rattle(rng), 0.6),
         Sfx::BowCreak => (bow_creak(rng), 0.5),
         Sfx::BowRelease => (bow_release(rng), 0.7),
         Sfx::ArrowImpactWood => (arrow_wood(rng), 0.75),
@@ -1875,8 +1888,8 @@ mod tests {
 
     #[test]
     fn sfx_all_lists_every_effect_once() {
-        assert_eq!(Sfx::ALL.len(), 46);
-        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 46);
+        assert_eq!(Sfx::ALL.len(), 49);
+        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 49);
         assert_eq!(Floor::ALL.iter().collect::<HashSet<_>>().len(), 8);
         for floor in Floor::ALL {
             assert!(Sfx::ALL.contains(&Sfx::Footstep(floor)));
@@ -1893,6 +1906,8 @@ mod tests {
             Sfx::AlertHorn,
             Sfx::Hiss,
             Sfx::ChestLid,
+            Sfx::ChestCreakFast,
+            Sfx::LockRattle,
         ];
         for &sfx in Sfx::ALL {
             let pcm = synth(sfx, 1);
@@ -1908,7 +1923,13 @@ mod tests {
                 samples[samples.len() - 1].abs() < 0.02,
                 "{sfx:?} ends with a click"
             );
-            let limit = if long.contains(&sfx) { 1.5 } else { 0.6 };
+            let limit = if sfx == Sfx::ChestCreakSlow {
+                2.1
+            } else if long.contains(&sfx) {
+                1.5
+            } else {
+                0.6
+            };
             assert!(pcm.duration_secs() <= limit, "{sfx:?} is too long");
             assert_eq!(synth(sfx, 1), pcm, "{sfx:?} is not deterministic");
             assert_ne!(
@@ -1968,6 +1989,9 @@ mod tests {
             (Sfx::BoardCreak, 9_689),
             (Sfx::MeatSlap, 6_615),
             (Sfx::ChestLid, 15_435),
+            (Sfx::ChestCreakFast, 16_538),
+            (Sfx::ChestCreakSlow, 44_100),
+            (Sfx::LockRattle, 12_128),
         ];
         for (sfx, len) in expected {
             assert_eq!(synth(sfx, 9).samples.len(), len, "{sfx:?}");
@@ -2421,6 +2445,9 @@ mod tests {
             (Sfx::BoardCreak, 0.04183, 0.04848),
             (Sfx::MeatSlap, 0.05006, 0.06259),
             (Sfx::ChestLid, 0.08963, 0.05222),
+            (Sfx::ChestCreakFast, 0.08922, 0.10370),
+            (Sfx::ChestCreakSlow, 0.01712, 0.01887),
+            (Sfx::LockRattle, 0.04890, 0.11774),
         ];
         assert_eq!(expected.len(), Sfx::ALL.len());
         for (sfx, want_rms, want_zcr) in expected {

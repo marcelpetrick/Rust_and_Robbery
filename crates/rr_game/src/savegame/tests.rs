@@ -108,6 +108,7 @@ fn the_world_state_lists_every_change() {
             lesson_spoiled: true,
             carried: Some(GuardId(1)),
             explored_map: Some("a0".to_string()),
+            chests: Vec::new(),
         }
     );
     let quiet = yard_world(

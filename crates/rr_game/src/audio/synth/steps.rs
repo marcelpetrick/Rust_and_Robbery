@@ -252,7 +252,7 @@ fn reflect(dry: &[f32], m: &FloorModel) -> Vec<f32> {
 }
 
 /// Removes DC with a one-pole high-pass at [`DC_CUT_HZ`].
-fn dc_block(samples: &mut [f32]) {
+pub(super) fn dc_block(samples: &mut [f32]) {
     let mut lp = OnePole::new(DC_CUT_HZ);
     for s in samples {
         *s -= lp.low(*s);

@@ -84,6 +84,9 @@ pub fn recipe(sound: SoundId) -> synth::Sfx {
         SoundId::BodyDrop => synth::Sfx::BodyDrop,
         SoundId::Eat => synth::Sfx::Eat,
         SoundId::ChestLid => synth::Sfx::ChestLid,
+        SoundId::ChestCreakFast => synth::Sfx::ChestCreakFast,
+        SoundId::ChestCreakSlow => synth::Sfx::ChestCreakSlow,
+        SoundId::LockRattle => synth::Sfx::LockRattle,
     }
 }
 

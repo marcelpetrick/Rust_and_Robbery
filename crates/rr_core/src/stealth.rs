@@ -165,6 +165,8 @@ pub enum NoiseKind {
     Animal(AnimalSound),
     /// A floorboard creaking under a foot.
     Creak,
+    /// A chest lid yanked open.
+    ChestLid,
 }
 
 impl NoiseKind {
@@ -180,6 +182,7 @@ impl NoiseKind {
             Self::BodyDrop => 0.9,
             Self::Animal(sound) => sound.loudness(),
             Self::Creak => BOARD_CREAK_LOUDNESS,
+            Self::ChestLid => crate::chest::CREAK_LOUDNESS,
         }
     }
 }
@@ -592,6 +595,7 @@ mod tests {
         );
         close(NoiseKind::Animal(AnimalSound::Bark).default_loudness(), 1.5);
         close(NoiseKind::Creak.default_loudness(), BOARD_CREAK_LOUDNESS);
+        close(NoiseKind::ChestLid.default_loudness(), 1.0);
         close(NoiseKind::Footstep(Surface::Straw).default_loudness(), 0.3);
         close(NoiseKind::Footstep(Surface::Earth).default_loudness(), 0.22);
         let e = NoiseEvent::new(NoiseKind::Door, V3::new(1.0, 0.0, 2.0));

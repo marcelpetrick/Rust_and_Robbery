@@ -390,7 +390,9 @@ pub fn solid(b: &mut Builder, theme: Theme, p: &Piece) {
         (Theme::Warehouse, "chandlery") => chandlery(b, &bx),
         (Theme::Warehouse, "ewalds_hut") => hut(b, &bx),
         (Theme::Warehouse, "tea_chests" | "dye_crates" | "loft_crate") => crate_stack(b, &bx),
-        (Theme::Warehouse, "strongbox") => chest(b, &bx),
+        // The toll chest is a treasure chest (crate::chests) standing in
+        // this box; only its collision stays here.
+        (Theme::Warehouse, "strongbox") => b.blocker(bx.min, bx.max),
         _ => wooden_crate(b, &bx),
     }
 }
@@ -1143,15 +1145,14 @@ fn rooms(b: &mut Builder) {
     // Guest room: a bed and a chest.
     bed(b, &aabb(v(-11.4, 3.5, 5.4), v(-9.6, 4.05, 7.4)), false);
     chest(b, &aabb(v(-9.4, 3.5, 6.9), v(-8.4, 4.0, 7.4)));
-    // Study: a chair, a chest and a globe.
+    // Study: a chair and a globe. Fuchs's strongbox is a treasure chest
+    // of its own (crate::chests).
     chair(b, v(7.0, 3.5, -2.65), Vec3::NEG_Z);
-    chest(b, &aabb(v(9.6, 3.5, -7.4), v(10.8, 4.05, -6.9)));
     b.post(v(4.6, 3.5, -1.0), 0.03, 0.9, Look::OakDark);
     b.ball(v(4.6, 4.55, -1.0), 0.25, Vec3::ONE, Look::BookBrown);
-    // Maids' room: two cots and a chest.
+    // Maids' room: two cots. The linen chest is a treasure chest.
     bed(b, &aabb(v(10.2, 3.5, 1.0), v(11.4, 4.0, 2.8)), true);
     bed(b, &aabb(v(10.2, 3.5, 5.4), v(11.4, 4.0, 7.2)), false);
-    chest(b, &aabb(v(7.0, 3.5, 7.0), v(8.0, 4.0, 7.45)));
 }
 
 /// Quay, water, neighbours and the warehouse's clutter.
