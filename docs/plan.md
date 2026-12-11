@@ -12,8 +12,9 @@ flowchart LR
     m1 --> m2[M2 Stealth, guards, bow, saves]:::done
     m2 --> r1[Release v0.1.0 tutorial]:::done
     r1 --> m4[M4 Menu, missions, art, chests, sound, sky]:::done
-    m4 --> r2[Release v0.2.0 first missions]:::active
-    r2 --> m5[M5 Animals in the world, journal]:::next
+    m4 --> r2[Release v0.2.0 first missions]:::done
+    r2 --> m5[M5 Journal, animals, health, models, version]:::active
+    m5 --> r3[Release v0.3.0]:::next
 
     classDef done fill:#555D43,stroke:#4D392C,color:#F3EBDD
     classDef active fill:#CF9751,stroke:#4D392C,color:#1E1A16
@@ -44,19 +45,37 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 | Surface footsteps, creaks, clacks and fall noise | WISH-021 | `crates/rr_game/src/audio`, `crates/rr_game/src/falls` |
 | Openable treasure chests and pickup glint | WISH-019, WISH-020 | `crates/rr_game/src/chests.rs`, `docs/design/chests.md` |
 | End-to-end journeys, input scripts, frame recording, GIF clips | WISH-017, WISH-001 | `crates/rr_game/tests/e2e_*.rs`, `docs/media/` |
+| Release v0.2.0 (menu, missions, chests, sky, sound) | WISH-004 | Tag `v0.2.0`, release page with Linux and Windows builds, SBOM, checksums |
+| Release notes from a stdlib script (git-cliff cannot read SHA-256 repositories) | WISH-004 | `scripts/release_notes.py` |
+| Coverage badges published from the SHA-256 checkout | WISH-003 | `scripts/publish_badges.sh`, `badges` branch |
+| Mutation testing postponed, manual CI job only (owner decision 2026-12-11) | WISH-010 | `.github/workflows/ci.yml`, decision record 0002 |
 
 ## In progress
 
-| Slice | Requirements | State |
-|---|---|---|
-| Release v0.2.0 | WISH-004 | Prepared on branch `next`: version 0.2.0, changelog, full pipeline passed. Tag and pipeline release next. |
-| Cat and dog rules with first-encounter explanations | WISH-006..008 | Rules merged (`crates/rr_core/src/animal`, 100% coverage); game integration next |
+State on 2026-12-11. Work paused at the owner's request. Each slice lives on its own branch in its own Git worktree
+next to the repository (`../RR_wt_<name>`). Nothing below is merged into `main` yet.
+
+| Slice | Requirements | Branch | State |
+|---|---|---|---|
+| Chest polish: contents on a quilt, menu tavern sounds, yard smoke shot | WISH-019, WISH-016 | `wip/polish` | 3 commits, pipeline passed, reviewed. Open review finding: tall items reach into the closed lid, grab sphere not scaled; fix was in work |
+| Journal on J | WISH-015 | `wip/journal` | In work, uncommitted |
+| Cats and dogs in the levels, meat, first-encounter notes | WISH-006..008 | `wip/animals` | In work, uncommitted; rules already on `main` |
+| Idle health regeneration: 1 health every 2 s while standing still | WISH-023 (owner 2026-12-11) | `wip/regen` | In work |
+| More natural guard and prop models | WISH-024 (owner 2026-12-11) | `wip/models2` | In work |
+| Version line at startup, `--version`, version in the menu | WISH-025 (owner 2026-12-11) | `wip/version` | In work |
+
+The WISH-023 to WISH-025 rows are added to [decision record 0002](decisions/0002-owner-wishes.md) by their branches.
+Assumptions for WISH-023: idle means no movement input in any stance; moving or taking damage restarts the 2 s timer;
+no healing while the world is paused.
 
 ## Next
 
-1. Release v0.2.0: merge `next` into `main`, green CI, tag `v0.2.0`, release built by the pipeline (WISH-004).
-2. Animals in the world (WISH-006..008) and the journal on J (WISH-015).
-3. Quality: branch coverage ratchet towards 99%, mutation score at least 80% (WISH-010).
+1. Finish each branch: commit, review the branch, fix findings, run its checks.
+2. Merge the branches into one integration branch, run `./localPipeline.sh` once for the batch, check screenshots.
+3. Merge to `main`, green CI, bump to 0.3.0 with a changelog, tag `v0.3.0`.
+4. Afterwards: branch coverage ratchet towards 99%; guards on upper floors use their own walk grid;
+   the signet ring and gold tooth get their own models.
+5. Mutation testing only when the owner says "now we do mutation testing".
 
 ## Open questions
 

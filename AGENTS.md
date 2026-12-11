@@ -68,4 +68,18 @@ Document the architecture with C4. Start with a system context view showing user
 
 Keep editable Mermaid blocks in version-controlled Markdown. State each diagram’s purpose and label its relationships. For C4 views, state the view level and scope. Verify the diagram renders in the intended viewer and update it when the architecture changes.
 
+## Project notes
+
+These notes add project facts to the rules above. They were recorded on 2026-12-11.
+
+- The repository uses SHA-256 object IDs. Use the `git` command line. Tools built on libgit2, such as git-cliff,
+  cannot open the repository. Release notes come from `scripts/release_notes.py`, badges from `scripts/publish_badges.sh`.
+- Coverage gates: line coverage at least 99%; branch coverage is a ratchet that starts at 92% and rises toward 99%.
+- Mutation testing is postponed by the owner. Do not run it until the owner says "now we do mutation testing".
+  CI runs the mutation job only when it is started by hand.
+- Run the slow end-to-end suite once per batch of commits and in CI, not after every commit.
+- Record every owner wish in `docs/decisions/0002-owner-wishes.md` and keep `docs/plan.md` current.
+- Rebuild before you run the game (`cargo run`). An old binary in `target/` can show fixed bugs.
+- Keep work branches in separate Git worktrees next to the repository (`../RR_wt_<name>`) and merge them in batches.
+
 Made with AgentsTemplateMaker v0.7.0 from <https://github.com/marcelpetrick/AgentsTemplateMaker>
