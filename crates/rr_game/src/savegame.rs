@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Quicksave (F5), quickload (F9) and restart.
 //!
-//! A save is an `rr_core` [`SaveGame`]: the player, every guard with its
-//! memory, the lights, collected items, mission and tutorial, plus world
-//! flags for the door, the straw targets hit, the dummy, a carried body,
-//! the sneaking attempt and the explored map. The file is written next to
-//! a temporary copy and then renamed over the old one, so a crash during
-//! the write never leaves a half-written save. A damaged save is refused
-//! with a line from Benedikt and the game goes on. Restart loads a
-//! snapshot taken when the yard was first built.
+//! A save is an `rr_core` [`SaveGame`]: the mission it belongs to, the
+//! player, every guard with its memory, the lights, collected items,
+//! mission and tutorial, plus the world state: the doors, the straw targets
+//! hit, the dummy, a carried body, the sneaking attempt and the explored
+//! map. Each mission has its own quicksave file; an old shared file is
+//! still read when a mission has none yet. The file is written next to a
+//! temporary copy and then renamed over the old one, so a crash during the
+//! write never leaves a half-written save. A damaged save, or one from
+//! another mission, is refused with a line from Benedikt and the game goes
+//! on. Restart loads a snapshot taken when the yard was first built.
 
 use crate::arrows::Arrow;
 use crate::bridge::{v3, vec3};
@@ -24,6 +26,7 @@ use crate::interact::{
 use crate::level::blueprint::LevelLayout;
 use crate::level::{Collider, GameLight};
 use crate::map::ExploredMap;
+use crate::mission_level::SelectedMission;
 use crate::player::motor::{Body, Stance};
 use crate::player::{GameCommand, MoveIntent, MoveTuning, Paused, Phase, PlayerState, SpeedFactor};
 use crate::screens::RestartRequest;
@@ -31,18 +34,28 @@ use crate::textures::GameMaterials;
 use crate::tutorial::{LessonTracker, Tutorial};
 use crate::vitals::{DeathCause, PlayerHealth};
 use bevy::prelude::*;
+use rr_core::ai::GuardId;
+use rr_core::campaign::MissionId;
 use rr_core::light::LightId;
-use rr_core::save::{PlayerSave, SaveError, SaveGame};
+use rr_core::save::{PlayerSave, SaveError, SaveGame, WorldState};
 use rr_core::stealth;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// File name of the quicksave.
-pub const QUICKSAVE: &str = "quicksave.json";
+/// File name of the quicksave shared by every mission before version 2.
+pub const LEGACY_QUICKSAVE: &str = "quicksave.json";
 /// What Benedikt says about a damaged save.
 pub const FISHY: &str = "That save file smells of fish.";
+/// What Benedikt says about a save from another mission.
+pub const WRONG_JOB: &str =
+    "Wrong job, lad. That save is from another house. Burgle one at a time.";
+
+/// File name of the quicksave of `mission`.
+pub fn quicksave_name(mission: MissionId) -> String {
+    format!("quicksave-{mission}.json")
+}
 
 /// Directory for save files.
 #[derive(Resource, Debug, Clone, PartialEq, Eq)]
@@ -108,41 +121,40 @@ pub fn read_save(dir: &Path, name: &str) -> Result<SaveGame, LoadError> {
     SaveGame::from_json(&text).map_err(LoadError::Bad)
 }
 
-/// World flags for the yard's one-off changes.
-pub fn yard_flags(
+/// The world state for the yard's one-off changes.
+pub fn yard_world(
     yard: &YardState,
     doors: &[(String, bool)],
     dummy_down: bool,
     spoiled: bool,
     carried: Option<u32>,
-    map: &str,
-) -> Vec<String> {
-    let mut flags = Vec::new();
-    for (id, open) in doors {
-        if *open {
-            flags.push(format!("door:{id}"));
-        }
+    map: String,
+) -> WorldState {
+    WorldState {
+        open_doors: doors
+            .iter()
+            .filter(|(_, open)| *open)
+            .map(|(id, _)| id.clone())
+            .collect(),
+        targets_hit: yard.targets_hit.clone(),
+        doused_by_player: yard.doused_by_player,
+        dummy_down,
+        lesson_spoiled: spoiled,
+        carried: carried.map(GuardId),
+        explored_map: Some(map),
     }
-    flags.extend(yard.targets_hit.iter().map(|t| format!("target:{t}")));
-    if yard.doused_by_player {
-        flags.push("doused".to_string());
-    }
-    if dummy_down {
-        flags.push("dummy:down".to_string());
-    }
-    if spoiled {
-        flags.push("spoiled".to_string());
-    }
-    if let Some(id) = carried {
-        flags.push(format!("carried:{id}"));
-    }
-    flags.push(format!("map:{map}"));
-    flags
 }
 
-/// The value after `prefix` of the first flag with that prefix.
-pub fn flag_value<'a>(flags: &'a [String], prefix: &str) -> Option<&'a str> {
-    flags.iter().find_map(|f| f.strip_prefix(prefix))
+/// Reads the quicksave of `mission`, or the old shared quicksave when the
+/// mission has none yet.
+///
+/// # Errors
+/// As [`read_save`]; [`LoadError::Missing`] when neither file exists.
+pub fn read_quicksave(dir: &Path, mission: MissionId) -> Result<SaveGame, LoadError> {
+    match read_save(dir, &quicksave_name(mission)) {
+        Err(LoadError::Missing) => read_save(dir, LEGACY_QUICKSAVE),
+        other => other,
+    }
 }
 
 /// Captures the whole game state.
@@ -177,15 +189,16 @@ pub fn capture(world: &mut World) -> SaveGame {
     let dummy_down = world.query::<&Dummy>().iter(world).any(|d| d.down);
     let yard = world.resource::<YardState>().clone();
     let mission = world.resource::<Mission>().0.clone();
-    let flags = yard_flags(
+    let changes = yard_world(
         &yard,
         &doors,
         dummy_down,
         world.resource::<LessonTracker>().spoiled,
         carried,
-        &world.resource::<ExploredMap>().encode(),
+        world.resource::<ExploredMap>().encode(),
     );
     SaveGame::new(
+        world.resource::<SelectedMission>().0,
         player,
         guards.into_iter().map(|(g, _)| g).collect(),
         lights,
@@ -194,7 +207,7 @@ pub fn capture(world: &mut World) -> SaveGame {
         world.resource::<Tutorial>().0,
         mission.elapsed,
     )
-    .with_world_flags(flags)
+    .with_world(changes)
 }
 
 /// Puts the whole game into the saved state.
@@ -222,8 +235,7 @@ pub fn apply(world: &mut World, save: &SaveGame) {
     };
     world.resource_mut::<PlayerHealth>().0 = p.health.clone();
     world.resource_mut::<PlayerInventory>().0 = p.inventory.clone();
-    let carried_id: Option<u32> =
-        flag_value(&save.world_flags, "carried:").and_then(|v| v.parse().ok());
+    let carried_id = save.world.carried.map(|g| g.0);
     let guard_entities: Vec<(Entity, u32)> = world
         .query::<(Entity, &GuardBrain)>()
         .iter(world)
@@ -297,7 +309,7 @@ pub fn apply(world: &mut World, save: &SaveGame) {
         .query::<(&mut Door, &mut Transform, &mut Collider)>()
         .iter_mut(world)
     {
-        door.open = save.has_flag(&format!("door:{}", door.spec.id));
+        door.open = save.world.open_doors.contains(&door.spec.id);
         door.t = if door.open { 1.0 } else { 0.0 };
         let b = door.spec.bounds(door.t);
         t.translation = b.center();
@@ -316,26 +328,22 @@ pub fn apply(world: &mut World, save: &SaveGame) {
     }
     for mut d in world.query::<&mut Dummy>().iter_mut(world) {
         *d = Dummy {
-            down: save.has_flag("dummy:down"),
+            down: save.world.dummy_down,
             ..Dummy::default()
         };
     }
     *world.resource_mut::<YardState>() = YardState {
         collected,
-        targets_hit: save
-            .world_flags
-            .iter()
-            .filter_map(|f| f.strip_prefix("target:")?.parse().ok())
-            .collect(),
-        doused_by_player: save.has_flag("doused"),
+        targets_hit: save.world.targets_hit.clone(),
+        doused_by_player: save.world.doused_by_player,
     };
     world.resource_mut::<Mission>().0 = save.mission.clone();
     world.resource_mut::<Tutorial>().0 = save.tutorial;
     *world.resource_mut::<LessonTracker>() = LessonTracker {
-        spoiled: save.has_flag("spoiled"),
+        spoiled: save.world.lesson_spoiled,
         ..LessonTracker::default()
     };
-    if let Some(map) = flag_value(&save.world_flags, "map:") {
+    if let Some(map) = &save.world.explored_map {
         let mut explored = world.resource_mut::<ExploredMap>();
         let _ = explored.decode(map);
     }
@@ -375,16 +383,22 @@ pub fn take_snapshot(world: &mut World) {
 pub fn perform_save_ops(world: &mut World) {
     let ops = std::mem::take(&mut *world.resource_mut::<PendingSaveOps>());
     let dir = world.resource::<SaveDir>().0.clone();
+    let mission = world.resource::<SelectedMission>().0;
     if ops.save && world.resource::<Phase>().is_playing() {
         let text = capture(world).to_json();
-        let note = match write_atomic(&dir, QUICKSAVE, &text) {
+        let note = match write_atomic(&dir, &quicksave_name(mission), &text) {
             Ok(_) => "Quicksaved.".to_string(),
             Err(e) => format!("Could not save: {e}"),
         };
         world.write_message(Notify(note));
     }
     if ops.load {
-        match read_save(&dir, QUICKSAVE) {
+        match read_quicksave(&dir, mission) {
+            Ok(save) if save.mission_id != mission => {
+                world
+                    .resource_mut::<Subtitles>()
+                    .bark(SubtitleLine::mentor(WRONG_JOB, 4.0));
+            }
             Ok(save) => {
                 apply(world, &save);
                 world.write_message(Notify("Quickloaded.".to_string()));
