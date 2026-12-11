@@ -77,7 +77,7 @@ pub struct ChestDef {
     /// Largest corner. The box is at least as wide (x) as it is deep (z).
     pub max: V3,
     /// Turn about +Y: `0` puts the lock on the south (+Z) side, `PI` on
-    /// the north side.
+    /// the north side. Only these two are allowed: the box is not turned.
     pub yaw: f32,
     /// Item id of the key, for a locked chest.
     pub key: Option<&'static str>,
@@ -326,6 +326,20 @@ mod tests {
                     assert_eq!(l.item(key).map(|i| i.role), Some(ItemRole::Key));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn every_chest_faces_south_or_north() {
+        // The box is authored axis-aligned with the width along x; a
+        // quarter turn would need the half-extents swapped.
+        for def in MissionId::ALL.into_iter().flat_map(chests) {
+            assert!(
+                def.yaw.abs() < 1e-6 || (def.yaw - PI).abs() < 1e-6,
+                "{} yaw {}",
+                def.id,
+                def.yaw
+            );
         }
     }
 
