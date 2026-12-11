@@ -2,7 +2,9 @@
 //! Tests of the guard bodies and what they wear.
 
 use super::*;
-use crate::guards::model::{GERALD, MILITIA, OTTOKAR, PROFESSIONAL, Tier, WATCHMAN, look_for};
+use crate::guards::model::{
+    Beard, GERALD, Helmet, MILITIA, OTTOKAR, PROFESSIONAL, Tier, WATCHMAN, look_for,
+};
 use crate::models::geom::tests::{assert_outward, assert_well_formed};
 
 /// Every preset plus enough hired guards to wear every helmet, beard,
@@ -27,6 +29,71 @@ fn paint_points(o: &Outfit, paint: Paint) -> Vec<Vec3> {
         .filter(|(p, _)| *p == paint)
         .flat_map(|(_, d)| d.positions.iter().map(|q| Vec3::from_array(*q)))
         .collect()
+}
+
+/// Triangles of a whole guard: every segment of the look.
+fn guard_triangles(look: &Look) -> usize {
+    Segment::ALL
+        .iter()
+        .map(|&s| segment(look, s).triangles())
+        .sum()
+}
+
+/// The heaviest gear at once: mail, plates, a kettle hat (over a hood or
+/// over bare hair and ears), a full beard, the lantern and the broadest
+/// build.
+const HEAVIEST: [Look; 2] = [
+    Look {
+        hood: true,
+        helmet: Helmet::Kettle,
+        beard: Beard::Full,
+        lantern: true,
+        girth: 0.05,
+        ..PROFESSIONAL
+    },
+    Look {
+        hood: false,
+        helmet: Helmet::Kettle,
+        beard: Beard::Full,
+        lantern: true,
+        girth: 0.05,
+        ..PROFESSIONAL
+    },
+];
+
+#[test]
+fn every_guard_stays_within_the_triangle_budget() {
+    for (name, look) in [
+        ("gerald", GERALD),
+        ("ottokar", OTTOKAR),
+        ("watchman", WATCHMAN),
+        ("militia", MILITIA),
+        ("professional", PROFESSIONAL),
+        ("heaviest hooded", HEAVIEST[0]),
+        ("heaviest bare", HEAVIEST[1]),
+    ] {
+        let parts: Vec<String> = Segment::ALL
+            .iter()
+            .map(|&s| format!("{s:?} {}", segment(&look, s).triangles()))
+            .collect();
+        println!(
+            "{name}: {} triangles ({})",
+            guard_triangles(&look),
+            parts.join(", ")
+        );
+    }
+    let all: Vec<usize> = (0..64)
+        .flat_map(|s| Tier::ALL.map(|t| look_for(t, s)))
+        .chain([GERALD, OTTOKAR, WATCHMAN, MILITIA, PROFESSIONAL])
+        .chain(HEAVIEST)
+        .map(|l| guard_triangles(&l))
+        .collect();
+    let heaviest = all.iter().copied().max().unwrap_or(0);
+    println!("heaviest: {heaviest} triangles");
+    assert!(heaviest <= 6000, "{heaviest}");
+    // The pinned looks are the worst a seed can give.
+    let pinned = HEAVIEST.map(|l| guard_triangles(&l));
+    assert_eq!(pinned.iter().copied().max(), Some(heaviest), "{pinned:?}");
 }
 
 #[test]
@@ -171,7 +238,11 @@ fn full_beards_hang_lower_than_short_ones() {
     };
     assert!(lowest(Beard::Full) < lowest(Beard::Short) - 0.01);
     let mut o = Outfit::default();
-    beard(&mut o, Beard::None, &paints(&PROFESSIONAL));
+    let shaven = Look {
+        beard: Beard::None,
+        ..PROFESSIONAL
+    };
+    beard(&mut o, &shaven, &paints(&shaven));
     assert_eq!(o, Outfit::default());
 }
 
