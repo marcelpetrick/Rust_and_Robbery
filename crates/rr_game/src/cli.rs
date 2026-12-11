@@ -36,7 +36,7 @@
 //!   `--record-every <n>`) as `frame-NNNNNN.png` in the folder, numbered
 //!   by the app frame. Meant for clips of an autoplay run.
 
-use crate::script::{Script, parse_script};
+use crate::script::{Script, Step, parse_script};
 use bevy::math::Vec3;
 use rr_core::campaign::MissionId;
 use rr_core::inventory::Equip;
@@ -193,8 +193,9 @@ impl LaunchOptions {
 ///
 /// Returns a readable message for an unknown flag, a missing value, a
 /// value that is not a number, an unknown mission, weapon or pose, a pose
-/// that does not fit the weapon (or no weapon), or `--headless` combined
-/// with a flag that needs the renderer.
+/// that does not fit the weapon (or no weapon), `--headless` combined
+/// with a flag that needs the renderer, or a script with `exit` combined
+/// with `--autoplay`.
 pub fn parse<I>(args: I) -> Result<LaunchOptions, String>
 where
     I: IntoIterator<Item = OsString>,
@@ -266,6 +267,13 @@ where
     }
     if options.record_every.is_some() && options.record.is_none() {
         return Err("--record-every needs --record".to_string());
+    }
+    let exits = |s: &Script| s.commands.iter().any(|c| c.step == Step::Exit);
+    if options.autoplay && options.script.as_ref().is_some_and(exits) {
+        // The exit code of an autoplay run is the scripted player's verdict.
+        return Err(
+            "--script: exit cannot be used with --autoplay, which ends the run itself".to_string(),
+        );
     }
     check_pose(options.equip, options.pose)?;
     Ok(options)
@@ -886,6 +894,27 @@ mod tests {
             parse(args(&["--script"])),
             Err("--script needs a value".to_string())
         );
+    }
+
+    #[test]
+    fn autoplay_refuses_a_script_that_exits() {
+        let with = |text: &str, extra: &[&str]| {
+            let mut list = vec![
+                OsString::from("--script"),
+                script_file(text).into_os_string(),
+            ];
+            list.extend(extra.iter().map(OsString::from));
+            parse(list)
+        };
+        assert_eq!(
+            with("3 menu confirm\n9 exit\n", &["--autoplay"]),
+            Err(
+                "--script: exit cannot be used with --autoplay, which ends the run itself"
+                    .to_string()
+            )
+        );
+        assert!(with("3 menu confirm\n9 exit\n", &[]).is_ok());
+        assert!(with("3 menu confirm\n", &["--autoplay"]).is_ok());
     }
 
     #[test]

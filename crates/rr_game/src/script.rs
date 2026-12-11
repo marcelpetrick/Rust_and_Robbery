@@ -24,7 +24,8 @@
 //! - `report` prints one line with the screen, the mission, the phase,
 //!   whether the game is paused, the player's position, the notices and
 //!   the spoken bark on screen (see [`report_line`]).
-//! - `exit` ends the run with exit code 0.
+//! - `exit` ends the run with exit code 0. It is refused with `--autoplay`,
+//!   where the scripted player's result sets the exit code.
 //!
 //! Empty lines and lines starting with `#` are ignored. Frames may repeat
 //! but must not go down. When `--autoplay` runs too, the scripted player
