@@ -503,19 +503,22 @@ pub fn next_paused(paused: bool, phase: Phase, actions: &ActionState) -> bool {
     }
 }
 
-/// Handles pause and cursor capture.
+/// Handles pause and cursor capture. Outside the level (main menu,
+/// briefing) the pause key belongs to the menu and the cursor stays free.
 pub fn pause_and_cursor(
     actions: Res<ActionState>,
     policy: Res<CursorPolicy>,
     phase: Res<Phase>,
+    screen: Option<Res<crate::flow::Screen>>,
     mut paused: ResMut<Paused>,
     mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
+    let in_level = screen.is_none_or(|s| s.is_game());
     let now = next_paused(paused.0, *phase, &actions);
-    if now != paused.0 {
+    if in_level && now != paused.0 {
         paused.0 = now;
     }
-    let grab = policy.grab && !paused.0 && phase.is_playing();
+    let grab = policy.grab && in_level && !paused.0 && phase.is_playing();
     for mut options in &mut cursor {
         let mode = if grab {
             CursorGrabMode::Locked
@@ -562,7 +565,10 @@ impl Plugin for PlayerPlugin {
             .add_message::<FootstepMessage>()
             .add_message::<LandedMessage>()
             .add_message::<GameCommand>()
-            .add_systems(Startup, place_player.after(crate::level::SpawnLevel))
+            .add_systems(
+                crate::level::LevelBuild,
+                place_player.after(crate::level::SpawnLevel),
+            )
             .add_systems(
                 PreUpdate,
                 (pause_and_cursor, gather_intent, mouse_look, send_commands)

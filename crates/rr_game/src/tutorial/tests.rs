@@ -357,3 +357,13 @@ fn the_mission_clock_stops_while_paused() {
     let resumed = app.world().resource::<Mission>().0.elapsed - paused_at;
     assert!((resumed - 1.0).abs() < 0.02, "{resumed}");
 }
+
+#[test]
+fn a_job_panel_has_no_lessons() {
+    let mut p = TutorialProgress::new();
+    p.step_index = TutorialStep::ALL.len();
+    let m = crate::interact::tutorial_mission();
+    let text = objectives_text(&p, &m);
+    assert!(text.starts_with("Objectives\n"), "{text}");
+    assert!(!text.contains("Lessons"));
+}

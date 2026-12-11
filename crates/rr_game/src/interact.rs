@@ -19,6 +19,7 @@ use crate::sfx::{Sfx, SoundId};
 use crate::stealth::Noise;
 use crate::textures::{GameMaterials, Mat};
 use bevy::prelude::*;
+use rr_core::campaign::MissionId;
 use rr_core::inventory::{ArrowKind, FoodKind, Inventory, ItemKind};
 use rr_core::mission::{MissionState, Objective};
 use rr_core::stealth::{NoiseEvent, NoiseKind};
@@ -83,8 +84,21 @@ pub fn pickup_for(id: &str) -> Option<PickupKind> {
         "apple" => PickupKind::Food(FoodKind::Apple),
         "bow" => PickupKind::Bow,
         "quiver" => PickupKind::Quiver,
-        _ => return None,
+        _ => return mission_pickup(id),
     })
+}
+
+/// An item of a campaign mission as a pickup: everything there is taken
+/// as loot worth its value (keys and documents are worth nothing).
+pub fn mission_pickup(id: &str) -> Option<PickupKind> {
+    MissionId::ALL
+        .into_iter()
+        .filter_map(rr_core::campaign::layout)
+        .find_map(|l| l.item(id).copied())
+        .map(|item| PickupKind::Loot {
+            name: item.name.to_string(),
+            value: item.value,
+        })
 }
 
 /// Mission objective completed by taking the item at `id`, if any.
@@ -399,6 +413,20 @@ pub fn spawn_interactables(
             DoorLeaf(spec.id.clone()),
         ));
     }
+    for (index, center) in layout.targets.iter().enumerate() {
+        commands.spawn((
+            StrawTarget {
+                index,
+                center: *center,
+            },
+            Transform::from_translation(*center),
+        ));
+    }
+    commands.init_resource::<YardState>();
+    // The training dummy stands with the archery targets, in the yard only.
+    if layout.targets.is_empty() {
+        return;
+    }
     let straw = palette.get(Mat::Straw);
     let sack = palette.get(Mat::Linen);
     let post = palette.get(Mat::OakDark);
@@ -431,16 +459,6 @@ pub fn spawn_interactables(
                 Transform::from_xyz(0.0, 1.68, 0.0),
             ));
         });
-    for (index, center) in layout.targets.iter().enumerate() {
-        commands.spawn((
-            StrawTarget {
-                index,
-                center: *center,
-            },
-            Transform::from_translation(*center),
-        ));
-    }
-    commands.init_resource::<YardState>();
 }
 
 /// Things that can be used right now and their grab spheres.
@@ -620,6 +638,8 @@ pub fn interact(
         if let Some(objective) = objective_for(&p.id) {
             mission.0.complete(objective);
         }
+        // Campaign items complete the objective that shares their id.
+        mission.0.complete(&p.id);
         yard.collected.insert(p.id.clone());
         commands.entity(e).despawn();
         return;
@@ -722,10 +742,8 @@ impl Plugin for InteractPlugin {
             .add_message::<Noise>()
             .add_message::<Impact>()
             .add_systems(
-                Startup,
-                spawn_interactables
-                    .after(crate::level::SpawnLevel)
-                    .after(crate::textures::BuildMaterials),
+                crate::level::LevelBuild,
+                spawn_interactables.after(crate::level::SpawnLevel),
             )
             .add_systems(
                 Update,

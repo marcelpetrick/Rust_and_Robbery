@@ -166,12 +166,11 @@ fn both_missions_build_complete_scenes() {
         assert_eq!(s.items.len(), layout.items.len());
         assert_eq!(s.guards.len(), layout.guards.len());
         assert_eq!(s.animals.len(), layout.animals.len());
-        let valued = layout
-            .items
-            .iter()
-            .filter(|i| matches!(i.role, ItemRole::Loot | ItemRole::Target))
-            .count();
-        assert_eq!(s.layout.spots.len(), valued);
+        // Every item lies at a spot: keys and documents can be taken too.
+        let ids: Vec<&str> = s.layout.spots.iter().map(|(id, _)| id.as_str()).collect();
+        let expected: Vec<&str> = layout.items.iter().map(|i| i.id).collect();
+        assert_eq!(ids, expected);
+        assert!(layout.items.iter().any(|i| i.role == ItemRole::Key));
         assert!(s.layout.interior.contains(s.layout.spawn));
         // Colliders are never rotated and never degenerate.
         for b in s.boxes.iter().filter(|b| b.collide) {

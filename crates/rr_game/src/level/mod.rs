@@ -1,12 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The tutorial yard: layout data, meshes and the engine spawner.
 //!
-//! [`LevelPlugin`] spawns [`blueprint::practice_yard`] at startup: textured
+//! [`LevelPlugin`] spawns the level of [`LevelBlueprint`] (by default
+//! [`blueprint::practice_yard`]) at startup: textured
 //! boxes and props, static [`Collider`] boxes, [`Ladder`] volumes,
 //! [`SurfaceZone`] floors, candles, torches and braziers as point lights with
 //! a [`GameLight`] each, and cool moonlight. It keeps a [`StaticWorld`]
 //! snapshot of the collision data for the player controller and flickers
 //! the flames.
+//!
+//! A level is built by running the [`LevelBuild`] schedule; every plugin
+//! that spawns level content adds its systems there. [`build_level`] runs
+//! it, tags each new root entity with [`LevelEntity`] and then runs
+//! [`LevelBuilt`]. [`clear_level`] removes the tagged entities again, so
+//! the game can swap levels without restarting.
 
 pub mod blueprint;
 pub mod mesh;
@@ -17,9 +24,13 @@ use crate::models::{ModelLibrary, spawn_prop as spawn_model};
 use crate::player::motor::LadderVolume;
 use crate::textures::noise::value_noise;
 use crate::textures::{BuildMaterials, GameMaterials};
+use bevy::ecs::observer::Observer;
+use bevy::ecs::resource::IsResource;
+use bevy::ecs::schedule::ScheduleLabel;
 use bevy::light::{CascadeShadowConfigBuilder, GlobalAmbientLight, NotShadowCaster};
 use bevy::prelude::*;
 use blueprint::{Blueprint, LightKind, Prop, SurfaceKind, ZoneSpec};
+use std::collections::HashSet;
 
 /// A static axis-aligned collision box centred on the entity's translation.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -361,9 +372,57 @@ pub fn show_flames(lights: Query<&GameLight>, mut flames: Query<(&Flame, &mut Vi
     }
 }
 
-/// System set that spawns the level at startup.
+/// System set of [`LevelBuild`] that spawns the level geometry. Systems
+/// that place things in the level run after it.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SpawnLevel;
+
+/// Schedule that spawns one level from the current resources: at startup
+/// and again whenever the game swaps levels.
+#[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LevelBuild;
+
+/// Schedule that runs after [`LevelBuild`], once its commands are applied:
+/// for systems that need the finished level.
+#[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LevelBuilt;
+
+/// Marks every root entity that a level build spawned.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LevelEntity;
+
+/// Entities that are neither children, resources nor observers.
+type Roots = (Without<ChildOf>, Without<IsResource>, Without<Observer>);
+
+fn roots(world: &mut World) -> HashSet<Entity> {
+    world
+        .query_filtered::<Entity, Roots>()
+        .iter(world)
+        .collect()
+}
+
+/// Runs [`LevelBuild`], tags the new root entities with [`LevelEntity`]
+/// and runs [`LevelBuilt`].
+pub fn build_level(world: &mut World) {
+    let before = roots(world);
+    world.run_schedule(LevelBuild);
+    let spawned: Vec<Entity> = roots(world).difference(&before).copied().collect();
+    for entity in spawned {
+        world.entity_mut(entity).insert(LevelEntity);
+    }
+    world.run_schedule(LevelBuilt);
+}
+
+/// Despawns every [`LevelEntity`] with its children.
+pub fn clear_level(world: &mut World) {
+    let tagged: Vec<Entity> = world
+        .query_filtered::<Entity, With<LevelEntity>>()
+        .iter(world)
+        .collect();
+    for entity in tagged {
+        world.despawn(entity);
+    }
+}
 
 /// Spawns the practice yard and keeps its collision snapshot current.
 #[derive(Debug, Default)]
@@ -380,10 +439,10 @@ impl Plugin for LevelPlugin {
                 affects_lightmapped_meshes: true,
             })
             .insert_resource(ClearColor(NIGHT_SKY))
-            .add_systems(
-                Startup,
-                spawn_level.in_set(SpawnLevel).after(BuildMaterials),
-            )
+            .init_schedule(LevelBuild)
+            .init_schedule(LevelBuilt)
+            .add_systems(LevelBuild, spawn_level.in_set(SpawnLevel))
+            .add_systems(Startup, build_level.after(BuildMaterials))
             .add_systems(PreUpdate, sync_static_world)
             .add_systems(Update, (animate_lights, show_flames));
     }
@@ -517,6 +576,38 @@ mod tests {
             app.world().resource::<StaticWorld>().collision.boxes.len(),
             before - 1
         );
+    }
+
+    #[test]
+    fn a_build_tags_its_roots_and_a_clear_removes_them() {
+        #[derive(Resource, Default)]
+        struct Built(usize);
+        let mut app = headless();
+        app.init_resource::<Built>()
+            .add_systems(LevelBuilt, |mut b: ResMut<Built>| b.0 += 1);
+        let keep = app.world_mut().spawn(Transform::default()).id();
+        app.update();
+        assert_eq!(app.world().resource::<Built>().0, 1);
+        let world = app.world_mut();
+        let tagged = world.query::<&LevelEntity>().iter(world).count();
+        let lights = world.query::<&GameLight>().iter(world).count();
+        assert!(tagged > lights, "{tagged} tagged, {lights} lights");
+        assert!(world.get::<LevelEntity>(keep).is_none());
+        // Every light is a tagged root.
+        let untagged_lights = world
+            .query_filtered::<&GameLight, Without<LevelEntity>>()
+            .iter(world)
+            .count();
+        assert_eq!(untagged_lights, 0);
+        clear_level(world);
+        assert_eq!(world.query::<&GameLight>().iter(world).count(), 0);
+        assert_eq!(world.query::<&LevelEntity>().iter(world).count(), 0);
+        assert!(world.get_entity(keep).is_ok());
+        // Resources live on: the layout of the cleared level is still there.
+        assert!(world.get_resource::<LevelLayout>().is_some());
+        build_level(world);
+        assert_eq!(world.resource::<Built>().0, 2);
+        assert_eq!(world.query::<&GameLight>().iter(world).count(), lights);
     }
 
     #[test]

@@ -1,69 +1,127 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Full-screen overlays: the pause menu (Resume, Restart, Quit), the death
-//! screen and the mission summary.
+//! Full-screen overlays in the level: the pause menu, the death screen and
+//! the mission summary with its debrief.
 //!
-//! The pause menu appears while [`Paused`] is set; the cursor is released
-//! by the player module. Its entries are clickable buttons, and each also
-//! has a key, named in its caption: pause again to resume, restart, quit. On the death screen the quickload key loads and
-//! the restart key starts over; on the summary the restart key replays.
-//! The reward on the summary comes only from
-//! [`rr_core::mission::mission_reward`].
+//! The pause menu is the menu's parchment card laid over the darkened
+//! game (see [`crate::menu`]); game time stands still behind it. Its
+//! entries can be chosen with W/S or the arrows and Enter, with the mouse,
+//! or with their own keys, named in the captions: pause again to resume,
+//! J for the journal, F5 and F9 to save and load, R to restart, Q to quit.
+//! On the death screen the quickload key loads, the restart key starts
+//! over and Esc goes to the main menu. On the summary Enter or Esc goes to
+//! the job board and the restart key replays the job. The reward comes
+//! only from [`rr_core::mission::mission_reward`].
 
-use crate::hud::{BRASS, PARCHMENT, RUST_RED, SOOT, set_text};
+use crate::flow::{Debrief, DebriefInfo, FlowRequest, Screen, debrief_line};
+use crate::hud::{RUST_RED, SOOT, set_text};
 use crate::input::{Action, ActionState, InputBindings};
 use crate::interact::Mission;
-use crate::player::{Paused, Phase};
-use crate::tutorial::clock;
+use crate::menu::fonts::MenuFonts;
+use crate::menu::view::{
+    LIST_KEYS, Layout, READ_KEYS, RowAction, RowView, ScreenView, Stamp, control_pairs, menu_keys,
+};
+use crate::menu::{MenuArt, RowClicked, RowHovered, RowOwner, Style, spawn_card};
+use crate::player::{GameCommand, Paused, Phase};
+use crate::tutorial::{ObjectivesShown, clock};
 use crate::vitals::{DeathCause, death_text};
 use bevy::app::AppExit;
+use bevy::input::ButtonInput;
 use bevy::prelude::*;
+use rr_core::menu::{MenuInput, text};
 use rr_core::mission::{MissionState, mission_reward};
 
-/// Ask to start the tutorial over.
+/// Title of the pause card.
+pub const PAUSE_TITLE: &str = "Paused";
+/// Line under the pause title.
+pub const PAUSE_LINE: &str = "The guards will wait. They are paid by the hour.";
+
+/// Ask to start the mission over.
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RestartRequest;
 
-/// A pause menu entry was chosen (clicked, or picked with its key).
+/// A pause menu entry was chosen (clicked, picked with Enter, or with its
+/// key).
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MenuChoice(pub MenuButton);
 
-/// A pause menu button.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+/// A pause menu entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuButton {
     /// Back to the game.
     Resume,
-    /// Start over.
+    /// Back to the game with the journal open.
+    Journal,
+    /// Write the quicksave.
+    QuickSave,
+    /// Load the quicksave.
+    QuickLoad,
+    /// Start the mission over.
     Restart,
+    /// Show the key bindings.
+    Controls,
+    /// Leave the level for the main menu.
+    QuitToMenu,
     /// Leave the game.
     Quit,
 }
 
 impl MenuButton {
     /// Every entry, top to bottom.
-    pub const ALL: [Self; 3] = [Self::Resume, Self::Restart, Self::Quit];
+    pub const ALL: [Self; 8] = [
+        Self::Resume,
+        Self::Journal,
+        Self::QuickSave,
+        Self::QuickLoad,
+        Self::Restart,
+        Self::Controls,
+        Self::QuitToMenu,
+        Self::Quit,
+    ];
 
-    /// The key action that picks this entry.
-    pub fn key(self) -> Action {
+    /// The key action that picks this entry, if it has one.
+    pub fn key(self) -> Option<Action> {
         match self {
-            Self::Resume => Action::Pause,
-            Self::Restart => Action::Restart,
-            Self::Quit => Action::Quit,
+            Self::Resume => Some(Action::Pause),
+            Self::Journal => Some(Action::Inventory),
+            Self::QuickSave => Some(Action::QuickSave),
+            Self::QuickLoad => Some(Action::QuickLoad),
+            Self::Restart => Some(Action::Restart),
+            Self::Quit => Some(Action::Quit),
+            Self::Controls | Self::QuitToMenu => None,
         }
     }
 
-    /// Button caption.
+    /// Entry caption.
     pub fn caption(self) -> &'static str {
         match self {
             Self::Resume => "Resume",
+            Self::Journal => "Journal",
+            Self::QuickSave => "Quicksave",
+            Self::QuickLoad => "Quickload",
             Self::Restart => "Restart",
+            Self::Controls => "Controls",
+            Self::QuitToMenu => "Quit to main menu",
             Self::Quit => "Quit",
         }
     }
 }
 
+/// The pause menu's highlight and page.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PauseMenu {
+    /// Index of the highlighted entry.
+    pub selected: usize,
+    /// The controls page is open.
+    pub controls: bool,
+}
+
 /// Marks the pause overlay.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct PauseOverlay;
+
+/// Where the pause card is drawn.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct PauseSlot;
 
 /// Marks the death or summary overlay.
 #[derive(Component, Debug, Clone, Copy)]
@@ -75,31 +133,106 @@ pub struct EndText;
 
 /// Caption of a menu entry with its key, for example `Quit (Q)`.
 pub fn menu_label(button: MenuButton, bindings: &InputBindings) -> String {
-    format!("{} ({})", button.caption(), bindings.label(button.key()))
+    match button.key() {
+        Some(key) => format!("{} ({})", button.caption(), bindings.label(key)),
+        None => button.caption().to_string(),
+    }
+}
+
+/// The pause card.
+pub fn pause_view(menu: &PauseMenu, bindings: &InputBindings) -> ScreenView {
+    let row = |label: String, selected: bool, action: RowAction| RowView {
+        label,
+        detail: None,
+        selected,
+        enabled: true,
+        stamp: Stamp::None,
+        action,
+    };
+    if menu.controls {
+        return ScreenView {
+            layout: Layout::Card,
+            title: text::CONTROLS.to_string(),
+            body: vec![text::CONTROLS_NOTE.to_string()],
+            pairs: control_pairs(bindings),
+            rows: vec![row(
+                crate::menu::view::BACK.to_string(),
+                true,
+                RowAction::Back,
+            )],
+            footer: READ_KEYS.to_string(),
+        };
+    }
+    ScreenView {
+        layout: Layout::Card,
+        title: PAUSE_TITLE.to_string(),
+        body: vec![PAUSE_LINE.to_string()],
+        pairs: Vec::new(),
+        rows: MenuButton::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                row(
+                    menu_label(*b, bindings),
+                    i == menu.selected,
+                    RowAction::Pick(i),
+                )
+            })
+            .collect(),
+        footer: LIST_KEYS.to_string(),
+    }
+}
+
+/// Every word of the pause menu (for the font check).
+pub fn all_pause_text(bindings: &InputBindings) -> Vec<String> {
+    let mut out = vec![PAUSE_LINE.to_string()];
+    for controls in [false, true] {
+        let v = pause_view(
+            &PauseMenu {
+                selected: 0,
+                controls,
+            },
+            bindings,
+        );
+        out.extend(v.rows.into_iter().map(|r| r.label));
+        out.push(v.footer);
+    }
+    out
 }
 
 /// Text of the death screen.
 pub fn death_screen(cause: &DeathCause, bindings: &InputBindings) -> String {
     format!(
-        "{}\n\n{} to load, {} to restart",
+        "{}\n\n{} to load, {} to restart, {} for the main menu",
         death_text(cause.0),
         bindings.label(Action::QuickLoad),
-        bindings.label(Action::Restart)
+        bindings.label(Action::Restart),
+        bindings.label(Action::Pause),
     )
 }
 
-/// Text of the mission summary.
-pub fn summary_screen(mission: &MissionState, bindings: &InputBindings) -> String {
+/// Text of the mission summary, with the contact's debrief once the
+/// mission is recorded.
+pub fn summary_screen(
+    mission: &MissionState,
+    debrief: Option<&DebriefInfo>,
+    bindings: &InputBindings,
+) -> String {
     let optional_done = mission
         .objectives
         .iter()
         .filter(|o| o.optional && o.done)
         .count();
+    let said = debrief.map_or_else(String::new, |d| format!("{}\n\n", debrief_line(d)));
+    let paid = match debrief {
+        Some(d) if d.paid == 0 => " (a replay pays nothing)".to_string(),
+        _ => String::new(),
+    };
     format!(
-        "Mission complete\nOld Benedikt's Practice Yard\n\n\
+        "Mission complete\n{said}\
          Loot value: {} coins\nTime: {}\nOptional objectives: {}\n\
          Alarms raised: {}\nKnockouts: {}\nKills: {}\n\n\
-         Reward: {} coins\n\n{} to play again, {} to quit",
+         Reward: {} coins{paid}\n\nEnter or {} for the next job, {} to play again",
         mission.loot_collected,
         clock(mission.elapsed),
         optional_done,
@@ -107,13 +240,13 @@ pub fn summary_screen(mission: &MissionState, bindings: &InputBindings) -> Strin
         mission.knockouts,
         mission.kills,
         mission_reward(mission),
-        bindings.label(Action::Restart),
         bindings.label(Action::Pause),
+        bindings.label(Action::Restart),
     )
 }
 
 /// Builds the overlays (hidden).
-pub fn spawn_screens(mut commands: Commands, bindings: Res<InputBindings>) {
+pub fn spawn_screens(mut commands: Commands) {
     let full = Node {
         position_type: PositionType::Absolute,
         width: percent(100),
@@ -125,40 +258,20 @@ pub fn spawn_screens(mut commands: Commands, bindings: Res<InputBindings>) {
         display: Display::None,
         ..default()
     };
-    commands
-        .spawn((
-            full.clone(),
-            BackgroundColor(Color::srgba(0.02, 0.02, 0.03, 0.72)),
-            PauseOverlay,
-            GlobalZIndex(10),
-        ))
-        .with_children(|p| {
-            p.spawn((
-                Text::new("Paused"),
-                TextFont::from_font_size(40.0),
-                TextColor(PARCHMENT),
-            ));
-            for b in MenuButton::ALL {
-                p.spawn((
-                    b,
-                    bevy::ui_widgets::Button,
-                    Node {
-                        width: px(220),
-                        padding: UiRect::axes(px(16), px(8)),
-                        border: UiRect::all(px(1)),
-                        justify_content: JustifyContent::Center,
-                        ..default()
-                    },
-                    BackgroundColor(SOOT),
-                    BorderColor::all(BRASS),
-                    children![(
-                        Text::new(menu_label(b, &bindings)),
-                        TextFont::from_font_size(22.0),
-                        TextColor(PARCHMENT),
-                    )],
-                ));
-            }
-        });
+    commands.spawn((
+        full.clone(),
+        BackgroundColor(Color::srgba(0.02, 0.015, 0.01, 0.78)),
+        PauseOverlay,
+        GlobalZIndex(10),
+        children![(
+            Node {
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            PauseSlot,
+        )],
+    ));
     commands.spawn((
         full,
         BackgroundColor(Color::srgba(0.03, 0.02, 0.02, 0.8)),
@@ -167,11 +280,20 @@ pub fn spawn_screens(mut commands: Commands, bindings: Res<InputBindings>) {
         children![(
             Text::new(""),
             TextFont::from_font_size(26.0),
-            TextColor(PARCHMENT),
+            TextColor(crate::hud::PARCHMENT),
             TextLayout::justify(Justify::Center),
+            Node {
+                max_width: px(1100),
+                ..default()
+            },
             EndText,
         )],
     ));
+}
+
+/// True while the pause menu is up.
+pub fn pause_shown(paused: bool, phase: Phase, screen: Screen) -> bool {
+    paused && phase.is_playing() && screen.is_game()
 }
 
 /// Shows or hides the overlays and fills the end text.
@@ -179,8 +301,10 @@ pub fn spawn_screens(mut commands: Commands, bindings: Res<InputBindings>) {
 pub fn update_screens(
     paused: Res<Paused>,
     phase: Res<Phase>,
+    screen: Res<Screen>,
     cause: Res<DeathCause>,
     mission: Res<Mission>,
+    debrief: Res<Debrief>,
     bindings: Res<InputBindings>,
     mut pause: Query<&mut Node, (With<PauseOverlay>, Without<EndOverlay>)>,
     mut end: Query<(&mut Node, &mut BackgroundColor), (With<EndOverlay>, Without<PauseOverlay>)>,
@@ -188,7 +312,7 @@ pub fn update_screens(
 ) {
     let show = |on: bool| if on { Display::Flex } else { Display::None };
     for mut n in &mut pause {
-        let d = show(paused.0 && phase.is_playing());
+        let d = show(pause_shown(paused.0, *phase, *screen));
         if n.display != d {
             n.display = d;
         }
@@ -196,10 +320,13 @@ pub fn update_screens(
     let (line, tint) = match *phase {
         Phase::Playing => (String::new(), SOOT),
         Phase::Dead => (death_screen(&cause, &bindings), RUST_RED.with_alpha(0.35)),
-        Phase::Complete => (summary_screen(&mission.0, &bindings), SOOT),
+        Phase::Complete => (
+            summary_screen(&mission.0, debrief.0.as_ref(), &bindings),
+            SOOT,
+        ),
     };
     for (mut n, mut bg) in &mut end {
-        let d = show(!phase.is_playing());
+        let d = show(!phase.is_playing() && screen.is_game());
         if n.display != d {
             n.display = d;
         }
@@ -212,56 +339,174 @@ pub fn update_screens(
     }
 }
 
-/// Turns a clicked menu button into a [`MenuChoice`]. The button widget
-/// sends [`Activate`](bevy::ui_widgets::Activate) when it is clicked.
-pub fn activate_menu(
-    activate: On<bevy::ui_widgets::Activate>,
-    buttons: Query<&MenuButton>,
-    mut choices: MessageWriter<MenuChoice>,
+/// Redraws the pause card when it changed.
+#[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
+pub fn redraw_pause(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    menu: Res<PauseMenu>,
+    paused: Res<Paused>,
+    phase: Res<Phase>,
+    screen: Res<Screen>,
+    bindings: Res<InputBindings>,
+    art: Res<MenuArt>,
+    fonts: Res<MenuFonts>,
+    slots: Query<Entity, With<PauseSlot>>,
 ) {
-    if let Ok(button) = buttons.get(activate.entity) {
-        choices.write(MenuChoice(*button));
+    if !(menu.is_changed() || paused.is_changed() || phase.is_changed() || screen.is_changed()) {
+        return;
+    }
+    let shown = pause_shown(paused.0, *phase, *screen);
+    let view = pause_view(&menu, &bindings);
+    let style = Style {
+        art: &art,
+        fonts: &fonts,
+        now: time.elapsed_secs(),
+        owner: RowOwner::Pause,
+    };
+    for slot in &slots {
+        commands.entity(slot).despawn_related::<Children>();
+        if shown {
+            commands
+                .entity(slot)
+                .with_children(|p| spawn_card(p, &view, &style, 560.0, 800.0));
+        }
     }
 }
 
-/// Handles menu choices and the end-screen keys. While paused the restart
-/// and quit keys work too, so the menu needs no mouse; the pause key itself
-/// resumes (handled by the player module).
-pub fn screen_input(
+/// Moves the highlight and picks entries of the pause menu: keys, entry
+/// keys, hovers and clicks. Outside the pause menu it resets the card.
+#[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
+pub fn pause_input(
     actions: Res<ActionState>,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    paused: Res<Paused>,
     phase: Res<Phase>,
-    mut paused: ResMut<Paused>,
+    screen: Res<Screen>,
+    mut menu: ResMut<PauseMenu>,
+    mut clicks: MessageReader<RowClicked>,
+    mut hovers: MessageReader<RowHovered>,
+    mut choices: MessageWriter<MenuChoice>,
+) {
+    let clicked: Vec<RowAction> = clicks
+        .read()
+        .filter(|c| c.0.owner == RowOwner::Pause)
+        .map(|c| c.0.action)
+        .collect();
+    let hovered: Vec<RowAction> = hovers
+        .read()
+        .filter(|h| h.0.owner == RowOwner::Pause)
+        .map(|h| h.0.action)
+        .collect();
+    if !pause_shown(paused.0, *phase, *screen) {
+        if *menu != PauseMenu::default() {
+            *menu = PauseMenu::default();
+        }
+        return;
+    }
+    let mut next = *menu;
+    let n = MenuButton::ALL.len();
+    let mut picked: Vec<MenuButton> = MenuButton::ALL
+        .into_iter()
+        .filter(|b| {
+            b.key()
+                .is_some_and(|k| k != Action::Pause && actions.just_pressed(k))
+        })
+        .collect();
+    for input in keys.map_or_else(Vec::new, |k| menu_keys(&k)) {
+        match (input, next.controls) {
+            (MenuInput::Up, false) => next.selected = (next.selected + n - 1) % n,
+            (MenuInput::Down, false) => next.selected = (next.selected + 1) % n,
+            (MenuInput::Confirm, false) => picked.push(MenuButton::ALL[next.selected]),
+            (MenuInput::Confirm, true) => next.controls = false,
+            _ => {}
+        }
+    }
+    for action in hovered {
+        if let RowAction::Pick(i) = action {
+            next.selected = i;
+        }
+    }
+    for action in clicked {
+        match action {
+            RowAction::Pick(i) => {
+                next.selected = i;
+                picked.push(MenuButton::ALL[i]);
+            }
+            RowAction::Back => next.controls = false,
+        }
+    }
+    choices.write_batch(picked.into_iter().map(MenuChoice));
+    if next != *menu {
+        *menu = next;
+    }
+}
+
+/// Carries out chosen pause entries.
+#[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
+pub fn pause_choices(
     mut choices: MessageReader<MenuChoice>,
+    mut paused: ResMut<Paused>,
+    mut menu: ResMut<PauseMenu>,
+    mut journal: ResMut<ObjectivesShown>,
+    mut commands_out: MessageWriter<GameCommand>,
     mut restart: MessageWriter<RestartRequest>,
+    mut flow: MessageWriter<FlowRequest>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let keyed = [MenuButton::Restart, MenuButton::Quit]
-        .into_iter()
-        .filter(|b| paused.0 && actions.just_pressed(b.key()));
-    let picked: Vec<MenuButton> = choices.read().map(|c| c.0).chain(keyed).collect();
-    for button in picked {
+    for choice in choices.read() {
         if !paused.0 {
             continue;
         }
-        match button {
+        match choice.0 {
             MenuButton::Resume => paused.0 = false,
+            MenuButton::Journal => {
+                paused.0 = false;
+                journal.0 = true;
+            }
+            MenuButton::QuickSave => {
+                commands_out.write(GameCommand::QuickSave);
+            }
+            MenuButton::QuickLoad => {
+                commands_out.write(GameCommand::QuickLoad);
+            }
             MenuButton::Restart => {
                 paused.0 = false;
                 restart.write(RestartRequest);
+            }
+            MenuButton::Controls => menu.controls = true,
+            MenuButton::QuitToMenu => {
+                flow.write(FlowRequest::OpenMenu { jobs: false });
             }
             MenuButton::Quit => {
                 exit.write(AppExit::Success);
             }
         }
     }
-    if phase.is_playing() {
+}
+
+/// The keys of the death and summary screens.
+pub fn end_input(
+    actions: Res<ActionState>,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    phase: Res<Phase>,
+    screen: Res<Screen>,
+    mut restart: MessageWriter<RestartRequest>,
+    mut flow: MessageWriter<FlowRequest>,
+) {
+    if phase.is_playing() || !screen.is_game() {
         return;
     }
     if actions.just_pressed(Action::Restart) {
         restart.write(RestartRequest);
+        return;
     }
-    if *phase == Phase::Complete && actions.just_pressed(Action::Pause) {
-        exit.write(AppExit::Success);
+    let confirm = keys.is_some_and(|k| menu_keys(&k).contains(&MenuInput::Confirm));
+    let leave = actions.just_pressed(Action::Pause) || (confirm && *phase == Phase::Complete);
+    if leave {
+        flow.write(FlowRequest::OpenMenu {
+            jobs: *phase == Phase::Complete,
+        });
     }
 }
 
@@ -271,325 +516,26 @@ pub struct ScreensPlugin;
 
 impl Plugin for ScreensPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<RestartRequest>()
+        app.init_resource::<PauseMenu>()
+            .add_message::<RestartRequest>()
             .add_message::<MenuChoice>()
+            .add_message::<GameCommand>()
+            .add_message::<FlowRequest>()
             .add_message::<AppExit>()
-            .add_observer(activate_menu)
             .add_systems(Startup, spawn_screens)
-            .add_systems(Update, (screen_input, update_screens).chain());
+            .add_systems(
+                Update,
+                (
+                    pause_input,
+                    pause_choices,
+                    end_input,
+                    update_screens,
+                    redraw_pause,
+                )
+                    .chain(),
+            );
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::testing::{game_app, run};
-    use crate::text::tests::assert_font_safe;
-    use rr_core::health::DamageCause;
-
-    #[test]
-    fn screens_name_the_keys_and_the_reward() {
-        let b = InputBindings::default();
-        let d = death_screen(&DeathCause(Some(DamageCause::Blade)), &b);
-        assert_eq!(
-            d,
-            "The guard's sword was, in the end, more persuasive.\nBenedikt sighs audibly.\n\nF9 to load, R to restart"
-        );
-        let mut m = crate::interact::tutorial_mission();
-        m.add_loot(165);
-        m.complete("spoon");
-        m.complete("leave");
-        m.complete("goblet");
-        m.record_knockout();
-        m.elapsed = 312.4;
-        let s = summary_screen(&m, &b);
-        assert!(s.starts_with("Mission complete\nOld Benedikt's Practice Yard"));
-        assert!(s.contains("Loot value: 165 coins\nTime: 5:12\nOptional objectives: 1\n"));
-        assert!(s.contains("Alarms raised: 0\nKnockouts: 1\nKills: 0"));
-        assert!(s.contains(&format!("Reward: {} coins", mission_reward(&m))));
-        assert!(s.contains("Reward: 315 coins"));
-        assert!(s.ends_with("R to play again, Esc to quit"));
-        assert_font_safe(&d);
-        assert_font_safe(&s);
-        for b in MenuButton::ALL {
-            assert_font_safe(b.caption());
-        }
-    }
-
-    fn display<C: Component>(app: &mut App) -> Display {
-        app.world_mut()
-            .query_filtered::<&Node, With<C>>()
-            .single(app.world())
-            .unwrap()
-            .display
-    }
-
-    #[derive(Resource, Default)]
-    struct Seen(usize, usize);
-
-    fn press_button(app: &mut App, which: MenuButton) {
-        app.world_mut().write_message(MenuChoice(which));
-    }
-
-    #[test]
-    fn the_pause_menu_resumes_restarts_and_quits() {
-        let mut app = game_app();
-        app.init_resource::<Seen>().add_systems(
-            Last,
-            |mut r: MessageReader<RestartRequest>,
-             mut e: MessageReader<AppExit>,
-             mut s: ResMut<Seen>| {
-                s.0 += r.read().count();
-                s.1 += e.read().count();
-            },
-        );
-        run(&mut app, 1);
-        assert_eq!(display::<PauseOverlay>(&mut app), Display::None);
-        app.insert_resource(Paused(true));
-        run(&mut app, 1);
-        assert_eq!(display::<PauseOverlay>(&mut app), Display::Flex);
-        press_button(&mut app, MenuButton::Resume);
-        run(&mut app, 1);
-        assert!(!app.world().resource::<Paused>().0);
-        app.insert_resource(Paused(true));
-        press_button(&mut app, MenuButton::Restart);
-        run(&mut app, 1);
-        assert!(!app.world().resource::<Paused>().0);
-        assert_eq!(app.world().resource::<Seen>().0, 1);
-        // Not paused: a stray click does nothing.
-        press_button(&mut app, MenuButton::Quit);
-        run(&mut app, 1);
-        assert_eq!(app.world().resource::<Seen>().1, 0);
-        // The restart key works in the menu.
-        app.insert_resource(Paused(true));
-        app.world_mut()
-            .resource_mut::<crate::input::VirtualInput>()
-            .set(Action::Restart, true);
-        run(&mut app, 1);
-        assert_eq!(app.world().resource::<Seen>().0, 2);
-        app.world_mut()
-            .resource_mut::<crate::input::VirtualInput>()
-            .set(Action::Restart, false);
-        app.insert_resource(Paused(true));
-        press_button(&mut app, MenuButton::Quit);
-        run(&mut app, 1);
-        assert_eq!(app.world().resource::<Seen>().1, 1);
-    }
-
-    fn hold(app: &mut App, action: Action, down: bool) {
-        app.world_mut()
-            .resource_mut::<crate::input::VirtualInput>()
-            .set(action, down);
-    }
-
-    fn tap(app: &mut App, action: Action) {
-        hold(app, action, true);
-        run(app, 1);
-        hold(app, action, false);
-        run(app, 1);
-    }
-
-    fn seen_app() -> App {
-        let mut app = game_app();
-        app.init_resource::<Seen>().add_systems(
-            Last,
-            |mut r: MessageReader<RestartRequest>,
-             mut e: MessageReader<AppExit>,
-             mut s: ResMut<Seen>| {
-                s.0 += r.read().count();
-                s.1 += e.read().count();
-            },
-        );
-        app
-    }
-
-    #[test]
-    fn menu_captions_name_their_keys() {
-        let b = InputBindings::default();
-        assert_eq!(menu_label(MenuButton::Resume, &b), "Resume (Esc)");
-        assert_eq!(menu_label(MenuButton::Restart, &b), "Restart (R)");
-        assert_eq!(menu_label(MenuButton::Quit, &b), "Quit (Q)");
-        for button in MenuButton::ALL {
-            assert_font_safe(&menu_label(button, &b));
-        }
-        let mut app = game_app();
-        let captions: Vec<String> = app
-            .world_mut()
-            .query_filtered::<&Children, With<bevy::ui_widgets::Button>>()
-            .iter(app.world())
-            .flat_map(|c| c.iter().collect::<Vec<_>>())
-            .filter_map(|e| app.world().get::<Text>(e).map(|t| t.0.clone()))
-            .collect();
-        assert_eq!(captions, vec!["Resume (Esc)", "Restart (R)", "Quit (Q)"]);
-    }
-
-    #[test]
-    fn the_quit_key_leaves_only_from_the_menu() {
-        let mut app = seen_app();
-        run(&mut app, 1);
-        // While playing, Q leans; it never quits.
-        tap(&mut app, Action::Quit);
-        assert_eq!(app.world().resource::<Seen>().1, 0);
-        tap(&mut app, Action::Pause);
-        assert!(app.world().resource::<Paused>().0);
-        tap(&mut app, Action::Quit);
-        assert_eq!(app.world().resource::<Seen>().1, 1);
-        assert_eq!(app.should_exit(), Some(AppExit::Success));
-    }
-
-    #[test]
-    fn a_mouse_click_on_quit_exits_the_app() {
-        use bevy::camera::NormalizedRenderTarget;
-        use bevy::picking::backend::HitData;
-        use bevy::picking::events::{Pointer, PointerClick, PointerPress, PointerRelease};
-        use bevy::picking::pointer::{Location, PointerButton, PointerId};
-        use std::time::Duration;
-        let mut app = game_app();
-        // The real button widget turns press and click into `Activate`.
-        app.add_plugins(bevy::ui_widgets::ButtonPlugin);
-        // Pointer events bubble with a query that includes `Window`; a
-        // headless app has no window plugin to register it.
-        app.world_mut().register_component::<Window>();
-        tap(&mut app, Action::Pause);
-        assert!(app.world().resource::<Paused>().0);
-        assert_eq!(app.should_exit(), None);
-        let quit = app
-            .world_mut()
-            .query::<(Entity, &MenuButton)>()
-            .iter(app.world())
-            .find(|(_, b)| **b == MenuButton::Quit)
-            .map(|(e, _)| e)
-            .unwrap();
-        // The pointer lands on the caption; the events bubble to the button.
-        let caption = app.world().get::<Children>(quit).unwrap()[0];
-        let pointer = Pointer::new(
-            PointerId::Mouse,
-            Location {
-                target: NormalizedRenderTarget::None {
-                    width: 1600,
-                    height: 900,
-                },
-                position: Vec2::new(800.0, 450.0),
-            },
-        );
-        let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
-        // Button down on one frame, up (click, then release) on a later one.
-        app.world_mut().trigger(PointerPress {
-            entity: caption,
-            pointer: pointer.clone(),
-            button: PointerButton::Primary,
-            hit: hit.clone(),
-            count: 1,
-        });
-        run(&mut app, 1);
-        assert!(app.world().get::<bevy::ui::Pressed>(quit).is_some());
-        assert_eq!(app.should_exit(), None);
-        let world = app.world_mut();
-        world.trigger(PointerClick {
-            entity: caption,
-            pointer: pointer.clone(),
-            button: PointerButton::Primary,
-            hit: hit.clone(),
-            duration: Duration::from_millis(90),
-            count: 1,
-        });
-        world.trigger(PointerRelease {
-            entity: caption,
-            pointer,
-            button: PointerButton::Primary,
-            hit,
-        });
-        run(&mut app, 1);
-        assert_eq!(app.should_exit(), Some(AppExit::Success));
-    }
-
-    #[test]
-    fn clicked_menu_buttons_act() {
-        let mut app = seen_app();
-        let button = |app: &mut App, which: MenuButton| {
-            app.world_mut()
-                .query::<(Entity, &MenuButton)>()
-                .iter(app.world())
-                .find(|(_, b)| **b == which)
-                .map(|(e, _)| e)
-                .unwrap()
-        };
-        let click = |app: &mut App, entity: Entity| {
-            app.world_mut()
-                .trigger(bevy::ui_widgets::Activate { entity });
-            run(app, 1);
-        };
-        app.insert_resource(Paused(true));
-        let resume = button(&mut app, MenuButton::Resume);
-        click(&mut app, resume);
-        assert!(!app.world().resource::<Paused>().0);
-        app.insert_resource(Paused(true));
-        let quit = button(&mut app, MenuButton::Quit);
-        click(&mut app, quit);
-        assert_eq!(app.world().resource::<Seen>().1, 1);
-        // Activating something that is not a menu button does nothing.
-        let other = app.world_mut().spawn_empty().id();
-        click(&mut app, other);
-        assert_eq!(app.world().resource::<Seen>().1, 1);
-    }
-
-    #[test]
-    fn end_screens_show_with_their_text() {
-        let mut app = game_app();
-        app.init_resource::<Seen>().add_systems(
-            Last,
-            |mut r: MessageReader<RestartRequest>, mut s: ResMut<Seen>| {
-                s.0 += r.read().count();
-            },
-        );
-        app.insert_resource(Phase::Dead);
-        app.insert_resource(DeathCause(Some(DamageCause::Fall)));
-        run(&mut app, 1);
-        assert_eq!(display::<EndOverlay>(&mut app), Display::Flex);
-        let text = app
-            .world_mut()
-            .query_filtered::<&Text, With<EndText>>()
-            .single(app.world())
-            .unwrap()
-            .0
-            .clone();
-        assert!(text.starts_with("Gravity remains undefeated.\nBenedikt sighs audibly."));
-        app.world_mut()
-            .resource_mut::<crate::input::VirtualInput>()
-            .set(Action::Restart, true);
-        run(&mut app, 1);
-        assert_eq!(app.world().resource::<Seen>().0, 1);
-        app.world_mut()
-            .resource_mut::<crate::input::VirtualInput>()
-            .set(Action::Restart, false);
-        run(&mut app, 2);
-        assert_eq!(
-            *app.world().resource::<Phase>(),
-            Phase::Playing,
-            "restarted"
-        );
-        app.insert_resource(Phase::Complete);
-        run(&mut app, 1);
-        let text = app
-            .world_mut()
-            .query_filtered::<&Text, With<EndText>>()
-            .single(app.world())
-            .unwrap()
-            .0
-            .clone();
-        assert!(text.starts_with("Mission complete"));
-        // On the summary the pause key leaves the game.
-        assert_eq!(app.should_exit(), None);
-        app.world_mut()
-            .resource_mut::<crate::input::VirtualInput>()
-            .set(Action::Pause, true);
-        run(&mut app, 1);
-        assert_eq!(app.should_exit(), Some(AppExit::Success));
-        app.world_mut()
-            .resource_mut::<crate::input::VirtualInput>()
-            .set(Action::Pause, false);
-        app.insert_resource(Phase::Playing);
-        run(&mut app, 1);
-        assert_eq!(display::<EndOverlay>(&mut app), Display::None);
-    }
-}
+mod tests;

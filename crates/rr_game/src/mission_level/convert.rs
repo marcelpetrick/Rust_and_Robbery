@@ -29,7 +29,7 @@ use crate::models::PropKind;
 use crate::models::furniture::seed_at;
 use crate::player::motor::MoveParams;
 use bevy::math::{Quat, Vec3};
-use rr_core::campaign::layout::{DoorAccess, ItemRole, Layout, Link, Piece, PieceKind, Surface};
+use rr_core::campaign::layout::{DoorAccess, Layout, Link, Piece, PieceKind, Surface};
 use rr_core::light::LightKind as CoreLight;
 use rr_core::math::V3;
 
@@ -421,10 +421,10 @@ pub fn build_scene(theme: Theme, layout: &Layout) -> MissionScene {
         gate_patrol: Vec::new(),
         targets: Vec::new(),
         dummy: Vec3::ZERO,
+        // Every item can be taken: targets, loot, documents and keys.
         spots: layout
             .items
             .iter()
-            .filter(|i| matches!(i.role, ItemRole::Loot | ItemRole::Target))
             .map(|i| (i.id.to_string(), to_vec(i.pos)))
             .collect(),
         exit: extraction,

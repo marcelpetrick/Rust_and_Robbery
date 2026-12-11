@@ -428,7 +428,7 @@ impl Plugin for SavePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SaveDir>()
             .init_resource::<PendingSaveOps>()
-            .add_systems(PostStartup, take_snapshot)
+            .add_systems(crate::level::LevelBuilt, take_snapshot)
             .add_systems(Update, (queue_save_ops, perform_save_ops).chain());
     }
 }

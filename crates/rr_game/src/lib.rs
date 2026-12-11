@@ -15,12 +15,14 @@ pub mod collision;
 pub mod debug_overlay;
 pub mod equipment;
 pub mod falls;
+pub mod flow;
 pub mod guards;
 pub mod hud;
 pub mod input;
 pub mod interact;
 pub mod level;
 pub mod map;
+pub mod menu;
 pub mod mission_level;
 pub mod mist;
 pub mod models;
@@ -75,7 +77,8 @@ impl Plugin for GamePlugin {
             audio::AudioPlugin,
             debug_overlay::DebugOverlayPlugin,
             hud::HudPlugin,
-        ));
+        ))
+        .add_plugins((flow::FlowPlugin, menu::MenuPlugin));
     }
 }
 

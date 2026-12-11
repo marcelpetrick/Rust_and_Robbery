@@ -1,0 +1,489 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! What the menu screens show, as plain data: titles, lines and rows with
+//! their selection, so the drawing code only lays them out and tests can
+//! read every word. Also the fixed menu keys and mouse selection.
+
+use crate::input::{Action, InputBindings};
+use bevy::input::ButtonInput;
+use bevy::prelude::KeyCode;
+use rr_core::campaign::{MissionId, mission_def};
+use rr_core::menu::{ConfirmChoice, MainMenu, MenuEntry, MenuInput, MenuPage, MissionStatus};
+
+/// How a screen is laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    /// The parchment card with a list of rows.
+    Card,
+    /// The tavern job board with one notice per mission.
+    Board,
+    /// The parchment card with a long briefing.
+    Briefing,
+}
+
+/// The mark on a job notice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stamp {
+    /// A plain row.
+    None,
+    /// A completed job, stamped DONE.
+    Done,
+    /// An open job.
+    Open,
+    /// A locked job: a sealed letter.
+    Sealed,
+}
+
+/// What a click on a row does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowAction {
+    /// Select the row with this index and confirm it.
+    Pick(usize),
+    /// Go back one page.
+    Back,
+}
+
+/// One row on a screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowView {
+    /// Main text.
+    pub label: String,
+    /// Second line: a disabled reason, a best run or a locked reason.
+    pub detail: Option<String>,
+    /// Highlighted.
+    pub selected: bool,
+    /// Can be chosen.
+    pub enabled: bool,
+    /// Mark on a job notice.
+    pub stamp: Stamp,
+    /// What a click does.
+    pub action: RowAction,
+}
+
+/// Everything a menu screen shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScreenView {
+    /// Layout.
+    pub layout: Layout,
+    /// Heading.
+    pub title: String,
+    /// Lines under the heading.
+    pub body: Vec<String>,
+    /// Two-column lines (the controls).
+    pub pairs: Vec<(String, String)>,
+    /// Selectable rows.
+    pub rows: Vec<RowView>,
+    /// Key help at the bottom.
+    pub footer: String,
+}
+
+/// Key help on pages with a list.
+pub const LIST_KEYS: &str = "W/S or arrows: choose   Enter: take   Esc: back";
+/// Key help on read-only pages.
+pub const READ_KEYS: &str = "Enter or Esc: back";
+/// Key help on the briefing.
+pub const BRIEF_KEYS: &str = "Enter: take the job   Esc: back to the board";
+/// Label of the back row.
+pub const BACK: &str = "Back";
+/// Label of the row that starts a briefed job.
+pub const TAKE_JOB: &str = "Take the job";
+/// Who is briefing, before the contact's name.
+pub const BRIEF_BY: &str = "Briefing by";
+
+/// Actions on the controls page, in reading order, with their names.
+pub const CONTROL_ACTIONS: [(Action, &str); 24] = [
+    (Action::Forward, "Walk forwards"),
+    (Action::Back, "Walk backwards"),
+    (Action::Left, "Step left"),
+    (Action::Right, "Step right"),
+    (Action::Sprint, "Sprint"),
+    (Action::Crouch, "Crouch"),
+    (Action::Jump, "Jump or climb"),
+    (Action::LeanLeft, "Lean left"),
+    (Action::LeanRight, "Lean right"),
+    (Action::Interact, "Take, open, use"),
+    (Action::Primary, "Attack or draw the bow"),
+    (Action::Cancel, "Ease the bow"),
+    (Action::Slot1, "Sword"),
+    (Action::Slot2, "Blackjack"),
+    (Action::Slot3, "Bow"),
+    (Action::NextArrow, "Next arrow"),
+    (Action::PrevArrow, "Previous arrow"),
+    (Action::Eat, "Eat"),
+    (Action::Map, "Map"),
+    (Action::Inventory, "Journal"),
+    (Action::QuickSave, "Quicksave"),
+    (Action::QuickLoad, "Quickload"),
+    (Action::Restart, "Restart after a fall"),
+    (Action::Pause, "Pause menu"),
+];
+
+/// The controls as (what, keys) pairs, read from the real bindings. An
+/// action with several inputs lists them all.
+pub fn control_pairs(bindings: &InputBindings) -> Vec<(String, String)> {
+    CONTROL_ACTIONS
+        .iter()
+        .map(|(action, name)| {
+            let keys: Vec<String> = bindings
+                .bindings(*action)
+                .iter()
+                .map(|b| b.label())
+                .collect();
+            let keys = if keys.is_empty() {
+                "(unbound)".to_string()
+            } else {
+                keys.join(" / ")
+            };
+            ((*name).to_string(), keys)
+        })
+        .collect()
+}
+
+fn row(label: &str, detail: Option<String>, selected: bool, action: RowAction) -> RowView {
+    RowView {
+        label: label.to_string(),
+        detail,
+        selected,
+        enabled: true,
+        stamp: Stamp::None,
+        action,
+    }
+}
+
+fn back_row() -> RowView {
+    row(BACK, None, false, RowAction::Back)
+}
+
+/// The screen for the main menu state. `notice` is a message such as a
+/// damaged save, shown under the title.
+pub fn menu_view(menu: &MainMenu, bindings: &InputBindings, notice: Option<&str>) -> ScreenView {
+    let page = menu.page();
+    let mut body: Vec<String> = notice.into_iter().map(str::to_string).collect();
+    body.extend(page.body().iter().map(|s| (*s).to_string()));
+    let mut view = ScreenView {
+        layout: Layout::Card,
+        title: page.title().to_string(),
+        body,
+        pairs: Vec::new(),
+        rows: Vec::new(),
+        footer: LIST_KEYS.to_string(),
+    };
+    match page {
+        MenuPage::Main => {
+            view.rows = MenuEntry::ALL
+                .iter()
+                .enumerate()
+                .map(|(i, e)| RowView {
+                    enabled: menu.is_enabled(*e),
+                    ..row(
+                        e.label(),
+                        menu.entry_note(*e).map(str::to_string),
+                        menu.selected_entry() == *e,
+                        RowAction::Pick(i),
+                    )
+                })
+                .collect();
+        }
+        MenuPage::Missions => {
+            view.layout = Layout::Board;
+            view.rows = menu
+                .missions()
+                .iter()
+                .enumerate()
+                .map(|(i, m)| RowView {
+                    enabled: m.is_playable(),
+                    stamp: match m.status {
+                        MissionStatus::Completed(_) => Stamp::Done,
+                        MissionStatus::Playable => Stamp::Open,
+                        MissionStatus::Locked => Stamp::Sealed,
+                    },
+                    ..row(
+                        m.title,
+                        Some(m.detail()),
+                        menu.selected_mission() == m.id,
+                        RowAction::Pick(i),
+                    )
+                })
+                .collect();
+            view.rows.push(back_row());
+        }
+        MenuPage::Controls => {
+            view.pairs = control_pairs(bindings);
+            view.rows.push(back_row());
+            view.footer = READ_KEYS.to_string();
+        }
+        MenuPage::Credits => {
+            view.rows.push(back_row());
+            view.footer = READ_KEYS.to_string();
+        }
+        MenuPage::ConfirmNewGame => {
+            view.rows = [ConfirmChoice::Yes, ConfirmChoice::No]
+                .iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    row(
+                        c.label(),
+                        None,
+                        menu.confirm_choice() == *c,
+                        RowAction::Pick(i),
+                    )
+                })
+                .collect();
+        }
+    }
+    view
+}
+
+/// The briefing card of a mission.
+pub fn briefing_view(id: MissionId) -> ScreenView {
+    let def = mission_def(id);
+    let mut body = vec![
+        format!("{BRIEF_BY} {}", def.contact),
+        def.briefing.to_string(),
+    ];
+    body.extend(def.objectives.iter().map(|o| {
+        let optional = if o.optional { " (optional)" } else { "" };
+        format!("- {}{optional}", o.text)
+    }));
+    ScreenView {
+        layout: Layout::Briefing,
+        title: def.title.to_string(),
+        body,
+        pairs: Vec::new(),
+        rows: vec![row(TAKE_JOB, None, true, RowAction::Pick(0)), back_row()],
+        footer: BRIEF_KEYS.to_string(),
+    }
+}
+
+/// Menu inputs from the keys pressed this frame: W/S or arrows move,
+/// Enter or Space confirm, Esc goes back. Menu keys are fixed so a broken
+/// binding can never lock the player in the menu.
+pub fn menu_keys(keys: &ButtonInput<KeyCode>) -> Vec<MenuInput> {
+    [
+        (KeyCode::KeyW, MenuInput::Up),
+        (KeyCode::ArrowUp, MenuInput::Up),
+        (KeyCode::KeyS, MenuInput::Down),
+        (KeyCode::ArrowDown, MenuInput::Down),
+        (KeyCode::Enter, MenuInput::Confirm),
+        (KeyCode::NumpadEnter, MenuInput::Confirm),
+        (KeyCode::Space, MenuInput::Confirm),
+        (KeyCode::Escape, MenuInput::Back),
+    ]
+    .into_iter()
+    .filter(|(k, _)| keys.just_pressed(*k))
+    .map(|(_, i)| i)
+    .collect()
+}
+
+/// The index of the highlighted row of a menu page, if it has a list.
+pub fn selected_row(menu: &MainMenu) -> Option<usize> {
+    match menu.page() {
+        MenuPage::Main => MenuEntry::ALL
+            .iter()
+            .position(|e| *e == menu.selected_entry()),
+        MenuPage::Missions => menu
+            .missions()
+            .iter()
+            .position(|m| m.id == menu.selected_mission()),
+        MenuPage::ConfirmNewGame => Some(usize::from(menu.confirm_choice() == ConfirmChoice::No)),
+        MenuPage::Controls | MenuPage::Credits => None,
+    }
+}
+
+/// Moves the highlight to row `index` (a mouse hover). Disabled rows and
+/// pages without a list keep the highlight where it is. Returns true when
+/// the highlight moved.
+pub fn select_row(menu: &mut MainMenu, index: usize) -> bool {
+    let Some(start) = selected_row(menu) else {
+        return false;
+    };
+    if start == index {
+        return false;
+    }
+    let steps = match menu.page() {
+        MenuPage::Main => MenuEntry::ALL.len(),
+        MenuPage::Missions => menu.missions().len(),
+        _ => 2,
+    };
+    for _ in 0..steps {
+        menu.apply(MenuInput::Down);
+        if selected_row(menu) == Some(index) {
+            return true;
+        }
+    }
+    // Not reachable (a disabled entry): put the highlight back.
+    while selected_row(menu) != Some(start) {
+        menu.apply(MenuInput::Down);
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rr_core::campaign::Profile;
+    use rr_core::menu::text;
+
+    fn press(keys: &[KeyCode]) -> Vec<MenuInput> {
+        let mut input = ButtonInput::<KeyCode>::default();
+        for k in keys {
+            input.press(*k);
+        }
+        menu_keys(&input)
+    }
+
+    #[test]
+    fn menu_keys_map_to_inputs() {
+        assert_eq!(press(&[KeyCode::KeyW]), vec![MenuInput::Up]);
+        assert_eq!(press(&[KeyCode::ArrowUp]), vec![MenuInput::Up]);
+        assert_eq!(press(&[KeyCode::KeyS]), vec![MenuInput::Down]);
+        assert_eq!(press(&[KeyCode::ArrowDown]), vec![MenuInput::Down]);
+        assert_eq!(press(&[KeyCode::Enter]), vec![MenuInput::Confirm]);
+        assert_eq!(press(&[KeyCode::NumpadEnter]), vec![MenuInput::Confirm]);
+        assert_eq!(press(&[KeyCode::Space]), vec![MenuInput::Confirm]);
+        assert_eq!(press(&[KeyCode::Escape]), vec![MenuInput::Back]);
+        assert_eq!(press(&[KeyCode::KeyQ]), Vec::<MenuInput>::new());
+        assert_eq!(
+            press(&[KeyCode::Escape, KeyCode::KeyW]),
+            vec![MenuInput::Up, MenuInput::Back]
+        );
+    }
+
+    #[test]
+    fn the_main_page_lists_six_entries_with_continue_disabled() {
+        let menu = MainMenu::new(&Profile::new(), false);
+        let v = menu_view(&menu, &InputBindings::default(), None);
+        assert_eq!(v.layout, Layout::Card);
+        assert_eq!(v.title, "Rust & Robbery");
+        assert_eq!(v.body, vec![text::TAGLINE.to_string()]);
+        let labels: Vec<&str> = v.rows.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Continue", "New game", "Missions", "Controls", "Credits", "Quit"
+            ]
+        );
+        assert!(!v.rows[0].enabled);
+        assert_eq!(v.rows[0].detail.as_deref(), Some(text::CONTINUE_DISABLED));
+        assert!(v.rows[1].selected && v.rows[1].enabled);
+        assert_eq!(v.rows.iter().filter(|r| r.selected).count(), 1);
+        assert_eq!(v.rows[5].action, RowAction::Pick(5));
+        assert_eq!(v.footer, LIST_KEYS);
+        let noted = menu_view(&menu, &InputBindings::default(), Some("Hm."));
+        assert_eq!(noted.body[0], "Hm.");
+    }
+
+    fn missions_menu(profile: &Profile) -> MainMenu {
+        let mut menu = MainMenu::new(profile, false);
+        menu.apply(MenuInput::Down);
+        menu.apply(MenuInput::Confirm);
+        menu
+    }
+
+    #[test]
+    fn the_job_board_stamps_done_open_and_sealed_jobs() {
+        let mut profile = Profile::new();
+        profile.completed.push(MissionId::Tutorial);
+        let menu = missions_menu(&profile);
+        let v = menu_view(&menu, &InputBindings::default(), None);
+        assert_eq!(v.layout, Layout::Board);
+        assert_eq!(v.title, text::MISSIONS_TITLE);
+        let stamps: Vec<Stamp> = v.rows.iter().map(|r| r.stamp).collect();
+        assert_eq!(
+            stamps,
+            [Stamp::Done, Stamp::Open, Stamp::Sealed, Stamp::None]
+        );
+        assert_eq!(v.rows[1].label, "The Merchant's Mansion");
+        assert!(v.rows[1].selected);
+        assert!(!v.rows[2].enabled);
+        assert_eq!(v.rows[2].detail.as_deref(), Some(text::LOCKED_WAREHOUSE));
+        assert_eq!(v.rows[3].action, RowAction::Back);
+    }
+
+    #[test]
+    fn controls_come_from_the_bindings() {
+        let mut bindings = InputBindings::default();
+        bindings.rebind(Action::Map, crate::input::Binding::Key(KeyCode::KeyK));
+        bindings.map.remove(&Action::Eat);
+        let pairs = control_pairs(&bindings);
+        assert_eq!(pairs.len(), CONTROL_ACTIONS.len());
+        assert_eq!(
+            pairs[0],
+            ("Walk forwards".to_string(), "W / Up".to_string())
+        );
+        assert!(pairs.contains(&("Map".to_string(), "K".to_string())));
+        assert!(pairs.contains(&("Eat".to_string(), "(unbound)".to_string())));
+        let mut menu = MainMenu::new(&Profile::new(), false);
+        menu.apply(MenuInput::Down);
+        menu.apply(MenuInput::Down);
+        menu.apply(MenuInput::Confirm);
+        let v = menu_view(&menu, &bindings, None);
+        assert_eq!(v.title, text::CONTROLS);
+        assert_eq!(v.pairs, pairs);
+        assert_eq!(v.footer, READ_KEYS);
+        assert_eq!(v.rows, vec![back_row()]);
+        assert_eq!(selected_row(&menu), None);
+        assert!(!select_row(&mut menu, 0));
+    }
+
+    #[test]
+    fn credits_and_the_confirmation_have_their_rows() {
+        let mut profile = Profile::new();
+        profile.completed.push(MissionId::Tutorial);
+        let mut menu = MainMenu::new(&profile, false);
+        for _ in 0..3 {
+            menu.apply(MenuInput::Down);
+        }
+        menu.apply(MenuInput::Confirm);
+        let v = menu_view(&menu, &InputBindings::default(), None);
+        assert_eq!(v.title, text::CREDITS_LABEL);
+        assert_eq!(v.body.len(), text::CREDITS.len());
+        assert_eq!(v.rows.len(), 1);
+        menu.apply(MenuInput::Back);
+        for _ in 0..3 {
+            menu.apply(MenuInput::Up);
+        }
+        assert_eq!(menu.selected_entry(), MenuEntry::NewGame);
+        menu.apply(MenuInput::Confirm);
+        let v = menu_view(&menu, &InputBindings::default(), None);
+        assert_eq!(v.title, text::CONFIRM_TITLE);
+        assert_eq!(v.rows[0].label, text::CONFIRM_YES);
+        assert!(v.rows[1].selected);
+        assert_eq!(selected_row(&menu), Some(1));
+        assert!(select_row(&mut menu, 0));
+        assert_eq!(menu.confirm_choice(), ConfirmChoice::Yes);
+    }
+
+    #[test]
+    fn the_briefing_names_the_contact_and_the_objectives() {
+        let v = briefing_view(MissionId::Mansion);
+        assert_eq!(v.layout, Layout::Briefing);
+        assert_eq!(v.title, "The Merchant's Mansion");
+        assert_eq!(v.body[0], "Briefing by Mother Wrenna");
+        assert!(v.body[1].starts_with("Sit down, dear"));
+        assert!(v.body.contains(
+            &"- Find the Embarrassing Love Letters hidden in the library. (optional)".to_string()
+        ));
+        assert!(
+            v.body
+                .contains(&"- Get back to Mother Wrenna's turnip cart.".to_string())
+        );
+        assert_eq!(v.rows[0].label, TAKE_JOB);
+        assert_eq!(v.rows[1].action, RowAction::Back);
+        assert_eq!(v.footer, BRIEF_KEYS);
+    }
+
+    #[test]
+    fn hovering_selects_enabled_rows_only() {
+        let mut menu = MainMenu::new(&Profile::new(), false);
+        assert_eq!(selected_row(&menu), Some(1));
+        assert!(!select_row(&mut menu, 1));
+        assert!(select_row(&mut menu, 4));
+        assert_eq!(menu.selected_entry(), MenuEntry::Credits);
+        // Continue is disabled without a quicksave.
+        assert!(!select_row(&mut menu, 0));
+        assert_eq!(menu.selected_entry(), MenuEntry::Credits);
+        let mut board = missions_menu(&Profile::new());
+        assert!(select_row(&mut board, 2));
+        assert_eq!(board.selected_mission(), MissionId::Warehouse);
+    }
+}

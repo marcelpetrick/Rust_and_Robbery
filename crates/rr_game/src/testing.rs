@@ -6,13 +6,25 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use std::time::Duration;
 
-/// A headless app with every gameplay plugin, one fixed tick per update.
+/// A fresh, empty save folder for one test app.
+pub fn temp_save_dir() -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("rr_game_test_{}_{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+/// A headless app with every gameplay plugin, one fixed tick per update,
+/// saving into its own temporary folder.
 pub fn game_app() -> App {
     let mut app = App::new();
     crate::add_headless_engine(&mut app)
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
             1.0 / 60.0,
         )))
+        .insert_resource(crate::savegame::SaveDir(temp_save_dir()))
         .add_plugins(crate::GamePlugin);
     app.world_mut().spawn((PlayerCamera, Transform::default()));
     app.update();
@@ -35,6 +47,20 @@ pub fn place(app: &mut App, feet: Vec3, target: Vec3) {
     let d = target - eye;
     s.yaw = (-d.x).atan2(-d.z);
     s.pitch = (d.y / d.xz().length()).atan();
+}
+
+/// Presses a keyboard key for one update (the menus read raw keys).
+pub fn key(app: &mut App, code: KeyCode) {
+    let mut keys = app
+        .world_mut()
+        .get_resource_or_init::<bevy::input::ButtonInput<KeyCode>>();
+    keys.press(code);
+    app.update();
+    let mut keys = app
+        .world_mut()
+        .resource_mut::<bevy::input::ButtonInput<KeyCode>>();
+    keys.release(code);
+    keys.clear();
 }
 
 /// Sends one game command.

@@ -23,6 +23,7 @@ use crate::vitals::DamagePlayer;
 use bevy::prelude::*;
 use model::{Limb, Look};
 use rr_core::ai::{AwarenessState, Guard, GuardId, GuardOutput, GuardParams, Perception, tick};
+use rr_core::campaign::layout::{GuardDef, GuardRole};
 use rr_core::health::DamageCause;
 use rr_core::light::Occlusion;
 use rr_core::math::V3;
@@ -328,6 +329,49 @@ pub fn gerald(layout: &LevelLayout) -> (GuardInfo, Guard) {
     (info, brain)
 }
 
+/// Name, voice, body and brain of a mission guard from the level data.
+/// Guards and patrols wear the sergeant's kit, servants and sleepers the
+/// trainee's; a sleeper sees almost nothing until noise wakes it.
+pub fn mission_guard(def: &GuardDef, seed: u64) -> (GuardInfo, Guard, Vec3) {
+    let armed = matches!(def.role, GuardRole::Sentry | GuardRole::Patrol);
+    let info = GuardInfo {
+        name: def.name.to_string(),
+        voice: if armed {
+            VoiceId::Sergeant
+        } else {
+            VoiceId::Trainee
+        },
+        look: if armed { model::OTTOKAR } else { model::GERALD },
+    };
+    let feet = def.route.first().map_or(Vec3::ZERO, |p| vec3(*p));
+    let mut brain = Guard::new(def.id, v3(eye_of(feet, &info)), def.route.clone(), seed);
+    if def.role == GuardRole::Sleeper {
+        brain.params.view_distance = 1.0;
+    }
+    (info, brain, feet)
+}
+
+/// Spawns the guards of the mission being built, on their routes.
+pub fn spawn_mission_guards(
+    mut commands: Commands,
+    level: Option<Res<crate::mission_level::MissionLevel>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let Some(level) = level else {
+        return;
+    };
+    for (i, def) in level.scene.guards.iter().enumerate() {
+        let (info, brain, feet) = mission_guard(def, 0x5EED_0000 + i as u64);
+        let yaw = yaw_towards(vec3(brain.facing));
+        let e = spawn_guard(&mut commands, &mut meshes, &mut materials, info, brain);
+        // Guards on an upper floor keep their height while they walk.
+        commands
+            .entity(e)
+            .insert(Transform::from_translation(feet).with_rotation(Quat::from_rotation_y(yaw)));
+    }
+}
+
 /// Startup: spawns the guards and the navigation grid.
 pub fn spawn_guards(
     mut commands: Commands,
@@ -602,7 +646,10 @@ impl Plugin for GuardsPlugin {
             .add_message::<GuardEvent>()
             .add_message::<Sfx>()
             .add_message::<DamagePlayer>()
-            .add_systems(Startup, spawn_guards.after(crate::level::SpawnLevel))
+            .add_systems(
+                crate::level::LevelBuild,
+                (spawn_guards, spawn_mission_guards).after(crate::level::SpawnLevel),
+            )
             .add_systems(
                 FixedUpdate,
                 (sync_nav, guard_think, guard_move, resolve_catches)
