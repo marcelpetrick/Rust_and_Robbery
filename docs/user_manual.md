@@ -97,6 +97,7 @@ These are the default bindings. Several keys can do the same thing.
 | Equipment slot 1: blackjack | 1 |
 | Equipment slot 2: sword | 2 |
 | Equipment slot 3: bow | 3 |
+| Throw a piece of meat for a dog | G |
 | Map | M |
 | Inventory and objectives | Tab or J |
 | Quicksave | F5 |
@@ -378,16 +379,16 @@ Press **Tab** or **J** to open the inventory and the objectives. Press it again 
 1. Press **F5** to quicksave.
 2. Press **F9** to load the quicksave.
 
-A save holds your position and view, your health, your inventory and stance, every guard, which lights are on, which items you took, every treasure chest (open, shut, locked and what is still inside), the mission state, the tutorial progress and the time.
+A save holds your position and view, your health, your inventory and stance, every guard, which lights are on, which items you took, every treasure chest (open, shut, locked and what is still inside), every cat and dog with its mood, the meat on the floor, which animal notes you have seen, the mission state, the tutorial progress and the time. A load never makes an animal hiss or bark by itself.
 
-The save file is plain JSON text with a version number (version 3). Saves of versions 1 and 2 from older game versions are converted when they load.
+The save file is plain JSON text with a version number (version 4). Saves of versions 1, 2 and 3 from older game versions are converted when they load. A version 3 save has no animals in it: the animals start where the level puts them.
 If the game cannot use a save file, it refuses it and tells you why:
 
 | Message | Meaning | What to do |
 |---|---|---|
 | `save file is damaged: ...` | The file is not valid JSON. It was cut short or edited. | Load an older save. |
 | `save file content is invalid: ...` | The JSON is fine but fields are wrong or missing. | Load an older save. Do not hand-edit saves. |
-| `save file version N is not supported (expected 3)` | The save comes from a newer game version, or its version number is unknown. | Use the game version that wrote it. |
+| `save file version N is not supported (expected 4)` | The save comes from a newer game version, or its version number is unknown. | Use the game version that wrote it. |
 
 The version is checked first. A save with an unknown or newer version is refused before anything else is read.
 
@@ -489,15 +490,40 @@ The full designs, with maps and routes, are in [Mission design](design/missions.
 
 ## 13. Animals
 
-**Coming in v0.2.0.** The behaviour below is the agreed design (WISH-006 to WISH-008 in [the owner wishes](decisions/0002-owner-wishes.md)).
+Cats and dogs live in the levels. They do not call the guards. They make noise, and the guards hear it like any other noise.
 
-- **Cats** stroll around. Move fast or close and a cat gets annoyed. An annoyed cat hisses and screams, and guards hear the scream like any other noise.
-- To calm a cat, wait near it. A calm cat sometimes rubs on your legs. Accept this. It is an honour.
-- **Dogs** get suspicious when they smell, see or hear you. A suspicious dog may bark, and guards hear the bark.
-- **Meat** calms dogs. Throw or drop a piece and the dog is distracted and calmer.
-- The first time you meet each kind of animal, a short explanation appears. It appears once per kind and is kept in your save.
+| Level | Animals |
+|---|---|
+| Tutorial yard | Grimalkin, Benedikt's cat. She roams the yard and has never been caught. |
+| The Merchant's Mansion | Duchess the cat and Brutus the dog, both in the garden. The Gardener's Ham Hock lies on the garden bench. |
+| The Guild Warehouse | Anchor, Ewald's dog, by the hut on the quay. The Ship's Salt Beef lies on the quay near the start. |
 
-The planned levels name their animals: the cats Duchess, Pepper, Admiral and Bilge, and the dogs Brutus and Anchor. Brutus is "large, loud, bribable with meat."
+### Cats
+
+- A cat strolls, naps and grooms near its home spot.
+- Run near a cat, walk right past it, bump into it or make a sudden noise, and it gets annoyed. First it watches you and meows. Then it hisses. A hiss is quiet: only a guard within about 6 m hears it.
+- Annoy it further and it screams and runs home. A guard within about 6 m hears the scream and comes to look.
+- To calm a cat, stand still or crouch near it. Waiting calms it four times faster than walking away.
+- A calm cat may walk up and rub your legs. The subtitle under the cat's name says `*rubs against your legs*` and you hear a purr. Do not move. It is an honour.
+
+### Dogs
+
+- A dog patrols near its post. It smells you, even in the dark, within about 8 m, and less well through a wall. It sees you within 12 m when you are in front of it and in the light. It also hears noise.
+- A suspicious dog sniffs, then growls (quiet), then barks. A guard within about 8 m hears a bark and comes to look. A dog that keeps you in its senses chases you, barking. It never bites, and it never leaves its post by more than 12 m.
+- A dog that finds a knocked-out guard barks at once.
+
+### Meat
+
+1. Pick up a piece of meat with **F**, like any other item. The status line shows `Meat x1`. You can carry 3 pieces.
+2. Face where the dog will find it and press **G**. You toss the meat about 3 m ahead. Next to a wall it drops short of the wall. With no meat, G only tells you so.
+3. The dog smells meat within about 10 m. It forgets you, runs to the meat and eats it for about 6 seconds.
+4. Done when the subtitle shows the dog chewing. After the meal the dog stays friendly for 45 seconds and ignores you.
+
+A piece the dog cannot reach (on a shelf, behind a fence) is not wasted on purpose: after 15 seconds the dog whines and gives up on that piece.
+
+### First meeting
+
+The first time you see a cat, and the first time you see a dog, Benedikt explains it. Each note shows once while the game runs, in every level. It is kept in your quicksave too: after you load a save made after the note, you do not see it again. A new game shows the notes again. If you quit and start the game again without loading a quicksave, a note can show once more.
 
 ## 14. Tips
 
@@ -510,6 +536,8 @@ The planned levels name their animals: the cats Duchess, Pepper, Admiral and Bil
 - **Save before a risky move.** F5 is cheaper than a bandage.
 - **Do not draw the bow early.** Your arms tire after 3 seconds at full draw.
 - **The sword is a last resort.** One or two hits can end you as well as them.
+- **Feed the dog before it smells you.** Meat thrown early buys 45 quiet seconds. Meat thrown at a barking dog still works, but the guards are already on their way.
+- **Never run past a cat.** Walk wide, or stand still and let it get bored of you.
 
 ## 15. Troubleshooting
 
