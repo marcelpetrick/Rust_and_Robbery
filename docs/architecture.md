@@ -179,7 +179,7 @@ flowchart LR
 | Component | Responsibility |
 |---|---|
 | `light` | Candles, torches, braziers and the moon; illumination at a point; occlusion by boxes; `extinguish` and `douse_near`; saved lit states. |
-| `stealth` | Visibility from light, stance, motion and clothing; footstep and landing loudness per surface; perceived loudness with distance and walls. |
+| `stealth` | Visibility from light, stance, motion and clothing; footstep and landing loudness per surface (carpet, grass, earth, straw, wood, stone, gravel); board creaks; loudness of falling things; perceived loudness with distance and walls. |
 | `ai` | Guard moods from Routine to Guarded, senses, suspicion, patrols, search, alarms, and hits by arrows, sword and blackjack. `ai::bark` picks voice lines. |
 | `bow` | Draw, hold, release, fatigue and sway. |
 | `inventory` | Item kinds, stack limits, the three equipment slots and item descriptions. |
@@ -251,6 +251,53 @@ flowchart LR
 | `collision` | Axis-aligned boxes, the player capsule and sweep tests. |
 | `player` | Mouse look, walking, crouching, jumping, mantling, ladders, pause and cursor capture; `player::motor` holds the movement rules. |
 | `hud` | FPS label, crosshair, light gem, mentor subtitles, status line and pause notice. |
+
+### 4.1 Sound and noise path
+
+**View level:** C4 level 3, components. **Scope:** the `rr_game` modules that make sounds and noise, and the `rr_core` rules they use.
+**Purpose:** show that one event feeds both the guards' hearing and the speakers, so what the player hears matches what the guards hear.
+
+```mermaid
+flowchart LR
+    player[player<br/>FootstepMessage, LandedMessage]
+    interact[interact and equipment<br/>Sfx requests, body put down]
+    falls[falls<br/>Impact, collapse watcher]
+    stealth[stealth bridge<br/>footstep, creak and landing noise]
+    guards[guards<br/>hear Noise, walk cycle]
+    audio[audio<br/>cues, bank, mix, variety]
+    synth[audio::synth<br/>floor models, voices]
+    rules[[rr_core::stealth<br/>loudness, creak roll, impact loudness]]
+
+    player -->|steps and landings| stealth
+    player -->|steps and landings| audio
+    interact -->|Impact for a body put down| falls
+    interact -->|Sfx requests| audio
+    guards -->|incapacitated state| falls
+    guards -->|walk phase and stride| audio
+    falls -->|Noise| guards
+    falls -->|Impact| audio
+    stealth -->|Noise| guards
+    stealth -->|loudness, creak roll, impact loudness| rules
+    falls -->|impact loudness| rules
+    audio -->|takes step volume from the noise functions of| stealth
+    audio -->|renders takes with| synth
+    classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef rule fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
+    class player,interact,guards,audio module
+    class falls,stealth,synth support
+    class rules rule
+    linkStyle default stroke:#77736B,stroke-width:2px
+```
+
+| Component | Responsibility |
+|---|---|
+| `falls` | The `Impact` message for anything that falls, its noise for guards, and the watcher that turns a guard going down into an impact. |
+| `stealth` | Turns steps, board creaks and landings into `Noise`. The creak roll comes from the step position, so audio and noise agree. |
+| `audio` | Turns requests, steps, guard footfalls, impacts and door slams into cues; plays one take per cue with pitch and level variation; spatial with a scale of 0.3. |
+| `audio::mix` | Bus levels (gated RMS, not LUFS), peak ceiling, distance gain, loudness-to-volume curves. |
+| `audio::variety` | Take picking without repeats, pitch and level jitter. |
+| `audio::synth` | All recipes; `synth/steps.rs` holds the eight floor models, dropped things, board creak, meat slap and chest lid. |
 
 ## 5. Key design rules
 

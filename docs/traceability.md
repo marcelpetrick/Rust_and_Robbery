@@ -23,6 +23,8 @@ to the tests that verify them. Status: **V** verified by an automated test, **P*
 | AI-004 Alerts spread to nearby guards only | Must | V | `rr_core` `ai::tests::ally_call_brings_nearby_guards_only` |
 | AI-005 Detection is recoverable | Must | V | `rr_core` `ai::tests::losing_sight_turns_pursuit_into_search`, `search_visits_points_then_guards_then_returns_to_routine` |
 | AI-006 Guards react to bodies | Must | V | `rr_core` `ai::tests::finding_a_body_raises_the_alarm_once` |
+| WISH-021 Good sound effects | Must | P | `rr_game` `audio::synth::floor_tests` (spectra, stone clack-clack, gravel grains, clean ends), `audio::variety::tests::a_shuffler_never_repeats_a_take_of_the_same_sound`, `audio::tests::the_same_take_never_plays_twice_in_a_row`, `audio::tests::the_bank_holds_every_take_at_its_bus_level`; listening review open |
+| WISH-022 Surface and fall noise | Must | V | `rr_core` `stealth::tests::surface_order_holds_for_every_gait`, `only_moving_feet_on_boards_creak_and_crouching_softens_it`, `falling_things_are_louder_when_heavier_faster_and_on_hard_floors`; `rr_game` `bridge::tests::level_floors_keep_the_owners_loudness_order`, `audio::tests::played_footsteps_follow_the_owners_order`, `falls::tests::a_dropped_body_reaches_a_guards_ears` |
 | UI-002 FPS counter upper-left | Must | P | Visible in `docs/screenshots/tutorial-yard.png`; automated check open |
 | UI-003 Save and load at any time | Must | P | `rr_core` save round-trip tests; F5/F9 in game open |
 | ART-006 Original generated assets | Must | V | `rr_game` texture determinism and tiling tests; [provenance](provenance.md) |
