@@ -274,8 +274,11 @@ fn mansion_items_and_values() {
         .map(|i| i.value)
         .sum();
     assert_eq!(loot, 635);
-    assert_eq!(l.items_with(ItemRole::Key).count(), 2);
-    assert_eq!(l.items.len(), 12);
+    assert_eq!(l.items_with(ItemRole::Key).count(), 3);
+    assert_eq!(l.items.len(), 13);
+    let key = l.item("strongbox_key").unwrap();
+    assert_eq!(key.value, 0);
+    assert!(l.piece("bedroom").unwrap().covers_xz(key.pos.x, key.pos.z));
 }
 
 #[test]

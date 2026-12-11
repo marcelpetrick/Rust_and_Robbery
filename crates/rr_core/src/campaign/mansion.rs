@@ -328,6 +328,14 @@ fn items() -> Vec<ItemDef> {
             [16.25, 0.0, 22.75],
         ),
         item(
+            "strongbox_key",
+            "Strongbox Key",
+            "Small, brass and hidden in a slipper. Fuchs trusts nobody, least of all his slippers.",
+            0,
+            Key,
+            [-8.25, 4.1, -5.75],
+        ),
+        item(
             "study_key",
             "Study Key",
             "Tagged 'STUDY - DO NOT STEAL'. Helpful.",

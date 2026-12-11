@@ -2,8 +2,9 @@
 //! Save games as versioned JSON.
 //!
 //! Version 2 stores the mission a save belongs to and the one-off changes
-//! to the world as a typed [`WorldState`]. Version 1 files (the tutorial
-//! only, with the world as prefixed strings) are migrated when read.
+//! to the world as a typed [`WorldState`]. Version 3 adds the treasure
+//! chests to the world. Version 1 files (the tutorial only, with the world
+//! as prefixed strings) and version 2 files are migrated when read.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -13,6 +14,7 @@ use serde_json::Value;
 
 use crate::ai::{Guard, GuardId};
 use crate::campaign::MissionId;
+use crate::chest::Chest;
 use crate::health::Health;
 use crate::inventory::Inventory;
 use crate::light::LightId;
@@ -20,9 +22,9 @@ use crate::math::V3;
 use crate::mission::{MissionState, TutorialProgress};
 use crate::stealth::Stance;
 
-/// Format version written by this build. Version 1 files are migrated;
-/// other versions are refused.
-pub const SAVE_VERSION: u32 = 2;
+/// Format version written by this build. Version 1 and 2 files are
+/// migrated; other versions are refused.
+pub const SAVE_VERSION: u32 = 3;
 
 /// The player part of a save.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -42,7 +44,7 @@ pub struct PlayerSave {
 }
 
 /// One-off changes to the world that are not items.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct WorldState {
     /// Ids of the doors standing open.
     pub open_doors: BTreeSet<String>,
@@ -58,6 +60,9 @@ pub struct WorldState {
     pub carried: Option<GuardId>,
     /// The explored part of the map, encoded.
     pub explored_map: Option<String>,
+    /// Every chest of the level as it is now, sorted by id. Empty in
+    /// files from before chests: each chest stays as the level made it.
+    pub chests: Vec<Chest>,
 }
 
 impl WorldState {
@@ -180,11 +185,24 @@ fn migrate_v1(value: &mut Value) -> Result<(), SaveError> {
         None => Vec::new(),
     };
     let world = WorldState::from_v1_flags(&flags)?;
-    fields.insert("version".to_owned(), Value::from(SAVE_VERSION));
+    fields.insert("version".to_owned(), Value::from(2));
     fields.insert(
         "world".to_owned(),
         serde_json::to_value(world).expect("the world state is plain data"),
     );
+    Ok(())
+}
+
+/// Turns a version 2 save into version 3 in place: chests were not saved
+/// yet, so the list is empty and every chest starts as the level made it.
+fn migrate_v2(value: &mut Value) -> Result<(), SaveError> {
+    let Some(world) = value.get_mut("world").and_then(Value::as_object_mut) else {
+        return Err(SaveError::Invalid(
+            "missing field `world` (an object in a version 2 save)".to_owned(),
+        ));
+    };
+    world.insert("chests".to_owned(), Value::Array(Vec::new()));
+    value["version"] = Value::from(SAVE_VERSION);
     Ok(())
 }
 
@@ -231,17 +249,22 @@ impl SaveGame {
     }
 
     /// Parses a save, checking the version before the content and
-    /// migrating version 1 files.
+    /// migrating version 1 and 2 files.
     ///
     /// # Errors
     /// [`SaveError::Malformed`] for broken JSON, [`SaveError::UnsupportedVersion`]
     /// for another version, and [`SaveError::Invalid`] for missing or
-    /// mistyped fields and broken version 1 world flags.
+    /// mistyped fields, broken version 1 world flags and a version 2 file
+    /// without a world object.
     pub fn from_json(text: &str) -> Result<Self, SaveError> {
         let mut value: Value = serde_json::from_str(text)?;
         let probe = VersionProbe::deserialize(&value)?;
         match probe.version {
-            1 => migrate_v1(&mut value)?,
+            1 => {
+                migrate_v1(&mut value)?;
+                migrate_v2(&mut value)?;
+            }
+            2 => migrate_v2(&mut value)?,
             SAVE_VERSION => {}
             found => {
                 return Err(SaveError::UnsupportedVersion {
@@ -258,6 +281,7 @@ impl SaveGame {
 mod tests {
     use super::*;
     use crate::ai::{AwarenessState, GuardId, hit_by_arrow};
+    use crate::chest::{ChestState, OpenStyle};
     use crate::health::DamageCause;
     use crate::inventory::{ArrowKind, FoodKind, ItemKind};
     use crate::mission::{Objective, TutorialEvent};
@@ -327,6 +351,33 @@ mod tests {
             lesson_spoiled: false,
             carried: Some(GuardId(2)),
             explored_map: Some("0f3a".to_owned()),
+            chests: chests(),
+        }
+    }
+
+    /// One chest half open, one locked and untouched.
+    fn chests() -> Vec<Chest> {
+        let mut lid = Chest::new(
+            "linen_chest",
+            vec![ItemKind::Loot {
+                name: "Nachtmütze 🧢".to_owned(),
+                value: 15,
+            }],
+            0.8,
+        );
+        lid.state = ChestState::Opening {
+            progress: 0.5,
+            style: Some(OpenStyle::Slow),
+        };
+        let locked = Chest::new("study_strongbox", Vec::new(), 1.3).locked("strongbox_key");
+        vec![lid, locked]
+    }
+
+    /// The world of a file from before chests were saved.
+    fn world_without_chests() -> WorldState {
+        WorldState {
+            chests: Vec::new(),
+            ..world()
         }
     }
 
@@ -389,13 +440,13 @@ mod tests {
         assert_eq!(old.version, SAVE_VERSION);
         // Old files did not say which mission they were from: the tutorial.
         assert_eq!(old.mission_id, MissionId::Tutorial);
-        assert_eq!(old.world, world());
+        assert_eq!(old.world, world_without_chests());
         assert_eq!(
             SaveGame {
                 mission_id: MissionId::Mansion,
                 ..old
             },
-            sample()
+            sample().with_world(world_without_chests())
         );
         let spoiled = SaveGame::from_json(&v1_value(&["spoiled"]).to_string()).unwrap();
         assert_eq!(
@@ -413,6 +464,41 @@ mod tests {
         bare.as_object_mut().unwrap().remove("world_flags");
         let bare = SaveGame::from_json(&bare.to_string()).unwrap();
         assert_eq!(bare.world, WorldState::default());
+    }
+
+    #[test]
+    fn version_2_files_get_an_empty_chest_list() {
+        let mut value: serde_json::Value = serde_json::from_str(&sample().to_json()).unwrap();
+        value["version"] = 2.into();
+        value["world"].as_object_mut().unwrap().remove("chests");
+        let old = SaveGame::from_json(&value.to_string()).unwrap();
+        assert_eq!(old.version, 3);
+        assert_eq!(old.world, world_without_chests());
+        assert_eq!(old, sample().with_world(world_without_chests()));
+        // A version 2 file whose world is missing or not an object.
+        for world in [None, Some(serde_json::json!(["door:shed"]))] {
+            let mut value: serde_json::Value = serde_json::from_str(&sample().to_json()).unwrap();
+            value["version"] = 2.into();
+            match world {
+                Some(w) => value["world"] = w,
+                None => {
+                    value.as_object_mut().unwrap().remove("world");
+                }
+            }
+            assert_eq!(
+                SaveGame::from_json(&value.to_string()),
+                Err(SaveError::Invalid(
+                    "missing field `world` (an object in a version 2 save)".to_owned()
+                ))
+            );
+        }
+    }
+
+    #[test]
+    fn chests_round_trip_in_the_world() {
+        let back = SaveGame::from_json(&sample().to_json()).unwrap();
+        assert_eq!(back.world.chests, chests());
+        assert!((back.world.chests[0].state.lid() - 0.5).abs() < 1e-6);
     }
 
     #[test]
@@ -485,12 +571,12 @@ mod tests {
 
     #[test]
     fn wrong_version_is_rejected_before_content() {
-        let err = SaveGame::from_json(r#"{"version": 3}"#).unwrap_err();
+        let err = SaveGame::from_json(r#"{"version": 4}"#).unwrap_err();
         assert_eq!(
             err,
             SaveError::UnsupportedVersion {
-                found: 3,
-                expected: 2
+                found: 4,
+                expected: 3
             }
         );
         let mut save = sample();
@@ -499,7 +585,7 @@ mod tests {
             SaveGame::from_json(&save.to_json()),
             Err(SaveError::UnsupportedVersion {
                 found: 0,
-                expected: 2
+                expected: 3
             })
         );
     }
@@ -514,7 +600,7 @@ mod tests {
             SaveGame::from_json(r#"{"version": "one"}"#),
             Err(SaveError::Invalid(_))
         ));
-        for version in [1, 2] {
+        for version in [1, 2, 3] {
             let err = SaveGame::from_json(&format!(r#"{{"version": {version}}}"#)).unwrap_err();
             assert!(matches!(err, SaveError::Invalid(_)));
             assert!(err.to_string().contains("missing field"), "{err}");

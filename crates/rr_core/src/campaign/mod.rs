@@ -7,6 +7,7 @@
 //! The design document is `docs/design/missions.md`.
 
 mod build;
+pub mod chests;
 pub mod layout;
 mod mansion;
 pub mod nav;
@@ -20,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mission::{MissionState, Objective};
 
+pub use chests::{ChestDef, Content, chests};
 pub use layout::Layout;
 pub use profile::{
     BestRun, CompletionError, PROFILE_VERSION, Profile, ProfileError, whole_seconds,

@@ -77,7 +77,7 @@ fn pieces() -> Vec<Piece> {
         ),
         solid("loft_crate", [-6.0, UPPER, -11.0], [-4.0, 5.0, -9.0]),
         solid("office_desk", [8.0, UPPER, -6.0], [10.5, 4.8, -5.0]),
-        solid("strongbox", [5.0, UPPER, -11.5], [6.0, 4.7, -10.5]),
+        solid("strongbox", [5.0, UPPER, -11.05], [6.0, 4.7, -10.05]),
         solid("chart_shelf", [11.0, UPPER, -11.0], [11.5, 6.0, -8.0]),
         // Roof.
         slab("roof", Surface::Lead, ROOF, [-12.0, 12.0], [-12.0, 8.0]),
@@ -133,7 +133,7 @@ fn items() -> Vec<ItemDef> {
             "Labelled 'Harbour Maintenance'. The harbour has not been maintained.",
             90,
             Loot,
-            [5.5, 4.7, -11.0],
+            [10.0, 4.8, -5.5],
         ),
         item(
             "brass_astrolabe",
