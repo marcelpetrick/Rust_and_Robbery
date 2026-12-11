@@ -584,6 +584,9 @@ fn a_quilt_raises_the_contents_close_to_the_rim() {
             let parts = chest_parts(size, seed, false);
             let s = chest_shape(size, seed);
             assert!(parts.floor > s.body * 0.6, "{} {}", parts.floor, s.body);
+            // The underside of the shut lid, just above the wall tops.
+            assert!((parts.lid_base - (s.body + 0.004)).abs() < 1e-6);
+            assert!((parts.lid_base - parts.floor - CHEST_QUILT_GAP - 0.004).abs() < 1e-5);
             assert!(parts.floor < s.body - 0.05, "{} {}", parts.floor, s.body);
             let quilt = Model {
                 pieces: parts

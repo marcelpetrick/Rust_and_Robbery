@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
 use crate::bridge::v3;
+use crate::bridge::vec3;
 use crate::guards::GuardBrain;
 use crate::hud::Notice;
 use crate::input::VirtualInput;
 use crate::level::StaticWorld;
+use crate::models::build;
 use crate::testing::{command, game_app, place, run};
 use bevy::ecs::system::RunSystemOnce;
 use rr_core::ai::AwarenessState;
@@ -12,6 +14,7 @@ use rr_core::campaign::MissionId;
 use rr_core::chest::OpenStyle;
 use rr_core::inventory::{FOOD_STACK_LIMIT, InventoryError};
 use rr_core::stealth::{NoiseEvent, NoiseKind};
+use std::f32::consts::FRAC_PI_2;
 
 const SHED_CHEST: Vec3 = Vec3::new(-16.4, 0.3, -14.325);
 
@@ -514,18 +517,105 @@ fn the_contents_lie_large_and_centred_on_the_quilt() {
     shown.sort_by_key(|(i, _)| *i);
     assert_eq!(shown.len(), 2);
     let width = tc.size.x * CONTENT_SPREAD;
-    for (x, (_, t)) in content_offsets(2, width).into_iter().zip(&shown) {
-        assert!(
-            t.translation.abs_diff_eq(Vec3::new(x, tc.floor, 0.0), 1e-6),
+    let xs = content_offsets(2, width);
+    for (index, (x, (_, t))) in xs.iter().zip(&shown).enumerate() {
+        let item = &tc.chest.contents[index];
+        let seed = id_seed(&tc.chest.id).wrapping_add(index as u32);
+        let prop = content_prop(item, trinket(&tc.authored, item), seed);
+        let (lo, hi) =
+            app.world_mut()
+                .resource_scope(|w, mut lib: Mut<crate::models::ModelLibrary>| {
+                    lib.bounds(prop, &mut w.resource_mut::<Assets<Mesh>>())
+                });
+        assert_eq!(
+            *t,
+            content_pose(lo, hi, *x, width / 2.0, tc.floor, tc.ceiling),
             "{t:?}"
         );
-        assert!(t.scale.abs_diff_eq(Vec3::splat(CONTENT_SCALE), 1e-6));
+        assert!(t.scale.x > 1.0 && t.scale.x <= CONTENT_SCALE, "{t:?}");
     }
     assert!(shown[1].1.translation.x - shown[0].1.translation.x > tc.size.x * 0.3);
     const { assert!(CONTENT_SCALE > 1.0 && CONTENT_SCALE < 2.0) };
     // The quilt lifts them to within a hand of the rim.
     let body = tc.size.y * 0.5 + tc.floor;
     assert!(body > tc.size.y * 0.4, "{body}");
+    assert!(tc.ceiling > tc.floor + 0.05 && tc.ceiling < tc.size.y * 0.5);
+}
+
+/// The eight corners of `lo..hi` moved by `t`.
+fn corners(lo: Vec3, hi: Vec3, t: &Transform) -> Vec<Vec3> {
+    (0..8)
+        .map(|i| {
+            let pick = |bit: usize, a: f32, b: f32| if i & bit == 0 { a } else { b };
+            t.transform_point(Vec3::new(
+                pick(1, lo.x, hi.x),
+                pick(2, lo.y, hi.y),
+                pick(4, lo.z, hi.z),
+            ))
+        })
+        .collect()
+}
+
+#[test]
+fn every_content_fits_under_the_closed_lid() {
+    // WISH-019: larger contents must never poke through a shut or lifting
+    // lid. Tall things are made smaller or laid on their side.
+    let things = |seed| {
+        [
+            PropKind::Apple { seed },
+            PropKind::Cheese { seed },
+            PropKind::Bread { seed },
+            PropKind::CoinPurse { seed },
+            PropKind::Goblet { seed },
+            PropKind::Coins { seed },
+        ]
+    };
+    for id in MissionId::ALL {
+        for def in chests(id) {
+            let size = vec3(def.size());
+            let parts = chest_parts(size, seed_at(vec3(def.min)), false);
+            let slot = size.x * CONTENT_SPREAD / def.contents.len() as f32;
+            for seed in 0..6 {
+                for kind in things(seed) {
+                    let (lo, hi) = build(kind).bounds();
+                    let pose = content_pose(lo, hi, 0.1, slot, parts.floor, parts.lid_base);
+                    let points = corners(lo, hi, &pose);
+                    let low = points.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+                    let top = points.iter().map(|p| p.y).fold(f32::MIN, f32::max);
+                    let wide = points.iter().map(|p| (p.x - 0.1).abs()).fold(0.0, f32::max);
+                    let deep = points.iter().map(|p| p.z.abs()).fold(0.0, f32::max);
+                    assert!(
+                        (low - parts.floor).abs() < 1e-4,
+                        "{kind:?} rests on the quilt"
+                    );
+                    assert!(
+                        top <= parts.lid_base - CONTENT_CLEARANCE + 1e-4,
+                        "{kind:?} in {} reaches {top}",
+                        def.id
+                    );
+                    assert!(wide <= slot * 0.5 + 1e-3, "{kind:?} in {}", def.id);
+                    assert!(deep <= size.z * 0.5 - 0.03, "{kind:?} in {}", def.id);
+                    assert!(pose.scale.x <= CONTENT_SCALE + 1e-6);
+                    assert!(
+                        pose.scale.x >= 1.0,
+                        "{kind:?} no smaller than on the ground"
+                    );
+                }
+            }
+        }
+    }
+    // A goblet is too tall to stand: it lies on its side, still large.
+    let (lo, hi) = build(PropKind::Goblet { seed: 1 }).bounds();
+    let pose = content_pose(lo, hi, 0.0, 0.5, 0.25, 0.374);
+    assert!(
+        pose.rotation
+            .abs_diff_eq(Quat::from_rotation_z(FRAC_PI_2), 1e-6)
+    );
+    // Low bread stands as it is, at full size.
+    let (lo, hi) = build(PropKind::Bread { seed: 1 }).bounds();
+    let pose = content_pose(lo, hi, 0.0, 0.5, 0.25, 0.374);
+    assert_eq!(pose.rotation, Quat::IDENTITY);
+    assert_eq!(pose.scale, Vec3::splat(CONTENT_SCALE));
 }
 
 #[test]

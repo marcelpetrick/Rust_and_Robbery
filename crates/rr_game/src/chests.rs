@@ -35,7 +35,11 @@ pub const LID_OPEN_ANGLE: f32 = 1.75;
 /// Share of the inner width used to lay out the contents.
 pub const CONTENT_SPREAD: f32 = 0.7;
 /// Size of a thing in a chest against the same thing lying on the ground.
-pub const CONTENT_SCALE: f32 = 1.6;
+pub const CONTENT_SCALE: f32 = 1.4;
+/// Space kept free between the top of a thing in a chest and the shut lid.
+pub const CONTENT_CLEARANCE: f32 = 0.01;
+/// Share of its slot a thing in a chest may fill across.
+pub const CONTENT_SLOT_FILL: f32 = 0.95;
 
 /// A chest in the level. The entity sits at the middle of the chest's box.
 #[derive(Component, Debug, Clone, PartialEq)]
@@ -52,6 +56,8 @@ pub struct TreasureChest {
     pub seed: u32,
     /// Height of the inside floor above the middle of the box.
     pub floor: f32,
+    /// Height of the shut lid's underside above the middle of the box.
+    pub ceiling: f32,
     /// The authored contents, which say how each valuable looks.
     pub authored: Vec<Content>,
 }
@@ -205,6 +211,41 @@ pub fn content_offsets(n: usize, width: f32) -> Vec<f32> {
         .collect()
 }
 
+/// How a thing whose model fills `lo..hi` lies in a chest: on the quilt
+/// at height `floor`, centred on `x` across and on the middle front to
+/// back. It is [`CONTENT_SCALE`] times its size on the ground, less when
+/// it would reach within [`CONTENT_CLEARANCE`] of the shut lid at
+/// `ceiling` or fill more than its `slot` across. A thing that can be
+/// larger lying on its side (a goblet) lies on its side.
+pub fn content_pose(lo: Vec3, hi: Vec3, x: f32, slot: f32, floor: f32, ceiling: f32) -> Transform {
+    let room = ceiling - CONTENT_CLEARANCE - floor;
+    let size = (hi - lo).max(Vec3::splat(1e-4));
+    let fit = |height: f32, across: f32| {
+        CONTENT_SCALE
+            .min(room / height)
+            .min(slot * CONTENT_SLOT_FILL / across)
+    };
+    let (standing, lying) = (fit(size.y, size.x), fit(size.x, size.y));
+    let (rotation, scale) = if lying > standing {
+        (Quat::from_rotation_z(std::f32::consts::FRAC_PI_2), lying)
+    } else {
+        (Quat::IDENTITY, standing)
+    };
+    let shape = Transform::from_rotation(rotation).with_scale(Vec3::splat(scale));
+    let (mut a, mut b) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+    for i in 0..8 {
+        let pick = |bit: usize, l: f32, h: f32| if i & bit == 0 { l } else { h };
+        let p = shape.transform_point(Vec3::new(
+            pick(1, lo.x, hi.x),
+            pick(2, lo.y, hi.y),
+            pick(4, lo.z, hi.z),
+        ));
+        (a, b) = (a.min(p), b.max(p));
+    }
+    let centre = (a + b) * 0.5;
+    shape.with_translation(Vec3::new(x - centre.x, floor - a.y, -centre.z))
+}
+
 /// The chest `current` as a save left it: its saved state, else its state
 /// at the start of the level, else unchanged.
 pub fn restored(current: &Chest, saved: &[Chest], defaults: &[Chest]) -> Chest {
@@ -255,6 +296,7 @@ pub fn spawn_chests(
                     size,
                     seed,
                     floor: parts.floor - half,
+                    ceiling: parts.lid_base - half,
                     authored: def.contents.clone(),
                 },
                 ShownContents::default(),
@@ -339,24 +381,28 @@ pub fn refresh_contents(
             commands.entity(old).despawn();
         }
         let width = tc.size.x * CONTENT_SPREAD;
-        let xs = content_offsets(tc.chest.contents.len(), width);
+        let count = tc.chest.contents.len();
+        let xs = content_offsets(count, width);
+        let slot = width / count.max(1) as f32;
         for (index, (item, x)) in tc.chest.contents.iter().zip(xs).enumerate() {
+            let seed = id_seed(&tc.chest.id).wrapping_add(index as u32);
+            let prop = content_prop(item, trinket(&tc.authored, item), seed);
+            let (lo, hi) = library.bounds(prop, &mut meshes);
             let thing = commands
                 .spawn((
-                    Transform::from_xyz(x, tc.floor, 0.0).with_scale(Vec3::splat(CONTENT_SCALE)),
+                    content_pose(lo, hi, x, slot, tc.floor, tc.ceiling),
                     Visibility::default(),
                     ChestItem { chest: e, index },
                     ChildOf(e),
                 ))
                 .id();
-            let seed = id_seed(&tc.chest.id).wrapping_add(index as u32);
             attach_model(
                 &mut commands,
                 &mut library,
                 &mut meshes,
                 &palette,
                 thing,
-                content_prop(item, trinket(&tc.authored, item), seed),
+                prop,
                 Transform::IDENTITY,
             );
         }

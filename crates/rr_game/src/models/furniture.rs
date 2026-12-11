@@ -467,7 +467,7 @@ const CHEST_BOTTOM: f32 = 0.02;
 /// Thickness of the dark lining inside the chest.
 const CHEST_LINING: f32 = 0.004;
 /// Depth of the quilt's top below the wall tops.
-const CHEST_QUILT_GAP: f32 = 0.1;
+const CHEST_QUILT_GAP: f32 = 0.12;
 /// Width of the iron straps.
 const CHEST_STRAP: f32 = 0.045;
 
@@ -489,6 +489,8 @@ pub struct ChestParts {
     pub hinge: Vec3,
     /// Height of the inside floor, where the contents rest.
     pub floor: f32,
+    /// Height of the underside of the shut lid.
+    pub lid_base: f32,
 }
 
 /// Measures shared by the body and the lid of one chest.
@@ -857,6 +859,7 @@ pub fn chest_parts(size: Vec3, seed: u32, padlock: bool) -> ChestParts {
         lid: chest_lid(&s, seed).moved(Mat4::from_translation(-hinge)),
         hinge,
         floor: quilt_top(&s),
+        lid_base: s.lid_base,
     }
 }
 
