@@ -4,7 +4,8 @@
 //!
 //! [`Screen`] says what the player looks at. Menus and briefings keep
 //! [`Paused`] set, so no gameplay input reaches the world, and game time
-//! (`Time<Virtual>`) stops while the game is paused or a menu is up.
+//! (`Time<Virtual>`) and the fixed-step world stop while the game is
+//! paused or a menu is up (see [`crate::player::world_running`]).
 //! Everything that changes the screen is a [`FlowRequest`]; [`apply_flow`]
 //! carries the requests out in order. Starting a mission clears the old
 //! level, resets the run state and builds the new level
@@ -339,18 +340,6 @@ fn handle(world: &mut World, request: FlowRequest) {
     }
 }
 
-/// Stops game time while the game is paused or a menu is up.
-pub fn sync_clock(paused: Res<Paused>, screen: Res<Screen>, mut time: ResMut<Time<Virtual>>) {
-    let stop = paused.0 || !screen.is_game();
-    if stop != time.is_paused() {
-        if stop {
-            time.pause();
-        } else {
-            time.unpause();
-        }
-    }
-}
-
 /// True when the player stands in the extraction zone with every
 /// required objective but the escape itself done.
 pub fn may_leave(mission: &MissionState, zone: &Aabb, feet: Vec3) -> bool {
@@ -466,7 +455,7 @@ impl Plugin for FlowPlugin {
                 leave_mission.after(crate::tutorial::TutorialUpdate),
             )
             .add_systems(Update, (unlock_doors, record_debrief))
-            .add_systems(Last, (apply_flow, sync_clock).chain());
+            .add_systems(Last, apply_flow);
     }
 }
 

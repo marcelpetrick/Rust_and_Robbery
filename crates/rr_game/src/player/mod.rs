@@ -532,19 +532,31 @@ pub fn pause_and_cursor(
     }
 }
 
-/// True while the world simulation may run: not while the pause menu is up.
-pub fn world_running(paused: Res<Paused>) -> bool {
-    !paused.0
+/// True when the world may run: the game is not paused and the level is
+/// on screen (no main menu or briefing; no screen at all counts as the
+/// level, for apps without the game flow).
+pub fn world_may_run(paused: bool, screen: Option<crate::flow::Screen>) -> bool {
+    !paused && screen.is_none_or(crate::flow::Screen::is_game)
 }
 
-/// Stops the world clock while paused and starts it again on resume.
-/// Runs before the clock advances, so a pause set during one frame holds
-/// every timer from the next frame on.
-pub fn hold_world_clock(paused: Res<Paused>, mut time: ResMut<Time<Virtual>>) {
-    if paused.0 {
-        time.pause();
-    } else {
+/// True while the world simulation may run: not while the pause menu or a
+/// menu screen is up.
+pub fn world_running(paused: Res<Paused>, screen: Option<Res<crate::flow::Screen>>) -> bool {
+    world_may_run(paused.0, screen.map(|s| *s))
+}
+
+/// Stops the world clock while paused or in a menu and starts it again on
+/// resume. Runs before the clock advances, so a pause set during one frame
+/// holds every timer from the next frame on.
+pub fn hold_world_clock(
+    paused: Res<Paused>,
+    screen: Option<Res<crate::flow::Screen>>,
+    mut time: ResMut<Time<Virtual>>,
+) {
+    if world_may_run(paused.0, screen.map(|s| *s)) {
         time.unpause();
+    } else {
+        time.pause();
     }
 }
 
@@ -605,6 +617,20 @@ mod tests {
 
     fn near(a: f32, b: f32, tol: f32) -> bool {
         (a - b).abs() < tol
+    }
+
+    #[test]
+    fn the_world_runs_only_unpaused_on_the_level_screen() {
+        use crate::flow::Screen;
+        assert!(world_may_run(false, None));
+        assert!(world_may_run(false, Some(Screen::Game)));
+        assert!(!world_may_run(true, None));
+        assert!(!world_may_run(true, Some(Screen::Game)));
+        assert!(!world_may_run(false, Some(Screen::MainMenu)));
+        assert!(!world_may_run(
+            false,
+            Some(Screen::Briefing(rr_core::campaign::MissionId::Mansion))
+        ));
     }
 
     #[test]
