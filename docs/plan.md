@@ -50,6 +50,7 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 | Coverage badges published from the SHA-256 checkout | WISH-003 | `scripts/publish_badges.sh`, `badges` branch |
 | Mutation testing postponed, manual CI job only (owner decision 2026-12-11) | WISH-010 | `.github/workflows/ci.yml`, decision record 0002 |
 | Health regenerates while standing still | WISH-023 | `crates/rr_core/src/health.rs`, `crates/rr_game/src/vitals.rs` |
+| Version line at startup, `--version`, menu corner and credits | WISH-025 | `crates/rr_game/build.rs`, `crates/rr_game/src/version.rs`, `e2e_cli.rs` |
 
 ## In progress
 
@@ -60,7 +61,6 @@ State on 2026-12-11 evening: work resumed. The release plan with decisions, chec
 |---|---|---|---|
 | Chest polish: contents on a quilt, menu tavern sounds, yard smoke shot | WISH-019, WISH-016 | `rc/v0.3.0` | Merged into the release branch |
 | Idle health regeneration: 1 health every 2 s while standing still | WISH-023 (owner 2026-12-11) | `rc/v0.3.0` | Merged into the release branch |
-| Version line at startup, `--version`, version in the menu | WISH-025 (owner 2026-12-11) | `wip/version` | Written, not committed; unit tests pass; end-to-end, coverage and screenshot pending |
 | Journal on J | WISH-015 | `wip/journal` | In work, resumed |
 | Cats and dogs in the levels, meat, first-encounter notes | WISH-006..008 | `wip/animals` | In work, resumed |
 | More natural guard and prop models | WISH-024 (owner 2026-12-11) | `wip/models2`, `wip/models2-guards`, `wip/models2-fixtures` | In work: props, guards and fixtures in parallel |

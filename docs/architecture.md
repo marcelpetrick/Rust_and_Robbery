@@ -202,7 +202,7 @@ flowchart LR
 
 ## 4. Components of `rr_game`
 
-**View level:** C4 level 3, components. **Scope:** crate `rr_game`, the binary entry point and its 8 modules.
+**View level:** C4 level 3, components. **Scope:** crate `rr_game`, the binary entry point, its build script and 9 modules.
 **Purpose:** show how the binary starts the app and which plugin reads which other module.
 
 ```mermaid
@@ -218,9 +218,14 @@ flowchart LR
     collision[collision<br/>boxes, capsule sweeps]
     player[player<br/>first-person controller, motor, pause]
     hud[hud<br/>FPS, light gem, subtitles, status]
+    build([build.rs<br/>build script])
+    version[version<br/>which build runs]
 
     main -->|parses arguments with| cli
     main -->|builds and runs the app with| boot
+    main -->|prints the version line of| version
+    build -->|embeds commit, dirty flag and profile into| version
+    boot -->|logs the version line of| version
     boot -->|turns options into capture actions with| cli
     boot -->|adds| lib
     boot -->|uses the night sky colour of| level
@@ -243,16 +248,18 @@ flowchart LR
     classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
     classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef engine fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
-    class main entry
+    class main,build entry
     class boot,lib,level,player,hud module
-    class cli,input,textures,collision support
+    class cli,input,textures,collision,version support
     class bevy engine
     linkStyle default stroke:#77736B,stroke-width:2px
 ```
 
 | Component | Responsibility |
 |---|---|
-| `main.rs` | Parses the command line, prints usage on a bad argument (exit code 2), runs the app. |
+| `main.rs` | Parses the command line, prints usage on a bad argument (exit code 2), prints the version line first (and stops there for `--version`), runs the app. |
+| `build.rs` | The build script: records the short commit id, whether the tree had uncommitted changes and the build profile, or `unknown` without git (WISH-025). |
+| `version` | The version line, for example `Rust & Robbery 0.2.0 (7edf218, release)`, for the terminal, the log, the menu corner and the credits (WISH-025). |
 | `cli` | The command-line flags (`--screenshot`, `--frames`, `--spawn`, `--offscreen`, `--headless`, `--autoplay`, `--mission`, `--menu`, `--script`, `--record`, ...), the frame-by-frame capture decision and which frames a recorded run saves. |
 | `script` | Input scripts for end-to-end runs (`--script`): parses timed commands and plays them through the action layer and the menu keys; prints state reports. |
 | `autoplay` | The scripted player (`--autoplay`): the tutorial lessons and the mission routes (`autoplay::routes`), played through the action layer. |

@@ -194,6 +194,23 @@ fn the_tavern_menu_is_drawn_and_driven_by_keys() {
 }
 
 #[test]
+fn the_backdrop_shows_which_build_runs() {
+    let mut app = menu_app(Profile::new());
+    let (text, color, node, parent) = app
+        .world_mut()
+        .query_filtered::<(&Text, &TextColor, &Node, &ChildOf), With<VersionTag>>()
+        .single(app.world())
+        .map(|(t, c, n, p)| (t.0.clone(), c.0, n.clone(), p.parent()))
+        .unwrap();
+    assert_eq!(text, crate::version::current());
+    assert_eq!(color, VERSION_INK);
+    assert_eq!(node.position_type, PositionType::Absolute);
+    assert_eq!((node.right, node.bottom), (px(18), px(12)));
+    // It belongs to the backdrop, so it hides while the level is up.
+    assert!(app.world().get::<MenuRoot>(parent).is_some());
+}
+
+#[test]
 fn the_mouse_hovers_and_clicks_rows() {
     let mut profile = Profile::new();
     profile.completed.push(MissionId::Tutorial);

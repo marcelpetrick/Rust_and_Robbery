@@ -12,6 +12,11 @@ fn main() -> AppExit {
             return AppExit::from_code(2);
         }
     };
+    // WISH-025: say which build runs before the engine logs anything.
+    println!("{}", rr_game::version::current());
+    if options.version {
+        return AppExit::Success;
+    }
     if let Err(message) = rr_game::cli::prepare_record_dir(&options) {
         eprintln!("rust_and_robbery: {message}");
         return AppExit::from_code(2);

@@ -38,6 +38,7 @@ pub mod stealth;
 pub mod text;
 pub mod textures;
 pub mod tutorial;
+pub mod version;
 pub mod viewmodel;
 pub mod vitals;
 

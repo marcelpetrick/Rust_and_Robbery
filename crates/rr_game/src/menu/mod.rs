@@ -112,6 +112,14 @@ pub fn paint_art(
 #[derive(Component, Debug, Clone, Copy)]
 pub struct MenuRoot;
 
+/// The version line in the corner of the backdrop (WISH-025).
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VersionTag;
+
+/// Muted parchment ink of the version line: readable on the dark table,
+/// quieter than the menu.
+pub const VERSION_INK: Color = Color::srgba(0.86, 0.78, 0.6, 0.55);
+
 /// Where the current menu screen is drawn.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct MenuSlot;
@@ -240,6 +248,7 @@ pub fn all_menu_text(bindings: &InputBindings) -> Vec<String> {
         out.push(v.title);
     }
     out.extend(crate::screens::all_pause_text(bindings));
+    out.push(crate::version::current());
     out
 }
 
@@ -290,7 +299,7 @@ fn at(left: Val, top: Val, size: Val) -> Node {
 }
 
 /// Builds the tavern backdrop (hidden while the level is on screen).
-pub fn spawn_menu_root(mut commands: Commands, art: Res<MenuArt>) {
+pub fn spawn_menu_root(mut commands: Commands, art: Res<MenuArt>, fonts: Res<MenuFonts>) {
     commands
         .spawn((
             Node {
@@ -353,6 +362,18 @@ pub fn spawn_menu_root(mut commands: Commands, art: Res<MenuArt>) {
                     ..full()
                 },
                 MenuSlot,
+            ));
+            t.spawn((
+                Text::new(crate::version::current()),
+                fonts.body(15.0),
+                TextColor(VERSION_INK),
+                Node {
+                    position_type: PositionType::Absolute,
+                    right: px(18),
+                    bottom: px(12),
+                    ..default()
+                },
+                VersionTag,
             ));
         });
 }
