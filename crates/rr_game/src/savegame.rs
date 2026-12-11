@@ -35,7 +35,7 @@ use crate::player::{GameCommand, MoveIntent, MoveTuning, Paused, Phase, PlayerSt
 use crate::screens::RestartRequest;
 use crate::textures::GameMaterials;
 use crate::tutorial::{LessonTracker, Tutorial};
-use crate::vitals::{DeathCause, PlayerHealth};
+use crate::vitals::{DeathCause, IdleRecovery, PlayerHealth};
 use bevy::prelude::*;
 use rr_core::ai::GuardId;
 use rr_core::campaign::{MissionId, chests};
@@ -246,6 +246,8 @@ pub fn apply(world: &mut World, save: &SaveGame) {
         ..MoveIntent::default()
     };
     world.resource_mut::<PlayerHealth>().0 = p.health.clone();
+    // The idle regeneration count is not saved; it restarts (WISH-023).
+    world.insert_resource(IdleRecovery::default());
     world.resource_mut::<PlayerInventory>().0 = p.inventory.clone();
     let carried_id = save.world.carried.map(|g| g.0);
     let guard_entities: Vec<(Entity, u32)> = world
