@@ -207,6 +207,23 @@ impl TutorialStep {
         Self::GrabLootAndLeave,
     ];
 
+    /// Short name of the lesson, for the journal and the logs.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::LookAndMove => "Look and move",
+            Self::Sprint => "Sprint",
+            Self::CrouchUnder => "Crouch through the tunnel",
+            Self::JumpObstacle => "Jump onto the crates",
+            Self::ClimbLadder => "Climb the ladder",
+            Self::DouseLight => "Put out the candle",
+            Self::SneakPastGuard => "Sneak past Gerald",
+            Self::PickUpBow => "Take the bow",
+            Self::ShootTarget => "Hit two straw targets",
+            Self::Blackjack => "Blackjack the dummy from behind",
+            Self::GrabLootAndLeave => "Take the spoon and leave unseen",
+        }
+    }
+
     /// What Old Benedikt, the mentor, says at the start of the step.
     pub fn mentor_line(self) -> &'static str {
         match self {
@@ -505,6 +522,30 @@ mod tests {
             "Stand by the candle and press F to pinch it out. Watch the light gem go dim."
         );
         assert!(TutorialStep::DouseLight.mentor_line().contains("gem"));
+    }
+
+    #[test]
+    fn every_lesson_has_its_own_short_title() {
+        let mut titles: Vec<&str> = TutorialStep::ALL.iter().map(|s| s.title()).collect();
+        assert_eq!(
+            titles,
+            [
+                "Look and move",
+                "Sprint",
+                "Crouch through the tunnel",
+                "Jump onto the crates",
+                "Climb the ladder",
+                "Put out the candle",
+                "Sneak past Gerald",
+                "Take the bow",
+                "Hit two straw targets",
+                "Blackjack the dummy from behind",
+                "Take the spoon and leave unseen",
+            ]
+        );
+        titles.sort_unstable();
+        titles.dedup();
+        assert_eq!(titles.len(), TutorialStep::ALL.len());
     }
 
     #[test]
