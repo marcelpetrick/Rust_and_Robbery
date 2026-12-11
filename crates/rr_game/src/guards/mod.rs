@@ -21,7 +21,7 @@ use crate::sfx::{Sfx, SoundId};
 use crate::stealth::{Noise, Occluders, PlayerExposure, StealthUpdate, chest};
 use crate::vitals::DamagePlayer;
 use bevy::prelude::*;
-use model::{Limb, Look, Shape};
+use model::{Limb, Look};
 use rr_core::ai::{AwarenessState, Guard, GuardId, GuardOutput, GuardParams, Perception, tick};
 use rr_core::health::DamageCause;
 use rr_core::light::Occlusion;
@@ -293,25 +293,7 @@ pub fn spawn_guard(
                 ChildOf(body),
             ))
             .id();
-        for part in model::parts(&look).into_iter().filter(|p| p.limb == limb) {
-            let mesh: Mesh = match part.shape {
-                Shape::Box(h) => Cuboid::from_size(h * 2.0).into(),
-                Shape::Capsule(r, half) => Capsule3d::new(r, half * 2.0).into(),
-                Shape::Ball(r) => Sphere::new(r).into(),
-                Shape::Cylinder(r, h) => Cylinder::new(r, h).into(),
-            };
-            let [r, g, b] = part.color;
-            commands.spawn((
-                Mesh3d(meshes.add(mesh)),
-                MeshMaterial3d(materials.add(StandardMaterial {
-                    base_color: Color::srgb(r, g, b),
-                    perceptual_roughness: 0.92,
-                    ..default()
-                })),
-                Transform::from_translation(part.offset).with_rotation(part.rotation),
-                ChildOf(pivot),
-            ));
-        }
+        model::rig::dress_limb(commands, meshes, materials, body, pivot, &look, limb);
     }
     let root = commands
         .spawn((
@@ -623,7 +605,8 @@ impl Plugin for GuardsPlugin {
                     .in_set(GuardUpdate)
                     .after(StealthUpdate),
             )
-            .add_systems(Update, animate_guards);
+            .add_systems(Update, animate_guards)
+            .add_plugins(model::rig::GuardArtPlugin);
     }
 }
 

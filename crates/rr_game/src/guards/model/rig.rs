@@ -1,0 +1,433 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Joints below the limb pivots, the meshes on them, and the pose system.
+//!
+//! [`crate::guards::spawn_guard`] makes one pivot per [`Limb`];
+//! [`dress_limb`] hangs the [`Segment`]s of that limb below it, each on
+//! its own [`GuardJoint`] where it bends (waist, elbows, knees).
+//! [`crate::guards::animate_guards`] swings the pivots; [`pose_guards`]
+//! runs after it and adds knees, elbows, breathing, weight shift, the head
+//! turned towards the last noise, the investigating lean and the slack or
+//! carried body (see [`super::pose`]).
+
+use super::body::{Joint, Segment, segment};
+use super::dress::LANTERN_LIGHT;
+use super::paint::{GuardPaint, LANTERN_GLOW, Paint, refine_paints};
+use super::pose::{Pose, PoseInput, chest_scale, leaned, look_angles, pose, side_index};
+use super::{Limb, Look, WAIST, eye_height, scale};
+use crate::guards::{
+    Carried, GuardBody, GuardBrain, GuardInfo, GuardWalk, LimbPivot, animate_guards,
+};
+use crate::level::mesh::to_mesh;
+use bevy::light::NotShadowCaster;
+use bevy::prelude::*;
+use std::collections::HashMap;
+
+/// Brightness of a guard's lantern in lumens.
+pub const LANTERN_LUMENS: f32 = 140.0;
+
+/// A joint below a limb pivot.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct GuardJoint {
+    /// Which joint.
+    pub joint: Joint,
+    /// Rest position relative to the limb pivot.
+    pub rest: Vec3,
+    /// The guard body this joint belongs to.
+    pub body: Entity,
+}
+
+/// The lamp in a guard's lantern.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GuardLantern;
+
+/// The shared material of a paint, made plain until the palette exists.
+pub fn paint_material(
+    paint: Paint,
+    materials: &mut Assets<StandardMaterial>,
+) -> Handle<StandardMaterial> {
+    let handle = paint.handle();
+    if materials.get(handle.id()).is_none() {
+        // Inserting under a fixed id cannot fail for a uuid handle.
+        let _ = materials.insert(handle.id(), paint.fallback());
+    }
+    handle
+}
+
+/// Spawns the meshes of `seg` below `parent`.
+fn spawn_segment(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    parent: Entity,
+    look: &Look,
+    seg: Segment,
+) {
+    for (paint, data) in segment(look, seg).pieces {
+        commands.spawn((
+            Mesh3d(meshes.add(to_mesh(data))),
+            MeshMaterial3d(paint_material(paint, materials)),
+            GuardPaint(paint),
+            Transform::IDENTITY,
+            ChildOf(parent),
+        ));
+    }
+}
+
+/// The lantern lamp's components, in the frame of the left forearm.
+pub fn lantern_lamp(look: &Look) -> (PointLight, Transform, GuardLantern) {
+    let [r, g, b] = LANTERN_GLOW;
+    (
+        PointLight {
+            color: Color::srgb(r, g, b),
+            intensity: LANTERN_LUMENS,
+            range: 6.0,
+            radius: 0.05,
+            shadow_maps_enabled: false,
+            ..default()
+        },
+        Transform::from_translation(LANTERN_LIGHT * scale(look)),
+        GuardLantern,
+    )
+}
+
+/// Adds the joints and meshes of one limb below its pivot.
+pub fn dress_limb(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    body: Entity,
+    pivot: Entity,
+    look: &Look,
+    limb: Limb,
+) {
+    for seg in Segment::ALL.into_iter().filter(|s| s.limb() == limb) {
+        let parent = match seg.joint() {
+            Some(joint) => {
+                let rest = joint.rest(look);
+                commands
+                    .spawn((
+                        GuardJoint { joint, rest, body },
+                        Transform::from_translation(rest),
+                        Visibility::default(),
+                        ChildOf(pivot),
+                    ))
+                    .id()
+            }
+            None => pivot,
+        };
+        spawn_segment(commands, meshes, materials, parent, look, seg);
+        if look.lantern && seg == Segment::Forearm(super::Side::Left) {
+            commands.spawn((lantern_lamp(look), NotShadowCaster, ChildOf(parent)));
+        }
+    }
+}
+
+/// A small per-guard number from an entity, so guards do not breathe in
+/// step.
+pub fn entity_seed(e: Entity) -> f32 {
+    (e.index_u32() % 97) as f32 * 0.61
+}
+
+/// Adds knees, elbows, breath, weight shift, lean and head turns on top
+/// of the walking swing.
+#[allow(clippy::type_complexity)] // Four kinds of transform, kept apart.
+pub fn pose_guards(
+    time: Res<Time>,
+    guards: Query<(
+        &GuardBrain,
+        &GuardWalk,
+        &GuardInfo,
+        &Transform,
+        Has<Carried>,
+        &Children,
+    )>,
+    mut bodies: Query<(&GuardBody, &mut Transform, &Children), Without<GuardBrain>>,
+    mut pivots: Query<
+        (&LimbPivot, &mut Transform),
+        (Without<GuardBody>, Without<GuardBrain>, Without<GuardJoint>),
+    >,
+    mut joints: Query<
+        (&GuardJoint, &mut Transform),
+        (Without<GuardBody>, Without<GuardBrain>, Without<LimbPivot>),
+    >,
+) {
+    let mut poses = HashMap::new();
+    for (brain, walk, info, root, carried, children) in &guards {
+        let look = &info.look;
+        let s = scale(look);
+        for child in children.iter() {
+            let Ok((body, mut body_t, limbs)) = bodies.get_mut(child) else {
+                continue;
+            };
+            let eye = root.translation + root.rotation * Vec3::Y * eye_height(look);
+            let look_at = brain
+                .0
+                .last_known
+                .map(|k| look_angles(eye, root.rotation, Vec3::new(k.x, k.y, k.z)));
+            let p = pose(&PoseInput {
+                phase: walk.phase,
+                stride: walk.stride,
+                slump: body.slump,
+                time: time.elapsed_secs(),
+                seed: entity_seed(child),
+                state: brain.0.state,
+                carried,
+                look_at,
+            });
+            body_t.translation.x += p.shift;
+            body_t.rotation *= Quat::from_rotation_z(p.shift * 1.5);
+            let lean = Quat::from_rotation_x(-p.lean);
+            let waist = WAIST * s;
+            for limb in limbs.iter() {
+                let Ok((pivot, mut t)) = pivots.get_mut(limb) else {
+                    continue;
+                };
+                match pivot.limb {
+                    Limb::Torso => {}
+                    Limb::Head => {
+                        t.translation = leaned(pivot.rest, waist, p.lean);
+                        let turn = p.head.unwrap_or(t.rotation);
+                        t.rotation = lean * turn * Quat::from_rotation_x(-p.nod);
+                    }
+                    Limb::LeftArm | Limb::RightArm => {
+                        let sign = if pivot.limb == Limb::LeftArm {
+                            -1.0
+                        } else {
+                            1.0
+                        };
+                        let lift = Vec3::Y * 0.004 * p.breath * s;
+                        t.translation = leaned(pivot.rest + lift, waist, p.lean);
+                        t.rotation = lean * t.rotation * Quat::from_rotation_z(sign * p.arms_out);
+                    }
+                    Limb::LeftLeg | Limb::RightLeg => {
+                        t.rotation = Quat::from_rotation_x(p.hip_fold) * t.rotation;
+                    }
+                }
+            }
+            poses.insert(child, p);
+        }
+    }
+    for (joint, mut t) in &mut joints {
+        if let Some(p) = poses.get(&joint.body) {
+            *t = joint_transform(joint, p);
+        }
+    }
+}
+
+/// The transform of a joint in a pose.
+pub fn joint_transform(joint: &GuardJoint, p: &Pose) -> Transform {
+    let t = Transform::from_translation(joint.rest);
+    match joint.joint {
+        Joint::Chest => t
+            .with_rotation(Quat::from_rotation_x(-p.lean))
+            .with_scale(chest_scale(p.breath)),
+        Joint::Elbow(side) => t.with_rotation(Quat::from_rotation_x(p.elbows[side_index(side)])),
+        Joint::Knee(side) => t.with_rotation(Quat::from_rotation_x(-p.knees[side_index(side)])),
+    }
+}
+
+/// Guard meshes, materials and poses.
+#[derive(Debug, Default)]
+pub struct GuardArtPlugin;
+
+impl Plugin for GuardArtPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, (refine_paints, pose_guards.after(animate_guards)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::guards::model::body::Joint;
+    use crate::guards::model::{GERALD, OTTOKAR, Side};
+    use crate::guards::{GuardInfo, spawn_guard};
+    use crate::hud::VoiceId;
+    use bevy::ecs::system::RunSystemOnce;
+    use rr_core::ai::{AwarenessState, Guard, GuardId};
+    use rr_core::math::V3;
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .add_systems(Update, pose_guards);
+        app
+    }
+
+    fn spawn(app: &mut App, look: Look) -> Entity {
+        app.world_mut()
+            .run_system_once(
+                move |mut commands: Commands,
+                      mut meshes: ResMut<Assets<Mesh>>,
+                      mut materials: ResMut<Assets<StandardMaterial>>| {
+                    let brain = Guard::new(GuardId(3), V3::new(0.0, 1.7, 0.0), vec![], 1);
+                    let info = GuardInfo {
+                        name: "Test".to_string(),
+                        voice: VoiceId::Trainee,
+                        look,
+                    };
+                    spawn_guard(&mut commands, &mut meshes, &mut materials, info, brain)
+                },
+            )
+            .unwrap()
+    }
+
+    fn joint(app: &mut App, which: Joint) -> Transform {
+        let mut q = app.world_mut().query::<(&GuardJoint, &Transform)>();
+        q.iter(app.world())
+            .find(|(j, _)| j.joint == which)
+            .map(|(_, t)| *t)
+            .unwrap()
+    }
+
+    fn pivot(app: &mut App, limb: Limb) -> Transform {
+        let mut q = app.world_mut().query::<(&LimbPivot, &Transform)>();
+        q.iter(app.world())
+            .find(|(p, _)| p.limb == limb)
+            .map(|(_, t)| *t)
+            .unwrap()
+    }
+
+    #[test]
+    fn guards_are_dressed_with_joints_and_shared_paints() {
+        let mut app = app();
+        let g = spawn(&mut app, GERALD);
+        app.update();
+        let world = app.world_mut();
+        let joints: Vec<GuardJoint> = world.query::<&GuardJoint>().iter(world).copied().collect();
+        assert_eq!(joints.len(), 5);
+        for j in &joints {
+            assert!(world.get::<GuardBody>(j.body).is_some());
+            assert_eq!(j.rest, j.joint.rest(&GERALD));
+        }
+        let paints: Vec<Paint> = world
+            .query::<&GuardPaint>()
+            .iter(world)
+            .map(|p| p.0)
+            .collect();
+        // One mesh per paint and segment: few draw calls.
+        assert!((20..40).contains(&paints.len()), "{}", paints.len());
+        let materials = world.resource::<Assets<StandardMaterial>>();
+        for p in &paints {
+            assert!(materials.get(p.handle().id()).is_some(), "{p:?}");
+        }
+        assert_eq!(world.query::<&GuardLantern>().iter(world).count(), 0);
+        assert!(world.get::<GuardBrain>(g).is_some());
+        // Ottokar carries a lit lantern in his left hand.
+        spawn(&mut app, OTTOKAR);
+        let world = app.world_mut();
+        let lamps: Vec<&PointLight> = world
+            .query_filtered::<&PointLight, With<GuardLantern>>()
+            .iter(world)
+            .collect();
+        assert_eq!(lamps.len(), 1);
+        assert!((lamps[0].intensity - LANTERN_LUMENS).abs() < 1e-3);
+    }
+
+    #[test]
+    fn suspicious_guards_lean_and_turn_their_head_to_the_noise() {
+        let mut app = app();
+        let g = spawn(&mut app, GERALD);
+        {
+            let mut brain = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+            brain.0.state = AwarenessState::Investigating;
+            // Off to the guard's left (-X when facing -Z), level with the eyes.
+            brain.0.last_known = Some(V3::new(-3.0, eye_height(&GERALD), -3.0));
+        }
+        app.update();
+        let chest = joint(&mut app, Joint::Chest);
+        assert!(
+            chest
+                .rotation
+                .abs_diff_eq(Quat::from_rotation_x(-0.22), 1e-5)
+        );
+        let head = pivot(&mut app, Limb::Head);
+        let forward = head.rotation * Vec3::NEG_Z;
+        assert!(forward.x < -0.5, "looks left: {forward}");
+        assert!(forward.y < 0.0, "peers down a little: {forward}");
+        // The head moved forward with the lean.
+        assert!(head.translation.z < -0.05, "{}", head.translation);
+        let arm = pivot(&mut app, Limb::LeftArm);
+        assert!(arm.translation.z < -0.05);
+        // Standing still, the knees stay straight.
+        let knee = joint(&mut app, Joint::Knee(Side::Left));
+        assert!(knee.rotation.abs_diff_eq(Quat::IDENTITY, 1e-5));
+        let elbow = joint(&mut app, Joint::Elbow(Side::Right));
+        assert!(
+            elbow
+                .rotation
+                .abs_diff_eq(Quat::from_rotation_x(0.22), 1e-5)
+        );
+    }
+
+    #[test]
+    fn carried_guards_fold_and_walking_guards_bend_their_knees() {
+        let mut app = app();
+        let g = spawn(&mut app, GERALD);
+        app.world_mut().get_mut::<GuardWalk>(g).unwrap().stride = 1.0;
+        app.update();
+        let knee = joint(&mut app, Joint::Knee(Side::Left));
+        assert!(knee.rotation.abs_diff_eq(Quat::from_rotation_x(-0.9), 1e-5));
+        app.world_mut().entity_mut(g).insert(Carried);
+        app.world_mut().get_mut::<GuardWalk>(g).unwrap().stride = 0.0;
+        app.update();
+        let leg = pivot(&mut app, Limb::RightLeg);
+        let fold = Quat::from_rotation_x(super::super::pose::CARRIED_FOLD);
+        assert!(leg.rotation.abs_diff_eq(fold, 1e-5), "{:?}", leg.rotation);
+    }
+
+    #[test]
+    fn joints_follow_the_pose() {
+        let rest = Vec3::new(0.0, 1.0, 0.0);
+        let p = Pose {
+            lean: 0.2,
+            head: None,
+            nod: 0.0,
+            breath: 1.0,
+            shift: 0.0,
+            knees: [0.3, 0.4],
+            elbows: [0.5, 0.6],
+            arms_out: 0.0,
+            hip_fold: 0.0,
+        };
+        let body = Entity::PLACEHOLDER;
+        let at = |joint: Joint| joint_transform(&GuardJoint { joint, rest, body }, &p);
+        let chest = at(Joint::Chest);
+        assert_eq!(chest.translation, rest);
+        assert!(
+            chest
+                .rotation
+                .abs_diff_eq(Quat::from_rotation_x(-0.2), 1e-6)
+        );
+        assert_eq!(chest.scale, chest_scale(1.0));
+        let e = at(Joint::Elbow(Side::Right));
+        assert!(e.rotation.abs_diff_eq(Quat::from_rotation_x(0.6), 1e-6));
+        assert_eq!(e.scale, Vec3::ONE);
+        let k = at(Joint::Knee(Side::Left));
+        assert!(k.rotation.abs_diff_eq(Quat::from_rotation_x(-0.3), 1e-6));
+    }
+
+    #[test]
+    fn lamps_seeds_and_materials() {
+        let (light, t, _) = lantern_lamp(&OTTOKAR);
+        assert!(!light.shadow_maps_enabled);
+        assert!((light.range - 6.0).abs() < 1e-6);
+        assert!(
+            t.translation
+                .abs_diff_eq(LANTERN_LIGHT * scale(&OTTOKAR), 1e-6)
+        );
+        let a = entity_seed(Entity::from_raw_u32(5).unwrap());
+        assert!((a - 5.0 * 0.61).abs() < 1e-5);
+        let b = entity_seed(Entity::from_raw_u32(97 + 5).unwrap());
+        assert!((a - b).abs() < 1e-6);
+        let mut materials = Assets::<StandardMaterial>::default();
+        let h = paint_material(Paint::Eye, &mut materials);
+        assert_eq!(h, Paint::Eye.handle());
+        materials.get_mut(h.id()).unwrap().perceptual_roughness = 0.77;
+        let again = paint_material(Paint::Eye, &mut materials);
+        assert!((materials.get(again.id()).unwrap().perceptual_roughness - 0.77).abs() < 1e-6);
+    }
+}
