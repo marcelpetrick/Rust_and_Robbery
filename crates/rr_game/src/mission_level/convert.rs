@@ -24,6 +24,7 @@ use super::scene::{
 };
 use crate::collision::Aabb;
 use crate::level::blueprint::{LevelLayout, LightKind, SurfaceKind};
+use crate::mist::MistPatch;
 use crate::player::motor::MoveParams;
 use bevy::math::{Quat, Vec3};
 use rr_core::campaign::layout::{DoorAccess, ItemRole, Layout, Link, Piece, PieceKind, Surface};
@@ -426,7 +427,7 @@ pub fn build_scene(theme: Theme, layout: &Layout) -> MissionScene {
             .collect(),
         exit: extraction,
         interior: aabb(to_vec(layout.bounds.min), to_vec(layout.bounds.max)),
-        mist: Vec::new(),
+        mist: mission_mist(layout),
     };
     MissionScene {
         boxes: b.boxes,
@@ -442,6 +443,42 @@ pub fn build_scene(theme: Theme, layout: &Layout) -> MissionScene {
         extraction,
         layout: level,
     }
+}
+
+/// Ground mist of the missions: the floor it lies on, then the middle
+/// (x, z), radius, height and density of the patch.
+const MISSION_MIST: [(&str, f32, f32, f32, f32, f32); 9] = [
+    // The mansion's garden and lawn: one patch in the torchlight by the
+    // garden doors, the rest in the dark corners.
+    ("garden", -3.0, -11.5, 2.8, 1.0, 0.5),
+    ("garden", -19.0, -19.5, 3.2, 1.1, 0.5),
+    ("garden", 17.0, -19.0, 3.0, 0.9, 0.45),
+    ("west_lawn", -19.0, 3.0, 3.0, 1.0, 0.45),
+    // The warehouse's quay along the water and the alley behind it.
+    ("quay", -6.0, 19.5, 3.0, 1.0, 0.55),
+    ("quay", 4.0, 20.0, 3.2, 1.1, 0.5),
+    ("quay", -14.5, 19.5, 2.6, 0.9, 0.45),
+    ("alley", -16.0, -6.0, 2.4, 0.9, 0.45),
+    ("alley", -15.5, 4.5, 2.2, 0.8, 0.4),
+];
+
+/// The mist patches whose floor the layout has, on top of that floor.
+pub fn mission_mist(layout: &Layout) -> Vec<MistPatch> {
+    MISSION_MIST
+        .iter()
+        .filter_map(|&(floor, x, z, radius, height, density)| {
+            let piece = layout
+                .pieces
+                .iter()
+                .find(|p| p.id == floor && matches!(p.kind, PieceKind::Floor(_)))?;
+            Some(MistPatch {
+                center: v(x, piece.max.y, z),
+                radius,
+                height,
+                density,
+            })
+        })
+        .collect()
 }
 
 /// Floor slabs with their holes, zones and rugs. Returns the slab parts.

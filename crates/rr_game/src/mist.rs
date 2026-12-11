@@ -5,12 +5,12 @@
 //! box of fog that the renderer ray-marches only where the box covers the
 //! screen. A small 3D density texture from [`density_voxels`] gives every
 //! patch soft edges and a lumpy top, so the box itself never shows. The
-//! moonlight scatters in the mist; the patches drift and swell slowly and
-//! thin out with distance.
+//! moonlight and the level's torches, braziers and candles scatter in the
+//! mist; the patches drift and swell slowly and thin out with distance.
 //!
 //! [`MistPlugin`] also switches on what the fog pass needs: a
 //! [`VolumetricFog`] on the player camera and a [`VolumetricLight`] on the
-//! moonlight.
+//! moonlight and on every point light.
 
 use crate::level::blueprint::LevelLayout;
 use crate::player::PlayerCamera;
@@ -60,6 +60,11 @@ pub const FADE_START: f32 = 22.0;
 pub const FADE_END: f32 = 48.0;
 /// Colour of the mist droplets.
 pub const MIST_COLOR: Color = Color::srgb(0.78, 0.82, 0.9);
+/// Boost of the light the mist scatters. The moonlight is only a few lux
+/// and the night exposure is low, so without it the mist would vanish
+/// against the ground; with it the patches glow softly near torches and
+/// braziers and show grey in the open moonlight.
+pub const MIST_LIGHT: f32 = 12.0;
 /// Ray-march steps per pixel; low because the patches are small.
 pub const STEPS: u32 = 24;
 
@@ -174,7 +179,7 @@ pub fn fog_volume(texture: Handle<Image>, density: f32) -> FogVolume {
         absorption: 0.04,
         scattering: 0.5,
         scattering_asymmetry: 0.25,
-        light_intensity: 2.0,
+        light_intensity: MIST_LIGHT,
         ..default()
     }
 }
@@ -235,11 +240,18 @@ pub fn animate_mist(
     }
 }
 
-/// Gives the player camera the fog pass and lets the moonlight light the mist.
+/// Gives the player camera the fog pass and lets the moonlight and the
+/// point lights light the mist.
 pub fn enable_volumetrics(
     mut commands: Commands,
     cameras: Query<Entity, (With<PlayerCamera>, Without<VolumetricFog>)>,
-    lights: Query<Entity, (With<DirectionalLight>, Without<VolumetricLight>)>,
+    lights: Query<
+        Entity,
+        (
+            Or<(With<DirectionalLight>, With<PointLight>)>,
+            Without<VolumetricLight>,
+        ),
+    >,
 ) {
     for camera in &cameras {
         commands.entity(camera).insert(camera_fog());
