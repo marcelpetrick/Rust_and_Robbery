@@ -52,17 +52,17 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-11. Work paused at the owner's request. Each slice lives on its own branch in its own Git worktree
+State on 2026-12-11, after a managed stop at the owner's request. Every slice can be resumed from its branch. Each slice lives on its own branch in its own Git worktree
 next to the repository (`../RR_wt_<name>`). Nothing below is merged into `main` yet.
 
 | Slice | Requirements | Branch | State |
 |---|---|---|---|
-| Chest polish: contents on a quilt, menu tavern sounds, yard smoke shot | WISH-019, WISH-016 | `wip/polish` | 3 commits, pipeline passed, reviewed. Open review finding: tall items reach into the closed lid, grab sphere not scaled; fix was in work |
-| Journal on J | WISH-015 | `wip/journal` | In work, uncommitted |
-| Cats and dogs in the levels, meat, first-encounter notes | WISH-006..008 | `wip/animals` | In work, uncommitted; rules already on `main` |
-| Idle health regeneration: 1 health every 2 s while standing still | WISH-023 (owner 2026-12-11) | `wip/regen` | In work |
-| More natural guard and prop models | WISH-024 (owner 2026-12-11) | `wip/models2` | In work |
-| Version line at startup, `--version`, version in the menu | WISH-025 (owner 2026-12-11) | `wip/version` | In work |
+| Chest polish: contents on a quilt, menu tavern sounds, yard smoke shot | WISH-019, WISH-016 | `wip/polish` | 5 commits, reviewed, review findings fixed; full pipeline rerun pending |
+| Idle health regeneration: 1 health every 2 s while standing still | WISH-023 (owner 2026-12-11) | `wip/regen` | 3 commits; format, lint and tests pass; coverage and Markdown checks pending |
+| Version line at startup, `--version`, version in the menu | WISH-025 (owner 2026-12-11) | `wip/version` | Written, not committed; unit tests pass; end-to-end, coverage and screenshot pending |
+| Journal on J | WISH-015 | `wip/journal` | Far along, not committed; build not checked after the stop |
+| Cats and dogs in the levels, meat, first-encounter notes | WISH-006..008 | `wip/animals` | Mid-way, not committed; build not checked after the stop |
+| More natural guard and prop models | WISH-024 (owner 2026-12-11) | `wip/models2` | Audit screenshots and a list of crude parts only; modelling not started |
 
 The WISH-023 to WISH-025 rows are added to [decision record 0002](decisions/0002-owner-wishes.md) by their branches.
 Assumptions for WISH-023: idle means no movement input in any stance; moving or taking damage restarts the 2 s timer;
