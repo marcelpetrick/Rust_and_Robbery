@@ -272,7 +272,7 @@ pub fn smell_strength(distance: f32, through_wall: bool, range: f32) -> f32 {
 
 /// How strongly the dog at `dog` smells meat at `meat`. The game puts meat
 /// with a positive scent into [`AnimalPerception::meat`].
-pub fn meat_scent(dog: V3, meat: V3, occ: &impl Occlusion) -> f32 {
+pub fn meat_scent(dog: V3, meat: V3, occ: &dyn Occlusion) -> f32 {
     let lift = V3::new(0.0, SCENT_HEIGHT, 0.0);
     let blocked = occ.blocked(dog + lift, meat + lift);
     smell_strength(flat_distance(dog, meat), blocked, dog::MEAT_SMELL_RANGE)

@@ -117,8 +117,16 @@ fn lights() -> Vec<LightDef> {
 }
 
 fn items() -> Vec<ItemDef> {
-    use ItemRole::{Key, Loot, Optional, Target};
+    use ItemRole::{Bait, Key, Loot, Optional, Target};
     vec![
+        item(
+            "salt_beef",
+            "Ship's Salt Beef",
+            "Cured hard enough to anchor a boat. To a dog it reads like a love letter.",
+            0,
+            Bait,
+            [16.75, GROUND, 20.25],
+        ),
         item(
             "toll_seal",
             "Harbour Toll Seal",
@@ -277,23 +285,11 @@ pub(super) fn layout() -> Layout {
         links: links(),
         lights: lights(),
         guards: guards(),
-        animals: vec![
-            AnimalDef {
-                kind: AnimalKind::Cat,
-                name: "Admiral",
-                pos: p(0.25, GROUND, 5.25),
-            },
-            AnimalDef {
-                kind: AnimalKind::Cat,
-                name: "Bilge",
-                pos: p(-8.25, ROOF, 4.25),
-            },
-            AnimalDef {
-                kind: AnimalKind::Dog,
-                name: "Anchor",
-                pos: p(12.75, GROUND, 16.25),
-            },
-        ],
+        animals: vec![AnimalDef {
+            kind: AnimalKind::Dog,
+            name: "Anchor",
+            pos: p(12.75, GROUND, 16.25),
+        }],
         items: items(),
         spawn: p(17.75, GROUND, 20.75),
         spawn_yaw: 0.0,

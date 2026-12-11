@@ -316,5 +316,19 @@ pub fn layout(id: MissionId) -> Option<Layout> {
     }
 }
 
+/// Benedikt's yard cat. She is the only one in the practice yard who has
+/// never been caught.
+pub const YARD_CAT: layout::AnimalDef = layout::AnimalDef {
+    kind: layout::AnimalKind::Cat,
+    name: "Grimalkin",
+    pos: crate::math::V3::new(14.75, 0.0, 9.25),
+};
+
+/// The cats and dogs of a mission's level: the yard cat in the tutorial,
+/// the layout's animals in the missions.
+pub fn animals(id: MissionId) -> Vec<layout::AnimalDef> {
+    layout(id).map_or_else(|| vec![YARD_CAT], |l| l.animals)
+}
+
 #[cfg(test)]
 mod tests;

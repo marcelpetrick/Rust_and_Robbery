@@ -212,14 +212,8 @@ pub struct GuardDef {
     pub route: Vec<V3>,
 }
 
-/// Animal species.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AnimalKind {
-    /// A cat. Hisses when annoyed.
-    Cat,
-    /// A dog. Barks when suspicious.
-    Dog,
-}
+/// Animal species: the same kind the animal rules use.
+pub use crate::animal::AnimalKind;
 
 /// An animal's start.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -243,6 +237,8 @@ pub enum ItemRole {
     Optional,
     /// A key. Its id is used by [`DoorAccess::Key`].
     Key,
+    /// A piece of meat for a dog. Worth nothing, except to the dog.
+    Bait,
 }
 
 /// An item lying in the level.

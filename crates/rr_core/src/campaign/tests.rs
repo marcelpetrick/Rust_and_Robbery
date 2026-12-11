@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Campaign tests: mission order, authored data and the two mission levels.
 
-use super::layout::{AnimalKind, GuardRole, ItemRole, PieceKind};
+use super::layout::{AnimalKind, GuardRole, ItemRole, PieceKind, p};
 use super::nav::{NavGrid, check_layout, check_route};
 use super::*;
 use crate::mission::{OPTIONAL_OBJECTIVE_BONUS, SUCCESS_BONUS, mission_reward};
@@ -275,7 +275,7 @@ fn mansion_items_and_values() {
         .sum();
     assert_eq!(loot, 635);
     assert_eq!(l.items_with(ItemRole::Key).count(), 3);
-    assert_eq!(l.items.len(), 13);
+    assert_eq!(l.items.len(), 14);
     let key = l.item("strongbox_key").unwrap();
     assert_eq!(key.value, 0);
     assert!(l.piece("bedroom").unwrap().covers_xz(key.pos.x, key.pos.z));
@@ -297,7 +297,7 @@ fn warehouse_items_and_values() {
         .sum();
     assert_eq!(loot, 550);
     assert_eq!(l.items_with(ItemRole::Key).count(), 2);
-    assert_eq!(l.items.len(), 11);
+    assert_eq!(l.items.len(), 12);
 }
 
 #[test]
@@ -339,19 +339,68 @@ fn people_and_animals() {
     };
     assert_eq!(
         animals(MissionId::Mansion),
-        vec![
-            ("Duchess", AnimalKind::Cat),
-            ("Pepper", AnimalKind::Cat),
-            ("Brutus", AnimalKind::Dog),
-        ]
+        vec![("Duchess", AnimalKind::Cat), ("Brutus", AnimalKind::Dog)]
     );
     assert_eq!(
         animals(MissionId::Warehouse),
-        vec![
-            ("Admiral", AnimalKind::Cat),
-            ("Bilge", AnimalKind::Cat),
-            ("Anchor", AnimalKind::Dog),
-        ]
+        vec![("Anchor", AnimalKind::Dog)]
+    );
+}
+
+#[test]
+fn every_level_has_its_animals_and_each_dog_level_one_piece_of_meat() {
+    let names = |id| {
+        super::animals(id)
+            .iter()
+            .map(|a| (a.name, a.kind))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(MissionId::Tutorial),
+        vec![("Grimalkin", AnimalKind::Cat)]
+    );
+    assert_eq!(super::animals(MissionId::Tutorial), vec![super::YARD_CAT]);
+    assert_eq!(super::YARD_CAT.pos, p(14.75, 0.0, 9.25));
+    assert_eq!(
+        names(MissionId::Mansion),
+        vec![("Duchess", AnimalKind::Cat), ("Brutus", AnimalKind::Dog)]
+    );
+    assert_eq!(
+        names(MissionId::Warehouse),
+        vec![("Anchor", AnimalKind::Dog)]
+    );
+    // Brutus guards the garden, well away from the walnut-tree route.
+    let mansion = real_layout(MissionId::Mansion);
+    let brutus = mansion.animals[1].pos;
+    assert!(
+        mansion
+            .piece("garden")
+            .unwrap()
+            .covers_xz(brutus.x, brutus.z)
+    );
+    let bait = |l: &Layout| {
+        l.items_with(ItemRole::Bait)
+            .map(|i| (i.id, i.value))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(bait(&mansion), vec![("ham_hock", 0)]);
+    assert_eq!(
+        mansion.item("ham_hock").unwrap().pos,
+        p(-14.6, 0.45, -14.75)
+    );
+    // No item of a mission lies on top of another one.
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let l = real_layout(id);
+        for (i, a) in l.items.iter().enumerate() {
+            for b in &l.items[i + 1..] {
+                let gap = (a.pos - b.pos).len();
+                assert!(gap >= 0.3, "{} and {} are {gap} m apart", a.id, b.id);
+            }
+        }
+    }
+    assert_eq!(
+        bait(&real_layout(MissionId::Warehouse)),
+        vec![("salt_beef", 0)]
     );
 }
 

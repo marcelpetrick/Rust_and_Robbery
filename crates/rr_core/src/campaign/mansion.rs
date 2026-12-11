@@ -237,8 +237,16 @@ fn lights() -> Vec<LightDef> {
 }
 
 fn items() -> Vec<ItemDef> {
-    use ItemRole::{Key, Loot, Optional, Target};
+    use ItemRole::{Bait, Key, Loot, Optional, Target};
     vec![
+        item(
+            "ham_hock",
+            "The Gardener's Ham Hock",
+            "Wrapped in a cabbage leaf and labelled 'NOT FOR BRUTUS'. Brutus cannot read.",
+            0,
+            Bait,
+            [-14.6, 0.45, -14.75],
+        ),
         item(
             "silver_reliquary",
             "Silver Reliquary Box",
@@ -444,14 +452,9 @@ pub(super) fn layout() -> Layout {
                 pos: p(-10.25, 0.0, -18.25),
             },
             AnimalDef {
-                kind: AnimalKind::Cat,
-                name: "Pepper",
-                pos: p(8.75, 0.0, 1.25),
-            },
-            AnimalDef {
                 kind: AnimalKind::Dog,
                 name: "Brutus",
-                pos: p(20.25, 0.0, 12.25),
+                pos: p(21.75, 0.0, -22.25),
             },
         ],
         items: items(),
