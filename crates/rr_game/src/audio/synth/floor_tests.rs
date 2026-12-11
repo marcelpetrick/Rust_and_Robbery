@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Listening tests in numbers: each floor must sound like what it is.
+
+use super::*;
+
+/// Root mean square of a buffer.
+fn rms(samples: &[f32]) -> f32 {
+    (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt()
+}
+
+/// Hop between analysis frames.
+const HOP: usize = 256;
+/// Length of an analysis frame.
+const FRAME: usize = 512;
+
+/// Power spectrum of one frame (naive DFT, Hann window), bins 0..FRAME/2.
+fn power(frame: &[f32]) -> Vec<f32> {
+    let n = frame.len();
+    (0..n / 2)
+        .map(|k| {
+            let (mut re, mut im) = (0.0_f32, 0.0_f32);
+            for (i, s) in frame.iter().enumerate() {
+                let w = s * (PI * i as f32 / n as f32).sin().powi(2);
+                let a = TAU * (k * i) as f32 / n as f32;
+                re += w * a.cos();
+                im -= w * a.sin();
+            }
+            re * re + im * im
+        })
+        .collect()
+}
+
+/// Energy-weighted mean spectrum over the whole sound.
+fn spectrum(samples: &[f32]) -> Vec<f32> {
+    let mut sum = vec![0.0; FRAME / 2];
+    let mut padded = samples.to_vec();
+    padded.resize(samples.len().max(FRAME), 0.0);
+    for frame in padded.windows(FRAME).step_by(HOP) {
+        for (acc, p) in sum.iter_mut().zip(power(frame)) {
+            *acc += p;
+        }
+    }
+    sum
+}
+
+/// Hertz of one spectrum bin.
+fn bin_hz(k: usize) -> f32 {
+    k as f32 * SR / FRAME as f32
+}
+
+/// Spectral centroid in hertz: where the energy sits on average.
+fn centroid(samples: &[f32]) -> f32 {
+    let s = spectrum(samples);
+    let total: f32 = s.iter().sum();
+    s.iter()
+        .enumerate()
+        .map(|(k, p)| bin_hz(k) * p)
+        .sum::<f32>()
+        / total
+}
+
+/// Share of the energy below `hz`.
+fn share_below(samples: &[f32], hz: f32) -> f32 {
+    let s = spectrum(samples);
+    let total: f32 = s.iter().sum();
+    s.iter()
+        .enumerate()
+        .filter(|(k, _)| bin_hz(*k) < hz)
+        .map(|(_, p)| p)
+        .sum::<f32>()
+        / total
+}
+
+/// Mean centroid of a floor's footstep over several seeds.
+fn step_centroid(floor: Floor) -> f32 {
+    (0..4)
+        .map(|seed| centroid(&synth(Sfx::Footstep(floor), seed).samples))
+        .sum::<f32>()
+        / 4.0
+}
+
+/// Envelope: absolute value smoothed over about 1.5 ms.
+fn envelope(samples: &[f32]) -> Vec<f32> {
+    let mut lp = OnePole::new(100.0);
+    samples.iter().map(|s| lp.low(s.abs())).collect()
+}
+
+/// Times (s) of envelope peaks above `share` of the loudest, at least
+/// `gap` seconds apart.
+fn onsets(samples: &[f32], share: f32, gap: f32) -> Vec<f32> {
+    let env = envelope(samples);
+    let top = env.iter().copied().fold(0.0, f32::max);
+    let mut found: Vec<f32> = Vec::new();
+    for i in 1..env.len() - 1 {
+        let t = i as f32 / SR;
+        let is_peak = env[i] >= env[i - 1] && env[i] > env[i + 1] && env[i] >= top * share;
+        if is_peak && found.last().is_none_or(|last| t - last >= gap) {
+            found.push(t);
+        }
+    }
+    found
+}
+
+#[test]
+fn spectra_order_soft_floors_below_hard_ones() {
+    let c = |f| step_centroid(f);
+    let (carpet, earth, grass, straw) = (
+        c(Floor::Carpet),
+        c(Floor::Earth),
+        c(Floor::Grass),
+        c(Floor::Straw),
+    );
+    let (wood, stone, cobble, gravel) = (
+        c(Floor::Wood),
+        c(Floor::Stone),
+        c(Floor::Cobble),
+        c(Floor::Gravel),
+    );
+    let all = [carpet, earth, grass, straw, wood, stone, cobble, gravel];
+    assert!(
+        all.iter()
+            .all(|x| *x > carpet || (*x - carpet).abs() < f32::EPSILON),
+        "{all:?}"
+    );
+    assert!(carpet < earth && earth < straw && earth < grass, "{all:?}");
+    assert!(wood < stone && stone < cobble, "{all:?}");
+    assert!(grass < stone && earth < wood && wood < straw, "{all:?}");
+    assert!(gravel > wood && gravel > straw, "{all:?}");
+    assert!(carpet < 400.0, "a rug is muffled: {carpet}");
+    assert!(stone > 1500.0, "stone is crisp: {stone}");
+}
+
+#[test]
+fn wood_knocks_low_and_hollow() {
+    for seed in 0..4 {
+        let wood = synth(Sfx::Footstep(Floor::Wood), seed).samples;
+        let stone = synth(Sfx::Footstep(Floor::Stone), seed).samples;
+        let (w, s) = (share_below(&wood, 800.0), share_below(&stone, 800.0));
+        assert!(w > 0.6, "seed {seed}: wood {w} stone {s}");
+        assert!(s < 0.35, "seed {seed}: wood {w} stone {s}");
+    }
+}
+
+#[test]
+fn stone_goes_clack_clack() {
+    for seed in 0..6 {
+        let pcm = synth(Sfx::Footstep(Floor::Stone), seed);
+        let hits = onsets(&pcm.samples, 0.4, 0.04);
+        assert!(hits.len() >= 2, "seed {seed}: {hits:?}");
+        assert!(hits[0] < 0.01, "heel first: {hits:?}");
+        let gap = hits[1] - hits[0];
+        assert!(
+            (0.06..0.12).contains(&gap),
+            "seed {seed}: heel to toe {gap}"
+        );
+    }
+}
+
+#[test]
+fn stone_rooms_answer_and_soft_floors_do_not_ring() {
+    // The echoes add energy after the heel, before the toe.
+    let pcm = synth(Sfx::Footstep(Floor::Stone), 3);
+    let early = &pcm.samples[secs(0.012)..secs(0.05)];
+    let rug = synth(Sfx::Footstep(Floor::Carpet), 3);
+    let rug_early = &rug.samples[secs(0.012)..secs(0.05)];
+    let ratio = |s: &[f32], all: &[f32]| {
+        s.iter().map(|x| x * x).sum::<f32>() / all.iter().map(|x| x * x).sum::<f32>()
+    };
+    assert!(ratio(early, &pcm.samples) > 0.05);
+    assert!(centroid(rug_early) < 600.0);
+}
+
+#[test]
+fn gravel_crunches_in_many_grains() {
+    for seed in 0..4 {
+        let gravel = synth(Sfx::Footstep(Floor::Gravel), seed).samples;
+        let stone = synth(Sfx::Footstep(Floor::Stone), seed).samples;
+        let grains = onsets(&gravel, 0.1, 0.004).len();
+        let clacks = onsets(&stone, 0.1, 0.004).len();
+        assert!(grains >= 10, "seed {seed}: {grains} grains");
+        assert!(grains > 2 * clacks, "seed {seed}: {grains} vs {clacks}");
+    }
+}
+
+#[test]
+fn board_creaks_are_slow_and_pitched() {
+    for seed in 0..4 {
+        let pcm = synth(Sfx::BoardCreak, seed);
+        assert!(pcm.duration_secs() >= 0.3 && pcm.duration_secs() <= 0.46);
+        let c = centroid(&pcm.samples);
+        assert!((400.0..2000.0).contains(&c), "seed {seed}: {c}");
+    }
+    // Every take has its own pitch.
+    let a = centroid(&synth(Sfx::BoardCreak, 1).samples);
+    let b = centroid(&synth(Sfx::BoardCreak, 2).samples);
+    assert!((a - b).abs() > 10.0, "{a} {b}");
+}
+
+#[test]
+fn dropped_things_bounce_on_hard_floors_only() {
+    for seed in 0..4 {
+        let stone = synth(Sfx::Drop(Floor::Stone), seed).samples;
+        let rug = synth(Sfx::Drop(Floor::Carpet), seed).samples;
+        let late = |s: &[f32]| rms(&s[secs(0.1)..secs(0.25)]) / rms(s);
+        assert!(late(&stone) > 2.0 * late(&rug), "seed {seed}");
+    }
+}
+
+#[test]
+fn every_floor_sound_is_clean() {
+    let floors = Floor::ALL
+        .iter()
+        .flat_map(|&f| [Sfx::Footstep(f), Sfx::Landing(f), Sfx::Drop(f)]);
+    let extra = [Sfx::BoardCreak, Sfx::MeatSlap, Sfx::ChestLid];
+    for sfx in floors.chain(extra) {
+        for seed in 0..3 {
+            let s = synth(sfx, seed).samples;
+            let mean = s.iter().sum::<f32>() / s.len() as f32;
+            assert!(mean.abs() < 0.02 * rms(&s), "{sfx:?} DC {mean}");
+            assert!(s.iter().all(|x| x.abs() <= 0.9), "{sfx:?} clips");
+            // Click-free: both ends are exactly silent and ramp from there.
+            let last = s.len() - 1;
+            assert!(s[0] == 0.0 && s[1].abs() < 0.03, "{sfx:?} start");
+            assert!(s[last] == 0.0 && s[last - 1].abs() < 0.01, "{sfx:?} end");
+        }
+    }
+}
+
+/// Minimal sanity check of the analysis itself.
+#[test]
+fn analysis_finds_a_tone_and_two_hits() {
+    let tone: Vec<f32> = (0..secs(0.2))
+        .map(|i| (TAU * 1000.0 * i as f32 / SR).sin())
+        .collect();
+    assert!((centroid(&tone) - 1000.0).abs() < 60.0);
+    assert!(share_below(&tone, 800.0) < 0.05);
+    let mut hits = vec![0.0; secs(0.3)];
+    hits[secs(0.05)] = 1.0;
+    hits[secs(0.15)] = 1.0;
+    let found = onsets(&hits, 0.5, 0.04);
+    assert_eq!(found.len(), 2);
+    assert!((found[1] - found[0] - 0.1).abs() < 0.002);
+}

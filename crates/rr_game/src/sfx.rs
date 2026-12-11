@@ -34,11 +34,13 @@ pub enum SoundId {
     BodyDrop,
     /// Munching.
     Eat,
+    /// A chest lid falling shut.
+    ChestLid,
 }
 
 impl SoundId {
     /// Every sound, in bank order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::BowCreak,
         Self::BowRelease,
         Self::ArrowImpact,
@@ -51,6 +53,7 @@ impl SoundId {
         Self::Pickup,
         Self::BodyDrop,
         Self::Eat,
+        Self::ChestLid,
     ];
 }
 

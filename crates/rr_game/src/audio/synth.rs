@@ -11,6 +11,10 @@
 //! inputs give the same samples. A seed varies the small details, so ten
 //! footsteps in a row do not sound like one footstep ten times.
 
+#[cfg(test)]
+mod floor_tests;
+mod steps;
+
 use std::f32::consts::{PI, TAU};
 
 /// Sample rate of every synthesized sound, in hertz.
@@ -520,22 +524,31 @@ pub enum Floor {
     Earth,
     /// Cobblestones: a hard click with a little grit.
     Cobble,
-    /// Wooden boards: a hollow knock that sometimes creaks.
+    /// Wooden boards: a hollow knock.
     Wood,
     /// Loose straw: a dry rustle.
     Straw,
-    /// Flagstones: a solid, ringing tap.
+    /// Flagstones: a crisp heel-and-toe clack-clack with a short echo.
     Stone,
+    /// Lawn: a low thump and a swish of blades.
+    Grass,
+    /// A rug: a muffled pat.
+    Carpet,
+    /// Loose gravel: a granular crunch.
+    Gravel,
 }
 
 impl Floor {
     /// Every floor kind.
-    pub const ALL: [Floor; 5] = [
+    pub const ALL: [Floor; 8] = [
         Floor::Earth,
         Floor::Cobble,
         Floor::Wood,
         Floor::Straw,
         Floor::Stone,
+        Floor::Grass,
+        Floor::Carpet,
+        Floor::Gravel,
     ];
 }
 
@@ -584,6 +597,14 @@ pub enum Sfx {
     BodyDrop,
     /// A menu button.
     MenuClick,
+    /// Something small dropped on a floor: a hit and, on hard floors, a bounce.
+    Drop(Floor),
+    /// A floorboard giving under a foot: a slow, pitched creak.
+    BoardCreak,
+    /// A lump of meat landing: a wet slap.
+    MeatSlap,
+    /// A chest lid falling shut: hinge, thunk and latch.
+    ChestLid,
 }
 
 impl Sfx {
@@ -594,11 +615,17 @@ impl Sfx {
         Sfx::Footstep(Floor::Wood),
         Sfx::Footstep(Floor::Straw),
         Sfx::Footstep(Floor::Stone),
+        Sfx::Footstep(Floor::Grass),
+        Sfx::Footstep(Floor::Carpet),
+        Sfx::Footstep(Floor::Gravel),
         Sfx::Landing(Floor::Earth),
         Sfx::Landing(Floor::Cobble),
         Sfx::Landing(Floor::Wood),
         Sfx::Landing(Floor::Straw),
         Sfx::Landing(Floor::Stone),
+        Sfx::Landing(Floor::Grass),
+        Sfx::Landing(Floor::Carpet),
+        Sfx::Landing(Floor::Gravel),
         Sfx::BowCreak,
         Sfx::BowRelease,
         Sfx::ArrowImpactWood,
@@ -618,6 +645,17 @@ impl Sfx {
         Sfx::Eat,
         Sfx::BodyDrop,
         Sfx::MenuClick,
+        Sfx::Drop(Floor::Earth),
+        Sfx::Drop(Floor::Cobble),
+        Sfx::Drop(Floor::Wood),
+        Sfx::Drop(Floor::Straw),
+        Sfx::Drop(Floor::Stone),
+        Sfx::Drop(Floor::Grass),
+        Sfx::Drop(Floor::Carpet),
+        Sfx::Drop(Floor::Gravel),
+        Sfx::BoardCreak,
+        Sfx::MeatSlap,
+        Sfx::ChestLid,
     ];
 }
 
@@ -626,8 +664,12 @@ impl Sfx {
 pub fn synth(sfx: Sfx, seed: u32) -> Pcm {
     let rng = &mut Rng::new(seed);
     let (samples, peak) = match sfx {
-        Sfx::Footstep(floor) => (step(rng, floor, 0.0), 0.45),
-        Sfx::Landing(floor) => (step(rng, floor, 1.0), 0.7),
+        Sfx::Footstep(floor) => (steps::step(rng, floor, 0.0), 0.45),
+        Sfx::Landing(floor) => (steps::step(rng, floor, 1.0), 0.7),
+        Sfx::Drop(floor) => (steps::dropped(rng, floor), 0.6),
+        Sfx::BoardCreak => (steps::board_creak(rng), 0.4),
+        Sfx::MeatSlap => (steps::meat_slap(rng), 0.6),
+        Sfx::ChestLid => (steps::chest_lid(rng), 0.7),
         Sfx::BowCreak => (bow_creak(rng), 0.5),
         Sfx::BowRelease => (bow_release(rng), 0.7),
         Sfx::ArrowImpactWood => (arrow_wood(rng), 0.75),
@@ -649,199 +691,6 @@ pub fn synth(sfx: Sfx, seed: u32) -> Pcm {
         Sfx::MenuClick => (menu_click(rng), 0.35),
     };
     finish(samples, peak)
-}
-
-/// How one floor sounds under a foot. Gains of 0 switch a layer off.
-#[derive(Debug, Clone, Copy)]
-struct StepRecipe {
-    /// Length of a normal step in seconds.
-    len: f32,
-    /// Low thud: pitch, decay and level.
-    thud_hz: f32,
-    thud_tau: f32,
-    thud_gain: f32,
-    /// Muffled noise of the sole: low-pass cutoff, decay and level.
-    body_hz: f32,
-    body_tau: f32,
-    body_gain: f32,
-    /// Bright contact click: band centre, decay and level.
-    click_hz: f32,
-    click_tau: f32,
-    click_gain: f32,
-    /// Two ringing modes of the floor material, their decay and level.
-    ring: [f32; 2],
-    ring_tau: f32,
-    ring_gain: f32,
-    /// Tiny grit ticks after the step: band centre and level.
-    grit_hz: f32,
-    grit_gain: f32,
-    /// Rustle of loose material: band centre and level.
-    rustle_hz: f32,
-    rustle_gain: f32,
-    /// Level of a short board creak.
-    creak_gain: f32,
-}
-
-/// The step recipe for each floor.
-fn step_recipe(floor: Floor) -> StepRecipe {
-    match floor {
-        Floor::Earth => StepRecipe {
-            len: 0.2,
-            thud_hz: 75.0,
-            thud_tau: 0.035,
-            thud_gain: 0.8,
-            body_hz: 320.0,
-            body_tau: 0.045,
-            body_gain: 1.0,
-            click_hz: 900.0,
-            click_tau: 0.004,
-            click_gain: 0.08,
-            ring: [180.0, 260.0],
-            ring_tau: 0.02,
-            ring_gain: 0.0,
-            grit_hz: 2000.0,
-            grit_gain: 0.0,
-            rustle_hz: 900.0,
-            rustle_gain: 0.1,
-            creak_gain: 0.0,
-        },
-        Floor::Cobble => StepRecipe {
-            len: 0.17,
-            thud_hz: 110.0,
-            thud_tau: 0.018,
-            thud_gain: 0.3,
-            body_hz: 700.0,
-            body_tau: 0.015,
-            body_gain: 0.3,
-            click_hz: 3400.0,
-            click_tau: 0.006,
-            click_gain: 1.0,
-            ring: [2700.0, 4100.0],
-            ring_tau: 0.03,
-            ring_gain: 0.35,
-            grit_hz: 5200.0,
-            grit_gain: 0.5,
-            rustle_hz: 3000.0,
-            rustle_gain: 0.0,
-            creak_gain: 0.0,
-        },
-        Floor::Wood => StepRecipe {
-            len: 0.22,
-            thud_hz: 130.0,
-            thud_tau: 0.05,
-            thud_gain: 0.5,
-            body_hz: 500.0,
-            body_tau: 0.03,
-            body_gain: 0.4,
-            click_hz: 1500.0,
-            click_tau: 0.005,
-            click_gain: 0.5,
-            ring: [190.0, 420.0],
-            ring_tau: 0.06,
-            ring_gain: 0.8,
-            grit_hz: 2500.0,
-            grit_gain: 0.0,
-            rustle_hz: 1200.0,
-            rustle_gain: 0.0,
-            creak_gain: 0.25,
-        },
-        Floor::Straw => StepRecipe {
-            len: 0.26,
-            thud_hz: 70.0,
-            thud_tau: 0.03,
-            thud_gain: 0.4,
-            body_hz: 300.0,
-            body_tau: 0.04,
-            body_gain: 0.5,
-            click_hz: 1000.0,
-            click_tau: 0.003,
-            click_gain: 0.05,
-            ring: [150.0, 230.0],
-            ring_tau: 0.02,
-            ring_gain: 0.0,
-            grit_hz: 2000.0,
-            grit_gain: 0.0,
-            rustle_hz: 750.0,
-            rustle_gain: 0.9,
-            creak_gain: 0.0,
-        },
-        Floor::Stone => StepRecipe {
-            len: 0.17,
-            thud_hz: 95.0,
-            thud_tau: 0.02,
-            thud_gain: 0.3,
-            body_hz: 600.0,
-            body_tau: 0.018,
-            body_gain: 0.3,
-            click_hz: 2600.0,
-            click_tau: 0.008,
-            click_gain: 1.0,
-            ring: [1900.0, 3100.0],
-            ring_tau: 0.045,
-            ring_gain: 0.5,
-            grit_hz: 4200.0,
-            grit_gain: 0.15,
-            rustle_hz: 3000.0,
-            rustle_gain: 0.0,
-            creak_gain: 0.0,
-        },
-    }
-}
-
-/// Grit ticks per step.
-const GRIT_TICKS: usize = 4;
-
-/// The small creak that a floorboard gives under a step.
-const BOARD_CREAK: CreakSpec = CreakSpec {
-    len: 0.12,
-    rate: [70.0, 110.0],
-    wander: 0.2,
-    res: [700.0, 1300.0, 2100.0],
-    q: 8.0,
-};
-
-/// One footstep: a heel strike, a softer toe strike, then the floor's own
-/// rustle, grit or creak. `heavy` goes from 0 (step) to 1 (landing).
-fn step(rng: &mut Rng, floor: Floor, heavy: f32) -> Vec<f32> {
-    let recipe = step_recipe(floor);
-    let weight = 1.0 + 0.6 * heavy;
-    let len = recipe.len * weight;
-    let pitch = rng.range(0.9, 1.1) * (1.0 - 0.25 * heavy);
-    let mut out = vec![0.0; secs(len)];
-    let heel = strike(rng, &recipe, len, pitch, weight);
-    add(&mut out, 0.0, &heel, 1.0);
-    let toe = strike(rng, &recipe, len, pitch * 1.15, 1.0);
-    let toe_at = rng.range(0.035, 0.06);
-    let toe_gain = rng.range(0.3, 0.5) * (1.0 - 0.7 * heavy);
-    add(&mut out, toe_at, &toe, toe_gain);
-    let rustle = rustle(rng, len, recipe.rustle_hz * pitch);
-    add(&mut out, 0.0, &rustle, recipe.rustle_gain * weight);
-    let creak = creak(rng, &BOARD_CREAK);
-    add(&mut out, 0.05, &creak, recipe.creak_gain * weight);
-    for _ in 0..GRIT_TICKS {
-        let at = rng.range(0.005, 0.07);
-        let gain = recipe.grit_gain * rng.unit();
-        let tick = burst(rng, 0.006, recipe.grit_hz, 2.0, 0.002);
-        add(&mut out, at, &tick, gain * 0.3);
-    }
-    out
-}
-
-/// One contact of a foot with the floor.
-fn strike(rng: &mut Rng, recipe: &StepRecipe, len: f32, pitch: f32, weight: f32) -> Vec<f32> {
-    let mut out = thump(len, recipe.thud_hz * pitch, recipe.thud_tau * weight);
-    for s in &mut out {
-        *s *= recipe.thud_gain * weight;
-    }
-    let body = rumble(rng, len, recipe.body_hz * pitch, recipe.body_tau * weight);
-    add(&mut out, 0.0, &body, recipe.body_gain * weight * 0.35);
-    let click = burst(rng, len, recipe.click_hz * pitch, 1.2, recipe.click_tau);
-    add(&mut out, 0.0, &click, recipe.click_gain * weight * 0.35);
-    for hz in recipe.ring {
-        let tone = mode(len, hz * pitch, recipe.ring_tau);
-        add(&mut out, 0.0, &tone, recipe.ring_gain * weight * 0.5);
-    }
-    out
 }
 
 /// Bow being drawn: slow creaking clicks that speed up with the tension,
@@ -2026,17 +1875,25 @@ mod tests {
 
     #[test]
     fn sfx_all_lists_every_effect_once() {
-        assert_eq!(Sfx::ALL.len(), 29);
-        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 29);
+        assert_eq!(Sfx::ALL.len(), 46);
+        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 46);
+        assert_eq!(Floor::ALL.iter().collect::<HashSet<_>>().len(), 8);
         for floor in Floor::ALL {
             assert!(Sfx::ALL.contains(&Sfx::Footstep(floor)));
             assert!(Sfx::ALL.contains(&Sfx::Landing(floor)));
+            assert!(Sfx::ALL.contains(&Sfx::Drop(floor)));
         }
     }
 
     #[test]
     fn every_effect_is_clean_short_and_seeded() {
-        let long = [Sfx::BowCreak, Sfx::DoorCreak, Sfx::AlertHorn, Sfx::Hiss];
+        let long = [
+            Sfx::BowCreak,
+            Sfx::DoorCreak,
+            Sfx::AlertHorn,
+            Sfx::Hiss,
+            Sfx::ChestLid,
+        ];
         for &sfx in Sfx::ALL {
             let pcm = synth(sfx, 1);
             let samples = &pcm.samples;
@@ -2066,12 +1923,21 @@ mod tests {
     fn effect_lengths_are_exact() {
         let expected = [
             (Sfx::Footstep(Floor::Earth), 4_410),
-            (Sfx::Footstep(Floor::Cobble), 3_749),
-            (Sfx::Footstep(Floor::Wood), 4_851),
-            (Sfx::Footstep(Floor::Straw), 5_733),
-            (Sfx::Footstep(Floor::Stone), 3_749),
+            (Sfx::Footstep(Floor::Cobble), 4_851),
+            (Sfx::Footstep(Floor::Wood), 5_733),
+            (Sfx::Footstep(Floor::Straw), 6_174),
+            (Sfx::Footstep(Floor::Stone), 5_292),
+            (Sfx::Footstep(Floor::Grass), 4_851),
+            (Sfx::Footstep(Floor::Carpet), 3_969),
+            (Sfx::Footstep(Floor::Gravel), 6_615),
             (Sfx::Landing(Floor::Earth), 7_056),
-            (Sfx::Landing(Floor::Straw), 9_173),
+            (Sfx::Landing(Floor::Cobble), 7_762),
+            (Sfx::Landing(Floor::Wood), 9_173),
+            (Sfx::Landing(Floor::Straw), 9_878),
+            (Sfx::Landing(Floor::Stone), 8_467),
+            (Sfx::Landing(Floor::Grass), 7_762),
+            (Sfx::Landing(Floor::Carpet), 6_350),
+            (Sfx::Landing(Floor::Gravel), 10_584),
             (Sfx::BowCreak, 22_050),
             (Sfx::BowRelease, 9_923),
             (Sfx::ArrowImpactWood, 9_923),
@@ -2091,6 +1957,17 @@ mod tests {
             (Sfx::Eat, 9_923),
             (Sfx::BodyDrop, 13_230),
             (Sfx::MenuClick, 1_323),
+            (Sfx::Drop(Floor::Earth), 9_261),
+            (Sfx::Drop(Floor::Cobble), 9_261),
+            (Sfx::Drop(Floor::Wood), 9_261),
+            (Sfx::Drop(Floor::Straw), 9_261),
+            (Sfx::Drop(Floor::Stone), 9_261),
+            (Sfx::Drop(Floor::Grass), 9_261),
+            (Sfx::Drop(Floor::Carpet), 9_261),
+            (Sfx::Drop(Floor::Gravel), 9_261),
+            (Sfx::BoardCreak, 9_689),
+            (Sfx::MeatSlap, 6_615),
+            (Sfx::ChestLid, 15_435),
         ];
         for (sfx, len) in expected {
             assert_eq!(synth(sfx, 9).samples.len(), len, "{sfx:?}");
@@ -2412,13 +2289,33 @@ mod tests {
         assert_eq!(plan("👍\u{1F3FD}👍\u{1F3FD}👍\u{1F3FD}"), plan("👍👍👍"));
     }
 
+    /// Sines in one yardstick loop.
+    const YARDSTICK_LEN: usize = 2_000_000;
+    /// Highest allowed synthesis time, in yardsticks. Measured: about 14
+    /// in a debug build and 33 under coverage instrumentation.
+    const MAX_SYNTH_RATIO: f32 = 150.0;
+
+    /// Time of a plain loop over `n` sines: a yardstick that slows down
+    /// with the machine, the build and the load just like synthesis does.
+    fn yardstick(n: usize) -> std::time::Duration {
+        let started = std::time::Instant::now();
+        let mut acc = 0.0_f32;
+        for i in 0..n {
+            acc += std::hint::black_box(i as f32 * 0.001).sin();
+        }
+        std::hint::black_box(acc);
+        started.elapsed()
+    }
+
     #[test]
     fn startup_synthesis_is_fast() {
-        // Every effect once plus twenty voice lines. The budget is 1 s in an
-        // optimised build, where this takes about 0.25 s. The suite runs
-        // many tests in parallel (and under coverage instrumentation), so
-        // the wall-clock ceiling here is wide: it catches a gross slowdown
-        // such as an accidentally quadratic loop, not small drifts.
+        // Every effect once plus twenty voice lines. In an optimised build
+        // this takes about 0.25 s. A wall-clock limit fails when the suite
+        // runs many tests in parallel or under coverage, so the time is
+        // compared with a yardstick loop measured right before and after.
+        // The limit catches a gross slowdown such as an accidentally
+        // quadratic loop, not small drifts.
+        let before = yardstick(YARDSTICK_LEN);
         let started = std::time::Instant::now();
         let mut total = 0;
         for &sfx in Sfx::ALL {
@@ -2429,8 +2326,13 @@ mod tests {
             total += mumble(&text, &Voice::mentor()).samples.len();
         }
         let elapsed = started.elapsed();
+        let yard = (before + yardstick(YARDSTICK_LEN)) / 2;
+        let ratio = elapsed.as_secs_f32() / yard.as_secs_f32();
         assert!(total > 20 * MIN_LINE_LEN);
-        assert!(elapsed.as_secs_f32() < 8.0, "took {elapsed:?}");
+        assert!(
+            ratio < MAX_SYNTH_RATIO,
+            "took {elapsed:?}, {ratio} yardsticks"
+        );
     }
 
     #[test]
@@ -2473,16 +2375,22 @@ mod tests {
         // Coarse features with a loose tolerance: they catch real changes to
         // a recipe but not last-bit differences between maths libraries.
         let expected = [
-            (Sfx::Footstep(Floor::Earth), 0.08012, 0.06939),
-            (Sfx::Footstep(Floor::Cobble), 0.04591, 0.30408),
-            (Sfx::Footstep(Floor::Wood), 0.08293, 0.03257),
-            (Sfx::Footstep(Floor::Straw), 0.09248, 0.14198),
-            (Sfx::Footstep(Floor::Stone), 0.05093, 0.24433),
-            (Sfx::Landing(Floor::Earth), 0.11451, 0.07256),
-            (Sfx::Landing(Floor::Cobble), 0.05851, 0.16572),
-            (Sfx::Landing(Floor::Wood), 0.10527, 0.01469),
-            (Sfx::Landing(Floor::Straw), 0.13231, 0.11926),
-            (Sfx::Landing(Floor::Stone), 0.06625, 0.17039),
+            (Sfx::Footstep(Floor::Earth), 0.07569, 0.04898),
+            (Sfx::Footstep(Floor::Cobble), 0.03933, 0.26469),
+            (Sfx::Footstep(Floor::Wood), 0.06947, 0.02128),
+            (Sfx::Footstep(Floor::Straw), 0.08407, 0.14480),
+            (Sfx::Footstep(Floor::Stone), 0.04119, 0.18972),
+            (Sfx::Footstep(Floor::Grass), 0.07079, 0.16203),
+            (Sfx::Footstep(Floor::Carpet), 0.07602, 0.05089),
+            (Sfx::Footstep(Floor::Gravel), 0.07757, 0.28602),
+            (Sfx::Landing(Floor::Earth), 0.14579, 0.02126),
+            (Sfx::Landing(Floor::Cobble), 0.04158, 0.12368),
+            (Sfx::Landing(Floor::Wood), 0.07390, 0.01417),
+            (Sfx::Landing(Floor::Straw), 0.10044, 0.08362),
+            (Sfx::Landing(Floor::Stone), 0.05726, 0.13747),
+            (Sfx::Landing(Floor::Grass), 0.12833, 0.07730),
+            (Sfx::Landing(Floor::Carpet), 0.12996, 0.01764),
+            (Sfx::Landing(Floor::Gravel), 0.06840, 0.16610),
             (Sfx::BowCreak, 0.03885, 0.04880),
             (Sfx::BowRelease, 0.05646, 0.11811),
             (Sfx::ArrowImpactWood, 0.07956, 0.01250),
@@ -2502,6 +2410,17 @@ mod tests {
             (Sfx::Eat, 0.06224, 0.10662),
             (Sfx::BodyDrop, 0.09970, 0.03900),
             (Sfx::MenuClick, 0.06022, 0.15420),
+            (Sfx::Drop(Floor::Earth), 0.06188, 0.03801),
+            (Sfx::Drop(Floor::Cobble), 0.05920, 0.23453),
+            (Sfx::Drop(Floor::Wood), 0.07064, 0.03239),
+            (Sfx::Drop(Floor::Straw), 0.05581, 0.05399),
+            (Sfx::Drop(Floor::Stone), 0.06251, 0.18378),
+            (Sfx::Drop(Floor::Grass), 0.05099, 0.03563),
+            (Sfx::Drop(Floor::Carpet), 0.05961, 0.03995),
+            (Sfx::Drop(Floor::Gravel), 0.06741, 0.19501),
+            (Sfx::BoardCreak, 0.04183, 0.04848),
+            (Sfx::MeatSlap, 0.05006, 0.06259),
+            (Sfx::ChestLid, 0.08963, 0.05222),
         ];
         assert_eq!(expected.len(), Sfx::ALL.len());
         for (sfx, want_rms, want_zcr) in expected {

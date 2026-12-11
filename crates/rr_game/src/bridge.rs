@@ -54,14 +54,15 @@ pub fn motion_state(m: Motion) -> MotionState {
     }
 }
 
-/// Footstep surface of a level floor. Packed earth sounds like grass,
-/// loose straw is as soft as a rug, cobbles and slabs are stone.
+/// Footstep surface of a level floor. Every floor keeps its own loudness;
+/// only cobbles share a rule with stone slabs, because both are stone.
 pub fn surface(s: SurfaceKind) -> Surface {
     match s {
-        SurfaceKind::Earth => Surface::Grass,
+        SurfaceKind::Earth => Surface::Earth,
         SurfaceKind::Cobble | SurfaceKind::Stone => Surface::Stone,
         SurfaceKind::Wood => Surface::Wood,
-        SurfaceKind::Straw | SurfaceKind::Carpet => Surface::Carpet,
+        SurfaceKind::Straw => Surface::Straw,
+        SurfaceKind::Carpet => Surface::Carpet,
         SurfaceKind::Grass => Surface::Grass,
         SurfaceKind::Gravel => Surface::Gravel,
     }
@@ -140,11 +141,40 @@ mod tests {
 
     #[test]
     fn surfaces_map_onto_the_rules() {
-        assert_eq!(surface(SurfaceKind::Earth), Surface::Grass);
-        assert_eq!(surface(SurfaceKind::Cobble), Surface::Stone);
-        assert_eq!(surface(SurfaceKind::Stone), Surface::Stone);
-        assert_eq!(surface(SurfaceKind::Wood), Surface::Wood);
-        assert_eq!(surface(SurfaceKind::Straw), Surface::Carpet);
+        let cases = [
+            (SurfaceKind::Earth, Surface::Earth),
+            (SurfaceKind::Cobble, Surface::Stone),
+            (SurfaceKind::Stone, Surface::Stone),
+            (SurfaceKind::Wood, Surface::Wood),
+            (SurfaceKind::Straw, Surface::Straw),
+            (SurfaceKind::Grass, Surface::Grass),
+            (SurfaceKind::Carpet, Surface::Carpet),
+            (SurfaceKind::Gravel, Surface::Gravel),
+        ];
+        for (kind, expected) in cases {
+            assert_eq!(surface(kind), expected, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn level_floors_keep_the_owners_loudness_order() {
+        // Carpet < grass/earth < straw < wood < stone (and cobbles) < gravel.
+        let order = [
+            SurfaceKind::Carpet,
+            SurfaceKind::Grass,
+            SurfaceKind::Earth,
+            SurfaceKind::Straw,
+            SurfaceKind::Wood,
+            SurfaceKind::Stone,
+            SurfaceKind::Gravel,
+        ];
+        for pair in order.windows(2) {
+            let quiet = surface(pair[0]).base_loudness();
+            let loud = surface(pair[1]).base_loudness();
+            assert!(quiet < loud, "{pair:?}");
+        }
+        let cobble = surface(SurfaceKind::Cobble).base_loudness();
+        assert!((cobble - surface(SurfaceKind::Stone).base_loudness()).abs() < f32::EPSILON);
     }
 
     #[test]

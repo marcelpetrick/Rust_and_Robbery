@@ -14,6 +14,7 @@ pub mod cli;
 pub mod collision;
 pub mod debug_overlay;
 pub mod equipment;
+pub mod falls;
 pub mod guards;
 pub mod hud;
 pub mod input;
@@ -58,6 +59,7 @@ impl Plugin for GamePlugin {
             vitals::VitalsPlugin,
             stealth::StealthPlugin,
             guards::GuardsPlugin,
+            falls::FallsPlugin,
         ))
         .add_plugins((
             interact::InteractPlugin,

@@ -3,36 +3,65 @@
 //! code at startup, so the game ships no audio files.
 //!
 //! [`mod@synth`] turns an effect name or a subtitle line into mono PCM
-//! samples. [`source`] wraps those samples in an asset that Bevy's audio player can
-//! play directly. [`AudioPlugin`] builds the [`SoundBank`] at startup and
-//! plays effects for [`Sfx`] requests, footsteps and landings (spatial, at
-//! the sound's position) and a mumbling voice for every new subtitle line.
-//! Without an audio device (headless runs) the same entities are spawned
-//! and simply never heard.
+//! samples. [`source`] wraps those samples in an asset that Bevy's audio
+//! player can play directly. [`mix`] sets the level of every clip and the
+//! volume of every sound; [`variety`] picks one of several takes and varies
+//! its pitch a little, so no footstep sounds like the one before.
+//!
+//! [`AudioPlugin`] builds the [`SoundBank`] at startup. Each frame it turns
+//! what happened into [`Cue`]s (effect requests, the player's and the
+//! guards' footsteps, creaking boards, landings, falling things and doors
+//! slamming shut), then plays every cue, spatial at its position. A new
+//! subtitle line is mumbled in its speaker's voice. Without an audio device
+//! (headless runs) the same entities are spawned and simply never heard.
 
+pub mod mix;
 pub mod source;
 pub mod synth;
+pub mod variety;
 
+use crate::bridge;
+use crate::falls::{Impact, ImpactKind};
+use crate::guards::{Carried, GuardWalk};
 use crate::hud::{LineStarted, VoiceId};
-use crate::level::blueprint::SurfaceKind;
-use crate::player::motor::Motion;
-use crate::player::{FootstepMessage, LandedMessage};
+use crate::interact::Door;
+use crate::level::StaticWorld;
+use crate::level::blueprint::{SurfaceKind, surface_at};
+use crate::player::{FootstepMessage, LandedMessage, PlayerState};
 use crate::sfx::{Sfx, SoundId};
-use bevy::audio::{AudioPlayer, PlaybackSettings, Volume};
+use crate::stealth::{creak_noise, footstep_noise, landing_noise};
+use bevy::audio::{AudioPlayer, PlaybackSettings, SpatialScale, Volume};
 use bevy::prelude::*;
+use rr_core::stealth::{MotionState, Stance, footstep_loudness};
 use source::SynthSound;
 use std::collections::HashMap;
+use std::f32::consts::PI;
 use synth::{Floor, Voice, mumble, synth};
+use variety::Shuffler;
 
 /// Seed for the effect recipes, so every run sounds the same.
 pub const BANK_SEED: u32 = 0x5EED;
+/// Seed of the take picker.
+pub const SHUFFLE_SEED: u64 = 0x5_0FF1E;
+/// Seed distance between two takes of the same sound.
+pub const TAKE_STRIDE: u32 = 7_919;
+/// Volume of a requested effect.
+pub const EFFECT_VOLUME: f32 = 0.8;
+/// Volume of a door slamming shut.
+pub const DOOR_SLAM_VOLUME: f32 = 0.9;
+/// Guards wear boots; the thief does not. Their steps are this much louder.
+pub const GUARD_BOOTS: f32 = 1.25;
+/// A guard's walk must be at least this far into its stride to sound.
+pub const MIN_GUARD_STRIDE: f32 = 0.3;
 
-/// Floor sound for a level surface.
+/// Floor sound for a level surface: every surface has its own.
 pub fn floor_of(surface: SurfaceKind) -> Floor {
     match surface {
-        SurfaceKind::Earth | SurfaceKind::Grass => Floor::Earth,
-        SurfaceKind::Cobble | SurfaceKind::Gravel => Floor::Cobble,
-        SurfaceKind::Carpet => Floor::Straw,
+        SurfaceKind::Earth => Floor::Earth,
+        SurfaceKind::Grass => Floor::Grass,
+        SurfaceKind::Cobble => Floor::Cobble,
+        SurfaceKind::Gravel => Floor::Gravel,
+        SurfaceKind::Carpet => Floor::Carpet,
         SurfaceKind::Stone => Floor::Stone,
         SurfaceKind::Wood => Floor::Wood,
         SurfaceKind::Straw => Floor::Straw,
@@ -54,7 +83,43 @@ pub fn recipe(sound: SoundId) -> synth::Sfx {
         SoundId::Pickup => synth::Sfx::Pickup,
         SoundId::BodyDrop => synth::Sfx::BodyDrop,
         SoundId::Eat => synth::Sfx::Eat,
+        SoundId::ChestLid => synth::Sfx::ChestLid,
     }
+}
+
+/// An arrow hitting something over this floor: a thunk into wood, a clack
+/// off stone, a muffled thup into anything soft.
+pub fn arrow_recipe(floor: Floor) -> synth::Sfx {
+    match floor {
+        Floor::Wood => synth::Sfx::ArrowImpactWood,
+        Floor::Stone | Floor::Cobble | Floor::Gravel => synth::Sfx::ArrowImpactStone,
+        Floor::Straw | Floor::Grass | Floor::Earth | Floor::Carpet => synth::Sfx::ArrowImpactStraw,
+    }
+}
+
+/// The sound of something falling on a floor.
+pub fn impact_recipe(kind: ImpactKind, floor: Floor) -> synth::Sfx {
+    match kind {
+        ImpactKind::Body => synth::Sfx::BodyDrop,
+        ImpactKind::Item => synth::Sfx::Drop(floor),
+        ImpactKind::Meat => synth::Sfx::MeatSlap,
+    }
+}
+
+/// How many takes of a sound the bank holds. Footsteps come most often, so
+/// they get the most.
+pub fn takes(sfx: synth::Sfx) -> usize {
+    match sfx {
+        synth::Sfx::Footstep(_) => 6,
+        synth::Sfx::BoardCreak => 4,
+        synth::Sfx::Landing(_) | synth::Sfx::Drop(_) => 3,
+        _ => 2,
+    }
+}
+
+/// Synthesis seed of take `take`.
+pub fn take_seed(take: usize) -> u32 {
+    BANK_SEED.wrapping_add(take as u32 * TAKE_STRIDE)
 }
 
 /// Voice of a speaker, or `None` for captions.
@@ -67,50 +132,97 @@ pub fn voice_of(voice: VoiceId) -> Option<Voice> {
     }
 }
 
-/// Footstep volume for how the player moves: sneaking is barely audible.
-pub fn step_volume(motion: Motion) -> f32 {
-    match motion {
-        Motion::Sneaking => 0.22,
-        Motion::Running => 0.8,
-        _ => 0.5,
+/// Whether a foot came down between two walk phases. A walk cycle is one
+/// turn (2 pi) with a footfall at 0 and at pi; a frame moves far less than
+/// half a cycle.
+pub fn foot_down(before: f32, now: f32) -> bool {
+    now.rem_euclid(PI) < before.rem_euclid(PI)
+}
+
+/// Floor under a position, or earth when no level is loaded.
+fn floor_at(world: Option<&StaticWorld>, pos: Vec3) -> Floor {
+    floor_of(world.map_or(SurfaceKind::default(), |w| surface_at(&w.zones, pos)))
+}
+
+/// Volume of one guard footstep on `surface`.
+pub fn guard_step_volume(surface: SurfaceKind) -> f32 {
+    let loudness = footstep_loudness(
+        bridge::surface(surface),
+        MotionState::Walking,
+        Stance::Standing,
+    );
+    mix::step_volume(loudness * GUARD_BOOTS)
+}
+
+/// One take of a sound and the gain that brings it to its bus level.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Clip {
+    /// The samples.
+    pub handle: Handle<SynthSound>,
+    /// Gain to the bus level.
+    pub gain: f32,
+}
+
+/// Every synthesized effect, with all its takes.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct SoundBank {
+    /// Takes of every recipe.
+    pub clips: HashMap<synth::Sfx, Vec<Clip>>,
+}
+
+/// Picks takes for the whole game.
+#[derive(Resource, Debug, Clone)]
+pub struct Shuffle(pub Shuffler<synth::Sfx>);
+
+impl Default for Shuffle {
+    fn default() -> Self {
+        Self(Shuffler::new(SHUFFLE_SEED))
     }
 }
 
-/// Every synthesized effect.
-#[derive(Resource, Debug, Clone, Default, PartialEq)]
-pub struct SoundBank {
-    /// Gameplay effects.
-    pub effects: HashMap<SoundId, Handle<SynthSound>>,
-    /// Footsteps by floor.
-    pub steps: HashMap<Floor, Handle<SynthSound>>,
-    /// Landings by floor.
-    pub landings: HashMap<Floor, Handle<SynthSound>>,
+/// A sound to play now.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Cue {
+    /// Which recipe.
+    pub sfx: synth::Sfx,
+    /// World position, or `None` in the player's head.
+    pub at: Option<Vec3>,
+    /// Volume before the clip's own gain.
+    pub volume: f32,
 }
 
 /// Synthesizes the bank.
 pub fn build_bank(mut commands: Commands, mut sounds: ResMut<Assets<SynthSound>>) {
     let mut bank = SoundBank::default();
-    for id in SoundId::ALL {
-        let pcm = synth(recipe(id), BANK_SEED);
-        bank.effects
-            .insert(id, sounds.add(SynthSound::from_pcm(&pcm)));
-    }
-    for floor in Floor::ALL {
-        let step = synth(synth::Sfx::Footstep(floor), BANK_SEED);
-        bank.steps
-            .insert(floor, sounds.add(SynthSound::from_pcm(&step)));
-        let land = synth(synth::Sfx::Landing(floor), BANK_SEED);
-        bank.landings
-            .insert(floor, sounds.add(SynthSound::from_pcm(&land)));
+    for &sfx in synth::Sfx::ALL {
+        let target = mix::bus_of(sfx).target_db();
+        let clips = (0..takes(sfx))
+            .map(|take| {
+                let pcm = synth(sfx, take_seed(take));
+                Clip {
+                    gain: mix::gain_to(&pcm.samples, target),
+                    handle: sounds.add(SynthSound::from_pcm(&pcm)),
+                }
+            })
+            .collect();
+        bank.clips.insert(sfx, clips);
     }
     commands.insert_resource(bank);
 }
 
 /// Spawns a one-shot sound.
-fn play(commands: &mut Commands, handle: &Handle<SynthSound>, at: Option<Vec3>, volume: f32) {
-    let settings = PlaybackSettings::DESPAWN
+fn play(
+    commands: &mut Commands,
+    handle: &Handle<SynthSound>,
+    at: Option<Vec3>,
+    volume: f32,
+    speed: f32,
+) {
+    let mut settings = PlaybackSettings::DESPAWN
         .with_spatial(at.is_some())
         .with_volume(Volume::Linear(volume));
+    settings.speed = speed;
+    settings.spatial_scale = at.map(|_| SpatialScale::new(mix::WORLD_SCALE));
     commands.spawn((
         AudioPlayer(handle.clone()),
         settings,
@@ -118,35 +230,150 @@ fn play(commands: &mut Commands, handle: &Handle<SynthSound>, at: Option<Vec3>, 
     ));
 }
 
-/// Plays effect requests, footsteps and landings.
-pub fn play_effects(
-    mut commands: Commands,
-    bank: Option<Res<SoundBank>>,
+/// Effect requests become cues; arrows sound like what they hit.
+pub fn cue_effects(
+    world: Option<Res<StaticWorld>>,
     mut requests: MessageReader<Sfx>,
+    mut cues: MessageWriter<Cue>,
+) {
+    for r in requests.read() {
+        let sfx = match (r.sound, r.at) {
+            (SoundId::ArrowImpact, Some(at)) => arrow_recipe(floor_at(world.as_deref(), at)),
+            (sound, _) => recipe(sound),
+        };
+        cues.write(Cue {
+            sfx,
+            at: r.at,
+            volume: EFFECT_VOLUME,
+        });
+    }
+}
+
+/// The player's footsteps, board creaks and landings become cues, as loud
+/// as the noise the guards hear.
+pub fn cue_player_steps(
+    state: Option<Res<PlayerState>>,
     mut steps: MessageReader<FootstepMessage>,
     mut landings: MessageReader<LandedMessage>,
+    mut cues: MessageWriter<Cue>,
+) {
+    let stance = state.map_or(Stance::Standing, |s| bridge::stance(s.stance()));
+    for s in steps.read() {
+        cues.write(Cue {
+            sfx: synth::Sfx::Footstep(floor_of(s.surface)),
+            at: Some(s.position),
+            volume: mix::step_volume(footstep_noise(s, stance).loudness),
+        });
+        if let Some(creak) = creak_noise(s, stance) {
+            cues.write(Cue {
+                sfx: synth::Sfx::BoardCreak,
+                at: Some(s.position),
+                volume: mix::step_volume(creak.loudness),
+            });
+        }
+    }
+    for l in landings.read() {
+        cues.write(Cue {
+            sfx: synth::Sfx::Landing(floor_of(l.surface)),
+            at: Some(l.position),
+            volume: mix::step_volume(landing_noise(l).loudness),
+        });
+    }
+}
+
+/// Falling things become cues, as loud as their noise.
+pub fn cue_impacts(mut impacts: MessageReader<Impact>, mut cues: MessageWriter<Cue>) {
+    for i in impacts.read() {
+        cues.write(Cue {
+            sfx: impact_recipe(i.kind, floor_of(i.surface)),
+            at: Some(i.position),
+            volume: mix::impact_volume(i.loudness()),
+        });
+    }
+}
+
+/// Last walk phase of every guard.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct GuardPhases(pub HashMap<Entity, f32>);
+
+/// Every footfall of a walking guard becomes a cue at his feet. These are
+/// sounds for the player only: guards do not alert each other by walking.
+pub fn cue_guard_steps(
+    world: Option<Res<StaticWorld>>,
+    guards: Query<(Entity, &Transform, &GuardWalk), Without<Carried>>,
+    mut phases: ResMut<GuardPhases>,
+    mut cues: MessageWriter<Cue>,
+) {
+    let mut now = HashMap::new();
+    for (e, t, walk) in &guards {
+        let before = phases.0.get(&e).copied().unwrap_or(walk.phase);
+        if walk.stride >= MIN_GUARD_STRIDE && foot_down(before, walk.phase) {
+            let surface = world.as_deref().map_or(SurfaceKind::default(), |w| {
+                surface_at(&w.zones, t.translation)
+            });
+            cues.write(Cue {
+                sfx: synth::Sfx::Footstep(floor_of(surface)),
+                at: Some(t.translation),
+                volume: guard_step_volume(surface),
+            });
+        }
+        now.insert(e, walk.phase);
+    }
+    phases.0 = now;
+}
+
+/// How far open every door was last frame.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct DoorSwings(pub HashMap<Entity, f32>);
+
+/// A door that swings all the way shut slams.
+pub fn cue_door_slams(
+    doors: Query<(Entity, &Door)>,
+    mut swings: ResMut<DoorSwings>,
+    mut cues: MessageWriter<Cue>,
+) {
+    let mut now = HashMap::new();
+    for (e, door) in &doors {
+        let before = swings.0.get(&e).copied().unwrap_or(door.t);
+        if before > 0.0 && door.t <= 0.0 {
+            cues.write(Cue {
+                sfx: synth::Sfx::DoorThud,
+                at: Some(door.spec.hinge),
+                volume: DOOR_SLAM_VOLUME,
+            });
+        }
+        now.insert(e, door.t);
+    }
+    swings.0 = now;
+}
+
+/// Plays every cue: a fresh take, a touch of pitch and level variation.
+pub fn play_cues(
+    mut commands: Commands,
+    bank: Option<Res<SoundBank>>,
+    mut shuffle: ResMut<Shuffle>,
+    mut cues: MessageReader<Cue>,
 ) {
     let Some(bank) = bank else {
         return;
     };
-    for r in requests.read() {
-        if let Some(h) = bank.effects.get(&r.sound) {
-            play(&mut commands, h, r.at, 0.8);
-        }
-    }
-    for s in steps.read() {
-        if let Some(h) = bank.steps.get(&floor_of(s.surface)) {
-            play(&mut commands, h, Some(s.position), step_volume(s.motion));
-        }
-    }
-    for l in landings.read() {
-        if let Some(h) = bank.landings.get(&floor_of(l.surface)) {
-            play(&mut commands, h, Some(l.position), 0.8);
-        }
+    for cue in cues.read() {
+        let Some(clips) = bank.clips.get(&cue.sfx) else {
+            continue;
+        };
+        let (take, speed, level) = shuffle.0.next(cue.sfx, clips.len());
+        let clip = &clips[take];
+        play(
+            &mut commands,
+            &clip.handle,
+            cue.at,
+            clip.gain * cue.volume * level,
+            speed,
+        );
     }
 }
 
-/// Mumbles every new subtitle line in its speaker's voice.
+/// Mumbles every new subtitle line in its speaker's voice, at the voice level.
 pub fn speak_lines(
     mut commands: Commands,
     mut lines: MessageReader<LineStarted>,
@@ -157,8 +384,9 @@ pub fn speak_lines(
             continue;
         };
         let pcm = mumble(&line.0.text, &voice);
+        let gain = mix::gain_to(&pcm.samples, mix::VOICE_DB);
         let handle = sounds.add(SynthSound::from_pcm(&pcm));
-        play(&mut commands, &handle, None, 0.7);
+        play(&mut commands, &handle, None, gain, 1.0);
     }
 }
 
@@ -171,99 +399,33 @@ impl Plugin for AudioPlugin {
         if !app.world().contains_resource::<Assets<SynthSound>>() {
             app.init_asset::<SynthSound>();
         }
-        app.add_message::<Sfx>()
+        app.init_resource::<Shuffle>()
+            .init_resource::<GuardPhases>()
+            .init_resource::<DoorSwings>()
+            .add_message::<Sfx>()
+            .add_message::<Cue>()
+            .add_message::<Impact>()
             .add_message::<FootstepMessage>()
             .add_message::<LandedMessage>()
             .add_message::<LineStarted>()
             .add_systems(Startup, build_bank)
-            .add_systems(PostUpdate, (play_effects, speak_lines));
+            .add_systems(
+                PostUpdate,
+                (
+                    (
+                        cue_effects,
+                        cue_player_steps,
+                        cue_impacts,
+                        cue_guard_steps,
+                        cue_door_slams,
+                    ),
+                    play_cues,
+                )
+                    .chain(),
+            )
+            .add_systems(PostUpdate, speak_lines);
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::hud::SubtitleLine;
-
-    #[test]
-    fn mappings_cover_every_case() {
-        assert_eq!(floor_of(SurfaceKind::Earth), Floor::Earth);
-        assert_eq!(floor_of(SurfaceKind::Cobble), Floor::Cobble);
-        assert_eq!(floor_of(SurfaceKind::Stone), Floor::Stone);
-        assert_eq!(floor_of(SurfaceKind::Wood), Floor::Wood);
-        assert_eq!(floor_of(SurfaceKind::Straw), Floor::Straw);
-        let recipes: std::collections::HashSet<String> = SoundId::ALL
-            .iter()
-            .map(|s| format!("{:?}", recipe(*s)))
-            .collect();
-        assert_eq!(recipes.len(), SoundId::ALL.len());
-        assert_eq!(voice_of(VoiceId::Caption), None);
-        assert_eq!(voice_of(VoiceId::Mentor), Some(Voice::mentor()));
-        assert_eq!(voice_of(VoiceId::Trainee), Some(Voice::trainee()));
-        assert_eq!(voice_of(VoiceId::Sergeant), Some(Voice::sergeant()));
-        assert!(step_volume(Motion::Sneaking) < step_volume(Motion::Walking));
-        assert!(step_volume(Motion::Walking) < step_volume(Motion::Running));
-    }
-
-    fn players(app: &mut App) -> Vec<(bool, f32)> {
-        app.world_mut()
-            .query::<&PlaybackSettings>()
-            .iter(app.world())
-            .map(|p| {
-                let Volume::Linear(v) = p.volume else {
-                    return (p.spatial, -1.0);
-                };
-                (p.spatial, v)
-            })
-            .collect()
-    }
-
-    #[test]
-    fn requests_steps_and_lines_spawn_players() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
-            .add_plugins(AudioPlugin);
-        app.update();
-        let bank = app.world().resource::<SoundBank>().clone();
-        assert_eq!(bank.effects.len(), SoundId::ALL.len());
-        assert_eq!(bank.steps.len(), Floor::ALL.len());
-        assert_eq!(bank.landings.len(), Floor::ALL.len());
-        app.world_mut()
-            .write_message(Sfx::at(SoundId::Hiss, Vec3::X));
-        app.world_mut().write_message(Sfx::ui(SoundId::Pickup));
-        app.world_mut().write_message(FootstepMessage {
-            position: Vec3::ZERO,
-            surface: SurfaceKind::Wood,
-            motion: Motion::Sneaking,
-        });
-        app.world_mut().write_message(LandedMessage {
-            position: Vec3::ZERO,
-            impact_speed: 3.0,
-            surface: SurfaceKind::Straw,
-        });
-        app.world_mut()
-            .write_message(LineStarted(SubtitleLine::mentor("Hello, apprentice!", 2.0)));
-        app.world_mut().write_message(LineStarted(SubtitleLine::new(
-            "Sign",
-            "No entry.",
-            2.0,
-            VoiceId::Caption,
-        )));
-        app.update();
-        let mut got = players(&mut app);
-        got.sort_by(|a, b| a.1.total_cmp(&b.1));
-        assert_eq!(
-            got,
-            vec![
-                (true, 0.22),
-                (false, 0.7),
-                (true, 0.8),
-                (false, 0.8),
-                (true, 0.8)
-            ]
-        );
-        // The voice line became a new sound asset.
-        let count = app.world().resource::<Assets<SynthSound>>().len();
-        assert_eq!(count, SoundId::ALL.len() + 2 * Floor::ALL.len() + 1);
-    }
-}
+mod tests;
