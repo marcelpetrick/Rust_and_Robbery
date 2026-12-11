@@ -39,7 +39,7 @@ def main(root: Path) -> int:
         if any(part in SKIP_DIRS for part in md.relative_to(root).parts):
             continue
         text = md.read_text(encoding="utf-8")
-        text = re.sub(r"```.*?```", "", text, flags=re.S)
+        text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
         for target in LINK.findall(text):
             if target.startswith(("http://", "https://", "mailto:")):
                 continue

@@ -22,10 +22,20 @@ from pathlib import Path
 def badge(label: str, ratio: Fraction | None, minimum: Fraction) -> dict:
     """Return a shields.io endpoint document for one metric."""
     if ratio is None:
-        return {"schemaVersion": 1, "label": label, "message": "n/a", "color": "lightgrey"}
+        return {
+            "schemaVersion": 1,
+            "label": label,
+            "message": "n/a",
+            "color": "lightgrey",
+        }
     percent = float(ratio * 100)
     color = "brightgreen" if ratio * 100 >= minimum else "red"
-    return {"schemaVersion": 1, "label": label, "message": f"{percent:.2f}%", "color": color}
+    return {
+        "schemaVersion": 1,
+        "label": label,
+        "message": f"{percent:.2f}%",
+        "color": color,
+    }
 
 
 def write_badge(badge_dir: str | None, name: str, doc: dict) -> None:
@@ -41,20 +51,30 @@ def coverage(args: argparse.Namespace) -> int:
     totals = data["data"][0]["totals"]
     lines = totals["lines"]
     branches = totals.get("branches", {"count": 0, "covered": 0})
-    line_ratio = Fraction(lines["covered"], lines["count"]) if lines["count"] else Fraction(1)
+    line_ratio = (
+        Fraction(lines["covered"], lines["count"]) if lines["count"] else Fraction(1)
+    )
     branch_ratio = (
-        Fraction(branches["covered"], branches["count"]) if branches["count"] else Fraction(1)
+        Fraction(branches["covered"], branches["count"])
+        if branches["count"]
+        else Fraction(1)
     )
     line_min = Fraction(args.line_min)
     branch_min = Fraction(args.branch_min)
-    print(f"line coverage:   {lines['covered']}/{lines['count']} = {float(line_ratio * 100):.4f}%")
+    print(
+        f"line coverage:   {lines['covered']}/{lines['count']} = {float(line_ratio * 100):.4f}%"
+    )
     print(
         f"branch coverage: {branches['covered']}/{branches['count']} = "
         f"{float(branch_ratio * 100):.4f}%"
     )
-    write_badge(args.badge_dir, "line-coverage", badge("line coverage", line_ratio, line_min))
     write_badge(
-        args.badge_dir, "branch-coverage", badge("branch coverage", branch_ratio, branch_min)
+        args.badge_dir, "line-coverage", badge("line coverage", line_ratio, line_min)
+    )
+    write_badge(
+        args.badge_dir,
+        "branch-coverage",
+        badge("branch coverage", branch_ratio, branch_min),
     )
     ok = line_ratio * 100 >= line_min and branch_ratio * 100 >= branch_min
     print("coverage gate:", "PASSED" if ok else "FAILED")
@@ -85,7 +105,9 @@ def mutants(args: argparse.Namespace) -> int:
             **counts
         )
     )
-    write_badge(args.badge_dir, "mutation-score", badge("mutation score", ratio, minimum))
+    write_badge(
+        args.badge_dir, "mutation-score", badge("mutation score", ratio, minimum)
+    )
     if ratio is None:
         print("mutation gate: FAILED (no eligible mutants measured)")
         return 1
