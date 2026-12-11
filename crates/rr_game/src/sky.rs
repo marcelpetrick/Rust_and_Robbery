@@ -44,8 +44,13 @@ pub const BAND_SHARE: f32 = 0.35;
 pub const BAND_WIDTH: f32 = 0.16;
 /// Stars below this height (direction y) are drawn again: the ground hides them.
 pub const HORIZON_CUTOFF: f32 = -0.08;
-/// Brightness of the moon disc (unlit, linear; bloom gives it a glow).
-pub const MOON_GLOW: LinearRgba = LinearRgba::rgb(2.4, 2.5, 2.8);
+/// Brightness of the moon disc (unlit, linear; bloom gives it a glow). Low
+/// enough that the maria still show after tone mapping.
+pub const MOON_GLOW: LinearRgba = LinearRgba::rgb(1.0, 1.04, 1.16);
+/// Brightness of the milky band at its densest (linear, before exposure).
+pub const BAND_GLOW: LinearRgba = LinearRgba::rgb(0.020, 0.022, 0.027);
+/// Sectors and stacks of the dome mesh: fine enough for the band's lanes.
+pub const DOME_DETAIL: (u32, u32) = (128, 64);
 /// Brightness of the halo around the moon at its centre.
 pub const HALO_GLOW: LinearRgba = LinearRgba::rgb(0.05, 0.06, 0.08);
 
@@ -184,11 +189,11 @@ pub fn sky_color(dir: Vec3) -> LinearRgba {
         3,
         11,
     );
-    let band = (-across * across).exp() * (0.4 + 0.6 * clouds) * above.sqrt();
+    let band = (-across * across).exp() * (0.2 + 0.8 * clouds * clouds) * above.sqrt();
     LinearRgba::rgb(
-        0.0007 + 0.0035 * horizon + 0.0024 * band,
-        0.0009 + 0.0042 * horizon + 0.0026 * band,
-        0.0022 + 0.0060 * horizon + 0.0032 * band,
+        0.0007 + 0.0035 * horizon + BAND_GLOW.red * band,
+        0.0009 + 0.0042 * horizon + BAND_GLOW.green * band,
+        0.0022 + 0.0060 * horizon + BAND_GLOW.blue * band,
     )
 }
 
@@ -234,7 +239,9 @@ pub fn star_mesh(stars: &[Star]) -> Mesh {
 
 /// The dome: a sphere with [`sky_color`] baked into its vertex colours.
 pub fn dome_mesh() -> Mesh {
-    let mut mesh = Sphere::new(DOME_RADIUS).mesh().uv(48, 24);
+    let mut mesh = Sphere::new(DOME_RADIUS)
+        .mesh()
+        .uv(DOME_DETAIL.0, DOME_DETAIL.1);
     let colors: Vec<[f32; 4]> = mesh
         .attribute(Mesh::ATTRIBUTE_POSITION)
         .and_then(|p| p.as_float3())
@@ -276,7 +283,7 @@ pub fn moon_face(size: u32) -> Vec<u8> {
             let mare_noise = fbm(u * 3.0, v * 3.0, 3, 4, 0x3A2E);
             let mare = ((mare_noise - 0.52) / 0.16).clamp(0.0, 1.0);
             let grain = fbm(u * 24.0, v * 24.0, 24, 2, 0x6A1);
-            let light = limb * (1.0 - 0.34 * mare) * (0.92 + 0.08 * grain);
+            let light = limb * (1.0 - 0.45 * mare) * (0.92 + 0.08 * grain);
             let srgb = |c: f32| (Color::linear_rgb(c, c, c).to_srgba().red * 255.0).round() as u8;
             px.extend_from_slice(&[srgb(light * 0.97), srgb(light * 0.97), srgb(light), 255]);
         }

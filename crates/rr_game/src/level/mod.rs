@@ -104,9 +104,25 @@ pub fn flicker(t: f32, seed: u32) -> f32 {
 /// Sky colour behind the yard.
 pub const NIGHT_SKY: Color = Color::srgb(0.012, 0.016, 0.03);
 
-/// Direction the moonlight travels.
+/// Height of the moon above the horizon in degrees: low enough to hang in
+/// view over the yard wall at eye level.
+pub const MOON_ELEVATION_DEG: f32 = 22.0;
+
+/// Compass bearing of the moon in degrees, clockwise from north (-Z):
+/// the north-west.
+pub const MOON_BEARING_DEG: f32 = 315.0;
+
+/// Direction the moonlight travels: from the moon at [`MOON_BEARING_DEG`]
+/// and [`MOON_ELEVATION_DEG`] down into the level.
 pub fn moon_direction() -> Vec3 {
-    Vec3::new(0.45, -0.62, 0.64).normalize()
+    let elevation = MOON_ELEVATION_DEG.to_radians();
+    let bearing = MOON_BEARING_DEG.to_radians();
+    let towards_moon = Vec3::new(
+        bearing.sin() * elevation.cos(),
+        elevation.sin(),
+        -bearing.cos() * elevation.cos(),
+    );
+    -towards_moon
 }
 
 /// Spawns every entity of the level.
@@ -396,10 +412,19 @@ mod tests {
     }
 
     #[test]
-    fn moon_comes_from_above() {
+    fn moon_hangs_low_in_the_north_west() {
         let d = moon_direction();
         assert!((d.length() - 1.0).abs() < 1e-5);
-        assert!(d.y < -0.5);
+        let towards_moon = -d;
+        // 22 degrees up: between 20 and 25 degrees, inside the view at eye level.
+        let elevation = towards_moon.y.asin().to_degrees();
+        assert!((elevation - 22.0).abs() < 1e-3, "{elevation}");
+        assert!((20.0..=25.0).contains(&elevation));
+        // North-west: west (-X) and north (-Z) in equal parts.
+        assert!((towards_moon.x - towards_moon.z).abs() < 1e-5);
+        assert!(towards_moon.x < -0.6);
+        let flat = Vec3::new(towards_moon.x, 0.0, towards_moon.z).normalize();
+        assert!(flat.abs_diff_eq(Vec3::new(-1.0, 0.0, -1.0).normalize(), 1e-5));
     }
 
     #[test]
