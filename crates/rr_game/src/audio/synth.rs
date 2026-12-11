@@ -2318,6 +2318,8 @@ mod tests {
     /// Highest allowed synthesis time, in yardsticks. Measured: about 14
     /// in a debug build and 33 under coverage instrumentation.
     const MAX_SYNTH_RATIO: f32 = 150.0;
+    /// Attempts before a slow synthesis fails the test.
+    const SYNTH_ATTEMPTS: usize = 4;
 
     /// Time of a plain loop over `n` sines: a yardstick that slows down
     /// with the machine, the build and the load just like synthesis does.
@@ -2339,24 +2341,34 @@ mod tests {
         // compared with a yardstick loop measured right before and after.
         // The limit catches a gross slowdown such as an accidentally
         // quadratic loop, not small drifts.
-        let before = yardstick(YARDSTICK_LEN);
-        let started = std::time::Instant::now();
-        let mut total = 0;
-        for &sfx in Sfx::ALL {
-            total += synth(sfx, 0).samples.len();
+        // A load spike from other tests can still hit the synthesis but
+        // not the yardstick, so the best of a few attempts counts: a real
+        // slowdown fails every attempt, a passing spike only one.
+        let mut best = f32::INFINITY;
+        let mut seen = Vec::new();
+        for _ in 0..SYNTH_ATTEMPTS {
+            let before = yardstick(YARDSTICK_LEN);
+            let started = std::time::Instant::now();
+            let mut total = 0;
+            for &sfx in Sfx::ALL {
+                total += synth(sfx, 0).samples.len();
+            }
+            for i in 0..20 {
+                let text =
+                    format!("Line number {i}: mind the dogs, check the gate, and keep quiet!");
+                total += mumble(&text, &Voice::mentor()).samples.len();
+            }
+            let elapsed = started.elapsed();
+            let yard = (before + yardstick(YARDSTICK_LEN)) / 2;
+            assert!(total > 20 * MIN_LINE_LEN);
+            let ratio = elapsed.as_secs_f32() / yard.as_secs_f32();
+            seen.push(format!("{elapsed:?} = {ratio:.0} yardsticks"));
+            best = best.min(ratio);
+            if best < MAX_SYNTH_RATIO {
+                break;
+            }
         }
-        for i in 0..20 {
-            let text = format!("Line number {i}: mind the dogs, check the gate, and keep quiet!");
-            total += mumble(&text, &Voice::mentor()).samples.len();
-        }
-        let elapsed = started.elapsed();
-        let yard = (before + yardstick(YARDSTICK_LEN)) / 2;
-        let ratio = elapsed.as_secs_f32() / yard.as_secs_f32();
-        assert!(total > 20 * MIN_LINE_LEN);
-        assert!(
-            ratio < MAX_SYNTH_RATIO,
-            "took {elapsed:?}, {ratio} yardsticks"
-        );
+        assert!(best < MAX_SYNTH_RATIO, "every attempt was slow: {seen:?}");
     }
 
     #[test]
