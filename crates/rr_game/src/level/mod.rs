@@ -17,7 +17,7 @@ use crate::textures::noise::value_noise;
 use crate::textures::{BuildMaterials, GameMaterials};
 use bevy::light::{CascadeShadowConfigBuilder, GlobalAmbientLight, NotShadowCaster};
 use bevy::prelude::*;
-use blueprint::{Blueprint, Prop, SurfaceKind, ZoneSpec};
+use blueprint::{Blueprint, LightKind, Prop, SurfaceKind, ZoneSpec};
 
 /// A static axis-aligned collision box centred on the entity's translation.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -38,6 +38,8 @@ pub struct Ladder {
 pub struct GameLight {
     /// Stable id from the level data.
     pub id: u32,
+    /// Candle, torch or brazier.
+    pub kind: LightKind,
     /// Gameplay reach in metres.
     pub radius: f32,
     /// Relative brightness (a brazier is 1).
@@ -113,7 +115,6 @@ pub fn spawn_level(
     level: Res<LevelBlueprint>,
     palette: Res<GameMaterials>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let bp = &level.0;
     for s in &bp.solids {
@@ -163,6 +164,7 @@ pub fn spawn_level(
             Transform::from_translation(spec.position),
             GameLight {
                 id: spec.id,
+                kind: spec.kind,
                 radius: spec.kind.radius(),
                 intensity: spec.kind.intensity(),
                 lit: true,
@@ -187,7 +189,7 @@ pub fn spawn_level(
             aabb: z.bounds,
         });
     }
-    spawn_sky(&mut commands, &mut meshes, &mut materials);
+    spawn_moonlight(&mut commands);
     commands.insert_resource(bp.layout.clone());
 }
 
@@ -223,7 +225,7 @@ fn spawn_prop(
                 MeshMaterial3d(palette.get(mat)),
                 Transform::from_translation(center).with_scale(scale),
             ));
-            if let Some(light) = bp.lights.iter().find(|l| l.position == center) {
+            if let Some(light) = bp.lights.iter().find(|l| l.flame == center) {
                 e.insert((
                     Flame { light_id: light.id },
                     NotShadowCaster,
@@ -242,12 +244,8 @@ pub fn with_tangents(mut mesh: Mesh) -> Mesh {
     mesh
 }
 
-/// Moonlight, faint sky light and a moon disc low over the north wall.
-fn spawn_sky(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-) {
+/// Moonlight. The moon itself is drawn by [`crate::sky`], along this light.
+fn spawn_moonlight(commands: &mut Commands) {
     let dir = moon_direction();
     commands.spawn((
         DirectionalLight {
@@ -264,18 +262,6 @@ fn spawn_sky(
             ..default()
         }
         .build(),
-    ));
-    let moon = materials.add(StandardMaterial {
-        base_color: Color::BLACK,
-        emissive: LinearRgba::rgb(2.6, 2.8, 3.4),
-        fog_enabled: false,
-        ..default()
-    });
-    commands.spawn((
-        Mesh3d(meshes.add(Sphere::new(9.0))),
-        MeshMaterial3d(moon),
-        Transform::from_translation(-dir * 600.0),
-        NotShadowCaster,
     ));
 }
 

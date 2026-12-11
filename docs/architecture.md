@@ -1,8 +1,26 @@
 # Architecture
 
 This page describes how Rust & Robbery is built. It uses the C4 model:
-context first, then containers, then components.
+context first, then containers, then one component view per crate.
 Each diagram is an editable Mermaid block. The pipeline renders every block (`./localPipeline.sh mermaid`).
+
+**Checked against:** the source tree at commit `ca8ba25`. Every node is a module in that tree, and every arrow is a `use` import or a call in that tree, unless the arrow is dotted and its label says otherwise.
+**Update rule:** when a module is added, removed or renamed, update the component view of its crate in the same commit (WISH-011).
+
+## Colours
+
+All diagrams use the vision palette. Text colours are chosen for a contrast of at least 4.5 : 1.
+
+| Colour | Hex | Text | Used for |
+|---|---|---|---|
+| Candle amber | `#CF9751` | dark `#1E1A16` | People, entry points and exits |
+| Oak | `#4D392C` | light `#F3EBDD` | The game system and the `rr_game` crate |
+| Moss | `#555D43` | light `#F3EBDD` | Game rules in `rr_core` |
+| Ochre | `#8A7346` | white `#FFFFFF` | Level and campaign data |
+| Woad | `#40566A` | light `#F3EBDD` | Stored data and the engine boundary |
+| Madder | `#713C36` | light `#F3EBDD` | Rules that hold guard and player state |
+| Plaster | `#A19A87` | dark `#1E1A16` | Shared helpers |
+| Limestone | `#77736B` | white `#FFFFFF` | External systems, and all arrows |
 
 ## 1. System context
 
@@ -12,73 +30,235 @@ Each diagram is an editable Mermaid block. The pipeline renders every block (`./
 ```mermaid
 flowchart LR
     player([Player<br/>keyboard and mouse])
-    game[Rust & Robbery<br/>native desktop game]
-    os[(Operating system<br/>window, GPU, audio, files)]
-    gh[GitHub<br/>source, CI, releases]
     dev([Developer])
+    game[Rust & Robbery<br/>native desktop game]
+    os[(Operating system<br/>window, GPU, input, files)]
+    gh[GitHub<br/>source, CI, releases]
 
-    player -- "plays with input, sees and hears" --> game
-    game -- "draws frames, plays sound, writes saves" --> os
-    dev -- "pushes code and version tags" --> gh
-    gh -- "builds, tests and publishes binaries" --> game
+    player -->|plays with keyboard and mouse, watches the screen| game
+    game -->|opens a window, draws frames, reads input, writes screenshots| os
+    dev -->|pushes commits and version tags| gh
+    gh -->|builds, tests and publishes release archives| player
+    classDef person fill:#CF9751,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef system fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:3px
+    classDef external fill:#77736B,stroke:#4D392C,color:#FFFFFF,stroke-width:2px
+    class player,dev person
+    class game system
+    class os,gh external
+    linkStyle default stroke:#77736B,stroke-width:2px
 ```
 
 The game has no network features. It needs no account and no online service at runtime.
 
 ## 2. Containers
 
-**View level:** C4 level 2, containers. **Scope:** the Cargo workspace and its files on disk.
-**Purpose:** show the two crates, the save files and how they depend on each other.
+**View level:** C4 level 2, containers. **Scope:** the Cargo workspace and what it runs on.
+**Purpose:** show the two crates, the engine and how they depend on each other.
 
 ```mermaid
 flowchart TB
+    player([Player])
     subgraph workspace[Cargo workspace]
-        game[rr_game<br/>Bevy application and binary rust_and_robbery]
-        core[rr_core<br/>pure game rules, no engine]
+        game[rr_game<br/>Bevy application, binary rust_and_robbery]
+        core[rr_core<br/>pure game rules and level data, no engine]
     end
     bevy[[Bevy 0.20 engine]]
-    saves[(Save files<br/>JSON in the save directory)]
+    os[(Operating system<br/>window, GPU, input, files)]
 
-    game -- "calls rules every fixed tick" --> core
-    game -- "renders, reads input, plays audio through" --> bevy
-    game -- "writes and reads via rr_core::save" --> saves
+    player -->|keyboard, mouse, screen| game
+    game -->|windows, renders, reads input and runs plugins through| bevy
+    bevy -->|talks to the window system and GPU of| os
+    game -.->|declared dependency in Cargo.toml, no calls yet at this commit| core
+    classDef person fill:#CF9751,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef gamebox fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef rules fill:#555D43,stroke:#2E3324,color:#F3EBDD,stroke-width:2px
+    classDef engine fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
+    classDef external fill:#77736B,stroke:#4D392C,color:#FFFFFF,stroke-width:2px
+    class player person
+    class game gamebox
+    class core rules
+    class bevy engine
+    class os external
+    linkStyle default stroke:#77736B,stroke-width:2px
+    style workspace fill:#A19A87,stroke:#4D392C,color:#1E1A16
 ```
 
 | Container | Responsibility |
 |---|---|
-| `rr_core` | Light field, visibility, hearing, guard brain, inventory, health and injuries, bow, mission and tutorial state, save format. Has no engine dependency, so all rules run in plain unit tests. |
-| `rr_game` | Window, procedural textures and meshes, the tutorial yard, the first-person controller with box collision, HUD, audio, and the bridge that feeds world state into `rr_core` and applies its decisions. |
-| Save files | Versioned JSON written atomically (temporary file, then rename). |
+| `rr_core` | Light field, visibility and hearing, the guard brain and barks, the bow, inventory, health and injuries, mission and tutorial state, the save format, and the campaign: mission order, briefings, profile and level layouts. It has no engine dependency, so all rules run in plain unit tests. |
+| `rr_game` | Window and render setup, command line, procedural textures and meshes, the tutorial yard, the first-person controller with box collision, input bindings and the HUD. |
+| Bevy | The engine: window, renderer, input, UI and the plugin schedule. |
+
+At this commit `rr_game` uses its own light estimate for the light gem and does not yet call `rr_core`. Saves are not yet written to disk: `rr_core::save` defines the versioned JSON format, and no module writes a file.
 
 ## 3. Components of `rr_core`
 
-**View level:** C4 level 3, components. **Scope:** crate `rr_core`.
-**Purpose:** show which rule modules feed the guard brain.
+**View level:** C4 level 3, components. **Scope:** crate `rr_core`: every module except `animal` (see [the animal design](design/animals.md)), and the 7 files of `campaign`.
+**Purpose:** show which rule modules depend on which, and how the campaign data is built from them.
 
 ```mermaid
 flowchart LR
-    light[light<br/>light field and occlusion]
-    stealth[stealth<br/>visibility and noise]
-    ai[ai<br/>guard state machine]
-    inv[inventory]
-    health[health and injuries]
-    bow[bow]
-    mission[mission and tutorial]
-    save[save]
+    subgraph rules[Rules]
+        light[light<br/>light sources, occlusion, douse]
+        stealth[stealth<br/>visibility, noise, hearing]
+        ai[ai and ai::bark<br/>guard moods, senses, voice lines]
+        bow[bow<br/>draw, hold, fatigue]
+        inv[inventory<br/>items, stacks, slots]
+        health[health<br/>hit points, injuries, food]
+        mission[mission<br/>objectives, tutorial steps, reward]
+        save[save<br/>versioned JSON save format]
+        menu[menu<br/>main menu pages, navigation, mission list]
+    end
+    subgraph helpers[Helpers]
+        math[math<br/>vectors, clamping]
+        rng[rng<br/>seeded SplitMix64]
+    end
+    subgraph campaign[campaign]
+        cmod[campaign mod<br/>mission order, briefings, outcome]
+        profile[campaign::profile<br/>progress and pay-outs]
+        layout[campaign::layout<br/>boxes, links, lights, people]
+        build[campaign::build<br/>layout constructors]
+        nav[campaign::nav<br/>reachability grid]
+        mansion[campaign::mansion<br/>mission 1 level]
+        warehouse[campaign::warehouse<br/>mission 2 level]
+    end
 
-    light -- "illumination at a point" --> stealth
-    stealth -- "visibility and perceived noise" --> ai
-    bow -- "shots hit guards and targets" --> ai
-    ai -- "knockouts and alarms counted by" --> mission
-    inv -- "loot total read by" --> mission
-    save -- "serializes" --> ai
-    save -- "serializes" --> inv
-    save -- "serializes" --> health
-    save -- "serializes" --> mission
+    stealth -->|blocks sight and sound with Occlusion| light
+    ai -->|hears NoiseEvent from| stealth
+    ai -->|takes ArrowKind hits from| inv
+    ai -->|draws seeded bark and search choices from| rng
+    health -->|reads food heal amounts from| inv
+    save -->|stores Guard from| ai
+    save -->|stores Health from| health
+    save -->|stores Inventory from| inv
+    save -->|stores lit LightId values from| light
+    save -->|stores mission and tutorial progress from| mission
+    save -->|stores Stance from| stealth
+    light -->|uses vectors and clamping from| math
+    stealth -->|uses vectors and clamping from| math
+    ai -->|uses vectors and clamping from| math
+    bow -->|uses clamping from| math
+    save -->|stores positions as vectors from| math
+    cmod -->|builds MissionState and Objective with| mission
+    profile -->|computes pay with mission_reward from| mission
+    profile -->|reads MissionId and outcome from| cmod
+    cmod -->|re-exports Profile from| profile
+    menu -->|reads MissionId and mission titles from| cmod
+    menu -->|reads unlocks and best runs from| profile
+    cmod -->|re-exports Layout from| layout
+    cmod -->|returns the mission 1 layout from| mansion
+    cmod -->|returns the mission 2 layout from| warehouse
+    layout -->|places guards by GuardId from| ai
+    layout -->|uses boxes and light kinds from| light
+    layout -->|uses positions from| math
+    build -->|creates guards by GuardId from| ai
+    build -->|creates lights with| light
+    build -->|fills pieces and items of| layout
+    nav -->|walks a grid over| layout
+    nav -->|tests boxes with Aabb from| light
+    nav -->|uses positions from| math
+    mansion -->|is assembled with| build
+    mansion -->|is a Layout of| layout
+    mansion -->|sets light kinds from| light
+    warehouse -->|is assembled with| build
+    warehouse -->|is a Layout of| layout
+    warehouse -->|sets light kinds from| light
+    classDef rule fill:#555D43,stroke:#2E3324,color:#F3EBDD,stroke-width:2px
+    classDef state fill:#713C36,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef data fill:#8A7346,stroke:#4D392C,color:#FFFFFF,stroke-width:2px
+    classDef helper fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef store fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
+    class light,stealth,bow,mission,menu rule
+    class ai,inv,health state
+    class save store
+    class math,rng helper
+    class cmod,profile,layout,build,nav,mansion,warehouse data
+    linkStyle default stroke:#77736B,stroke-width:2px
+    style rules fill:#F3EBDD,stroke:#555D43,color:#1E1A16
+    style helpers fill:#F3EBDD,stroke:#A19A87,color:#1E1A16
+    style campaign fill:#F3EBDD,stroke:#8A7346,color:#1E1A16
 ```
 
-## 4. Key design rules
+| Component | Responsibility |
+|---|---|
+| `light` | Candles, torches, braziers and the moon; illumination at a point; occlusion by boxes; `extinguish` and `douse_near`; saved lit states. |
+| `stealth` | Visibility from light, stance, motion and clothing; footstep and landing loudness per surface; perceived loudness with distance and walls. |
+| `ai` | Guard moods from Routine to Guarded, senses, suspicion, patrols, search, alarms, and hits by arrows, sword and blackjack. `ai::bark` picks voice lines. |
+| `bow` | Draw, hold, release, fatigue and sway. |
+| `inventory` | Item kinds, stack limits, the three equipment slots and item descriptions. |
+| `health` | 100 hit points, injury levels, food, falls, stamina and death messages. |
+| `mission` | Objectives, loot total, reward, tutorial steps with mentor lines and hints. |
+| `save` | The save game as versioned JSON; refuses damaged, invalid or other-version files. |
+| `menu` | The main menu as a state machine: entries, sub-pages, up/down/confirm/back navigation, the mission list with lock reasons and best runs, the commands for the game, and one table of every menu string for the font glyph check. |
+| `math`, `rng` | Small vector maths and a seeded random number generator, so every rule is deterministic. |
+| `campaign` | Mission order and briefings (`mod`), the profile with progress, pay-outs and best runs, level layouts and their constructors, the reachability checker, and the mansion and warehouse levels. |
+
+## 4. Components of `rr_game`
+
+**View level:** C4 level 3, components. **Scope:** crate `rr_game`, the binary entry point and its 8 modules.
+**Purpose:** show how the binary starts the app and which plugin reads which other module.
+
+```mermaid
+flowchart LR
+    main([main.rs<br/>binary entry point])
+    bevy[[Bevy 0.20 engine]]
+    cli[cli<br/>command-line options, capture plan]
+    boot[bootstrap<br/>window, camera, post-processing, screenshots]
+    lib[GamePlugin in lib.rs<br/>adds the gameplay plugins]
+    input[input<br/>bindings and action state]
+    textures[textures<br/>procedural materials and noise]
+    level[level<br/>yard blueprint, meshes, lights, surfaces]
+    collision[collision<br/>boxes, capsule sweeps]
+    player[player<br/>first-person controller, motor, pause]
+    hud[hud<br/>FPS, light gem, subtitles, status]
+
+    main -->|parses arguments with| cli
+    main -->|builds and runs the app with| boot
+    boot -->|turns options into capture actions with| cli
+    boot -->|adds| lib
+    boot -->|uses the night sky colour of| level
+    boot -->|spawns the camera and sets the cursor policy of| player
+    boot -->|adds the engine plugins, camera and screenshots of| bevy
+    lib -->|registers the plugin of| input
+    lib -->|registers the plugin of| textures
+    lib -->|registers the plugin of| level
+    lib -->|registers the plugin of| player
+    lib -->|registers the plugin of| hud
+    level -->|fills the static world of| collision
+    level -->|gets materials and noise from| textures
+    level -->|creates ladder volumes of| player
+    player -->|reads actions from| input
+    player -->|sweeps the capsule against| collision
+    player -->|reads the layout and surfaces of| level
+    hud -->|reads light positions from| level
+    hud -->|reads stance, motion, pause and commands from| player
+    classDef entry fill:#CF9751,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef engine fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
+    class main entry
+    class boot,lib,level,player,hud module
+    class cli,input,textures,collision support
+    class bevy engine
+    linkStyle default stroke:#77736B,stroke-width:2px
+```
+
+| Component | Responsibility |
+|---|---|
+| `main.rs` | Parses the command line, prints usage on a bad argument (exit code 2), runs the app. |
+| `cli` | `--screenshot`, `--frames`, `--spawn`, `--offscreen`, and the frame-by-frame capture decision. |
+| `bootstrap` | The thin GPU layer: default plugins, camera, fog, bloom, window or offscreen target, screenshot driver. Excluded from coverage (see `docs/coverage.md`). |
+| `GamePlugin` | Adds the input, texture, level, player and HUD plugins. Runs headless in tests. |
+| `input` | The 21 actions, their default keys, and the per-frame action state. |
+| `textures` | Procedural textures (`noise`, `patterns`) and the material set. |
+| `level` | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights. |
+| `collision` | Axis-aligned boxes, the player capsule and sweep tests. |
+| `player` | Mouse look, walking, crouching, jumping, mantling, ladders, pause and cursor capture; `player::motor` holds the movement rules. |
+| `hud` | FPS label, crosshair, light gem, mentor subtitles, status line and pause notice. |
+
+## 5. Key design rules
 
 - One source of truth: mission and guard state live in `rr_core` types. The HUD only reads them.
 - Rules are tested without a window. The game crate keeps its window and render setup in a thin bootstrap module.
 - Guards never read the player position directly. They only get what the perception step lets them see or hear.
+- Level data for the missions lives in `rr_core::campaign`, so its layouts and routes are checked by plain tests before any geometry is built.

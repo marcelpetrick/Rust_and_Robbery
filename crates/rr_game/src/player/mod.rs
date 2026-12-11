@@ -11,11 +11,13 @@
 pub mod motor;
 
 use crate::collision::{Aabb, CollisionWorld};
-use crate::input::{Action, ActionState, InputBindings, ReadInput};
+use crate::input::{Action, ActionState, InputBindings, ReadInput, VirtualInput};
 use crate::level::StaticWorld;
 use crate::level::blueprint::{LevelLayout, SurfaceKind, surface_at};
+use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
+use bevy::time::TimeSystems;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use motor::{Body, Motion, MoveInput, MoveParams, Stance};
 
@@ -49,6 +51,45 @@ pub struct MoveIntent {
 /// Whether the game is paused (cursor released).
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Paused(pub bool);
+
+/// Where the mission stands. Only [`Phase::Playing`] lets the player act.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Phase {
+    /// Normal play.
+    #[default]
+    Playing,
+    /// The player died; the death screen is up.
+    Dead,
+    /// The mission is complete; the summary is up.
+    Complete,
+}
+
+impl Phase {
+    /// True during normal play.
+    pub fn is_playing(self) -> bool {
+        self == Self::Playing
+    }
+}
+
+/// Multiplier on every movement speed (injury, carrying a body).
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct SpeedFactor(pub f32);
+
+impl Default for SpeedFactor {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
+/// Movement tuning with every speed scaled by `factor`.
+pub fn scaled_params(params: &MoveParams, factor: f32) -> MoveParams {
+    MoveParams {
+        walk_speed: params.walk_speed * factor,
+        sprint_speed: params.sprint_speed * factor,
+        crouch_speed: params.crouch_speed * factor,
+        ..*params
+    }
+}
 
 /// Whether the game may capture the mouse; off for automated runs.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,14 +192,20 @@ pub struct LandedMessage {
 pub enum GameCommand {
     /// Interact with what is in front.
     Interact,
-    /// Primary weapon action.
+    /// Primary weapon action (pressed).
     Primary,
-    /// Secondary action.
-    Secondary,
     /// Cancel a drawn bow.
     Cancel,
     /// Select equipment slot 1, 2 or 3.
     SelectSlot(u8),
+    /// Next arrow kind.
+    NextArrow,
+    /// Previous arrow kind.
+    PrevArrow,
+    /// Eat something.
+    Eat,
+    /// Toggle the guard debug overlay.
+    ToggleDebug,
     /// Open or close the map.
     ToggleMap,
     /// Open or close the inventory.
@@ -174,11 +221,14 @@ pub fn commands_from(actions: &ActionState) -> Vec<GameCommand> {
     [
         (Action::Interact, GameCommand::Interact),
         (Action::Primary, GameCommand::Primary),
-        (Action::Secondary, GameCommand::Secondary),
         (Action::Cancel, GameCommand::Cancel),
         (Action::Slot1, GameCommand::SelectSlot(1)),
         (Action::Slot2, GameCommand::SelectSlot(2)),
         (Action::Slot3, GameCommand::SelectSlot(3)),
+        (Action::NextArrow, GameCommand::NextArrow),
+        (Action::PrevArrow, GameCommand::PrevArrow),
+        (Action::Eat, GameCommand::Eat),
+        (Action::DebugOverlay, GameCommand::ToggleDebug),
         (Action::Map, GameCommand::ToggleMap),
         (Action::Inventory, GameCommand::ToggleInventory),
         (Action::QuickSave, GameCommand::QuickSave),
@@ -271,14 +321,16 @@ pub fn place_player(
     state.yaw = yaw;
 }
 
-/// Reads actions into the movement intent.
+/// Reads actions into the movement intent. Nothing moves while paused,
+/// dead or done.
 pub fn gather_intent(
     actions: Res<ActionState>,
     bindings: Res<InputBindings>,
     paused: Res<Paused>,
+    phase: Res<Phase>,
     mut intent: ResMut<MoveIntent>,
 ) {
-    *intent = if paused.0 {
+    *intent = if paused.0 || !phase.is_playing() {
         MoveIntent {
             crouch: intent.crouch,
             ..MoveIntent::default()
@@ -288,45 +340,58 @@ pub fn gather_intent(
     };
 }
 
-/// Turns the view with the mouse.
+/// Turns the view with the mouse and with scripted look input.
 pub fn mouse_look(
     motion: Option<Res<AccumulatedMouseMotion>>,
     bindings: Res<InputBindings>,
     paused: Res<Paused>,
+    phase: Res<Phase>,
     policy: Res<CursorPolicy>,
+    mut virtual_input: ResMut<VirtualInput>,
     mut state: ResMut<PlayerState>,
 ) {
-    let Some(motion) = motion else { return };
-    // Without a captured cursor (paused, or an automated run) a mouse that
-    // merely passes over the window must not turn the view.
-    if paused.0 || !policy.grab {
+    let scripted = std::mem::take(&mut virtual_input.look);
+    if paused.0 || !phase.is_playing() {
         return;
     }
-    let (yaw, pitch) = apply_look(state.yaw, state.pitch, motion.delta, &bindings);
+    // Without a captured cursor (an automated run) a mouse that merely
+    // passes over the window must not turn the view.
+    let mouse = motion
+        .filter(|_| policy.grab)
+        .map_or(Vec2::ZERO, |m| m.delta);
+    let (yaw, pitch) = apply_look(state.yaw, state.pitch, mouse + scripted, &bindings);
     state.yaw = yaw;
     state.pitch = pitch;
 }
 
 /// Sends one-shot commands for pressed actions. Nothing is sent while
 /// paused, nor on the frame the pause state changed, so the click that
-/// resumes the game does not also swing a weapon.
+/// resumes the game does not also swing a weapon. On the death and mission
+/// screens only quickload is passed on.
 pub fn send_commands(
     actions: Res<ActionState>,
     paused: Res<Paused>,
+    phase: Res<Phase>,
     mut out: MessageWriter<GameCommand>,
 ) {
     if paused.0 || paused.is_changed() {
         return;
     }
-    out.write_batch(commands_from(&actions));
+    let playing = phase.is_playing();
+    out.write_batch(
+        commands_from(&actions)
+            .into_iter()
+            .filter(|c| playing || *c == GameCommand::QuickLoad),
+    );
 }
 
-/// One fixed movement step.
+/// One fixed movement step. It never runs while paused: the fixed loop
+/// is held then (see [`world_running`]).
 pub fn simulate_player(
     time: Res<Time>,
     world: Res<StaticWorld>,
     tuning: Res<MoveTuning>,
-    paused: Res<Paused>,
+    speed: Res<SpeedFactor>,
     mut intent: ResMut<MoveIntent>,
     mut state: ResMut<PlayerState>,
     mut footsteps: MessageWriter<FootstepMessage>,
@@ -334,9 +399,6 @@ pub fn simulate_player(
 ) {
     let dt = time.delta_secs();
     state.previous = state.body.position;
-    if paused.0 || dt <= 0.0 {
-        return;
-    }
     let input = MoveInput {
         axis: intent.axis,
         yaw: state.yaw,
@@ -346,12 +408,13 @@ pub fn simulate_player(
     };
     intent.jump = false;
     let mut body = state.body;
+    let params = scaled_params(&tuning.0, speed.0);
     let events = motor::step(
         &mut body,
         &input,
         &world.collision,
         &world.ladders,
-        &tuning.0,
+        &params,
         dt,
     );
     let surface = surface_at(&world.zones, body.position);
@@ -426,12 +489,11 @@ pub fn follow_camera(
     }
 }
 
-/// Pause state after this frame's input: Esc toggles, a click resumes.
-pub fn next_paused(paused: bool, actions: &ActionState) -> bool {
-    if actions.just_pressed(Action::Pause) {
+/// Pause state after this frame's input: Esc toggles the pause menu, but
+/// only while playing (the death and mission screens have their own keys).
+pub fn next_paused(paused: bool, phase: Phase, actions: &ActionState) -> bool {
+    if actions.just_pressed(Action::Pause) && phase.is_playing() {
         !paused
-    } else if paused && actions.just_pressed(Action::Primary) {
-        false
     } else {
         paused
     }
@@ -441,14 +503,15 @@ pub fn next_paused(paused: bool, actions: &ActionState) -> bool {
 pub fn pause_and_cursor(
     actions: Res<ActionState>,
     policy: Res<CursorPolicy>,
+    phase: Res<Phase>,
     mut paused: ResMut<Paused>,
     mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
-    let now = next_paused(paused.0, &actions);
+    let now = next_paused(paused.0, *phase, &actions);
     if now != paused.0 {
         paused.0 = now;
     }
-    let grab = policy.grab && !paused.0;
+    let grab = policy.grab && !paused.0 && phase.is_playing();
     for mut options in &mut cursor {
         let mode = if grab {
             CursorGrabMode::Locked
@@ -462,6 +525,22 @@ pub fn pause_and_cursor(
     }
 }
 
+/// True while the world simulation may run: not while the pause menu is up.
+pub fn world_running(paused: Res<Paused>) -> bool {
+    !paused.0
+}
+
+/// Stops the world clock while paused and starts it again on resume.
+/// Runs before the clock advances, so a pause set during one frame holds
+/// every timer from the next frame on.
+pub fn hold_world_clock(paused: Res<Paused>, mut time: ResMut<Time<Virtual>>) {
+    if paused.0 {
+        time.pause();
+    } else {
+        time.unpause();
+    }
+}
+
 /// Runs the player controller.
 #[derive(Debug, Default)]
 pub struct PlayerPlugin;
@@ -472,6 +551,8 @@ impl Plugin for PlayerPlugin {
             .init_resource::<MoveIntent>()
             .init_resource::<PlayerState>()
             .init_resource::<Paused>()
+            .init_resource::<Phase>()
+            .init_resource::<SpeedFactor>()
             .init_resource::<CursorPolicy>()
             .insert_resource(Time::<Fixed>::from_hz(60.0))
             .add_message::<FootstepMessage>()
@@ -483,6 +564,13 @@ impl Plugin for PlayerPlugin {
                 (pause_and_cursor, gather_intent, mouse_look, send_commands)
                     .chain()
                     .after(ReadInput),
+            )
+            .add_systems(First, hold_world_clock.before(TimeSystems))
+            // The frame the game is paused already has its clock step, so
+            // the fixed-step world simulation is held back as well.
+            .configure_sets(
+                RunFixedMainLoop,
+                RunFixedMainLoopSystems::FixedMainLoop.run_if(world_running),
             )
             .add_systems(FixedUpdate, simulate_player)
             .add_systems(Update, update_posture)
@@ -585,11 +673,14 @@ mod tests {
         for act in [
             Action::Interact,
             Action::Primary,
-            Action::Secondary,
             Action::Cancel,
             Action::Slot1,
             Action::Slot2,
             Action::Slot3,
+            Action::NextArrow,
+            Action::PrevArrow,
+            Action::Eat,
+            Action::DebugOverlay,
             Action::Map,
             Action::Inventory,
             Action::QuickSave,
@@ -602,11 +693,14 @@ mod tests {
             vec![
                 GameCommand::Interact,
                 GameCommand::Primary,
-                GameCommand::Secondary,
                 GameCommand::Cancel,
                 GameCommand::SelectSlot(1),
                 GameCommand::SelectSlot(2),
                 GameCommand::SelectSlot(3),
+                GameCommand::NextArrow,
+                GameCommand::PrevArrow,
+                GameCommand::Eat,
+                GameCommand::ToggleDebug,
                 GameCommand::ToggleMap,
                 GameCommand::ToggleInventory,
                 GameCommand::QuickSave,
@@ -636,13 +730,32 @@ mod tests {
     fn pause_transitions() {
         let mut esc = ActionState::default();
         esc.press(Action::Pause);
-        assert!(next_paused(false, &esc));
-        assert!(!next_paused(true, &esc));
+        assert!(next_paused(false, Phase::Playing, &esc));
+        assert!(!next_paused(true, Phase::Playing, &esc));
+        // The death and mission screens ignore Esc.
+        assert!(!next_paused(false, Phase::Dead, &esc));
+        assert!(!next_paused(false, Phase::Complete, &esc));
+        // A click does not resume: the pause menu has buttons for that.
         let mut click = ActionState::default();
         click.press(Action::Primary);
-        assert!(!next_paused(true, &click));
-        assert!(!next_paused(false, &click));
-        assert!(next_paused(true, &ActionState::default()));
+        assert!(next_paused(true, Phase::Playing, &click));
+        assert!(!next_paused(false, Phase::Playing, &click));
+        assert!(next_paused(true, Phase::Playing, &ActionState::default()));
+    }
+
+    #[test]
+    fn phases_and_speed_scaling() {
+        assert!(Phase::Playing.is_playing());
+        assert!(!Phase::Dead.is_playing());
+        assert!(!Phase::Complete.is_playing());
+        assert_eq!(Phase::default(), Phase::Playing);
+        assert!((SpeedFactor::default().0 - 1.0).abs() < f32::EPSILON);
+        let p = MoveParams::default();
+        let half = scaled_params(&p, 0.5);
+        assert!(near(half.walk_speed, p.walk_speed * 0.5, 1e-6));
+        assert!(near(half.sprint_speed, p.sprint_speed * 0.5, 1e-6));
+        assert!(near(half.crouch_speed, p.crouch_speed * 0.5, 1e-6));
+        assert!(near(half.jump_speed, p.jump_speed, 1e-6));
     }
 
     #[test]
@@ -827,12 +940,16 @@ mod tests {
         run(&mut app, 30);
         let p = app.world().resource::<PlayerState>().position();
         assert!(near(p.z, 8.0, 1e-3), "{p}");
-        app.world_mut()
-            .resource_mut::<ButtonInput<MouseButton>>()
-            .press(MouseButton::Left);
+        app.insert_resource(Paused(false));
         run(&mut app, 30);
         assert!(!app.world().resource::<Paused>().0);
         assert!(app.world().resource::<PlayerState>().position().z < 7.5);
+        // Dead players do not walk either.
+        app.insert_resource(Phase::Dead);
+        let before = app.world().resource::<PlayerState>().position();
+        run(&mut app, 30);
+        let after = app.world().resource::<PlayerState>().position();
+        assert!(after.distance(before) < 0.2, "{before} -> {after}");
     }
 
     #[test]
@@ -853,15 +970,27 @@ mod tests {
         assert!(free.visible);
         app.insert_resource(CursorPolicy { grab: false });
         release_all(&mut app);
-        app.world_mut()
-            .resource_mut::<ButtonInput<MouseButton>>()
-            .press(MouseButton::Left);
+        app.insert_resource(Paused(false));
         run(&mut app, 2);
         assert!(!app.world().resource::<Paused>().0);
         assert_eq!(
             app.world().get::<CursorOptions>(window).unwrap().grab_mode,
             CursorGrabMode::None
         );
+        // The death screen frees the cursor even when grabbing is allowed.
+        app.insert_resource(CursorPolicy { grab: true });
+        app.insert_resource(Phase::Dead);
+        run(&mut app, 1);
+        assert!(app.world().get::<CursorOptions>(window).unwrap().visible);
+        // A cursor that is free but hidden is shown again.
+        app.world_mut()
+            .get_mut::<CursorOptions>(window)
+            .unwrap()
+            .visible = false;
+        run(&mut app, 1);
+        let shown = app.world().get::<CursorOptions>(window).unwrap().clone();
+        assert_eq!(shown.grab_mode, CursorGrabMode::None);
+        assert!(shown.visible);
     }
 
     #[test]
@@ -881,6 +1010,20 @@ mod tests {
         app.insert_resource(CursorPolicy { grab: false });
         run(&mut app, 3);
         assert!(near(app.world().resource::<PlayerState>().yaw, yaw, 1e-6));
+        // Scripted look turns the view even without a captured cursor, once.
+        app.world_mut().resource_mut::<VirtualInput>().look = Vec2::new(-100.0, 0.0);
+        run(&mut app, 3);
+        let turned = app.world().resource::<PlayerState>().yaw;
+        assert!(near(turned, yaw + 0.22, 1e-4), "{turned}");
+        assert_eq!(app.world().resource::<VirtualInput>().look, Vec2::ZERO);
+        app.insert_resource(Phase::Complete);
+        app.world_mut().resource_mut::<VirtualInput>().look = Vec2::new(-100.0, 0.0);
+        run(&mut app, 1);
+        assert!(near(
+            app.world().resource::<PlayerState>().yaw,
+            turned,
+            1e-6
+        ));
     }
 
     #[test]
@@ -921,8 +1064,10 @@ mod tests {
             app.world().resource::<Got>().0,
             vec![GameCommand::QuickSave]
         );
-        // The click that resumes play is not also a primary action.
+        // The frame play resumes sends nothing, so the resume click is not
+        // also an attack.
         release_all(&mut app);
+        app.insert_resource(Paused(false));
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .press(MouseButton::Left);
@@ -944,6 +1089,24 @@ mod tests {
         assert_eq!(
             app.world().resource::<Got>().0,
             vec![GameCommand::QuickSave, GameCommand::Primary]
+        );
+        // On the death screen only quickload gets through.
+        release_all(&mut app);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
+        run(&mut app, 1);
+        app.insert_resource(Phase::Dead);
+        press(&mut app, KeyCode::F5);
+        press(&mut app, KeyCode::F9);
+        run(&mut app, 1);
+        assert_eq!(
+            app.world().resource::<Got>().0,
+            vec![
+                GameCommand::QuickSave,
+                GameCommand::Primary,
+                GameCommand::QuickLoad
+            ]
         );
     }
 

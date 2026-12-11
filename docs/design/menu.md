@@ -1,0 +1,107 @@
+# Main menu design
+
+This document describes the main menu: its entries, its pages, how the player moves through them and what the game does next.
+
+- Requirement: WISH-016 (main menu with mission selection). Related: PRD-003 (fixed mission order), TUT-001 (first launch enters the tutorial), UI-003 and UI-006 (quicksave). See [the owner wishes](../decisions/0002-owner-wishes.md) and [the vision](../vision.md).
+- Implementation: `crates/rr_core/src/menu/` (rules and text) and the `best` field of `Profile` in `crates/rr_core/src/campaign/profile.rs`. The game screen in `rr_game` is not built yet.
+- Acceptance checks: `cargo test -p rr_core menu` and `cargo test -p rr_core campaign::profile`. The test names are listed in [the traceability table](../traceability.md).
+
+## 1. Entries
+
+The main page shows six entries in this order.
+
+| Entry | What it does | When it is disabled |
+|---|---|---|
+| Continue | Loads the newest quicksave of the current profile. | No quicksave exists. Navigation skips it and a note says "Nothing to continue. You have not stolen anything yet." |
+| New game | Resets the profile and starts the tutorial. Asks "Start over?" first when the profile has progress. | Never. |
+| Missions | Opens the mission list. | Never. |
+| Controls | Shows the key bindings, read-only. | Never. |
+| Credits | Shows the credits, read-only. | Never. |
+| Quit | Leaves the game. | Never. |
+
+The selection starts on Continue when it is enabled, otherwise on New game.
+
+## 2. Pages and navigation
+
+Purpose of the diagram: show every page, the inputs that move between pages and the commands that leave the menu. Edges are labelled with the input and the selected row.
+
+```mermaid
+flowchart LR
+    main[Main page]
+    missions[Missions]
+    controls[Controls]
+    credits[Credits]
+    confirm[Start over?]
+    cont([Command: Continue])
+    start([Command: StartMission])
+    newgame([Command: NewGame])
+    quit([Command: Quit])
+    main -->|Confirm on Continue| cont
+    main -->|Confirm on New game, no progress| newgame
+    main -->|Confirm on New game, progress| confirm
+    main -->|Confirm on Missions| missions
+    main -->|Confirm on Controls| controls
+    main -->|Confirm on Credits| credits
+    main -->|Confirm on Quit| quit
+    missions -->|Confirm on a playable mission| start
+    missions -->|Back| main
+    controls -->|Confirm or Back| main
+    credits -->|Confirm or Back| main
+    confirm -->|Confirm on Yes| newgame
+    confirm -->|Confirm on No, or Back| main
+    classDef page fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef command fill:#CF9751,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    class main,missions,controls,credits,confirm page
+    class cont,start,newgame,quit command
+    linkStyle default stroke:#77736B,stroke-width:2px
+```
+
+Rules:
+
+1. Inputs are Up, Down, Confirm and Back. Keyboard and gamepad map to the same four inputs.
+2. Up and Down wrap around at both ends of every list.
+3. On the main page, Up and Down skip disabled entries. Back moves the selection to Quit; a second Confirm then quits.
+4. On the mission list, every row can be selected, locked ones too, so the player can read why a mission is locked. Confirm on a locked row does nothing.
+5. On Controls and Credits, Up and Down do nothing. Confirm and Back return to the main page.
+6. On "Start over?", the selection starts on No. Up and Down switch between Yes and No. Back is the same as No.
+7. After any command except None, the game leaves the menu.
+
+## 3. Mission list
+
+The list shows the missions in campaign order (PRD-003): the tutorial, the mansion, the warehouse.
+
+| Status | Rule | Second line of the row |
+|---|---|---|
+| Completed | The mission is in the profile's completed list. It can be replayed. | "Best haul: 340 crowns. Fastest: 12:05." or, without a recorded best run, "Done. Nobody wrote down the numbers." |
+| Playable | The mission is the next one after the last completed mission. The tutorial is always playable. | "Not done yet. The job is waiting." |
+| Locked | Any other mission. | A short reason, for example "Wrenna does not hire strangers. Finish the practice yard first." |
+
+The list opens on the next mission to play, or on the last mission when the campaign is done.
+
+The best run keeps two values independently: the most loot of any completed run and the fastest completed run. Time is rounded to whole seconds. Replays update the best run but pay no money.
+
+## 4. Text and fonts
+
+All fixed menu strings are in `crates/rr_core/src/menu/text.rs`. `rr_core::menu::static_text()` returns them together with the mission titles. `required_glyphs()` adds the digits and the colon used in numbers. `missing_glyphs(has_glyph)` returns the characters a font lacks, so the game can check its font at startup or in a test. Characters are counted per Unicode code point, because a font maps code points to glyphs. The menu does not cut or pad text; the game lays it out.
+
+The Controls rows come from the game's own key bindings (`rr_game::input::InputBindings`), so the list always shows the real keys. The core crate supplies only the page title and the note. `required_glyphs()` cannot know these labels, so the game must check them itself with `glyphs_of(labels)`.
+
+## 5. Decisions and assumptions
+
+| ID | Decision or assumption | Rationale |
+|---|---|---|
+| MENU-A1 | "Progress" means: at least one completed mission, or a quicksave. Money alone does not count, because money only comes from completed missions. | A quicksave is unfinished work the player would lose with a new game. |
+| MENU-A2 | New game resets the profile and starts the tutorial. Starting the tutorial from the mission list keeps the profile. | Two different player intents: start over, or practise again. |
+| MENU-A3 | Best loot and best time are kept independently, not as one best run. | Shows the player both records; avoids a rule for ranking loot against time. |
+| MENU-A4 | The `best` field is optional in the profile file and left out while empty. The profile version stays 1. | Older profiles still load; files without best runs stay byte-for-byte the same. |
+| MENU-A5 | Locked missions can be selected but not started. | The player can read the reason. |
+| MENU-A6 | Key bindings for Controls come from the game, not from `rr_core`. | `rr_core` has no engine types; the bindings live in `rr_game`. |
+
+## 6. Open conflict: TUT-001
+
+TUT-001 says: "Fresh first launch enters the tutorial directly without mandatory menu or long introduction." WISH-016 asks for a main menu at the beginning. Both cannot hold for a fresh first launch. The owner must decide. The `rr_core` rules support both options; only the game's start-up differs.
+
+- Option A (recommended): a fresh profile with no quicksave skips the menu and starts the tutorial. Every later launch shows the menu. This keeps TUT-001 and gives WISH-016 to every returning player.
+- Option B: every launch shows the menu, with New game selected, so one key press starts the tutorial. TUT-001 would then need to be changed.
+
+Status: **waiting for the owner's decision.** The game screen will follow the decision.

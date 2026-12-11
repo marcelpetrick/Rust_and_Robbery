@@ -1,0 +1,776 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Tests of the mission levels: the scene data, the player walking through
+//! it, and the spawner in a headless app.
+
+use super::convert::{
+    Face, build_scene, ends, light_kind, nearest_side, rests_on, runs, stair_direction, step_count,
+    surface_kind, top_below,
+};
+use super::dress::{Facade, Theme, WallStyle};
+use super::scene::{MissionScene, SceneProp, aabb, v};
+use super::*;
+use crate::collision::{CollisionWorld, SKIN};
+use crate::level::blueprint::{LevelLayout, LightKind, SurfaceKind, surface_at};
+use crate::level::{LevelPlugin, StaticWorld};
+use crate::player::motor::{Body, LadderVolume, MoveInput, MoveParams, Stance, step};
+use crate::textures::{TexturePlugin, TextureSettings};
+use bevy::math::Vec2;
+use rr_core::campaign::layout::{
+    AnimalDef, AnimalKind, DoorAccess, GuardDef, GuardRole, ItemDef, ItemRole, Layout, LightDef,
+    Link, Piece, PieceKind, Surface,
+};
+use rr_core::light::{LightId, LightKind as CoreLight};
+use rr_core::math::V3;
+use std::f32::consts::{FRAC_PI_2, PI};
+
+const DT: f32 = 1.0 / 60.0;
+
+fn scene(id: MissionId) -> MissionScene {
+    build_scene(Theme::for_mission(id), &campaign::layout(id).unwrap())
+}
+
+fn world(s: &MissionScene) -> CollisionWorld {
+    CollisionWorld::new(s.colliders())
+}
+
+fn ladders(s: &MissionScene) -> Vec<LadderVolume> {
+    s.ladders
+        .iter()
+        .map(|l| LadderVolume { bounds: *l })
+        .collect()
+}
+
+/// Yaw that faces from `from` towards `to`.
+fn yaw_towards(from: Vec3, to: Vec3) -> f32 {
+    let d = to - from;
+    (-d.x).atan2(-d.z)
+}
+
+/// Drives the real player motor through a scene.
+struct Walker {
+    world: CollisionWorld,
+    ladders: Vec<LadderVolume>,
+    params: MoveParams,
+    body: Body,
+}
+
+impl Walker {
+    fn new(s: &MissionScene, start: Vec3) -> Self {
+        let mut w = Self {
+            world: world(s),
+            ladders: ladders(s),
+            params: MoveParams::default(),
+            body: Body::at(start + Vec3::Y * 0.05),
+        };
+        w.idle(0.3);
+        w
+    }
+
+    fn tick(&mut self, input: MoveInput) {
+        step(
+            &mut self.body,
+            &input,
+            &self.world,
+            &self.ladders,
+            &self.params,
+            DT,
+        );
+    }
+
+    fn idle(&mut self, seconds: f32) {
+        for _ in 0..(seconds / DT) as usize {
+            self.tick(MoveInput {
+                crouch: self.body.stance == Stance::Crouching,
+                ..MoveInput::default()
+            });
+        }
+    }
+
+    /// Holds one input until `done` or the time runs out.
+    fn hold(&mut self, input: MoveInput, seconds: f32, done: impl Fn(&Body) -> bool) -> bool {
+        for i in 0..(seconds / DT) as usize {
+            let mut this = input;
+            this.jump = input.jump && i == 2;
+            self.tick(this);
+            if done(&self.body) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Walks (or sneaks) straight towards `target` on the ground plane.
+    fn go_to(&mut self, x: f32, z: f32, crouch: bool) {
+        let target = v(x, 0.0, z);
+        for _ in 0..(40.0 / DT) as usize {
+            let here = v(self.body.position.x, 0.0, self.body.position.z);
+            if here.distance(target) < 0.08 {
+                self.idle(0.3);
+                return;
+            }
+            let slow = here.distance(target) < 0.5;
+            self.tick(MoveInput {
+                axis: Vec2::Y * if slow { 0.5 } else { 1.0 },
+                yaw: yaw_towards(here, target),
+                crouch,
+                ..MoveInput::default()
+            });
+        }
+        panic!(
+            "could not reach ({x}, {z}), stuck at {}",
+            self.body.position
+        );
+    }
+}
+
+fn forward(yaw: f32) -> MoveInput {
+    MoveInput {
+        axis: Vec2::Y,
+        yaw,
+        ..MoveInput::default()
+    }
+}
+
+#[test]
+fn both_missions_build_complete_scenes() {
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let layout = campaign::layout(id).unwrap();
+        let s = scene(id);
+        assert!(s.colliders().len() > 100, "{id}");
+        assert_eq!(s.lights.len(), layout.lights.len());
+        let flames = s
+            .props
+            .iter()
+            .filter(|p| matches!(p, SceneProp::Flame { .. }))
+            .count();
+        assert_eq!(flames, s.lights.len());
+        let doors = layout
+            .pieces
+            .iter()
+            .filter(|p| matches!(p.kind, PieceKind::Door(_)))
+            .count();
+        assert_eq!(s.doors.len(), doors);
+        for d in &s.doors {
+            assert_eq!(
+                d.blocker.is_none(),
+                d.access == DoorAccess::Open,
+                "{}",
+                d.id
+            );
+            assert_eq!(d.open, d.access == DoorAccess::Open);
+        }
+        assert_eq!(s.layout.name, layout.name);
+        assert_eq!(s.layout.spawn, to_v(layout.spawn));
+        assert!((s.layout.spawn_yaw - layout.spawn_yaw).abs() < 1e-6);
+        assert_eq!(s.layout.exit, s.extraction);
+        assert_eq!(s.items.len(), layout.items.len());
+        assert_eq!(s.guards.len(), layout.guards.len());
+        assert_eq!(s.animals.len(), layout.animals.len());
+        let valued = layout
+            .items
+            .iter()
+            .filter(|i| matches!(i.role, ItemRole::Loot | ItemRole::Target))
+            .count();
+        assert_eq!(s.layout.spots.len(), valued);
+        assert!(s.layout.interior.contains(s.layout.spawn));
+        // Colliders are never rotated and never degenerate.
+        for b in s.boxes.iter().filter(|b| b.collide) {
+            assert_eq!(b.rotation, Quat::IDENTITY);
+            assert!(b.half.min_element() > 0.0, "{b:?}");
+        }
+        for b in &s.boxes {
+            assert!(b.half.min_element() > 0.0, "{b:?}");
+        }
+    }
+    let m = scene(MissionId::Mansion);
+    assert_eq!(m.ladders.len(), 3, "ivy on both sides and the walnut tree");
+    assert_eq!(m.windows.len(), 1);
+    let w = scene(MissionId::Warehouse);
+    assert_eq!(w.ladders.len(), 2, "drainpipe and skylight rope");
+    assert_eq!(w.windows, Vec::<super::scene::SceneWindow>::new());
+}
+
+fn to_v(p: V3) -> Vec3 {
+    Vec3::new(p.x, p.y, p.z)
+}
+
+/// A point lies on walkable ground: something's top is right under it,
+/// and a body of `radius` and `height` fits there.
+fn assert_stands(
+    w: &CollisionWorld,
+    boxes: &[crate::collision::Aabb],
+    p: Vec3,
+    radius: f32,
+    height: f32,
+    what: &str,
+) {
+    assert!(rests_on(boxes, p), "{what} floats at {p}");
+    let body = crate::collision::Capsule { radius, height };
+    assert!(
+        !w.overlaps(p + Vec3::Y * (SKIN * 4.0), body),
+        "{what} is inside a collider at {p}"
+    );
+}
+
+#[test]
+fn every_marker_stands_on_a_floor_and_in_free_space() {
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let s = scene(id);
+        let w = world(&s);
+        let boxes = s.colliders();
+        assert_stands(&w, &boxes, s.layout.spawn, 0.3, 1.75, "spawn");
+        let exit = s.extraction.center();
+        assert!(
+            rests_on(&boxes, v(exit.x, 0.0, exit.z)),
+            "{id}: extraction has no floor"
+        );
+        for item in &s.items {
+            let p = to_v(item.pos);
+            assert_stands(&w, &boxes, p, 0.03, 0.05, item.id);
+        }
+        for g in &s.guards {
+            for p in &g.route {
+                assert_stands(&w, &boxes, to_v(*p), 0.3, 1.75, g.name);
+            }
+        }
+        for a in &s.animals {
+            let (r, h) = match a.kind {
+                AnimalKind::Cat => (0.15, 0.3),
+                AnimalKind::Dog => (0.3, 0.7),
+            };
+            assert_stands(&w, &boxes, to_v(a.pos), r, h, a.name);
+        }
+    }
+}
+
+#[test]
+fn surfaces_follow_the_rooms() {
+    let s = scene(MissionId::Mansion);
+    let at = |x: f32, y: f32, z: f32| surface_at(&s.zones, v(x, y, z));
+    assert_eq!(at(0.0, 0.0, 26.0), SurfaceKind::Cobble);
+    assert_eq!(at(-20.0, 0.0, -10.0), SurfaceKind::Grass);
+    assert_eq!(at(-7.0, 0.0, -12.0), SurfaceKind::Gravel);
+    assert_eq!(at(20.0, 0.0, 0.0), SurfaceKind::Earth);
+    assert_eq!(at(0.0, 0.0, 0.0), SurfaceKind::Stone);
+    assert_eq!(at(-7.0, 0.0, -3.0), SurfaceKind::Wood);
+    assert_eq!(at(-7.0, 0.0, 6.0), SurfaceKind::Carpet);
+    assert_eq!(at(7.0, 3.5, -3.0), SurfaceKind::Carpet);
+    assert_eq!(at(-2.0, 1.5, -1.0), SurfaceKind::Wood, "main stair");
+    assert_eq!(at(2.25, -1.5, -5.5), SurfaceKind::Stone, "cellar stair");
+    let w = scene(MissionId::Warehouse);
+    assert_eq!(surface_at(&w.zones, v(0.0, 8.0, 0.0)), SurfaceKind::Stone);
+    assert_eq!(surface_at(&w.zones, v(0.0, 0.0, 15.0)), SurfaceKind::Stone);
+    assert_eq!(surface_at(&w.zones, v(0.0, 0.0, 0.0)), SurfaceKind::Wood);
+}
+
+#[test]
+fn the_player_walks_from_the_street_up_the_mansion_stairs() {
+    let s = scene(MissionId::Mansion);
+    let mut w = Walker::new(&s, s.layout.spawn);
+    assert!(w.body.grounded, "spawn is not on the ground");
+    // Over the wall by the ivy.
+    w.go_to(-20.0, 23.4, false);
+    assert!(
+        w.hold(forward(0.0), 8.0, |b| b.grounded && b.position.y > 3.4),
+        "could not climb the ivy: {}",
+        w.body.position
+    );
+    let back = MoveInput {
+        axis: Vec2::NEG_Y,
+        yaw: PI,
+        ..MoveInput::default()
+    };
+    assert!(
+        w.hold(back, 8.0, |b| b.grounded
+            && b.position.y.abs() < 0.05
+            && b.position.z < 21.0),
+        "could not climb down into the lawn: {}",
+        w.body.position
+    );
+    // Across the court and down the coal chute.
+    w.go_to(-14.0, 12.0, false);
+    w.go_to(6.5, 11.0, false);
+    w.go_to(6.5, 9.0, true);
+    assert!(
+        w.hold(MoveInput::default(), 3.0, |b| b.grounded
+            && b.position.y < -2.9),
+        "did not drop down the chute: {}",
+        w.body.position
+    );
+    w.idle(0.5);
+    // Through the cellar and up the cellar stair.
+    w.go_to(6.5, 6.8, false);
+    w.go_to(2.25, -3.4, false);
+    assert!(
+        w.hold(forward(0.0), 8.0, |b| b.grounded
+            && b.position.y > -0.05
+            && b.position.z < -6.8),
+        "stuck on the cellar stair: {}",
+        w.body.position
+    );
+    // Across the hall and up the main stair to the gallery.
+    w.go_to(0.0, -6.0, false);
+    w.go_to(0.0, 3.4, false);
+    w.go_to(-2.0, 3.4, false);
+    assert!(
+        w.hold(forward(0.0), 8.0, |b| b.grounded
+            && b.position.y > 3.45
+            && b.position.z < -4.8),
+        "stuck on the main stair: {}",
+        w.body.position
+    );
+    assert!((w.body.position.y - 3.5).abs() < 0.05);
+    assert_eq!(surface_at(&s.zones, w.body.position), SurfaceKind::Wood);
+}
+
+#[test]
+fn the_walnut_tree_and_the_window_lead_into_the_study() {
+    let s = scene(MissionId::Mansion);
+    let mut w = Walker::new(&s, v(6.5, 0.0, -14.2));
+    let south = forward(PI);
+    assert!(
+        w.hold(south, 8.0, |b| b.grounded && b.position.y > 3.4),
+        "could not climb the tree: {}",
+        w.body.position
+    );
+    assert!(
+        w.hold(south, 4.0, |b| b.grounded && b.position.z > -9.6),
+        "could not walk the bough: {}",
+        w.body.position
+    );
+    assert!((w.body.position.y - 3.5).abs() < 0.05);
+    w.go_to(7.5, -8.4, false);
+    let mantle = MoveInput {
+        jump: true,
+        crouch: true,
+        ..south
+    };
+    assert!(
+        w.hold(mantle, 2.0, |b| b.grounded && b.position.y > 4.2),
+        "could not get onto the sill: {}",
+        w.body.position
+    );
+    let sneak = MoveInput {
+        crouch: true,
+        ..south
+    };
+    assert!(
+        w.hold(sneak, 4.0, |b| b.grounded
+            && (b.position.y - 3.5).abs() < 0.05
+            && b.position.z > -7.0),
+        "could not get into the study: {}",
+        w.body.position
+    );
+    assert_eq!(surface_at(&s.zones, w.body.position), SurfaceKind::Carpet);
+}
+
+#[test]
+fn stairs_leave_the_foot_room_on_every_tread() {
+    // Shallow stairs: risers of about 0.2 m.
+    assert_eq!(step_count(3.5, 7.0), 18, "main stair");
+    assert_eq!(step_count(4.0, 6.0), 20, "warehouse stair");
+    // Steep stairs: risers taller than the foot's radius.
+    assert_eq!(step_count(3.5, 4.0), 11, "servants' stair");
+    assert_eq!(step_count(3.0, 3.0), 9, "cellar stair");
+}
+
+#[test]
+fn every_stair_walks_up_and_down() {
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let layout = campaign::layout(id).unwrap();
+        let s = scene(id);
+        for stair in layout.pieces.iter().filter(|p| p.kind == PieceKind::Stair) {
+            let (low, high) = ends(super::convert::link(&layout, stair.id).unwrap());
+            for (from, to) in [(low, high), (high, low)] {
+                for speed in [1.0, 0.5] {
+                    let mut w = Walker::new(&s, from);
+                    let mut input = forward(yaw_towards(from, to));
+                    input.axis *= speed;
+                    let flat = v(to.x - from.x, 0.0, to.z - from.z);
+                    let arrived = w.hold(input, 8.0, |b| {
+                        b.grounded
+                            && (b.position.y - to.y).abs() < 0.05
+                            && (b.position - from).dot(flat.normalize()) > flat.length() - 0.3
+                    });
+                    assert!(
+                        arrived,
+                        "{id} {}: stuck at {} on the way to {to}",
+                        stair.id, w.body.position
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn railings_and_closed_doors_hold_the_player() {
+    let s = scene(MissionId::Mansion);
+    // Walking off the gallery edge into the hall is stopped by the railing.
+    let mut w = Walker::new(&s, v(1.0, 3.5, -6.0));
+    w.hold(forward(PI), 3.0, |_| false);
+    assert!(
+        (w.body.position.y - 3.5).abs() < 0.05,
+        "{}",
+        w.body.position
+    );
+    // The barred front gate stops a walk from the street.
+    let mut w = Walker::new(&s, v(0.0, 0.0, 24.0));
+    w.hold(forward(0.0), 3.0, |_| false);
+    assert!(w.body.position.z > 22.0, "{}", w.body.position);
+    // An open door lets the player through.
+    let mut w = Walker::new(&s, v(-1.5, 0.0, -6.0));
+    w.hold(forward(FRAC_PI_2), 3.0, |b| b.position.x < -4.5);
+    assert!(w.body.position.x < -4.5, "{}", w.body.position);
+}
+
+#[test]
+fn the_warehouse_stair_drainpipe_and_rope_work() {
+    let s = scene(MissionId::Warehouse);
+    let mut w = Walker::new(&s, v(-10.0, 0.0, 3.0));
+    assert!(
+        w.hold(forward(0.0), 8.0, |b| b.grounded
+            && b.position.y > 3.95
+            && b.position.z < -4.3),
+        "stuck on the stair: {}",
+        w.body.position
+    );
+    // Up the drainpipe onto the roof.
+    let mut w = Walker::new(&s, v(-13.0, 0.0, 0.25));
+    assert!(
+        w.hold(forward(-FRAC_PI_2), 10.0, |b| b.grounded
+            && b.position.y > 7.9),
+        "could not climb the drainpipe: {}",
+        w.body.position
+    );
+    // From the office floor up the rope and out through the skylight.
+    let mut w = Walker::new(&s, v(7.6, 4.0, -8.0));
+    assert!(
+        w.hold(forward(FRAC_PI_2), 10.0, |b| b.grounded
+            && b.position.y > 7.9),
+        "could not climb the rope: {}",
+        w.body.position
+    );
+}
+
+/// A tiny layout that uses every fallback of the converter.
+fn odd_layout() -> Layout {
+    let pieces = vec![
+        Piece::new(
+            "yard",
+            PieceKind::Floor(Surface::Earth),
+            [-10.0, -0.2, -10.0],
+            [10.0, 0.0, 10.0],
+        ),
+        Piece::new(
+            "loft",
+            PieceKind::Floor(Surface::Wood),
+            [0.0, 2.5, -10.0],
+            [10.0, 3.0, -5.0],
+        ),
+        Piece::new(
+            "roof",
+            PieceKind::Floor(Surface::Lead),
+            [-10.0, 5.5, 5.0],
+            [-5.0, 6.0, 10.0],
+        ),
+        Piece::new(
+            "wall",
+            PieceKind::Wall,
+            [-10.0, 0.0, -10.5],
+            [10.0, 3.0, -10.0],
+        ),
+        Piece::new(
+            "post_wall",
+            PieceKind::Wall,
+            [-6.0, 0.0, 0.0],
+            [-5.5, 2.0, 4.0],
+        ),
+        Piece::new(
+            "gap",
+            PieceKind::Door(DoorAccess::Key("k")),
+            [-2.0, 0.0, -10.5],
+            [-1.0, 2.0, -10.0],
+        ),
+        Piece::new(
+            "pane",
+            PieceKind::Window,
+            [3.0, 1.0, -10.5],
+            [4.0, 2.0, -10.0],
+        ),
+        Piece::new(
+            "ladderless",
+            PieceKind::Stair,
+            [0.0, 0.0, -5.0],
+            [1.0, 3.0, -2.0],
+        ),
+        Piece::new("trap", PieceKind::Hatch, [2.0, 2.5, -8.0], [3.0, 3.0, -7.0]),
+        Piece::new("pit", PieceKind::Hatch, [-3.0, -0.2, 3.0], [-2.0, 0.0, 4.0]),
+        Piece::new("oak", PieceKind::Tree, [5.0, 0.0, 5.0], [6.0, 6.0, 6.0]),
+        Piece::new(
+            "vine",
+            PieceKind::Climbable,
+            [-5.5, 0.0, 1.0],
+            [-5.0, 2.0, 1.5],
+        ),
+        Piece::new(
+            "pole",
+            PieceKind::Climbable,
+            [8.0, 0.0, 8.0],
+            [8.5, 4.0, 8.5],
+        ),
+        Piece::new("box", PieceKind::Solid, [7.0, 0.0, -2.0], [8.0, 1.0, -1.0]),
+    ];
+    let light = |id, kind, pos: [f32; 3]| LightDef {
+        id: LightId(id),
+        kind,
+        pos: V3::new(pos[0], pos[1], pos[2]),
+        radius: 3.0,
+    };
+    Layout {
+        name: "Odd Yard",
+        bounds: rr_core::light::Aabb::new(V3::new(-10.0, -1.0, -11.0), V3::new(10.0, 8.0, 10.0)),
+        pieces,
+        links: vec![Link::one_way("pit", [-2.5, 0.0, 6.0], [-2.5, -3.0, 9.0])],
+        lights: vec![
+            light(1, CoreLight::Moon, [0.0, 1.0, 0.0]),
+            light(2, CoreLight::Torch, [0.0, 2.5, 0.0]),
+            light(3, CoreLight::Candle, [2.0, 1.0, 2.0]),
+        ],
+        guards: vec![GuardDef {
+            id: GuardId(1),
+            name: "Odo",
+            role: GuardRole::Sentry,
+            route: vec![V3::new(-8.0, 0.0, 8.0)],
+        }],
+        animals: vec![AnimalDef {
+            kind: AnimalKind::Cat,
+            name: "Mog",
+            pos: V3::new(-8.0, 0.0, 6.0),
+        }],
+        items: vec![ItemDef {
+            id: "trinket",
+            name: "Trinket",
+            blurb: "Shiny.",
+            value: 5,
+            role: ItemRole::Loot,
+            pos: V3::new(-8.0, 0.8, -6.0),
+        }],
+        spawn: V3::new(0.0, 0.0, 6.0),
+        spawn_yaw: 0.0,
+        extraction: rr_core::light::Aabb::new(V3::new(8.0, 0.0, 0.0), V3::new(9.0, 2.0, 1.0)),
+        routes: Vec::new(),
+    }
+}
+
+#[test]
+fn odd_layouts_fall_back_gracefully() {
+    let s = build_scene(Theme::Plain, &odd_layout());
+    // No moon light; a pole for the torch, a stand for the candle.
+    assert_eq!(s.lights.len(), 2);
+    assert!(s.lights.iter().all(|l| !l.shadows));
+    // Stairs without a link climb north; the hatch without a wall gets no
+    // tunnel; the tree without a link has no bough.
+    assert!(s.ladders.len() >= 3);
+    let boxes = s.colliders();
+    // The floating trinket got a plinth.
+    assert!(rests_on(&boxes, v(-8.0, 0.8, -6.0)));
+    assert_eq!(s.windows.len(), 1);
+    assert_eq!(s.doors[0].id, "gap");
+    assert!(s.doors[0].blocker.is_some());
+    assert_eq!(s.layout.patrol, Vec::<bevy::math::Vec3>::new());
+    assert_eq!(
+        s.layout.spots.iter().map(|(_, p)| *p).collect::<Vec<_>>(),
+        vec![v(-8.0, 0.8, -6.0)]
+    );
+}
+
+#[test]
+fn helpers_behave() {
+    assert_eq!(
+        runs(0.0, 2.0, 0.5, |l| l < 0.8 || l > 1.4),
+        vec![(0.0, 1.0), (1.5, 2.0)]
+    );
+    assert_eq!(runs(0.0, 1.0, 0.5, |_| false), Vec::<(f32, f32)>::new());
+    let boxes = [
+        aabb(v(0.0, 0.0, 0.0), v(2.0, 1.0, 2.0)),
+        aabb(v(0.0, 0.0, 0.0), v(1.0, 3.0, 1.0)),
+    ];
+    assert_eq!(top_below(&boxes, v(0.5, 5.0, 0.5)), Some(3.0));
+    assert_eq!(top_below(&boxes, v(1.5, 5.0, 1.5)), Some(1.0));
+    assert_eq!(top_below(&boxes, v(5.0, 5.0, 5.0)), None);
+    let (c, n) = nearest_side(&boxes, v(2.5, 0.5, 1.5), 1.0).unwrap();
+    assert_eq!(c, v(2.0, 0.5, 1.5));
+    assert_eq!(n, Vec3::X);
+    let (_, n) = nearest_side(&boxes, v(1.5, 0.5, 2.4), 1.0).unwrap();
+    assert_eq!(n, Vec3::Z);
+    assert!(nearest_side(&boxes, v(5.0, 0.5, 5.0), 1.0).is_none());
+    assert!(
+        nearest_side(&boxes, v(1.0, 0.5, 1.0), 1.0).is_none(),
+        "inside"
+    );
+    let east = Link::both("s", [0.0, 0.0, 0.0], [4.0, 3.0, 0.0]);
+    assert_eq!(stair_direction(Some(&east)), (true, 1.0));
+    let down = Link::both("s", [0.0, 3.0, 0.0], [0.0, 0.0, -4.0]);
+    assert_eq!(stair_direction(Some(&down)), (false, 1.0));
+    assert_eq!(ends(&down).0, v(0.0, 0.0, -4.0));
+    assert_eq!(stair_direction(None), (false, -1.0));
+    for (s, k) in [
+        (Surface::Earth, SurfaceKind::Earth),
+        (Surface::Grass, SurfaceKind::Grass),
+        (Surface::Cobble, SurfaceKind::Cobble),
+        (Surface::Wood, SurfaceKind::Wood),
+        (Surface::Stone, SurfaceKind::Stone),
+        (Surface::Lead, SurfaceKind::Stone),
+        (Surface::Carpet, SurfaceKind::Carpet),
+    ] {
+        assert_eq!(surface_kind(s), k);
+    }
+    assert_eq!(light_kind(CoreLight::Candle), Some(LightKind::Candle));
+    assert_eq!(light_kind(CoreLight::Torch), Some(LightKind::Torch));
+    assert_eq!(light_kind(CoreLight::Brazier), Some(LightKind::Brazier));
+    assert_eq!(light_kind(CoreLight::Moon), None);
+    let f = Face::of(&aabb(v(0.0, 0.0, 0.0), v(4.0, 3.0, 0.5)), true, -1.0);
+    assert_eq!(f.at(1.0, 2.0, 0.1), v(1.0, 2.0, -0.1));
+    assert_eq!(f.normal(), Vec3::NEG_Z);
+    let g = Face::of(&aabb(v(0.0, 0.0, 0.0), v(0.5, 3.0, 4.0)), false, 1.0);
+    assert_eq!(g.at(1.0, 2.0, 0.1), v(0.6, 2.0, 1.0));
+    assert_eq!(g.normal(), Vec3::X);
+}
+
+#[test]
+fn themes_pick_their_styles() {
+    assert_eq!(Theme::for_mission(MissionId::Tutorial), Theme::Plain);
+    assert_eq!(Theme::for_mission(MissionId::Mansion), Theme::Mansion);
+    assert_eq!(Theme::for_mission(MissionId::Warehouse), Theme::Warehouse);
+    assert!(Theme::Plain.building().is_none());
+    assert_eq!(Theme::Plain.wall_style("house_north"), WallStyle::Perimeter);
+    assert_eq!(Theme::Plain.storeys(), [0.0_f32; 0]);
+    assert_eq!(Theme::Mansion.floor_look(Surface::Carpet), Look::Oak);
+    assert_eq!(Theme::Warehouse.floor_look(Surface::Wood), Look::OakDark);
+    assert_eq!(Theme::Plain.floor_look(Surface::Lead), Look::Lead);
+    assert_eq!(Theme::Plain.stair_look("main_stair"), Look::OakDark);
+    assert_eq!(Theme::Plain.stair_surface("cellar_stair"), Surface::Wood);
+    assert!(Theme::Mansion.shadowed(6) && !Theme::Mansion.shadowed(7));
+    assert!(Theme::Warehouse.shadowed(4) && !Theme::Plain.shadowed(1));
+    assert_eq!(Facade::HalfTimber.look(), Look::Plaster);
+    assert_eq!(Facade::Planked.look(), Look::OakDark);
+    assert!(Facade::HalfTimber.panelled() && !Facade::Planked.panelled());
+}
+
+#[test]
+fn gables_face_outwards() {
+    for along_x in [true, false] {
+        let d = gable_data(3.0, 2.0, 1.5, along_x, Vec3::ZERO, 1.0);
+        assert_eq!(d.positions.len(), 14);
+        assert_eq!(d.indices.len(), 3 * (1 + 1 + 2 + 2));
+        for tri in d.indices.chunks(3) {
+            let p = |i: u32| Vec3::from_array(d.positions[i as usize]);
+            let n = (p(tri[1]) - p(tri[0])).cross(p(tri[2]) - p(tri[0]));
+            let centre = (p(tri[0]) + p(tri[1]) + p(tri[2])) / 3.0;
+            assert!(n.dot(centre - v(0.0, 0.45, 0.0)) > 0.0, "{tri:?}");
+            let stored = Vec3::from_array(d.normals[tri[0] as usize]);
+            assert!(stored.dot(n.normalize()) > 0.99);
+        }
+    }
+}
+
+fn headless(mission: MissionId) -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .insert_resource(TextureSettings { max_size: 8 })
+        .add_plugins((TexturePlugin, LevelPlugin, MissionLevelPlugin))
+        .insert_resource(SelectedMission(mission));
+    app.update();
+    app.update();
+    app
+}
+
+fn count<C: Component>(app: &mut App) -> usize {
+    let world = app.world_mut();
+    world.query::<&C>().iter(world).count()
+}
+
+#[test]
+fn the_plugin_spawns_each_mission() {
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let mut app = headless(id);
+        let s = app.world().resource::<MissionLevel>().scene.clone();
+        assert_eq!(app.world().resource::<MissionLevel>().mission, id);
+        assert_eq!(count::<Collider>(&mut app), s.colliders().len());
+        assert_eq!(count::<GameLight>(&mut app), s.lights.len());
+        assert_eq!(count::<Flame>(&mut app), s.lights.len());
+        assert_eq!(count::<PointLight>(&mut app), s.lights.len());
+        assert_eq!(count::<Ladder>(&mut app), s.ladders.len());
+        assert_eq!(count::<SurfaceZone>(&mut app), s.zones.len());
+        assert_eq!(count::<MissionDoor>(&mut app), s.doors.len());
+        assert_eq!(count::<MissionWindow>(&mut app), s.windows.len());
+        assert_eq!(count::<ItemSpawn>(&mut app), s.items.len());
+        assert_eq!(count::<GuardSpawn>(&mut app), s.guards.len());
+        assert_eq!(count::<AnimalSpawn>(&mut app), s.animals.len());
+        assert_eq!(count::<ExtractionZone>(&mut app), 1);
+        assert!(count::<DoorLeaf>(&mut app) > 0);
+        let layout = app.world().resource::<LevelLayout>().clone();
+        assert_eq!(layout, s.layout);
+        let snapshot = app.world().resource::<StaticWorld>();
+        assert_eq!(snapshot.collision.boxes.len(), s.colliders().len());
+        assert_eq!(snapshot.ladders.len(), s.ladders.len());
+        // Markers sit where the layout says.
+        let world = app.world_mut();
+        for (spawn, t) in world.query::<(&GuardSpawn, &Transform)>().iter(world) {
+            assert_eq!(t.translation, spawn.route[0]);
+            assert_ne!(spawn.name, "");
+        }
+        for (item, t) in world.query::<(&ItemSpawn, &Transform)>().iter(world) {
+            let def = s.items.iter().find(|i| i.id == item.id).unwrap();
+            assert_eq!(t.translation, to_v(def.pos));
+            assert_eq!(
+                (item.name, item.role, item.value),
+                (def.name, def.role, def.value)
+            );
+        }
+        for (a, t) in world.query::<(&AnimalSpawn, &Transform)>().iter(world) {
+            let def = s.animals.iter().find(|d| d.name == a.name).unwrap();
+            assert_eq!((t.translation, a.kind), (to_v(def.pos), def.kind));
+        }
+        for (zone, t) in world.query::<(&ExtractionZone, &Transform)>().iter(world) {
+            assert_eq!(zone.aabb, s.extraction);
+            assert_eq!(t.translation, s.extraction.center());
+        }
+        for (door, t, c) in world
+            .query::<(&MissionDoor, &Transform, Option<&Collider>)>()
+            .iter(world)
+        {
+            assert_eq!(c.is_some(), !door.open, "{}", door.id);
+            let def = s.doors.iter().find(|d| d.id == door.id).unwrap();
+            assert!(def.opening.contains(t.translation));
+        }
+    }
+}
+
+#[test]
+fn the_tutorial_stays_the_default() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .insert_resource(TextureSettings { max_size: 8 })
+        .add_plugins((TexturePlugin, LevelPlugin, MissionLevelPlugin));
+    app.update();
+    assert_eq!(
+        *app.world().resource::<SelectedMission>(),
+        SelectedMission::default()
+    );
+    assert!(app.world().get_resource::<MissionLevel>().is_none());
+    assert_eq!(
+        app.world().resource::<LevelLayout>().name,
+        "Old Benedikt's Practice Yard"
+    );
+    assert_eq!(count::<MissionGeometry>(&mut app), 0);
+    let tutorial = headless(MissionId::Tutorial);
+    assert!(tutorial.world().get_resource::<MissionLevel>().is_none());
+}

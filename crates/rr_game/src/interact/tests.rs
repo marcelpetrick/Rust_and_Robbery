@@ -1,0 +1,311 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::*;
+use crate::guards::GuardBrain;
+use crate::level::StaticWorld;
+use crate::level::blueprint::practice_yard;
+use crate::stealth::PlayerExposure;
+use crate::testing::{command, game_app, place, run};
+use crate::text::tests::assert_font_safe;
+
+#[test]
+fn spots_map_to_pickups_and_objectives() {
+    let layout = practice_yard().layout;
+    for (id, _) in &layout.spots {
+        let kind = pickup_for(id).expect(id);
+        assert_font_safe(&kind.label());
+    }
+    assert_eq!(pickup_for("nothing"), None);
+    assert_eq!(
+        pickup_for("lucky_spoon").unwrap().label(),
+        "Take Benedikt's lucky spoon"
+    );
+    assert_eq!(objective_for("lucky_spoon"), Some("spoon"));
+    assert_eq!(objective_for("silver_goblet"), Some("goblet"));
+    assert_eq!(objective_for("coin_purse"), Some("purse"));
+    assert_eq!(objective_for("bread"), None);
+    assert_eq!(PickupKind::Food(FoodKind::Cheese).label(), "Take the food");
+    let m = tutorial_mission();
+    assert_eq!(m.objectives.len(), 4);
+    assert_eq!(m.objectives.iter().filter(|o| o.optional).count(), 2);
+    for o in &m.objectives {
+        assert_font_safe(&o.text);
+    }
+}
+
+#[test]
+fn taking_fills_the_inventory() {
+    let mut inv = Inventory::new();
+    assert_eq!(take(&mut inv, &PickupKind::Quiver), "Took 10 arrows");
+    assert_eq!(inv.arrows[ArrowKind::Broadhead.index()], 4);
+    assert_eq!(inv.arrows[ArrowKind::Water.index()], 3);
+    assert_eq!(inv.arrows[ArrowKind::Blunt.index()], 3);
+    assert_eq!(take(&mut inv, &PickupKind::Bow), "Took the bow");
+    assert!(inv.bow);
+    assert!(take(&mut inv, &PickupKind::Bow).starts_with("No: "));
+    assert_eq!(
+        take(&mut inv, &PickupKind::Food(FoodKind::Apple)),
+        "Food for later"
+    );
+    inv.food[FoodKind::Apple.index()] = 5;
+    assert!(take(&mut inv, &PickupKind::Food(FoodKind::Apple)).starts_with("No room: "));
+    let spoon = pickup_for("lucky_spoon").unwrap();
+    assert_eq!(
+        take(&mut inv, &spoon),
+        "Took Benedikt's lucky spoon (5 coins)"
+    );
+    assert_eq!(inv.loot_total(), 5);
+}
+
+#[test]
+fn rays_hit_spheres_in_front_only() {
+    let d = ray_sphere(Vec3::ZERO, Vec3::NEG_Z, Vec3::new(0.0, 0.0, -2.0), 0.5).unwrap();
+    assert!((d - 1.5).abs() < 1e-6);
+    assert_eq!(
+        ray_sphere(Vec3::ZERO, Vec3::Z, Vec3::new(0.0, 0.0, -2.0), 0.5),
+        None
+    );
+    assert_eq!(
+        ray_sphere(Vec3::ZERO, Vec3::NEG_Z, Vec3::new(2.0, 0.0, -2.0), 0.5),
+        None
+    );
+    assert_eq!(
+        ray_sphere(Vec3::ZERO, Vec3::NEG_Z, Vec3::ZERO, 0.5),
+        Some(0.0)
+    );
+    let e = Entity::from_raw_u32(1).unwrap();
+    let f = Entity::from_raw_u32(2).unwrap();
+    let list = [
+        Candidate {
+            entity: e,
+            center: Vec3::new(0.0, 0.0, -2.0),
+            radius: 0.3,
+        },
+        Candidate {
+            entity: f,
+            center: Vec3::new(0.0, 0.0, -1.0),
+            radius: 0.3,
+        },
+        Candidate {
+            entity: f,
+            center: Vec3::new(0.0, 0.0, -9.0),
+            radius: 0.3,
+        },
+    ];
+    assert_eq!(pick_focus(Vec3::ZERO, Vec3::NEG_Z, &list), Some(1));
+    assert_eq!(
+        pick_focus(Vec3::ZERO, Vec3::NEG_Z, &list[2..]),
+        None,
+        "out of reach"
+    );
+    assert!(view_forward(0.0, 0.0).abs_diff_eq(Vec3::NEG_Z, 1e-6));
+    assert!(view_forward(std::f32::consts::FRAC_PI_2, 0.0).abs_diff_eq(Vec3::NEG_X, 1e-6));
+}
+
+#[test]
+fn overlap_checks_the_player_box() {
+    let b = Aabb {
+        min: Vec3::new(0.0, 0.0, 0.0),
+        max: Vec3::new(1.0, 2.0, 1.0),
+    };
+    assert!(player_overlaps(Vec3::new(0.5, 0.0, 0.5), &b));
+    assert!(player_overlaps(Vec3::new(1.2, 0.0, 0.5), &b));
+    assert!(!player_overlaps(Vec3::new(1.4, 0.0, 0.5), &b));
+    assert!(!player_overlaps(Vec3::new(0.5, 2.1, 0.5), &b));
+    assert!(!player_overlaps(Vec3::new(0.5, 0.0, -0.4), &b));
+}
+
+fn spot(app: &App, id: &str) -> Vec3 {
+    app.world().resource::<LevelLayout>().spot(id).unwrap()
+}
+
+#[test]
+fn picking_up_the_spoon_completes_its_objective() {
+    let mut app = game_app();
+    let at = spot(&app, "lucky_spoon");
+    place(&mut app, at + Vec3::new(0.0, -0.7, 1.4), at);
+    run(&mut app, 2);
+    let f = app.world().resource::<Focus>().clone();
+    assert_eq!(f.label.as_deref(), Some("Take Benedikt's lucky spoon"));
+    let bindings = app.world().resource::<InputBindings>().clone();
+    assert_eq!(
+        prompt_text(&f, &bindings).as_deref(),
+        Some("F: Take Benedikt's lucky spoon")
+    );
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    let mission = app.world().resource::<Mission>().0.clone();
+    assert!(mission.objective("spoon").unwrap().done);
+    assert_eq!(mission.loot_collected, 5);
+    assert!(
+        app.world()
+            .resource::<YardState>()
+            .collected
+            .contains("lucky_spoon")
+    );
+    let left = app
+        .world_mut()
+        .query::<&Pickup>()
+        .iter(app.world())
+        .filter(|p| p.id == "lucky_spoon")
+        .count();
+    assert_eq!(left, 0);
+    assert_eq!(app.world().resource::<Focus>().label, None);
+    assert_eq!(prompt_text(&Focus::default(), &bindings), None);
+}
+
+#[test]
+fn pinching_a_candle_puts_it_out_and_lowers_visibility() {
+    let mut app = game_app();
+    // The practice candle on the rampart.
+    let candle = Vec3::new(19.2, 4.5, -6.0);
+    place(&mut app, Vec3::new(18.4, 4.0, -5.6), candle);
+    run(&mut app, 3);
+    let before = *app.world().resource::<PlayerExposure>();
+    assert_eq!(
+        app.world().resource::<Focus>().label.as_deref(),
+        Some("Pinch out the candle")
+    );
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 3);
+    let after = *app.world().resource::<PlayerExposure>();
+    assert!(app.world().resource::<YardState>().doused_by_player);
+    assert!(
+        after.illumination < before.illumination - 0.1,
+        "{before:?} -> {after:?}"
+    );
+    assert!(after.visibility < before.visibility);
+    let lit = app
+        .world_mut()
+        .query::<(&Transform, &GameLight)>()
+        .iter(app.world())
+        .filter(|(t, _)| t.translation.distance(candle) < 0.3)
+        .map(|(_, l)| l.lit)
+        .collect::<Vec<_>>();
+    assert_eq!(lit, vec![false]);
+}
+
+#[test]
+fn the_shed_door_opens_and_its_collider_moves() {
+    let mut app = game_app();
+    let door = app.world().resource::<LevelBlueprint>().0.doors[0].clone();
+    // Inside the shed, facing the door.
+    place(&mut app, Vec3::new(-16.4, 0.0, -10.4), door.center(0.0));
+    run(&mut app, 2);
+    let world = app.world().resource::<StaticWorld>().clone();
+    let closed = door.bounds(0.0);
+    assert!(world.collision.boxes.contains(&closed));
+    assert_eq!(
+        app.world().resource::<Focus>().label.as_deref(),
+        Some("Open the door")
+    );
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 60);
+    let world = app.world().resource::<StaticWorld>().clone();
+    assert!(!world.collision.boxes.contains(&closed));
+    let open = door.bounds(1.0);
+    assert!(
+        world
+            .collision
+            .boxes
+            .iter()
+            .any(|b| b.min.abs_diff_eq(open.min, 1e-4) && b.max.abs_diff_eq(open.max, 1e-4))
+    );
+    let leaf = app
+        .world_mut()
+        .query::<(&DoorLeaf, &Transform)>()
+        .single(app.world())
+        .unwrap()
+        .1
+        .rotation;
+    assert!(leaf.abs_diff_eq(door.rotation(1.0), 1e-4));
+    // The player now walks out through the doorway.
+    let nav = app.world().resource::<crate::guards::Nav>().0.clone();
+    assert!(
+        nav.find_path(Vec3::new(-16.4, 0.0, -10.4), Vec3::new(-16.4, 0.0, -7.5))
+            .is_some()
+    );
+}
+
+#[test]
+fn the_door_will_not_close_on_the_player() {
+    let mut app = game_app();
+    let door = app.world().resource::<LevelBlueprint>().0.doors[0].clone();
+    place(&mut app, Vec3::new(-16.4, 0.0, -10.4), door.center(0.0));
+    run(&mut app, 2);
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 60);
+    // Stand in the doorway, look at the open leaf and try to close it.
+    place(&mut app, Vec3::new(-16.4, 0.0, -9.1), door.center(1.0));
+    run(&mut app, 2);
+    assert_eq!(
+        app.world().resource::<Focus>().label.as_deref(),
+        Some("Close the door")
+    );
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    let d = app
+        .world_mut()
+        .query::<&Door>()
+        .single(app.world())
+        .unwrap()
+        .clone();
+    assert!(d.open);
+}
+
+#[test]
+fn an_unconscious_guard_can_be_carried_and_dropped() {
+    let mut app = game_app();
+    let g = app
+        .world_mut()
+        .query_filtered::<Entity, With<GuardBrain>>()
+        .single(app.world())
+        .unwrap();
+    assert!(rr_core::ai::knock_out(
+        &mut app.world_mut().get_mut::<GuardBrain>(g).unwrap().0
+    ));
+    let at = app.world().get::<Transform>(g).unwrap().translation;
+    place(&mut app, at + Vec3::new(0.0, 0.0, 1.4), at);
+    run(&mut app, 2);
+    assert_eq!(
+        app.world().resource::<Focus>().label.as_deref(),
+        Some("Pick up Gerald")
+    );
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 3);
+    assert!(app.world().get::<Carried>(g).is_some());
+    assert!((app.world().resource::<SpeedFactor>().0 - CARRY_SPEED).abs() < f32::EPSILON);
+    assert_eq!(
+        app.world().resource::<Focus>().label.as_deref(),
+        Some("Put the body down")
+    );
+    let feet = app.world().resource::<PlayerState>().position();
+    let carried_at = app.world().get::<Transform>(g).unwrap().translation;
+    assert!((carried_at.y - feet.y - 1.05).abs() < 1e-4);
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    assert!(app.world().get::<Carried>(g).is_none());
+    assert!((app.world().resource::<SpeedFactor>().0 - 1.0).abs() < f32::EPSILON);
+    let dropped = app.world().get::<Transform>(g).unwrap().translation;
+    assert!((dropped.y - feet.y).abs() < 1e-4);
+}
+
+#[test]
+fn the_dummy_wobbles_then_settles_and_lies_when_down() {
+    let mut app = game_app();
+    let d = app
+        .world_mut()
+        .query_filtered::<Entity, With<Dummy>>()
+        .single(app.world())
+        .unwrap();
+    app.world_mut().get_mut::<Dummy>(d).unwrap().wobble = 0.5;
+    run(&mut app, 3);
+    let r = app.world().get::<Transform>(d).unwrap().rotation;
+    assert!(!r.abs_diff_eq(Quat::IDENTITY, 1e-4));
+    run(&mut app, 40);
+    let r = app.world().get::<Transform>(d).unwrap().rotation;
+    assert!(r.abs_diff_eq(Quat::IDENTITY, 1e-6));
+    app.world_mut().get_mut::<Dummy>(d).unwrap().down = true;
+    run(&mut app, 1);
+    let r = app.world().get::<Transform>(d).unwrap().rotation;
+    assert!(r.abs_diff_eq(Quat::from_rotation_x(-1.35), 1e-6));
+}

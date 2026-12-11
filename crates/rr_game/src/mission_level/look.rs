@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Surface looks of the mission levels.
+//!
+//! A [`Look`] reuses one of the painted textures of [`crate::textures`] with
+//! its own tint, texture scale and finish, so the missions get carpets,
+//! lawns, roof tiles and lead without painting new textures.
+
+use crate::textures::patterns::TextureKind;
+use crate::textures::{Mat, SurfaceImages};
+use bevy::color::LinearRgba;
+use bevy::prelude::*;
+use std::collections::HashMap;
+
+/// Every surface used to dress a mission level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Look {
+    /// Limestone ashlar walls.
+    Stone,
+    /// Darker limestone for plinths, caps and string courses.
+    StoneTrim,
+    /// Large stone floor flags.
+    Flagstone,
+    /// Warm lime plaster.
+    Plaster,
+    /// Oak planks.
+    Oak,
+    /// Older, darker oak.
+    OakDark,
+    /// Near-black oak beams of a timber frame.
+    Timber,
+    /// Cobbled paving.
+    Cobble,
+    /// Packed earth.
+    Earth,
+    /// Lawn.
+    Grass,
+    /// Raked gravel.
+    Gravel,
+    /// Deep red carpet.
+    Carpet,
+    /// Gold-coloured carpet border.
+    CarpetBorder,
+    /// Linen sheets.
+    Linen,
+    /// Wool blanket.
+    Blanket,
+    /// Terracotta roof tiles.
+    RoofTile,
+    /// Blue-grey slate of the neighbours' roofs.
+    Slate,
+    /// Lead sheet roofing.
+    Lead,
+    /// Dark iron.
+    Iron,
+    /// Polished brass.
+    Brass,
+    /// Leaves and ivy.
+    Foliage,
+    /// Tree bark.
+    Bark,
+    /// Fired clay.
+    Terracotta,
+    /// Red book spines.
+    BookRed,
+    /// Green book spines.
+    BookGreen,
+    /// Brown book spines.
+    BookBrown,
+    /// Sacking and canvas.
+    Canvas,
+    /// Straw.
+    Straw,
+    /// Harbour water at night.
+    Water,
+    /// A window with candlelight behind it.
+    WindowLit,
+    /// A dark window.
+    WindowDark,
+    /// Turnips, purple and white.
+    Turnip,
+    /// Glowing flame.
+    Flame,
+    /// Glowing coals.
+    Ember,
+}
+
+impl Look {
+    /// Every look, in a stable order.
+    pub const ALL: [Self; 34] = [
+        Self::Stone,
+        Self::StoneTrim,
+        Self::Flagstone,
+        Self::Plaster,
+        Self::Oak,
+        Self::OakDark,
+        Self::Timber,
+        Self::Cobble,
+        Self::Earth,
+        Self::Grass,
+        Self::Gravel,
+        Self::Carpet,
+        Self::CarpetBorder,
+        Self::Linen,
+        Self::Blanket,
+        Self::RoofTile,
+        Self::Slate,
+        Self::Lead,
+        Self::Iron,
+        Self::Brass,
+        Self::Foliage,
+        Self::Bark,
+        Self::Terracotta,
+        Self::BookRed,
+        Self::BookGreen,
+        Self::BookBrown,
+        Self::Canvas,
+        Self::Straw,
+        Self::Water,
+        Self::WindowLit,
+        Self::WindowDark,
+        Self::Turnip,
+        Self::Flame,
+        Self::Ember,
+    ];
+
+    /// The painted texture, if any.
+    pub fn texture(self) -> Option<TextureKind> {
+        match self {
+            Self::Stone | Self::StoneTrim | Self::Flagstone | Self::RoofTile | Self::Slate => {
+                Some(TextureKind::Limestone)
+            }
+            Self::Plaster
+            | Self::Carpet
+            | Self::CarpetBorder
+            | Self::Linen
+            | Self::Blanket
+            | Self::Terracotta
+            | Self::BookRed
+            | Self::BookGreen
+            | Self::BookBrown
+            | Self::Canvas
+            | Self::Turnip => Some(TextureKind::Plaster),
+            Self::Oak | Self::OakDark | Self::Timber | Self::Bark => Some(TextureKind::Oak),
+            Self::Cobble | Self::Gravel => Some(TextureKind::Cobble),
+            Self::Earth | Self::Grass | Self::Foliage => Some(TextureKind::Ground),
+            Self::Straw => Some(TextureKind::Straw),
+            Self::Iron | Self::Lead => Some(TextureKind::Iron),
+            Self::Brass
+            | Self::Water
+            | Self::WindowLit
+            | Self::WindowDark
+            | Self::Flame
+            | Self::Ember => None,
+        }
+    }
+
+    /// Metres of surface covered by one texture repeat.
+    pub fn tile(self) -> f32 {
+        match self {
+            Self::Gravel | Self::BookRed | Self::BookGreen | Self::BookBrown => 0.5,
+            Self::RoofTile | Self::Slate | Self::Bark => 0.8,
+            Self::Carpet | Self::CarpetBorder | Self::Turnip => 1.0,
+            Self::Flagstone | Self::Lead => 3.0,
+            Self::Foliage => 1.5,
+            other => other.texture().map_or(1.0, TextureKind::world_size),
+        }
+    }
+
+    /// Colour multiplied with the texture (sRGB).
+    pub fn tint(self) -> Color {
+        match self {
+            Self::StoneTrim => Color::srgb(0.78, 0.76, 0.74),
+            Self::Flagstone => Color::srgb(0.66, 0.64, 0.62),
+            Self::Plaster => Color::srgb(0.97, 0.93, 0.85),
+            Self::OakDark => Color::srgb(0.72, 0.7, 0.68),
+            Self::Timber => Color::srgb(0.36, 0.31, 0.28),
+            Self::Grass => Color::srgb(0.5, 0.72, 0.4),
+            Self::Gravel => Color::srgb(0.8, 0.78, 0.74),
+            Self::Carpet => Color::srgb(0.58, 0.12, 0.1),
+            Self::CarpetBorder => Color::srgb(0.78, 0.56, 0.2),
+            Self::Linen => Color::srgb(1.0, 0.98, 0.92),
+            Self::Blanket => Color::srgb(0.32, 0.12, 0.2),
+            Self::RoofTile => Color::srgb(0.62, 0.34, 0.25),
+            Self::Slate => Color::srgb(0.42, 0.45, 0.52),
+            Self::Lead => Color::srgb(0.62, 0.65, 0.7),
+            Self::Brass => Color::srgb(0.82, 0.62, 0.28),
+            Self::Foliage => Color::srgb(0.24, 0.42, 0.2),
+            Self::Bark => Color::srgb(0.55, 0.5, 0.45),
+            Self::Terracotta => Color::srgb(0.72, 0.4, 0.26),
+            Self::BookRed => Color::srgb(0.55, 0.16, 0.12),
+            Self::BookGreen => Color::srgb(0.2, 0.36, 0.22),
+            Self::BookBrown => Color::srgb(0.5, 0.34, 0.2),
+            Self::Canvas => Color::srgb(0.72, 0.64, 0.5),
+            Self::Water => Color::srgb(0.02, 0.035, 0.05),
+            Self::WindowDark => Color::srgb(0.03, 0.035, 0.05),
+            Self::Turnip => Color::srgb(0.78, 0.58, 0.78),
+            Self::WindowLit | Self::Flame | Self::Ember => Color::BLACK,
+            Self::Stone | Self::Oak | Self::Cobble | Self::Earth | Self::Iron | Self::Straw => {
+                Color::WHITE
+            }
+        }
+    }
+
+    /// Light given off by the surface itself.
+    pub fn emissive(self) -> LinearRgba {
+        match self {
+            Self::Flame => Mat::Flame.emissive(),
+            Self::Ember => Mat::Ember.emissive(),
+            Self::WindowLit => LinearRgba::rgb(1.6, 0.85, 0.32),
+            _ => LinearRgba::BLACK,
+        }
+    }
+
+    /// Perceptual roughness of an untextured look.
+    fn plain_roughness(self) -> f32 {
+        match self {
+            Self::Water | Self::WindowDark => 0.12,
+            Self::Brass => 0.35,
+            _ => 0.9,
+        }
+    }
+
+    /// Metalness of an untextured look.
+    fn plain_metallic(self) -> f32 {
+        if self == Self::Brass { 1.0 } else { 0.0 }
+    }
+
+    /// The material for this look, using the painted surface images.
+    pub fn material<S: std::hash::BuildHasher>(
+        self,
+        images: &HashMap<TextureKind, SurfaceImages, S>,
+    ) -> StandardMaterial {
+        let maps = self.texture().and_then(|k| images.get(&k));
+        StandardMaterial {
+            base_color: self.tint(),
+            base_color_texture: maps.map(|m| m.albedo.clone()),
+            normal_map_texture: maps.map(|m| m.normal.clone()),
+            metallic_roughness_texture: maps.map(|m| m.orm.clone()),
+            occlusion_texture: maps.map(|m| m.orm.clone()),
+            perceptual_roughness: if maps.is_some() {
+                1.0
+            } else {
+                self.plain_roughness()
+            },
+            metallic: if maps.is_some() {
+                1.0
+            } else {
+                self.plain_metallic()
+            },
+            emissive: self.emissive(),
+            ..default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_look_has_a_sane_finish() {
+        for look in Look::ALL {
+            assert!(look.tile() > 0.0, "{look:?}");
+            let m = look.material(&HashMap::<TextureKind, SurfaceImages>::new());
+            assert!(m.base_color_texture.is_none());
+            assert!((0.0..=1.0).contains(&m.perceptual_roughness));
+        }
+        assert!((Look::Brass.material(&HashMap::<_, _>::new()).metallic - 1.0).abs() < 1e-6);
+        assert!(
+            Look::Water
+                .material(&HashMap::<_, _>::new())
+                .perceptual_roughness
+                < 0.2
+        );
+        assert!(Look::WindowLit.emissive().red > 1.0);
+        assert_eq!(Look::Flame.emissive(), Mat::Flame.emissive());
+        assert_eq!(Look::Ember.emissive(), Mat::Ember.emissive());
+        assert_eq!(Look::Stone.emissive(), LinearRgba::BLACK);
+        assert!((Look::Stone.tile() - 2.0).abs() < 1e-6);
+        assert!((Look::Brass.tile() - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn textured_looks_use_the_maps() {
+        let surface = SurfaceImages {
+            albedo: Handle::default(),
+            normal: Handle::default(),
+            orm: Handle::default(),
+        };
+        let images: HashMap<_, _> = TextureKind::ALL
+            .into_iter()
+            .map(|k| (k, surface.clone()))
+            .collect();
+        for look in Look::ALL {
+            let m = look.material(&images);
+            assert_eq!(m.base_color_texture.is_some(), look.texture().is_some());
+        }
+        let grass = Look::Grass.material(&images);
+        assert!((grass.metallic - 1.0).abs() < 1e-6);
+        assert!((grass.perceptual_roughness - 1.0).abs() < 1e-6);
+    }
+}

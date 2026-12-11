@@ -1,0 +1,798 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Grid navigation mesh and A* path finding for walking characters.
+//!
+//! The ground plane is cut into square cells. A cell is blocked when a solid
+//! box, grown by the walker's radius, overlaps it at walking height, so a
+//! walker standing on the centre of any free cell never touches a wall. Paths
+//! are found with A* over the eight neighbours of each cell (no cutting
+//! corners past blocked neighbours) and then smoothed by string pulling, which
+//! drops every waypoint that a straight walkable line can skip.
+
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+use std::f32::consts::SQRT_2;
+
+use bevy::math::{Vec2, Vec3};
+
+use crate::collision::Aabb;
+
+/// A cell index (column along x, row along z).
+pub type Cell = (usize, usize);
+
+/// The eight neighbour offsets as (column, row) steps.
+const DIRECTIONS: [(isize, isize); 8] = [
+    (0, -1),
+    (1, 0),
+    (0, 1),
+    (-1, 0),
+    (1, -1),
+    (1, 1),
+    (-1, 1),
+    (-1, -1),
+];
+
+/// Converts a small count to `f32`.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "grid sizes are far below the 2^24 limit of exact f32 integers"
+)]
+fn to_f32(n: usize) -> f32 {
+    n as f32
+}
+
+/// Rounds down to a cell index; negative values give 0.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the saturating float cast is the intended clamp to zero"
+)]
+fn floor_to_index(v: f32) -> usize {
+    v.floor() as usize
+}
+
+/// Octile distance (in cells) between two cells: the cost of the cheapest
+/// path on an empty 8-connected grid.
+fn octile(a: Cell, b: Cell) -> f32 {
+    let dx = to_f32(a.0.abs_diff(b.0));
+    let dz = to_f32(a.1.abs_diff(b.1));
+    (dx + dz) + (SQRT_2 - 2.0) * dx.min(dz)
+}
+
+/// An open-list entry ordered so that the smallest cost pops first and equal
+/// costs pop in index order.
+#[derive(Debug, Clone, Copy)]
+struct Node {
+    /// Cost so far plus the heuristic.
+    f: f32,
+    /// Flat cell index.
+    index: usize,
+}
+
+impl PartialEq for Node {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for Node {}
+
+impl PartialOrd for Node {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Node {
+    fn cmp(&self, other: &Self) -> Ordering {
+        other
+            .f
+            .total_cmp(&self.f)
+            .then_with(|| other.index.cmp(&self.index))
+    }
+}
+
+/// A grid of walkable and blocked cells on the ground plane.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavGrid {
+    /// Smallest x and z of the grid.
+    origin: Vec2,
+    /// Side length of a cell in metres.
+    cell: f32,
+    /// Number of columns.
+    width: usize,
+    /// Number of rows.
+    height: usize,
+    /// Walker radius used to grow the boxes.
+    radius: f32,
+    /// Boxes entirely below this height do not block.
+    low_y: f32,
+    /// Boxes entirely above this height do not block.
+    high_y: f32,
+    /// Blocked flags, row by row.
+    blocked: Vec<bool>,
+}
+
+impl NavGrid {
+    /// Builds a grid covering `min..max` (x, z) with square cells of `cell` metres.
+    ///
+    /// A cell is blocked when any box, grown by `radius` in x and z, overlaps the
+    /// cell's square and the box's vertical span overlaps `(low_y, high_y)`.
+    /// Boxes entirely below `low_y` (the ground slab, floor decals) or entirely
+    /// above `high_y` (a roof) do not block. The grid has at least one cell.
+    pub fn build(
+        min: Vec2,
+        max: Vec2,
+        cell: f32,
+        boxes: &[Aabb],
+        radius: f32,
+        low_y: f32,
+        high_y: f32,
+    ) -> Self {
+        let width = floor_to_index(((max.x - min.x) / cell).ceil()).max(1);
+        let height = floor_to_index(((max.y - min.y) / cell).ceil()).max(1);
+        let mut grid = Self {
+            origin: min,
+            cell,
+            width,
+            height,
+            radius,
+            low_y,
+            high_y,
+            blocked: vec![false; width * height],
+        };
+        grid.rebuild(boxes);
+        grid
+    }
+
+    /// Number of columns.
+    pub fn width(&self) -> usize {
+        self.width
+    }
+
+    /// Number of rows.
+    pub fn height(&self) -> usize {
+        self.height
+    }
+
+    /// Side length of a cell in metres.
+    pub fn cell_size(&self) -> f32 {
+        self.cell
+    }
+
+    /// Cell containing the point's x/z, or `None` outside the grid.
+    pub fn cell_of(&self, p: Vec3) -> Option<Cell> {
+        let fx = (p.x - self.origin.x) / self.cell;
+        let fz = (p.z - self.origin.y) / self.cell;
+        if fx < 0.0 || fz < 0.0 {
+            return None;
+        }
+        let cell = (floor_to_index(fx), floor_to_index(fz));
+        (cell.0 < self.width && cell.1 < self.height).then_some(cell)
+    }
+
+    /// Centre of a cell at y = 0.
+    pub fn center_of(&self, c: Cell) -> Vec3 {
+        Vec3::new(
+            self.origin.x + (to_f32(c.0) + 0.5) * self.cell,
+            0.0,
+            self.origin.y + (to_f32(c.1) + 0.5) * self.cell,
+        )
+    }
+
+    /// True when the cell is in range and not blocked.
+    pub fn is_walkable(&self, c: Cell) -> bool {
+        c.0 < self.width && c.1 < self.height && !self.blocked[c.1 * self.width + c.0]
+    }
+
+    /// Recomputes every blocked flag from `boxes` with the original build
+    /// parameters (used when a door opens or closes).
+    pub fn rebuild(&mut self, boxes: &[Aabb]) {
+        let (low, high, radius) = (self.low_y, self.high_y, self.radius);
+        let solid: Vec<&Aabb> = boxes
+            .iter()
+            .filter(|b| b.max.y > low && b.min.y < high)
+            .collect();
+        for row in 0..self.height {
+            let z0 = self.origin.y + to_f32(row) * self.cell;
+            let z1 = z0 + self.cell;
+            for col in 0..self.width {
+                let x0 = self.origin.x + to_f32(col) * self.cell;
+                let x1 = x0 + self.cell;
+                self.blocked[row * self.width + col] = solid.iter().any(|b| {
+                    b.min.x - radius < x1
+                        && b.max.x + radius > x0
+                        && b.min.z - radius < z1
+                        && b.max.z + radius > z0
+                });
+            }
+        }
+    }
+
+    /// Walkable cell nearest to `p` (by x/z distance between cell centres and
+    /// `p`), searching outward ring by ring; `None` if the grid has no
+    /// walkable cell. Points outside the grid are clamped first.
+    pub fn nearest_walkable(&self, p: Vec3) -> Option<Cell> {
+        let start_col = floor_to_index((p.x - self.origin.x) / self.cell).min(self.width - 1);
+        let start_row = floor_to_index((p.z - self.origin.y) / self.cell).min(self.height - 1);
+        let target = Vec2::new(p.x, p.z);
+        let mut best: Option<(f32, Cell)> = None;
+        for ring in 0..=self.width.max(self.height) {
+            // No cell of this ring is closer than this to `p`.
+            let lower = (to_f32(ring) - 1.0).max(0.0) * self.cell;
+            if best.is_some_and(|(d2, _)| lower * lower > d2) {
+                break;
+            }
+            for row in start_row.saturating_sub(ring)..=(start_row + ring).min(self.height - 1) {
+                for col in start_col.saturating_sub(ring)..=(start_col + ring).min(self.width - 1) {
+                    let on_ring = start_col.abs_diff(col).max(start_row.abs_diff(row)) == ring;
+                    if !on_ring || !self.is_walkable((col, row)) {
+                        continue;
+                    }
+                    let c = self.center_of((col, row));
+                    let d2 = Vec2::new(c.x, c.z).distance_squared(target);
+                    if best.is_none_or(|(b, _)| d2 < b) {
+                        best = Some((d2, (col, row)));
+                    }
+                }
+            }
+        }
+        best.map(|(_, c)| c)
+    }
+
+    /// True when every cell touched by the straight x/z segment `a` to `b` is
+    /// walkable (samples at most a quarter cell apart, both ends included).
+    pub fn line_walkable(&self, a: Vec3, b: Vec3) -> bool {
+        let length = Vec2::new(b.x - a.x, b.z - a.z).length();
+        let steps = floor_to_index((length / (self.cell * 0.25)).ceil()).max(1);
+        (0..=steps).all(|s| {
+            let p = a.lerp(b, to_f32(s) / to_f32(steps));
+            self.cell_of(p).is_some_and(|c| self.is_walkable(c))
+        })
+    }
+
+    /// Finds a path with A* (8-connected, diagonal cost `sqrt(2)`, no corner
+    /// cutting past blocked orthogonal neighbours, octile heuristic) from the
+    /// nearest walkable cell of `from` to the nearest walkable cell of `to`.
+    ///
+    /// The waypoints lie at y = 0 and are smoothed by string pulling. The
+    /// first waypoint is not the start. The last waypoint is `to` if its own
+    /// cell is walkable, otherwise the centre of the snapped goal cell. When
+    /// start and goal snap to the same cell the result is that last waypoint
+    /// alone. Returns `None` when no path exists.
+    pub fn find_path(&self, from: Vec3, to: Vec3) -> Option<Vec<Vec3>> {
+        let (start, origin) = self.snap(from)?;
+        let (goal, target) = self.snap(to)?;
+        let cells = self.astar(start, goal)?;
+        let mut points = vec![origin];
+        points.extend(
+            cells
+                .iter()
+                .skip(1)
+                .take(cells.len().saturating_sub(2))
+                .map(|&c| self.center_of(c)),
+        );
+        if cells.len() > 1 {
+            points.push(target);
+        } else {
+            return Some(vec![target]);
+        }
+        let last = points.len() - 1;
+        let mut path = Vec::new();
+        let mut anchor = 0;
+        while anchor < last {
+            let mut reach = anchor + 1;
+            while reach < last && self.line_walkable(points[anchor], points[reach + 1]) {
+                reach += 1;
+            }
+            path.push(points[reach]);
+            anchor = reach;
+        }
+        Some(path)
+    }
+
+    /// Nearest walkable cell to `p` and the point to use there: `p` itself
+    /// (flattened to y = 0) if it lies in that cell, else the cell centre.
+    fn snap(&self, p: Vec3) -> Option<(Cell, Vec3)> {
+        let cell = self.nearest_walkable(p)?;
+        let point = if self.cell_of(p) == Some(cell) {
+            Vec3::new(p.x, 0.0, p.z)
+        } else {
+            self.center_of(cell)
+        };
+        Some((cell, point))
+    }
+
+    /// The walkable neighbour of `c` at the given offset, if any.
+    fn step(&self, c: Cell, dx: isize, dz: isize) -> Option<Cell> {
+        let next = (c.0.checked_add_signed(dx)?, c.1.checked_add_signed(dz)?);
+        self.is_walkable(next).then_some(next)
+    }
+
+    /// A* over cells; returns the cells from `start` to `goal` inclusive.
+    fn astar(&self, start: Cell, goal: Cell) -> Option<Vec<Cell>> {
+        let width = self.width;
+        let flat = |c: Cell| c.1 * width + c.0;
+        let mut cost = vec![f32::INFINITY; self.blocked.len()];
+        let mut parent: Vec<Option<usize>> = vec![None; self.blocked.len()];
+        let mut open = BinaryHeap::new();
+        cost[flat(start)] = 0.0;
+        open.push(Node {
+            f: octile(start, goal),
+            index: flat(start),
+        });
+        while let Some(Node { index, .. }) = open.pop() {
+            let cell = (index % width, index / width);
+            if cell == goal {
+                let mut cells: Vec<Cell> = std::iter::successors(Some(index), |&i| parent[i])
+                    .map(|i| (i % width, i / width))
+                    .collect();
+                cells.reverse();
+                return Some(cells);
+            }
+            for (dx, dz) in DIRECTIONS {
+                let Some(next) = self.step(cell, dx, dz) else {
+                    continue;
+                };
+                let diagonal = dx != 0 && dz != 0;
+                if diagonal
+                    && (self.step(cell, dx, 0).is_none() || self.step(cell, 0, dz).is_none())
+                {
+                    continue;
+                }
+                let total = cost[index] + if diagonal { SQRT_2 } else { 1.0 };
+                let n = flat(next);
+                if total < cost[n] {
+                    cost[n] = total;
+                    parent[n] = Some(index);
+                    open.push(Node {
+                        f: total + octile(next, goal),
+                        index: n,
+                    });
+                }
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::level::blueprint::practice_yard;
+
+    /// Builds a 1 m grid from rows of text: `#` is a wall, anything else is
+    /// free. Row 0 is z in 0..1 and column 0 is x in 0..1.
+    fn grid_from(rows: &[&str]) -> NavGrid {
+        let mut boxes = Vec::new();
+        for (z, row) in rows.iter().enumerate() {
+            for (x, ch) in row.chars().enumerate() {
+                if ch == '#' {
+                    boxes.push(Aabb::from_center(
+                        Vec3::new(to_f32(x) + 0.5, 1.0, to_f32(z) + 0.5),
+                        Vec3::new(0.5, 1.0, 0.5),
+                    ));
+                }
+            }
+        }
+        NavGrid::build(
+            Vec2::ZERO,
+            Vec2::new(to_f32(rows[0].chars().count()), to_f32(rows.len())),
+            1.0,
+            &boxes,
+            0.0,
+            0.3,
+            1.8,
+        )
+    }
+
+    fn at(x: f32, z: f32) -> Vec3 {
+        Vec3::new(x, 0.0, z)
+    }
+
+    fn wall_box(min: Vec3, max: Vec3) -> Aabb {
+        Aabb { min, max }
+    }
+
+    fn length(from: Vec3, path: &[Vec3]) -> f32 {
+        let mut total = 0.0;
+        let mut prev = from;
+        for p in path {
+            total += prev.distance(*p);
+            prev = *p;
+        }
+        total
+    }
+
+    fn near(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-4
+    }
+
+    #[test]
+    fn build_blocks_only_cells_under_a_wall() {
+        let grid = NavGrid::build(
+            Vec2::ZERO,
+            Vec2::new(5.0, 5.0),
+            1.0,
+            &[wall_box(Vec3::new(2.0, 0.0, 0.0), Vec3::new(3.0, 2.0, 4.0))],
+            0.0,
+            0.3,
+            1.8,
+        );
+        assert_eq!((grid.width(), grid.height()), (5, 5));
+        for col in 0..5 {
+            for row in 0..5 {
+                assert_eq!(
+                    grid.is_walkable((col, row)),
+                    !(col == 2 && row < 4),
+                    "cell {col},{row}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn build_rounds_the_size_up_and_keeps_one_cell() {
+        let grid = NavGrid::build(Vec2::ZERO, Vec2::new(2.5, 0.2), 1.0, &[], 0.0, 0.3, 1.8);
+        assert_eq!((grid.width(), grid.height()), (3, 1));
+        let tiny = NavGrid::build(Vec2::ZERO, Vec2::ZERO, 1.0, &[], 0.0, 0.3, 1.8);
+        assert_eq!((tiny.width(), tiny.height()), (1, 1));
+        assert!(near(tiny.cell_size(), 1.0));
+    }
+
+    #[test]
+    fn radius_grows_the_blocked_area() {
+        let grid = NavGrid::build(
+            Vec2::ZERO,
+            Vec2::new(5.0, 5.0),
+            1.0,
+            &[wall_box(Vec3::new(2.0, 0.0, 0.0), Vec3::new(3.0, 2.0, 4.0))],
+            0.5,
+            0.3,
+            1.8,
+        );
+        for col in 0..5 {
+            for row in 0..5 {
+                assert_eq!(
+                    grid.is_walkable((col, row)),
+                    !(1..=3).contains(&col),
+                    "cell {col},{row}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn boxes_outside_the_walking_height_are_ignored() {
+        let build = |lo: f32, hi: f32| {
+            NavGrid::build(
+                Vec2::ZERO,
+                Vec2::new(1.0, 1.0),
+                1.0,
+                &[wall_box(Vec3::new(0.0, lo, 0.0), Vec3::new(1.0, hi, 1.0))],
+                0.0,
+                0.3,
+                1.8,
+            )
+        };
+        assert!(build(-1.0, 0.0).is_walkable((0, 0)), "ground slab");
+        assert!(build(0.0, 0.3).is_walkable((0, 0)), "decal up to low_y");
+        assert!(build(1.8, 3.0).is_walkable((0, 0)), "roof from high_y");
+        assert!(!build(0.0, 0.5).is_walkable((0, 0)), "low crate");
+        assert!(!build(1.0, 1.8).is_walkable((0, 0)), "hanging beam");
+        assert!(!build(-1.0, 3.0).is_walkable((0, 0)), "full pillar");
+    }
+
+    #[test]
+    fn cell_of_and_center_of_round_trip() {
+        let grid = NavGrid::build(
+            Vec2::new(-2.0, -3.0),
+            Vec2::new(2.0, 3.0),
+            1.0,
+            &[],
+            0.0,
+            0.3,
+            1.8,
+        );
+        assert_eq!((grid.width(), grid.height()), (4, 6));
+        assert_eq!(grid.cell_of(Vec3::new(-2.0, 5.0, -3.0)), Some((0, 0)));
+        assert_eq!(grid.cell_of(at(1.9, 2.9)), Some((3, 5)));
+        assert_eq!(grid.center_of((0, 0)), at(-1.5, -2.5));
+        assert_eq!(grid.center_of((3, 5)), at(1.5, 2.5));
+        for col in 0..4 {
+            for row in 0..6 {
+                assert_eq!(grid.cell_of(grid.center_of((col, row))), Some((col, row)));
+            }
+        }
+    }
+
+    #[test]
+    fn cell_of_is_none_outside_the_grid() {
+        let grid = NavGrid::build(
+            Vec2::new(-2.0, -3.0),
+            Vec2::new(2.0, 3.0),
+            1.0,
+            &[],
+            0.0,
+            0.3,
+            1.8,
+        );
+        assert_eq!(grid.cell_of(at(-2.1, 0.0)), None);
+        assert_eq!(grid.cell_of(at(0.0, -3.1)), None);
+        assert_eq!(grid.cell_of(at(2.0, 0.0)), None);
+        assert_eq!(grid.cell_of(at(0.0, 3.0)), None);
+        assert_eq!(grid.cell_of(at(0.0, 2.99)), Some((2, 5)));
+    }
+
+    #[test]
+    fn is_walkable_is_false_out_of_range() {
+        let grid = grid_from(&["...", "..."]);
+        assert!(grid.is_walkable((2, 1)));
+        assert!(!grid.is_walkable((3, 0)));
+        assert!(!grid.is_walkable((0, 2)));
+    }
+
+    #[test]
+    fn nearest_walkable_returns_a_free_cell_itself() {
+        let grid = grid_from(&["...", "..."]);
+        assert_eq!(grid.nearest_walkable(at(1.5, 1.5)), Some((1, 1)));
+    }
+
+    #[test]
+    fn nearest_walkable_leaves_a_blocked_cell() {
+        let grid = grid_from(&[".#.", ".#.", "..."]);
+        // Cell (1,0) is blocked; (0,0) and (2,0) tie, the first in scan order wins.
+        assert_eq!(grid.nearest_walkable(at(1.5, 0.5)), Some((0, 0)));
+        assert_eq!(grid.nearest_walkable(at(1.9, 0.5)), Some((2, 0)));
+    }
+
+    #[test]
+    fn nearest_walkable_prefers_a_closer_cell_in_a_later_ring() {
+        let grid = grid_from(&["#####", "#####", "#####", "#####", "#####"]);
+        assert_eq!(grid.nearest_walkable(at(2.5, 2.5)), None);
+        let grid = grid_from(&["#####", "#####", ".####", "###.#", "#####"]);
+        // The diagonal cell (3,3) is in ring 1 but farther than (0,2) in ring 2.
+        assert_eq!(grid.nearest_walkable(at(2.05, 2.05)), Some((0, 2)));
+    }
+
+    #[test]
+    fn nearest_walkable_clamps_points_outside_the_grid() {
+        let grid = grid_from(&["..#..", "..#..", "..#.."]);
+        assert_eq!(grid.nearest_walkable(at(-10.0, 10.0)), Some((0, 2)));
+        assert_eq!(grid.nearest_walkable(at(10.0, -10.0)), Some((4, 0)));
+    }
+
+    #[test]
+    fn nearest_walkable_is_none_when_everything_is_blocked() {
+        let grid = grid_from(&["##", "##"]);
+        assert_eq!(grid.nearest_walkable(at(0.5, 0.5)), None);
+        assert_eq!(grid.find_path(at(0.5, 0.5), at(1.5, 1.5)), None);
+    }
+
+    #[test]
+    fn line_walkable_accepts_a_free_line() {
+        let grid = grid_from(&["....", "....", "...."]);
+        assert!(grid.line_walkable(at(0.5, 0.5), at(3.5, 2.5)));
+        assert!(grid.line_walkable(at(1.5, 1.5), at(1.5, 1.5)));
+    }
+
+    #[test]
+    fn line_walkable_rejects_walls_and_the_outside() {
+        let grid = grid_from(&["..#..", ".....", "....."]);
+        assert!(!grid.line_walkable(at(0.5, 0.5), at(4.5, 0.5)));
+        assert!(!grid.line_walkable(at(0.5, 1.5), at(5.5, 1.5)));
+        assert!(!grid.line_walkable(at(-0.5, 1.5), at(2.5, 1.5)));
+        assert!(!grid.line_walkable(at(0.5, 1.5), at(0.5, 3.5)));
+    }
+
+    #[test]
+    fn find_path_on_an_open_grid_is_a_single_waypoint() {
+        let grid = grid_from(&[".....", ".....", ".....", ".....", "....."]);
+        let goal = Vec3::new(4.5, 3.0, 4.5);
+        assert_eq!(grid.find_path(at(0.5, 0.5), goal), Some(vec![at(4.5, 4.5)]));
+    }
+
+    #[test]
+    fn find_path_goes_around_a_wall() {
+        let grid = grid_from(&["...#...", "...#...", "...#...", "...#...", "......."]);
+        let from = at(0.5, 0.5);
+        let to = at(6.5, 0.5);
+        let path = grid.find_path(from, to).expect("path");
+        assert_eq!(path, vec![at(2.5, 4.5), at(4.5, 4.5), at(6.5, 0.5)]);
+        assert_eq!(path.last(), Some(&to));
+        let mut prev = from;
+        for p in &path {
+            assert!(grid.line_walkable(prev, *p), "{prev} to {p}");
+            prev = *p;
+        }
+        // Shorter than the unsmoothed walk along the cell centres.
+        assert!(length(from, &path) < 12.0);
+    }
+
+    #[test]
+    fn astar_does_not_cut_a_corner_between_two_walls() {
+        let grid = grid_from(&[".#", "#."]);
+        assert_eq!(grid.astar((0, 0), (1, 1)), None);
+        assert_eq!(grid.find_path(at(0.5, 0.5), at(1.5, 1.5)), None);
+        let grid = grid_from(&["#.", ".#"]);
+        assert_eq!(grid.astar((1, 0), (0, 1)), None);
+    }
+
+    #[test]
+    fn astar_does_not_cut_a_corner_past_one_wall() {
+        let blocked_below = grid_from(&["..", "#."]);
+        assert_eq!(
+            blocked_below.astar((0, 0), (1, 1)),
+            Some(vec![(0, 0), (1, 0), (1, 1)])
+        );
+        let blocked_right = grid_from(&["#.", ".."]);
+        assert_eq!(
+            blocked_right.astar((1, 0), (0, 1)),
+            Some(vec![(1, 0), (1, 1), (0, 1)])
+        );
+        let free_right = grid_from(&[".#", ".."]);
+        assert_eq!(
+            free_right.astar((0, 0), (1, 1)),
+            Some(vec![(0, 0), (0, 1), (1, 1)])
+        );
+    }
+
+    #[test]
+    fn astar_takes_diagonals_on_open_ground() {
+        let grid = grid_from(&["...", "...", "..."]);
+        assert_eq!(
+            grid.astar((0, 0), (2, 2)),
+            Some(vec![(0, 0), (1, 1), (2, 2)])
+        );
+        assert_eq!(
+            grid.astar((2, 0), (0, 0)),
+            Some(vec![(2, 0), (1, 0), (0, 0)])
+        );
+        assert_eq!(grid.astar((1, 1), (1, 1)), Some(vec![(1, 1)]));
+    }
+
+    #[test]
+    fn astar_walks_around_a_block() {
+        // Only the top row is open; the diagonals next to the block are cut off.
+        let grid = grid_from(&["....", ".##.", "####"]);
+        assert_eq!(
+            grid.astar((0, 1), (3, 1)),
+            Some(vec![(0, 1), (0, 0), (1, 0), (2, 0), (3, 0), (3, 1)])
+        );
+    }
+
+    #[test]
+    fn find_path_is_none_when_a_wall_splits_the_grid() {
+        let grid = grid_from(&["..#..", "..#..", "..#.."]);
+        assert_eq!(grid.find_path(at(0.5, 0.5), at(4.5, 2.5)), None);
+    }
+
+    #[test]
+    fn find_path_is_none_for_a_walled_in_goal() {
+        let grid = grid_from(&[".....", ".###.", ".#.#.", ".###.", "....."]);
+        assert_eq!(grid.find_path(at(0.5, 0.5), at(2.5, 2.5)), None);
+    }
+
+    #[test]
+    fn find_path_snaps_a_goal_inside_a_wall() {
+        let grid = grid_from(&[".....", "..#..", "....."]);
+        let path = grid.find_path(at(0.5, 0.5), at(2.5, 1.5)).expect("path");
+        assert_eq!(path, vec![at(2.5, 0.5)]);
+    }
+
+    #[test]
+    fn find_path_snaps_a_start_inside_a_wall() {
+        let grid = grid_from(&[".....", "..#..", "....."]);
+        let path = grid.find_path(at(2.5, 1.5), at(4.5, 0.5)).expect("path");
+        assert_eq!(path, vec![at(4.5, 0.5)]);
+    }
+
+    #[test]
+    fn find_path_in_the_same_cell_returns_only_the_goal() {
+        let grid = grid_from(&["...", "..."]);
+        assert_eq!(
+            grid.find_path(at(0.2, 0.2), Vec3::new(0.8, 5.0, 0.7)),
+            Some(vec![at(0.8, 0.7)])
+        );
+        let walled = grid_from(&[".#.", "..."]);
+        assert_eq!(
+            walled.find_path(at(0.2, 0.2), at(1.5, 0.5)),
+            Some(vec![at(0.5, 0.5)])
+        );
+    }
+
+    #[test]
+    fn rebuild_opens_a_path_when_a_door_box_is_removed() {
+        let wall_a = wall_box(Vec3::new(2.0, 0.0, 0.0), Vec3::new(3.0, 2.0, 1.0));
+        let door = wall_box(Vec3::new(2.0, 0.0, 1.0), Vec3::new(3.0, 2.0, 2.0));
+        let wall_b = wall_box(Vec3::new(2.0, 0.0, 2.0), Vec3::new(3.0, 2.0, 3.0));
+        let mut grid = NavGrid::build(
+            Vec2::ZERO,
+            Vec2::new(5.0, 3.0),
+            1.0,
+            &[wall_a, door, wall_b],
+            0.0,
+            0.3,
+            1.8,
+        );
+        let (from, to) = (at(0.5, 1.5), at(4.5, 1.5));
+        assert_eq!(grid.find_path(from, to), None);
+        assert!(!grid.is_walkable((2, 1)));
+        grid.rebuild(&[wall_a, wall_b]);
+        assert!(grid.is_walkable((2, 1)));
+        assert_eq!(grid.find_path(from, to), Some(vec![to]));
+        grid.rebuild(&[wall_a, door, wall_b]);
+        assert!(!grid.is_walkable((2, 1)));
+        assert_eq!(grid.find_path(from, to), None);
+    }
+
+    #[test]
+    fn find_path_is_deterministic() {
+        let grid = grid_from(&["......", ".####.", "......", ".####.", "......"]);
+        let first = grid.find_path(at(0.5, 0.5), at(5.5, 4.5));
+        assert!(first.is_some());
+        for _ in 0..3 {
+            assert_eq!(grid.find_path(at(0.5, 0.5), at(5.5, 4.5)), first);
+        }
+        assert_eq!(grid.clone(), grid);
+    }
+
+    #[test]
+    fn node_orders_by_cost_then_index() {
+        let cheap = Node { f: 1.0, index: 5 };
+        let dear = Node { f: 2.0, index: 1 };
+        let same = Node { f: 1.0, index: 6 };
+        assert!(cheap > dear, "smaller cost pops first");
+        assert!(cheap > same, "smaller index pops first on a tie");
+        assert_eq!(cheap, Node { f: 1.0, index: 5 });
+        assert_eq!(cheap.partial_cmp(&dear), Some(Ordering::Greater));
+    }
+
+    #[test]
+    fn octile_counts_diagonal_steps_once() {
+        assert!(near(octile((0, 0), (3, 3)), 3.0 * SQRT_2));
+        assert!(near(octile((0, 0), (4, 1)), 3.0 + SQRT_2));
+        assert!(near(octile((2, 2), (2, 2)), 0.0));
+    }
+
+    fn yard_grid(cell: f32) -> NavGrid {
+        NavGrid::build(
+            Vec2::new(-20.0, -15.0),
+            Vec2::new(20.0, 15.0),
+            cell,
+            &practice_yard().colliders(),
+            0.3,
+            0.3,
+            1.8,
+        )
+    }
+
+    fn assert_walkable_path(grid: &NavGrid, from: Vec3, to: Vec3) {
+        let path = grid.find_path(from, to).expect("path");
+        assert_eq!(path.last(), Some(&to));
+        let mut prev = from;
+        for p in &path {
+            let cell = grid.cell_of(*p).expect("inside the grid");
+            assert!(grid.is_walkable(cell), "waypoint {p}");
+            assert!(grid.line_walkable(prev, *p), "{prev} to {p}");
+            prev = *p;
+        }
+    }
+
+    #[test]
+    fn practice_yard_path_crosses_the_open_yard() {
+        let grid = yard_grid(0.5);
+        assert_eq!((grid.width(), grid.height()), (80, 60));
+        assert_walkable_path(&grid, at(-9.5, 4.0), at(14.5, -3.0));
+    }
+
+    #[test]
+    fn practice_yard_path_enters_the_hut_through_its_door() {
+        // The door is 1.2 m wide; with a 0.3 m radius only 0.6 m stay free,
+        // which a 0.5 m grid cannot represent, so this needs finer cells.
+        let grid = yard_grid(0.25);
+        assert_walkable_path(&grid, at(0.0, 12.0), at(-16.0, -12.0));
+        assert!(
+            !yard_grid(0.5).is_walkable(yard_grid(0.5).cell_of(at(-16.25, -9.1)).expect("cell"))
+        );
+    }
+}

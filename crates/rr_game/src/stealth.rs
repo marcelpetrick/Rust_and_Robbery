@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Stealth bridge: the rules' light field and noise, fed from the world.
+//!
+//! Every fixed tick [`StealthPlugin`] rebuilds an `rr_core` [`LightField`]
+//! from the [`GameLight`] entities (plus the moon), keeps solid level boxes as
+//! [`AabbOccluders`], and computes how lit and how visible the player is
+//! ([`PlayerExposure`]). Footsteps and landings become [`Noise`] messages
+//! that guards hear. Other systems (doors, arrows, the blackjack) send
+//! [`Noise`] too.
+
+use crate::bridge;
+use crate::level::{GameLight, StaticWorld, moon_direction};
+use crate::player::{FootstepMessage, LandedMessage, PlayerState, simulate_player};
+use bevy::prelude::*;
+use rr_core::light::{AabbOccluders, LightField, LightId, LightKind, LightSource, Occlusion};
+use rr_core::stealth::{
+    self, NoiseEvent, NoiseKind, exposure_level, footstep_loudness, landing_loudness,
+    player_visibility,
+};
+
+/// Light present everywhere, even in the darkest corner.
+pub const AMBIENT: f32 = 0.03;
+/// Brightness of the moonlight on open ground.
+pub const MOON_INTENSITY: f32 = 0.22;
+/// Id of the moon in the light field (level lights start at 1).
+pub const MOON_ID: u32 = 0;
+/// The thief's clothes: dark, matte wool.
+pub const CLOTHING_CONTRAST: f32 = 0.3;
+/// Chest height as a share of eye height; lights and eyes aim here.
+pub const CHEST_SHARE: f32 = 0.7;
+
+/// A sound in the world, for guards to hear.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Noise(pub NoiseEvent);
+
+/// The gameplay light field, rebuilt every fixed tick.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct LightFieldRes(pub LightField);
+
+/// Solid level boxes that block light, sight and sound.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct Occluders(pub AabbOccluders);
+
+/// How lit and how visible the player is.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq)]
+pub struct PlayerExposure {
+    /// Light at the player's chest, `0..=1`.
+    pub illumination: f32,
+    /// Visibility to guards, `0..=1` (light, stance, motion and clothing).
+    pub visibility: f32,
+    /// Coarse level `0..=4` for the light gem.
+    pub level: u8,
+}
+
+/// The player's chest: where lights shine and guards look.
+pub fn chest(state: &PlayerState) -> Vec3 {
+    state.position() + Vec3::Y * (state.eye_height * CHEST_SHARE)
+}
+
+/// Builds the light field from level lights and the moon.
+pub fn light_field<'a>(lights: impl IntoIterator<Item = (Vec3, &'a GameLight)>) -> LightField {
+    let mut field = LightField::new(AMBIENT);
+    let towards_moon = bridge::v3(-moon_direction());
+    field.add(LightSource {
+        intensity: MOON_INTENSITY,
+        ..LightSource::new(LightId(MOON_ID), LightKind::Moon, towards_moon)
+    });
+    for (pos, l) in lights {
+        field.add(bridge::light_source(
+            l.id,
+            l.kind,
+            pos,
+            l.radius,
+            l.intensity,
+            l.lit,
+        ));
+    }
+    field
+}
+
+/// Exposure of a player at `chest` in the given stance and motion.
+pub fn exposure_at(
+    field: &LightField,
+    occ: &dyn Occlusion,
+    chest: Vec3,
+    stance: stealth::Stance,
+    motion: stealth::MotionState,
+) -> PlayerExposure {
+    let illumination = field.illumination_dyn(bridge::v3(chest), occ);
+    let visibility = player_visibility(illumination, stance, motion, CLOTHING_CONTRAST);
+    PlayerExposure {
+        illumination,
+        visibility,
+        level: exposure_level(visibility),
+    }
+}
+
+/// The noise of one footstep.
+pub fn footstep_noise(step: &FootstepMessage, stance: stealth::Stance) -> NoiseEvent {
+    let surface = bridge::surface(step.surface);
+    NoiseEvent {
+        pos: bridge::v3(step.position),
+        loudness: footstep_loudness(surface, bridge::motion_state(step.motion), stance),
+        kind: NoiseKind::Footstep(surface),
+    }
+}
+
+/// The noise of a landing.
+pub fn landing_noise(landing: &LandedMessage) -> NoiseEvent {
+    let surface = bridge::surface(landing.surface);
+    NoiseEvent {
+        pos: bridge::v3(landing.position),
+        loudness: landing_loudness(surface, landing.impact_speed),
+        kind: NoiseKind::Landing(surface),
+    }
+}
+
+/// Keeps the occluders in step with the level collision.
+pub fn sync_occluders(world: Res<StaticWorld>, mut occ: ResMut<Occluders>) {
+    if world.is_changed() {
+        occ.0 = bridge::occluders(&world.collision.boxes);
+    }
+}
+
+/// Rebuilds the light field from the light entities.
+pub fn rebuild_light_field(
+    lights: Query<(&Transform, &GameLight)>,
+    mut field: ResMut<LightFieldRes>,
+) {
+    field.0 = light_field(lights.iter().map(|(t, l)| (t.translation, l)));
+}
+
+/// Computes the player's exposure.
+pub fn update_exposure(
+    state: Res<PlayerState>,
+    field: Res<LightFieldRes>,
+    occ: Res<Occluders>,
+    mut exposure: ResMut<PlayerExposure>,
+) {
+    *exposure = exposure_at(
+        &field.0,
+        &occ.0,
+        chest(&state),
+        bridge::stance(state.stance()),
+        bridge::motion_state(state.motion()),
+    );
+}
+
+/// Turns footsteps and landings into noise.
+pub fn emit_movement_noise(
+    state: Res<PlayerState>,
+    mut steps: MessageReader<FootstepMessage>,
+    mut landings: MessageReader<LandedMessage>,
+    mut noise: MessageWriter<Noise>,
+) {
+    let stance = bridge::stance(state.stance());
+    for step in steps.read() {
+        noise.write(Noise(footstep_noise(step, stance)));
+    }
+    for landing in landings.read() {
+        noise.write(Noise(landing_noise(landing)));
+    }
+}
+
+/// System set of the stealth bridge in `FixedUpdate`; guards run after it.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct StealthUpdate;
+
+/// Feeds the stealth rules from the world.
+#[derive(Debug, Default)]
+pub struct StealthPlugin;
+
+impl Plugin for StealthPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<LightFieldRes>()
+            .init_resource::<Occluders>()
+            .init_resource::<PlayerExposure>()
+            .add_message::<Noise>()
+            .add_systems(
+                FixedUpdate,
+                (
+                    sync_occluders,
+                    rebuild_light_field,
+                    update_exposure,
+                    emit_movement_noise,
+                )
+                    .chain()
+                    .in_set(StealthUpdate)
+                    .after(simulate_player),
+            );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::level::blueprint::{LightKind as LevelLight, SurfaceKind};
+    use crate::player::motor::Motion;
+    use rr_core::light::NoOcclusion;
+    use rr_core::stealth::{MotionState, Stance, Surface};
+
+    fn candle(id: u32, lit: bool) -> GameLight {
+        GameLight {
+            id,
+            kind: LevelLight::Candle,
+            radius: 3.0,
+            intensity: 0.35,
+            lit,
+        }
+    }
+
+    #[test]
+    fn the_field_holds_the_moon_and_every_light() {
+        let a = candle(1, true);
+        let b = candle(2, false);
+        let f = light_field([(Vec3::ZERO, &a), (Vec3::X, &b)]);
+        assert_eq!(f.sources.len(), 3);
+        assert!((f.ambient - AMBIENT).abs() < f32::EPSILON);
+        let moon = f.get(LightId(MOON_ID)).unwrap();
+        assert_eq!(moon.kind, LightKind::Moon);
+        assert!((moon.intensity - MOON_INTENSITY).abs() < f32::EPSILON);
+        assert!(moon.pos.y > 0.5, "the moon is up: {:?}", moon.pos);
+        assert!(f.get(LightId(1)).unwrap().lit);
+        assert!(!f.get(LightId(2)).unwrap().lit);
+    }
+
+    #[test]
+    fn exposure_follows_light_stance_and_motion() {
+        let a = candle(1, true);
+        let mut f = light_field([(Vec3::new(0.0, 1.0, 0.0), &a)]);
+        // Hide the moon to test the candle alone.
+        f.set_lit(LightId(MOON_ID), false);
+        let at = Vec3::new(0.0, 1.0, 0.0);
+        let lit = exposure_at(&f, &NoOcclusion, at, Stance::Standing, MotionState::Walking);
+        assert!((lit.illumination - (AMBIENT + 0.35)).abs() < 1e-5);
+        let contrast = 0.7 + 0.6 * CLOTHING_CONTRAST;
+        assert!((lit.visibility - lit.illumination * contrast).abs() < 1e-5);
+        assert_eq!(lit.level, exposure_level(lit.visibility));
+        let low = exposure_at(&f, &NoOcclusion, at, Stance::Crouched, MotionState::Still);
+        assert!(low.visibility < lit.visibility * 0.5);
+        f.extinguish(LightId(1));
+        let dark = exposure_at(&f, &NoOcclusion, at, Stance::Standing, MotionState::Walking);
+        assert!((dark.illumination - AMBIENT).abs() < 1e-5);
+        assert_eq!(dark.level, 0);
+    }
+
+    #[test]
+    fn chest_is_below_the_eyes() {
+        let mut s = PlayerState::default();
+        s.body.position = Vec3::new(1.0, 2.0, 3.0);
+        s.eye_height = 1.6;
+        assert!(chest(&s).abs_diff_eq(Vec3::new(1.0, 2.0 + 1.6 * CHEST_SHARE, 3.0), 1e-6));
+    }
+
+    #[test]
+    fn footsteps_and_landings_become_noise() {
+        let step = FootstepMessage {
+            position: Vec3::new(1.0, 0.0, 2.0),
+            surface: SurfaceKind::Cobble,
+            motion: Motion::Running,
+        };
+        let n = footstep_noise(&step, Stance::Standing);
+        assert_eq!(n.kind, NoiseKind::Footstep(Surface::Stone));
+        assert!((n.loudness - 0.6 * 1.8).abs() < 1e-5);
+        assert_eq!(n.pos, bridge::v3(step.position));
+        let sneaking = FootstepMessage {
+            motion: Motion::Sneaking,
+            surface: SurfaceKind::Straw,
+            ..step
+        };
+        let quiet = footstep_noise(&sneaking, Stance::Crouched);
+        assert!((quiet.loudness - 0.15 * 0.5).abs() < 1e-5);
+        let landing = LandedMessage {
+            position: Vec3::ZERO,
+            impact_speed: 4.0,
+            surface: SurfaceKind::Wood,
+        };
+        let thump = landing_noise(&landing);
+        assert_eq!(thump.kind, NoiseKind::Landing(Surface::Wood));
+        assert!((thump.loudness - landing_loudness(Surface::Wood, 4.0)).abs() < 1e-6);
+    }
+}

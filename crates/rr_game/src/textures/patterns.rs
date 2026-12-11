@@ -205,20 +205,29 @@ fn limestone(u: f32, v: f32, seed: u32) -> Texel {
     }
 }
 
+/// Hairline crack strength `0..=1` of the plaster: fine lines along cell
+/// edges, only inside a few sparse patches, so most of the wall is whole.
+pub fn plaster_crack(u: f32, v: f32, seed: u32) -> f32 {
+    let cell = cellular(u * 6.0, v * 6.0, 6, 0.9, seed ^ 0xC7);
+    let mask = smoothstep(0.7, 0.8, fbm(u * 3.0, v * 3.0, 3, 3, seed ^ 0xA1));
+    (1.0 - smoothstep(0.0, 0.012, cell.f2 - cell.f1)) * mask
+}
+
 fn plaster(u: f32, v: f32, seed: u32) -> Texel {
     let blotch = fbm(u * 4.0, v * 4.0, 4, 5, seed);
+    let wear = fbm(u * 2.0, v * 2.0, 2, 3, seed ^ 0x3E);
     let grain = value_noise(u * 128.0, v * 128.0, 128, seed ^ 0x6A);
-    let cell = cellular(u * 6.0, v * 6.0, 6, 0.9, seed ^ 0xC7);
-    let crack_mask = smoothstep(0.55, 0.7, fbm(u * 3.0, v * 3.0, 3, 3, seed ^ 0xA1));
-    let crack = (1.0 - smoothstep(0.0, 0.03, cell.f2 - cell.f1)) * crack_mask;
+    let crack = plaster_crack(u, v, seed);
     let drip = value_noise_xy(u * 20.0, v * 2.0, 20, 2, seed ^ 0xD1);
     let base = hex(PLASTER);
-    let mut color = scale(base, 0.80 + 0.30 * blotch + 0.06 * (grain - 0.5));
-    color = mix(color, hex(0x5E_57_4A), smoothstep(0.6, 0.95, drip) * 0.35);
-    color = mix(color, hex(0x3B_36_2E), crack * 0.8);
+    // Mottled lime wash, worn thin in soft patches, with faint rain streaks.
+    let mut color = scale(base, 0.84 + 0.24 * blotch + 0.06 * (grain - 0.5));
+    color = mix(color, hex(0x8A_80_6C), smoothstep(0.55, 0.85, wear) * 0.3);
+    color = mix(color, hex(0x5E_57_4A), smoothstep(0.6, 0.95, drip) * 0.2);
+    color = mix(color, hex(0x4A_44_3A), crack * 0.35);
     Texel {
         color,
-        height: (0.6 + 0.25 * blotch + 0.1 * grain - 0.5 * crack).clamp(0.0, 1.0),
+        height: (0.6 + 0.2 * blotch + 0.1 * grain - 0.08 * wear - 0.12 * crack).clamp(0.0, 1.0),
         roughness: 0.9 + 0.08 * grain,
         metallic: 0.0,
     }
@@ -557,6 +566,26 @@ mod tests {
         assert!((TextureKind::Plaster.bump() - 2.5).abs() < f32::EPSILON);
         assert!((TextureKind::Oak.bump() - 3.5).abs() < f32::EPSILON);
         assert!((TextureKind::Iron.bump() - 2.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn plaster_cracks_are_rare_and_fine() {
+        let seed = TextureKind::Plaster.seed();
+        let n = 256;
+        let mut cracked = 0;
+        let mut strongest: f32 = 0.0;
+        for y in 0..n {
+            for x in 0..n {
+                let c = plaster_crack(x as f32 / n as f32, y as f32 / n as f32, seed);
+                strongest = strongest.max(c);
+                if c > 0.5 {
+                    cracked += 1;
+                }
+            }
+        }
+        let share = cracked as f32 / (n * n) as f32;
+        assert!(share < 0.01, "{share}");
+        assert!(strongest > 0.5, "there are still a few cracks");
     }
 
     #[test]

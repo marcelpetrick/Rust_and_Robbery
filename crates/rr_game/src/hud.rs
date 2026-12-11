@@ -1,17 +1,35 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Heads-up display: FPS counter, crosshair, light gem, mentor subtitles,
-//! stance and health line, and a pause notice.
+//! Heads-up display: FPS counter, crosshair, light gem, subtitles and the
+//! stance, health and equipment line.
 //!
-//! Styling is muted parchment and soot, no neon. The light gem is driven by
-//! [`light_exposure`], a simple estimate from distance to lit lights; the
-//! stealth rules will replace it later.
+//! Styling is muted parchment and soot, no neon. The light gem shows the
+//! player's visibility from the stealth rules ([`PlayerExposure`]).
+//! Subtitles have two channels: the mentor's queue of lessons, and a single
+//! line for guard barks that replaces the previous bark. Every string passes
+//! through [`hud_safe`] on its way into a text widget.
 
-use crate::level::GameLight;
+use crate::player::PlayerState;
 use crate::player::motor::{Motion, Stance};
-use crate::player::{GameCommand, Paused, PlayerState};
+use crate::stealth::PlayerExposure;
+use crate::text::hud_safe;
+use crate::vitals::PlayerHealth;
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
+use rr_core::health::InjuryLevel;
 use std::collections::VecDeque;
+
+/// Whose voice a line is spoken in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum VoiceId {
+    /// Old Benedikt, the mentor.
+    Mentor,
+    /// Gerald, the nervous trainee guard.
+    Trainee,
+    /// Sergeant Ottokar.
+    Sergeant,
+    /// No voice: a caption only.
+    Caption,
+}
 
 /// One line of spoken text.
 #[derive(Debug, Clone, PartialEq)]
@@ -22,6 +40,8 @@ pub struct SubtitleLine {
     pub text: String,
     /// Seconds on screen.
     pub seconds: f32,
+    /// Voice for the mumbled speech under the subtitle.
+    pub voice: VoiceId,
 }
 
 impl SubtitleLine {
@@ -31,25 +51,91 @@ impl SubtitleLine {
             speaker: "Benedikt".to_string(),
             text: text.to_string(),
             seconds,
+            voice: VoiceId::Mentor,
         }
+    }
+
+    /// A line from someone else.
+    pub fn new(speaker: &str, text: &str, seconds: f32, voice: VoiceId) -> Self {
+        Self {
+            speaker: speaker.to_string(),
+            text: text.to_string(),
+            seconds,
+            voice,
+        }
+    }
+
+    /// "Speaker: text".
+    pub fn formatted(&self) -> String {
+        format!("{}: {}", self.speaker, self.text)
     }
 }
 
-/// Queue of subtitles; one is shown at a time.
+/// Seconds a bark stays on screen: long enough to read, at least two seconds.
+pub fn reading_time(text: &str) -> f32 {
+    (1.2 + crate::text::visible_len(text) as f32 * 0.055).max(2.0)
+}
+
+/// Short message for the HUD notice line ("Quicksaved.", "Took the bow").
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub struct Notify(pub String);
+
+/// Seconds a notice stays on screen.
+pub const NOTICE_SECONDS: f32 = 3.0;
+
+/// The notice on screen and its time left.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct Notice {
+    /// Text shown.
+    pub text: String,
+    /// Seconds left.
+    pub left: f32,
+}
+
+/// Interaction prompt, for example "F: Take the bow".
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct Prompt(pub Option<String>);
+
+/// A subtitle that just appeared, for the voice to speak it.
+#[derive(Message, Debug, Clone, PartialEq)]
+pub struct LineStarted(pub SubtitleLine);
+
+/// Mentor queue and the guard bark line.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct Subtitles {
     queue: VecDeque<SubtitleLine>,
     current: Option<(SubtitleLine, f32)>,
+    bark: Option<(SubtitleLine, f32)>,
+    started: Vec<SubtitleLine>,
 }
 
 impl Subtitles {
-    /// Adds a line to the end of the queue.
+    /// Adds a mentor line to the end of the queue.
     pub fn push(&mut self, line: SubtitleLine) {
         self.queue.push_back(line);
     }
 
-    /// Advances time; shows the next line when the current one expires.
+    /// Drops every waiting and showing mentor line (a lesson moved on).
+    pub fn clear_mentor(&mut self) {
+        self.queue.clear();
+        self.current = None;
+    }
+
+    /// Shows a bark at once, replacing the previous one.
+    pub fn bark(&mut self, line: SubtitleLine) {
+        self.started.push(line.clone());
+        let s = line.seconds;
+        self.bark = Some((line, s));
+    }
+
+    /// Advances time; shows the next mentor line when the current one expires.
     pub fn tick(&mut self, dt: f32) {
+        if let Some((_, left)) = &mut self.bark {
+            *left -= dt;
+            if *left <= 0.0 {
+                self.bark = None;
+            }
+        }
         if let Some((_, left)) = &mut self.current {
             *left -= dt;
             if *left > 0.0 {
@@ -58,87 +144,36 @@ impl Subtitles {
             self.current = None;
         }
         self.current = self.queue.pop_front().map(|l| {
+            self.started.push(l.clone());
             let s = l.seconds;
             (l, s)
         });
     }
 
-    /// The line on screen, formatted as "Speaker: text".
-    pub fn current_text(&self) -> Option<String> {
-        self.current
-            .as_ref()
-            .map(|(l, _)| format!("{}: {}", l.speaker, l.text))
+    /// Lines that started since the last call.
+    pub fn take_started(&mut self) -> Vec<SubtitleLine> {
+        std::mem::take(&mut self.started)
     }
 
-    /// Lines still waiting.
+    /// The mentor line on screen, formatted as "Speaker: text".
+    pub fn current_text(&self) -> Option<String> {
+        self.current.as_ref().map(|(l, _)| l.formatted())
+    }
+
+    /// The bark on screen.
+    pub fn bark_text(&self) -> Option<String> {
+        self.bark.as_ref().map(|(l, _)| l.formatted())
+    }
+
+    /// Mentor lines still waiting.
     pub fn pending(&self) -> usize {
         self.queue.len()
     }
-}
 
-/// The mentor's opening remarks.
-pub fn opening_lines() -> Vec<SubtitleLine> {
-    vec![
-        SubtitleLine::mentor(
-            "Evening, apprentice. Or morning. Thieves keep honest hours only by accident.",
-            5.5,
-        ),
-        SubtitleLine::mentor(
-            "Walk with W, A, S and D. Or the arrow keys, if you are the sort who reads signs.",
-            5.5,
-        ),
-        SubtitleLine::mentor(
-            "Hold Ctrl to crouch. Guards seldom look at knee height. It is beneath them.",
-            5.5,
-        ),
-        SubtitleLine::mentor(
-            "That gem at the bottom shows how lit you are. Bright gem, short career.",
-            5.5,
-        ),
-        SubtitleLine::mentor(
-            "Space jumps. Against a ledge it hauls you up, like a dignified sack of turnips.",
-            6.0,
-        ),
-    ]
-}
-
-/// What the mentor says about features that are not in the yard yet.
-pub fn command_quip(command: GameCommand) -> Option<&'static str> {
-    match command {
-        GameCommand::QuickSave => {
-            Some("Saving? Write it on your hand. The proper ledger comes later.")
-        }
-        GameCommand::QuickLoad => {
-            Some("Nothing to go back to yet. That is the spirit of the trade.")
-        }
-        GameCommand::ToggleMap => {
-            Some("The map is in my other coat. Learn the yard with your feet.")
-        }
-        GameCommand::ToggleInventory => Some("Your pockets hold lint and ambition. Mostly lint."),
-        GameCommand::Interact
-        | GameCommand::Primary
-        | GameCommand::Secondary
-        | GameCommand::Cancel
-        | GameCommand::SelectSlot(_) => None,
+    /// True while the mentor is speaking or has lines waiting.
+    pub fn mentor_busy(&self) -> bool {
+        self.current.is_some() || !self.queue.is_empty()
     }
-}
-
-/// Estimated illumination in `0..=1` at `point` from lit lights.
-///
-/// Each lit light adds `intensity × (1 − d / radius)²` within its radius.
-pub fn light_exposure<'a>(
-    lights: impl IntoIterator<Item = (Vec3, &'a GameLight)>,
-    point: Vec3,
-) -> f32 {
-    lights
-        .into_iter()
-        .filter(|(_, l)| l.lit && l.radius > 0.0)
-        .map(|(pos, l)| {
-            let falloff = (1.0 - pos.distance(point) / l.radius).max(0.0);
-            l.intensity * falloff * falloff
-        })
-        .sum::<f32>()
-        .min(1.0)
 }
 
 /// Gem colour for an exposure: dull slate when hidden, warm amber when lit.
@@ -153,6 +188,12 @@ pub fn gem_color(exposure: f32) -> Color {
     )
 }
 
+/// Gem brightness for a visibility: a little boost so a half-lit thief
+/// already looks worried.
+pub fn gem_level(visibility: f32) -> f32 {
+    (visibility * 1.6).clamp(0.0, 1.0)
+}
+
 /// FPS label text.
 pub fn format_fps(fps: Option<f64>) -> String {
     fps.map_or_else(
@@ -161,8 +202,18 @@ pub fn format_fps(fps: Option<f64>) -> String {
     )
 }
 
-/// Stance, motion and health line.
-pub fn status_text(state: &PlayerState) -> String {
+/// Word for an injury level.
+pub fn injury_word(level: InjuryLevel) -> &'static str {
+    match level {
+        InjuryLevel::Healthy => "unhurt",
+        InjuryLevel::Bruised => "bruised",
+        InjuryLevel::Wounded => "wounded",
+        InjuryLevel::SeverelyWounded => "badly hurt",
+    }
+}
+
+/// Stance, motion and health line. Plain ASCII separators only.
+pub fn status_text(state: &PlayerState, health: Option<&PlayerHealth>) -> String {
     let stance = match state.stance() {
         Stance::Standing => "Standing",
         Stance::Crouching => "Crouching",
@@ -181,12 +232,23 @@ pub fn status_text(state: &PlayerState) -> String {
     } else {
         ""
     };
-    format!("{stance}, {motion}{blocked} · Health: unhurt")
+    let health = health.map_or_else(
+        || "Health: unhurt".to_string(),
+        |h| {
+            format!(
+                "Health {:.0}/{:.0} ({})",
+                h.0.hp.max(0.0).ceil(),
+                h.0.max,
+                injury_word(h.0.injury)
+            )
+        },
+    );
+    format!("{stance}, {motion}{blocked} | {health}")
 }
 
-/// Current light estimate at the player's chest.
-#[derive(Resource, Debug, Clone, Copy, Default, PartialEq)]
-pub struct LightExposure(pub f32);
+/// Extra lines for the status panel (equipment, arrows), set by other systems.
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct StatusExtra(pub String);
 
 /// Marks the FPS label.
 #[derive(Component, Debug, Clone, Copy)]
@@ -200,12 +262,18 @@ pub struct SubtitlePanel;
 /// Marks the subtitle text.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct SubtitleText;
+/// Marks the bark line.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct BarkText;
 /// Marks the stance and health line.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct StatusText;
-/// Marks the pause notice.
+/// Marks the notice line.
 #[derive(Component, Debug, Clone, Copy)]
-pub struct PauseNotice;
+pub struct NoticeText;
+/// Marks the interaction prompt.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct PromptText;
 
 /// Parchment text colour.
 pub const PARCHMENT: Color = Color::srgb(0.88, 0.83, 0.7);
@@ -213,6 +281,8 @@ pub const PARCHMENT: Color = Color::srgb(0.88, 0.83, 0.7);
 pub const SOOT: Color = Color::srgba(0.08, 0.065, 0.05, 0.74);
 /// Thin border colour.
 pub const BRASS: Color = Color::srgb(0.46, 0.39, 0.27);
+/// Muted red for alarms and danger.
+pub const RUST_RED: Color = Color::srgb(0.72, 0.36, 0.27);
 
 /// Builds the HUD tree.
 pub fn spawn_hud(mut commands: Commands) {
@@ -267,6 +337,21 @@ pub fn spawn_hud(mut commands: Commands) {
                 LightGem,
             ),
             (
+                Text::new(""),
+                TextFont::from_font_size(18.0),
+                TextColor(RUST_RED.mix(&PARCHMENT, 0.45)),
+                TextLayout::justify(Justify::Center),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: percent(20),
+                    width: percent(60),
+                    bottom: px(150),
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                BarkText,
+            ),
+            (
                 Node {
                     position_type: PositionType::Absolute,
                     left: percent(20),
@@ -291,6 +376,33 @@ pub fn spawn_hud(mut commands: Commands) {
             ),
             (
                 Text::new(""),
+                TextFont::from_font_size(18.0),
+                TextColor(PARCHMENT),
+                TextLayout::justify(Justify::Center),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: percent(30),
+                    width: percent(40),
+                    top: percent(56),
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                PromptText,
+            ),
+            (
+                Text::new(""),
+                small.clone(),
+                TextColor(PARCHMENT.with_alpha(0.9)),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(12),
+                    bottom: px(32),
+                    ..default()
+                },
+                NoticeText,
+            ),
+            (
+                Text::new(""),
                 small,
                 TextColor(PARCHMENT.with_alpha(0.75)),
                 Node {
@@ -301,27 +413,15 @@ pub fn spawn_hud(mut commands: Commands) {
                 },
                 StatusText,
             ),
-            (
-                Text::new("Paused. Click to carry on."),
-                TextFont::from_font_size(26.0),
-                TextColor(PARCHMENT),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: percent(38),
-                    top: percent(40),
-                    display: Display::None,
-                    ..default()
-                },
-                PauseNotice,
-            ),
         ],
     ));
 }
 
-/// Queues the mentor's opening lines.
-pub fn queue_opening(mut subtitles: ResMut<Subtitles>) {
-    for line in opening_lines() {
-        subtitles.push(line);
+/// Writes `value` into a text widget if it differs, folded to the font.
+pub fn set_text(text: &mut Text, value: &str) {
+    let safe = hud_safe(value);
+    if text.0 != safe {
+        text.0 = safe;
     }
 }
 
@@ -333,70 +433,94 @@ pub fn update_fps(store: Option<Res<DiagnosticsStore>>, mut text: Query<&mut Tex
         .and_then(bevy::diagnostic::Diagnostic::smoothed);
     let label = format_fps(fps);
     for mut t in &mut text {
-        if t.0 != label {
-            t.0.clone_from(&label);
-        }
+        set_text(&mut t, &label);
     }
 }
 
-/// Estimates exposure and colours the gem.
+/// Colours the gem from the player's visibility.
 pub fn update_light_gem(
-    state: Res<PlayerState>,
-    lights: Query<(&Transform, &GameLight)>,
-    mut exposure: ResMut<LightExposure>,
+    exposure: Res<PlayerExposure>,
     mut gem: Query<&mut BackgroundColor, With<LightGem>>,
 ) {
-    let chest = state.position() + Vec3::Y * (state.eye_height * 0.7);
-    exposure.0 = light_exposure(lights.iter().map(|(t, l)| (t.translation, l)), chest);
     for mut bg in &mut gem {
-        bg.0 = gem_color(exposure.0);
+        bg.0 = gem_color(gem_level(exposure.visibility));
     }
 }
 
-/// Advances subtitles and shows the current line.
+/// Advances subtitles, announces new lines and shows the current ones.
 pub fn update_subtitles(
     time: Res<Time>,
     mut subtitles: ResMut<Subtitles>,
-    mut commands_in: MessageReader<GameCommand>,
+    mut started: MessageWriter<LineStarted>,
     mut panel: Query<&mut Node, With<SubtitlePanel>>,
-    mut text: Query<&mut Text, With<SubtitleText>>,
+    mut text: Query<&mut Text, (With<SubtitleText>, Without<BarkText>)>,
+    mut bark: Query<&mut Text, (With<BarkText>, Without<SubtitleText>)>,
 ) {
-    for quip in commands_in.read().filter_map(|c| command_quip(*c)) {
-        subtitles.push(SubtitleLine::mentor(quip, 4.0));
-    }
     subtitles.tick(time.delta_secs());
+    started.write_batch(subtitles.take_started().into_iter().map(LineStarted));
     let current = subtitles.current_text();
     for mut node in &mut panel {
-        node.display = if current.is_some() {
+        let wanted = if current.is_some() {
             Display::Flex
         } else {
             Display::None
         };
+        if node.display != wanted {
+            node.display = wanted;
+        }
     }
     for mut t in &mut text {
-        t.0 = current.clone().unwrap_or_default();
+        set_text(&mut t, current.as_deref().unwrap_or_default());
+    }
+    let bark_line = subtitles.bark_text().unwrap_or_default();
+    for mut t in &mut bark {
+        set_text(&mut t, &bark_line);
     }
 }
 
-/// Updates the stance line and the pause notice.
+/// Updates the stance, health and equipment line.
 pub fn update_status(
     state: Res<PlayerState>,
-    paused: Res<Paused>,
+    health: Option<Res<PlayerHealth>>,
+    extra: Res<StatusExtra>,
     mut status: Query<&mut Text, With<StatusText>>,
-    mut notice: Query<&mut Node, With<PauseNotice>>,
 ) {
-    let line = status_text(&state);
+    let mut line = status_text(&state, health.as_deref());
+    if !extra.0.is_empty() {
+        line.push_str(" | ");
+        line.push_str(&extra.0);
+    }
     for mut t in &mut status {
-        if t.0 != line {
-            t.0.clone_from(&line);
+        set_text(&mut t, &line);
+    }
+}
+
+/// Shows the latest notice for a few seconds.
+pub fn update_notice(
+    time: Res<Time>,
+    mut messages: MessageReader<Notify>,
+    mut notice: ResMut<Notice>,
+    mut text: Query<&mut Text, With<NoticeText>>,
+) {
+    if let Some(last) = messages.read().last() {
+        notice.text.clone_from(&last.0);
+        notice.left = NOTICE_SECONDS;
+    } else if notice.left > 0.0 {
+        notice.left -= time.delta_secs();
+        if notice.left <= 0.0 {
+            notice.text.clear();
         }
     }
-    for mut node in &mut notice {
-        node.display = if paused.0 {
-            Display::Flex
-        } else {
-            Display::None
-        };
+    for mut t in &mut text {
+        set_text(&mut t, &notice.text);
+    }
+}
+
+/// Shows the interaction prompt.
+pub fn update_prompt(prompt: Res<Prompt>, mut text: Query<&mut Text, With<PromptText>>) {
+    let line = prompt.0.as_deref().unwrap_or_default();
+    for mut t in &mut text {
+        set_text(&mut t, line);
     }
 }
 
@@ -407,8 +531,13 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Subtitles>()
-            .init_resource::<LightExposure>()
-            .add_systems(Startup, (spawn_hud, queue_opening))
+            .init_resource::<StatusExtra>()
+            .init_resource::<PlayerExposure>()
+            .init_resource::<Notice>()
+            .init_resource::<Prompt>()
+            .add_message::<LineStarted>()
+            .add_message::<Notify>()
+            .add_systems(Startup, spawn_hud)
             .add_systems(
                 Update,
                 (
@@ -416,40 +545,41 @@ impl Plugin for HudPlugin {
                     update_light_gem,
                     update_subtitles,
                     update_status,
+                    update_prompt,
                 ),
-            );
+            )
+            // Notices come from Update systems; show them the same frame.
+            .add_systems(PostUpdate, update_notice);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text::tests::assert_font_safe;
     use bevy::diagnostic::Diagnostic;
     use bevy::time::TimeUpdateStrategy;
+    use rr_core::health::{DamageCause, Health};
     use std::time::Duration;
-
-    fn lamp(radius: f32, intensity: f32, lit: bool) -> GameLight {
-        GameLight {
-            id: 1,
-            radius,
-            intensity,
-            lit,
-        }
-    }
 
     #[test]
     fn subtitles_play_in_order_and_expire() {
         let mut s = Subtitles::default();
         assert_eq!(s.current_text(), None);
+        assert!(!s.mentor_busy());
         s.push(SubtitleLine::mentor("One.", 1.0));
-        s.push(SubtitleLine {
-            speaker: "Guard".to_string(),
-            text: "Ünd zwei? 🤔".to_string(),
-            seconds: 0.5,
-        });
+        s.push(SubtitleLine::new(
+            "Guard",
+            "Ünd zwei? 🤔",
+            0.5,
+            VoiceId::Caption,
+        ));
         assert_eq!(s.pending(), 2);
+        assert!(s.mentor_busy());
         s.tick(0.1);
         assert_eq!(s.current_text().as_deref(), Some("Benedikt: One."));
+        assert_eq!(s.take_started().len(), 1);
+        assert_eq!(s.take_started(), Vec::new());
         s.tick(0.5);
         assert_eq!(s.current_text().as_deref(), Some("Benedikt: One."));
         s.tick(0.5);
@@ -457,59 +587,58 @@ mod tests {
         s.tick(0.6);
         assert_eq!(s.current_text(), None);
         assert_eq!(s.pending(), 0);
+        assert!(!s.mentor_busy());
     }
 
     #[test]
-    fn opening_lines_are_from_the_mentor() {
-        let lines = opening_lines();
-        assert_eq!(lines.len(), 5);
-        assert!(
-            lines
-                .iter()
-                .all(|l| l.speaker == "Benedikt" && l.seconds >= 5.0)
-        );
-        assert!(lines[2].text.contains("crouch"));
+    fn barks_replace_each_other_and_expire() {
+        let mut s = Subtitles::default();
+        s.push(SubtitleLine::mentor("Lesson.", 5.0));
+        s.tick(0.1);
+        s.bark(SubtitleLine::new("Gerald", "Hello?", 1.0, VoiceId::Trainee));
+        s.bark(SubtitleLine::new("Gerald", "Rats.", 1.0, VoiceId::Trainee));
+        assert_eq!(s.bark_text().as_deref(), Some("Gerald: Rats."));
+        // The mentor keeps talking under the bark.
+        assert_eq!(s.current_text().as_deref(), Some("Benedikt: Lesson."));
+        assert_eq!(s.take_started().len(), 3);
+        s.tick(0.5);
+        assert!(s.bark_text().is_some());
+        s.tick(0.6);
+        assert_eq!(s.bark_text(), None);
+        s.clear_mentor();
+        assert_eq!(s.current_text(), None);
+        assert!(!s.mentor_busy());
     }
 
     #[test]
-    fn quips_only_for_unwired_features() {
-        assert!(command_quip(GameCommand::QuickSave).is_some());
-        assert!(command_quip(GameCommand::QuickLoad).is_some());
-        assert!(command_quip(GameCommand::ToggleMap).is_some());
-        assert!(command_quip(GameCommand::ToggleInventory).is_some());
-        assert_eq!(command_quip(GameCommand::Interact), None);
-        assert_eq!(command_quip(GameCommand::SelectSlot(2)), None);
-    }
-
-    #[test]
-    fn exposure_falls_off_and_ignores_dark_lights() {
-        let l = lamp(4.0, 0.8, true);
-        let at = Vec3::ZERO;
-        assert!((light_exposure([(at, &l)], at) - 0.8).abs() < 1e-6);
-        // Half way: 0.8 × 0.25.
-        assert!((light_exposure([(at, &l)], Vec3::X * 2.0) - 0.2).abs() < 1e-6);
-        assert!(light_exposure([(at, &l)], Vec3::X * 5.0).abs() < 1e-6);
-        let out = lamp(4.0, 0.8, false);
-        assert!(light_exposure([(at, &out)], at).abs() < 1e-6);
-        let zero = lamp(0.0, 1.0, true);
-        assert!(light_exposure([(at, &zero)], at).abs() < 1e-6);
-        // Several lights add up but cap at 1.
-        assert!((light_exposure([(at, &l), (at, &l)], at) - 1.0).abs() < 1e-6);
+    fn reading_time_grows_with_visible_length() {
+        assert!((reading_time("Ow!") - 2.0).abs() < f32::EPSILON);
+        let long = "Come out! I promise to only arrest you a little!";
+        assert!((reading_time(long) - (1.2 + 48.0 * 0.055)).abs() < 1e-4);
+        assert!((reading_time("ééééé") - reading_time("eeeee")).abs() < f32::EPSILON);
     }
 
     #[test]
     fn gem_colour_and_labels() {
         assert_eq!(gem_color(0.0), Color::srgb(0.07, 0.08, 0.09));
         assert_eq!(gem_color(2.0), Color::srgb(0.93, 0.74, 0.42));
+        assert!((gem_level(0.25) - 0.4).abs() < 1e-6);
+        assert!((gem_level(0.9) - 1.0).abs() < f32::EPSILON);
+        assert!(gem_level(-1.0).abs() < f32::EPSILON);
         assert_eq!(format_fps(None), "FPS --");
         assert_eq!(format_fps(Some(59.6)), "FPS 60");
         assert_eq!(format_fps(Some(-3.0)), "FPS 0");
     }
 
     #[test]
-    fn status_line_names_stance_motion_and_headroom() {
+    fn status_line_names_stance_motion_health_and_headroom() {
         let mut s = PlayerState::default();
-        assert_eq!(status_text(&s), "Standing, still · Health: unhurt");
+        assert_eq!(status_text(&s, None), "Standing, still | Health: unhurt");
+        let mut h = PlayerHealth(Health::default());
+        assert_eq!(
+            status_text(&s, Some(&h)),
+            "Standing, still | Health 100/100 (unhurt)"
+        );
         s.body.stance = Stance::Crouching;
         s.stand_blocked = true;
         for (motion, word) in [
@@ -521,11 +650,18 @@ mod tests {
             (Motion::Mantling, "climbing up"),
         ] {
             s.body.motion = motion;
+            let line = status_text(&s, None);
             assert_eq!(
-                status_text(&s),
-                format!("Crouching, {word} (no headroom) · Health: unhurt")
+                line,
+                format!("Crouching, {word} (no headroom) | Health: unhurt")
             );
+            assert_font_safe(&line);
         }
+        h.0.damage(30.5, DamageCause::Blade);
+        assert!(status_text(&s, Some(&h)).ends_with("Health 70/100 (bruised)"));
+        h.0.damage(100.0, DamageCause::Blade);
+        assert!(status_text(&s, Some(&h)).ends_with("Health 0/100 (badly hurt)"));
+        assert_eq!(injury_word(InjuryLevel::Wounded), "wounded");
     }
 
     fn hud_app() -> App {
@@ -535,8 +671,6 @@ mod tests {
                 100,
             )))
             .init_resource::<PlayerState>()
-            .init_resource::<Paused>()
-            .add_message::<GameCommand>()
             .add_plugins(HudPlugin);
         app
     }
@@ -558,31 +692,57 @@ mod tests {
             .display
     }
 
+    #[derive(Resource, Default)]
+    struct Heard(Vec<String>);
+
     #[test]
-    fn hud_shows_status_subtitles_and_pause() {
+    fn hud_shows_status_subtitles_and_barks() {
         let mut app = hud_app();
-        app.update();
+        app.init_resource::<Heard>().add_systems(
+            Update,
+            (|mut r: MessageReader<LineStarted>, mut h: ResMut<Heard>| {
+                h.0.extend(r.read().map(|l| l.0.text.clone()));
+            })
+            .after(update_subtitles),
+        );
         app.update();
         assert_eq!(text_of::<FpsText>(&mut app), "FPS --");
         assert_eq!(
             text_of::<StatusText>(&mut app),
-            "Standing, still · Health: unhurt"
+            "Standing, still | Health: unhurt"
         );
-        assert!(text_of::<SubtitleText>(&mut app).starts_with("Benedikt: Evening"));
-        assert_eq!(display_of::<SubtitlePanel>(&mut app), Display::Flex);
-        assert_eq!(display_of::<PauseNotice>(&mut app), Display::None);
-        app.insert_resource(Paused(true));
+        assert_eq!(display_of::<SubtitlePanel>(&mut app), Display::None);
+        app.world_mut()
+            .resource_mut::<Subtitles>()
+            .push(SubtitleLine::mentor("Mind the gap — and the spoon.", 1.0));
+        app.world_mut()
+            .resource_mut::<Subtitles>()
+            .bark(SubtitleLine::new(
+                "Gerald",
+                "Oi— oh.",
+                1.0,
+                VoiceId::Trainee,
+            ));
+        app.insert_resource(StatusExtra("Bow: Water x3".to_string()));
+        app.insert_resource(PlayerHealth(Health::default()));
         app.update();
-        assert_eq!(display_of::<PauseNotice>(&mut app), Display::Flex);
-        // All five lines run out after about 28 s.
-        for _ in 0..300 {
+        assert_eq!(display_of::<SubtitlePanel>(&mut app), Display::Flex);
+        assert_eq!(
+            text_of::<SubtitleText>(&mut app),
+            "Benedikt: Mind the gap -- and the spoon."
+        );
+        assert_eq!(text_of::<BarkText>(&mut app), "Gerald: Oi-- oh.");
+        assert_eq!(
+            text_of::<StatusText>(&mut app),
+            "Standing, still | Health 100/100 (unhurt) | Bow: Water x3"
+        );
+        assert_eq!(app.world().resource::<Heard>().0.len(), 2);
+        for _ in 0..15 {
             app.update();
         }
         assert_eq!(display_of::<SubtitlePanel>(&mut app), Display::None);
         assert_eq!(text_of::<SubtitleText>(&mut app), "");
-        app.world_mut().write_message(GameCommand::ToggleMap);
-        app.update();
-        assert!(text_of::<SubtitleText>(&mut app).contains("other coat"));
+        assert_eq!(text_of::<BarkText>(&mut app), "");
     }
 
     #[test]
@@ -601,19 +761,41 @@ mod tests {
     }
 
     #[test]
-    fn gem_lights_up_next_to_a_lamp() {
+    fn notices_fade_and_prompts_show() {
         let mut app = hud_app();
         app.world_mut()
-            .spawn((Transform::from_xyz(0.0, 1.1, 0.0), lamp(5.0, 1.0, true)));
+            .write_message(Notify("Quicksaved.".to_string()));
+        app.insert_resource(Prompt(Some("F: Take the bow".to_string())));
         app.update();
-        let exposure = app.world().resource::<LightExposure>().0;
-        assert!(exposure > 0.95, "{exposure}");
+        assert_eq!(text_of::<NoticeText>(&mut app), "Quicksaved.");
+        assert_eq!(text_of::<PromptText>(&mut app), "F: Take the bow");
+        for _ in 0..29 {
+            app.update();
+        }
+        assert_eq!(text_of::<NoticeText>(&mut app), "Quicksaved.");
+        app.update();
+        app.update();
+        assert_eq!(text_of::<NoticeText>(&mut app), "");
+        app.insert_resource(Prompt(None));
+        app.update();
+        assert_eq!(text_of::<PromptText>(&mut app), "");
+    }
+
+    #[test]
+    fn gem_follows_the_exposure() {
+        let mut app = hud_app();
+        app.insert_resource(PlayerExposure {
+            illumination: 0.8,
+            visibility: 0.5,
+            level: 2,
+        });
+        app.update();
         let bg = app
             .world_mut()
             .query_filtered::<&BackgroundColor, With<LightGem>>()
             .single(app.world())
             .unwrap()
             .0;
-        assert_eq!(bg, gem_color(exposure));
+        assert_eq!(bg, gem_color(0.8));
     }
 }

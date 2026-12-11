@@ -14,9 +14,14 @@
 //! machines without a display (CI, sandboxes) produce review screenshots.
 
 use crate::GamePlugin;
-use crate::cli::{CaptureAction, CaptureProgress, LaunchOptions, capture_action};
+use crate::autoplay::{Autoplay, AutoplayPlugin};
+use crate::cli::{CaptureAction, CaptureProgress, LaunchOptions, capture_action, cut_short_line};
+use crate::debug_overlay::{DebugOverlay, debug_shapes};
+use crate::guards::GuardBrain;
 use crate::level::NIGHT_SKY;
+use crate::mission_level::SelectedMission;
 use crate::player::{CursorPolicy, PlayerCamera, SpawnOverride};
+use crate::savegame::SaveDir;
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::camera::{Exposure, Hdr, RenderTarget};
 use bevy::core_pipeline::tonemapping::Tonemapping;
@@ -49,7 +54,9 @@ pub struct CaptureRun {
 pub fn build_app(options: LaunchOptions) -> App {
     let automated = options.is_automated();
     let mut app = App::new();
-    if options.offscreen {
+    if options.headless {
+        crate::add_headless_engine(&mut app);
+    } else if options.offscreen {
         app.add_plugins((
             DefaultPlugins
                 .set(WindowPlugin {
@@ -82,8 +89,19 @@ pub fn build_app(options: LaunchOptions) -> App {
     }
     app.add_plugins((FrameTimeDiagnosticsPlugin::default(), GamePlugin))
         .insert_resource(CursorPolicy { grab: !automated })
-        .add_systems(Startup, spawn_camera)
+        .insert_resource(SaveDir(options.save_dir()))
+        .insert_resource(SelectedMission(options.selected_mission()))
         .add_systems(Last, drive_capture);
+    if options.headless {
+        app.world_mut().spawn((PlayerCamera, Transform::default()));
+    } else {
+        app.add_systems(Startup, spawn_camera)
+            .add_systems(Update, draw_guard_gizmos);
+    }
+    if options.autoplay {
+        app.add_plugins(AutoplayPlugin)
+            .add_systems(Last, follow_autoplay.before(drive_capture));
+    }
     if let Some((position, yaw)) = options.spawn {
         app.insert_resource(SpawnOverride(position, yaw));
     }
@@ -124,6 +142,10 @@ fn spawn_camera(
             falloff: FogFalloff::Exponential { density: 0.028 },
         },
         Transform::from_xyz(0.0, 1.6, 0.0),
+        // The ears for positional sound ride on the head. Bevy's default ear
+        // gap (4 units) is far too wide for metres; half a metre gives a
+        // clear left/right without hard panning.
+        SpatialListener::new(0.5),
     ));
     if run.options.offscreen {
         let mut image = Image::new_target_texture(
@@ -139,6 +161,28 @@ fn spawn_camera(
     }
 }
 
+/// Draws the F3 overlay shapes: each guard's view cone, a marker and a
+/// line to where it last noticed something, coloured by its state.
+fn draw_guard_gizmos(overlay: Res<DebugOverlay>, guards: Query<&GuardBrain>, mut gizmos: Gizmos) {
+    if !overlay.0 {
+        return;
+    }
+    for brain in &guards {
+        let (cone, last_known, colour) = debug_shapes(&brain.0);
+        let eye = cone[0];
+        gizmos.linestrip(cone, colour);
+        if let Some(p) = last_known {
+            gizmos.sphere(Isometry3d::from_translation(p), 0.25, colour);
+            gizmos.line(eye, p, colour.with_alpha(0.5));
+        }
+    }
+}
+
+/// Hands the bot's verdict to the capture plan.
+fn follow_autoplay(bot: Res<Autoplay>, mut run: ResMut<CaptureRun>) {
+    run.progress.finished = bot.verdict();
+}
+
 /// Takes the screenshot or stops the app when the plan says so.
 fn drive_capture(
     mut commands: Commands,
@@ -151,15 +195,20 @@ fn drive_capture(
         CaptureAction::RequestScreenshot => {
             run.progress.requested_at = Some(frames.0);
             let path = run.options.screenshot.clone().unwrap_or_default();
+            // A stale picture from an earlier run must not pass for this one.
+            let _ = std::fs::remove_file(&path);
             let shot = run
                 .target
                 .clone()
                 .map_or_else(Screenshot::primary_window, Screenshot::image);
             commands.spawn(shot).observe(
                 move |captured: On<ScreenshotCaptured>, mut run: ResMut<CaptureRun>| {
+                    // Saving is synchronous on native targets; it only logs
+                    // errors, so check the file. If it is missing the run
+                    // times out and fails.
                     let mut save = save_to_disk(path.clone());
                     save(captured);
-                    run.progress.saved = true;
+                    run.progress.saved = path.is_file();
                 },
             );
         }
@@ -167,7 +216,13 @@ fn drive_capture(
             exit.write(AppExit::Success);
         }
         CaptureAction::Fail => {
-            error!("the screenshot was not captured in time");
+            if run.options.autoplay && run.progress.finished.is_none() {
+                println!("{}", cut_short_line(frames.0));
+            } else if run.options.autoplay && run.progress.finished != Some(true) {
+                error!("the automated run failed");
+            } else {
+                error!("the screenshot was not captured in time");
+            }
             exit.write(AppExit::error());
         }
     }

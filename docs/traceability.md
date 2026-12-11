@@ -6,7 +6,7 @@ to the tests that verify them. Status: **V** verified by an automated test, **P*
 | Requirement | Priority | Status | Verified by |
 |---|---|---|---|
 | PRD-007 No reward for kills or knockouts | Must | V | `rr_core` `mission::tests::reward_ignores_kills_knockouts_and_alarms` |
-| TUT-001 First launch enters the tutorial | Must | P | `rr_game` app builder starts in the yard; E2E stage launches the binary |
+| TUT-001 First launch enters the tutorial | Must | V | `rr_game` `tests::game_plugin_runs_headless`; `tests/autoplay_tutorial.rs` plays the whole tutorial headless; the E2E stage runs the release binary with `--headless --autoplay` and checks the result line |
 | TUT-008 Hints use actual bindings | Should | V | `rr_core` `mission::tests::hints_use_actual_bindings_including_unicode` |
 | CTRL-001 WASD, arrows and mouse | Must | V | `rr_game` input binding tests |
 | CTRL-004 Walk, run, crouch, jump, climb, mantle | Must | V | `rr_game` motor and level traversal tests |
@@ -16,15 +16,18 @@ to the tests that verify them. Status: **V** verified by an automated test, **P*
 | HLT-003 Full health each mission | Must | V | `rr_core` `health::tests::new_mission_restores_everything` |
 | WPN-001 Blackjack knocks out, does not kill | Must | V | `rr_core` `ai::tests::blackjack_works_on_unaware_guards`, `blunt_arrow_knocks_out_unaware_but_never_kills` |
 | WPN-004 Poison acts after a delay | Must | V | `rr_core` `ai::tests::poison_acts_after_a_delay` |
-| WPN-007 Water arrows douse flames | Must | P | `rr_core` `light::tests::water_douses_only_nearby_burning_flames`; game integration open |
-| WPN-008 Bow draw, hold fatigue, release | Must | P | `rr_core` bow fatigue and sway tests; game integration open |
+| WPN-007 Water arrows douse flames | Must | V | `rr_core` `light::tests::water_douses_only_nearby_burning_flames`; `rr_game` `equipment::tests::a_water_arrow_puts_out_a_torch_for_light_and_rules` |
+| WPN-008 Bow draw, hold fatigue, release | Must | V | `rr_core` bow fatigue and sway tests; `rr_game` `equipment::tests::a_drawn_arrow_hits_the_straw_target`, `cancel_eases_the_string_and_keeps_the_arrow`; `tests/gameplay.rs` `a_loosed_arrow_hits_the_straw_target` |
 | AI-002 Small noise gives local suspicion only | Must | V | `rr_core` `ai::tests::noises_alone_never_confirm_a_threat` |
 | AI-003 Suspicion decays, search ends | Must | V | `rr_core` `ai::tests::suspicion_decays_back_to_routine`, `unreachable_investigation_still_ends` |
 | AI-004 Alerts spread to nearby guards only | Must | V | `rr_core` `ai::tests::ally_call_brings_nearby_guards_only` |
 | AI-005 Detection is recoverable | Must | V | `rr_core` `ai::tests::losing_sight_turns_pursuit_into_search`, `search_visits_points_then_guards_then_returns_to_routine` |
 | AI-006 Guards react to bodies | Must | V | `rr_core` `ai::tests::finding_a_body_raises_the_alarm_once` |
 | UI-002 FPS counter upper-left | Must | P | Visible in `docs/screenshots/tutorial-yard.png`; automated check open |
-| UI-003 Save and load at any time | Must | P | `rr_core` save round-trip tests; F5/F9 in game open |
+| UI-003 Save and load at any time | Must | V | `rr_core` save round-trip tests; `rr_game` `savegame::tests::quicksave_and_quickload_restore_the_world`, `a_fishy_save_is_refused_without_a_crash`; `tests/gameplay.rs` `quicksave_and_quickload_round_trip_the_world`; `tests/missions.rs` (both missions) |
+| WISH-016 Main menu with mission selection | Must | P | Rules: `rr_core` `menu::tests::fresh_profile_starts_on_new_game_with_continue_disabled`, `a_quicksave_starts_on_continue`, `up_and_down_wrap_and_skip_continue_when_disabled`, `new_game_with_progress_asks_first_and_defaults_to_no`, `confirm_page_toggles_and_yes_starts_a_new_game`, `mission_rows_follow_campaign_order_and_lock_rules`, `missions_page_wraps_and_starts_playable_jobs_only`, `mission_details_show_best_runs_open_jobs_and_lock_reasons`, `every_shown_string_uses_only_table_glyphs`; best runs: `campaign::profile::tests::finishing_records_the_best_run_also_on_replays`, `best_runs_round_trip_and_old_files_still_load`. Game screen open: E2E-002 to E2E-005 in the [end-to-end plan](testing/e2e-plan.md); [design](design/menu.md) |
+| WISH-017 End-to-end tests for every user journey | Must | P | [End-to-end plan](testing/e2e-plan.md) lists E2E-001 to E2E-021 with status; existing: `autoplay_completes_the_tutorial_headless`, `quicksave_and_quickload_round_trip_the_world`, `walking_reveals_the_map` and the `e2e` stage of `localPipeline.sh` |
+| PRD-003 Fixed mission order | Must | P | `rr_core` `campaign::profile::tests::missions_unlock_in_order`, `completed_missions_must_follow_campaign_order`, `menu::tests::mission_rows_follow_campaign_order_and_lock_rules`; game journey E2E-004 open |
 | ART-006 Original generated assets | Must | V | `rr_game` texture determinism and tiling tests; [provenance](provenance.md) |
 
 Open items for the tutorial milestone are tracked in the table above with status O or P.

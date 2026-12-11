@@ -1,0 +1,359 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::*;
+use crate::collision::Aabb;
+use crate::testing::{game_app, place, run};
+use crate::text::tests::assert_font_safe;
+use rr_core::ai::AwarenessState;
+
+fn facts() -> Facts {
+    Facts {
+        walked: 0.0,
+        turned: 0.0,
+        sprinted: 0.0,
+        feet: Vec3::ZERO,
+        crouched: false,
+        grounded: true,
+        doused: false,
+        has_bow: false,
+        targets_hit: 0,
+        dummy_down: false,
+        has_spoon: false,
+        hunted: false,
+        spoiled: false,
+        exit: Aabb {
+            min: Vec3::new(-1.8, 0.0, 13.6),
+            max: Vec3::new(1.8, 3.0, 15.0),
+        },
+    }
+}
+
+#[test]
+fn each_lesson_has_a_check_with_both_outcomes() {
+    use TutorialStep as S;
+    let f = facts();
+    for step in TutorialStep::ALL {
+        assert!(!step_done(step, &f), "{step:?} done with nothing");
+    }
+    let moved = Facts {
+        walked: MOVE_DISTANCE,
+        turned: TURN_ANGLE,
+        ..f
+    };
+    assert!(step_done(S::LookAndMove, &moved));
+    assert!(!step_done(
+        S::LookAndMove,
+        &Facts {
+            turned: 0.1,
+            ..moved
+        }
+    ));
+    assert!(step_done(S::Sprint, &Facts { sprinted: 1.3, ..f }));
+    let tunnel = Facts {
+        feet: Vec3::new(-6.0, 0.0, 0.0),
+        crouched: true,
+        ..f
+    };
+    assert!(step_done(S::CrouchUnder, &tunnel));
+    assert!(!step_done(
+        S::CrouchUnder,
+        &Facts {
+            crouched: false,
+            ..tunnel
+        }
+    ));
+    let crate_top = Facts {
+        feet: Vec3::new(2.5, 0.9, -7.0),
+        ..f
+    };
+    assert!(step_done(S::JumpObstacle, &crate_top));
+    assert!(!step_done(
+        S::JumpObstacle,
+        &Facts {
+            grounded: false,
+            ..crate_top
+        }
+    ));
+    assert!(step_done(
+        S::ClimbLadder,
+        &Facts {
+            feet: Vec3::new(18.0, 4.0, 0.0),
+            ..f
+        }
+    ));
+    assert!(step_done(S::DouseLight, &Facts { doused: true, ..f }));
+    let past = Facts {
+        feet: Vec3::new(15.5, 0.0, -12.5),
+        ..f
+    };
+    assert!(step_done(S::SneakPastGuard, &past));
+    assert!(!step_done(
+        S::SneakPastGuard,
+        &Facts {
+            spoiled: true,
+            ..past
+        }
+    ));
+    assert!(!step_done(
+        S::SneakPastGuard,
+        &Facts {
+            hunted: true,
+            ..past
+        }
+    ));
+    assert!(step_done(S::PickUpBow, &Facts { has_bow: true, ..f }));
+    assert!(!step_done(
+        S::ShootTarget,
+        &Facts {
+            targets_hit: 1,
+            ..f
+        }
+    ));
+    assert!(step_done(
+        S::ShootTarget,
+        &Facts {
+            targets_hit: 2,
+            ..f
+        }
+    ));
+    assert!(step_done(
+        S::Blackjack,
+        &Facts {
+            dummy_down: true,
+            ..f
+        }
+    ));
+    let out = Facts {
+        feet: Vec3::new(0.0, 0.0, 14.0),
+        has_spoon: true,
+        ..f
+    };
+    assert!(step_done(S::GrabLootAndLeave, &out));
+    assert!(!step_done(
+        S::GrabLootAndLeave,
+        &Facts {
+            hunted: true,
+            ..out
+        }
+    ));
+    assert!(!step_done(
+        S::GrabLootAndLeave,
+        &Facts {
+            has_spoon: false,
+            ..out
+        }
+    ));
+}
+
+#[test]
+fn zones_have_edges() {
+    assert!(in_tunnel(Vec3::new(-6.6, 0.0, 1.6)));
+    assert!(!in_tunnel(Vec3::new(-6.7, 0.0, 0.0)));
+    assert!(!on_crates(Vec3::new(3.0, 0.8, -7.0)));
+    assert!(!on_rampart(Vec3::new(17.5, 4.0, 0.0)));
+    assert!(!past_the_guard(Vec3::new(15.0, 0.0, -10.5)));
+    assert!(!past_the_guard(Vec3::new(15.0, 4.0, -12.0)));
+}
+
+#[test]
+fn texts_use_real_keys_and_the_font() {
+    let b = InputBindings::default();
+    assert_eq!(
+        hint_for(TutorialStep::LookAndMove, &b),
+        "Move with W A S D and look around with the mouse."
+    );
+    assert_eq!(
+        hint_for(TutorialStep::ShootTarget, &b),
+        "Press 3 to take out the bow. Hold Left Mouse to draw, release to hit two targets."
+    );
+    for step in TutorialStep::ALL {
+        assert_font_safe(&hint_for(step, &b));
+        assert_font_safe(step.mentor_line());
+        assert_font_safe(lesson_name(step));
+    }
+    for line in [SPOILED_LINE, RETRY_LINE, FAREWELL_LINE] {
+        assert_font_safe(line);
+    }
+    assert_eq!(clock(0.0), "0:00");
+    assert_eq!(clock(125.9), "2:05");
+    assert_eq!(clock(-3.0), "0:00");
+}
+
+#[test]
+fn the_panel_marks_done_current_and_open() {
+    let mut p = TutorialProgress::new();
+    p.step_index = 1;
+    let mut m = crate::interact::tutorial_mission();
+    m.complete("goblet");
+    m.add_loot(120);
+    m.elapsed = 61.0;
+    let text = objectives_text(&p, &m);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "Lessons");
+    assert_eq!(lines[1], "[x] Look and move");
+    assert_eq!(lines[2], "[>] Sprint");
+    assert_eq!(lines[3], "[ ] Crouch through the tunnel");
+    assert!(text.contains("[x] Find the silver goblet on the crates (optional)"));
+    assert!(text.contains("[ ] Take Benedikt's lucky spoon\n"));
+    assert!(text.ends_with("Loot: 120 coins | Time 1:01"));
+    assert_font_safe(&text);
+}
+
+fn step(app: &App) -> Option<TutorialStep> {
+    app.world().resource::<Tutorial>().0.current()
+}
+
+#[test]
+fn the_first_lessons_follow_the_player() {
+    let mut app = game_app();
+    run(&mut app, 1);
+    assert_eq!(
+        app.world().resource::<Subtitles>().current_text().unwrap(),
+        format!("Benedikt: {}", TutorialStep::LookAndMove.mentor_line())
+    );
+    let hint = app
+        .world_mut()
+        .query_filtered::<&Text, With<HintText>>()
+        .single(app.world())
+        .unwrap()
+        .0
+        .clone();
+    assert_eq!(hint, "Move with W A S D and look around with the mouse.");
+    // Walk out of the shed while turning.
+    for i in 0..30 {
+        let p = Vec3::new(-16.4, 0.0, -12.0 + i as f32 * 0.1);
+        place(
+            &mut app,
+            p,
+            p + Vec3::new((i as f32 * 0.1).sin(), 1.6, -1.0),
+        );
+        run(&mut app, 1);
+    }
+    assert_eq!(step(&app), Some(TutorialStep::Sprint));
+    run(&mut app, 1);
+    assert_eq!(
+        app.world().resource::<Subtitles>().current_text().unwrap(),
+        format!("Benedikt: {}", TutorialStep::Sprint.mentor_line())
+    );
+    // The objectives panel opens with Tab.
+    crate::testing::command(&mut app, GameCommand::ToggleInventory);
+    run(&mut app, 1);
+    assert!(app.world().resource::<ObjectivesShown>().0);
+    let panel = app
+        .world_mut()
+        .query_filtered::<&Text, With<ObjectivesText>>()
+        .single(app.world())
+        .unwrap()
+        .0
+        .clone();
+    assert!(panel.contains("[>] Sprint"));
+}
+
+#[test]
+fn sneaking_is_spoiled_by_an_alert_and_retried_from_the_rampart() {
+    let mut app = game_app();
+    app.world_mut().resource_mut::<Tutorial>().0.step_index = 6;
+    let g = app
+        .world_mut()
+        .query_filtered::<Entity, With<GuardBrain>>()
+        .single(app.world())
+        .unwrap();
+    {
+        // Gerald lost sight of the player and starts searching.
+        let mut brain = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+        brain.0.state = AwarenessState::Pursuit;
+        brain.0.last_known = Some(rr_core::math::V3::new(10.0, 1.6, -9.0));
+    }
+    place(
+        &mut app,
+        Vec3::new(15.5, 0.0, -12.5),
+        Vec3::new(15.5, 1.0, -14.0),
+    );
+    run(&mut app, 2);
+    assert!(app.world().resource::<LessonTracker>().spoiled);
+    assert_eq!(step(&app), Some(TutorialStep::SneakPastGuard));
+    {
+        let mut brain = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+        brain.0.state = AwarenessState::Routine;
+        brain.0.suspicion = 0.0;
+    }
+    run(&mut app, 2);
+    assert!(
+        app.world().resource::<LessonTracker>().spoiled,
+        "still spoiled down here"
+    );
+    place(
+        &mut app,
+        Vec3::new(18.5, 4.0, 0.0),
+        Vec3::new(18.5, 4.0, -5.0),
+    );
+    run(&mut app, 2);
+    assert!(!app.world().resource::<LessonTracker>().spoiled);
+    place(
+        &mut app,
+        Vec3::new(15.5, 0.0, -12.5),
+        Vec3::new(15.5, 1.0, -14.0),
+    );
+    run(&mut app, 2);
+    assert_eq!(step(&app), Some(TutorialStep::PickUpBow));
+    let patrol = app.world().get::<GuardBrain>(g).unwrap().0.patrol.clone();
+    let gate = app.world().resource::<LevelLayout>().gate_patrol.clone();
+    assert_eq!(patrol, gate.iter().map(|p| v3(*p)).collect::<Vec<_>>());
+}
+
+#[test]
+fn leaving_with_the_spoon_completes_the_mission() {
+    let mut app = game_app();
+    app.world_mut().resource_mut::<Tutorial>().0.step_index = 10;
+    app.world_mut()
+        .resource_mut::<PlayerInventory>()
+        .0
+        .loot
+        .push(rr_core::inventory::LootItem {
+            name: "Benedikt's lucky spoon".to_string(),
+            value: 5,
+        });
+    // An alarm is counted, but does not change the reward.
+    let g = app
+        .world_mut()
+        .query_filtered::<Entity, With<GuardBrain>>()
+        .single(app.world())
+        .unwrap();
+    app.world_mut().write_message(GuardEvent::Alarm(g));
+    place(
+        &mut app,
+        Vec3::new(0.0, 0.0, 14.3),
+        Vec3::new(0.0, 1.0, 20.0),
+    );
+    run(&mut app, 2);
+    assert_eq!(*app.world().resource::<Phase>(), Phase::Complete);
+    let m = app.world().resource::<Mission>().0.clone();
+    assert!(m.objective("leave").unwrap().done);
+    assert_eq!(m.alarms_raised, 1);
+    assert!(app.world().resource::<Tutorial>().0.is_complete());
+    let elapsed = m.elapsed;
+    run(&mut app, 10);
+    assert!(
+        (app.world().resource::<Mission>().0.elapsed - elapsed).abs() < f32::EPSILON,
+        "clock stops"
+    );
+}
+
+#[test]
+fn the_mission_clock_stops_while_paused() {
+    let mut app = game_app();
+    run(&mut app, 30);
+    let started = app.world().resource::<Mission>().0.elapsed;
+    assert!(started > 0.4, "{started}");
+    app.insert_resource(crate::player::Paused(true));
+    run(&mut app, 1);
+    let paused_at = app.world().resource::<Mission>().0.elapsed;
+    run(&mut app, 120);
+    assert!(
+        (app.world().resource::<Mission>().0.elapsed - paused_at).abs() < f32::EPSILON,
+        "the clock ran on while paused"
+    );
+    app.insert_resource(crate::player::Paused(false));
+    run(&mut app, 61);
+    let resumed = app.world().resource::<Mission>().0.elapsed - paused_at;
+    assert!((resumed - 1.0).abs() < 0.02, "{resumed}");
+}

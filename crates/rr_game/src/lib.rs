@@ -5,18 +5,43 @@
 //! [`bootstrap::build_app`]. Gameplay lives in engine plugins that also run
 //! headless, so tests build them on top of `MinimalPlugins`.
 
+pub mod arrows;
+pub mod audio;
+pub mod autoplay;
 pub mod bootstrap;
+pub mod bridge;
 pub mod cli;
 pub mod collision;
+pub mod debug_overlay;
+pub mod equipment;
+pub mod guards;
 pub mod hud;
 pub mod input;
+pub mod interact;
 pub mod level;
+pub mod map;
+pub mod mission_level;
+pub mod mist;
+pub mod nav;
 pub mod player;
+pub mod savegame;
+pub mod screens;
+pub mod sfx;
+pub mod sky;
+pub mod stealth;
+pub mod text;
 pub mod textures;
+pub mod tutorial;
+pub mod viewmodel;
+pub mod vitals;
+
+#[cfg(test)]
+pub(crate) mod testing;
 
 use bevy::prelude::*;
 
-/// All gameplay plugins: input, textures, the level, the player and the HUD.
+/// All gameplay plugins: input, textures, the level (tutorial yard or
+/// mission), the sky, the mist, the player and the HUD.
 #[derive(Debug, Default)]
 pub struct GamePlugin;
 
@@ -26,10 +51,39 @@ impl Plugin for GamePlugin {
             input::InputActionsPlugin,
             textures::TexturePlugin,
             level::LevelPlugin,
+            sky::SkyPlugin,
+            mist::MistPlugin,
+            mission_level::MissionLevelPlugin,
             player::PlayerPlugin,
+            vitals::VitalsPlugin,
+            stealth::StealthPlugin,
+            guards::GuardsPlugin,
+        ))
+        .add_plugins((
+            interact::InteractPlugin,
+            equipment::EquipmentPlugin,
+            arrows::ArrowsPlugin,
+            viewmodel::ViewModelPlugin,
+            tutorial::TutorialPlugin,
+            map::MapPlugin,
+            screens::ScreensPlugin,
+            savegame::SavePlugin,
+            audio::AudioPlugin,
+            debug_overlay::DebugOverlayPlugin,
             hud::HudPlugin,
         ));
     }
+}
+
+/// Engine plugins for a run without window, renderer or audio device:
+/// enough for every gameplay plugin. Textures are kept tiny because nobody
+/// sees them.
+pub fn add_headless_engine(app: &mut App) -> &mut App {
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
+        .init_asset::<Image>()
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .insert_resource(textures::TextureSettings { max_size: 8 })
 }
 
 #[cfg(test)]
@@ -41,12 +95,8 @@ mod tests {
     #[test]
     fn game_plugin_runs_headless() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
-            .init_asset::<Image>()
-            .init_asset::<Mesh>()
-            .init_asset::<StandardMaterial>()
-            .insert_resource(TextureSettings { max_size: 8 })
-            .add_plugins(GamePlugin);
+        add_headless_engine(&mut app).add_plugins(GamePlugin);
+        assert_eq!(app.world().resource::<TextureSettings>().max_size, 8);
         app.world_mut().spawn((PlayerCamera, Transform::default()));
         app.update();
         app.update();
