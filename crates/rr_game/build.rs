@@ -10,7 +10,10 @@ use std::process::Command;
 
 /// Runs git in the crate folder; `None` when git is missing or fails.
 fn git(args: &[&str]) -> Option<String> {
+    // No optional locks: `git status` must not take or rewrite the index
+    // while someone runs git in the same repository.
     let out = Command::new("git")
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .args(args)
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()

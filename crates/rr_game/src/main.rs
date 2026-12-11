@@ -2,6 +2,7 @@
 //! Rust & Robbery entry point: parse the command line and run the game.
 
 use bevy::app::AppExit;
+use std::io::Write;
 
 fn main() -> AppExit {
     let options = match rr_game::cli::parse(std::env::args_os().skip(1)) {
@@ -13,7 +14,8 @@ fn main() -> AppExit {
         }
     };
     // WISH-025: say which build runs before the engine logs anything.
-    println!("{}", rr_game::version::current());
+    // A closed stdout must not stop the game, so the result is ignored.
+    let _ = writeln!(std::io::stdout().lock(), "{}", rr_game::version::current());
     if options.version {
         return AppExit::Success;
     }
