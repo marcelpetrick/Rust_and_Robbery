@@ -67,7 +67,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 ### E2E-002 Start → main menu → New game → tutorial complete
 
 - Entry point: `rust_and_robbery --headless --autoplay --save-dir <empty dir>` after the main menu screen exists, with the scripted player choosing menu entries.
-- Steps: launch with an empty profile; the menu appears (or not, see the open TUT-001 decision in [the menu design](../design/menu.md#6-open-conflict-tut-001)); choose New game; complete the tutorial.
+- Steps: launch with an empty profile; the menu appears (or not, see the open TUT-001 decision in [the menu design](../design/menu.md#6-decision-tut-001-and-the-start-screen)); choose New game; complete the tutorial.
 - Expected: exit code 0; the profile file in the save folder lists `tutorial` as completed and has a best run for it.
 - Failure paths: Continue is disabled with an empty profile; New game with an existing profile asks "Start over?" first.
 - Evidence today: menu rules in `rr_core::menu` tests. The game screen does not exist yet.

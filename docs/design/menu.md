@@ -97,11 +97,13 @@ The Controls rows come from the game's own key bindings (`rr_game::input::InputB
 | MENU-A5 | Locked missions can be selected but not started. | The player can read the reason. |
 | MENU-A6 | Key bindings for Controls come from the game, not from `rr_core`. | `rr_core` has no engine types; the bindings live in `rr_game`. |
 
-## 6. Open conflict: TUT-001
+## 6. Decision: TUT-001 and the start screen
 
-TUT-001 says: "Fresh first launch enters the tutorial directly without mandatory menu or long introduction." WISH-016 asks for a main menu at the beginning. Both cannot hold for a fresh first launch. The owner must decide. The `rr_core` rules support both options; only the game's start-up differs.
+TUT-001 says: "Fresh first launch enters the tutorial directly without mandatory menu or long introduction." WISH-016 asks for a main menu at the beginning. Both cannot hold for a fresh first launch.
 
-- Option A (recommended): a fresh profile with no quicksave skips the menu and starts the tutorial. Every later launch shows the menu. This keeps TUT-001 and gives WISH-016 to every returning player.
-- Option B: every launch shows the menu, with New game selected, so one key press starts the tutorial. TUT-001 would then need to be changed.
+- Option A: a fresh profile with no quicksave skips the menu and starts the tutorial. Every later launch shows the menu.
+- Option B: every launch shows the menu, with New game selected, so one key press starts the tutorial.
 
-Status: **waiting for the owner's decision.** The game screen will follow the decision.
+Decision (owner, 2026-12-10): **Option B.** The game always starts at the main menu. On a fresh profile New game is preselected. WISH-016 replaces the "no mandatory menu" part of TUT-001. See [the owner wishes](../decisions/0002-owner-wishes.md).
+
+Implementation: `crates/rr_game/src/flow.rs` opens the menu at start-up (`open_start_screen`). Automated runs (`--autoplay`, `--screenshot`, `--headless`, `--frames`) and `--mission` go straight into the level; `--menu` forces the menu. Checks: `cli::tests::the_menu_opens_for_normal_launches_and_on_request`, `flow::tests::the_game_opens_at_the_menu_with_time_stopped`, and `rr_core` `menu::tests::fresh_profile_starts_on_new_game_with_continue_disabled`. The look and the screen flow are in [the menu look](menu-look.md).
