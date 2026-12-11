@@ -335,6 +335,7 @@ Injuries slow you down:
 | 30 to 54 | Wounded | 80% | ×1.4 | 70% |
 | below 30 | Severely wounded | 60% | ×1.9 | 45% |
 
+- Stand still to recover: 1 health every 2 seconds. Standing or crouched both count. Any step, a jump, a climb or a hit starts the count again. Nothing heals while the game is paused. Watch the health on the status line rise.
 - Food does not cure a severe wound. You stay severely wounded until the mission ends.
 - Falling hurts when you land faster than 7 m/s. Roughly: do not jump off roofs.
 - Every new mission starts at full health.

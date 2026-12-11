@@ -44,6 +44,7 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 | Surface footsteps, creaks, clacks and fall noise | WISH-021 | `crates/rr_game/src/audio`, `crates/rr_game/src/falls` |
 | Openable treasure chests and pickup glint | WISH-019, WISH-020 | `crates/rr_game/src/chests.rs`, `docs/design/chests.md` |
 | End-to-end journeys, input scripts, frame recording, GIF clips | WISH-017, WISH-001 | `crates/rr_game/tests/e2e_*.rs`, `docs/media/` |
+| Health regenerates while standing still | WISH-023 | `crates/rr_core/src/health.rs`, `crates/rr_game/src/vitals.rs` |
 
 ## In progress
 
