@@ -27,7 +27,8 @@
 //! - `exit` ends the run with exit code 0. It is refused with `--autoplay`,
 //!   where the scripted player's result sets the exit code.
 //!
-//! Empty lines and lines starting with `#` are ignored. Frames may repeat
+//! A leading byte order mark (U+FEFF) is skipped. Empty lines and lines
+//! starting with `#` are ignored. Frames may repeat
 //! but must not go down. When `--autoplay` runs too, the scripted player
 //! owns the gameplay keys while a level is on screen; the script then
 //! drives only the menus.
@@ -187,6 +188,8 @@ fn parse_line(line: &str) -> Result<Command, String> {
 /// extra word, or a frame lower than the one before.
 pub fn parse_script(text: &str) -> Result<Script, String> {
     let mut commands: Vec<Command> = Vec::new();
+    // A byte order mark that some editors write first is not text.
+    let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     for (index, raw) in text.lines().enumerate() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {

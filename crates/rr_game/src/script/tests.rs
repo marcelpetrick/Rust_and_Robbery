@@ -33,6 +33,25 @@ fn parses_every_command_and_skips_comments() {
 }
 
 #[test]
+fn a_leading_byte_order_mark_is_skipped() {
+    // Some editors start a UTF-8 file with U+FEFF.
+    assert_eq!(
+        parse_script("\u{FEFF}5 report\n9 exit\n"),
+        Ok(Script {
+            commands: vec![at(5, Step::Report), at(9, Step::Exit)]
+        })
+    );
+    assert_eq!(
+        parse_script("\u{FEFF}# Überfall 🗝\n1 menu confirm\n"),
+        Ok(Script {
+            commands: vec![at(1, Step::Menu(MenuInput::Confirm))]
+        })
+    );
+    // Only a leading mark is skipped; one inside a line is an error.
+    assert!(parse_script("1 report\n\u{FEFF}2 exit\n").is_err());
+}
+
+#[test]
 fn every_action_has_one_script_name() {
     let names: HashSet<&str> = ACTION_NAMES.iter().map(|(n, _)| *n).collect();
     let actions: HashSet<Action> = ACTION_NAMES.iter().map(|(_, a)| *a).collect();
