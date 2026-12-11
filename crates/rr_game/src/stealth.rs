@@ -219,7 +219,8 @@ mod tests {
         let moon = f.get(LightId(MOON_ID)).unwrap();
         assert_eq!(moon.kind, LightKind::Moon);
         assert!((moon.intensity - MOON_INTENSITY).abs() < f32::EPSILON);
-        assert!(moon.pos.y > 0.5, "the moon is up: {:?}", moon.pos);
+        // The moon hangs low but well above the horizon (22 degrees).
+        assert!(moon.pos.y > 0.35, "the moon is up: {:?}", moon.pos);
         assert!(f.get(LightId(1)).unwrap().lit);
         assert!(!f.get(LightId(2)).unwrap().lit);
     }

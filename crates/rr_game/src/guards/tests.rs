@@ -275,13 +275,24 @@ fn being_seen_up_close_leads_to_a_catch_and_damage() {
     let mut app = guard_app();
     let g = gerald_entity(&mut app);
     let gf = feet(&app, g);
-    // Light the player up right in front of Gerald.
+    // Light the player up right in front of Gerald: the low moon leaves
+    // the foot of the north wall in shadow, so a lantern does it.
+    let p = gf + Vec3::new(-1.2, 0.0, 0.0);
     {
         let mut s = app.world_mut().resource_mut::<PlayerState>();
-        let p = gf + Vec3::new(-1.2, 0.0, 0.0);
         s.body.position = p;
         s.previous = p;
     }
+    app.world_mut().spawn((
+        Transform::from_translation(p + Vec3::new(0.0, 1.2, 0.5)),
+        crate::level::GameLight {
+            id: 99,
+            kind: crate::level::blueprint::LightKind::Brazier,
+            radius: 9.0,
+            intensity: 1.0,
+            lit: true,
+        },
+    ));
     app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.patrol = vec![v3(gf)];
     let mut alarms = 0;
     let mut caught = false;

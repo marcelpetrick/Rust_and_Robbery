@@ -102,8 +102,8 @@ pub fn build_app(options: LaunchOptions) -> App {
         app.add_plugins(AutoplayPlugin)
             .add_systems(Last, follow_autoplay.before(drive_capture));
     }
-    if let Some((position, yaw)) = options.spawn {
-        app.insert_resource(SpawnOverride(position, yaw));
+    if let Some((position, yaw, pitch)) = options.spawn {
+        app.insert_resource(SpawnOverride(position, yaw, pitch));
     }
     app.insert_resource(CaptureRun {
         options,

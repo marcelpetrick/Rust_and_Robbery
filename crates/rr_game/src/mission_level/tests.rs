@@ -774,3 +774,69 @@ fn the_tutorial_stays_the_default() {
     let tutorial = headless(MissionId::Tutorial);
     assert!(tutorial.world().get_resource::<MissionLevel>().is_none());
 }
+
+#[test]
+fn missions_lay_mist_in_the_garden_and_by_the_water() {
+    for (id, expected) in [(MissionId::Mansion, 4), (MissionId::Warehouse, 5)] {
+        let layout = campaign::layout(id).unwrap();
+        let s = scene(id);
+        let patches = &s.layout.mist;
+        assert_eq!(patches.len(), expected, "{id:?}");
+        assert_eq!(*patches, convert::mission_mist(&layout));
+        let boxes = s.colliders();
+        for p in patches {
+            // Each patch lies on an outdoor floor, inside the level.
+            let floor = layout
+                .pieces
+                .iter()
+                .find(|f| {
+                    matches!(f.kind, PieceKind::Floor(_)) && f.covers_xz(p.center.x, p.center.z)
+                })
+                .unwrap();
+            assert!((p.center.y - floor.max.y).abs() < 1e-6);
+            assert!(s.layout.interior.contains_xz(p.center), "{:?}", p.center);
+            assert!((2.0..=3.5).contains(&p.radius));
+            assert!((0.6..=1.3).contains(&p.height));
+            assert!((0.3..=0.7).contains(&p.density));
+            // The middle of each patch is free ground.
+            let probe =
+                crate::collision::Aabb::from_center(p.center + Vec3::Y * 0.4, Vec3::splat(0.3));
+            for b in &boxes {
+                let overlap = probe.min.cmplt(b.max).all() && b.min.cmplt(probe.max).all();
+                assert!(!overlap, "{id:?} {:?} overlaps {b:?}", p.center);
+            }
+        }
+    }
+    let garden = scene(MissionId::Mansion)
+        .layout
+        .mist
+        .iter()
+        .filter(|p| p.center.z < -8.0)
+        .count();
+    assert_eq!(garden, 3);
+    // The quay patches reach out over the edge of the quay, above the river.
+    let riverside = scene(MissionId::Warehouse)
+        .layout
+        .mist
+        .iter()
+        .filter(|p| p.center.z + p.radius >= 22.0)
+        .count();
+    assert_eq!(riverside, 3);
+}
+
+#[test]
+fn layouts_without_those_floors_have_no_mist() {
+    assert_eq!(
+        build_scene(Theme::Plain, &odd_layout()).layout.mist,
+        Vec::new()
+    );
+    // A floor of the right name but the wrong kind is no ground for mist.
+    let mut layout = odd_layout();
+    layout.pieces.push(Piece::new(
+        "garden",
+        PieceKind::Solid,
+        [-1.0, 0.0, -1.0],
+        [1.0, 1.0, 1.0],
+    ));
+    assert_eq!(convert::mission_mist(&layout), Vec::new());
+}
