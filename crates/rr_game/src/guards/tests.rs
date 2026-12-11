@@ -270,6 +270,22 @@ fn a_footstep_noise_makes_gerald_investigate_and_then_return() {
     assert!(feet(&app, g).distance(start) < 0.6);
 }
 
+/// Puts a bright lamp next to the player at `p`. The stealth systems
+/// recompute the exposure every fixed step from the real lights, so a
+/// player who must be seen needs a real light, not an injected exposure.
+fn light_up(app: &mut App, p: Vec3) {
+    app.world_mut().spawn((
+        Transform::from_translation(p + Vec3::new(0.0, 1.2, 0.5)),
+        crate::level::GameLight {
+            id: 99,
+            kind: crate::level::blueprint::LightKind::Brazier,
+            radius: 9.0,
+            intensity: 1.0,
+            lit: true,
+        },
+    ));
+}
+
 #[test]
 fn being_seen_up_close_leads_to_a_catch_and_damage() {
     let mut app = guard_app();
@@ -283,16 +299,7 @@ fn being_seen_up_close_leads_to_a_catch_and_damage() {
         s.body.position = p;
         s.previous = p;
     }
-    app.world_mut().spawn((
-        Transform::from_translation(p + Vec3::new(0.0, 1.2, 0.5)),
-        crate::level::GameLight {
-            id: 99,
-            kind: crate::level::blueprint::LightKind::Brazier,
-            radius: 9.0,
-            intensity: 1.0,
-            lit: true,
-        },
-    ));
+    light_up(&mut app, p);
     app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.patrol = vec![v3(gf)];
     let mut alarms = 0;
     let mut caught = false;
@@ -349,6 +356,8 @@ fn a_paused_world_stands_still_and_resumes() {
         s.body.position = p;
         s.previous = p;
     }
+    // The low moon leaves the foot of the north wall in shadow.
+    light_up(&mut app, gf + Vec3::new(-1.2, 0.0, 0.0));
     app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.patrol = vec![v3(gf)];
     let lit = PlayerExposure {
         illumination: 1.0,
