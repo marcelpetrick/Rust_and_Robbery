@@ -13,8 +13,10 @@
 //! on. Restart loads a snapshot taken when the yard was first built.
 
 use crate::arrows::Arrow;
+use crate::audio::{DoorSwings, GuardPhases};
 use crate::bridge::{v3, vec3};
 use crate::equipment::Hands;
+use crate::falls::DownGuards;
 use crate::guards::{
     AlarmCalls, Carried, CatchCooldown, GuardBrain, GuardInfo, GuardIntent, GuardWalk, model,
 };
@@ -354,6 +356,11 @@ pub fn apply(world: &mut World, save: &SaveGame) {
     *world.resource_mut::<Hands>() = Hands::default();
     world.resource_mut::<CatchCooldown>().0 = 0.0;
     world.resource_mut::<AlarmCalls>().0.clear();
+    // What the sound watchers saw before the load is history: a guard
+    // loaded lying down did not just fall, a door loaded shut did not slam.
+    world.insert_resource(DownGuards::default());
+    world.insert_resource(GuardPhases::default());
+    world.insert_resource(DoorSwings::default());
 }
 
 /// Turns save, load and restart requests into pending operations.

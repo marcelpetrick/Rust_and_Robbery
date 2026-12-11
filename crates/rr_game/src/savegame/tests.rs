@@ -498,3 +498,109 @@ fn a_failed_write_is_reported() {
     assert!(notice.starts_with("Could not save: "), "{notice}");
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Drops every impact, noise and sound cue sent so far.
+fn forget_sounds(app: &mut App) {
+    app.world_mut()
+        .resource_mut::<Messages<crate::falls::Impact>>()
+        .drain()
+        .count();
+    app.world_mut()
+        .resource_mut::<Messages<crate::stealth::Noise>>()
+        .drain()
+        .count();
+    app.world_mut()
+        .resource_mut::<Messages<crate::audio::Cue>>()
+        .drain()
+        .count();
+}
+
+/// Runs `frames` updates and returns the impacts, body-drop noises and
+/// door slams they sent.
+fn sounds_after(app: &mut App, frames: usize) -> (usize, usize, usize) {
+    let (mut impacts, mut drops, mut slams) = (0, 0, 0);
+    for _ in 0..frames {
+        run(app, 1);
+        let world = app.world_mut();
+        impacts += world
+            .resource_mut::<Messages<crate::falls::Impact>>()
+            .drain()
+            .count();
+        drops += world
+            .resource_mut::<Messages<crate::stealth::Noise>>()
+            .drain()
+            .filter(|n| n.0.kind == rr_core::stealth::NoiseKind::BodyDrop)
+            .count();
+        slams += world
+            .resource_mut::<Messages<crate::audio::Cue>>()
+            .drain()
+            .filter(|c| c.sfx == crate::audio::synth::Sfx::DoorThud)
+            .count();
+    }
+    (impacts, drops, slams)
+}
+
+#[test]
+fn loading_a_downed_guard_makes_no_noise() {
+    let (mut app, dir) = save_app("downed");
+    let g = gerald(&mut app);
+    {
+        let mut brain = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+        assert!(rr_core::ai::knock_out(&mut brain.0));
+    }
+    // Going down for real is heard once.
+    assert_eq!(sounds_after(&mut app, 2).1, 1);
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    app.world_mut().write_message(RestartRequest);
+    run(&mut app, 2);
+    assert!(
+        !app.world()
+            .get::<GuardBrain>(g)
+            .unwrap()
+            .0
+            .state
+            .is_incapacitated()
+    );
+    forget_sounds(&mut app);
+    command(&mut app, GameCommand::QuickLoad);
+    let (impacts, drops, _) = sounds_after(&mut app, 3);
+    assert!(
+        app.world()
+            .get::<GuardBrain>(g)
+            .unwrap()
+            .0
+            .state
+            .is_incapacitated()
+    );
+    assert_eq!((impacts, drops), (0, 0), "a loaded body does not fall");
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn loading_a_closed_door_makes_no_slam() {
+    let (mut app, dir) = save_app("slam");
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    for mut d in app
+        .world_mut()
+        .query::<&mut Door>()
+        .iter_mut(app.world_mut())
+    {
+        d.open = true;
+        d.t = 1.0;
+    }
+    run(&mut app, 2);
+    forget_sounds(&mut app);
+    command(&mut app, GameCommand::QuickLoad);
+    let (_, _, slams) = sounds_after(&mut app, 3);
+    assert_eq!(slams, 0, "a loaded door does not slam");
+    let door = app
+        .world_mut()
+        .query::<&Door>()
+        .single(app.world())
+        .unwrap()
+        .clone();
+    assert!(!door.open);
+    fs::remove_dir_all(&dir).ok();
+}
