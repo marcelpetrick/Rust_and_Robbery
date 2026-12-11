@@ -31,6 +31,7 @@ pub mod nav;
 pub mod player;
 pub mod savegame;
 pub mod screens;
+pub mod script;
 pub mod sfx;
 pub mod sky;
 pub mod stealth;

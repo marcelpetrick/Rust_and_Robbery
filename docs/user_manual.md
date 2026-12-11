@@ -539,9 +539,21 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
 
 ### Clips
 
-Short GIF clips of the scripted autoplay run are planned (WISH-001): sneaking past the guard,
-drawing and shooting the bow, dousing a candle and completing the tutorial. They will be
-recorded by the pipeline into `docs/media/`. Until then, see the screenshot in the README.
+Short GIF clips come from the scripted autoplay run. Make them on a machine with a GPU and ffmpeg:
+
+```sh
+./localPipeline.sh clips
+```
+
+The stage records every 6th frame of one rendered autoplay run, cuts the run at the lesson
+changes that the scripted player prints, and writes four clips to `docs/media/`:
+
+- `docs/media/sneak.gif`: sneaking past Gerald
+- `docs/media/bow.gif`: drawing and shooting the bow
+- `docs/media/douse.gif`: putting out a candle
+- `docs/media/complete.gif`: leaving the yard and completing the tutorial
+
+Done: the stage lists the four files, each under 3 MiB, and prints `PIPELINE PASSED`.
 
 ### Checks
 

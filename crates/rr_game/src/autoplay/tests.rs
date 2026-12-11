@@ -1,0 +1,365 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::*;
+use crate::flow::{FlowRequest, StartInMenu};
+use crate::testing::run;
+
+fn view() -> View {
+    View {
+        feet: Vec3::new(1.0, 0.0, 2.0),
+        eye: Vec3::new(1.0, 1.6, 2.0),
+        yaw: 0.0,
+        pitch: 0.0,
+        grounded: true,
+        lesson: 3,
+        guards: Vec::new(),
+        focus: None,
+        arrow_kind: ArrowKind::Broadhead,
+        targets_hit: 0,
+        lit: Vec::new(),
+        notice: None,
+        dummy_down: false,
+        collected: Vec::new(),
+        sensitivity: 0.0022,
+    }
+}
+
+fn sighting(x: f32, facing_x: f32, alert: bool) -> Sighting {
+    Sighting {
+        feet: Vec3::new(x, 0.0, 0.0),
+        facing: Vec3::new(facing_x, 0.0, 0.0),
+        alert,
+    }
+}
+
+#[test]
+fn a_guard_is_gone_when_walking_away_past_the_mark() {
+    let east = Cond::GuardGoing {
+        name: "Henrike",
+        toward: Vec2::X,
+        past: 5.0,
+    };
+    let mut v = view();
+    // Nobody of that name in sight: gone.
+    v.guards = vec![("Gerald".to_string(), sighting(0.0, -1.0, true))];
+    assert!(holds(east, &v));
+    let with = |s: Sighting| {
+        let mut v = view();
+        v.guards = vec![("Henrike".to_string(), s)];
+        v
+    };
+    assert!(holds(east, &with(sighting(6.0, 1.0, false))));
+    assert!(!holds(east, &with(sighting(4.0, 1.0, false))), "not past");
+    assert!(
+        !holds(east, &with(sighting(6.0, -1.0, false))),
+        "coming back"
+    );
+    assert!(!holds(east, &with(sighting(6.0, 1.0, true))), "hunting");
+    // Westwards the mark is measured along the heading: x < -5.
+    let west = Cond::GuardGoing {
+        name: "Henrike",
+        toward: Vec2::NEG_X,
+        past: 5.0,
+    };
+    assert!(holds(west, &with(sighting(-6.0, -1.0, false))));
+    assert!(!holds(west, &with(sighting(-4.0, -1.0, false))));
+}
+
+#[test]
+fn within_needs_firm_ground_inside_the_box() {
+    let cond = Cond::Within {
+        min: Vec3::new(0.0, -0.1, 0.0),
+        max: Vec3::new(2.0, 0.1, 3.0),
+    };
+    let mut v = view();
+    assert!(holds(cond, &v));
+    v.grounded = false;
+    assert!(!holds(cond, &v), "in the air");
+    v.grounded = true;
+    v.feet = Vec3::new(1.0, 0.5, 2.0);
+    assert!(!holds(cond, &v), "too high");
+    v.feet = Vec3::new(-0.5, 0.0, 2.0);
+    assert!(!holds(cond, &v), "west of the box");
+    v.feet = Vec3::new(1.0, 0.0, 3.5);
+    assert!(!holds(cond, &v), "south of the box");
+}
+
+#[test]
+fn has_looks_at_the_taken_items() {
+    let mut v = view();
+    assert!(!holds(Cond::Has("toll_seal"), &v));
+    v.collected = vec!["office_key".to_string(), "toll_seal".to_string()];
+    assert!(holds(Cond::Has("toll_seal"), &v));
+}
+
+#[test]
+fn hold_keeps_the_keys_down_on_a_level_heading_until_done() {
+    let task = Task::Hold {
+        yaw: WEST,
+        keys: &[Action::Back, Action::Crouch],
+        until: Cond::Has("rope"),
+    };
+    let mut v = view();
+    v.pitch = 0.3;
+    let mut mem = Memory::default();
+    let c = tick(task, &v, &mut mem, None);
+    assert_eq!(c.held, vec![Action::Back, Action::Crouch]);
+    assert!(!c.done);
+    assert_eq!(c.look, look_delta(0.0, 0.3, WEST, 0.0, v.sensitivity));
+    assert!(c.look.x < 0.0 && c.look.y > 0.0, "{}", c.look);
+    v.collected = vec!["rope".to_string()];
+    let c = tick(task, &v, &mut mem, None);
+    assert!(c.done);
+    assert_eq!(c.held, Vec::<Action>::new());
+    assert_eq!(mem.frames, 2);
+}
+
+#[test]
+fn the_compass_yaws_face_their_directions() {
+    let ahead = |yaw: f32| Vec3::new(-yaw.sin(), 0.0, -yaw.cos());
+    assert!(ahead(NORTH).distance(Vec3::NEG_Z) < 1e-6);
+    assert!(ahead(SOUTH).distance(Vec3::Z) < 1e-6);
+    assert!(ahead(EAST).distance(Vec3::X) < 1e-6);
+    assert!(ahead(WEST).distance(Vec3::NEG_X) < 1e-6);
+    for (yaw, dir) in [(EAST, Vec3::X), (WEST, Vec3::NEG_X), (NORTH, Vec3::NEG_Z)] {
+        assert!(wrap(yaw_towards(dir) - yaw).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn stages_and_lessons_are_named_for_the_log() {
+    assert_eq!(stage_name(0, 7), "lesson \"Look and move\"");
+    assert_eq!(stage_name(6, 0), "lesson \"Sneak past Gerald\"");
+    assert_eq!(stage_name(TutorialStep::ALL.len(), 12), "task 12");
+    assert_eq!(
+        lesson_line(0, 0),
+        "autoplay: frame 0 | lesson 0 \"Look and move\""
+    );
+    assert_eq!(
+        lesson_line(1912, 6),
+        "autoplay: frame 1912 | lesson 6 \"Sneak past Gerald\""
+    );
+    assert_eq!(
+        lesson_line(4000, 11),
+        "autoplay: frame 4000 | lesson 11 \"all lessons done\""
+    );
+}
+
+#[test]
+fn result_lines_name_the_mission_and_the_outcome() {
+    let mut state = crate::flow::mission_state_for(MissionId::Mansion);
+    state.add_loot(305);
+    state.alarms_raised = 2;
+    let done = result_line(
+        Outcome::Complete,
+        MissionId::Mansion,
+        &state,
+        "task 3",
+        true,
+        None,
+    );
+    assert!(
+        done.starts_with("autoplay: mission complete | mission mansion | time "),
+        "{done}"
+    );
+    assert!(
+        done.ends_with(" | loot 305 coins | reward 305 coins | alarms 2 | quickload ok"),
+        "{done}"
+    );
+    let unseen = result_line(
+        Outcome::Complete,
+        MissionId::Mansion,
+        &state,
+        "x",
+        false,
+        None,
+    );
+    assert!(unseen.ends_with("| quickload not seen"), "{unseen}");
+    let died = result_line(
+        Outcome::Died,
+        MissionId::Warehouse,
+        &state,
+        "task 9",
+        false,
+        None,
+    );
+    assert!(
+        died.starts_with(
+            "autoplay: FAILED | mission warehouse | the player died during task 9 at "
+        ),
+        "{died}"
+    );
+    let task = Task::Wait(3);
+    let late = result_line(
+        Outcome::TimedOut,
+        MissionId::Tutorial,
+        &state,
+        "lesson \"Sprint\"",
+        false,
+        Some(&task),
+    );
+    assert_eq!(
+        late,
+        "autoplay: FAILED | mission tutorial | timed out during lesson \"Sprint\" on task Some(Wait(3))"
+    );
+}
+
+#[test]
+fn every_level_has_its_own_plan() {
+    let yard = crate::level::blueprint::practice_yard().layout;
+    let tutorial = plan_for(MissionId::Tutorial, &yard);
+    assert_eq!(tutorial.first(), Some(&Task::Wait(20)));
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let layout = rr_core::campaign::layout(id).unwrap();
+        let scene = crate::mission_level::convert::build_scene(
+            crate::mission_level::dress::Theme::for_mission(id),
+            &layout,
+        );
+        let plan = plan_for(id, &scene.layout);
+        assert!(plan.len() > 20, "{id}: {}", plan.len());
+        // The target is taken on the way, at its real spot.
+        let target = layout
+            .items
+            .iter()
+            .find(|i| i.role == rr_core::campaign::layout::ItemRole::Target)
+            .unwrap();
+        assert!(plan.contains(&Task::Until(Cond::Has(target.id))), "{id}");
+        let at = scene.layout.spot(target.id).unwrap();
+        assert!(
+            plan.iter()
+                .any(|t| matches!(t, Task::Use { at: p, .. } if *p == at)),
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn the_bot_plans_for_the_job_started_from_the_menu() {
+    let mut app = App::new();
+    crate::add_headless_engine(&mut app)
+        .insert_resource(crate::savegame::SaveDir(crate::testing::temp_save_dir()))
+        .insert_resource(StartInMenu(Some(crate::cli::MenuStart::Main)))
+        .add_plugins((crate::GamePlugin, AutoplayPlugin));
+    app.world_mut()
+        .spawn((crate::player::PlayerCamera, Transform::default()));
+    run(&mut app, 5);
+    assert_eq!(*app.world().resource::<Screen>(), Screen::MainMenu);
+    let frames = app.world().resource::<Autoplay>().frames;
+    run(&mut app, 5);
+    assert_eq!(
+        app.world().resource::<Autoplay>().frames,
+        frames,
+        "the bot rests while the menu is open"
+    );
+    app.world_mut()
+        .write_message(FlowRequest::Start(MissionId::Mansion));
+    run(&mut app, 5);
+    let world = app.world();
+    let bot = world.resource::<Autoplay>();
+    assert_eq!(bot.mission, Some(MissionId::Mansion));
+    assert_eq!(
+        bot.plan,
+        plan_for(MissionId::Mansion, world.resource::<LevelLayout>())
+    );
+    assert!((1..=5).contains(&bot.frames), "{}", bot.frames);
+    assert_eq!(bot.lesson, None, "no lesson log outside the tutorial");
+}
+
+#[test]
+fn switching_arrows_taps_the_next_arrow_key() {
+    let task = Task::Arrow(ArrowKind::Blunt);
+    let v = view();
+    let mut mem = Memory::default();
+    assert_eq!(tick(task, &v, &mut mem, None).held, vec![Action::NextArrow]);
+    // The key goes up for a frame so the next tap counts.
+    assert_eq!(tick(task, &v, &mut mem, None).held, Vec::<Action>::new());
+    assert_eq!(tick(task, &v, &mut mem, None).held, vec![Action::NextArrow]);
+    let mut v = view();
+    v.arrow_kind = ArrowKind::Blunt;
+    assert!(tick(task, &v, &mut Memory::default(), None).done);
+}
+
+fn bot_app() -> App {
+    let mut app = crate::testing::game_app();
+    app.add_plugins(AutoplayPlugin);
+    run(&mut app, 3);
+    app
+}
+
+#[test]
+fn a_death_ends_the_run_once() {
+    let mut app = bot_app();
+    assert_eq!(app.world().resource::<Autoplay>().verdict(), None);
+    app.insert_resource(Phase::Dead);
+    run(&mut app, 1);
+    let bot = app.world().resource::<Autoplay>().clone();
+    assert_eq!(bot.outcome, Some(Outcome::Died));
+    assert_eq!(bot.verdict(), Some(false));
+    let line = bot.line.clone().unwrap();
+    assert!(
+        line.starts_with("autoplay: FAILED | mission tutorial | the player died during lesson "),
+        "{line}"
+    );
+    // Over is over: even back on its feet the bot does not play on.
+    app.insert_resource(Phase::Playing);
+    run(&mut app, 3);
+    assert_eq!(*app.world().resource::<Autoplay>(), bot);
+}
+
+#[test]
+fn the_frame_limit_ends_the_run() {
+    let mut app = bot_app();
+    app.world_mut().resource_mut::<Autoplay>().frames = FRAME_LIMIT;
+    run(&mut app, 1);
+    let bot = app.world().resource::<Autoplay>();
+    assert_eq!(bot.outcome, Some(Outcome::TimedOut));
+    assert_eq!(bot.verdict(), Some(false));
+    assert!(
+        bot.line
+            .as_deref()
+            .unwrap()
+            .contains("| timed out during lesson "),
+        "{:?}",
+        bot.line
+    );
+}
+
+#[test]
+fn only_a_complete_mission_is_a_pass() {
+    let mut bot = Autoplay::default();
+    assert_eq!(bot.verdict(), None);
+    bot.outcome = Some(Outcome::Complete);
+    assert_eq!(bot.verdict(), Some(true));
+}
+
+#[test]
+fn use_presses_only_when_aimed_and_offered() {
+    let mut v = view();
+    let at = v.eye + Vec3::new(0.0, 0.0, -3.0);
+    let task = Task::Use { at, label: "bow" };
+    let mut mem = Memory::default();
+    // Aimed at the spot, but the game offers nothing: wait.
+    let c = tick(task, &v, &mut mem, None);
+    assert_eq!(c.held, Vec::<Action>::new());
+    assert!(!c.done);
+    // Offered something else: still wait.
+    v.focus = Some("F: Take the spoon".to_string());
+    assert_eq!(tick(task, &v, &mut mem, None).held, Vec::<Action>::new());
+    // The prompt names the label (in any case): press once, then done.
+    v.focus = Some("F: Take the BOW".to_string());
+    assert_eq!(tick(task, &v, &mut mem, None).held, vec![Action::Interact]);
+    assert!(tick(task, &v, &mut mem, None).done);
+}
+
+#[test]
+fn keeping_low_adds_crouch_except_when_sprinting() {
+    let walk = vec![Action::Forward];
+    assert_eq!(with_stance(walk.clone(), false), walk);
+    assert_eq!(
+        with_stance(walk, true),
+        vec![Action::Forward, Action::Crouch]
+    );
+    let sprint = vec![Action::Forward, Action::Sprint];
+    assert_eq!(with_stance(sprint.clone(), true), sprint);
+    let sneak = vec![Action::Forward, Action::Crouch];
+    assert_eq!(with_stance(sneak.clone(), true), sneak);
+}

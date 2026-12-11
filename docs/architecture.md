@@ -253,7 +253,9 @@ flowchart LR
 | Component | Responsibility |
 |---|---|
 | `main.rs` | Parses the command line, prints usage on a bad argument (exit code 2), runs the app. |
-| `cli` | `--screenshot`, `--frames`, `--spawn`, `--offscreen`, and the frame-by-frame capture decision. |
+| `cli` | The command-line flags (`--screenshot`, `--frames`, `--spawn`, `--offscreen`, `--headless`, `--autoplay`, `--mission`, `--menu`, `--script`, `--record`, ...), the frame-by-frame capture decision and which frames a recorded run saves. |
+| `script` | Input scripts for end-to-end runs (`--script`): parses timed commands and plays them through the action layer and the menu keys; prints state reports. |
+| `autoplay` | The scripted player (`--autoplay`): the tutorial lessons and the mission routes (`autoplay::routes`), played through the action layer. |
 | `bootstrap` | The thin GPU layer: default plugins, camera, fog, bloom, window or offscreen target, screenshot driver. Excluded from coverage (see `docs/coverage.md`). |
 | `GamePlugin` | Adds the input, texture, level, player and HUD plugins. Runs headless in tests. |
 | `input` | The 21 actions, their default keys, and the per-frame action state. |

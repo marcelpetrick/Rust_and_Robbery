@@ -5,11 +5,13 @@
 # CI runs this same script, so a local pass predicts the CI result.
 #
 # Usage:
-#   ./localPipeline.sh            run every stage in order
+#   ./localPipeline.sh            run the default stages in order
 #   ./localPipeline.sh <stage>... run only the named stages
 #
-# Stages: tools fmt clippy test doc build e2e coverage mutants
-#         shell yaml actions markdown mermaid audit deny
+# Default stages: tools fmt clippy test doc build e2e coverage
+#                 shell yaml actions markdown mermaid audit deny
+# On request only: mutants (informational, owner decision 2026-12-10)
+#                  clips (GIF clips for the docs; needs a GPU and ffmpeg)
 #
 # The script stops with a nonzero exit code at the first failure.
 # Done: the last line printed is "PIPELINE PASSED".
@@ -81,7 +83,8 @@ stage_fmt() {
 
 stage_clippy() {
     log "clippy: lints, warnings are errors"
-    cargo clippy --workspace --all-targets --locked -- -D warnings
+    # --all-features also lints the end-to-end tests behind the e2e feature.
+    cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 }
 
 stage_test() {
@@ -99,38 +102,100 @@ stage_build() {
     cargo build --workspace --release --locked
 }
 
+# True when frames can be drawn here: a display or xvfb-run, and not
+# switched off with RR_E2E_RENDER=0 (for machines without any GPU).
+can_render() {
+    [[ "${RR_E2E_RENDER:-1}" != "0" ]] &&
+        { [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]] || command -v xvfb-run >/dev/null; }
+}
+
 stage_e2e() {
-    log "e2e: the scripted player finishes the tutorial in the built game"
-    local bin="$ROOT/target/release/rust_and_robbery"
-    local saves="$ROOT/target/e2e-saves"
-    cargo build -p rr_game --release --locked
-    rm -rf "$saves"
-    # Headless: the real game without window or GPU. The run prints one
-    # result line and exits 0 only when the mission is complete.
-    local result
-    if ! result="$("$bin" --headless --autoplay --save-dir "$saves")"; then
-        echo "$result"
-        echo "e2e: the headless autoplay run failed"
-        return 1
-    fi
-    echo "$result"
-    grep -q '^autoplay: mission complete' <<<"$result"
-    # Rendered runs need a GPU (a software one is fine). CI has one; a
-    # sandbox or a remote shell often has not. Set RR_E2E_RENDER=1 to force.
-    if [[ -n "${CI:-}" || "${RR_E2E_RENDER:-0}" == "1" ]]; then
-        log "e2e: rendered runs (frame limit and a screenshot; autoplay is proven headless above)"
-        local runner=()
-        if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
-            runner=(xvfb-run -a -s "-screen 0 1280x720x24")
-        fi
-        # A software renderer is slow, so the rendered runs are short and
-        # bounded: a full autoplay at a few frames per second takes hours.
-        timeout 600 "${runner[@]}" "$bin" --frames 120
-        timeout 600 "${runner[@]}" "$bin" --save-dir "$saves" --screenshot "$REPORTS/e2e-tutorial.png"
-        test -s "$REPORTS/e2e-tutorial.png"
+    log "e2e: end-to-end journeys through the built game"
+    # The journeys (crates/rr_game/tests/e2e_*.rs, plan in
+    # docs/testing/e2e-plan.md) start the release binary headless. They sit
+    # behind the e2e feature so the per-commit test stage skips them.
+    cargo test -p rr_game --release --locked --features e2e --test 'e2e_*'
+    python3 -I "$ROOT/scripts/check_png.py" --self-test
+    if can_render; then
+        log "e2e: rendered smoke runs (screenshots checked for blank frames)"
+        "$ROOT/scripts/e2e_render.sh" "$ROOT/target/release/rust_and_robbery" "$REPORTS/render"
     else
-        echo "e2e: rendered runs SKIPPED (set RR_E2E_RENDER=1 where a GPU is available)"
+        echo "e2e: SKIP rendered smoke runs (no display, no xvfb-run, or RR_E2E_RENDER=0)"
     fi
+}
+
+stage_clips() {
+    log "clips: GIF clips of the scripted tutorial run into docs/media"
+    command -v ffmpeg >/dev/null || { echo "clips: ffmpeg is required"; return 1; }
+    cargo build -p rr_game --release --locked
+    local bin="$ROOT/target/release/rust_and_robbery"
+    local work="$ROOT/target/clips"
+    local frames="$work/frames"
+    rm -rf "$work"
+    mkdir -p "$frames" "$ROOT/docs/media"
+    # Every 6th frame of a 60 frames per second run gives 10 frames per
+    # second of game time. The run prints the frame of each lesson change.
+    local runner=()
+    if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
+        runner=(xvfb-run -a -s "-screen 0 1600x900x24")
+    fi
+    timeout 3600 "${runner[@]}" "$bin" --offscreen --autoplay --save-dir "$work/saves" \
+        --record "$frames" --record-every 6 | tee "$work/autoplay.log"
+    # Plain assignments, so a missing lesson line stops the stage here.
+    local douse sneak bow aim dummy complete last
+    douse="$(lesson_frame 5)"
+    sneak="$(lesson_frame 6)"
+    bow="$(lesson_frame 7)"
+    aim="$(lesson_frame 8)"
+    dummy="$(lesson_frame 9)"
+    complete="$(lesson_frame 10)"
+    last="$(find "$frames" -name 'frame-*.png' | sort | tail -n 1 | sed 's/.*frame-0*\([0-9][0-9]*\)\.png/\1/')"
+    [[ -n "$last" ]] || { echo "clips: no frames were recorded"; return 1; }
+    make_clip douse "$douse" "$sneak" start
+    make_clip sneak "$sneak" "$bow" start
+    make_clip bow "$aim" "$dummy" start
+    make_clip complete "$complete" "$last" end
+    rm -rf "$frames"
+    ls -l "$ROOT"/docs/media/*.gif
+}
+
+# The app frame on which tutorial lesson $1 began, from the autoplay log.
+lesson_frame() {
+    local frame
+    frame="$(sed -n "s/^autoplay: frame \([0-9]*\) | lesson $1 .*/\1/p" "$ROOT/target/clips/autoplay.log")"
+    [[ -n "$frame" ]] || { echo "clips: no start frame for lesson $1" >&2; return 1; }
+    echo "$frame"
+}
+
+# make_clip <name> <first frame> <end frame> <start|end>: at most 10 s of
+# the recorded frames in the range (its start or its end), 480 px wide at
+# 10 frames per second, under 3 MiB.
+make_clip() {
+    local name="$1" first="$2" end="$3" keep="$4"
+    local work="$ROOT/target/clips/$name"
+    local max=600
+    if ((end - first > max)); then
+        if [[ "$keep" == end ]]; then first=$((end - max)); else end=$((first + max)); fi
+    fi
+    rm -rf "$work"
+    mkdir -p "$work"
+    local i=0 f
+    for ((f = first + (6 - first % 6) % 6; f < end; f += 6)); do
+        local src
+        src="$ROOT/target/clips/frames/$(printf 'frame-%06d.png' "$f")"
+        [[ -f "$src" ]] || continue
+        ln -s "$src" "$work/$(printf '%04d.png' "$i")"
+        i=$((i + 1))
+    done
+    ((i > 0)) || { echo "clips: no frames for $name ($first..$end)"; return 1; }
+    local gif="$ROOT/docs/media/$name.gif"
+    ffmpeg -y -loglevel error -framerate 10 -i "$work/%04d.png" \
+        -vf "scale=480:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" \
+        "$gif"
+    local size
+    size="$(stat -c %s "$gif")"
+    echo "clips: $name.gif has $i frames, $size bytes"
+    ((size < 3 * 1024 * 1024)) || { echo "clips: $name.gif is 3 MiB or more"; return 1; }
 }
 
 stage_coverage() {
@@ -189,14 +254,15 @@ stage_deny() {
     cargo deny --locked check
 }
 
-ALL_STAGES=(tools fmt clippy test doc build e2e coverage mutants shell yaml actions markdown mermaid audit deny)
+DEFAULT_STAGES=(tools fmt clippy test doc build e2e coverage shell yaml actions markdown mermaid audit deny)
+ALL_STAGES=("${DEFAULT_STAGES[@]}" mutants clips)
 
 if [[ $# -eq 0 ]]; then
-    set -- "${ALL_STAGES[@]}"
+    set -- "${DEFAULT_STAGES[@]}"
 fi
 
 for stage in "$@"; do
-    if ! declare -F "stage_${stage}" >/dev/null; then
+    if [[ " ${ALL_STAGES[*]} " != *" ${stage} "* ]]; then
         echo "Unknown stage: ${stage}. Known: ${ALL_STAGES[*]}" >&2
         exit 2
     fi

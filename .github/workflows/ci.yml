@@ -19,8 +19,8 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  checks:
-    name: Build, test, lint and E2E (Linux)
+  build:
+    name: Build, test and lint (Linux)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7.0.1
@@ -41,14 +41,33 @@ jobs:
           key: tools-${{ runner.os }}-${{ hashFiles('localPipeline.sh') }}
       - name: Run pipeline
         run: >-
-          ./localPipeline.sh tools fmt clippy test doc build e2e
+          ./localPipeline.sh tools fmt clippy test doc build
           shell yaml actions markdown mermaid audit deny
-      - name: Upload E2E screenshot
+
+  e2e:
+    name: End-to-end journeys (Linux)
+    # Runs once the build and the fast checks pass (owner decision
+    # 2026-12-10: the slow suite runs per push, not per commit).
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev \
+            libxkbcommon-x11-0 xvfb mesa-vulkan-drivers
+      - uses: Swatinem/rust-cache@v2.9.3
+      - name: End-to-end journeys and rendered smoke runs
+        run: ./localPipeline.sh e2e
+      - name: Upload rendered screenshots
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: e2e-screenshot
-          path: target/reports/e2e-tutorial.png
+          name: e2e-render
+          path: target/reports/render/
           if-no-files-found: ignore
 
   windows:
