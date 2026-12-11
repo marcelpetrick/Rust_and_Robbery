@@ -118,14 +118,15 @@ stage_e2e() {
     # Rendered runs need a GPU (a software one is fine). CI has one; a
     # sandbox or a remote shell often has not. Set RR_E2E_RENDER=1 to force.
     if [[ -n "${CI:-}" || "${RR_E2E_RENDER:-0}" == "1" ]]; then
-        log "e2e: rendered runs (frame limit, autoplay with end screenshot)"
+        log "e2e: rendered runs (frame limit and a screenshot; autoplay is proven headless above)"
         local runner=()
         if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
             runner=(xvfb-run -a -s "-screen 0 1280x720x24")
         fi
-        "${runner[@]}" "$bin" --frames 120
-        rm -rf "$saves"
-        "${runner[@]}" "$bin" --autoplay --save-dir "$saves" --screenshot "$REPORTS/e2e-tutorial.png"
+        # A software renderer is slow, so the rendered runs are short and
+        # bounded: a full autoplay at a few frames per second takes hours.
+        timeout 600 "${runner[@]}" "$bin" --frames 120
+        timeout 600 "${runner[@]}" "$bin" --save-dir "$saves" --screenshot "$REPORTS/e2e-tutorial.png"
         test -s "$REPORTS/e2e-tutorial.png"
     else
         echo "e2e: rendered runs SKIPPED (set RR_E2E_RENDER=1 where a GPU is available)"

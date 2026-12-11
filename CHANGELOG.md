@@ -1,7 +1,7 @@
 # Changelog
 
 All notable changes are listed here. The format follows Conventional Commits.
-Release notes on GitHub are generated from the commits by git-cliff (`cliff.toml`).
+Release notes on GitHub are generated from the commits by `scripts/release_notes.py`.
 
 ## Unreleased
 
