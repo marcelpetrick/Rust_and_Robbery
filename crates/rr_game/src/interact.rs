@@ -573,8 +573,8 @@ pub fn chest_item_candidates(
                         (
                             Candidate {
                                 entity: e,
-                                center: t.translation() + Vec3::Y * 0.05,
-                                radius: 0.13,
+                                center: t.transform_point(i.centre),
+                                radius: i.radius,
                             },
                             format!("Take {}", item_label(thing)),
                         )

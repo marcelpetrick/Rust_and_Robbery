@@ -79,12 +79,16 @@ pub struct ChestBody {
 }
 
 /// One thing lying in a chest.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct ChestItem {
     /// The chest it lies in.
     pub chest: Entity,
     /// Its place in the chest's contents.
     pub index: usize,
+    /// Middle of its model, in its own (unscaled) coordinates.
+    pub centre: Vec3,
+    /// Radius of the sphere around all of it as it lies, in metres.
+    pub radius: f32,
 }
 
 /// The contents a chest's [`ChestItem`]s show.
@@ -388,11 +392,17 @@ pub fn refresh_contents(
             let seed = id_seed(&tc.chest.id).wrapping_add(index as u32);
             let prop = content_prop(item, trinket(&tc.authored, item), seed);
             let (lo, hi) = library.bounds(prop, &mut meshes);
+            let pose = content_pose(lo, hi, x, slot, tc.floor, tc.ceiling);
             let thing = commands
                 .spawn((
-                    content_pose(lo, hi, x, slot, tc.floor, tc.ceiling),
+                    pose,
                     Visibility::default(),
-                    ChestItem { chest: e, index },
+                    ChestItem {
+                        chest: e,
+                        index,
+                        centre: (lo + hi) * 0.5,
+                        radius: (hi - lo).length() * 0.5 * pose.scale.x,
+                    },
                     ChildOf(e),
                 ))
                 .id();

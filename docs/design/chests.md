@@ -126,7 +126,7 @@ still deciding (F held for less than 0.25 s) is treated as let go after loading,
 | Save and load | `chests::tests::chests_survive_quicksave_quickload_and_restart`; `rr_core` `save::tests::chests_round_trip_in_the_world`, `version_2_files_get_an_empty_chest_list` |
 | Level data | `rr_core` `campaign::chests::tests`; `chests::tests::mission_levels_bring_their_own_chests` |
 | Autoplay opens the yard chest | `tests/autoplay_tutorial.rs` |
-| Contents show from a standing view (raised on the quilt, centred, larger) | `chests::tests::the_contents_lie_large_and_centred_on_the_quilt`, `every_content_fits_under_the_closed_lid`; `models::furniture::tests::a_quilt_raises_the_contents_close_to_the_rim`; screenshots in section 9 |
+| Contents show from a standing view (raised on the quilt, centred, larger) | `chests::tests::the_contents_lie_large_and_centred_on_the_quilt`, `every_content_fits_under_the_closed_lid`, `the_grab_sphere_of_a_thing_in_a_chest_holds_all_of_it`; `models::furniture::tests::a_quilt_raises_the_contents_close_to_the_rim`; screenshots in section 9 |
 | Glint and twinkle | `models::pickups::tests::glints_breathe_and_valuables_twinkle_now_and_then`, `valuables_twinkle_only_in_the_light` |
 
 ## 9. Screenshots

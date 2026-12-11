@@ -557,6 +557,53 @@ fn corners(lo: Vec3, hi: Vec3, t: &Transform) -> Vec<Vec3> {
 }
 
 #[test]
+fn the_grab_sphere_of_a_thing_in_a_chest_holds_all_of_it() {
+    // WISH-019: aiming anywhere at a (larger) thing in a chest takes it.
+    let mut app = game_app();
+    let e = shed_chest(&mut app);
+    set_state(&mut app, e, ChestState::Open);
+    run(&mut app, 2);
+    let tc = app.world().get::<TreasureChest>(e).unwrap().clone();
+    let spheres = app
+        .world_mut()
+        .run_system_once(
+            |chests: Query<(Entity, &Transform, &TreasureChest)>,
+             items: Query<(Entity, &GlobalTransform, &ChestItem)>| {
+                crate::interact::chest_item_candidates(&chests, &items)
+            },
+        )
+        .unwrap();
+    assert_eq!(spheres.len(), 2);
+    for (candidate, _) in spheres {
+        let item = *app.world().get::<ChestItem>(candidate.entity).unwrap();
+        let global = *app
+            .world()
+            .get::<GlobalTransform>(candidate.entity)
+            .unwrap();
+        let thing = &tc.chest.contents[item.index];
+        let seed = id_seed(&tc.chest.id).wrapping_add(item.index as u32);
+        let prop = content_prop(thing, trinket(&tc.authored, thing), seed);
+        let (lo, hi) =
+            app.world_mut()
+                .resource_scope(|w, mut lib: Mut<crate::models::ModelLibrary>| {
+                    lib.bounds(prop, &mut w.resource_mut::<Assets<Mesh>>())
+                });
+        let pose = global.compute_transform();
+        for corner in corners(lo, hi, &pose) {
+            let gap = corner.distance(candidate.center);
+            assert!(
+                gap <= candidate.radius + 1e-4,
+                "{prop:?}: {gap} > {}",
+                candidate.radius
+            );
+        }
+        // Not much larger than the thing itself.
+        let half = ((hi - lo) * pose.scale.x).length() * 0.5;
+        assert!(candidate.radius <= half + 1e-4 && candidate.radius >= 0.05);
+    }
+}
+
+#[test]
 fn every_content_fits_under_the_closed_lid() {
     // WISH-019: larger contents must never poke through a shut or lifting
     // lid. Tall things are made smaller or laid on their side.
@@ -649,7 +696,15 @@ fn looking_at_one_thing_in_the_chest_takes_just_that() {
         .collect();
     assert_eq!(left, vec![0]);
     // The focus pointed at an item that is gone: a press does nothing.
-    let stale = app.world_mut().spawn(ChestItem { chest: e, index: 7 }).id();
+    let stale = app
+        .world_mut()
+        .spawn(ChestItem {
+            chest: e,
+            index: 7,
+            centre: Vec3::ZERO,
+            radius: 0.1,
+        })
+        .id();
     app.world_mut().resource_mut::<Focus>().entity = Some(stale);
     let before = app.world().resource::<PlayerInventory>().0.clone();
     app.world_mut().write_message(GameCommand::Interact);
