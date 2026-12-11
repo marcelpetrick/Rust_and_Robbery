@@ -548,12 +548,13 @@ Short GIF clips come from the scripted autoplay run. Make them on a machine with
 The stage records every 6th frame of one rendered autoplay run, cuts the run at the lesson
 changes that the scripted player prints, and writes four clips to `docs/media/`:
 
-- `docs/media/sneak.gif`: sneaking past Gerald
-- `docs/media/bow.gif`: drawing and shooting the bow
-- `docs/media/douse.gif`: putting out a candle
-- `docs/media/complete.gif`: leaving the yard and completing the tutorial
+- [Sneaking past Gerald](media/sneak.gif) (`docs/media/sneak.gif`)
+- [Drawing and shooting the bow](media/bow.gif) (`docs/media/bow.gif`)
+- [Putting out a candle](media/douse.gif) (`docs/media/douse.gif`)
+- [Leaving the yard and completing the tutorial](media/complete.gif) (`docs/media/complete.gif`)
 
-Done: the stage lists the four files, each under 3 MiB, and prints `PIPELINE PASSED`.
+A busy clip is saved with fewer colours (down to 48) so that it stays under 3 MB.
+Done: the stage lists the four files, each under 3 MB, and prints `PIPELINE PASSED`.
 
 ### Checks
 
