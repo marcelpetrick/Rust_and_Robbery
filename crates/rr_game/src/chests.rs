@@ -24,7 +24,7 @@ use crate::sfx::{Sfx, SoundId};
 use crate::stealth::Noise;
 use crate::textures::GameMaterials;
 use bevy::prelude::*;
-use rr_core::campaign::{ChestDef, chests};
+use rr_core::campaign::{ChestDef, Content, Trinket, chests, trinket};
 use rr_core::chest::{
     Chest, ChestEvent, ChestState, EMPTY_LINE, LOCKED_LINE, Press, TakeError, Taken, UNLOCKED_LINE,
 };
@@ -50,6 +50,8 @@ pub struct TreasureChest {
     pub seed: u32,
     /// Height of the inside floor above the middle of the box.
     pub floor: f32,
+    /// The authored contents, which say how each valuable looks.
+    pub authored: Vec<Content>,
 }
 
 /// The hinge of a chest's lid; turning it about X opens the lid.
@@ -180,17 +182,16 @@ pub fn lid_rotation(lid: f32) -> Quat {
     Quat::from_rotation_x(-LID_OPEN_ANGLE * ease(lid))
 }
 
-/// The prop that shows a thing lying in a chest.
-pub fn content_prop(item: &ItemKind, seed: u32) -> PropKind {
-    match item {
-        ItemKind::Food(FoodKind::Apple) => PropKind::Apple { seed },
-        ItemKind::Food(FoodKind::Cheese) => PropKind::Cheese { seed },
-        ItemKind::Food(_) => PropKind::Bread { seed },
-        ItemKind::Loot { name, .. } if name.contains("Purse") => PropKind::CoinPurse { seed },
-        ItemKind::Loot { name, .. } if name.contains("Ring") || name.contains("Tooth") => {
-            PropKind::Goblet { seed }
-        }
-        _ => PropKind::Coins { seed },
+/// The prop that shows a thing lying in a chest: food by its kind, a
+/// valuable by its authored look.
+pub fn content_prop(item: &ItemKind, look: Trinket, seed: u32) -> PropKind {
+    match (item, look) {
+        (ItemKind::Food(FoodKind::Apple), _) => PropKind::Apple { seed },
+        (ItemKind::Food(FoodKind::Cheese), _) => PropKind::Cheese { seed },
+        (ItemKind::Food(_), _) => PropKind::Bread { seed },
+        (_, Trinket::Purse) => PropKind::CoinPurse { seed },
+        (_, Trinket::Goblet) => PropKind::Goblet { seed },
+        (_, Trinket::Coins) => PropKind::Coins { seed },
     }
 }
 
@@ -252,6 +253,7 @@ pub fn spawn_chests(
                     size,
                     seed,
                     floor: parts.floor - half,
+                    authored: def.contents.clone(),
                 },
                 ShownContents::default(),
             ))
@@ -352,7 +354,7 @@ pub fn refresh_contents(
                 &mut meshes,
                 &palette,
                 thing,
-                content_prop(item, seed),
+                content_prop(item, trinket(&tc.authored, item), seed),
                 Transform::IDENTITY,
             );
         }

@@ -226,27 +226,34 @@ fn contents_have_models_and_room() {
         value: 10,
     };
     assert_eq!(
-        content_prop(&ItemKind::Food(FoodKind::Apple), 3),
+        content_prop(&ItemKind::Food(FoodKind::Apple), Trinket::Coins, 3),
         PropKind::Apple { seed: 3 }
     );
     assert_eq!(
-        content_prop(&ItemKind::Food(FoodKind::Cheese), 3),
+        content_prop(&ItemKind::Food(FoodKind::Cheese), Trinket::Coins, 3),
         PropKind::Cheese { seed: 3 }
     );
-    assert_eq!(content_prop(&bread(), 3), PropKind::Bread { seed: 3 });
     assert_eq!(
-        content_prop(&loot("Purse of Gold Crowns"), 1),
+        content_prop(&bread(), Trinket::Purse, 3),
+        PropKind::Bread { seed: 3 }
+    );
+    assert_eq!(
+        content_prop(&loot("Geldbeutel 👛"), Trinket::Purse, 1),
         PropKind::CoinPurse { seed: 1 }
     );
     assert_eq!(
-        content_prop(&loot("Signet Ring of Albrecht Fuchs"), 1),
+        content_prop(&loot("Siegelring"), Trinket::Goblet, 1),
         PropKind::Goblet { seed: 1 }
+    );
+    // The look decides, not words in the name.
+    assert_eq!(
+        content_prop(&loot("Purse of Gold Crowns"), Trinket::Coins, 2),
+        PropKind::Coins { seed: 2 }
     );
     assert_eq!(
-        content_prop(&loot("Captain's Gold Tooth"), 1),
-        PropKind::Goblet { seed: 1 }
+        content_prop(&coins(), Trinket::Coins, 2),
+        PropKind::Coins { seed: 2 }
     );
-    assert_eq!(content_prop(&coins(), 2), PropKind::Coins { seed: 2 });
     let xs = content_offsets(2, 0.8);
     assert!((xs[0] + 0.2).abs() < 1e-6 && (xs[1] - 0.2).abs() < 1e-6);
     assert_eq!(content_offsets(1, 0.8), vec![0.0]);

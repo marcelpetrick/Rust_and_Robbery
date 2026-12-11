@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mission::{MissionState, Objective};
 
-pub use chests::{ChestDef, Content, chests};
+pub use chests::{ChestDef, Content, Trinket, chests, trinket};
 pub use layout::Layout;
 pub use profile::{
     BestRun, CompletionError, PROFILE_VERSION, Profile, ProfileError, whole_seconds,

@@ -12,6 +12,18 @@ use crate::chest::{CREAK_LOUDNESS, Chest};
 use crate::inventory::{FoodKind, ItemKind};
 use crate::math::V3;
 
+/// How a valuable lying in an open chest is drawn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Trinket {
+    /// A heap of coins.
+    #[default]
+    Coins,
+    /// A tied coin purse.
+    Purse,
+    /// A small cup, for jewellery and other fine things.
+    Goblet,
+}
+
 /// Something lying in a chest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Content {
@@ -21,6 +33,8 @@ pub enum Content {
         name: &'static str,
         /// Value in crowns.
         value: u32,
+        /// How it is drawn in the chest.
+        look: Trinket,
     },
     /// One portion of food.
     Food(FoodKind),
@@ -30,13 +44,25 @@ impl Content {
     /// The inventory item.
     pub fn item(self) -> ItemKind {
         match self {
-            Self::Loot { name, value } => ItemKind::Loot {
+            Self::Loot { name, value, .. } => ItemKind::Loot {
                 name: name.to_owned(),
                 value,
             },
             Self::Food(kind) => ItemKind::Food(kind),
         }
     }
+}
+
+/// How `item` is drawn: the look of the first valuable in `contents`
+/// that becomes this item, else a heap of coins (food has its own models).
+pub fn trinket(contents: &[Content], item: &ItemKind) -> Trinket {
+    contents
+        .iter()
+        .find_map(|c| match c {
+            Content::Loot { look, .. } if c.item() == *item => Some(*look),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 /// A chest of a level.
@@ -114,8 +140,8 @@ fn def(
     }
 }
 
-const fn loot(name: &'static str, value: u32) -> Content {
-    Content::Loot { name, value }
+const fn loot(name: &'static str, value: u32, look: Trinket) -> Content {
+    Content::Loot { name, value, look }
 }
 
 /// The chests of a mission.
@@ -130,7 +156,7 @@ pub fn chests(id: MissionId) -> Vec<ChestDef> {
             "A note in Benedikt's hand: 'EMERGENCY BREAD. Not for apprentices. This means you.'",
             vec![
                 Content::Food(FoodKind::Bread),
-                loot("Benedikt's Rainy-Day Coins", 8),
+                loot("Benedikt's Rainy-Day Coins", 8, Trinket::Coins),
             ],
         )],
         MissionId::Mansion => vec![
@@ -145,8 +171,8 @@ pub fn chests(id: MissionId) -> Vec<ChestDef> {
                     0.0,
                     "A ring, a purse and a list titled 'People Who Owe Me'. You are not on it. Yet.",
                     vec![
-                        loot("Signet Ring of Albrecht Fuchs", 75),
-                        loot("Purse of Gold Crowns", 60),
+                        loot("Signet Ring of Albrecht Fuchs", 75, Trinket::Goblet),
+                        loot("Purse of Gold Crowns", 60, Trinket::Purse),
                     ],
                 )
             },
@@ -160,8 +186,8 @@ pub fn chests(id: MissionId) -> Vec<ChestDef> {
                     PI,
                     "Linen, lavender and a nightcap embroidered 'A.F.'. Burglary smells lovely today.",
                     vec![
-                        loot("Embroidered Nightcap", 15),
-                        loot("Lavender Sachets", 5),
+                        loot("Embroidered Nightcap", 15, Trinket::Coins),
+                        loot("Lavender Sachets", 5, Trinket::Coins),
                     ],
                 )
             },
@@ -175,7 +201,10 @@ pub fn chests(id: MissionId) -> Vec<ChestDef> {
                 [6.0, 4.7, -10.05],
                 0.0,
                 "Toll money, sorted by ship. One compartment is labelled 'Mine'. It is the fullest.",
-                vec![loot("Harbour Tolls", 45), loot("Captain's Gold Tooth", 20)],
+                vec![
+                    loot("Harbour Tolls", 45, Trinket::Coins),
+                    loot("Captain's Gold Tooth", 20, Trinket::Goblet),
+                ],
             )
         }],
     }
@@ -301,13 +330,35 @@ mod tests {
     }
 
     #[test]
+    fn valuables_carry_their_look() {
+        let mansion = chests(MissionId::Mansion);
+        let strongbox = &mansion[0].contents;
+        assert_eq!(trinket(strongbox, &strongbox[0].item()), Trinket::Goblet);
+        assert_eq!(trinket(strongbox, &strongbox[1].item()), Trinket::Purse);
+        let shed = &chests(MissionId::Tutorial)[0].contents;
+        assert_eq!(trinket(shed, &shed[1].item()), Trinket::Coins);
+        assert_eq!(trinket(shed, &shed[0].item()), Trinket::Coins, "food");
+        let toll = &chests(MissionId::Warehouse)[0].contents;
+        assert_eq!(trinket(toll, &toll[1].item()), Trinket::Goblet);
+        // A thing the chest never held looks like coins.
+        let stranger = ItemKind::Loot {
+            name: "Purse of Gold Crowns".to_owned(),
+            value: 1,
+        };
+        assert_eq!(trinket(strongbox, &stranger), Trinket::Coins);
+        // The look comes from the data, not from words in the name.
+        let odd = [loot("Geldbeutel 👛", 7, Trinket::Purse)];
+        assert_eq!(trinket(&odd, &odd[0].item()), Trinket::Purse);
+    }
+
+    #[test]
     fn contents_become_items() {
         assert_eq!(
             Content::Food(FoodKind::Cheese).item(),
             ItemKind::Food(FoodKind::Cheese)
         );
         assert_eq!(
-            loot("Goldzahn 🦷", 20).item(),
+            loot("Goldzahn 🦷", 20, Trinket::Goblet).item(),
             ItemKind::Loot {
                 name: "Goldzahn 🦷".to_owned(),
                 value: 20
