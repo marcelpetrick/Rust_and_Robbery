@@ -11,6 +11,32 @@ publish.workspace = true
 name = "rust_and_robbery"
 path = "src/main.rs"
 
+[features]
+# Builds the end-to-end tests (tests/e2e_*.rs). They start the built game
+# binary and run in the e2e stage of localPipeline.sh, once per batch of
+# commits and in CI, not with every `cargo test`.
+e2e = []
+
+[[test]]
+name = "e2e_cli"
+required-features = ["e2e"]
+
+[[test]]
+name = "e2e_tutorial"
+required-features = ["e2e"]
+
+[[test]]
+name = "e2e_menu"
+required-features = ["e2e"]
+
+[[test]]
+name = "e2e_missions"
+required-features = ["e2e"]
+
+[[test]]
+name = "e2e_saves"
+required-features = ["e2e"]
+
 [dependencies]
 rr_core.workspace = true
 bevy.workspace = true

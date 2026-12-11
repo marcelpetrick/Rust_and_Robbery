@@ -3,7 +3,8 @@
 //!
 //! This module is the thin layer that needs a real GPU: it adds Bevy's
 //! default plugins, the camera with its post-processing, and the
-//! screenshot/frame-limit driver for automated runs. Everything it decides is
+//! screenshot/frame-limit driver for automated runs, which also saves the
+//! frames of a recorded run (`--record`). Everything it decides is
 //! computed by tested functions in [`crate::cli`]; the code here only wires
 //! them to the engine. Coverage exclusion: this file needs a GPU adapter (and
 //! a display unless `--offscreen`), which headless test runs do not have; it
@@ -31,6 +32,7 @@ use crate::level::NIGHT_SKY;
 use crate::mission_level::SelectedMission;
 use crate::player::{CursorPolicy, PlayerCamera, SpawnOverride};
 use crate::savegame::SaveDir;
+use crate::script::ScriptPlugin;
 use crate::viewmodel::{EXPOSURE_EV100, ViewModelPin, viewmodel_camera};
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::camera::{Exposure, Hdr, RenderTarget};
@@ -114,6 +116,13 @@ pub fn build_app(options: LaunchOptions) -> App {
     if options.autoplay {
         app.add_plugins(AutoplayPlugin)
             .add_systems(Last, follow_autoplay.before(drive_capture));
+    }
+    if let Some(script) = options.script.clone() {
+        app.add_plugins(ScriptPlugin(script));
+    }
+    if let Some(dir) = &options.record {
+        // A missing folder would only show up as missing frames later.
+        let _ = std::fs::create_dir_all(dir);
     }
     if let Some((position, yaw, pitch)) = options.spawn {
         app.insert_resource(SpawnOverride(position, yaw, pitch));
@@ -219,6 +228,13 @@ fn drive_capture(
     mut run: ResMut<CaptureRun>,
     mut exit: MessageWriter<AppExit>,
 ) {
+    if let Some(path) = run.options.record_path(frames.0) {
+        let shot = run
+            .target
+            .clone()
+            .map_or_else(Screenshot::primary_window, Screenshot::image);
+        commands.spawn(shot).observe(save_to_disk(path));
+    }
     match capture_action(&run.options, run.progress, frames.0) {
         CaptureAction::Continue => {}
         CaptureAction::RequestScreenshot => {

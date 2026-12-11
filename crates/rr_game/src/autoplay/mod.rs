@@ -1,30 +1,41 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The scripted player behind `--autoplay`.
 //!
-//! The bot plays the tutorial through [`VirtualInput`], the same action
-//! layer the keyboard and mouse feed, so the game cannot tell it from a
-//! person. Each frame it looks at the world the way a player would (where
-//! it stands, what the interaction prompt offers, where Gerald walks and
-//! which way he faces) and works through a fixed plan of small [`Task`]s:
-//! walk somewhere, use something, wait for Gerald to turn away, shoot.
-//! Waiting on what it sees instead of counting frames keeps the run stable.
+//! The bot plays the tutorial, the mansion and the warehouse through
+//! [`VirtualInput`], the same action layer the keyboard and mouse feed, so
+//! the game cannot tell it from a person. Each frame it looks at the world
+//! the way a player would (where it stands, what the interaction prompt
+//! offers, where the guards walk and which way they face) and works through
+//! a fixed plan of small [`Task`]s: walk somewhere, use something, wait for
+//! a guard to turn away, climb, shoot. Waiting on what it sees instead of
+//! counting frames keeps the run stable. The plan of each level comes from
+//! [`plan_for`]; the mission routes live in [`routes`].
 //!
-//! On the way it quicksaves and quickloads once. When the mission is
-//! complete, the player dies or the time limit passes, it prints one result
-//! line and records the [`Outcome`]; the run driver turns that into the
-//! exit code.
+//! The bot only plays while the level is on screen, so a run can start in
+//! the main menu and hand over once a mission begins. In the tutorial it
+//! quicksaves and quickloads once on the way. When the mission is complete,
+//! the player dies or the time limit passes, it prints one result line and
+//! records the [`Outcome`]; the run driver turns that into the exit code.
+//! Every change of tutorial lesson is printed with its frame number, so
+//! recorded runs can be cut into clips.
 
+pub mod routes;
+
+use crate::flow::Screen;
 use crate::guards::{GuardBrain, GuardInfo, Nav, yaw_towards};
 use crate::hud::Notice;
 use crate::input::{Action, InputBindings, VirtualInput};
 use crate::interact::{Dummy, Focus, Mission, PlayerInventory, YardState};
 use crate::level::GameLight;
 use crate::level::blueprint::LevelLayout;
+use crate::mission_level::SelectedMission;
 use crate::nav::NavGrid;
 use crate::player::{Phase, PlayerState};
 use crate::tutorial::{Tutorial, clock, lesson_name};
+use bevy::diagnostic::FrameCount;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
+use rr_core::campaign::MissionId;
 use rr_core::inventory::ArrowKind;
 use rr_core::mission::{MissionState, TutorialStep, mission_reward};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -45,6 +56,16 @@ pub const SETTLE_FRAMES: u32 = 45;
 pub const RETRY_FRAMES: u32 = 45;
 /// Arrow speed at full draw, used to aim above far targets.
 pub const ARROW_SPEED: f32 = 50.0;
+/// A distance beyond every level, for open sides of a [`Cond::Within`] box.
+pub const FAR: f32 = 1.0e4;
+/// View yaw facing east (+X).
+pub const EAST: f32 = -FRAC_PI_2;
+/// View yaw facing west (-X).
+pub const WEST: f32 = FRAC_PI_2;
+/// View yaw facing north (-Z).
+pub const NORTH: f32 = 0.0;
+/// View yaw facing south (+Z).
+pub const SOUTH: f32 = PI;
 /// Notice shown after a successful quickload.
 pub const RELOADED: &str = "Quickloaded.";
 
@@ -64,14 +85,26 @@ pub enum Gait {
 pub enum Cond {
     /// The lesson is finished.
     LessonDone(TutorialStep),
-    /// Gerald walks east (`east`) or west and is past `past_x` that way,
-    /// and is not hunting anyone.
-    GeraldGoing {
-        /// Walking towards +X.
-        east: bool,
-        /// X coordinate he has passed.
-        past_x: f32,
+    /// The named guard walks along `toward` (a level direction), is past
+    /// `past` measured along it, and is not hunting anyone. A guard the
+    /// bot cannot see (absent or out of the level) counts as gone.
+    GuardGoing {
+        /// The guard's name.
+        name: &'static str,
+        /// Direction of travel on the ground (x, z), unit length.
+        toward: Vec2,
+        /// Distance along `toward` from the origin the guard has passed.
+        past: f32,
     },
+    /// The player stands on something with the feet inside the box.
+    Within {
+        /// Lowest corner.
+        min: Vec3,
+        /// Highest corner.
+        max: Vec3,
+    },
+    /// The item with this id was taken.
+    Has(&'static str),
     /// At least this many straw targets were hit.
     TargetsHit(usize),
     /// No burning light within half a metre of this point.
@@ -117,10 +150,16 @@ pub enum Task {
         /// Top of the obstacle.
         to: Vec3,
     },
-    /// Face east and hold forward until standing on the rampart.
-    Climb,
-    /// Face east and hold back until down the ladder and clear of it.
-    Descend,
+    /// Face `yaw` with a level gaze and hold `keys` until the condition
+    /// holds: climbing a ladder, ivy or a tree, walking a bough.
+    Hold {
+        /// View yaw (0 looks north, -Z).
+        yaw: f32,
+        /// Actions to hold.
+        keys: &'static [Action],
+        /// When to stop.
+        until: Cond,
+    },
     /// Turn the arrow selection to this kind.
     Arrow(ArrowKind),
     /// Draw, aim at `at` and loose until the condition holds.
@@ -168,8 +207,8 @@ pub struct View {
     pub grounded: bool,
     /// Index of the current lesson.
     pub lesson: usize,
-    /// Gerald, if he is in the yard.
-    pub gerald: Option<Sighting>,
+    /// The guards in the level, by name.
+    pub guards: Vec<(String, Sighting)>,
     /// Interaction prompt text, if any.
     pub focus: Option<String>,
     /// Selected arrow kind.
@@ -182,6 +221,8 @@ pub struct View {
     pub notice: Option<String>,
     /// The dummy is down.
     pub dummy_down: bool,
+    /// Ids of the items taken so far.
+    pub collected: Vec<String>,
     /// Mouse sensitivity in radians per pixel.
     pub sensitivity: f32,
 }
@@ -222,7 +263,7 @@ pub enum Outcome {
 /// The bot and its progress.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct Autoplay {
-    /// The plan (built from the level on the first frame).
+    /// The plan (built from the level on its first frame).
     pub plan: Vec<Task>,
     /// Index of the current task.
     pub index: usize,
@@ -238,6 +279,10 @@ pub struct Autoplay {
     pub line: Option<String>,
     /// Crouching between moves, set by [`Task::Crouch`].
     pub crouched: bool,
+    /// The lesson seen on the last frame, for the lesson log.
+    pub lesson: Option<usize>,
+    /// The mission the plan was built for.
+    pub mission: Option<MissionId>,
 }
 
 impl Autoplay {
@@ -317,15 +362,17 @@ pub fn holds(cond: Cond, view: &View) -> bool {
                 .unwrap_or(usize::MAX);
             view.lesson > index
         }
-        Cond::GeraldGoing { east, past_x } => view.gerald.is_none_or(|g| {
-            let heading = if east { g.facing.x } else { -g.facing.x };
-            let beyond = if east {
-                g.feet.x > past_x
-            } else {
-                g.feet.x < past_x
-            };
-            !g.alert && heading > 0.3 && beyond
-        }),
+        Cond::GuardGoing { name, toward, past } => view
+            .guards
+            .iter()
+            .find(|(n, _)| n == name)
+            .is_none_or(|(_, g)| {
+                !g.alert && g.facing.xz().dot(toward) > 0.3 && g.feet.xz().dot(toward) > past
+            }),
+        Cond::Within { min, max } => {
+            view.grounded && view.feet.cmpge(min).all() && view.feet.cmple(max).all()
+        }
+        Cond::Has(id) => view.collected.iter().any(|c| c == id),
         Cond::TargetsHit(n) => view.targets_hit >= n,
         Cond::LightOut(at) => !view.lit.iter().any(|p| p.distance(at) < 0.5),
         Cond::Notice(text) => view.notice.as_deref() == Some(text),
@@ -463,20 +510,13 @@ pub fn tick(task: Task, view: &View, mem: &mut Memory, nav: Option<&NavGrid>) ->
                 }
             }
         }
-        Task::Climb => {
-            if view.grounded && view.feet.y > 3.9 && view.feet.x > 18.2 {
-                finished()
-            } else {
-                moving(view, view.feet + Vec3::X * 5.0, Gait::Walk)
-            }
-        }
-        Task::Descend => {
-            if mem.frames > 30 && view.grounded && view.feet.y < 0.1 && view.feet.x < 16.6 {
+        Task::Hold { yaw, keys, until } => {
+            if holds(until, view) {
                 finished()
             } else {
                 Control {
-                    held: vec![Action::Back],
-                    look: look_delta(view.yaw, view.pitch, -FRAC_PI_2, 0.0, view.sensitivity),
+                    held: keys.to_vec(),
+                    look: look_delta(view.yaw, view.pitch, yaw, 0.0, view.sensitivity),
                     done: false,
                 }
             }
@@ -521,8 +561,27 @@ pub fn tick(task: Task, view: &View, mem: &mut Memory, nav: Option<&NavGrid>) ->
     control
 }
 
+/// Gerald walks east past `x` (`east`), or west past `-x` (`past` is
+/// measured along his heading).
+fn gerald(east: bool, past: f32) -> Cond {
+    Cond::GuardGoing {
+        name: "Gerald",
+        toward: if east { Vec2::X } else { Vec2::NEG_X },
+        past,
+    }
+}
+
+/// The plan of a level: the yard lessons or a mission route.
+pub fn plan_for(mission: MissionId, layout: &LevelLayout) -> Vec<Task> {
+    match mission {
+        MissionId::Tutorial => tutorial(layout),
+        MissionId::Mansion => routes::mansion(layout),
+        MissionId::Warehouse => routes::warehouse(layout),
+    }
+}
+
 /// The route through the yard, lesson by lesson.
-pub fn plan(layout: &LevelLayout) -> Vec<Task> {
+pub fn tutorial(layout: &LevelLayout) -> Vec<Task> {
     let v = Vec3::new;
     let spot = |id: &str| layout.spot(id).unwrap_or(Vec3::ZERO);
     let target = |i: usize| layout.targets.get(i).copied().unwrap_or(Vec3::ZERO);
@@ -567,10 +626,7 @@ pub fn plan(layout: &LevelLayout) -> Vec<Task> {
         lesson(TutorialStep::CrouchUnder),
         straight(-6.0, 0.0, 3.2, Gait::Sneak),
         // Onto the low crate while Gerald walks away east.
-        Task::Until(Cond::GeraldGoing {
-            east: true,
-            past_x: 7.0,
-        }),
+        Task::Until(gerald(true, 7.0)),
         go(2.5, -5.5, Gait::Walk),
         Task::Jump {
             to: v(2.5, 0.9, -7.0),
@@ -580,7 +636,14 @@ pub fn plan(layout: &LevelLayout) -> Vec<Task> {
         // Along the cobbles to the ladder and up.
         go(6.0, 2.5, Gait::Walk),
         go(16.3, 0.0, Gait::Walk),
-        Task::Climb,
+        Task::Hold {
+            yaw: EAST,
+            keys: &[Action::Forward],
+            until: Cond::Within {
+                min: v(18.2, 3.9, -FAR),
+                max: Vec3::splat(FAR),
+            },
+        },
         lesson(TutorialStep::ClimbLadder),
         // Pinch the candle, pocket the purse.
         straight(18.6, 4.0, -1.0, Gait::Walk),
@@ -598,11 +661,15 @@ pub fn plan(layout: &LevelLayout) -> Vec<Task> {
         // Back down and past Gerald while he walks west.
         straight(18.3, 4.0, -0.4, Gait::Walk),
         straight(18.3, 4.0, 0.0, Gait::Walk),
-        Task::Descend,
-        Task::Until(Cond::GeraldGoing {
-            east: false,
-            past_x: 9.0,
-        }),
+        Task::Hold {
+            yaw: EAST,
+            keys: &[Action::Back],
+            until: Cond::Within {
+                min: Vec3::splat(-FAR),
+                max: v(16.6, 0.1, FAR),
+            },
+        },
+        Task::Until(gerald(false, -9.0)),
         straight(16.5, 0.0, -1.0, Gait::Sneak),
         straight(16.4, 0.0, -12.0, Gait::Sneak),
         lesson(TutorialStep::SneakPastGuard),
@@ -650,10 +717,7 @@ pub fn plan(layout: &LevelLayout) -> Vec<Task> {
         Task::Arrow(ArrowKind::Water),
         go(-3.0, -8.0, Gait::Walk),
         go(-9.0, -3.0, Gait::Walk),
-        Task::Until(Cond::GeraldGoing {
-            east: true,
-            past_x: 2.0,
-        }),
+        Task::Until(gerald(true, 2.0)),
         go(-8.5, 9.0, Gait::Walk),
         Task::Crouch(true),
         go(hide.0, hide.1, Gait::Sneak),
@@ -666,10 +730,7 @@ pub fn plan(layout: &LevelLayout) -> Vec<Task> {
             until: Cond::LightOut(right_flame),
         },
         // The spoon, then out of the gate while Gerald looks east.
-        Task::Until(Cond::GeraldGoing {
-            east: true,
-            past_x: 2.0,
-        }),
+        Task::Until(gerald(true, 2.0)),
         go(reach_spoon.0, reach_spoon.1, Gait::Sneak),
         Task::Use {
             at: spot("lucky_spoon"),
@@ -680,20 +741,27 @@ pub fn plan(layout: &LevelLayout) -> Vec<Task> {
     ]
 }
 
+/// Where the run stands, for a failure line: the tutorial lesson, or the
+/// task number on a mission route.
+pub fn stage_name(lesson: usize, task: usize) -> String {
+    TutorialStep::ALL.get(lesson).map_or_else(
+        || format!("task {task}"),
+        |s| format!("lesson \"{}\"", lesson_name(*s)),
+    )
+}
+
 /// The one-line result printed at the end of a run.
 pub fn result_line(
     outcome: Outcome,
+    id: MissionId,
     mission: &MissionState,
-    lesson: usize,
+    stage: &str,
     reloaded: bool,
     task: Option<&Task>,
 ) -> String {
-    let at = TutorialStep::ALL
-        .get(lesson)
-        .map_or("none", |s| lesson_name(*s));
     match outcome {
         Outcome::Complete => format!(
-            "autoplay: mission complete | time {} | loot {} coins | reward {} coins | alarms {} | quickload {}",
+            "autoplay: mission complete | mission {id} | time {} | loot {} coins | reward {} coins | alarms {} | quickload {}",
             clock(mission.elapsed),
             mission.loot_collected,
             mission_reward(mission),
@@ -701,30 +769,42 @@ pub fn result_line(
             if reloaded { "ok" } else { "not seen" },
         ),
         Outcome::Died => format!(
-            "autoplay: FAILED | the player died during lesson \"{at}\" at {}",
+            "autoplay: FAILED | mission {id} | the player died during {stage} at {}",
             clock(mission.elapsed)
         ),
         Outcome::TimedOut => {
-            format!("autoplay: FAILED | timed out during lesson \"{at}\" on task {task:?}")
+            format!("autoplay: FAILED | mission {id} | timed out during {stage} on task {task:?}")
         }
     }
+}
+
+/// The line printed when the tutorial moves on to another lesson (or
+/// finishes the last one), with the app frame it happened on.
+pub fn lesson_line(frame: u32, lesson: usize) -> String {
+    let name = TutorialStep::ALL
+        .get(lesson)
+        .map_or("all lessons done", |s| lesson_name(*s));
+    format!("autoplay: frame {frame} | lesson {lesson} \"{name}\"")
 }
 
 /// Collects what the bot sees.
 pub fn look_around(world: &mut World) -> View {
     let state = *world.resource::<PlayerState>();
-    let gerald = world
+    let guards = world
         .query::<(&GuardBrain, &GuardInfo)>()
         .iter(world)
-        .find(|(_, info)| info.name == "Gerald")
         .map(|(brain, info)| {
             let eye = crate::bridge::vec3(brain.0.pos);
-            Sighting {
-                feet: eye - (crate::guards::eye_of(Vec3::ZERO, info)),
-                facing: crate::bridge::vec3(brain.0.facing),
-                alert: brain.0.state.is_alert(),
-            }
-        });
+            (
+                info.name.clone(),
+                Sighting {
+                    feet: eye - (crate::guards::eye_of(Vec3::ZERO, info)),
+                    facing: crate::bridge::vec3(brain.0.facing),
+                    alert: brain.0.state.is_alert(),
+                },
+            )
+        })
+        .collect();
     let lit = world
         .query::<(&Transform, &GameLight)>()
         .iter(world)
@@ -733,6 +813,7 @@ pub fn look_around(world: &mut World) -> View {
         .collect();
     let dummy_down = world.query::<&Dummy>().iter(world).any(|d| d.down);
     let inventory = &world.resource::<PlayerInventory>().0;
+    let yard = world.resource::<YardState>();
     View {
         feet: state.position(),
         eye: state.position() + Vec3::Y * state.eye_height,
@@ -740,16 +821,17 @@ pub fn look_around(world: &mut World) -> View {
         pitch: state.pitch,
         grounded: state.grounded(),
         lesson: world.resource::<Tutorial>().0.step_index,
-        gerald,
+        guards,
         focus: world.resource::<Focus>().label.clone(),
         arrow_kind: inventory.arrow_kind,
-        targets_hit: world.resource::<YardState>().targets_hit.len(),
+        targets_hit: yard.targets_hit.len(),
         lit,
         notice: world
             .get_resource::<Notice>()
             .filter(|n| n.left > 0.0)
             .map(|n| n.text.clone()),
         dummy_down,
+        collected: yard.collected.iter().cloned().collect(),
         sensitivity: world.resource::<InputBindings>().mouse_sensitivity,
     }
 }
@@ -759,8 +841,9 @@ fn finish(world: &mut World, bot: &mut Autoplay, outcome: Outcome) {
     let lesson = world.resource::<Tutorial>().0.step_index;
     let line = result_line(
         outcome,
+        world.resource::<SelectedMission>().0,
         &world.resource::<Mission>().0,
-        lesson,
+        &stage_name(lesson, bot.index),
         bot.reloaded,
         bot.plan.get(bot.index),
     );
@@ -770,14 +853,34 @@ fn finish(world: &mut World, bot: &mut Autoplay, outcome: Outcome) {
     world.resource_mut::<VirtualInput>().release_all();
 }
 
-/// Plays one frame.
+/// Prints the lesson log line when the tutorial lesson changed.
+fn log_lesson(world: &World, bot: &mut Autoplay, lesson: usize) {
+    if bot.lesson == Some(lesson) || world.resource::<SelectedMission>().0 != MissionId::Tutorial {
+        return;
+    }
+    bot.lesson = Some(lesson);
+    let frame = world.get_resource::<FrameCount>().map_or(0, |f| f.0);
+    println!("{}", lesson_line(frame, lesson));
+}
+
+/// Plays one frame while the level is on screen.
 pub fn drive(world: &mut World) {
+    if !world.resource::<Screen>().is_game() {
+        return;
+    }
     world.resource_scope(|world, mut bot: Mut<Autoplay>| {
         if bot.outcome.is_some() {
             return;
         }
-        if bot.plan.is_empty() {
-            bot.plan = plan(world.resource::<LevelLayout>());
+        let mission = world.resource::<SelectedMission>().0;
+        if bot.mission != Some(mission) {
+            // A new job (for example one picked in the menu after a first
+            // frame in the default level): start over with its plan.
+            *bot = Autoplay {
+                plan: plan_for(mission, world.resource::<LevelLayout>()),
+                mission: Some(mission),
+                ..Autoplay::default()
+            };
         }
         match *world.resource::<Phase>() {
             Phase::Complete => return finish(world, &mut bot, Outcome::Complete),
@@ -789,6 +892,7 @@ pub fn drive(world: &mut World) {
         }
         bot.frames += 1;
         let view = look_around(world);
+        log_lesson(world, &mut bot, view.lesson);
         bot.reloaded |= view.notice.as_deref() == Some(RELOADED);
         let Some(task) = bot.plan.get(bot.index).copied() else {
             world.resource_mut::<VirtualInput>().release_all();
@@ -828,3 +932,6 @@ impl Plugin for AutoplayPlugin {
             .add_systems(Update, drive);
     }
 }
+
+#[cfg(test)]
+mod tests;

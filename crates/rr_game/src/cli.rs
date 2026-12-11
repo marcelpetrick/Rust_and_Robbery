@@ -27,7 +27,13 @@
 //!   screen even in an automated run (for menu screenshots); `pause` opens
 //!   the pause menu over the level. Without automation flags the game always
 //!   opens the main menu.
+//! - `--script <file>`: play the timed input script in the file (see
+//!   [`crate::script`]); combine with `--menu main` to start in the menu.
+//! - `--record <dir>`: save every rendered frame (or every `n`-th with
+//!   `--record-every <n>`) as `frame-NNNNNN.png` in the folder, numbered
+//!   by the app frame. Meant for clips of an autoplay run.
 
+use crate::script::{Script, parse_script};
 use bevy::math::Vec3;
 use rr_core::campaign::MissionId;
 use rr_core::inventory::Equip;
@@ -38,7 +44,8 @@ use std::path::PathBuf;
 pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] \
 [--spawn x,y,z,yaw[,pitch]] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
 [--mission tutorial|mansion|warehouse] [--equip bow|sword|blackjack] \
-[--pose rest|swing|draw] [--menu [main|jobs|controls|credits|briefing|pause]]";
+[--pose rest|swing|draw] [--menu [main|jobs|controls|credits|briefing|pause]] \
+[--script <file>] [--record <dir>] [--record-every <n>]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
 /// lights have settled.
@@ -123,13 +130,33 @@ pub struct LaunchOptions {
     pub pose: Option<Pose>,
     /// Open this menu screen even in an automated run.
     pub menu: Option<MenuStart>,
+    /// Timed input to play.
+    pub script: Option<Script>,
+    /// Folder to save rendered frames in.
+    pub record: Option<PathBuf>,
+    /// Save every n-th frame only (`--record-every`).
+    pub record_every: Option<u32>,
 }
 
 impl LaunchOptions {
-    /// True when the run is automated (screenshot, frame limit, autoplay or
-    /// headless), so the game must not grab the mouse.
+    /// True when the run is automated (screenshot, frame limit, autoplay,
+    /// script or headless), so the game must not grab the mouse.
     pub fn is_automated(&self) -> bool {
-        self.screenshot.is_some() || self.frames.is_some() || self.autoplay || self.headless
+        self.screenshot.is_some()
+            || self.frames.is_some()
+            || self.autoplay
+            || self.headless
+            || self.script.is_some()
+    }
+
+    /// Where to save frame `frame` of a recorded run, or `None` when the
+    /// run does not record that frame.
+    pub fn record_path(&self, frame: u32) -> Option<PathBuf> {
+        let dir = self.record.as_ref()?;
+        let every = self.record_every.unwrap_or(1);
+        frame
+            .is_multiple_of(every)
+            .then(|| dir.join(format!("frame-{frame:06}.png")))
     }
 
     /// Folder for quicksaves: `--save-dir`, else `saves` in the working
@@ -204,16 +231,54 @@ where
                 let id: MissionId = text.parse().map_err(|e| format!("--mission: {e}"))?;
                 options.mission = Some(id);
             }
+            "--script" => options.script = Some(read_script(&PathBuf::from(value()?))?),
+            "--record" => options.record = Some(PathBuf::from(value()?)),
+            "--record-every" => {
+                let raw = value()?;
+                let text = raw.to_string_lossy();
+                let n = text
+                    .trim()
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| {
+                        format!("--record-every expects a whole number of at least 1, got {text:?}")
+                    })?;
+                options.record_every = Some(n);
+            }
             "--equip" => options.equip = Some(parse_equip(&value()?.to_string_lossy())?),
             "--pose" => options.pose = Some(parse_pose(&value()?.to_string_lossy())?),
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
-    if options.headless && (options.offscreen || options.screenshot.is_some()) {
-        return Err("--headless cannot render: drop --screenshot and --offscreen".to_string());
+    if options.headless
+        && (options.offscreen || options.screenshot.is_some() || options.record.is_some())
+    {
+        return Err(
+            "--headless cannot render: drop --screenshot, --offscreen and --record".to_string(),
+        );
+    }
+    if options.record_every.is_some() && options.record.is_none() {
+        return Err("--record-every needs --record".to_string());
     }
     check_pose(options.equip, options.pose)?;
     Ok(options)
+}
+
+/// Reads and parses the input script at `path`.
+///
+/// # Errors
+///
+/// A message naming the file when it cannot be read as UTF-8 text, or the
+/// script's first bad line.
+pub fn read_script(path: &std::path::Path) -> Result<Script, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| {
+        format!(
+            "--script: cannot read {:?}: {e}",
+            path.display().to_string()
+        )
+    })?;
+    parse_script(&text).map_err(|e| format!("--script {:?}: {e}", path.display().to_string()))
 }
 
 /// Parses a weapon name for `--equip`.
@@ -493,13 +558,15 @@ mod tests {
 
     #[test]
     fn headless_refuses_render_flags() {
-        let message =
-            Err("--headless cannot render: drop --screenshot and --offscreen".to_string());
+        let message = Err(
+            "--headless cannot render: drop --screenshot, --offscreen and --record".to_string(),
+        );
         assert_eq!(parse(args(&["--headless", "--offscreen"])), message);
         assert_eq!(
             parse(args(&["--screenshot", "a.png", "--headless"])),
             message
         );
+        assert_eq!(parse(args(&["--headless", "--record", "clips"])), message);
         assert_eq!(
             parse(args(&["--save-dir"])),
             Err("--save-dir needs a value".to_string())
@@ -519,6 +586,10 @@ mod tests {
             "--mission",
             "--equip",
             "--pose",
+            "--menu",
+            "--script",
+            "--record",
+            "--record-every",
         ] {
             assert!(USAGE.contains(flag), "{flag}");
         }
@@ -770,5 +841,109 @@ mod tests {
         assert_eq!(capture_action(&o, p, 5), CaptureAction::Exit);
         let free = LaunchOptions::default();
         assert_eq!(capture_action(&free, p, 1_000_000), CaptureAction::Continue);
+    }
+
+    fn script_file(text: &str) -> PathBuf {
+        let dir = crate::testing::temp_save_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("script ü 🗝.txt");
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+
+    #[test]
+    fn reads_the_script_file() {
+        let path = script_file("# hi\n3 menu confirm\n9 exit\n");
+        let o = parse(vec![
+            OsString::from("--script"),
+            path.clone().into_os_string(),
+        ])
+        .unwrap();
+        let script = o.script.clone().unwrap();
+        assert_eq!(script.commands.len(), 2);
+        assert_eq!(script.commands[1].frame, 9);
+        assert!(o.is_automated());
+        assert_eq!(o.start_menu(), None);
+        let menu = parse(vec![
+            OsString::from("--menu"),
+            OsString::from("--script"),
+            path.clone().into_os_string(),
+        ])
+        .unwrap();
+        assert_eq!(menu.start_menu(), Some(MenuStart::Main));
+        assert_eq!(menu.script, Some(script));
+        assert_eq!(
+            parse(args(&["--script"])),
+            Err("--script needs a value".to_string())
+        );
+    }
+
+    #[test]
+    fn a_bad_script_names_the_file_and_the_line() {
+        let path = script_file("1 press fly");
+        let shown = format!("{:?}", path.display().to_string());
+        assert_eq!(
+            parse(vec![
+                OsString::from("--script"),
+                path.clone().into_os_string()
+            ]),
+            Err(format!("--script {shown}: line 1: unknown action \"fly\""))
+        );
+        let missing = path.with_file_name("nicht da 🙈.txt");
+        let err = read_script(&missing).unwrap_err();
+        let shown = format!("{:?}", missing.display().to_string());
+        assert!(
+            err.starts_with(&format!("--script: cannot read {shown}: ")),
+            "{err}"
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn records_every_nth_frame() {
+        let o = parse(args(&["--record", "clips ö", "--record-every", " 6 "])).unwrap();
+        assert_eq!(o.record, Some(PathBuf::from("clips ö")));
+        assert_eq!(o.record_every, Some(6));
+        assert!(!o.is_automated());
+        assert_eq!(
+            o.record_path(12),
+            Some(PathBuf::from("clips ö").join("frame-000012.png"))
+        );
+        assert_eq!(
+            o.record_path(0),
+            Some(PathBuf::from("clips ö/frame-000000.png"))
+        );
+        assert_eq!(o.record_path(13), None);
+        let every = parse(args(&["--record", "c"])).unwrap();
+        assert_eq!(every.record_every, None);
+        assert_eq!(
+            every.record_path(7),
+            Some(PathBuf::from("c/frame-000007.png"))
+        );
+        assert_eq!(
+            every.record_path(1_234_567),
+            Some(PathBuf::from("c/frame-1234567.png"))
+        );
+        assert_eq!(LaunchOptions::default().record_path(0), None);
+    }
+
+    #[test]
+    fn rejects_bad_recording_flags() {
+        for bad in ["0", "-2", "oft", "sechs 6️⃣"] {
+            assert_eq!(
+                parse(args(&["--record", "c", "--record-every", bad])),
+                Err(format!(
+                    "--record-every expects a whole number of at least 1, got {bad:?}"
+                ))
+            );
+        }
+        assert_eq!(
+            parse(args(&["--record-every", "6"])),
+            Err("--record-every needs --record".to_string())
+        );
+        assert_eq!(
+            parse(args(&["--record"])),
+            Err("--record needs a value".to_string())
+        );
     }
 }
