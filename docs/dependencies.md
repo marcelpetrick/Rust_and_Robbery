@@ -24,7 +24,7 @@ Versions were checked against their registries on 2026-12-10.
 | cargo-audit | 0.23.0 | audit | RustSec advisories. |
 | cargo-deny | 0.22.3 | deny | License, source and advisory policy (`deny.toml`). |
 | cargo-cyclonedx | 0.5.10 | release | CycloneDX SBOM. |
-| git-cliff (action v4.9.1) | 2.x | release | Changelog from Conventional Commits. |
+| `scripts/release_notes.py` | in repo | release | Changelog from Conventional Commits. Replaces git-cliff, whose git library cannot read this SHA-256 repository. |
 | actionlint | 1.7.12 | actions | Workflow lint. |
 | yamllint | 1.38.0 | yaml | YAML lint (run through `uvx`). |
 | markdownlint-cli2 | 0.24.2 | markdown | Markdown lint (run through `npx`). |
