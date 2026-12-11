@@ -265,6 +265,32 @@ fn the_bot_plans_for_the_job_started_from_the_menu() {
 }
 
 #[test]
+fn a_run_that_never_reaches_a_level_fails_in_time() {
+    let mut app = App::new();
+    crate::add_headless_engine(&mut app)
+        .insert_resource(crate::savegame::SaveDir(crate::testing::temp_save_dir()))
+        .insert_resource(StartInMenu(Some(crate::cli::MenuStart::Main)))
+        .add_plugins((crate::GamePlugin, AutoplayPlugin));
+    app.world_mut()
+        .spawn((crate::player::PlayerCamera, Transform::default()));
+    run(&mut app, 3);
+    let bot = app.world().resource::<Autoplay>();
+    assert_eq!(bot.outcome, None);
+    assert!((1..=3).contains(&bot.idle), "{}", bot.idle);
+    app.world_mut().resource_mut::<Autoplay>().idle = IDLE_LIMIT - 1;
+    run(&mut app, 3);
+    let bot = app.world().resource::<Autoplay>();
+    assert_eq!(bot.outcome, Some(Outcome::TimedOut));
+    assert_eq!(bot.verdict(), Some(false));
+    assert_eq!(
+        bot.line.as_deref(),
+        Some(
+            "autoplay: FAILED | mission tutorial | timed out in the main menu before a level started"
+        )
+    );
+}
+
+#[test]
 fn switching_arrows_taps_the_next_arrow_key() {
     let task = Task::Arrow(ArrowKind::Blunt);
     let v = view();

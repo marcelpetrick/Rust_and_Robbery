@@ -116,7 +116,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 - Entry point: `rust_and_robbery --headless --menu main --autoplay --script <file> --save-dir <empty dir>`.
 - Steps: launch with an empty profile; the main menu appears with New game selected; Confirm (New game, no question with an empty profile); Confirm on the tutorial briefing; the scripted player completes the tutorial.
 - Expected: exit code 0; the reports show the main menu, then the tutorial briefing; the profile file in the save folder lists `tutorial` as completed.
-- Failure paths: Continue is disabled with an empty profile (the menu starts on New game); New game with an existing profile asks "Start over?" first (E2E-005).
+- Failure paths: Continue is disabled with an empty profile (the menu starts on New game); New game with an existing profile asks "Start over?" first (E2E-005); a script that never leaves the menu ends after two minutes of game time with a `FAILED` line and exit code 1 (`autoplay::tests::a_run_that_never_reaches_a_level_fails_in_time`).
 - Evidence today: `e2e_menu.rs`: `new_game_from_the_main_menu_plays_the_tutorial`.
 
 ### E2E-003 Continue from the newest quicksave

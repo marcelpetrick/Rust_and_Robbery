@@ -44,6 +44,9 @@ use std::time::Duration;
 /// Frames the bot may take before the run counts as timed out (eight
 /// minutes of game time at 60 frames per second).
 pub const FRAME_LIMIT: u32 = 60 * 60 * 8;
+/// Frames the bot waits outside a level (menus, briefing) before the run
+/// fails: two minutes of game time.
+pub const IDLE_LIMIT: u32 = 60 * 60 * 2;
 /// Distance at which a waypoint counts as reached, in metres.
 pub const ARRIVE: f32 = 0.3;
 /// Largest aim error before using or shooting, in radians.
@@ -281,6 +284,8 @@ pub struct Autoplay {
     pub memory: Memory,
     /// Frames played.
     pub frames: u32,
+    /// Frames waited outside a level.
+    pub idle: u32,
     /// A quickload was seen to succeed.
     pub reloaded: bool,
     /// How the run ended, once it has.
@@ -914,10 +919,35 @@ fn log_lesson(world: &World, bot: &mut Autoplay, lesson: usize) {
     println!("{}", lesson_line(frame, lesson));
 }
 
+/// Counts a frame spent outside the level (a menu or a briefing). A run
+/// that never gets to a level fails once [`IDLE_LIMIT`] is reached, so it
+/// cannot hang forever.
+fn wait_outside(world: &mut World, screen: Screen) {
+    world.resource_scope(|world, mut bot: Mut<Autoplay>| {
+        if bot.outcome.is_some() {
+            return;
+        }
+        bot.idle += 1;
+        if bot.idle < IDLE_LIMIT {
+            return;
+        }
+        let line = format!(
+            "autoplay: FAILED | mission {} | timed out in the {} before a level started",
+            world.resource::<SelectedMission>().0,
+            crate::script::screen_name(screen)
+        );
+        println!("{line}");
+        bot.line = Some(line);
+        bot.outcome = Some(Outcome::TimedOut);
+        world.resource_mut::<VirtualInput>().release_all();
+    });
+}
+
 /// Plays one frame while the level is on screen.
 pub fn drive(world: &mut World) {
-    if !world.resource::<Screen>().is_game() {
-        return;
+    let screen = *world.resource::<Screen>();
+    if !screen.is_game() {
+        return wait_outside(world, screen);
     }
     world.resource_scope(|world, mut bot: Mut<Autoplay>| {
         if bot.outcome.is_some() {

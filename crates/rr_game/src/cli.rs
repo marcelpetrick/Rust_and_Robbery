@@ -11,8 +11,9 @@
 //! - `--save-dir <dir>`: folder for quicksaves (default `saves`).
 //! - `--autoplay`: a scripted player completes the tutorial, quicksaving and
 //!   quickloading once on the way; the run exits with 0 when the mission is
-//!   complete and with 1 on death or timeout. With `--screenshot` the picture
-//!   is taken at the end.
+//!   complete and with 1 on death or timeout. A run that waits in the menus
+//!   for two minutes of game time without reaching a level also fails. With
+//!   `--screenshot` the picture is taken at the end.
 //! - `--headless`: run the game rules without a window or renderer (no GPU
 //!   needed); combine with `--autoplay` or `--frames`.
 //! - `--mission <tutorial|mansion|warehouse>`: the level to build at
