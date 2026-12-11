@@ -357,6 +357,8 @@ pub fn apply(world: &mut World, save: &SaveGame) {
     };
     world.resource_mut::<Mission>().0 = save.mission.clone();
     world.resource_mut::<Tutorial>().0 = save.tutorial;
+    // A loaded game is not news for the journal.
+    world.insert_resource(crate::journal::JournalSeen::default());
     *world.resource_mut::<LessonTracker>() = LessonTracker {
         spoiled: save.world.lesson_spoiled,
         ..LessonTracker::default()

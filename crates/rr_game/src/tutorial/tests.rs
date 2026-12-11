@@ -168,7 +168,7 @@ fn texts_use_real_keys_and_the_font() {
     for step in TutorialStep::ALL {
         assert_font_safe(&hint_for(step, &b));
         assert_font_safe(step.mentor_line());
-        assert_font_safe(lesson_name(step));
+        assert_font_safe(step.title());
     }
     for line in [SPOILED_LINE, RETRY_LINE, FAREWELL_LINE] {
         assert_font_safe(line);

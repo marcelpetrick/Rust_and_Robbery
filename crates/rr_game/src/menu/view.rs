@@ -90,7 +90,7 @@ pub const TAKE_JOB: &str = "Take the job";
 pub const BRIEF_BY: &str = "Briefing by";
 
 /// Actions on the controls page, in reading order, with their names.
-pub const CONTROL_ACTIONS: [(Action, &str); 24] = [
+pub const CONTROL_ACTIONS: [(Action, &str); 25] = [
     (Action::Forward, "Walk forwards"),
     (Action::Back, "Walk backwards"),
     (Action::Left, "Step left"),
@@ -110,7 +110,8 @@ pub const CONTROL_ACTIONS: [(Action, &str); 24] = [
     (Action::PrevArrow, "Previous arrow"),
     (Action::Eat, "Eat"),
     (Action::Map, "Map"),
-    (Action::Inventory, "Journal"),
+    (Action::Inventory, "Objectives at a glance"),
+    (Action::Journal, "Journal"),
     (Action::QuickSave, "Quicksave"),
     (Action::QuickLoad, "Quickload"),
     (Action::Restart, "Restart after a fall"),

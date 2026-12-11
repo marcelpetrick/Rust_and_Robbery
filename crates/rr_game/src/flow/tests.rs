@@ -615,6 +615,7 @@ fn each_start_screen_has_its_request() {
         Some(FlowRequest::Brief(MissionId::Mansion))
     );
     assert_eq!(start_request(MenuStart::Pause, &p), None);
+    assert_eq!(start_request(MenuStart::Journal, &p), None);
 }
 
 #[test]
@@ -637,6 +638,15 @@ fn a_launch_can_open_a_page_or_the_pause_menu() {
     run(&mut app, 1);
     assert_eq!(screen(&app), Screen::Game);
     assert!(app.world().resource::<Paused>().0);
+    assert!(!app.world().resource::<crate::journal::JournalOpen>().0);
+    // The journal opens over the paused level instead of the pause card.
+    let mut app = game_app();
+    app.insert_resource(StartInMenu(Some(MenuStart::Journal)));
+    app.world_mut().run_system_once(open_start_screen).unwrap();
+    run(&mut app, 1);
+    assert_eq!(screen(&app), Screen::Game);
+    assert!(app.world().resource::<Paused>().0);
+    assert!(app.world().resource::<crate::journal::JournalOpen>().0);
 }
 
 /// A save folder that cannot be created: a file stands in its way.

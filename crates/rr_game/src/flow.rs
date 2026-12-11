@@ -203,8 +203,8 @@ pub fn prepare_run(
     tutorial.0 = tutorial_for(selected.0);
 }
 
-/// The request that opens a start screen (`None` for the pause menu,
-/// which is not a menu screen).
+/// The request that opens a start screen (`None` for the pause menu and
+/// the journal, which show over the level).
 pub fn start_request(start: MenuStart, profile: &Profile) -> Option<FlowRequest> {
     match start {
         MenuStart::Main => Some(FlowRequest::OpenMenu { jobs: false }),
@@ -214,28 +214,29 @@ pub fn start_request(start: MenuStart, profile: &Profile) -> Option<FlowRequest>
         MenuStart::Briefing => Some(FlowRequest::Brief(
             profile.next_mission().unwrap_or(MissionId::Tutorial),
         )),
-        MenuStart::Pause => None,
+        MenuStart::Pause | MenuStart::Journal => None,
     }
 }
 
 /// Loads the profile when the game starts and opens the menu screen the
-/// launch asks for (or the pause menu over the level).
+/// launch asks for (or the pause menu or the journal over the level).
 pub fn open_start_screen(
     dir: Res<SaveDir>,
     start: Res<StartInMenu>,
     mut profile: ResMut<CurrentProfile>,
     mut paused: ResMut<Paused>,
+    mut journal: ResMut<crate::journal::JournalOpen>,
     mut requests: MessageWriter<FlowRequest>,
 ) {
     profile.0 = load_profile(&dir.0);
     let Some(page) = start.0 else {
         return;
     };
-    match start_request(page, &profile.0) {
-        Some(request) => {
-            requests.write(request);
-        }
-        None => paused.0 = true,
+    if let Some(request) = start_request(page, &profile.0) {
+        requests.write(request);
+    } else {
+        paused.0 = true;
+        journal.0 = page == MenuStart::Journal;
     }
 }
 
@@ -268,6 +269,9 @@ pub fn start_mission(world: &mut World, id: MissionId) {
     world.insert_resource(MoveIntent::default());
     world.insert_resource(LessonTracker::default());
     world.insert_resource(ObjectivesShown::default());
+    world.insert_resource(crate::journal::JournalOpen::default());
+    world.insert_resource(crate::journal::JournalSeen::default());
+    world.insert_resource(crate::journal::JournalNote::default());
     world.insert_resource(Subtitles::default());
     world.insert_resource(Debrief::default());
     world.insert_resource(Phase::Playing);

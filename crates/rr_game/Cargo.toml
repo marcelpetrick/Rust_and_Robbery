@@ -37,6 +37,10 @@ required-features = ["e2e"]
 name = "e2e_saves"
 required-features = ["e2e"]
 
+[[test]]
+name = "e2e_journal"
+required-features = ["e2e"]
+
 [dependencies]
 rr_core.workspace = true
 bevy.workspace = true

@@ -55,7 +55,7 @@ fn menu_captions_name_their_keys() {
         labels,
         [
             "Resume (Esc)",
-            "Journal (Tab)",
+            "Journal (J)",
             "Quicksave (F5)",
             "Quickload (F9)",
             "Restart (R)",
@@ -177,8 +177,11 @@ fn pause_entries_do_what_they_say() {
         run(app, 1);
     };
     choose(&mut app, MenuButton::Journal);
-    assert!(!app.world().resource::<Paused>().0);
-    assert!(app.world().resource::<ObjectivesShown>().0);
+    // The journal takes the pause card's place; the game stays paused.
+    assert!(app.world().resource::<Paused>().0);
+    assert!(app.world().resource::<JournalOpen>().0);
+    assert_eq!(display::<PauseOverlay>(&mut app), Display::None);
+    app.insert_resource(JournalOpen(false));
     choose(&mut app, MenuButton::QuickSave);
     run(&mut app, 1);
     let dir = app.world().resource::<crate::savegame::SaveDir>().0.clone();
@@ -403,4 +406,19 @@ fn end_screens_show_with_their_text() {
     app.insert_resource(Phase::Playing);
     run(&mut app, 1);
     assert_eq!(display::<EndOverlay>(&mut app), Display::None);
+}
+
+#[test]
+fn a_screen_change_alone_redraws_the_pause_card() {
+    let mut app = seen_app();
+    run(&mut app, 1);
+    tap(&mut app, Action::Pause);
+    let before: Vec<Entity> = pause_rows(&mut app).iter().map(|(e, _)| *e).collect();
+    assert_eq!(before.len(), 8);
+    // Touch only the screen: the card is drawn anew, with the same rows.
+    *app.world_mut().resource_mut::<Screen>() = Screen::Game;
+    run(&mut app, 1);
+    let after: Vec<Entity> = pause_rows(&mut app).iter().map(|(e, _)| *e).collect();
+    assert_eq!(after.len(), 8);
+    assert_ne!(before, after);
 }

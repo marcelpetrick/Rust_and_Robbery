@@ -168,7 +168,7 @@ pub fn objectives_text(progress: &TutorialProgress, mission: &MissionState) -> S
                 std::cmp::Ordering::Equal => "[>]",
                 std::cmp::Ordering::Greater => "[ ]",
             };
-            out.push(format!("{mark} {}", lesson_name(*step)));
+            out.push(format!("{mark} {}", step.title()));
         }
         out.push(String::new());
     }
@@ -185,23 +185,6 @@ pub fn objectives_text(progress: &TutorialProgress, mission: &MissionState) -> S
         clock(mission.elapsed)
     ));
     out.join("\n")
-}
-
-/// Short name of a lesson.
-pub fn lesson_name(step: TutorialStep) -> &'static str {
-    match step {
-        TutorialStep::LookAndMove => "Look and move",
-        TutorialStep::Sprint => "Sprint",
-        TutorialStep::CrouchUnder => "Crouch through the tunnel",
-        TutorialStep::JumpObstacle => "Jump onto the crates",
-        TutorialStep::ClimbLadder => "Climb the ladder",
-        TutorialStep::DouseLight => "Put out the candle",
-        TutorialStep::SneakPastGuard => "Sneak past Gerald",
-        TutorialStep::PickUpBow => "Take the bow",
-        TutorialStep::ShootTarget => "Hit two straw targets",
-        TutorialStep::Blackjack => "Blackjack the dummy from behind",
-        TutorialStep::GrabLootAndLeave => "Take the spoon and leave unseen",
-    }
 }
 
 /// Tracks the lesson totals and advances lessons.

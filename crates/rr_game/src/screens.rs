@@ -6,7 +6,8 @@
 //! game (see [`crate::menu`]); game time stands still behind it. Its
 //! entries can be chosen with W/S or the arrows and Enter, with the mouse,
 //! or with their own keys, named in the captions: pause again to resume,
-//! J for the journal, F5 and F9 to save and load, R to restart, Q to quit.
+//! J for the journal (which then shows instead of the pause card), F5 and
+//! F9 to save and load, R to restart, Q to quit.
 //! On the death screen the quickload key loads, the restart key starts
 //! over and Esc goes to the main menu. On the summary Enter or Esc goes to
 //! the job board and the restart key replays the job. The reward comes
@@ -16,13 +17,14 @@ use crate::flow::{Debrief, DebriefInfo, FlowRequest, Screen, debrief_line};
 use crate::hud::{RUST_RED, SOOT, set_text};
 use crate::input::{Action, ActionState, InputBindings};
 use crate::interact::Mission;
+use crate::journal::JournalOpen;
 use crate::menu::fonts::MenuFonts;
 use crate::menu::view::{
     LIST_KEYS, Layout, READ_KEYS, RowAction, RowView, ScreenView, Stamp, control_pairs, menu_keys,
 };
 use crate::menu::{MenuArt, RowClicked, RowHovered, RowOwner, Style, spawn_card};
 use crate::player::{GameCommand, Paused, Phase};
-use crate::tutorial::{ObjectivesShown, clock};
+use crate::tutorial::clock;
 use crate::vitals::{DeathCause, death_text};
 use bevy::app::AppExit;
 use bevy::input::ButtonInput;
@@ -49,7 +51,7 @@ pub struct MenuChoice(pub MenuButton);
 pub enum MenuButton {
     /// Back to the game.
     Resume,
-    /// Back to the game with the journal open.
+    /// The journal, over the paused game.
     Journal,
     /// Write the quicksave.
     QuickSave,
@@ -82,7 +84,7 @@ impl MenuButton {
     pub fn key(self) -> Option<Action> {
         match self {
             Self::Resume => Some(Action::Pause),
-            Self::Journal => Some(Action::Inventory),
+            Self::Journal => Some(Action::Journal),
             Self::QuickSave => Some(Action::QuickSave),
             Self::QuickLoad => Some(Action::QuickLoad),
             Self::Restart => Some(Action::Restart),
@@ -291,15 +293,17 @@ pub fn spawn_screens(mut commands: Commands) {
     ));
 }
 
-/// True while the pause menu is up.
-pub fn pause_shown(paused: bool, phase: Phase, screen: Screen) -> bool {
-    paused && phase.is_playing() && screen.is_game()
+/// True while the pause menu is up: paused in a playing level, and the
+/// journal is not what paused it.
+pub fn pause_shown(paused: bool, journal: bool, phase: Phase, screen: Screen) -> bool {
+    paused && !journal && phase.is_playing() && screen.is_game()
 }
 
 /// Shows or hides the overlays and fills the end text.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)] // Two overlays.
 pub fn update_screens(
     paused: Res<Paused>,
+    journal: Res<JournalOpen>,
     phase: Res<Phase>,
     screen: Res<Screen>,
     cause: Res<DeathCause>,
@@ -312,7 +316,7 @@ pub fn update_screens(
 ) {
     let show = |on: bool| if on { Display::Flex } else { Display::None };
     for mut n in &mut pause {
-        let d = show(pause_shown(paused.0, *phase, *screen));
+        let d = show(pause_shown(paused.0, journal.0, *phase, *screen));
         if n.display != d {
             n.display = d;
         }
@@ -346,6 +350,7 @@ pub fn redraw_pause(
     time: Res<Time<Real>>,
     menu: Res<PauseMenu>,
     paused: Res<Paused>,
+    journal: Res<JournalOpen>,
     phase: Res<Phase>,
     screen: Res<Screen>,
     bindings: Res<InputBindings>,
@@ -353,10 +358,15 @@ pub fn redraw_pause(
     fonts: Res<MenuFonts>,
     slots: Query<Entity, With<PauseSlot>>,
 ) {
-    if !(menu.is_changed() || paused.is_changed() || phase.is_changed() || screen.is_changed()) {
+    if !(menu.is_changed()
+        || paused.is_changed()
+        || journal.is_changed()
+        || phase.is_changed()
+        || screen.is_changed())
+    {
         return;
     }
-    let shown = pause_shown(paused.0, *phase, *screen);
+    let shown = pause_shown(paused.0, journal.0, *phase, *screen);
     let view = pause_view(&menu, &bindings);
     let style = Style {
         art: &art,
@@ -381,6 +391,7 @@ pub fn pause_input(
     actions: Res<ActionState>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     paused: Res<Paused>,
+    journal: Res<JournalOpen>,
     phase: Res<Phase>,
     screen: Res<Screen>,
     mut menu: ResMut<PauseMenu>,
@@ -398,7 +409,7 @@ pub fn pause_input(
         .filter(|h| h.0.owner == RowOwner::Pause)
         .map(|h| h.0.action)
         .collect();
-    if !pause_shown(paused.0, *phase, *screen) {
+    if !pause_shown(paused.0, journal.0, *phase, *screen) {
         if *menu != PauseMenu::default() {
             *menu = PauseMenu::default();
         }
@@ -448,7 +459,7 @@ pub fn pause_choices(
     mut choices: MessageReader<MenuChoice>,
     mut paused: ResMut<Paused>,
     mut menu: ResMut<PauseMenu>,
-    mut journal: ResMut<ObjectivesShown>,
+    mut journal: ResMut<JournalOpen>,
     mut commands_out: MessageWriter<GameCommand>,
     mut restart: MessageWriter<RestartRequest>,
     mut flow: MessageWriter<FlowRequest>,
@@ -460,10 +471,9 @@ pub fn pause_choices(
         }
         match choice.0 {
             MenuButton::Resume => paused.0 = false,
-            MenuButton::Journal => {
-                paused.0 = false;
-                journal.0 = true;
-            }
+            // The game stays paused; the journal card takes the pause
+            // card's place until J or Esc closes it.
+            MenuButton::Journal => journal.0 = true,
             MenuButton::QuickSave => {
                 commands_out.write(GameCommand::QuickSave);
             }
