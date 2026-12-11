@@ -8,7 +8,7 @@ Usage:
 
 Each file must be a valid PNG (8 bits per channel, grey, grey with alpha,
 RGB or RGBA, not interlaced), have the requested size when one is given,
-and not be blank: its brightness must vary (not one colour) and at least
+and not be blank: it must have pixels, its brightness must vary (not one colour) and at least
 one pixel in a hundred must be brighter than near-black. Only the Python
 standard library is used (zlib for the image data).
 
@@ -150,6 +150,8 @@ def verdict(path: Path, size: tuple[int, int] | None) -> str | None:
     if size is not None and (width, height) != size:
         return f"size {width}x{height}, expected {size[0]}x{size[1]}"
     n = len(levels)
+    if n == 0:
+        return f"no pixels (size {width}x{height})"
     mean = sum(levels) / n
     spread = (sum((v - mean) ** 2 for v in levels) / n) ** 0.5
     if spread < MIN_SPREAD:
@@ -210,6 +212,7 @@ def self_test() -> int:
         "cut.png": (encode(w, h, noise)[:-30], "cut off"),
         "junk.png": (b"GIF89a not a png", "not a PNG"),
         "empty.png": (b"", "empty file"),
+        "zero.png": (encode(0, 0, b""), "no pixels"),
     }
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
