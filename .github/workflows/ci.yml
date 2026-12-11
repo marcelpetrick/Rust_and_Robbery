@@ -138,7 +138,6 @@ jobs:
           key: tools-${{ runner.os }}-${{ hashFiles('localPipeline.sh') }}
       - name: Mutation gate
         run: ./localPipeline.sh tools mutants
-      - name: Publish the mutation badge
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
