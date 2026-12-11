@@ -152,6 +152,11 @@ pub enum Task {
         /// Frames to keep the key down.
         frames: u32,
     },
+    /// Aim at a point and throw a piece of meat towards it.
+    Throw {
+        /// Point to throw at.
+        at: Vec3,
+    },
     /// Press an action for one frame.
     Press(Action),
     /// Do nothing for some frames.
@@ -459,6 +464,27 @@ fn shoot(view: &View, mem: &mut Memory, at: Vec3, until: Cond) -> Control {
     }
 }
 
+/// Aims at `at` and, once on target and `ready`, presses `action` for
+/// one frame; finished on the frame after the press.
+fn aimed_press(view: &View, mem: &mut Memory, at: Vec3, ready: bool, action: Action) -> Control {
+    let (look, error) = aim_at(view, at);
+    if mem.mark.is_some() {
+        finished()
+    } else if error < AIM_TOLERANCE && ready {
+        mem.mark = Some(mem.frames);
+        Control {
+            held: vec![action],
+            look,
+            done: false,
+        }
+    } else {
+        Control {
+            look,
+            ..Control::default()
+        }
+    }
+}
+
 /// Plays one frame of a task.
 pub fn tick(task: Task, view: &View, mem: &mut Memory, nav: Option<&NavGrid>) -> Control {
     let control = match task {
@@ -471,27 +497,13 @@ pub fn tick(task: Task, view: &View, mem: &mut Memory, nav: Option<&NavGrid>) ->
             }
         }
         Task::Use { at, label } => {
-            let (look, error) = aim_at(view, at);
             let offered = view
                 .focus
                 .as_deref()
                 .is_some_and(|f| f.to_lowercase().contains(label));
-            if mem.mark.is_some() {
-                finished()
-            } else if error < AIM_TOLERANCE && offered {
-                mem.mark = Some(mem.frames);
-                Control {
-                    held: vec![Action::Interact],
-                    look,
-                    done: false,
-                }
-            } else {
-                Control {
-                    look,
-                    ..Control::default()
-                }
-            }
+            aimed_press(view, mem, at, offered, Action::Interact)
         }
+        Task::Throw { at } => aimed_press(view, mem, at, true, Action::ThrowMeat),
         Task::HoldUse { at, label, frames } => {
             let (look, error) = aim_at(view, at);
             let offered = view

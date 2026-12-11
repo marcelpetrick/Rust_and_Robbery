@@ -52,6 +52,8 @@ pub enum Action {
     PrevArrow,
     /// Eat something from the satchel.
     Eat,
+    /// Throw (or drop) a piece of meat for a dog.
+    ThrowMeat,
     /// Open the map.
     Map,
     /// Open the objectives and inventory.
@@ -185,6 +187,7 @@ impl Default for InputBindings {
             (Action::NextArrow, vec![Wheel(WheelDir::Down)]),
             (Action::PrevArrow, vec![Wheel(WheelDir::Up)]),
             (Action::Eat, vec![Key(KeyCode::KeyH)]),
+            (Action::ThrowMeat, vec![Key(KeyCode::KeyG)]),
             (Action::Map, vec![Key(KeyCode::KeyM)]),
             (
                 Action::Inventory,
@@ -446,7 +449,11 @@ mod tests {
             &[Binding::Wheel(WheelDir::Down)]
         );
         assert_eq!(b.bindings(Action::QuickLoad), &[Binding::Key(KeyCode::F9)]);
-        assert_eq!(b.map.len(), 26);
+        assert_eq!(
+            b.bindings(Action::ThrowMeat),
+            &[Binding::Key(KeyCode::KeyG)]
+        );
+        assert_eq!(b.map.len(), 27);
         assert!(!b.invert_y);
         assert!(!b.crouch_toggle);
         assert!((b.mouse_sensitivity - 0.0022).abs() < f32::EPSILON);

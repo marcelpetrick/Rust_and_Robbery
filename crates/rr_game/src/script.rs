@@ -48,7 +48,7 @@ use rr_core::menu::MenuInput;
 use std::time::Duration;
 
 /// Script names of the actions, as written in a script.
-pub const ACTION_NAMES: [(&str, Action); 26] = [
+pub const ACTION_NAMES: [(&str, Action); 27] = [
     ("forward", Action::Forward),
     ("back", Action::Back),
     ("left", Action::Left),
@@ -67,6 +67,7 @@ pub const ACTION_NAMES: [(&str, Action); 26] = [
     ("next-arrow", Action::NextArrow),
     ("previous-arrow", Action::PrevArrow),
     ("eat", Action::Eat),
+    ("throw-meat", Action::ThrowMeat),
     ("map", Action::Map),
     ("journal", Action::Inventory),
     ("quicksave", Action::QuickSave),

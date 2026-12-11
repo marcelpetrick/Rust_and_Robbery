@@ -77,8 +77,18 @@ pub fn arrow_name(kind: ArrowKind) -> &'static str {
     }
 }
 
-/// Status line part for what is in hand.
+/// Status line part for what is in hand, and the meat carried for dogs.
 pub fn equipment_text(inv: &Inventory) -> String {
+    let hand = hand_text(inv);
+    if inv.meat == 0 {
+        hand
+    } else {
+        format!("{hand} | Meat x{}", inv.meat)
+    }
+}
+
+/// Status line part for what is in hand.
+pub fn hand_text(inv: &Inventory) -> String {
     match inv.selected {
         None => "Hands empty".to_string(),
         Some(Equip::Blackjack) => "Blackjack".to_string(),

@@ -62,6 +62,22 @@ fn taking_fills_the_inventory() {
 }
 
 #[test]
+fn meat_for_the_dogs_is_taken_as_meat_up_to_a_full_satchel() {
+    for id in ["ham_hock", "salt_beef"] {
+        assert_eq!(pickup_for(id), Some(PickupKind::Meat), "{id}");
+    }
+    assert_eq!(PickupKind::Meat.label(), "Take the meat");
+    let mut inv = Inventory::new();
+    for n in 1..=rr_core::inventory::MEAT_STACK_LIMIT {
+        assert_eq!(take(&mut inv, &PickupKind::Meat), MEAT_TAKEN);
+        assert_eq!(inv.meat, n);
+    }
+    let full = take(&mut inv, &PickupKind::Meat);
+    assert!(full.starts_with("No room: "), "{full}");
+    assert_eq!(inv.meat, 3);
+}
+
+#[test]
 fn rays_hit_spheres_in_front_only() {
     let d = ray_sphere(Vec3::ZERO, Vec3::NEG_Z, Vec3::new(0.0, 0.0, -2.0), 0.5).unwrap();
     assert!((d - 1.5).abs() < 1e-6);

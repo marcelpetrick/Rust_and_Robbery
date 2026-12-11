@@ -126,6 +126,8 @@ pub enum PropKind {
         /// Variant.
         seed: u32,
     },
+    /// A smoked ham hock for a dog.
+    Meat,
     /// A silver goblet.
     Goblet {
         /// Variant.
@@ -271,6 +273,7 @@ impl PropKind {
             Self::Bread { seed } => Self::Bread { seed: s(seed) },
             Self::Apple { seed } => Self::Apple { seed: s(seed) },
             Self::Cheese { seed } => Self::Cheese { seed: s(seed) },
+            Self::Meat => Self::Meat,
             Self::Goblet { seed } => Self::Goblet { seed: s(seed) },
             Self::Jar { seed } => Self::Jar { seed: s(seed) },
             Self::CoinPurse { seed } => Self::CoinPurse { seed: s(seed) },
@@ -335,6 +338,13 @@ impl PropKind {
     }
 }
 
+/// A smoked ham hock: the animal model's meat with a crust.
+pub fn meat() -> Model {
+    let mut model = Model::default();
+    model.add(Mat::Crust, &crate::animals::model::meat_mesh());
+    model
+}
+
 /// Builds the model of a prop.
 pub fn build(kind: PropKind) -> Model {
     match kind {
@@ -345,6 +355,7 @@ pub fn build(kind: PropKind) -> Model {
         PropKind::Bread { seed } => props::bread(seed),
         PropKind::Apple { seed } => props::apple(seed),
         PropKind::Cheese { seed } => props::cheese(seed),
+        PropKind::Meat => meat(),
         PropKind::Goblet { seed } => props::goblet(seed),
         PropKind::Jar { seed } => props::jar(seed),
         PropKind::CoinPurse { seed } => props::coin_purse(seed),

@@ -5,6 +5,7 @@
 //! [`bootstrap::build_app`]. Gameplay lives in engine plugins that also run
 //! headless, so tests build them on top of `MinimalPlugins`.
 
+pub mod animals;
 pub mod arrows;
 pub mod audio;
 pub mod autoplay;
@@ -67,6 +68,7 @@ impl Plugin for GamePlugin {
             guards::GuardsPlugin,
             falls::FallsPlugin,
         ))
+        .add_plugins(animals::AnimalsPlugin)
         .add_plugins((
             interact::InteractPlugin,
             chests::ChestPlugin,
