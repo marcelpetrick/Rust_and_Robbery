@@ -5,7 +5,6 @@
 [![Latest release](https://img.shields.io/github/v/release/marcelpetrick/Rust_and_Robbery?sort=semver)](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest)
 [![Line coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/line-coverage.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
 [![Branch coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/branch-coverage.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
-[![Mutation score](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/mutation-score.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
 [![Rust 1.100.1](https://img.shields.io/badge/rust-1.100.1-orange.svg)](rust-toolchain.toml)
 
 A first-person medieval stealth game written in Rust.
