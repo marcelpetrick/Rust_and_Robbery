@@ -258,20 +258,47 @@ fn valuables_twinkle_only_in_the_light() {
     ));
     run(&mut app, 3);
     assert_eq!(sparkle_of(&mut app, goblet), Visibility::Inherited);
-    // The glint's light pulses over time.
+}
+
+#[test]
+fn the_shared_glint_light_changes_only_while_a_glint_shows() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    let world = app.world_mut();
+    let goblet = world
+        .query::<(Entity, &Pickup)>()
+        .iter(world)
+        .find(|(_, p)| p.id == "silver_goblet")
+        .unwrap()
+        .0;
     let look = app.world().resource::<GlintLook>().0.clone();
-    let first = app
-        .world()
-        .resource::<Assets<StandardMaterial>>()
-        .get(&look)
+    let emissive = |app: &App| {
+        app.world()
+            .resource::<Assets<StandardMaterial>>()
+            .get(&look)
+            .unwrap()
+            .emissive
+    };
+    let sentinel = LinearRgba::rgb(0.1, 0.2, 0.3);
+    app.world_mut()
+        .resource_mut::<Assets<StandardMaterial>>()
+        .get_mut(&look)
         .unwrap()
-        .emissive;
-    run(&mut app, 20);
-    let later = app
-        .world()
-        .resource::<Assets<StandardMaterial>>()
-        .get(&look)
-        .unwrap()
-        .emissive;
-    assert_ne!(first, later);
+        .emissive = sentinel;
+    let mut schedule = Schedule::default();
+    schedule.add_systems(show_glint);
+    // Nothing in focus: the material all glints share is left alone.
+    app.world_mut().resource_mut::<Focus>().entity = None;
+    schedule.run(app.world_mut());
+    assert_eq!(emissive(&app), sentinel);
+    // A pickup in focus: its glint shows and the light breathes over time.
+    app.world_mut().resource_mut::<Focus>().entity = Some(goblet);
+    schedule.run(app.world_mut());
+    let first = emissive(&app);
+    assert_ne!(first, sentinel);
+    app.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(std::time::Duration::from_millis(300));
+    schedule.run(app.world_mut());
+    assert_ne!(emissive(&app), first);
 }

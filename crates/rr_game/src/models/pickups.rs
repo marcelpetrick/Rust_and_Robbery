@@ -215,7 +215,8 @@ pub fn glint_size(t: f32) -> f32 {
 }
 
 /// Shows the glint of the focused pickup and lets its size and light
-/// breathe.
+/// breathe. The material all glints share is touched only while one
+/// shows, so it is not re-uploaded every frame for nothing.
 pub fn show_glint(
     time: Res<Time>,
     focus: Option<Res<Focus>>,
@@ -226,10 +227,7 @@ pub fn show_glint(
     let focused = focus.and_then(|f| f.entity);
     let t = time.elapsed_secs();
     let size = glint_size(t);
-    let material = look.and_then(|l| materials.as_mut().and_then(|m| m.get_mut(&l.0)));
-    if let Some(mut m) = material {
-        m.emissive = glint_emissive(glint_pulse(t));
-    }
+    let mut shown = false;
     for (glint, mut t, mut vis) in &mut glints {
         let on = focused == Some(glint.pickup);
         let wanted = if on {
@@ -240,7 +238,17 @@ pub fn show_glint(
         if *vis != wanted {
             *vis = wanted;
         }
-        t.scale = Vec3::splat(size);
+        if on {
+            t.scale = Vec3::splat(size);
+            shown = true;
+        }
+    }
+    if !shown {
+        return;
+    }
+    let material = look.and_then(|l| materials.as_mut().and_then(|m| m.get_mut(&l.0)));
+    if let Some(mut m) = material {
+        m.emissive = glint_emissive(glint_pulse(t));
     }
 }
 
