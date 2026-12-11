@@ -279,6 +279,24 @@ where
     Ok(options)
 }
 
+/// Creates the `--record` folder, so a folder that cannot be made fails
+/// the run at the start instead of showing up later as missing frames.
+///
+/// # Errors
+///
+/// A message naming the folder and the reason it cannot be created.
+pub fn prepare_record_dir(options: &LaunchOptions) -> Result<(), String> {
+    let Some(dir) = &options.record else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(dir).map_err(|e| {
+        format!(
+            "--record: cannot create {:?}: {e}",
+            dir.display().to_string()
+        )
+    })
+}
+
 /// Reads and parses the input script at `path`.
 ///
 /// # Errors
@@ -936,6 +954,28 @@ mod tests {
             "{err}"
         );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn the_record_folder_is_made_or_the_run_fails() {
+        let root = crate::testing::temp_save_dir();
+        let dir = root.join("clips ü 🎞");
+        let mut o = LaunchOptions::default();
+        assert_eq!(prepare_record_dir(&o), Ok(()));
+        o.record = Some(dir.clone());
+        assert_eq!(prepare_record_dir(&o), Ok(()));
+        assert!(dir.is_dir());
+        let file = root.join("plain.txt");
+        std::fs::write(&file, "x").unwrap();
+        let blocked = file.join("frames");
+        o.record = Some(blocked.clone());
+        let err = prepare_record_dir(&o).unwrap_err();
+        let shown = format!("{:?}", blocked.display().to_string());
+        assert!(
+            err.starts_with(&format!("--record: cannot create {shown}: ")),
+            "{err}"
+        );
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

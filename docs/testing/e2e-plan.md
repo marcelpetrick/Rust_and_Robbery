@@ -97,7 +97,7 @@ The automated checks per journey:
 | E2E-012 | in-process `gameplay.rs`: `walking_reveals_the_map` |
 | E2E-014 to E2E-016 | `scripts/e2e_render.sh`: screenshots `sword.png`, `blackjack.png`, `bow.png` (weapon in hand, posed) |
 | E2E-020 | `e2e_cli.rs`: `bad_arguments_exit_with_code_2_and_the_usage_line`, `a_frame_limited_headless_run_exits_cleanly` |
-| E2E-021 | `scripts/e2e_render.sh` with `scripts/check_png.py` (six pictures); the checker's own `--self-test` |
+| E2E-021 | `scripts/e2e_render.sh` with `scripts/check_png.py` (six pictures and three recorded frames); the checker's own `--self-test` |
 
 ## 5. Journeys
 
@@ -244,10 +244,10 @@ Each journey lists its entry point, the steps, the expected result and the failu
 
 ### E2E-021 Rendered frames are not blank
 
-- Entry point: `scripts/e2e_render.sh`: the yard, the bow drawn, the sword and the blackjack mid-swing, the main menu (all `--offscreen`, 1600 × 900), and the yard through a real window under `xvfb-run`. Each run is limited to 600 seconds.
+- Entry point: `scripts/e2e_render.sh`: the yard, the bow drawn, the sword and the blackjack mid-swing, the main menu (all `--offscreen`, 1600 × 900), the yard through a real window under `xvfb-run`, and frames 60, 90 and 120 of a 150-frame `--record` run. Each run is limited to 600 seconds.
 - Steps: run the game with `--screenshot <png>`; then run `scripts/check_png.py` on the files.
 - Expected: the PNG exists, has the render size and is not blank: the brightness varies (standard deviation at least 3 of 255) and at least 1 % of the pixels are brighter than 24 of 255. The tutorial yard screenshot in `docs/screenshots` measures a mean of 47, a spread of 27 and 85 % lit pixels.
-- Failure paths: a missing file, a zero-byte file, a broken or cut-off PNG, a black frame or a one-colour frame fails the `e2e` stage with the file name in the message. `check_png.py --self-test` proves each of these verdicts on made-up pictures in every `e2e` run, also where nothing can be rendered.
+- Failure paths: a missing file, a zero-byte file, a broken or cut-off PNG, a black frame or a one-colour frame fails the `e2e` stage with the file name in the message. A `--record` folder that cannot be created stops the game at the start with exit code 2 (`e2e_cli.rs`). `check_png.py --self-test` proves each of these verdicts on made-up pictures in every `e2e` run, also where nothing can be rendered.
 - Evidence today: `scripts/e2e_render.sh` and `scripts/check_png.py` in the `e2e` stage.
 
 ## 6. Planned work, in order

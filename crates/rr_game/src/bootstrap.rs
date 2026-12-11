@@ -124,10 +124,6 @@ pub fn build_app(options: LaunchOptions) -> App {
     if let Some(script) = options.script.clone() {
         app.add_plugins(ScriptPlugin(script));
     }
-    if let Some(dir) = &options.record {
-        // A missing folder would only show up as missing frames later.
-        let _ = std::fs::create_dir_all(dir);
-    }
     if let Some((position, yaw, pitch)) = options.spawn {
         app.insert_resource(SpawnOverride(position, yaw, pitch));
     }

@@ -4,12 +4,17 @@
 use bevy::app::AppExit;
 
 fn main() -> AppExit {
-    match rr_game::cli::parse(std::env::args_os().skip(1)) {
-        Ok(options) => rr_game::bootstrap::build_app(options).run(),
+    let options = match rr_game::cli::parse(std::env::args_os().skip(1)) {
+        Ok(options) => options,
         Err(message) => {
             eprintln!("rust_and_robbery: {message}");
             eprintln!("{}", rr_game::cli::USAGE);
-            AppExit::from_code(2)
+            return AppExit::from_code(2);
         }
+    };
+    if let Err(message) = rr_game::cli::prepare_record_dir(&options) {
+        eprintln!("rust_and_robbery: {message}");
+        return AppExit::from_code(2);
     }
+    rr_game::bootstrap::build_app(options).run()
 }

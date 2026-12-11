@@ -61,6 +61,17 @@ fn bad_arguments_exit_with_code_2_and_the_usage_line() {
         run.stderr
     );
     assert!(run.stderr.ends_with(&format!("{USAGE}\n")));
+    // A frame folder that cannot be made stops the run before it starts.
+    let blocked = bad_script.join("frames").to_string_lossy().into_owned();
+    let run = run_game(&["--offscreen", "--record", &blocked]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert!(
+        run.stderr.starts_with(&format!(
+            "rust_and_robbery: --record: cannot create {blocked:?}: "
+        )),
+        "{}",
+        run.stderr
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 

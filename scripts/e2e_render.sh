@@ -7,8 +7,9 @@
 #
 # Draws real frames and saves one screenshot each of: the tutorial yard,
 # every weapon in hand (bow drawn, sword and blackjack mid-swing) and the
-# main menu, plus one picture through a real window. Then checks that each
-# PNG has the render size and is not blank (scripts/check_png.py).
+# main menu, plus one picture through a real window and three frames of a
+# short --record run. Then checks that each PNG has the render size and is
+# not blank (scripts/check_png.py).
 # The output folder defaults to target/reports/render. To refresh the
 # pictures in the documentation, pass docs/media and review the result.
 #
@@ -52,9 +53,16 @@ shoot blackjack --offscreen "${YARD[@]}" --equip blackjack --pose swing
 shoot menu --offscreen --menu main
 # One picture through a real window, so the windowed path is drawn too.
 shoot window "${YARD[@]}"
+# A short recorded run: --record saves every 30th frame of 150.
+echo "e2e_render: record"
+rm -rf "$OUT/record"
+timeout 600 "${RUNNER[@]}" "$BIN" --save-dir "$SAVES" --offscreen "${YARD[@]}" \
+    --frames 150 --record "$OUT/record" --record-every 30
 
 python3 -I "$HERE/check_png.py" --width 1600 --height 900 \
     "$OUT"/{yard,bow,sword,blackjack,menu}.png
+python3 -I "$HERE/check_png.py" --width 1600 --height 900 \
+    "$OUT"/record/frame-{000060,000090,000120}.png
 # A window's size depends on the display's scale factor; only check content.
 python3 -I "$HERE/check_png.py" "$OUT/window.png"
 echo "e2e_render: all pictures passed"
