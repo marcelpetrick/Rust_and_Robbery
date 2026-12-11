@@ -331,7 +331,9 @@ fn handle(world: &mut World, request: FlowRequest) {
         },
         FlowRequest::NewGame => {
             let fresh = Profile::new();
-            let _ = save_profile(&dir, &fresh);
+            let failed = save_profile(&dir, &fresh).err();
+            let notice = failed.map(|e| format!("Could not save: {e}"));
+            world.insert_resource(MenuNotice(notice));
             for name in quicksave_files(&dir) {
                 let _ = std::fs::remove_file(dir.join(name));
             }
@@ -449,7 +451,8 @@ pub fn reset_key_doors(world: &mut World, collected: &BTreeSet<String>) {
 }
 
 /// Records a finished mission in the profile once its summary opens and
-/// forgets the debrief when play goes on (restart or load).
+/// forgets the debrief when play goes on (restart or load). A profile
+/// that cannot be written is reported on the HUD.
 pub fn record_debrief(
     phase: Res<Phase>,
     selected: Res<SelectedMission>,
@@ -457,12 +460,15 @@ pub fn record_debrief(
     dir: Res<SaveDir>,
     mut profile: ResMut<CurrentProfile>,
     mut debrief: ResMut<Debrief>,
+    mut notify: MessageWriter<Notify>,
 ) {
     match (*phase, debrief.0) {
         (Phase::Complete, None) => {
             let id = selected.0;
             let paid = profile.0.finish_mission(id, &mission.0).unwrap_or(0);
-            let _ = save_profile(&dir.0, &profile.0);
+            if let Err(e) = save_profile(&dir.0, &profile.0) {
+                notify.write(Notify(format!("Could not save: {e}")));
+            }
             debrief.0 = Some(DebriefInfo {
                 mission: id,
                 outcome: outcome(&mission.0),

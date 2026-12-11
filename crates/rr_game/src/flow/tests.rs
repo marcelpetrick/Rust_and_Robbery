@@ -638,3 +638,41 @@ fn a_launch_can_open_a_page_or_the_pause_menu() {
     assert_eq!(screen(&app), Screen::Game);
     assert!(app.world().resource::<Paused>().0);
 }
+
+/// A save folder that cannot be created: a file stands in its way.
+fn blocked_dir(app: &mut App) -> std::path::PathBuf {
+    let d = dir(app);
+    std::fs::create_dir_all(&d).unwrap();
+    let blocked = d.join("blocked");
+    std::fs::write(&blocked, "in the way").unwrap();
+    app.insert_resource(SaveDir(blocked.clone()));
+    blocked
+}
+
+#[test]
+fn a_profile_that_cannot_be_saved_after_a_job_is_reported() {
+    let mut app = game_app();
+    request(&mut app, FlowRequest::Start(MissionId::Tutorial));
+    let blocked = blocked_dir(&mut app);
+    *app.world_mut().resource_mut::<Phase>() = Phase::Complete;
+    run(&mut app, 2);
+    assert!(app.world().resource::<Debrief>().0.is_some());
+    let notice = app.world().resource::<crate::hud::Notice>().text.clone();
+    assert!(notice.starts_with("Could not save: "), "{notice}");
+    assert!(!blocked.join(PROFILE_FILE).exists());
+}
+
+#[test]
+fn a_new_game_that_cannot_be_saved_is_reported() {
+    let mut app = game_app();
+    blocked_dir(&mut app);
+    request(&mut app, FlowRequest::NewGame);
+    assert_eq!(screen(&app), Screen::Briefing(MissionId::Tutorial));
+    let notice = app.world().resource::<MenuNotice>().0.clone();
+    assert!(
+        notice
+            .as_deref()
+            .is_some_and(|n| n.starts_with("Could not save: ")),
+        "{notice:?}"
+    );
+}
