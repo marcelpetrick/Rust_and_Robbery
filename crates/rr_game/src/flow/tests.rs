@@ -391,6 +391,77 @@ fn continue_loads_the_quicksave_into_its_mission() {
     assert!(at.distance(feet) < 0.05, "{at} vs {feet}");
 }
 
+fn mist_patches(app: &mut App) -> Vec<crate::mist::MistPatch> {
+    let world = app.world_mut();
+    let mut patches: Vec<_> = world
+        .query::<&crate::mist::MistVolume>()
+        .iter(world)
+        .map(|m| m.patch)
+        .collect();
+    patches.sort_by(|a, b| {
+        a.center
+            .x
+            .total_cmp(&b.center.x)
+            .then(a.center.z.total_cmp(&b.center.z))
+    });
+    patches
+}
+
+fn layout_mist(app: &App) -> Vec<crate::mist::MistPatch> {
+    let mut patches = app.world().resource::<LevelLayout>().mist.clone();
+    patches.sort_by(|a, b| {
+        a.center
+            .x
+            .total_cmp(&b.center.x)
+            .then(a.center.z.total_cmp(&b.center.z))
+    });
+    patches
+}
+
+#[test]
+fn the_sky_and_the_mist_follow_a_level_swap() {
+    let mut app = game_app();
+    let yard = layout_mist(&app);
+    assert_ne!(yard.len(), 0);
+    assert_eq!(mist_patches(&mut app), yard);
+    for mission in [
+        MissionId::Mansion,
+        MissionId::Warehouse,
+        MissionId::Tutorial,
+    ] {
+        request(&mut app, FlowRequest::Start(mission));
+        let wanted = layout_mist(&app);
+        assert_eq!(mist_patches(&mut app), wanted, "{mission}");
+        // One sky, one moonlight, and the moon hangs where the new
+        // level's moonlight comes from.
+        assert_eq!(count::<crate::sky::SkyAnchor>(&mut app), 1, "{mission}");
+        assert_eq!(count::<crate::sky::SkyDome>(&mut app), 1, "{mission}");
+        assert_eq!(count::<crate::sky::Moon>(&mut app), 1, "{mission}");
+        assert_eq!(count::<DirectionalLight>(&mut app), 1, "{mission}");
+        let world = app.world_mut();
+        let light = world
+            .query_filtered::<&Transform, With<DirectionalLight>>()
+            .single(world)
+            .unwrap()
+            .forward()
+            .as_vec3();
+        let moon = *world
+            .query_filtered::<&Transform, With<crate::sky::Moon>>()
+            .single(world)
+            .unwrap();
+        let placed = crate::sky::moon_transform(light);
+        assert!(
+            moon.translation.distance(placed.translation) < 1e-3,
+            "{mission}: {moon:?} vs {placed:?}"
+        );
+    }
+    let mansion = {
+        request(&mut app, FlowRequest::Start(MissionId::Mansion));
+        layout_mist(&app)
+    };
+    assert_ne!(mansion, yard, "the mansion has mist of its own");
+}
+
 #[test]
 fn continue_without_a_good_save_stays_in_the_menu() {
     let mut app = game_app();
