@@ -42,7 +42,7 @@ jobs:
       - name: Run pipeline
         run: >-
           ./localPipeline.sh tools fmt clippy test doc build
-          shell yaml actions markdown mermaid audit deny
+          shell python yaml actions markdown mermaid audit deny
 
   e2e:
     name: End-to-end journeys (Linux)

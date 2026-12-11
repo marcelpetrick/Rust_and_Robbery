@@ -9,7 +9,7 @@
 #   ./localPipeline.sh <stage>... run only the named stages
 #
 # Default stages: tools fmt clippy test doc build e2e coverage
-#                 shell yaml actions markdown mermaid audit deny
+#                 shell python yaml actions markdown mermaid audit deny
 # On request only: mutants (informational, owner decision 2026-12-10)
 #                  clips (GIF clips for the docs; needs a GPU and ffmpeg)
 #
@@ -30,6 +30,8 @@ MARKDOWNLINT_CLI2_VERSION="0.24.2"
 YAMLLINT_VERSION="1.38.0"
 ACTIONLINT_VERSION="1.7.12"
 MERMAID_CLI_VERSION="12.2.0"
+RUFF_VERSION="0.17.7"
+BLACK_VERSION="26.12.0"
 # Branch coverage needs the unstable `-Z coverage-options=branch` flag. The
 # coverage stage alone enables it on the pinned stable compiler with
 # RUSTC_BOOTSTRAP=1 (see docs/dependencies.md). Shipped builds never use it.
@@ -222,6 +224,12 @@ stage_shell() {
     shellcheck localPipeline.sh scripts/*.sh
 }
 
+stage_python() {
+    log "python: Ruff lint and Black format check"
+    uvx "ruff@${RUFF_VERSION}" check scripts
+    uvx "black@${BLACK_VERSION}" --check scripts
+}
+
 stage_yaml() {
     log "yaml: yamllint"
     uvx "yamllint==${YAMLLINT_VERSION}" --strict .
@@ -254,7 +262,7 @@ stage_deny() {
     cargo deny --locked check
 }
 
-DEFAULT_STAGES=(tools fmt clippy test doc build e2e coverage shell yaml actions markdown mermaid audit deny)
+DEFAULT_STAGES=(tools fmt clippy test doc build e2e coverage shell python yaml actions markdown mermaid audit deny)
 ALL_STAGES=("${DEFAULT_STAGES[@]}" mutants clips)
 
 if [[ $# -eq 0 ]]; then

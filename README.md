@@ -98,7 +98,7 @@ Run the whole pipeline, the same one CI runs:
 
 It installs the pinned tools, then runs formatting, lints, tests, docs, the release build,
 the end-to-end journeys, coverage (at least 99% line and 92% branch),
-shell, YAML, workflow, Markdown and Mermaid checks, and the security and license audits.
+shell, Python (Ruff and Black), YAML, workflow, Markdown and Mermaid checks, and the security and license audits.
 It stops at the first failure. When everything passes, the last line is `PIPELINE PASSED`.
 Mutation testing (target 80%, informational) runs only on request: `./localPipeline.sh mutants`.
 
