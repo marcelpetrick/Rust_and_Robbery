@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::*;
+use crate::flow::{CurrentProfile, StartInMenu};
+use crate::savegame::SaveDir;
+use crate::testing::{key, run, temp_save_dir};
+use rr_core::campaign::Profile;
+use rr_core::menu::{MenuEntry, MenuPage};
+
+#[test]
+fn small_helpers() {
+    assert_eq!(art_size(800, 512), 800);
+    assert_eq!(art_size(800, 1024), 800);
+    assert_eq!(art_size(800, 8), 12);
+    assert_eq!(art_size(64, 8), 4);
+    assert_eq!(underline_percent(-1.0), 0.0);
+    assert_eq!(underline_percent(UNDERLINE_SECONDS / 2.0), 50.0);
+    assert_eq!(underline_percent(9.0), 100.0);
+    for t in [0.0, 0.3, 1.7, 40.0] {
+        let a = glow_alpha(t, 0.0);
+        assert!((0.5..=0.95).contains(&a), "{a}");
+        assert!(glow_alpha(t, 1.0) >= a);
+    }
+    assert_eq!(ink(0.5), Color::srgba(0.16, 0.11, 0.08, 0.5));
+    let mut menu = rr_core::menu::MainMenu::new(&Profile::new(), false);
+    assert_eq!(
+        click_inputs(&mut menu, RowAction::Pick(4)),
+        vec![MenuInput::Confirm]
+    );
+    assert_eq!(menu.selected_entry(), MenuEntry::Credits);
+    assert_eq!(
+        click_inputs(&mut menu, RowAction::Back),
+        vec![MenuInput::Back]
+    );
+    let id = MissionId::Mansion;
+    assert_eq!(
+        briefing_request(id, MenuInput::Confirm),
+        Some(FlowRequest::Start(id))
+    );
+    assert_eq!(
+        briefing_request(id, MenuInput::Back),
+        Some(FlowRequest::OpenMenu { jobs: true })
+    );
+    assert_eq!(briefing_request(id, MenuInput::Up), None);
+    assert_eq!(briefing_request(id, MenuInput::Down), None);
+}
+
+#[test]
+fn each_screen_has_its_view() {
+    let menu = MenuState::default();
+    let notice = MenuNotice(Some("Psst.".to_string()));
+    let b = InputBindings::default();
+    assert_eq!(screen_view(Screen::Game, &menu, &notice, &b), None);
+    let main = screen_view(Screen::MainMenu, &menu, &notice, &b).unwrap();
+    assert_eq!(main.body[0], "Psst.");
+    let brief = screen_view(Screen::Briefing(MissionId::Warehouse), &menu, &notice, &b).unwrap();
+    assert_eq!(brief.title, "The Guild Warehouse");
+}
+
+#[derive(Resource, Default)]
+struct Heard(Vec<MenuSound>, Vec<FlowRequest>, usize);
+
+fn menu_app(profile: Profile) -> App {
+    let dir = temp_save_dir();
+    crate::flow::save_profile(&dir, &profile).unwrap();
+    let mut app = App::new();
+    crate::add_headless_engine(&mut app)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_secs_f64(1.0 / 60.0),
+        ))
+        .insert_resource(SaveDir(dir))
+        .insert_resource(StartInMenu(Some(crate::cli::MenuStart::Main)))
+        .add_plugins(crate::GamePlugin)
+        .init_resource::<Heard>()
+        .add_systems(
+            PostUpdate,
+            |mut s: MessageReader<MenuSound>,
+             mut f: MessageReader<FlowRequest>,
+             mut e: MessageReader<AppExit>,
+             mut h: ResMut<Heard>| {
+                h.0.extend(s.read().copied());
+                h.1.extend(f.read().copied());
+                h.2 += e.read().count();
+            },
+        );
+    app.world_mut()
+        .spawn((crate::player::PlayerCamera, Transform::default()));
+    run(&mut app, 2);
+    app
+}
+
+fn rows(app: &mut App) -> Vec<(Entity, RowButton)> {
+    let mut rows: Vec<(Entity, RowButton)> = app
+        .world_mut()
+        .query::<(Entity, &RowButton)>()
+        .iter(app.world())
+        .filter(|(_, r)| r.owner == RowOwner::Menu)
+        .map(|(e, r)| (e, *r))
+        .collect();
+    rows.sort_by_key(|(_, r)| r.index);
+    rows
+}
+
+fn menu(app: &App) -> rr_core::menu::MainMenu {
+    app.world().resource::<MenuState>().0.clone()
+}
+
+fn root_display(app: &mut App) -> Display {
+    app.world_mut()
+        .query_filtered::<&Node, With<MenuRoot>>()
+        .single(app.world())
+        .unwrap()
+        .display
+}
+
+#[test]
+fn the_tavern_menu_is_drawn_and_driven_by_keys() {
+    let mut app = menu_app(Profile::new());
+    assert_eq!(root_display(&mut app), Display::Flex);
+    let art = app.world().resource::<MenuArt>().clone();
+    assert!(
+        app.world()
+            .resource::<Assets<Image>>()
+            .get(&art.table)
+            .is_some()
+    );
+    assert_eq!(rows(&mut app).len(), 6);
+    assert_eq!(
+        app.world_mut()
+            .query::<&Underline>()
+            .iter(app.world())
+            .count(),
+        1
+    );
+    key(&mut app, KeyCode::KeyS);
+    assert_eq!(menu(&app).selected_entry(), MenuEntry::Missions);
+    key(&mut app, KeyCode::ArrowUp);
+    assert_eq!(menu(&app).selected_entry(), MenuEntry::NewGame);
+    // The underline grows while time passes.
+    run(&mut app, 30);
+    let width = app
+        .world_mut()
+        .query_filtered::<&Node, With<Underline>>()
+        .single(app.world())
+        .unwrap()
+        .width;
+    assert_eq!(width, percent(100));
+    // Missions: the job board with three notices and a back tab.
+    key(&mut app, KeyCode::KeyS);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::Missions);
+    assert!(app.world().resource::<CandleFlare>().0 > 0.0);
+    run(&mut app, 1);
+    assert_eq!(rows(&mut app).len(), 4);
+    // A sealed job cannot be taken.
+    key(&mut app, KeyCode::ArrowDown);
+    key(&mut app, KeyCode::Enter);
+    run(&mut app, 1);
+    assert_eq!(*app.world().resource::<Screen>(), Screen::MainMenu);
+    key(&mut app, KeyCode::Escape);
+    assert_eq!(menu(&app).page(), MenuPage::Main);
+    let heard = &app.world().resource::<Heard>().0;
+    assert!(heard.contains(&MenuSound::Turn));
+    assert!(heard.contains(&MenuSound::Confirm));
+    // Esc on the main page moves to Quit; Enter quits.
+    key(&mut app, KeyCode::Escape);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.world().resource::<Heard>().2, 1);
+}
+
+#[test]
+fn the_mouse_hovers_and_clicks_rows() {
+    let mut profile = Profile::new();
+    profile.completed.push(MissionId::Tutorial);
+    let mut app = menu_app(profile);
+    let r = rows(&mut app);
+    app.world_mut().write_message(RowHovered(r[3].1));
+    run(&mut app, 1);
+    assert_eq!(menu(&app).selected_entry(), MenuEntry::Controls);
+    // Hovering the disabled Continue changes nothing.
+    app.world_mut().write_message(RowHovered(r[0].1));
+    run(&mut app, 1);
+    assert_eq!(menu(&app).selected_entry(), MenuEntry::Controls);
+    // Pause rows and other screens are not the menu's business.
+    let pause = RowButton {
+        owner: RowOwner::Pause,
+        ..r[4].1
+    };
+    app.world_mut().write_message(RowHovered(pause));
+    app.world_mut().write_message(RowClicked(pause));
+    run(&mut app, 1);
+    assert_eq!(menu(&app).selected_entry(), MenuEntry::Controls);
+    // Click Missions, then the mansion notice: its briefing opens.
+    let r = rows(&mut app);
+    app.world_mut()
+        .trigger(bevy::ui_widgets::Activate { entity: r[2].0 });
+    run(&mut app, 2);
+    assert_eq!(menu(&app).page(), MenuPage::Missions);
+    let jobs = rows(&mut app);
+    app.world_mut()
+        .trigger(bevy::ui_widgets::Activate { entity: jobs[1].0 });
+    run(&mut app, 2);
+    assert_eq!(
+        *app.world().resource::<Screen>(),
+        Screen::Briefing(MissionId::Mansion)
+    );
+    // Hovering in a briefing does nothing; Back returns to the board.
+    let brief = rows(&mut app);
+    assert_eq!(brief.len(), 2);
+    app.world_mut().write_message(RowHovered(brief[1].1));
+    key(&mut app, KeyCode::KeyS);
+    run(&mut app, 1);
+    assert_eq!(
+        *app.world().resource::<Screen>(),
+        Screen::Briefing(MissionId::Mansion)
+    );
+    app.world_mut()
+        .trigger(bevy::ui_widgets::Activate { entity: brief[1].0 });
+    run(&mut app, 2);
+    assert_eq!(*app.world().resource::<Screen>(), Screen::MainMenu);
+    assert_eq!(menu(&app).page(), MenuPage::Missions);
+    // Take the job from the briefing: the mansion is built and played.
+    assert_eq!(menu(&app).selected_mission(), MissionId::Mansion);
+    key(&mut app, KeyCode::Enter);
+    run(&mut app, 1);
+    key(&mut app, KeyCode::Space);
+    run(&mut app, 2);
+    assert_eq!(*app.world().resource::<Screen>(), Screen::Game);
+    assert_eq!(root_display(&mut app), Display::None);
+    assert_eq!(rows(&mut app).len(), 0);
+    assert_eq!(
+        app.world()
+            .resource::<crate::mission_level::SelectedMission>()
+            .0,
+        MissionId::Mansion
+    );
+    // In the level the menu keys and clicks are ignored.
+    app.world_mut().write_message(MenuNav(MenuInput::Back));
+    run(&mut app, 1);
+    assert_eq!(*app.world().resource::<Screen>(), Screen::Game);
+    assert_eq!(
+        app.world().resource::<CurrentProfile>().0.completed,
+        vec![MissionId::Tutorial]
+    );
+}
+
+#[test]
+fn pointer_over_a_row_reports_it() {
+    use bevy::camera::NormalizedRenderTarget;
+    use bevy::picking::backend::HitData;
+    use bevy::picking::pointer::{Location, PointerId};
+    let mut app = menu_app(Profile::new());
+    app.world_mut().register_component::<Window>();
+    let r = rows(&mut app);
+    let pointer = bevy::picking::events::Pointer::new(
+        PointerId::Mouse,
+        Location {
+            target: NormalizedRenderTarget::None {
+                width: 1600,
+                height: 900,
+            },
+            position: Vec2::new(800.0, 450.0),
+        },
+    );
+    let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
+    app.world_mut().trigger(PointerOver {
+        entity: r[5].0,
+        pointer: pointer.clone(),
+        hit: hit.clone(),
+    });
+    let other = app.world_mut().spawn_empty().id();
+    app.world_mut().trigger(PointerOver {
+        entity: other,
+        pointer,
+        hit,
+    });
+    run(&mut app, 1);
+    assert_eq!(menu(&app).selected_entry(), MenuEntry::Quit);
+}
+
+#[test]
+fn continue_in_the_menu_asks_the_flow() {
+    let mut app = menu_app(Profile::new());
+    // A quicksave makes Continue the first choice.
+    let menu = crate::flow::menu_for(&Profile::new(), true, None);
+    assert_eq!(menu.selected_entry(), MenuEntry::Continue);
+    app.insert_resource(MenuState(menu));
+    run(&mut app, 1);
+    key(&mut app, KeyCode::Enter);
+    run(&mut app, 1);
+    assert!(
+        app.world()
+            .resource::<Heard>()
+            .1
+            .contains(&FlowRequest::Continue)
+    );
+    // No real save is on disk, so the menu stays with a notice.
+    assert_eq!(*app.world().resource::<Screen>(), Screen::MainMenu);
+    assert!(app.world().resource::<MenuNotice>().0.is_some());
+}

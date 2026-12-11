@@ -16,6 +16,10 @@
 //!   needed); combine with `--autoplay` or `--frames`.
 //! - `--mission <tutorial|mansion|warehouse>`: the level to build at
 //!   startup (default: the tutorial).
+//! - `--menu [main|jobs|controls|credits|briefing|pause]`: open a menu
+//!   screen even in an automated run (for menu screenshots); `pause` opens
+//!   the pause menu over the level. Without automation flags the game always
+//!   opens the main menu.
 
 use bevy::math::Vec3;
 use rr_core::campaign::MissionId;
@@ -25,7 +29,7 @@ use std::path::PathBuf;
 /// One-line usage summary printed after a command-line error.
 pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] \
 [--spawn x,y,z,yaw] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
-[--mission tutorial|mansion|warehouse]";
+[--mission tutorial|mansion|warehouse] [--menu [main|jobs|controls|credits|briefing|pause]]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
 /// lights have settled.
@@ -34,7 +38,47 @@ pub const SCREENSHOT_FRAME: u32 = 90;
 /// Frames to wait for a requested screenshot before giving up.
 pub const SCREENSHOT_TIMEOUT: u32 = 300;
 
+/// The menu screen a launch opens with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MenuStart {
+    /// The main page.
+    #[default]
+    Main,
+    /// The job board.
+    Jobs,
+    /// The controls page.
+    Controls,
+    /// The credits page.
+    Credits,
+    /// The briefing of the next job.
+    Briefing,
+    /// The pause menu over the level.
+    Pause,
+}
+
+impl std::str::FromStr for MenuStart {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(match s {
+            "main" => Self::Main,
+            "jobs" => Self::Jobs,
+            "controls" => Self::Controls,
+            "credits" => Self::Credits,
+            "briefing" => Self::Briefing,
+            "pause" => Self::Pause,
+            other => {
+                return Err(format!(
+                    "--menu: unknown screen {other:?} (expected main, jobs, controls, credits, briefing or pause)"
+                ));
+            }
+        })
+    }
+}
+
 /// Options parsed from the command line.
+// Each flag is an independent command-line switch, not a state machine.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LaunchOptions {
     /// Save a screenshot here and exit.
@@ -53,6 +97,8 @@ pub struct LaunchOptions {
     pub headless: bool,
     /// Level to build; `None` means the tutorial.
     pub mission: Option<MissionId>,
+    /// Open this menu screen even in an automated run.
+    pub menu: Option<MenuStart>,
 }
 
 impl LaunchOptions {
@@ -74,6 +120,15 @@ impl LaunchOptions {
     pub fn selected_mission(&self) -> MissionId {
         self.mission.unwrap_or(MissionId::Tutorial)
     }
+
+    /// The menu screen the game opens with: the main page for a normal
+    /// launch, the one named by `--menu` otherwise. Automated runs and
+    /// `--mission` start straight in the level.
+    pub fn start_menu(&self) -> Option<MenuStart> {
+        self.menu.or_else(|| {
+            (!(self.is_automated() || self.mission.is_some())).then_some(MenuStart::Main)
+        })
+    }
 }
 
 /// Parses arguments (without the program name).
@@ -88,7 +143,7 @@ where
     I: IntoIterator<Item = OsString>,
 {
     let mut options = LaunchOptions::default();
-    let mut iter = args.into_iter();
+    let mut iter = args.into_iter().peekable();
     while let Some(arg) = iter.next() {
         let flag = arg.to_string_lossy().into_owned();
         let mut value = || iter.next().ok_or_else(|| format!("{flag} needs a value"));
@@ -108,6 +163,16 @@ where
             "--save-dir" => options.save_dir = Some(PathBuf::from(value()?)),
             "--autoplay" => options.autoplay = true,
             "--headless" => options.headless = true,
+            "--menu" => {
+                let page = match iter.peek().map(|a| a.to_string_lossy().into_owned()) {
+                    Some(next) if !next.starts_with("--") => {
+                        iter.next();
+                        next.parse()?
+                    }
+                    _ => MenuStart::Main,
+                };
+                options.menu = Some(page);
+            }
             "--mission" => {
                 let raw = value()?;
                 let text = raw.to_string_lossy();
@@ -228,6 +293,47 @@ mod tests {
         assert!(!o.is_automated());
         assert_eq!(o.save_dir(), PathBuf::from("saves"));
         assert_eq!(o.selected_mission(), MissionId::Tutorial);
+    }
+
+    #[test]
+    fn the_menu_opens_for_normal_launches_and_on_request() {
+        assert_eq!(
+            parse(args(&[])).unwrap().start_menu(),
+            Some(MenuStart::Main)
+        );
+        let o = parse(args(&["--menu"])).unwrap();
+        assert_eq!(o.menu, Some(MenuStart::Main));
+        for flags in [
+            &["--mission", "mansion"][..],
+            &["--autoplay"],
+            &["--headless"],
+            &["--frames", "3"],
+            &["--screenshot", "a.png"],
+        ] {
+            let o = parse(args(flags)).unwrap();
+            assert_eq!(o.start_menu(), None, "{flags:?}");
+            let mut forced = flags.to_vec();
+            forced.push("--menu");
+            let o = parse(args(&forced)).unwrap();
+            assert_eq!(o.start_menu(), Some(MenuStart::Main), "{flags:?}");
+        }
+        for (name, page) in [
+            ("main", MenuStart::Main),
+            ("jobs", MenuStart::Jobs),
+            ("controls", MenuStart::Controls),
+            ("credits", MenuStart::Credits),
+            ("briefing", MenuStart::Briefing),
+            ("pause", MenuStart::Pause),
+        ] {
+            let o = parse(args(&["--menu", name, "--frames", "2"])).unwrap();
+            assert_eq!(o.start_menu(), Some(page));
+            assert_eq!(o.frames, Some(2));
+        }
+        assert_eq!(MenuStart::default(), MenuStart::Main);
+        assert_eq!(
+            parse(args(&["--menu", "cellar"])),
+            Err("--menu: unknown screen \"cellar\" (expected main, jobs, controls, credits, briefing or pause)".to_string())
+        );
     }
 
     #[test]

@@ -17,6 +17,7 @@ use crate::GamePlugin;
 use crate::autoplay::{Autoplay, AutoplayPlugin};
 use crate::cli::{CaptureAction, CaptureProgress, LaunchOptions, capture_action, cut_short_line};
 use crate::debug_overlay::{DebugOverlay, debug_shapes};
+use crate::flow::StartInMenu;
 use crate::guards::GuardBrain;
 use crate::level::NIGHT_SKY;
 use crate::mission_level::SelectedMission;
@@ -91,6 +92,7 @@ pub fn build_app(options: LaunchOptions) -> App {
         .insert_resource(CursorPolicy { grab: !automated })
         .insert_resource(SaveDir(options.save_dir()))
         .insert_resource(SelectedMission(options.selected_mission()))
+        .insert_resource(StartInMenu(options.start_menu()))
         .add_systems(Last, drive_capture);
     if options.headless {
         app.world_mut().spawn((PlayerCamera, Transform::default()));
