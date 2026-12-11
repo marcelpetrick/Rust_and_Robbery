@@ -9,8 +9,8 @@ Update this page whenever a slice is merged.
 ```mermaid
 flowchart LR
     m0[M0 Workspace and pipeline]:::done --> m1[M1 Walkable tutorial yard]:::done
-    m1 --> m2[M2 Stealth, guards, bow, saves]:::active
-    m2 --> r1[Release v0.1.0 tutorial]:::next
+    m1 --> m2[M2 Stealth, guards, bow, saves]:::done
+    m2 --> r1[Release v0.1.0 tutorial]:::active
     r1 --> m4[M4 Animals, missions, font, sky, journal]:::active
     m4 --> r2[Release v0.2.0 first missions]:::next
 
@@ -33,12 +33,13 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 | Medieval OFL fonts bundled | WISH-009 | `crates/rr_game/assets/fonts/` |
 | Audit exception for `ttf-parser` approved | DEF-001 | `docs/maintenance-deferrals.md` |
 | GitHub About text and topics | — | Repository page |
+| Guards, bow and arrows, loot, sound, tutorial flow, map, per-mission F5/F9 saves, pause that stops the world, autoplay E2E | TUT-003..005, WPN-002..008, UI-001, UI-003, AI-001..006, BUG-001 | `crates/rr_game`, `./localPipeline.sh e2e` |
+| Main menu rules with mission select and lock order | WISH-016 | `crates/rr_core/src/menu` |
 
 ## In progress
 
 | Slice | Requirements | State |
 |---|---|---|
-| Guards in the yard, bow and arrows, loot, sound, tutorial flow, map, F5/F9 saves, autoplay E2E | TUT-003..005, WPN-002..008, UI-001, UI-003, AI-001..006 | Paused on branch `wip/phase2`: compiles; clippy errors and the autoplay test (stuck at the shed door) remain |
 | Cat and dog rules with first-encounter explanations | WISH-006..008 | Rules merged (`crates/rr_core/src/animal`, 100% coverage); game integration next |
 | Night sky with stars and moon, local ground fog | WISH-013, WISH-014 | Paused on branch `wip/sky`, unverified |
 | Mansion and warehouse built as 3D levels from the layout data, `--mission` flag | WISH-005, MSN-005 | Paused on branch `wip/mlevel`: compiles, tests unverified |
