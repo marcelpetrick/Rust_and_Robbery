@@ -5,7 +5,7 @@ Git history gives the timestamp. Status: **Planned**, **In progress**, **Done** 
 
 | ID | Wish | Priority | Acceptance check | Target | Status |
 |---|---|---|---|---|---|
-| WISH-001 | Capture short GIF clips of gameplay. | Should | `docs/media/*.gif` exist, are made by a documented, repeatable command from the autoplay run, and the README shows one. | v0.1.0 | In progress |
+| WISH-001 | Capture short GIF clips of gameplay. | Should | `docs/media/*.gif` exist, are made by a documented, repeatable command from the autoplay run, and the README shows one. | v0.1.0 | Done |
 | WISH-002 | A user manual `docs/user_manual.md`: how to play, controls, tips, and how the manual and its pictures are created. | Must | File exists, passes Markdown lint and link check, and matches the current controls. | v0.1.0 | Planned |
 | WISH-003 | All README badges are green. | Must | CI, license, release, line coverage, branch coverage and mutation badges show passing values from CI on `main`. | v0.1.0 | Planned |
 | WISH-004 | First GitHub release made by the pipeline. | Must | Tag `v0.1.0` triggers `release.yml`; the release has Linux and Windows archives, `SHA256SUMS.txt`, an SBOM and generated notes. | v0.1.0 | Planned |

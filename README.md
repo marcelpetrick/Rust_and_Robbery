@@ -45,6 +45,8 @@ Two missions follow the tutorial: **The Merchant's Mansion** and **The Guild War
 | ![Benedikt's chest, closed](docs/screenshots/chest-closed.png) | ![Benedikt's chest, open, with bread and coins](docs/screenshots/chest-open.png) |
 | A chest, closed | The same chest, open |
 
+![The scripted thief sneaks past Gerald](docs/media/sneak.gif)
+
 Short clips of the scripted tutorial run: [sneaking](docs/media/sneak.gif), [the bow](docs/media/bow.gif),
 [a candle put out](docs/media/douse.gif) and [the end of the tutorial](docs/media/complete.gif).
 
