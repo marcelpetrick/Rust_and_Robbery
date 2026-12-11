@@ -108,6 +108,7 @@ Useful command-line options:
 | `--menu [main\|jobs\|controls\|credits\|briefing\|pause]` | Open a menu screen even in an automated run. |
 | `--script <file>` | Play timed input from a file (see the [end-to-end plan](docs/testing/e2e-plan.md#input-scripts)). |
 | `--record <dir>`, `--record-every <n>` | Save every (n-th) rendered frame as a PNG, for clips. |
+| `--version`, `-V` | Print which build this is and quit, for example `Rust & Robbery 0.2.0 (7edf218, release)`. Every start prints this line first. |
 
 ## Test
 

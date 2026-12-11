@@ -525,6 +525,21 @@ The game draws with the graphics card through Vulkan (Linux) or Direct3D 12 / Vu
 
 If the game prints `rust_and_robbery: unknown argument ...`, a command-line option is misspelled. The next line shows the correct usage.
 
+### Which build is running?
+
+An old copy of the game can look just like a new one. Check which build you started.
+
+1. In a terminal, run `./rust_and_robbery --version` (Windows: `rust_and_robbery.exe --version`).
+   You see one line, for example `Rust & Robbery 0.2.0 (7edf218, release)`, and the game does not start.
+2. Read the line.
+   - `0.2.0` is the game version.
+   - `7edf218` is the commit (the saved state of the source code) the program was built from.
+     `-dirty` after it means the source had unsaved changes. `unknown` means it was built without git.
+   - `release` is the fast build that releases use. `debug` is a slower build for developers.
+3. Compare the version and commit with the [latest release](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest). If they differ, you run an older build.
+
+The same line is the first line the game prints on every start. It is also in the bottom-right corner of the main menu and at the end of the Credits page.
+
 ### No sound
 
 1. Check that the system volume is up and the right output device is selected.

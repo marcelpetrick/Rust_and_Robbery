@@ -78,6 +78,7 @@ A bad script stops the game before it starts: exit code 2 and a message that nam
 | E2E-019 | First-encounter notes appear once | WISH-008 | Headless | Planned |
 | E2E-020 | Command-line errors exit with code 2 and usage | ENG-010 | Binary only | Exists |
 | E2E-021 | Rendered frames are not blank | ENG-010, TEC-003 | Rendered | Exists |
+| E2E-022 | The game says which build runs | WISH-025 | Binary only | Exists |
 
 The automated checks per journey:
 
@@ -97,6 +98,7 @@ The automated checks per journey:
 | E2E-012 | in-process `gameplay.rs`: `walking_reveals_the_map` |
 | E2E-014 to E2E-016 | `scripts/e2e_render.sh`: screenshots `sword.png`, `blackjack.png`, `bow.png` (weapon in hand, posed) |
 | E2E-020 | `e2e_cli.rs`: `bad_arguments_exit_with_code_2_and_the_usage_line`, `a_frame_limited_headless_run_exits_cleanly` |
+| E2E-022 | `e2e_cli.rs`: `the_version_flag_prints_the_build_and_exits`, `a_frame_limited_headless_run_exits_cleanly` |
 | E2E-021 | `scripts/e2e_render.sh` with `scripts/check_png.py` (six pictures and three recorded frames); the checker's own `--self-test` |
 
 ## 5. Journeys
@@ -249,6 +251,13 @@ Each journey lists its entry point, the steps, the expected result and the failu
 - Expected: the PNG exists, has the render size and is not blank: the brightness varies (standard deviation at least 3 of 255) and at least 1 % of the pixels are brighter than 24 of 255. The tutorial yard screenshot in `docs/screenshots` measures a mean of 47, a spread of 27 and 85 % lit pixels.
 - Failure paths: a missing file, a zero-byte file, a broken or cut-off PNG, a black frame or a one-colour frame fails the `e2e` stage with the file name in the message. A `--record` folder that cannot be created stops the game at the start with exit code 2 (`e2e_cli.rs`). `check_png.py --self-test` proves each of these verdicts on made-up pictures in every `e2e` run, also where nothing can be rendered.
 - Evidence today: `scripts/e2e_render.sh` and `scripts/check_png.py` in the `e2e` stage.
+
+### E2E-022 The game says which build runs
+
+- Entry point: the binary with `--version`, with `-V`, and a normal headless run (`--headless --frames 30`).
+- Expected: `--version` and `-V` exit with 0 and print one line, for example `Rust & Robbery 0.2.0 (7edf218, debug)`, with nothing on standard error. The commit in the line is the one `git rev-parse --short HEAD` reports for the checkout, or `unknown` without git. A normal run prints the same line first.
+- Failure paths: a bad command line prints no version line (E2E-020); an unknown flag such as `-v` is refused (`cli::tests`).
+- Evidence today: `e2e_cli.rs`: `the_version_flag_prints_the_build_and_exits`, `a_frame_limited_headless_run_exits_cleanly`.
 
 ## 6. Planned work, in order
 
