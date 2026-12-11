@@ -81,5 +81,15 @@ These notes add project facts to the rules above. They were recorded on 2026-12-
 - Record every owner wish in `docs/decisions/0002-owner-wishes.md` and keep `docs/plan.md` current.
 - Rebuild before you run the game (`cargo run`). An old binary in `target/` can show fixed bugs.
 - Keep work branches in separate Git worktrees next to the repository (`../RR_wt_<name>`) and merge them in batches.
+- Order of work for a release (recorded 2026-12-11):
+  1. Write a plan file in the integration branch (`plans/v<version>.md`): verdict, why, environment as checked,
+     decisions table, open questions, the commits, a checklist (do, expected, check, abort), rollback, risks, follow-ups.
+     Keep its status line current with date and time.
+  2. Red-team the plan in a fresh context. Fix every real hole and repeat until no HIGH or MEDIUM finding is left.
+  3. Implement each stream on its own branch, test first. Review each branch in a fresh context with a risk-based
+     branch review and a code review. Fix every HIGH and MEDIUM finding in the branch before it merges.
+  4. Merge the streams into one integration branch, run `./localPipeline.sh` once for the batch, refresh screenshots.
+  5. The last commit bumps the version and the changelog. Fast-forward `main`, wait for green CI, then tag.
+- Clean up after each batch: remove merged worktrees, their `target/` folders and temporary files. Keep unmerged work.
 
 Made with AgentsTemplateMaker v0.7.0 from <https://github.com/marcelpetrick/AgentsTemplateMaker>
