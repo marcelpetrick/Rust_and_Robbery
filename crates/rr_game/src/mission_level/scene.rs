@@ -9,6 +9,7 @@
 use super::look::Look;
 use crate::collision::Aabb;
 use crate::level::blueprint::{LevelLayout, LightKind, SurfaceKind, ZoneSpec};
+use crate::models::PropKind;
 use bevy::math::{Quat, Vec3};
 use rr_core::campaign::layout::{AnimalDef, DoorAccess, GuardDef, ItemDef};
 
@@ -167,10 +168,21 @@ pub enum SceneProp {
     Flame {
         /// Id of the light it belongs to.
         light_id: u32,
+        /// Kind of the light, for the shape of the flame.
+        kind: LightKind,
         /// Centre.
         center: Vec3,
         /// Radius before stretching.
         radius: f32,
+    },
+    /// A procedural model standing at `at`, turned by `yaw` about +Y.
+    Model {
+        /// Which model.
+        kind: PropKind,
+        /// Origin of the model.
+        at: Vec3,
+        /// Turn about +Y in radians.
+        yaw: f32,
     },
     /// A gable: a triangular prism with its base on `base`.
     Gable {
@@ -375,6 +387,11 @@ impl Builder {
         });
     }
 
+    /// A procedural model at `at`, turned by `yaw` about +Y.
+    pub fn model(&mut self, kind: PropKind, at: Vec3, yaw: f32) {
+        self.props.push(SceneProp::Model { kind, at, yaw });
+    }
+
     /// A floor zone.
     pub fn zone(&mut self, surface: SurfaceKind, a: Vec3, b: Vec3) {
         self.zones.push(ZoneSpec {
@@ -387,6 +404,7 @@ impl Builder {
     pub fn light(&mut self, light: SceneLight) {
         self.props.push(SceneProp::Flame {
             light_id: light.id,
+            kind: light.kind,
             center: light.position,
             radius: light.kind.flame_size(),
         });
@@ -459,6 +477,7 @@ mod tests {
         b.post(Vec3::ZERO, 0.1, 2.0, Look::Iron);
         b.rod(Vec3::ZERO, v(1.0, 0.0, 0.0), 0.1, Look::Iron);
         b.ball(Vec3::ONE, 0.5, Vec3::ONE, Look::Foliage);
+        b.model(PropKind::Apple { seed: 2 }, Vec3::X, 0.5);
         b.zone(SurfaceKind::Wood, Vec3::ONE, Vec3::ZERO);
         b.light(SceneLight {
             id: 4,
@@ -471,8 +490,23 @@ mod tests {
         assert_eq!(b.colliders().len(), 2);
         assert_eq!(b.boxes[0].aabb().min, Vec3::ZERO);
         assert!((b.boxes[3].half.z - 2.5).abs() < 1e-5);
-        assert_eq!(b.props.len(), 4);
+        assert_eq!(b.props.len(), 5);
         assert_eq!(b.zones[0].bounds.min, Vec3::ZERO);
-        assert!(matches!(b.props[3], SceneProp::Flame { light_id: 4, .. }));
+        assert_eq!(
+            b.props[3],
+            SceneProp::Model {
+                kind: PropKind::Apple { seed: 2 },
+                at: Vec3::X,
+                yaw: 0.5
+            }
+        );
+        assert!(matches!(
+            b.props[4],
+            SceneProp::Flame {
+                light_id: 4,
+                kind: LightKind::Candle,
+                ..
+            }
+        ));
     }
 }
