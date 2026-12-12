@@ -197,15 +197,49 @@ No new hot spot. The guards' new bodies, peg legs and poses do not reach the top
 
 ### Models cost, uncapped (batch check B3)
 
-The models alone (models2, fixtures and guards2 merged on `v0.4.0` plus the synthesis-limit test, without foliage),
-against `v0.4.0` plus the same test, both with the measurement patch that lifts the frame cap (SHA-256
-`fed9f8297df41752f16c349cae13ec0ed90c3d05d7ff03bb38c7498a75cfa19a`). Mansion view, N1 = 900 and N2 = 2700 frames.
+What is compared: the models alone (models2, fixtures and guards2 merged on `v0.4.0`, with the synthesis-limit test,
+without foliage) against `v0.4.0` with the same test. Both carry the measurement patch that lifts the frame cap and
+waits for the GPU each frame (patch SHA-256 `fed9f8297df41752f16c349cae13ec0ed90c3d05d7ff03bb38c7498a75cfa19a`;
+binaries `3ed8ad4c…` baseline and `66a068db…` models).
 
-| Build | t1 | t2 | FPS |
-|---|---|---|---|
-| baseline (v0.4.0, patched) | 19.08 s | 60.39 s | 43.57 |
-| models alone (patched) | 16.69 s | 59.28 s | 42.26 |
+How (D29, D36, D39, D42): mains power, no build and no other GPU load, runs alternating A B A B A B. Each run has its own
+empty save folder and records its first frame and frame N − 30. N1 = 900 and N2 = 2700 frames. FPS = 1800 / (t2 − t1); the
+median of three counts. t0 comes from a 120-frame run, which is an upper bound for the time to the first frame; a
+`--frames 1` run crashes or hangs in every build, `v0.4.0` included (follow-up F-B3a below).
 
-Cost of the models: 3.0 % (limit 10 %, WISH-024): pass. The cap-gone proof of D31 asks for at least 70 FPS in the main
-menu; both builds read 46 to 50 FPS there, so that proof is not met as written. Both mansion readings lie far below the
-60 FPS cap, so the cap cannot shape them, and both sides ran back to back under the same conditions.
+**Kitchen view** (`--mission mansion --spawn 7.5,0,1.0,180,-15`): this view counts. All twelve pictures show the same
+still scene: the player alive at the spawn, no guard, no overlay.
+
+| Round | Build | t0 (bound) | t1 | t2 | FPS |
+|---|---|---|---|---|---|
+| 1 | baseline | 3.74 s | 20.85 s | 71.15 s | 35.79 |
+| 1 | models | 4.55 s | 26.88 s | 79.37 s | 34.29 |
+| 2 | baseline | 4.28 s | 26.96 s | 78.48 s | 34.94 |
+| 2 | models | 4.57 s | 27.97 s | 79.8 s | 34.73 |
+| 3 | baseline | 4.8 s | 27.32 s | 83.81 s | 31.86 |
+| 3 | models | 4.14 s | 22.67 s | 76.17 s | 33.64 |
+
+Median: baseline 34.94 FPS, models 34.29 FPS. Cost of the models: **1.86 %** (limit 10 %, WISH-024):
+pass. The worst pairing (slowest models run against the fastest baseline run) gives
+6.0 %, still below the limit. t1 − t0 is at least 16 s
+in every run (D39 asks for 10 s).
+
+**Mansion gate view** (`--mission mansion --spawn 0.25,0,14.3,180`): shown for reference only. Patrolling guards walk
+through the view at different places in each run, so the scene is not steady (D42) and the view was replaced by the
+kitchen. Medians: baseline 49.93 FPS (49.93, 45.66, 50.21), models 49.22 FPS
+(45.6, 51.46, 49.22), cost 1.42 %.
+
+**Cap-gone proof (D31, amended by D61 in `plans/v0.5.0.md`).** The main menu reads 46 to 50 FPS with both patched
+builds, not the 70 FPS that D31 asked for. The patch waits for the GPU at the end of every frame, so CPU and GPU no longer
+overlap. That makes a patched frame on this machine take about 20 ms, while the capped game holds 59.5 to 59.8 FPS (P1
+to P3). Bevy's frame limiter only sleeps for what is left of 1/60 s, so a reading below 58 FPS cannot be shaped by the
+cap. Every reading above lies between 31 and 52 FPS.
+
+Capped readings in the kitchen view (D29, 600 and 1800 frames): `v0.4.0` release 58.51 and 58.79 FPS; rc at `7cac65a`
+53.50, 56.63 and 58.57 FPS. The kitchen was already close to the 60 FPS limit in 0.4.0, and rc reads a little lower,
+with a wider spread. WISH-047 (60 FPS on High, v0.6.0) uses the kitchen as one of its check views. An earlier single-run reading (3.0 %, two runs per build, no
+alternation) is replaced by this section.
+
+Follow-up F-B3a (v0.6.0): every build crashes (exit 139) or hangs when it is told to quit after 1 or 5 frames
+(`--frames 1`, `--frames 5`); 120 frames work. The game quits while it still loads, and the GPU driver is likely
+involved. It affects only test runs and is older than 0.5.0.
