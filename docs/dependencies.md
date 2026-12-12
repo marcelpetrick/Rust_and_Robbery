@@ -2,6 +2,9 @@
 
 This page records every direct dependency and pinned tool, why it is used, and any held-back update.
 Versions were checked against their registries on 2026-12-10.
+On 2026-12-12 they were checked again: Python tools on PyPI, npm tools on the npm registry, and the GitHub Actions,
+Rust, Node.js and the Rust crates and cargo tools by their latest GitHub release. The crates.io check of 2026-12-12 is
+not done yet, so the crate versions still rest on the crates.io check of 2026-12-10.
 
 ## Rust crates
 
@@ -9,10 +12,11 @@ Versions were checked against their registries on 2026-12-10.
 |---|---|---|---|
 | bevy | 0.20.1 | MIT OR Apache-2.0 | Game engine: windowing, rendering, input, audio, ECS. Vision TEC-001. |
 | winit | 0.30.13 | Apache-2.0 | Window system under Bevy. Named directly only to pick its Wayland features without the title-bar font stack (WISH-031, DEF-001). |
-| serde | 1 (resolved in `Cargo.lock`) | MIT OR Apache-2.0 | Serialization of save games. |
-| serde_json | 1 (resolved in `Cargo.lock`) | MIT OR Apache-2.0 | JSON save format. |
+| serde | 1.0.230 | MIT OR Apache-2.0 | Serialization of save games. |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 | JSON save format. |
 
-`Cargo.lock` is committed. Every build uses `--locked`, so the exact resolved versions are pinned.
+`Cargo.toml` names the exact version of each crate, and a unit test checks that it matches `Cargo.lock` and this page.
+`Cargo.lock` is committed. Every build uses `--locked`, so the exact resolved versions of all crates are pinned.
 
 ## Toolchain and tools
 
@@ -31,6 +35,8 @@ Versions were checked against their registries on 2026-12-10.
 | Ruff | 0.17.7 | python | Python lint of `scripts/*.py` (run through `uvx`). Latest stable on PyPI on 2026-12-11. |
 | Black | 26.12.0 | python | Python format check of `scripts/*.py` (run through `uvx`). Latest stable on PyPI on 2026-12-11. |
 | markdownlint-cli2 | 0.24.2 | markdown | Markdown lint (run through `npx`). |
+| uv | 0.13.15 in CI | python, yaml | Runs Ruff, Black and yamllint (`uvx`). CI pins it in `setup-uv`; locally it is a prerequisite. |
+| Node.js | 26.15.0 (LTS) in CI | markdown, mermaid | Runs markdownlint-cli2 and mermaid-cli (`npx`). CI pins it in `setup-node`; locally it is a prerequisite. |
 | mermaid-cli | 12.2.0 | mermaid | Renders every diagram. |
 | shellcheck | system package | shell | Shell lint. |
 | perf | system package (7.3.4) | none (profiling runs by hand, `docs/performance.md`) | Linux profiler (GPL-2.0), a tool only: never linked or shipped. Records use `perf report --stdio`. |

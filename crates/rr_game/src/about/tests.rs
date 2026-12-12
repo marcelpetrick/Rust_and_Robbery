@@ -282,9 +282,10 @@ fn the_list_matches_cargo_toml_cargo_lock_and_the_dependency_page() {
     let listed: Vec<&str> = DEPENDENCIES.iter().map(|d| d.name).collect();
     assert_eq!(listed, names);
     for (dep, (_, req)) in DEPENDENCIES.iter().zip(&declared) {
-        assert!(
-            dep.version.starts_with(req.as_str()),
-            "{dep:?} does not fit {req}"
+        // Cargo.toml names the exact locked version, as AGENTS.md asks.
+        assert_eq!(
+            dep.version, req,
+            "{dep:?} is not pinned exactly in Cargo.toml"
         );
         let locked = format!("name = \"{}\"\nversion = \"{}\"\n", dep.name, dep.version);
         assert!(lock.contains(&locked), "{dep:?} is not the locked version");
@@ -293,6 +294,7 @@ fn the_list_matches_cargo_toml_cargo_lock_and_the_dependency_page() {
             .find(|l| l.starts_with(&format!("| {} |", dep.name)))
             .unwrap_or_else(|| panic!("{} is missing in docs/dependencies.md", dep.name));
         let cells: Vec<&str> = row.split('|').map(str::trim).collect();
+        assert_eq!(cells[2], dep.version, "{row}");
         assert_eq!(cells[3], dep.license, "{row}");
     }
 }
