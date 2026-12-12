@@ -107,17 +107,18 @@ These are the default bindings. Several keys can do the same thing.
 | Lean right (hold) | E |
 | Interact: pick up, use a door, climb a ladder, pinch out a candle, open a chest (tap: fast and loud, hold: slow and quiet) | F |
 | Primary weapon action (hold to draw the bow, release to shoot) | Left mouse button |
-| Secondary action | Right mouse button |
-| Cancel a drawn bow | R |
+| Ease a drawn bow without shooting | Right mouse button |
 | Equipment slot 1: blackjack | 1 |
 | Equipment slot 2: sword | 2 |
 | Equipment slot 3: bow | 3 |
+| Eat something from the satchel | H |
 | Throw a piece of meat for a dog | G |
 | Map | M |
 | Lessons and tasks at a glance (the game goes on) | Tab |
 | Journal: the task, a hint and what is done (the game stops) | J |
 | Quicksave | F5 |
 | Quickload | F9 |
+| Restart after a fall (on the death screen) | R |
 | Pause and free the mouse | Esc |
 
 Look options, as shipped:
@@ -306,7 +307,7 @@ You carry three pieces of equipment, one per number key.
 |---|---|---|---|
 | 1 | Blackjack | Strike from behind. The guard takes a nap. An alerted guard who faces you sees it coming. | "A leather sap full of sand. For people who need a nap and don't know it yet." |
 | 2 | Sword | Melee attack. Kills an unaware guard; an alert guard falls at the second blow. Fighting several guards is a bad idea. | "A sword. Fine for duels, terrible for a career in quiet burglary." |
-| 3 | Bow | Hold the primary button to draw, release to shoot, R to cancel. | "A yew bow. Points arrows at problems. Occasionally at the right ones." |
+| 3 | Bow | Hold the primary button to draw, release to shoot, right mouse button to cancel. | "A yew bow. Points arrows at problems. Occasionally at the right ones." |
 
 ![The sword in hand](screenshots/sword.png)
 
@@ -316,7 +317,7 @@ You carry three pieces of equipment, one per number key.
 2. Hold the **left mouse button**. The string draws. Full draw takes 0.6 seconds.
 3. Aim at the target.
 4. Release the button. The arrow flies.
-5. To stop without shooting, press **R**.
+5. To stop without shooting, press the **right mouse button**. The string eases back.
 
 Hold a full draw for more than 3 seconds and your arms tire. The aim starts to sway, and it gets worse every second.
 Release too early (less than a fifth of a draw) and the arrow just drops at your feet.
@@ -466,6 +467,8 @@ Pick a job on the job board: **Missions** in the main menu. Read the briefing an
 ![The job board](screenshots/job-board.png)
 
 **Free choice of jobs** is on at the start. Then you can take any job in any order, even the warehouse on day one. The row under the notices shows the setting: "Free choice of jobs: on". To switch it, select the row and press **Enter**. The game saves the setting at once, and **New game** keeps it.
+
+The setting only decides which jobs the board lets you start. A job you have finished always counts: it pays, it is ticked off and its best run is kept, even if you switched free choice off while that job was still in a quicksave.
 
 With free choice off, the missions go in the story order below. Each one unlocks when the one before it is complete. A sealed notice says what to finish first.
 
@@ -631,7 +634,7 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
 
 1. Build the release binary: `cargo build --release -p rr_game`. Done when it prints `Finished`.
 2. Pick a camera position: feet position `x,y,z` in metres, a turn (yaw) in degrees and, if you like, a pitch in degrees.
-3. Run one command per picture. Each uses a fresh save folder, so only the tutorial is open:
+3. Run one command per picture. Each uses a fresh save folder, so free choice is on and no job is done yet:
 
    | Picture | Options after `./target/release/rust_and_robbery --offscreen --save-dir /tmp/rr-shots --screenshot docs/screenshots/<name>.png` |
    |---|---|
@@ -640,6 +643,7 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
    | `job-board.png` | `--menu jobs` |
    | `pause-card.png` | `--menu pause` |
    | `about.png` (not in the manual yet) | `--menu about` |
+   | `controls.png` (not in the manual yet) | `--menu controls` |
    | `journal.png` | `--menu journal` |
    | `sword.png` | `--spawn 0,0,-6,180,5 --equip sword --pose rest` |
    | `moon-sky.png` | `--spawn 0,0,6,45,15` |

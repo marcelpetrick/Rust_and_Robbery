@@ -270,7 +270,7 @@ flowchart LR
 | `autoplay` | The scripted player (`--autoplay`): the tutorial lessons and the mission routes (`autoplay::routes`), played through the action layer. |
 | `bootstrap` | The thin GPU layer: default plugins, camera, fog, bloom, window or offscreen target, screenshot driver. Excluded from coverage (see `docs/coverage.md`). |
 | `GamePlugin` | Adds the input, texture, level, player and HUD plugins. Runs headless in tests. |
-| `input` | The 27 actions, their default keys, and the per-frame action state. |
+| `input` | The 28 actions, their default keys, and the per-frame action state. |
 | `textures` | Procedural textures (`noise`, `patterns`) and the material set. |
 | `level` | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights. |
 | `collision` | Axis-aligned boxes, the player capsule and sweep tests. |

@@ -48,7 +48,7 @@ How to see that the run is complete: the last line printed is `==== PIPELINE PAS
 | `journal` | Prints the journal of the running mission, one line per entry that starts with `journal:`, with `[x]` done, `[>]` now and `[ ]` open. Works with `--autoplay` too. |
 | `exit` | Ends the run with exit code 0. |
 
-Action names: `forward`, `back`, `left`, `right`, `jump`, `crouch`, `sprint`, `lean-left`, `lean-right`, `interact`, `attack`, `cancel`, `slot-1` to `slot-3`, `next-arrow`, `previous-arrow`, `eat`, `map`, `inventory` (the objectives panel), `journal`, `quicksave`, `quickload`, `restart`, `debug-overlay`, `pause`, `quit`.
+Action names: `forward`, `back`, `left`, `right`, `jump`, `crouch`, `sprint`, `lean-left`, `lean-right`, `interact`, `attack`, `cancel`, `slot-1` to `slot-3`, `next-arrow`, `previous-arrow`, `eat`, `throw-meat`, `map`, `inventory` (the objectives panel), `journal`, `quicksave`, `quickload`, `restart`, `debug-overlay`, `pause`, `quit`.
 
 Add `--menu main` to start in the main menu. With `--autoplay` as well, the script drives the menus and the scripted player plays once a level is on screen. Example: `target/release/rust_and_robbery --headless --menu main --autoplay --script newgame.txt --save-dir /tmp/rr` with `newgame.txt` holding `10 menu confirm` and `20 menu confirm` starts a new game, confirms the briefing and plays the tutorial.
 
@@ -93,7 +93,7 @@ The automated checks per journey:
 | E2E-004 | `e2e_menu.rs`: `with_free_choice_off_the_job_board_starts_only_unlocked_jobs` |
 | E2E-005 | `e2e_menu.rs`: `new_game_asks_before_wiping_progress`, `back_then_confirm_quits_from_the_main_menu` |
 | E2E-006 | `e2e_missions.rs`: `the_scripted_player_completes_the_mansion`, `reaching_the_cart_without_the_box_completes_nothing`; in-process `autoplay_missions.rs`: `autoplay_completes_the_mansion_headless` |
-| E2E-007 | `e2e_missions.rs`: `the_scripted_player_completes_the_warehouse`, `with_free_choice_off_a_job_out_of_campaign_order_is_not_recorded`, `with_free_choice_a_job_out_of_campaign_order_is_recorded`; in-process `autoplay_missions.rs`: `autoplay_completes_the_warehouse_headless` |
+| E2E-007 | `e2e_missions.rs`: `the_scripted_player_completes_the_warehouse`, `with_free_choice_off_a_finished_job_out_of_campaign_order_still_counts`, `with_free_choice_a_job_out_of_campaign_order_is_recorded`; in-process `autoplay_missions.rs`: `autoplay_completes_the_warehouse_headless` |
 | E2E-008 | `e2e_saves.rs`: `a_deadly_fall_shows_the_death_screen_until_restart` |
 | E2E-009 | `e2e_saves.rs`: `a_damaged_quicksave_is_reported_and_kept` |
 | E2E-010 | `e2e_tutorial.rs`: `the_scripted_player_completes_the_tutorial` (`quickload ok`); in-process `gameplay.rs`: `quicksave_and_quickload_round_trip_the_world` |
@@ -102,7 +102,7 @@ The automated checks per journey:
 | E2E-013 | `e2e_journal.rs`: `j_opens_the_journal_over_the_stopped_game_and_j_or_esc_close_it`, `the_journal_ticks_lessons_off_as_the_scripted_player_learns_them`, `the_journal_can_open_at_start_over_any_mission` (`--menu journal`); in-process `journal.rs`: `tutorial_lessons_tick_off_in_the_journal`, `taking_the_reliquary_ticks_the_target_in_the_mansion`; `scripts/e2e_render.sh`: screenshot `journal.png` (pending a render on a machine with a GPU; not verified yet) |
 | E2E-014 to E2E-016 | `scripts/e2e_render.sh`: screenshots `sword.png`, `blackjack.png`, `bow.png` (weapon in hand, posed) |
 | E2E-020 | `e2e_cli.rs`: `bad_arguments_exit_with_code_2_and_the_usage_line`, `a_frame_limited_headless_run_exits_cleanly` |
-| E2E-021 | `scripts/e2e_render.sh` with `scripts/check_png.py` (eight pictures and three recorded frames); the checker's own `--self-test` |
+| E2E-021 | `scripts/e2e_render.sh` with `scripts/check_png.py` (nine pictures and three recorded frames); the checker's own `--self-test` |
 | E2E-022 | `e2e_cli.rs`: `the_version_flag_prints_the_build_and_exits`, `a_frame_limited_headless_run_exits_cleanly` |
 | E2E-023 | `e2e_menu.rs`: `the_about_page_is_reached_by_keys_and_opens_the_project_page`, `the_about_page_opens_from_the_command_line`; `scripts/e2e_render.sh`: `about.png` |
 | E2E-024 | `e2e_menu.rs`: `a_fresh_profile_takes_the_warehouse_from_the_job_board`, `the_free_choice_row_switches_the_setting_and_seals_the_board` |
@@ -164,7 +164,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 - Entry point: `rust_and_robbery --headless --autoplay --mission warehouse --save-dir <dir>`, with a profile in which the mansion is completed.
 - Steps: the scripted player follows the Dirty Skylight route of [the mission design](../design/missions.md): along the dark water's edge, up the drainpipe, across the roof behind Matthias, down the skylight rope while Pieter walks away; it pinches the desk candle, takes the Harbour Toll Seal and the astrolabe, climbs out and reaches the rowing boat at the quay steps.
 - Expected: exit code 0; the completion line names the mission and the reward; the profile lists `warehouse` as completed and has a best run for it.
-- Failure paths: a warehouse run on a profile in which the mansion is not completed is not recorded in the profile (`a_job_out_of_campaign_order_is_not_recorded`); the menu does not start it (E2E-004).
+- Failure paths: with free choice off, the job board does not start the warehouse while the mansion is not completed (E2E-004). A warehouse run started another way (here `--mission`) still counts once finished, because a finished job always counts (MENU-A10 in [the menu design](../design/menu.md)): `with_free_choice_off_a_finished_job_out_of_campaign_order_still_counts`.
 - Evidence today: `e2e_missions.rs` and the in-process `autoplay_missions.rs`.
 - Gaps (why Partial): "reaching the boat without the seal does not complete the mission" has no binary run (the boat is far from the start and Sigrun walks the quay). The route meets one alarm on the way and takes 230 of the 250 crowns, so the run ends as a partial success.
 
@@ -253,7 +253,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 
 ### E2E-021 Rendered frames are not blank
 
-- Entry point: `scripts/e2e_render.sh`: the yard, the bow drawn, the sword and the blackjack mid-swing, the main menu, the About page, the open journal (all `--offscreen`, 1600 × 900), the yard through a real window under `xvfb-run`, and frames 60, 90 and 120 of a 150-frame `--record` run. Each run is limited to 600 seconds.
+- Entry point: `scripts/e2e_render.sh`: the yard, the bow drawn, the sword and the blackjack mid-swing, the main menu, its Controls page, the About page, the open journal (all `--offscreen`, 1600 × 900), the yard through a real window under `xvfb-run`, and frames 60, 90 and 120 of a 150-frame `--record` run. Each run is limited to 600 seconds.
 - Steps: run the game with `--screenshot <png>`; then run `scripts/check_png.py` on the files.
 - Expected: the PNG exists, has the render size and is not blank: the brightness varies (standard deviation at least 3 of 255) and at least 1 % of the pixels are brighter than 24 of 255. The tutorial yard screenshot in `docs/screenshots` measures a mean of 47, a spread of 27 and 85 % lit pixels.
 - Failure paths: a missing file, a zero-byte file, a broken or cut-off PNG, a black frame or a one-colour frame fails the `e2e` stage with the file name in the message. A `--record` folder that cannot be created stops the game at the start with exit code 2 (`e2e_cli.rs`). `check_png.py --self-test` proves each of these verdicts on made-up pictures in every `e2e` run, also where nothing can be rendered.
@@ -281,7 +281,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 - Entry point: `rust_and_robbery --headless --menu main --script <file> --autoplay` with an empty save folder.
 - Steps: open Missions, move down twice to the warehouse, take it, take the job on the briefing; the scripted player plays it.
 - Expected: exit code 0; the briefing of the warehouse shows; the last line starts with `autoplay: mission complete | mission warehouse`; `profile.json` lists only the warehouse as completed, with a best run and money, and free choice still on.
-- Failure paths: switching the free choice row off is saved in the profile and seals the mansion again, so Confirm on it starts nothing; with free choice off a job out of order is not recorded (E2E-007).
+- Failure paths: switching the free choice row off is saved in the profile and seals the mansion again, so Confirm on it starts nothing. A job finished after the switch still counts (E2E-007, MENU-A10).
 - Evidence today: `e2e_menu.rs`: `a_fresh_profile_takes_the_warehouse_from_the_job_board`, `the_free_choice_row_switches_the_setting_and_seals_the_board`; rules in `rr_core`: `campaign::profile::tests::free_choice_opens_every_job_and_keeps_the_list_in_campaign_order`, `a_0_3_0_profile_loads_with_free_choice_on`, `menu::tests::the_free_choice_row_toggles_the_setting_and_the_locks`; game: `flow::tests::switching_free_choice_saves_the_profile_and_keeps_the_board`.
 
 ## 6. Planned work, in order
