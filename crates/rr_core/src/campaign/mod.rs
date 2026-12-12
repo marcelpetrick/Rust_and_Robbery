@@ -319,6 +319,7 @@ pub fn layout(id: MissionId) -> Option<Layout> {
 /// Benedikt's yard cat. She is the only one in the practice yard who has
 /// never been caught.
 pub const YARD_CAT: layout::AnimalDef = layout::AnimalDef {
+    id: layout::AnimalId(1),
     kind: layout::AnimalKind::Cat,
     name: "Grimalkin",
     pos: crate::math::V3::new(14.75, 0.0, 9.25),

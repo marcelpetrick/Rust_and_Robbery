@@ -212,12 +212,16 @@ pub struct GuardDef {
     pub route: Vec<V3>,
 }
 
-/// Animal species: the same kind the animal rules use.
-pub use crate::animal::AnimalKind;
+/// Animal species and id: the same types the animal rules use.
+pub use crate::animal::{AnimalId, AnimalKind};
 
 /// An animal's start.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AnimalDef {
+    /// Stable id, unique in the layout. A save matches its animals to the
+    /// level by this id and the kind, so never reuse an id for another
+    /// animal.
+    pub id: AnimalId,
     /// Species.
     pub kind: AnimalKind,
     /// Name, because every cat has a name and an opinion.

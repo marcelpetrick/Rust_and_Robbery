@@ -4,6 +4,7 @@
 use super::layout::{AnimalKind, GuardRole, ItemRole, PieceKind, p};
 use super::nav::{NavGrid, check_layout, check_route};
 use super::*;
+use crate::animal::AnimalId;
 use crate::mission::{OPTIONAL_OBJECTIVE_BONUS, SUCCESS_BONUS, mission_reward};
 
 fn words(text: &str) -> usize {
@@ -345,6 +346,27 @@ fn people_and_animals() {
         animals(MissionId::Warehouse),
         vec![("Anchor", AnimalKind::Dog)]
     );
+}
+
+#[test]
+fn every_animal_has_a_stable_id_unique_in_its_level() {
+    let ids = |id| {
+        super::animals(id)
+            .iter()
+            .map(|a| (a.id, a.name))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(MissionId::Tutorial), vec![(AnimalId(1), "Grimalkin")]);
+    assert_eq!(
+        ids(MissionId::Mansion),
+        vec![(AnimalId(1), "Duchess"), (AnimalId(2), "Brutus")]
+    );
+    assert_eq!(ids(MissionId::Warehouse), vec![(AnimalId(1), "Anchor")]);
+    for mission in MissionId::ALL {
+        let all = ids(mission);
+        let unique: std::collections::BTreeSet<AnimalId> = all.iter().map(|(id, _)| *id).collect();
+        assert_eq!(unique.len(), all.len(), "{mission:?}: {all:?}");
+    }
 }
 
 #[test]

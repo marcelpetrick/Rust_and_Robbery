@@ -66,11 +66,11 @@ pub struct WorldState {
     /// Every chest of the level as it is now, sorted by id. Empty in
     /// files from before chests: each chest stays as the level made it.
     pub chests: Vec<Chest>,
-    /// Meat lying on the floor, half-chewed or not.
-    #[serde(default)]
+    /// Meat lying on the floor, half-chewed or not. Empty in files from
+    /// before animals (the version 3 migration fills it in).
     pub meat: Vec<MeatPiece>,
     /// The animal kinds whose explanation the player has already seen.
-    #[serde(default)]
+    /// None in files from before animals (the version 3 migration fills it in).
     pub encounters: FirstEncounters,
 }
 
@@ -124,8 +124,8 @@ pub struct SaveGame {
     /// Every guard with its memory and brain state.
     pub guards: Vec<Guard>,
     /// Every cat and dog with its mood and memory, sorted by id. Empty in
-    /// files from before animals: each animal starts as the level made it.
-    #[serde(default)]
+    /// files from before animals (the version 3 migration fills it in): each animal
+    /// starts as the level made it.
     pub animals: Vec<Animal>,
     /// On/off state of each light.
     pub lights: Vec<(LightId, bool)>,
@@ -631,14 +631,25 @@ mod tests {
         assert!((back.world.meat[0].remaining - 2.5).abs() < 1e-6);
         assert!(back.world.encounters.has_met(AnimalKind::Cat));
         assert!(!back.world.encounters.has_met(AnimalKind::Dog));
-        // A current file that leaves the new fields out still loads.
-        let mut value: serde_json::Value = serde_json::from_str(&sample().to_json()).unwrap();
-        value.as_object_mut().unwrap().remove("animals");
-        value["world"].as_object_mut().unwrap().remove("meat");
-        value["world"].as_object_mut().unwrap().remove("encounters");
-        let bare = SaveGame::from_json(&value.to_string()).unwrap();
-        assert_eq!(bare.animals, Vec::new());
-        assert_eq!(bare.world, before_animals(world()));
+        // Only the migration fills them in for old files: a version 4 file
+        // without one of them is damaged, like one without its chests.
+        for (path, field) in [
+            (None, "animals"),
+            (Some("world"), "meat"),
+            (Some("world"), "encounters"),
+        ] {
+            let mut value: serde_json::Value = serde_json::from_str(&sample().to_json()).unwrap();
+            let holder = match path {
+                Some(p) => &mut value[p],
+                None => &mut value,
+            };
+            holder.as_object_mut().unwrap().remove(field);
+            assert_eq!(
+                SaveGame::from_json(&value.to_string()),
+                Err(SaveError::Invalid(format!("missing field `{field}`"))),
+                "{field}"
+            );
+        }
     }
 
     #[test]

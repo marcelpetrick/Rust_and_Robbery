@@ -38,8 +38,8 @@ use crate::textures::GameMaterials;
 use bevy::prelude::*;
 use model::{PartPivot, Posture};
 use rr_core::animal::{
-    self, Animal, AnimalEmote, AnimalId, AnimalKind, AnimalOutput, AnimalPerception, AnimalState,
-    CatState, DogState, FirstEncounters, MeatPiece, dog,
+    self, Animal, AnimalEmote, AnimalKind, AnimalOutput, AnimalPerception, AnimalState, CatState,
+    DogState, FirstEncounters, MeatPiece, dog,
 };
 use rr_core::campaign::{self, layout::AnimalDef};
 use rr_core::inventory::ItemKind;
@@ -65,8 +65,9 @@ pub const THROW_ARC: f32 = 0.6;
 pub const MEAT_MASS_KG: f32 = 0.5;
 /// Speed of a piece of meat when it lands (m/s).
 pub const MEAT_LAND_SPEED: f32 = 4.0;
-/// Seed of the first animal; each further animal adds one.
-pub const ANIMAL_SEED: u64 = 0xA41_0000;
+/// Seed base of the animals: an animal's seed is this plus its id, so
+/// the animal with id 1 starts at `0xA41_0000`.
+pub const ANIMAL_SEED: u64 = 0xA40_FFFF;
 /// What the HUD says when the player throws meat.
 pub const THROWN: &str = "You toss the meat. Somewhere, a dog's day improves.";
 /// What the HUD says when there is no meat to throw.
@@ -76,7 +77,8 @@ pub const NO_MEAT: &str = "No meat. The dog will have to make do with your ankle
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct AnimalBrain(pub Animal);
 
-/// The animal as the level made it, for saves from before animals.
+/// The animal as the level made it, for saves from before animals and for
+/// a saved animal whose id and kind no longer match the level.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct AnimalStart(pub Animal);
 
@@ -188,13 +190,13 @@ pub fn emote_line(name: &str, emote: AnimalEmote) -> SubtitleLine {
     SubtitleLine::new(name, text, reading_time(text), VoiceId::Caption)
 }
 
-/// The animal at the start of a level.
-pub fn from_def(index: usize, def: &AnimalDef) -> Animal {
-    let id = AnimalId(index as u32 + 1);
-    let seed = ANIMAL_SEED + index as u64;
+/// The animal at the start of a level, with the level's id for it and a
+/// seed from that id, so its place in the list does not matter.
+pub fn from_def(def: &AnimalDef) -> Animal {
+    let seed = ANIMAL_SEED + u64::from(def.id.0);
     match def.kind {
-        AnimalKind::Cat => Animal::cat(id, def.name, def.pos, seed),
-        AnimalKind::Dog => Animal::dog(id, def.name, def.pos, seed),
+        AnimalKind::Cat => Animal::cat(def.id, def.name, def.pos, seed),
+        AnimalKind::Dog => Animal::dog(def.id, def.name, def.pos, seed),
     }
 }
 
@@ -218,7 +220,8 @@ pub fn contact_distance(kind: AnimalKind) -> f32 {
 /// standing at `feet`: within [`contact_distance`] on the ground and less
 /// than a metre above or below, so not on another floor.
 pub fn touches(kind: AnimalKind, feet: Vec3, player: Vec3) -> bool {
-    feet.xz().distance(player.xz()) <= contact_distance(kind) && (feet.y - player.y).abs() < 1.0
+    feet.xz().distance(player.xz()) <= contact_distance(kind)
+        && animal::same_floor(v3(feet), v3(player))
 }
 
 /// True when the player bumps into the animal: the bodies just started to
@@ -373,8 +376,8 @@ pub fn spawn_animals(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    for (i, def) in campaign::animals(selected.0).iter().enumerate() {
-        spawn_animal(&mut commands, &mut meshes, &mut materials, from_def(i, def));
+    for def in &campaign::animals(selected.0) {
+        spawn_animal(&mut commands, &mut meshes, &mut materials, from_def(def));
     }
 }
 
@@ -440,7 +443,7 @@ pub fn animal_think(
             noise.write(Noise(n));
         }
         if let Some(e) = out.emote {
-            subtitles.bark(emote_line(&brain.0.name, e));
+            subtitles.caption(emote_line(&brain.0.name, e));
             sfx.write(Sfx::at(emote_sound(e), feet));
         }
         if let Some(at) = out.chewing {
@@ -449,12 +452,12 @@ pub fn animal_think(
     }
 }
 
-/// Chews the piece lying at `at` for `dt` seconds; a finished piece
-/// disappears. Two dogs on one piece finish it twice as fast.
+/// Chews the piece lying at `at` (on the same floor) for `dt` seconds; a
+/// finished piece disappears. Two dogs on one piece finish it twice as fast.
 pub fn chew(commands: &mut Commands, meat: &mut Query<(Entity, &mut Meat)>, at: V3, dt: f32) {
     let found = meat
         .iter_mut()
-        .find(|(_, m)| (m.0.pos - at).horizontal().len() <= animal::MEAT_MATCH_RADIUS);
+        .find(|(_, m)| animal::same_piece(m.0.pos, at));
     if let Some((e, mut m)) = found
         && m.0.chew(dt)
     {
@@ -680,8 +683,10 @@ pub fn capture_meat(world: &mut World) -> Vec<MeatPiece> {
 
 /// Puts the animals, the meat and the encounters into a saved state.
 ///
-/// An animal the save does not know (a file from before animals) starts as
-/// the level made it. Walking state starts fresh; an animal the player
+/// A saved animal goes back into the body with the same id and kind. An
+/// animal the save does not know (a file from before animals, or an id
+/// that a later level gave to another kind) starts as the level made it,
+/// so a cat's brain never ends up in a dog. Walking state starts fresh; an animal the player
 /// stands against starts in contact, so a load never counts as a bump. Meat lies where it was saved, without a
 /// landing slap. Encounters only ever grow: a note seen once is not shown
 /// again because an older save is loaded.
@@ -700,7 +705,7 @@ pub fn restore(
     for (e, start) in entities {
         let brain = animals
             .iter()
-            .find(|a| a.id == start.id)
+            .find(|a| a.id == start.id && a.kind() == start.kind())
             .cloned()
             .unwrap_or(start);
         let yaw = yaw_towards(vec3(brain.facing));

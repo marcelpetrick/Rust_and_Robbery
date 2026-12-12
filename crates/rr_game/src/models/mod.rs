@@ -338,13 +338,6 @@ impl PropKind {
     }
 }
 
-/// A smoked ham hock: the animal model's meat with a crust.
-pub fn meat() -> Model {
-    let mut model = Model::default();
-    model.add(Mat::Crust, &crate::animals::model::meat_mesh());
-    model
-}
-
 /// Builds the model of a prop.
 pub fn build(kind: PropKind) -> Model {
     match kind {
@@ -355,7 +348,7 @@ pub fn build(kind: PropKind) -> Model {
         PropKind::Bread { seed } => props::bread(seed),
         PropKind::Apple { seed } => props::apple(seed),
         PropKind::Cheese { seed } => props::cheese(seed),
-        PropKind::Meat => meat(),
+        PropKind::Meat => props::meat(),
         PropKind::Goblet { seed } => props::goblet(seed),
         PropKind::Jar { seed } => props::jar(seed),
         PropKind::CoinPurse { seed } => props::coin_purse(seed),

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Procedural bodies of cats and dogs, and the meat they want.
+//! Procedural bodies of cats and dogs. The meat they want is a prop
+//! ([`crate::models::props::meat`]).
 //!
 //! Both animals are built from lofted ellipsoids, tapered tubes and lathe
 //! cones, so they stay engine-free [`MeshData`] until [`spawn_body`]
@@ -13,7 +14,6 @@ use crate::models::geom;
 use bevy::math::{Mat4, Vec2, Vec3};
 use bevy::prelude::*;
 use rr_core::animal::AnimalKind;
-use std::f32::consts::PI;
 
 /// A posable part of an animal body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -505,40 +505,6 @@ pub fn eye_height(kind: AnimalKind) -> f32 {
 /// Body radius for bumping into the animal.
 pub fn body_radius(kind: AnimalKind) -> f32 {
     spec(kind).radius
-}
-
-/// Mesh of a piece of meat, a lumpy ham hock with a bone end, lying along
-/// X and resting on y = 0.
-pub fn meat_mesh() -> MeshData {
-    let knuckle = [
-        (0.0, 0.0),
-        (0.045, 0.012),
-        (0.065, 0.05),
-        (0.062, 0.09),
-        (0.04, 0.13),
-        (0.016, 0.16),
-        (0.013, 0.175),
-        (0.02, 0.185),
-        (0.022, 0.196),
-        (0.012, 0.2),
-        (0.0, 0.2),
-    ];
-    let profile: Vec<Vec2> = knuckle.iter().map(|&(r, h)| Vec2::new(r, h)).collect();
-    let lumpy = geom::lathe_warped(&profile, 16, |angle, v| {
-        1.0 + 0.12 * (3.0 * angle + 6.0 * v).sin() * (1.0 - v)
-    });
-    let lying = geom::transformed(&lumpy, Mat4::from_rotation_z(-PI / 2.0));
-    let lowest = lying
-        .positions
-        .iter()
-        .map(|p| p[1])
-        .fold(f32::INFINITY, f32::min);
-    geom::transformed(&lying, Mat4::from_translation(Vec3::new(0.0, -lowest, 0.0)))
-}
-
-/// The colour of cooked meat.
-pub fn meat_color() -> Color {
-    Color::srgb(0.55, 0.28, 0.2)
 }
 
 #[cfg(test)]

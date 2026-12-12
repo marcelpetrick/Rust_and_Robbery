@@ -7,7 +7,7 @@ use crate::savegame::SaveDir;
 use crate::testing::{command, game_app, place, run, temp_save_dir};
 use bevy::time::TimeUpdateStrategy;
 use rr_core::ai::AwarenessState;
-use rr_core::animal::{AnimalSound, CAT_EXPLANATION, DOG_EXPLANATION};
+use rr_core::animal::{AnimalId, AnimalSound, CAT_EXPLANATION, DOG_EXPLANATION};
 use rr_core::light::{AabbOccluders, NoOcclusion};
 use rr_core::stealth::NoiseKind;
 use std::time::Duration;
@@ -101,24 +101,28 @@ fn an_emote_line_is_a_caption_under_the_animals_name() {
 }
 
 #[test]
-fn level_animals_get_ids_and_seeds_by_their_place_in_the_list() {
+fn level_animals_get_ids_and_seeds_from_the_level_not_the_list() {
     let cat = AnimalDef {
+        id: AnimalId(1),
         kind: AnimalKind::Cat,
         name: "Duchess",
         pos: V3::new(1.0, 0.0, 2.0),
     };
     let dog = AnimalDef {
+        id: AnimalId(3),
         kind: AnimalKind::Dog,
         name: "Brutus",
         pos: V3::new(-3.0, 0.0, 4.0),
     };
+    // The first animal keeps the seed it always had.
+    assert_eq!(ANIMAL_SEED + 1, 0xA41_0000);
     assert_eq!(
-        from_def(0, &cat),
-        Animal::cat(AnimalId(1), "Duchess", cat.pos, ANIMAL_SEED)
+        from_def(&cat),
+        Animal::cat(AnimalId(1), "Duchess", cat.pos, ANIMAL_SEED + 1)
     );
     assert_eq!(
-        from_def(1, &dog),
-        Animal::dog(AnimalId(2), "Brutus", dog.pos, ANIMAL_SEED + 1)
+        from_def(&dog),
+        Animal::dog(AnimalId(3), "Brutus", dog.pos, ANIMAL_SEED + 3)
     );
 }
 
@@ -252,6 +256,25 @@ fn only_dogs_smell_meat_and_find_bodies() {
         &blind,
     );
     assert_eq!(dog.bodies, vec![smelled]);
+}
+
+#[test]
+fn a_dog_does_not_smell_meat_on_another_floor() {
+    let player = sense_at(Vec3::new(30.0, 0.0, 0.0));
+    let ground = V3::new(3.0, 0.0, 0.0);
+    let step_up = V3::new(-3.0, 0.99, 0.0);
+    let loft = V3::new(0.0, 1.0, 3.0);
+    let dog = perceive(
+        &dog_at(0.0, 0.0),
+        &player,
+        false,
+        false,
+        &[],
+        &[ground, step_up, loft],
+        &[],
+        &NoOcclusion,
+    );
+    assert_eq!(dog.meat, vec![ground, step_up]);
 }
 
 #[test]
@@ -577,6 +600,31 @@ fn chewing_eats_the_piece_under_the_nose_only() {
 }
 
 #[test]
+fn chewing_never_eats_through_the_floor() {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut world = World::new();
+    let loft = world
+        .spawn(Meat(MeatPiece::new(V3::new(1.0, 3.0, 1.0))))
+        .id();
+    let ground = world
+        .spawn(Meat(MeatPiece::new(V3::new(1.0, 0.0, 1.0))))
+        .id();
+    world
+        .run_system_once(|mut c: Commands, mut q: Query<(Entity, &mut Meat)>| {
+            chew(&mut c, &mut q, V3::new(1.0, 0.0, 1.0), 2.0);
+        })
+        .unwrap();
+    close(
+        world.get::<Meat>(loft).unwrap().0.remaining,
+        animal::MEAT_CHEW_TIME,
+    );
+    close(
+        world.get::<Meat>(ground).unwrap().0.remaining,
+        animal::MEAT_CHEW_TIME - 2.0,
+    );
+}
+
+#[test]
 fn thrown_meat_lands_with_a_slap_even_outside_a_level() {
     let mut app = bare_app();
     app.add_message::<Impact>().add_systems(Update, fly_meat);
@@ -695,7 +743,7 @@ fn the_yard_has_grimalkin_with_a_body() {
     let mut app = game_app();
     let cat = the_cat(&mut app);
     let start = app.world().get::<AnimalStart>(cat).unwrap().0.clone();
-    assert_eq!(start, from_def(0, &campaign::YARD_CAT));
+    assert_eq!(start, from_def(&campaign::YARD_CAT));
     assert_eq!(start.name, "Grimalkin");
     let pivots = app
         .world_mut()
@@ -809,6 +857,42 @@ fn a_calm_cat_startled_by_the_same_thud_stays_quiet() {
         app.world().get::<GuardBrain>(g).unwrap().0.state,
         AwarenessState::Routine
     );
+}
+
+#[test]
+fn a_cat_caption_never_covers_a_guard_line_still_showing() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    // Far from Gerald, so he hears nothing and keeps quiet himself.
+    let g = gerald(&mut app);
+    let guard_feet = app.world().get::<Transform>(g).unwrap().translation;
+    let feet = Vec3::new(guard_feet.x, 0.0, guard_feet.z + 30.0);
+    let cat = the_cat(&mut app);
+    let scream = |app: &mut App| {
+        put(app, cat, feet, AnimalState::Cat(CatState::Hissing), 0.95);
+        app.world_mut().write_message(Noise(NoiseEvent {
+            pos: v3(feet + Vec3::Y * 0.3),
+            loudness: 0.35,
+            kind: NoiseKind::Thrown,
+        }));
+        step(app).1
+    };
+    let guard = SubtitleLine::new("Gerald", "Who's there?", 5.0, VoiceId::Trainee);
+    app.world_mut()
+        .resource_mut::<Subtitles>()
+        .bark(guard.clone());
+    // The cat screams: its sound plays, but the guard line stays.
+    assert_eq!(scream(&mut app), vec![Sfx::at(SoundId::CatScream, feet)]);
+    assert_eq!(
+        app.world().resource::<Subtitles>().bark_text(),
+        Some(guard.formatted())
+    );
+    // Once the guard line is gone, the next scream gets its caption.
+    app.world_mut().resource_mut::<Subtitles>().tick(10.0);
+    assert_eq!(app.world().resource::<Subtitles>().bark_text(), None);
+    scream(&mut app);
+    let shown = app.world().resource::<Subtitles>().bark_text().unwrap();
+    assert!(shown.starts_with("Grimalkin: "), "{shown}");
 }
 
 #[test]
@@ -1182,6 +1266,51 @@ fn restore_puts_back_animals_and_meat_and_only_adds_encounters() {
     close3(t.translation, Vec3::new(12.0, 0.0, 8.0));
     close3(t.rotation * Vec3::NEG_Z, Vec3::X);
     assert_eq!(capture_meat(app.world_mut()), Vec::new());
+}
+
+#[test]
+fn a_saved_brain_goes_back_only_into_a_body_of_its_id_and_kind() {
+    let mut app = game_app();
+    let cat = the_cat(&mut app);
+    let dog = spawn_dog(&mut app, 2, Vec3::new(4.0, 0.0, 4.0));
+    let cat_start = app.world().get::<AnimalStart>(cat).unwrap().0.clone();
+    let dog_start = app.world().get::<AnimalStart>(dog).unwrap().0.clone();
+    assert_eq!(cat_start.id, AnimalId(1));
+    // A later layout gave the ids to other kinds: a dog saved as 1 and a
+    // cat saved as 2. Neither brain moves into the other kind's body.
+    let mut old_dog = Animal::dog(AnimalId(1), "Pepper", V3::new(9.0, 0.0, 9.0), 3);
+    old_dog.state = AnimalState::Dog(DogState::Barking);
+    let mut old_cat = Animal::cat(AnimalId(2), "Duchess", V3::new(8.0, 0.0, 8.0), 4);
+    old_cat.state = AnimalState::Cat(CatState::Screaming);
+    restore(
+        app.world_mut(),
+        &[old_dog, old_cat],
+        &[],
+        FirstEncounters::default(),
+    );
+    assert_eq!(app.world().get::<AnimalBrain>(cat).unwrap().0, cat_start);
+    assert_eq!(app.world().get::<AnimalBrain>(dog).unwrap().0, dog_start);
+    // A saved cat with another id is not this cat either.
+    let mut stranger = cat_start.clone();
+    stranger.id = AnimalId(7);
+    stranger.state = AnimalState::Cat(CatState::Grooming);
+    restore(
+        app.world_mut(),
+        &[stranger],
+        &[],
+        FirstEncounters::default(),
+    );
+    assert_eq!(app.world().get::<AnimalBrain>(cat).unwrap().0, cat_start);
+    // The same id and kind: the saved brain comes back.
+    let mut same = cat_start.clone();
+    same.state = AnimalState::Cat(CatState::Grooming);
+    restore(
+        app.world_mut(),
+        std::slice::from_ref(&same),
+        &[],
+        FirstEncounters::default(),
+    );
+    assert_eq!(app.world().get::<AnimalBrain>(cat).unwrap().0, same);
 }
 
 #[test]

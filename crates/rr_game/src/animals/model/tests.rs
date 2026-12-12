@@ -74,7 +74,6 @@ fn every_part_has_well_formed_meshes() {
         eprintln!("{kind:?}: {t} triangles");
         assert!(t > 1_000 && t < 12_000, "{t}");
     }
-    well_formed(&meat_mesh());
 }
 
 #[test]
@@ -135,7 +134,7 @@ fn legs_mirror_and_parts_sit_on_the_centre_line() {
 }
 
 #[test]
-fn tones_differ_and_meat_is_reddish() {
+fn tones_differ() {
     for kind in KINDS {
         assert_ne!(tone_color(kind, Tone::Coat), tone_color(kind, Tone::Dark));
     }
@@ -147,7 +146,6 @@ fn tones_differ_and_meat_is_reddish() {
         tone_color(AnimalKind::Dog, Tone::Dark),
         Color::srgb(0.16, 0.12, 0.09)
     );
-    assert_eq!(meat_color(), Color::srgb(0.55, 0.28, 0.2));
 }
 
 #[test]
@@ -349,29 +347,4 @@ fn spawn_body_makes_seven_pivots_with_meshes() {
 
 fn pieces_total(kind: AnimalKind) -> usize {
     Part::ALL.iter().map(|&p| pieces(kind, p).len()).sum()
-}
-
-#[test]
-fn meat_is_a_hock_that_rests_on_the_floor() {
-    let m = meat_mesh();
-    let ys = m.positions.iter().map(|p| p[1]);
-    assert!(ys.clone().fold(f32::INFINITY, f32::min).abs() < 1e-5);
-    assert!(ys.fold(0.0, f32::max) < 0.2);
-    let xs = m.positions.iter().map(|p| p[0]);
-    let (lo, hi) = xs.fold((f32::INFINITY, f32::NEG_INFINITY), |(l, h), x| {
-        (l.min(x), h.max(x))
-    });
-    assert!(((hi - lo) - 0.2).abs() < 0.01, "{}", hi - lo);
-    // Lumpy: the thick end is not a perfect circle.
-    let thick: Vec<f32> = m
-        .positions
-        .iter()
-        .filter(|p| (p[0] - lo - 0.05).abs() < 0.002)
-        .map(|p| Vec2::new(p[1], p[2]).length())
-        .collect();
-    assert!(thick.len() > 3);
-    let (a, b) = thick
-        .iter()
-        .fold((f32::INFINITY, 0.0_f32), |(l, h), r| (l.min(*r), h.max(*r)));
-    assert!(b - a > 0.002);
 }

@@ -10,8 +10,8 @@ use crate::light::LightKind;
 
 use super::build::{door, floor, guard, item, light, slab, solid, wall};
 use super::layout::{
-    AnimalDef, AnimalKind, DoorAccess, GuardDef, GuardRole, ItemDef, ItemRole, Layout, LightDef,
-    Link, Piece, PieceKind, RouteDef, Surface, aabb, p,
+    AnimalDef, AnimalId, AnimalKind, DoorAccess, GuardDef, GuardRole, ItemDef, ItemRole, Layout,
+    LightDef, Link, Piece, PieceKind, RouteDef, Surface, aabb, p,
 };
 
 const GROUND: f32 = 0.0;
@@ -286,6 +286,7 @@ pub(super) fn layout() -> Layout {
         lights: lights(),
         guards: guards(),
         animals: vec![AnimalDef {
+            id: AnimalId(1),
             kind: AnimalKind::Dog,
             name: "Anchor",
             pos: p(12.75, GROUND, 16.25),
