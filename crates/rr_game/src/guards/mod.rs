@@ -21,6 +21,7 @@ use crate::sfx::{Sfx, SoundId};
 use crate::stealth::{Noise, Occluders, PlayerExposure, StealthUpdate, chest};
 use crate::vitals::DamagePlayer;
 use bevy::prelude::*;
+use model::pose::{GLANCE_FADE, boredom, ease_towards};
 use model::{Limb, Look};
 use rr_core::ai::peg::{PegSide, peg_leg_pace, peg_legs};
 use rr_core::ai::{AwarenessState, Guard, GuardId, GuardOutput, GuardParams, Perception, tick};
@@ -123,6 +124,9 @@ pub struct Carried;
 pub struct GuardBody {
     /// `0` standing, `1` lying down.
     pub slump: f32,
+    /// `0` alert, `1` idle: how much of the idle glance shows. Eased, so
+    /// the head comes round smoothly when the guard turns alert.
+    pub bored: f32,
 }
 
 /// A limb pivot of a guard body.
@@ -639,22 +643,25 @@ pub fn head_turn(state: AwarenessState, look_time: f32) -> f32 {
     }
 }
 
-/// Animates limbs, head and the slump of knocked-out guards.
+/// Animates limbs, head and the slump of knocked-out guards, and fades
+/// the idle glance in and out with the guard's boredom.
 pub fn animate_guards(
     time: Res<Time>,
-    guards: Query<(&GuardBrain, &GuardWalk, &Children)>,
+    guards: Query<(&GuardBrain, &GuardWalk, Has<Carried>, &Children)>,
     mut bodies: Query<(&mut GuardBody, &mut Transform, &Children)>,
     mut pivots: Query<(&LimbPivot, &mut Transform), Without<GuardBody>>,
 ) {
     let dt = time.delta_secs();
-    for (brain, walk, children) in &guards {
+    for (brain, walk, carried, children) in &guards {
         let down = brain.0.state.is_incapacitated();
         for child in children.iter() {
             let Ok((mut body, mut body_t, limbs)) = bodies.get_mut(child) else {
                 continue;
             };
             let target = if down { 1.0 } else { 0.0 };
-            body.slump += (target - body.slump).clamp(-2.5 * dt, 2.5 * dt);
+            body.slump = ease_towards(body.slump, target, 2.5 * dt);
+            let bored = boredom(brain.0.state, carried);
+            body.bored = ease_towards(body.bored, bored, GLANCE_FADE * dt);
             body_t.rotation = Quat::from_rotation_x(body.slump * std::f32::consts::FRAC_PI_2);
             body_t.translation = Vec3::new(
                 0.0,

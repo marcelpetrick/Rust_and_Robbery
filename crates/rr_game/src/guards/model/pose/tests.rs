@@ -15,6 +15,7 @@ fn input() -> PoseInput {
         carried: false,
         look_at: None,
         peg: None,
+        bored: 1.0,
     }
 }
 
@@ -140,8 +141,6 @@ fn suspicious_guards_peer_at_the_noise() {
     assert!(near(p.lean, 0.22) && near(p.nod, 0.15 + HEAD_FORWARD));
     let want = Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-0.2);
     assert!(p.head.unwrap().abs_diff_eq(want, 1e-6));
-    // An alert guard does not glance about idly.
-    assert!(near(p.glance, 0.0));
     // Walking halves the lean and stops the peering nod.
     let walking = pose(&PoseInput {
         state: AwarenessState::Investigating,
@@ -175,8 +174,8 @@ fn bored_guards_glance_about_now_and_then() {
     assert!(near(glance(3.0 * peak, 0.0), -GLANCE));
     let small = glance(0.3 * peak, 0.0);
     assert!(small > 0.0 && small < 0.15 * GLANCE, "{small}");
-    // A standing routine guard glances fully, a walking one a little, a
-    // carried one not at all.
+    // A standing bored guard glances fully, a walking one a little, a
+    // half bored one half as far, an alert one not at all.
     let standing = pose(&PoseInput {
         time: peak,
         ..input()
@@ -188,12 +187,35 @@ fn bored_guards_glance_about_now_and_then() {
         ..input()
     });
     assert!(near(walking.glance, 0.3 * GLANCE));
-    let carried = pose(&PoseInput {
+    let half = pose(&PoseInput {
         time: peak,
-        carried: true,
+        bored: 0.5,
         ..input()
     });
-    assert!(near(carried.glance, 0.0));
+    assert!(near(half.glance, 0.5 * GLANCE));
+    let alert = pose(&PoseInput {
+        time: peak,
+        bored: 0.0,
+        ..input()
+    });
+    assert!(near(alert.glance, 0.0));
+}
+
+#[test]
+fn only_routine_guards_on_their_own_feet_get_bored() {
+    assert!(near(boredom(AwarenessState::Routine, false), 1.0));
+    assert!(near(boredom(AwarenessState::Routine, true), 0.0));
+    assert!(near(boredom(AwarenessState::Alerted, false), 0.0));
+    assert!(near(boredom(AwarenessState::Unconscious, true), 0.0));
+}
+
+#[test]
+fn easing_moves_at_most_one_step() {
+    assert!(near(ease_towards(1.0, 0.0, 0.25), 0.75));
+    assert!(near(ease_towards(0.0, 1.0, 0.25), 0.25));
+    // Close to the target, it lands there and stays.
+    assert!(near(ease_towards(0.9, 1.0, 0.25), 1.0));
+    assert!(near(ease_towards(1.0, 1.0, 0.25), 1.0));
 }
 
 #[test]

@@ -177,6 +177,7 @@ pub fn pose_guards(
                 carried,
                 look_at,
                 peg: look.peg,
+                bored: body.bored,
             });
             let (offset, roll) = body_sway(&p, HIP * s);
             let slumped = body_t.rotation;
@@ -268,6 +269,66 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
     use rr_core::ai::{AwarenessState, Guard, GuardId};
     use rr_core::math::V3;
+
+    /// Sideways part of where the head looks: the idle glance turns it,
+    /// the forward lean and the nod leave it alone.
+    fn head_aside(app: &mut App) -> f32 {
+        (pivot(app, Limb::Head).rotation * Vec3::NEG_Z).x
+    }
+
+    /// Runs `frames` frames of `step` seconds each.
+    fn run(app: &mut App, step: f32, frames: usize) {
+        use bevy::time::TimeUpdateStrategy;
+        let step = std::time::Duration::from_secs_f32(step);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(step));
+        for _ in 0..frames {
+            app.update();
+        }
+    }
+
+    /// Runs coarse frames until the head is near the peak of an idle
+    /// glance; returns how far aside it looks.
+    fn wait_for_glance(app: &mut App) -> f32 {
+        for _ in 0..400 {
+            let aside = head_aside(app);
+            if aside.abs() > 0.4 {
+                return aside;
+            }
+            run(app, 0.2, 1);
+        }
+        panic!("no idle glance in 80 s");
+    }
+
+    #[test]
+    fn a_bored_guard_who_turns_alert_brings_his_head_round_smoothly() {
+        let mut app = app();
+        app.add_systems(Update, animate_guards.before(pose_guards));
+        let g = spawn(&mut app, GERALD);
+        let before = wait_for_glance(&mut app);
+        app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.state = AwarenessState::Alerted;
+        run(&mut app, 1.0 / 60.0, 1);
+        let after = head_aside(&mut app);
+        // One frame of the fade (0.45 * 2.5 / 60, about 0.019), not the
+        // whole glance at once.
+        assert!((after - before).abs() < 0.03, "{before} -> {after}");
+        // Within half a second the head looks straight ahead.
+        run(&mut app, 1.0 / 60.0, 30);
+        assert!(
+            head_aside(&mut app).abs() < 1e-4,
+            "{}",
+            head_aside(&mut app)
+        );
+        // Bored again, a guard picked up mid-glance stops glancing too.
+        app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.state = AwarenessState::Routine;
+        wait_for_glance(&mut app);
+        app.world_mut().entity_mut(g).insert(Carried);
+        run(&mut app, 1.0 / 60.0, 30);
+        assert!(
+            head_aside(&mut app).abs() < 1e-4,
+            "{}",
+            head_aside(&mut app)
+        );
+    }
 
     fn app() -> App {
         let mut app = App::new();

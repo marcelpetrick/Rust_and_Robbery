@@ -53,6 +53,9 @@ pub const HEAD_FORWARD: f32 = 0.08;
 pub const NECK_FORWARD: f32 = 0.012;
 /// Widest idle glance to either side, in radians.
 pub const GLANCE: f32 = 0.45;
+/// How fast the idle glance fades in or out, per second: a guard who
+/// turns alert brings his head round in about 0.4 s.
+pub const GLANCE_FADE: f32 = 2.5;
 /// Elbow bend of a relaxed arm, in radians.
 pub const ELBOW_REST: f32 = 0.32;
 /// Arms hang a little forward of the body, in radians.
@@ -81,6 +84,9 @@ pub struct PoseInput {
     pub look_at: Option<(f32, f32)>,
     /// The leg that is a wooden peg, if any.
     pub peg: Option<Side>,
+    /// How bored the guard is, 0 alert to 1 idle (eased): scales the
+    /// idle glance.
+    pub bored: f32,
 }
 
 /// Joint angles to apply on top of the walking swing.
@@ -166,6 +172,21 @@ pub fn glance(time: f32, seed: f32) -> f32 {
     GLANCE * (time * 0.17 + seed * 1.7).sin().powi(3)
 }
 
+/// How bored a guard in `state` is about to be: 1 for a routine guard
+/// on his own feet, 0 for any other. The eased boredom moves towards it.
+pub fn boredom(state: AwarenessState, carried: bool) -> f32 {
+    if matches!(state, AwarenessState::Routine) && !carried {
+        1.0
+    } else {
+        0.0
+    }
+}
+
+/// `value` moved towards `target` by at most `step`.
+pub fn ease_towards(value: f32, target: f32, step: f32) -> f32 {
+    value + (target - value).clamp(-step, step)
+}
+
 /// Forward lean for an awareness state while standing.
 pub fn state_lean(state: AwarenessState) -> f32 {
     match state {
@@ -241,7 +262,6 @@ pub fn pose(input: &PoseInput) -> Pose {
         Quat::from_rotation_z(plant + side.sign() * out) * Quat::from_rotation_x(free(side) * 0.06)
     };
     let knee = |side: Side, bend: f32| bend * stiff(side) + limp * 0.35 + free(side) * 0.12;
-    let bored = matches!(input.state, AwarenessState::Routine) && !input.carried;
     Pose {
         lean: state_lean(input.state) * (1.0 - 0.5 * input.stride) * awake,
         head: input
@@ -255,11 +275,7 @@ pub fn pose(input: &PoseInput) -> Pose {
         lift: PEG_VAULT * s * peg_stance,
         twist: TWIST * s * phase.sin(),
         tilt: -0.8 * roll,
-        glance: if bored {
-            glance(input.time, input.seed) * awake * (0.3 + 0.7 * still)
-        } else {
-            0.0
-        },
+        glance: glance(input.time, input.seed) * input.bored * awake * (0.3 + 0.7 * still),
         knees: [
             knee(Side::Left, knee_bend(phase, s)),
             knee(Side::Right, knee_bend(phase + std::f32::consts::PI, s)),
