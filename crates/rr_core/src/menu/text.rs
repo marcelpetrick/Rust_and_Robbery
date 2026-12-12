@@ -18,6 +18,8 @@ pub const MISSIONS: &str = "Missions";
 pub const CONTROLS: &str = "Controls";
 /// Entry label and page title: the credits.
 pub const CREDITS_LABEL: &str = "Credits";
+/// Entry label and page title: who made the game and with what (WISH-028).
+pub const ABOUT_LABEL: &str = "About";
 /// Entry label: leave the game.
 pub const QUIT: &str = "Quit";
 /// Why Continue is greyed out.
@@ -70,6 +72,26 @@ return what you borrow.",
     "No dogs were bribed during development. Several were offered meat.",
     "Thank you for playing. Please return anything you stole on the way out.",
 ];
+
+/// The project page that the About page opens in the browser.
+pub const PROJECT_URL: &str = "https://github.com/marcelpetrick/Rust_and_Robbery";
+/// The author's mail address, as shown on the About page.
+pub const AUTHOR_MAIL: &str = "mail@marcelpetrick.it";
+
+/// The fixed lines of the About page, one line each. The game adds the
+/// version line before them and the libraries it is built with after them.
+pub const ABOUT: [&str; 6] = [
+    "Made by Garlic Buddies. The guards can smell us coming, which is why we make games instead.",
+    "Author: Marcel Petrick, mail@marcelpetrick.it",
+    "Project page: https://github.com/marcelpetrick/Rust_and_Robbery",
+    "License: GPL-3.0-or-later. Copy it, change it, share it. The silverware stays.",
+    "Fonts: IM Fell English and UnifrakturMaguntia, under the SIL Open Font License.",
+    "Art and sound: made by the game, in code.",
+];
+/// The row on the About page that opens the project page.
+pub const OPEN_PROJECT_PAGE: &str = "Open the project page";
+/// Shown on the About page when no browser could be started.
+pub const OPEN_FAILED: &str = "Could not open the browser. The address is shown above.";
 
 /// Characters that numbers in dynamic text can add (loot and clock).
 pub const NUMBER_GLYPHS: &str = "0123456789:";

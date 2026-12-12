@@ -8,7 +8,7 @@ This document describes the main menu: its entries, its pages, how the player mo
 
 ## 1. Entries
 
-The main page shows six entries in this order.
+The main page shows seven entries in this order.
 
 | Entry | What it does | When it is disabled |
 |---|---|---|
@@ -17,6 +17,7 @@ The main page shows six entries in this order.
 | Missions | Opens the mission list. | Never. |
 | Controls | Shows the key bindings, read-only. | Never. |
 | Credits | Shows the credits, read-only. | Never. |
+| About | Shows who made the game and with what, and opens the project page in the browser (WISH-028). | Never. |
 | Quit | Leaves the game. | Never. |
 
 The selection starts on Continue when it is enabled, otherwise on New game.
@@ -31,28 +32,33 @@ flowchart LR
     missions[Missions]
     controls[Controls]
     credits[Credits]
+    about[About]
     confirm[Start over?]
     cont([Command: Continue])
     start([Command: StartMission])
     newgame([Command: NewGame])
     quit([Command: Quit])
+    link([Command: OpenProjectPage])
     main -->|Confirm on Continue| cont
     main -->|Confirm on New game, no progress| newgame
     main -->|Confirm on New game, progress| confirm
     main -->|Confirm on Missions| missions
     main -->|Confirm on Controls| controls
     main -->|Confirm on Credits| credits
+    main -->|Confirm on About| about
     main -->|Confirm on Quit| quit
     missions -->|Confirm on a playable mission| start
     missions -->|Back| main
     controls -->|Confirm or Back| main
     credits -->|Confirm or Back| main
+    about -->|Confirm| link
+    about -->|Back| main
     confirm -->|Confirm on Yes| newgame
     confirm -->|Confirm on No, or Back| main
     classDef page fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
     classDef command fill:#CF9751,stroke:#4D392C,color:#1E1A16,stroke-width:2px
-    class main,missions,controls,credits,confirm page
-    class cont,start,newgame,quit command
+    class main,missions,controls,credits,about,confirm page
+    class cont,start,newgame,quit,link command
     linkStyle default stroke:#77736B,stroke-width:2px
 ```
 
@@ -64,7 +70,9 @@ Rules:
 4. On the mission list, every row can be selected, locked ones too, so the player can read why a mission is locked. Confirm on a locked row does nothing.
 5. On Controls and Credits, Up and Down do nothing. Confirm and Back return to the main page.
 6. On "Start over?", the selection starts on No. Up and Down switch between Yes and No. Back is the same as No.
-7. After any command except None, the game leaves the menu.
+7. On About, Up and Down do nothing. Confirm returns OpenProjectPage and the page stays open. Back returns to the main page.
+8. The game opens the project page on OpenProjectPage. When the browser program cannot start, or starts and then ends with an error, it calls `note_link_failed` and the page shows "Could not open the browser. The address is shown above." until the player leaves the page.
+9. After any command except None and OpenProjectPage, the game leaves the menu.
 
 ## 3. Mission list
 

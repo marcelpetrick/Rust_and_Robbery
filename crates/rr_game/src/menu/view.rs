@@ -7,7 +7,7 @@ use crate::input::{Action, InputBindings};
 use bevy::input::ButtonInput;
 use bevy::prelude::KeyCode;
 use rr_core::campaign::{MissionId, mission_def};
-use rr_core::menu::{ConfirmChoice, MainMenu, MenuEntry, MenuInput, MenuPage, MissionStatus};
+use rr_core::menu::{ConfirmChoice, MainMenu, MenuEntry, MenuInput, MenuPage, MissionStatus, text};
 
 /// How a screen is laid out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +18,8 @@ pub enum Layout {
     Board,
     /// The parchment card with a long briefing.
     Briefing,
+    /// The wide parchment card of the About page.
+    About,
 }
 
 /// The mark on a job notice.
@@ -218,6 +220,21 @@ pub fn menu_view(menu: &MainMenu, bindings: &InputBindings, notice: Option<&str>
             view.rows.push(back_row());
             view.footer = READ_KEYS.to_string();
         }
+        MenuPage::About => {
+            // WISH-028: the version line first, the libraries after the
+            // fixed lines, and the note of a failed browser last, under the
+            // address it points to.
+            view.layout = Layout::About;
+            let at = view.body.len() - page.body().len();
+            view.body.insert(at, crate::version::current());
+            view.body.push(crate::about::this_build_line());
+            view.body.extend(menu.about_note().map(str::to_string));
+            view.rows = vec![
+                row(text::OPEN_PROJECT_PAGE, None, true, RowAction::Pick(0)),
+                back_row(),
+            ];
+            view.footer = crate::about::ABOUT_KEYS.to_string();
+        }
         MenuPage::ConfirmNewGame => {
             view.rows = [ConfirmChoice::Yes, ConfirmChoice::No]
                 .iter()
@@ -288,6 +305,8 @@ pub fn selected_row(menu: &MainMenu) -> Option<usize> {
             .iter()
             .position(|m| m.id == menu.selected_mission()),
         MenuPage::ConfirmNewGame => Some(usize::from(menu.confirm_choice() == ConfirmChoice::No)),
+        // Enter always opens the project page; the back row is taken by Esc.
+        MenuPage::About => Some(0),
         MenuPage::Controls | MenuPage::Credits => None,
     }
 }
@@ -324,7 +343,6 @@ pub fn select_row(menu: &mut MainMenu, index: usize) -> bool {
 mod tests {
     use super::*;
     use rr_core::campaign::Profile;
-    use rr_core::menu::text;
 
     fn press(keys: &[KeyCode]) -> Vec<MenuInput> {
         let mut input = ButtonInput::<KeyCode>::default();
@@ -352,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn the_main_page_lists_six_entries_with_continue_disabled() {
+    fn the_main_page_lists_seven_entries_with_continue_disabled() {
         let menu = MainMenu::new(&Profile::new(), false);
         let v = menu_view(&menu, &InputBindings::default(), None);
         assert_eq!(v.layout, Layout::Card);
@@ -362,14 +380,14 @@ mod tests {
         assert_eq!(
             labels,
             [
-                "Continue", "New game", "Missions", "Controls", "Credits", "Quit"
+                "Continue", "New game", "Missions", "Controls", "Credits", "About", "Quit"
             ]
         );
         assert!(!v.rows[0].enabled);
         assert_eq!(v.rows[0].detail.as_deref(), Some(text::CONTINUE_DISABLED));
         assert!(v.rows[1].selected && v.rows[1].enabled);
         assert_eq!(v.rows.iter().filter(|r| r.selected).count(), 1);
-        assert_eq!(v.rows[5].action, RowAction::Pick(5));
+        assert_eq!(v.rows[6].action, RowAction::Pick(6));
         assert_eq!(v.footer, LIST_KEYS);
         let noted = menu_view(&menu, &InputBindings::default(), Some("Hm."));
         assert_eq!(noted.body[0], "Hm.");
@@ -456,6 +474,44 @@ mod tests {
         assert_eq!(selected_row(&menu), Some(1));
         assert!(select_row(&mut menu, 0));
         assert_eq!(menu.confirm_choice(), ConfirmChoice::Yes);
+    }
+
+    fn about_menu() -> MainMenu {
+        crate::flow::menu_for(&Profile::new(), false, Some(MenuEntry::About))
+    }
+
+    #[test]
+    fn the_about_page_names_the_build_the_makers_and_the_libraries() {
+        // WISH-028.
+        let mut menu = about_menu();
+        let v = menu_view(&menu, &InputBindings::default(), None);
+        assert_eq!(v.layout, Layout::About);
+        assert_eq!(v.title, text::ABOUT_LABEL);
+        let mut body = vec![crate::version::current()];
+        body.extend(text::ABOUT.map(str::to_string));
+        body.push(crate::about::this_build_line());
+        assert_eq!(v.body, body);
+        assert_eq!(
+            v.rows,
+            vec![
+                row(text::OPEN_PROJECT_PAGE, None, true, RowAction::Pick(0)),
+                back_row()
+            ]
+        );
+        assert_eq!(v.footer, crate::about::ABOUT_KEYS);
+        assert_eq!(selected_row(&menu), Some(0));
+        assert!(!select_row(&mut menu, 0));
+        assert!(!select_row(&mut menu, 1));
+        assert_eq!(menu.page(), MenuPage::About);
+        // A notice (a damaged save) still comes first; the note of a
+        // failed browser comes last, under the address.
+        menu.note_link_failed();
+        let v = menu_view(&menu, &InputBindings::default(), Some("Hm."));
+        assert_eq!(v.body[0], "Hm.");
+        assert_eq!(v.body[1], crate::version::current());
+        assert_eq!(v.body[2], text::ABOUT[0]);
+        assert_eq!(v.body.last().map(String::as_str), Some(text::OPEN_FAILED));
+        assert_eq!(v.body.len(), body.len() + 2);
     }
 
     #[test]

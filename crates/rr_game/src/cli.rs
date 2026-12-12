@@ -24,8 +24,8 @@
 //! - `--pose <rest|swing|draw>`: hold the weapon in this pose for the whole
 //!   run: at rest, mid-blow (sword or blackjack) or at full draw (bow).
 //!   Needs `--equip`.
-//! - `--menu [main|jobs|controls|credits|briefing|pause|journal]`: open a
-//!   menu screen even in an automated run (for menu screenshots); `pause`
+//! - `--menu [main|jobs|controls|credits|about|briefing|pause|journal]`: open
+//!   a menu screen even in an automated run (for menu screenshots); `pause`
 //!   opens the pause menu over the level, `journal` the journal. Without
 //!   automation flags the game always opens the main menu.
 //! - `--open-chests`: every treasure chest starts with its lid up (for
@@ -49,7 +49,7 @@ use std::path::PathBuf;
 pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] \
 [--spawn x,y,z,yaw[,pitch]] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
 [--mission tutorial|mansion|warehouse] [--equip bow|sword|blackjack] \
-[--pose rest|swing|draw] [--menu [main|jobs|controls|credits|briefing|pause|journal]] \
+[--pose rest|swing|draw] [--menu [main|jobs|controls|credits|about|briefing|pause|journal]] \
 [--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] [--version]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
@@ -82,6 +82,8 @@ pub enum MenuStart {
     Controls,
     /// The credits page.
     Credits,
+    /// The About page.
+    About,
     /// The briefing of the next job.
     Briefing,
     /// The pause menu over the level.
@@ -99,12 +101,13 @@ impl std::str::FromStr for MenuStart {
             "jobs" => Self::Jobs,
             "controls" => Self::Controls,
             "credits" => Self::Credits,
+            "about" => Self::About,
             "briefing" => Self::Briefing,
             "pause" => Self::Pause,
             "journal" => Self::Journal,
             other => {
                 return Err(format!(
-                    "--menu: unknown screen {other:?} (expected main, jobs, controls, credits, briefing, pause or journal)"
+                    "--menu: unknown screen {other:?} (expected main, jobs, controls, credits, about, briefing, pause or journal)"
                 ));
             }
         })
@@ -159,6 +162,13 @@ impl LaunchOptions {
             || self.autoplay
             || self.headless
             || self.script.is_some()
+    }
+
+    /// True when the About page may start the system browser: a normal run
+    /// in a window. Headless, offscreen and automated runs only write the
+    /// address to standard output (WISH-028).
+    pub fn opens_links(&self) -> bool {
+        !(self.is_automated() || self.offscreen)
     }
 
     /// Where to save frame `frame` of a recorded run, or `None` when the
@@ -513,6 +523,7 @@ mod tests {
             ("jobs", MenuStart::Jobs),
             ("controls", MenuStart::Controls),
             ("credits", MenuStart::Credits),
+            ("about", MenuStart::About),
             ("briefing", MenuStart::Briefing),
             ("pause", MenuStart::Pause),
             ("journal", MenuStart::Journal),
@@ -524,8 +535,23 @@ mod tests {
         assert_eq!(MenuStart::default(), MenuStart::Main);
         assert_eq!(
             parse(args(&["--menu", "cellar"])),
-            Err("--menu: unknown screen \"cellar\" (expected main, jobs, controls, credits, briefing, pause or journal)".to_string())
+            Err("--menu: unknown screen \"cellar\" (expected main, jobs, controls, credits, about, briefing, pause or journal)".to_string())
         );
+    }
+
+    #[test]
+    fn only_a_normal_windowed_run_opens_the_browser() {
+        assert!(parse(args(&[])).unwrap().opens_links());
+        assert!(parse(args(&["--menu", "about"])).unwrap().opens_links());
+        for flags in [
+            &["--headless"][..],
+            &["--offscreen"],
+            &["--frames", "3"],
+            &["--screenshot", "a.png"],
+            &["--autoplay"],
+        ] {
+            assert!(!parse(args(flags)).unwrap().opens_links(), "{flags:?}");
+        }
     }
 
     #[test]

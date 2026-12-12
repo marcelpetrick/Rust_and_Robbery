@@ -138,7 +138,7 @@ fn the_tavern_menu_is_drawn_and_driven_by_keys() {
             .get(&art.table)
             .is_some()
     );
-    assert_eq!(rows(&mut app).len(), 6);
+    assert_eq!(rows(&mut app).len(), 7);
     assert_eq!(
         app.world_mut()
             .query::<&Underline>()
@@ -306,7 +306,7 @@ fn pointer_over_a_row_reports_it() {
     );
     let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
     app.world_mut().trigger(PointerOver {
-        entity: r[5].0,
+        entity: r[6].0,
         pointer: pointer.clone(),
         hit: hit.clone(),
     });
@@ -318,6 +318,103 @@ fn pointer_over_a_row_reports_it() {
     });
     run(&mut app, 1);
     assert_eq!(menu(&app).selected_entry(), MenuEntry::Quit);
+}
+
+#[test]
+fn the_about_page_is_reached_by_keys_and_opens_the_project_page() {
+    // WISH-028: four steps down from New game, Enter opens the page.
+    let mut app = menu_app(Profile::new());
+    assert_eq!(*app.world().resource::<LinkOpener>(), LinkOpener::Log);
+    for _ in 0..4 {
+        key(&mut app, KeyCode::ArrowDown);
+    }
+    assert_eq!(menu(&app).selected_entry(), MenuEntry::About);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::About);
+    run(&mut app, 1);
+    assert_eq!(rows(&mut app).len(), 2);
+    // The log opener opens nothing and succeeds: no note.
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::About);
+    assert_eq!(menu(&app).about_note(), None);
+    // A browser that cannot start leaves a note on the page, not a crash.
+    app.insert_resource(LinkOpener::Command {
+        program: "rr-no-such-browser-program",
+        args: &[],
+    });
+    key(&mut app, KeyCode::Space);
+    assert_eq!(
+        menu(&app).about_note(),
+        Some(rr_core::menu::text::OPEN_FAILED)
+    );
+    run(&mut app, 1);
+    let shown: Vec<String> = app
+        .world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .map(|t| t.0.clone())
+        .collect();
+    assert!(
+        shown.iter().any(|t| t == rr_core::menu::text::OPEN_FAILED),
+        "{shown:?}"
+    );
+    // Esc goes back to the main page, on the About entry.
+    key(&mut app, KeyCode::Escape);
+    assert_eq!(menu(&app).page(), MenuPage::Main);
+    assert_eq!(menu(&app).selected_entry(), MenuEntry::About);
+    assert_eq!(*app.world().resource::<Screen>(), Screen::MainMenu);
+    let heard = &app.world().resource::<Heard>().0;
+    assert_eq!(
+        heard[4..],
+        [
+            MenuSound::Page,
+            MenuSound::Confirm,
+            MenuSound::Confirm,
+            MenuSound::Back
+        ]
+    );
+    // Opening the project page never leaves the menu: the only request
+    // is the one that opened the menu at startup.
+    assert_eq!(
+        app.world().resource::<Heard>().1,
+        vec![FlowRequest::OpenMenu { jobs: false }]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_browser_program_that_fails_later_shows_the_note() {
+    // WISH-028: the program starts, then ends with an error (xdg-open with
+    // no browser set up). The waiting thread reports it and the page shows
+    // the note a few frames later.
+    let mut app = menu_app(Profile::new());
+    app.insert_resource(LinkOpener::Command {
+        program: "sh",
+        args: &["-c", "exit 3"],
+    });
+    for _ in 0..4 {
+        key(&mut app, KeyCode::ArrowDown);
+    }
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::About);
+    key(&mut app, KeyCode::Enter);
+    let start = std::time::Instant::now();
+    while menu(&app).about_note().is_none() {
+        assert!(start.elapsed().as_secs() < 10, "the note never came");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        run(&mut app, 1);
+    }
+    assert_eq!(
+        menu(&app).about_note(),
+        Some(rr_core::menu::text::OPEN_FAILED)
+    );
+    // The failure was taken: leaving and coming back shows no note.
+    key(&mut app, KeyCode::Escape);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::About);
+    run(&mut app, 1);
+    assert_eq!(menu(&app).about_note(), None);
+    assert!(!app.world().resource::<LinkFailed>().take());
 }
 
 #[test]

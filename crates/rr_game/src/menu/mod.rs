@@ -18,6 +18,7 @@ pub mod art;
 pub mod fonts;
 pub mod view;
 
+use crate::about::{LinkFailed, LinkOpener};
 use crate::flow::{FlowRequest, MenuNotice, MenuState, Screen};
 use crate::input::{InputBindings, ReadInput};
 use crate::textures::TextureSettings;
@@ -236,6 +237,7 @@ pub fn all_menu_text(bindings: &InputBindings) -> Vec<String> {
         view::BACK,
         view::TAKE_JOB,
         view::BRIEF_BY,
+        crate::about::ABOUT_KEYS,
         "DONE",
     ]
     .into_iter()
@@ -253,6 +255,7 @@ pub fn all_menu_text(bindings: &InputBindings) -> Vec<String> {
     out.extend(crate::screens::all_pause_text(bindings));
     out.extend(crate::journal::all_journal_text(bindings));
     out.push(crate::version::current());
+    out.push(crate::about::this_build_line());
     out
 }
 
@@ -263,6 +266,7 @@ pub fn all_titles() -> Vec<String> {
         rr_core::menu::text::MISSIONS_TITLE,
         rr_core::menu::text::CONTROLS,
         rr_core::menu::text::CREDITS_LABEL,
+        rr_core::menu::text::ABOUT_LABEL,
         rr_core::menu::text::CONFIRM_TITLE,
         crate::screens::PAUSE_TITLE,
     ]
@@ -461,7 +465,9 @@ pub struct Style<'a> {
 pub fn spawn_view(p: &mut ChildSpawnerCommands, view: &ScreenView, style: &Style) {
     match view.layout {
         Layout::Card => spawn_card(p, view, style, 600.0, 800.0),
-        Layout::Briefing => spawn_card(p, view, style, 900.0, 840.0),
+        // The About card is as wide as the briefing, so the project address
+        // fits on one line.
+        Layout::Briefing | Layout::About => spawn_card(p, view, style, 900.0, 840.0),
         Layout::Board => spawn_board(p, view, style),
     }
 }
@@ -918,8 +924,17 @@ pub fn drive_menu(
     mut exit: MessageWriter<AppExit>,
     mut sound: MessageWriter<MenuSound>,
     mut flare: ResMut<CandleFlare>,
+    opener: Res<LinkOpener>,
+    failed: Res<LinkFailed>,
 ) {
     let mut state = menu.0.clone();
+    // A browser program that ended with an error; the menu shows the note
+    // only on the About page and clears it when the page is left.
+    if failed.take() {
+        let url = rr_core::menu::text::PROJECT_URL;
+        warn!("the browser program for {url} ended with an error");
+        state.note_link_failed();
+    }
     let mut inputs: Vec<MenuInput> = nav.read().map(|n| n.0).collect();
     for hover in hovers.read().filter(|h| h.0.owner == RowOwner::Menu) {
         if let (Screen::MainMenu, RowAction::Pick(i)) = (*screen, hover.0.action)
@@ -941,6 +956,14 @@ pub fn drive_menu(
                 MenuCommand::NewGame => Some(FlowRequest::NewGame),
                 MenuCommand::Quit => {
                     exit.write(AppExit::Success);
+                    None
+                }
+                MenuCommand::OpenProjectPage => {
+                    let url = rr_core::menu::text::PROJECT_URL;
+                    if let Err(err) = opener.open(url, &failed) {
+                        warn!("could not open {url}: {err}");
+                        state.note_link_failed();
+                    }
                     None
                 }
             },
@@ -970,6 +993,8 @@ impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CandleFlare>()
             .init_resource::<MenuFonts>()
+            .init_resource::<LinkOpener>()
+            .init_resource::<LinkFailed>()
             .add_message::<MenuNav>()
             .add_message::<RowClicked>()
             .add_message::<RowHovered>()

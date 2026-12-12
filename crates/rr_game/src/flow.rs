@@ -46,7 +46,7 @@ pub const PROFILE_FILE: &str = "profile.json";
 /// What the player looks at.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Screen {
-    /// The main menu with its pages (job board, controls, credits).
+    /// The main menu with its pages (job board, controls, credits, About).
     MainMenu,
     /// The briefing of a mission, before it starts.
     Briefing(MissionId),
@@ -116,7 +116,7 @@ pub enum FlowRequest {
     Continue,
     /// Forget the profile and the quicksave, then brief the tutorial.
     NewGame,
-    /// Open a read-only page of the main menu (controls or credits).
+    /// Open a page of the main menu (controls, credits or About).
     OpenPage(MenuEntry),
 }
 
@@ -211,6 +211,7 @@ pub fn start_request(start: MenuStart, profile: &Profile) -> Option<FlowRequest>
         MenuStart::Jobs => Some(FlowRequest::OpenMenu { jobs: true }),
         MenuStart::Controls => Some(FlowRequest::OpenPage(MenuEntry::Controls)),
         MenuStart::Credits => Some(FlowRequest::OpenPage(MenuEntry::Credits)),
+        MenuStart::About => Some(FlowRequest::OpenPage(MenuEntry::About)),
         MenuStart::Briefing => Some(FlowRequest::Brief(
             profile.next_mission().unwrap_or(MissionId::Tutorial),
         )),
