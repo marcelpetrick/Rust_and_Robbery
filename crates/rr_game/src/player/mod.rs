@@ -227,6 +227,8 @@ pub enum GameCommand {
     PrevArrow,
     /// Eat something.
     Eat,
+    /// Throw a piece of meat for a dog.
+    ThrowMeat,
     /// Toggle the guard debug overlay.
     ToggleDebug,
     /// Open or close the map.
@@ -251,6 +253,7 @@ pub fn commands_from(actions: &ActionState) -> Vec<GameCommand> {
         (Action::NextArrow, GameCommand::NextArrow),
         (Action::PrevArrow, GameCommand::PrevArrow),
         (Action::Eat, GameCommand::Eat),
+        (Action::ThrowMeat, GameCommand::ThrowMeat),
         (Action::DebugOverlay, GameCommand::ToggleDebug),
         (Action::Map, GameCommand::ToggleMap),
         (Action::Inventory, GameCommand::ToggleInventory),
@@ -748,6 +751,7 @@ mod tests {
             Action::NextArrow,
             Action::PrevArrow,
             Action::Eat,
+            Action::ThrowMeat,
             Action::DebugOverlay,
             Action::Map,
             Action::Inventory,
@@ -768,6 +772,7 @@ mod tests {
                 GameCommand::NextArrow,
                 GameCommand::PrevArrow,
                 GameCommand::Eat,
+                GameCommand::ThrowMeat,
                 GameCommand::ToggleDebug,
                 GameCommand::ToggleMap,
                 GameCommand::ToggleInventory,

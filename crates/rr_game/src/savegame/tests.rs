@@ -109,6 +109,8 @@ fn the_world_state_lists_every_change() {
             carried: Some(GuardId(1)),
             explored_map: Some("a0".to_string()),
             chests: Vec::new(),
+            meat: Vec::new(),
+            encounters: rr_core::animal::FirstEncounters::default(),
         }
     );
     let quiet = yard_world(

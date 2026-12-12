@@ -7,7 +7,9 @@
 //! [`AnimalOutput`], and writes the animal's new `pos` and `facing` back.
 //!
 //! * Positions are ground positions. Every distance rule uses horizontal
-//!   distance, so the player's eye height does not matter.
+//!   distance, so the player's eye height does not matter. Meat is the one
+//!   exception: a dog smells, reaches and chews only meat on its own floor
+//!   ([`same_floor`]), so it never eats through a ceiling.
 //! * A hiss, scream, growl or bark comes out as a [`NoiseEvent`] of kind
 //!   [`NoiseKind::Animal`]. The game delivers it to guards like any other
 //!   sound (see [`crate::stealth::perceive`]).
@@ -45,6 +47,8 @@ pub const MEAT_CHEW_TIME: f32 = 6.0;
 pub const EAT_REACH: f32 = 0.6;
 /// Meat positions closer than this are the same piece.
 pub const MEAT_MATCH_RADIUS: f32 = 0.5;
+/// Two points less than this far apart in height are on the same floor (m).
+pub const FLOOR_GAP: f32 = 1.0;
 /// The player notices an animal (for the first-encounter hint) within this
 /// horizontal distance, with line of sight.
 pub const ENCOUNTER_DISTANCE: f32 = 8.0;
@@ -270,9 +274,25 @@ pub fn smell_strength(distance: f32, through_wall: bool, range: f32) -> f32 {
     }
 }
 
+/// True when `a` and `b` are on the same floor: less than [`FLOOR_GAP`]
+/// apart in height.
+pub fn same_floor(a: V3, b: V3) -> bool {
+    (a.y - b.y).abs() < FLOOR_GAP
+}
+
+/// True when meat at `a` and at `b` is the same piece: within
+/// [`MEAT_MATCH_RADIUS`] on the ground and on the same floor.
+pub fn same_piece(a: V3, b: V3) -> bool {
+    flat_distance(a, b) <= MEAT_MATCH_RADIUS && same_floor(a, b)
+}
+
 /// How strongly the dog at `dog` smells meat at `meat`. The game puts meat
-/// with a positive scent into [`AnimalPerception::meat`].
-pub fn meat_scent(dog: V3, meat: V3, occ: &impl Occlusion) -> f32 {
+/// with a positive scent into [`AnimalPerception::meat`]. Meat on another
+/// floor has no scent: the dog could not reach it anyway.
+pub fn meat_scent(dog: V3, meat: V3, occ: &dyn Occlusion) -> f32 {
+    if !same_floor(dog, meat) {
+        return 0.0;
+    }
     let lift = V3::new(0.0, SCENT_HEIGHT, 0.0);
     let blocked = occ.blocked(dog + lift, meat + lift);
     smell_strength(flat_distance(dog, meat), blocked, dog::MEAT_SMELL_RANGE)
@@ -307,10 +327,7 @@ impl MeatPiece {
 /// seconds and removes it when it is gone. Returns true when a piece was
 /// finished. Two dogs on one piece finish it twice as fast.
 pub fn chew_meat(pieces: &mut Vec<MeatPiece>, at: V3, dt: f32) -> bool {
-    let Some(i) = pieces
-        .iter()
-        .position(|m| flat_distance(m.pos, at) <= MEAT_MATCH_RADIUS)
-    else {
+    let Some(i) = pieces.iter().position(|m| same_piece(m.pos, at)) else {
         return false;
     };
     let finished = pieces[i].chew(dt);

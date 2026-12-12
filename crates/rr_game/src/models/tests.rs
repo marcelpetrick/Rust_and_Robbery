@@ -25,6 +25,7 @@ fn every_kind() -> Vec<PropKind> {
         PropKind::Spoon { seed: 14 },
         PropKind::Bow { seed: 15 },
         PropKind::Quiver { seed: 16 },
+        PropKind::Meat,
         PropKind::Table {
             size: Vec3::new(1.6, 0.75, 0.8),
             seed: 17,

@@ -244,10 +244,15 @@ pub fn open_start_screen(
 pub fn start_mission(world: &mut World, id: MissionId) {
     world.insert_resource(SelectedMission(id));
     clear_level(world);
-    // Pickups put back by a quickload and flying arrows are not part of
-    // the build; they go too.
+    // Pickups put back by a quickload, flying arrows and meat thrown for
+    // the dogs are not part of the build; they go too.
     let loose: Vec<Entity> = world
-        .query_filtered::<Entity, Or<(With<Pickup>, With<Arrow>)>>()
+        .query_filtered::<Entity, Or<(
+            With<Pickup>,
+            With<Arrow>,
+            With<crate::animals::Meat>,
+            With<crate::animals::ThrownMeat>,
+        )>>()
         .iter(world)
         .collect();
     for e in loose {
@@ -348,6 +353,7 @@ fn handle(world: &mut World, request: FlowRequest) {
                 let _ = std::fs::remove_file(dir.join(name));
             }
             world.insert_resource(CurrentProfile(fresh));
+            world.insert_resource(crate::animals::Encounters::default());
             show(world, Screen::Briefing(MissionId::Tutorial));
         }
     }
