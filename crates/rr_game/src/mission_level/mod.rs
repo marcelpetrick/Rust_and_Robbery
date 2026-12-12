@@ -29,7 +29,6 @@ use crate::level::{
     Collider, Flame, Flicker, GameLight, Ladder, LevelBlueprint, LevelBuild, SpawnLevel,
     SurfaceZone, spawn_level, with_tangents,
 };
-use crate::models::fixtures;
 use crate::models::flame::FlameLook;
 use crate::models::{ModelLibrary, spawn_prop as spawn_model};
 use crate::textures::GameMaterials;
@@ -494,7 +493,7 @@ fn spawn_prop(
             look,
         } => {
             commands.spawn((
-                Mesh3d(meshes.add(to_mesh(fixtures::fabric(fabric, look.tile())))),
+                Mesh3d(library.fabric(fabric, look.tile(), meshes)),
                 MeshMaterial3d(looks[&look].clone()),
                 Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)),
                 MissionGeometry,

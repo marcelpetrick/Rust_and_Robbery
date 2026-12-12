@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::models::geom::tests::{assert_outward, assert_well_formed, is_watertight};
-use crate::models::{PropKind, build};
+use crate::models::{PropKind, VARIANTS, build};
 
 /// Checks every piece of a model.
 fn check(m: &Model) {
@@ -282,6 +282,49 @@ fn four_posters_fill_their_box_within_budget() {
 }
 
 #[test]
+fn beds_cap_the_mattress_where_the_posts_and_headboard_still_fit() {
+    // At the cap the post still climbs to its waist and the headboard
+    // stays under the tester.
+    let profile = post_profile(BED_TOP_MAX);
+    assert!(profile.windows(2).all(|w| w[0].1 <= w[1].1), "{profile:?}");
+    const { assert!(BED_TOP_MAX + HEADBOARD_RISE < TESTER) };
+    assert!((BED_TOP_MAX - 1.1).abs() < 1e-6);
+    // A taller box gets the bed and blanket of the cap; below it the
+    // mattress top follows the box.
+    let (tall, cap) = (v(1.6, 1.8, 2.0), v(1.6, BED_TOP_MAX, 2.0));
+    check(&bed(cap, 2));
+    let post = turned_post(BED_TOP_MAX, 2);
+    assert_well_formed(&post);
+    assert_outward(&post);
+    assert_eq!(bed(tall, 2), bed(cap, 2));
+    let blanket = |size: Vec3| fabric(Fabric::Blanket { size, seed: 2 }, 1.0);
+    assert_eq!(blanket(tall), blanket(cap));
+    assert_ne!(bed(v(1.6, 1.0, 2.0), 2), bed(cap, 2));
+    assert!((mattress_top(BED) - 0.55).abs() < 1e-6);
+    assert!((mattress_top(tall) - BED_TOP_MAX).abs() < 1e-6);
+    let (_, y) = mattress_box(tall);
+    assert!((y - (BED_TOP_MAX - 0.155)).abs() < 1e-6);
+}
+
+#[test]
+fn cloth_rounds_its_size_and_wraps_its_seed() {
+    let size = v(1.600_4, 0.55, 1.999_8);
+    assert_eq!(
+        Fabric::Blanket { size, seed: 6 }.canonical(),
+        Fabric::Blanket {
+            size: v(1.6, 0.55, 2.0),
+            seed: 2
+        }
+    );
+    assert_eq!(
+        Fabric::Canopy { size }.canonical(),
+        Fabric::Canopy {
+            size: v(1.6, 0.55, 2.0)
+        }
+    );
+}
+
+#[test]
 fn mattresses_lie_inside_the_frame() {
     let half = v(0.8, 0.1, 0.9);
     let d = mattress(half);
@@ -519,6 +562,30 @@ fn archery_butts_fill_the_old_block() {
     };
     for (x, y) in [(0.42, 1.3), (-0.42, 0.8), (0.46, 0.6), (-0.46, 0.1)] {
         assert!(reaches(x, y), "{x} {y}");
+    }
+}
+
+#[test]
+fn archery_butts_lie_in_their_two_collider_boxes() {
+    let [low, high] = butt_boxes();
+    assert_eq!(low, (v(-0.6, 0.0, -0.35), v(0.6, 0.7, 0.35)));
+    assert_eq!(high, (v(-0.55, 0.7, -0.35), v(0.55, 1.4, 0.35)));
+    // Only the painted boss bulges out of the front, up to the face.
+    let e = 1e-4;
+    let within = |p: Vec3, (lo, hi): (Vec3, Vec3)| {
+        p.x >= lo.x - e && p.x <= hi.x + e && p.y >= lo.y - e && p.y <= hi.y + e
+    };
+    for seed in 0..VARIANTS {
+        let m = archery_butt(seed);
+        for (_, d) in &m.pieces {
+            for p in d.positions.iter().map(|p| Vec3::from_array(*p)) {
+                assert!(within(p, low) || within(p, high), "{seed} {p}");
+                assert!(
+                    p.z >= -BUTT_HALF.z - e && p.z <= BUTT_FACE.z + e,
+                    "{seed} {p}"
+                );
+            }
+        }
     }
 }
 

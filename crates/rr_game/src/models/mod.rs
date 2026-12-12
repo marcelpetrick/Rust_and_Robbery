@@ -248,7 +248,8 @@ pub enum PropKind {
     /// A four-poster bed filling `size`, its head at -Z (see
     /// [`fixtures::bed`]).
     Bed {
-        /// Width, mattress top and length.
+        /// Width, mattress top (at most [`fixtures::BED_TOP_MAX`]) and
+        /// length.
         size: Vec3,
         /// Variant.
         seed: u32,
@@ -318,12 +319,18 @@ pub enum PropKind {
 /// library stays small.
 pub const VARIANTS: u32 = 4;
 
+/// A length rounded to whole millimetres, so sizes that look the same
+/// share meshes.
+fn round_mm(x: f32) -> f32 {
+    (x * 1000.0).round() / 1000.0
+}
+
 impl PropKind {
     /// The same prop with its seed wrapped to one of [`VARIANTS`] and
     /// sizes rounded to millimetres, so equal-looking props share meshes.
     #[must_use]
     pub fn canonical(self) -> Self {
-        let mm = |x: f32| (x * 1000.0).round() / 1000.0;
+        let mm = round_mm;
         let s = |seed: u32| seed % VARIANTS;
         match self {
             Self::Candle { height, seed } => Self::Candle {
@@ -492,6 +499,7 @@ pub fn build(kind: PropKind) -> Model {
 #[derive(Resource, Debug, Clone, Default)]
 pub struct ModelLibrary {
     built: HashMap<String, Built>,
+    cloth: HashMap<String, Handle<Mesh>>,
 }
 
 /// One built prop: its mesh handles and its bounds.
@@ -526,6 +534,22 @@ impl ModelLibrary {
                 bounds,
             }
         })
+    }
+
+    /// Mesh of a piece of cloth whose texture repeats every `tile` metres,
+    /// built on first use and shared like a prop's (see
+    /// [`fixtures::Fabric::canonical`]).
+    pub fn fabric(
+        &mut self,
+        fabric: fixtures::Fabric,
+        tile: f32,
+        meshes: &mut Assets<Mesh>,
+    ) -> Handle<Mesh> {
+        let fabric = fabric.canonical();
+        self.cloth
+            .entry(format!("{fabric:?} {tile}"))
+            .or_insert_with(|| meshes.add(to_mesh(fixtures::fabric(fabric, tile))))
+            .clone()
     }
 
     /// Number of distinct props built.

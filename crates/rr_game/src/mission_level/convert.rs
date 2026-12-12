@@ -1260,9 +1260,15 @@ pub fn rope_yaw(along_x: bool, sign: f32) -> f32 {
     }
 }
 
+/// Gap between a wall and an open door leaf resting flat against it.
+const LEAF_OFF_WALL: f32 = 0.012;
+/// Thickness of an open door leaf; its slab reaches this far beyond
+/// [`LEAF_OFF_WALL`].
+const OPEN_LEAF: f32 = 0.058;
+
 /// An open leaf resting flat against the wall beside the opening, on the
 /// first side where it does not run into anything, hinged at the opening.
-fn open_leaf(colliders: &[Aabb], o: &Aabb, along_x: bool, seed: u32) -> SceneLeaf {
+pub fn open_leaf(colliders: &[Aabb], o: &Aabb, along_x: bool, seed: u32) -> SceneLeaf {
     let width = if along_x {
         o.max.x - o.min.x
     } else {
@@ -1278,8 +1284,8 @@ fn open_leaf(colliders: &[Aabb], o: &Aabb, along_x: bool, seed: u32) -> SceneLea
                 (face.l1, face.l1 + width)
             };
             let slab = aabb(
-                face.at(a, o.min.y + 0.02, 0.012),
-                face.at(c, o.max.y - 0.04, 0.07),
+                face.at(a, o.min.y + 0.02, LEAF_OFF_WALL),
+                face.at(c, o.max.y - 0.04, LEAF_OFF_WALL + OPEN_LEAF),
             );
             (slab, before)
         })
@@ -1292,7 +1298,7 @@ fn open_leaf(colliders: &[Aabb], o: &Aabb, along_x: bool, seed: u32) -> SceneLea
     let centre = free.center();
     SceneLeaf {
         kind: PropKind::DoorLeaf {
-            size: v(width, free.max.y - free.min.y, 0.058),
+            size: v(width, free.max.y - free.min.y, OPEN_LEAF),
             double: false,
             seed,
         },

@@ -28,6 +28,16 @@ const OAK_ROWS: f32 = 6.0;
 pub const TESTER: f32 = 2.0;
 /// Top of a four-poster's canopy cloth.
 pub const CANOPY_TOP: f32 = 2.12;
+/// Height of a turned bed post's slender waist, above the vase that
+/// swells up from the mattress.
+const POST_WAIST: f32 = 1.5;
+/// Rise of a bed post's vase above the mattress top.
+const POST_SWELL: f32 = 0.4;
+/// Rise of a four-poster's headboard above the mattress top.
+const HEADBOARD_RISE: f32 = 0.85;
+/// Highest mattress top of a four-poster: above it the post's vase would
+/// climb past its waist and the headboard would reach the tester.
+pub const BED_TOP_MAX: f32 = POST_WAIST - POST_SWELL;
 /// Depth of the pleated valance round a canopy.
 const VALANCE: f32 = 0.28;
 /// Width of one door plank.
@@ -48,8 +58,11 @@ const ROPE_LAY: f32 = 0.36;
 pub const SHELF_BOARD: f32 = 0.05;
 /// Centre of the painted face of an archery butt.
 pub const BUTT_FACE: Vec3 = Vec3::new(0.0, 0.95, 0.38);
-/// Half size of the box an archery butt fills.
+/// Half size of the box an archery butt fills; its lower bale fills the
+/// lower half of it.
 pub const BUTT_HALF: Vec3 = Vec3::new(0.6, 0.7, 0.35);
+/// Half width of the narrower box the upper bale of an archery butt fills.
+pub const BUTT_TOP_HALF_X: f32 = 0.55;
 
 fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
@@ -290,7 +303,19 @@ fn around(hx: f32, hz: f32, t: f32) -> (Vec2, Vec2) {
 /// vase, a slender shaft, an urn and a plain top.
 fn turned_post(top: f32, k: u32) -> MeshData {
     let r = 0.05;
-    let shape = [
+    let profile: Vec<Vec2> = post_profile(top)
+        .iter()
+        .map(|&(a, y)| p(a * r, y))
+        .collect();
+    let mut d = lathe(&profile, 10);
+    grain(&mut d, Vec3::Y, Vec3::X, 2.0 * r, k);
+    d
+}
+
+/// Outline of a turned post as (radius in post radii, height) pairs from
+/// the foot up, for a mattress top of `top` (at most [`BED_TOP_MAX`]).
+fn post_profile(top: f32) -> [(f32, f32); 19] {
+    [
         (0.0, 0.0),
         (0.92, 0.0),
         (0.92, 0.0),
@@ -301,8 +326,8 @@ fn turned_post(top: f32, k: u32) -> MeshData {
         (0.9, top - 0.1),
         (0.62, top - 0.05),
         (0.88, top + 0.16),
-        (0.5, top + 0.4),
-        (0.44, 1.5),
+        (0.5, top + POST_SWELL),
+        (0.44, POST_WAIST),
         (0.72, 1.64),
         (0.82, 1.72),
         (0.5, 1.82),
@@ -310,11 +335,7 @@ fn turned_post(top: f32, k: u32) -> MeshData {
         (0.9, 1.96),
         (0.9, TESTER),
         (0.0, TESTER),
-    ];
-    let profile: Vec<Vec2> = shape.iter().map(|&(a, y)| p(a * r, y)).collect();
-    let mut d = lathe(&profile, 10);
-    grain(&mut d, Vec3::Y, Vec3::X, 2.0 * r, k);
-    d
+    ]
 }
 
 /// A frame-and-panel board `depth` thick centred on `z`, `half_w` either
@@ -371,10 +392,16 @@ fn mattress(half: Vec3) -> MeshData {
     d
 }
 
+/// Height of the mattress top of a bed of `size`: `size.y`, but never
+/// above [`BED_TOP_MAX`].
+fn mattress_top(size: Vec3) -> f32 {
+    size.y.min(BED_TOP_MAX)
+}
+
 /// Where the mattress of a bed of `size` lies: its half extents and the
 /// height of its centre.
 fn mattress_box(size: Vec3) -> (Vec3, f32) {
-    let top = size.y;
+    let top = mattress_top(size);
     (
         v(size.x * 0.5 - 0.07, 0.095, size.z * 0.5 - 0.09),
         top - 0.155,
@@ -382,12 +409,12 @@ fn mattress_box(size: Vec3) -> (Vec3, f32) {
 }
 
 /// A four-poster bed filling `size` (width, mattress top, length) with
-/// its head at -Z: turned posts, rails, a panelled headboard, a low
+/// its head at -Z; a mattress top above [`BED_TOP_MAX`] stays there: turned posts, rails, a panelled headboard, a low
 /// footboard, a mattress with rounded edges, pillows and the tester frame.
 /// The blanket and the canopy are cloth in colours of their own
 /// ([`Fabric`]).
 pub fn bed(size: Vec3, seed: u32) -> Model {
-    let (hw, top, hl) = (size.x * 0.5, size.y, size.z * 0.5);
+    let (hw, top, hl) = (size.x * 0.5, mattress_top(size), size.z * 0.5);
     let k = |i: u32| seed.wrapping_mul(29).wrapping_add(i);
     let mut m = Model::default();
     for (i, (x, z)) in corners(hw - 0.05, hl - 0.05).into_iter().enumerate() {
@@ -434,7 +461,7 @@ pub fn bed(size: Vec3, seed: u32) -> Model {
     panelled(
         &mut m,
         hw - 0.08,
-        [top - 0.2, top + 0.85],
+        [top - 0.2, top + HEADBOARD_RISE],
         -hl + 0.05,
         0.05,
         k(10),
@@ -477,6 +504,24 @@ pub enum Fabric {
         /// Variant of the folds.
         seed: u32,
     },
+}
+
+impl Fabric {
+    /// The same cloth with its size rounded to millimetres and its seed
+    /// wrapped to one of [`VARIANTS`](super::VARIANTS), so cloth that looks
+    /// the same shares a mesh.
+    #[must_use]
+    pub fn canonical(self) -> Self {
+        match self {
+            Self::Canopy { size } => Self::Canopy {
+                size: size.map(super::round_mm),
+            },
+            Self::Blanket { size, seed } => Self::Blanket {
+                size: size.map(super::round_mm),
+                seed: seed % super::VARIANTS,
+            },
+        }
+    }
 }
 
 /// The mesh of a piece of cloth, its texture repeating every `tile` metres.
@@ -1086,19 +1131,37 @@ fn bale(m: &mut Model, foot: Vec3, half: Vec3, tie: f32, seed: u32) {
     }
 }
 
+/// The two collider boxes of an archery butt as (low, high) corners round
+/// its foot: the wide lower bale's and the narrower upper bale's on it.
+/// Only the painted boss bulges out of their front, up to [`BUTT_FACE`].
+pub fn butt_boxes() -> [(Vec3, Vec3); 2] {
+    let h = BUTT_HALF;
+    let t = BUTT_TOP_HALF_X;
+    [
+        (v(-h.x, 0.0, -h.z), v(h.x, h.y, h.z)),
+        (v(-t, h.y, -h.z), v(t, 2.0 * h.y, h.z)),
+    ]
+}
+
 /// A straw archery butt filling the two boxes of its collider round
-/// `x = 0, z = 0` (see [`BUTT_HALF`]): a wide bale with a narrower one on
+/// `x = 0, z = 0` (see [`butt_boxes`]): a wide bale with a narrower one on
 /// it, bound with twine, and a shallow coiled straw boss on their front
 /// whose painted face is centred on [`BUTT_FACE`]. Arrows stop on the
 /// straw wherever they hit the collider.
 pub fn archery_butt(seed: u32) -> Model {
     let mut m = Model::default();
     let depth = BUTT_HALF.z - 0.01;
-    bale(&mut m, Vec3::ZERO, v(0.58, 0.34, depth), 0.3, seed);
     bale(
         &mut m,
-        v(0.0, 0.7, 0.0),
-        v(0.53, 0.34, depth),
+        Vec3::ZERO,
+        v(BUTT_HALF.x - 0.02, 0.34, depth),
+        0.3,
+        seed,
+    );
+    bale(
+        &mut m,
+        v(0.0, BUTT_HALF.y, 0.0),
+        v(BUTT_TOP_HALF_X - 0.02, 0.34, depth),
         0.28,
         seed.wrapping_add(1),
     );

@@ -6,7 +6,7 @@ use super::convert::{
     Face, build_scene, ends, light_kind, nearest_side, rests_on, runs, stair_direction, step_count,
     surface_kind, top_below,
 };
-use super::convert::{leaf_yaw, rope_yaw};
+use super::convert::{leaf_yaw, open_leaf, rope_yaw};
 use super::dress::{Facade, Theme, WallStyle};
 use super::scene::{MissionScene, SceneProp, aabb, overlaps, v};
 use super::*;
@@ -878,6 +878,27 @@ fn leaves_and_ropes_turn_the_right_way() {
 }
 
 #[test]
+fn an_open_leaf_rests_its_own_thickness_off_the_wall() {
+    // A wall face 0.1 m out from the opening's centre line, either way.
+    for along_x in [true, false] {
+        let o = if along_x {
+            aabb(v(2.0, 0.0, -0.1), v(3.0, 2.1, 0.1))
+        } else {
+            aabb(v(-0.1, 0.0, 2.0), v(0.1, 2.1, 3.0))
+        };
+        let leaf = open_leaf(&[], &o, along_x, 3);
+        let b = placed(leaf.kind, leaf.at, leaf.yaw);
+        let (lo, hi) = if along_x {
+            (b.min.z, b.max.z)
+        } else {
+            (b.min.x, b.max.x)
+        };
+        assert!((lo - 0.112).abs() < 1e-4, "{along_x} {b:?}");
+        assert!((hi - 0.17).abs() < 1e-4, "{along_x} {b:?}");
+    }
+}
+
+#[test]
 fn door_leaves_fill_their_slabs_or_rest_beside_the_opening() {
     let mut open = 0;
     for id in [MissionId::Mansion, MissionId::Warehouse] {
@@ -926,20 +947,39 @@ fn fixtures_dress_the_beds_the_kitchen_and_the_skylight() {
         .filter(|p| matches!(p, SceneProp::Fabric { .. }))
         .count();
     assert_eq!(cloth, 8);
-    // Every bed stays inside its blocker, apart from the canopy's overhang.
+    // Every bed stands on its own blocker's floor and inside its
+    // footprint; the blocker reaches the mattress top and the frame the
+    // tester. Only the canopy's cloth overhangs it.
+    let colliders = mansion.colliders();
     for (kind, at, yaw) in models(&mansion) {
-        if matches!(kind, PropKind::Bed { .. }) {
-            let b = placed(kind, at, yaw);
-            assert!(
-                mansion.colliders().iter().any(|c| {
-                    let e = 1e-3;
-                    b.min.cmpge(c.min - Vec3::splat(e)).all()
-                        && b.max.x <= c.max.x + e
-                        && b.max.z <= c.max.z + e
-                }),
-                "{b:?}"
-            );
-        }
+        let PropKind::Bed { size, .. } = kind else {
+            continue;
+        };
+        // Beds lie lengthwise, their head against a wall at either end.
+        assert!(size.z > size.x, "{size}");
+        let own: Vec<&Aabb> = colliders
+            .iter()
+            .filter(|c| {
+                let centre = c.center();
+                (c.min.y - at.y).abs() < 1e-4
+                    && (centre.x - at.x).abs() < 1e-4
+                    && (centre.z - at.z).abs() < 1e-4
+            })
+            .collect();
+        assert_eq!(own.len(), 1, "{at}");
+        let c = own[0];
+        assert!((c.max.y - c.min.y - size.y).abs() < 1e-4, "{c:?} {size}");
+        let b = placed(kind, at, yaw);
+        let e = Vec3::splat(1e-3);
+        assert!(b.min.cmpge(c.min - e).all(), "{b:?} {c:?}");
+        assert!(b.max.xz().cmple(c.max.xz() + e.xz()).all(), "{b:?} {c:?}");
+        assert!(
+            (b.max.y - (c.min.y + fixtures::TESTER + 0.08)).abs() < 1e-3,
+            "{b:?}"
+        );
+        // A bed fills its box: a turned bed would leave a gap on one side.
+        assert!(b.min.xz().abs_diff_eq(c.min.xz(), 0.01), "{b:?} {c:?}");
+        assert!(b.max.xz().abs_diff_eq(c.max.xz(), 0.01), "{b:?} {c:?}");
     }
     let warehouse = scene(MissionId::Warehouse);
     let ropes: Vec<(PropKind, Vec3, f32)> = models(&warehouse)

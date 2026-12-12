@@ -265,3 +265,37 @@ fn the_library_builds_each_prop_once_and_shares_meshes() {
         });
     });
 }
+
+#[test]
+fn the_library_shares_cloth_by_rounded_size_and_variant() {
+    use fixtures::Fabric;
+    let mut app = app();
+    let world = app.world_mut();
+    world.resource_scope(|world, mut library: Mut<ModelLibrary>| {
+        let mut meshes = world.resource_mut::<Assets<Mesh>>();
+        let before = meshes.len();
+        let size = Vec3::new(1.6, 0.55, 2.0);
+        let canopy = Fabric::Canopy { size };
+        let a = library.fabric(canopy, 1.0, &mut meshes);
+        let nudged = Fabric::Canopy {
+            size: size + Vec3::splat(3e-4),
+        };
+        assert_eq!(library.fabric(nudged, 1.0, &mut meshes), a);
+        assert_ne!(library.fabric(canopy, 2.0, &mut meshes), a);
+        let blanket = |seed| Fabric::Blanket { size, seed };
+        let b = library.fabric(blanket(1), 1.0, &mut meshes);
+        assert_eq!(library.fabric(blanket(1 + VARIANTS), 1.0, &mut meshes), b);
+        assert_ne!(library.fabric(blanket(2), 1.0, &mut meshes), b);
+        assert_eq!(meshes.len(), before + 4);
+        // Cloth is not a prop.
+        assert!(library.is_empty());
+        let want = to_mesh(fixtures::fabric(canopy, 1.0));
+        let got = meshes.get(&a).unwrap();
+        assert_eq!(
+            got.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3(),
+            want.attribute(Mesh::ATTRIBUTE_POSITION)
+                .unwrap()
+                .as_float3()
+        );
+    });
+}

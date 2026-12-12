@@ -13,7 +13,7 @@
 use crate::collision::Aabb;
 use crate::mist::MistPatch;
 use crate::models::PropKind;
-use crate::models::fixtures::BUTT_FACE;
+use crate::models::fixtures::{BUTT_FACE, BUTT_HALF, butt_boxes};
 use crate::models::furniture::{fit, lengthwise, seed_at};
 use crate::models::props::CANDLE_WICK;
 use crate::textures::Mat;
@@ -559,17 +559,13 @@ impl Builder {
     /// A straw archery butt whose painted face is `z_front` at `x`;
     /// returns the centre of the face.
     fn target(&mut self, x: f32, z_front: f32) -> Vec3 {
-        let half_depth = 0.35;
-        let zc = z_front - half_depth;
-        self.blockers.push(Aabb {
-            min: v(x - 0.6, 0.0, zc - half_depth),
-            max: v(x + 0.6, 0.7, zc + half_depth),
-        });
-        self.blockers.push(Aabb {
-            min: v(x - 0.55, 0.7, zc - half_depth),
-            max: v(x + 0.55, 1.4, zc + half_depth),
-        });
-        let foot = v(x, 0.0, zc);
+        let foot = v(x, 0.0, z_front - BUTT_HALF.z);
+        for (lo, hi) in butt_boxes() {
+            self.blockers.push(Aabb {
+                min: foot + lo,
+                max: foot + hi,
+            });
+        }
         self.model(PropKind::ArcheryButt { seed: x as u32 }, foot, 0.0);
         foot + BUTT_FACE
     }
