@@ -7,8 +7,6 @@ all-features = false
 version = 2
 yanked = "deny"
 ignore = [
-  # DEF-001 in docs/maintenance-deferrals.md: unmaintained, no fix, pulled in by winit Wayland decorations.
-  { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained; transitive via bevy_winit wayland; review 2027-03-10" },
 ]
 
 [licenses]

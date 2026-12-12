@@ -31,7 +31,7 @@ use crate::level::blueprint::LevelLayout;
 use crate::mission_level::SelectedMission;
 use crate::nav::NavGrid;
 use crate::player::{Phase, PlayerState};
-use crate::tutorial::{Tutorial, clock, lesson_name};
+use crate::tutorial::{Tutorial, clock};
 use bevy::diagnostic::FrameCount;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
@@ -151,6 +151,11 @@ pub enum Task {
         label: &'static str,
         /// Frames to keep the key down.
         frames: u32,
+    },
+    /// Aim at a point and throw a piece of meat towards it.
+    Throw {
+        /// Point to throw at.
+        at: Vec3,
     },
     /// Press an action for one frame.
     Press(Action),
@@ -459,6 +464,27 @@ fn shoot(view: &View, mem: &mut Memory, at: Vec3, until: Cond) -> Control {
     }
 }
 
+/// Aims at `at` and, once on target and `ready`, presses `action` for
+/// one frame; finished on the frame after the press.
+fn aimed_press(view: &View, mem: &mut Memory, at: Vec3, ready: bool, action: Action) -> Control {
+    let (look, error) = aim_at(view, at);
+    if mem.mark.is_some() {
+        finished()
+    } else if error < AIM_TOLERANCE && ready {
+        mem.mark = Some(mem.frames);
+        Control {
+            held: vec![action],
+            look,
+            done: false,
+        }
+    } else {
+        Control {
+            look,
+            ..Control::default()
+        }
+    }
+}
+
 /// Plays one frame of a task.
 pub fn tick(task: Task, view: &View, mem: &mut Memory, nav: Option<&NavGrid>) -> Control {
     let control = match task {
@@ -471,27 +497,13 @@ pub fn tick(task: Task, view: &View, mem: &mut Memory, nav: Option<&NavGrid>) ->
             }
         }
         Task::Use { at, label } => {
-            let (look, error) = aim_at(view, at);
             let offered = view
                 .focus
                 .as_deref()
                 .is_some_and(|f| f.to_lowercase().contains(label));
-            if mem.mark.is_some() {
-                finished()
-            } else if error < AIM_TOLERANCE && offered {
-                mem.mark = Some(mem.frames);
-                Control {
-                    held: vec![Action::Interact],
-                    look,
-                    done: false,
-                }
-            } else {
-                Control {
-                    look,
-                    ..Control::default()
-                }
-            }
+            aimed_press(view, mem, at, offered, Action::Interact)
         }
+        Task::Throw { at } => aimed_press(view, mem, at, true, Action::ThrowMeat),
         Task::HoldUse { at, label, frames } => {
             let (look, error) = aim_at(view, at);
             let offered = view
@@ -802,7 +814,7 @@ pub fn tutorial(layout: &LevelLayout) -> Vec<Task> {
 pub fn stage_name(lesson: usize, task: usize) -> String {
     TutorialStep::ALL.get(lesson).map_or_else(
         || format!("task {task}"),
-        |s| format!("lesson \"{}\"", lesson_name(*s)),
+        |s| format!("lesson \"{}\"", s.title()),
     )
 }
 
@@ -839,7 +851,7 @@ pub fn result_line(
 pub fn lesson_line(frame: u32, lesson: usize) -> String {
     let name = TutorialStep::ALL
         .get(lesson)
-        .map_or("all lessons done", |s| lesson_name(*s));
+        .map_or("all lessons done", |s| s.title());
     format!("autoplay: frame {frame} | lesson {lesson} \"{name}\"")
 }
 
@@ -909,14 +921,28 @@ fn finish(world: &mut World, bot: &mut Autoplay, outcome: Outcome) {
     world.resource_mut::<VirtualInput>().release_all();
 }
 
-/// Prints the lesson log line when the tutorial lesson changed.
+/// The lessons to log when the bot saw lesson `last` on the previous
+/// frame and sees `now`: each lesson reached, in order. A lesson done
+/// early is jumped over and still gets its line, so the log always has one
+/// line per lesson. A quickload back to an earlier lesson logs that one.
+pub fn lessons_to_log(last: Option<usize>, now: usize) -> Vec<usize> {
+    match last {
+        Some(last) if last < now => (last + 1..=now).collect(),
+        Some(last) if last == now => Vec::new(),
+        _ => vec![now],
+    }
+}
+
+/// Prints a lesson log line for each lesson reached since the last frame.
 fn log_lesson(world: &World, bot: &mut Autoplay, lesson: usize) {
-    if bot.lesson == Some(lesson) || world.resource::<SelectedMission>().0 != MissionId::Tutorial {
+    if world.resource::<SelectedMission>().0 != MissionId::Tutorial {
         return;
     }
-    bot.lesson = Some(lesson);
     let frame = world.get_resource::<FrameCount>().map_or(0, |f| f.0);
-    println!("{}", lesson_line(frame, lesson));
+    for reached in lessons_to_log(bot.lesson, lesson) {
+        println!("{}", lesson_line(frame, reached));
+    }
+    bot.lesson = Some(lesson);
 }
 
 /// Counts a frame spent outside the level (a menu or a briefing). A run

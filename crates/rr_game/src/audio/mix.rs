@@ -18,6 +18,9 @@ pub const STEPS_DB: f32 = -20.0;
 /// Target level of the mumbled voices: under the effects, so a door or a
 /// horn still cuts through a conversation.
 pub const VOICE_DB: f32 = -21.0;
+/// Target level of the menu sounds: a little under the effects, so a
+/// knock on the table never startles.
+pub const UI_DB: f32 = -19.0;
 /// No clip may peak above this (about -1 dBFS).
 pub const CEILING: f32 = 0.89;
 /// Blocks quieter than the loudest block by more than this are ignored.
@@ -49,6 +52,8 @@ pub enum Bus {
     Effects,
     /// Mumbled voices.
     Voice,
+    /// Menu sounds.
+    Ui,
 }
 
 impl Bus {
@@ -58,6 +63,7 @@ impl Bus {
             Self::Steps => STEPS_DB,
             Self::Effects => EFFECTS_DB,
             Self::Voice => VOICE_DB,
+            Self::Ui => UI_DB,
         }
     }
 }
@@ -66,6 +72,7 @@ impl Bus {
 pub fn bus_of(sfx: Sfx) -> Bus {
     match sfx {
         Sfx::Footstep(_) | Sfx::Landing(_) | Sfx::BoardCreak => Bus::Steps,
+        Sfx::MenuKnock | Sfx::MenuPage | Sfx::MenuCoin | Sfx::MenuBack => Bus::Ui,
         _ => Bus::Effects,
     }
 }

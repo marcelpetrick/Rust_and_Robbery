@@ -480,6 +480,8 @@ const CHEST_EDGE: f32 = 0.006;
 const CHEST_BOTTOM: f32 = 0.02;
 /// Thickness of the dark lining inside the chest.
 const CHEST_LINING: f32 = 0.004;
+/// Depth of the quilt's top below the wall tops.
+const CHEST_QUILT_GAP: f32 = 0.12;
 /// Width of the iron straps.
 const CHEST_STRAP: f32 = 0.045;
 /// How far the rivet heads stand proud of the body straps.
@@ -503,6 +505,8 @@ pub struct ChestParts {
     pub hinge: Vec3,
     /// Height of the inside floor, where the contents rest.
     pub floor: f32,
+    /// Height of the underside of the shut lid.
+    pub lid_base: f32,
 }
 
 /// Measures shared by the body and the lid of one chest.
@@ -521,6 +525,12 @@ struct ChestShape {
     hinge_xs: [f32; 2],
     lock: f32,
     size_y: f32,
+}
+
+/// Height of the quilt's top, where the contents rest: a hand below the
+/// wall tops, so the contents show over the front wall.
+fn quilt_top(s: &ChestShape) -> f32 {
+    s.body - CHEST_QUILT_GAP
 }
 
 fn chest_shape(size: Vec3, seed: u32) -> ChestShape {
@@ -623,6 +633,21 @@ fn chest_body(s: &ChestShape, seed: u32, padlock: bool) -> Model {
             ),
         );
     }
+    // A padded quilt on the lining lifts the contents up to the rim.
+    let quilt = v(ix - CHEST_LINING, 0.0, iz - CHEST_LINING);
+    let (q0, q1) = (floor, quilt_top(s));
+    m.add(
+        Mat::Quilt,
+        &at(
+            &rounded_box(
+                v(quilt.x, (q1 - q0) * 0.5, quilt.z),
+                0.02,
+                2,
+                Mat::Quilt.world_size(),
+            ),
+            v(0.0, f32::midpoint(q0, q1), 0.0),
+        ),
+    );
     // Straps down the front and back of the body, each held by three
     // rivets whose heads end on the outside of the chest.
     let rivet = stud(0.0065, CHEST_RIVET, 6);
@@ -860,7 +885,8 @@ pub fn chest_parts(size: Vec3, seed: u32, padlock: bool) -> ChestParts {
         body: chest_body(&s, seed, padlock),
         lid: chest_lid(&s, seed).moved(Mat4::from_translation(-hinge)),
         hinge,
-        floor: CHEST_BOTTOM + CHEST_LINING,
+        floor: quilt_top(&s),
+        lid_base: s.lid_base,
     }
 }
 

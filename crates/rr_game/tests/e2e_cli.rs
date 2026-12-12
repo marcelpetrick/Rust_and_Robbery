@@ -7,6 +7,7 @@ mod e2e_support;
 
 use e2e_support::{fresh_dir, run_game, script};
 use rr_game::cli::USAGE;
+use rr_game::version::{BUILD, UNKNOWN_COMMIT, current};
 
 #[test]
 fn bad_arguments_exit_with_code_2_and_the_usage_line() {
@@ -81,7 +82,8 @@ fn a_frame_limited_headless_run_exits_cleanly() {
     let saves = dir.to_string_lossy().into_owned();
     let run = run_game(&["--headless", "--frames", "30", "--save-dir", &saves]);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
-    assert_eq!(run.stdout, "");
+    // WISH-025: the version line comes first, before anything else.
+    assert_eq!(run.stdout, format!("{}\n", current()));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -103,4 +105,33 @@ fn an_autoplay_run_cut_short_fails_with_code_1() {
         Some("autoplay: FAILED | stopped by --frames after 30 frames")
     );
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// E2E-022 (WISH-025): `--version` and `-V` print which build runs and
+/// exit with 0 without starting the game.
+#[test]
+fn the_version_flag_prints_the_build_and_exits() {
+    for flag in ["--version", "-V"] {
+        let run = run_game(&[flag]);
+        assert_eq!(run.code, Some(0), "{flag}: {}", run.stderr);
+        assert_eq!(run.stdout, format!("{}\n", current()), "{flag}");
+        assert_eq!(run.stderr, "", "{flag}");
+    }
+    let line = current();
+    assert!(
+        line.starts_with(&format!("Rust & Robbery {} (", env!("CARGO_PKG_VERSION"))),
+        "{line}"
+    );
+    // The commit is the one git reports for this checkout, when git is here.
+    let head = std::process::Command::new("git")
+        .args(["rev-parse", "--short", "HEAD"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+    match head {
+        Some(head) => assert_eq!(BUILD.commit, head, "{line}"),
+        None => assert_eq!(BUILD.commit, UNKNOWN_COMMIT, "{line}"),
+    }
 }

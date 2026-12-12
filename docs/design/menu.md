@@ -8,7 +8,7 @@ This document describes the main menu: its entries, its pages, how the player mo
 
 ## 1. Entries
 
-The main page shows six entries in this order.
+The main page shows seven entries in this order.
 
 | Entry | What it does | When it is disabled |
 |---|---|---|
@@ -17,6 +17,7 @@ The main page shows six entries in this order.
 | Missions | Opens the mission list. | Never. |
 | Controls | Shows the key bindings, read-only. | Never. |
 | Credits | Shows the credits, read-only. | Never. |
+| About | Shows who made the game and with what, and opens the project page in the browser (WISH-028). | Never. |
 | Quit | Leaves the game. | Never. |
 
 The selection starts on Continue when it is enabled, otherwise on New game.
@@ -31,50 +32,63 @@ flowchart LR
     missions[Missions]
     controls[Controls]
     credits[Credits]
+    about[About]
     confirm[Start over?]
     cont([Command: Continue])
     start([Command: StartMission])
     newgame([Command: NewGame])
     quit([Command: Quit])
+    link([Command: OpenProjectPage])
     main -->|Confirm on Continue| cont
     main -->|Confirm on New game, no progress| newgame
     main -->|Confirm on New game, progress| confirm
     main -->|Confirm on Missions| missions
     main -->|Confirm on Controls| controls
     main -->|Confirm on Credits| credits
+    main -->|Confirm on About| about
     main -->|Confirm on Quit| quit
     missions -->|Confirm on a playable mission| start
     missions -->|Back| main
     controls -->|Confirm or Back| main
     credits -->|Confirm or Back| main
+    about -->|Confirm| link
+    about -->|Back| main
     confirm -->|Confirm on Yes| newgame
     confirm -->|Confirm on No, or Back| main
     classDef page fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
     classDef command fill:#CF9751,stroke:#4D392C,color:#1E1A16,stroke-width:2px
-    class main,missions,controls,credits,confirm page
-    class cont,start,newgame,quit command
+    class main,missions,controls,credits,about,confirm page
+    class cont,start,newgame,quit,link command
     linkStyle default stroke:#77736B,stroke-width:2px
 ```
 
 Rules:
 
-1. Inputs are Up, Down, Confirm and Back. Keyboard and gamepad map to the same four inputs.
+1. Inputs are Up, Down, Confirm and Back, from the keyboard and the mouse. There is no gamepad support: it was removed until gamepad controls are built (owner, 2026-12-11, decision D5 in `plans/v0.4.0.md`).
 2. Up and Down wrap around at both ends of every list.
 3. On the main page, Up and Down skip disabled entries. Back moves the selection to Quit; a second Confirm then quits.
-4. On the mission list, every row can be selected, locked ones too, so the player can read why a mission is locked. Confirm on a locked row does nothing.
+4. On the mission list, every row can be selected, locked ones too, so the player can read why a mission is locked. Confirm on a locked row does nothing. After the missions comes the row "Free choice of jobs" (section 3); Confirm on it switches the setting.
 5. On Controls and Credits, Up and Down do nothing. Confirm and Back return to the main page.
 6. On "Start over?", the selection starts on No. Up and Down switch between Yes and No. Back is the same as No.
-7. After any command except None, the game leaves the menu.
+7. On About, Up and Down do nothing. Confirm returns OpenProjectPage and the page stays open. Back returns to the main page.
+8. The game opens the project page on OpenProjectPage. When the browser program cannot start, or starts and then ends with an error, it calls `note_link_failed` and the page shows "Could not open the browser. The address is shown above." until the player leaves the page.
+9. After any command except None, OpenProjectPage and SetFreeChoice, the game leaves the menu. On SetFreeChoice the game saves the setting and the job board stays open (section 3).
 
 ## 3. Mission list
 
 The list shows the missions in campaign order (PRD-003): the tutorial, the mansion, the warehouse.
 
+Free choice of jobs (WISH-036, owner 2026-12-12): a row after the missions shows "Free choice of jobs: on" or "Free choice of jobs: off" with a second line that says what it does. It is on by default. While it is on, every mission is Playable or Completed; nothing is Locked. While it is off, the table below applies. Confirm on the row switches the setting, the mission rows change at once, and the game saves the profile. A new game keeps the setting.
+
+The setting only decides which jobs the job board lets the player start. A finished job always counts: it pays, it goes into the completed list and its best run is kept, whatever the setting is at that moment (MENU-A10).
+
 | Status | Rule | Second line of the row |
 |---|---|---|
 | Completed | The mission is in the profile's completed list. It can be replayed. | "Best haul: 340 crowns. Fastest: 12:05." or, without a recorded best run, "Done. Nobody wrote down the numbers." |
-| Playable | The mission is the next one after the last completed mission. The tutorial is always playable. | "Not done yet. The job is waiting." |
-| Locked | Any other mission. | A short reason, for example "Wrenna does not hire strangers. Finish the practice yard first." |
+| Playable | Free choice is on, or the mission is the next one after the last completed mission. The tutorial is always playable. | "Not done yet. The job is waiting." |
+| Locked | Free choice is off and the mission before it is not completed. | A short reason, for example "Wrenna does not hire strangers. Finish the practice yard first." |
+
+The profile keeps the completed list in campaign order without repeats. With free choice it may have gaps, for example only the warehouse. A file with repeats or a wrong order is refused (`ProfileError::OutOfOrder`).
 
 The list opens on the next mission to play, or on the last mission when the campaign is done.
 
@@ -96,6 +110,10 @@ The Controls rows come from the game's own key bindings (`rr_game::input::InputB
 | MENU-A4 | The `best` field is optional in the profile file and left out while empty. The profile version stays 1. | Older profiles still load; files without best runs stay byte-for-byte the same. |
 | MENU-A5 | Locked missions can be selected but not started. | The player can read the reason. |
 | MENU-A6 | Key bindings for Controls come from the game, not from `rr_core`. | `rr_core` has no engine types; the bindings live in `rr_game`. |
+| MENU-A7 | Free choice of jobs (WISH-036) is the optional profile field `free_choice`. A file without it means on; it is written only when off. The profile version stays 1. | Profiles from v0.3.0 load with free choice on and stay byte-for-byte the same when saved again. A v0.3.0 game cannot read a newer profile that lists a later job without the earlier ones. It then starts with a fresh profile without a message, and its next save overwrites the file. Going back to v0.3.0 after such a job therefore loses money and progress. This is a known data loss; v0.3.0 cannot be changed. From v0.4.0 the game keeps a copy first (MENU-A9). |
+| MENU-A8 | The free choice switch is a row on the job board, next to Back, not a separate settings page. A new game keeps it. A completed mission can be replayed even with free choice off. | The setting is about the job board, so it sits there. Starting over is about progress, not preferences. |
+| MENU-A9 | When `profile.json` exists but cannot be read (damaged, a newer format, text that is not UTF-8), the game copies it byte for byte to `profile.json.bad` in the save folder, then starts with a new profile. A missing profile is not copied. A later unreadable profile replaces an older `profile.json.bad`. | The next save overwrites an unreadable profile, so without the copy the old money and progress were lost without a trace (review of 2026-12-12). The copy can be renamed back by hand, for example after going back to a newer release. Check: `flow::tests::an_unreadable_profile_is_kept_as_a_backup_before_it_is_replaced`. |
+| MENU-A10 | A finished job always counts, pays and records its best run, whatever the free choice setting is now. Free choice only decides which jobs the job board lets the player start. The completed list stays in campaign order and may have gaps. | Without this rule a player who quicksaved a job with free choice on, switched it off and pressed Continue finished the job for nothing: no pay, no record, no message (batch review of v0.4.0, 2026-12-12). Checks: `flow::tests::with_free_choice_off_a_finished_job_still_counts`, `campaign::profile::tests::free_choice_records_the_best_run_of_a_job_out_of_order`, `e2e_missions.rs` `with_free_choice_off_a_finished_job_out_of_campaign_order_still_counts`. |
 
 ## 6. Decision: TUT-001 and the start screen
 

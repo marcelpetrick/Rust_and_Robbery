@@ -27,6 +27,7 @@ use crate::hud::{LineStarted, VoiceId};
 use crate::interact::Door;
 use crate::level::StaticWorld;
 use crate::level::blueprint::{SurfaceKind, surface_at};
+use crate::menu::MenuSound;
 use crate::player::{FootstepMessage, LandedMessage, PlayerState};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::{creak_noise, footstep_noise, landing_noise};
@@ -47,6 +48,9 @@ pub const SHUFFLE_SEED: u64 = 0x5_0FF1E;
 pub const TAKE_STRIDE: u32 = 7_919;
 /// Volume of a requested effect.
 pub const EFFECT_VOLUME: f32 = 0.8;
+/// Volume of a menu sound before its clip's gain; the clip's gain brings it
+/// to the UI bus level.
+pub const MENU_VOLUME: f32 = 1.0;
 /// Volume of a door slamming shut.
 pub const DOOR_SLAM_VOLUME: f32 = 0.9;
 /// Guards wear boots; the thief does not. Their steps are this much louder.
@@ -87,6 +91,24 @@ pub fn recipe(sound: SoundId) -> synth::Sfx {
         SoundId::ChestCreakFast => synth::Sfx::ChestCreakFast,
         SoundId::ChestCreakSlow => synth::Sfx::ChestCreakSlow,
         SoundId::LockRattle => synth::Sfx::LockRattle,
+        SoundId::CatHiss => synth::Sfx::CatHiss,
+        SoundId::CatScream => synth::Sfx::CatScream,
+        SoundId::CatMeow => synth::Sfx::CatMeow,
+        SoundId::CatPurr => synth::Sfx::CatPurr,
+        SoundId::DogBark => synth::Sfx::DogBark,
+        SoundId::DogGrowl => synth::Sfx::DogGrowl,
+        SoundId::DogChew => synth::Sfx::DogChew,
+        SoundId::DogWhine => synth::Sfx::DogWhine,
+    }
+}
+
+/// The tavern sound of a menu sound (WISH-016).
+pub fn menu_recipe(sound: MenuSound) -> synth::Sfx {
+    match sound {
+        MenuSound::Move => synth::Sfx::MenuKnock,
+        MenuSound::Page => synth::Sfx::MenuPage,
+        MenuSound::Confirm => synth::Sfx::MenuCoin,
+        MenuSound::Back => synth::Sfx::MenuBack,
     }
 }
 
@@ -115,7 +137,16 @@ pub fn takes(sfx: synth::Sfx) -> usize {
     match sfx {
         synth::Sfx::Footstep(_) => 6,
         synth::Sfx::BoardCreak => 4,
-        synth::Sfx::Landing(_) | synth::Sfx::Drop(_) => 3,
+        synth::Sfx::Landing(_)
+        | synth::Sfx::Drop(_)
+        | synth::Sfx::CatHiss
+        | synth::Sfx::CatScream
+        | synth::Sfx::CatMeow
+        | synth::Sfx::CatPurr
+        | synth::Sfx::DogBark
+        | synth::Sfx::DogGrowl
+        | synth::Sfx::DogChew
+        | synth::Sfx::DogWhine => 3,
         _ => 2,
     }
 }
@@ -248,6 +279,17 @@ pub fn cue_effects(
             sfx,
             at: r.at,
             volume: EFFECT_VOLUME,
+        });
+    }
+}
+
+/// Menu sounds become cues in the player's head, on the UI bus.
+pub fn cue_menu_sounds(mut sounds: MessageReader<MenuSound>, mut cues: MessageWriter<Cue>) {
+    for s in sounds.read() {
+        cues.write(Cue {
+            sfx: menu_recipe(*s),
+            at: None,
+            volume: MENU_VOLUME,
         });
     }
 }
@@ -411,12 +453,14 @@ impl Plugin for AudioPlugin {
             .add_message::<FootstepMessage>()
             .add_message::<LandedMessage>()
             .add_message::<LineStarted>()
+            .add_message::<MenuSound>()
             .add_systems(Startup, build_bank)
             .add_systems(
                 PostUpdate,
                 (
                     (
                         cue_effects,
+                        cue_menu_sounds,
                         cue_player_steps,
                         cue_impacts,
                         cue_guard_steps,

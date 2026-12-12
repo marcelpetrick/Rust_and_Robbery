@@ -11,9 +11,13 @@
 //! inputs give the same samples. A seed varies the small details, so ten
 //! footsteps in a row do not sound like one footstep ten times.
 
+#[cfg(test)]
+mod animal_tests;
+mod animals;
 mod chest;
 #[cfg(test)]
 mod floor_tests;
+mod menu;
 mod steps;
 
 use std::f32::consts::{PI, TAU};
@@ -596,8 +600,14 @@ pub enum Sfx {
     Eat,
     /// A body hitting the floor.
     BodyDrop,
-    /// A menu button.
-    MenuClick,
+    /// Menu: a knuckle knock on the tavern table (the highlight moved).
+    MenuKnock,
+    /// Menu: a parchment page turned.
+    MenuPage,
+    /// Menu: a coin clinking onto the table (something was chosen).
+    MenuCoin,
+    /// Menu: a soft, low thud (back one page).
+    MenuBack,
     /// Something small dropped on a floor: a hit and, on hard floors, a bounce.
     Drop(Floor),
     /// A floorboard giving under a foot: a slow, pitched creak.
@@ -612,6 +622,22 @@ pub enum Sfx {
     ChestCreakSlow,
     /// A padlock and hasp rattled without the key.
     LockRattle,
+    /// An angry cat: a spit and a long breathy hiss, about 0.8 s.
+    CatHiss,
+    /// A cat's yowl: a wavering, harsh swoop up and down, about 1.2 s.
+    CatScream,
+    /// A short questioning meow, about 0.5 s.
+    CatMeow,
+    /// A low purr: soft breathy pulses 25 times a second, about 1.4 s.
+    CatPurr,
+    /// A big dog's two sharp barks, about 0.5 s.
+    DogBark,
+    /// A low, rough, rumbling growl, about 1.2 s.
+    DogGrowl,
+    /// Wet chewing and a crunch, about 1 s.
+    DogChew,
+    /// A high, nasal, falling whine, about 0.8 s.
+    DogWhine,
 }
 
 impl Sfx {
@@ -651,7 +677,10 @@ impl Sfx {
         Sfx::Pickup,
         Sfx::Eat,
         Sfx::BodyDrop,
-        Sfx::MenuClick,
+        Sfx::MenuKnock,
+        Sfx::MenuPage,
+        Sfx::MenuCoin,
+        Sfx::MenuBack,
         Sfx::Drop(Floor::Earth),
         Sfx::Drop(Floor::Cobble),
         Sfx::Drop(Floor::Wood),
@@ -666,6 +695,14 @@ impl Sfx {
         Sfx::ChestCreakFast,
         Sfx::ChestCreakSlow,
         Sfx::LockRattle,
+        Sfx::CatHiss,
+        Sfx::CatScream,
+        Sfx::CatMeow,
+        Sfx::CatPurr,
+        Sfx::DogBark,
+        Sfx::DogGrowl,
+        Sfx::DogChew,
+        Sfx::DogWhine,
     ];
 }
 
@@ -683,6 +720,14 @@ pub fn synth(sfx: Sfx, seed: u32) -> Pcm {
         Sfx::ChestCreakFast => (chest::creak_fast(rng), 0.8),
         Sfx::ChestCreakSlow => (chest::creak_slow(rng), 0.25),
         Sfx::LockRattle => (chest::lock_rattle(rng), 0.6),
+        Sfx::CatHiss => (animals::cat_hiss(rng), 0.55),
+        Sfx::CatScream => (animals::cat_scream(rng), 0.85),
+        Sfx::CatMeow => (animals::cat_meow(rng), 0.6),
+        Sfx::CatPurr => (animals::cat_purr(rng), 0.4),
+        Sfx::DogBark => (animals::dog_bark(rng), 0.8),
+        Sfx::DogGrowl => (animals::dog_growl(rng), 0.6),
+        Sfx::DogChew => (animals::dog_chew(rng), 0.5),
+        Sfx::DogWhine => (animals::dog_whine(rng), 0.5),
         Sfx::BowCreak => (bow_creak(rng), 0.5),
         Sfx::BowRelease => (bow_release(rng), 0.7),
         Sfx::ArrowImpactWood => (arrow_wood(rng), 0.75),
@@ -701,7 +746,10 @@ pub fn synth(sfx: Sfx, seed: u32) -> Pcm {
         Sfx::Pickup => (pickup(rng), 0.4),
         Sfx::Eat => (eat(rng), 0.55),
         Sfx::BodyDrop => (body_drop(rng), 0.8),
-        Sfx::MenuClick => (menu_click(rng), 0.35),
+        Sfx::MenuKnock => (menu::knock(rng), 0.5),
+        Sfx::MenuPage => (menu::page(rng), 0.4),
+        Sfx::MenuCoin => (menu::coin(rng), 0.45),
+        Sfx::MenuBack => (menu::back(rng), 0.5),
     };
     finish(samples, peak)
 }
@@ -1016,15 +1064,6 @@ fn body_drop(rng: &mut Rng) -> Vec<f32> {
     add(&mut out, limb_at, &limb, 0.3);
     let gear = rustle(rng, 0.25, 1300.0);
     add(&mut out, 0.02, &gear, 0.25);
-    out
-}
-
-/// Menu click: a tiny wooden tick.
-fn menu_click(rng: &mut Rng) -> Vec<f32> {
-    let len = 0.06;
-    let mut out = mode(len, 1700.0 * rng.range(0.97, 1.03), 0.006);
-    let tick = burst(rng, len, 4000.0, 1.0, 0.0015);
-    add(&mut out, 0.0, &tick, 0.15);
     out
 }
 
@@ -1888,8 +1927,8 @@ mod tests {
 
     #[test]
     fn sfx_all_lists_every_effect_once() {
-        assert_eq!(Sfx::ALL.len(), 49);
-        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 49);
+        assert_eq!(Sfx::ALL.len(), 60);
+        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 60);
         assert_eq!(Floor::ALL.iter().collect::<HashSet<_>>().len(), 8);
         for floor in Floor::ALL {
             assert!(Sfx::ALL.contains(&Sfx::Footstep(floor)));
@@ -1908,6 +1947,12 @@ mod tests {
             Sfx::ChestLid,
             Sfx::ChestCreakFast,
             Sfx::LockRattle,
+            Sfx::CatHiss,
+            Sfx::CatScream,
+            Sfx::CatPurr,
+            Sfx::DogGrowl,
+            Sfx::DogChew,
+            Sfx::DogWhine,
         ];
         for &sfx in Sfx::ALL {
             let pcm = synth(sfx, 1);
@@ -1938,6 +1983,39 @@ mod tests {
                 "{sfx:?} ignores the seed"
             );
         }
+    }
+
+    #[test]
+    fn menu_sounds_are_short_bounded_deterministic_and_distinct() {
+        // WISH-016: tavern sounds for the menu.
+        let menu = [Sfx::MenuKnock, Sfx::MenuPage, Sfx::MenuCoin, Sfx::MenuBack];
+        for sfx in menu {
+            for seed in 0..6 {
+                let pcm = synth(sfx, seed);
+                assert_eq!(pcm, synth(sfx, seed), "{sfx:?} is deterministic");
+                assert!(pcm.duration_secs() > 0.05 && pcm.duration_secs() < 0.5);
+                assert!(pcm.samples.iter().all(|s| s.is_finite() && s.abs() <= 1.0));
+                assert!(pcm.peak() > 0.2, "{sfx:?} is not silent");
+                assert!(rms(&pcm.samples) > 0.01, "{sfx:?} is not silent");
+            }
+            assert_ne!(synth(sfx, 1).samples, synth(sfx, 2).samples, "{sfx:?}");
+        }
+        let mean = |sfx: Sfx, measure: fn(&[f32]) -> f32| {
+            (0..6).map(|s| measure(&synth(sfx, s).samples)).sum::<f32>() / 6.0
+        };
+        // The coin rings high, the knock and the thud are low and wooden,
+        // the thud lower still; the parchment is noise, brighter than wood.
+        let coin = mean(Sfx::MenuCoin, brightness);
+        let knock = mean(Sfx::MenuKnock, brightness);
+        let back = mean(Sfx::MenuBack, brightness);
+        let page = mean(Sfx::MenuPage, zcr);
+        assert!(coin > knock * 2.0, "coin {coin} knock {knock}");
+        assert!(back < knock, "back {back} knock {knock}");
+        assert!(page > mean(Sfx::MenuKnock, zcr) * 2.0, "page {page}");
+        // The page rustle lasts longest of the four, the knock is the shortest.
+        let len = |sfx| synth(sfx, 3).samples.len();
+        assert!(len(Sfx::MenuPage) > len(Sfx::MenuCoin));
+        assert!(len(Sfx::MenuKnock) < len(Sfx::MenuBack));
     }
 
     #[test]
@@ -1977,7 +2055,10 @@ mod tests {
             (Sfx::Pickup, 7_718),
             (Sfx::Eat, 9_923),
             (Sfx::BodyDrop, 13_230),
-            (Sfx::MenuClick, 1_323),
+            (Sfx::MenuKnock, 2_646),
+            (Sfx::MenuPage, 7_056),
+            (Sfx::MenuCoin, 6_174),
+            (Sfx::MenuBack, 3_969),
             (Sfx::Drop(Floor::Earth), 9_261),
             (Sfx::Drop(Floor::Cobble), 9_261),
             (Sfx::Drop(Floor::Wood), 9_261),
@@ -1992,6 +2073,14 @@ mod tests {
             (Sfx::ChestCreakFast, 16_538),
             (Sfx::ChestCreakSlow, 44_100),
             (Sfx::LockRattle, 12_128),
+            (Sfx::CatHiss, 17_640),
+            (Sfx::CatScream, 26_460),
+            (Sfx::CatMeow, 11_025),
+            (Sfx::CatPurr, 30_870),
+            (Sfx::DogBark, 11_025),
+            (Sfx::DogGrowl, 26_460),
+            (Sfx::DogChew, 22_050),
+            (Sfx::DogWhine, 17_640),
         ];
         for (sfx, len) in expected {
             assert_eq!(synth(sfx, 9).samples.len(), len, "{sfx:?}");
@@ -2315,9 +2404,26 @@ mod tests {
 
     /// Sines in one yardstick loop.
     const YARDSTICK_LEN: usize = 2_000_000;
-    /// Highest allowed synthesis time, in yardsticks. Measured: about 14
-    /// in a debug build and 33 under coverage instrumentation.
-    const MAX_SYNTH_RATIO: f32 = 150.0;
+    /// Allowed synthesis time per effect, in yardsticks: 150 for the 60
+    /// effects measured. The whole run measured about 14 yardsticks in a
+    /// debug build and 33 under coverage instrumentation.
+    const SYNTH_RATIO_PER_EFFECT: f32 = 2.5;
+
+    /// Highest allowed synthesis time for `effects` effects, in yardsticks.
+    /// It grows with the effect count, so new sounds do not push a healthy
+    /// run over the limit.
+    fn synthesis_limit(effects: usize) -> f32 {
+        SYNTH_RATIO_PER_EFFECT * effects as f32
+    }
+
+    #[test]
+    fn synthesis_limit_grows_with_the_effect_count() {
+        assert_eq!(synthesis_limit(0), 0.0);
+        assert_eq!(synthesis_limit(1), 2.5);
+        assert_eq!(synthesis_limit(60), 150.0);
+        assert_eq!(synthesis_limit(66), 165.0);
+    }
+
     /// Attempts before a slow synthesis fails the test.
     const SYNTH_ATTEMPTS: usize = 4;
 
@@ -2344,6 +2450,7 @@ mod tests {
         // A load spike from other tests can still hit the synthesis but
         // not the yardstick, so the best of a few attempts counts: a real
         // slowdown fails every attempt, a passing spike only one.
+        let limit = synthesis_limit(Sfx::ALL.len());
         let mut best = f32::INFINITY;
         let mut seen = Vec::new();
         for _ in 0..SYNTH_ATTEMPTS {
@@ -2364,11 +2471,14 @@ mod tests {
             let ratio = elapsed.as_secs_f32() / yard.as_secs_f32();
             seen.push(format!("{elapsed:?} = {ratio:.0} yardsticks"));
             best = best.min(ratio);
-            if best < MAX_SYNTH_RATIO {
+            if best < limit {
                 break;
             }
         }
-        assert!(best < MAX_SYNTH_RATIO, "every attempt was slow: {seen:?}");
+        assert!(
+            best < limit,
+            "every attempt was slower than {limit:.0} yardsticks: {seen:?}"
+        );
     }
 
     #[test]
@@ -2445,7 +2555,10 @@ mod tests {
             (Sfx::Pickup, 0.07374, 0.19280),
             (Sfx::Eat, 0.06224, 0.10662),
             (Sfx::BodyDrop, 0.09970, 0.03900),
-            (Sfx::MenuClick, 0.06022, 0.15420),
+            (Sfx::MenuKnock, 0.09650, 0.01663),
+            (Sfx::MenuPage, 0.07459, 0.34127),
+            (Sfx::MenuCoin, 0.08867, 0.29900),
+            (Sfx::MenuBack, 0.08723, 0.01209),
             (Sfx::Drop(Floor::Earth), 0.06188, 0.03801),
             (Sfx::Drop(Floor::Cobble), 0.05920, 0.23453),
             (Sfx::Drop(Floor::Wood), 0.07064, 0.03239),
@@ -2460,6 +2573,14 @@ mod tests {
             (Sfx::ChestCreakFast, 0.08922, 0.10370),
             (Sfx::ChestCreakSlow, 0.01712, 0.01887),
             (Sfx::LockRattle, 0.04890, 0.11774),
+            (Sfx::CatHiss, 0.06900, 0.48356),
+            (Sfx::CatScream, 0.26522, 0.08632),
+            (Sfx::CatMeow, 0.24621, 0.05333),
+            (Sfx::CatPurr, 0.06533, 0.13294),
+            (Sfx::DogBark, 0.16000, 0.03519),
+            (Sfx::DogGrowl, 0.12479, 0.02109),
+            (Sfx::DogChew, 0.07047, 0.09270),
+            (Sfx::DogWhine, 0.12183, 0.09751),
         ];
         assert_eq!(expected.len(), Sfx::ALL.len());
         for (sfx, want_rms, want_zcr) in expected {

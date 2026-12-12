@@ -110,6 +110,7 @@ pub fn pickup_prop(kind: &PickupKind, id: &str) -> PropKind {
         (PickupKind::Food(_), _) => PropKind::Bread { seed },
         (PickupKind::Bow, _) => PropKind::Bow { seed },
         (PickupKind::Quiver, _) => PropKind::Quiver { seed },
+        (PickupKind::Meat, _) => PropKind::Meat,
     }
 }
 

@@ -16,8 +16,8 @@ use crate::player::motor::{Body, LadderVolume, MoveInput, MoveParams, Stance, st
 use crate::textures::{TexturePlugin, TextureSettings};
 use bevy::math::Vec2;
 use rr_core::campaign::layout::{
-    AnimalDef, AnimalKind, DoorAccess, GuardDef, GuardRole, ItemDef, ItemRole, Layout, LightDef,
-    Link, Piece, PieceKind, Surface,
+    AnimalDef, AnimalId, AnimalKind, DoorAccess, GuardDef, GuardRole, ItemDef, ItemRole, Layout,
+    LightDef, Link, Piece, PieceKind, Surface,
 };
 use rr_core::light::{LightId, LightKind as CoreLight};
 use rr_core::math::V3;
@@ -587,6 +587,7 @@ fn odd_layout() -> Layout {
             route: vec![V3::new(-8.0, 0.0, 8.0)],
         }],
         animals: vec![AnimalDef {
+            id: AnimalId(1),
             kind: AnimalKind::Cat,
             name: "Mog",
             pos: V3::new(-8.0, 0.0, 6.0),

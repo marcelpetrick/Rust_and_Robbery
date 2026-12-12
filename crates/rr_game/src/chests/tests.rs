@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
 use crate::bridge::v3;
+use crate::bridge::vec3;
 use crate::guards::GuardBrain;
 use crate::hud::Notice;
 use crate::input::VirtualInput;
 use crate::level::StaticWorld;
+use crate::models::build;
 use crate::testing::{command, game_app, place, run};
 use bevy::ecs::system::RunSystemOnce;
 use rr_core::ai::AwarenessState;
@@ -12,6 +14,7 @@ use rr_core::campaign::MissionId;
 use rr_core::chest::OpenStyle;
 use rr_core::inventory::{FOOD_STACK_LIMIT, InventoryError};
 use rr_core::stealth::{NoiseEvent, NoiseKind};
+use std::f32::consts::FRAC_PI_2;
 
 const SHED_CHEST: Vec3 = Vec3::new(-16.4, 0.3, -14.325);
 
@@ -289,7 +292,7 @@ fn the_shed_chest_stands_in_the_shed_and_blocks() {
     assert_eq!(tc.chest.id, "shed_chest");
     assert_eq!(tc.name, "Benedikt's chest");
     assert_eq!(tc.chest.contents, vec![bread(), coins()]);
-    assert!(tc.floor > -0.3 && tc.floor < 0.0, "{}", tc.floor);
+    assert!(tc.floor > -0.1 && tc.floor < 0.1, "{}", tc.floor);
     let t = app.world().get::<Transform>(e).unwrap().translation;
     assert!(t.abs_diff_eq(SHED_CHEST, 1e-4), "{t}");
     // Inside the shed walls.
@@ -470,6 +473,13 @@ fn the_top_item_comes_first_then_all_the_rest() {
     assert_eq!(notice(&app), "Took the bread");
     let inv = app.world().resource::<PlayerInventory>().0.clone();
     assert_eq!(inv.count(&bread()), 1);
+    // The coins now lie alone in the middle: look past them at the chest.
+    place(
+        &mut app,
+        Vec3::new(-16.4, 0.0, -13.3),
+        SHED_CHEST + Vec3::new(0.3, 0.2, 0.0),
+    );
+    run(&mut app, 2);
     assert_eq!(label(&app).as_deref(), Some("Take all (1)"));
     command(&mut app, GameCommand::Interact);
     run(&mut app, 2);
@@ -487,6 +497,172 @@ fn the_top_item_comes_first_then_all_the_rest() {
     command(&mut app, GameCommand::Interact);
     run(&mut app, 2);
     assert_eq!(notice(&app), EMPTY_LINE);
+}
+
+#[test]
+fn the_contents_lie_large_and_centred_on_the_quilt() {
+    // WISH-019: centred front to back, spread across the width, resting on
+    // the raised quilt and a little larger than on the ground.
+    let mut app = game_app();
+    let e = shed_chest(&mut app);
+    set_state(&mut app, e, ChestState::Open);
+    run(&mut app, 2);
+    let tc = app.world().get::<TreasureChest>(e).unwrap().clone();
+    let mut shown: Vec<(usize, Transform)> = app
+        .world_mut()
+        .query::<(&ChestItem, &Transform)>()
+        .iter(app.world())
+        .map(|(i, t)| (i.index, *t))
+        .collect();
+    shown.sort_by_key(|(i, _)| *i);
+    assert_eq!(shown.len(), 2);
+    let width = tc.size.x * CONTENT_SPREAD;
+    let xs = content_offsets(2, width);
+    for (index, (x, (_, t))) in xs.iter().zip(&shown).enumerate() {
+        let item = &tc.chest.contents[index];
+        let seed = id_seed(&tc.chest.id).wrapping_add(index as u32);
+        let prop = content_prop(item, trinket(&tc.authored, item), seed);
+        let (lo, hi) =
+            app.world_mut()
+                .resource_scope(|w, mut lib: Mut<crate::models::ModelLibrary>| {
+                    lib.bounds(prop, &mut w.resource_mut::<Assets<Mesh>>())
+                });
+        assert_eq!(
+            *t,
+            content_pose(lo, hi, *x, width / 2.0, tc.floor, tc.ceiling),
+            "{t:?}"
+        );
+        assert!(t.scale.x > 1.0 && t.scale.x <= CONTENT_SCALE, "{t:?}");
+    }
+    assert!(shown[1].1.translation.x - shown[0].1.translation.x > tc.size.x * 0.3);
+    const { assert!(CONTENT_SCALE > 1.0 && CONTENT_SCALE < 2.0) };
+    // The quilt lifts them to within a hand of the rim.
+    let body = tc.size.y * 0.5 + tc.floor;
+    assert!(body > tc.size.y * 0.4, "{body}");
+    assert!(tc.ceiling > tc.floor + 0.05 && tc.ceiling < tc.size.y * 0.5);
+}
+
+/// The eight corners of `lo..hi` moved by `t`.
+fn corners(lo: Vec3, hi: Vec3, t: &Transform) -> Vec<Vec3> {
+    (0..8)
+        .map(|i| {
+            let pick = |bit: usize, a: f32, b: f32| if i & bit == 0 { a } else { b };
+            t.transform_point(Vec3::new(
+                pick(1, lo.x, hi.x),
+                pick(2, lo.y, hi.y),
+                pick(4, lo.z, hi.z),
+            ))
+        })
+        .collect()
+}
+
+#[test]
+fn the_grab_sphere_of_a_thing_in_a_chest_holds_all_of_it() {
+    // WISH-019: aiming anywhere at a (larger) thing in a chest takes it.
+    let mut app = game_app();
+    let e = shed_chest(&mut app);
+    set_state(&mut app, e, ChestState::Open);
+    run(&mut app, 2);
+    let tc = app.world().get::<TreasureChest>(e).unwrap().clone();
+    let spheres = app
+        .world_mut()
+        .run_system_once(
+            |chests: Query<(Entity, &Transform, &TreasureChest)>,
+             items: Query<(Entity, &GlobalTransform, &ChestItem)>| {
+                crate::interact::chest_item_candidates(&chests, &items)
+            },
+        )
+        .unwrap();
+    assert_eq!(spheres.len(), 2);
+    for (candidate, _) in spheres {
+        let item = *app.world().get::<ChestItem>(candidate.entity).unwrap();
+        let global = *app
+            .world()
+            .get::<GlobalTransform>(candidate.entity)
+            .unwrap();
+        let thing = &tc.chest.contents[item.index];
+        let seed = id_seed(&tc.chest.id).wrapping_add(item.index as u32);
+        let prop = content_prop(thing, trinket(&tc.authored, thing), seed);
+        let (lo, hi) =
+            app.world_mut()
+                .resource_scope(|w, mut lib: Mut<crate::models::ModelLibrary>| {
+                    lib.bounds(prop, &mut w.resource_mut::<Assets<Mesh>>())
+                });
+        let pose = global.compute_transform();
+        for corner in corners(lo, hi, &pose) {
+            let gap = corner.distance(candidate.center);
+            assert!(
+                gap <= candidate.radius + 1e-4,
+                "{prop:?}: {gap} > {}",
+                candidate.radius
+            );
+        }
+        // Not much larger than the thing itself.
+        let half = ((hi - lo) * pose.scale.x).length() * 0.5;
+        assert!(candidate.radius <= half + 1e-4 && candidate.radius >= 0.05);
+    }
+}
+
+#[test]
+fn every_content_fits_under_the_closed_lid() {
+    // WISH-019: larger contents must never poke through a shut or lifting
+    // lid. Tall things are made smaller or laid on their side.
+    let things = |seed| {
+        [
+            PropKind::Apple { seed },
+            PropKind::Cheese { seed },
+            PropKind::Bread { seed },
+            PropKind::CoinPurse { seed },
+            PropKind::Goblet { seed },
+            PropKind::Coins { seed },
+        ]
+    };
+    for id in MissionId::ALL {
+        for def in chests(id) {
+            let size = vec3(def.size());
+            let parts = chest_parts(size, seed_at(vec3(def.min)), false);
+            let slot = size.x * CONTENT_SPREAD / def.contents.len() as f32;
+            for seed in 0..6 {
+                for kind in things(seed) {
+                    let (lo, hi) = build(kind).bounds();
+                    let pose = content_pose(lo, hi, 0.1, slot, parts.floor, parts.lid_base);
+                    let points = corners(lo, hi, &pose);
+                    let low = points.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+                    let top = points.iter().map(|p| p.y).fold(f32::MIN, f32::max);
+                    let wide = points.iter().map(|p| (p.x - 0.1).abs()).fold(0.0, f32::max);
+                    let deep = points.iter().map(|p| p.z.abs()).fold(0.0, f32::max);
+                    assert!(
+                        (low - parts.floor).abs() < 1e-4,
+                        "{kind:?} rests on the quilt"
+                    );
+                    assert!(
+                        top <= parts.lid_base - CONTENT_CLEARANCE + 1e-4,
+                        "{kind:?} in {} reaches {top}",
+                        def.id
+                    );
+                    assert!(wide <= slot * 0.5 + 1e-3, "{kind:?} in {}", def.id);
+                    assert!(deep <= size.z * 0.5 - 0.03, "{kind:?} in {}", def.id);
+                    assert!(pose.scale.x <= CONTENT_SCALE + 1e-6);
+                    assert!(
+                        pose.scale.x >= 1.0,
+                        "{kind:?} no smaller than on the ground"
+                    );
+                }
+            }
+        }
+    }
+    // A goblet is too tall to stand: it lies on its side, still large.
+    let (lo, hi) = build(PropKind::Goblet { seed: 1 }).bounds();
+    let pose = content_pose(lo, hi, 0.0, 0.5, 0.25, 0.374);
+    assert!(
+        pose.rotation
+            .abs_diff_eq(Quat::from_rotation_z(FRAC_PI_2), 1e-6)
+    );
+    // Low bread stands as it is, at full size.
+    let (lo, hi) = build(PropKind::Bread { seed: 1 }).bounds();
+    let pose = content_pose(lo, hi, 0.0, 0.5, 0.25, 0.374);
+    assert_eq!(pose.rotation, Quat::IDENTITY);
+    assert_eq!(pose.scale, Vec3::splat(CONTENT_SCALE));
 }
 
 #[test]
@@ -520,7 +696,15 @@ fn looking_at_one_thing_in_the_chest_takes_just_that() {
         .collect();
     assert_eq!(left, vec![0]);
     // The focus pointed at an item that is gone: a press does nothing.
-    let stale = app.world_mut().spawn(ChestItem { chest: e, index: 7 }).id();
+    let stale = app
+        .world_mut()
+        .spawn(ChestItem {
+            chest: e,
+            index: 7,
+            centre: Vec3::ZERO,
+            radius: 0.1,
+        })
+        .id();
     app.world_mut().resource_mut::<Focus>().entity = Some(stale);
     let before = app.world().resource::<PlayerInventory>().0.clone();
     app.world_mut().write_message(GameCommand::Interact);

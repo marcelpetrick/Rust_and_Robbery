@@ -110,6 +110,13 @@ pub fn build_app(options: LaunchOptions) -> App {
         .insert_resource(ChestStart {
             open: options.open_chests,
         })
+        .add_systems(Startup, crate::version::log_version)
+        // WISH-028: only a normal windowed run starts the browser.
+        .insert_resource(if options.opens_links() {
+            crate::about::LinkOpener::system()
+        } else {
+            crate::about::LinkOpener::Log
+        })
         .add_systems(Last, drive_capture);
     if options.headless {
         app.world_mut().spawn((PlayerCamera, Transform::default()));
