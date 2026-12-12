@@ -4,8 +4,10 @@ use crate::collision::Aabb;
 use crate::hud::SubtitleLine;
 use crate::level::blueprint::{DoorSpec, ZoneSpec};
 use crate::player::motor::Motion;
+use bevy::audio::AddAudioSource;
 use mix::{STEPS_DB, db, distance_gain, level_db, step_volume};
 use rr_core::stealth::{BOARD_CREAK_CHANCE, step_roll};
+use std::any::TypeId;
 use std::collections::HashSet;
 use variety::{LEVEL_RANGE, SPEED_RANGE};
 
@@ -139,10 +141,93 @@ fn a_guard_walking_ten_metres_away_is_still_heard() {
     assert!(grass < at(10.0));
 }
 
+/// The engine with Bevy's own audio output, as a windowed or offscreen run
+/// has it.
+fn engine_with_audio() -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin::default(),
+        bevy::audio::AudioPlugin::default(),
+    ));
+    app
+}
+
+/// Every system type in `PostUpdate` after one frame.
+fn post_update_systems(app: &mut App) -> HashSet<TypeId> {
+    app.update();
+    app.get_schedule(PostUpdate)
+        .unwrap()
+        .systems()
+        .unwrap()
+        .map(|(_, s)| s.system_type())
+        .collect()
+}
+
+#[test]
+fn synthesized_sounds_reach_the_audio_output() {
+    // Bevy plays an `AudioPlayer<T>` only when `T` is registered as an
+    // audio source; otherwise every cue is spawned and never heard.
+    let mut reference = engine_with_audio();
+    reference.add_audio_source::<SynthSound>();
+    let needed = post_update_systems(&mut reference);
+    let mut game = engine_with_audio();
+    game.add_plugins(AudioPlugin);
+    game.finish();
+    let scheduled = post_update_systems(&mut game);
+    assert_eq!(needed.difference(&scheduled).count(), 0);
+    let bank: usize = synth::Sfx::ALL.iter().map(|s| takes(*s)).sum();
+    assert_eq!(game.world().resource::<Assets<SynthSound>>().len(), bank);
+}
+
+#[test]
+#[should_panic(expected = "add Bevy's audio plugin before the game's")]
+fn the_game_plugin_before_bevys_audio_stops_the_start() {
+    // In this order the sounds would be stored but never played.
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .add_plugins(AudioPlugin)
+        .add_plugins(bevy::audio::AudioPlugin::default());
+    app.finish();
+}
+
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "a sound store made before the game's AudioPlugin")]
+fn a_store_made_before_the_plugin_is_refused_when_sound_is_played() {
+    // Registering the audio source replaces the store and its sounds.
+    let mut app = engine_with_audio();
+    app.init_asset::<SynthSound>();
+    app.add_plugins(AudioPlugin);
+}
+
+#[test]
+fn a_spatial_sound_starts_where_its_cue_is() {
+    // Bevy's audio reads the world position; until the transforms are
+    // updated it would otherwise sit at the world origin.
+    let mut app = audio_app();
+    let at = Vec3::new(3.0, 1.5, -7.25);
+    app.world_mut().write_message(Cue {
+        sfx: synth::Sfx::DoorThud,
+        at: Some(at),
+        volume: 1.0,
+    });
+    app.update();
+    let mut q = app
+        .world_mut()
+        .query_filtered::<&GlobalTransform, With<AudioPlayer<SynthSound>>>();
+    let placed: Vec<Vec3> = q
+        .iter(app.world())
+        .map(GlobalTransform::translation)
+        .collect();
+    assert_eq!(placed, vec![at]);
+}
+
 fn audio_app() -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))
         .add_plugins(AudioPlugin);
+    app.finish();
     app.update();
     app
 }
