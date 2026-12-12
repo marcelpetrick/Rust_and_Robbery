@@ -39,6 +39,11 @@ You are a thief. You do not fight your way in. You sneak in, take the loot and l
 The game starts with a tutorial: **Old Benedikt's Practice Yard**.
 Old Benedikt is your mentor, and teaches by doing, and by complaining.
 
+The places are furnished like real ones. Outside there are oaks, birches, pines, bushes and hedges. Inside there are
+four-poster beds and straw pallets, shelves with pots, hanging pans, braziers with live flames, torches in iron
+brackets, barrels, crates, plank doors, ladders and knotted ropes. All of them are part of the game: you hide in bushes,
+climb ladders and take cover behind crates.
+
 ## 2. Install and first start
 
 ### Install from a release
@@ -303,6 +308,16 @@ flowchart LR
 | Pursuit | Runs at you. Catches you within about 1.6 m. | "There you are! Stop being there!" |
 | Searching | Checks where you were last seen, then a few spots nearby. | "Where'd they go? Where does anyone go?" |
 | Guarded | Stays watchful for a while, then goes back to work. | "Must've been the wind. The wind that wears boots." |
+
+### How guards look
+
+Every guard has a face, fitted hair, a shaped body and clothes that hang from it. Watch how a guard moves: it tells you
+the mood.
+
+- **Bored.** A guard on routine breathes, shifts the weight from foot to foot and now and then glances to the side.
+  A glancing guard is calm.
+- **Alert.** The glancing stops. The head turns smoothly to the noise or to you.
+- **Knocked out, or carried by you.** No idle life at all.
 
 ### Peg-legged guards
 
