@@ -145,3 +145,67 @@ in the mansion stays at 1.9 %, as in P1. H1 to H5 of P1 stand unchanged.
 | yard | 11.20 s | 31.33 s | 59.61 (capped) | 16.77 ms | 1.13 s |
 | mansion | 11.44 s | 31.55 s | 59.67 (capped) | 16.76 ms | 1.38 s |
 | warehouse | 11.21 s | 31.30 s | 59.73 (capped) | 16.74 ms | 1.17 s |
+
+## P3: after the guards2 merge (2026-12-12)
+
+Same machine, profiler, command, views and reading as P1.
+
+| Item | Value |
+|---|---|
+| Measured commit | `0ae4fe5` on `rc/v0.5.0` (all four streams of v0.5.0 and the B8 test merged) |
+| Binary SHA-256 | `69e501015b58f057f897c1e3c2ea1e787a426cfb93e0ccbbfd36d77c5ebaad4e` |
+| Frame limit | capped (60 FPS) |
+
+### CPU time by thread (steady state)
+
+| Thread | yard | mansion | warehouse |
+|---|---|---|---|
+| Task pool workers | 62.0 % | 62.1 % | 62.6 % |
+| Driver thread (`[vkrt] Analysis`) | 18.6 % | 19.0 % | 18.6 % |
+| Render thread | 16.6 % | 15.8 % | 15.0 % |
+| Main thread | 2.5 % | 2.7 % | 3.3 % |
+
+### Top ten by self share (steady state, both core types)
+
+| Function or library | yard | mansion | warehouse |
+|---|---|---|---|
+| libc without symbols (mostly `memset` and `memcpy` from the driver) | 24.3 % | 21.2 % | 22.5 % |
+| NVIDIA driver code (no symbols) | 17.7 % | 16.7 % | 15.7 % |
+| `clock_gettime` (vDSO), driver thread | 7.4 % | 6.6 % | 7.3 % |
+| `pthread_rwlock_unlock` and `_wrlock`, driver thread | 8.1 % | 8.6 % | 8.2 % |
+| Bevy task executor (`pop`, `tick_executor`, `poll`) | 5.0 % | 5.1 % | 4.8 % |
+| Bevy system calls (`run_unsafe`) | 2.4 % | 2.3 % | 2.6 % |
+| Drop glue (freeing per-frame data) | 1.8 % | 1.7 % | 1.8 % |
+| Bevy frustum test (`Frustum::intersects_obb`) | < 0.5 % | 1.9 % | 1.6 % |
+| `malloc` and `free` | 1.9 % | 1.1 % | 0.9 % |
+| Thread start-up frames (`__rust_begin_short_backtrace`) | 1.1 % | 1.1 % | 1.1 % |
+
+The game's own code takes 0.9 % (yard), 1.5 % (mansion) and 1.2 % (warehouse). The guard models add about 0.3 points
+in the mansion. Its largest function is still `rr_core::light::Aabb::blocks_segment` at 0.26 % in the mansion.
+
+### Hot spots
+
+No new hot spot. The guards' new bodies, peg legs and poses do not reach the top ten. H1 to H5 of P1 stand unchanged.
+
+### Frame times and start-up (capped)
+
+| View | t1 (600 frames) | t2 (1800 frames) | FPS | Frame time | Start-up |
+|---|---|---|---|---|---|
+| yard | 11.17 s | 31.50 s | 59.03 (capped) | 16.94 ms | 1.01 s |
+| mansion | 11.44 s | 31.59 s | 59.55 (capped) | 16.79 ms | 1.37 s |
+| warehouse | 11.22 s | 31.43 s | 59.38 (capped) | 16.84 ms | 1.12 s |
+
+### Models cost, uncapped (batch check B3)
+
+The models alone (models2, fixtures and guards2 merged on `v0.4.0` plus the synthesis-limit test, without foliage),
+against `v0.4.0` plus the same test, both with the measurement patch that lifts the frame cap (SHA-256
+`fed9f8297df41752f16c349cae13ec0ed90c3d05d7ff03bb38c7498a75cfa19a`). Mansion view, N1 = 900 and N2 = 2700 frames.
+
+| Build | t1 | t2 | FPS |
+|---|---|---|---|
+| baseline (v0.4.0, patched) | 19.08 s | 60.39 s | 43.57 |
+| models alone (patched) | 16.69 s | 59.28 s | 42.26 |
+
+Cost of the models: 3.0 % (limit 10 %, WISH-024): pass. The cap-gone proof of D31 asks for at least 70 FPS in the main
+menu; both builds read 46 to 50 FPS there, so that proof is not met as written. Both mansion readings lie far below the
+60 FPS cap, so the cap cannot shape them, and both sides ran back to back under the same conditions.
