@@ -42,11 +42,27 @@ pub enum SoundId {
     ChestCreakSlow,
     /// A locked chest's padlock and hasp rattled without the key.
     LockRattle,
+    /// An angry cat hissing: a spit, then a long breathy "sss".
+    CatHiss,
+    /// A cat's scream: a harsh yowl that swoops up and down.
+    CatScream,
+    /// A short questioning meow.
+    CatMeow,
+    /// A cat purring: soft pulses of breath.
+    CatPurr,
+    /// A big dog barking twice.
+    DogBark,
+    /// A low, rough dog growl.
+    DogGrowl,
+    /// A dog chewing something wet, then a crunch.
+    DogChew,
+    /// A high, nasal dog whine that falls.
+    DogWhine,
 }
 
 impl SoundId {
     /// Every sound, in bank order.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 24] = [
         Self::BowCreak,
         Self::BowRelease,
         Self::ArrowImpact,
@@ -63,6 +79,14 @@ impl SoundId {
         Self::ChestCreakFast,
         Self::ChestCreakSlow,
         Self::LockRattle,
+        Self::CatHiss,
+        Self::CatScream,
+        Self::CatMeow,
+        Self::CatPurr,
+        Self::DogBark,
+        Self::DogGrowl,
+        Self::DogChew,
+        Self::DogWhine,
     ];
 }
 
@@ -102,5 +126,7 @@ mod tests {
         assert_eq!(Sfx::ui(SoundId::Pickup).at, None);
         let mut seen = std::collections::HashSet::new();
         assert!(SoundId::ALL.iter().all(|s| seen.insert(*s)));
+        assert_eq!(SoundId::ALL.len(), 24);
+        assert!(SoundId::ALL.contains(&SoundId::DogWhine));
     }
 }

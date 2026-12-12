@@ -13,7 +13,7 @@ use crate::bridge::v3;
 use crate::guards::{Carried, GuardBrain, GuardInfo};
 use crate::input::{Action, ActionState};
 use crate::interact::{Dummy, Mission, Notify, PlayerInventory, view_forward};
-use crate::player::{GameCommand, Paused, Phase, PlayerState};
+use crate::player::{GameCommand, Overlay, Phase, PlayerState};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::Noise;
 use crate::vitals::PlayerHealth;
@@ -77,8 +77,18 @@ pub fn arrow_name(kind: ArrowKind) -> &'static str {
     }
 }
 
-/// Status line part for what is in hand.
+/// Status line part for what is in hand, and the meat carried for dogs.
 pub fn equipment_text(inv: &Inventory) -> String {
+    let hand = hand_text(inv);
+    if inv.meat == 0 {
+        hand
+    } else {
+        format!("{hand} | Meat x{}", inv.meat)
+    }
+}
+
+/// Status line part for what is in hand.
+pub fn hand_text(inv: &Inventory) -> String {
     match inv.selected {
         None => "Hands empty".to_string(),
         Some(Equip::Blackjack) => "Blackjack".to_string(),
@@ -200,7 +210,7 @@ pub fn use_bow(
     mut commands: Commands,
     time: Res<Time>,
     actions: Res<ActionState>,
-    paused: Res<Paused>,
+    paused: Res<Overlay>,
     phase: Res<Phase>,
     state: Res<PlayerState>,
     mut inventory: ResMut<PlayerInventory>,
@@ -209,7 +219,7 @@ pub fn use_bow(
     mut rng: ResMut<AimRng>,
     mut sfx: MessageWriter<Sfx>,
 ) {
-    if inventory.0.selected != Some(Equip::Bow) || paused.0 || !phase.is_playing() {
+    if inventory.0.selected != Some(Equip::Bow) || paused.is_paused() || !phase.is_playing() {
         hands.bow.cancel();
         return;
     }

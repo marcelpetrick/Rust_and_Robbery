@@ -8,7 +8,7 @@ This document describes the two missions that follow the tutorial. It covers the
 
 ## 1. Campaign order
 
-Missions are played in a fixed order. A mission unlocks when the one before it is completed. The tutorial is always unlocked.
+The campaign order is the tutorial, the mansion, the warehouse. With free choice of jobs (WISH-036, on by default since 2026-12-12) every mission can be started from the job board. With it off, a mission unlocks when the one before it is completed, and the tutorial is always unlocked. See [the menu design](menu.md#3-mission-list).
 
 Purpose of the diagram: show the order and what unlocks each mission. Edges are labelled with the condition.
 
@@ -18,7 +18,7 @@ flowchart LR
     man[Mission 1<br/>The Merchant's Mansion]
     war[Mission 2<br/>The Guild Warehouse]
     done([Campaign so far complete])
-    tut -->|purse lifted, yard left| man
+    tut -->|spoon taken, gate left unseen| man
     man -->|reliquary delivered| war
     war -->|seal delivered| done
     classDef mission fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
@@ -30,7 +30,7 @@ flowchart LR
 
 | Stable id | Title | Contact | Loot target (crowns) |
 |---|---|---|---|
-| `tutorial` | Old Benedikt's Practice Yard | Old Benedikt | 0 |
+| `tutorial` | Old Benedikt's Practice Yard | Old Benedikt | 5 (the lucky spoon) |
 | `mansion` | The Merchant's Mansion | Mother Wrenna | 300 |
 | `warehouse` | The Guild Warehouse | Mother Wrenna | 250 |
 
@@ -100,9 +100,11 @@ The player starts in the street at night, outside the perimeter wall.
 
 Loot target: 300 crowns.
 
-### Briefing (Mother Wrenna, 184 words)
+### Briefing (Mother Wrenna, 192 words)
 
-> Sit down, dear, and stop dripping on my rug. Albrecht Fuchs, cloth merchant, owns half the docks and all of his own opinions. He keeps a Silver Reliquary Box in the upstairs study of his mansion on Linden Row. A client of mine wants it. Do not ask what is inside. I did, and the answer was a toe. A saint's toe, allegedly. Rich people collect the strangest feet. Bring the box, plus three hundred crowns of anything not nailed down, so my evening is worth it. Fuchs also hides love letters in his library; half the town would pay to read them, and so would I. The old walnut tree in the garden leans over the study balcony. The service gate key lives under a flowerpot, because of course it does. Or slip past Gustav at the front gate; Gustav is distracted by anything, including weather. There is a dog in the yard and a cook in the kitchen, and I am not sure which bites harder. My turnip cart waits at the west end of the street. Turnips wilt, so be quick.
+The game shows the player's own key where this text says "the forward key" (WISH-037).
+
+> Sit down, dear, and stop dripping on my rug. The job: steal the Silver Reliquary Box from the upstairs study of Albrecht Fuchs, cloth merchant, in his mansion on Linden Row. Bring three hundred crowns of anything not nailed down as well, so my evening is worth it. Do not ask what is inside the box. I did, and the answer was a toe. A saint's toe, allegedly. Two ways into the study: the old walnut tree in the garden leans over the study balcony, so walk into the trunk with the forward key to climb it; or take the study key from the steward's desk. The service gate key lives under a flowerpot, because of course it does. Or slip past Gustav at the front gate; Gustav is distracted by anything, including weather. There is a dog in the yard and a cook in the kitchen, and I am not sure which bites harder. Fuchs also hides love letters in his library. Half the town would pay to read them, and so would I. Then come back to my turnip cart at the west end of the street. Turnips wilt, so be quick.
 
 ### Debrief
 
@@ -122,6 +124,7 @@ Loot target: 300 crowns.
 | `silver_spoons` | Silver Spoons | 35 | Kitchen table | 6.5, 0.9, 4.25 | Six spoons. The seventh is in the soup. |
 | `rhenish_wine` | Bottle of Old Rhenish | 40 | Cellar barrels | -0.2, -2.0, 4.2 | Vintage. Possibly vinegar. Either way, expensive. |
 | `pewter_tankard` | Pewter Tankard | 15 | Garden bench | -14.0, 0.45, -14.75 | The gardener's. He will assume he drank it. |
+| `ham_hock` | The Gardener's Ham Hock (meat for Brutus, 0) | 0 | Garden bench | -14.6, 0.45, -14.75 | Wrapped in a cabbage leaf and labelled 'NOT FOR BRUTUS'. Brutus cannot read. |
 | `love_letters` | Embarrassing Love Letters (optional, 0) | 0 | Library shelf | -10.9, 1.6, -3.5 | Tied with a pink ribbon. Every page rhymes 'Albrecht' with 'heartache'. Badly. |
 | `service_gate_key` | Service Gate Key | 0 | Under the flowerpot, street | 16.25, 0.0, 22.75 | Found under the flowerpot. It is always under the flowerpot. |
 | `study_key` | Study Key | 0 | Steward's desk | 9.0, 0.8, -4.5 | Tagged 'STUDY - DO NOT STEAL'. Helpful. |
@@ -135,11 +138,11 @@ Level bounds: x -26 to 26, y -4 to 12, z -26 to 30. Floors: cellar -3.0 m, groun
 ```text
  z=-25 +------------------------------------------------------------+  north wall 3.5 m
        |                         GARDEN (grass)        walnut tree  |
-       |   bench, tankard                               (6..7,-13)  |
+       |   bench, tankard, ham hock                     (6..7,-13)  |
  z=-10 |                                        [balcony 4..11, h3.5]|
  z=-8  |  west  +--------+-------+---------+--------+   SERVICE     |
        |  lawn  |library | hall  | steward | study up|  YARD        |
-       |        |bedroom |gallery|  room   |         |  dog Brutus   |
+       |        |bedroom |gallery|  room   |         |               |
  z=0   |        +--------+ stair +---------+--------+   kennel      |
        |        | dining | stair | kitchen | maids up|              |
  z=7.5 |        | guest  |       | hearth  |         |              |
@@ -158,8 +161,8 @@ Level bounds: x -26 to 26, y -4 to 12, z -26 to 30. Floors: cellar -3.0 m, groun
 | `street` | 0.0 | Cobble | -26 to 26 | 22 to 30 | Spawn and the turnip cart. |
 | `front_court` | 0.0 | Cobble | -12 to 12 | 8 to 21.5 | Gustav's post. Coal chute at x 6 to 7, z 8.5 to 9.5. |
 | `west_lawn` | 0.0 | Grass | -25 to -12 | -8 to 21.5 | Lands under the ivy. |
-| `garden` | 0.0 | Grass | -25 to 25 | -25 to -8 | Walnut tree, bench. Henrike patrols here. |
-| `service_yard` | 0.0 | Earth | 12 to 25 | -8 to 21.5 | Kennel, Konrad, Brutus. Yard wall (2.5 m) to the court with an open arch at z 15 to 17. Open to the garden along z -8, east of the house. |
+| `garden` | 0.0 | Grass | -25 to 25 | -25 to -8 | Walnut tree, bench. Henrike patrols here. Duchess roams the west half; Brutus guards the far east corner. |
+| `service_yard` | 0.0 | Earth | 12 to 25 | -8 to 21.5 | Kennel (empty: Brutus prefers the garden), Konrad. Yard wall (2.5 m) to the court with an open arch at z 15 to 17. Open to the garden along z -8, east of the house. |
 | `cellar` | -3.0 | Stone | -11.5 to 11.5 | -7.5 to 7.5 | Wine racks, barrels. Ottilie fetches wine. |
 | `library` | 0.0 | Wood | -11.5 to -3.5 | -7.5 to 0 | Shelves on the west wall hide the letters. |
 | `dining_room` | 0.0 | Carpet | -11.5 to -3.5 | 0.5 to 7.5 | Table with the candlesticks. |
@@ -233,8 +236,7 @@ The garden, the west lawn and the walnut tree have no light at all. That is the 
 | Kind | Name | Position | Notes |
 |---|---|---|---|
 | Cat | Duchess | -10.25, 0, -18.25 | Garden. Regards the tree as hers. |
-| Cat | Pepper | 8.75, 0, 1.25 | Kitchen, by the pantry. Expects a tax on every sausage. |
-| Dog | Brutus | 20.25, 0, 12.25 | Service yard, by the kennel. Large, loud, bribable with meat. |
+| Dog | Brutus | 21.75, 0, -22.25 | Garden, the far east corner. Large, loud, bribable with meat. |
 
 #### Spawn and extraction
 
@@ -252,7 +254,7 @@ Each route below is a `RouteDef` in the code. The test `mansion_routes_reach_the
 | `front_gate` | Gustav's Gate | front gate, coal chute, cellar stair, main stair, front door | study key | 635 | yes | no |
 
 1. **The Walnut Tree (vertical garden route).** Climb the ivy at the west end of the street and drop onto the lawn. Wait for Henrike to pass, then climb the walnut tree to the balcony. Open the study window and take the box, the inkwell and the petty cash (305 crowns), then leave the way you came. The tankard on the garden bench makes 320. This route never enters the house below the study. It is the intended no-kill and no-knockout route: nobody stands between the tree and the window.
-2. **The Kitchen Door (service-yard route).** Take the key from under the flowerpot and open the service gate. Feed or avoid Brutus, wait out Konrad, and slip in through the kitchen door, which is left on the latch for Pepper. Ottilie works here, so time it while she is in the cellar. Take the study key from the steward's desk, climb the servants' stair, and open the study through the linen door. Also no-kill and no-knockout, but busier.
+2. **The Kitchen Door (service-yard route).** Take the key from under the flowerpot and open the service gate. Wait out Konrad and slip in through the kitchen door, which is left on the latch for the cat. Ottilie works here, so time it while she is in the cellar. Take the study key from the steward's desk, climb the servants' stair, and open the study through the linen door. Also no-kill and no-knockout, but busier.
 3. **Gustav's Gate (front-gate distraction route).** Throw something at the far end of the street and walk through the gate while Gustav investigates. Drop down the coal chute into the cellar, come up the cellar stair into the hall, take the study key from the steward's room, and climb the main stair to the gallery. The study door opens with the key. Leave by the front door, which opens from inside. This route reaches every room, the library letters and the cellar wine. Bruno's patrol crosses the hall and the gallery, so it is no-kill but not claimed as no-knockout: the dependable answer to Bruno is a cosh.
 
 Purpose of the diagram: show how the areas connect and which way each link works. Labels name the link, the key or the hazard.
@@ -262,13 +264,13 @@ flowchart TD
     street([Street<br/>spawn])
     cart([Turnip cart<br/>extraction])
     lawn[West lawn]
-    garden[Garden<br/>Henrike, Duchess]
+    garden[Garden<br/>Henrike, Duchess, Brutus]
     balcony[Study balcony]
     court[Front court<br/>Gustav]
-    yard[Service yard<br/>Konrad, Brutus]
+    yard[Service yard<br/>Konrad]
     cellar[Cellar<br/>Ottilie, wine]
     hall[Hall<br/>Bruno]
-    kitchen[Kitchen<br/>Ottilie, Pepper]
+    kitchen[Kitchen<br/>Ottilie]
     steward[Steward's room<br/>study key]
     library[Library<br/>love letters]
     gallery[Gallery]
@@ -333,9 +335,9 @@ The player starts at the east end of the quay.
 
 Loot target: 250 crowns.
 
-### Briefing (Mother Wrenna, 189 words)
+### Briefing (Mother Wrenna, 182 words)
 
-> Back again? Good. The Fuchs job made me popular, which is dangerous, so here is something quieter. The Harbour Guild keeps its Harbour Toll Seal in the office of the warehouse on the quay. Whoever holds that seal can stamp a toll receipt for any cargo in the city. The guild uses it to cheat captains. My client wants to use it to cheat the guild. I call that balance. The office sits on the upper floor, right under a skylight nobody has cleaned since the last king. A drainpipe in the alley goes all the way to the roof, if you trust drainpipes. Or use the loading door: old Ewald keeps its key on a nail outside his hut and sleeps beside it, which is the guild's entire security plan. The office has its own lock, and the foreman keeps that key on his desk. Bring the seal and two hundred and fifty crowns of cargo. There is a rumour of a second ledger, the one the guild shows nobody. Find it and I will be generous, by my standards. A rowing boat waits by the quay steps.
+> Back again? Good. The job: steal the Harbour Toll Seal from the guild office in the warehouse on the quay, plus two hundred and fifty crowns of cargo. Whoever holds that seal can stamp a toll receipt for any cargo in the city. The guild uses it to cheat captains. My client wants to use it to cheat the guild. I call that balance. The office is on the upper floor, under a skylight nobody has cleaned since the last king. A drainpipe in the alley goes all the way to the roof: walk into it with the forward key to climb, if you trust drainpipes. Or use the loading door: old Ewald keeps its key on a nail outside his hut and sleeps beside it, which is the guild's entire security plan. The office has its own lock, and the foreman keeps that key on his desk. There is a rumour of a second ledger, the one the guild shows nobody. Find it and I will be generous, by my standards. When you are done, a rowing boat waits by the quay steps.
 
 ### Debrief
 
@@ -357,6 +359,7 @@ Loot target: 250 crowns.
 | `smuggling_ledger` | The Other Ledger (optional) | 0 | Loft, under a loose board | -2.25, 4.0, -11.0 | Same cargo as the official ledger, but with honest numbers. Scandalous. |
 | `office_key` | Office Key | 0 | Foreman's desk, hall | 7.5, 0.8, 2.5 | On a ring with eleven other keys. This is the one with teeth marks. |
 | `loading_door_key` | Loading Door Key | 0 | Nail on Ewald's hut | 9.9, 1.5, 13.25 | Hung on a nail by the hut, at exactly thief height. |
+| `salt_beef` | Ship's Salt Beef (meat for Anchor, 0) | 0 | Quay, by the spawn | 16.75, 0.0, 20.25 | Cured hard enough to anchor a boat. To a dog it reads like a love letter. |
 
 Total loot value (target included): 550 crowns.
 
@@ -394,7 +397,7 @@ The roof slab covers the whole building (x -12 to 12, z -12 to 8) at 8.0 m. The 
 | `hall` | 0.0 | Wood | -11.5 to 11.5 | -11.5 to 7.5 | Tea chests, dye crates, the foreman's desk, the stair. |
 | `loft` | 4.0 | Wood | -11.5 to 4 | -11.5 to -4 | Open edge over the hall. The ledger is under a board by the north wall. |
 | `office` | 4.0 | Wood | 4.5 to 11.5 | -11.5 to -4 | Walled off from the loft and the hall. Desk, strongbox, chart shelf. |
-| `roof` | 8.0 | Lead | -12 to 12 | -12 to 8 | Matthias stands lookout. Bilge naps here. |
+| `roof` | 8.0 | Lead | -12 to 12 | -12 to 8 | Matthias stands lookout. |
 
 Walls: the shell runs from x -12 to 12 and z -12 to 8, from the floor to the eaves at 7.5 m. The office has its own walls on the west (x 4 to 4.5) and south (z -4 to -3.5) on the upper floor. The chandlery next door (x 12 to 20, z -14 to 8) is a solid 9 m block.
 
@@ -437,8 +440,6 @@ The alley beyond the mouth and the roof are dark. The guild refuses to pay for l
 
 | Kind | Name | Position | Notes |
 |---|---|---|---|
-| Cat | Admiral | 0.25, 0, 5.25 | Hall, by the loading door. Paid in rats. |
-| Cat | Bilge | -8.25, 8, 4.25 | Roof. Does not like visitors from drainpipes. |
 | Dog | Anchor | 12.75, 0, 16.25 | Ewald's dog, by the hut. Barks at boots. Loves sausage. |
 
 #### Spawn and extraction
@@ -465,8 +466,8 @@ flowchart TD
     quay[Quay<br/>Sigrun]
     hut[Ewald's hut<br/>Ewald, Anchor, door key]
     alley[Alley<br/>dark]
-    roof[Roof<br/>Matthias, Bilge]
-    hall[Hall<br/>Lorenz, Admiral, office key]
+    roof[Roof<br/>Matthias]
+    hall[Hall<br/>Lorenz, office key]
     loft[Loft<br/>other ledger]
     office[(Office<br/>Harbour Toll Seal, Pieter)]
     spawn <-->|walk west| quay

@@ -11,12 +11,16 @@
 //! - [`lathe`]: a profile turned around the Y axis (candles, goblets, jars,
 //!   barrels, helmets, heads).
 //! - [`tube`]: a circle swept along a path (straps, handles, drips, limbs).
-//! - [`rounded_box`]: a box with rounded edges (furniture, boots, buckles).
+//! - [`rounded_box`]: a box with rounded edges (boots, buckles, fittings).
+//! - [`board`]: a plank with smooth chamfered long edges (furniture).
+//! - [`stud`]: a nail head or rivet.
+//! - [`circle`]: a closed path for rings, rims and hoops.
+//! - [`faceted`]: flat-shaded copy of a mesh (charcoal).
 //! - [`extrude`]: a flat outline pushed into depth (key bits, cheese).
 //! - [`card`]: a flat quad for flames, smoke and glints.
 
 use crate::level::mesh::MeshData;
-use bevy::math::{Mat3, Mat4, Vec2, Vec3};
+use bevy::math::{Mat3, Mat4, Quat, Vec2, Vec3};
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_4, TAU};
 
@@ -146,6 +150,49 @@ pub fn smooth_normals(data: &mut MeshData) {
         .collect();
 }
 
+/// Rebuilds normals smoothing only across edges where neighbouring faces
+/// meet at less than `crease` radians, so curved runs of flat facets
+/// (an extruded arc) shade round while real corners stay sharp. Faces
+/// are weighted by area and meet where their vertices share a position.
+pub fn smooth_normals_creased(data: &mut MeshData, crease: f32) {
+    let tris = data.indices.as_chunks::<3>().0;
+    let face: Vec<Vec3> = tris
+        .iter()
+        .map(|t| {
+            let p = |k: usize| Vec3::from_array(data.positions[t[k] as usize]);
+            (p(1) - p(0)).cross(p(2) - p(0))
+        })
+        .collect();
+    let mut around: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+    for (f, t) in tris.iter().enumerate() {
+        for &i in t {
+            around
+                .entry(weld_key(data.positions[i as usize]))
+                .or_default()
+                .push(f);
+        }
+    }
+    let limit = crease.cos();
+    let mut sums = vec![Vec3::ZERO; data.positions.len()];
+    for (f, t) in tris.iter().enumerate() {
+        let own = face[f].normalize_or(Vec3::Y);
+        for &i in t {
+            let near = &around[&weld_key(data.positions[i as usize])];
+            sums[i as usize] += near
+                .iter()
+                .map(|&g| face[g])
+                .filter(|n| n.normalize_or(Vec3::Y).dot(own) >= limit)
+                .sum::<Vec3>();
+        }
+    }
+    for (n, sum) in data.normals.iter_mut().zip(sums) {
+        if let Some(unit) = sum.try_normalize() {
+            *n = unit.to_array();
+        }
+    }
+    compute_tangents(data);
+}
+
 /// Position rounded to 0.01 mm, for welding.
 pub fn weld_key(p: [f32; 3]) -> [i64; 3] {
     p.map(|c| (f64::from(c) * 1e5).round() as i64)
@@ -249,6 +296,36 @@ pub fn ellipsoid(radii: Vec3, rings: u32, segments: u32) -> MeshData {
 /// in `0..=1` along the path. With `caps` the ends are closed with flat
 /// discs. Frames are carried along the path without twisting.
 pub fn tube(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, caps: bool) -> MeshData {
+    sweep(
+        path,
+        &radius,
+        sides,
+        if caps { Ends::Capped } else { Ends::Open },
+    )
+}
+
+/// A [`tube`] along a closed `path` whose last point repeats the first,
+/// such as a [`circle`]: a ring without a seam, in any plane or out of
+/// it (a turn left after going round is spread over the rings). The ring at the joint
+/// stands square to the path through it, and the last ring repeats the
+/// first, so the two ends meet exactly.
+pub fn tube_loop(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32) -> MeshData {
+    sweep(path, &radius, sides, Ends::Closed)
+}
+
+/// How the ends of a swept tube finish.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ends {
+    /// Left open.
+    Open,
+    /// Closed with flat discs.
+    Capped,
+    /// Joined to each other: the path is a loop.
+    Closed,
+}
+
+/// The tube builder behind [`tube`] and [`tube_loop`].
+fn sweep(path: &[Vec3], radius: &dyn Fn(f32) -> f32, sides: u32, ends: Ends) -> MeshData {
     let sides = sides.max(3);
     let n = path.len();
     let mut data = MeshData::default();
@@ -260,18 +337,42 @@ pub fn tube(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, caps: bool) 
         lengths[i] = lengths[i - 1] + path[i].distance(path[i - 1]);
     }
     let total = lengths[n - 1].max(1e-6);
-    let tangents: Vec<Vec3> = (0..n)
+    let mut tangents: Vec<Vec3> = (0..n)
         .map(|i| (path[(i + 1).min(n - 1)] - path[i.saturating_sub(1)]).normalize_or(Vec3::Y))
         .collect();
+    if ends == Ends::Closed {
+        // The first point is also the last: its tangent runs from the point
+        // before the joint to the one after it, at both ends.
+        tangents[0] = (path[1] - path[n - 2]).normalize_or(Vec3::Y);
+        tangents[n - 1] = tangents[0];
+    }
+    // Parallel transport: each ring's frame is the one before it, turned
+    // by the arc from the old tangent to the new one, so nothing drifts.
+    let mut frames = Vec::with_capacity(n);
     let mut side = tangents[0].any_orthonormal_vector();
+    for i in 0..n {
+        if i > 0 {
+            side = Quat::from_rotation_arc(tangents[i - 1], tangents[i]) * side;
+            side = (side - tangents[i] * side.dot(tangents[i])).normalize_or(side);
+        }
+        frames.push((side, tangents[i].cross(side)));
+    }
+    if ends == Ends::Closed {
+        // A loop that leaves its plane comes back turned: spread the turn
+        // over the rings so the last ring meets the first.
+        let (s0, u0) = frames[0];
+        let back = frames[n - 1].0;
+        let twist = back.dot(u0).atan2(back.dot(s0));
+        for (i, frame) in frames.iter_mut().enumerate() {
+            let (sin, cos) = (-twist * lengths[i] / total).sin_cos();
+            let (s, u) = *frame;
+            *frame = (s * cos + u * sin, u * cos - s * sin);
+        }
+    }
     let ring = sides + 1;
     let mut rings = Vec::with_capacity(n);
     for i in 0..n {
-        let t = tangents[i];
-        // Parallel transport: remove the part of the old side vector that
-        // now points along the path.
-        side = (side - t * side.dot(t)).normalize_or(t.any_orthonormal_vector());
-        let up = t.cross(side);
+        let (side, up) = frames[i];
         let r = radius(lengths[i] / total);
         for j in 0..ring {
             let u = j as f32 / sides as f32;
@@ -283,6 +384,12 @@ pub fn tube(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, caps: bool) 
         }
         rings.push((side, up));
     }
+    if ends == Ends::Closed {
+        // Weld the last ring onto the first; only its texture row differs.
+        let (first, last) = (0..ring as usize, (n - 1) * ring as usize);
+        data.positions.copy_within(first.clone(), last);
+        data.normals.copy_within(first, last);
+    }
     for i in 0..(n as u32 - 1) {
         for j in 0..sides {
             let here = i * ring + j;
@@ -291,7 +398,7 @@ pub fn tube(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, caps: bool) 
                 .extend_from_slice(&[here, here + 1, next, here + 1, next + 1, next]);
         }
     }
-    if caps {
+    if ends == Ends::Capped {
         for (end, outward) in [(0, -tangents[0]), (n - 1, tangents[n - 1])] {
             let (s, u) = rings[end];
             let r = radius(lengths[end] / total);
@@ -397,6 +504,146 @@ pub fn rounded_box(half: Vec3, radius: f32, bevel: u32, tile: f32) -> MeshData {
     }
     compute_tangents(&mut data);
     data
+}
+
+/// A plank or beam along X: a box with these half extents whose four long
+/// edges are chamfered by `bevel` and shaded smooth, so they catch the
+/// light like worn, rounded arrises; the sawn ends stay square. `bevel` is
+/// at least 0.1 mm and at most 0.45 of the smaller half extent across
+/// (which wins for foil-thin plates). Texture
+/// U runs along X, V across each long face; both are metres divided by
+/// `tile`. Always 28 triangles, a quarter of a [`rounded_box`].
+pub fn board(half: Vec3, bevel: f32, tile: f32) -> MeshData {
+    let b = bevel.max(1e-4).min(0.45 * half.y.min(half.z));
+    let (hy, hz) = (half.y, half.z);
+    // Corners of the cross-section as (y, z), counter-clockwise about +X,
+    // from the top face next to its +Z chamfer. Odd sides (from corner j
+    // to j + 1) are the faces, even ones the chamfers.
+    let ring = [
+        Vec2::new(hy, hz - b),
+        Vec2::new(hy - b, hz),
+        Vec2::new(-hy + b, hz),
+        Vec2::new(-hy, hz - b),
+        Vec2::new(-hy, -hz + b),
+        Vec2::new(-hy + b, -hz),
+        Vec2::new(hy - b, -hz),
+        Vec2::new(hy, -hz + b),
+    ];
+    let at = |c: Vec2, x: f32| Vec3::new(x, c.x, c.y);
+    let along = |j: usize| (at(ring[(j + 1) % 8], 0.0) - at(ring[j], 0.0)).normalize();
+    let normal = |j: usize| along(j).cross(Vec3::X);
+    let mut data = MeshData::default();
+    for j in 0..8 {
+        // A chamfer takes the normals (and texture directions) of the faces
+        // on either side, so it shades like a rounded edge.
+        let (before, after) = if j % 2 == 1 {
+            (j, j)
+        } else {
+            ((j + 7) % 8, j + 1)
+        };
+        let base = data.positions.len() as u32;
+        for (corner, side) in [(ring[j], before), (ring[(j + 1) % 8], after)] {
+            for x in [-half.x, half.x] {
+                let q = at(corner, x);
+                data.positions.push(q.to_array());
+                data.normals.push(normal(side).to_array());
+                data.uvs.push([x / tile, q.dot(along(side)) / tile]);
+            }
+        }
+        data.indices
+            .extend_from_slice(&[base, base + 2, base + 1, base + 1, base + 2, base + 3]);
+    }
+    for (x, n, u_dir) in [
+        (half.x, Vec3::X, Vec3::NEG_Z),
+        (-half.x, Vec3::NEG_X, Vec3::Z),
+    ] {
+        let base = data.positions.len() as u32;
+        for corner in ring {
+            let q = at(corner, x);
+            data.positions.push(q.to_array());
+            data.normals.push(n.to_array());
+            data.uvs.push([q.dot(u_dir) / tile, -q.y / tile]);
+        }
+        for k in 1..7 {
+            // The ring turns counter-clockwise about +X: reverse it on -X.
+            let (b1, b2) = if x > 0.0 { (k, k + 1) } else { (k + 1, k) };
+            data.indices
+                .extend_from_slice(&[base, base + b1, base + b2]);
+        }
+    }
+    compute_tangents(&mut data);
+    data
+}
+
+/// A forged nail head or rivet: a frustum of `sides` sides, `radius` at
+/// its foot on `y = 0` and a flat top at `height` half as wide. The foot is
+/// open, as it sits on the wood. `3 * sides - 2` triangles.
+pub fn stud(radius: f32, height: f32, sides: u32) -> MeshData {
+    let sides = sides.max(3);
+    let top = radius * 0.5;
+    let mut data = MeshData::default();
+    for j in 0..=sides {
+        let u = j as f32 / sides as f32;
+        let (sin, cos) = (u * TAU).sin_cos();
+        let n = Vec3::new(cos * height, radius - top, sin * height).normalize();
+        for (r, y) in [(radius, 0.0), (top, height)] {
+            data.positions.push([r * cos, y, r * sin]);
+            data.normals.push(n.to_array());
+            data.uvs.push([u, y / height.max(1e-6)]);
+        }
+    }
+    for j in 0..sides {
+        let (b0, t0, b1, t1) = (2 * j, 2 * j + 1, 2 * j + 2, 2 * j + 3);
+        data.indices.extend_from_slice(&[b0, t0, b1, b1, t0, t1]);
+    }
+    let cap = data.positions.len() as u32;
+    for j in 0..sides {
+        let (sin, cos) = (j as f32 / sides as f32 * TAU).sin_cos();
+        data.positions.push([top * cos, height, top * sin]);
+        data.normals.push([0.0, 1.0, 0.0]);
+        data.uvs.push([0.5 + 0.5 * cos, 0.5 + 0.5 * sin]);
+    }
+    for k in 1..sides - 1 {
+        data.indices.extend_from_slice(&[cap, cap + k + 1, cap + k]);
+    }
+    compute_tangents(&mut data);
+    data
+}
+
+/// `steps` + 1 points of a closed circle of `radius` around the Y axis at
+/// height `y`; the last point repeats the first, so a [`tube_loop`] along
+/// it closes into a ring without a seam.
+pub fn circle(radius: f32, y: f32, steps: u32) -> Vec<Vec3> {
+    let steps = steps.max(3);
+    (0..=steps)
+        .map(|k| {
+            let (sin, cos) = (k as f32 / steps as f32 * TAU).sin_cos();
+            Vec3::new(radius * cos, y, radius * sin)
+        })
+        .collect()
+}
+
+/// The mesh with every triangle on its own vertices and normal, so it
+/// shades in flat facets (charcoal, rough stone). Triangles without area,
+/// such as those at the poles of a lathe, are dropped.
+pub fn faceted(data: &MeshData) -> MeshData {
+    let mut out = MeshData::default();
+    for tri in data.indices.as_chunks::<3>().0 {
+        let p = |k: usize| Vec3::from_array(data.positions[tri[k] as usize]);
+        let face = (p(1) - p(0)).cross(p(2) - p(0));
+        if face.length_squared() < TINY {
+            continue;
+        }
+        let n = face.normalize();
+        for &i in tri {
+            out.indices.push(out.positions.len() as u32);
+            out.positions.push(data.positions[i as usize]);
+            out.normals.push(n.to_array());
+            out.uvs.push(data.uvs[i as usize]);
+        }
+    }
+    compute_tangents(&mut out);
+    out
 }
 
 /// Signed area of a closed outline (positive when counter-clockwise).

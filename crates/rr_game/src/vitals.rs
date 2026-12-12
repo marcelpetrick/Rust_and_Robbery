@@ -5,9 +5,10 @@
 //! the game moves to [`Phase::Dead`] and remembers the cause for the death
 //! screen.
 
-use crate::player::{LandedMessage, Phase};
+use crate::player::motor::Motion;
+use crate::player::{LandedMessage, MoveIntent, Phase, PlayerState};
 use bevy::prelude::*;
-use rr_core::health::{DamageCause, Health, fall_damage};
+use rr_core::health::{DamageCause, Health, IdleRegen, fall_damage};
 
 /// The player's health.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
@@ -21,6 +22,11 @@ pub struct DamagePlayer {
     /// What hurt.
     pub cause: DamageCause,
 }
+
+/// Progress towards the next hit point regained by standing still
+/// (WISH-023). Not saved: the count restarts after a load.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq)]
+pub struct IdleRecovery(pub IdleRegen);
 
 /// Why the last attempt ended, for the death screen.
 #[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
@@ -67,6 +73,28 @@ pub fn apply_damage(
     }
 }
 
+/// Regains health while the player stands or crouches still (WISH-023).
+///
+/// Idle means no movement input and an idle body: not walking, sliding,
+/// climbing, mantling or in the air. Damage this step and any phase but
+/// [`Phase::Playing`] reset the count. Runs on the fixed clock, which stops
+/// while the world is paused or a menu is up.
+pub fn regenerate_while_idle(
+    time: Res<Time>,
+    phase: Res<Phase>,
+    intent: Res<MoveIntent>,
+    state: Res<PlayerState>,
+    mut hits: MessageReader<DamagePlayer>,
+    mut health: ResMut<PlayerHealth>,
+    mut recovery: ResMut<IdleRecovery>,
+) {
+    let hurt = hits.read().count() > 0;
+    let idle = phase.is_playing() && intent.axis == Vec2::ZERO && state.motion() == Motion::Idle;
+    recovery
+        .0
+        .tick(&mut health.0, time.delta_secs(), idle, hurt);
+}
+
 /// Health, damage and death.
 #[derive(Debug, Default)]
 pub struct VitalsPlugin;
@@ -75,10 +103,15 @@ impl Plugin for VitalsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PlayerHealth>()
             .init_resource::<DeathCause>()
+            .init_resource::<IdleRecovery>()
             .add_message::<DamagePlayer>()
             .add_systems(
                 FixedUpdate,
-                (fall_damage_from_landings, apply_damage)
+                (
+                    fall_damage_from_landings,
+                    apply_damage,
+                    regenerate_while_idle,
+                )
                     .chain()
                     .after(crate::player::simulate_player),
             );
@@ -101,6 +134,8 @@ mod tests {
             )))
             .insert_resource(Time::<Fixed>::from_hz(60.0))
             .init_resource::<Phase>()
+            .init_resource::<MoveIntent>()
+            .init_resource::<PlayerState>()
             .add_message::<LandedMessage>()
             .add_plugins(VitalsPlugin);
         app.update();
@@ -162,5 +197,102 @@ mod tests {
         ] {
             assert_font_safe(&death_text(Some(cause)));
         }
+    }
+
+    fn hp(app: &App) -> f32 {
+        app.world().resource::<PlayerHealth>().0.hp
+    }
+
+    /// Sets the player's hit points and the idle body's motion.
+    fn hurt_to(app: &mut App, hp: f32, motion: Motion) {
+        app.world_mut().resource_mut::<PlayerHealth>().0.hp = hp;
+        app.world_mut().resource_mut::<PlayerState>().body.motion = motion;
+        app.world_mut().insert_resource(IdleRecovery::default());
+    }
+
+    fn run(app: &mut App, frames: usize) {
+        for _ in 0..frames {
+            app.update();
+        }
+    }
+
+    #[test]
+    fn an_idle_hurt_player_regains_one_point_every_two_seconds() {
+        let mut app = app();
+        hurt_to(&mut app, 50.0, Motion::Idle);
+        run(&mut app, 119);
+        assert!((hp(&app) - 50.0).abs() < 1e-4, "{}", hp(&app));
+        run(&mut app, 1);
+        assert!((hp(&app) - 51.0).abs() < 1e-4, "{}", hp(&app));
+        run(&mut app, 480);
+        assert!((hp(&app) - 55.0).abs() < 1e-4, "{}", hp(&app));
+    }
+
+    #[test]
+    fn moving_or_wanting_to_move_gives_nothing() {
+        for motion in [
+            Motion::Sneaking,
+            Motion::Walking,
+            Motion::Running,
+            Motion::Airborne,
+            Motion::Climbing,
+            Motion::Mantling,
+        ] {
+            let mut app = app();
+            hurt_to(&mut app, 50.0, motion);
+            run(&mut app, 300);
+            assert!((hp(&app) - 50.0).abs() < 1e-4, "{motion:?}");
+        }
+        // Pushing against a wall: the body is idle, the input is not.
+        let mut app = app();
+        hurt_to(&mut app, 50.0, Motion::Idle);
+        app.world_mut().resource_mut::<MoveIntent>().axis = Vec2::Y;
+        run(&mut app, 300);
+        assert!((hp(&app) - 50.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_step_restarts_the_count() {
+        let mut app = app();
+        hurt_to(&mut app, 50.0, Motion::Idle);
+        run(&mut app, 100);
+        app.world_mut().resource_mut::<PlayerState>().body.motion = Motion::Walking;
+        run(&mut app, 1);
+        app.world_mut().resource_mut::<PlayerState>().body.motion = Motion::Idle;
+        run(&mut app, 100);
+        assert!((hp(&app) - 50.0).abs() < 1e-4);
+        run(&mut app, 20);
+        assert!((hp(&app) - 51.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn damage_restarts_the_count() {
+        let mut app = app();
+        hurt_to(&mut app, 50.0, Motion::Idle);
+        run(&mut app, 100);
+        app.world_mut().write_message(DamagePlayer {
+            amount: 2.0,
+            cause: DamageCause::Blunt,
+        });
+        run(&mut app, 100);
+        assert!((hp(&app) - 48.0).abs() < 1e-4, "{}", hp(&app));
+        assert_eq!(
+            app.world().resource::<PlayerHealth>().0.last_cause,
+            Some(DamageCause::Blunt)
+        );
+        run(&mut app, 30);
+        assert!((hp(&app) - 49.0).abs() < 1e-4, "{}", hp(&app));
+    }
+
+    #[test]
+    fn no_regen_outside_play_or_when_full() {
+        let mut full = app();
+        let mut app = app();
+        hurt_to(&mut app, 50.0, Motion::Idle);
+        *app.world_mut().resource_mut::<Phase>() = Phase::Complete;
+        run(&mut app, 300);
+        assert!((hp(&app) - 50.0).abs() < 1e-4);
+        run(&mut full, 300);
+        assert!((hp(&full) - 100.0).abs() < 1e-4);
     }
 }

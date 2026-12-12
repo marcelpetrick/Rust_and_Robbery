@@ -15,10 +15,12 @@ use crate::mist::MistPatch;
 use crate::models::PropKind;
 use crate::models::fixtures::{BUTT_FACE, BUTT_HALF, butt_boxes};
 use crate::models::furniture::{fit, lengthwise, seed_at};
-use crate::models::props::CANDLE_WICK;
+use crate::models::props::{CANDLE_WICK, TORCH_FLAME_DROP, TORCH_HANDLE_DROP};
 use crate::textures::Mat;
 use bevy::math::{Quat, Vec3};
 use bevy::prelude::Resource;
+use rr_core::campaign::{MissionId, plants};
+use rr_core::foliage::Plant;
 
 /// Floor material under the feet, for footstep sounds and noise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -312,19 +314,31 @@ pub struct Blueprint {
     pub zones: Vec<ZoneSpec>,
     /// Hinged doors (spawned by the interaction code, which moves them).
     pub doors: Vec<DoorSpec>,
+    /// Trees, bushes and hedges; tree trunks collide.
+    pub plants: Vec<Plant>,
     /// Points of interest.
     pub layout: LevelLayout,
 }
 
 impl Blueprint {
-    /// All collision boxes: solid boxes plus invisible blockers.
+    /// All collision boxes: solid boxes, invisible blockers and tree
+    /// trunks.
     pub fn colliders(&self) -> Vec<Aabb> {
         self.solids
             .iter()
             .filter(|s| s.collide)
             .map(Solid::aabb)
             .chain(self.blockers.iter().copied())
+            .chain(self.trunks())
             .collect()
+    }
+
+    /// Collision boxes of the tree trunks.
+    pub fn trunks(&self) -> impl Iterator<Item = Aabb> + '_ {
+        self.plants.iter().filter_map(Plant::trunk).map(|t| Aabb {
+            min: crate::bridge::vec3(t.min),
+            max: crate::bridge::vec3(t.max),
+        })
     }
 
     /// Surface at a feet position: the last zone that contains it.
@@ -481,16 +495,23 @@ impl Builder {
     }
 
     fn torch(&mut self, wall_point: Vec3, facing: Vec3, shadows: bool) {
-        let bracket = wall_point + facing * 0.12;
+        // An iron arm from the wall face out to the handle's axis, within
+        // the height of the torch's socket.
+        let axis = wall_point + facing * 0.2;
+        let sideways = v(facing.z.abs(), 0.0, facing.x.abs()) * 0.04;
         self.deco(
-            bracket - v(0.04, 0.12, 0.04),
-            bracket + v(0.04, 0.02, 0.04),
+            wall_point.min(axis) - sideways - v(0.0, 0.04, 0.0),
+            wall_point.max(axis) + sideways,
             Mat::Iron,
         );
-        let handle = wall_point + facing * 0.2 + v(0.0, 0.08, 0.0);
-        let flame = handle + v(0.0, 0.36, 0.0);
+        let handle = axis + v(0.0, 0.08, 0.0);
+        let flame = handle + v(0.0, TORCH_HANDLE_DROP, 0.0);
         let seed = self.lights.len() as u32;
-        self.model(PropKind::Torch { seed }, flame - v(0.0, 0.1, 0.0), 0.0);
+        self.model(
+            PropKind::Torch { seed },
+            flame - v(0.0, TORCH_FLAME_DROP, 0.0),
+            0.0,
+        );
         self.light(LightKind::Torch, flame, shadows);
     }
 
@@ -628,6 +649,7 @@ pub fn practice_yard() -> Blueprint {
             thickness: 0.07,
             open_angle: 1.75,
         }],
+        plants: plants(MissionId::Tutorial),
         layout,
     }
 }
@@ -1076,6 +1098,54 @@ mod tests {
     }
 
     #[test]
+    fn every_torch_sits_in_its_bracket() {
+        use crate::models::props::TORCH_SOCKET;
+        let bp = practice_yard();
+        let torches: Vec<Vec3> = bp
+            .props
+            .iter()
+            .filter_map(|p| match p {
+                Prop::Model {
+                    kind: PropKind::Torch { .. },
+                    at,
+                    ..
+                } => Some(*at),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(torches.len(), 6);
+        for at in torches {
+            let flame = bp
+                .lights
+                .iter()
+                .find(|l| l.kind == LightKind::Torch && l.position.distance(at) < 0.2)
+                .unwrap();
+            assert!((flame.position - at).abs_diff_eq(v(0.0, TORCH_FLAME_DROP, 0.0), 1e-5));
+            let (low, high) = (at.y + TORCH_SOCKET[0], at.y + TORCH_SOCKET[1]);
+            // An iron arm reaches the handle's axis, overlaps the socket and
+            // starts at a wall.
+            let held = bp.solids.iter().any(|s| {
+                let b = s.aabb();
+                s.mat == Mat::Iron
+                    && !s.collide
+                    && b.min.x - 1e-4 <= at.x
+                    && at.x <= b.max.x + 1e-4
+                    && b.min.z - 1e-4 <= at.z
+                    && at.z <= b.max.z + 1e-4
+                    && low - 1e-4 <= b.min.y
+                    && b.max.y <= high + 1e-4
+                    && bp.solids.iter().any(|w| {
+                        let c = w.aabb();
+                        w.collide
+                            && (c.min - 1e-4).cmple(b.max).all()
+                            && b.min.cmple(c.max + 1e-4).all()
+                    })
+            });
+            assert!(held, "no bracket at the socket of the torch at {at}");
+        }
+    }
+
+    #[test]
     fn colliding_boxes_are_axis_aligned_and_non_degenerate() {
         let bp = practice_yard();
         for s in bp.solids.iter().filter(|s| s.collide) {
@@ -1120,6 +1190,94 @@ mod tests {
             assert!(!inside, "{name} is buried at {p}");
             assert!(bp.layout.interior.contains_xz(*p), "{name}");
         }
+    }
+
+    /// Horizontal distance from `p` to the segment `a`..`b`.
+    fn to_segment(p: Vec3, a: Vec3, b: Vec3) -> f32 {
+        let flat = Vec3::new(1.0, 0.0, 1.0);
+        let (ab, ap) = ((b - a) * flat, (p - a) * flat);
+        let t = (ap.dot(ab) / ab.length_squared().max(1e-9)).clamp(0.0, 1.0);
+        (ap - ab * t).length()
+    }
+
+    #[test]
+    fn the_yard_grows_trees_and_bushes_out_of_the_way() {
+        let bp = practice_yard();
+        assert_eq!(bp.plants, plants(MissionId::Tutorial));
+        let trunks: Vec<Aabb> = bp.trunks().collect();
+        assert_eq!(trunks.len(), 2);
+        let colliders = bp.colliders();
+        for t in &trunks {
+            assert!(colliders.contains(t), "{t:?} does not collide");
+        }
+        let others: Vec<&Aabb> = colliders
+            .iter()
+            .filter(|b| !trunks.contains(b) && b.max.y > 0.05)
+            .collect();
+        let near = |p: &Plant, by: f32| {
+            let f = p.footprint();
+            Aabb {
+                min: crate::bridge::vec3(f.min) - v(by, 0.0, by),
+                max: crate::bridge::vec3(f.max) + v(by, 0.0, by),
+            }
+        };
+        let l = &bp.layout;
+        let points: Vec<Vec3> = l
+            .spots
+            .iter()
+            .map(|(_, p)| *p)
+            .chain(l.patrol.iter().copied())
+            .chain(l.gate_patrol.iter().copied())
+            .chain(l.targets.iter().copied())
+            .chain([l.spawn, l.dummy])
+            .collect();
+        for plant in &bp.plants {
+            let foot = near(plant, 0.0);
+            for b in &others {
+                let hit = b.min.cmplt(foot.max).all() && b.max.cmpgt(foot.min).all();
+                assert!(!hit, "{plant:?} runs into {b:?}");
+            }
+            let room = near(plant, 1.0);
+            for p in &points {
+                assert!(!room.contains_xz(*p), "{plant:?} is in the way at {p}");
+            }
+            assert!(
+                !room.contains_xz(l.exit.center()),
+                "{plant:?} blocks the exit"
+            );
+            assert!(l.interior.contains_xz(foot.min) && l.interior.contains_xz(foot.max));
+            for d in &bp.doors {
+                let swing = d.bounds(1.0);
+                assert!(!room.contains_xz(swing.center()), "{plant:?} by the door");
+            }
+        }
+        // Trunks stay off both beats; a bush waits near the gate guard.
+        for route in [&l.patrol, &l.gate_patrol] {
+            for plant in bp.plants.iter().filter(|p| p.trunk().is_some()) {
+                let pos = crate::bridge::vec3(plant.pos);
+                for i in 0..route.len() {
+                    let gap = to_segment(pos, route[i], route[(i + 1) % route.len()]);
+                    assert!(gap > 1.3, "{plant:?} on a beat");
+                }
+            }
+        }
+        let hide = bp
+            .plants
+            .iter()
+            .filter(|p| p.cover().is_some())
+            .map(|p| {
+                to_segment(
+                    crate::bridge::vec3(p.pos),
+                    l.gate_patrol[0],
+                    l.gate_patrol[1],
+                )
+            })
+            .fold(f32::INFINITY, f32::min);
+        assert!(hide < 5.0, "nearest bush is {hide} m from the gate beat");
+        assert!(
+            (to_segment(v(1.0, 9.0, 1.0), v(0.0, 0.0, 0.0), v(4.0, 0.0, 0.0)) - 1.0).abs() < 1e-6
+        );
+        assert!((to_segment(v(-3.0, 0.0, 4.0), Vec3::ZERO, Vec3::ZERO) - 5.0).abs() < 1e-6);
     }
 
     #[test]

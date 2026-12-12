@@ -8,6 +8,7 @@ Versions were checked against their registries on 2026-12-10.
 | Crate | Version | License | Why |
 |---|---|---|---|
 | bevy | 0.20.1 | MIT OR Apache-2.0 | Game engine: windowing, rendering, input, audio, ECS. Vision TEC-001. |
+| winit | 0.30.13 | Apache-2.0 | Window system under Bevy. Named directly only to pick its Wayland features without the title-bar font stack (WISH-031, DEF-001). |
 | serde | 1 (resolved in `Cargo.lock`) | MIT OR Apache-2.0 | Serialization of save games. |
 | serde_json | 1 (resolved in `Cargo.lock`) | MIT OR Apache-2.0 | JSON save format. |
 
@@ -32,6 +33,7 @@ Versions were checked against their registries on 2026-12-10.
 | markdownlint-cli2 | 0.24.2 | markdown | Markdown lint (run through `npx`). |
 | mermaid-cli | 12.2.0 | mermaid | Renders every diagram. |
 | shellcheck | system package | shell | Shell lint. |
+| perf | system package (7.3.4) | none (profiling runs by hand, `docs/performance.md`) | Linux profiler (GPL-2.0), a tool only: never linked or shipped. Records use `perf report --stdio`. |
 
 ## Deferred updates
 

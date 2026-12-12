@@ -42,6 +42,14 @@ fn mappings_cover_every_case() {
     assert_eq!(recipe(SoundId::ChestCreakFast), synth::Sfx::ChestCreakFast);
     assert_eq!(recipe(SoundId::ChestCreakSlow), synth::Sfx::ChestCreakSlow);
     assert_eq!(recipe(SoundId::LockRattle), synth::Sfx::LockRattle);
+    assert_eq!(recipe(SoundId::CatHiss), synth::Sfx::CatHiss);
+    assert_eq!(recipe(SoundId::CatScream), synth::Sfx::CatScream);
+    assert_eq!(recipe(SoundId::CatMeow), synth::Sfx::CatMeow);
+    assert_eq!(recipe(SoundId::CatPurr), synth::Sfx::CatPurr);
+    assert_eq!(recipe(SoundId::DogBark), synth::Sfx::DogBark);
+    assert_eq!(recipe(SoundId::DogGrowl), synth::Sfx::DogGrowl);
+    assert_eq!(recipe(SoundId::DogChew), synth::Sfx::DogChew);
+    assert_eq!(recipe(SoundId::DogWhine), synth::Sfx::DogWhine);
     assert_eq!(arrow_recipe(Floor::Wood), synth::Sfx::ArrowImpactWood);
     for f in [Floor::Stone, Floor::Cobble, Floor::Gravel] {
         assert_eq!(arrow_recipe(f), synth::Sfx::ArrowImpactStone);
@@ -66,12 +74,31 @@ fn mappings_cover_every_case() {
     assert_eq!(takes(synth::Sfx::Landing(Floor::Wood)), 3);
     assert_eq!(takes(synth::Sfx::Drop(Floor::Wood)), 3);
     assert_eq!(takes(synth::Sfx::DoorThud), 2);
+    assert_eq!(takes(synth::Sfx::Rustle), 3);
     assert_eq!(take_seed(0), BANK_SEED);
     assert_eq!(take_seed(2), BANK_SEED + 2 * TAKE_STRIDE);
     assert_eq!(voice_of(VoiceId::Caption), None);
     assert_eq!(voice_of(VoiceId::Mentor), Some(Voice::mentor()));
     assert_eq!(voice_of(VoiceId::Trainee), Some(Voice::trainee()));
     assert_eq!(voice_of(VoiceId::Sergeant), Some(Voice::sergeant()));
+}
+
+#[test]
+fn every_animal_sound_has_three_takes_on_the_effects_bus() {
+    let animals = [
+        synth::Sfx::CatHiss,
+        synth::Sfx::CatScream,
+        synth::Sfx::CatMeow,
+        synth::Sfx::CatPurr,
+        synth::Sfx::DogBark,
+        synth::Sfx::DogGrowl,
+        synth::Sfx::DogChew,
+        synth::Sfx::DogWhine,
+    ];
+    for sfx in animals {
+        assert_eq!(takes(sfx), 3, "{sfx:?}");
+        assert_eq!(mix::bus_of(sfx), mix::Bus::Effects, "{sfx:?}");
+    }
 }
 
 #[test]
@@ -336,6 +363,40 @@ fn creaky_boards_add_a_creak_and_body_and_meat_sound_their_part() {
 }
 
 #[test]
+fn steps_through_a_bush_rustle_the_leaves() {
+    use crate::level::FoliageCover;
+    use crate::player::motor::Motion;
+    use rr_core::foliage::{BushSize, Plant};
+    let mut app = audio_app();
+    let cover = Plant::bush(BushSize::Small, 0.0, 0.0, 0.0).cover().unwrap();
+    app.world_mut().spawn(FoliageCover(cover));
+    let inside = FootstepMessage {
+        position: Vec3::new(0.2, 0.0, 0.1),
+        surface: SurfaceKind::Grass,
+        motion: Motion::Walking,
+    };
+    app.world_mut().write_message(inside);
+    app.update();
+    let sent = cues(&mut app);
+    let sfx: Vec<synth::Sfx> = sent.iter().map(|c| c.sfx).collect();
+    assert_eq!(
+        sfx,
+        vec![synth::Sfx::Footstep(Floor::Grass), synth::Sfx::Rustle]
+    );
+    let rustle = sent[1];
+    assert_eq!(rustle.at, Some(inside.position));
+    assert!((rustle.volume - step_volume(rr_core::foliage::RUSTLE_LOUDNESS)).abs() < 1e-6);
+    let outside = FootstepMessage {
+        position: Vec3::new(3.0, 0.0, 0.0),
+        ..inside
+    };
+    app.world_mut().write_message(outside);
+    app.update();
+    let sfx: Vec<synth::Sfx> = cues(&mut app).iter().map(|c| c.sfx).collect();
+    assert_eq!(sfx, vec![synth::Sfx::Footstep(Floor::Grass)]);
+}
+
+#[test]
 fn crouching_makes_the_players_steps_quieter() {
     let mut app = audio_app();
     let step = step_at(SurfaceKind::Stone, false);
@@ -561,7 +622,7 @@ fn the_plugin_reuses_an_existing_sound_store() {
     let early = app
         .world_mut()
         .resource_mut::<Assets<SynthSound>>()
-        .add(SynthSound::from_pcm(&synth(synth::Sfx::MenuClick, 1)));
+        .add(SynthSound::from_pcm(&synth(synth::Sfx::MenuKnock, 1)));
     app.add_plugins(AudioPlugin);
     app.update();
     let sounds = app.world().resource::<Assets<SynthSound>>();
@@ -590,4 +651,40 @@ fn cues_without_a_bank_or_a_take_are_skipped() {
     app.world_mut().write_message(cue);
     app.update();
     assert_eq!(players(&mut app).len(), 0);
+}
+
+#[test]
+fn every_menu_sound_has_its_own_tavern_recipe_on_the_ui_bus() {
+    // WISH-016: a wood knock to move, a parchment rustle to turn a page, a
+    // coin clink to choose and a soft thud to go back.
+    assert_eq!(menu_recipe(MenuSound::Move), synth::Sfx::MenuKnock);
+    assert_eq!(menu_recipe(MenuSound::Page), synth::Sfx::MenuPage);
+    assert_eq!(menu_recipe(MenuSound::Confirm), synth::Sfx::MenuCoin);
+    assert_eq!(menu_recipe(MenuSound::Back), synth::Sfx::MenuBack);
+    let recipes: HashSet<synth::Sfx> = MenuSound::ALL.iter().map(|s| menu_recipe(*s)).collect();
+    assert_eq!(recipes.len(), MenuSound::ALL.len());
+    for sfx in recipes {
+        assert_eq!(mix::bus_of(sfx), mix::Bus::Ui, "{sfx:?}");
+        assert!(synth::Sfx::ALL.contains(&sfx), "{sfx:?} is in the bank");
+    }
+}
+
+#[test]
+fn a_menu_sound_plays_in_the_head_at_the_ui_level() {
+    let mut app = audio_app();
+    for sound in MenuSound::ALL {
+        app.world_mut().write_message(sound);
+        app.update();
+        let played = players(&mut app);
+        let (e, handle, settings) = played.last().unwrap().clone();
+        assert!(!settings.spatial, "{sound:?}");
+        let Volume::Linear(v) = settings.volume else {
+            panic!("linear volume expected");
+        };
+        let level = level_db(&samples(&app, &handle)).unwrap() + db(v);
+        // Shuffled takes vary by up to 1.5 dB below the bus level.
+        assert!(level <= mix::UI_DB + 0.05, "{sound:?} at {level}");
+        assert!(level > mix::UI_DB - 2.0, "{sound:?} at {level}");
+        app.world_mut().despawn(e);
+    }
 }

@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! E2E-002, E2E-004 and E2E-005: the main menu of the built game, driven
-//! by an input script: a new game plays the tutorial, the job board starts
-//! only unlocked jobs, New game asks before wiping progress, and Quit ends
-//! the game.
+//! E2E-002, E2E-004, E2E-005, E2E-023 and E2E-024: the main menu of the built
+//! game, driven by an input script: a new game plays the tutorial, a fresh
+//! profile takes any job (free choice of jobs, WISH-036), with free choice
+//! off the job board starts only unlocked jobs, New game asks before
+//! wiping progress, Quit ends the game, and the About page opens the
+//! project page.
 
 mod e2e_support;
 
-use e2e_support::{assert_report, fresh_dir, profile, run_game, script, seed_profile};
+use e2e_support::{
+    assert_report, fresh_dir, profile, run_game, script, seed_profile, seed_strict_profile,
+};
 use rr_core::campaign::MissionId;
 
 /// Runs the game headless from the main menu with `text` as its script.
@@ -48,7 +52,57 @@ fn new_game_from_the_main_menu_plays_the_tutorial() {
 }
 
 #[test]
-fn the_job_board_starts_only_unlocked_jobs() {
+fn a_fresh_profile_takes_the_warehouse_from_the_job_board() {
+    // E2E-024 (WISH-036): no profile yet, so free choice of jobs is on.
+    // Main page: Down to Missions, open it; the board starts on the
+    // tutorial; Down twice to the warehouse; take it, then take the job on
+    // the briefing. The scripted player does the rest.
+    let dir = fresh_dir("menu_free_choice");
+    let run = from_menu(
+        &dir,
+        "5 menu down\n6 menu confirm\n10 menu down\n11 menu down\n12 menu confirm\n\
+         15 report\n20 menu confirm\n",
+        &["--autoplay"],
+    );
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert_report(run.reports()[0], &["| screen briefing warehouse |"]);
+    let last = run.line("autoplay: mission complete");
+    assert!(
+        last.starts_with("autoplay: mission complete | mission warehouse |"),
+        "{last}"
+    );
+    let p = profile(&dir);
+    assert_eq!(p.completed, vec![MissionId::Warehouse]);
+    assert!(p.free_choice);
+    assert!(
+        p.best(MissionId::Warehouse).is_some_and(|b| b.loot > 0),
+        "{p:?}"
+    );
+    assert!(p.money > 0, "{p:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_free_choice_row_switches_the_setting_and_seals_the_board() {
+    // E2E-024 failure side: switching free choice off on the board (the row
+    // after the three jobs, so Up from the first job) is saved, and the
+    // mansion is then sealed again.
+    let dir = fresh_dir("menu_free_choice_off");
+    let run = from_menu(
+        &dir,
+        "5 menu down\n6 menu confirm\n10 menu up\n11 menu confirm\n\
+         12 menu down\n13 menu down\n14 menu confirm\n20 report\n21 exit\n",
+        &["--frames", "600"],
+    );
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert_report(run.reports()[0], &["| screen main menu |"]);
+    assert!(!profile(&dir).free_choice);
+    assert_eq!(profile(&dir).completed, Vec::<MissionId>::new());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn with_free_choice_off_the_job_board_starts_only_unlocked_jobs() {
     // From the main page (New game selected): Down to Missions, open it.
     // The list starts on the next job; Down moves on, Confirm takes a job.
     let board = "5 menu down\n6 menu confirm\n";
@@ -74,7 +128,7 @@ fn the_job_board_starts_only_unlocked_jobs() {
     ];
     for (done, steps, screen) in cases {
         let dir = fresh_dir("menu_jobs");
-        seed_profile(&dir, done);
+        seed_strict_profile(&dir, done);
         let run = from_menu(&dir, &format!("{board}{steps}"), &["--frames", "600"]);
         assert_eq!(run.code, Some(0), "{}", run.stdout);
         assert_report(run.reports()[0], &[&format!("| screen {screen} |")]);
@@ -121,5 +175,54 @@ fn back_then_confirm_quits_from_the_main_menu() {
     let run = from_menu(&dir, "5 menu back\n6 report\n7 menu confirm\n", &[]);
     assert_eq!(run.code, Some(0), "{}", run.stdout);
     assert_eq!(run.reports().len(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The line the headless run prints instead of starting a browser.
+const LINK_LINE: &str =
+    "link: not opened in this run: https://github.com/marcelpetrick/Rust_and_Robbery";
+
+#[test]
+fn the_about_page_is_reached_by_keys_and_opens_the_project_page() {
+    let dir = fresh_dir("menu_about");
+    // E2E-023 (WISH-028): from New game four steps down reach About; Enter
+    // opens the page, Enter again opens the project page (a headless run
+    // only prints the address), Esc goes back, Esc selects Quit and Enter
+    // quits. No frame limit: only Quit can end this run in time.
+    let run = from_menu(
+        &dir,
+        "5 menu down\n6 menu down\n7 menu down\n8 menu down\n9 menu confirm\n\
+10 menu confirm\n11 report\n12 menu back\n13 menu back\n14 menu confirm\n",
+        &[],
+    );
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert_eq!(run.line("link: "), LINK_LINE);
+    assert_eq!(run.stdout.matches("link: ").count(), 1, "{}", run.stdout);
+    // The link opened nothing, so no note and no crash.
+    assert_report(
+        run.reports()[0],
+        &["| screen main menu |", "| menu notice none"],
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_about_page_opens_from_the_command_line() {
+    let dir = fresh_dir("menu_about_cli");
+    // E2E-023: --menu about starts on the About page, where Enter opens
+    // the project page at once.
+    let input = script(&dir, "5 menu confirm\n6 report\n7 exit\n");
+    let run = run_game(&[
+        "--headless".to_string(),
+        "--menu".to_string(),
+        "about".to_string(),
+        "--save-dir".to_string(),
+        dir.to_string_lossy().into_owned(),
+        "--script".to_string(),
+        input.to_string_lossy().into_owned(),
+    ]);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert_eq!(run.line("link: "), LINK_LINE);
+    assert_report(run.reports()[0], &["| screen main menu |"]);
     let _ = std::fs::remove_dir_all(dir);
 }

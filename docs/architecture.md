@@ -109,6 +109,7 @@ flowchart LR
         save[save<br/>versioned JSON save format]
         chest[chest<br/>lid, lock, tap or hold, taking]
         menu[menu<br/>main menu pages, navigation, mission list]
+        journal[journal<br/>task, hint with keys, ticked entries]
     end
     subgraph helpers[Helpers]
         math[math<br/>vectors, clamping]
@@ -151,6 +152,8 @@ flowchart LR
     cmod -->|re-exports Profile from| profile
     menu -->|reads MissionId and mission titles from| cmod
     menu -->|reads unlocks and best runs from| profile
+    journal -->|reads objectives, loot and tutorial steps from| mission
+    journal -->|reads mission titles from| cmod
     cmod -->|re-exports Layout from| layout
     cmod -->|returns the mission 1 layout from| mansion
     cmod -->|returns the mission 2 layout from| warehouse
@@ -174,7 +177,7 @@ flowchart LR
     classDef data fill:#8A7346,stroke:#4D392C,color:#FFFFFF,stroke-width:2px
     classDef helper fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef store fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
-    class light,stealth,bow,mission,menu rule
+    class light,stealth,bow,mission,menu,journal rule
     class ai,inv,health,chest state
     class save store
     class math,rng helper
@@ -194,15 +197,17 @@ flowchart LR
 | `inventory` | Item kinds, stack limits, the three equipment slots and item descriptions. |
 | `health` | 100 hit points, injury levels, food, falls, stamina and death messages. |
 | `mission` | Objectives, loot total, reward, tutorial steps with mentor lines and hints. |
-| `save` | The save game as versioned JSON (version 3, older files are migrated); refuses damaged, invalid, unknown-version or newer files. |
+| `save` | The save game as versioned JSON (version 4 with cats, dogs, meat and first encounters; older files are migrated); refuses damaged, invalid, unknown-version or newer files. |
+| `foliage` | Trees, bushes and loose hedges: trunk colliders, the cover a player hides in (×0.25 crouched, ×0.6 standing) and the rustle of a step through leaves. See [the foliage design](design/foliage.md). |
 | `chest` | Treasure chests: locked, closed, opening and open; a tap opens fast with a creak noise, a hold opens slowly and silently; taking the top item, then all. See [the chest design](design/chests.md). |
 | `menu` | The main menu as a state machine: entries, sub-pages, up/down/confirm/back navigation, the mission list with lock reasons and best runs, the commands for the game, and one table of every menu string for the font glyph check. |
+| `journal` | The thief's journal (WISH-015): from the running mission state, the task to do now, its hint with the player's keys (passed in by name), the lessons, tasks and extras with their marks, and the loot line. |
 | `math`, `rng` | Small vector maths and a seeded random number generator, so every rule is deterministic. |
-| `campaign` | Mission order and briefings (`mod`), the profile with progress, pay-outs and best runs, level layouts and their constructors, the reachability checker, the mansion and warehouse levels, and the treasure chests of every level (`chests`). |
+| `campaign` | Mission order and briefings (`mod`), the profile with progress, pay-outs and best runs, level layouts and their constructors, the reachability checker, the mansion and warehouse levels, the treasure chests of every level (`chests`) and where trees and bushes grow (`foliage`, through `plants`). |
 
 ## 4. Components of `rr_game`
 
-**View level:** C4 level 3, components. **Scope:** crate `rr_game`, the binary entry point and its 8 modules.
+**View level:** C4 level 3, components. **Scope:** crate `rr_game`, the binary entry point, its build script and 9 modules.
 **Purpose:** show how the binary starts the app and which plugin reads which other module.
 
 ```mermaid
@@ -218,9 +223,14 @@ flowchart LR
     collision[collision<br/>boxes, capsule sweeps]
     player[player<br/>first-person controller, motor, pause]
     hud[hud<br/>FPS, light gem, subtitles, status]
+    build([build.rs<br/>build script])
+    version[version<br/>which build runs]
 
     main -->|parses arguments with| cli
     main -->|builds and runs the app with| boot
+    main -->|prints the version line of| version
+    build -->|embeds commit, dirty flag and profile into| version
+    boot -->|logs the version line of| version
     boot -->|turns options into capture actions with| cli
     boot -->|adds| lib
     boot -->|uses the night sky colour of| level
@@ -243,27 +253,32 @@ flowchart LR
     classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
     classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef engine fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
-    class main entry
+    class main,build entry
     class boot,lib,level,player,hud module
-    class cli,input,textures,collision support
+    class cli,input,textures,collision,version support
     class bevy engine
     linkStyle default stroke:#77736B,stroke-width:2px
 ```
 
 | Component | Responsibility |
 |---|---|
-| `main.rs` | Parses the command line, prints usage on a bad argument (exit code 2), runs the app. |
+| `main.rs` | Parses the command line, prints usage on a bad argument (exit code 2), prints the version line first (and stops there for `--version`), runs the app. |
+| `build.rs` | The build script: records the short commit id, whether the tree had uncommitted changes and the build profile, or `unknown` without git (WISH-025). |
+| `version` | The version line, for example `Rust & Robbery 0.2.0 (7edf218, release)`, for the terminal, the log, the menu corner and the credits (WISH-025). |
 | `cli` | The command-line flags (`--screenshot`, `--frames`, `--spawn`, `--offscreen`, `--headless`, `--autoplay`, `--mission`, `--menu`, `--script`, `--record`, ...), the frame-by-frame capture decision and which frames a recorded run saves. |
 | `script` | Input scripts for end-to-end runs (`--script`): parses timed commands and plays them through the action layer and the menu keys; prints state reports. |
+| `journal` | The journal on J: draws its parchment card while the single `Overlay` state (none, pause menu or journal; in `player`) is the journal, which pauses the game like the pause menu, and shows "Journal updated (J)" when an entry is ticked. |
 | `autoplay` | The scripted player (`--autoplay`): the tutorial lessons and the mission routes (`autoplay::routes`), played through the action layer. |
 | `bootstrap` | The thin GPU layer: default plugins, camera, fog, bloom, window or offscreen target, screenshot driver. Excluded from coverage (see `docs/coverage.md`). |
 | `GamePlugin` | Adds the input, texture, level, player and HUD plugins. Runs headless in tests. |
-| `input` | The 21 actions, their default keys, and the per-frame action state. |
+| `input` | The 28 actions, their default keys, and the per-frame action state. |
 | `textures` | Procedural textures (`noise`, `patterns`) and the material set. |
-| `level` | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights. |
+| `level` | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights; the plants of every level and the `FoliageCover` of each bush and loose hedge. |
 | `collision` | Axis-aligned boxes, the player capsule and sweep tests. |
 | `player` | Mouse look, walking, crouching, jumping, mantling, ladders, pause and cursor capture; `player::motor` holds the movement rules. |
 | `hud` | FPS label, crosshair, light gem, mentor subtitles, status line and pause notice. |
+| `animals` | Cats and dogs: spawns the animals of the level from `rr_core::campaign::animals`, builds each tick's `AnimalPerception` (player, line of sight, bump, noises, meat, bodies), runs the `rr_core::animal` brain, walks the animals on the guards' nav grid, sends hiss, scream, growl and bark as `Noise` before the guards think, shows emote subtitles, throws meat on G, shows the first-encounter notes and saves and restores animals, meat and notes. See [the animal design](design/animals.md#9-in-the-game). |
+| `animals::model` | The cat and dog bodies from real shapes (torso, head with ears and muzzle, four legs and a tail on seven pivots), their postures, walk bob and tail sway. The meat is a prop in `models::props`, so `models` never depends on `animals`. |
 
 ### 4.1 Sound and noise path
 
@@ -276,6 +291,7 @@ flowchart LR
     interact[interact and equipment<br/>Sfx requests, body put down]
     falls[falls<br/>Impact, collapse watcher]
     chests[chests<br/>lids, lock rattle, creak]
+    animals[animals<br/>hiss, scream, growl, bark, meat]
     stealth[stealth bridge<br/>footstep, creak and landing noise]
     guards[guards<br/>hear Noise, walk cycle]
     audio[audio<br/>cues, bank, mix, variety]
@@ -292,6 +308,10 @@ flowchart LR
     chests -->|Noise for a tapped lid| guards
     chests -->|Sfx requests: creak, rattle, coins| audio
     chests -->|creak loudness from rr_core::chest| rules
+    stealth -->|Noise of steps and landings, heard at the animal| animals
+    animals -->|Noise: hiss, scream, growl, bark| guards
+    animals -->|Sfx requests: animal sounds| audio
+    animals -->|Impact for landed meat| falls
     falls -->|Impact| audio
     stealth -->|Noise| guards
     stealth -->|loudness, creak roll, impact loudness| rules
@@ -302,7 +322,7 @@ flowchart LR
     classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef rule fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
     class player,interact,guards,audio module
-    class falls,stealth,synth,chests support
+    class falls,stealth,synth,chests,animals support
     class rules rule
     linkStyle default stroke:#77736B,stroke-width:2px
 ```
@@ -311,11 +331,12 @@ flowchart LR
 |---|---|
 | `falls` | The `Impact` message for anything that falls, its noise for guards, and the watcher that turns a guard going down into an impact. |
 | `chests` | Spawns the treasure chests of the level, turns F into chest presses, moves the lid, sends the creak `Noise` of a tapped lid and asks for creak, rattle and coin sounds. |
-| `stealth` | Turns steps, board creaks and landings into `Noise`. The creak roll comes from the step position, so audio and noise agree. |
+| `stealth` | Turns steps, board creaks, landings and steps through foliage into `Noise`. The creak roll comes from the step position, so audio and noise agree. Scales the player's visibility by the `FoliageCover` (spawned by `level`) the feet are in. |
 | `audio` | Turns requests, steps, guard footfalls, impacts and door slams into cues; plays one take per cue with pitch and level variation; spatial with a scale of 0.3. |
 | `audio::mix` | Bus levels (gated RMS, not LUFS), peak ceiling, distance gain, loudness-to-volume curves. |
 | `audio::variety` | Take picking without repeats, pitch and level jitter. |
-| `audio::synth` | All recipes; `synth/steps.rs` holds the eight floor models, dropped things, board creak, meat slap and chest lid. |
+| `audio::synth` | All recipes; `synth/steps.rs` holds the eight floor models, dropped things, board creak, meat slap and chest lid; `synth/leaves.rs` the leaf rustle; `synth/animals.rs` holds the hiss, scream, meow, purr, bark, growl, chew and whine, three takes each on the Effects bus. |
+| `animals` (sound side) | Each animal emote becomes an `Sfx` at the animal and a caption subtitle; hiss, scream, growl and bark also become a `Noise` that guards hear in the same fixed tick. |
 
 ## 5. Key design rules
 

@@ -56,9 +56,25 @@ fn taking_fills_the_inventory() {
     let spoon = pickup_for("lucky_spoon").unwrap();
     assert_eq!(
         take(&mut inv, &spoon),
-        "Took Benedikt's lucky spoon (5 coins)"
+        "Took Benedikt's lucky spoon (5 crowns)"
     );
     assert_eq!(inv.loot_total(), 5);
+}
+
+#[test]
+fn meat_for_the_dogs_is_taken_as_meat_up_to_a_full_satchel() {
+    for id in ["ham_hock", "salt_beef"] {
+        assert_eq!(pickup_for(id), Some(PickupKind::Meat), "{id}");
+    }
+    assert_eq!(PickupKind::Meat.label(), "Take the meat");
+    let mut inv = Inventory::new();
+    for n in 1..=rr_core::inventory::MEAT_STACK_LIMIT {
+        assert_eq!(take(&mut inv, &PickupKind::Meat), MEAT_TAKEN);
+        assert_eq!(inv.meat, n);
+    }
+    let full = take(&mut inv, &PickupKind::Meat);
+    assert!(full.starts_with("No room: "), "{full}");
+    assert_eq!(inv.meat, 3);
 }
 
 #[test]

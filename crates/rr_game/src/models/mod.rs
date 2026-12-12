@@ -10,6 +10,7 @@
 
 pub mod fixtures;
 pub mod flame;
+pub mod foliage;
 pub mod furniture;
 pub mod geom;
 pub mod pickups;
@@ -19,6 +20,7 @@ use crate::level::mesh::{MeshData, to_mesh};
 use crate::textures::{GameMaterials, Mat};
 use bevy::math::Mat4;
 use bevy::prelude::*;
+use rr_core::foliage::{BushSize, Species};
 use std::collections::HashMap;
 
 /// A finished model: one mesh per material.
@@ -127,6 +129,8 @@ pub enum PropKind {
         /// Variant.
         seed: u32,
     },
+    /// A smoked ham hock for a dog.
+    Meat,
     /// A silver goblet.
     Goblet {
         /// Variant.
@@ -313,6 +317,34 @@ pub enum PropKind {
         /// Variant.
         seed: u32,
     },
+    /// A tree standing on its foot at the origin.
+    Tree {
+        /// Oak, birch or pine.
+        species: Species,
+        /// Look of this one tree (not folded into a few variants).
+        seed: u32,
+    },
+    /// A bush standing on its foot at the origin.
+    Bush {
+        /// Small or large.
+        size: BushSize,
+        /// Look of this one bush.
+        seed: u32,
+    },
+    /// A clipped box hedge filling `size`, centred on the origin along X
+    /// with its foot at y = 0. A wall: levels put it on a blocker.
+    ClippedHedge {
+        /// Length, height and depth.
+        size: Vec3,
+    },
+    /// A loose, shaggy hedge centred on the origin, running along X and
+    /// notched from the top. Cover you can walk into.
+    LooseHedge {
+        /// Length along X.
+        length: f32,
+        /// Look of this one hedge.
+        seed: u32,
+    },
 }
 
 /// Number of distinct variants per seeded prop; seeds wrap to it so the
@@ -346,6 +378,7 @@ impl PropKind {
             Self::Bread { seed } => Self::Bread { seed: s(seed) },
             Self::Apple { seed } => Self::Apple { seed: s(seed) },
             Self::Cheese { seed } => Self::Cheese { seed: s(seed) },
+            Self::Meat => Self::Meat,
             Self::Goblet { seed } => Self::Goblet { seed: s(seed) },
             Self::Jar { seed } => Self::Jar { seed: s(seed) },
             Self::CoinPurse { seed } => Self::CoinPurse { seed: s(seed) },
@@ -440,6 +473,13 @@ impl PropKind {
                 seed: s(seed),
             },
             Self::ArcheryButt { seed } => Self::ArcheryButt { seed: s(seed) },
+            // Plants keep their whole seed: no two may look the same.
+            Self::Tree { .. } | Self::Bush { .. } => self,
+            Self::ClippedHedge { size } => Self::ClippedHedge { size: size.map(mm) },
+            Self::LooseHedge { length, seed } => Self::LooseHedge {
+                length: mm(length),
+                seed,
+            },
         }
     }
 }
@@ -454,6 +494,7 @@ pub fn build(kind: PropKind) -> Model {
         PropKind::Bread { seed } => props::bread(seed),
         PropKind::Apple { seed } => props::apple(seed),
         PropKind::Cheese { seed } => props::cheese(seed),
+        PropKind::Meat => props::meat(),
         PropKind::Goblet { seed } => props::goblet(seed),
         PropKind::Jar { seed } => props::jar(seed),
         PropKind::CoinPurse { seed } => props::coin_purse(seed),
@@ -492,6 +533,10 @@ pub fn build(kind: PropKind) -> Model {
         PropKind::Pot { seed } => fixtures::pot(seed),
         PropKind::Shelf { size, boards, seed } => fixtures::shelf(size, boards, seed),
         PropKind::ArcheryButt { seed } => fixtures::archery_butt(seed),
+        PropKind::Tree { species, seed } => foliage::tree(species, seed),
+        PropKind::Bush { size, seed } => foliage::bush(size, seed),
+        PropKind::ClippedHedge { size } => foliage::clipped_hedge(size),
+        PropKind::LooseHedge { length, seed } => foliage::loose_hedge(length, seed),
     }
 }
 

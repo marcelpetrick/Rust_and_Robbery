@@ -16,6 +16,7 @@
 
 use super::*;
 use crate::ai::GuardId;
+use crate::animal::AnimalId;
 use crate::campaign::layout::{
     AnimalDef, AnimalKind, GuardDef, GuardRole, ItemDef, LightDef, Piece, RouteDef, Surface, aabb,
     p,
@@ -84,6 +85,7 @@ fn barn() -> Layout {
             route: vec![p(1.25, 0.0, 4.25), p(8.25, 3.0, 0.75)],
         }],
         animals: vec![AnimalDef {
+            id: AnimalId(1),
             kind: AnimalKind::Cat,
             name: "Mog",
             pos: p(2.25, 0.0, 2.25),
@@ -422,6 +424,7 @@ fn duplicate_ids_are_reported() {
     barn.items.push(barn.items[2]);
     barn.lights.push(barn.lights[0]);
     barn.guards.push(barn.guards[0].clone());
+    barn.animals.push(barn.animals[0]);
     barn.routes.push(barn.routes[0].clone());
     let found = problems(&barn);
     for subject in [
@@ -430,6 +433,7 @@ fn duplicate_ids_are_reported() {
         "item cup",
         "light 1",
         "guard 1",
+        "animal 1",
         "route r",
     ] {
         assert!(
@@ -437,7 +441,7 @@ fn duplicate_ids_are_reported() {
             "{subject}: {found:?}"
         );
     }
-    assert_eq!(found.len(), 6, "{found:?}");
+    assert_eq!(found.len(), 7, "{found:?}");
 }
 
 #[test]

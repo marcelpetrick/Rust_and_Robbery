@@ -106,6 +106,8 @@ pub struct Subtitles {
     queue: VecDeque<SubtitleLine>,
     current: Option<(SubtitleLine, f32)>,
     bark: Option<(SubtitleLine, f32)>,
+    /// The bark on screen is an animal's caption, which any line may replace.
+    caption_showing: bool,
     started: Vec<SubtitleLine>,
 }
 
@@ -126,6 +128,18 @@ impl Subtitles {
         self.started.push(line.clone());
         let s = line.seconds;
         self.bark = Some((line, s));
+        self.caption_showing = false;
+    }
+
+    /// Shows an animal's caption in the bark line, unless a guard's line is
+    /// still showing there: a purr never hides "Who's there?". A caption
+    /// that does not show is dropped, not queued.
+    pub fn caption(&mut self, line: SubtitleLine) {
+        if self.bark.is_some() && !self.caption_showing {
+            return;
+        }
+        self.bark(line);
+        self.caption_showing = true;
     }
 
     /// Advances time; shows the next mentor line when the current one expires.
@@ -608,6 +622,34 @@ mod tests {
         s.clear_mentor();
         assert_eq!(s.current_text(), None);
         assert!(!s.mentor_busy());
+    }
+
+    #[test]
+    fn animal_captions_never_cover_a_guard_line() {
+        let guard = || SubtitleLine::new("Gerald", "Who's there?", 1.0, VoiceId::Trainee);
+        let purr = |n: &str| SubtitleLine::new(n, "*purrs*", 1.0, VoiceId::Caption);
+        let mut s = Subtitles::default();
+        // Nothing showing: the caption shows and starts.
+        s.caption(purr("Grimalkin"));
+        assert_eq!(s.bark_text().as_deref(), Some("Grimalkin: *purrs*"));
+        // A caption replaces a caption.
+        s.caption(purr("Duchess"));
+        assert_eq!(s.bark_text().as_deref(), Some("Duchess: *purrs*"));
+        // A guard line replaces a caption.
+        s.bark(guard());
+        assert_eq!(s.bark_text().as_deref(), Some("Gerald: Who's there?"));
+        assert_eq!(s.take_started().len(), 3);
+        // A caption does not replace a guard line still showing, and is
+        // not spoken either.
+        s.caption(purr("Grimalkin"));
+        assert_eq!(s.bark_text().as_deref(), Some("Gerald: Who's there?"));
+        assert_eq!(s.take_started(), Vec::new());
+        // Once the guard line is gone, the caption shows again.
+        s.tick(1.1);
+        assert_eq!(s.bark_text(), None);
+        s.caption(purr("Grimalkin"));
+        assert_eq!(s.bark_text().as_deref(), Some("Grimalkin: *purrs*"));
+        assert_eq!(s.take_started(), vec![purr("Grimalkin")]);
     }
 
     #[test]

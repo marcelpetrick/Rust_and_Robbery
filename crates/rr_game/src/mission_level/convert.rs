@@ -27,6 +27,7 @@ use crate::level::blueprint::{LevelLayout, LightKind, SurfaceKind};
 use crate::mist::MistPatch;
 use crate::models::PropKind;
 use crate::models::furniture::seed_at;
+use crate::models::props::{TORCH_FLAME_DROP, TORCH_HANDLE_DROP};
 use crate::player::motor::MoveParams;
 use bevy::math::{Quat, Vec3};
 use rr_core::campaign::layout::{DoorAccess, Layout, Link, Piece, PieceKind, Surface};
@@ -1437,12 +1438,12 @@ fn lights(b: &mut Builder, theme: Theme, layout: &Layout) {
 
 /// A torch in an iron bracket on the nearest wall, or on a pole.
 fn torch_mount(b: &mut Builder, colliders: &[Aabb], flame: Vec3) {
-    let handle = flame - v(0.0, 0.36, 0.0);
+    let handle = flame - v(0.0, TORCH_HANDLE_DROP, 0.0);
     b.model(
         PropKind::Torch {
             seed: seed_at(flame),
         },
-        flame - v(0.0, 0.1, 0.0),
+        flame - v(0.0, TORCH_FLAME_DROP, 0.0),
         0.0,
     );
     if let Some((wall, n)) = nearest_side(colliders, handle, 0.8) {

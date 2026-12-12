@@ -297,7 +297,10 @@ pub struct MissionScene {
 }
 
 impl MissionScene {
-    /// Every collision box: colliding boxes plus closed door leaves.
+    /// Every collision box of the scenery: colliding boxes plus closed
+    /// door leaves, without plants. Tree trunks collide too, but they come
+    /// from `rr_core::campaign::plants` through `Blueprint::trunks`, so the
+    /// full collision set of a mission is this list plus those trunks.
     pub fn colliders(&self) -> Vec<Aabb> {
         self.boxes
             .iter()
@@ -434,7 +437,8 @@ impl Builder {
         self.lights.push(light);
     }
 
-    /// Every colliding box so far, door leaves included.
+    /// Every colliding box so far, door leaves included, without plants
+    /// (see [`MissionScene::colliders`]).
     pub fn colliders(&self) -> Vec<Aabb> {
         self.boxes
             .iter()

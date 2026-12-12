@@ -25,6 +25,7 @@ fn every_kind() -> Vec<PropKind> {
         PropKind::Spoon { seed: 14 },
         PropKind::Bow { seed: 15 },
         PropKind::Quiver { seed: 16 },
+        PropKind::Meat,
         PropKind::Table {
             size: Vec3::new(1.6, 0.75, 0.8),
             seed: 17,
@@ -298,4 +299,148 @@ fn the_library_shares_cloth_by_rounded_size_and_variant() {
                 .as_float3()
         );
     });
+}
+
+#[test]
+fn every_prop_keeps_its_triangle_budget() {
+    let v = Vec3::new;
+    // The sample sizes, and the largest crate and bookcase the levels place.
+    let budgets = [
+        (PropKind::Torch { seed: 0 }, 1_500),
+        (
+            PropKind::Brazier {
+                height: 0.98,
+                seed: 0,
+            },
+            4_000,
+        ),
+        (
+            PropKind::Candle {
+                height: 0.18,
+                seed: 0,
+            },
+            1_500,
+        ),
+        (PropKind::CandleStand { height: 1.1 }, 1_200),
+        (
+            PropKind::Table {
+                size: v(1.8, 0.8, 1.0),
+                seed: 0,
+            },
+            3_000,
+        ),
+        (
+            PropKind::Bench {
+                size: v(2.0, 0.45, 0.5),
+                back: 0.45,
+                seed: 0,
+            },
+            1_500,
+        ),
+        (
+            PropKind::Chair {
+                size: v(0.44, 0.46, 0.44),
+                back: 1.0,
+                seed: 0,
+            },
+            2_500,
+        ),
+        (
+            PropKind::Chest {
+                size: v(1.2, 0.55, 0.45),
+                seed: 0,
+            },
+            2_500,
+        ),
+        (
+            PropKind::ChestBody {
+                size: v(1.0, 0.6, 0.6),
+                seed: 0,
+                padlock: true,
+            },
+            2_000,
+        ),
+        (
+            PropKind::ChestLid {
+                size: v(1.0, 0.6, 0.6),
+                seed: 0,
+            },
+            800,
+        ),
+        (
+            PropKind::Crate {
+                size: v(0.9, 0.9, 0.9),
+                dark: false,
+                seed: 0,
+            },
+            1_500,
+        ),
+        (
+            PropKind::Crate {
+                size: v(0.96, 2.0, 0.91),
+                dark: false,
+                seed: 0,
+            },
+            2_600,
+        ),
+        (
+            PropKind::Barrel {
+                radius: 0.33,
+                height: 0.9,
+                seed: 0,
+            },
+            3_000,
+        ),
+        (
+            PropKind::Bookcase {
+                size: v(3.0, 2.4, 0.45),
+                seed: 0,
+            },
+            12_000,
+        ),
+        (
+            PropKind::Bookcase {
+                size: v(5.0, 2.4, 0.5),
+                seed: 0,
+            },
+            14_000,
+        ),
+        (
+            PropKind::Desk {
+                size: v(2.0, 0.8, 1.0),
+                seed: 0,
+            },
+            2_500,
+        ),
+    ];
+    for (kind, budget) in budgets {
+        for seed in 0..VARIANTS {
+            let k = match kind {
+                PropKind::Torch { .. } => PropKind::Torch { seed },
+                PropKind::Brazier { height, .. } => PropKind::Brazier { height, seed },
+                PropKind::Candle { height, .. } => PropKind::Candle { height, seed },
+                PropKind::Table { size, .. } => PropKind::Table { size, seed },
+                PropKind::Bench { size, back, .. } => PropKind::Bench { size, back, seed },
+                PropKind::Chair { size, back, .. } => PropKind::Chair { size, back, seed },
+                PropKind::Chest { size, .. } => PropKind::Chest { size, seed },
+                PropKind::ChestBody { size, padlock, .. } => PropKind::ChestBody {
+                    size,
+                    seed,
+                    padlock,
+                },
+                PropKind::ChestLid { size, .. } => PropKind::ChestLid { size, seed },
+                PropKind::Crate { size, dark, .. } => PropKind::Crate { size, dark, seed },
+                PropKind::Barrel { radius, height, .. } => PropKind::Barrel {
+                    radius,
+                    height,
+                    seed,
+                },
+                PropKind::Bookcase { size, .. } => PropKind::Bookcase { size, seed },
+                PropKind::Desk { size, .. } => PropKind::Desk { size, seed },
+                other => other,
+            };
+            let t = build(k).triangles();
+            assert!(t <= budget, "{k:?}: {t} > {budget}");
+        }
+    }
 }
