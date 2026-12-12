@@ -74,6 +74,21 @@ Each release has archives for Linux and Windows, a checksum file and a parts lis
 
    ![The pause card](screenshots/pause-card.png)
 
+### Who made the game: the About page
+
+1. In the main menu, press **S** or the Down arrow until **About** is underlined. It is the row above **Quit**.
+2. Press **Enter**. The About page opens. It shows the version line, the makers (Garlic Buddies),
+   the author Marcel Petrick and the mail address `mail@marcelpetrick.it`,
+   the project page `https://github.com/marcelpetrick/Rust_and_Robbery`, the license (GPL-3.0-or-later),
+   the fonts, where art and sound come from, and the Rust version and libraries the game is built with.
+3. Press **Enter** on **Open the project page**. Your web browser opens the project page.
+   If no browser can start, the page says "Could not open the browser. The address is shown above."
+   Type the address from the page into a browser yourself.
+4. Press **Esc**, or click **Back**, to return to the main menu.
+
+Runs with `--headless`, `--offscreen`, `--frames`, `--screenshot`, `--script` or `--autoplay` never start a browser.
+They print the address on standard output instead, after `link: not opened in this run:`.
+
 ## 3. Controls
 
 These are the default bindings. Several keys can do the same thing.
@@ -539,7 +554,7 @@ An old copy of the game can look just like a new one. Check which build you star
    - `release` is the fast build that releases use. `debug` is a slower build for developers.
 3. Compare the version and commit with the [latest release](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest). If they differ, you run an older build.
 
-The same line is the first line the game prints on every start. It is also in the bottom-right corner of the main menu and at the end of the Credits page.
+The same line is the first line the game prints on every start. It is also in the bottom-right corner of the main menu, at the end of the Credits page and at the top of the About page.
 
 ### No sound
 
@@ -573,6 +588,7 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
    | `main-menu.png` | `--menu main` |
    | `job-board.png` | `--menu jobs` |
    | `pause-card.png` | `--menu pause` |
+   | `about.png` (not in the manual yet) | `--menu about` |
    | `sword.png` | `--spawn 0,0,-6,180,5 --equip sword --pose rest` |
    | `moon-sky.png` | `--spawn 0,0,6,45,15` |
    | `mansion.png` | `--mission mansion --spawn -5,0,20,10,8` |

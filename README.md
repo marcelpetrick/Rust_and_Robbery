@@ -20,6 +20,8 @@ The setting is grounded and muted. The writing is not.
 The game opens at a tavern table: the main menu. Pick **New game** to start the tutorial,
 **Old Benedikt's Practice Yard**, or pick an unlocked job on the job board.
 Two missions follow the tutorial: **The Merchant's Mansion** and **The Guild Warehouse**.
+The **About** page in the main menu names the makers (Garlic Buddies) and the author with the mail address,
+lists the libraries and their licenses, and opens this project page in your browser.
 
 - Walk, sprint, crouch, jump, mantle crates and climb a ladder.
 - Watch the light gem. Douse candles to make the yard darker.
@@ -104,7 +106,7 @@ Useful command-line options:
 | `--autoplay` | A scripted thief plays the whole tutorial (or the mission named by `--mission`). Exit code 0 means it succeeded. |
 | `--headless` | Run the game rules without a window or GPU (with `--autoplay`, `--script` or `--frames`). |
 | `--mission <tutorial\|mansion\|warehouse>` | Start straight in this level. |
-| `--menu [main\|jobs\|controls\|credits\|briefing\|pause]` | Open a menu screen even in an automated run. |
+| `--menu [main\|jobs\|controls\|credits\|about\|briefing\|pause]` | Open a menu screen even in an automated run. |
 | `--script <file>` | Play timed input from a file (see the [end-to-end plan](docs/testing/e2e-plan.md#input-scripts)). |
 | `--record <dir>`, `--record-every <n>` | Save every (n-th) rendered frame as a PNG, for clips. |
 | `--version`, `-V` | Print which build this is and quit, for example `Rust & Robbery 0.2.0 (7edf218, release)`. Every start prints this line first. |

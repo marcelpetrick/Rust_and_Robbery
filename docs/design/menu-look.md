@@ -48,6 +48,9 @@ flowchart TD
     Main -->|Missions| Board[Job board]
     Main -->|Controls or Credits| Page[Read-only page]
     Page -->|Enter or Esc| Main
+    Main -->|About| About[About page]
+    About -->|Enter: open the project page| Browser([System browser])
+    About -->|Esc or Back| Main
     Main -->|Quit| Exit([Game closes])
     Board -->|take an open or done job| Brief
     Board -->|Back or Esc| Main
@@ -79,6 +82,7 @@ Do these steps in the repository root. You need a machine with a GPU.
 | Job board | `./target/release/rust_and_robbery --offscreen --save-dir /tmp/rr-shots --menu jobs --screenshot job_board.png` |
 | Controls | `./target/release/rust_and_robbery --offscreen --save-dir /tmp/rr-shots --menu controls --screenshot controls.png` |
 | Credits | `./target/release/rust_and_robbery --offscreen --save-dir /tmp/rr-shots --menu credits --screenshot credits.png` |
+| About | `./target/release/rust_and_robbery --offscreen --save-dir /tmp/rr-shots --menu about --screenshot about.png` |
 | Briefing of the next job | `./target/release/rust_and_robbery --offscreen --save-dir /tmp/rr-shots --menu briefing --screenshot briefing.png` |
 | Pause menu over the tutorial | `./target/release/rust_and_robbery --offscreen --save-dir /tmp/rr-shots --menu pause --screenshot pause_menu.png` |
 
