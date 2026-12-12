@@ -298,7 +298,7 @@ pub fn ellipsoid(radii: Vec3, rings: u32, segments: u32) -> MeshData {
 pub fn tube(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, caps: bool) -> MeshData {
     sweep(
         path,
-        radius,
+        &radius,
         sides,
         if caps { Ends::Capped } else { Ends::Open },
     )
@@ -310,7 +310,7 @@ pub fn tube(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, caps: bool) 
 /// stands square to the path through it, and the last ring repeats the
 /// first, so the two ends meet exactly.
 pub fn tube_loop(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32) -> MeshData {
-    sweep(path, radius, sides, Ends::Closed)
+    sweep(path, &radius, sides, Ends::Closed)
 }
 
 /// How the ends of a swept tube finish.
@@ -325,7 +325,7 @@ enum Ends {
 }
 
 /// The tube builder behind [`tube`] and [`tube_loop`].
-fn sweep(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, ends: Ends) -> MeshData {
+fn sweep(path: &[Vec3], radius: &dyn Fn(f32) -> f32, sides: u32, ends: Ends) -> MeshData {
     let sides = sides.max(3);
     let n = path.len();
     let mut data = MeshData::default();
