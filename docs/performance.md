@@ -95,3 +95,53 @@ Start-up is t1 − N1 / FPS: the time before the first frame.
 
 In the first 30 % of each run, texture generation (`rr_game::textures::noise::value_noise_xy`) is the largest
 game function, at 2.4 % of the samples. After start-up it takes less than 0.1 %.
+
+## P2: after the models2-fixtures merge (2026-12-12)
+
+Same machine, profiler, command, views and reading as P1. Only the commit and the binary differ.
+
+| Item | Value |
+|---|---|
+| Measured commit | `00bc4f3` on `rc/v0.5.0` (models2, foliage and models2-fixtures merged) |
+| Binary SHA-256 | `091050cf1f1da6a66c78681127a83478f41f5a98b61bac69fb2220ea737b9243` |
+| Frame limit | capped (60 FPS) |
+
+### CPU time by thread (steady state)
+
+| Thread | yard | mansion | warehouse |
+|---|---|---|---|
+| Task pool workers | 60.6 % | 61.9 % | 62.9 % |
+| Driver thread (`[vkrt] Analysis`) | 20.6 % | 19.2 % | 18.5 % |
+| Render thread | 16.1 % | 15.9 % | 15.3 % |
+| Main thread | 2.4 % | 2.6 % | 3.0 % |
+
+### Top ten by self share (steady state, both core types)
+
+| Function or library | yard | mansion | warehouse |
+|---|---|---|---|
+| libc without symbols (mostly `memset` and `memcpy` from the driver) | 24.3 % | 21.0 % | 22.5 % |
+| NVIDIA driver code (no symbols) | 17.5 % | 17.3 % | 15.9 % |
+| `clock_gettime` (vDSO), driver thread | 7.7 % | 7.1 % | 7.3 % |
+| `pthread_rwlock_unlock` and `_wrlock`, driver thread | 9.4 % | 8.2 % | 7.7 % |
+| Bevy task executor (`pop`, `tick_executor`, `poll`) | 4.7 % | 4.0 % | 5.3 % |
+| Bevy system calls (`run_unsafe`) | 2.3 % | 2.4 % | 2.5 % |
+| Drop glue (freeing per-frame data) | 1.8 % | 1.8 % | 1.7 % |
+| Bevy frustum test (`Frustum::intersects_obb`) | < 0.5 % | 1.9 % | 1.5 % |
+| `malloc` | 1.0 % | 1.1 % | 1.2 % |
+| Thread start-up frames (`__rust_begin_short_backtrace`) | 1.1 % | 1.1 % | 1.1 % |
+
+The game's own code takes 0.9 % (yard), 1.2 % (mansion) and 1.2 % (warehouse). Its largest function is still
+`rr_core::light::Aabb::blocks_segment` at 0.23 % in the mansion.
+
+### Hot spots
+
+No new hot spot. The fixtures (beds, doors, ladders, ropes, pots, shelves) do not show in the profile: the frustum test
+in the mansion stays at 1.9 %, as in P1. H1 to H5 of P1 stand unchanged.
+
+### Frame times and start-up (capped)
+
+| View | t1 (600 frames) | t2 (1800 frames) | FPS | Frame time | Start-up |
+|---|---|---|---|---|---|
+| yard | 11.20 s | 31.33 s | 59.61 (capped) | 16.77 ms | 1.13 s |
+| mansion | 11.44 s | 31.55 s | 59.67 (capped) | 16.76 ms | 1.38 s |
+| warehouse | 11.21 s | 31.30 s | 59.73 (capped) | 16.74 ms | 1.17 s |
