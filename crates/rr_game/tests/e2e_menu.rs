@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! E2E-002, E2E-004, E2E-005 and E2E-023: the main menu of the built
-//! game, driven by an input script: a new game plays the tutorial, the job
-//! board starts only unlocked jobs, New game asks before wiping progress,
-//! Quit ends the game, and the About page opens the project page.
+//! E2E-002, E2E-004, E2E-005, E2E-023 and E2E-024: the main menu of the built
+//! game, driven by an input script: a new game plays the tutorial, a fresh
+//! profile takes any job (free choice of jobs, WISH-036), with free choice
+//! off the job board starts only unlocked jobs, New game asks before
+//! wiping progress, Quit ends the game, and the About page opens the
+//! project page.
 
 mod e2e_support;
 
-use e2e_support::{assert_report, fresh_dir, profile, run_game, script, seed_profile};
+use e2e_support::{
+    assert_report, fresh_dir, profile, run_game, script, seed_profile, seed_strict_profile,
+};
 use rr_core::campaign::MissionId;
 
 /// Runs the game headless from the main menu with `text` as its script.
@@ -48,7 +52,57 @@ fn new_game_from_the_main_menu_plays_the_tutorial() {
 }
 
 #[test]
-fn the_job_board_starts_only_unlocked_jobs() {
+fn a_fresh_profile_takes_the_warehouse_from_the_job_board() {
+    // E2E-024 (WISH-036): no profile yet, so free choice of jobs is on.
+    // Main page: Down to Missions, open it; the board starts on the
+    // tutorial; Down twice to the warehouse; take it, then take the job on
+    // the briefing. The scripted player does the rest.
+    let dir = fresh_dir("menu_free_choice");
+    let run = from_menu(
+        &dir,
+        "5 menu down\n6 menu confirm\n10 menu down\n11 menu down\n12 menu confirm\n\
+         15 report\n20 menu confirm\n",
+        &["--autoplay"],
+    );
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert_report(run.reports()[0], &["| screen briefing warehouse |"]);
+    let last = run.line("autoplay: mission complete");
+    assert!(
+        last.starts_with("autoplay: mission complete | mission warehouse |"),
+        "{last}"
+    );
+    let p = profile(&dir);
+    assert_eq!(p.completed, vec![MissionId::Warehouse]);
+    assert!(p.free_choice);
+    assert!(
+        p.best(MissionId::Warehouse).is_some_and(|b| b.loot > 0),
+        "{p:?}"
+    );
+    assert!(p.money > 0, "{p:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_free_choice_row_switches_the_setting_and_seals_the_board() {
+    // E2E-024 failure side: switching free choice off on the board (the row
+    // after the three jobs, so Up from the first job) is saved, and the
+    // mansion is then sealed again.
+    let dir = fresh_dir("menu_free_choice_off");
+    let run = from_menu(
+        &dir,
+        "5 menu down\n6 menu confirm\n10 menu up\n11 menu confirm\n\
+         12 menu down\n13 menu down\n14 menu confirm\n20 report\n21 exit\n",
+        &["--frames", "600"],
+    );
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert_report(run.reports()[0], &["| screen main menu |"]);
+    assert!(!profile(&dir).free_choice);
+    assert_eq!(profile(&dir).completed, Vec::<MissionId>::new());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn with_free_choice_off_the_job_board_starts_only_unlocked_jobs() {
     // From the main page (New game selected): Down to Missions, open it.
     // The list starts on the next job; Down moves on, Confirm takes a job.
     let board = "5 menu down\n6 menu confirm\n";
@@ -74,7 +128,7 @@ fn the_job_board_starts_only_unlocked_jobs() {
     ];
     for (done, steps, screen) in cases {
         let dir = fresh_dir("menu_jobs");
-        seed_profile(&dir, done);
+        seed_strict_profile(&dir, done);
         let run = from_menu(&dir, &format!("{board}{steps}"), &["--frames", "600"]);
         assert_eq!(run.code, Some(0), "{}", run.stdout);
         assert_report(run.reports()[0], &[&format!("| screen {screen} |")]);

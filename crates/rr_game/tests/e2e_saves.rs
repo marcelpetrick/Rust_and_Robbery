@@ -116,7 +116,10 @@ fn a_deadly_fall_shows_the_death_screen_until_restart() {
     assert_report(reports[0], &["| phase dead |"]);
     assert_report(
         reports[1],
-        &["| phase dead |", "| notice \"No quicksave yet.\" |"],
+        &[
+            "| phase dead |",
+            "| notice \"No quicksave yet. Press F5 to make one, ideally before the fall.\" |",
+        ],
     );
     assert_report(reports[2], &["| phase playing |"]);
     assert!(position(reports[2])[1] > 30.0, "{}", reports[2]);

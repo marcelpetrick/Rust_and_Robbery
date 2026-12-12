@@ -114,7 +114,7 @@ These are the default bindings. Several keys can do the same thing.
 | Equipment slot 3: bow | 3 |
 | Throw a piece of meat for a dog | G |
 | Map | M |
-| Objectives at a glance (the game goes on) | Tab |
+| Lessons and tasks at a glance (the game goes on) | Tab |
 | Journal: the task, a hint and what is done (the game stops) | J |
 | Quicksave | F5 |
 | Quickload | F9 |
@@ -412,7 +412,7 @@ You can also open the journal from the pause menu: choose **Journal**.
 When a lesson or a task is ticked off, `Journal updated (J)` shows near the top of the screen for three seconds.
 It has its own line, so the notice about what you picked up stays readable.
 
-Press **Tab** to see the objectives at a glance in a small panel. The game goes on while it shows. Press **Tab** again to hide it.
+Press **Tab** to see the lessons (in the tutorial) and the tasks at a glance in a small panel. The game goes on while it shows. Press **Tab** again to hide it.
 
 ## 10. Saving and loading
 
@@ -434,33 +434,30 @@ The version is checked first. A save with an unknown or newer version is refused
 
 ## 11. Tutorial walkthrough
 
-The tutorial has 11 steps. Each step starts with a line from Old Benedikt and ends when you do the thing.
-The keys below are the defaults.
+Old Benedikt's practice yard has 11 lessons. **They go in order.** The line at the top of the screen always shows the next lesson with its number and the keys for it, for example "Lesson 4 of 11: Jump onto the crates. Press Space to jump onto the crates." When you finish a lesson, the line moves on to the next one, and a short note says "Journal updated (J)".
 
-1. **Look and move.** "Right, apprentice. Look about. Walk about. Try not to trip over your own ambitions."
-   Move with W, A, S, D and look with the mouse. Done when you have moved.
-2. **Sprint.** "Now run. Running is for emergencies, cowards and the late. You are all three."
-   Hold Shift while moving. Done when you have sprinted.
-3. **Crouch under.** "Crouch. Lower. No, lower. Think like a disappointed cat."
-   Hold Ctrl or C and pass under the low beam. Done when you are through.
-4. **Jump.** "Over the crate. Jump it. Don't scale it like a toddler conquering a sofa."
-   Face the crate and press Space. Against a ledge, Space hauls you up. Done when you have jumped onto it.
-5. **Climb the ladder.** "Up the ladder. The rungs are the flat bits. Hands and feet, ideally both."
-   Face the ladder and press F. Done when you have climbed it.
-6. **Douse a light.** "See that candle? It's a snitch. Put it out and the shadows start liking you."
-   Stand by the candle and press F. Done when the flame is out.
-7. **Sneak past the guard.** "That's Ulf. Ulf is a guard today. Ulf takes it very seriously. Get past him unseen."
-   Stay in the dark, crouch, move slowly. Done when you are past Ulf without being seen.
-8. **Take the bow.** "Take the bow. Pointy end away from you. That's lesson one."
-   Press F at the bow. Done when it is in your inventory.
-9. **Shoot a target.** "Draw, hold, loose. Hold too long and your arms will file a complaint."
-   Press 3, hold the left mouse button, release. Done when you hit a straw target.
-10. **Blackjack.** "The blackjack. One tap behind the ear and the dummy has a lovely nap. Never the front."
-    Press 1, walk behind the straw dummy, click. Done when the dummy is knocked out.
-11. **Grab the loot and leave.** "Grab the purse and slip out. A good thief leaves nothing behind but confusion."
-    Press F at the purse, then leave through the gate. Done when the tutorial is complete.
+How to see where you are:
 
-The tutorial has two objectives: lift the practice purse and leave the yard. Completing it unlocks the first mission.
+- Press **Tab** for the numbered list of lessons and the yard's tasks. The game goes on while it shows. A tick (`[x]`) marks a lesson that is done, `[>]` the lesson to do now.
+- Press **J** for the journal. It stops the game and shows the lesson to do now with a hint, all lessons and the tasks.
+
+Did a lesson early by accident, for example took the bow while still learning to walk? It is ticked at once, and the line names the first lesson that is still open. Two lessons count only in their turn: sneaking past Gerald (7) and the last one (11).
+
+The keys below are the defaults. The game always shows your own keys.
+
+1. **Look around and walk.** Walk with W, A, S, D and look around with the mouse. A few steps will do.
+2. **Sprint.** Hold Shift while you walk.
+3. **Crouch through the tunnel.** Hold Ctrl to crouch, then walk under the low beam into the tunnel.
+4. **Jump onto the crates.** Press Space next to the crates.
+5. **Climb the ladder to the rampart.** Walk into the ladder with W and keep walking.
+6. **Pinch out the candle.** Stand next to the candle and press F. Watch your light gem go dim.
+7. **Sneak past Gerald.** Go down the ladder and get behind the archery butts without being seen. Hold Ctrl to crouch and keep to the dark. If Gerald notices you, Benedikt tells you to climb back to the rampart and try again.
+8. **Take the bow.** Walk to the bow and press F.
+9. **Hit two straw targets.** Press 3 for the bow, hold the left mouse button to draw, let go to shoot.
+10. **Blackjack the dummy from behind.** Press 1 for the blackjack, walk up behind the dummy and click.
+11. **Take the lucky spoon and leave by the gate unseen.** The spoon lies in the yard near the gate. Press F to take it, then walk out through the gate while no guard is after you.
+
+The tutorial's tasks match the last lesson: take Benedikt's lucky spoon, and leave through the gate unseen once every lesson is done. The silver goblet on the crates and the coin purse on the rampart are extra credit.
 
 ## 12. Missions
 
@@ -468,9 +465,11 @@ Pick a job on the job board: **Missions** in the main menu. Read the briefing an
 
 ![The job board](screenshots/job-board.png)
 
-Missions are played in a fixed order. Each one unlocks when the one before it is complete.
+**Free choice of jobs** is on at the start. Then you can take any job in any order, even the warehouse on day one. The row under the notices shows the setting: "Free choice of jobs: on". To switch it, select the row and press **Enter**. The game saves the setting at once, and **New game** keeps it.
 
-Purpose of the diagram: show the mission order and what unlocks each mission.
+With free choice off, the missions go in the story order below. Each one unlocks when the one before it is complete. A sealed notice says what to finish first.
+
+Purpose of the diagram: show the story order of the missions and what unlocks each one while free choice is off.
 
 ```mermaid
 flowchart LR
@@ -478,7 +477,7 @@ flowchart LR
     man[Mission 1<br/>The Merchant's Mansion]
     war[Mission 2<br/>The Guild Warehouse]
     done([Campaign so far complete])
-    tut -->|purse lifted, yard left| man
+    tut -->|spoon taken, gate left unseen| man
     man -->|reliquary delivered| war
     war -->|seal delivered| done
     classDef mission fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
@@ -493,7 +492,7 @@ Both jobs come from **Mother Wrenna**, a fence behind a turnip stall. She calls 
 ### How a mission is scored
 
 - **Success:** every required objective is done and the loot target is met.
-- **Partial success:** every required objective is done, but the loot is short. The next mission still unlocks. Mother Wrenna grumbles.
+- **Partial success:** every required objective is done, but the loot is short. The mission still counts as done, so the next one unlocks. Mother Wrenna grumbles.
 - **Reward:** loot value, plus 50 crowns per optional objective, plus 100 crowns for all required objectives.
 - Knockouts, kills and alarms do not change the pay.
 - A replayed mission pays nothing. Money cannot be farmed.

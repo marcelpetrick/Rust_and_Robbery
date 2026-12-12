@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use rr_core::campaign::MissionId;
 use rr_core::journal::Mark;
+use rr_core::mission::TutorialStep;
 use rr_game::autoplay::AutoplayPlugin;
 use rr_game::hud::Notice;
 use rr_game::input::{Action, VirtualInput};
@@ -48,38 +49,48 @@ fn tutorial_lessons_tick_off_in_the_journal() {
     app.add_plugins(AutoplayPlugin);
     app.update();
     let first = journal_of(app.world());
-    assert_eq!(first.task, "Look and move");
+    assert_eq!(first.task, "Lesson 1 of 11: Look around and walk");
     assert_eq!(
         first.hint,
-        "Move with W A S D and look around with the mouse."
+        "Walk with W A S D and look around with the mouse. A few steps will do."
     );
     let mut notes = 0;
-    let mut last = 0;
+    let mut news = 0;
+    let mut last_done = 0;
     for _ in 0..6000 {
         app.update();
-        let step = app.world().resource::<Tutorial>().0.step_index;
-        // The journal ticks exactly the lessons the tutorial counts done.
-        assert_eq!(ticked_lessons(&app), step);
-        if step > last {
-            last = step;
+        let tutorial = app.world().resource::<Tutorial>().0;
+        let done = tutorial.done_count();
+        // The journal ticks exactly the lessons the tutorial counts done,
+        // early ones included.
+        assert_eq!(ticked_lessons(&app), done);
+        if done > last_done {
+            last_done = done;
+            news += 1;
+            let step = tutorial.step_index;
             let j = journal_of(app.world());
             assert_eq!(j.lessons[step].mark, Mark::Active, "{:?}", j.lessons);
-            assert_eq!(j.task, j.lessons[step].text);
+            // The task is the first open lesson, with its number.
+            assert_eq!(j.task, TutorialStep::ALL[step].label());
             if app.world().resource::<JournalNote>().text == "Journal updated (J)" {
                 notes += 1;
             }
         }
-        if step >= 4 {
+        if tutorial.step_index >= 4 {
             break;
         }
     }
-    assert_eq!(last, 4, "the scripted player got stuck");
-    assert_eq!(notes, 4, "one note per ticked lesson");
+    assert_eq!(
+        app.world().resource::<Tutorial>().0.step_index,
+        4,
+        "the scripted player got stuck"
+    );
+    assert_eq!(notes, news, "one note per tick");
     let j = journal_of(app.world());
-    assert_eq!(j.task, "Climb the ladder");
+    assert_eq!(j.task, "Lesson 5 of 11: Climb the ladder to the rampart");
     assert!(
         j.lines()
-            .contains(&"[x] Crouch through the tunnel".to_string()),
+            .contains(&"[x] 3. Crouch through the tunnel".to_string()),
         "{:?}",
         j.lines()
     );

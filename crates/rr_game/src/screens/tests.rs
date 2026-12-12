@@ -23,11 +23,11 @@ fn screens_name_the_keys_and_the_reward() {
     m.record_knockout();
     m.elapsed = 312.4;
     let s = summary_screen(&m, None, &b);
-    assert!(s.starts_with("Mission complete\nLoot value: 165 coins"));
-    assert!(s.contains("Loot value: 165 coins\nTime: 5:12\nOptional objectives: 1\n"));
+    assert!(s.starts_with("Mission complete\nLoot value: 165 crowns"));
+    assert!(s.contains("Loot value: 165 crowns\nTime: 5:12\nOptional objectives: 1\n"));
     assert!(s.contains("Alarms raised: 0\nKnockouts: 1\nKills: 0"));
-    assert!(s.contains(&format!("Reward: {} coins\n", mission_reward(&m))));
-    assert!(s.contains("Reward: 315 coins\n"));
+    assert!(s.contains(&format!("Reward: {} crowns\n", mission_reward(&m))));
+    assert!(s.contains("Reward: 315 crowns\n"));
     assert!(s.ends_with("Enter or Esc for the next job, R to play again"));
     let info = DebriefInfo {
         mission: MissionId::Tutorial,
@@ -41,7 +41,8 @@ fn screens_name_the_keys_and_the_reward() {
     assert!(!s.contains("replay"));
     let replay = DebriefInfo { paid: 0, ..info };
     assert!(
-        summary_screen(&m, Some(&replay), &b).contains("Reward: 315 coins (a replay pays nothing)")
+        summary_screen(&m, Some(&replay), &b)
+            .contains("Reward: 315 crowns (a replay pays nothing)")
     );
     assert_font_safe(&d);
     assert_font_safe(&s);
@@ -222,6 +223,39 @@ fn pause_entries_do_what_they_say() {
     choose(&mut app, MenuButton::Quit);
     assert_eq!(app.world().resource::<Seen>().exits, 1);
     assert_eq!(app.should_exit(), Some(AppExit::Success));
+}
+
+#[test]
+fn a_restart_from_the_pause_menu_is_done_in_the_same_frame() {
+    // The save operations run after the pause menu's choices, so a restart
+    // never lands one frame late and swallows the next choice.
+    let mut app = seen_app();
+    run(&mut app, 1);
+    app.world_mut()
+        .resource_mut::<crate::tutorial::Tutorial>()
+        .0
+        .step_index = 3;
+    app.insert_resource(Overlay::Pause);
+    app.world_mut()
+        .write_message(MenuChoice(MenuButton::Restart));
+    run(&mut app, 1);
+    assert_eq!(
+        app.world()
+            .resource::<crate::tutorial::Tutorial>()
+            .0
+            .step_index,
+        0
+    );
+    assert!(
+        !app.world()
+            .resource::<crate::savegame::PendingSaveOps>()
+            .restart
+    );
+    app.insert_resource(Overlay::Pause);
+    app.world_mut()
+        .write_message(MenuChoice(MenuButton::Controls));
+    run(&mut app, 1);
+    assert!(app.world().resource::<PauseMenu>().controls);
 }
 
 #[test]

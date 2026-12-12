@@ -127,12 +127,12 @@ fn the_compass_yaws_face_their_directions() {
 
 #[test]
 fn stages_and_lessons_are_named_for_the_log() {
-    assert_eq!(stage_name(0, 7), "lesson \"Look and move\"");
+    assert_eq!(stage_name(0, 7), "lesson \"Look around and walk\"");
     assert_eq!(stage_name(6, 0), "lesson \"Sneak past Gerald\"");
     assert_eq!(stage_name(TutorialStep::ALL.len(), 12), "task 12");
     assert_eq!(
         lesson_line(0, 0),
-        "autoplay: frame 0 | lesson 0 \"Look and move\""
+        "autoplay: frame 0 | lesson 0 \"Look around and walk\""
     );
     assert_eq!(
         lesson_line(1912, 6),
@@ -142,6 +142,20 @@ fn stages_and_lessons_are_named_for_the_log() {
         lesson_line(4000, 11),
         "autoplay: frame 4000 | lesson 11 \"all lessons done\""
     );
+}
+
+#[test]
+fn every_lesson_reached_or_jumped_over_gets_its_log_line() {
+    // The first frame logs the lesson it sees.
+    assert_eq!(lessons_to_log(None, 0), [0]);
+    // The same lesson again logs nothing.
+    assert_eq!(lessons_to_log(Some(4), 4), Vec::<usize>::new());
+    // One step on logs that lesson.
+    assert_eq!(lessons_to_log(Some(4), 5), [5]);
+    // A lesson done early is jumped over, and still gets its line, in order.
+    assert_eq!(lessons_to_log(Some(6), 9), [7, 8, 9]);
+    // A quickload back to an earlier lesson logs the lesson it lands on.
+    assert_eq!(lessons_to_log(Some(7), 5), [5]);
 }
 
 #[test]

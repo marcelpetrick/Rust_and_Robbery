@@ -21,21 +21,17 @@ fn keys(name: &str) -> String {
     .to_string()
 }
 
-/// The tutorial's mission as the game runs it.
+/// The tutorial's mission as the game runs it: the one list in the
+/// campaign data.
 fn yard() -> MissionState {
-    MissionState::new(
-        vec![
-            Objective::new("spoon", "Take Benedikt's lucky spoon", false),
-            Objective::new("leave", "Leave through the gate unseen", false),
-            Objective::new("goblet", "Find the silver goblet on the crates", true),
-            Objective::new("purse", "Pocket the coin purse on the rampart", true),
-        ],
-        5,
-    )
+    new_mission_state(MissionId::Tutorial)
 }
 
 fn at_lesson(step_index: usize) -> TutorialProgress {
-    TutorialProgress { step_index }
+    TutorialProgress {
+        step_index,
+        early: 0,
+    }
 }
 
 /// The entries the built journal shows ticked.
@@ -126,18 +122,29 @@ fn key_labels_keep_every_visible_character() {
     // Text with multi-byte characters around a placeholder.
     assert_eq!(fill_keys("Schön {map} 🤫", &unicode), "Schön Карта 🤫");
     let hint = lesson_hint(TutorialStep::Sprint, &|_| "⇧ Umschalt".to_string());
-    assert_eq!(hint, "Hold ⇧ Umschalt while moving to sprint.");
+    assert_eq!(
+        hint,
+        "Hold ⇧ Umschalt while you walk to sprint. Fast, but loud."
+    );
 }
 
 #[test]
 fn lesson_hints_name_the_lesson_key_and_the_attack_key() {
     assert_eq!(
         lesson_hint(TutorialStep::LookAndMove, &keys),
-        "Move with W A S D and look around with the mouse."
+        "Walk with W A S D and look around with the mouse. A few steps will do."
     );
     assert_eq!(
         lesson_hint(TutorialStep::ShootTarget, &keys),
-        "Press 3 to take out the bow. Hold Left Mouse to draw, release to hit two targets."
+        "Press 3 to take out the bow. Hold Left Mouse to draw, let go to shoot. Hit two straw targets."
+    );
+    assert_eq!(
+        lesson_hint(TutorialStep::ClimbLadder, &keys),
+        "Walk into the ladder with W and keep walking to climb up."
+    );
+    assert_eq!(
+        lesson_line(TutorialStep::JumpObstacle, &keys),
+        "Lesson 4 of 11: Jump onto the crates. Press Space to jump onto the crates."
     );
     for step in TutorialStep::ALL {
         let hint = lesson_hint(step, &keys);
@@ -176,7 +183,7 @@ fn every_required_objective_has_its_own_advice() {
             objective_hint(MissionId::Mansion, "silver_reliquary"),
             &keys
         ),
-        "Climb the walnut tree in the garden to the study balcony: walk into the trunk with W. Or fetch the study key from the steward's desk. Take the box with F. Do not open it. It is a toe."
+        "Take the box with F. To reach the study, walk into the walnut tree in the garden with W and climb to the balcony, or fetch the study key from the steward's desk. Do not open the box. It is a toe."
     );
 }
 
@@ -189,17 +196,27 @@ fn the_tutorial_starts_at_the_first_lesson() {
         &keys,
     );
     assert_eq!(j.title, "Old Benedikt's Practice Yard");
-    assert_eq!(j.task, "Look and move");
-    assert_eq!(j.hint, "Move with W A S D and look around with the mouse.");
+    assert_eq!(j.task, "Lesson 1 of 11: Look around and walk");
+    assert_eq!(
+        j.hint,
+        "Walk with W A S D and look around with the mouse. A few steps will do."
+    );
     assert_eq!(j.lessons.len(), 11);
-    assert_eq!(j.lessons[0], Entry::new("Look and move", Mark::Active));
+    assert_eq!(
+        j.lessons[0],
+        Entry::new("1. Look around and walk", Mark::Active)
+    );
+    assert_eq!(j.lessons, lesson_entries(&TutorialProgress::new()));
     assert!(j.lessons[1..].iter().all(|e| e.mark == Mark::Open));
     // While a lesson runs, no objective is the task.
     assert_eq!(
         j.tasks,
         [
             Entry::new("Take Benedikt's lucky spoon", Mark::Open),
-            Entry::new("Leave through the gate unseen", Mark::Open),
+            Entry::new(
+                "Leave through the gate unseen, once every lesson is done",
+                Mark::Open
+            ),
         ]
     );
     assert_eq!(j.extras.len(), 2);
@@ -213,10 +230,10 @@ fn the_tutorial_starts_at_the_first_lesson() {
         j.lines()[..5],
         [
             "Old Benedikt's Practice Yard",
-            "Now: Look and move",
-            "Hint: Move with W A S D and look around with the mouse.",
-            "Lessons",
-            "[>] Look and move",
+            "Now: Lesson 1 of 11: Look around and walk",
+            "Hint: Walk with W A S D and look around with the mouse. A few steps will do.",
+            "Lessons, in order",
+            "[>] 1. Look around and walk",
         ]
     );
 }
@@ -227,8 +244,8 @@ fn lessons_tick_off_as_the_tutorial_goes_on() {
     state.complete("goblet");
     state.add_loot(7);
     let j = journal(MissionId::Tutorial, &state, &at_lesson(3), &keys);
-    assert_eq!(j.task, "Jump onto the crates");
-    assert_eq!(j.hint, "Press Space to jump onto the crate.");
+    assert_eq!(j.task, "Lesson 4 of 11: Jump onto the crates");
+    assert_eq!(j.hint, "Press Space to jump onto the crates.");
     let marks: Vec<Mark> = j.lessons.iter().map(|e| e.mark).collect();
     assert_eq!(
         marks[..5],
@@ -243,7 +260,7 @@ fn lessons_tick_off_as_the_tutorial_goes_on() {
     assert_eq!(ticked(&j), 5);
     assert_eq!(ticks(MissionId::Tutorial, &state, &at_lesson(3)), 5);
     let lines = j.lines();
-    assert!(lines.contains(&"[x] Sprint".to_string()), "{lines:?}");
+    assert!(lines.contains(&"[x] 2. Sprint".to_string()), "{lines:?}");
     assert!(lines.contains(&"Extra credit".to_string()));
     assert_eq!(
         lines.last().map(String::as_str),
@@ -257,16 +274,22 @@ fn after_the_last_lesson_the_objectives_lead() {
     state.complete("spoon");
     let j = journal(MissionId::Tutorial, &state, &at_lesson(11), &keys);
     assert!(j.lessons.iter().all(|e| e.mark == Mark::Done));
-    assert_eq!(j.task, "Leave through the gate unseen");
+    assert_eq!(
+        j.task,
+        "Leave through the gate unseen, once every lesson is done"
+    );
     assert_eq!(
         j.hint,
-        "Walk out through the gate while nobody is looking. Crouch with Ctrl to be less of a spectacle."
+        "When the other ten lessons are ticked, walk out through the gate while no guard is after you. Hold Ctrl to crouch and be less of a spectacle."
     );
     assert_eq!(
         j.tasks,
         [
             Entry::new("Take Benedikt's lucky spoon", Mark::Done),
-            Entry::new("Leave through the gate unseen", Mark::Active),
+            Entry::new(
+                "Leave through the gate unseen, once every lesson is done",
+                Mark::Active
+            ),
         ]
     );
     state.complete("leave");
@@ -287,7 +310,12 @@ fn the_mansion_ticks_the_box_and_moves_on_to_the_cart() {
         j.task,
         "Steal the Silver Reliquary Box from the upstairs study."
     );
-    assert!(j.hint.contains("walk into the trunk with W"), "{}", j.hint);
+    assert!(
+        j.hint
+            .contains("walk into the walnut tree in the garden with W"),
+        "{}",
+        j.hint
+    );
     assert_eq!(j.tasks[0].mark, Mark::Active);
     assert_eq!(j.tasks[1].mark, Mark::Open);
     assert_eq!(
@@ -304,7 +332,7 @@ fn the_mansion_ticks_the_box_and_moves_on_to_the_cart() {
         j.loot,
         Some(Entry::new("Loot: 0 of 300 crowns", Mark::Open))
     );
-    assert!(!j.lines().contains(&"Lessons".to_string()));
+    assert!(!j.lines().contains(&LESSONS.to_string()));
     state.complete("silver_reliquary");
     state.complete("love_letters");
     state.add_loot(120);
@@ -342,11 +370,8 @@ fn the_warehouse_has_its_own_advice() {
     let j = journal(MissionId::Warehouse, &state, &at_lesson(11), &keys);
     assert_eq!(j.title, "The Guild Warehouse");
     assert_eq!(j.task, "Steal the Harbour Toll Seal from the guild office.");
-    assert!(
-        j.hint.starts_with("Climb the alley drainpipe"),
-        "{}",
-        j.hint
-    );
+    assert!(j.hint.starts_with("Take the seal with F."), "{}", j.hint);
+    assert!(j.hint.contains("walk into the alley drainpipe with W"));
     state.complete("toll_seal");
     let j = journal(MissionId::Warehouse, &state, &at_lesson(11), &keys);
     assert_eq!(
@@ -396,4 +421,37 @@ fn static_text_lists_headings_hints_and_lessons() {
     assert!(all.contains(&objective_hint(MissionId::Tutorial, "spoon")));
     assert!(all.contains(&objective_hint(MissionId::Warehouse, "toll_seal")));
     assert!(all.contains(&"Sneak past Gerald"));
+}
+
+#[test]
+fn a_lesson_done_early_is_ticked_and_the_next_open_one_is_the_task() {
+    let mut tutorial = TutorialProgress::new();
+    tutorial.complete(TutorialStep::LookAndMove);
+    // The bow is taken before the sprint lesson.
+    tutorial.complete(TutorialStep::PickUpBow);
+    let j = journal(MissionId::Tutorial, &yard(), &tutorial, &keys);
+    assert_eq!(j.task, "Lesson 2 of 11: Sprint");
+    assert_eq!(
+        j.hint,
+        "Hold Shift while you walk to sprint. Fast, but loud."
+    );
+    let marks: Vec<Mark> = j.lessons.iter().map(|e| e.mark).collect();
+    assert_eq!(marks[..3], [Mark::Done, Mark::Active, Mark::Open]);
+    assert_eq!(j.lessons[7], Entry::new("8. Take the bow", Mark::Done));
+    assert_eq!(j.lessons[8].mark, Mark::Open);
+    assert_eq!(ticks(MissionId::Tutorial, &yard(), &tutorial), 2);
+    assert_eq!(ticked(&j), 2);
+    assert_eq!(lesson_mark(TutorialStep::Sprint, &tutorial), Mark::Active);
+}
+
+#[test]
+fn lesson_entries_follow_the_one_lesson_order() {
+    let entries = lesson_entries(&at_lesson(11));
+    let texts: Vec<String> = entries.iter().map(|e| e.text.clone()).collect();
+    let expected: Vec<String> = TutorialStep::ALL
+        .iter()
+        .map(|s| format!("{}. {}", s.number(), s.title()))
+        .collect();
+    assert_eq!(texts, expected);
+    assert!(entries.iter().all(|e| e.mark == Mark::Done));
 }

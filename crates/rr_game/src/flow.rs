@@ -43,6 +43,9 @@ use std::path::Path;
 /// File name of the campaign profile in the save folder.
 pub const PROFILE_FILE: &str = "profile.json";
 
+/// Where an unreadable profile is kept before a new one replaces it.
+pub const BAD_PROFILE_FILE: &str = "profile.json.bad";
+
 /// What the player looks at.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Screen {
@@ -118,6 +121,9 @@ pub enum FlowRequest {
     NewGame,
     /// Open a page of the main menu (controls, credits or About).
     OpenPage(MenuEntry),
+    /// Store the free choice of jobs setting in the profile (WISH-036).
+    /// The menu already shows the new state.
+    SetFreeChoice(bool),
 }
 
 /// The mission state a run starts with.
@@ -135,16 +141,26 @@ pub fn tutorial_for(id: MissionId) -> TutorialProgress {
         MissionId::Tutorial => TutorialProgress::new(),
         _ => TutorialProgress {
             step_index: TutorialStep::ALL.len(),
+            early: 0,
         },
     }
 }
 
-/// The profile in `dir`; a new one when there is none or it is damaged.
+/// The profile in `dir`; a new one when there is none or it cannot be
+/// read. The next save overwrites an unreadable profile, so it is first
+/// copied to [`BAD_PROFILE_FILE`], byte for byte (MENU-A9).
 pub fn load_profile(dir: &Path) -> Profile {
-    std::fs::read_to_string(dir.join(PROFILE_FILE))
-        .ok()
-        .and_then(|text| Profile::from_json(&text).ok())
-        .unwrap_or_default()
+    let path = dir.join(PROFILE_FILE);
+    match std::fs::read_to_string(&path).map(|text| Profile::from_json(&text)) {
+        Ok(Ok(profile)) => profile,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Profile::new(),
+        _ => {
+            // Best effort: a profile that cannot even be copied is lost
+            // either way, and the game must still start.
+            let _ = std::fs::copy(&path, dir.join(BAD_PROFILE_FILE));
+            Profile::new()
+        }
+    }
 }
 
 /// Writes the profile to `dir`.
@@ -345,8 +361,18 @@ fn handle(world: &mut World, request: FlowRequest) {
                 world.insert_resource(MenuNotice(Some(FISHY.to_string())));
             }
         },
+        FlowRequest::SetFreeChoice(on) => {
+            let mut profile = world.resource_mut::<CurrentProfile>();
+            profile.0.free_choice = on;
+            let failed = save_profile(&dir, &profile.0).err();
+            world.insert_resource(MenuNotice(failed.map(|e| format!("Could not save: {e}"))));
+        }
         FlowRequest::NewGame => {
-            let fresh = Profile::new();
+            // A new career keeps the player's settings.
+            let fresh = Profile {
+                free_choice: world.resource::<CurrentProfile>().0.free_choice,
+                ..Profile::new()
+            };
             let failed = save_profile(&dir, &fresh).err();
             let notice = failed.map(|e| format!("Could not save: {e}"));
             world.insert_resource(MenuNotice(notice));

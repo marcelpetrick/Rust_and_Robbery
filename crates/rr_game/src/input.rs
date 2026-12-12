@@ -251,6 +251,7 @@ impl InputBindings {
             "forward" => Action::Forward,
             "map" => Action::Map,
             "journal" => Action::Journal,
+            "inventory" => Action::Inventory,
             _ => return format!("[{name}]"),
         };
         self.label(action)

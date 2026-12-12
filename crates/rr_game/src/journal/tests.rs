@@ -49,10 +49,12 @@ fn notes_keys_and_ink_follow_the_bindings() {
                 .iter()
                 .position(|s| *s == TutorialStep::PickUpBow)
                 .unwrap(),
+            early: 0,
         },
         &b,
     );
-    assert_eq!(j.hint, "Press G to pick up the bow.");
+    assert_eq!(j.hint, "Walk to the bow and press G to take it.");
+    assert_eq!(j.task, "Lesson 8 of 11: Take the bow");
     assert!((entry_ink(Mark::Done) - 0.55).abs() < 1e-6);
     assert!((entry_ink(Mark::Active) - 1.0).abs() < 1e-6);
     assert!((entry_ink(Mark::Open) - 0.8).abs() < 1e-6);
@@ -69,6 +71,7 @@ fn every_hint_names_real_keys_with_the_default_bindings() {
         .collect();
     let end = TutorialProgress {
         step_index: TutorialStep::ALL.len(),
+        early: 0,
     };
     for id in MissionId::ALL {
         // Each required objective becomes the task in turn.
@@ -103,10 +106,10 @@ fn every_journal_string_is_listed_for_the_font_check() {
         ACTIVE_MARK,
         OPEN_MARK,
         "J or Esc: close",
-        "Now: Look and move",
+        "Now: Lesson 1 of 11: Look around and walk",
         "[x] Steal the Harbour Toll Seal from the guild office.",
         "Now: Nothing left to do but look innocent.",
-        "[x] Take the spoon and leave unseen",
+        "[x] 11. Take the lucky spoon and leave by the gate unseen",
     ] {
         assert!(all.iter().any(|t| t == s), "{s}");
     }
@@ -170,7 +173,7 @@ fn j_opens_the_card_over_the_stopped_game_and_j_or_esc_close_it() {
     // Eleven lessons, two tasks, two extras and the loot.
     assert_eq!(shown.len(), 16, "{shown:?}");
     assert_eq!(shown.iter().filter(|(m, _)| *m == Mark::Active).count(), 1);
-    assert!(shown.contains(&(Mark::Active, "Look and move".to_string())));
+    assert!(shown.contains(&(Mark::Active, "1. Look around and walk".to_string())));
     let cards = app
         .world_mut()
         .query::<&JournalCard>()
@@ -418,12 +421,12 @@ fn the_card_lists_the_mission_once_the_lessons_are_over() {
         .world_mut()
         .query::<&Text>()
         .iter(app.world())
-        .filter(|t| t.0.starts_with("Climb the walnut tree"))
+        .filter(|t| t.0.starts_with("Take the box with"))
         .map(|t| t.0.clone())
         .collect();
     assert_eq!(hints.len(), 1, "{hints:?}");
     assert!(
-        hints[0].contains("walk into the trunk with Z"),
+        hints[0].contains("walk into the walnut tree in the garden with Z"),
         "{}",
         hints[0]
     );

@@ -56,7 +56,7 @@ fn taking_fills_the_inventory() {
     let spoon = pickup_for("lucky_spoon").unwrap();
     assert_eq!(
         take(&mut inv, &spoon),
-        "Took Benedikt's lucky spoon (5 coins)"
+        "Took Benedikt's lucky spoon (5 crowns)"
     );
     assert_eq!(inv.loot_total(), 5);
 }

@@ -76,7 +76,8 @@ fn mission_titles_contacts_and_targets() {
     assert_eq!(t.id, MissionId::Tutorial);
     assert_eq!(t.title, "Old Benedikt's Practice Yard");
     assert_eq!(t.contact, "Old Benedikt");
-    assert_eq!(t.loot_target, 0);
+    // The lucky spoon is worth five crowns.
+    assert_eq!(t.loot_target, 5);
     let m = mission_def(MissionId::Mansion);
     assert_eq!(m.id, MissionId::Mansion);
     assert_eq!(m.title, "The Merchant's Mansion");
@@ -100,7 +101,12 @@ fn objectives_in_journal_order() {
     };
     assert_eq!(
         ids(MissionId::Tutorial),
-        vec![("practice_purse", false), ("leave_yard", false)]
+        vec![
+            ("spoon", false),
+            ("leave", false),
+            ("goblet", true),
+            ("purse", true)
+        ]
     );
     assert_eq!(
         ids(MissionId::Mansion),
@@ -133,32 +139,102 @@ fn objectives_in_journal_order() {
 
 #[test]
 fn briefings_are_120_to_200_words_and_name_the_target() {
-    assert_eq!(words(mission_def(MissionId::Tutorial).briefing), 152);
-    assert_eq!(words(mission_def(MissionId::Mansion).briefing), 184);
-    assert_eq!(words(mission_def(MissionId::Warehouse).briefing), 189);
-    assert!(
-        mission_def(MissionId::Mansion)
-            .briefing
-            .contains("Silver Reliquary Box")
+    assert_eq!(
+        words(mission_def(MissionId::Tutorial).briefing),
+        WORDS_TUTORIAL
     );
-    assert!(
-        mission_def(MissionId::Mansion)
-            .briefing
-            .contains("Albrecht Fuchs")
+    assert_eq!(
+        words(mission_def(MissionId::Mansion).briefing),
+        WORDS_MANSION
     );
+    assert_eq!(
+        words(mission_def(MissionId::Warehouse).briefing),
+        WORDS_WAREHOUSE
+    );
+    for n in [WORDS_TUTORIAL, WORDS_MANSION, WORDS_WAREHOUSE] {
+        assert!((120..=200).contains(&n), "{n}");
+    }
+    let brief = |id| mission_def(id).briefing;
+    assert!(brief(MissionId::Mansion).contains("Silver Reliquary Box"));
+    assert!(brief(MissionId::Mansion).contains("Albrecht Fuchs"));
+    assert!(brief(MissionId::Warehouse).contains("Harbour Toll Seal"));
+    // WISH-037: each briefing first says what the job is.
+    assert!(brief(MissionId::Mansion).contains("The job: steal the Silver Reliquary Box"));
+    assert!(brief(MissionId::Warehouse).contains("The job: steal the Harbour Toll Seal"));
+}
+
+const WORDS_TUTORIAL: usize = 195;
+const WORDS_MANSION: usize = 192;
+const WORDS_WAREHOUSE: usize = 182;
+
+#[test]
+fn the_tutorial_briefing_explains_the_lessons_and_agrees_with_the_objectives() {
+    // WISH-037: the lessons go in order, the keys show them, and the last
+    // lesson is the same spoon and gate as the required objectives.
+    let t = mission_def(MissionId::Tutorial);
+    for needle in [
+        "eleven lessons",
+        "in order",
+        "{inventory}",
+        "{journal}",
+        "lucky spoon",
+        "leave by the gate unseen",
+        "Gerald",
+    ] {
+        assert!(t.briefing.contains(needle), "{needle}");
+    }
+    for stale in ["purse", "Ulf"] {
+        assert!(!t.briefing.contains(stale), "{stale}");
+    }
+    let required: Vec<&str> = t
+        .objectives
+        .iter()
+        .filter(|o| !o.optional)
+        .map(|o| o.text)
+        .collect();
+    assert_eq!(
+        required,
+        [
+            "Take Benedikt's lucky spoon",
+            "Leave through the gate unseen, once every lesson is done"
+        ]
+    );
+    let last = crate::mission::TutorialStep::LAST.title();
     assert!(
-        mission_def(MissionId::Warehouse)
-            .briefing
-            .contains("Harbour Toll Seal")
+        last.contains("lucky spoon") && last.contains("gate unseen"),
+        "{last}"
     );
 }
 
 #[test]
-fn every_required_objective_a_level_runs_has_advice_and_extras_have_none() {
+fn the_tutorial_briefing_names_every_lesson_that_counts_only_in_its_turn() {
+    // WISH-037: the briefing and the rule must agree. Each lesson that
+    // cannot be done early is named in the briefing's exception.
+    use crate::mission::TutorialStep as S;
+    let in_turn: Vec<S> = S::ALL
+        .into_iter()
+        .filter(|s| !s.can_be_done_early())
+        .collect();
+    let named = |s: S| match s {
+        S::SneakPastGuard => "sneaking past Gerald",
+        S::GrabLootAndLeave => "the last one",
+        other => panic!("{other:?} counts only in its turn; name it in the briefing"),
+    };
+    assert_eq!(in_turn.len(), 2, "{in_turn:?}");
+    let exception = format!("except {} and {}.", named(in_turn[0]), named(in_turn[1]));
+    let briefing = mission_def(MissionId::Tutorial).briefing;
+    assert!(
+        briefing.contains(&format!("I tick it anyway, {exception}")),
+        "{briefing}"
+    );
+}
+
+#[test]
+fn every_required_objective_has_advice_and_extras_have_none() {
     for id in MissionId::ALL {
-        let running = running_objectives(id);
-        assert_eq!(running.iter().filter(|o| !o.optional).count(), 2, "{id}");
-        for o in &running {
+        let objectives = mission_def(id).objectives;
+        assert_eq!(objectives.iter().filter(|o| !o.optional).count(), 2, "{id}");
+        for o in &objectives {
             if o.optional {
                 assert_eq!(o.hint, None, "{id} {}", o.id);
             } else {
@@ -167,49 +243,16 @@ fn every_required_objective_a_level_runs_has_advice_and_extras_have_none() {
             }
         }
     }
-    // The real jobs run the objectives of their briefing.
-    for id in [MissionId::Mansion, MissionId::Warehouse] {
-        assert_eq!(running_objectives(id), mission_def(id).objectives);
-    }
-    // The yard runs its own list; the briefing's list has no advice.
-    let yard: Vec<(&str, &str, bool)> = running_objectives(MissionId::Tutorial)
-        .iter()
-        .map(|o| (o.id, o.text, o.optional))
-        .collect();
+    // The tutorial's objectives are the one yard list.
     assert_eq!(
-        yard,
-        [
-            ("spoon", "Take Benedikt's lucky spoon", false),
-            ("leave", "Leave through the gate unseen", false),
-            ("goblet", "Find the silver goblet on the crates", true),
-            ("purse", "Pocket the coin purse on the rampart", true),
-        ]
-    );
-    assert!(
-        mission_def(MissionId::Tutorial)
-            .objectives
-            .iter()
-            .all(|o| o.hint.is_none())
+        mission_def(MissionId::Tutorial).objectives,
+        YARD_OBJECTIVES.to_vec()
     );
     assert_eq!(
         mission_def(MissionId::Warehouse).objectives[1].hint,
         Some(
             "Get down to the rowing boat at the quay steps. Press {map} for the way. The water is not the way."
         )
-    );
-}
-
-#[test]
-fn a_hint_is_added_to_an_objective_without_changing_the_rest() {
-    let def = required("seal", "Take the seal.").with_hint("Press {interact}.");
-    assert_eq!(
-        def,
-        ObjectiveDef {
-            id: "seal",
-            text: "Take the seal.",
-            hint: Some("Press {interact}."),
-            optional: false,
-        }
     );
 }
 
@@ -245,7 +288,9 @@ fn new_mission_state_is_open_with_the_loot_target() {
         "letters and no-alarm"
     );
     assert_eq!(new_mission_state(MissionId::Warehouse).loot_target, 250);
-    assert_eq!(new_mission_state(MissionId::Tutorial).objectives.len(), 2);
+    let yard = new_mission_state(MissionId::Tutorial);
+    assert_eq!(yard.objectives.len(), 4);
+    assert_eq!(yard.loot_target, 5);
 }
 
 #[test]

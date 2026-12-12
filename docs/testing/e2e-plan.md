@@ -61,7 +61,7 @@ A bad script stops the game before it starts: exit code 2 and a message that nam
 | E2E-001 | Tutorial completed by the scripted player | TUT-001, TUT-003, TUT-004, UI-003 | Headless (binary and in-process) | Exists |
 | E2E-002 | Start → main menu → New game → tutorial complete | WISH-016, TUT-001 | Headless (binary) | Exists |
 | E2E-003 | Continue from the newest quicksave | WISH-016, UI-003, UI-006 | Headless (binary) | Exists |
-| E2E-004 | Mission select respects the lock order | WISH-016, PRD-003, MSN-001 | Headless (binary) | Exists |
+| E2E-004 | With free choice off, mission select respects the lock order | WISH-016, WISH-036, PRD-003, MSN-001 | Headless (binary) | Exists |
 | E2E-005 | Main menu Quit and New game confirmation | WISH-016 | Headless (binary) | Exists |
 | E2E-006 | Mansion completed | WISH-005, MSN-001, MSN-003, PRD-004 | Headless (binary and in-process) | Exists |
 | E2E-007 | Warehouse completed | WISH-005, PRD-003 | Headless (binary and in-process) | Partial |
@@ -81,6 +81,7 @@ A bad script stops the game before it starts: exit code 2 and a message that nam
 | E2E-021 | Rendered frames are not blank | ENG-010, TEC-003 | Rendered | Exists |
 | E2E-022 | The game says which build runs | WISH-025 | Binary only | Exists |
 | E2E-023 | The About page opens the project page | WISH-028 | Headless (binary) and rendered | Exists |
+| E2E-024 | Free choice: a fresh profile takes the warehouse from the job board | WISH-036, PRD-003 | Headless (binary) | Exists |
 
 The automated checks per journey:
 
@@ -89,10 +90,10 @@ The automated checks per journey:
 | E2E-001 | `e2e_tutorial.rs`: `the_scripted_player_completes_the_tutorial`; `e2e_cli.rs`: `an_autoplay_run_cut_short_fails_with_code_1`; in-process `autoplay_tutorial.rs`: `autoplay_completes_the_tutorial_headless` |
 | E2E-002 | `e2e_menu.rs`: `new_game_from_the_main_menu_plays_the_tutorial` |
 | E2E-003 | `e2e_saves.rs`: `continue_resumes_the_newest_quicksave` |
-| E2E-004 | `e2e_menu.rs`: `the_job_board_starts_only_unlocked_jobs` |
+| E2E-004 | `e2e_menu.rs`: `with_free_choice_off_the_job_board_starts_only_unlocked_jobs` |
 | E2E-005 | `e2e_menu.rs`: `new_game_asks_before_wiping_progress`, `back_then_confirm_quits_from_the_main_menu` |
 | E2E-006 | `e2e_missions.rs`: `the_scripted_player_completes_the_mansion`, `reaching_the_cart_without_the_box_completes_nothing`; in-process `autoplay_missions.rs`: `autoplay_completes_the_mansion_headless` |
-| E2E-007 | `e2e_missions.rs`: `the_scripted_player_completes_the_warehouse`, `a_job_out_of_campaign_order_is_not_recorded`; in-process `autoplay_missions.rs`: `autoplay_completes_the_warehouse_headless` |
+| E2E-007 | `e2e_missions.rs`: `the_scripted_player_completes_the_warehouse`, `with_free_choice_off_a_job_out_of_campaign_order_is_not_recorded`, `with_free_choice_a_job_out_of_campaign_order_is_recorded`; in-process `autoplay_missions.rs`: `autoplay_completes_the_warehouse_headless` |
 | E2E-008 | `e2e_saves.rs`: `a_deadly_fall_shows_the_death_screen_until_restart` |
 | E2E-009 | `e2e_saves.rs`: `a_damaged_quicksave_is_reported_and_kept` |
 | E2E-010 | `e2e_tutorial.rs`: `the_scripted_player_completes_the_tutorial` (`quickload ok`); in-process `gameplay.rs`: `quicksave_and_quickload_round_trip_the_world` |
@@ -104,6 +105,7 @@ The automated checks per journey:
 | E2E-021 | `scripts/e2e_render.sh` with `scripts/check_png.py` (eight pictures and three recorded frames); the checker's own `--self-test` |
 | E2E-022 | `e2e_cli.rs`: `the_version_flag_prints_the_build_and_exits`, `a_frame_limited_headless_run_exits_cleanly` |
 | E2E-023 | `e2e_menu.rs`: `the_about_page_is_reached_by_keys_and_opens_the_project_page`, `the_about_page_opens_from_the_command_line`; `scripts/e2e_render.sh`: `about.png` |
+| E2E-024 | `e2e_menu.rs`: `a_fresh_profile_takes_the_warehouse_from_the_job_board`, `the_free_choice_row_switches_the_setting_and_seals_the_board` |
 
 ## 5. Journeys
 
@@ -112,8 +114,8 @@ Each journey lists its entry point, the steps, the expected result and the failu
 ### E2E-001 Tutorial completed by the scripted player
 
 - Entry point: `rust_and_robbery --headless --autoplay --save-dir <dir>`.
-- Steps: the scripted player walks every tutorial step, quicksaves and quickloads once, lifts the purse and leaves by the gate.
-- Expected: exit code 0; the last line starts with `autoplay: mission complete | mission tutorial` and names time, loot, reward, alarms and the quickload; one line per lesson with its frame number; `quicksave-tutorial.json` and `profile.json` (tutorial completed, with a best run) in the save folder.
+- Steps: the scripted player learns the 11 lessons in order, quicksaves and quickloads once, takes the lucky spoon and leaves by the gate unseen.
+- Expected: exit code 0; the last line starts with `autoplay: mission complete | mission tutorial` and names time, loot, reward, alarms and the quickload; one line per lesson with its frame number, in lesson order (a lesson done early is logged in the same frame as the lesson after it, so the frame numbers never fall but may repeat); `quicksave-tutorial.json` and `profile.json` (tutorial completed, with a best run) in the save folder.
 - Failure paths: the player dies or the frame limit runs out: exit code 1 and a line that says why.
 - Evidence today: `e2e_tutorial.rs` and `e2e_cli.rs` (binary, the frame-limit failure path); the in-process test `autoplay_completes_the_tutorial_headless`. The player-dies path is checked only by the unit rules of the result line.
 
@@ -133,13 +135,13 @@ Each journey lists its entry point, the steps, the expected result and the failu
 - Failure paths: without a quicksave, Continue is skipped by the navigation (rules test); a damaged quicksave shows the message of E2E-009 and stays in the menu (`a_damaged_quicksave_is_reported_and_kept`).
 - Evidence today: `e2e_saves.rs`: `continue_resumes_the_newest_quicksave`.
 
-### E2E-004 Mission select respects the lock order
+### E2E-004 With free choice off, mission select respects the lock order
 
-- Entry point: `rust_and_robbery --headless --menu main --script <file>` with a prepared profile in the save folder.
+- Entry point: `rust_and_robbery --headless --menu main --script <file>` with a prepared profile in the save folder that has free choice of jobs off (`"free_choice": false`).
 - Steps: open Missions; with nothing completed try the mansion; with the tutorial completed try the mansion and the warehouse.
 - Expected: the next mission opens its briefing; a locked row starts nothing and the main menu screen stays up.
-- Failure paths: a profile with missions out of order is refused with a message (`ProfileError::OutOfOrder`): rules test only.
-- Evidence today: `e2e_menu.rs`: `the_job_board_starts_only_unlocked_jobs`; rules in `rr_core`: `menu::tests::mission_rows_follow_campaign_order_and_lock_rules`, `menu::tests::missions_page_wraps_and_starts_playable_jobs_only`, `campaign::profile::tests::completed_missions_must_follow_campaign_order`. The locked reason on screen is not checked by a binary run.
+- Failure paths: a profile that repeats a mission or lists missions out of campaign order is refused (`ProfileError::OutOfOrder`): rules test only.
+- Evidence today: `e2e_menu.rs`: `with_free_choice_off_the_job_board_starts_only_unlocked_jobs`; rules in `rr_core`: `menu::tests::mission_rows_follow_campaign_order_and_lock_rules`, `menu::tests::missions_page_wraps_and_starts_playable_jobs_only`, `campaign::profile::tests::completed_missions_must_be_distinct_and_in_campaign_order`. The locked reason on screen is not checked by a binary run.
 
 ### E2E-005 Main menu Quit and New game confirmation
 
@@ -211,7 +213,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 
 - Entry point: `rust_and_robbery --headless --mission tutorial --script <file>` (keys), the same with `--autoplay` (progress), and a rendered run `--offscreen --menu journal --screenshot <file>` for the picture.
 - Steps: print the journal at the start (script command `journal`); press J; hold forward for half a second; press J; press J, then Esc. With the scripted player, print the journal at frames 1, 900, 1800 and 2700.
-- Expected: at the start the task is "Look and move" with the hint "Move with W A S D and look around with the mouse." (the real keys), the lessons, the tasks and the extra credit are listed, and the loot line shows. J opens the journal over the paused game: the player does not move while it is open. J closes it, and Esc closes it without opening the pause menu. With the scripted player, the ticked lessons grow from print to print, always come first, and the task is the lesson the player last started (WISH-015). The rendered run saves a picture of the open journal that passes E2E-021.
+- Expected: at the start the task is "Lesson 1 of 11: Look around and walk" with the hint "Walk with W A S D and look around with the mouse. A few steps will do." (the real keys), the lessons, the tasks and the extra credit are listed, and the loot line shows. J opens the journal over the paused game: the player does not move while it is open. J closes it, and Esc closes it without opening the pause menu. With the scripted player, the ticked lessons grow from print to print, always come first, and the task is the lesson the player last started (WISH-015). The rendered run saves a picture of the open journal that passes E2E-021.
 - Failure paths: J again closes the journal; Esc closes it and the game goes on; a death or a new level shuts it (unit tests `journal::tests::the_journal_shuts_when_the_level_stops_playing`); a load is not news (`a_loaded_game_is_not_news`).
 - In-process: `tests/journal.rs` checks every frame of the tutorial that the journal ticks exactly the lessons the tutorial counts as done, and that taking the Silver Reliquary Box in the mansion ticks the target and moves the task on to the cart.
 
@@ -273,6 +275,14 @@ Each journey lists its entry point, the steps, the expected result and the failu
   The rendered About page passes the check of E2E-021.
 - Failure paths: a browser program that cannot start, or that ends with an error, shows "Could not open the browser. The address is shown above." on the page and the game keeps running (`menu::tests::the_about_page_is_reached_by_keys_and_opens_the_project_page`, `menu::tests::a_browser_program_that_fails_later_shows_the_note`, `about::tests::a_missing_browser_is_an_error_not_a_crash`, `a_started_program_that_fails_is_reported_later`); an unknown `--menu` page is refused with exit code 2 (E2E-020).
 - Evidence today: `e2e_menu.rs`: `the_about_page_is_reached_by_keys_and_opens_the_project_page`, `the_about_page_opens_from_the_command_line`.
+
+### E2E-024 Free choice: a fresh profile takes the warehouse from the job board
+
+- Entry point: `rust_and_robbery --headless --menu main --script <file> --autoplay` with an empty save folder.
+- Steps: open Missions, move down twice to the warehouse, take it, take the job on the briefing; the scripted player plays it.
+- Expected: exit code 0; the briefing of the warehouse shows; the last line starts with `autoplay: mission complete | mission warehouse`; `profile.json` lists only the warehouse as completed, with a best run and money, and free choice still on.
+- Failure paths: switching the free choice row off is saved in the profile and seals the mansion again, so Confirm on it starts nothing; with free choice off a job out of order is not recorded (E2E-007).
+- Evidence today: `e2e_menu.rs`: `a_fresh_profile_takes_the_warehouse_from_the_job_board`, `the_free_choice_row_switches_the_setting_and_seals_the_board`; rules in `rr_core`: `campaign::profile::tests::free_choice_opens_every_job_and_keeps_the_list_in_campaign_order`, `a_0_3_0_profile_loads_with_free_choice_on`, `menu::tests::the_free_choice_row_toggles_the_setting_and_the_locks`; game: `flow::tests::switching_free_choice_saves_the_profile_and_keeps_the_board`.
 
 ## 6. Planned work, in order
 

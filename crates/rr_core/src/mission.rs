@@ -207,46 +207,85 @@ impl TutorialStep {
         Self::GrabLootAndLeave,
     ];
 
+    /// The lesson that ends the tutorial. It counts only once every other
+    /// lesson is done.
+    pub const LAST: Self = Self::GrabLootAndLeave;
+
+    /// True when the lesson is ticked even if the player does it before
+    /// its turn. Sneaking past Gerald counts only as the lesson to do,
+    /// because its attempt (spoiled by an alert, retried from the rampart)
+    /// is only watched then; the last lesson ends the tutorial.
+    pub fn can_be_done_early(self) -> bool {
+        !matches!(self, Self::SneakPastGuard | Self::GrabLootAndLeave)
+    }
+
     /// Short name of the lesson, for the journal and the logs.
     pub fn title(self) -> &'static str {
         match self {
-            Self::LookAndMove => "Look and move",
+            Self::LookAndMove => "Look around and walk",
             Self::Sprint => "Sprint",
             Self::CrouchUnder => "Crouch through the tunnel",
             Self::JumpObstacle => "Jump onto the crates",
-            Self::ClimbLadder => "Climb the ladder",
-            Self::DouseLight => "Put out the candle",
+            Self::ClimbLadder => "Climb the ladder to the rampart",
+            Self::DouseLight => "Pinch out the candle",
             Self::SneakPastGuard => "Sneak past Gerald",
             Self::PickUpBow => "Take the bow",
             Self::ShootTarget => "Hit two straw targets",
             Self::Blackjack => "Blackjack the dummy from behind",
-            Self::GrabLootAndLeave => "Take the spoon and leave unseen",
+            Self::GrabLootAndLeave => "Take the lucky spoon and leave by the gate unseen",
         }
+    }
+
+    /// The lesson's number, 1 to 11: its place in [`Self::ALL`], the one
+    /// order every list of lessons uses.
+    pub fn number(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|&s| s == self)
+            .map_or(0, |i| i + 1)
+    }
+
+    /// The lesson with its number, for the hint line and the journal's
+    /// task, for example "Lesson 4 of 11: Jump onto the crates".
+    pub fn label(self) -> String {
+        format!(
+            "Lesson {} of {}: {}",
+            self.number(),
+            Self::ALL.len(),
+            self.title()
+        )
+    }
+
+    /// The lesson as a list entry, for example "4. Jump onto the crates".
+    pub fn list_entry(self) -> String {
+        format!("{}. {}", self.number(), self.title())
     }
 
     /// What Old Benedikt, the mentor, says at the start of the step.
     pub fn mentor_line(self) -> &'static str {
         match self {
             Self::LookAndMove => {
-                "Right, apprentice. Look about. Walk about. Try not to trip over your own ambitions."
+                "Right, apprentice. Eleven lessons, in order, and the line at the top always names the next one. First: look about, walk about, try not to trip over your own ambitions."
             }
             Self::Sprint => {
                 "Now run. Running is for emergencies, cowards and the late. You are all three."
             }
             Self::CrouchUnder => "Crouch. Lower. No, lower. Think like a disappointed cat.",
             Self::JumpObstacle => {
-                "Over the crate. Jump it. Don't scale it like a toddler conquering a sofa."
+                "Up onto the crates. Jump it. Don't scale it like a toddler conquering a sofa."
             }
             Self::ClimbLadder => {
-                "Up the ladder. The rungs are the flat bits. Hands and feet, ideally both."
+                "Up the ladder to the rampart. The rungs are the flat bits. Hands and feet, ideally both."
             }
             Self::DouseLight => {
-                "See that candle? It's a snitch. Put it out and watch your light gem go dim. Dim gem, happy thief."
+                "See that candle? It's a snitch. Pinch it out and watch your light gem go dim. Dim gem, happy thief."
             }
             Self::SneakPastGuard => {
-                "That's Gerald. Gerald is a guard today. Gerald takes it very seriously. Get past him unseen."
+                "That's Gerald. Gerald is a guard today and takes it very seriously. Get past him to the archery butts without being seen."
             }
-            Self::PickUpBow => "Take the bow. Pointy end away from you. That's lesson one.",
+            Self::PickUpBow => {
+                "Take the bow. Pointy end away from you. That is the whole safety course."
+            }
             Self::ShootTarget => {
                 "Draw, hold, loose. Hold too long and your arms will file a complaint."
             }
@@ -254,31 +293,39 @@ impl TutorialStep {
                 "The blackjack. One tap behind the ear and the dummy has a lovely nap. Never the front."
             }
             Self::GrabLootAndLeave => {
-                "Grab my lucky spoon and slip out by the gate. A good thief leaves nothing behind but confusion."
+                "Last one. Take my lucky spoon and slip out through the gate. A good thief leaves nothing behind but confusion."
             }
         }
     }
 
-    /// Short instruction with a `{key}` placeholder for the bound key (and,
-    /// for shooting, an `{attack}` placeholder for the attack key).
+    /// Short instruction with a `{key}` placeholder for the bound key of
+    /// [`Self::action`] and, where needed, `{attack}` for the attack key.
     pub fn hint(self) -> &'static str {
         match self {
-            Self::LookAndMove => "Move with {key} and look around with the mouse.",
-            Self::Sprint => "Hold {key} while moving to sprint.",
-            Self::CrouchUnder => "Press {key} to crouch, then pass under the beam.",
-            Self::JumpObstacle => "Press {key} to jump onto the crate.",
-            Self::ClimbLadder => "Walk into the ladder with {key} to climb it.",
+            Self::LookAndMove => {
+                "Walk with {key} and look around with the mouse. A few steps will do."
+            }
+            Self::Sprint => "Hold {key} while you walk to sprint. Fast, but loud.",
+            Self::CrouchUnder => {
+                "Hold {key} to crouch, then walk under the low beam into the tunnel."
+            }
+            Self::JumpObstacle => "Press {key} to jump onto the crates.",
+            Self::ClimbLadder => "Walk into the ladder with {key} and keep walking to climb up.",
             Self::DouseLight => {
-                "Stand by the candle and press {key} to pinch it out. Watch the light gem go dim."
+                "Stand next to the candle and press {key} to pinch it out. Watch your light gem go dim."
             }
-            Self::SneakPastGuard => "Stay in the dark. Press {key} to crouch and move slowly.",
-            Self::PickUpBow => "Press {key} to pick up the bow.",
+            Self::SneakPastGuard => {
+                "Go down the ladder and get behind the archery butts unseen. Hold {key} to crouch and keep to the dark."
+            }
+            Self::PickUpBow => "Walk to the bow and press {key} to take it.",
             Self::ShootTarget => {
-                "Press {key} to take out the bow. Hold {attack} to draw, release to hit two targets."
+                "Press {key} to take out the bow. Hold {attack} to draw, let go to shoot. Hit two straw targets."
             }
-            Self::Blackjack => "Press {key} for the blackjack, then strike the dummy from behind.",
+            Self::Blackjack => {
+                "Press {key} to take out the blackjack. Walk up behind the dummy and press {attack}."
+            }
             Self::GrabLootAndLeave => {
-                "Press {key} to take the spoon, then leave by the gate unseen."
+                "Take the lucky spoon with {key}, then walk out through the gate while no guard is after you."
             }
         }
     }
@@ -286,7 +333,8 @@ impl TutorialStep {
     /// Name of the input action whose key fills the `{key}` placeholder.
     pub fn action(self) -> &'static str {
         match self {
-            Self::LookAndMove | Self::ClimbLadder => "move",
+            Self::LookAndMove => "move",
+            Self::ClimbLadder => "forward",
             Self::Sprint => "sprint",
             Self::CrouchUnder | Self::SneakPastGuard => "crouch",
             Self::JumpObstacle => "jump",
@@ -314,11 +362,63 @@ impl TutorialStep {
     }
 }
 
-/// How far the player got in the tutorial.
+/// How far the player got in the tutorial. The lessons go in order: the
+/// first open one is the one to do. A lesson the player happens to do
+/// early is ticked at once (WISH-037), except the last, which ends the
+/// tutorial and so waits for all the others, and sneaking past Gerald,
+/// which counts only in its turn.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "SavedProgress")]
 pub struct TutorialProgress {
-    /// Index into [`TutorialStep::ALL`] of the current step.
+    /// Index into [`TutorialStep::ALL`] of the first open lesson. Every
+    /// lesson before it is done.
     pub step_index: usize,
+    /// Lessons after `step_index` done early, one bit per index. Added
+    /// after save version 3 shipped: missing means none, and none is not
+    /// written, so older saves load and stay the same.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub early: u16,
+}
+
+// Serde passes the field by reference.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(bits: &u16) -> bool {
+    *bits == 0
+}
+
+/// The bit of lesson `index` in [`TutorialProgress::early`]; none for an
+/// index past the bit field.
+fn bit(index: usize) -> u16 {
+    u32::try_from(index)
+        .ok()
+        .and_then(|i| 1u16.checked_shl(i))
+        .unwrap_or(0)
+}
+
+/// Tutorial progress as a save file holds it, before it is checked.
+#[derive(Deserialize)]
+struct SavedProgress {
+    step_index: usize,
+    #[serde(default)]
+    early: u16,
+}
+
+impl From<SavedProgress> for TutorialProgress {
+    /// Keeps only the early bits the game itself can set: lessons after
+    /// the one to do that may be done early. A hand-edited or damaged file
+    /// cannot skip the lesson to do, Gerald or the last lesson, and cannot
+    /// set bits past the last lesson.
+    fn from(saved: SavedProgress) -> Self {
+        let allowed = TutorialStep::ALL
+            .iter()
+            .enumerate()
+            .filter(|&(i, step)| i > saved.step_index && step.can_be_done_early())
+            .fold(0, |bits, (i, _)| bits | bit(i));
+        Self {
+            step_index: saved.step_index,
+            early: saved.early & allowed,
+        }
+    }
 }
 
 impl TutorialProgress {
@@ -327,21 +427,52 @@ impl TutorialProgress {
         Self::default()
     }
 
-    /// The step in progress, or `None` when the tutorial is finished.
+    /// The step in progress (the first open one), or `None` when the
+    /// tutorial is finished.
     pub fn current(&self) -> Option<TutorialStep> {
         TutorialStep::ALL.get(self.step_index).copied()
+    }
+
+    /// True when the lesson is done, in order or early.
+    pub fn is_done(&self, step: TutorialStep) -> bool {
+        let index = step.number() - 1;
+        index < self.step_index || self.early & bit(index) != 0
+    }
+
+    /// Number of lessons done.
+    pub fn done_count(&self) -> usize {
+        self.step_index.min(TutorialStep::ALL.len()) + self.early.count_ones() as usize
+    }
+
+    /// Ticks a lesson off. The first open lesson moves the tutorial on,
+    /// past any lessons already done early; a later one is remembered as
+    /// done early when it may be (see [`TutorialStep::can_be_done_early`]).
+    /// Returns true when the lesson was open and is now done.
+    pub fn complete(&mut self, step: TutorialStep) -> bool {
+        let index = step.number() - 1;
+        let its_turn = self.current() == Some(step);
+        if self.is_done(step) || !(its_turn || step.can_be_done_early()) {
+            return false;
+        }
+        if index == self.step_index {
+            self.step_index += 1;
+            while self.early & bit(self.step_index) != 0 {
+                self.early &= !bit(self.step_index);
+                self.step_index += 1;
+            }
+        } else {
+            self.early |= bit(index);
+        }
+        true
     }
 
     /// Moves to the next step when `event` completes the current one.
     /// Returns true when it advanced. Events for other steps are ignored.
     pub fn advance_if(&mut self, event: TutorialEvent) -> bool {
-        let done = self
-            .current()
-            .is_some_and(|step| step.completed_by() == event);
-        if done {
-            self.step_index += 1;
+        match self.current() {
+            Some(step) if step.completed_by() == event => self.complete(step),
+            _ => false,
         }
-        done
     }
 
     /// True when every step is done.
@@ -351,7 +482,7 @@ impl TutorialProgress {
 
     /// Starts over, for replaying the tutorial.
     pub fn restart(&mut self) {
-        self.step_index = 0;
+        *self = Self::default();
     }
 }
 
@@ -489,6 +620,12 @@ mod tests {
             TutorialStep::CrouchUnder.mentor_line(),
             "Crouch. Lower. No, lower. Think like a disappointed cat."
         );
+        // The first line says how the lessons work.
+        assert!(
+            TutorialStep::LookAndMove
+                .mentor_line()
+                .contains("Eleven lessons, in order")
+        );
     }
 
     #[test]
@@ -499,6 +636,7 @@ mod tests {
                 "sprint" => "⇧ Shift",
                 "move" => "W A S D / ↑ ← ↓ →",
                 "crouch" => "Strg",
+                "slot_1" => "1",
                 "slot_3" => "3",
                 "attack" => "Maus links 🖱",
                 "interact" => "F",
@@ -509,25 +647,47 @@ mod tests {
         let hint = |step| crate::journal::lesson_hint(step, &keys);
         assert_eq!(
             hint(TutorialStep::Sprint),
-            "Hold ⇧ Shift while moving to sprint."
+            "Hold ⇧ Shift while you walk to sprint. Fast, but loud."
         );
         assert_eq!(
             hint(TutorialStep::LookAndMove),
-            "Move with W A S D / ↑ ← ↓ → and look around with the mouse."
+            "Walk with W A S D / ↑ ← ↓ → and look around with the mouse. A few steps will do."
         );
         assert_eq!(
             hint(TutorialStep::CrouchUnder),
-            "Press Strg to crouch, then pass under the beam."
+            "Hold Strg to crouch, then walk under the low beam into the tunnel."
         );
         assert_eq!(
             hint(TutorialStep::ShootTarget),
-            "Press 3 to take out the bow. Hold Maus links 🖱 to draw, release to hit two targets."
+            "Press 3 to take out the bow. Hold Maus links 🖱 to draw, let go to shoot. Hit two straw targets."
+        );
+        assert_eq!(
+            hint(TutorialStep::Blackjack),
+            "Press 1 to take out the blackjack. Walk up behind the dummy and press Maus links 🖱."
         );
         assert_eq!(
             hint(TutorialStep::DouseLight),
-            "Stand by the candle and press F to pinch it out. Watch the light gem go dim."
+            "Stand next to the candle and press F to pinch it out. Watch your light gem go dim."
         );
         assert!(TutorialStep::DouseLight.mentor_line().contains("gem"));
+    }
+
+    #[test]
+    fn every_crouch_hint_says_hold_because_crouch_is_held() {
+        // Crouch is held by default; a player who presses and lets go
+        // stands up again before the beam.
+        let crouching: Vec<TutorialStep> = TutorialStep::ALL
+            .into_iter()
+            .filter(|s| s.action() == "crouch")
+            .collect();
+        assert_eq!(
+            crouching,
+            [TutorialStep::CrouchUnder, TutorialStep::SneakPastGuard]
+        );
+        for step in crouching {
+            assert!(step.hint().contains("Hold {key} to crouch"), "{step:?}");
+            assert!(!step.hint().contains("Press {key}"), "{step:?}");
+        }
     }
 
     #[test]
@@ -536,17 +696,17 @@ mod tests {
         assert_eq!(
             titles,
             [
-                "Look and move",
+                "Look around and walk",
                 "Sprint",
                 "Crouch through the tunnel",
                 "Jump onto the crates",
-                "Climb the ladder",
-                "Put out the candle",
+                "Climb the ladder to the rampart",
+                "Pinch out the candle",
                 "Sneak past Gerald",
                 "Take the bow",
                 "Hit two straw targets",
                 "Blackjack the dummy from behind",
-                "Take the spoon and leave unseen",
+                "Take the lucky spoon and leave by the gate unseen",
             ]
         );
         titles.sort_unstable();
@@ -555,12 +715,33 @@ mod tests {
     }
 
     #[test]
+    fn lessons_are_numbered_from_the_one_order() {
+        // WISH-037: the number comes from the position in ALL, nowhere else.
+        for (i, step) in TutorialStep::ALL.iter().enumerate() {
+            assert_eq!(step.number(), i + 1);
+        }
+        assert_eq!(TutorialStep::LAST, TutorialStep::GrabLootAndLeave);
+        assert_eq!(
+            TutorialStep::JumpObstacle.label(),
+            "Lesson 4 of 11: Jump onto the crates"
+        );
+        assert_eq!(
+            TutorialStep::LookAndMove.list_entry(),
+            "1. Look around and walk"
+        );
+        assert_eq!(
+            TutorialStep::GrabLootAndLeave.list_entry(),
+            "11. Take the lucky spoon and leave by the gate unseen"
+        );
+    }
+
+    #[test]
     fn actions_map_to_bindings() {
         let actions: Vec<&str> = TutorialStep::ALL.iter().map(|s| s.action()).collect();
         assert_eq!(
             actions,
             vec![
-                "move", "sprint", "crouch", "jump", "move", "interact", "crouch", "interact",
+                "move", "sprint", "crouch", "jump", "forward", "interact", "crouch", "interact",
                 "slot_3", "slot_1", "interact"
             ]
         );
@@ -583,6 +764,7 @@ mod tests {
         assert_eq!(t.current(), Some(TutorialStep::LookAndMove));
         assert!(!t.advance_if(TutorialEvent::Sprinted));
         assert_eq!(t.step_index, 0);
+        assert!(!t.is_done(TutorialStep::Sprint));
         assert!(t.advance_if(TutorialEvent::Moved));
         assert_eq!(t.current(), Some(TutorialStep::Sprint));
         for step in &TutorialStep::ALL[1..] {
@@ -591,9 +773,117 @@ mod tests {
         }
         assert!(t.is_complete());
         assert_eq!(t.current(), None);
+        assert_eq!(t.done_count(), TutorialStep::ALL.len());
         assert!(!t.advance_if(TutorialEvent::LeftWithLoot));
         assert_eq!(t.step_index, TutorialStep::ALL.len());
         t.restart();
         assert_eq!(t.current(), Some(TutorialStep::LookAndMove));
+        assert_eq!(t.done_count(), 0);
+    }
+
+    #[test]
+    fn a_lesson_done_early_is_ticked_and_the_next_open_one_leads() {
+        use TutorialStep as S;
+        let mut t = TutorialProgress::new();
+        // The bow is taken while the first lesson is still open.
+        assert!(t.complete(S::PickUpBow));
+        assert!(!t.complete(S::PickUpBow), "only once");
+        assert!(t.is_done(S::PickUpBow));
+        assert_eq!(t.current(), Some(S::LookAndMove));
+        assert_eq!(t.step_index, 0);
+        assert_eq!(t.done_count(), 1);
+        assert!(t.complete(S::Sprint));
+        assert_eq!(t.done_count(), 2);
+        // The first lesson is done: the early sprint is skipped over.
+        assert!(t.complete(S::LookAndMove));
+        assert_eq!(t.current(), Some(S::CrouchUnder));
+        assert_eq!(t.step_index, 2);
+        assert_eq!(t.done_count(), 3);
+        for s in [
+            S::CrouchUnder,
+            S::JumpObstacle,
+            S::ClimbLadder,
+            S::DouseLight,
+        ] {
+            assert!(t.complete(s));
+        }
+        assert!(t.complete(S::SneakPastGuard));
+        // Lesson 8 was done early, so lesson 9 is next.
+        assert_eq!(t.current(), Some(S::ShootTarget));
+        assert_eq!(t.done_count(), 8);
+        assert!(t.is_done(S::PickUpBow));
+        assert!(!t.is_done(S::ShootTarget));
+    }
+
+    #[test]
+    fn the_last_lesson_waits_for_all_the_others() {
+        use TutorialStep as S;
+        let early: Vec<S> = S::ALL
+            .into_iter()
+            .filter(|s| !s.can_be_done_early())
+            .collect();
+        assert_eq!(early, [S::SneakPastGuard, S::LAST]);
+        let mut t = TutorialProgress::new();
+        assert!(!t.complete(S::LAST));
+        assert!(!t.is_done(S::LAST));
+        assert!(!t.complete(S::SneakPastGuard));
+        assert!(!t.is_done(S::SneakPastGuard));
+        assert_eq!(t.done_count(), 0);
+        for s in &S::ALL[..S::ALL.len() - 1] {
+            assert!(t.complete(*s));
+        }
+        assert_eq!(t.current(), Some(S::LAST));
+        assert!(t.complete(S::LAST));
+        assert!(t.is_complete());
+        assert!(!t.complete(S::LAST));
+    }
+
+    #[test]
+    fn a_damaged_early_field_is_cleaned_when_loaded() {
+        let load = |json: &str| serde_json::from_str::<TutorialProgress>(json).unwrap();
+        // Lesson 7 is the one to do: its own bit would skip it for good.
+        let stuck = load(r#"{"step_index":6,"early":64}"#);
+        assert_eq!(stuck.early, 0);
+        assert_eq!(stuck.current(), Some(TutorialStep::SneakPastGuard));
+        // Bits past the last lesson are dropped, so the skip never runs
+        // off the end of the bit field.
+        let mut past = load(r#"{"step_index":10,"early":63488}"#);
+        assert_eq!(past.early, 0);
+        assert!(past.complete(TutorialStep::LAST));
+        assert!(past.is_complete());
+        // Gerald and the last lesson never count early, not even from a file.
+        let only_in_turn = load(r#"{"step_index":5,"early":1088}"#);
+        assert_eq!(only_in_turn.early, 0);
+        // Bits for lessons already passed are dropped; real early ones stay.
+        let mixed = load(r#"{"step_index":2,"early":387}"#);
+        assert_eq!(mixed.early, 384);
+        assert_eq!(mixed.done_count(), 4);
+        // A step index past the end reads as finished and keeps no bits.
+        let over = load(r#"{"step_index":99,"early":2}"#);
+        assert_eq!(over.early, 0);
+        assert!(over.is_complete());
+        assert_eq!(over.done_count(), TutorialStep::ALL.len());
+    }
+
+    #[test]
+    fn a_bit_past_the_field_is_none() {
+        assert_eq!(bit(0), 1);
+        assert_eq!(bit(15), 0x8000);
+        assert_eq!(bit(16), 0);
+        assert_eq!(bit(usize::MAX), 0);
+    }
+
+    #[test]
+    fn early_lessons_round_trip_and_old_progress_still_loads() {
+        let mut t = TutorialProgress::new();
+        t.complete(TutorialStep::Sprint);
+        let json = serde_json::to_string(&t).unwrap();
+        assert_eq!(json, r#"{"step_index":0,"early":2}"#);
+        assert_eq!(serde_json::from_str::<TutorialProgress>(&json).unwrap(), t);
+        // Saves from before early lessons have no "early" field.
+        let old: TutorialProgress = serde_json::from_str(r#"{"step_index":3}"#).unwrap();
+        assert_eq!(old.current(), Some(TutorialStep::JumpObstacle));
+        assert_eq!(old.done_count(), 3);
+        assert_eq!(serde_json::to_string(&old).unwrap(), r#"{"step_index":3}"#);
     }
 }

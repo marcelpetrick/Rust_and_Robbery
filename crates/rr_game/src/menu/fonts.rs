@@ -118,4 +118,56 @@ mod tests {
             vec!['\u{1F5DD}']
         );
     }
+
+    #[test]
+    fn the_rewritten_texts_are_listed_and_have_glyphs() {
+        // WISH-037: the rewritten texts. Menu and journal texts must be in
+        // the lists the font check reads; HUD texts must be plain ASCII.
+        use rr_core::campaign::{MissionId, mission_def};
+        use rr_core::mission::TutorialStep;
+        let b = crate::input::InputBindings::default();
+        let listed: Vec<String> = super::super::all_menu_text(&b)
+            .into_iter()
+            .chain(rr_core::menu::static_text().into_iter().map(str::to_string))
+            .collect();
+        let mut menu: Vec<String> = vec![
+            rr_core::journal::LESSONS.to_string(),
+            rr_core::menu::text::MISSIONS_NOTE.to_string(),
+            rr_core::menu::text::FREE_CHOICE_ON_NOTE.to_string(),
+            rr_core::menu::text::FREE_CHOICE_OFF_NOTE.to_string(),
+            "Lessons and tasks at a glance".to_string(),
+        ];
+        for id in MissionId::ALL {
+            let v = crate::menu::view::briefing_view(id, &b);
+            menu.extend(v.body);
+            menu.extend(
+                mission_def(id)
+                    .objectives
+                    .iter()
+                    .map(|o| o.text.to_string()),
+            );
+        }
+        menu.extend(TutorialStep::ALL.map(TutorialStep::list_entry));
+        menu.extend(TutorialStep::ALL.map(|s| format!("Now: {}", s.label())));
+        menu.extend(
+            TutorialStep::ALL.map(|s| format!("Hint: {}", crate::tutorial::hint_for(s, &b))),
+        );
+        for s in &menu {
+            assert!(
+                listed.iter().any(|l| l.contains(s.as_str())),
+                "not listed: {s}"
+            );
+        }
+        assert_eq!(missing(BODY_FONT, &menu), Vec::<char>::new());
+        let mut hud: Vec<String> = vec![
+            crate::tutorial::SPOILED_LINE.to_string(),
+            crate::tutorial::RETRY_LINE.to_string(),
+            crate::tutorial::FAREWELL_LINE.to_string(),
+        ];
+        hud.extend(TutorialStep::ALL.map(|s| crate::tutorial::hint_line(s, &b)));
+        hud.extend(TutorialStep::ALL.map(|s| s.mentor_line().to_string()));
+        for s in &hud {
+            assert!(s.chars().all(crate::text::font_has), "not plain ASCII: {s}");
+        }
+    }
 }
