@@ -494,8 +494,9 @@ pub fn reset_key_doors(world: &mut World, collected: &BTreeSet<String>) {
 }
 
 /// Records a finished mission in the profile once its summary opens and
-/// forgets the debrief when play goes on (restart or load). A profile
-/// that cannot be written is reported on the HUD.
+/// forgets the debrief when play goes on (restart or load). A finished job
+/// always counts, whatever the free choice setting is now (WISH-036). A
+/// profile that cannot be written is reported on the HUD.
 pub fn record_debrief(
     phase: Res<Phase>,
     selected: Res<SelectedMission>,

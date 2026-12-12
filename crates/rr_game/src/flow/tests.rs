@@ -354,29 +354,52 @@ fn an_alarm_spoils_the_quiet_exit() {
 }
 
 #[test]
-fn with_free_choice_off_a_locked_job_is_not_paid() {
+fn with_free_choice_off_a_finished_job_still_counts() {
+    // A job started from a free choice quicksave counts even after the
+    // player switches free choice off: the setting only decides which jobs
+    // the job board lets you start (WISH-036).
     let mut app = game_app();
-    app.insert_resource(CurrentProfile(Profile {
-        free_choice: false,
-        ..Profile::new()
-    }));
     request(&mut app, FlowRequest::Start(MissionId::Warehouse));
     app.world_mut()
-        .resource_mut::<Mission>()
-        .0
-        .complete("toll_seal");
+        .write_message(crate::player::GameCommand::QuickSave);
+    run(&mut app, 1);
+    assert!(has_quicksave(&dir(&app)));
+    request(&mut app, FlowRequest::OpenMenu { jobs: true });
+    request(&mut app, FlowRequest::SetFreeChoice(false));
+    assert!(!load_profile(&dir(&app)).free_choice);
+    request(&mut app, FlowRequest::Continue);
+    assert_eq!(screen(&app), Screen::Game);
+    {
+        let mut m = app.world_mut().resource_mut::<Mission>();
+        m.0.complete("toll_seal");
+        m.0.add_loot(40);
+        m.0.elapsed = 99.6;
+    }
     let zone = app.world().resource::<MissionLevel>().scene.extraction;
     let feet = Vec3::new(zone.center().x, zone.min.y, zone.center().z);
     let mut s = app.world_mut().resource_mut::<PlayerState>();
     s.body = crate::player::motor::Body::at(feet);
     s.previous = feet;
     run(&mut app, 3);
-    // Locked out of the warehouse: the profile refuses, nothing is paid.
-    assert_eq!(app.world().resource::<Debrief>().0.unwrap().paid, 0);
-    assert_eq!(
-        app.world().resource::<CurrentProfile>().0.completed,
-        Vec::<MissionId>::new()
+    // 40 crowns of loot, the success bonus and 50 for the quiet exit.
+    assert!(
+        app.world()
+            .resource::<Mission>()
+            .0
+            .objective("no_alarm")
+            .unwrap()
+            .done
     );
+    assert_eq!(app.world().resource::<Debrief>().0.unwrap().paid, 190);
+    let p = app.world().resource::<CurrentProfile>().0.clone();
+    assert!(!p.free_choice);
+    assert_eq!(p.completed, vec![MissionId::Warehouse]);
+    assert_eq!(p.money, 190);
+    let best = p.best(MissionId::Warehouse).unwrap();
+    assert_eq!(best.loot, 40);
+    assert!((100..=101).contains(&best.seconds), "{best:?}");
+    // The profile on disk says the same, so the next start keeps it.
+    assert_eq!(load_profile(&dir(&app)), p);
 }
 
 /// A locked door of the mansion with a visible leaf (archways have
