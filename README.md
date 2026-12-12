@@ -156,6 +156,8 @@ Without either it prints a line starting with `e2e: SKIP`; `RR_E2E_RENDER=0` ski
 - [Requirements traceability](docs/traceability.md)
 - [Decisions: project inputs](docs/decisions/0001-project-inputs.md)
 - [Plan and milestones](docs/plan.md)
+- [Release gallery: the practice yard in each release](docs/gallery.md)
+- [Performance records](docs/performance.md)
 - [Decisions: owner wishes](docs/decisions/0002-owner-wishes.md)
 - [Dependencies and tools](docs/dependencies.md)
 - [Asset provenance](docs/provenance.md)
