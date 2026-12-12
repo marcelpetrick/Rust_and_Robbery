@@ -76,6 +76,8 @@ State on 2026-12-12 01:20 Berlin: v0.3.0 is released. The plan for v0.4.0 to v0.
 | Five missions (three new levels), retry any mission | WISH-040 (owner 2026-12-12) | — | Planned; release v0.6.0 |
 | Level layouts with foliage, nooks and shadowy places; the spooky dark house with many guards | WISH-041 (owner 2026-12-12) | — | Planned; release v0.6.0 |
 | Servants who may help for an apple | WISH-042 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| 100 % line and branch coverage gate | WISH-043 (owner 2026-12-12) | `wip/coverage` | Planned; release v0.5.0 |
+| End-to-end journeys for every new feature | WISH-044 (owner 2026-12-12) | `wip/coverage` | Planned; release v0.5.0 |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
 
