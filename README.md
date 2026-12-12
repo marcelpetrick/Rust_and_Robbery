@@ -5,66 +5,130 @@
 [![Latest release](https://img.shields.io/github/v/release/marcelpetrick/Rust_and_Robbery?sort=semver)](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest)
 [![Line coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/line-coverage.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
 [![Branch coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/branch-coverage.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
-[![Rust 1.100.1](https://img.shields.io/badge/rust-1.100.1-orange.svg)](rust-toolchain.toml)
+[![Rust](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmarcelpetrick%2FRust_and_Robbery%2Fmain%2Frust-toolchain.toml&query=%24.toolchain.channel&label=rust&color=orange)](rust-toolchain.toml)
+[![Bevy](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmarcelpetrick%2FRust_and_Robbery%2Fmain%2FCargo.toml&query=%24.workspace.dependencies.bevy.version&label=bevy&color=232326)](Cargo.toml)
+[![Release build](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/release.yml/badge.svg)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/release.yml)
+[![Downloads](https://img.shields.io/github/downloads/marcelpetrick/Rust_and_Robbery/total)](https://github.com/marcelpetrick/Rust_and_Robbery/releases)
+[![Release date](https://img.shields.io/github/release-date/marcelpetrick/Rust_and_Robbery)](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest)
+[![Last commit](https://img.shields.io/github/last-commit/marcelpetrick/Rust_and_Robbery)](https://github.com/marcelpetrick/Rust_and_Robbery/commits/main)
+[![Commit activity](https://img.shields.io/github/commit-activity/m/marcelpetrick/Rust_and_Robbery)](https://github.com/marcelpetrick/Rust_and_Robbery/commits/main)
+[![Top language](https://img.shields.io/github/languages/top/marcelpetrick/Rust_and_Robbery)](https://github.com/marcelpetrick/Rust_and_Robbery)
+[![Repository size](https://img.shields.io/github/repo-size/marcelpetrick/Rust_and_Robbery)](https://github.com/marcelpetrick/Rust_and_Robbery)
+[![Open issues](https://img.shields.io/github/issues/marcelpetrick/Rust_and_Robbery)](https://github.com/marcelpetrick/Rust_and_Robbery/issues)
+[![Stars](https://img.shields.io/github/stars/marcelpetrick/Rust_and_Robbery?style=social)](https://github.com/marcelpetrick/Rust_and_Robbery/stargazers)
 
-A first-person medieval stealth game written in Rust.
-You are a thief. Stay in the shadows, listen to the guards, take the loot and leave unseen.
-The setting is grounded and muted. The writing is not.
+**Sneak into a medieval town at night. Take the loot. Leave unseen. Try not to laugh at the guards.**
 
-> "Crouch. Lower. No, lower. Think like a disappointed cat." — Old Benedikt, your mentor
+Rust & Robbery is a free first-person stealth game for Linux and Windows.
+You are a thief. You do not fight your way in. You stay in the dark, listen, and slip past.
 
-![In-game screenshot of the practice yard](docs/screenshots/tutorial-yard.png)
+![Night at the Merchant's Mansion: a lit half-timbered house under the moon, and a guard who has just spotted you](docs/screenshots/mansion.png)
+
+**[Download the latest release](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest)** for Linux or Windows. No install, no account. Unpack it and play.
+
+## Why you will like it
+
+- **Guards who see, hear and investigate.** A guard sees you in the light and hears your steps on stone.
+  A noise makes the guard come and look. The guard searches, finds nothing, grumbles and goes back to work.
+  Only sight makes a guard sure, and a guard looking for you says things like
+  *"Probably rats. Big rats. Rats with boots."*
+- **Light and shadow are your tools.** A light gem shows how visible you are. Pinch out candles,
+  put out torches with water arrows, crouch in a bush and let the patrol walk past.
+- **Writing that is funny on purpose.** The world is grounded: no magic, only candles, stone and mud.
+  The people are not. Your mentor, Old Benedikt, on crouching:
+  *"Crouch. Lower. No, lower. Think like a disappointed cat."*
+  Mother Wrenna, the fence who hires you, on the first job:
+  *"Do not ask what is inside the box. I did, and the answer was a toe."*
+
+![The scripted thief sneaks past Gerald in the practice yard](docs/media/sneak.gif)
 
 ## What you can do
 
-The game opens at a tavern table: the main menu. Pick **New game** to start the tutorial,
-**Old Benedikt's Practice Yard**, or pick any job on the job board (**Missions**).
-Two missions follow the tutorial: **The Merchant's Mansion** and **The Guild Warehouse**.
-You start the Mansion and the Warehouse with the bow, the sword, the blackjack and a full quiver of broadhead, water
-and blunt arrows. In the practice yard you find the bow in its own lesson.
-**Free choice of jobs** is on at the start, so you can take the jobs in any order.
-Switch it off on the job board to play them in story order; a job you finish always counts.
-The **About** page in the main menu names the makers (Garlic Buddies) and the author with the mail address,
-lists the libraries and their licenses, and opens this project page in your browser.
+The game opens at a tavern table: the main menu. **New game** starts the tutorial.
+**Missions** opens the job board. Free choice of jobs is on, so you can take the jobs in any order.
 
-- Walk, sprint, crouch, jump, mantle crates and climb a ladder.
-- Watch the light gem. Douse candles to make the yard darker.
-- Sneak past Gerald, a nervous guard who sees, hears, investigates and gives up.
-- Pick up the bow, draw it, hold it (your arms get tired) and shoot straw targets.
-- Use water arrows on flames and blunt arrows as distractions.
-- Knock out the straw dummy with the blackjack and carry it away.
-- Collect loot, check the explored map, and leave through the gate.
-- Open treasure chests: tap F to yank the lid (loud) or hold F to ease it open (silent).
-- Meet cats and dogs. A cat screams when you rush past it; wait and it calms down.
-  A dog smells you even in the dark; throw it a piece of meat with G and it forgets you.
-- Read the journal (J): the task, a hint with your real keys, and what is done. Tab shows the lessons and tasks at a glance.
-- Hide in a bush: crouch in it and the guards walk past. Leaves rustle when you push through, and guards hear it.
-- Listen for the peg-legged guards: they walk slower, limp, and their wooden peg goes "tock" on hard floors.
-- Look around: oaks, birches, pines and hedges outside; four-poster beds, shelves with pots, hanging pans, braziers,
-  barrels, crates, ladders and knotted ropes inside. The props are modelled with rounded edges and smooth shading.
+### Old Benedikt's Practice Yard
+
+The tutorial has 11 short lessons. The line at the top of the screen always names the next one and its keys.
+
+- Walk, sprint, crouch through a tunnel, jump onto crates and climb a ladder to the rampart.
+- Pinch out a candle and watch your light gem go dim.
+- Sneak past Gerald, the practice guard, without being seen.
+- Pick up the bow and a quiver. The yard teaches the bow: draw it, hold it (your arms get tired) and hit straw targets.
+- Knock out the straw dummy with the blackjack, from behind.
+- Take Benedikt's lucky spoon and leave by the gate, unseen.
+
+### The jobs
+
+Two jobs from Mother Wrenna follow the tutorial:
+
+- **The Merchant's Mansion.** Steal a silver reliquary box from the upstairs study.
+  Climb the old walnut tree to the study balcony, or take the study key from the steward's desk.
+  Gustav at the front gate is distracted by anything, including weather.
+- **The Guild Warehouse.** Steal the harbour toll seal from the guild office.
+  Climb a drainpipe to the roof, or borrow the loading door key from old Ewald while he sleeps.
+
+You start each job with the bow, the sword, the blackjack and a full quiver:
+20 broadhead, 20 water and 20 blunt arrows.
+Missions pay for loot and tasks. They pay nothing for knockouts or kills.
+
+### Everywhere
+
+- Use water arrows on flames and blunt arrows as distractions. A noise draws a guard away. It never proves you are there.
+- Knock out a guard from behind and carry the body out of sight. Put it down on a rug: that is quieter than stone.
+- Hide in a bush. Crouched in the leaves, you are a quarter as visible. Moving through them rustles, and guards hear it.
+- Listen to the floor. Carpet and grass are quiet; wood creaks; gravel crunches.
+- Listen for the peg-legged guards in the jobs. On hard floors their wooden peg goes "tock".
+- Open treasure chests: tap F to yank the lid open (loud), or hold F to ease it open (silent).
+- Meet cats and dogs. A cat screams when you rush past it. A dog smells you even in the dark;
+  throw it a piece of meat with G and it forgets you.
+- Read the journal (J): the task, a hint with your own keys, and what is done.
 - Save and load at any moment with F5 and F9.
 
-## Screenshots
+Every texture, model and sound is made by the game's own code. No texture, model or sound file is downloaded.
+You hear your steps change with the floor, boards creak, leaves rustle, chests creak, cats hiss and dogs bark.
+Versions 0.4.0 and 0.5.0 played no sound by mistake; 0.5.1 fixes that.
+
+## Pictures and clips
 
 | | |
 |---|---|
 | ![The tavern main menu](docs/screenshots/main-menu.png) | ![The job board with the three jobs](docs/screenshots/job-board.png) |
 | Main menu | Job board |
-| ![The parchment pause card over the level](docs/screenshots/pause-card.png) | ![The moon and the stars over the practice yard](docs/screenshots/moon-sky.png) |
-| Pause card | Moon and stars over the yard |
-| ![The sword in hand in the practice yard](docs/screenshots/sword.png) | ![The merchant's mansion at night](docs/screenshots/mansion.png) |
-| Sword in hand | The Merchant's Mansion |
+| ![The practice yard at night, a brazier before the lit gate](docs/screenshots/tutorial-yard.png) | ![The moon and the stars over the practice yard](docs/screenshots/moon-sky.png) |
+| The practice yard | Moon and stars over the yard |
+| ![The sword in hand in the practice yard](docs/screenshots/sword.png) | ![The journal over the practice yard](docs/screenshots/journal.png) |
+| Sword in hand | Journal |
 | ![Benedikt's chest, closed](docs/screenshots/chest-closed.png) | ![Benedikt's chest, open, with bread and coins](docs/screenshots/chest-open.png) |
 | A chest, closed | The same chest, open |
-| ![The journal over the practice yard](docs/screenshots/journal.png) | ![The About page with the makers and the libraries](docs/screenshots/about.png) |
-| Journal | About page |
-| ![The controls page with every key](docs/screenshots/controls.png) | |
-| Controls page | |
+| ![Fuchs's strongbox in the study, open, with the ring and the purse](docs/screenshots/chest-strongbox.png) | ![The parchment pause card over the level](docs/screenshots/pause-card.png) |
+| The strongbox in the mansion study | Pause card |
+| ![The controls page with every key](docs/screenshots/controls.png) | ![The About page with the makers and the libraries](docs/screenshots/about.png) |
+| Controls page | About page |
 
-![The scripted thief sneaks past Gerald](docs/media/sneak.gif)
+Short clips of the scripted tutorial run: [sneaking past Gerald](docs/media/sneak.gif), [the bow](docs/media/bow.gif),
+[a candle put out](docs/media/douse.gif) and [leaving the yard](docs/media/complete.gif).
 
-Short clips of the scripted tutorial run: [sneaking](docs/media/sneak.gif), [the bow](docs/media/bow.gif),
-[a candle put out](docs/media/douse.gif) and [the end of the tutorial](docs/media/complete.gif).
+See how the game looked at each release in the [release gallery](docs/gallery.md).
+
+## Install
+
+1. Open the [latest release](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest).
+2. Download the archive for your system and `SHA256SUMS.txt` into the same folder:
+   - Linux: `rust_and_robbery-<version>-x86_64-unknown-linux-gnu.tar.gz`
+   - Windows: `rust_and_robbery-<version>-x86_64-pc-windows-msvc.zip`
+3. Check the download.
+   - Linux: run `sha256sum -c SHA256SUMS.txt --ignore-missing`. You see `OK` after the archive name.
+   - Windows (PowerShell): run `Get-FileHash -Algorithm SHA256 <archive>.zip`.
+     The hash is the same as the line for that file in `SHA256SUMS.txt`.
+   - If the check fails, delete the archive and download it again. Do not run it.
+4. Unpack the archive. You get a folder with the game, the README and the license.
+5. Run the game: `./rust_and_robbery` on Linux, or double-click `rust_and_robbery.exe` on Windows.
+   The window opens at the tavern main menu. Press **Enter** for **New game**, read the briefing,
+   and press **Enter** again. You stand in the practice yard at night.
+
+The game draws with Vulkan (Linux) or Direct3D 12 or Vulkan (Windows). If the window stays black,
+see [Troubleshooting](docs/user_manual.md#15-troubleshooting) in the manual.
 
 ## Controls
 
@@ -72,37 +136,26 @@ Short clips of the scripted tutorial run: [sneaking](docs/media/sneak.gif), [the
 |---|---|
 | Move | W A S D or arrow keys |
 | Look | Mouse |
-| Jump / mantle | Space |
-| Crouch | Ctrl or C |
-| Sprint | Shift |
+| Jump, or mantle a ledge | Space |
+| Crouch (hold) | Ctrl or C |
+| Sprint (hold) | Shift |
 | Lean left / right | Q / E |
-| Interact, pick up, carry | F |
-| Use weapon (hold to draw the bow) | Left mouse button |
-| Cancel bow draw | Right mouse button |
-| Select blackjack / sword / bow | 1 / 2 / 3 |
+| Interact: pick up, open, carry, pinch out a candle | F |
+| Use weapon (hold to draw the bow, release to shoot) | Left mouse button |
+| Ease a drawn bow without shooting | Right mouse button |
+| Blackjack / sword / bow | 1 / 2 / 3 |
 | Change arrow type | Mouse wheel |
-| Eat something from the satchel | H |
-| Throw meat for a dog | G |
-| Lessons and tasks at a glance | Tab |
-| Journal (stops the game) | J |
-| Map | M |
+| Eat / throw meat for a dog | H / G |
+| Tasks at a glance / journal / map | Tab / J / M |
 | Quicksave / quickload | F5 / F9 |
 | Restart after a fall | R |
-| Debug overlay | F3 |
-| Pause | Esc |
+| Pause and free the mouse | Esc |
 
-## Install
-
-1. Open the [latest release](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest).
-2. Download the archive for your system (Linux `x86_64` or Windows `x86_64`).
-3. Check the download against `SHA256SUMS.txt`: `sha256sum -c SHA256SUMS.txt --ignore-missing`.
-   You see `OK` next to the file name.
-4. Unpack it and run `rust_and_robbery` (Linux) or `rust_and_robbery.exe` (Windows).
-   The game window opens at the tavern main menu.
+The [user manual](docs/user_manual.md) explains every key, the screen, the guards, the tools and the missions.
 
 ## Build from source
 
-Prerequisites:
+You need:
 
 - [rustup](https://rustup.rs/). It installs the pinned toolchain from `rust-toolchain.toml` by itself.
 - On Linux, the system libraries for audio, input and windowing:
@@ -113,7 +166,12 @@ Steps:
 1. Clone the repository: `git clone https://github.com/marcelpetrick/Rust_and_Robbery.git`.
 2. Enter it: `cd Rust_and_Robbery`.
 3. Build and start the game: `cargo run --release -p rr_game`.
-   The game window opens.
+   Cargo rebuilds what changed, then the game window opens.
+
+Always start the game with `cargo run`, so it is rebuilt first.
+An old binary left in `target/` can still show bugs that are already fixed.
+To see which build runs, start it with `--version`. It prints one line, for example
+`Rust & Robbery 0.2.0 (7edf218, release)`, and quits. Every start prints this line first.
 
 Useful command-line options:
 
@@ -128,7 +186,7 @@ Useful command-line options:
 | `--menu [main\|jobs\|controls\|credits\|about\|briefing\|pause\|journal]` | Open a menu screen even in an automated run. |
 | `--script <file>` | Play timed input from a file (see the [end-to-end plan](docs/testing/e2e-plan.md#input-scripts)). |
 | `--record <dir>`, `--record-every <n>` | Save every (n-th) rendered frame as a PNG, for clips. |
-| `--version`, `-V` | Print which build this is and quit, for example `Rust & Robbery 0.2.0 (7edf218, release)`. Every start prints this line first. |
+| `--version`, `-V` | Print which build this is and quit. |
 
 ## Test
 
@@ -142,17 +200,33 @@ It installs the pinned tools, then runs formatting, lints, tests, docs, the rele
 the end-to-end journeys, coverage (at least 99% line and 93% branch),
 shell, Python (Ruff and Black), YAML, workflow, Markdown and Mermaid checks, and the security and license audits.
 It stops at the first failure. When everything passes, the last line is `PIPELINE PASSED`.
-Mutation testing (target 80%, informational) runs only on request: `./localPipeline.sh mutants`.
 
 Run one stage only, for example the unit and integration tests: `./localPipeline.sh test`.
 
 Extra prerequisites for the full pipeline: `shellcheck`, [uv](https://docs.astral.sh/uv/) and Node.js with `npx`.
-The E2E stage (`./localPipeline.sh e2e`, once per batch of commits) runs the end-to-end journeys
-in the built game, headless (no window, no GPU): the tutorial, both missions, the main menu, saves and
-command-line errors. See the [end-to-end plan](docs/testing/e2e-plan.md).
+The E2E stage (`./localPipeline.sh e2e`) runs the end-to-end journeys in the built game, headless
+(no window, no GPU): the tutorial, both missions, the main menu, saves and command-line errors.
+See the [end-to-end plan](docs/testing/e2e-plan.md).
 When a display or `xvfb-run` is available, it also renders screenshots and checks that none is blank.
 That part needs a GPU; on a machine without a display it also needs `xvfb-run` and a Vulkan driver such as Mesa lavapipe.
 Without either it prints a line starting with `e2e: SKIP`; `RR_E2E_RENDER=0` skips it on purpose.
+
+## Coming next
+
+These are plans for the next releases. They are **not in the game yet**.
+Each one is an owner wish in [the wish list](docs/decisions/0002-owner-wishes.md).
+
+- Arrows that stick where they hit, so you can pick them up again (WISH-073).
+- One arrow no longer kills every unaware guard: a head shot does, a body shot wounds (WISH-072).
+- Lock picking as a small game, with pins that click and scrape (WISH-069).
+- A satchel you open to choose what to eat and when (WISH-076).
+- Fallen guards that lie where they fell, in different poses (WISH-066).
+- Weapon swings that connect, and a rethought combat system (WISH-067; WISH-068 runs into v0.7.0).
+- A main menu on a drawn town map, and harp music in the menu (WISH-070, WISH-071).
+- Slopes, bumps and hollows outside (WISH-077).
+- A textured dog, and a look of its own for every key and mission item (WISH-074, WISH-075).
+
+The newest plan file under [`plans/`](plans/) lists the next steps.
 
 ## Documentation
 
@@ -161,15 +235,20 @@ Without either it prints a line starting with `e2e: SKIP`; `RR_E2E_RENDER=0` ski
 - [Architecture (C4)](docs/architecture.md)
 - [Requirements traceability](docs/traceability.md)
 - [Decisions: project inputs](docs/decisions/0001-project-inputs.md)
-- [Plan and milestones](docs/plan.md)
-- [Release gallery: the practice yard in each release](docs/gallery.md)
-- [Performance records](docs/performance.md)
 - [Decisions: owner wishes](docs/decisions/0002-owner-wishes.md)
+- [Plan and milestones](docs/plan.md)
+- [Release gallery: how the game looked at each release](docs/gallery.md)
+- [Performance records](docs/performance.md)
 - [Dependencies and tools](docs/dependencies.md)
 - [Asset provenance](docs/provenance.md)
 - [Changelog](CHANGELOG.md)
 
 ## License
 
-Rust & Robbery is free software under the GNU General Public License v3.0 or later.
-See [LICENSE](LICENSE). All textures, meshes and sounds are generated by the game's own source code.
+Rust & Robbery is free software under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
+See [LICENSE](LICENSE).
+
+The game's code makes every texture, model and sound. The two fonts, IM Fell English and UnifrakturMaguntia,
+come under the SIL Open Font License; their license files are in `crates/rr_game/assets/fonts/`.
+The [asset provenance](docs/provenance.md) page lists where each asset comes from.
+Made by Garlic Buddies.
