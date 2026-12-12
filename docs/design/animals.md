@@ -194,7 +194,7 @@ Priorities in one tick, highest first: eating, meat, a new body, friendliness, t
 `FirstEncounters { met_cat, met_dog }` is saved with the game. When `noticed_by_player(animal, player_pos, line_of_sight)` is true (line of sight and within 8 m), the game calls `FirstEncounters::notice(kind)`. It returns the mentor's explanation the first time per kind and `None` after that:
 
 - Cat: "A cat: it owns this house, and the merchant only pays the rent. Stand still and it calms down, but run past it and it will scream your name to every guard in earshot."
-- Dog: "A guard dog: a nose with legs and a grudge. It smells you even in the dark, but its loyalty costs exactly one piece of meat, so throw some and it forgets you exist."
+- Dog: "A guard dog: a nose with legs and a grudge. It smells you even in the dark, but its loyalty costs exactly one piece of meat, so throw some with {throw_meat} and it forgets you exist." The game puts the player's throw key in place of `{throw_meat}` (G by default).
 
 Older saves without the record load with both flags false.
 

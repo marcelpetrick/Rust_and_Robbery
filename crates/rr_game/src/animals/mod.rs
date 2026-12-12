@@ -25,6 +25,7 @@ use crate::bridge::{self, v3, vec3};
 use crate::falls::{Impact, ImpactKind};
 use crate::guards::{Carried, GuardBrain, Nav, follow_path, turn_towards, yaw_towards};
 use crate::hud::{Notify, SubtitleLine, Subtitles, VoiceId, reading_time};
+use crate::input::InputBindings;
 use crate::interact::PlayerInventory;
 use crate::level::StaticWorld;
 use crate::level::blueprint::{SurfaceKind, surface_at};
@@ -43,6 +44,7 @@ use rr_core::animal::{
 };
 use rr_core::campaign::{self, layout::AnimalDef};
 use rr_core::inventory::ItemKind;
+use rr_core::journal::fill_keys;
 use rr_core::light::Occlusion;
 use rr_core::math::V3;
 use rr_core::stealth::{MotionState, NoiseEvent, Stance, perceived_loudness_dyn};
@@ -529,12 +531,14 @@ pub fn animal_move(
 }
 
 /// Shows Benedikt's explanation the first time the player sees each kind
-/// of animal. The note waits until Benedikt has finished talking, so a
-/// lesson line never pushes it off the screen.
+/// of animal, with key placeholders filled from the player's bindings. The
+/// note waits until Benedikt has finished talking, so a lesson line never
+/// pushes it off the screen.
 pub fn notice_animals(
     phase: Res<Phase>,
     state: Res<PlayerState>,
     occ: Res<Occluders>,
+    bindings: Res<InputBindings>,
     animals: Query<&AnimalBrain>,
     mut encounters: ResMut<Encounters>,
     mut subtitles: ResMut<Subtitles>,
@@ -551,8 +555,10 @@ pub fn notice_animals(
                 sees(eye_of(a.kind(), vec3(a.pos)), &player, &occ.0),
             )
     });
-    if let Some(text) = seen.and_then(|a| encounters.0.notice(a.kind())) {
-        subtitles.push(SubtitleLine::mentor(text, reading_time(text)));
+    if let Some(note) = seen.and_then(|a| encounters.0.notice(a.kind())) {
+        let text = fill_keys(note, &|name| bindings.label_for_name(name));
+        let time = reading_time(&text);
+        subtitles.push(SubtitleLine::mentor(&text, time));
     }
 }
 

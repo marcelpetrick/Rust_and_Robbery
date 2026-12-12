@@ -56,9 +56,10 @@ pub const ENCOUNTER_DISTANCE: f32 = 8.0;
 /// Mentor explanation shown the first time the player meets a cat.
 pub const CAT_EXPLANATION: &str = "A cat: it owns this house, and the merchant only pays the rent. \
      Stand still and it calms down, but run past it and it will scream your name to every guard in earshot.";
-/// Mentor explanation shown the first time the player meets a dog.
+/// Mentor explanation shown the first time the player meets a dog. The
+/// game fills in `{throw_meat}` with the player's throw key.
 pub const DOG_EXPLANATION: &str = "A guard dog: a nose with legs and a grudge. \
-     It smells you even in the dark, but its loyalty costs exactly one piece of meat, so throw some and it forgets you exist.";
+     It smells you even in the dark, but its loyalty costs exactly one piece of meat, so throw some with {throw_meat} and it forgets you exist.";
 
 /// Stable identifier of an animal in a level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
