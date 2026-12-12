@@ -87,6 +87,7 @@ State on 2026-12-12 01:20 Berlin: v0.3.0 is released. The plan for v0.4.0 to v0.
 | Night ambience: owls, crickets, wind, birds | WISH-052 (owner 2026-12-12) | `wip/sound2` (night part) | Planned for v0.6.0 |
 | Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | Planned for v0.6.0 |
 | Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/weapons` | Planned for v0.6.0 |
+| Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | rc/v0.5.0 | Planned for v0.5.0 |
 | Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: run P1 recorded in `docs/performance.md` (after the foliage merge); next runs after each stream merge; bigger fixes in release v0.7.0 |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
