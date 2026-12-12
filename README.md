@@ -1,7 +1,7 @@
 # Rust & Robbery
 
 [![CI](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
-[![License](https://img.shields.io/github/license/marcelpetrick/Rust_and_Robbery)](LICENSE)
+[![License](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmarcelpetrick%2FRust_and_Robbery%2Fmain%2FCargo.toml&query=%24.workspace.package.license&label=license&color=blue)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/marcelpetrick/Rust_and_Robbery?sort=semver)](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest)
 [![Line coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/line-coverage.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
 [![Branch coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/branch-coverage.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
