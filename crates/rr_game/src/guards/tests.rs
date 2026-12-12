@@ -178,7 +178,6 @@ fn every_mission_has_a_peg_legged_guard_who_walks() {
             .filter(|(def, leg)| leg.is_some() && def.route.len() > 1)
             .map(|(def, _)| def.name)
             .collect();
-        println!("{id:?}: peg legs {walking:?} of {legs:?}");
         assert!(!walking.is_empty(), "{id:?}");
         for (i, (def, leg)) in level.guards.iter().zip(&legs).enumerate() {
             let (info, brain, _) = mission_guard(def, MISSION_GUARD_SEED + i as u64, *leg);

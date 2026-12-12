@@ -84,15 +84,11 @@ fn every_guard_stays_within_the_triangle_budget() {
         ("heaviest hooded", HEAVIEST[0]),
         ("heaviest bare", HEAVIEST[1]),
     ] {
-        let parts: Vec<String> = Segment::ALL
-            .iter()
-            .map(|&s| format!("{s:?} {}", segment(&look, s).triangles()))
-            .collect();
-        println!(
-            "{name}: {} triangles ({})",
-            guard_triangles(&look),
-            parts.join(", ")
-        );
+        // Every named guard is within budget, and no body part is empty.
+        assert!(guard_triangles(&look) <= 6000, "{name}");
+        for s in Segment::ALL {
+            assert!(segment(&look, s).triangles() > 0, "{name}: {s:?} is empty");
+        }
     }
     // Mission guards wear the trainee's or the sergeant's kit, some on a
     // peg leg.
@@ -112,7 +108,6 @@ fn every_guard_stays_within_the_triangle_budget() {
         .map(|l| guard_triangles(&l))
         .collect();
     let heaviest = all.iter().copied().max().unwrap_or(0);
-    println!("heaviest: {heaviest} triangles");
     assert!(heaviest <= 6000, "{heaviest}");
     // The pinned looks are the worst a seed can give.
     let pinned = HEAVIEST.map(|l| guard_triangles(&l));
