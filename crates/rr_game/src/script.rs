@@ -41,10 +41,10 @@
 use crate::flow::{MenuNotice, Screen};
 use crate::hud::{Notice, Subtitles};
 use crate::input::{Action, ReadInput, VirtualInput};
-use crate::journal::{JournalNote, JournalOpen, journal_of};
+use crate::journal::{JournalNote, journal_of};
 use crate::menu::MenuNav;
 use crate::mission_level::SelectedMission;
-use crate::player::{Paused, Phase, PlayerState};
+use crate::player::{Overlay, Phase, PlayerState};
 use bevy::app::AppExit;
 use bevy::diagnostic::FrameCount;
 use bevy::prelude::*;
@@ -307,7 +307,7 @@ pub fn report(world: &World, frame: u32) -> Report {
         screen: *world.resource::<Screen>(),
         mission: world.resource::<SelectedMission>().0,
         phase: *world.resource::<Phase>(),
-        paused: world.resource::<Paused>().0,
+        paused: world.resource::<Overlay>().is_paused(),
         feet: world.resource::<PlayerState>().position(),
         notice: world
             .get_resource::<Notice>()
@@ -315,7 +315,7 @@ pub fn report(world: &World, frame: u32) -> Report {
             .map(|n| n.text.clone()),
         bark: world.resource::<Subtitles>().bark_text(),
         menu_notice: world.resource::<MenuNotice>().0.clone(),
-        journal: world.resource::<JournalOpen>().0,
+        journal: *world.resource::<Overlay>() == Overlay::Journal,
         journal_note: world
             .get_resource::<JournalNote>()
             .filter(|n| n.left > 0.0)

@@ -3,7 +3,7 @@
 //! moves between the main menu, a briefing, a mission and the debrief.
 //!
 //! [`Screen`] says what the player looks at. Menus and briefings keep
-//! [`Paused`] set, so no gameplay input reaches the world, and game time
+//! the game paused ([`Overlay::Pause`]), so no gameplay input reaches the world, and game time
 //! (`Time<Virtual>`) and the fixed-step world stop while the game is
 //! paused or a menu is up (see [`crate::player::world_running`]).
 //! Everything that changes the screen is a [`FlowRequest`]; [`apply_flow`]
@@ -26,7 +26,7 @@ use crate::interact::{Mission, Pickup, PlayerInventory, YardState, tutorial_miss
 use crate::level::{Collider, LevelBlueprint, LevelBuild, SpawnLevel, build_level, clear_level};
 use crate::map::ExploredMap;
 use crate::mission_level::{DoorLeaf, MissionDoor, MissionLevel, SelectedMission, select_level};
-use crate::player::{MoveIntent, Paused, Phase, PlayerState, SpeedFactor};
+use crate::player::{MoveIntent, Overlay, Phase, PlayerState, SpeedFactor};
 use crate::savegame::{
     FISHY, LEGACY_QUICKSAVE, LoadError, SaveDir, apply, quicksave_name, read_save, write_atomic,
 };
@@ -224,8 +224,7 @@ pub fn open_start_screen(
     dir: Res<SaveDir>,
     start: Res<StartInMenu>,
     mut profile: ResMut<CurrentProfile>,
-    mut paused: ResMut<Paused>,
-    mut journal: ResMut<crate::journal::JournalOpen>,
+    mut overlay: ResMut<Overlay>,
     mut requests: MessageWriter<FlowRequest>,
 ) {
     profile.0 = load_profile(&dir.0);
@@ -234,9 +233,10 @@ pub fn open_start_screen(
     };
     if let Some(request) = start_request(page, &profile.0) {
         requests.write(request);
+    } else if page == MenuStart::Journal {
+        *overlay = Overlay::Journal;
     } else {
-        paused.0 = true;
-        journal.0 = page == MenuStart::Journal;
+        *overlay = Overlay::Pause;
     }
 }
 
@@ -269,7 +269,6 @@ pub fn start_mission(world: &mut World, id: MissionId) {
     world.insert_resource(MoveIntent::default());
     world.insert_resource(LessonTracker::default());
     world.insert_resource(ObjectivesShown::default());
-    world.insert_resource(crate::journal::JournalOpen::default());
     world.insert_resource(crate::journal::JournalSeen::default());
     world.insert_resource(crate::journal::JournalNote::default());
     world.insert_resource(Subtitles::default());
@@ -291,7 +290,12 @@ pub fn apply_flow(world: &mut World) {
 
 fn show(world: &mut World, screen: Screen) {
     world.insert_resource(screen);
-    world.resource_mut::<Paused>().0 = !screen.is_game();
+    // A menu screen holds the game; the level starts without a card.
+    *world.resource_mut::<Overlay>() = if screen.is_game() {
+        Overlay::None
+    } else {
+        Overlay::Pause
+    };
 }
 
 fn open_menu(world: &mut World, dir: &Path, open: Option<MenuEntry>) {

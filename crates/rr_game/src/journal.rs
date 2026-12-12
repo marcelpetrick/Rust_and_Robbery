@@ -4,25 +4,31 @@
 //! tasks and extras, and the finished ones ticked. The words come from
 //! [`rr_core::journal`].
 //!
-//! Opening the journal pauses the game the same way the pause menu does: it
-//! sets [`Paused`], so the one clock rule ([`crate::player::world_may_run`])
-//! stops the world. [`JournalOpen`] only says which card shows. J or Esc
-//! closes it. When the journal gets news (an entry ticked), a short note
-//! "Journal updated (J)" shows under the top of the screen for a few
-//! seconds; it has its own line, so it never hides a pickup notice.
+//! The journal is one value of the single [`Overlay`] state, next to the
+//! pause menu, so it can never be open while the game runs. Like the pause
+//! menu it pauses the game, and the one clock rule
+//! ([`crate::player::world_may_run`]) stops the world. The keys are read
+//! in [`crate::player::next_overlay`]: J opens it, J or Esc closes it.
+//!
+//! When the journal gets news (an entry ticked), a short note "Journal
+//! updated (J)" shows under the top of the screen for a few seconds of game
+//! time; it has its own line, so it never hides a pickup notice. Opening
+//! the journal reads the news and clears the note.
 
 use crate::flow::Screen;
 use crate::hud::{PARCHMENT, set_text};
-use crate::input::{Action, ActionState, InputBindings};
+use crate::input::{Action, InputBindings};
 use crate::interact::Mission;
 use crate::menu::fonts::MenuFonts;
 use crate::menu::{MenuArt, ink, sheet};
 use crate::mission_level::SelectedMission;
-use crate::player::{Paused, Phase};
+use crate::player::{Overlay, Phase};
 use crate::tutorial::Tutorial;
 use bevy::prelude::*;
 use rr_core::campaign::MissionId;
-use rr_core::journal::{EXTRAS, Entry, HINT, Journal, LESSONS, MOTTO, Mark, NOW, TASKS, journal};
+use rr_core::journal::{
+    EXTRAS, Entry, HINT, Journal, LESSONS, MOTTO, Mark, NOW, TASKS, journal, ticks,
+};
 use rr_core::mission::{MissionState, TutorialProgress};
 
 /// Seconds the "Journal updated" note stays on screen.
@@ -32,13 +38,10 @@ pub const ACTIVE_MARK: &str = "\u{261E}";
 /// The mark of an entry still to do.
 pub const OPEN_MARK: &str = "\u{2022}";
 
-/// The journal card is open.
-#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct JournalOpen(pub bool);
-
-/// How many journal entries were ticked when the journal was last looked
-/// at; `None` until the first look in a level (or after a load), so a fresh
-/// or loaded mission is not news.
+/// How many journal entries were ticked on the last frame of play
+/// ([`watch_journal`] updates it every frame a level plays). `None` until
+/// the first such frame in a level, and again after a load, so a fresh or
+/// loaded mission is not news.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct JournalSeen(pub Option<usize>);
 
@@ -105,63 +108,26 @@ pub fn close_keys(bindings: &InputBindings) -> String {
     )
 }
 
-/// The journal and pause state `(open, paused)` after this frame's input,
-/// from the state `now`. `in_play` is true while a level is on screen and
-/// the mission runs.
-/// The pause key has already flipped `paused` (it closes the journal);
-/// the journal key opens it from play and closes it. On the pause menu the
-/// journal key belongs to the menu's Journal entry.
-pub fn next_journal(now: (bool, bool), in_play: bool, pressed: bool) -> (bool, bool) {
-    let (open, paused) = now;
-    if !in_play {
-        (false, paused)
-    } else if open && (pressed || !paused) {
-        (false, false)
-    } else if pressed && !paused {
-        (true, true)
-    } else {
-        (open, paused)
-    }
-}
-
 /// True when `done` ticked entries are news against what was seen.
 pub fn is_news(seen: Option<usize>, done: usize) -> bool {
     seen.is_some_and(|s| done > s)
 }
 
-/// True while the journal card shows.
-pub fn journal_shown(open: bool, phase: Phase, screen: Screen) -> bool {
-    open && phase.is_playing() && screen.is_game()
+/// True while the journal card shows: the journal overlay over a playing
+/// level.
+pub fn journal_shown(overlay: Overlay, phase: Phase, screen: Screen) -> bool {
+    overlay == Overlay::Journal && phase.is_playing() && screen.is_game()
 }
 
-/// Opens and closes the journal with its key; closes it when the pause key
-/// resumed the game or the level is no longer playing.
-pub fn journal_input(
-    actions: Res<ActionState>,
-    phase: Res<Phase>,
-    screen: Option<Res<Screen>>,
-    mut paused: ResMut<Paused>,
-    mut open: ResMut<JournalOpen>,
-) {
-    let in_play = phase.is_playing() && screen.is_none_or(|s| s.is_game());
-    let (now_open, now_paused) = next_journal(
-        (open.0, paused.0),
-        in_play,
-        actions.just_pressed(Action::Journal),
-    );
-    if now_open != open.0 {
-        open.0 = now_open;
-    }
-    if now_paused != paused.0 {
-        paused.0 = now_paused;
-    }
-}
-
-/// Counts the ticked entries and shows the note when there is news.
+/// Counts the ticked entries while a level plays and shows the note when
+/// there is news. Opening the journal reads the news, so the note goes;
+/// outside a playing level (death, summary, menus) it goes too.
 #[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn watch_journal(
     time: Res<Time>,
     phase: Res<Phase>,
+    screen: Res<Screen>,
+    overlay: Res<Overlay>,
     selected: Res<SelectedMission>,
     mission: Res<Mission>,
     tutorial: Res<Tutorial>,
@@ -170,18 +136,24 @@ pub fn watch_journal(
     mut note: ResMut<JournalNote>,
     mut text: Query<&mut Text, With<JournalNoteText>>,
 ) {
-    let done = current_journal(selected.0, &mission.0, &tutorial.0, &bindings).done_count();
-    if is_news(seen.0, done) && phase.is_playing() {
-        note.text = note_text(&bindings);
-        note.left = NOTE_SECONDS;
-    } else if note.left > 0.0 {
-        note.left -= time.delta_secs();
-        if note.left <= 0.0 {
-            note.text.clear();
+    if phase.is_playing() && screen.is_game() {
+        let done = ticks(selected.0, &mission.0, &tutorial.0);
+        if *overlay == Overlay::Journal {
+            *note = JournalNote::default();
+        } else if is_news(seen.0, done) {
+            note.text = note_text(&bindings);
+            note.left = NOTE_SECONDS;
+        } else if note.left > 0.0 {
+            note.left -= time.delta_secs();
+            if note.left <= 0.0 {
+                *note = JournalNote::default();
+            }
         }
-    }
-    if seen.0 != Some(done) {
-        seen.0 = Some(done);
+        if seen.0 != Some(done) {
+            seen.0 = Some(done);
+        }
+    } else if note.left > 0.0 {
+        *note = JournalNote::default();
     }
     for mut t in &mut text {
         set_text(&mut t, &note.text);
@@ -227,7 +199,7 @@ pub fn spawn_journal_ui(mut commands: Commands) {
 #[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn redraw_journal(
     mut commands: Commands,
-    open: Res<JournalOpen>,
+    overlay: Res<Overlay>,
     phase: Res<Phase>,
     screen: Res<Screen>,
     selected: Res<SelectedMission>,
@@ -239,10 +211,11 @@ pub fn redraw_journal(
     mut overlays: Query<&mut Node, With<JournalOverlay>>,
     slots: Query<Entity, With<JournalSlot>>,
 ) {
-    if !(open.is_changed() || phase.is_changed() || screen.is_changed() || bindings.is_changed()) {
+    if !(overlay.is_changed() || phase.is_changed() || screen.is_changed() || bindings.is_changed())
+    {
         return;
     }
-    let shown = journal_shown(open.0, *phase, *screen);
+    let shown = journal_shown(*overlay, *phase, *screen);
     let display = if shown { Display::Flex } else { Display::None };
     for mut n in &mut overlays {
         if n.display != display {
@@ -479,16 +452,9 @@ pub struct JournalPlugin;
 
 impl Plugin for JournalPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<JournalOpen>()
-            .init_resource::<JournalSeen>()
+        app.init_resource::<JournalSeen>()
             .init_resource::<JournalNote>()
             .add_systems(Startup, spawn_journal_ui)
-            .add_systems(
-                PreUpdate,
-                journal_input
-                    .after(crate::player::pause_and_cursor)
-                    .before(crate::player::gather_intent),
-            )
             .add_systems(
                 Update,
                 (

@@ -147,7 +147,7 @@ fn the_pause_card_shows_over_the_stopped_game() {
     run(&mut app, 1);
     assert_eq!(display::<PauseOverlay>(&mut app), Display::None);
     tap(&mut app, Action::Pause);
-    assert!(app.world().resource::<Paused>().0);
+    assert!(app.world().resource::<Overlay>().is_paused());
     assert_eq!(display::<PauseOverlay>(&mut app), Display::Flex);
     assert!(app.world().resource::<Time<Virtual>>().is_paused());
     assert_eq!(pause_rows(&mut app).len(), 8);
@@ -163,7 +163,7 @@ fn the_pause_card_shows_over_the_stopped_game() {
     // Enter on Resume resumes; the card resets.
     key(&mut app, KeyCode::Enter);
     run(&mut app, 1);
-    assert!(!app.world().resource::<Paused>().0);
+    assert!(!app.world().resource::<Overlay>().is_paused());
     assert!(!app.world().resource::<Time<Virtual>>().is_paused());
     assert_eq!(*app.world().resource::<PauseMenu>(), PauseMenu::default());
 }
@@ -172,16 +172,14 @@ fn the_pause_card_shows_over_the_stopped_game() {
 fn pause_entries_do_what_they_say() {
     let mut app = seen_app();
     let choose = |app: &mut App, b: MenuButton| {
-        app.insert_resource(Paused(true));
+        app.insert_resource(Overlay::Pause);
         app.world_mut().write_message(MenuChoice(b));
         run(app, 1);
     };
     choose(&mut app, MenuButton::Journal);
     // The journal takes the pause card's place; the game stays paused.
-    assert!(app.world().resource::<Paused>().0);
-    assert!(app.world().resource::<JournalOpen>().0);
+    assert_eq!(*app.world().resource::<Overlay>(), Overlay::Journal);
     assert_eq!(display::<PauseOverlay>(&mut app), Display::None);
-    app.insert_resource(JournalOpen(false));
     choose(&mut app, MenuButton::QuickSave);
     run(&mut app, 1);
     let dir = app.world().resource::<crate::savegame::SaveDir>().0.clone();
@@ -192,14 +190,17 @@ fn pause_entries_do_what_they_say() {
         .is_file()
     );
     assert!(
-        app.world().resource::<Paused>().0,
+        app.world().resource::<Overlay>().is_paused(),
         "saving keeps the menu up"
     );
     choose(&mut app, MenuButton::QuickLoad);
     run(&mut app, 1);
-    assert!(!app.world().resource::<Paused>().0, "loading resumes");
+    assert!(
+        !app.world().resource::<Overlay>().is_paused(),
+        "loading resumes"
+    );
     choose(&mut app, MenuButton::Restart);
-    assert!(!app.world().resource::<Paused>().0);
+    assert!(!app.world().resource::<Overlay>().is_paused());
     assert_eq!(app.world().resource::<Seen>().restarts, 1);
     choose(&mut app, MenuButton::Controls);
     assert!(app.world().resource::<PauseMenu>().controls);
@@ -213,7 +214,7 @@ fn pause_entries_do_what_they_say() {
         vec![FlowRequest::OpenMenu { jobs: false }]
     );
     // Not paused: a stray choice does nothing.
-    app.insert_resource(Paused(false));
+    app.insert_resource(Overlay::None);
     app.insert_resource(Screen::Game);
     app.world_mut().write_message(MenuChoice(MenuButton::Quit));
     run(&mut app, 1);
@@ -231,7 +232,7 @@ fn the_quit_key_leaves_only_from_the_menu() {
     tap(&mut app, Action::Quit);
     assert_eq!(app.world().resource::<Seen>().exits, 0);
     tap(&mut app, Action::Pause);
-    assert!(app.world().resource::<Paused>().0);
+    assert!(app.world().resource::<Overlay>().is_paused());
     tap(&mut app, Action::Quit);
     assert_eq!(app.world().resource::<Seen>().exits, 1);
     assert_eq!(app.should_exit(), Some(AppExit::Success));
@@ -279,11 +280,11 @@ fn hovered_and_clicked_rows_act() {
     app.world_mut()
         .trigger(bevy::ui_widgets::Activate { entity: other });
     run(&mut app, 1);
-    assert!(app.world().resource::<Paused>().0);
+    assert!(app.world().resource::<Overlay>().is_paused());
     app.world_mut()
         .trigger(bevy::ui_widgets::Activate { entity: rows[0].0 });
     run(&mut app, 1);
-    assert!(!app.world().resource::<Paused>().0);
+    assert!(!app.world().resource::<Overlay>().is_paused());
 }
 
 #[test]
@@ -300,7 +301,7 @@ fn a_mouse_click_on_quit_exits_the_app() {
     // headless app has no window plugin to register it.
     app.world_mut().register_component::<Window>();
     tap(&mut app, Action::Pause);
-    assert!(app.world().resource::<Paused>().0);
+    assert!(app.world().resource::<Overlay>().is_paused());
     assert_eq!(app.should_exit(), None);
     let quit = pause_rows(&mut app)[7].0;
     // The pointer lands on the caption; the events bubble to the row.
@@ -381,7 +382,7 @@ fn end_screens_show_with_their_text() {
         "the menu covers it"
     );
     app.insert_resource(Screen::Game);
-    app.insert_resource(Paused(false));
+    app.insert_resource(Overlay::None);
     app.insert_resource(Phase::Complete);
     run(&mut app, 2);
     assert!(end_text(&mut app).starts_with("Mission complete\nOld Benedikt's Practice Yard"));

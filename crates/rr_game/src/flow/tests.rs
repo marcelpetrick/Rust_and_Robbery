@@ -154,14 +154,14 @@ fn the_game_opens_at_the_menu_with_time_stopped() {
     let mut app = menu_app();
     run(&mut app, 1);
     assert_eq!(screen(&app), Screen::MainMenu);
-    assert!(app.world().resource::<Paused>().0);
+    assert!(app.world().resource::<Overlay>().is_paused());
     assert!(app.world().resource::<Time<Virtual>>().is_paused());
     // Esc belongs to the menu: it does not unpause the level behind it.
     app.world_mut()
         .resource_mut::<VirtualInput>()
         .set(Action::Pause, true);
     run(&mut app, 1);
-    assert!(app.world().resource::<Paused>().0);
+    assert!(app.world().resource::<Overlay>().is_paused());
     // Fresh profile: New game is preselected; one key starts the tutorial
     // briefing, a second one the tutorial.
     assert_eq!(
@@ -174,7 +174,7 @@ fn the_game_opens_at_the_menu_with_time_stopped() {
     key(&mut app, KeyCode::Enter);
     run(&mut app, 1);
     assert_eq!(screen(&app), Screen::Game);
-    assert!(!app.world().resource::<Paused>().0);
+    assert!(!app.world().resource::<Overlay>().is_paused());
     assert!(!app.world().resource::<Time<Virtual>>().is_paused());
     assert!(
         dir(&app).join(PROFILE_FILE).is_file(),
@@ -575,7 +575,7 @@ fn a_new_game_forgets_the_career() {
     app.insert_resource(CurrentProfile(p));
     request(&mut app, FlowRequest::NewGame);
     assert_eq!(screen(&app), Screen::Briefing(MissionId::Tutorial));
-    assert!(app.world().resource::<Paused>().0);
+    assert!(app.world().resource::<Overlay>().is_paused());
     assert_eq!(app.world().resource::<CurrentProfile>().0, Profile::new());
     assert!(!has_quicksave(&d));
     assert_eq!(load_profile(&d), Profile::new());
@@ -637,16 +637,14 @@ fn a_launch_can_open_a_page_or_the_pause_menu() {
     app.world_mut().run_system_once(open_start_screen).unwrap();
     run(&mut app, 1);
     assert_eq!(screen(&app), Screen::Game);
-    assert!(app.world().resource::<Paused>().0);
-    assert!(!app.world().resource::<crate::journal::JournalOpen>().0);
+    assert_eq!(*app.world().resource::<Overlay>(), Overlay::Pause);
     // The journal opens over the paused level instead of the pause card.
     let mut app = game_app();
     app.insert_resource(StartInMenu(Some(MenuStart::Journal)));
     app.world_mut().run_system_once(open_start_screen).unwrap();
     run(&mut app, 1);
     assert_eq!(screen(&app), Screen::Game);
-    assert!(app.world().resource::<Paused>().0);
-    assert!(app.world().resource::<crate::journal::JournalOpen>().0);
+    assert_eq!(*app.world().resource::<Overlay>(), Overlay::Journal);
 }
 
 /// A save folder that cannot be created: a file stands in its way.

@@ -17,13 +17,12 @@ use crate::flow::{Debrief, DebriefInfo, FlowRequest, Screen, debrief_line};
 use crate::hud::{RUST_RED, SOOT, set_text};
 use crate::input::{Action, ActionState, InputBindings};
 use crate::interact::Mission;
-use crate::journal::JournalOpen;
 use crate::menu::fonts::MenuFonts;
 use crate::menu::view::{
     LIST_KEYS, Layout, READ_KEYS, RowAction, RowView, ScreenView, Stamp, control_pairs, menu_keys,
 };
 use crate::menu::{MenuArt, RowClicked, RowHovered, RowOwner, Style, spawn_card};
-use crate::player::{GameCommand, Paused, Phase};
+use crate::player::{GameCommand, Overlay, Phase};
 use crate::tutorial::clock;
 use crate::vitals::{DeathCause, death_text};
 use bevy::app::AppExit;
@@ -293,17 +292,15 @@ pub fn spawn_screens(mut commands: Commands) {
     ));
 }
 
-/// True while the pause menu is up: paused in a playing level, and the
-/// journal is not what paused it.
-pub fn pause_shown(paused: bool, journal: bool, phase: Phase, screen: Screen) -> bool {
-    paused && !journal && phase.is_playing() && screen.is_game()
+/// True while the pause menu is up: the pause overlay over a playing level.
+pub fn pause_shown(overlay: Overlay, phase: Phase, screen: Screen) -> bool {
+    overlay == Overlay::Pause && phase.is_playing() && screen.is_game()
 }
 
 /// Shows or hides the overlays and fills the end text.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)] // Two overlays.
 pub fn update_screens(
-    paused: Res<Paused>,
-    journal: Res<JournalOpen>,
+    overlay: Res<Overlay>,
     phase: Res<Phase>,
     screen: Res<Screen>,
     cause: Res<DeathCause>,
@@ -316,7 +313,7 @@ pub fn update_screens(
 ) {
     let show = |on: bool| if on { Display::Flex } else { Display::None };
     for mut n in &mut pause {
-        let d = show(pause_shown(paused.0, journal.0, *phase, *screen));
+        let d = show(pause_shown(*overlay, *phase, *screen));
         if n.display != d {
             n.display = d;
         }
@@ -349,8 +346,7 @@ pub fn redraw_pause(
     mut commands: Commands,
     time: Res<Time<Real>>,
     menu: Res<PauseMenu>,
-    paused: Res<Paused>,
-    journal: Res<JournalOpen>,
+    overlay: Res<Overlay>,
     phase: Res<Phase>,
     screen: Res<Screen>,
     bindings: Res<InputBindings>,
@@ -358,15 +354,10 @@ pub fn redraw_pause(
     fonts: Res<MenuFonts>,
     slots: Query<Entity, With<PauseSlot>>,
 ) {
-    if !(menu.is_changed()
-        || paused.is_changed()
-        || journal.is_changed()
-        || phase.is_changed()
-        || screen.is_changed())
-    {
+    if !(menu.is_changed() || overlay.is_changed() || phase.is_changed() || screen.is_changed()) {
         return;
     }
-    let shown = pause_shown(paused.0, journal.0, *phase, *screen);
+    let shown = pause_shown(*overlay, *phase, *screen);
     let view = pause_view(&menu, &bindings);
     let style = Style {
         art: &art,
@@ -390,8 +381,7 @@ pub fn redraw_pause(
 pub fn pause_input(
     actions: Res<ActionState>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
-    paused: Res<Paused>,
-    journal: Res<JournalOpen>,
+    overlay: Res<Overlay>,
     phase: Res<Phase>,
     screen: Res<Screen>,
     mut menu: ResMut<PauseMenu>,
@@ -409,7 +399,7 @@ pub fn pause_input(
         .filter(|h| h.0.owner == RowOwner::Pause)
         .map(|h| h.0.action)
         .collect();
-    if !pause_shown(paused.0, journal.0, *phase, *screen) {
+    if !pause_shown(*overlay, *phase, *screen) {
         if *menu != PauseMenu::default() {
             *menu = PauseMenu::default();
         }
@@ -457,23 +447,22 @@ pub fn pause_input(
 #[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn pause_choices(
     mut choices: MessageReader<MenuChoice>,
-    mut paused: ResMut<Paused>,
+    mut overlay: ResMut<Overlay>,
     mut menu: ResMut<PauseMenu>,
-    mut journal: ResMut<JournalOpen>,
     mut commands_out: MessageWriter<GameCommand>,
     mut restart: MessageWriter<RestartRequest>,
     mut flow: MessageWriter<FlowRequest>,
     mut exit: MessageWriter<AppExit>,
 ) {
     for choice in choices.read() {
-        if !paused.0 {
+        if !overlay.is_paused() {
             continue;
         }
         match choice.0 {
-            MenuButton::Resume => paused.0 = false,
+            MenuButton::Resume => *overlay = Overlay::None,
             // The game stays paused; the journal card takes the pause
             // card's place until J or Esc closes it.
-            MenuButton::Journal => journal.0 = true,
+            MenuButton::Journal => *overlay = Overlay::Journal,
             MenuButton::QuickSave => {
                 commands_out.write(GameCommand::QuickSave);
             }
@@ -481,7 +470,7 @@ pub fn pause_choices(
                 commands_out.write(GameCommand::QuickLoad);
             }
             MenuButton::Restart => {
-                paused.0 = false;
+                *overlay = Overlay::None;
                 restart.write(RestartRequest);
             }
             MenuButton::Controls => menu.controls = true,

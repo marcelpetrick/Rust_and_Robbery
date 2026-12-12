@@ -141,12 +141,10 @@ pub fn step_done(step: TutorialStep, f: &Facts) -> bool {
     }
 }
 
-/// The hint for a lesson with the player's key in it.
+/// The hint for a lesson with the player's keys in it, filled the same
+/// way as every journal hint ([`rr_core::journal::fill_keys`]).
 pub fn hint_for(step: TutorialStep, bindings: &InputBindings) -> String {
-    step.hint_with(
-        &bindings.label_for_name(step.action()),
-        &bindings.label(crate::input::Action::Primary),
-    )
+    rr_core::journal::lesson_hint(step, &|name| bindings.label_for_name(name))
 }
 
 /// Seconds as "m:ss".

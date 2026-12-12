@@ -278,7 +278,7 @@ fn the_report_shows_a_notice_only_while_it_is_up() {
         text: "Journal updated (J)".to_string(),
         left: 0.5,
     });
-    app.insert_resource(crate::journal::JournalOpen(true));
+    app.insert_resource(crate::player::Overlay::Journal);
     let r = report(app.world(), 9);
     assert_eq!(r.journal_note.as_deref(), Some("Journal updated (J)"));
     assert!(r.journal);

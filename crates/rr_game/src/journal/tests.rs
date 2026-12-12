@@ -8,22 +8,6 @@ use bevy::input::keyboard::KeyCode;
 use rr_core::mission::TutorialStep;
 
 #[test]
-fn the_journal_key_opens_and_closes_and_the_pause_key_closes() {
-    // (open, paused, in play, journal pressed) -> (open, paused)
-    assert_eq!(next_journal((false, false), true, true), (true, true));
-    assert_eq!(next_journal((true, true), true, true), (false, false));
-    // The pause key already resumed the game: the journal closes.
-    assert_eq!(next_journal((true, false), true, false), (false, false));
-    assert_eq!(next_journal((true, true), true, false), (true, true));
-    assert_eq!(next_journal((false, false), true, false), (false, false));
-    // On the pause menu the key belongs to the menu entry.
-    assert_eq!(next_journal((false, true), true, true), (false, true));
-    // Outside play the journal is shut and the pause is left alone.
-    assert_eq!(next_journal((true, true), false, true), (false, true));
-    assert_eq!(next_journal((false, false), false, true), (false, false));
-}
-
-#[test]
 fn news_is_more_ticks_than_seen() {
     assert!(!is_news(None, 3));
     assert!(!is_news(Some(3), 3));
@@ -33,10 +17,19 @@ fn news_is_more_ticks_than_seen() {
 
 #[test]
 fn the_card_shows_only_in_a_playing_level() {
-    assert!(journal_shown(true, Phase::Playing, Screen::Game));
-    assert!(!journal_shown(false, Phase::Playing, Screen::Game));
-    assert!(!journal_shown(true, Phase::Dead, Screen::Game));
-    assert!(!journal_shown(true, Phase::Playing, Screen::MainMenu));
+    assert!(journal_shown(
+        Overlay::Journal,
+        Phase::Playing,
+        Screen::Game
+    ));
+    assert!(!journal_shown(Overlay::Pause, Phase::Playing, Screen::Game));
+    assert!(!journal_shown(Overlay::None, Phase::Playing, Screen::Game));
+    assert!(!journal_shown(Overlay::Journal, Phase::Dead, Screen::Game));
+    assert!(!journal_shown(
+        Overlay::Journal,
+        Phase::Playing,
+        Screen::MainMenu
+    ));
 }
 
 #[test]
@@ -63,6 +56,44 @@ fn notes_keys_and_ink_follow_the_bindings() {
     assert!((entry_ink(Mark::Done) - 0.55).abs() < 1e-6);
     assert!((entry_ink(Mark::Active) - 1.0).abs() < 1e-6);
     assert!((entry_ink(Mark::Open) - 0.8).abs() < 1e-6);
+}
+
+#[test]
+fn every_hint_names_real_keys_with_the_default_bindings() {
+    // The HUD's lesson hints and every journal hint go through the same
+    // filler; a placeholder the bindings do not know shows as `[name]`.
+    let b = InputBindings::default();
+    let mut hints: Vec<String> = TutorialStep::ALL
+        .iter()
+        .map(|s| crate::tutorial::hint_for(*s, &b))
+        .collect();
+    let end = TutorialProgress {
+        step_index: TutorialStep::ALL.len(),
+    };
+    for id in MissionId::ALL {
+        // Each required objective becomes the task in turn.
+        let mut state = crate::flow::mission_state_for(id);
+        while let Some(i) = state.objectives.iter().position(|o| !o.optional && !o.done) {
+            hints.push(current_journal(id, &state, &end, &b).hint);
+            state.objectives[i].done = true;
+        }
+    }
+    let odd = MissionState::new(
+        vec![rr_core::mission::Objective::new("dance", "Dance.", false)],
+        0,
+    );
+    hints.push(current_journal(MissionId::Mansion, &odd, &end, &b).hint);
+    // Eleven lessons, two tasks in each of three missions, the fallback.
+    assert_eq!(hints.len(), 18);
+    for h in &hints {
+        assert!(!h.is_empty() && !h.contains(['[', ']', '{', '}']), "{h}");
+    }
+    assert_eq!(
+        hints[17],
+        "No clever advice for this one. Look around, and press M for the map."
+    );
+    // Every real task has its own advice, not the fallback.
+    assert!(hints[11..17].iter().all(|h| *h != hints[17]), "{hints:?}");
 }
 
 #[test]
@@ -101,11 +132,11 @@ fn display<C: Component>(app: &mut App) -> Display {
 }
 
 fn open(app: &App) -> bool {
-    app.world().resource::<JournalOpen>().0
+    *app.world().resource::<Overlay>() == Overlay::Journal
 }
 
 fn paused(app: &App) -> bool {
-    app.world().resource::<Paused>().0
+    app.world().resource::<Overlay>().is_paused()
 }
 
 fn entries(app: &mut App) -> Vec<(Mark, String)> {
@@ -209,14 +240,38 @@ fn the_journal_shuts_when_the_level_stops_playing() {
     *app.world_mut().resource_mut::<Phase>() = Phase::Dead;
     run(&mut app, 1);
     assert!(!open(&app));
+    // The world stays held; the end screen has its own keys.
+    assert!(paused(&app));
     assert_eq!(display::<JournalOverlay>(&mut app), Display::None);
     // A new level starts with the journal shut.
     *app.world_mut().resource_mut::<Phase>() = Phase::Playing;
-    app.insert_resource(JournalOpen(true));
+    app.insert_resource(Overlay::Journal);
     app.world_mut()
         .write_message(FlowRequest::Start(MissionId::Mansion));
     run(&mut app, 2);
     assert!(!open(&app));
+}
+
+#[test]
+fn a_load_over_the_journal_leaves_no_journal_behind() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    app.world_mut()
+        .write_message(crate::player::GameCommand::QuickSave);
+    run(&mut app, 2);
+    tap(&mut app, Action::Journal);
+    assert!(open(&app));
+    // A load resumes the game; there is no separate journal flag to
+    // forget, so the pause key brings up the pause menu, not the journal.
+    app.world_mut()
+        .write_message(crate::player::GameCommand::QuickLoad);
+    run(&mut app, 2);
+    assert_eq!(*app.world().resource::<Overlay>(), Overlay::None);
+    assert_eq!(display::<JournalOverlay>(&mut app), Display::None);
+    tap(&mut app, Action::Pause);
+    assert_eq!(*app.world().resource::<Overlay>(), Overlay::Pause);
+    assert_eq!(display::<PauseOverlay>(&mut app), Display::Flex);
+    assert_eq!(display::<JournalOverlay>(&mut app), Display::None);
 }
 
 #[test]
@@ -253,7 +308,45 @@ fn news_shows_a_short_note_once() {
         .step_index = 2;
     run(&mut app, 1);
     assert_eq!(note(&mut app), "");
-    assert_eq!(app.world().resource::<JournalSeen>().0, Some(2));
+    // Outside play nothing is counted.
+    assert_eq!(app.world().resource::<JournalSeen>().0, Some(0));
+}
+
+#[test]
+fn opening_the_journal_clears_the_note() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    app.world_mut()
+        .resource_mut::<crate::tutorial::Tutorial>()
+        .0
+        .step_index = 1;
+    run(&mut app, 1);
+    assert_eq!(note(&mut app), "Journal updated (J)");
+    // The player reads the news: the note goes, and stays gone after the
+    // journal closes, although no game time passed meanwhile.
+    tap(&mut app, Action::Journal);
+    assert!(open(&app));
+    assert_eq!(note(&mut app), "");
+    tap(&mut app, Action::Journal);
+    assert!(!open(&app));
+    assert_eq!(note(&mut app), "");
+    assert_eq!(app.world().resource::<JournalNote>().left, 0.0);
+}
+
+#[test]
+fn the_note_goes_when_the_level_stops_playing() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    app.world_mut()
+        .resource_mut::<crate::tutorial::Tutorial>()
+        .0
+        .step_index = 1;
+    run(&mut app, 1);
+    assert_eq!(note(&mut app), "Journal updated (J)");
+    *app.world_mut().resource_mut::<Phase>() = Phase::Dead;
+    run(&mut app, 1);
+    assert_eq!(note(&mut app), "");
+    assert_eq!(app.world().resource::<JournalNote>().left, 0.0);
 }
 
 #[test]
@@ -351,8 +444,7 @@ fn a_finished_mission_has_no_hint_on_the_card() {
         .resource_mut::<crate::tutorial::Tutorial>()
         .0
         .step_index = TutorialStep::ALL.len();
-    app.insert_resource(Paused(true));
-    app.insert_resource(JournalOpen(true));
+    app.insert_resource(Overlay::Journal);
     run(&mut app, 1);
     let texts: Vec<String> = app
         .world_mut()
