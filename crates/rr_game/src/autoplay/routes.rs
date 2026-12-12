@@ -174,7 +174,13 @@ pub fn warehouse(layout: &LevelLayout) -> Vec<Task> {
             past,
         })
     };
-    let mut plan = vec![
+    // Anchor guards the quay right by the start: the salt beef by the
+    // boat buys his friendship before he smells the thief.
+    let mut plan = take(layout, "salt_beef", "meat").to_vec();
+    plan.push(Task::Throw {
+        at: Vec3::new(12.75, 0.0, 16.25),
+    });
+    plan.extend([
         // West along the water's edge, out of the torchlight.
         Task::Crouch(true),
         go(17.75, 0.0, 21.5, Gait::Sneak),
@@ -203,7 +209,7 @@ pub fn warehouse(layout: &LevelLayout) -> Vec<Task> {
             at: Vec3::new(8.75, 5.1, -5.5),
             label: "pinch",
         },
-    ];
+    ]);
     plan.extend(take(layout, "toll_seal", "seal"));
     plan.push(go(10.2, 4.0, -9.3, Gait::Sneak));
     plan.extend(take(layout, "brass_astrolabe", "astrolabe"));

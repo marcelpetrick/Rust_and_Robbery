@@ -141,12 +141,10 @@ pub fn step_done(step: TutorialStep, f: &Facts) -> bool {
     }
 }
 
-/// The hint for a lesson with the player's key in it.
+/// The hint for a lesson with the player's keys in it, filled the same
+/// way as every journal hint ([`rr_core::journal::fill_keys`]).
 pub fn hint_for(step: TutorialStep, bindings: &InputBindings) -> String {
-    step.hint_with(
-        &bindings.label_for_name(step.action()),
-        &bindings.label(crate::input::Action::Primary),
-    )
+    rr_core::journal::lesson_hint(step, &|name| bindings.label_for_name(name))
 }
 
 /// Seconds as "m:ss".
@@ -168,7 +166,7 @@ pub fn objectives_text(progress: &TutorialProgress, mission: &MissionState) -> S
                 std::cmp::Ordering::Equal => "[>]",
                 std::cmp::Ordering::Greater => "[ ]",
             };
-            out.push(format!("{mark} {}", lesson_name(*step)));
+            out.push(format!("{mark} {}", step.title()));
         }
         out.push(String::new());
     }
@@ -185,23 +183,6 @@ pub fn objectives_text(progress: &TutorialProgress, mission: &MissionState) -> S
         clock(mission.elapsed)
     ));
     out.join("\n")
-}
-
-/// Short name of a lesson.
-pub fn lesson_name(step: TutorialStep) -> &'static str {
-    match step {
-        TutorialStep::LookAndMove => "Look and move",
-        TutorialStep::Sprint => "Sprint",
-        TutorialStep::CrouchUnder => "Crouch through the tunnel",
-        TutorialStep::JumpObstacle => "Jump onto the crates",
-        TutorialStep::ClimbLadder => "Climb the ladder",
-        TutorialStep::DouseLight => "Put out the candle",
-        TutorialStep::SneakPastGuard => "Sneak past Gerald",
-        TutorialStep::PickUpBow => "Take the bow",
-        TutorialStep::ShootTarget => "Hit two straw targets",
-        TutorialStep::Blackjack => "Blackjack the dummy from behind",
-        TutorialStep::GrabLootAndLeave => "Take the spoon and leave unseen",
-    }
 }
 
 /// Tracks the lesson totals and advances lessons.

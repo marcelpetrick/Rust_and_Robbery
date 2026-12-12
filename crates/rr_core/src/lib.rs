@@ -12,6 +12,7 @@ pub mod campaign;
 pub mod chest;
 pub mod health;
 pub mod inventory;
+pub mod journal;
 pub mod light;
 pub mod math;
 pub mod menu;

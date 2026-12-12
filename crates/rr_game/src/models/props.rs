@@ -729,5 +729,39 @@ pub fn quiver(seed: u32) -> Model {
     )
 }
 
+/// A smoked ham hock lying along X and resting on y = 0: a lumpy lathe
+/// with a bone end, all crust.
+pub fn meat() -> Model {
+    let knuckle = [
+        (0.0, 0.0),
+        (0.045, 0.012),
+        (0.065, 0.05),
+        (0.062, 0.09),
+        (0.04, 0.13),
+        (0.016, 0.16),
+        (0.013, 0.175),
+        (0.02, 0.185),
+        (0.022, 0.196),
+        (0.012, 0.2),
+        (0.0, 0.2),
+    ];
+    let profile: Vec<Vec2> = knuckle.iter().map(|&(r, h)| p(r, h)).collect();
+    let lumpy = lathe_warped(&profile, 16, |angle, v| {
+        1.0 + 0.12 * (3.0 * angle + 6.0 * v).sin() * (1.0 - v)
+    });
+    let lying = transformed(&lumpy, Mat4::from_rotation_z(-PI / 2.0));
+    let lowest = lying
+        .positions
+        .iter()
+        .map(|q| q[1])
+        .fold(f32::INFINITY, f32::min);
+    let mut model = Model::default();
+    model.add(
+        Mat::Crust,
+        &transformed(&lying, Mat4::from_translation(Vec3::new(0.0, -lowest, 0.0))),
+    );
+    model
+}
+
 #[cfg(test)]
 mod tests;

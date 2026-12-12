@@ -52,10 +52,14 @@ pub enum Action {
     PrevArrow,
     /// Eat something from the satchel.
     Eat,
+    /// Throw (or drop) a piece of meat for a dog.
+    ThrowMeat,
     /// Open the map.
     Map,
-    /// Open the objectives and inventory.
+    /// Show the objectives at a glance, without stopping the game.
     Inventory,
+    /// Open the journal: the task, a hint and what is done. Stops the game.
+    Journal,
     /// Quicksave.
     QuickSave,
     /// Quickload.
@@ -185,11 +189,10 @@ impl Default for InputBindings {
             (Action::NextArrow, vec![Wheel(WheelDir::Down)]),
             (Action::PrevArrow, vec![Wheel(WheelDir::Up)]),
             (Action::Eat, vec![Key(KeyCode::KeyH)]),
+            (Action::ThrowMeat, vec![Key(KeyCode::KeyG)]),
             (Action::Map, vec![Key(KeyCode::KeyM)]),
-            (
-                Action::Inventory,
-                vec![Key(KeyCode::Tab), Key(KeyCode::KeyJ)],
-            ),
+            (Action::Inventory, vec![Key(KeyCode::Tab)]),
+            (Action::Journal, vec![Key(KeyCode::KeyJ)]),
             (Action::QuickSave, vec![Key(KeyCode::F5)]),
             (Action::QuickLoad, vec![Key(KeyCode::F9)]),
             (Action::Restart, vec![Key(KeyCode::KeyR)]),
@@ -226,8 +229,8 @@ impl InputBindings {
             .map_or_else(|| "(unbound)".to_string(), |b| b.label())
     }
 
-    /// Label for a tutorial action name (`"move"`, `"interact"`, `"slot_3"`...).
-    /// Movement shows all four direction keys.
+    /// Label for an action name in a hint (`"move"`, `"interact"`,
+    /// `"slot_3"`, `"map"`...). Movement shows all four direction keys.
     pub fn label_for_name(&self, name: &str) -> String {
         let action = match name {
             "move" => {
@@ -245,6 +248,9 @@ impl InputBindings {
             "slot_1" => Action::Slot1,
             "slot_2" => Action::Slot2,
             "slot_3" => Action::Slot3,
+            "forward" => Action::Forward,
+            "map" => Action::Map,
+            "journal" => Action::Journal,
             _ => return format!("[{name}]"),
         };
         self.label(action)
@@ -446,7 +452,13 @@ mod tests {
             &[Binding::Wheel(WheelDir::Down)]
         );
         assert_eq!(b.bindings(Action::QuickLoad), &[Binding::Key(KeyCode::F9)]);
-        assert_eq!(b.map.len(), 26);
+        assert_eq!(
+            b.bindings(Action::ThrowMeat),
+            &[Binding::Key(KeyCode::KeyG)]
+        );
+        assert_eq!(b.bindings(Action::Inventory), &[Binding::Key(KeyCode::Tab)]);
+        assert_eq!(b.bindings(Action::Journal), &[Binding::Key(KeyCode::KeyJ)]);
+        assert_eq!(b.map.len(), 28);
         assert!(!b.invert_y);
         assert!(!b.crouch_toggle);
         assert!((b.mouse_sensitivity - 0.0022).abs() < f32::EPSILON);
@@ -492,6 +504,9 @@ mod tests {
         assert_eq!(b.label_for_name("slot_1"), "1");
         assert_eq!(b.label_for_name("slot_2"), "2");
         assert_eq!(b.label_for_name("slot_3"), "3");
+        assert_eq!(b.label_for_name("forward"), "W");
+        assert_eq!(b.label_for_name("map"), "M");
+        assert_eq!(b.label_for_name("journal"), "J");
         assert_eq!(b.label_for_name("fly"), "[fly]");
         b.rebind(Action::Interact, Binding::Key(KeyCode::KeyG));
         assert_eq!(b.label_for_name("interact"), "G");

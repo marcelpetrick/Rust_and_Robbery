@@ -65,6 +65,8 @@ pub struct MenuArt {
     pub board: Handle<Image>,
     /// The selection marker.
     pub dagger: Handle<Image>,
+    /// The tick of a finished journal entry.
+    pub tick: Handle<Image>,
 }
 
 /// Picture size for a nominal size `n`: full size for real textures,
@@ -106,6 +108,7 @@ pub fn paint_art(
         glow: add(s(256), s(256), art::glow(s(256))),
         board: add(gw, gh, art::board(gw, gh)),
         dagger: add(dw, dh, art::dagger(dw, dh)),
+        tick: add(s(48), s(48), art::tick(s(48))),
     });
 }
 
@@ -250,6 +253,7 @@ pub fn all_menu_text(bindings: &InputBindings) -> Vec<String> {
         out.push(v.title);
     }
     out.extend(crate::screens::all_pause_text(bindings));
+    out.extend(crate::journal::all_journal_text(bindings));
     out.push(crate::version::current());
     out.push(crate::about::this_build_line());
     out

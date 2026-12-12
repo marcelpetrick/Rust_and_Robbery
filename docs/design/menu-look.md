@@ -19,6 +19,7 @@ Rules of the menu itself (entries, locks, best runs): [the menu design](menu.md)
   - a locked job is a sealed letter: a wax seal and the reason it is locked.
 - **Briefing.** Taking a job opens its briefing on the card: the contact's words, the required objectives, and the rows "Take the job" and "Back".
 - **Pause menu.** In a level, Esc shows the same card over the darkened game. Game time stops while it is open.
+- **Journal.** In a level, J shows a wider parchment card over the darkened game, with the coat of arms and the wax seal (WISH-015). The mission title is in blackletter. The left column holds the task to do now and its hint; the right column lists the lessons (tutorial only), the job's tasks, the extra credit and the loot. A quill tick marks a finished entry, a pointing hand (☞) the task to do now, and a dot an open entry. Game time stops while it is open; J or Esc closes it.
 
 All pictures are painted by code at start-up (`crates/rr_game/src/menu/art.rs`). No image files are downloaded.
 
@@ -59,6 +60,9 @@ flowchart TD
     Level -->|Esc| Pause[Pause menu]
     Pause -->|Resume or Esc| Level
     Pause -->|Quit to main menu| Main
+    Level -->|J| Journal[Journal]
+    Pause -->|Journal or J| Journal
+    Journal -->|J or Esc| Level
     Pause -->|Quit| Exit
     Level -->|job done| Debrief[Debrief]
     Level -->|player falls| Death[Death screen]
@@ -85,6 +89,7 @@ Do these steps in the repository root. You need a machine with a GPU.
 | About | `./target/release/rust_and_robbery --offscreen --save-dir /tmp/rr-shots --menu about --screenshot about.png` |
 | Briefing of the next job | `./target/release/rust_and_robbery --offscreen --save-dir /tmp/rr-shots --menu briefing --screenshot briefing.png` |
 | Pause menu over the tutorial | `./target/release/rust_and_robbery --offscreen --save-dir /tmp/rr-shots --menu pause --screenshot pause_menu.png` |
+| Journal over the tutorial | `./target/release/rust_and_robbery --offscreen --save-dir /tmp/rr-shots --menu journal --screenshot journal.png` |
 
 ## 5. Known limits
 

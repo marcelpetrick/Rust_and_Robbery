@@ -6,6 +6,7 @@
 //! headless, so tests build them on top of `MinimalPlugins`.
 
 pub mod about;
+pub mod animals;
 pub mod arrows;
 pub mod audio;
 pub mod autoplay;
@@ -22,6 +23,7 @@ pub mod guards;
 pub mod hud;
 pub mod input;
 pub mod interact;
+pub mod journal;
 pub mod level;
 pub mod map;
 pub mod menu;
@@ -69,6 +71,7 @@ impl Plugin for GamePlugin {
             guards::GuardsPlugin,
             falls::FallsPlugin,
         ))
+        .add_plugins(animals::AnimalsPlugin)
         .add_plugins((
             interact::InteractPlugin,
             chests::ChestPlugin,
@@ -76,6 +79,7 @@ impl Plugin for GamePlugin {
             arrows::ArrowsPlugin,
             viewmodel::ViewModelPlugin,
             tutorial::TutorialPlugin,
+            journal::JournalPlugin,
             map::MapPlugin,
             screens::ScreensPlugin,
             savegame::SavePlugin,

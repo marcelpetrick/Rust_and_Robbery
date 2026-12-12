@@ -24,10 +24,10 @@
 //! - `--pose <rest|swing|draw>`: hold the weapon in this pose for the whole
 //!   run: at rest, mid-blow (sword or blackjack) or at full draw (bow).
 //!   Needs `--equip`.
-//! - `--menu [main|jobs|controls|credits|about|briefing|pause]`: open a menu
-//!   screen even in an automated run (for menu screenshots); `pause` opens
-//!   the pause menu over the level. Without automation flags the game always
-//!   opens the main menu.
+//! - `--menu [main|jobs|controls|credits|about|briefing|pause|journal]`: open
+//!   a menu screen even in an automated run (for menu screenshots); `pause`
+//!   opens the pause menu over the level, `journal` the journal. Without
+//!   automation flags the game always opens the main menu.
 //! - `--open-chests`: every treasure chest starts with its lid up (for
 //!   screenshots of the contents).
 //! - `--script <file>`: play the timed input script in the file (see
@@ -49,7 +49,7 @@ use std::path::PathBuf;
 pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] \
 [--spawn x,y,z,yaw[,pitch]] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
 [--mission tutorial|mansion|warehouse] [--equip bow|sword|blackjack] \
-[--pose rest|swing|draw] [--menu [main|jobs|controls|credits|about|briefing|pause]] \
+[--pose rest|swing|draw] [--menu [main|jobs|controls|credits|about|briefing|pause|journal]] \
 [--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] [--version]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
@@ -88,6 +88,8 @@ pub enum MenuStart {
     Briefing,
     /// The pause menu over the level.
     Pause,
+    /// The journal over the level.
+    Journal,
 }
 
 impl std::str::FromStr for MenuStart {
@@ -102,9 +104,10 @@ impl std::str::FromStr for MenuStart {
             "about" => Self::About,
             "briefing" => Self::Briefing,
             "pause" => Self::Pause,
+            "journal" => Self::Journal,
             other => {
                 return Err(format!(
-                    "--menu: unknown screen {other:?} (expected main, jobs, controls, credits, about, briefing or pause)"
+                    "--menu: unknown screen {other:?} (expected main, jobs, controls, credits, about, briefing, pause or journal)"
                 ));
             }
         })
@@ -523,6 +526,7 @@ mod tests {
             ("about", MenuStart::About),
             ("briefing", MenuStart::Briefing),
             ("pause", MenuStart::Pause),
+            ("journal", MenuStart::Journal),
         ] {
             let o = parse(args(&["--menu", name, "--frames", "2"])).unwrap();
             assert_eq!(o.start_menu(), Some(page));
@@ -531,7 +535,7 @@ mod tests {
         assert_eq!(MenuStart::default(), MenuStart::Main);
         assert_eq!(
             parse(args(&["--menu", "cellar"])),
-            Err("--menu: unknown screen \"cellar\" (expected main, jobs, controls, credits, about, briefing or pause)".to_string())
+            Err("--menu: unknown screen \"cellar\" (expected main, jobs, controls, credits, about, briefing, pause or journal)".to_string())
         );
     }
 

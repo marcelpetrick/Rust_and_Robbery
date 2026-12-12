@@ -7,8 +7,8 @@
 #
 # Draws real frames and saves one screenshot each of: the tutorial yard,
 # every weapon in hand (bow drawn, sword and blackjack mid-swing), the
-# main menu and its About page, plus one picture through a real window and three frames of a
-# short --record run. Then checks that each PNG has the render size and is
+# main menu, its About page and the open journal, plus one picture through a
+# real window and three frames of a short --record run. Then checks that each PNG has the render size and is
 # not blank (scripts/check_png.py).
 # The output folder defaults to target/reports/render. To refresh the
 # pictures in the documentation, pass docs/media and review the result.
@@ -53,6 +53,7 @@ shoot sword --offscreen "${YARD[@]}" --equip sword --pose swing
 shoot blackjack --offscreen "${YARD[@]}" --equip blackjack --pose swing
 shoot menu --offscreen --menu main
 shoot about --offscreen --menu about
+shoot journal --offscreen --menu journal
 # One picture through a real window, so the windowed path is drawn too.
 shoot window "${YARD[@]}"
 # A short recorded run: --record saves every 30th frame of 150.
@@ -62,7 +63,7 @@ timeout 600 "${RUNNER[@]}" "$BIN" --save-dir "$SAVES" --offscreen "${YARD[@]}" \
     --frames 150 --record "$OUT/record" --record-every 30
 
 python3 -I "$HERE/check_png.py" --width 1600 --height 900 \
-    "$OUT"/{yard,bow,sword,blackjack,menu,about}.png
+    "$OUT"/{yard,bow,sword,blackjack,menu,about,journal}.png
 python3 -I "$HERE/check_png.py" --width 1600 --height 900 \
     "$OUT"/record/frame-{000060,000090,000120}.png
 # A window's size depends on the display's scale factor; only check content.
