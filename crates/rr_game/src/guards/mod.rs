@@ -55,15 +55,35 @@ pub const CAUGHT_LINES: [&str; 4] = [
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct GuardBrain(pub Guard);
 
-/// Name, voice and body of a guard.
+/// Name, voice, body and peg leg of a guard.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct GuardInfo {
     /// Name shown with its barks.
     pub name: String,
     /// Voice for its mumbling.
     pub voice: VoiceId,
-    /// Body and clothes.
-    pub look: Look,
+    /// Body and clothes as drawn, before the peg leg: [`GuardInfo::look`]
+    /// puts the leg from [`GuardInfo::peg`] in, whatever `body.peg` says.
+    pub body: Look,
+    /// The wooden leg, if the guard has one (WISH-030). This is the one
+    /// record of it: the slower pace, the limp, the tock and the drawn peg
+    /// all follow it.
+    pub peg: Option<PegSide>,
+}
+
+impl GuardInfo {
+    /// The side of the body the peg leg is on, if there is one.
+    pub fn peg_leg(&self) -> Option<model::Side> {
+        self.peg.map(peg_side)
+    }
+
+    /// Body, clothes and peg leg, as the guard is drawn and posed.
+    pub fn look(&self) -> Look {
+        Look {
+            peg: self.peg_leg(),
+            ..self.body
+        }
+    }
 }
 
 /// Where a guard wants to go and look, from the last brain tick.
@@ -163,7 +183,7 @@ pub fn build_nav(interior: Aabb, boxes: &[Aabb]) -> NavGrid {
 
 /// Point where a guard's eyes are, for feet at `feet`.
 pub fn eye_of(feet: Vec3, info: &GuardInfo) -> Vec3 {
-    feet + Vec3::Y * model::eye_height(&info.look)
+    feet + Vec3::Y * model::eye_height(&info.body)
 }
 
 /// Yaw (about +Y) that looks along `dir` (x/z), with 0 facing -Z.
@@ -277,7 +297,7 @@ pub fn spawn_guard(
 ) -> Entity {
     let feet = Vec3::new(brain.pos.x, 0.0, brain.pos.z);
     let yaw = yaw_towards(vec3(brain.facing));
-    let look = info.look;
+    let look = info.look();
     let body = commands
         .spawn((
             GuardBody::default(),
@@ -316,7 +336,8 @@ pub fn gerald(layout: &LevelLayout) -> (GuardInfo, Guard) {
     let info = GuardInfo {
         name: "Gerald".to_string(),
         voice: VoiceId::Trainee,
-        look: model::GERALD,
+        body: model::GERALD,
+        peg: None,
     };
     let start = layout.patrol.first().copied().unwrap_or(Vec3::ZERO);
     let mut brain = Guard::new(
@@ -338,17 +359,18 @@ pub fn peg_side(peg: PegSide) -> model::Side {
     }
 }
 
-/// The `rr_core` peg leg on a side of the body.
-pub fn rr_peg(side: model::Side) -> PegSide {
-    match side {
-        model::Side::Left => PegSide::Left,
-        model::Side::Right => PegSide::Right,
-    }
-}
-
-/// Seed of the first mission guard; guard `i` of the level gets this
-/// plus `i`, for its brain and for its peg-leg roll.
+/// Seed of the mission guards. Guard `i` of the level gets this plus `i`
+/// for its brain. Its peg-leg roll uses this mixed with its name (see
+/// [`mission_peg_legs`]), the same in every mission.
 pub const MISSION_GUARD_SEED: u64 = 0x5EED_0000;
+
+/// The peg legs of a level's guards, in list order: each guard rolls with
+/// [`MISSION_GUARD_SEED`] mixed with its name, and a guard walks when its
+/// route has more than one point (see [`peg_legs`]).
+pub fn mission_peg_legs(guards: &[GuardDef]) -> Vec<Option<PegSide>> {
+    let pairs: Vec<(&str, bool)> = guards.iter().map(|g| (g.name, g.route.len() > 1)).collect();
+    peg_legs(&pairs, MISSION_GUARD_SEED)
+}
 
 /// Name, voice, body and brain of a mission guard from the level data.
 /// Guards and patrols wear the sergeant's kit, servants and sleepers the
@@ -363,10 +385,8 @@ pub fn mission_guard(def: &GuardDef, seed: u64, peg: Option<PegSide>) -> (GuardI
         } else {
             VoiceId::Trainee
         },
-        look: Look {
-            peg: peg.map(peg_side),
-            ..if armed { model::OTTOKAR } else { model::GERALD }
-        },
+        body: if armed { model::OTTOKAR } else { model::GERALD },
+        peg,
     };
     let feet = def.route.first().map_or(Vec3::ZERO, |p| vec3(*p));
     let mut brain = Guard::new(def.id, v3(eye_of(feet, &info)), def.route.clone(), seed);
@@ -386,7 +406,7 @@ pub fn spawn_mission_guards(
     let Some(level) = level else {
         return;
     };
-    let pegs = peg_legs(&level.scene.guards, MISSION_GUARD_SEED);
+    let pegs = mission_peg_legs(&level.scene.guards);
     for (i, (def, peg)) in level.scene.guards.iter().zip(pegs).enumerate() {
         let (info, brain, feet) = mission_guard(def, MISSION_GUARD_SEED + i as u64, peg);
         let yaw = yaw_towards(vec3(brain.facing));
@@ -495,7 +515,7 @@ pub fn guard_think(
         );
         let out = tick(&mut brain.0, &p, dt);
         *intent = intent_from(&out);
-        intent.speed = peg_leg_pace(intent.speed, info.look.peg.map(rr_peg));
+        intent.speed = peg_leg_pace(intent.speed, info.peg);
         if let Some(bark) = out.bark {
             subtitles.bark(guard_line(info, bark.line()));
         }
@@ -601,8 +621,7 @@ pub fn guard_move(
             0.0
         };
         walk.stride += (target_stride - walk.stride).clamp(-4.0 * dt, 4.0 * dt);
-        let rate = model::limp_rate(walk.phase, info.look.peg);
-        walk.phase = (walk.phase + intent.speed * dt * 3.4 * rate) % std::f32::consts::TAU;
+        walk.phase = model::advance_phase(walk.phase, intent.speed, dt, info.peg_leg());
         walk.look_time = if moving { 0.0 } else { walk.look_time + dt };
         brain.0.pos = v3(eye_of(transform.translation, info));
         brain.0.facing = v3(transform.rotation * Vec3::NEG_Z);

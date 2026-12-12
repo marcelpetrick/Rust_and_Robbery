@@ -156,7 +156,7 @@ pub fn pose_guards(
 ) {
     let mut poses = HashMap::new();
     for (brain, walk, info, root, carried, children) in &guards {
-        let look = &info.look;
+        let look = &info.look();
         let s = scale(look);
         for child in children.iter() {
             let Ok((body, mut body_t, limbs)) = bodies.get_mut(child) else {
@@ -289,7 +289,8 @@ mod tests {
                     let info = GuardInfo {
                         name: "Test".to_string(),
                         voice: VoiceId::Trainee,
-                        look,
+                        body: look,
+                        peg: None,
                     };
                     spawn_guard(&mut commands, &mut meshes, &mut materials, info, brain)
                 },

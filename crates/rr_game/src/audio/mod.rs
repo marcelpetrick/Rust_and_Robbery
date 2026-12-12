@@ -36,7 +36,7 @@ use bevy::prelude::*;
 use rr_core::stealth::{MotionState, Stance, footstep_loudness};
 use source::SynthSound;
 use std::collections::HashMap;
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, PI};
 use synth::{Floor, Voice, mumble, synth};
 use variety::Shuffler;
 
@@ -140,10 +140,10 @@ pub fn voice_of(voice: VoiceId) -> Option<Voice> {
 }
 
 /// Whether a foot came down between two walk phases. A walk cycle is one
-/// turn (2 pi) with a footfall at 0 and at pi; a frame moves far less than
-/// half a cycle.
+/// turn (2 pi) with a heel strike at pi / 2 and at 3 pi / 2 (see
+/// [`planted`]); a frame moves far less than half a cycle.
 pub fn foot_down(before: f32, now: f32) -> bool {
-    now.rem_euclid(PI) < before.rem_euclid(PI)
+    (now - FRAC_PI_2).rem_euclid(PI) < (before - FRAC_PI_2).rem_euclid(PI)
 }
 
 /// Floor under a position, or earth when no level is loaded.
@@ -347,7 +347,7 @@ pub fn cue_guard_steps(
             let surface = world.as_deref().map_or(SurfaceKind::default(), |w| {
                 surface_at(&w.zones, t.translation)
             });
-            let peg = info.and_then(|i| i.look.peg);
+            let peg = info.and_then(GuardInfo::peg_leg);
             let (sfx, volume) = guard_footfall(surface, planted(walk.phase), peg);
             cues.write(Cue {
                 sfx,

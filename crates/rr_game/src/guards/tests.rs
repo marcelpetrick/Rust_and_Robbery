@@ -121,6 +121,9 @@ fn gerald_starts_on_his_patrol_with_trainee_eyes() {
     let (info, brain) = gerald(&layout);
     assert_eq!(info.name, "Gerald");
     assert_eq!(info.voice, VoiceId::Trainee);
+    // The tutorial guard keeps both legs.
+    assert_eq!(info.peg, None);
+    assert_eq!(info.look(), model::GERALD);
     assert!((brain.pos.x - layout.patrol[0].x).abs() < 1e-6);
     assert!((brain.pos.y - model::eye_height(&model::GERALD)).abs() < 1e-6);
     assert_eq!(brain.patrol.len(), layout.patrol.len());
@@ -167,7 +170,7 @@ fn every_mission_has_a_peg_legged_guard_who_walks() {
     use rr_core::campaign::{MissionId, layout};
     for id in [MissionId::Mansion, MissionId::Warehouse] {
         let level = layout(id).unwrap();
-        let legs = peg_legs(&level.guards, MISSION_GUARD_SEED);
+        let legs = mission_peg_legs(&level.guards);
         let walking: Vec<&str> = level
             .guards
             .iter()
@@ -179,22 +182,80 @@ fn every_mission_has_a_peg_legged_guard_who_walks() {
         assert!(!walking.is_empty(), "{id:?}");
         for (i, (def, leg)) in level.guards.iter().zip(&legs).enumerate() {
             let (info, brain, _) = mission_guard(def, MISSION_GUARD_SEED + i as u64, *leg);
-            assert_eq!(info.look.peg, leg.map(peg_side), "{}", def.name);
+            assert_eq!(info.peg, *leg, "{}", def.name);
+            assert_eq!(info.look().peg, leg.map(peg_side), "{}", def.name);
+            assert_eq!(info.body.peg, None, "{}", def.name);
             assert_eq!(info.name, def.name);
             // The peg changes the leg, not the eyes.
             let eyes = brain.pos.y - def.route[0].y;
-            assert!((eyes - model::eye_height(&info.look)).abs() < 1e-5);
+            assert!((eyes - model::eye_height(&info.look())).abs() < 1e-5);
         }
     }
 }
 
 #[test]
-fn peg_sides_convert_both_ways() {
-    for side in model::Side::BOTH {
-        assert_eq!(peg_side(rr_peg(side)), side);
-    }
-    assert_eq!(rr_peg(model::Side::Left), PegSide::Left);
-    assert_eq!(rr_peg(model::Side::Right), PegSide::Right);
+fn a_guard_walks_for_the_peg_rule_when_his_route_has_two_points() {
+    use rr_core::ai::peg::{name_seed, roll_peg_leg};
+    // Names the dice give no peg leg, so only the fallback can hand one out.
+    let unlucky: Vec<&str> = [
+        "Anselm",
+        "Berthold",
+        "Cuno",
+        "Dietlinde",
+        "Eckhart",
+        "Friedl",
+        "Götz",
+        "Hiltrud",
+    ]
+    .into_iter()
+    .filter(|n| roll_peg_leg(MISSION_GUARD_SEED ^ name_seed(n)).is_none())
+    .collect();
+    assert!(unlucky.len() >= 3, "{unlucky:?}");
+    let guard = |i: usize, points: usize| GuardDef {
+        id: GuardId(i as u32),
+        name: unlucky[i],
+        role: GuardRole::Patrol,
+        route: (0..points).map(|k| V3::new(k as f32, 0.0, 0.0)).collect(),
+    };
+    // One point, two points, none: only the second guard walks.
+    let legs = mission_peg_legs(&[guard(0, 1), guard(1, 2), guard(2, 0)]);
+    let walker = peg_legs(&[(unlucky[1], true)], MISSION_GUARD_SEED)[0];
+    assert!(walker.is_some());
+    assert_eq!(legs, vec![None, walker, None]);
+}
+
+#[test]
+fn peg_sides_are_sides_of_the_body() {
+    assert_eq!(peg_side(PegSide::Left), model::Side::Left);
+    assert_eq!(peg_side(PegSide::Right), model::Side::Right);
+}
+
+#[test]
+fn the_guard_info_peg_is_the_one_the_look_shows() {
+    let info = |body: Look, peg| GuardInfo {
+        name: "Ruprecht".to_string(),
+        voice: VoiceId::Sergeant,
+        body,
+        peg,
+    };
+    let pegged_body = Look {
+        peg: Some(model::Side::Left),
+        ..model::OTTOKAR
+    };
+    // The peg comes from `peg`, never from the body's own field.
+    let plain = info(pegged_body, None);
+    assert_eq!(plain.peg_leg(), None);
+    assert_eq!(plain.look(), model::OTTOKAR);
+    let right = info(model::OTTOKAR, Some(PegSide::Right));
+    assert_eq!(right.peg_leg(), Some(model::Side::Right));
+    assert_eq!(
+        right.look(),
+        Look {
+            peg: Some(model::Side::Right),
+            ..model::OTTOKAR
+        }
+    );
+    assert_eq!(info(pegged_body, Some(PegSide::Left)).look(), pegged_body);
 }
 
 // ---- Headless app tests ----
@@ -273,10 +334,10 @@ fn gerald_is_built_from_limbs_and_walks_his_patrol() {
 
 #[test]
 fn a_peg_legged_guard_limps_along_fifteen_percent_slower() {
-    let walk = |peg: Option<model::Side>| {
+    let walk = |peg: Option<PegSide>| {
         let mut app = guard_app();
         let g = gerald_entity(&mut app);
-        app.world_mut().get_mut::<GuardInfo>(g).unwrap().look.peg = peg;
+        app.world_mut().get_mut::<GuardInfo>(g).unwrap().peg = peg;
         let start = feet(&app, g);
         let mut phases = Vec::new();
         for _ in 0..240 {
@@ -287,7 +348,7 @@ fn a_peg_legged_guard_limps_along_fifteen_percent_slower() {
         (start.distance(feet(&app, g)), speed, phases)
     };
     let (normal, v, even) = walk(None);
-    let (pegged, w, limp) = walk(Some(model::Side::Right));
+    let (pegged, w, limp) = walk(Some(PegSide::Right));
     assert!(
         (w - v * rr_core::ai::peg::PEG_LEG_PACE).abs() < 1e-5,
         "{v} {w}"

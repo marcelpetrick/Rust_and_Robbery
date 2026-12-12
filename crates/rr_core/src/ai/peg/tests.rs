@@ -2,19 +2,12 @@
 //! Tests of the peg-leg rules.
 
 use super::*;
-use crate::ai::GuardId;
-use crate::campaign::layout::GuardRole;
-use crate::math::V3;
 
 const NAMES: [&str; 6] = ["Anna", "Bert", "Carl", "Dörte", "Emil", "Frieda 🗝"];
 
-fn def(id: u32, points: usize) -> GuardDef {
-    GuardDef {
-        id: GuardId(id),
-        name: NAMES[id as usize % NAMES.len()],
-        role: GuardRole::Patrol,
-        route: (0..points).map(|k| V3::new(k as f32, 0.0, 0.0)).collect(),
-    }
+/// Guard `id` of [`NAMES`], walking a route or standing still.
+fn def(id: usize, walks: bool) -> (&'static str, bool) {
+    (NAMES[id % NAMES.len()], walks)
 }
 
 #[test]
@@ -80,7 +73,7 @@ fn rolled_peg_legs_are_kept_as_they_fell() {
     let base = (0..1000)
         .find(|b| (0..6).any(|i| roll_peg_leg(seed_of(*b, i)).is_some()))
         .unwrap();
-    let guards: Vec<GuardDef> = (0..6).map(|i| def(i, 2)).collect();
+    let guards: Vec<(&str, bool)> = (0..6).map(|i| def(i, true)).collect();
     let legs = peg_legs(&guards, base);
     let rolled: Vec<Option<PegSide>> = (0..6).map(|i| roll_peg_leg(seed_of(base, i))).collect();
     assert_eq!(legs, rolled);
@@ -93,7 +86,7 @@ fn a_mission_without_lucky_rolls_still_gets_one_walking_peg_leg() {
         .find(|b| (1..4).all(|i| roll_peg_leg(seed_of(*b, i)).is_none()))
         .unwrap();
     // The first guard stands still; the second walks a route.
-    let guards = vec![def(1, 1), def(2, 3), def(3, 2)];
+    let guards = vec![def(1, false), def(2, true), def(3, true)];
     let legs = peg_legs(&guards, base);
     assert_eq!(legs[0], None);
     assert!(legs[1].is_some());
@@ -106,7 +99,7 @@ fn a_mission_without_lucky_rolls_still_gets_one_walking_peg_leg() {
     };
     assert_eq!(legs[1], Some(side));
     // Nobody walks: the first guard gets it.
-    let still = vec![def(1, 1), def(2, 1), def(3, 1)];
+    let still = vec![def(1, false), def(2, false), def(3, false)];
     let legs = peg_legs(&still, base);
     assert!(legs[0].is_some() && legs[1].is_none(), "{legs:?}");
     // No guards, no legs.
@@ -114,11 +107,37 @@ fn a_mission_without_lucky_rolls_still_gets_one_walking_peg_leg() {
 }
 
 #[test]
+fn a_peg_on_a_guard_who_stands_still_does_not_count_for_the_walkers() {
+    // A base seed where the standing first guard rolls a peg leg and the
+    // two walkers do not.
+    let base = (0..5000)
+        .find(|b| {
+            roll_peg_leg(seed_of(*b, 1)).is_some()
+                && (2..4).all(|i| roll_peg_leg(seed_of(*b, i)).is_none())
+        })
+        .unwrap();
+    let guards = vec![def(1, false), def(2, true), def(3, true)];
+    let legs = peg_legs(&guards, base);
+    // The stander keeps the leg the dice gave him, and the first walker
+    // gets one too, on the side his own roll points to.
+    assert_eq!(legs[0], roll_peg_leg(seed_of(base, 1)));
+    assert_eq!(
+        legs[1],
+        Some(side_of(SplitMix64::new(seed_of(base, 2)).next_u64()))
+    );
+    assert_eq!(legs[2], None);
+    // Nobody walks: whatever the dice gave stays as it fell.
+    let still = [def(1, false), def(2, false), def(3, false)];
+    let rolled: Vec<Option<PegSide>> = (1..4).map(|i| roll_peg_leg(seed_of(base, i))).collect();
+    assert_eq!(peg_legs(&still, base), rolled);
+}
+
+#[test]
 fn both_sides_come_up_in_the_fallback() {
     let mut sides = std::collections::HashSet::new();
     for base in 0..400 {
         if (1..3).all(|i| roll_peg_leg(seed_of(base, i)).is_none()) {
-            let legs = peg_legs(&[def(1, 2), def(2, 2)], base);
+            let legs = peg_legs(&[def(1, true), def(2, true)], base);
             sides.insert(legs[0]);
         }
     }

@@ -408,9 +408,11 @@ pub const LIMP: f32 = 0.45;
 
 /// Rate at which the walk cycle runs at `phase`, as a share of the even
 /// rate. With a peg leg the cycle hurries over the peg (it hurts, and it
-/// does not bend) and lingers on the good leg: step-tock, step-tock. The
-/// rate never stops, keeps phase 0 and pi where they are, and a whole cycle
-/// takes as long as an even one.
+/// does not bend) and lingers on the good leg. The feet land at pi / 2 and
+/// 3 pi / 2 (see [`planted`]), so the good foot comes down soon after the
+/// peg, and the peg a long while after the good foot: tock-step, wait,
+/// tock-step. The rate never stops, and a whole cycle takes as long as an
+/// even one.
 pub fn limp_rate(phase: f32, peg: Option<Side>) -> f32 {
     peg.map_or(1.0, |side| {
         // The right foot carries the weight around phase 0, the left
@@ -420,15 +422,25 @@ pub fn limp_rate(phase: f32, peg: Option<Side>) -> f32 {
     })
 }
 
-/// The foot that carries the weight when the walk cycle reaches `phase`:
-/// the right from 0 to pi, the left from pi to 2 pi. A footfall sounds
-/// as the cycle passes 0 (the right foot) and pi (the left).
+/// The foot that carries the weight when the walk cycle reaches `phase`.
+/// The legs are furthest apart at pi / 2, where the left heel strikes, and
+/// at 3 pi / 2, where the right one does (see [`swing`]). So the left foot
+/// carries from pi / 2 to 3 pi / 2, and the right foot the rest of the
+/// cycle. A footfall sounds as each foot lands.
 pub fn planted(phase: f32) -> Side {
-    if phase.rem_euclid(std::f32::consts::TAU) < std::f32::consts::PI {
-        Side::Right
-    } else {
+    use std::f32::consts::{FRAC_PI_2, PI, TAU};
+    if (phase - FRAC_PI_2).rem_euclid(TAU) < PI {
         Side::Left
+    } else {
+        Side::Right
     }
+}
+
+/// Walk phase after `dt` seconds of walking at `speed` m/s from `phase`,
+/// limping when there is a `peg` leg (see [`limp_rate`]). One metre is
+/// 3.4 radians of the cycle; the result stays in 0 to 2 pi.
+pub fn advance_phase(phase: f32, speed: f32, dt: f32, peg: Option<Side>) -> f32 {
+    (phase + speed * dt * 3.4 * limp_rate(phase, peg)) % std::f32::consts::TAU
 }
 
 #[cfg(test)]
@@ -560,20 +572,63 @@ mod tests {
                 })
                 .sum();
             assert!(near(time, TAU, 2e-3), "{side:?}: {time}");
+            // From the peg's heel strike to the good foot's it takes
+            // 4 atan(sqrt((1 - L) / (1 + L))), about 2.21 of the 2 pi.
+            let peg_lands = match side {
+                Side::Left => PI / 2.0,
+                Side::Right => 1.5 * PI,
+            };
+            let on_peg: f32 = (0..steps / 2)
+                .map(|i| d / limp_rate(peg_lands + (i as f32 + 0.5) * d, Some(side)))
+                .sum();
+            let want = 4.0 * ((1.0 - LIMP) / (1.0 + LIMP)).sqrt().atan();
+            assert!(near(on_peg, want, 2e-3), "{side:?}: {on_peg} {want}");
+            assert!(near(on_peg, 2.209, 2e-3), "{side:?}: {on_peg}");
         }
     }
 
     #[test]
-    fn the_right_foot_carries_from_zero_and_the_left_from_pi() {
-        use std::f32::consts::{PI, TAU};
+    fn each_foot_carries_from_its_heel_strike_to_the_other_one() {
+        use std::f32::consts::{FRAC_PI_2, PI, TAU};
         assert_eq!(planted(0.0), Side::Right);
-        assert_eq!(planted(PI - 0.01), Side::Right);
+        assert_eq!(planted(FRAC_PI_2 - 0.01), Side::Right);
+        assert_eq!(planted(FRAC_PI_2), Side::Left);
         assert_eq!(planted(PI), Side::Left);
-        assert_eq!(planted(TAU - 0.01), Side::Left);
-        assert_eq!(planted(TAU + 0.1), Side::Right);
-        assert_eq!(planted(-0.1), Side::Left);
-        // The walk cycle agrees: the left knee bends most (swinging) at 0.
+        assert_eq!(planted(3.0 * FRAC_PI_2 - 0.01), Side::Left);
+        assert_eq!(planted(3.0 * FRAC_PI_2 + 0.01), Side::Right);
+        assert_eq!(planted(TAU - 0.01), Side::Right);
+        assert_eq!(planted(TAU + FRAC_PI_2 + 0.1), Side::Left);
+        assert_eq!(planted(-FRAC_PI_2 - 0.1), Side::Left);
+        // The walk cycle agrees: at pi / 2 the left leg is furthest
+        // forward, at 3 pi / 2 the right one; the left knee bends most
+        // (swinging) at 0, between its toe-off and its heel strike.
+        let ahead = |limb, phase| (swing(limb, phase, 1.0) * Vec3::NEG_Y).z;
+        assert!(near(ahead(Limb::LeftLeg, FRAC_PI_2), -0.55_f32.sin(), 1e-6));
+        assert!(near(ahead(Limb::RightLeg, FRAC_PI_2), 0.55_f32.sin(), 1e-6));
+        assert!(near(
+            ahead(Limb::RightLeg, 3.0 * FRAC_PI_2),
+            -0.55_f32.sin(),
+            1e-6
+        ));
         assert!(pose::knee_bend(0.0, 1.0) > pose::knee_bend(PI, 1.0));
+    }
+
+    #[test]
+    fn the_walk_cycle_runs_with_the_speed_and_limps_with_a_peg() {
+        use std::f32::consts::TAU;
+        assert!(near(advance_phase(1.0, 1.0, 0.5, None), 2.7, 1e-6));
+        assert!(near(advance_phase(TAU - 0.1, 1.0, 0.1, None), 0.24, 1e-5));
+        assert!(near(
+            advance_phase(1.0, 0.0, 0.5, Some(Side::Left)),
+            1.0,
+            0.0
+        ));
+        let rate = limp_rate(1.0, Some(Side::Right));
+        assert!(near(
+            advance_phase(1.0, 1.4, 0.01, Some(Side::Right)),
+            1.0 + 1.4 * 0.01 * 3.4 * rate,
+            1e-6
+        ));
     }
 
     #[test]

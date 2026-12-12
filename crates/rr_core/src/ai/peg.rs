@@ -2,13 +2,13 @@
 //! Peg legs (WISH-030): which guards of a mission walk on a wooden leg,
 //! on which side, and how much slower they are for it.
 //!
-//! The choice depends only on the level's guard list (each guard's name)
-//! and a fixed seed, so a reloaded mission has the same peg legs and two
-//! missions do not repeat each other. About one guard in [`PEG_LEG_ODDS`]
-//! gets one; if the dice give none, the first guard who walks a route gets
-//! one anyway, so every mission has a limping guard to hear coming.
+//! Each guard's dice follow a base seed mixed with the guard's name, and
+//! nothing else, so a reloaded mission has the same peg legs. The game uses
+//! one base seed for every mission: two guards with the same name always
+//! roll the same. About one guard in [`PEG_LEG_ODDS`] gets one; if no guard
+//! who walks a route rolls one, the first of them gets one anyway, so every
+//! mission with a patrol has a limping guard to hear coming.
 
-use crate::campaign::layout::GuardDef;
 use crate::rng::SplitMix64;
 
 /// One guard in this many has a peg leg (on average).
@@ -61,16 +61,22 @@ pub fn name_seed(name: &str) -> u64 {
     })
 }
 
-/// The peg legs of a mission's guards, in list order. Each guard rolls
-/// with `base_seed` mixed with its name ([`name_seed`]). When nobody rolls
-/// one, the first guard whose route has more than one point (or else the
-/// first guard) gets one, on the side its seed would have given.
-pub fn peg_legs(guards: &[GuardDef], base_seed: u64) -> Vec<Option<PegSide>> {
-    let seed = |i: usize| base_seed ^ name_seed(guards[i].name);
+/// The peg legs of a mission's guards, given as `(name, walks)` pairs in
+/// list order, where `walks` is true for a guard with a route to walk.
+/// Each guard rolls with `base_seed` mixed with its name ([`name_seed`]).
+/// When no walking guard rolls one, the first walking guard gets one; when
+/// nobody walks and nobody rolls one, the first guard gets it. Either way
+/// the side is the one that guard's seed would have given.
+pub fn peg_legs(guards: &[(&str, bool)], base_seed: u64) -> Vec<Option<PegSide>> {
+    let seed = |i: usize| base_seed ^ name_seed(guards[i].0);
     let mut legs: Vec<Option<PegSide>> = (0..guards.len()).map(|i| roll_peg_leg(seed(i))).collect();
-    if legs.iter().all(Option::is_none) {
-        let walker = guards.iter().position(|g| g.route.len() > 1);
-        if let Some(i) = walker.or_else(|| (!guards.is_empty()).then_some(0)) {
+    let walks = |i: &usize| guards[*i].1;
+    if !(0..guards.len()).filter(walks).any(|i| legs[i].is_some()) {
+        let nobody = legs.iter().all(Option::is_none);
+        let first = (0..guards.len())
+            .find(walks)
+            .or_else(|| nobody.then_some(0));
+        if let Some(i) = first.filter(|i| *i < guards.len()) {
             legs[i] = Some(side_of(SplitMix64::new(seed(i)).next_u64()));
         }
     }
