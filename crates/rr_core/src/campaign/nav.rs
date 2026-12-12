@@ -497,6 +497,8 @@ pub fn check_layout(layout: &Layout) -> Vec<Issue> {
     out.duplicates("light", &light_ids);
     let guard_ids: Vec<u32> = layout.guards.iter().map(|g| g.id.0).collect();
     out.duplicates("guard", &guard_ids);
+    let animal_ids: Vec<u32> = layout.animals.iter().map(|a| a.id.0).collect();
+    out.duplicates("animal", &animal_ids);
     let route_ids: Vec<&str> = layout.routes.iter().map(|r| r.id).collect();
     out.duplicates("route", &route_ids);
 

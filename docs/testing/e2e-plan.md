@@ -80,7 +80,8 @@ A bad script stops the game before it starts: exit code 2 and a message that nam
 | E2E-020 | Command-line errors exit with code 2 and usage | ENG-010 | Binary only | Exists |
 | E2E-021 | Rendered frames are not blank | ENG-010, TEC-003 | Rendered | Exists |
 | E2E-022 | The game says which build runs | WISH-025 | Binary only | Exists |
-| E2E-023 | Free choice: a fresh profile takes the warehouse from the job board | WISH-036, PRD-003 | Headless (binary) | Exists |
+| E2E-023 | The About page opens the project page | WISH-028 | Headless (binary) and rendered | Exists |
+| E2E-024 | Free choice: a fresh profile takes the warehouse from the job board | WISH-036, PRD-003 | Headless (binary) | Exists |
 
 The automated checks per journey:
 
@@ -101,9 +102,10 @@ The automated checks per journey:
 | E2E-013 | `e2e_journal.rs`: `j_opens_the_journal_over_the_stopped_game_and_j_or_esc_close_it`, `the_journal_ticks_lessons_off_as_the_scripted_player_learns_them`, `the_journal_can_open_at_start_over_any_mission` (`--menu journal`); in-process `journal.rs`: `tutorial_lessons_tick_off_in_the_journal`, `taking_the_reliquary_ticks_the_target_in_the_mansion`; `scripts/e2e_render.sh`: screenshot `journal.png` (pending a render on a machine with a GPU; not verified yet) |
 | E2E-014 to E2E-016 | `scripts/e2e_render.sh`: screenshots `sword.png`, `blackjack.png`, `bow.png` (weapon in hand, posed) |
 | E2E-020 | `e2e_cli.rs`: `bad_arguments_exit_with_code_2_and_the_usage_line`, `a_frame_limited_headless_run_exits_cleanly` |
-| E2E-021 | `scripts/e2e_render.sh` with `scripts/check_png.py` (seven pictures and three recorded frames); the checker's own `--self-test` |
+| E2E-021 | `scripts/e2e_render.sh` with `scripts/check_png.py` (eight pictures and three recorded frames); the checker's own `--self-test` |
 | E2E-022 | `e2e_cli.rs`: `the_version_flag_prints_the_build_and_exits`, `a_frame_limited_headless_run_exits_cleanly` |
-| E2E-023 | `e2e_menu.rs`: `a_fresh_profile_takes_the_warehouse_from_the_job_board`, `the_free_choice_row_switches_the_setting_and_seals_the_board` |
+| E2E-023 | `e2e_menu.rs`: `the_about_page_is_reached_by_keys_and_opens_the_project_page`, `the_about_page_opens_from_the_command_line`; `scripts/e2e_render.sh`: `about.png` |
+| E2E-024 | `e2e_menu.rs`: `a_fresh_profile_takes_the_warehouse_from_the_job_board`, `the_free_choice_row_switches_the_setting_and_seals_the_board` |
 
 ## 5. Journeys
 
@@ -251,7 +253,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 
 ### E2E-021 Rendered frames are not blank
 
-- Entry point: `scripts/e2e_render.sh`: the yard, the bow drawn, the sword and the blackjack mid-swing, the main menu, the open journal (all `--offscreen`, 1600 × 900), the yard through a real window under `xvfb-run`, and frames 60, 90 and 120 of a 150-frame `--record` run. Each run is limited to 600 seconds.
+- Entry point: `scripts/e2e_render.sh`: the yard, the bow drawn, the sword and the blackjack mid-swing, the main menu, the About page, the open journal (all `--offscreen`, 1600 × 900), the yard through a real window under `xvfb-run`, and frames 60, 90 and 120 of a 150-frame `--record` run. Each run is limited to 600 seconds.
 - Steps: run the game with `--screenshot <png>`; then run `scripts/check_png.py` on the files.
 - Expected: the PNG exists, has the render size and is not blank: the brightness varies (standard deviation at least 3 of 255) and at least 1 % of the pixels are brighter than 24 of 255. The tutorial yard screenshot in `docs/screenshots` measures a mean of 47, a spread of 27 and 85 % lit pixels.
 - Failure paths: a missing file, a zero-byte file, a broken or cut-off PNG, a black frame or a one-colour frame fails the `e2e` stage with the file name in the message. A `--record` folder that cannot be created stops the game at the start with exit code 2 (`e2e_cli.rs`). `check_png.py --self-test` proves each of these verdicts on made-up pictures in every `e2e` run, also where nothing can be rendered.
@@ -264,7 +266,17 @@ Each journey lists its entry point, the steps, the expected result and the failu
 - Failure paths: a bad command line prints no version line (E2E-020); an unknown flag such as `-v` is refused (`cli::tests`).
 - Evidence today: `e2e_cli.rs`: `the_version_flag_prints_the_build_and_exits`, `a_frame_limited_headless_run_exits_cleanly`.
 
-### E2E-023 Free choice: a fresh profile takes the warehouse from the job board
+### E2E-023 The About page opens the project page
+
+- Entry point: the binary with `--headless --menu main --script <file>`, and with `--headless --menu about --script <file>`; rendered: `--offscreen --menu about --screenshot about.png` in `scripts/e2e_render.sh`.
+- Steps: from New game press Down four times (Missions, Controls, Credits, About), Confirm to open the About page, Confirm on "Open the project page", Back to the main page, Back to select Quit, Confirm to quit.
+  The second run starts on the About page and presses Confirm at once.
+- Expected: standard output has exactly one line `link: not opened in this run: https://github.com/marcelpetrick/Rust_and_Robbery` (a headless run never starts a browser); the report shows the main menu with no menu notice; the run ends through Quit with exit code 0 and no frame limit.
+  The rendered About page passes the check of E2E-021.
+- Failure paths: a browser program that cannot start, or that ends with an error, shows "Could not open the browser. The address is shown above." on the page and the game keeps running (`menu::tests::the_about_page_is_reached_by_keys_and_opens_the_project_page`, `menu::tests::a_browser_program_that_fails_later_shows_the_note`, `about::tests::a_missing_browser_is_an_error_not_a_crash`, `a_started_program_that_fails_is_reported_later`); an unknown `--menu` page is refused with exit code 2 (E2E-020).
+- Evidence today: `e2e_menu.rs`: `the_about_page_is_reached_by_keys_and_opens_the_project_page`, `the_about_page_opens_from_the_command_line`.
+
+### E2E-024 Free choice: a fresh profile takes the warehouse from the job board
 
 - Entry point: `rust_and_robbery --headless --menu main --script <file> --autoplay` with an empty save folder.
 - Steps: open Missions, move down twice to the warehouse, take it, take the job on the briefing; the scripted player plays it.

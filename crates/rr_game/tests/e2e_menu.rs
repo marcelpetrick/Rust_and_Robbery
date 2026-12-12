@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! E2E-002, E2E-004, E2E-005 and E2E-023: the main menu of the built
+//! E2E-002, E2E-004, E2E-005, E2E-023 and E2E-024: the main menu of the built
 //! game, driven by an input script: a new game plays the tutorial, a fresh
 //! profile takes any job (free choice of jobs, WISH-036), with free choice
 //! off the job board starts only unlocked jobs, New game asks before
-//! wiping progress, and Quit ends the game.
+//! wiping progress, Quit ends the game, and the About page opens the
+//! project page.
 
 mod e2e_support;
 
@@ -52,7 +53,7 @@ fn new_game_from_the_main_menu_plays_the_tutorial() {
 
 #[test]
 fn a_fresh_profile_takes_the_warehouse_from_the_job_board() {
-    // E2E-023 (WISH-036): no profile yet, so free choice of jobs is on.
+    // E2E-024 (WISH-036): no profile yet, so free choice of jobs is on.
     // Main page: Down to Missions, open it; the board starts on the
     // tutorial; Down twice to the warehouse; take it, then take the job on
     // the briefing. The scripted player does the rest.
@@ -83,7 +84,7 @@ fn a_fresh_profile_takes_the_warehouse_from_the_job_board() {
 
 #[test]
 fn the_free_choice_row_switches_the_setting_and_seals_the_board() {
-    // E2E-023 failure side: switching free choice off on the board (the row
+    // E2E-024 failure side: switching free choice off on the board (the row
     // after the three jobs, so Up from the first job) is saved, and the
     // mansion is then sealed again.
     let dir = fresh_dir("menu_free_choice_off");
@@ -174,5 +175,54 @@ fn back_then_confirm_quits_from_the_main_menu() {
     let run = from_menu(&dir, "5 menu back\n6 report\n7 menu confirm\n", &[]);
     assert_eq!(run.code, Some(0), "{}", run.stdout);
     assert_eq!(run.reports().len(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The line the headless run prints instead of starting a browser.
+const LINK_LINE: &str =
+    "link: not opened in this run: https://github.com/marcelpetrick/Rust_and_Robbery";
+
+#[test]
+fn the_about_page_is_reached_by_keys_and_opens_the_project_page() {
+    let dir = fresh_dir("menu_about");
+    // E2E-023 (WISH-028): from New game four steps down reach About; Enter
+    // opens the page, Enter again opens the project page (a headless run
+    // only prints the address), Esc goes back, Esc selects Quit and Enter
+    // quits. No frame limit: only Quit can end this run in time.
+    let run = from_menu(
+        &dir,
+        "5 menu down\n6 menu down\n7 menu down\n8 menu down\n9 menu confirm\n\
+10 menu confirm\n11 report\n12 menu back\n13 menu back\n14 menu confirm\n",
+        &[],
+    );
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert_eq!(run.line("link: "), LINK_LINE);
+    assert_eq!(run.stdout.matches("link: ").count(), 1, "{}", run.stdout);
+    // The link opened nothing, so no note and no crash.
+    assert_report(
+        run.reports()[0],
+        &["| screen main menu |", "| menu notice none"],
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_about_page_opens_from_the_command_line() {
+    let dir = fresh_dir("menu_about_cli");
+    // E2E-023: --menu about starts on the About page, where Enter opens
+    // the project page at once.
+    let input = script(&dir, "5 menu confirm\n6 report\n7 exit\n");
+    let run = run_game(&[
+        "--headless".to_string(),
+        "--menu".to_string(),
+        "about".to_string(),
+        "--save-dir".to_string(),
+        dir.to_string_lossy().into_owned(),
+        "--script".to_string(),
+        input.to_string_lossy().into_owned(),
+    ]);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert_eq!(run.line("link: "), LINK_LINE);
+    assert_report(run.reports()[0], &["| screen main menu |"]);
     let _ = std::fs::remove_dir_all(dir);
 }

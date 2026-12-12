@@ -46,7 +46,7 @@ pub const PROFILE_FILE: &str = "profile.json";
 /// What the player looks at.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Screen {
-    /// The main menu with its pages (job board, controls, credits).
+    /// The main menu with its pages (job board, controls, credits, About).
     MainMenu,
     /// The briefing of a mission, before it starts.
     Briefing(MissionId),
@@ -116,7 +116,7 @@ pub enum FlowRequest {
     Continue,
     /// Forget the profile and the quicksave, then brief the tutorial.
     NewGame,
-    /// Open a read-only page of the main menu (controls or credits).
+    /// Open a page of the main menu (controls, credits or About).
     OpenPage(MenuEntry),
     /// Store the free choice of jobs setting in the profile (WISH-036).
     /// The menu already shows the new state.
@@ -215,6 +215,7 @@ pub fn start_request(start: MenuStart, profile: &Profile) -> Option<FlowRequest>
         MenuStart::Jobs => Some(FlowRequest::OpenMenu { jobs: true }),
         MenuStart::Controls => Some(FlowRequest::OpenPage(MenuEntry::Controls)),
         MenuStart::Credits => Some(FlowRequest::OpenPage(MenuEntry::Credits)),
+        MenuStart::About => Some(FlowRequest::OpenPage(MenuEntry::About)),
         MenuStart::Briefing => Some(FlowRequest::Brief(
             profile.next_mission().unwrap_or(MissionId::Tutorial),
         )),
@@ -248,10 +249,15 @@ pub fn open_start_screen(
 pub fn start_mission(world: &mut World, id: MissionId) {
     world.insert_resource(SelectedMission(id));
     clear_level(world);
-    // Pickups put back by a quickload and flying arrows are not part of
-    // the build; they go too.
+    // Pickups put back by a quickload, flying arrows and meat thrown for
+    // the dogs are not part of the build; they go too.
     let loose: Vec<Entity> = world
-        .query_filtered::<Entity, Or<(With<Pickup>, With<Arrow>)>>()
+        .query_filtered::<Entity, Or<(
+            With<Pickup>,
+            With<Arrow>,
+            With<crate::animals::Meat>,
+            With<crate::animals::ThrownMeat>,
+        )>>()
         .iter(world)
         .collect();
     for e in loose {
@@ -362,6 +368,7 @@ fn handle(world: &mut World, request: FlowRequest) {
                 let _ = std::fs::remove_file(dir.join(name));
             }
             world.insert_resource(CurrentProfile(fresh));
+            world.insert_resource(crate::animals::Encounters::default());
             show(world, Screen::Briefing(MissionId::Tutorial));
         }
     }

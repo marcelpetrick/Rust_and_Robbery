@@ -377,6 +377,55 @@ fn use_presses_only_when_aimed_and_offered() {
 }
 
 #[test]
+fn throw_turns_to_the_spot_then_throws_once() {
+    let v = view();
+    let mut mem = Memory::default();
+    // Off to the side: turn, throw nothing yet.
+    let aside = Task::Throw {
+        at: v.eye + Vec3::new(3.0, 0.0, 0.0),
+    };
+    let c = tick(aside, &v, &mut mem, None);
+    assert_eq!(c.held, Vec::<Action>::new());
+    assert_ne!(c.look, Vec2::ZERO);
+    assert!(!c.done);
+    // Straight ahead: throw for one frame, then done.
+    let ahead = Task::Throw {
+        at: v.eye + Vec3::new(0.0, 0.0, -3.0),
+    };
+    assert_eq!(
+        tick(ahead, &v, &mut mem, None).held,
+        vec![Action::ThrowMeat]
+    );
+    assert!(tick(ahead, &v, &mut mem, None).done);
+}
+
+#[test]
+fn the_warehouse_plan_feeds_the_dog_first() {
+    let id = MissionId::Warehouse;
+    let scene = crate::mission_level::convert::build_scene(
+        crate::mission_level::dress::Theme::for_mission(id),
+        &rr_core::campaign::layout(id).unwrap(),
+    );
+    let plan = plan_for(id, &scene.layout);
+    assert!(
+        matches!(plan[0], Task::Use { label: "meat", .. }),
+        "{:?}",
+        plan[0]
+    );
+    assert!(
+        matches!(plan[1], Task::Until(Cond::Has("salt_beef"))),
+        "{:?}",
+        plan[1]
+    );
+    assert_eq!(
+        plan[2],
+        Task::Throw {
+            at: Vec3::new(12.75, 0.0, 16.25)
+        }
+    );
+}
+
+#[test]
 fn keeping_low_adds_crouch_except_when_sprinting() {
     let walk = vec![Action::Forward];
     assert_eq!(with_stance(walk.clone(), false), walk);

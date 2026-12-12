@@ -5,7 +5,8 @@
 //! player, every guard with its memory, the lights, collected items,
 //! mission and tutorial, plus the world state: the doors, the straw targets
 //! hit, the dummy, a carried body, the sneaking attempt, the explored
-//! map and every treasure chest. Each mission has its own quicksave file; an old shared file is
+//! map, every treasure chest, the cats and dogs with their moods, the meat
+//! on the floor and the animals already met. Each mission has its own quicksave file; an old shared file is
 //! still read when a mission has none yet. The file is written next to a
 //! temporary copy and then renamed over the old one, so a crash during the
 //! write never leaves a half-written save. A damaged save, or one from
@@ -149,6 +150,8 @@ pub fn yard_world(
         carried: carried.map(GuardId),
         explored_map: Some(map),
         chests: Vec::new(),
+        meat: Vec::new(),
+        encounters: rr_core::animal::FirstEncounters::default(),
     }
 }
 
@@ -211,6 +214,9 @@ pub fn capture(world: &mut World) -> SaveGame {
         world.resource::<ExploredMap>().encode(),
     );
     changes.chests = boxes;
+    changes.meat = crate::animals::capture_meat(world);
+    changes.encounters = world.resource::<crate::animals::Encounters>().0;
+    let animals = crate::animals::capture_animals(world);
     SaveGame::new(
         world.resource::<SelectedMission>().0,
         player,
@@ -222,6 +228,7 @@ pub fn capture(world: &mut World) -> SaveGame {
         mission.elapsed,
     )
     .with_world(changes)
+    .with_animals(animals)
 }
 
 /// Puts the whole game into the saved state.
@@ -354,6 +361,12 @@ pub fn apply(world: &mut World, save: &SaveGame) {
         };
     }
     crate::flow::reset_key_doors(world, &collected);
+    crate::animals::restore(
+        world,
+        &save.animals,
+        &save.world.meat,
+        save.world.encounters,
+    );
     *world.resource_mut::<YardState>() = YardState {
         collected,
         targets_hit: save.world.targets_hit.clone(),

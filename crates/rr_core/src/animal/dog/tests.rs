@@ -540,6 +540,21 @@ fn meat_just_out_of_eating_reach_is_still_walked_to() {
 }
 
 #[test]
+fn meat_on_a_loft_overhead_is_out_of_eating_reach() {
+    let mut d = dog_in(DogState::SeekingMeat, 0.0);
+    let loft = V3::new(0.0, 1.0, 0.3);
+    let out = tick(&mut d, &with_meat(vec![loft]), 0.25);
+    assert_eq!(d.state, AnimalState::Dog(DogState::SeekingMeat));
+    assert_eq!(out.chewing, None);
+    assert_eq!(out.desired_move, Some(loft));
+    // Just under a metre up (a low step) is still in reach.
+    let step = V3::new(0.0, 0.99, 0.3);
+    let out = tick(&mut d, &with_meat(vec![step]), 0.25);
+    assert_eq!(d.state, AnimalState::Dog(DogState::Eating));
+    assert_eq!(out.chewing, Some(step));
+}
+
+#[test]
 fn meat_out_of_reach_is_given_up_with_a_whine() {
     let mut d = dog_in(DogState::SeekingMeat, 0.0);
     d.state_timer = 14.75;
