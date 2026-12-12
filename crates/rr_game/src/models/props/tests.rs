@@ -108,6 +108,9 @@ fn food_looks_like_food() {
 
 #[test]
 fn tableware_is_silver_and_shaped() {
+    // Shelf ornaments are turned with fewer sides.
+    assert_eq!(goblet_turned(1, 12).triangles() * 2, goblet(1).triangles());
+    assert_eq!(jar_turned(1, 12).triangles() * 2, jar(1).triangles());
     for seed in 0..4 {
         let g = goblet(seed);
         assert_eq!(g.pieces.len(), 1);
@@ -187,6 +190,169 @@ fn a_heap_of_coins_rests_on_the_ground_within_a_hand() {
     assert!(counts.len() > 1, "the count varies by seed: {counts:?}");
     assert_ne!(coins(1), coins(2));
     assert_eq!(coins(5), coins(5));
+}
+
+#[test]
+fn torches_have_a_socket_a_wound_rag_and_a_blunt_head() {
+    // The head swells from the collar and closes in a blunt dome.
+    assert!((torch_head_radius(-0.15) - 0.03).abs() < 1e-6);
+    assert!(torch_head_radius(0.0).abs() < 1e-4);
+    assert!((torch_head_radius(-0.07) - 0.048).abs() < 1e-6);
+    assert!(torch_head_radius(-0.02) > 0.025, "blunt, not pointed");
+    for seed in 0..4 {
+        let t = torch(seed);
+        assert!(t.triangles() <= 1_500, "{}", t.triangles());
+        for (_, d) in &t.pieces {
+            assert_well_formed(d);
+            assert_outward(d);
+        }
+        // The iron socket sits where the wall brackets hold the handle.
+        let iron = piece(&t, Mat::Iron);
+        let socket = iron
+            .positions
+            .iter()
+            .filter(|q| q[1] < -0.3)
+            .map(|q| q[0].hypot(q[2]))
+            .fold(0.0, f32::max);
+        assert!((socket - 0.033).abs() < 1e-4, "{socket}");
+        // The sleeve spans exactly the socket the level builders hang their
+        // brackets on.
+        let sleeve: Vec<f32> = iron
+            .positions
+            .iter()
+            .map(|q| q[1])
+            .filter(|y| *y < -0.2)
+            .collect();
+        let low = sleeve.iter().copied().fold(f32::MAX, f32::min);
+        let high = sleeve.iter().copied().fold(f32::MIN, f32::max);
+        assert_eq!([low, high], TORCH_SOCKET);
+        // The rag lies on the head, a little proud of it.
+        let rag = piece(&t, Mat::Leather);
+        for q in &rag.positions {
+            let r = q[0].hypot(q[2]);
+            assert!(r > torch_head_radius(q[1]) * 1.02, "{q:?}");
+            assert!(q[1] > -0.12 && q[1] < -0.03, "{q:?}");
+        }
+        // Embers glow only in the charred top.
+        assert!(
+            piece(&t, Mat::Ember)
+                .positions
+                .iter()
+                .all(|q| q[1] > -0.045)
+        );
+    }
+    assert_ne!(torch(1), torch(2));
+}
+
+#[test]
+fn braziers_burn_dark_charcoal_on_a_hidden_glow() {
+    for seed in 0..4 {
+        let b = brazier(0.98, seed);
+        assert!(b.triangles() <= 4_000, "{}", b.triangles());
+        let coal = piece(&b, Mat::LeatherDark);
+        let glow = piece(&b, Mat::Ember);
+        assert_well_formed(coal);
+        assert_outward(coal);
+        // Forty-eight dark lumps of twenty facets; the glow is a low bed of
+        // three rings under them and four small chips on top.
+        assert_eq!(coal.indices.len() / 3, 48 * 20);
+        assert_eq!(glow.indices.len() / 3, 3 * 24 * 2 + 4 * 20);
+        // Charcoal is faceted: every triangle has its own corners.
+        assert_eq!(coal.positions.len(), coal.indices.len());
+        // The bed and the chips stay in the middle of the bowl, the chips
+        // just poking out of the heap.
+        for q in &glow.positions {
+            assert!(q[0].hypot(q[2]) < 0.28 && q[1] < 0.98 + 0.04, "{q:?}");
+        }
+        let (lo, hi) = b.bounds();
+        assert!(
+            (hi.x - lo.x - 0.888).abs() < 0.01,
+            "the rolled rim: {lo} {hi}"
+        );
+    }
+    // A leg runs from under the bowl out over a knee to its foot.
+    let leg = brazier_leg(0.0, 0.74);
+    assert!(leg[0].abs_diff_eq(Vec3::new(0.27, 0.77, 0.0), 1e-5));
+    assert!(leg[14].abs_diff_eq(Vec3::new(0.37, 0.024, 0.0), 1e-5));
+    assert!(leg.iter().map(|q| q.x).fold(0.0, f32::max) > 0.4);
+    let turned = brazier_leg(FRAC_PI_2, 0.74);
+    assert!(turned[14].abs_diff_eq(Vec3::new(0.0, 0.024, 0.37), 1e-5));
+}
+
+#[test]
+fn candle_stands_have_turned_rods() {
+    let stand = candle_stand(1.1);
+    let iron = piece(&stand, Mat::Iron);
+    assert_well_formed(iron);
+    // The rod swells into knops at a third and two thirds of its run.
+    let span = 1.1 - 0.026 - 0.058;
+    let widest = |y: f32| {
+        iron.positions
+            .iter()
+            .filter(|q| (q[1] - y).abs() < 1e-4)
+            .map(|q| q[0].hypot(q[2]))
+            .fold(0.0, f32::max)
+    };
+    assert!((widest(0.058 + span * 0.33) - 0.021).abs() < 1e-4);
+    assert!((widest(0.058 + span * 0.67) - 0.018).abs() < 1e-4);
+    assert!((widest(0.058 + span * 0.5)).abs() < 1e-6, "no ring there");
+    assert!(stand.triangles() <= 1_200, "{}", stand.triangles());
+}
+
+/// Share of a top-down grid over the brazier's glowing bed (out to
+/// `reach`) that no charcoal lump covers.
+fn exposed_glow(model: &Model, reach: f32) -> f32 {
+    let coal = piece(model, Mat::LeatherDark);
+    let flat: Vec<[Vec2; 3]> = coal
+        .indices
+        .chunks(3)
+        .map(|t| {
+            [0, 1, 2].map(|k| {
+                let q = coal.positions[t[k] as usize];
+                Vec2::new(q[0], q[2])
+            })
+        })
+        .collect();
+    let covered = |spot: Vec2| {
+        flat.iter().any(|corners| {
+            let sides: Vec<f32> = (0..3)
+                .map(|k| (corners[(k + 1) % 3] - corners[k]).perp_dot(spot - corners[k]))
+                .collect();
+            sides.iter().all(|s| *s >= 0.0) || sides.iter().all(|s| *s <= 0.0)
+        })
+    };
+    let (mut open, mut all) = (0, 0);
+    for row in 0..60 {
+        for col in 0..60 {
+            let spot = Vec2::new(row as f32, col as f32) / 59.0 * 2.0 * reach - Vec2::splat(reach);
+            if spot.length() <= reach {
+                all += 1;
+                open += usize::from(!covered(spot));
+            }
+        }
+    }
+    open as f32 / all as f32
+}
+
+#[test]
+fn the_glowing_bed_shows_only_between_the_coals() {
+    for seed in 0..4 {
+        let b = brazier(0.98, seed);
+        // Seen from above, the lumps hide about two thirds of the bed.
+        let open = exposed_glow(&b, 0.25);
+        assert!(open > 0.2 && open < 0.4, "{seed}: {open}");
+        let bed = piece(&b, Mat::Ember)
+            .positions
+            .iter()
+            .map(|q| q[0].hypot(q[2]))
+            .fold(0.0, f32::max);
+        assert!(bed < 0.28, "{bed}");
+    }
+    // An empty bowl would show all of it.
+    let mut bare = brazier(0.98, 0);
+    bare.pieces.retain(|(m, _)| *m != Mat::LeatherDark);
+    bare.add(Mat::LeatherDark, &crate::models::geom::card(0.01, 0.01));
+    assert!(exposed_glow(&bare, 0.25) > 0.99);
 }
 
 #[test]

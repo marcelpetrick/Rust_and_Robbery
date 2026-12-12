@@ -11,12 +11,15 @@
 //! stand there.
 
 use super::Model;
-use super::geom::{bezier, compute_tangents, extrude, lathe, rounded_box, transformed, tube};
+use super::geom::{
+    bezier, board, compute_tangents, extrude, lathe, rounded_box, smooth_normals_creased, stud,
+    transformed, tube,
+};
 use super::props::{self, rnd};
-use crate::level::mesh::MeshData;
+use crate::level::mesh::{MeshData, box_data};
 use crate::textures::Mat;
 use crate::textures::noise::hash2;
-use bevy::math::{Mat4, Vec2, Vec3, Vec4};
+use bevy::math::{Mat4, Quat, Vec2, Vec3, Vec4};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// Painted plank rows in one repeat of the oak texture.
@@ -81,27 +84,35 @@ fn grain(data: &mut MeshData, across: f32, k: u32) {
     compute_tangents(data);
 }
 
-/// An oak member between two corners, its edges rounded by \`round\`; the
-/// grain runs along its longest side.
-fn timber(min: Vec3, max: Vec3, round: f32, k: u32) -> MeshData {
+/// Half extents of the box between two corners, turned so its longest
+/// side runs along X, and the turn that puts it back in place.
+fn lengthways(min: Vec3, max: Vec3) -> (Vec3, Mat4) {
     let half = (max - min) * 0.5;
-    let (long, turn) = if half.y > half.x && half.y >= half.z {
+    if half.y > half.x && half.y >= half.z {
         (v(half.y, half.x, half.z), Mat4::from_rotation_z(FRAC_PI_2))
     } else if half.z > half.x {
         (v(half.z, half.y, half.x), Mat4::from_rotation_y(-FRAC_PI_2))
     } else {
         (half, Mat4::IDENTITY)
-    };
-    let mut d = rounded_box(long, round, 1, 1.0);
+    }
+}
+
+/// An oak member between two corners whose long edges are chamfered by
+/// one and a half times `round` and shaded smooth (see [`board`]); the
+/// grain runs along its longest side.
+fn timber(min: Vec3, max: Vec3, round: f32, k: u32) -> MeshData {
+    let (long, turn) = lengthways(min, max);
+    let mut d = board(long, round * 1.5, 1.0);
     grain(&mut d, 2.0 * long.y.max(long.z), k);
     transformed(&d, Mat4::from_translation((min + max) * 0.5) * turn)
 }
 
-/// A metal plate between two corners with slightly rounded edges.
+/// A metal plate between two corners with slightly eased edges.
 fn plate(min: Vec3, max: Vec3, mat: Mat) -> MeshData {
-    at(
-        &rounded_box((max - min) * 0.5, 0.002, 1, mat.world_size()),
-        (min + max) * 0.5,
+    let (long, turn) = lengthways(min, max);
+    transformed(
+        &board(long, 0.002, mat.world_size()),
+        Mat4::from_translation((min + max) * 0.5) * turn,
     )
 }
 
@@ -147,7 +158,7 @@ fn turned_leg(r: f32, h: f32, k: u32) -> MeshData {
         (0.0, 1.0),
     ];
     let profile: Vec<Vec2> = shape.iter().map(|(a, b)| p(a * r, b * h)).collect();
-    let mut d = lathe(&profile, 8);
+    let mut d = lathe(&profile, 12);
     let tile = Mat::Oak.world_size();
     let row = (k % 6) as f32;
     let shift = rnd(k, 3);
@@ -187,7 +198,7 @@ pub fn table(size: Vec3, seed: u32) -> Model {
             &timber(
                 v(-hx, top - thick, a),
                 v(hx, top, b),
-                0.006,
+                0.008,
                 key(seed, i as u32),
             ),
         );
@@ -366,17 +377,20 @@ pub fn chair(size: Vec3, back: f32, seed: u32) -> Model {
     let leg = 0.04;
     let has_back = back > top + 0.05;
     let (lx, lz) = (hx - leg * 0.5, hz - leg * 0.5);
+    // Square back posts carry the back; the other legs are turned.
+    let turned = turned_leg(leg * 0.5, under, key(seed, 3));
     for (x, z) in [(-lx, -lz), (lx, -lz), (-lx, lz), (lx, lz)] {
-        let height = if has_back && z < 0.0 { back } else { under };
-        m.add(
-            Mat::OakDark,
-            &timber(
+        let mesh = if has_back && z < 0.0 {
+            timber(
                 v(x - leg * 0.5, 0.0, z - leg * 0.5),
-                v(x + leg * 0.5, height, z + leg * 0.5),
+                v(x + leg * 0.5, back, z + leg * 0.5),
                 0.008,
                 key(seed, 3),
-            ),
-        );
+            )
+        } else {
+            at(&turned, v(x, 0.0, z))
+        };
+        m.add(Mat::OakDark, &mesh);
     }
     // Rails under the seat and stretchers near the floor.
     for (y0, y1, t) in [(under - 0.06, under, 0.018), (0.12, 0.15, 0.012)] {
@@ -470,6 +484,8 @@ const CHEST_LINING: f32 = 0.004;
 const CHEST_QUILT_GAP: f32 = 0.12;
 /// Width of the iron straps.
 const CHEST_STRAP: f32 = 0.045;
+/// How far the rivet heads stand proud of the body straps.
+const CHEST_RIVET: f32 = 0.0025;
 
 /// Parts of an openable chest.
 ///
@@ -632,10 +648,12 @@ fn chest_body(s: &ChestShape, seed: u32, padlock: bool) -> Model {
             v(0.0, f32::midpoint(q0, q1), 0.0),
         ),
     );
-    // Straps down the front and back of the body.
+    // Straps down the front and back of the body, each held by three
+    // rivets whose heads end on the outside of the chest.
+    let rivet = stud(0.0065, CHEST_RIVET, 6);
     for x in s.strap_xs {
         for sign in [-1.0, 1.0] {
-            let (z0, z1) = (sign * wz, sign * hz);
+            let (z0, z1) = (sign * wz, sign * (hz - CHEST_RIVET));
             m.add(
                 Mat::Iron,
                 &plate(
@@ -644,6 +662,13 @@ fn chest_body(s: &ChestShape, seed: u32, padlock: bool) -> Model {
                     Mat::Iron,
                 ),
             );
+            for f in [0.22, 0.5, 0.78] {
+                let out = Mat4::from_rotation_translation(
+                    Quat::from_rotation_x(sign * FRAC_PI_2),
+                    v(x, body * f, z1),
+                );
+                m.add(Mat::Iron, &transformed(&rivet, out));
+            }
         }
     }
     // Corner fittings: little plates at every corner of the body.
@@ -761,6 +786,7 @@ fn chest_lid(s: &ChestShape, seed: u32) -> Model {
         let mut outline = vec![p(-wz, lid_base), p(wz, lid_base)];
         outline.extend(arc(wz, lid_base + rim, lid_top, 10));
         let mut lid = extrude(&outline, 2.0 * wx, 1.0);
+        smooth_normals_creased(&mut lid, 0.5);
         for uv in &mut lid.uvs {
             uv.swap(0, 1);
         }
@@ -771,7 +797,8 @@ fn chest_lid(s: &ChestShape, seed: u32) -> Model {
         let mut band = arc(wz, lid_base + rim, lid_top + CHEST_EDGE, 10);
         let inner = arc(wz, lid_base + rim, lid_top, 10);
         band.extend(inner[1..inner.len() - 1].iter().rev());
-        let band = extrude(&band, CHEST_STRAP, 0.3);
+        let mut band = extrude(&band, CHEST_STRAP, 0.3);
+        smooth_normals_creased(&mut band, 0.5);
         for x in s.strap_xs {
             m.add(
                 Mat::Iron,
@@ -873,6 +900,16 @@ pub fn chest(size: Vec3, seed: u32) -> Model {
     m
 }
 
+/// Radius of the head of a forged crate nail.
+const NAIL: f32 = 0.0075;
+
+/// Distance of `q` from the centre line of a brace that runs through
+/// `centre`, tilted by `angle` from the horizontal.
+fn brace_distance(q: Vec2, centre: Vec2, angle: f32) -> f32 {
+    let (sin, cos) = angle.sin_cos();
+    (cos * (q.y - centre.y) - sin * (q.x - centre.x)).abs()
+}
+
 /// Planks, rails and a diagonal brace of one crate side, built for the +Z
 /// side: \`width\` across X, \`plane\` the outer face. \`dir\` (±1) tilts the
 /// brace.
@@ -898,10 +935,8 @@ fn crate_side(
     let body = height - lid;
     let mut put = |mat: Mat, d: MeshData| m.add(mat, &transformed(&d, turn));
     let face = (plane - outer - plank, plane - outer);
-    for (i, (y0, y1)) in boards(0.0, body, board_count(body, 0.15, 2), 0.012)
-        .into_iter()
-        .enumerate()
-    {
+    let planks = boards(0.0, body, board_count(body, CRATE_PLANK, 2), 0.012);
+    for (i, (y0, y1)) in planks.iter().copied().enumerate() {
         put(
             wood,
             timber(
@@ -932,10 +967,31 @@ fn crate_side(
         0.004,
         k + 21,
     );
-    let tilt = Mat4::from_translation(v(0.0, rail + ph * 0.5, 0.0))
-        * Mat4::from_rotation_z(dir * ph.atan2(pw));
+    let centre = p(0.0, rail + ph * 0.5);
+    let angle = dir * ph.atan2(pw);
+    let tilt = Mat4::from_translation(centre.extend(0.0)) * Mat4::from_rotation_z(angle);
     put(Mat::OakDark, transformed(&brace, tilt));
+    // A square forged nail near each end of every plank, except where the
+    // centre of the nail lies under the brace: it could never be seen.
+    let nail = stud(NAIL, 0.003, 4);
+    let reach = half - batten - 0.03;
+    for (y0, y1) in planks {
+        for x in [-reach, reach] {
+            let spot = p(x, f32::midpoint(y0, y1));
+            if brace_distance(spot, centre, angle) < thick * 0.5 {
+                continue;
+            }
+            let head = Mat4::from_rotation_translation(
+                Quat::from_rotation_x(FRAC_PI_2),
+                spot.extend(face.1),
+            );
+            put(Mat::Iron, transformed(&nail, head));
+        }
+    }
 }
+
+/// Width of a side plank of a crate.
+const CRATE_PLANK: f32 = 0.2;
 
 /// Thicknesses of the parts of a crate.
 #[derive(Debug, Clone, Copy)]
@@ -948,8 +1004,9 @@ struct CrateDims {
 }
 
 /// A slatted crate filling \`size\`: planked sides with gaps showing the
-/// dark inside, rails at top and bottom, corner battens, a diagonal brace
-/// on every side and a planked lid flush with the top.
+/// dark inside, forged nails at the plank ends the brace leaves free,
+/// rails at top and bottom, corner battens, a diagonal brace on every side
+/// and a planked lid flush with the top.
 pub fn wooden_crate(size: Vec3, dark: bool, seed: u32) -> Model {
     let (hx, hz) = (size.x * 0.5, size.z * 0.5);
     let mut m = Model::default();
@@ -967,7 +1024,7 @@ pub fn wooden_crate(size: Vec3, dark: bool, seed: u32) -> Model {
     m.add(
         Mat::LeatherDark,
         &at(
-            &rounded_box(v(inside.x, body * 0.5, inside.z), 0.0, 1, 1.0),
+            &box_data(v(inside.x, body * 0.5, inside.z), Vec3::ZERO, 1.0),
             v(0.0, body * 0.5, 0.0),
         ),
     );
@@ -1042,50 +1099,49 @@ pub fn barrel(radius: f32, height: f32, seed: u32) -> Model {
     // painted plank rows (one per stave) close up around it.
     let staves = (((TAU * radius / 0.11) / 12.0).round() * 12.0).max(12.0);
     let segments = staves as u32 * 2;
-    let chime = (height * 0.05).min(0.025);
-    let wall = 0.022;
-    let mut profile = vec![
-        p(0.0, chime),
-        p(end - wall, chime),
-        p(end - wall, chime),
-        p(end - wall, 0.0),
-        p(end - wall, 0.0),
-        p(end, 0.0),
-    ];
-    profile.extend((0..=8).map(|i| {
-        let y = height * i as f32 / 8.0;
+    let chime = (height * 0.06).min(0.035);
+    let wall = 0.024;
+    let ease = 0.008;
+    let inner = end - wall;
+    // Eased bottom edge, the bulging staves, a rounded top edge and the
+    // chime: the stave ends standing above the head.
+    let mut profile = vec![p(0.0, 0.0), p(end - ease, 0.0), p(belly(ease), ease)];
+    profile.extend((1..6).map(|i| {
+        let y = height * i as f32 / 6.0;
         p(belly(y), y)
     }));
     profile.extend([
-        p(end, height),
-        p(end - wall, height),
-        p(end - wall, height),
-        p(end - wall, height - chime),
-        p(end - wall, height - chime),
+        p(belly(height - ease), height - ease),
+        p(end - ease, height),
+        p(inner + 0.005, height),
+        p(inner, height - 0.006),
+        p(inner, height - chime),
+        p(inner, height - chime),
         p(0.0, height - chime),
     ]);
-    // Point 5 and 6 repeat (end, 0): a crease at the bottom edge.
     let mut body = lathe(&profile, segments);
     let tile = Mat::Oak.world_size();
     let shift = rnd(seed, 1);
     for (pos, uv) in body.positions.iter_mut().zip(body.uvs.iter_mut()) {
-        let frac = (uv[0] * staves + 0.5).fract();
-        let dip = 1.0 - 0.012 * (2.0 * frac - 1.0).powi(2);
+        // Grooves between the staves, each joint a little deeper or
+        // shallower than the next.
+        let along = uv[0] * staves + 0.5;
+        let joint = along.round() as i32;
+        let depth = 0.008 + 0.012 * rnd(seed, 600 + joint % staves as i32);
+        let dip = 1.0 - depth * (2.0 * along.fract() - 1.0).powi(2);
         pos[0] *= dip;
         pos[2] *= dip;
-        *uv = [
-            uv[1] * height * 1.1 / tile + shift,
-            (uv[0] * staves + 0.5) / OAK_ROWS,
-        ];
+        *uv = [uv[1] * height * 1.1 / tile + shift, along / OAK_ROWS];
     }
     compute_tangents(&mut body);
     m.add(wood(seed, 2), &body);
-    for f in [0.07, 0.25, 0.75, 0.93] {
-        let (y0, y1) = (height * f - 0.018, height * f + 0.018);
+    // Broad iron hoops standing proud of the staves, their edges rounded.
+    for f in [0.08, 0.24, 0.76, 0.92] {
+        let (y0, y1) = (height * f - 0.022, height * f + 0.022);
         let band = [
             p(belly(y0) - 0.003, y0),
-            p(belly(y0) + 0.005, y0),
-            p((belly(y1) + 0.005).min(radius), y1),
+            p((belly(y0) + 0.007).min(radius), y0 + 0.005),
+            p((belly(y1) + 0.007).min(radius), y1 - 0.005),
             p(belly(y1) - 0.003, y1),
         ];
         let mut hoop = lathe(&band, segments);
@@ -1139,22 +1195,18 @@ const COVERS: [Mat; 6] = [
 ];
 
 /// A book \`width\` thick (X), \`height\` tall and \`depth\` deep (Z), its
-/// rounded spine on +Z, standing on the origin from \`x = 0\` to \`width\`.
+/// spine on +Z, standing on the origin from \`x = 0\` to \`width\`: a plain
+/// box whose spine normals lean out towards the covers, so the spine
+/// shades round at a fraction of the triangles.
 fn book(width: f32, height: f32, depth: f32) -> MeshData {
-    let k = (width * 0.3).min(0.008);
-    let outline = [
-        p(-depth, 0.0),
-        p(-k, 0.0),
-        p(0.0, k),
-        p(0.0, height - k),
-        p(-k, height),
-        p(-depth, height),
-    ];
-    // Outline X runs along +Z, depth along -X: a turn about Y.
-    transformed(
-        &extrude(&outline, width, 0.25),
-        Mat4::from_translation(v(width * 0.5, 0.0, 0.0)) * Mat4::from_rotation_y(-FRAC_PI_2),
-    )
+    let mut d = box_data(v(width * 0.5, height * 0.5, depth * 0.5), Vec3::ZERO, 0.25);
+    for (q, n) in d.positions.iter().zip(d.normals.iter_mut()) {
+        if n[2] > 0.5 {
+            *n = v(q[0].signum() * 0.6, 0.0, 1.0).normalize().to_array();
+        }
+    }
+    compute_tangents(&mut d);
+    at(&d, v(width * 0.5, height * 0.5, -depth * 0.5))
 }
 
 /// One shelf of books, standing, leaning and stacked, with the odd jar or
@@ -1188,9 +1240,9 @@ fn shelf_of_books(
         } else if r < 0.12 && x1 - x > 0.16 && room > 0.2 {
             let k = seed.wrapping_add(j as u32);
             let thing = if r < 0.09 {
-                props::jar(k)
+                props::jar_turned(k, 12)
             } else {
-                props::goblet(k)
+                props::goblet_turned(k, 12)
             };
             for (mat, data) in thing
                 .moved(Mat4::from_translation(v(x + 0.075, y, front - 0.12)))
@@ -1373,6 +1425,16 @@ pub fn desk(size: Vec3, seed: u32) -> Model {
                 v(xb, under, hz - 0.02),
                 0.006,
                 key(seed, 5),
+            ),
+        );
+        // A plinth standing a finger proud of the pedestal at the floor.
+        m.add(
+            Mat::OakDark,
+            &timber(
+                v(xa - 0.01 * s.max(0.0), 0.0, -hz + 0.01),
+                v(xb - 0.01 * s.min(0.0), 0.07, hz - 0.01),
+                0.006,
+                key(seed, 9),
             ),
         );
         for f in [-1.0, 1.0] {

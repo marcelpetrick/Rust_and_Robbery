@@ -19,6 +19,11 @@ fn check(m: &Model, lo: Vec3, hi: Vec3, tolerance: f32) {
     assert!(b.abs_diff_eq(hi, tolerance), "high corner {b} != {hi}");
 }
 
+/// Triangles of one board (a timber member).
+const BOARD: usize = 28;
+/// Triangles of one turned leg: a lathe of 16 points and 12 sides.
+const TURNED: usize = 15 * 12 * 2;
+
 fn tris(m: &Model, mat: Mat) -> usize {
     m.pieces
         .iter()
@@ -146,19 +151,26 @@ fn tables_fit_their_box_with_either_leg() {
     check(&b, lo, hi, 1e-4);
     assert!(a.triangles() < 3_000, "{}", a.triangles());
     assert!(b.triangles() < 3_000, "{}", b.triangles());
-    // Three boards of 108 triangles on top (0.8 m / 0.24 m, rounded).
-    assert_eq!(tris(&a, Mat::Oak), 3 * 108);
-    // A turned leg is a lathe of 16 points and 8 sides, a square one a box.
-    let stretch = |s: u32| usize::from(rnd(s, 3) > 0.35) * 3 * 108;
-    assert_eq!(tris(&a, Mat::OakDark), 4 * 240 + 4 * 108 + stretch(turned));
-    assert_eq!(tris(&b, Mat::OakDark), 4 * 108 + 4 * 108 + stretch(square));
+    // Three boards of 28 triangles on top (0.8 m / 0.24 m, rounded).
+    assert_eq!(tris(&a, Mat::Oak), 3 * BOARD);
+    // A turned leg is a lathe of 16 points and 12 sides, a square one a
+    // board.
+    let stretch = |s: u32| usize::from(rnd(s, 3) > 0.35) * 3 * BOARD;
+    assert_eq!(
+        tris(&a, Mat::OakDark),
+        4 * TURNED + 4 * BOARD + stretch(turned)
+    );
+    assert_eq!(
+        tris(&b, Mat::OakDark),
+        4 * BOARD + 4 * BOARD + stretch(square)
+    );
     let plain = (0..200)
         .find(|&s| rnd(s, 3) <= 0.35 && rnd(s, 2) <= 0.5)
         .unwrap();
-    assert_eq!(tris(&table(size, plain), Mat::OakDark), 8 * 108);
+    assert_eq!(tris(&table(size, plain), Mat::OakDark), 8 * BOARD);
     let long = table(v(3.0, 0.8, 2.0), 1);
     check(&long, v(-1.5, 0.0, -1.0), v(1.5, 0.8, 1.0), 1e-4);
-    assert_eq!(tris(&long, Mat::Oak), 8 * 108);
+    assert_eq!(tris(&long, Mat::Oak), 8 * BOARD);
 }
 
 #[test]
@@ -168,13 +180,13 @@ fn benches_fit_and_grow_a_back() {
     let plain = bench(size, 0.0, 2);
     check(&plain, lo, hi, 1e-4);
     // Two trestles of seven sides, a stretcher, two seat boards.
-    assert_eq!(tris(&plain, Mat::Oak), 2 * 108);
-    assert_eq!(tris(&plain, Mat::OakDark), 2 * (7 * 2 + 2 * 5) + 108);
+    assert_eq!(tris(&plain, Mat::Oak), 2 * BOARD);
+    assert_eq!(tris(&plain, Mat::OakDark), 2 * (7 * 2 + 2 * 5) + BOARD);
     let garden = bench(v(2.0, 0.45, 0.5), 0.45, 2);
     check(&garden, v(-1.0, 0.0, -0.25), v(1.0, 0.9, 0.25), 1e-4);
     // Three seat boards and two back rails.
-    assert_eq!(tris(&garden, Mat::Oak), 3 * 108 + 2 * 108);
-    assert_eq!(tris(&garden, Mat::OakDark), 2 * 24 + 3 * 108);
+    assert_eq!(tris(&garden, Mat::Oak), 3 * BOARD + 2 * BOARD);
+    assert_eq!(tris(&garden, Mat::OakDark), 2 * 24 + 3 * BOARD);
 }
 
 #[test]
@@ -192,7 +204,9 @@ fn chairs_and_stools() {
         let c = chair(seat, 1.0, s);
         check(&c, lo, v(0.22, 1.0, 0.22), 1e-4);
         let mat = wood(s, 0);
-        assert_eq!(tris(&c, mat), (2 + panels) * 108, "seed {s}");
+        assert_eq!(tris(&c, mat), (2 + panels) * BOARD, "seed {s}");
+        // Two square back posts and two turned front legs, eight rails.
+        assert_eq!(tris(&c, Mat::OakDark), 2 * BOARD + 2 * TURNED + 8 * BOARD);
         // The back legs carry the back; the front ones stop under the seat.
         let tall = c
             .pieces
@@ -204,7 +218,8 @@ fn chairs_and_stools() {
     }
     let stool = chair(v(0.35, 0.5, 0.35), 0.5, 7);
     check(&stool, v(-0.175, 0.0, -0.175), v(0.175, 0.5, 0.175), 1e-4);
-    assert_eq!(stool.triangles(), (2 + 4 + 8) * 108);
+    // A seat of two boards on four turned legs with eight rails.
+    assert_eq!(stool.triangles(), (2 + 8) * BOARD + 4 * TURNED);
 }
 
 #[test]
@@ -234,6 +249,21 @@ fn chests_have_lids_straps_and_fittings() {
         assert!(m.uses(Mat::Iron));
         assert!(m.uses(Mat::LeatherDark));
     }
+    // Rivets on the body straps end flush with the front and back.
+    let body = chest_parts(size, domed, false).body;
+    let (ilo, ihi) = Model {
+        pieces: body
+            .pieces
+            .iter()
+            .filter(|(m, _)| *m == Mat::Iron)
+            .cloned()
+            .collect(),
+    }
+    .bounds();
+    assert!(
+        (ihi.z - 0.3).abs() < 1e-5 && (ilo.z + 0.3).abs() < 1e-5,
+        "{ilo} {ihi}"
+    );
     let brass = seed_where(2, 0.5, true);
     let iron = seed_where(2, 0.5, false);
     assert!(chest(size, brass).uses(Mat::Brass));
@@ -252,6 +282,19 @@ fn chests_have_lids_straps_and_fittings() {
 }
 
 #[test]
+fn brace_distance_is_measured_across_the_brace() {
+    let o = p(0.0, 0.0);
+    assert!((brace_distance(p(0.0, 1.0), o, 0.0) - 1.0).abs() < 1e-6);
+    assert!((brace_distance(p(0.0, -1.0), o, 0.0) - 1.0).abs() < 1e-6);
+    assert!(brace_distance(p(5.0, 0.0), o, 0.0).abs() < 1e-6, "along it");
+    let q = std::f32::consts::FRAC_PI_4;
+    assert!(brace_distance(p(3.0, 4.0), p(2.0, 3.0), q).abs() < 1e-6);
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    assert!((brace_distance(p(3.0, 3.0), p(2.0, 3.0), q) - half).abs() < 1e-6);
+    assert!((brace_distance(p(3.0, 4.0), p(2.0, 3.0), -q) - 2.0 * half).abs() < 1e-6);
+}
+
+#[test]
 fn crates_are_slatted_braced_and_flat_on_top() {
     for (size, dark) in [(v(0.9, 0.9, 0.9), false), (v(1.2, 0.5, 0.6), true)] {
         let (lo, hi) = centred(size);
@@ -266,13 +309,33 @@ fn crates_are_slatted_braced_and_flat_on_top() {
             .flat_map(|(_, d)| d.positions.iter())
             .filter(|q| (q[1] - size.y).abs() < 1e-5)
             .count();
-        // Four vertices of every lid board lie exactly on the top.
+        // Twelve vertices of every lid board lie exactly on the top: its
+        // face, the edges of both chamfers and the corners of both ends.
         let boards = board_count(size.z, 0.15, 2);
-        assert_eq!(on_top, 4 * boards, "{on_top}");
+        assert_eq!(on_top, 12 * boards, "{on_top}");
     }
     let c = wooden_crate(v(0.9, 0.9, 0.9), false, 5);
-    // 4 sides x (6 planks + 2 rails + brace) + 4 battens + 6 lid boards.
-    assert_eq!(c.triangles(), (4 * 9 + 4 + 6) * 108 + 12);
+    // 4 sides x (4 planks + 2 rails + brace) + 4 battens + 6 lid boards,
+    // the dark inside and a nail of ten triangles at each plank end the
+    // brace leaves free: it covers one end of the bottom and of the top
+    // plank on every side.
+    assert_eq!(c.triangles(), (4 * 7 + 4 + 6) * BOARD + 12 + 4 * 6 * 10);
+    assert_eq!(tris(&c, Mat::Iron), 4 * 6 * 10);
+    // On the low crate the brace passes 6 mm beside two plank-end nails of
+    // each narrow side: the nails stay, mostly visible.
+    let low = wooden_crate(v(1.2, 0.5, 0.6), true, 5);
+    assert_eq!(tris(&low, Mat::Iron), 4 * 4 * 10);
+    // The nails sit on the recessed planks, inside the box.
+    let iron = &c.pieces.iter().find(|(m, _)| *m == Mat::Iron).unwrap().1;
+    let deepest = iron
+        .positions
+        .iter()
+        .map(|q| q[0].abs().max(q[2].abs()))
+        .fold(0.0, f32::max);
+    assert!(
+        (deepest - (0.45 - 0.02 + 0.003)).abs() < 1e-5,
+        "nail heads stand 3 mm proud of the planks, behind the rails: {deepest}"
+    );
     // Braces lean one way or the other by seed.
     let brace_top = |s: u32| {
         let m = wooden_crate(v(0.9, 0.9, 0.9), false, s);
@@ -289,6 +352,25 @@ fn crates_are_slatted_braced_and_flat_on_top() {
     let down = seed_where(0, 0.5, false);
     // Rails and battens are symmetric and cancel out; the brace does not.
     assert!(brace_top(up) > 0.5 && brace_top(down) < -0.5);
+    // No nail hides under the brace of the front: every nail vertex stays
+    // at least half the brace thickness (0.9 x 0.07) from its centre line,
+    // which runs through the middle of the panel (0.76 x 0.678 between
+    // the battens and the rails).
+    for (seed, dir) in [(up, 1.0_f32), (down, -1.0)] {
+        let m = wooden_crate(v(0.9, 0.9, 0.9), false, seed);
+        let iron = &m.pieces.iter().find(|(x, _)| *x == Mat::Iron).unwrap().1;
+        let (sin, cos) = (dir * 0.678_f32.atan2(0.76)).sin_cos();
+        let front: Vec<&[f32; 3]> = iron.positions.iter().filter(|q| q[2] > 0.4).collect();
+        assert_eq!(
+            front.len(),
+            6 * iron.positions.len() / 24,
+            "six front nails"
+        );
+        for q in front {
+            let off = (cos * (q[1] - (0.1 + 0.339)) - sin * q[0]).abs();
+            assert!(off >= 0.063 * 0.5, "{seed}: nail under the brace at {q:?}");
+        }
+    }
 }
 
 #[test]
@@ -309,6 +391,26 @@ fn barrels_bulge_to_their_radius() {
             .fold(0.0, f32::max)
     };
     assert!(widest_at(0.0) < 0.29 && widest_at(0.45) > 0.329);
+    // The joints between the staves are grooves of uneven depth.
+    let mut joints: Vec<i32> = body
+        .positions
+        .iter()
+        .filter(|q| (q[1] - 0.45).abs() < 1e-4 && q[0].hypot(q[2]) < 0.329)
+        .map(|q| (q[0].hypot(q[2]) * 1e4).round() as i32)
+        .collect();
+    joints.sort_unstable();
+    joints.dedup();
+    assert!(joints.len() > 6, "{joints:?}");
+    // Joints sink between 0.8 % and 2 % of the radius.
+    assert!(joints.iter().all(|&r| r > 3232 && r < 3275), "{joints:?}");
+    // The hoops stand proud of the staves but inside the belly.
+    let iron = &c.pieces.iter().find(|(m, _)| *m == Mat::Iron).unwrap().1;
+    let reach = iron
+        .positions
+        .iter()
+        .map(|q| q[0].hypot(q[2]))
+        .fold(0.0, f32::max);
+    assert!(reach > 0.32 && reach <= 0.33 + 1e-5, "{reach}");
     // 24 staves: 48 sides; head of three or four planks.
     assert_eq!((body.positions.len() - 45) % 49, 0);
     let head = |four: bool| {
@@ -335,9 +437,9 @@ fn bookcases_are_full_of_books() {
     let covers = COVERS.iter().filter(|c| m.uses(**c)).count();
     assert!(covers >= 4, "{covers}");
     assert!(m.uses(Mat::Silver), "a jar or goblet on a shelf");
-    // Many books: each is 20 triangles.
+    // Many books: each is 12 triangles.
     let books: usize = COVERS[..5].iter().map(|c| tris(&m, *c)).sum();
-    assert!(books > 200 * 20, "{books}");
+    assert!(books > 200 * 12, "{books}");
     // A low shelf has a single level and no books when it is too low.
     let low = bookcase(v(1.0, 0.2, 0.4), 1);
     check(&low, v(-0.5, 0.0, -0.2), v(0.5, 0.2, 0.2), 1e-4);
@@ -369,7 +471,20 @@ fn shelves_mix_standing_leaning_and_piled_books() {
     let (lo, hi) = one.bounds();
     assert!(lo.abs_diff_eq(v(0.0, 0.0, -0.2), 1e-5), "{lo}");
     assert!(hi.abs_diff_eq(v(0.04, 0.25, 0.0), 1e-5), "{hi}");
-    assert_eq!(b.indices.len() / 3, 20);
+    assert_eq!(b.indices.len() / 3, 12);
+    // The spine shades round: its normals lean out towards the covers.
+    let spine: Vec<Vec3> = b
+        .normals
+        .iter()
+        .map(|n| Vec3::from_array(*n))
+        .filter(|n| n.z > 0.5)
+        .collect();
+    assert_eq!(spine.len(), 4);
+    assert!(
+        spine.iter().all(|n| n.x.abs() > 0.4 && n.z > 0.8),
+        "{spine:?}"
+    );
+    assert_outward(&b);
     assert!(m.uses(Mat::Silver));
 }
 
@@ -382,6 +497,16 @@ fn desks_have_drawers_and_a_leather_top() {
     assert!(d.uses(Mat::Leather) && d.uses(Mat::Brass));
     // Three drawers a side, front and back, each with a knob of 8 sides.
     assert_eq!(tris(&d, Mat::Brass), 3 * 2 * 2 * 5 * 8 * 2);
+    // Each pedestal stands on a plinth reaching a centimetre further in.
+    let plinth = |x: f32| {
+        d.pieces
+            .iter()
+            .filter(|(m, _)| *m == Mat::OakDark)
+            .flat_map(|(_, q)| q.positions.iter())
+            .any(|q| (q[0] - x).abs() < 1e-5 && q[1] < 0.071)
+    };
+    let pw = 0.5;
+    assert!(plinth(1.0 - pw - 0.01) && plinth(-1.0 + pw + 0.01));
     let small = desk(v(0.6, 0.7, 0.5), 2);
     check(&small, v(-0.3, 0.0, -0.25), v(0.3, 0.7, 0.25), 1e-4);
 }
