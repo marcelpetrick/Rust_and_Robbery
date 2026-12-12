@@ -32,6 +32,9 @@
 //!   screenshots of the contents).
 //! - `--script <file>`: play the timed input script in the file (see
 //!   [`crate::script`]); combine with `--menu main` to start in the menu.
+//! - `--generated-textures`: dress the level with the generated textures
+//!   only, instead of the photo-scanned ones (for comparison screenshots
+//!   and as a fallback).
 //! - `--version` or `-V`: print which build this is (version, commit,
 //!   build profile) and exit with 0 without starting the game.
 //! - `--record <dir>`: save every rendered frame (or every `n`-th with
@@ -50,7 +53,8 @@ pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames
 [--spawn x,y,z,yaw[,pitch]] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
 [--mission tutorial|mansion|warehouse] [--equip bow|sword|blackjack] \
 [--pose rest|swing|draw] [--menu [main|jobs|controls|credits|briefing|pause]] \
-[--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] [--version]";
+[--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] [--generated-textures] \
+[--version]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
 /// lights have settled.
@@ -145,6 +149,8 @@ pub struct LaunchOptions {
     pub record_every: Option<u32>,
     /// Print the version line and exit (`--version`, `-V`).
     pub version: bool,
+    /// Use only the generated textures (`--generated-textures`).
+    pub generated_textures: bool,
 }
 
 impl LaunchOptions {
@@ -227,6 +233,7 @@ where
             "--version" | "-V" => options.version = true,
             "--headless" => options.headless = true,
             "--open-chests" => options.open_chests = true,
+            "--generated-textures" => options.generated_textures = true,
             "--menu" => {
                 let page = match iter.peek().map(|a| a.to_string_lossy().into_owned()) {
                     Some(next) if !next.starts_with("--") => {
@@ -631,6 +638,7 @@ mod tests {
             "--script",
             "--record",
             "--record-every",
+            "--generated-textures",
         ] {
             assert!(USAGE.contains(flag), "{flag}");
         }
@@ -981,6 +989,15 @@ mod tests {
             "{err}"
         );
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_generated_textures_flag_switches_back() {
+        let o = parse(args(&["--generated-textures", "--frames", "3"])).unwrap();
+        assert!(o.generated_textures);
+        assert_eq!(o.frames, Some(3));
+        assert!(!parse(args(&[])).unwrap().generated_textures);
+        assert!(USAGE.contains("[--generated-textures]"), "{USAGE}");
     }
 
     #[test]

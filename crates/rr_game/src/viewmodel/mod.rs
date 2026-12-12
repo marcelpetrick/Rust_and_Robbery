@@ -28,6 +28,7 @@ use crate::cli::{LaunchOptions, Pose};
 use crate::equipment::{Hands, SWING_TIME};
 use crate::interact::PlayerInventory;
 use crate::level::mesh::to_mesh;
+use crate::level::with_tangents;
 use crate::models::Model;
 use crate::player::PlayerCamera;
 use crate::stealth::PlayerExposure;
@@ -242,7 +243,7 @@ pub fn spawn_viewmodels(
             roots.push(root);
         }
         let bow = roots[0];
-        let bar = meshes.add(Cylinder::new(STRING_RADIUS, 1.0));
+        let bar = meshes.add(with_tangents(Cylinder::new(STRING_RADIUS, 1.0).into()));
         for upper in [true, false] {
             commands.spawn((
                 held_part(

@@ -34,6 +34,7 @@ use crate::mission_level::SelectedMission;
 use crate::player::{CursorPolicy, PlayerCamera, SpawnOverride};
 use crate::savegame::SaveDir;
 use crate::script::ScriptPlugin;
+use crate::textures::TextureSource;
 use crate::viewmodel::{EXPOSURE_EV100, ViewModelPin, viewmodel_camera};
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::camera::{Exposure, Hdr, RenderTarget};
@@ -110,6 +111,7 @@ pub fn build_app(options: LaunchOptions) -> App {
         .insert_resource(ChestStart {
             open: options.open_chests,
         })
+        .insert_resource(TextureSource::from_flag(options.generated_textures))
         .add_systems(Startup, crate::version::log_version)
         .add_systems(Last, drive_capture);
     if options.headless {
