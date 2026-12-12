@@ -303,7 +303,7 @@ fn the_about_text_names_the_makers_the_author_and_the_project_page() {
     assert!(
         text::ABOUT
             .iter()
-            .any(|l| l.contains("CC0") && l.contains("ambientCG (https://ambientcg.com)")),
+            .any(|l| *l == "Art and sound: made by the game, in code."),
         "{:?}",
         text::ABOUT
     );

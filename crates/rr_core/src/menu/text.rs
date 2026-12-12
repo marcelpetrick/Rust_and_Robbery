@@ -86,8 +86,7 @@ pub const ABOUT: [&str; 6] = [
     "Project page: https://github.com/marcelpetrick/Rust_and_Robbery",
     "License: GPL-3.0-or-later. Copy it, change it, share it. The silverware stays.",
     "Fonts: IM Fell English and UnifrakturMaguntia, under the SIL Open Font License.",
-    "Art and sound: made by the game, in code, plus CC0 textures from ambientCG \
-(https://ambientcg.com).",
+    "Art and sound: made by the game, in code.",
 ];
 /// The row on the About page that opens the project page.
 pub const OPEN_PROJECT_PAGE: &str = "Open the project page";
