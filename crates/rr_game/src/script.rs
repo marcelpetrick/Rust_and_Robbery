@@ -22,8 +22,13 @@
 //! - `menu <up|down|confirm|back>` sends one menu key, the same
 //!   [`MenuNav`] message the keyboard produces on menu screens.
 //! - `report` prints one line with the screen, the mission, the phase,
-//!   whether the game is paused, the player's position, the notices and
-//!   the spoken bark on screen (see [`report_line`]).
+//!   whether the game is paused, the player's position, the notices,
+//!   the spoken bark on screen and whether the journal is open (see
+//!   [`report_line`]).
+//! - `journal` prints the journal of the running mission, one
+//!   `journal: ` line per entry, with marks `[x]` done, `[>]` now and
+//!   `[ ]` open. It reads the state only, so it also works with
+//!   `--autoplay`.
 //! - `exit` ends the run with exit code 0. It is refused with `--autoplay`,
 //!   where the scripted player's result sets the exit code.
 //!
@@ -36,9 +41,10 @@
 use crate::flow::{MenuNotice, Screen};
 use crate::hud::{Notice, Subtitles};
 use crate::input::{Action, ReadInput, VirtualInput};
+use crate::journal::{JournalNote, journal_of};
 use crate::menu::MenuNav;
 use crate::mission_level::SelectedMission;
-use crate::player::{Paused, Phase, PlayerState};
+use crate::player::{Overlay, Phase, PlayerState};
 use bevy::app::AppExit;
 use bevy::diagnostic::FrameCount;
 use bevy::prelude::*;
@@ -48,7 +54,7 @@ use rr_core::menu::MenuInput;
 use std::time::Duration;
 
 /// Script names of the actions, as written in a script.
-pub const ACTION_NAMES: [(&str, Action); 26] = [
+pub const ACTION_NAMES: [(&str, Action); 27] = [
     ("forward", Action::Forward),
     ("back", Action::Back),
     ("left", Action::Left),
@@ -68,7 +74,8 @@ pub const ACTION_NAMES: [(&str, Action); 26] = [
     ("previous-arrow", Action::PrevArrow),
     ("eat", Action::Eat),
     ("map", Action::Map),
-    ("journal", Action::Inventory),
+    ("inventory", Action::Inventory),
+    ("journal", Action::Journal),
     ("quicksave", Action::QuickSave),
     ("quickload", Action::QuickLoad),
     ("restart", Action::Restart),
@@ -98,6 +105,8 @@ pub enum Step {
     Menu(MenuInput),
     /// Print the state line.
     Report,
+    /// Print the journal.
+    Journal,
     /// End the run with exit code 0.
     Exit,
 }
@@ -154,9 +163,10 @@ fn parse_step(command: &str, argument: Option<&str>) -> Result<Step, String> {
             })
         }
         "report" => bare(Step::Report),
+        "journal" => bare(Step::Journal),
         "exit" => bare(Step::Exit),
         other => Err(format!(
-            "unknown command {other:?} (expected press, hold, release, menu, report or exit)"
+            "unknown command {other:?} (expected press, hold, release, menu, report, journal or exit)"
         )),
     }
 }
@@ -247,16 +257,20 @@ pub struct Report {
     pub bark: Option<String>,
     /// The message on the menu card, if any.
     pub menu_notice: Option<String>,
+    /// The journal card is open.
+    pub journal: bool,
+    /// The "Journal updated" note on screen, if any.
+    pub journal_note: Option<String>,
 }
 
 /// The one-line state report, for example
 /// `script: frame 120 | screen game | mission tutorial | phase playing |
 /// paused no | at -16.40,0.00,-10.40 | notice "Quicksaved." | bark none |
-/// menu notice none`.
+/// menu notice none | journal closed | journal note none`.
 pub fn report_line(r: &Report) -> String {
     let quoted = |t: &Option<String>| t.as_ref().map_or("none".to_string(), |t| format!("{t:?}"));
     format!(
-        "script: frame {} | screen {} | mission {} | phase {} | paused {} | at {:.2},{:.2},{:.2} | notice {} | bark {} | menu notice {}",
+        "script: frame {} | screen {} | mission {} | phase {} | paused {} | at {:.2},{:.2},{:.2} | notice {} | bark {} | menu notice {} | journal {} | journal note {}",
         r.frame,
         screen_name(r.screen),
         r.mission,
@@ -268,6 +282,8 @@ pub fn report_line(r: &Report) -> String {
         quoted(&r.notice),
         quoted(&r.bark),
         quoted(&r.menu_notice),
+        if r.journal { "open" } else { "closed" },
+        quoted(&r.journal_note),
     )
 }
 
@@ -291,7 +307,7 @@ pub fn report(world: &World, frame: u32) -> Report {
         screen: *world.resource::<Screen>(),
         mission: world.resource::<SelectedMission>().0,
         phase: *world.resource::<Phase>(),
-        paused: world.resource::<Paused>().0,
+        paused: world.resource::<Overlay>().is_paused(),
         feet: world.resource::<PlayerState>().position(),
         notice: world
             .get_resource::<Notice>()
@@ -299,6 +315,11 @@ pub fn report(world: &World, frame: u32) -> Report {
             .map(|n| n.text.clone()),
         bark: world.resource::<Subtitles>().bark_text(),
         menu_notice: world.resource::<MenuNotice>().0.clone(),
+        journal: *world.resource::<Overlay>() == Overlay::Journal,
+        journal_note: world
+            .get_resource::<JournalNote>()
+            .filter(|n| n.left > 0.0)
+            .map(|n| n.text.clone()),
     }
 }
 
@@ -328,6 +349,12 @@ pub fn run_script(world: &mut World) {
                     let line = report_line(&report(world, frame));
                     println!("{line}");
                     run.reports.push(line);
+                }
+                Step::Journal => {
+                    for line in journal_of(world).lines() {
+                        println!("journal: {line}");
+                        run.reports.push(format!("journal: {line}"));
+                    }
                 }
                 Step::Exit => {
                     world.write_message(AppExit::Success);

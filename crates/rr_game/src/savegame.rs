@@ -31,7 +31,9 @@ use crate::level::{Collider, GameLight};
 use crate::map::ExploredMap;
 use crate::mission_level::SelectedMission;
 use crate::player::motor::{Body, Stance};
-use crate::player::{GameCommand, MoveIntent, MoveTuning, Paused, Phase, PlayerState, SpeedFactor};
+use crate::player::{
+    GameCommand, MoveIntent, MoveTuning, Overlay, Phase, PlayerState, SpeedFactor,
+};
 use crate::screens::RestartRequest;
 use crate::textures::GameMaterials;
 use crate::tutorial::{LessonTracker, Tutorial};
@@ -359,6 +361,8 @@ pub fn apply(world: &mut World, save: &SaveGame) {
     };
     world.resource_mut::<Mission>().0 = save.mission.clone();
     world.resource_mut::<Tutorial>().0 = save.tutorial;
+    // A loaded game is not news for the journal.
+    world.insert_resource(crate::journal::JournalSeen::default());
     *world.resource_mut::<LessonTracker>() = LessonTracker {
         spoiled: save.world.lesson_spoiled,
         ..LessonTracker::default()
@@ -368,7 +372,7 @@ pub fn apply(world: &mut World, save: &SaveGame) {
         let _ = explored.decode(map);
     }
     *world.resource_mut::<Phase>() = Phase::Playing;
-    world.resource_mut::<Paused>().0 = false;
+    *world.resource_mut::<Overlay>() = Overlay::None;
     world.resource_mut::<DeathCause>().0 = None;
     *world.resource_mut::<Hands>() = Hands::default();
     world.resource_mut::<CatchCooldown>().0 = 0.0;

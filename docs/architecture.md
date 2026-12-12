@@ -109,6 +109,7 @@ flowchart LR
         save[save<br/>versioned JSON save format]
         chest[chest<br/>lid, lock, tap or hold, taking]
         menu[menu<br/>main menu pages, navigation, mission list]
+        journal[journal<br/>task, hint with keys, ticked entries]
     end
     subgraph helpers[Helpers]
         math[math<br/>vectors, clamping]
@@ -151,6 +152,8 @@ flowchart LR
     cmod -->|re-exports Profile from| profile
     menu -->|reads MissionId and mission titles from| cmod
     menu -->|reads unlocks and best runs from| profile
+    journal -->|reads objectives, loot and tutorial steps from| mission
+    journal -->|reads mission titles from| cmod
     cmod -->|re-exports Layout from| layout
     cmod -->|returns the mission 1 layout from| mansion
     cmod -->|returns the mission 2 layout from| warehouse
@@ -174,7 +177,7 @@ flowchart LR
     classDef data fill:#8A7346,stroke:#4D392C,color:#FFFFFF,stroke-width:2px
     classDef helper fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef store fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
-    class light,stealth,bow,mission,menu rule
+    class light,stealth,bow,mission,menu,journal rule
     class ai,inv,health,chest state
     class save store
     class math,rng helper
@@ -197,6 +200,7 @@ flowchart LR
 | `save` | The save game as versioned JSON (version 3, older files are migrated); refuses damaged, invalid, unknown-version or newer files. |
 | `chest` | Treasure chests: locked, closed, opening and open; a tap opens fast with a creak noise, a hold opens slowly and silently; taking the top item, then all. See [the chest design](design/chests.md). |
 | `menu` | The main menu as a state machine: entries, sub-pages, up/down/confirm/back navigation, the mission list with lock reasons and best runs, the commands for the game, and one table of every menu string for the font glyph check. |
+| `journal` | The thief's journal (WISH-015): from the running mission state, the task to do now, its hint with the player's keys (passed in by name), the lessons, tasks and extras with their marks, and the loot line. |
 | `math`, `rng` | Small vector maths and a seeded random number generator, so every rule is deterministic. |
 | `campaign` | Mission order and briefings (`mod`), the profile with progress, pay-outs and best runs, level layouts and their constructors, the reachability checker, the mansion and warehouse levels, and the treasure chests of every level (`chests`). |
 
@@ -262,6 +266,7 @@ flowchart LR
 | `version` | The version line, for example `Rust & Robbery 0.2.0 (7edf218, release)`, for the terminal, the log, the menu corner and the credits (WISH-025). |
 | `cli` | The command-line flags (`--screenshot`, `--frames`, `--spawn`, `--offscreen`, `--headless`, `--autoplay`, `--mission`, `--menu`, `--script`, `--record`, ...), the frame-by-frame capture decision and which frames a recorded run saves. |
 | `script` | Input scripts for end-to-end runs (`--script`): parses timed commands and plays them through the action layer and the menu keys; prints state reports. |
+| `journal` | The journal on J: draws its parchment card while the single `Overlay` state (none, pause menu or journal; in `player`) is the journal, which pauses the game like the pause menu, and shows "Journal updated (J)" when an entry is ticked. |
 | `autoplay` | The scripted player (`--autoplay`): the tutorial lessons and the mission routes (`autoplay::routes`), played through the action layer. |
 | `bootstrap` | The thin GPU layer: default plugins, camera, fog, bloom, window or offscreen target, screenshot driver. Excluded from coverage (see `docs/coverage.md`). |
 | `GamePlugin` | Adds the input, texture, level, player and HUD plugins. Runs headless in tests. |

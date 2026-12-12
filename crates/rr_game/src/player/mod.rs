@@ -52,9 +52,28 @@ pub struct MoveIntent {
     pub lean: f32,
 }
 
-/// Whether the game is paused (cursor released).
+/// What covers the level: nothing, the pause menu or the journal. One
+/// value, so the journal can never be open while the game runs. Anything
+/// but [`Overlay::None`] pauses the game (cursor released, world clock
+/// held by [`world_may_run`]). Outside the level (main menu, briefing) it
+/// is [`Overlay::Pause`], with the menu screen drawn instead of the card.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Paused(pub bool);
+pub enum Overlay {
+    /// The game runs.
+    #[default]
+    None,
+    /// The pause menu (or a menu screen) holds the game.
+    Pause,
+    /// The journal card holds the game.
+    Journal,
+}
+
+impl Overlay {
+    /// True when the game is paused: something covers the level.
+    pub fn is_paused(self) -> bool {
+        self != Self::None
+    }
+}
 
 /// Where the mission stands. Only [`Phase::Playing`] lets the player act.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -330,11 +349,11 @@ pub fn place_player(
 pub fn gather_intent(
     actions: Res<ActionState>,
     bindings: Res<InputBindings>,
-    paused: Res<Paused>,
+    paused: Res<Overlay>,
     phase: Res<Phase>,
     mut intent: ResMut<MoveIntent>,
 ) {
-    *intent = if paused.0 || !phase.is_playing() {
+    *intent = if paused.is_paused() || !phase.is_playing() {
         MoveIntent {
             crouch: intent.crouch,
             ..MoveIntent::default()
@@ -348,14 +367,14 @@ pub fn gather_intent(
 pub fn mouse_look(
     motion: Option<Res<AccumulatedMouseMotion>>,
     bindings: Res<InputBindings>,
-    paused: Res<Paused>,
+    paused: Res<Overlay>,
     phase: Res<Phase>,
     policy: Res<CursorPolicy>,
     mut virtual_input: ResMut<VirtualInput>,
     mut state: ResMut<PlayerState>,
 ) {
     let scripted = std::mem::take(&mut virtual_input.look);
-    if paused.0 || !phase.is_playing() {
+    if paused.is_paused() || !phase.is_playing() {
         return;
     }
     // Without a captured cursor (an automated run) a mouse that merely
@@ -374,11 +393,11 @@ pub fn mouse_look(
 /// screens only quickload is passed on.
 pub fn send_commands(
     actions: Res<ActionState>,
-    paused: Res<Paused>,
+    paused: Res<Overlay>,
     phase: Res<Phase>,
     mut out: MessageWriter<GameCommand>,
 ) {
-    if paused.0 || paused.is_changed() {
+    if paused.is_paused() || paused.is_changed() {
         return;
     }
     let playing = phase.is_playing();
@@ -493,32 +512,45 @@ pub fn follow_camera(
     }
 }
 
-/// Pause state after this frame's input: Esc toggles the pause menu, but
-/// only while playing (the death and mission screens have their own keys).
-pub fn next_paused(paused: bool, phase: Phase, actions: &ActionState) -> bool {
-    if actions.just_pressed(Action::Pause) && phase.is_playing() {
-        !paused
-    } else {
-        paused
+/// The overlay after this frame's input. `in_play` is true while a level
+/// is on screen and the mission runs; the death and mission screens and the
+/// menus have their own keys. In play, the pause key opens the pause menu
+/// and closes the pause menu or the journal; the journal key opens and
+/// closes the journal. On the pause menu the journal key belongs to the
+/// menu's Journal entry. Outside play the journal shuts, and the game stays
+/// paused.
+pub fn next_overlay(now: Overlay, in_play: bool, pause: bool, journal: bool) -> Overlay {
+    use Overlay::{Journal, Pause};
+    match (now, in_play, pause, journal) {
+        (Journal, false, ..) | (Overlay::None, true, true, _) => Pause,
+        (Pause | Journal, true, true, _) | (Journal, true, false, true) => Overlay::None,
+        (Overlay::None, true, false, true) => Journal,
+        _ => now,
     }
 }
 
-/// Handles pause and cursor capture. Outside the level (main menu,
-/// briefing) the pause key belongs to the menu and the cursor stays free.
+/// Handles the pause and journal keys and cursor capture. Outside the
+/// level (main menu, briefing) the pause key belongs to the menu and the
+/// cursor stays free.
 pub fn pause_and_cursor(
     actions: Res<ActionState>,
     policy: Res<CursorPolicy>,
     phase: Res<Phase>,
     screen: Option<Res<crate::flow::Screen>>,
-    mut paused: ResMut<Paused>,
+    mut overlay: ResMut<Overlay>,
     mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
     let in_level = screen.is_none_or(|s| s.is_game());
-    let now = next_paused(paused.0, *phase, &actions);
-    if in_level && now != paused.0 {
-        paused.0 = now;
+    let now = next_overlay(
+        *overlay,
+        in_level && phase.is_playing(),
+        actions.just_pressed(Action::Pause),
+        actions.just_pressed(Action::Journal),
+    );
+    if now != *overlay {
+        *overlay = now;
     }
-    let grab = policy.grab && in_level && !paused.0 && phase.is_playing();
+    let grab = policy.grab && in_level && !overlay.is_paused() && phase.is_playing();
     for mut options in &mut cursor {
         let mode = if grab {
             CursorGrabMode::Locked
@@ -541,19 +573,19 @@ pub fn world_may_run(paused: bool, screen: Option<crate::flow::Screen>) -> bool 
 
 /// True while the world simulation may run: not while the pause menu or a
 /// menu screen is up.
-pub fn world_running(paused: Res<Paused>, screen: Option<Res<crate::flow::Screen>>) -> bool {
-    world_may_run(paused.0, screen.map(|s| *s))
+pub fn world_running(paused: Res<Overlay>, screen: Option<Res<crate::flow::Screen>>) -> bool {
+    world_may_run(paused.is_paused(), screen.map(|s| *s))
 }
 
 /// Stops the world clock while paused or in a menu and starts it again on
 /// resume. Runs before the clock advances, so a pause set during one frame
 /// holds every timer from the next frame on.
 pub fn hold_world_clock(
-    paused: Res<Paused>,
+    paused: Res<Overlay>,
     screen: Option<Res<crate::flow::Screen>>,
     mut time: ResMut<Time<Virtual>>,
 ) {
-    if world_may_run(paused.0, screen.map(|s| *s)) {
+    if world_may_run(paused.is_paused(), screen.map(|s| *s)) {
         time.unpause();
     } else {
         time.pause();
@@ -569,7 +601,7 @@ impl Plugin for PlayerPlugin {
         app.init_resource::<MoveTuning>()
             .init_resource::<MoveIntent>()
             .init_resource::<PlayerState>()
-            .init_resource::<Paused>()
+            .init_resource::<Overlay>()
             .init_resource::<Phase>()
             .init_resource::<SpeedFactor>()
             .init_resource::<CursorPolicy>()
@@ -763,20 +795,38 @@ mod tests {
     }
 
     #[test]
-    fn pause_transitions() {
-        let mut esc = ActionState::default();
-        esc.press(Action::Pause);
-        assert!(next_paused(false, Phase::Playing, &esc));
-        assert!(!next_paused(true, Phase::Playing, &esc));
-        // The death and mission screens ignore Esc.
-        assert!(!next_paused(false, Phase::Dead, &esc));
-        assert!(!next_paused(false, Phase::Complete, &esc));
-        // A click does not resume: the pause menu has buttons for that.
-        let mut click = ActionState::default();
-        click.press(Action::Primary);
-        assert!(next_paused(true, Phase::Playing, &click));
-        assert!(!next_paused(false, Phase::Playing, &click));
-        assert!(next_paused(true, Phase::Playing, &ActionState::default()));
+    fn overlay_transitions() {
+        use Overlay::{Journal, Pause};
+        let none = Overlay::None;
+        // (now, in play, pause key, journal key) -> next
+        // The pause key opens the pause menu and closes it or the journal.
+        assert_eq!(next_overlay(none, true, true, false), Pause);
+        assert_eq!(next_overlay(Pause, true, true, false), none);
+        assert_eq!(next_overlay(Journal, true, true, false), none);
+        // Both keys at once from play: the pause key wins.
+        assert_eq!(next_overlay(none, true, true, true), Pause);
+        assert_eq!(next_overlay(Pause, true, true, true), none);
+        assert_eq!(next_overlay(Journal, true, true, true), none);
+        // The journal key opens and closes the journal.
+        assert_eq!(next_overlay(none, true, false, true), Journal);
+        assert_eq!(next_overlay(Journal, true, false, true), none);
+        // On the pause menu it belongs to the menu's Journal entry.
+        assert_eq!(next_overlay(Pause, true, false, true), Pause);
+        // No key: nothing changes. A click does not resume either: the
+        // pause menu has buttons for that.
+        for now in [none, Pause, Journal] {
+            assert_eq!(next_overlay(now, true, false, false), now);
+        }
+        // Outside play (death, mission screens, menus) the keys do
+        // nothing, and the journal shuts while the game stays paused.
+        for (pause, journal) in [(true, true), (true, false), (false, true), (false, false)] {
+            assert_eq!(next_overlay(none, false, pause, journal), none);
+            assert_eq!(next_overlay(Pause, false, pause, journal), Pause);
+            assert_eq!(next_overlay(Journal, false, pause, journal), Pause);
+        }
+        assert!(!none.is_paused());
+        assert!(Pause.is_paused());
+        assert!(Journal.is_paused());
     }
 
     #[test]
@@ -970,15 +1020,15 @@ mod tests {
         run(&mut app, 3);
         press(&mut app, KeyCode::Escape);
         run(&mut app, 1);
-        assert!(app.world().resource::<Paused>().0);
+        assert!(app.world().resource::<Overlay>().is_paused());
         release_all(&mut app);
         press(&mut app, KeyCode::KeyW);
         run(&mut app, 30);
         let p = app.world().resource::<PlayerState>().position();
         assert!(near(p.z, 8.0, 1e-3), "{p}");
-        app.insert_resource(Paused(false));
+        app.insert_resource(Overlay::None);
         run(&mut app, 30);
-        assert!(!app.world().resource::<Paused>().0);
+        assert!(!app.world().resource::<Overlay>().is_paused());
         assert!(app.world().resource::<PlayerState>().position().z < 7.5);
         // Dead players do not walk either.
         app.insert_resource(Phase::Dead);
@@ -1006,9 +1056,9 @@ mod tests {
         assert!(free.visible);
         app.insert_resource(CursorPolicy { grab: false });
         release_all(&mut app);
-        app.insert_resource(Paused(false));
+        app.insert_resource(Overlay::None);
         run(&mut app, 2);
-        assert!(!app.world().resource::<Paused>().0);
+        assert!(!app.world().resource::<Overlay>().is_paused());
         assert_eq!(
             app.world().get::<CursorOptions>(window).unwrap().grab_mode,
             CursorGrabMode::None
@@ -1039,10 +1089,10 @@ mod tests {
         let yaw = app.world().resource::<PlayerState>().yaw;
         let layout_yaw = app.world().resource::<LevelLayout>().spawn_yaw;
         assert!(yaw > layout_yaw, "{yaw}");
-        app.insert_resource(Paused(true));
+        app.insert_resource(Overlay::Pause);
         run(&mut app, 3);
         assert!(near(app.world().resource::<PlayerState>().yaw, yaw, 1e-6));
-        app.insert_resource(Paused(false));
+        app.insert_resource(Overlay::None);
         app.insert_resource(CursorPolicy { grab: false });
         run(&mut app, 3);
         assert!(near(app.world().resource::<PlayerState>().yaw, yaw, 1e-6));
@@ -1093,7 +1143,7 @@ mod tests {
             app.world().resource::<Got>().0,
             vec![GameCommand::QuickSave]
         );
-        app.insert_resource(Paused(true));
+        app.insert_resource(Overlay::Pause);
         press(&mut app, KeyCode::F9);
         run(&mut app, 1);
         assert_eq!(
@@ -1103,12 +1153,12 @@ mod tests {
         // The frame play resumes sends nothing, so the resume click is not
         // also an attack.
         release_all(&mut app);
-        app.insert_resource(Paused(false));
+        app.insert_resource(Overlay::None);
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .press(MouseButton::Left);
         run(&mut app, 1);
-        assert!(!app.world().resource::<Paused>().0);
+        assert!(!app.world().resource::<Overlay>().is_paused());
         assert_eq!(
             app.world().resource::<Got>().0,
             vec![GameCommand::QuickSave]

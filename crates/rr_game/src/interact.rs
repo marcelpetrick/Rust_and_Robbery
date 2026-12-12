@@ -22,7 +22,7 @@ use crate::textures::{GameMaterials, Mat};
 use bevy::prelude::*;
 use rr_core::campaign::MissionId;
 use rr_core::inventory::{ArrowKind, FoodKind, Inventory, ItemKind};
-use rr_core::mission::{MissionState, Objective};
+use rr_core::mission::MissionState;
 use rr_core::stealth::{NoiseEvent, NoiseKind};
 use std::collections::BTreeSet;
 
@@ -116,12 +116,10 @@ pub fn objective_for(id: &str) -> Option<&'static str> {
 /// The tutorial's mission: required spoon and exit, optional extra loot.
 pub fn tutorial_mission() -> MissionState {
     MissionState::new(
-        vec![
-            Objective::new("spoon", "Take Benedikt's lucky spoon", false),
-            Objective::new("leave", "Leave through the gate unseen", false),
-            Objective::new("goblet", "Find the silver goblet on the crates", true),
-            Objective::new("purse", "Pocket the coin purse on the rampart", true),
-        ],
+        rr_core::campaign::YARD_OBJECTIVES
+            .iter()
+            .map(|o| o.to_objective())
+            .collect(),
         5,
     )
 }

@@ -44,10 +44,11 @@ How to see that the run is complete: the last line printed is `==== PIPELINE PAS
 | `press <action>` | Holds the action for one frame. |
 | `hold <action>`, `release <action>` | Holds the action until it is released. |
 | `menu up`, `menu down`, `menu confirm`, `menu back` | Sends one menu key. |
-| `report` | Prints `script: frame … \| screen … \| mission … \| phase … \| paused … \| at x,y,z \| notice … \| bark … \| menu notice …`. |
+| `report` | Prints `script: frame … \| screen … \| mission … \| phase … \| paused … \| at x,y,z \| notice … \| bark … \| menu notice … \| journal open or closed \| journal note …`. |
+| `journal` | Prints the journal of the running mission, one line per entry that starts with `journal:`, with `[x]` done, `[>]` now and `[ ]` open. Works with `--autoplay` too. |
 | `exit` | Ends the run with exit code 0. |
 
-Action names: `forward`, `back`, `left`, `right`, `jump`, `crouch`, `sprint`, `lean-left`, `lean-right`, `interact`, `attack`, `cancel`, `slot-1` to `slot-3`, `next-arrow`, `previous-arrow`, `eat`, `map`, `journal`, `quicksave`, `quickload`, `restart`, `debug-overlay`, `pause`, `quit`.
+Action names: `forward`, `back`, `left`, `right`, `jump`, `crouch`, `sprint`, `lean-left`, `lean-right`, `interact`, `attack`, `cancel`, `slot-1` to `slot-3`, `next-arrow`, `previous-arrow`, `eat`, `map`, `inventory` (the objectives panel), `journal`, `quicksave`, `quickload`, `restart`, `debug-overlay`, `pause`, `quit`.
 
 Add `--menu main` to start in the main menu. With `--autoplay` as well, the script drives the menus and the scripted player plays once a level is on screen. Example: `target/release/rust_and_robbery --headless --menu main --autoplay --script newgame.txt --save-dir /tmp/rr` with `newgame.txt` holding `10 menu confirm` and `20 menu confirm` starts a new game, confirms the briefing and plays the tutorial.
 
@@ -69,7 +70,7 @@ A bad script stops the game before it starts: exit code 2 and a message that nam
 | E2E-010 | F5 quicksave and F9 quickload round trip | UI-003, UI-005, UI-006 | Headless (binary, inside E2E-001; in-process) | Exists |
 | E2E-011 | Pause menu Quit exits the game | BUG-001 | Headless (binary) | Exists |
 | E2E-012 | Walking reveals the map | UI-001 | Headless (in-process) | Partial |
-| E2E-013 | Journal shows the current task | WISH-015 | Headless and rendered | Planned |
+| E2E-013 | Journal shows the current task | WISH-015 | Headless (binary and in-process) and rendered | Exists |
 | E2E-014 | Sword drawn and used | WPN-009, WPN-010, CTRL-002 | Rendered | Partial |
 | E2E-015 | Blackjack drawn and used | WPN-001, CTRL-002 | Rendered | Partial |
 | E2E-016 | Bow drawn and each arrow type used | WPN-002 to WPN-008, TUT-004 | Rendered | Partial |
@@ -96,10 +97,11 @@ The automated checks per journey:
 | E2E-010 | `e2e_tutorial.rs`: `the_scripted_player_completes_the_tutorial` (`quickload ok`); in-process `gameplay.rs`: `quicksave_and_quickload_round_trip_the_world` |
 | E2E-011 | `e2e_saves.rs`: `quit_ends_the_game_only_from_the_pause_menu` |
 | E2E-012 | in-process `gameplay.rs`: `walking_reveals_the_map` |
+| E2E-013 | `e2e_journal.rs`: `j_opens_the_journal_over_the_stopped_game_and_j_or_esc_close_it`, `the_journal_ticks_lessons_off_as_the_scripted_player_learns_them`, `the_journal_can_open_at_start_over_any_mission` (`--menu journal`); in-process `journal.rs`: `tutorial_lessons_tick_off_in_the_journal`, `taking_the_reliquary_ticks_the_target_in_the_mansion`; `scripts/e2e_render.sh`: screenshot `journal.png` (pending a render on a machine with a GPU; not verified yet) |
 | E2E-014 to E2E-016 | `scripts/e2e_render.sh`: screenshots `sword.png`, `blackjack.png`, `bow.png` (weapon in hand, posed) |
 | E2E-020 | `e2e_cli.rs`: `bad_arguments_exit_with_code_2_and_the_usage_line`, `a_frame_limited_headless_run_exits_cleanly` |
+| E2E-021 | `scripts/e2e_render.sh` with `scripts/check_png.py` (seven pictures and three recorded frames); the checker's own `--self-test` |
 | E2E-022 | `e2e_cli.rs`: `the_version_flag_prints_the_build_and_exits`, `a_frame_limited_headless_run_exits_cleanly` |
-| E2E-021 | `scripts/e2e_render.sh` with `scripts/check_png.py` (six pictures and three recorded frames); the checker's own `--self-test` |
 
 ## 5. Journeys
 
@@ -205,10 +207,11 @@ Each journey lists its entry point, the steps, the expected result and the failu
 
 ### E2E-013 Journal shows the current task
 
-- Entry point: headless run of the scripted player in the tutorial; rendered run with `--screenshot` for the picture.
-- Steps: press J at the start of the tutorial, after the first step, and after the purse is lifted.
-- Expected: the active objective with a hint that names the real key bindings, the optional objectives, and done items ticked (WISH-015). The rendered run saves a screenshot of the open journal that passes E2E-021.
-- Failure paths: J again closes the journal; the journal does not pause guards unless the pause menu is open.
+- Entry point: `rust_and_robbery --headless --mission tutorial --script <file>` (keys), the same with `--autoplay` (progress), and a rendered run `--offscreen --menu journal --screenshot <file>` for the picture.
+- Steps: print the journal at the start (script command `journal`); press J; hold forward for half a second; press J; press J, then Esc. With the scripted player, print the journal at frames 1, 900, 1800 and 2700.
+- Expected: at the start the task is "Look and move" with the hint "Move with W A S D and look around with the mouse." (the real keys), the lessons, the tasks and the extra credit are listed, and the loot line shows. J opens the journal over the paused game: the player does not move while it is open. J closes it, and Esc closes it without opening the pause menu. With the scripted player, the ticked lessons grow from print to print, always come first, and the task is the lesson the player last started (WISH-015). The rendered run saves a picture of the open journal that passes E2E-021.
+- Failure paths: J again closes the journal; Esc closes it and the game goes on; a death or a new level shuts it (unit tests `journal::tests::the_journal_shuts_when_the_level_stops_playing`); a load is not news (`a_loaded_game_is_not_news`).
+- In-process: `tests/journal.rs` checks every frame of the tutorial that the journal ticks exactly the lessons the tutorial counts as done, and that taking the Silver Reliquary Box in the mansion ticks the target and moves the task on to the cart.
 
 ### E2E-014 to E2E-016 Weapons drawn and used
 
@@ -246,7 +249,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 
 ### E2E-021 Rendered frames are not blank
 
-- Entry point: `scripts/e2e_render.sh`: the yard, the bow drawn, the sword and the blackjack mid-swing, the main menu (all `--offscreen`, 1600 × 900), the yard through a real window under `xvfb-run`, and frames 60, 90 and 120 of a 150-frame `--record` run. Each run is limited to 600 seconds.
+- Entry point: `scripts/e2e_render.sh`: the yard, the bow drawn, the sword and the blackjack mid-swing, the main menu, the open journal (all `--offscreen`, 1600 × 900), the yard through a real window under `xvfb-run`, and frames 60, 90 and 120 of a 150-frame `--record` run. Each run is limited to 600 seconds.
 - Steps: run the game with `--screenshot <png>`; then run `scripts/check_png.py` on the files.
 - Expected: the PNG exists, has the render size and is not blank: the brightness varies (standard deviation at least 3 of 255) and at least 1 % of the pixels are brighter than 24 of 255. The tutorial yard screenshot in `docs/screenshots` measures a mean of 47, a spread of 27 and 85 % lit pixels.
 - Failure paths: a missing file, a zero-byte file, a broken or cut-off PNG, a black frame or a one-colour frame fails the `e2e` stage with the file name in the message. A `--record` folder that cannot be created stops the game at the start with exit code 2 (`e2e_cli.rs`). `check_png.py --self-test` proves each of these verdicts on made-up pictures in every `e2e` run, also where nothing can be rendered.
@@ -261,7 +264,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 
 ## 6. Planned work, in order
 
-1. A scenario option for focused runs (animals, weapons on a target, the journal): E2E-013 to E2E-019, and the open parts of E2E-008.
+1. A scenario option for focused runs (animals, weapons on a target): E2E-014 to E2E-019, and the open parts of E2E-008.
 2. A binary run that reaches the warehouse boat without the seal (E2E-007).
 3. The map reveal through a binary run with a quicksave and quickload (E2E-012).
 

@@ -31,7 +31,7 @@ use crate::level::blueprint::LevelLayout;
 use crate::mission_level::SelectedMission;
 use crate::nav::NavGrid;
 use crate::player::{Phase, PlayerState};
-use crate::tutorial::{Tutorial, clock, lesson_name};
+use crate::tutorial::{Tutorial, clock};
 use bevy::diagnostic::FrameCount;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
@@ -802,7 +802,7 @@ pub fn tutorial(layout: &LevelLayout) -> Vec<Task> {
 pub fn stage_name(lesson: usize, task: usize) -> String {
     TutorialStep::ALL.get(lesson).map_or_else(
         || format!("task {task}"),
-        |s| format!("lesson \"{}\"", lesson_name(*s)),
+        |s| format!("lesson \"{}\"", s.title()),
     )
 }
 
@@ -839,7 +839,7 @@ pub fn result_line(
 pub fn lesson_line(frame: u32, lesson: usize) -> String {
     let name = TutorialStep::ALL
         .get(lesson)
-        .map_or("all lessons done", |s| lesson_name(*s));
+        .map_or("all lessons done", |s| s.title());
     format!("autoplay: frame {frame} | lesson {lesson} \"{name}\"")
 }
 
