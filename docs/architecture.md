@@ -265,7 +265,7 @@ flowchart LR
 | `player` | Mouse look, walking, crouching, jumping, mantling, ladders, pause and cursor capture; `player::motor` holds the movement rules. |
 | `hud` | FPS label, crosshair, light gem, mentor subtitles, status line and pause notice. |
 | `animals` | Cats and dogs: spawns the animals of the level from `rr_core::campaign::animals`, builds each tick's `AnimalPerception` (player, line of sight, bump, noises, meat, bodies), runs the `rr_core::animal` brain, walks the animals on the guards' nav grid, sends hiss, scream, growl and bark as `Noise` before the guards think, shows emote subtitles, throws meat on G, shows the first-encounter notes and saves and restores animals, meat and notes. See [the animal design](design/animals.md#9-in-the-game). |
-| `animals::model` | The cat and dog bodies from real shapes (torso, head with ears and muzzle, four legs and a tail on seven pivots), their postures, walk bob and tail sway, and the meat mesh. |
+| `animals::model` | The cat and dog bodies from real shapes (torso, head with ears and muzzle, four legs and a tail on seven pivots), their postures, walk bob and tail sway. The meat is a prop in `models::props`, so `models` never depends on `animals`. |
 
 ### 4.1 Sound and noise path
 
