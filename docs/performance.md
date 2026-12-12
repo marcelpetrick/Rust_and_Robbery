@@ -14,6 +14,10 @@ How to read a section:
 
 ## P1: after the foliage merge (2026-12-12)
 
+Deviation from D60: P1 to P3 time one run per view, not the median of three, and work the start-up out as t1 − 600/FPS
+instead of timing a `--frames 1` run, because a `--frames 1` run crashes or hangs in every build (F-B3a, see B3 below).
+Their frame rates are capped readings and only show that the game holds the cap; the profile shares do not depend on them.
+
 ### Conditions
 
 | Item | Value |
@@ -230,14 +234,25 @@ kitchen. Medians: baseline 49.93 FPS (49.93, 45.66, 50.21), models 49.22 FPS
 (45.6, 51.46, 49.22), cost 1.42 %.
 
 **Cap-gone proof (D31, amended by D61 in `plans/v0.5.0.md`).** The main menu reads 46 to 50 FPS with both patched
-builds, not the 70 FPS that D31 asked for. The patch waits for the GPU at the end of every frame, so CPU and GPU no longer
-overlap. That makes a patched frame on this machine take about 20 ms, while the capped game holds 59.5 to 59.8 FPS (P1
-to P3). Bevy's frame limiter only sleeps for what is left of 1/60 s, so a reading below 58 FPS cannot be shaped by the
-cap. Every reading above lies between 31 and 52 FPS.
+builds, not the 70 FPS that D31 asked for; the menu itself costs that much. The proof comes from the runs above: each run
+logs the time of its two pictures, frame 0 and frame 870. Between them the baseline ran at 63.4 FPS (`A-r1-n900`, mansion
+gate view) and the models build at 63.1 FPS (`B-r2-n900`). A build held by the 60 FPS cap cannot pass 60 FPS over 870
+frames, so neither binary is capped. An earlier single-run reading (3.0 %, two runs per build, no alternation) is
+replaced by this section.
+
+**How firm the figure is.** The pass rests on the medians. The exact figure is below the noise: the baseline runs spread
+by 12 %, and 3 of the 6 kitchen runs were not steady at the start (their first 870 frames ran at 42.6 to 46.9 FPS, then
+about 35 FPS; worked back by the timing method, their start-up comes out negative). Read from the N2 runs alone, the cost
+is about 1.1 % by medians and 10.9 % for the worst pairing. Limits of the comparison: the models binary (`48c8bd4`, a
+scratch merge of the stream tags) lacks the later review fixes, among them `c5f5dc2` (at most two more pot meshes in
+this view) and the models2 seam fixes; and no guard is in sight in the kitchen, so the guard bodies are not in the figure.
+The gate view, with guards, reads 1.42 %, which is a rough hint only. Power profile `balanced` on mains for all runs.
+The pictures are `K{A,B}-r{1,2,3}-n{900,2700}/shots/frame-*.png` in the coordinator's scratch folder (not kept in the
+repository).
 
 Capped readings in the kitchen view (D29, 600 and 1800 frames): `v0.4.0` release 58.51 and 58.79 FPS; rc at `7cac65a`
 53.50, 56.63 and 58.57 FPS. The kitchen was already close to the 60 FPS limit in 0.4.0, and rc reads a little lower,
-with a wider spread. WISH-047 (60 FPS on High, v0.6.0) uses the kitchen as one of its check views. An earlier single-run reading (3.0 %, two runs per build, no
+with a wider spread. WISH-047 (60 FPS on High, v0.8.0) should use the kitchen as one of its check views. An earlier single-run reading (3.0 %, two runs per build, no
 alternation) is replaced by this section.
 
 Follow-up F-B3a (v0.6.0): every build crashes (exit 139) or hangs when it is told to quit after 1 or 5 frames
