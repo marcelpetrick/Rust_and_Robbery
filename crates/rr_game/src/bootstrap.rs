@@ -29,8 +29,8 @@ use crate::GamePlugin;
 use crate::autoplay::{Autoplay, AutoplayPlugin};
 use crate::chests::ChestStart;
 use crate::cli::{
-    CaptureAction, CaptureProgress, FPS_WARMUP, LaunchOptions, capture_action, cut_short_line,
-    fps_line,
+    CaptureAction, CaptureProgress, LaunchOptions, capture_action, cut_short_line,
+    fps_clock_starts, fps_report,
 };
 use crate::debug_overlay::{DebugOverlay, debug_shapes};
 use crate::flow::StartInMenu;
@@ -232,7 +232,7 @@ fn follow_autoplay(bot: Res<Autoplay>, mut run: ResMut<CaptureRun>) {
 
 /// Takes the screenshot or stops the app when the plan says so. A
 /// rendered run prints its average frame rate after the warm-up when it
-/// ends (see [`fps_line`]).
+/// ends (see [`fps_report`]).
 fn drive_capture(
     mut commands: Commands,
     frames: Res<FrameCount>,
@@ -240,7 +240,7 @@ fn drive_capture(
     mut exit: MessageWriter<AppExit>,
     mut clock: Local<Option<Instant>>,
 ) {
-    if frames.0 == FPS_WARMUP {
+    if fps_clock_starts(frames.0) {
         *clock = Some(Instant::now());
     }
     if let Some(path) = run.options.record_path(frames.0) {
@@ -273,8 +273,8 @@ fn drive_capture(
             );
         }
         CaptureAction::Exit => {
-            if let (Some(start), false) = (*clock, run.options.headless) {
-                let line = fps_line(frames.0 - FPS_WARMUP, start.elapsed().as_secs_f64());
+            let seconds = clock.map(|start| start.elapsed().as_secs_f64());
+            if let Some(line) = fps_report(run.options.headless, frames.0, seconds) {
                 // A closed stdout must not stop the exit, so the result is ignored.
                 let _ = writeln!(std::io::stdout().lock(), "{line}");
             }

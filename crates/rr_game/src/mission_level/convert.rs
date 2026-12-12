@@ -409,7 +409,7 @@ pub fn build_scene(theme: Theme, layout: &Layout) -> MissionScene {
     doors(&mut b, theme, &ctx);
     windows(&mut b, theme, &ctx);
     railings(&mut b, &ctx, &parts);
-    lights(&mut b, theme, layout);
+    lights(&mut b, layout);
     item_supports(&mut b, layout);
     boundary(&mut b, layout);
     let extraction = aabb(to_vec(layout.extraction.min), to_vec(layout.extraction.max));
@@ -1407,7 +1407,7 @@ fn railings(b: &mut Builder, ctx: &Ctx, parts: &[(Aabb, Surface)]) {
 }
 
 /// Light fittings, the lights and their flames.
-fn lights(b: &mut Builder, theme: Theme, layout: &Layout) {
+fn lights(b: &mut Builder, layout: &Layout) {
     for l in &layout.lights {
         let Some(kind) = light_kind(l.kind) else {
             continue;
@@ -1425,7 +1425,6 @@ fn lights(b: &mut Builder, theme: Theme, layout: &Layout) {
             position: p,
             radius: l.radius,
             intensity: l.kind.default_intensity(),
-            shadows: theme.shadowed(l.id.0),
         });
     }
 }

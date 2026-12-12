@@ -12,7 +12,7 @@ jitter), `rr_game::viewmodel::camera` (the second camera).
 2. Look at the FPS counter in the upper-left corner. If it stays below 30 in the yard, try the next lower preset.
 
 The preset is not saved. There is no settings file yet, and the player profile holds campaign progress only.
-Pass the option on every start. A wrong name stops the game with
+Pass the option on every start. `--headless` draws nothing, so it refuses `--quality` (exit code 2). A wrong name stops the game with
 `--quality: unknown quality "…" (expected low, medium, high or ultra)` and the usage line.
 
 ## 2. The presets
@@ -32,9 +32,21 @@ Pass the option on every start. A wrong name stops the game with
 
 The table is the function `graphics::settings`. The test `each_preset_has_its_exact_settings` checks every cell.
 
-Version 0.3.0 gave shadow maps to a fixed list of lamps: 3 in the yard, none in the missions. Now the nearest lamps
-get them, so `medium` has one shadowed lamp fewer than 0.3.0 in the yard and two more in the missions.
-`high` has the same 3 as 0.3.0 in the yard and 3 more in the missions.
+Version 0.3.0 gave shadow maps to a fixed list of lamps in each level: 3 in the yard (one torch, two braziers),
+4 in the mansion (torches 1, 3, 6 and 10) and 3 in the warehouse (torches 1 and 2, brazier 4). Those lists are gone.
+Now the picker in `graphics` is the only place that decides: the levels spawn every lamp without a shadow map, and
+the nearest burning torches and braziers get one. Compared with 0.3.0:
+
+| Level | 0.3.0 | Low | Medium | High | Ultra |
+|---|---|---|---|---|---|
+| Yard | 3 | 0 | 2 (one fewer) | 3 (same) | 6 (three more) |
+| Mansion | 4 | 0 | 2 (two fewer) | 3 (one fewer) | 6 (two more) |
+| Warehouse | 3 | 0 | 2 (one fewer) | 3 (same) | 4 (one more) |
+
+The preset number is a cap: a level with fewer burning torches and braziers has fewer shadowed lamps. The yard and
+the mansion have 9 torches and braziers each, the warehouse 4 (candles never cast shadow maps). So `medium` and
+`high` never render more lamp shadow maps than 0.3.0. They render the ones nearest the eye, where 0.3.0 rendered a
+fixed set wherever the thief stood.
 
 ## 3. What each effect does
 
@@ -59,8 +71,10 @@ get them, so `medium` has one shadowed lamp fewer than 0.3.0 in the yard and two
   untouched.
 - **Flame flicker**: every flame light swells slowly (about 0.6 Hz) and flutters fast (about 8 Hz, inside the 6 to
   10 Hz of a real flame). The flame cards stretch with the same numbers, so flame and light breathe together. The light
-  also rises up to 1.5 cm when the flame is tall and drifts up to 1.2 cm sideways, so lamp shadows tremble. The drift is
-  far too small to change what guards see.
+  also rises up to 1.5 cm when the flame is tall and drifts up to 1.2 cm sideways, so lamp shadows tremble. Only the
+  rendered light moves. Each lamp is two entities: the steady lamp that the game rules read (light gem, guards,
+  dousing, snuffing, autoplay) and the rendered light as its child. The flicker moves the child, so what guards see
+  never depends on the frame clock (test `stealth::tests::flame_flicker_never_moves_the_light_the_rules_see`).
 
 ## 4. Which camera does what
 
@@ -81,6 +95,14 @@ The numbers are not measured yet (see section 7). Expected order of cost, cheape
 colour grading (free, part of tonemapping), vignette and FXAA (one full-screen pass each), SMAA (three passes),
 SSAO medium, lamp shadow maps (six cube faces per lamp per frame), TAA, SSAO high, contact shadows, 4096 px moon
 cascades (256 MB of shadow texture with four cascades).
+
+Expected cost against 0.3.0 (4x MSAA, Gaussian filter, 2048 px moon map with 3 cascades, 3 or 4 fixed lamp shadows):
+
+- `medium` is 0.3.0 with one or two lamp shadow maps fewer (see the table in section 2), so it should be as fast as
+  0.3.0 or a little faster.
+- `high` draws the same or fewer lamp shadow maps (one fewer in the mansion). It adds SSAO medium with its depth and
+  normal prepasses and SMAA, and drops 4x MSAA. SSAO is the largest new cost; dropping MSAA gives some of it back.
+- `low` and `ultra` have no 0.3.0 counterpart.
 
 Rule (WISH-033): `high` keeps at least 85 % of the frame rate of version 0.3.0 at the same view. `ultra` may cost more.
 If `high` misses the rule, lower its SSAO to `Low` first, then its lamp shadow count to 2.

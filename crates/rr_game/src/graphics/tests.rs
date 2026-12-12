@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::level::blueprint::LightKind;
-use crate::level::moon_cascades;
+use crate::level::{Moonlight, moon_cascades};
 use bevy::light::CascadeShadowConfig;
 
 fn headless(quality: GraphicsQuality) -> App {
@@ -393,9 +393,22 @@ fn the_moon_and_the_shadow_maps_follow_the_preset() {
     let mut app = headless(GraphicsQuality::Ultra);
     let moon = app
         .world_mut()
+        .spawn((DirectionalLight::default(), moon_cascades(3), Moonlight))
+        .id();
+    // Another directional light (not the moon) keeps its own settings.
+    let other = app
+        .world_mut()
         .spawn((DirectionalLight::default(), moon_cascades(3)))
         .id();
     app.update();
+    let untouched = |app: &App| {
+        let light = app.world().get::<DirectionalLight>(other).unwrap();
+        assert!(!light.contact_shadows_enabled);
+        let cascades = app.world().get::<CascadeShadowConfig>(other).unwrap();
+        assert_eq!(cascades.bounds.len(), 3);
+        assert!(!has::<AppliedQuality>(app, other));
+    };
+    untouched(&app);
     let cascades = app.world().get::<CascadeShadowConfig>(moon).unwrap();
     assert_eq!(cascades.bounds.len(), 4);
     assert!(
@@ -424,6 +437,7 @@ fn the_moon_and_the_shadow_maps_follow_the_preset() {
         1024
     );
     assert_eq!(app.world().resource::<PointLightShadowMap>().size, 512);
+    untouched(&app);
 }
 
 #[test]
@@ -440,35 +454,37 @@ fn the_volumetric_mist_is_jittered_only_with_taa() {
     assert!(jitter(&app).abs() < f32::EPSILON);
 }
 
+/// A level lamp as the levels spawn it; returns its rendered light.
 fn lamp(app: &mut App, id: u32, kind: LightKind, z: f32, lit: bool) -> Entity {
-    app.world_mut()
-        .spawn((
-            PointLight {
-                shadow_maps_enabled: false,
-                ..default()
-            },
-            Transform::from_xyz(0.0, 2.0, z),
-            GameLight {
-                id,
-                kind,
-                radius: 5.0,
-                intensity: 1.0,
-                lit,
-            },
-        ))
-        .id()
+    let game = GameLight {
+        id,
+        kind,
+        radius: 5.0,
+        intensity: 1.0,
+        lit,
+    };
+    let parent = app
+        .world_mut()
+        .spawn(crate::level::game_light(game, Vec3::new(0.0, 2.0, z)))
+        .id();
+    app.world().get::<Children>(parent).unwrap()[0]
 }
 
-fn casting(app: &mut App) -> Vec<u32> {
+/// The ids of the lamps with a rendered light that matches `keep`.
+fn lamps_where(app: &mut App, keep: impl Fn(&PointLight) -> bool) -> Vec<u32> {
     let world = app.world_mut();
     let mut ids: Vec<u32> = world
-        .query::<(&GameLight, &PointLight)>()
+        .query::<(&PointLight, &ChildOf)>()
         .iter(world)
-        .filter(|(_, p)| p.shadow_maps_enabled)
-        .map(|(g, _)| g.id)
+        .filter(|(p, _)| keep(p))
+        .filter_map(|(_, c)| world.get::<GameLight>(c.parent()).map(|g| g.id))
         .collect();
     ids.sort_unstable();
     ids
+}
+
+fn casting(app: &mut App) -> Vec<u32> {
+    lamps_where(app, |p| p.shadow_maps_enabled)
 }
 
 #[test]
@@ -508,14 +524,7 @@ fn the_nearest_burning_torches_and_braziers_cast_shadows() {
             .unwrap()
             .shadow_maps_enabled
     );
-    let contact = |app: &mut App| {
-        let world = app.world_mut();
-        world
-            .query::<(&GameLight, &PointLight)>()
-            .iter(world)
-            .filter(|(_, p)| p.contact_shadows_enabled)
-            .count()
-    };
+    let contact = |app: &mut App| lamps_where(app, |p| p.contact_shadows_enabled).len();
     assert_eq!(contact(&mut app), 0);
 
     set_quality(&mut app, GraphicsQuality::Ultra);

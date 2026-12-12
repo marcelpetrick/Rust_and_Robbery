@@ -216,6 +216,11 @@ fn starting_a_mission_swaps_the_level_and_its_rules() {
     );
     assert_eq!(count::<GuardInfo>(&mut app), layout.guards.len());
     assert_eq!(count::<GameLight>(&mut app), layout.lights.len());
+    // The rendered lights of the yard went with their lamps.
+    assert_eq!(
+        count::<crate::level::Flicker>(&mut app),
+        layout.lights.len()
+    );
     assert_eq!(count::<crate::interact::Dummy>(&mut app), 0);
     let mission = app.world().resource::<Mission>().0.clone();
     assert_eq!(
@@ -242,6 +247,7 @@ fn starting_a_mission_swaps_the_level_and_its_rules() {
     // Back to the yard: Gerald and the lessons return.
     request(&mut app, FlowRequest::Start(MissionId::Tutorial));
     assert_eq!(count::<GameLight>(&mut app), yard_lights);
+    assert_eq!(count::<crate::level::Flicker>(&mut app), yard_lights);
     assert_eq!(count::<GuardInfo>(&mut app), 1);
     assert!(app.world().get_resource::<MissionLevel>().is_none());
     assert_eq!(
@@ -510,6 +516,7 @@ fn the_sky_and_the_mist_follow_a_level_swap() {
         assert_eq!(count::<crate::sky::SkyDome>(&mut app), 1, "{mission}");
         assert_eq!(count::<crate::sky::Moon>(&mut app), 1, "{mission}");
         assert_eq!(count::<DirectionalLight>(&mut app), 1, "{mission}");
+        assert_eq!(count::<crate::level::Moonlight>(&mut app), 1, "{mission}");
         let world = app.world_mut();
         let light = world
             .query_filtered::<&Transform, With<DirectionalLight>>()

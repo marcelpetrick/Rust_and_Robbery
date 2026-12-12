@@ -4,8 +4,9 @@
 //! [`LevelPlugin`] spawns the level of [`LevelBlueprint`] (by default
 //! [`blueprint::practice_yard`]) at startup: textured
 //! boxes and props, static [`Collider`] boxes, [`Ladder`] volumes,
-//! [`SurfaceZone`] floors, candles, torches and braziers as point lights with
-//! a [`GameLight`] each, and cool moonlight. It keeps a [`StaticWorld`]
+//! [`SurfaceZone`] floors, candles, torches and braziers as steady
+//! [`GameLight`] entities with a flickering point light as child (see
+//! [`game_light`]), and cool [`Moonlight`]. It keeps a [`StaticWorld`]
 //! snapshot of the collision data for the player controller and flickers
 //! the flames.
 //!
@@ -79,16 +80,50 @@ pub struct Flame {
     pub light_id: u32,
 }
 
-/// Gentle, deterministic flicker of a point light.
+/// Gentle, deterministic flicker of a rendered point light.
+///
+/// It sits on the light child of a [`GameLight`] (see [`game_light`]) and
+/// moves only that child, so the rules never see the flame dance.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct Flicker {
     /// Rendered intensity in lumens when burning steadily.
     pub lumens: f32,
     /// Per-light variation.
     pub seed: u32,
-    /// Resting position of the light; it dances around this point.
-    pub anchor: Vec3,
 }
+
+/// A level light: the steady [`GameLight`] entity at `position`, which the
+/// rules read (light field, dousing, snuffing, autoplay), with the rendered
+/// [`PointLight`] as its only child. The flicker moves just the child, so
+/// the player's exposure never depends on the frame clock. The lamp starts
+/// without a shadow map; [`crate::graphics`] picks the shadowed lamps.
+pub fn game_light(game: GameLight, position: Vec3) -> impl Bundle {
+    let [r, g, b] = game.kind.color();
+    (
+        Transform::from_translation(position),
+        Visibility::default(),
+        game,
+        children![(
+            PointLight {
+                color: Color::srgb(r, g, b),
+                intensity: game.kind.lumens(),
+                range: game.kind.range(),
+                radius: game.kind.flame_size(),
+                shadow_maps_enabled: false,
+                ..default()
+            },
+            Transform::default(),
+            Flicker {
+                lumens: game.kind.lumens(),
+                seed: game.id.wrapping_mul(7919),
+            },
+        )],
+    )
+}
+
+/// The moonlight: the one directional light of a level.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Moonlight;
 
 /// The level description in use.
 #[derive(Resource, Debug, Clone, PartialEq)]
@@ -135,8 +170,9 @@ pub fn flicker(t: f32, seed: u32) -> f32 {
 /// The light rises when the flame burns taller (the same [`flicker`]
 /// value that stretches the flame cards, see [`crate::models::flame`]) and
 /// drifts sideways with the flutter. The drift stays within
-/// [`JITTER_SIDE`] and [`JITTER_RISE`]: enough to make shadows tremble,
-/// far too little to change what the guards see.
+/// [`JITTER_SIDE`] and [`JITTER_RISE`]: enough to make shadows tremble.
+/// It moves only the rendered light (see [`game_light`]); the rules never
+/// see it.
 pub fn flicker_offset(t: f32, seed: u32) -> Vec3 {
     let up = (flicker(t, seed) - 0.95) / 0.11;
     let x = 2.0 * value_noise(t * FLUTTER_RATE, 5.0, 4096, seed ^ 0x51DE) - 1.0;
@@ -211,17 +247,7 @@ pub fn spawn_level(
         spawn_prop(&mut commands, bp, &palette, &mut meshes, &mut library, prop);
     }
     for spec in &bp.lights {
-        let [r, g, b] = spec.kind.color();
-        commands.spawn((
-            PointLight {
-                color: Color::srgb(r, g, b),
-                intensity: spec.kind.lumens(),
-                range: spec.kind.range(),
-                radius: spec.kind.flame_size(),
-                shadow_maps_enabled: spec.shadows,
-                ..default()
-            },
-            Transform::from_translation(spec.position),
+        commands.spawn(game_light(
             GameLight {
                 id: spec.id,
                 kind: spec.kind,
@@ -229,11 +255,7 @@ pub fn spawn_level(
                 intensity: spec.kind.intensity(),
                 lit: true,
             },
-            Flicker {
-                lumens: spec.kind.lumens(),
-                seed: spec.id.wrapping_mul(7919),
-                anchor: spec.position,
-            },
+            spec.position,
         ));
     }
     for l in &bp.ladders {
@@ -326,6 +348,7 @@ fn spawn_moonlight(commands: &mut Commands) {
         },
         Transform::from_translation(-dir).looking_at(Vec3::ZERO, Vec3::Y),
         moon_cascades(3),
+        Moonlight,
     ));
 }
 
@@ -382,24 +405,26 @@ pub fn sync_static_world(
         .collect();
 }
 
-/// Flickers burning lights, lets them dance around their resting point,
-/// and switches extinguished ones off.
+/// Flickers the rendered light of every burning [`GameLight`], lets it
+/// dance around the steady light, and switches extinguished ones off. Only
+/// the light child moves; the [`GameLight`] itself never does.
 pub fn animate_lights(
     time: Res<Time>,
-    mut lights: Query<(&mut PointLight, &mut Transform, &Flicker, &GameLight)>,
+    lights: Query<(&GameLight, &Children)>,
+    mut rendered: Query<(&mut PointLight, &mut Transform, &Flicker)>,
 ) {
     let t = time.elapsed_secs();
-    for (mut light, mut transform, f, game) in &mut lights {
-        let (intensity, at) = if game.lit {
-            (
-                f.lumens * flicker(t, f.seed),
-                f.anchor + flicker_offset(t, f.seed),
-            )
-        } else {
-            (0.0, f.anchor)
-        };
-        light.intensity = intensity;
-        transform.translation = at;
+    for (game, children) in &lights {
+        let mut lamps = rendered.iter_many_mut(children).matched();
+        while let Some((mut light, mut transform, f)) = lamps.fetch_next() {
+            let (intensity, offset) = if game.lit {
+                (f.lumens * flicker(t, f.seed), flicker_offset(t, f.seed))
+            } else {
+                (0.0, Vec3::ZERO)
+            };
+            light.intensity = intensity;
+            transform.translation = offset;
+        }
     }
 }
 
@@ -642,8 +667,16 @@ mod tests {
             .iter(world)
             .filter(|p| p.shadow_maps_enabled)
             .count();
-        assert_eq!(shadowed, 3);
+        // Lamps start without shadow maps; the graphics preset picks the
+        // nearest ones once a camera renders.
+        assert_eq!(shadowed, 0);
         assert_eq!(world.query::<&DirectionalLight>().iter(world).count(), 1);
+        // The graphics preset finds the moon by its marker.
+        let moons = world
+            .query_filtered::<(), (With<DirectionalLight>, With<Moonlight>)>()
+            .iter(world)
+            .count();
+        assert_eq!(moons, 1);
     }
 
     fn practice_yard_copy() -> Blueprint {
@@ -750,25 +783,30 @@ mod tests {
         let t = app.world().resource::<Time>().elapsed_secs();
         let world = app.world_mut();
         let spec = blueprint::practice_yard();
-        let mut q = world.query::<(&PointLight, &GameLight, &Flicker, &Transform)>();
-        for (light, game, flicker, transform) in q.iter(world) {
-            let anchor = spec
-                .lights
-                .iter()
-                .find(|l| l.id == game.id)
-                .unwrap()
-                .position;
-            assert_eq!(flicker.anchor, anchor);
+        let mut q = world.query::<(&GameLight, &Transform, &Children)>();
+        let lights: Vec<(GameLight, Vec3, Vec<Entity>)> = q
+            .iter(world)
+            .map(|(g, t, c)| (*g, t.translation, c.to_vec()))
+            .collect();
+        assert_eq!(lights.len(), spec.lights.len());
+        for (game, steady, children) in lights {
+            let spot = spec.lights.iter().find(|l| l.id == game.id).unwrap();
+            // The light the rules read never moves.
+            assert_eq!(steady, spot.position);
+            assert_eq!(children.len(), 1, "one rendered light per lamp");
+            let child = world.entity(children[0]);
+            let light = child.get::<PointLight>().unwrap();
+            let offset = child.get::<Transform>().unwrap().translation;
+            let f = child.get::<Flicker>().unwrap();
+            assert_eq!(f.seed, game.id.wrapping_mul(7919));
+            assert!((f.lumens - game.kind.lumens()).abs() < f32::EPSILON);
             if game.id == 1 {
                 assert!(light.intensity.abs() < f32::EPSILON);
                 // A dead flame does not dance.
-                assert_eq!(transform.translation, anchor);
+                assert_eq!(offset, Vec3::ZERO);
             } else {
-                assert!(light.intensity > 100.0);
-                assert_eq!(
-                    transform.translation,
-                    anchor + flicker_offset(t, flicker.seed)
-                );
+                assert!((light.intensity - f.lumens * flicker(t, f.seed)).abs() < 1e-3);
+                assert_eq!(offset, flicker_offset(t, f.seed));
             }
         }
         for (flame, vis) in world.query::<(&Flame, &Visibility)>().iter(world) {

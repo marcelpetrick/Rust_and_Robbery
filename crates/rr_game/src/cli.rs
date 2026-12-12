@@ -38,7 +38,8 @@
 //!   `--record-every <n>`) as `frame-NNNNNN.png` in the folder, numbered
 //!   by the app frame. Meant for clips of an autoplay run.
 //! - `--quality <low|medium|high|ultra>`: the graphics preset (default
-//!   `high`); see [`crate::graphics`] for what each one turns on.
+//!   `high`); see [`crate::graphics`] for what each one turns on. Not
+//!   with `--headless`, which draws nothing.
 
 use crate::graphics::GraphicsQuality;
 use crate::script::{Script, Step, parse_script};
@@ -76,6 +77,23 @@ pub fn fps_line(frames: u32, seconds: f64) -> String {
     }
     let fps = f64::from(frames) / seconds;
     format!("render: {frames} frames after warm-up in {seconds:.1} s, {fps:.1} FPS")
+}
+
+/// The frame rate clock of a rendered run starts on this frame: the end of
+/// the warm-up.
+pub fn fps_clock_starts(frame: u32) -> bool {
+    frame == FPS_WARMUP
+}
+
+/// The line to print when a run ends on `frame`, where `seconds` is the
+/// time since the clock started ([`fps_clock_starts`]), if it did.
+/// `None` for a headless run, which draws nothing, and for a run that
+/// ended before the warm-up was over.
+pub fn fps_report(headless: bool, frame: u32, seconds: Option<f64>) -> Option<String> {
+    if headless {
+        return None;
+    }
+    seconds.map(|s| fps_line(frame.saturating_sub(FPS_WARMUP), s))
 }
 
 /// A pose to hold the weapon in for a screenshot.
@@ -297,10 +315,14 @@ where
         }
     }
     if options.headless
-        && (options.offscreen || options.screenshot.is_some() || options.record.is_some())
+        && (options.offscreen
+            || options.screenshot.is_some()
+            || options.record.is_some()
+            || options.quality.is_some())
     {
         return Err(
-            "--headless cannot render: drop --screenshot, --offscreen and --record".to_string(),
+            "--headless cannot render: drop --screenshot, --offscreen, --record and --quality"
+                .to_string(),
         );
     }
     if options.record_every.is_some() && options.record.is_none() {
@@ -668,6 +690,29 @@ mod tests {
     }
 
     #[test]
+    fn the_fps_clock_starts_after_the_warm_up_and_reports_only_drawn_runs() {
+        assert!(!fps_clock_starts(0));
+        assert!(!fps_clock_starts(FPS_WARMUP - 1));
+        assert!(fps_clock_starts(FPS_WARMUP));
+        assert!(!fps_clock_starts(FPS_WARMUP + 1));
+        // A drawn run that outlived the warm-up reports the frames since.
+        assert_eq!(
+            fps_report(false, 600, Some(20.0)),
+            Some("render: 540 frames after warm-up in 20.0 s, 27.0 FPS".to_string())
+        );
+        // It ended on the very frame the clock started.
+        assert_eq!(
+            fps_report(false, FPS_WARMUP, Some(0.0)),
+            Some("render: too short to measure (0 frames after warm-up)".to_string())
+        );
+        // It ended before the warm-up: the clock never started.
+        assert_eq!(fps_report(false, 30, None), None);
+        // A headless run draws nothing, so it has no frame rate to report.
+        assert_eq!(fps_report(true, 600, Some(20.0)), None);
+        assert_eq!(fps_report(true, 30, None), None);
+    }
+
+    #[test]
     fn the_fps_line_reports_the_average_after_the_warm_up() {
         assert_eq!(FPS_WARMUP, 60);
         assert_eq!(
@@ -691,7 +736,8 @@ mod tests {
     #[test]
     fn headless_refuses_render_flags() {
         let message = Err(
-            "--headless cannot render: drop --screenshot, --offscreen and --record".to_string(),
+            "--headless cannot render: drop --screenshot, --offscreen, --record and --quality"
+                .to_string(),
         );
         assert_eq!(parse(args(&["--headless", "--offscreen"])), message);
         assert_eq!(
@@ -699,6 +745,8 @@ mod tests {
             message
         );
         assert_eq!(parse(args(&["--headless", "--record", "clips"])), message);
+        assert_eq!(parse(args(&["--headless", "--quality", "low"])), message);
+        assert_eq!(parse(args(&["--quality", "ultra", "--headless"])), message);
         assert_eq!(
             parse(args(&["--save-dir"])),
             Err("--save-dir needs a value".to_string())

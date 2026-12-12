@@ -168,14 +168,6 @@ impl Theme {
             Surface::Wood
         }
     }
-
-    /// Lights that cast shadow maps (a few per level, for speed).
-    pub fn shadowed(self, id: u32) -> bool {
-        matches!(
-            (self, id),
-            (Self::Mansion, 1 | 3 | 6 | 10) | (Self::Warehouse, 1 | 2 | 4)
-        )
-    }
 }
 
 /// Deterministic pseudo-random choice from a position.

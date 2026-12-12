@@ -273,7 +273,7 @@ flowchart LR
 | `graphics` | The graphics presets (`--quality low/medium/high/ultra`, WISH-033): ambient occlusion, anti-aliasing, shadow filtering and sizes, contact shadows, colour grading and vignette on the right one of the two cameras; the nearest torches and braziers get shadow maps. See [the graphics design](design/graphics.md). |
 | `input` | The 21 actions, their default keys, and the per-frame action state. |
 | `textures` | Procedural textures (`noise`, `patterns`) and the material set. |
-| `level` | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights; the flame flicker and the small dance of each flame light. |
+| `level` | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights; the flame flicker and the small dance of each flame light. Each lamp is a steady `GameLight` entity that the rules read, with the rendered light as its child; only the child flickers and moves. |
 | `collision` | Axis-aligned boxes, the player capsule and sweep tests. |
 | `player` | Mouse look, walking, crouching, jumping, mantling, ladders, pause and cursor capture; `player::motor` holds the movement rules. |
 | `hud` | FPS label, crosshair, light gem, mentor subtitles, status line and pause notice. |

@@ -23,11 +23,13 @@
 //!
 //! The lamps: the nearest burning torches and braziers cast shadow maps
 //! (how many depends on the preset), chosen with a little stickiness so
-//! shadows do not blink when two lamps are about as near.
+//! shadows do not blink when two lamps are about as near. The levels spawn
+//! every lamp without a shadow map; [`assign_lamp_shadows`] is the only
+//! place that decides. The moon is the [`Moonlight`]; other directional
+//! lights are left alone.
 
-use crate::level::GameLight;
 use crate::level::blueprint::LightKind;
-use crate::level::moon_cascades;
+use crate::level::{GameLight, Moonlight, moon_cascades};
 use crate::player::PlayerCamera;
 use crate::viewmodel::ViewModelCamera;
 use bevy::anti_alias::contrast_adaptive_sharpening::ContrastAdaptiveSharpening;
@@ -57,8 +59,9 @@ pub const SHADOW_SWAP_MARGIN: f32 = 1.0;
 pub enum GraphicsQuality {
     /// For weak machines: FXAA, simple shadows, no lamp shadows.
     Low,
-    /// Close to version 0.3.0: 4x MSAA, soft moon shadows and two
-    /// shadowed lamps.
+    /// 4x MSAA and soft moon shadows as in version 0.3.0, but only the
+    /// two nearest lamps cast shadow maps (0.3.0 had a fixed 3 or 4 per
+    /// level), so it is a little cheaper than 0.3.0.
     Medium,
     /// The default: ambient occlusion and SMAA.
     #[default]
@@ -370,10 +373,11 @@ pub fn apply_viewmodel_camera(
 }
 
 /// Gives the moonlight the cascades and contact shadows of the preset.
+/// Other directional lights keep their own settings.
 pub fn apply_moon(
     quality: Res<GraphicsQuality>,
     mut commands: Commands,
-    mut lights: Query<(Entity, &mut DirectionalLight, Option<&AppliedQuality>)>,
+    mut lights: Query<(Entity, &mut DirectionalLight, Option<&AppliedQuality>), With<Moonlight>>,
 ) {
     let q = *quality;
     let s = settings(q);
@@ -403,11 +407,16 @@ pub fn apply_fog_jitter(
 
 /// Lets the nearest burning torches and braziers cast shadow maps (and
 /// contact shadows where the preset has them) and switches the others off.
-/// Does nothing without a rendering player camera.
+/// This is the only place that decides which lamps cast shadow maps; the
+/// levels spawn every lamp without one. The rendered light is the child of
+/// the steady [`GameLight`] (see [`crate::level::game_light`]); distances
+/// are measured from the steady light. Does nothing without a rendering
+/// player camera.
 pub fn assign_lamp_shadows(
     quality: Res<GraphicsQuality>,
     cameras: Query<&Transform, (With<PlayerCamera>, With<Camera3d>)>,
-    mut lights: Query<(&GameLight, &Transform, &mut PointLight)>,
+    lights: Query<(&GameLight, &Transform, &Children)>,
+    mut rendered: Query<&mut PointLight>,
 ) {
     let Some(eye) = cameras.iter().next().map(|t| t.translation) else {
         return;
@@ -416,19 +425,25 @@ pub fn assign_lamp_shadows(
     let candidates: Vec<ShadowCandidate> = lights
         .iter()
         .filter(|(game, ..)| game.lit && casts_lamp_shadow(game.kind))
-        .map(|(game, transform, light)| ShadowCandidate {
+        .map(|(game, transform, children)| ShadowCandidate {
             id: game.id,
             distance: transform.translation.distance(eye),
-            casting: light.shadow_maps_enabled,
+            casting: rendered
+                .iter_many(children)
+                .matched()
+                .any(|light| light.shadow_maps_enabled),
         })
         .collect();
     let chosen = pick_shadow_casters(&candidates, s.lamp_shadow_casters, SHADOW_SWAP_MARGIN);
-    for (game, _, mut light) in &mut lights {
+    for (game, _, children) in &lights {
         let cast = chosen.contains(&game.id);
         let contact = cast && s.contact_shadows;
-        if light.shadow_maps_enabled != cast || light.contact_shadows_enabled != contact {
-            light.shadow_maps_enabled = cast;
-            light.contact_shadows_enabled = contact;
+        let mut lamps = rendered.iter_many_mut(children).matched();
+        while let Some(mut light) = lamps.fetch_next() {
+            if light.shadow_maps_enabled != cast || light.contact_shadows_enabled != contact {
+                light.shadow_maps_enabled = cast;
+                light.contact_shadows_enabled = contact;
+            }
         }
     }
 }

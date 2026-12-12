@@ -26,8 +26,8 @@ use crate::collision::Aabb;
 use crate::level::blueprint::Blueprint;
 use crate::level::mesh::{MeshData, box_data, to_mesh};
 use crate::level::{
-    Collider, Flame, Flicker, GameLight, Ladder, LevelBlueprint, LevelBuild, SpawnLevel,
-    SurfaceZone, spawn_level, with_tangents,
+    Collider, Flame, GameLight, Ladder, LevelBlueprint, LevelBuild, SpawnLevel, SurfaceZone,
+    game_light, spawn_level, with_tangents,
 };
 use crate::models::flame::FlameLook;
 use crate::models::{ModelLibrary, spawn_prop as spawn_model};
@@ -268,29 +268,17 @@ pub fn spawn_mission_level(
         );
     }
     for l in &scene.lights {
-        let [r, g, bl] = l.kind.color();
         commands.spawn((
-            PointLight {
-                color: Color::srgb(r, g, bl),
-                intensity: l.kind.lumens(),
-                range: l.kind.range(),
-                radius: l.kind.flame_size(),
-                shadow_maps_enabled: l.shadows,
-                ..default()
-            },
-            Transform::from_translation(l.position),
-            GameLight {
-                id: l.id,
-                kind: l.kind,
-                radius: l.radius,
-                intensity: l.intensity,
-                lit: true,
-            },
-            Flicker {
-                lumens: l.kind.lumens(),
-                seed: l.id.wrapping_mul(7919),
-                anchor: l.position,
-            },
+            game_light(
+                GameLight {
+                    id: l.id,
+                    kind: l.kind,
+                    radius: l.radius,
+                    intensity: l.intensity,
+                    lit: true,
+                },
+                l.position,
+            ),
             MissionGeometry,
         ));
     }
