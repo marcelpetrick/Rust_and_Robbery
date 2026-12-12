@@ -35,6 +35,15 @@ Do these steps on a machine with a graphics card, once the release is published.
    and the one-line summary from [the changelog](../CHANGELOG.md).
 7. Check the page: `npx --no-install markdownlint-cli2 --no-globs docs/gallery.md` reports 0 errors.
 
+## v0.5.0 - published 2026-12-12
+
+[Release v0.5.0](https://github.com/marcelpetrick/Rust_and_Robbery/releases/tag/v0.5.0)
+
+What changed: new models for the props and fixtures, trees, bushes and hedges to hide in,
+and guards with shaped bodies, idle life and wooden peg legs.
+
+![Practice yard in v0.5.0: a new brazier with live flames before the lit gate, a tree and dark bushes along the left wall, and the hint "Lesson 1 of 11"](gallery/v0.5.0-yard.png)
+
 ## v0.4.0 - published 2026-12-12
 
 [Release v0.4.0](https://github.com/marcelpetrick/Rust_and_Robbery/releases/tag/v0.4.0)
