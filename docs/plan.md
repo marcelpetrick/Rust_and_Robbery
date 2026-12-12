@@ -54,7 +54,8 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-12 01:20 Berlin: v0.3.0 is released. The plan for v0.4.0 to v0.6.0 is `plans/v0.4.0.md` on branch `rc/v0.4.0`.
+State on 2026-12-12 21:45 Berlin: v0.5.0 is released. The patch v0.5.1 (sound, starting gear, arm's length) is planned in
+`plans/v0.5.1.md` on branch `rc/v0.5.1`; v0.6.0 follows in `plans/v0.6.0.md`.
 
 | Slice | Requirements | Branch | State |
 |---|---|---|---|
@@ -87,8 +88,23 @@ State on 2026-12-12 01:20 Berlin: v0.3.0 is released. The plan for v0.4.0 to v0.
 | Night ambience: owls, crickets, wind, birds | WISH-052 (owner 2026-12-12) | `wip/sound2` (night part) | Planned for v0.6.0 |
 | Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | Planned for v0.6.0 |
 | Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/weapons` | Planned for v0.6.0 |
-| Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | rc/v0.5.0 | Gallery up to v0.4.0 in `rc/v0.5.0`; the v0.5.0 row follows the release |
+| Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.5.0 (`d884a30` on `rc/v0.5.1`); each release adds its row |
 | Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1, P2, P3 and P3a recorded in `docs/performance.md`; next runs after each merge; bigger fixes in release v0.7.0 |
+| Sound plays again: the synthesized sounds reach the audio player (0.4.0 and 0.5.0 were silent) | WISH-021 (owner 2026-12-12) | `wip/sound` | Fix and review fixes in its branch; release v0.5.1 |
+| Missions start with the best gear; the yard keeps its bow lesson | WISH-056 (owner 2026-12-12) | `wip/kit` | Done in its branch, reviewed; release v0.5.1 |
+| No body overlap; guards strike from arm's length | WISH-057 (owner 2026-12-12) | `wip/reach` | In work; release v0.5.1 |
+| First-person gloved hands | WISH-058 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| Weapon sway while walking, turning and breathing | WISH-059 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| HUD in parchment and ink | WISH-060 (owner 2026-12-12) | — | Planned; release v0.6.0 or v0.7.0 |
+| Town horizon: rooftops, a church tower, lit windows | WISH-061 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| Own pickup sound for each kind of loot | WISH-062 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| Wall carpets in the mansion and the warehouse office | WISH-063 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| Weathered, lived-in houses | WISH-064 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| Medieval houses with nooks and crannies | WISH-065 (owner 2026-12-12) | — | Planned; mansion in release v0.6.0, yard and warehouse in v0.7.0 |
+| Fallen guards lie where they fell, in varied falls | WISH-066 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| Weapon swings that connect | WISH-067 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| Combat system rethought, realistic guard attacks | WISH-068 (owner 2026-12-12) | — | Planned; plan and studies in v0.6.0, the rest may follow in v0.7.0 |
+| Lock picking as a small game | WISH-069 (owner 2026-12-12) | — | Planned; release v0.6.0 |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
 
