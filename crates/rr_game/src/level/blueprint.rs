@@ -494,13 +494,16 @@ impl Builder {
     }
 
     fn torch(&mut self, wall_point: Vec3, facing: Vec3, shadows: bool) {
-        let bracket = wall_point + facing * 0.12;
+        // An iron arm from the wall face out to the handle's axis, within
+        // the height of the torch's socket.
+        let axis = wall_point + facing * 0.2;
+        let sideways = v(facing.z.abs(), 0.0, facing.x.abs()) * 0.04;
         self.deco(
-            bracket - v(0.04, 0.12, 0.04),
-            bracket + v(0.04, 0.02, 0.04),
+            wall_point.min(axis) - sideways - v(0.0, 0.04, 0.0),
+            wall_point.max(axis) + sideways,
             Mat::Iron,
         );
-        let handle = wall_point + facing * 0.2 + v(0.0, 0.08, 0.0);
+        let handle = axis + v(0.0, 0.08, 0.0);
         let flame = handle + v(0.0, TORCH_HANDLE_DROP, 0.0);
         let seed = self.lights.len() as u32;
         self.model(
@@ -1104,13 +1107,24 @@ mod tests {
                 .unwrap();
             assert!((flame.position - at).abs_diff_eq(v(0.0, TORCH_FLAME_DROP, 0.0), 1e-5));
             let (low, high) = (at.y + TORCH_SOCKET[0], at.y + TORCH_SOCKET[1]);
+            // An iron arm reaches the handle's axis, overlaps the socket and
+            // starts at a wall.
             let held = bp.solids.iter().any(|s| {
                 let b = s.aabb();
                 s.mat == Mat::Iron
                     && !s.collide
-                    && Vec2::new(b.center().x - at.x, b.center().z - at.z).length() < 0.1
-                    && b.min.y < high
-                    && low < b.max.y
+                    && b.min.x - 1e-4 <= at.x
+                    && at.x <= b.max.x + 1e-4
+                    && b.min.z - 1e-4 <= at.z
+                    && at.z <= b.max.z + 1e-4
+                    && low - 1e-4 <= b.min.y
+                    && b.max.y <= high + 1e-4
+                    && bp.solids.iter().any(|w| {
+                        let c = w.aabb();
+                        w.collide
+                            && (c.min - 1e-4).cmple(b.max).all()
+                            && b.min.cmple(c.max + 1e-4).all()
+                    })
             });
             assert!(held, "no bracket at the socket of the torch at {at}");
         }

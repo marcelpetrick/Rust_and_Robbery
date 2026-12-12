@@ -63,27 +63,27 @@ State on 2026-12-12 01:20 Berlin: v0.3.0 is released. The plan for v0.4.0 to v0.
 | About page: Garlic Buddies, author, mail, project page, libraries | WISH-028 (owner 2026-12-11) | `wip/about` | In work; release v0.4.0 |
 | More natural guard and prop models | WISH-024 (owner 2026-12-11) | `wip/models2`, `wip/models2-fixtures`, `wip/models2-guards` | Pass 1 done in the branches, guard pass 2 in work; release v0.5.0 |
 | Trees and bushes to hide in, with rustle noise | WISH-027 (owner 2026-12-11) | `wip/foliage` | In work; release v0.5.0 |
-| Photo-scanned CC0 textures (ambientCG) | WISH-029 (owner 2026-12-11) | `wip/textures` | In work; release v0.5.0 |
+| Photo-scanned CC0 textures (ambientCG) | WISH-029 (owner 2026-12-11) | `wip/textures` | In work; release v0.6.0 |
 | Some guards with a wooden peg leg, limp and "tock" steps | WISH-030 (owner 2026-12-11) | `wip/guards2` | In work; release v0.5.0 |
 | Lean dependencies: unused Bevy features dropped, ttf-parser gone | WISH-031 | `wip/deps` | Done in its branch; release v0.4.0 |
 | Free choice of jobs; clear numbered tutorial; one quirky, explanatory voice for all texts | WISH-036, WISH-037 (owner 2026-12-12) | `wip/story` | Done in its branch (part A: free choice; part B: tutorial and texts), in review; release v0.4.0 |
 | Guards pass 2: body shape, idle life, peg legs | WISH-024, WISH-030 | `wip/guards2` | In work; release v0.5.0 |
-| Sword and blackjack swings, refined bow, draw sound, arrows on 4, 5, 6, glowing fire arrow | WISH-034, WISH-035 (owner 2026-12-12) | `wip/weapons` | In work; release v0.5.0 |
-| Graphics presets: ambient occlusion, anti-aliasing, soft shadows, grading, torch flicker | WISH-033 | `wip/graphics` | In work; release v0.5.0 |
-| Sound v2: natural steps, hits, owls, night ambience, spatial reverb | WISH-032 | `wip/sound2` | Plan written, red team next; release v0.6.0 |
-| Particles, audio engine, physics, CI hardening | WISH-031 | — | Planned; release v0.6.0 |
-| Storyline: apprentice to heir, the illegitimate son of the last mansion's owner | WISH-039 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Five missions (three new levels), retry any mission | WISH-040 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Level layouts with foliage, nooks and shadowy places; the spooky dark house with many guards | WISH-041 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Servants who may help for an apple | WISH-042 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| 100 % line and branch coverage gate | WISH-043 (owner 2026-12-12) | `wip/coverage` | Planned; release v0.5.0 |
-| End-to-end journeys for every new feature | WISH-044 (owner 2026-12-12) | `wip/coverage` | Planned; release v0.5.0 |
-| More Rust checks: unused dependencies, spelling, stricter lints | WISH-045 (owner 2026-12-12) | `wip/coverage` | Planned; release v0.5.0 |
-| More detailed figures, houses and props while High stays at 60 FPS or more | WISH-047 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Water: a creek, spring or well | WISH-048 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Breakable glass: glasses, bottles, window panes | WISH-049 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Fire arrows set straw alight; the fire dies down | WISH-050 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | Planned; first run in release v0.5.0, then every five commits |
+| Sword and blackjack swings, refined bow, draw sound, arrows on 4, 5, 6, glowing fire arrow | WISH-034, WISH-035 (owner 2026-12-12) | `wip/weapons` | In work; release v0.6.0 |
+| Graphics presets: ambient occlusion, anti-aliasing, soft shadows, grading, torch flicker | WISH-033 | `wip/graphics` | In work; release v0.6.0 |
+| Sound v2: natural steps, hits, owls, night ambience, spatial reverb | WISH-032 | `wip/sound2` | Plan written, red team next; release v0.8.0 |
+| Particles, audio engine, physics, CI hardening | WISH-031 | — | Planned; release v0.8.0 |
+| Storyline: apprentice to heir, the illegitimate son of the last mansion's owner | WISH-039 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| Five missions (three new levels), retry any mission | WISH-040 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| Level layouts with foliage, nooks and shadowy places; the spooky dark house with many guards | WISH-041 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| Servants who may help for an apple | WISH-042 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| 100 % line and branch coverage gate | WISH-043 (owner 2026-12-12) | `wip/quality` | Planned; release v0.7.0 |
+| End-to-end journeys for every new feature | WISH-044 (owner 2026-12-12) | `wip/quality` | Planned; release v0.7.0 |
+| More Rust checks: unused dependencies, spelling, stricter lints | WISH-045 (owner 2026-12-12) | `wip/quality` | Planned; release v0.7.0 |
+| More detailed figures, houses and props while High stays at 60 FPS or more | WISH-047 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| Water: a creek, spring or well | WISH-048 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| Breakable glass: glasses, bottles, window panes | WISH-049 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| Fire arrows set straw alight; the fire dies down | WISH-050 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | Planned; first run on rc/v0.5.0 after the foliage merge, then after each stream merge; bigger fixes in release v0.7.0 |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
 

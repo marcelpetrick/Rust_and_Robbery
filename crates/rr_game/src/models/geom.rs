@@ -20,7 +20,7 @@
 //! - [`card`]: a flat quad for flames, smoke and glints.
 
 use crate::level::mesh::MeshData;
-use bevy::math::{Mat3, Mat4, Vec2, Vec3};
+use bevy::math::{Mat3, Mat4, Quat, Vec2, Vec3};
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_4, TAU};
 
@@ -296,6 +296,36 @@ pub fn ellipsoid(radii: Vec3, rings: u32, segments: u32) -> MeshData {
 /// in `0..=1` along the path. With `caps` the ends are closed with flat
 /// discs. Frames are carried along the path without twisting.
 pub fn tube(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, caps: bool) -> MeshData {
+    sweep(
+        path,
+        &radius,
+        sides,
+        if caps { Ends::Capped } else { Ends::Open },
+    )
+}
+
+/// A [`tube`] along a closed `path` whose last point repeats the first,
+/// such as a [`circle`]: a ring without a seam, in any plane or out of
+/// it (a turn left after going round is spread over the rings). The ring at the joint
+/// stands square to the path through it, and the last ring repeats the
+/// first, so the two ends meet exactly.
+pub fn tube_loop(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32) -> MeshData {
+    sweep(path, &radius, sides, Ends::Closed)
+}
+
+/// How the ends of a swept tube finish.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ends {
+    /// Left open.
+    Open,
+    /// Closed with flat discs.
+    Capped,
+    /// Joined to each other: the path is a loop.
+    Closed,
+}
+
+/// The tube builder behind [`tube`] and [`tube_loop`].
+fn sweep(path: &[Vec3], radius: &dyn Fn(f32) -> f32, sides: u32, ends: Ends) -> MeshData {
     let sides = sides.max(3);
     let n = path.len();
     let mut data = MeshData::default();
@@ -307,18 +337,42 @@ pub fn tube(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, caps: bool) 
         lengths[i] = lengths[i - 1] + path[i].distance(path[i - 1]);
     }
     let total = lengths[n - 1].max(1e-6);
-    let tangents: Vec<Vec3> = (0..n)
+    let mut tangents: Vec<Vec3> = (0..n)
         .map(|i| (path[(i + 1).min(n - 1)] - path[i.saturating_sub(1)]).normalize_or(Vec3::Y))
         .collect();
+    if ends == Ends::Closed {
+        // The first point is also the last: its tangent runs from the point
+        // before the joint to the one after it, at both ends.
+        tangents[0] = (path[1] - path[n - 2]).normalize_or(Vec3::Y);
+        tangents[n - 1] = tangents[0];
+    }
+    // Parallel transport: each ring's frame is the one before it, turned
+    // by the arc from the old tangent to the new one, so nothing drifts.
+    let mut frames = Vec::with_capacity(n);
     let mut side = tangents[0].any_orthonormal_vector();
+    for i in 0..n {
+        if i > 0 {
+            side = Quat::from_rotation_arc(tangents[i - 1], tangents[i]) * side;
+            side = (side - tangents[i] * side.dot(tangents[i])).normalize_or(side);
+        }
+        frames.push((side, tangents[i].cross(side)));
+    }
+    if ends == Ends::Closed {
+        // A loop that leaves its plane comes back turned: spread the turn
+        // over the rings so the last ring meets the first.
+        let (s0, u0) = frames[0];
+        let back = frames[n - 1].0;
+        let twist = back.dot(u0).atan2(back.dot(s0));
+        for (i, frame) in frames.iter_mut().enumerate() {
+            let (sin, cos) = (-twist * lengths[i] / total).sin_cos();
+            let (s, u) = *frame;
+            *frame = (s * cos + u * sin, u * cos - s * sin);
+        }
+    }
     let ring = sides + 1;
     let mut rings = Vec::with_capacity(n);
     for i in 0..n {
-        let t = tangents[i];
-        // Parallel transport: remove the part of the old side vector that
-        // now points along the path.
-        side = (side - t * side.dot(t)).normalize_or(t.any_orthonormal_vector());
-        let up = t.cross(side);
+        let (side, up) = frames[i];
         let r = radius(lengths[i] / total);
         for j in 0..ring {
             let u = j as f32 / sides as f32;
@@ -330,6 +384,12 @@ pub fn tube(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, caps: bool) 
         }
         rings.push((side, up));
     }
+    if ends == Ends::Closed {
+        // Weld the last ring onto the first; only its texture row differs.
+        let (first, last) = (0..ring as usize, (n - 1) * ring as usize);
+        data.positions.copy_within(first.clone(), last);
+        data.normals.copy_within(first, last);
+    }
     for i in 0..(n as u32 - 1) {
         for j in 0..sides {
             let here = i * ring + j;
@@ -338,7 +398,7 @@ pub fn tube(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, caps: bool) 
                 .extend_from_slice(&[here, here + 1, next, here + 1, next + 1, next]);
         }
     }
-    if caps {
+    if ends == Ends::Capped {
         for (end, outward) in [(0, -tangents[0]), (n - 1, tangents[n - 1])] {
             let (s, u) = rings[end];
             let r = radius(lengths[end] / total);
@@ -551,8 +611,8 @@ pub fn stud(radius: f32, height: f32, sides: u32) -> MeshData {
 }
 
 /// `steps` + 1 points of a closed circle of `radius` around the Y axis at
-/// height `y`; the last point repeats the first, so a [`tube`] along it
-/// closes into a ring.
+/// height `y`; the last point repeats the first, so a [`tube_loop`] along
+/// it closes into a ring without a seam.
 pub fn circle(radius: f32, y: f32, steps: u32) -> Vec<Vec3> {
     let steps = steps.max(3);
     (0..=steps)

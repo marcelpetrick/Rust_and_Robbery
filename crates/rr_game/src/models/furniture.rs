@@ -1367,6 +1367,26 @@ pub fn bookcase(size: Vec3, seed: u32) -> Model {
     m
 }
 
+/// Height of the dark plinth under each desk pedestal.
+const DESK_PLINTH: f32 = 0.07;
+
+/// The two boxes of the desk pedestal on side `s` (-1 or 1), as
+/// `(min, max)` corners: the drawer carcass, then the plinth it stands on.
+/// The plinth stands a centimetre proud at the inner side, the front and
+/// the back, and ends flush with the desk's outer edge. The carcass starts
+/// on top of the plinth, so no two faces share a plane and flicker.
+fn desk_pedestal(hx: f32, hz: f32, under: f32, pw: f32, s: f32) -> [(Vec3, Vec3); 2] {
+    let (x0, x1) = (s * hx, s * (hx - pw));
+    let (xa, xb) = (x0.min(x1), x0.max(x1));
+    [
+        (v(xa, DESK_PLINTH, -hz + 0.02), v(xb, under, hz - 0.02)),
+        (
+            v(xa - 0.01 * s.max(0.0), 0.0, -hz + 0.01),
+            v(xb - 0.01 * s.min(0.0), DESK_PLINTH, hz - 0.01),
+        ),
+    ]
+}
+
 /// A pedestal desk filling \`size\`: a top with a leather writing surface,
 /// two drawer pedestals with brass knobs on both faces, a middle drawer
 /// and a modesty board.
@@ -1416,27 +1436,11 @@ pub fn desk(size: Vec3, seed: u32) -> Model {
     );
     let drawers = boards(0.08, under - 0.02, board_count(under - 0.1, 0.2, 1), 0.02);
     for s in [-1.0, 1.0] {
-        let (x0, x1) = (s * hx, s * (hx - pw));
-        let (xa, xb) = (x0.min(x1), x0.max(x1));
-        m.add(
-            wood,
-            &timber(
-                v(xa, 0.0, -hz + 0.02),
-                v(xb, under, hz - 0.02),
-                0.006,
-                key(seed, 5),
-            ),
-        );
+        let [(lo, hi), (plo, phi)] = desk_pedestal(hx, hz, under, pw, s);
+        let (xa, xb) = (lo.x, hi.x);
+        m.add(wood, &timber(lo, hi, 0.006, key(seed, 5)));
         // A plinth standing a finger proud of the pedestal at the floor.
-        m.add(
-            Mat::OakDark,
-            &timber(
-                v(xa - 0.01 * s.max(0.0), 0.0, -hz + 0.01),
-                v(xb - 0.01 * s.min(0.0), 0.07, hz - 0.01),
-                0.006,
-                key(seed, 9),
-            ),
-        );
+        m.add(Mat::OakDark, &timber(plo, phi, 0.006, key(seed, 9)));
         for f in [-1.0, 1.0] {
             let (z0, z1) = (f * (hz - 0.02), f * (hz - 0.012));
             for (i, (y0, y1)) in drawers.iter().enumerate() {

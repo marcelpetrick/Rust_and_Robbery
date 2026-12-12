@@ -511,6 +511,49 @@ fn desks_have_drawers_and_a_leather_top() {
     check(&small, v(-0.3, 0.0, -0.25), v(0.3, 0.7, 0.25), 1e-4);
 }
 
+/// True when two boxes have a face on the same plane, facing the same way,
+/// and those faces overlap: the two surfaces would flicker.
+fn share_a_face(a: (Vec3, Vec3), b: (Vec3, Vec3)) -> bool {
+    (0..3).any(|k| {
+        let overlap = (0..3)
+            .filter(|&j| j != k)
+            .all(|j| a.0[j].max(b.0[j]) + 1e-4 < a.1[j].min(b.1[j]));
+        overlap && ((a.0[k] - b.0[k]).abs() < 1e-4 || (a.1[k] - b.1[k]).abs() < 1e-4)
+    })
+}
+
+#[test]
+fn desk_plinths_share_no_face_with_their_pedestals() {
+    // The check itself: a shared floor flickers, a stacked box does not.
+    let unit = (Vec3::ZERO, Vec3::ONE);
+    assert!(share_a_face(unit, (v(0.5, 0.0, 0.0), v(2.0, 1.0, 1.0))));
+    assert!(share_a_face(unit, (v(0.5, -1.0, 0.2), v(2.0, 0.5, 1.0))));
+    assert!(!share_a_face(unit, (v(0.0, 1.0, 0.0), v(1.0, 2.0, 1.0))));
+    assert!(!share_a_face(unit, (v(0.2, 0.2, 0.2), v(0.8, 0.8, 0.8))));
+    for (hx, hz, under, pw) in [(1.0, 0.5, 0.76, 0.5), (0.3, 0.25, 0.66, 0.18)] {
+        for s in [-1.0_f32, 1.0] {
+            let [pedestal, plinth] = desk_pedestal(hx, hz, under, pw, s);
+            assert!(!share_a_face(pedestal, plinth), "{pedestal:?} {plinth:?}");
+            // The pedestal stands on the plinth; the plinth reaches the
+            // desk's outer edge and a centimetre past the pedestal inside.
+            assert_eq!(pedestal.0.y, DESK_PLINTH);
+            assert_eq!(pedestal.1.y, under);
+            assert_eq!((plinth.0.y, plinth.1.y), (0.0, DESK_PLINTH));
+            let (outer, inner) = if s > 0.0 {
+                (plinth.1.x, plinth.0.x)
+            } else {
+                (plinth.0.x, plinth.1.x)
+            };
+            assert_eq!(outer, s * hx);
+            assert!((inner - s * (hx - pw - 0.01)).abs() < 1e-6, "{inner}");
+            assert!((pedestal.1.z - (hz - 0.02)).abs() < 1e-6);
+            assert!((plinth.1.z - (hz - 0.01)).abs() < 1e-6);
+            assert_eq!(pedestal.0.z, -pedestal.1.z);
+            assert_eq!(plinth.0.z, -plinth.1.z);
+        }
+    }
+}
+
 #[test]
 fn seeds_vary_every_piece() {
     let size = v(1.0, 0.8, 0.6);
