@@ -162,6 +162,41 @@ fn the_yard_grid_lets_guards_walk_between_patrol_points() {
     assert!(end.distance(bp.layout.gate_patrol[0]) < 0.3, "{end}");
 }
 
+#[test]
+fn every_mission_has_a_peg_legged_guard_who_walks() {
+    use rr_core::campaign::{MissionId, layout};
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let level = layout(id).unwrap();
+        let legs = peg_legs(&level.guards, MISSION_GUARD_SEED);
+        let walking: Vec<&str> = level
+            .guards
+            .iter()
+            .zip(&legs)
+            .filter(|(def, leg)| leg.is_some() && def.route.len() > 1)
+            .map(|(def, _)| def.name)
+            .collect();
+        println!("{id:?}: peg legs {walking:?} of {legs:?}");
+        assert!(!walking.is_empty(), "{id:?}");
+        for (i, (def, leg)) in level.guards.iter().zip(&legs).enumerate() {
+            let (info, brain, _) = mission_guard(def, MISSION_GUARD_SEED + i as u64, *leg);
+            assert_eq!(info.look.peg, leg.map(peg_side), "{}", def.name);
+            assert_eq!(info.name, def.name);
+            // The peg changes the leg, not the eyes.
+            let eyes = brain.pos.y - def.route[0].y;
+            assert!((eyes - model::eye_height(&info.look)).abs() < 1e-5);
+        }
+    }
+}
+
+#[test]
+fn peg_sides_convert_both_ways() {
+    for side in model::Side::BOTH {
+        assert_eq!(peg_side(rr_peg(side)), side);
+    }
+    assert_eq!(rr_peg(model::Side::Left), PegSide::Left);
+    assert_eq!(rr_peg(model::Side::Right), PegSide::Right);
+}
+
 // ---- Headless app tests ----
 
 pub(crate) fn guard_app() -> App {
@@ -234,6 +269,46 @@ fn gerald_is_built_from_limbs_and_walks_his_patrol() {
     assert!(b.facing.x < -0.9, "faces where he walks: {:?}", b.facing);
     let stride = app.world().get::<GuardWalk>(g).unwrap().stride;
     assert!(stride > 0.5, "{stride}");
+}
+
+#[test]
+fn a_peg_legged_guard_limps_along_fifteen_percent_slower() {
+    let walk = |peg: Option<model::Side>| {
+        let mut app = guard_app();
+        let g = gerald_entity(&mut app);
+        app.world_mut().get_mut::<GuardInfo>(g).unwrap().look.peg = peg;
+        let start = feet(&app, g);
+        let mut phases = Vec::new();
+        for _ in 0..240 {
+            run(&mut app, 1);
+            phases.push(app.world().get::<GuardWalk>(g).unwrap().phase);
+        }
+        let speed = app.world().get::<GuardIntent>(g).unwrap().speed;
+        (start.distance(feet(&app, g)), speed, phases)
+    };
+    let (normal, v, even) = walk(None);
+    let (pegged, w, limp) = walk(Some(model::Side::Right));
+    assert!(
+        (w - v * rr_core::ai::peg::PEG_LEG_PACE).abs() < 1e-5,
+        "{v} {w}"
+    );
+    let ratio = pegged / normal;
+    assert!((ratio - 0.85).abs() < 0.03, "{pegged} / {normal} = {ratio}");
+    // The even walk cycle runs at an even rate; the limping one hurries
+    // and lingers.
+    let steps = |p: &[f32]| -> Vec<f32> {
+        p.windows(2)
+            .map(|w| (w[1] - w[0]).rem_euclid(std::f32::consts::TAU))
+            .filter(|d| *d > 1e-4)
+            .collect()
+    };
+    let spread = |s: &[f32]| {
+        let hi = s.iter().copied().fold(0.0, f32::max);
+        let lo = s.iter().copied().fold(f32::INFINITY, f32::min);
+        hi / lo
+    };
+    assert!(spread(&steps(&even)) < 1.05, "{}", spread(&steps(&even)));
+    assert!(spread(&steps(&limp)) > 2.0, "{}", spread(&steps(&limp)));
 }
 
 #[test]

@@ -176,6 +176,8 @@ pub struct Look {
     pub tier: Tier,
     /// Carries a lit lantern in the left hand (night patrols).
     pub lantern: bool,
+    /// The leg that is a wooden peg below the knee, if any (WISH-030).
+    pub peg: Option<Side>,
 }
 
 /// Gerald: a tall, thin, nervous trainee of the town militia, lost in a
@@ -193,6 +195,7 @@ pub const GERALD: Look = Look {
     helmet: Helmet::None,
     tier: Tier::Militia,
     lantern: false,
+    peg: None,
 };
 
 /// Sergeant Ottokar: short, broad, grey-bearded, kettle hat and a faded
@@ -210,6 +213,7 @@ pub const OTTOKAR: Look = Look {
     helmet: Helmet::Kettle,
     tier: Tier::Professional,
     lantern: true,
+    peg: None,
 };
 
 /// A village watchman: a linen shirt, a brown wool vest, a cap and a club.
@@ -226,6 +230,7 @@ pub const WATCHMAN: Look = Look {
     helmet: Helmet::Cap,
     tier: Tier::Watchman,
     lantern: true,
+    peg: None,
 };
 
 /// A town militiaman: natural gambeson and an iron kettle hat.
@@ -242,6 +247,7 @@ pub const MILITIA: Look = Look {
     helmet: Helmet::Kettle,
     tier: Tier::Militia,
     lantern: false,
+    peg: None,
 };
 
 /// A professional guard of a rich house: bascinet, mail and a woad-blue
@@ -259,6 +265,7 @@ pub const PROFESSIONAL: Look = Look {
     helmet: Helmet::Bascinet,
     tier: Tier::Professional,
     lantern: false,
+    peg: None,
 };
 
 /// Heights a hired guard may have.
@@ -332,6 +339,7 @@ pub fn look_for(tier: Tier, seed: u32) -> Look {
         helmet,
         tier,
         lantern: tier == Tier::Watchman || mix(seed, 11).is_multiple_of(4),
+        peg: None,
     }
 }
 
@@ -388,9 +396,39 @@ pub fn swing(limb: Limb, phase: f32, amount: f32) -> Quat {
     }
 }
 
-/// Vertical bob of the body while walking.
+/// Vertical bob of the body while walking: highest as the body passes over
+/// the planted foot (phase 0 and pi), lowest as the feet change.
 pub fn bob(phase: f32, amount: f32) -> f32 {
-    (phase * 2.0).cos().abs() * 0.035 * amount
+    (0.5 + 0.5 * (phase * 2.0).cos()) * 0.035 * amount
+}
+
+/// How unevenly a peg-legged guard walks: the share by which the walk
+/// cycle hurries through the peg's stance and lingers on the good leg.
+pub const LIMP: f32 = 0.45;
+
+/// Rate at which the walk cycle runs at `phase`, as a share of the even
+/// rate. With a peg leg the cycle hurries over the peg (it hurts, and it
+/// does not bend) and lingers on the good leg: step-tock, step-tock. The
+/// rate never stops, keeps phase 0 and pi where they are, and a whole cycle
+/// takes as long as an even one.
+pub fn limp_rate(phase: f32, peg: Option<Side>) -> f32 {
+    peg.map_or(1.0, |side| {
+        // The right foot carries the weight around phase 0, the left
+        // around pi (see `pose::swinging`).
+        let stance = -pose::swinging(phase, side);
+        (1.0 + LIMP * stance) / (1.0 - LIMP * LIMP).sqrt()
+    })
+}
+
+/// The foot that carries the weight when the walk cycle reaches `phase`:
+/// the right from 0 to pi, the left from pi to 2 pi. A footfall sounds
+/// as the cycle passes 0 (the right foot) and pi (the left).
+pub fn planted(phase: f32) -> Side {
+    if phase.rem_euclid(std::f32::consts::TAU) < std::f32::consts::PI {
+        Side::Right
+    } else {
+        Side::Left
+    }
 }
 
 #[cfg(test)]
@@ -429,6 +467,7 @@ mod tests {
         assert_eq!(GERALD.beard, Beard::None);
         assert_eq!(OTTOKAR.beard, Beard::Full);
         const { assert!(!GERALD.lantern && OTTOKAR.lantern) };
+        const { assert!(GERALD.peg.is_none() && OTTOKAR.peg.is_none()) };
     }
 
     #[test]
@@ -476,6 +515,65 @@ mod tests {
         assert!(swing(Limb::LeftLeg, phase, 0.0).abs_diff_eq(Quat::IDENTITY, 1e-6));
         assert!(near(bob(0.0, 1.0), 0.035, 1e-6));
         assert!(near(bob(0.0, 0.0), 0.0, 1e-6));
+        // Highest over the planted foot, lowest as the feet change.
+        assert!(near(bob(std::f32::consts::PI, 1.0), 0.035, 1e-6));
+        assert!(near(bob(phase, 1.0), 0.0, 1e-6));
+        assert!(near(bob(phase * 0.5, 0.5), 0.00875, 1e-6));
+    }
+
+    #[test]
+    fn a_peg_leg_hurries_over_the_peg_and_keeps_the_beat() {
+        use std::f32::consts::{PI, TAU};
+        assert!(near(limp_rate(1.0, None), 1.0, 0.0));
+        let k = (1.0 - LIMP * LIMP).sqrt();
+        // The right foot carries at phase 0, the left at pi.
+        assert!(near(
+            limp_rate(0.0, Some(Side::Right)),
+            (1.0 + LIMP) / k,
+            1e-6
+        ));
+        assert!(near(
+            limp_rate(PI, Some(Side::Right)),
+            (1.0 - LIMP) / k,
+            1e-6
+        ));
+        assert!(near(
+            limp_rate(PI, Some(Side::Left)),
+            (1.0 + LIMP) / k,
+            1e-6
+        ));
+        assert!(near(
+            limp_rate(0.0, Some(Side::Left)),
+            (1.0 - LIMP) / k,
+            1e-6
+        ));
+        for side in Side::BOTH {
+            // Never stops, and a whole cycle takes as long as an even one:
+            // the time is the sum of d(phase) / rate.
+            let steps = 20_000;
+            let d = TAU / steps as f32;
+            let time: f32 = (0..steps)
+                .map(|i| {
+                    let rate = limp_rate((i as f32 + 0.5) * d, Some(side));
+                    assert!(rate > 0.4);
+                    d / rate
+                })
+                .sum();
+            assert!(near(time, TAU, 2e-3), "{side:?}: {time}");
+        }
+    }
+
+    #[test]
+    fn the_right_foot_carries_from_zero_and_the_left_from_pi() {
+        use std::f32::consts::{PI, TAU};
+        assert_eq!(planted(0.0), Side::Right);
+        assert_eq!(planted(PI - 0.01), Side::Right);
+        assert_eq!(planted(PI), Side::Left);
+        assert_eq!(planted(TAU - 0.01), Side::Left);
+        assert_eq!(planted(TAU + 0.1), Side::Right);
+        assert_eq!(planted(-0.1), Side::Left);
+        // The walk cycle agrees: the left knee bends most (swinging) at 0.
+        assert!(pose::knee_bend(0.0, 1.0) > pose::knee_bend(PI, 1.0));
     }
 
     #[test]

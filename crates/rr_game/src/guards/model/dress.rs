@@ -364,6 +364,122 @@ pub fn sole(thick: f32, tile: f32) -> crate::level::mesh::MeshData {
     )
 }
 
+/// A wooden peg below the knee (WISH-030), in the frame of a shin: a
+/// leather cup round the stump, held by two straps and two buckled bands,
+/// a turned oak peg with beads, and an iron ferrule whose flat tip stands
+/// on the ground at [`SOLE`]. The armoured keep their knee cop.
+pub fn peg_leg(o: &mut Outfit, look: &Look) {
+    let leather = Paint::Plain(Mat::Leather);
+    let dark = Paint::Plain(Mat::LeatherDark);
+    let oak = Paint::Plain(Mat::Oak);
+    let cup = [
+        (0.0, -0.2),
+        (0.04, -0.194),
+        (0.062, -0.12),
+        (0.071, -0.036),
+        (0.0, -0.027),
+    ];
+    o.add(
+        leather,
+        &turned_fine(&cup, Vec3::ZERO, leather.tile(), PEG_SIDES),
+    );
+    o.add(dark, &strap(-0.09, 0.0685, 0.0685));
+    for s in [-1.0, 1.0] {
+        o.add(
+            dark,
+            &strand(
+                &[v(s * 0.066, -0.06, 0.0), v(s * 0.064, 0.1, 0.004)],
+                |_| 0.008,
+                4,
+                1.0,
+            ),
+        );
+    }
+    let peg = [
+        (0.0, SOLE + 0.045),
+        (0.0195, SOLE + 0.045),
+        (0.03, SOLE + 0.155),
+        (0.026, SOLE + 0.175),
+        (0.036, SOLE + 0.295),
+        (0.033, SOLE + 0.31),
+        (0.0, SOLE + 0.34),
+    ];
+    o.add(
+        oak,
+        &turned_fine(&peg, Vec3::ZERO, oak.tile(), TURNED_SIDES),
+    );
+    let ferrule = [
+        (0.0, SOLE),
+        (0.018, SOLE),
+        (0.021, SOLE + 0.05),
+        (0.0, SOLE + 0.05),
+    ];
+    o.add(
+        iron(),
+        &turned_fine(&ferrule, Vec3::ZERO, iron().tile(), TURNED_SIDES),
+    );
+    if look.tier.armoured() {
+        knee_cop(o);
+    }
+}
+
+/// Sides around the cup and the straps of a peg leg.
+const PEG_SIDES: u32 = 8;
+/// Sides around the turned oak and the ferrule: six, smoothly shaded.
+const TURNED_SIDES: u32 = 6;
+
+/// A flat leather strap round a leg at height `y`, `x` by `z` half
+/// across, with a few sides only.
+fn strap(y: f32, x: f32, z: f32) -> crate::level::mesh::MeshData {
+    let dark = Paint::Plain(Mat::LeatherDark);
+    loft(
+        &[
+            Ring {
+                y: y - 0.011,
+                x: 0.0,
+                z: 0.0,
+                dz: 0.0,
+            },
+            Ring {
+                y: y - 0.011,
+                x,
+                z,
+                dz: 0.0,
+            },
+            Ring {
+                y: y + 0.011,
+                x,
+                z,
+                dz: 0.0,
+            },
+            Ring {
+                y: y + 0.011,
+                x: 0.0,
+                z: 0.0,
+                dz: 0.0,
+            },
+        ],
+        PEG_SIDES,
+        dark.tile(),
+    )
+}
+
+/// The leather strap round the lower thigh that holds a peg's straps, in
+/// the frame of a thigh (hip at 0).
+pub fn peg_strap(o: &mut Outfit) {
+    o.add(
+        Paint::Plain(Mat::LeatherDark),
+        &strap(-0.3125, 0.068, 0.066),
+    );
+}
+
+/// An iron cop over the knee, in the frame of a shin.
+fn knee_cop(o: &mut Outfit) {
+    let mut cop = pebble(v(0.052, 0.058, 0.03), v(0.0, 0.0, -0.045), 3, 8);
+    clamp_height(&mut cop, |_| (-0.04, 1.0));
+    o.add(iron(), &cop);
+}
+
 /// Boots with a turned-down cuff, or shoes and cloth leg wraps, and an
 /// iron knee cop for the armoured; in the frame of a shin (sole at
 /// [`SOLE`]).
@@ -430,9 +546,7 @@ pub fn footwear(o: &mut Outfit, look: &Look) {
     o.add(shoe, &foot(shoe.tile()));
     o.add(dark, &sole(0.012, 1.0));
     if look.tier.armoured() {
-        let mut cop = pebble(v(0.052, 0.058, 0.03), v(0.0, 0.0, -0.045), 3, 8);
-        clamp_height(&mut cop, |_| (-0.04, 1.0));
-        o.add(iron(), &cop);
+        knee_cop(o);
     }
 }
 

@@ -22,7 +22,8 @@ pub mod variety;
 
 use crate::bridge;
 use crate::falls::{Impact, ImpactKind};
-use crate::guards::{Carried, GuardWalk};
+use crate::guards::model::{Side, planted};
+use crate::guards::{Carried, GuardInfo, GuardWalk};
 use crate::hud::{LineStarted, VoiceId};
 use crate::interact::Door;
 use crate::level::StaticWorld;
@@ -53,6 +54,9 @@ pub const DOOR_SLAM_VOLUME: f32 = 0.9;
 pub const GUARD_BOOTS: f32 = 1.25;
 /// A guard's walk must be at least this far into its stride to sound.
 pub const MIN_GUARD_STRIDE: f32 = 0.3;
+/// An iron-shod peg on a hard floor is this much louder than a bare foot
+/// (and a little louder than a boot).
+pub const PEG_TOCK: f32 = 1.3;
 
 /// Floor sound for a level surface: every surface has its own.
 pub fn floor_of(surface: SurfaceKind) -> Floor {
@@ -115,7 +119,7 @@ pub fn takes(sfx: synth::Sfx) -> usize {
     match sfx {
         synth::Sfx::Footstep(_) => 6,
         synth::Sfx::BoardCreak => 4,
-        synth::Sfx::Landing(_) | synth::Sfx::Drop(_) => 3,
+        synth::Sfx::Landing(_) | synth::Sfx::Drop(_) | synth::Sfx::PegTock => 3,
         _ => 2,
     }
 }
@@ -155,6 +159,34 @@ pub fn guard_step_volume(surface: SurfaceKind) -> f32 {
         Stance::Standing,
     );
     mix::step_volume(loudness * GUARD_BOOTS)
+}
+
+/// True for floors a peg leg goes "tock" on: boards, flagstones and
+/// cobbles. On soft ground a peg sounds like any other step.
+pub fn tocks_on(floor: Floor) -> bool {
+    matches!(floor, Floor::Wood | Floor::Stone | Floor::Cobble)
+}
+
+/// Volume of one peg-leg tock on `surface`.
+pub fn peg_tock_volume(surface: SurfaceKind) -> f32 {
+    let loudness = footstep_loudness(
+        bridge::surface(surface),
+        MotionState::Walking,
+        Stance::Standing,
+    );
+    mix::step_volume(loudness * PEG_TOCK)
+}
+
+/// The sound of a guard's footfall on `surface` with the `foot` that
+/// came down: a tock when that foot is a peg on a hard floor, a booted
+/// step otherwise.
+pub fn guard_footfall(surface: SurfaceKind, foot: Side, peg: Option<Side>) -> (synth::Sfx, f32) {
+    let floor = floor_of(surface);
+    if peg == Some(foot) && tocks_on(floor) {
+        (synth::Sfx::PegTock, peg_tock_volume(surface))
+    } else {
+        (synth::Sfx::Footstep(floor), guard_step_volume(surface))
+    }
 }
 
 /// One take of a sound and the gain that brings it to its bus level.
@@ -299,25 +331,28 @@ pub fn cue_impacts(mut impacts: MessageReader<Impact>, mut cues: MessageWriter<C
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct GuardPhases(pub HashMap<Entity, f32>);
 
-/// Every footfall of a walking guard becomes a cue at his feet. These are
-/// sounds for the player only: guards do not alert each other by walking.
+/// Every footfall of a walking guard becomes a cue at his feet; a peg leg
+/// on a hard floor goes "tock". These are sounds for the player only:
+/// guards do not alert each other by walking.
 pub fn cue_guard_steps(
     world: Option<Res<StaticWorld>>,
-    guards: Query<(Entity, &Transform, &GuardWalk), Without<Carried>>,
+    guards: Query<(Entity, &Transform, &GuardWalk, Option<&GuardInfo>), Without<Carried>>,
     mut phases: ResMut<GuardPhases>,
     mut cues: MessageWriter<Cue>,
 ) {
     let mut now = HashMap::new();
-    for (e, t, walk) in &guards {
+    for (e, t, walk, info) in &guards {
         let before = phases.0.get(&e).copied().unwrap_or(walk.phase);
         if walk.stride >= MIN_GUARD_STRIDE && foot_down(before, walk.phase) {
             let surface = world.as_deref().map_or(SurfaceKind::default(), |w| {
                 surface_at(&w.zones, t.translation)
             });
+            let peg = info.and_then(|i| i.look.peg);
+            let (sfx, volume) = guard_footfall(surface, planted(walk.phase), peg);
             cues.write(Cue {
-                sfx: synth::Sfx::Footstep(floor_of(surface)),
+                sfx,
                 at: Some(t.translation),
-                volume: guard_step_volume(surface),
+                volume,
             });
         }
         now.insert(e, walk.phase);

@@ -22,6 +22,7 @@ use crate::stealth::{Noise, Occluders, PlayerExposure, StealthUpdate, chest};
 use crate::vitals::DamagePlayer;
 use bevy::prelude::*;
 use model::{Limb, Look};
+use rr_core::ai::peg::{PegSide, peg_leg_pace, peg_legs};
 use rr_core::ai::{AwarenessState, Guard, GuardId, GuardOutput, GuardParams, Perception, tick};
 use rr_core::campaign::layout::{GuardDef, GuardRole};
 use rr_core::health::DamageCause;
@@ -329,10 +330,31 @@ pub fn gerald(layout: &LevelLayout) -> (GuardInfo, Guard) {
     (info, brain)
 }
 
+/// The side of a body that an `rr_core` peg leg is on.
+pub fn peg_side(peg: PegSide) -> model::Side {
+    match peg {
+        PegSide::Left => model::Side::Left,
+        PegSide::Right => model::Side::Right,
+    }
+}
+
+/// The `rr_core` peg leg on a side of the body.
+pub fn rr_peg(side: model::Side) -> PegSide {
+    match side {
+        model::Side::Left => PegSide::Left,
+        model::Side::Right => PegSide::Right,
+    }
+}
+
+/// Seed of the first mission guard; guard `i` of the level gets this
+/// plus `i`, for its brain and for its peg-leg roll.
+pub const MISSION_GUARD_SEED: u64 = 0x5EED_0000;
+
 /// Name, voice, body and brain of a mission guard from the level data.
 /// Guards and patrols wear the sergeant's kit, servants and sleepers the
-/// trainee's; a sleeper sees almost nothing until noise wakes it.
-pub fn mission_guard(def: &GuardDef, seed: u64) -> (GuardInfo, Guard, Vec3) {
+/// trainee's; a sleeper sees almost nothing until noise wakes it. `peg`
+/// is the guard's wooden leg, if it has one (see [`peg_legs`]).
+pub fn mission_guard(def: &GuardDef, seed: u64, peg: Option<PegSide>) -> (GuardInfo, Guard, Vec3) {
     let armed = matches!(def.role, GuardRole::Sentry | GuardRole::Patrol);
     let info = GuardInfo {
         name: def.name.to_string(),
@@ -341,7 +363,10 @@ pub fn mission_guard(def: &GuardDef, seed: u64) -> (GuardInfo, Guard, Vec3) {
         } else {
             VoiceId::Trainee
         },
-        look: if armed { model::OTTOKAR } else { model::GERALD },
+        look: Look {
+            peg: peg.map(peg_side),
+            ..if armed { model::OTTOKAR } else { model::GERALD }
+        },
     };
     let feet = def.route.first().map_or(Vec3::ZERO, |p| vec3(*p));
     let mut brain = Guard::new(def.id, v3(eye_of(feet, &info)), def.route.clone(), seed);
@@ -361,8 +386,9 @@ pub fn spawn_mission_guards(
     let Some(level) = level else {
         return;
     };
-    for (i, def) in level.scene.guards.iter().enumerate() {
-        let (info, brain, feet) = mission_guard(def, 0x5EED_0000 + i as u64);
+    let pegs = peg_legs(&level.scene.guards, MISSION_GUARD_SEED);
+    for (i, (def, peg)) in level.scene.guards.iter().zip(pegs).enumerate() {
+        let (info, brain, feet) = mission_guard(def, MISSION_GUARD_SEED + i as u64, peg);
         let yaw = yaw_towards(vec3(brain.facing));
         let e = spawn_guard(&mut commands, &mut meshes, &mut materials, info, brain);
         // Guards on an upper floor keep their height while they walk.
@@ -469,6 +495,7 @@ pub fn guard_think(
         );
         let out = tick(&mut brain.0, &p, dt);
         *intent = intent_from(&out);
+        intent.speed = peg_leg_pace(intent.speed, info.look.peg.map(rr_peg));
         if let Some(bark) = out.bark {
             subtitles.bark(guard_line(info, bark.line()));
         }
@@ -574,7 +601,8 @@ pub fn guard_move(
             0.0
         };
         walk.stride += (target_stride - walk.stride).clamp(-4.0 * dt, 4.0 * dt);
-        walk.phase = (walk.phase + intent.speed * dt * 3.4) % std::f32::consts::TAU;
+        let rate = model::limp_rate(walk.phase, info.look.peg);
+        walk.phase = (walk.phase + intent.speed * dt * 3.4 * rate) % std::f32::consts::TAU;
         walk.look_time = if moving { 0.0 } else { walk.look_time + dt };
         brain.0.pos = v3(eye_of(transform.translation, info));
         brain.0.facing = v3(transform.rotation * Vec3::NEG_Z);

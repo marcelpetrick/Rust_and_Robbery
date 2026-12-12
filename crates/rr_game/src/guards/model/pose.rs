@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Guard poses on top of the walking swing: knees and elbows in the walk
-//! cycle, breathing and weight shift while standing, the head turned
-//! towards the last noise, a lean while investigating, the slack limbs of
-//! an unconscious guard and the fold of a carried one.
+//! cycle, a torso that twists against the arms and sways over the planted
+//! foot, the limp of a peg leg, breathing, the weight resting on one leg
+//! and idle glances while standing, the head turned towards the last
+//! noise, a lean while investigating, the slack limbs of an unconscious
+//! guard and the fold of a carried one.
+//!
+//! In the walk cycle (see [`super::swing`]) the left leg swings through at
+//! phase 0 while the right foot carries the weight; half a cycle later the
+//! legs change roles.
 //!
 //! Everything here is a pure function of a [`PoseInput`]; [`super::rig`]
 //! applies the result to the joints every frame.
 
 use super::Side;
+use super::shape::smoothstep;
 use bevy::math::{Quat, Vec3};
 use rr_core::ai::AwarenessState;
 
@@ -17,6 +24,41 @@ pub const HEAD_YAW_LIMIT: f32 = 1.2;
 pub const HEAD_PITCH_LIMIT: f32 = 0.5;
 /// How far a carried guard folds at the hips, in radians.
 pub const CARRIED_FOLD: f32 = 1.4;
+/// Share of the normal knee bend left to the knee above a peg: the strap
+/// and the cup keep it nearly straight.
+pub const PEG_KNEE: f32 = 0.3;
+/// How far a peg swings out to the side while it comes forward, in
+/// radians: it cannot bend, so it goes round.
+pub const PEG_SWING_OUT: f32 = 0.1;
+/// How far the body rises as it vaults over the stiff peg, in metres.
+pub const PEG_VAULT: f32 = 0.018;
+/// Sideways sway of the hips over the planted foot, in metres.
+pub const SWAY: f32 = 0.012;
+/// Extra lurch towards the peg while it carries the weight, in metres.
+pub const PEG_LURCH: f32 = 0.016;
+/// Twist of the chest against the hips at a full stride, in radians.
+pub const TWIST: f32 = 0.09;
+/// How far the hips move over the leg that carries the weight while
+/// standing, in metres.
+pub const REST_SHIFT: f32 = 0.025;
+/// Body roll per metre of sideways shift: the hip over the free leg drops.
+pub const ROLL_PER_SHIFT: f32 = 1.5;
+/// Height of the hips the legs turn about to keep the feet planted, in
+/// metres (a 1.8 m body).
+pub const LEG_LENGTH: f32 = 0.9;
+/// The head carried a little forward and down, in radians.
+pub const HEAD_FORWARD: f32 = 0.08;
+/// The neck carried a little forward of the shoulders, in metres (a 1.8 m
+/// body).
+pub const NECK_FORWARD: f32 = 0.012;
+/// Widest idle glance to either side, in radians.
+pub const GLANCE: f32 = 0.45;
+/// Elbow bend of a relaxed arm, in radians.
+pub const ELBOW_REST: f32 = 0.32;
+/// Arms hang a little forward of the body, in radians.
+pub const ARMS_FORWARD: f32 = 0.07;
+/// Arms hang a little out from the sides, clear of the skirt, in radians.
+pub const ARMS_OUT: f32 = 0.035;
 
 /// What a guard is doing, for its pose.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -37,6 +79,8 @@ pub struct PoseInput {
     pub carried: bool,
     /// Head yaw and pitch towards the last noise, if it has one.
     pub look_at: Option<(f32, f32)>,
+    /// The leg that is a wooden peg, if any.
+    pub peg: Option<Side>,
 }
 
 /// Joint angles to apply on top of the walking swing.
@@ -52,6 +96,24 @@ pub struct Pose {
     pub breath: f32,
     /// Sideways weight shift of the body, in metres.
     pub shift: f32,
+    /// Roll of the whole body about the forward axis, in radians
+    /// (positive lifts the right hip).
+    pub roll: f32,
+    /// Extra lift of the body, in metres (vaulting over a peg).
+    pub lift: f32,
+    /// Twist of the chest about the spine, in radians (positive brings
+    /// the right shoulder forward).
+    pub twist: f32,
+    /// Roll of the chest against the hips, in radians.
+    pub tilt: f32,
+    /// Idle glance of the head to the left (positive) or right, in radians.
+    pub glance: f32,
+    /// Extra turn of each leg (left, right) at the hip, on top of the
+    /// walking swing: keeps the feet planted under a shifted body, eases
+    /// the free leg and swings a peg round.
+    pub legs: [Quat; 2],
+    /// Arms carried forward of the body, in radians.
+    pub arms_forward: f32,
     /// Knee bend (left, right) in radians; the foot goes back.
     pub knees: [f32; 2],
     /// Elbow bend (left, right) in radians; the hand comes forward.
@@ -80,7 +142,28 @@ pub fn knee_bend(phase: f32, stride: f32) -> f32 {
 /// swings forward.
 pub fn elbow_bend(phase: f32, stride: f32, side: Side) -> f32 {
     // The left arm swings forward while sin(phase) is negative.
-    0.22 + 0.35 * stride * (side.sign() * phase.sin()).max(0.0)
+    ELBOW_REST + 0.35 * stride * (side.sign() * phase.sin()).max(0.0)
+}
+
+/// How far `side`'s leg is through its swing at `phase`: 1 in the middle
+/// of its swing, -1 in the middle of its stance (carrying the weight).
+pub fn swinging(phase: f32, side: Side) -> f32 {
+    match side {
+        Side::Left => phase.cos(),
+        Side::Right => -phase.cos(),
+    }
+}
+
+/// Which leg carries a standing guard's weight: -1 the left, 1 the right,
+/// changing over smoothly every twenty-odd seconds.
+pub fn weight_leg(time: f32, seed: f32) -> f32 {
+    2.0 * smoothstep(-0.5, 0.5, (time * 0.13 + seed).sin()) - 1.0
+}
+
+/// Idle glance of a bored guard, in radians: mostly ahead, now and then a
+/// slow look to one side.
+pub fn glance(time: f32, seed: f32) -> f32 {
+    GLANCE * (time * 0.17 + seed * 1.7).sin().powi(3)
 }
 
 /// Forward lean for an awareness state while standing.
@@ -127,246 +210,108 @@ pub fn pose(input: &PoseInput) -> Pose {
     let awake = 1.0 - input.slump;
     let still = 1.0 - input.stride;
     let s = input.stride * awake;
-    let (lk, rk) = (
-        knee_bend(input.phase, s),
-        knee_bend(input.phase + std::f32::consts::PI, s),
-    );
+    let phase = input.phase;
+    let is_peg = |side: Side| input.peg == Some(side);
+    let stiff = |side: Side| if is_peg(side) { PEG_KNEE } else { 1.0 };
     let limp = input.slump;
     let peering = matches!(
         input.state,
         AwarenessState::Investigating | AwarenessState::Searching
     );
+    // Standing, the weight rests on one leg and the other eases.
+    let rest = still * awake;
+    let w = weight_leg(input.time, input.seed);
+    let free = |side: Side| (-side.sign() * w).max(0.0) * rest;
+    // Walking, the hips sway over the planted foot and lurch onto a peg.
+    let peg_stance = input
+        .peg
+        .map_or(0.0, |side| (-swinging(phase, side)).max(0.0));
+    let peg_dir = input.peg.map_or(0.0, Side::sign);
+    let shift = REST_SHIFT * w * rest + s * (SWAY * phase.cos() + PEG_LURCH * peg_stance * peg_dir);
+    let roll = shift * ROLL_PER_SHIFT;
+    // Turned back by this much, the legs keep the feet where they were.
+    let plant = -(roll + shift / LEG_LENGTH);
+    let leg = |side: Side| {
+        let round = if is_peg(side) {
+            PEG_SWING_OUT * s * swinging(phase, side).max(0.0)
+        } else {
+            0.0
+        };
+        let out = free(side) * 0.04 + round;
+        Quat::from_rotation_z(plant + side.sign() * out) * Quat::from_rotation_x(free(side) * 0.06)
+    };
+    let knee = |side: Side, bend: f32| bend * stiff(side) + limp * 0.35 + free(side) * 0.12;
+    let bored = matches!(input.state, AwarenessState::Routine) && !input.carried;
     Pose {
         lean: state_lean(input.state) * (1.0 - 0.5 * input.stride) * awake,
         head: input
             .look_at
             .filter(|_| looks_at_noise(input.state) && !input.carried)
             .map(|(yaw, pitch)| Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch)),
-        nod: limp * 0.6 + if peering { 0.15 * still } else { 0.0 },
+        nod: limp * 0.6 + HEAD_FORWARD * awake + if peering { 0.15 * still } else { 0.0 },
         breath: (input.time * 1.7 + input.seed).sin() * awake,
-        shift: 0.02 * (input.time * 0.37 + input.seed * 1.3).sin() * still * awake,
-        knees: [lk + limp * 0.35, rk + limp * 0.35],
-        elbows: [
-            elbow_bend(input.phase, s, Side::Left) + limp * 0.5,
-            elbow_bend(input.phase, s, Side::Right) + limp * 0.5,
+        shift,
+        roll,
+        lift: PEG_VAULT * s * peg_stance,
+        twist: TWIST * s * phase.sin(),
+        tilt: -0.8 * roll,
+        glance: if bored {
+            glance(input.time, input.seed) * awake * (0.3 + 0.7 * still)
+        } else {
+            0.0
+        },
+        knees: [
+            knee(Side::Left, knee_bend(phase, s)),
+            knee(Side::Right, knee_bend(phase + std::f32::consts::PI, s)),
         ],
-        arms_out: limp * 0.5,
+        elbows: [
+            elbow_bend(phase, s, Side::Left) + limp * 0.5,
+            elbow_bend(phase, s, Side::Right) + limp * 0.5,
+        ],
+        arms_out: ARMS_OUT * awake + limp * 0.5,
+        arms_forward: ARMS_FORWARD * awake,
         hip_fold: if input.carried { CARRIED_FOLD } else { 0.0 },
+        legs: [leg(Side::Left), leg(Side::Right)],
     }
+}
+
+/// The turn of the chest (and with it the shoulders and the neck) about
+/// the waist in a pose: lean, then twist, then the roll against the hips.
+pub fn upper_body(p: &Pose) -> Quat {
+    Quat::from_rotation_x(-p.lean) * Quat::from_rotation_y(p.twist) * Quat::from_rotation_z(p.tilt)
+}
+
+/// Where a point at `rest` goes when the upper body turns by `turn`
+/// about the waist at height `waist`.
+pub fn about_waist(rest: Vec3, waist: f32, turn: Quat) -> Vec3 {
+    let w = Vec3::new(0.0, waist, 0.0);
+    w + turn * (rest - w)
 }
 
 /// Where a point at `rest` goes when the body leans forward by `lean`
 /// about the waist at height `waist`.
 pub fn leaned(rest: Vec3, waist: f32, lean: f32) -> Vec3 {
-    let w = Vec3::new(0.0, waist, 0.0);
-    w + Quat::from_rotation_x(-lean) * (rest - w)
+    about_waist(rest, waist, Quat::from_rotation_x(-lean))
 }
 
-/// Scale of the chest for a breath (-1 to 1).
+/// Scale of the chest for a breath (-1 to 1): 1 % wider, 1.2 % taller and
+/// 2 % deeper at a full breath in.
 pub fn chest_scale(breath: f32) -> Vec3 {
     Vec3::new(
-        1.0 + 0.006 * breath,
         1.0 + 0.01 * breath,
-        1.0 + 0.014 * breath,
+        1.0 + 0.012 * breath,
+        1.0 + 0.02 * breath,
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::f32::consts::{FRAC_PI_2, PI};
-
-    fn input() -> PoseInput {
-        PoseInput {
-            phase: 0.0,
-            stride: 0.0,
-            slump: 0.0,
-            time: 0.0,
-            seed: 0.0,
-            state: AwarenessState::Routine,
-            carried: false,
-            look_at: None,
-        }
-    }
-
-    fn near(a: f32, b: f32) -> bool {
-        (a - b).abs() < 1e-5
-    }
-
-    #[test]
-    fn knees_bend_as_the_leg_swings_forward() {
-        assert!(near(knee_bend(0.0, 1.0), 0.9));
-        assert!(near(knee_bend(PI, 1.0), 0.1));
-        assert!(near(knee_bend(0.0, 0.0), 0.0));
-        assert!(near(knee_bend(0.0, 0.5), 0.45));
-        let p = pose(&PoseInput {
-            stride: 1.0,
-            ..input()
-        });
-        assert!(
-            near(p.knees[0], 0.9) && near(p.knees[1], 0.1),
-            "{:?}",
-            p.knees
-        );
-    }
-
-    #[test]
-    fn elbows_bend_more_on_the_forward_swing() {
-        // Left arm forward at sin(phase) = -1, right arm at +1.
-        assert!(near(elbow_bend(-FRAC_PI_2, 1.0, Side::Left), 0.57));
-        assert!(near(elbow_bend(-FRAC_PI_2, 1.0, Side::Right), 0.22));
-        assert!(near(elbow_bend(FRAC_PI_2, 1.0, Side::Right), 0.57));
-        assert!(near(elbow_bend(FRAC_PI_2, 1.0, Side::Left), 0.22));
-        assert!(near(elbow_bend(FRAC_PI_2, 0.0, Side::Right), 0.22));
-        assert_eq!(side_index(Side::Left), 0);
-        assert_eq!(side_index(Side::Right), 1);
-    }
-
-    #[test]
-    fn states_lean_and_look() {
-        use AwarenessState as S;
-        let leans = [
-            (S::Routine, 0.0),
-            (S::Suspicious, 0.08),
-            (S::Investigating, 0.22),
-            (S::Alerted, 0.12),
-            (S::Pursuit, 0.12),
-            (S::Searching, 0.22),
-            (S::Guarded, 0.08),
-            (S::Unconscious, 0.0),
-            (S::Dead, 0.0),
-        ];
-        for (state, lean) in leans {
-            assert!(near(state_lean(state), lean), "{state:?}");
-        }
-        let looking: Vec<S> = leans
-            .iter()
-            .map(|(s, _)| *s)
-            .filter(|s| looks_at_noise(*s))
-            .collect();
-        assert_eq!(
-            looking,
-            [
-                S::Suspicious,
-                S::Investigating,
-                S::Alerted,
-                S::Pursuit,
-                S::Searching
-            ]
-        );
-    }
-
-    #[test]
-    fn heads_turn_towards_the_noise_within_limits() {
-        let eye = Vec3::new(0.0, 1.7, 0.0);
-        let (yaw, pitch) = look_angles(eye, Quat::IDENTITY, Vec3::new(-1.0, 1.7, -1.0));
-        assert!(near(yaw, PI / 4.0) && near(pitch, 0.0), "left: {yaw}");
-        let (yaw, _) = look_angles(eye, Quat::IDENTITY, Vec3::new(1.0, 1.7, -1.0));
-        assert!(near(yaw, -PI / 4.0));
-        // Behind: clamped; up and down: clamped.
-        let (yaw, _) = look_angles(eye, Quat::IDENTITY, Vec3::new(0.1, 1.7, 5.0));
-        assert!(near(yaw, -HEAD_YAW_LIMIT));
-        let (_, pitch) = look_angles(eye, Quat::IDENTITY, Vec3::new(0.0, 9.0, -1.0));
-        assert!(near(pitch, HEAD_PITCH_LIMIT));
-        let (_, pitch) = look_angles(eye, Quat::IDENTITY, Vec3::new(0.0, 1.2, -1.0));
-        assert!(near(pitch, -0.5f32.atan2(1.0)));
-        // The body's turn is taken off.
-        let turned = Quat::from_rotation_y(FRAC_PI_2);
-        let (yaw, _) = look_angles(eye, turned, Vec3::new(-1.0, 1.7, 0.0));
-        assert!(near(yaw, 0.0), "{yaw}");
-        assert_eq!(look_angles(eye, Quat::IDENTITY, eye + Vec3::Y), (0.0, 0.0));
-    }
-
-    #[test]
-    fn suspicious_guards_peer_at_the_noise() {
-        let p = pose(&PoseInput {
-            state: AwarenessState::Investigating,
-            look_at: Some((0.5, -0.2)),
-            ..input()
-        });
-        assert!(near(p.lean, 0.22) && near(p.nod, 0.15));
-        let want = Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-0.2);
-        assert!(p.head.unwrap().abs_diff_eq(want, 1e-6));
-        // Walking halves the lean and stops the peering nod.
-        let walking = pose(&PoseInput {
-            state: AwarenessState::Investigating,
-            stride: 1.0,
-            ..input()
-        });
-        assert!(near(walking.lean, 0.11) && near(walking.nod, 0.0));
-        assert_eq!(walking.head, None);
-        // A routine guard keeps its idle glance.
-        let routine = pose(&PoseInput {
-            look_at: Some((0.5, 0.0)),
-            ..input()
-        });
-        assert_eq!(routine.head, None);
-        assert!(near(routine.lean, 0.0) && near(routine.nod, 0.0));
-        let carried = pose(&PoseInput {
-            state: AwarenessState::Suspicious,
-            look_at: Some((0.5, 0.0)),
-            carried: true,
-            ..input()
-        });
-        assert_eq!(carried.head, None);
-    }
-
-    #[test]
-    fn standing_guards_breathe_and_shift_their_weight() {
-        let t = 0.7;
-        let p = pose(&PoseInput {
-            time: t,
-            seed: 0.3,
-            ..input()
-        });
-        assert!(near(p.breath, (t * 1.7 + 0.3).sin()));
-        assert!(near(p.shift, 0.02 * (t * 0.37 + 0.39).sin()));
-        let walking = pose(&PoseInput {
-            time: t,
-            stride: 1.0,
-            ..input()
-        });
-        assert!(near(walking.shift, 0.0));
-        assert!(near(p.knees[0], 0.0) && near(p.elbows[0], 0.22));
-        let s = chest_scale(1.0);
-        assert!(s.abs_diff_eq(Vec3::new(1.006, 1.01, 1.014), 1e-6));
-        assert_eq!(chest_scale(0.0), Vec3::ONE);
-    }
-
-    #[test]
-    fn knocked_out_guards_go_slack_and_carried_ones_fold() {
-        let p = pose(&PoseInput {
-            slump: 1.0,
-            stride: 1.0,
-            time: 2.0,
-            state: AwarenessState::Unconscious,
-            look_at: Some((1.0, 0.0)),
-            ..input()
-        });
-        assert!(near(p.breath, 0.0) && near(p.shift, 0.0) && near(p.lean, 0.0));
-        assert!(near(p.knees[0], 0.35) && near(p.knees[1], 0.35));
-        assert!(near(p.elbows[0], 0.72) && near(p.elbows[1], 0.72));
-        assert!(near(p.arms_out, 0.5) && near(p.nod, 0.6));
-        assert_eq!(p.head, None);
-        assert!(near(p.hip_fold, 0.0));
-        let carried = pose(&PoseInput {
-            slump: 1.0,
-            carried: true,
-            ..input()
-        });
-        assert!(near(carried.hip_fold, CARRIED_FOLD));
-    }
-
-    #[test]
-    fn leaning_turns_points_about_the_waist() {
-        let head = Vec3::new(0.0, 1.5, 0.0);
-        assert_eq!(leaned(head, 1.0, 0.0), head);
-        let forward = leaned(head, 1.0, FRAC_PI_2);
-        assert!(
-            forward.abs_diff_eq(Vec3::new(0.0, 1.0, -0.5), 1e-6),
-            "{forward}"
-        );
-        let small = leaned(Vec3::new(0.2, 1.4, 0.0), 1.0, 0.2);
-        assert!(small.z < 0.0 && near(small.x, 0.2));
-    }
+/// How the body moves for a pose: the sideways shift and the lift, and
+/// the roll turned about the hips at height `hip` (so the hips, not the
+/// feet, swing). Returns the offset to add and the turn to apply.
+pub fn body_sway(p: &Pose, hip: f32) -> (Vec3, Quat) {
+    let turn = Quat::from_rotation_z(p.roll);
+    let h = Vec3::Y * hip;
+    (h - turn * h + Vec3::new(p.shift, p.lift, 0.0), turn)
 }
+
+#[cfg(test)]
+mod tests;

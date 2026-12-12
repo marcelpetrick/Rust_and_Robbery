@@ -12,8 +12,11 @@
 use super::body::{Joint, Segment, segment};
 use super::dress::LANTERN_LIGHT;
 use super::paint::{GuardPaint, LANTERN_GLOW, Paint, refine_paints};
-use super::pose::{Pose, PoseInput, chest_scale, leaned, look_angles, pose, side_index};
-use super::{Limb, Look, WAIST, eye_height, scale};
+use super::pose::{
+    NECK_FORWARD, Pose, PoseInput, about_waist, body_sway, chest_scale, look_angles, pose,
+    side_index, upper_body,
+};
+use super::{HIP, Limb, Look, WAIST, eye_height, scale};
 use crate::guards::{
     Carried, GuardBody, GuardBrain, GuardInfo, GuardWalk, LimbPivot, animate_guards,
 };
@@ -173,36 +176,18 @@ pub fn pose_guards(
                 state: brain.0.state,
                 carried,
                 look_at,
+                peg: look.peg,
             });
-            body_t.translation.x += p.shift;
-            body_t.rotation *= Quat::from_rotation_z(p.shift * 1.5);
-            let lean = Quat::from_rotation_x(-p.lean);
+            let (offset, roll) = body_sway(&p, HIP * s);
+            let slumped = body_t.rotation;
+            body_t.translation += slumped * offset;
+            body_t.rotation *= roll;
             let waist = WAIST * s;
             for limb in limbs.iter() {
                 let Ok((pivot, mut t)) = pivots.get_mut(limb) else {
                     continue;
                 };
-                match pivot.limb {
-                    Limb::Torso => {}
-                    Limb::Head => {
-                        t.translation = leaned(pivot.rest, waist, p.lean);
-                        let turn = p.head.unwrap_or(t.rotation);
-                        t.rotation = lean * turn * Quat::from_rotation_x(-p.nod);
-                    }
-                    Limb::LeftArm | Limb::RightArm => {
-                        let sign = if pivot.limb == Limb::LeftArm {
-                            -1.0
-                        } else {
-                            1.0
-                        };
-                        let lift = Vec3::Y * 0.004 * p.breath * s;
-                        t.translation = leaned(pivot.rest + lift, waist, p.lean);
-                        t.rotation = lean * t.rotation * Quat::from_rotation_z(sign * p.arms_out);
-                    }
-                    Limb::LeftLeg | Limb::RightLeg => {
-                        t.rotation = Quat::from_rotation_x(p.hip_fold) * t.rotation;
-                    }
-                }
+                pose_limb(pivot, &mut t, &p, waist, s);
             }
             poses.insert(child, p);
         }
@@ -214,12 +199,49 @@ pub fn pose_guards(
     }
 }
 
+/// Poses one limb pivot on top of the walking swing already in `t`: the
+/// shoulders and the neck turn with the chest about the waist at height
+/// `waist`, the legs take their extra turn, a carried body folds.
+pub fn pose_limb(pivot: &LimbPivot, t: &mut Transform, p: &Pose, waist: f32, s: f32) {
+    let upper = upper_body(p);
+    match pivot.limb {
+        Limb::Torso => {}
+        Limb::Head => {
+            let forward = Vec3::NEG_Z * NECK_FORWARD * s;
+            t.translation = about_waist(pivot.rest + forward, waist, upper);
+            let turn = p.head.unwrap_or(t.rotation);
+            // The head stays level: it follows the lean, not the twist.
+            t.rotation = Quat::from_rotation_x(-p.lean)
+                * turn
+                * Quat::from_rotation_y(p.glance)
+                * Quat::from_rotation_x(-p.nod);
+        }
+        Limb::LeftArm | Limb::RightArm => {
+            let side = if pivot.limb == Limb::LeftArm {
+                super::Side::Left
+            } else {
+                super::Side::Right
+            };
+            let lift = Vec3::Y * 0.004 * p.breath * s;
+            t.translation = about_waist(pivot.rest + lift, waist, upper);
+            t.rotation = upper
+                * t.rotation
+                * Quat::from_rotation_x(p.arms_forward)
+                * Quat::from_rotation_z(side.sign() * p.arms_out);
+        }
+        Limb::LeftLeg | Limb::RightLeg => {
+            let i = usize::from(pivot.limb != Limb::LeftLeg);
+            t.rotation = Quat::from_rotation_x(p.hip_fold) * p.legs[i] * t.rotation;
+        }
+    }
+}
+
 /// The transform of a joint in a pose.
 pub fn joint_transform(joint: &GuardJoint, p: &Pose) -> Transform {
     let t = Transform::from_translation(joint.rest);
     match joint.joint {
         Joint::Chest => t
-            .with_rotation(Quat::from_rotation_x(-p.lean))
+            .with_rotation(upper_body(p))
             .with_scale(chest_scale(p.breath)),
         Joint::Elbow(side) => t.with_rotation(Quat::from_rotation_x(p.elbows[side_index(side)])),
         Joint::Knee(side) => t.with_rotation(Quat::from_rotation_x(-p.knees[side_index(side)])),
@@ -338,12 +360,12 @@ mod tests {
             brain.0.last_known = Some(V3::new(-3.0, eye_height(&GERALD), -3.0));
         }
         app.update();
+        // The chest leans forward; standing, it only rolls a little against
+        // the hips over the leg that carries the weight.
         let chest = joint(&mut app, Joint::Chest);
-        assert!(
-            chest
-                .rotation
-                .abs_diff_eq(Quat::from_rotation_x(-0.22), 1e-5)
-        );
+        let up = chest.rotation * Vec3::Y;
+        assert!((up.z + 0.22f32.sin()).abs() < 2e-3, "{up}");
+        assert!(up.x.abs() < 0.04, "{up}");
         let head = pivot(&mut app, Limb::Head);
         let forward = head.rotation * Vec3::NEG_Z;
         assert!(forward.x < -0.5, "looks left: {forward}");
@@ -352,15 +374,14 @@ mod tests {
         assert!(head.translation.z < -0.05, "{}", head.translation);
         let arm = pivot(&mut app, Limb::LeftArm);
         assert!(arm.translation.z < -0.05);
-        // Standing still, the knees stay straight.
-        let knee = joint(&mut app, Joint::Knee(Side::Left));
-        assert!(knee.rotation.abs_diff_eq(Quat::IDENTITY, 1e-5));
+        // Standing still, the knees stay nearly straight (the free one eases).
+        for side in Side::BOTH {
+            let knee = joint(&mut app, Joint::Knee(side));
+            assert!(knee.rotation.angle_between(Quat::IDENTITY) < 0.13);
+        }
         let elbow = joint(&mut app, Joint::Elbow(Side::Right));
-        assert!(
-            elbow
-                .rotation
-                .abs_diff_eq(Quat::from_rotation_x(0.22), 1e-5)
-        );
+        let rest = Quat::from_rotation_x(super::super::pose::ELBOW_REST);
+        assert!(elbow.rotation.abs_diff_eq(rest, 1e-5));
     }
 
     #[test]
@@ -374,9 +395,11 @@ mod tests {
         app.world_mut().entity_mut(g).insert(Carried);
         app.world_mut().get_mut::<GuardWalk>(g).unwrap().stride = 0.0;
         app.update();
+        // Folded at the hips: the legs point forward.
         let leg = pivot(&mut app, Limb::RightLeg);
-        let fold = Quat::from_rotation_x(super::super::pose::CARRIED_FOLD);
-        assert!(leg.rotation.abs_diff_eq(fold, 1e-5), "{:?}", leg.rotation);
+        let down = leg.rotation * Vec3::NEG_Y;
+        let fold = super::super::pose::CARRIED_FOLD;
+        assert!(down.z < -fold.sin() + 0.02, "{down}");
     }
 
     #[test]
@@ -392,6 +415,13 @@ mod tests {
             elbows: [0.5, 0.6],
             arms_out: 0.0,
             hip_fold: 0.0,
+            roll: 0.0,
+            lift: 0.0,
+            twist: 0.0,
+            tilt: 0.0,
+            glance: 0.0,
+            legs: [Quat::IDENTITY; 2],
+            arms_forward: 0.0,
         };
         let body = Entity::PLACEHOLDER;
         let at = |joint: Joint| joint_transform(&GuardJoint { joint, rest, body }, &p);

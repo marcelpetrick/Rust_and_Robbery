@@ -16,7 +16,10 @@ pub use head::beard;
 
 use super::dress;
 use super::paint::Paint;
-use super::shape::{Outfit, Ring, band, blob, cut_away, drape, loft, rings, sculpt, smoothstep};
+use super::shape::{
+    Bump, Outfit, Oval, Ring, band, blob, bumped, cut_away, drape, loft, oval_at, pleat, quilt,
+    rings, sculpt, smoothstep, wrap,
+};
 use super::{ELBOW, HIP, KNEE, Limb, Look, NECK, SHOULDER, Side, WAIST, scale};
 use crate::level::mesh::MeshData;
 use crate::models::geom;
@@ -35,10 +38,28 @@ pub const LIP_TINT: [f32; 3] = [0.62, 0.36, 0.33];
 
 /// Sides around arms and legs.
 const LIMB_SIDES: u32 = 10;
-/// Sides around the trunk.
-const TORSO_SIDES: u32 = 16;
-/// Sides around skirts.
-const SKIRT_SIDES: u32 = 16;
+/// Sides around thighs and knees, mostly under the skirt.
+const LEG_SIDES: u32 = 8;
+/// Sides around a quilted sleeve: five padded channels.
+const SLEEVE_SIDES: u32 = 10;
+/// Columns around the trunk: twelve quilted channels on a gambeson.
+pub const TORSO_COLS: u32 = 24;
+/// Columns around a vest or surcoat over the trunk, and around the
+/// gambeson under a surcoat (only its shoulders show).
+const COAT_COLS: u32 = 12;
+/// Columns around a gambeson under a surcoat.
+const UNDER_COLS: u32 = 16;
+/// Sides around skirts: twelve channels, six folds.
+const SKIRT_SIDES: u32 = 24;
+/// How far a gambeson's padded channels stand out between the seams.
+pub const QUILT: f32 = 0.005;
+/// Height of the waist (the belt) above the chest frame, which is the
+/// waist joint.
+pub const BELT_Y: f32 = 0.0;
+/// Half width of the waist under the belt, for a slim body.
+pub const WAIST_X: f32 = 0.158;
+/// Half depth of the waist under the belt, for a slim body.
+pub const WAIST_Z: f32 = 0.118;
 
 /// A part of the body that moves as one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -242,8 +263,8 @@ pub fn segment(look: &Look, seg: Segment) -> Outfit {
         Segment::Head => head::head(look, &p),
         Segment::UpperArm(side) => upper_arm(look, &p, side),
         Segment::Forearm(side) => forearm(look, &p, side),
-        Segment::Thigh(_) => thigh(look, &p),
-        Segment::Shin(_) => shin(look, &p),
+        Segment::Thigh(side) => thigh(look, &p, side),
+        Segment::Shin(side) => shin(look, &p, side),
     };
     outfit.moved(Mat4::from_scale(Vec3::splat(scale(look))))
 }
@@ -252,7 +273,35 @@ pub fn segment(look: &Look, seg: Segment) -> Outfit {
 pub fn belt_size(look: &Look) -> (f32, f32) {
     let g = look.girth;
     let cover = if look.tier.armoured() { 0.028 } else { 0.014 };
-    (0.17 + g + cover, 0.125 + g * 0.6 + cover)
+    (WAIST_X + g + cover, WAIST_Z + g * 0.6 + cover)
+}
+
+/// A plain belt between `low` and `high` with the given half width, half
+/// depth and centre shift: square edges and few triangles.
+pub fn belt(low: f32, high: f32, half: [f32; 2], dz: f32, tile: f32) -> MeshData {
+    let [x, z] = half;
+    let ring = |y, open: bool| Ring {
+        y,
+        x: if open { x } else { 0.0 },
+        z: if open { z } else { 0.0 },
+        dz,
+    };
+    loft(
+        &[
+            ring(low, false),
+            ring(low, true),
+            ring(high, true),
+            ring(high, false),
+        ],
+        16,
+        tile,
+    )
+}
+
+/// Pleats of a skirt: soft folds that grow from nothing at the belt
+/// (`top`) to `deep` at the hem (`hem`), as a share of the radius.
+fn skirt_folds(data: &mut MeshData, top: f32, hem: f32, deep: f32) {
+    pleat(data, 6.0, 0.6, |q| deep * smoothstep(top, hem, q.y));
 }
 
 fn hips(look: &Look, p: &Paints) -> Outfit {
@@ -262,136 +311,214 @@ fn hips(look: &Look, p: &Paints) -> Outfit {
         &[
             [0.8, 0.0, 0.0, 0.0],
             [0.8, 0.12 + g * 0.5, 0.09, 0.0],
-            [0.86, 0.155 + g * 0.7, 0.11 + g * 0.4, 0.0],
-            [0.99, 0.15 + g, 0.11 + g * 0.6, -g * 0.3],
+            [0.86, 0.15 + g * 0.7, 0.105 + g * 0.4, 0.0],
+            [0.99, 0.142 + g, 0.104 + g * 0.6, -g * 0.3],
             [0.99, 0.0, 0.0, -g * 0.3],
         ],
         1.0,
         0.0,
     );
     o.add(p.hose, &loft(&pelvis, LIMB_SIDES, p.hose.tile()));
+    // The belt pinches the cloth at the waist; below it the skirt flares
+    // over the seat and out to the hem.
     let top = |grow: f32| Ring {
         y: 1.0,
-        x: 0.17 + g + grow,
-        z: 0.125 + g * 0.6 + grow,
+        x: WAIST_X + g + grow,
+        z: WAIST_Z + g * 0.6 + grow,
         dz: -g * 0.3,
     };
-    // Over the seat the cloth stands out a little behind.
     let seat = |grow: f32| Ring {
         y: 0.9,
-        x: 0.2 + g + grow,
-        z: 0.15 + g * 0.6 + grow,
-        dz: 0.006 - g * 0.25,
+        x: 0.19 + g + grow,
+        z: 0.145 + g * 0.6 + grow,
+        dz: 0.008 - g * 0.25,
     };
     let hem = |y: f32, grow: f32| Ring {
         y,
-        x: 0.21 + g + grow,
-        z: 0.16 + g * 0.6 + grow,
+        x: 0.225 + g + grow,
+        z: 0.175 + g * 0.6 + grow,
         dz: -g * 0.2,
     };
+    let hem_y = 0.74;
     if look.tier.armoured() {
         // The mail hides the gambeson skirt, the surcoat most of the mail.
         o.add(
             Paint::Mail,
-            &drape(&[top(0.006), hem(0.68, 0.01)], 0.01, 10, Paint::Mail.tile()),
+            &drape(&[top(0.006), hem(0.68, 0.01)], 0.01, 12, Paint::Mail.tile()),
         );
-        o.add(
-            p.tunic,
-            &drape(
-                &[top(0.014), hem(0.72, 0.03)],
-                0.01,
-                SKIRT_SIDES,
-                p.tunic.tile(),
-            ),
+        let mut coat = drape(
+            &[top(0.014), hem(0.72, 0.03)],
+            0.01,
+            SKIRT_SIDES,
+            p.tunic.tile(),
         );
+        skirt_folds(&mut coat, 0.95, 0.72, 0.07);
+        o.add(p.tunic, &coat);
     } else if look.tier.gambeson() {
-        o.add(
-            p.gambeson,
-            &drape(
-                &[top(0.0), seat(0.0), hem(0.74, 0.0)],
-                0.012,
-                SKIRT_SIDES,
-                p.gambeson.tile(),
-            ),
+        let mut skirt = drape(
+            &[top(0.0), seat(0.0), hem(hem_y, 0.0)],
+            0.012,
+            SKIRT_SIDES,
+            p.gambeson.tile(),
         );
+        quilt(&mut skirt, SKIRT_SIDES, |q| {
+            QUILT * smoothstep(0.98, 0.94, q.y)
+        });
+        skirt_folds(&mut skirt, 0.95, hem_y, 0.06);
+        o.add(p.gambeson, &skirt);
     } else {
-        o.add(
-            p.shirt,
-            &drape(
-                &[top(0.0), seat(-0.012), hem(0.83, -0.02)],
-                0.01,
-                SKIRT_SIDES,
-                p.shirt.tile(),
-            ),
+        let mut tails = drape(
+            &[top(0.0), seat(-0.012), hem(0.83, -0.025)],
+            0.01,
+            SKIRT_SIDES,
+            p.shirt.tile(),
         );
+        skirt_folds(&mut tails, 0.95, 0.83, 0.05);
+        o.add(p.shirt, &tails);
     }
     let (bx, bz) = belt_size(look);
     let leather = Paint::Plain(Mat::Leather);
     o.add(
         leather,
-        &band(0.955, 1.005, [bx, bz], -g * 0.3, 0.004, leather.tile()),
+        &belt(0.955, 1.005, [bx, bz], -g * 0.3, leather.tile()),
     );
     dress::belt_kit(&mut o, look, bx, bz - g * 0.3);
     o
 }
 
-/// Rings of the chest for a girth, from the waist (y = 0) to the neck:
-/// chest, rounded shoulders and the slope of the neck muscles.
-pub fn torso_rings(g: f32, grow: f32) -> Vec<Ring> {
-    rings(
-        &[
-            [0.0, 0.0, 0.0, -g * 0.3],
-            [0.0, 0.165 + g, 0.12 + g * 0.6, -g * 0.3],
-            [0.14, 0.17 + g, 0.125 + g * 0.7, -g * 0.4],
-            [0.3, 0.185 + g * 0.8, 0.13 + g * 0.4, -0.01],
-            [0.38, 0.2 + g * 0.75, 0.124 + g * 0.2, -0.005],
-            [0.42, 0.205 + g * 0.7, 0.115, 0.0],
-            [0.455, 0.19 + g * 0.6, 0.104, 0.003],
-            [0.485, 0.155 + g * 0.4, 0.09, 0.006],
-            [0.51, 0.1, 0.076, 0.01],
-            [0.525, 0.068, 0.066, 0.012],
-            [0.535, 0.0, 0.0, 0.012],
-        ],
-        1.0,
-        grow,
-    )
-}
+/// Rings of the trunk from the waist (y = 0, the belt) to the neck, for a
+/// slim body: `[y, half width, front, back, flatness of the front]`.
+/// The waist is pinched by the belt; above it the cloth puffs out, the
+/// ribs widen into the chest, the shoulders slope to the neck.
+const TRUNK: [[f32; 5]; 13] = [
+    [0.0, WAIST_X, -WAIST_Z, WAIST_Z, 2.0],
+    [0.05, 0.168, -0.124, 0.12, 2.2],
+    [0.11, 0.17, -0.129, 0.118, 2.3],
+    [0.2, 0.175, -0.131, 0.119, 2.4],
+    [0.29, 0.187, -0.137, 0.125, 2.5],
+    [0.35, 0.193, -0.136, 0.13, 2.5],
+    [0.395, 0.193, -0.129, 0.129, 2.5],
+    [0.425, 0.184, -0.116, 0.12, 2.4],
+    [0.455, 0.158, -0.1, 0.104, 2.2],
+    [0.48, 0.124, -0.083, 0.086, 2.0],
+    [0.505, 0.088, -0.071, 0.073, 2.0],
+    [0.525, 0.066, -0.062, 0.064, 2.0],
+    [0.535, 0.0, 0.0, 0.0, 2.0],
+];
 
-/// Z of the front of a loft at `height`, between its open rings (0
-/// outside them).
-pub fn front_at(rings: &[Ring], height: f32) -> f32 {
-    rings
-        .windows(2)
-        .filter(|w| w[0].z > 0.0 && w[1].z > 0.0 && w[0].y <= height && height <= w[1].y)
-        .map(|w| {
-            let t = (height - w[0].y) / (w[1].y - w[0].y).max(1e-6);
-            let (a, b) = (w[0].dz - w[0].z, w[1].dz - w[1].z);
-            a + (b - a) * t
+/// How much girth widens each ring of [`TRUNK`]: `[width, belly,
+/// back]`. A broad guard is broad in the belly and the shoulders, not
+/// in the neck.
+const TRUNK_GIRTH: [[f32; 3]; 13] = [
+    [1.0, 0.9, 0.3],
+    [1.0, 1.0, 0.3],
+    [1.0, 1.1, 0.3],
+    [0.95, 0.9, 0.3],
+    [0.8, 0.5, 0.3],
+    [0.75, 0.3, 0.25],
+    [0.7, 0.2, 0.2],
+    [0.65, 0.1, 0.1],
+    [0.5, 0.0, 0.05],
+    [0.3, 0.0, 0.0],
+    [0.0, 0.0, 0.0],
+    [0.0, 0.0, 0.0],
+    [0.0, 0.0, 0.0],
+];
+
+/// The chest and back pressed into the trunk: chest muscles forward,
+/// shoulder blades back, the groove of the spine and the hollow of the
+/// lower back.
+pub const TRUNK_SHAPE: [Bump; 4] = [
+    Bump::new(
+        [0.075, 0.33, -0.135],
+        [0.06, 0.05, 0.04],
+        [0.0, 0.0, -0.012],
+        true,
+    ),
+    Bump::new(
+        [0.085, 0.37, 0.125],
+        [0.055, 0.07, 0.04],
+        [0.0, 0.0, 0.01],
+        true,
+    ),
+    Bump::new(
+        [0.0, 0.3, 0.13],
+        [0.018, 0.16, 0.03],
+        [0.0, 0.0, -0.006],
+        false,
+    ),
+    Bump::new(
+        [0.0, 0.1, 0.12],
+        [0.06, 0.06, 0.04],
+        [0.0, 0.0, -0.006],
+        false,
+    ),
+];
+
+/// The rings of the trunk for a girth.
+pub fn trunk(g: f32) -> Vec<Oval> {
+    TRUNK
+        .iter()
+        .zip(TRUNK_GIRTH)
+        .map(|(&[y, x, front, back, flat], [gx, gf, gb])| {
+            let x = if x > 0.0 { x + g * gx } else { 0.0 };
+            Oval::at([y, x, front - g * gf, back + g * gb, flat])
         })
-        .next()
-        .unwrap_or(0.0)
+        .collect()
 }
 
-/// The torso rings up to `top`, closed there: a vest or a surcoat.
-fn over_torso(g: f32, grow: f32, top: f32) -> Vec<Ring> {
-    let mut coat: Vec<Ring> = torso_rings(g, grow)
-        .into_iter()
-        .filter(|r| r.y < top)
-        .collect();
-    let last = coat.last().copied().unwrap_or_default();
-    coat.push(Ring {
-        x: 0.0,
-        z: 0.0,
-        ..last
-    });
-    coat
+/// A point of the trunk surface at `angle` around (x = cos, z = sin, as
+/// for [`wrap`]) and height `y`, grown outwards by `grow`. Every layer
+/// (gambeson, shirt, vest, surcoat) comes from here, so layers stay
+/// parallel over the chest and the shoulder blades.
+pub fn trunk_point(trunk: &[Oval], angle: f32, y: f32, grow: f32) -> Vec3 {
+    bumped(oval_at(trunk, y).point(angle, grow), &TRUNK_SHAPE)
+}
+
+/// The trunk from the waist up to `top` (closed there), grown by `grow`,
+/// with `cols` columns around. Closed at the bottom too, under the belt.
+pub fn trunk_shell(g: f32, grow: f32, top: f32, cols: u32, tile: f32) -> MeshData {
+    let t = trunk(g);
+    let last = t[t.len() - 1].y;
+    let mut heights = vec![-1.0];
+    heights.extend(t.iter().map(|o| o.y).filter(|&y| y < top));
+    // Below the neck the shell is cut off flat and closed; up to the neck
+    // the last ring is a pole already.
+    if top < last {
+        heights.extend([top, 2.0]);
+    }
+    wrap(&heights, cols, tile, |a, y| {
+        if y < 0.0 {
+            Vec3::new(0.0, BELT_Y - 0.005, -g * 0.3)
+        } else if y > 1.0 {
+            Vec3::new(0.0, top + grow, 0.0)
+        } else {
+            trunk_point(&t, a, y, grow)
+        }
+    })
+}
+
+/// Z of the front of the (bare, unquilted) trunk at `height`, for a girth.
+pub fn front_at(g: f32, height: f32) -> f32 {
+    trunk_point(&trunk(g), 1.5 * PI, height, 0.0).z
 }
 
 fn chest(look: &Look, p: &Paints) -> Outfit {
     let g = look.girth;
     let mut o = Outfit::default();
     let cloth = sleeve_paint(look, p);
-    let mut body = loft(&torso_rings(g, 0.0), TORSO_SIDES, cloth.tile());
+    let cols = if look.tier.armoured() {
+        UNDER_COLS
+    } else {
+        TORSO_COLS
+    };
+    let mut body = trunk_shell(g, 0.0, 1.0, cols, cloth.tile());
+    if look.tier.gambeson() && !look.tier.armoured() {
+        // Padded channels from the belt to the shoulders.
+        quilt(&mut body, TORSO_COLS, |q| {
+            QUILT * smoothstep(0.0, 0.04, q.y) * smoothstep(0.48, 0.43, q.y)
+        });
+    }
     if look.tier.armoured() || !look.tier.gambeson() {
         // A vest or a surcoat hides the lower chest.
         cut_away(&mut body, |c| c.y < 0.36);
@@ -408,13 +535,13 @@ fn chest(look: &Look, p: &Paints) -> Outfit {
         // A sleeveless surcoat over the gambeson.
         o.add(
             p.tunic,
-            &loft(&over_torso(g, 0.022, 0.44), TORSO_SIDES, p.tunic.tile()),
+            &trunk_shell(g, 0.022, 0.44, COAT_COLS, p.tunic.tile()),
         );
     } else if look.tier.gambeson() {
-        // Leather toggles down the front.
+        // Leather toggles down the front, sitting on the padding.
         for row in 0..4 {
             let height = 0.08 + 0.1 * row as f32;
-            let surface = front_at(&torso_rings(g, 0.0), height) - 0.004;
+            let surface = front_at(g, height) - 0.004;
             o.add(
                 Paint::Plain(Mat::LeatherDark),
                 &strand(
@@ -429,7 +556,7 @@ fn chest(look: &Look, p: &Paints) -> Outfit {
         // A wool vest over the shirt, open at the neck.
         o.add(
             p.tunic,
-            &loft(&over_torso(g, 0.012, 0.45), TORSO_SIDES, p.tunic.tile()),
+            &trunk_shell(g, 0.012, 0.45, COAT_COLS, p.tunic.tile()),
         );
     }
     o
@@ -450,44 +577,81 @@ pub fn upper_arm_rings(k: f32) -> Vec<Ring> {
     rings(
         &[
             [-0.335, 0.0, 0.0, 0.0],
-            [-0.335, 0.04, 0.04, 0.0],
-            [-0.29, 0.045, 0.044, 0.0],
-            [-0.2, 0.048 + k * 0.7, 0.047 + k * 0.6, -0.004],
-            [-0.11, 0.052 + k, 0.05 + k, -0.005],
-            [-0.03, 0.057 + k, 0.053 + k, -0.002],
-            [0.02, 0.056 + k, 0.053 + k, 0.0],
-            [0.045, 0.036 + k * 0.5, 0.036 + k * 0.5, 0.0],
-            [0.05, 0.0, 0.0, 0.0],
+            [-0.335, 0.043, 0.042, -0.001],
+            [-0.2, 0.047 + k * 0.7, 0.047 + k * 0.6, -0.005],
+            [-0.11, 0.051 + k, 0.05 + k, -0.006],
+            [-0.02, 0.057 + k, 0.054 + k, -0.001],
+            [0.03, 0.05 + k * 0.8, 0.048 + k * 0.8, 0.002],
+            [0.05, 0.028 + k * 0.4, 0.03 + k * 0.4, 0.002],
+            [0.056, 0.0, 0.0, 0.002],
         ],
         1.0,
         0.0,
     )
 }
 
+/// The muscles of an upper arm on the `side` given: the deltoid rounds
+/// the shoulder outwards, the biceps swells in front, the triceps behind.
+pub fn arm_shape(side: Side) -> [Bump; 3] {
+    let s = side.sign();
+    [
+        Bump::new(
+            [s * 0.03, -0.04, 0.0],
+            [0.03, 0.06, 0.05],
+            [s * 0.008, 0.0, 0.0],
+            false,
+        ),
+        Bump::new(
+            [0.0, -0.16, -0.035],
+            [0.04, 0.06, 0.03],
+            [0.0, 0.0, -0.006],
+            false,
+        ),
+        Bump::new(
+            [0.0, -0.13, 0.04],
+            [0.04, 0.07, 0.03],
+            [0.0, 0.0, 0.005],
+            false,
+        ),
+    ]
+}
+
 fn upper_arm(look: &Look, p: &Paints, side: Side) -> Outfit {
     let g = look.girth;
     let mut o = Outfit::default();
     let cloth = sleeve_paint(look, p);
-    let padding = if look.tier.gambeson() { 0.006 } else { 0.0 };
+    let padded = look.tier.gambeson();
+    let padding = if padded { 0.006 } else { 0.0 };
     let k = g * 0.3 + padding;
-    o.add(cloth, &loft(&upper_arm_rings(k), LIMB_SIDES, cloth.tile()));
+    let sides = if padded { SLEEVE_SIDES } else { LIMB_SIDES };
+    let mut sleeve = loft(&upper_arm_rings(k), sides, cloth.tile());
+    let shape = arm_shape(side);
+    sculpt(&mut sleeve, |q| bumped(q, &shape));
+    if padded {
+        quilt(&mut sleeve, sides, |q| {
+            QUILT * 0.8 * smoothstep(-0.33, -0.29, q.y) * smoothstep(0.04, 0.0, q.y)
+        });
+    }
+    o.add(cloth, &sleeve);
     if look.tier.armoured() {
-        dress::pauldron(&mut o, side, 0.057 + k);
+        dress::pauldron(&mut o, side, 0.058 + k);
     }
     o
 }
 
-/// Rings of a gambeson sleeve from the elbow (y = 0) down into a glove.
+/// Rings of a gambeson sleeve from the elbow (y = 0) down into a glove,
+/// with the cloth bunched in two soft rolls below the elbow.
 fn sleeve_rings() -> Vec<Ring> {
     rings(
         &[
             [-0.215, 0.0, 0.0, -0.004],
             [-0.215, 0.038, 0.034, -0.004],
-            [-0.14, 0.043, 0.039, -0.003],
-            [-0.06, 0.049, 0.044, 0.0],
-            [0.0, 0.049, 0.046, 0.004],
-            [0.035, 0.04, 0.04, 0.005],
-            [0.045, 0.0, 0.0, 0.004],
+            [-0.12, 0.045, 0.04, -0.002],
+            [-0.07, 0.05, 0.046, 0.0],
+            [-0.045, 0.046, 0.043, 0.001],
+            [-0.015, 0.052, 0.049, 0.003],
+            [0.03, 0.043, 0.042, 0.005],
+            [0.05, 0.0, 0.0, 0.004],
         ],
         1.0,
         0.0,
@@ -500,9 +664,9 @@ fn bare_forearm_rings() -> Vec<Ring> {
     rings(
         &[
             [-0.24, 0.0, 0.0, -0.005],
-            [-0.24, 0.031, 0.026, -0.005],
-            [-0.215, 0.03, 0.025, -0.005],
-            [-0.15, 0.036, 0.03, -0.003],
+            [-0.24, 0.029, 0.024, -0.005],
+            [-0.215, 0.028, 0.024, -0.005],
+            [-0.15, 0.035, 0.029, -0.003],
             [-0.07, 0.043, 0.037, 0.0],
             [0.0, 0.038, 0.036, 0.0],
             [0.0, 0.0, 0.0, 0.0],
@@ -512,43 +676,92 @@ fn bare_forearm_rings() -> Vec<Ring> {
     )
 }
 
-/// Rings of a hand hanging from the wrist: thin from palm to back, broad
-/// across the knuckles, narrowing to the fingertips.
-fn hand_rings() -> Vec<Ring> {
+/// Where the fingers bend from the palm, below the elbow.
+pub const KNUCKLES: f32 = -0.325;
+/// Height of the wrist below the elbow.
+pub const WRIST: f32 = -0.235;
+
+/// Rings of a palm from the wrist to the knuckles at `knuckles`: thin
+/// from palm to back, broad across, the heel of the hand rounding the
+/// wrist.
+fn palm_rings(knuckles: f32) -> Vec<Ring> {
+    let mid = f32::midpoint(knuckles, WRIST);
     rings(
         &[
-            [-0.36, 0.0, 0.0, -0.003],
-            [-0.352, 0.012, 0.025, -0.003],
-            [-0.335, 0.015, 0.034, -0.005],
-            [-0.29, 0.019, 0.041, -0.008],
-            [-0.25, 0.02, 0.036, -0.007],
-            [-0.228, 0.018, 0.026, -0.006],
-            [-0.228, 0.0, 0.0, -0.006],
+            [knuckles - 0.012, 0.0, 0.0, -0.004],
+            [knuckles - 0.012, 0.012, 0.03, -0.004],
+            [knuckles, 0.017, 0.042, -0.006],
+            [mid - 0.01, 0.02, 0.044, -0.006],
+            [mid + 0.02, 0.021, 0.038, -0.005],
+            [WRIST, 0.019, 0.03, -0.004],
+            [WRIST + 0.008, 0.0, 0.0, -0.004],
         ],
         1.0,
         0.0,
     )
 }
 
-/// A hand on the `side` forearm, in the elbow frame: palm towards the
-/// body, fingers curled in, the thumb forward.
-pub fn hand(o: &mut Outfit, paint: Paint, side: Side) {
+/// Rings of the four fingers held together, from the knuckles at
+/// `knuckles` down to the tips `length` below (before they curl).
+fn finger_rings(knuckles: f32, length: f32) -> Vec<Ring> {
+    rings(
+        &[
+            [knuckles - length, 0.0, 0.0, -0.006],
+            [knuckles - length + 0.002, 0.009, 0.024, -0.006],
+            [knuckles - length * 0.82, 0.012, 0.032, -0.006],
+            [knuckles - length * 0.4, 0.014, 0.038, -0.006],
+            [knuckles, 0.015, 0.04, -0.006],
+            [knuckles + 0.01, 0.0, 0.0, -0.006],
+        ],
+        1.0,
+        0.0,
+    )
+}
+
+/// Where the knuckles are, how long the fingers and how far they curl in
+/// towards the palm (radians from the knuckles to the tips): relaxed
+/// fingers curl a little; a hand holding a lantern's ring is shorter in
+/// the palm and closes into a fist above the lantern's roof.
+pub fn finger_curl(grip: bool) -> (f32, f32, f32) {
+    if grip {
+        (-0.3, 0.07, 2.6)
+    } else {
+        (KNUCKLES, 0.095, 0.75)
+    }
+}
+
+/// A hand on the `side` forearm, in the elbow frame: the palm turned to
+/// the body, the four fingers together and curled in from the knuckles,
+/// the thumb apart in front of the palm. A `grip` closes the fingers.
+pub fn hand(o: &mut Outfit, paint: Paint, side: Side, grip: bool) {
     let s = side.sign();
-    let mut mitten = loft(&hand_rings(), 8, paint.tile());
-    sculpt(&mut mitten, |q| {
-        let curl = smoothstep(-0.28, -0.36, q.y);
-        q - Vec3::X * (s * 0.012 * curl)
+    let (knuckles, length, curl) = finger_curl(grip);
+    o.add(paint, &loft(&palm_rings(knuckles), 6, paint.tile()));
+    let mut fingers = loft(&finger_rings(knuckles, length), 6, paint.tile());
+    // The fingers bend round a centre on the palm side (towards the body,
+    // -s along X) so that the tips turn `curl` radians: the palm side
+    // bends tighter than the back, and nothing folds over.
+    let bend = length / curl;
+    let towards = -s;
+    sculpt(&mut fingers, |q| {
+        let d = knuckles - q.y;
+        if d <= 0.0 {
+            return q;
+        }
+        let (sin, cos) = (d / bend).sin_cos();
+        let rho = bend - towards * q.x;
+        Vec3::new(towards * (bend - rho * cos), knuckles - rho * sin, q.z)
     });
-    o.add(paint, &mitten);
+    o.add(paint, &fingers);
     let thumb = geom::bezier(
-        v(-s * 0.006, -0.245, -0.028),
-        v(-s * 0.014, -0.272, -0.044),
-        v(-s * 0.012, -0.3, -0.04),
-        2,
+        v(-s * 0.008, WRIST - 0.018, -0.03),
+        v(-s * 0.016, -0.285, -0.05),
+        v(-s * 0.014, -0.315, -0.048),
+        3,
     );
     o.add(
         paint,
-        &strand(&thumb, |t| 0.011 - 0.003 * t, 5, paint.tile()),
+        &strand(&thumb, |t| 0.0115 - 0.0035 * t, 6, paint.tile()),
     );
 }
 
@@ -556,7 +769,11 @@ fn forearm(look: &Look, p: &Paints, side: Side) -> Outfit {
     let mut o = Outfit::default();
     let cloth = sleeve_paint(look, p);
     if look.tier.gambeson() {
-        o.add(cloth, &loft(&sleeve_rings(), LIMB_SIDES, cloth.tile()));
+        let mut sleeve = loft(&sleeve_rings(), SLEEVE_SIDES, cloth.tile());
+        quilt(&mut sleeve, SLEEVE_SIDES, |q| {
+            QUILT * 0.7 * smoothstep(-0.21, -0.18, q.y) * smoothstep(0.04, 0.0, q.y)
+        });
+        o.add(cloth, &sleeve);
     } else {
         // Rolled-up sleeves: a fat roll of linen over the elbow and a bare
         // forearm.
@@ -577,17 +794,16 @@ fn forearm(look: &Look, p: &Paints, side: Side) -> Outfit {
             &loft(
                 &rings(
                     &[
-                        [-0.24, 0.0, 0.0, -0.005],
-                        [-0.24, 0.036, 0.034, -0.005],
+                        [WRIST - 0.008, 0.0, 0.0, -0.005],
+                        [WRIST - 0.008, 0.026, 0.034, -0.005],
                         [-0.2, 0.045, 0.043, -0.004],
-                        [-0.168, 0.052, 0.05, -0.004],
-                        [-0.163, 0.049, 0.047, -0.004],
-                        [-0.163, 0.0, 0.0, -0.004],
+                        [-0.165, 0.052, 0.05, -0.004],
+                        [-0.165, 0.0, 0.0, -0.004],
                     ],
                     1.0,
                     0.0,
                 ),
-                LIMB_SIDES,
+                8,
                 leather.tile(),
             ),
         );
@@ -595,17 +811,18 @@ fn forearm(look: &Look, p: &Paints, side: Side) -> Outfit {
     } else {
         p.skin
     };
-    hand(&mut o, skin, side);
+    let grip = look.lantern && side == Side::Left;
+    hand(&mut o, skin, side, grip);
     if look.tier.armoured() {
         dress::vambrace(&mut o);
     }
-    if look.lantern && side == Side::Left {
+    if grip {
         dress::lantern(&mut o);
     }
     o
 }
 
-fn thigh(look: &Look, p: &Paints) -> Outfit {
+fn thigh(look: &Look, p: &Paints, side: Side) -> Outfit {
     let k = look.girth * 0.5;
     let mut o = Outfit::default();
     let thigh = rings(
@@ -623,11 +840,14 @@ fn thigh(look: &Look, p: &Paints) -> Outfit {
         1.0,
         0.0,
     );
-    o.add(p.hose, &loft(&thigh, LIMB_SIDES, p.hose.tile()));
+    o.add(p.hose, &loft(&thigh, LEG_SIDES, p.hose.tile()));
+    if look.peg == Some(side) {
+        dress::peg_strap(&mut o);
+    }
     o
 }
 
-fn shin(look: &Look, p: &Paints) -> Outfit {
+fn shin(look: &Look, p: &Paints, side: Side) -> Outfit {
     let mut o = Outfit::default();
     // The knee and the top of the calf; boots or wraps cover the rest.
     let knee = rings(
@@ -642,8 +862,12 @@ fn shin(look: &Look, p: &Paints) -> Outfit {
         1.0,
         0.0,
     );
-    o.add(p.hose, &loft(&knee, LIMB_SIDES, p.hose.tile()));
-    dress::footwear(&mut o, look);
+    o.add(p.hose, &loft(&knee, LEG_SIDES, p.hose.tile()));
+    if look.peg == Some(side) {
+        dress::peg_leg(&mut o, look);
+    } else {
+        dress::footwear(&mut o, look);
+    }
     o
 }
 

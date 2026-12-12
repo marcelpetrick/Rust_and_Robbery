@@ -66,6 +66,8 @@ fn mappings_cover_every_case() {
     assert_eq!(takes(synth::Sfx::Landing(Floor::Wood)), 3);
     assert_eq!(takes(synth::Sfx::Drop(Floor::Wood)), 3);
     assert_eq!(takes(synth::Sfx::DoorThud), 2);
+    assert_eq!(takes(synth::Sfx::PegTock), 3);
+    assert_eq!(mix::bus_of(synth::Sfx::PegTock), mix::Bus::Steps);
     assert_eq!(take_seed(0), BANK_SEED);
     assert_eq!(take_seed(2), BANK_SEED + 2 * TAKE_STRIDE);
     assert_eq!(voice_of(VoiceId::Caption), None);
@@ -432,6 +434,68 @@ fn walking_guards_step_on_every_footfall_but_carried_ones_do_not() {
     app.world_mut().despawn(g);
     app.update();
     assert_eq!(app.world().resource::<GuardPhases>().0.len(), 0);
+}
+
+#[test]
+fn a_peg_goes_tock_on_hard_floors_and_steps_on_soft_ones() {
+    for floor in Floor::ALL {
+        let hard = matches!(floor, Floor::Wood | Floor::Stone | Floor::Cobble);
+        assert_eq!(tocks_on(floor), hard, "{floor:?}");
+    }
+    let stone = SurfaceKind::Stone;
+    let tock = (synth::Sfx::PegTock, peg_tock_volume(stone));
+    let step = (synth::Sfx::Footstep(Floor::Stone), guard_step_volume(stone));
+    assert_eq!(guard_footfall(stone, Side::Right, Some(Side::Right)), tock);
+    assert_eq!(guard_footfall(stone, Side::Left, Some(Side::Right)), step);
+    assert_eq!(guard_footfall(stone, Side::Left, None), step);
+    let grass = SurfaceKind::Grass;
+    assert_eq!(
+        guard_footfall(grass, Side::Left, Some(Side::Left)),
+        (synth::Sfx::Footstep(Floor::Grass), guard_step_volume(grass))
+    );
+    // Iron on stone is louder than a boot; both follow the floor.
+    assert!((peg_tock_volume(stone) - step_volume(0.6 * PEG_TOCK)).abs() < 1e-6);
+    assert!(peg_tock_volume(stone) > guard_step_volume(stone));
+    assert!(peg_tock_volume(SurfaceKind::Wood) < peg_tock_volume(stone));
+}
+
+#[test]
+fn a_peg_legged_guard_tocks_on_every_other_footfall() {
+    let mut app = audio_app();
+    app.insert_resource(world_with(SurfaceKind::Stone));
+    let info = GuardInfo {
+        name: "Pegleg".to_string(),
+        voice: crate::hud::VoiceId::Sergeant,
+        look: crate::guards::model::Look {
+            peg: Some(Side::Right),
+            ..crate::guards::model::OTTOKAR
+        },
+    };
+    let walk = |phase| GuardWalk {
+        phase,
+        stride: 1.0,
+        ..default()
+    };
+    let g = app
+        .world_mut()
+        .spawn((Transform::default(), walk(6.2), info))
+        .id();
+    app.update();
+    let mut heard = Vec::new();
+    // Over 0 the right foot (the peg) carries, over pi the left.
+    for phase in [0.1, 3.0, 3.3, 6.2, 0.2] {
+        app.world_mut().get_mut::<GuardWalk>(g).unwrap().phase = phase;
+        app.update();
+        heard.extend(cues(&mut app).into_iter().map(|c| c.sfx));
+    }
+    assert_eq!(
+        heard,
+        [
+            synth::Sfx::PegTock,
+            synth::Sfx::Footstep(Floor::Stone),
+            synth::Sfx::PegTock
+        ]
+    );
 }
 
 #[test]

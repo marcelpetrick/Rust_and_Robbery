@@ -612,6 +612,8 @@ pub enum Sfx {
     ChestCreakSlow,
     /// A padlock and hasp rattled without the key.
     LockRattle,
+    /// A wooden peg leg with an iron tip on a hard floor: a dry "tock".
+    PegTock,
 }
 
 impl Sfx {
@@ -666,6 +668,7 @@ impl Sfx {
         Sfx::ChestCreakFast,
         Sfx::ChestCreakSlow,
         Sfx::LockRattle,
+        Sfx::PegTock,
     ];
 }
 
@@ -683,6 +686,7 @@ pub fn synth(sfx: Sfx, seed: u32) -> Pcm {
         Sfx::ChestCreakFast => (chest::creak_fast(rng), 0.8),
         Sfx::ChestCreakSlow => (chest::creak_slow(rng), 0.25),
         Sfx::LockRattle => (chest::lock_rattle(rng), 0.6),
+        Sfx::PegTock => (steps::peg_tock(rng), 0.5),
         Sfx::BowCreak => (bow_creak(rng), 0.5),
         Sfx::BowRelease => (bow_release(rng), 0.7),
         Sfx::ArrowImpactWood => (arrow_wood(rng), 0.75),
@@ -1888,8 +1892,8 @@ mod tests {
 
     #[test]
     fn sfx_all_lists_every_effect_once() {
-        assert_eq!(Sfx::ALL.len(), 49);
-        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 49);
+        assert_eq!(Sfx::ALL.len(), 50);
+        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 50);
         assert_eq!(Floor::ALL.iter().collect::<HashSet<_>>().len(), 8);
         for floor in Floor::ALL {
             assert!(Sfx::ALL.contains(&Sfx::Footstep(floor)));
@@ -1992,6 +1996,7 @@ mod tests {
             (Sfx::ChestCreakFast, 16_538),
             (Sfx::ChestCreakSlow, 44_100),
             (Sfx::LockRattle, 12_128),
+            (Sfx::PegTock, 4_851),
         ];
         for (sfx, len) in expected {
             assert_eq!(synth(sfx, 9).samples.len(), len, "{sfx:?}");
@@ -2460,6 +2465,7 @@ mod tests {
             (Sfx::ChestCreakFast, 0.08922, 0.10370),
             (Sfx::ChestCreakSlow, 0.01712, 0.01887),
             (Sfx::LockRattle, 0.04890, 0.11774),
+            (Sfx::PegTock, 0.05315, 0.07586),
         ];
         assert_eq!(expected.len(), Sfx::ALL.len());
         for (sfx, want_rms, want_zcr) in expected {

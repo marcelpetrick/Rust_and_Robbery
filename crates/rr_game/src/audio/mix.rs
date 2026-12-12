@@ -65,7 +65,7 @@ impl Bus {
 /// The bus a bank effect plays on.
 pub fn bus_of(sfx: Sfx) -> Bus {
     match sfx {
-        Sfx::Footstep(_) | Sfx::Landing(_) | Sfx::BoardCreak => Bus::Steps,
+        Sfx::Footstep(_) | Sfx::Landing(_) | Sfx::BoardCreak | Sfx::PegTock => Bus::Steps,
         _ => Bus::Effects,
     }
 }

@@ -320,6 +320,35 @@ pub(super) fn board_creak(rng: &mut Rng) -> Vec<f32> {
     creak(rng, &spec)
 }
 
+/// Length of a peg-leg tock in seconds.
+const TOCK_LEN: f32 = 0.22;
+
+/// A wooden peg leg with an iron ferrule striking a hard floor: the hard
+/// click of the iron tip, the short hollow ring of the turned oak (the
+/// "tock" itself), a light knock of the leg behind it and a small answer
+/// from the room. No heel and toe: a peg lands all at once.
+pub(super) fn peg_tock(rng: &mut Rng) -> Vec<f32> {
+    let pitch = rng.range(0.94, 1.06);
+    let mut out = vec![0.0; secs(TOCK_LEN)];
+    let tip = burst(rng, TOCK_LEN, 3200.0 * pitch, 2.0, 0.004);
+    add(&mut out, 0.0, &tip, 0.5);
+    for (hz, tau, gain) in [
+        (820.0, 0.03, 1.0),
+        (1930.0, 0.014, 0.35),
+        (2900.0, 0.008, 0.2),
+    ] {
+        let tone = mode(TOCK_LEN, hz * pitch * rng.range(0.98, 1.02), tau);
+        add(&mut out, 0.0, &tone, gain);
+    }
+    let knock = thump(TOCK_LEN, 140.0 * pitch, 0.02);
+    add(&mut out, 0.0, &knock, 0.35);
+    let mut lp = OnePole::new(2500.0);
+    let echo: Vec<f32> = out.iter().map(|&s| lp.low(s)).collect();
+    add(&mut out, 0.021, &echo, 0.18);
+    dc_block(&mut out);
+    out
+}
+
 /// A lump of meat landing: a wet, low slap and two squelches.
 pub(super) fn meat_slap(rng: &mut Rng) -> Vec<f32> {
     let len = 0.3;

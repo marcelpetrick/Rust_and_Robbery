@@ -510,6 +510,36 @@ pub fn wrap(rows: &[f32], cols: u32, tile: f32, at: impl Fn(f32, f32) -> Vec3) -
     data
 }
 
+/// Quilts a surface made by [`loft`] or [`wrap`] with `segments` columns:
+/// every odd column is pushed out from the axis by `depth(position)`, so
+/// the stitched even columns lie in channels between padded ridges. The
+/// seam columns are even, so a closed surface stays closed.
+pub fn quilt(data: &mut MeshData, segments: u32, depth: impl Fn(Vec3) -> f32) {
+    let ring = segments as usize + 1;
+    for (k, p) in data.positions.iter_mut().enumerate() {
+        let j = k % ring;
+        if j % 2 == 1 {
+            let u = j as f32 / segments as f32 * TAU;
+            let d = depth(Vec3::from_array(*p));
+            p[0] += u.cos() * d;
+            p[2] += u.sin() * d;
+        }
+    }
+    geom::smooth_normals(data);
+    geom::compute_tangents(data);
+}
+
+/// Hanging folds: pushes every point out from the axis by a share of its
+/// distance, `amount(position)` times a wave of `folds` crests around,
+/// turned by `turn` radians. A skirt flares in soft pleats.
+pub fn pleat(data: &mut MeshData, folds: f32, turn: f32, amount: impl Fn(Vec3) -> f32) {
+    sculpt(data, |p| {
+        let wave = (p.z.atan2(p.x) * folds + turn).sin();
+        let k = 1.0 + amount(p) * wave;
+        Vec3::new(p.x * k, p.y, p.z * k)
+    });
+}
+
 /// Moves every vertex by `f` and rebuilds the normals: curls fingers,
 /// flattens the back of a beard.
 pub fn sculpt(data: &mut MeshData, f: impl Fn(Vec3) -> Vec3) {

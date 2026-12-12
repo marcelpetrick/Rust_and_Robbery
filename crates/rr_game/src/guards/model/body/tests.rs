@@ -6,13 +6,25 @@ use crate::guards::model::{
     Beard, GERALD, Helmet, MILITIA, OTTOKAR, PROFESSIONAL, Tier, WATCHMAN, look_for,
 };
 use crate::models::geom::tests::{assert_outward, assert_well_formed};
+use std::f32::consts::{PI, TAU};
 
 /// Every preset plus enough hired guards to wear every helmet, beard,
-/// hood and lantern.
+/// hood and lantern, and a peg leg on either side in every tier.
 fn looks() -> Vec<Look> {
     let mut all = vec![GERALD, OTTOKAR, WATCHMAN, MILITIA, PROFESSIONAL];
     for tier in Tier::ALL {
         all.extend((0..12).map(|s| look_for(tier, s)));
+    }
+    for (base, side) in [
+        (WATCHMAN, Side::Left),
+        (MILITIA, Side::Right),
+        (OTTOKAR, Side::Left),
+        (GERALD, Side::Right),
+    ] {
+        all.push(Look {
+            peg: Some(side),
+            ..base
+        });
     }
     all
 }
@@ -82,10 +94,21 @@ fn every_guard_stays_within_the_triangle_budget() {
             parts.join(", ")
         );
     }
+    // Mission guards wear the trainee's or the sergeant's kit, some on a
+    // peg leg.
+    let pegged = [GERALD, OTTOKAR, HEAVIEST[0], HEAVIEST[1]]
+        .into_iter()
+        .flat_map(|l| {
+            Side::BOTH.map(|side| Look {
+                peg: Some(side),
+                ..l
+            })
+        });
     let all: Vec<usize> = (0..64)
         .flat_map(|s| Tier::ALL.map(|t| look_for(t, s)))
         .chain([GERALD, OTTOKAR, WATCHMAN, MILITIA, PROFESSIONAL])
         .chain(HEAVIEST)
+        .chain(pegged)
         .map(|l| guard_triangles(&l))
         .collect();
     let heaviest = all.iter().copied().max().unwrap_or(0);
@@ -173,7 +196,13 @@ fn tiers_wear_their_gear() {
         let chest = segment(&look, Segment::Chest);
         let arm = segment(&look, Segment::UpperArm(Side::Right));
         let hand = segment(&look, Segment::Forearm(Side::Right));
-        let shin = segment(&look, Segment::Shin(Side::Left));
+        // The leg of flesh and blood: a peg wears no boot.
+        let foot = if look.peg == Some(Side::Left) {
+            Side::Right
+        } else {
+            Side::Left
+        };
+        let shin = segment(&look, Segment::Shin(foot));
         let t = look.tier;
         assert_eq!(chest.uses(p.gambeson), t.gambeson(), "{t:?}");
         assert_eq!(chest.uses(p.shirt), !t.gambeson());
@@ -347,25 +376,269 @@ fn segments_know_their_limbs_joints_and_frames() {
 }
 
 #[test]
-fn the_front_of_a_loft_is_found_between_rings() {
-    let r = torso_rings(0.0, 0.0);
-    assert!((front_at(&r, 0.0) - (-0.12)).abs() < 1e-6);
-    // Halfway between the rings at 0.14 (front -0.125) and 0.3 (z 0.13,
-    // dz -0.01: front -0.14).
-    assert!((front_at(&r, 0.22) - (-0.1325)).abs() < 1e-5);
-    assert_eq!(front_at(&r, 2.0), 0.0);
-    assert_eq!(front_at(&r, -1.0), 0.0);
+fn the_front_of_the_trunk_is_found_at_any_height() {
+    // At the waist the front is the waist ring: nothing pushes there.
+    let waist = trunk_point(&trunk(0.0), 1.5 * PI, 0.0, 0.0);
+    assert!((front_at(0.0, 0.0) - waist.z).abs() < 1e-6);
+    assert!((waist.z + WAIST_Z).abs() < 2e-3, "{waist}");
+    // The chest stands out further than the waist, a broad belly too.
+    assert!(front_at(0.0, 0.33) < front_at(0.0, 0.0) - 0.02);
+    assert!(front_at(0.05, 0.12) < front_at(0.0, 0.12) - 0.04);
     // Toggles sit on the gambeson, a few millimetres proud.
     let chest = segment(&MILITIA, Segment::Chest);
     let toggles = paint_points(&chest, Paint::Plain(Mat::LeatherDark));
     assert_eq!(toggles.len() % 4, 0);
     let s = scale(&MILITIA);
     for q in toggles {
-        let surface = front_at(&torso_rings(MILITIA.girth, 0.0), q.y / s) * s;
+        let surface = front_at(MILITIA.girth, q.y / s) * s;
         assert!(
             q.z > surface - 0.02 * s && q.z < surface + 0.006 * s,
             "{q} {surface}"
         );
+    }
+}
+
+/// Distance of a point from the trunk's axis in the horizontal plane.
+fn radius(p: Vec3) -> f32 {
+    p.with_y(0.0).length()
+}
+
+#[test]
+fn the_trunk_tapers_at_the_waist_and_slopes_to_the_neck() {
+    let t = trunk(0.0);
+    let width = |y: f32| trunk_point(&t, 0.0, y, 0.0).x;
+    // Pinched by the belt, puffed out above it, widest at the chest.
+    assert!((width(0.0) - WAIST_X).abs() < 1e-4);
+    assert!(width(0.05) > width(0.0) + 0.008);
+    assert!(width(0.37) > width(0.15) + 0.015);
+    // The shoulder line slopes down from the neck: every step up is
+    // narrower, and the slope is steep near the neck.
+    let mut last = width(0.39);
+    for y in [0.42, 0.445, 0.47, 0.49, 0.51, 0.525] {
+        let w = width(y);
+        assert!(w < last, "{y}: {w} >= {last}");
+        last = w;
+    }
+    // Chest muscles stand out in front, shoulder blades behind, the spine
+    // lies in a groove: each against the plain oval at the same place.
+    let pushed = |y: f32, a: f32| trunk_point(&t, a, y, 0.0).z - oval_at(&t, y).point(a, 0.0).z;
+    assert!(pushed(0.33, 1.5 * PI + 0.4) < -0.009, "chest");
+    assert!(pushed(0.37, 0.5 * PI - 0.5) > 0.007, "blades");
+    assert!(pushed(0.3, 0.5 * PI) < -0.004, "spine");
+    assert!(pushed(0.1, 0.5 * PI) < -0.004, "small of the back");
+    assert!(
+        pushed(0.0, PI).abs() < 1e-3,
+        "nothing at the side of the waist"
+    );
+    // The chest stands out further than the ribs below it.
+    assert!(front_at(0.0, 0.33) < front_at(0.0, 0.2) - 0.006);
+    // Girth widens the belly and the shoulders, never the neck.
+    let broad = trunk(0.05);
+    assert!(trunk_point(&broad, 0.0, 0.1, 0.0).x > width(0.1) + 0.045);
+    assert!((trunk_point(&broad, 0.0, 0.525, 0.0).x - width(0.525)).abs() < 1e-6);
+}
+
+#[test]
+fn every_layer_lies_outside_the_one_below() {
+    for g in [0.0, 0.025, 0.05] {
+        let t = trunk(g);
+        for k in 0..48 {
+            let a = k as f32 / 48.0 * TAU;
+            for y in [0.02, 0.1, 0.2, 0.3, 0.36, 0.4, 0.43] {
+                let skin = radius(trunk_point(&t, a, y, QUILT));
+                let vest = radius(trunk_point(&t, a, y, 0.012));
+                let coat = radius(trunk_point(&t, a, y, 0.022));
+                assert!(vest > skin + 0.004, "{g} {a} {y}: {vest} {skin}");
+                assert!(coat > vest + 0.008, "{g} {a} {y}");
+            }
+        }
+    }
+    // The belt sits on the cloth at the waist, outside the padding.
+    for look in looks() {
+        let (bx, bz) = belt_size(&look);
+        let cloth = if look.tier.armoured() { 0.024 } else { 0.012 };
+        assert!(bx > WAIST_X + look.girth + cloth, "{look:?}");
+        assert!(bz > WAIST_Z + look.girth * 0.6 + cloth, "{look:?}");
+        // And it pinches: the skirt below and the trunk above stand wider.
+        let above = trunk_point(&trunk(look.girth), 0.0, 0.05, 0.0).x;
+        assert!(above > WAIST_X + look.girth + 0.008);
+    }
+}
+
+#[test]
+fn gambesons_are_quilted_in_channels() {
+    // The quilted trunk is the plain trunk with every other column pushed
+    // out: twelve ridges and twelve seams around the chest.
+    let plain = trunk_shell(MILITIA.girth, 0.0, 1.0, TORSO_COLS, 1.0);
+    let chest = segment(&MILITIA, Segment::Chest);
+    let size = scale(&MILITIA);
+    let p = paints(&MILITIA);
+    let quilted = &chest
+        .pieces
+        .iter()
+        .find(|(paint, _)| *paint == p.gambeson)
+        .unwrap()
+        .1;
+    let ring = TORSO_COLS as usize + 1;
+    let (mut ridges, mut seams) = (0, 0);
+    for (k, (a, b)) in plain.positions.iter().zip(&quilted.positions).enumerate() {
+        let (a, b) = (Vec3::from_array(*a), Vec3::from_array(*b) / size);
+        if (a.y - 0.25).abs() > 0.06 {
+            continue;
+        }
+        let moved = a.distance(b);
+        if k % ring % 2 == 1 {
+            assert!((moved - QUILT).abs() < 1e-4, "{k}: {moved}");
+            ridges += 1;
+        } else {
+            assert!(moved < 1e-5, "{k}: {moved}");
+            seams += 1;
+        }
+    }
+    assert!(ridges >= 12 && seams >= 12, "{ridges} {seams}");
+    // A shirt is not quilted: its trunk is the plain one.
+    let shirt = segment(&WATCHMAN, Segment::Chest);
+    let wp = paints(&WATCHMAN);
+    let cloth = &shirt
+        .pieces
+        .iter()
+        .find(|(paint, _)| *paint == wp.shirt)
+        .unwrap()
+        .1;
+    let ws = scale(&WATCHMAN);
+    let bare = trunk_shell(WATCHMAN.girth, 0.0, 1.0, TORSO_COLS, 1.0);
+    for (a, b) in bare.positions.iter().zip(&cloth.positions) {
+        let b = Vec3::from_array(*b) / ws;
+        assert!(Vec3::from_array(*a).distance(b) < 1e-5);
+    }
+}
+
+#[test]
+fn skirts_flare_from_the_belt_in_folds() {
+    let hips = segment(&MILITIA, Segment::Hips);
+    let p = paints(&MILITIA);
+    let s = scale(&MILITIA);
+    let skirt = paint_points(&hips, p.gambeson);
+    let widest = |low: f32, high: f32| {
+        skirt
+            .iter()
+            .filter(|q| q.y / s > low && q.y / s < high)
+            .map(|q| q.x.abs() / s)
+            .fold(0.0, f32::max)
+    };
+    let (bx, _) = belt_size(&MILITIA);
+    assert!(widest(0.97, 1.01) < bx, "the belt covers the top");
+    assert!(widest(0.73, 0.77) > widest(0.88, 0.92) + 0.015, "flares");
+    // Near the hem the radius waves around: folds.
+    let hem: Vec<f32> = skirt
+        .iter()
+        .filter(|q| (q.y / s - 0.75).abs() < 0.012)
+        .map(|q| radius(*q) / s)
+        .collect();
+    let lo = hem.iter().copied().fold(f32::INFINITY, f32::min);
+    let hi = hem.iter().copied().fold(0.0, f32::max);
+    assert!(hi - lo > 0.04, "{lo} {hi}");
+}
+
+/// Points of a hand (palm, fingers and thumb) in the elbow frame.
+fn hand_points(side: Side, grip: bool) -> Vec<Vec3> {
+    let mut o = Outfit::default();
+    hand(&mut o, Paint::Eye, side, grip);
+    paint_points(&o, Paint::Eye)
+}
+
+#[test]
+fn hands_have_a_palm_curled_fingers_and_a_thumb_apart() {
+    for side in Side::BOTH {
+        let s = side.sign();
+        let mut o = Outfit::default();
+        hand(&mut o, Paint::Eye, side, false);
+        assert_eq!(o.pieces.len(), 1);
+        // Palm, fingers and thumb are three closed parts.
+        let data = &o.pieces[0].1;
+        assert_well_formed(data);
+        assert_outward(data);
+        let points = hand_points(side, false);
+        // From the wrist to the fingertips the hand is about 18 cm long.
+        let low = points.iter().map(|q| q.y).fold(f32::INFINITY, f32::min);
+        assert!(low < WRIST - 0.16 && low > WRIST - 0.2, "{low}");
+        // Relaxed fingers curl in towards the body (the palm side).
+        let tips: Vec<&Vec3> = points.iter().filter(|q| q.y < low + 0.01).collect();
+        assert!(tips.iter().all(|q| q.x * s < 0.0), "{side:?} {tips:?}");
+        // The thumb stands in front of the palm, apart from it.
+        let front = points.iter().map(|q| q.z).fold(f32::INFINITY, f32::min);
+        assert!(front < -0.055, "{front}");
+        // A grip closes the fingers into a fist above the lantern roof.
+        let fist = hand_points(side, true);
+        let fist_low = fist.iter().map(|q| q.y).fold(f32::INFINITY, f32::min);
+        assert!(fist_low > low + 0.03, "{fist_low} vs {low}");
+        assert!(fist_low > -0.35, "{fist_low}");
+    }
+    assert!(finger_curl(true).2 > finger_curl(false).2);
+}
+
+#[test]
+fn upper_arms_have_a_deltoid_out_and_biceps_forward() {
+    for side in Side::BOTH {
+        let shape = arm_shape(side);
+        let deltoid = bumped(Vec3::new(side.sign() * 0.05, -0.04, 0.0), &shape);
+        assert!(deltoid.x * side.sign() > 0.055, "{deltoid}");
+        let biceps = bumped(Vec3::new(0.0, -0.16, -0.05), &shape);
+        assert!(biceps.z < -0.054, "{biceps}");
+    }
+    // The padded gambeson sleeve stands out further than a shirt sleeve.
+    let width = |look: &Look| {
+        let o = segment(look, Segment::UpperArm(Side::Left));
+        let (lo, hi) = o.bounds();
+        (hi.z - lo.z) / scale(look)
+    };
+    let shirt = Look {
+        girth: MILITIA.girth,
+        ..WATCHMAN
+    };
+    assert!(width(&MILITIA) > width(&shirt) + 0.01);
+}
+
+#[test]
+fn peg_legs_stand_on_an_iron_tip_with_a_strapped_cup() {
+    for look in looks().into_iter().filter(|l| l.peg.is_some()) {
+        let side = look.peg.unwrap();
+        let other = if side == Side::Left {
+            Side::Right
+        } else {
+            Side::Left
+        };
+        let peg = segment(&look, Segment::Shin(side));
+        let leg = segment(&look, Segment::Shin(other));
+        let oak = Paint::Plain(Mat::Oak);
+        let iron = Paint::Plain(Mat::Iron);
+        let leather = Paint::Plain(Mat::Leather);
+        assert!(peg.uses(oak) && peg.uses(iron) && peg.uses(leather));
+        assert!(!leg.uses(oak));
+        // No boot, no shoe, no wraps on the wooden side.
+        assert!(!peg.uses(Paint::dyed(Mat::Cloth, WRAPS)));
+        // The iron tip stands on the ground: the lowest point is iron,
+        // and the peg is far thinner than a foot.
+        let s = scale(&look);
+        let tip = paint_points(&peg, iron)
+            .into_iter()
+            .fold(f32::INFINITY, |m, q| m.min(q.y));
+        let (lo, hi) = peg.bounds();
+        assert!((tip - lo.y).abs() < 1e-6);
+        let (foot_lo, _) = leg.bounds();
+        assert!(hi.z - lo.z < 0.16 * s, "{lo} {hi}");
+        assert!((foot_lo.y - lo.y).abs() < 1e-5);
+        // Oak and the cup stay narrow round the axis, about a hand wide.
+        for q in paint_points(&peg, oak) {
+            assert!(q.with_y(0.0).length() < 0.037 * s, "{q}");
+        }
+        // The strap band sits on the thigh of the peg side only.
+        let thigh = segment(&look, Segment::Thigh(side));
+        let other_thigh = segment(&look, Segment::Thigh(other));
+        let dark = Paint::Plain(Mat::LeatherDark);
+        assert!(thigh.uses(dark) && !other_thigh.uses(dark));
+        // The cheaper mesh: a peg costs fewer triangles than a boot.
+        assert!(peg.triangles() < segment(&look, Segment::Shin(other)).triangles() + 400);
     }
 }
 
@@ -382,10 +655,10 @@ fn paints_follow_the_look() {
     assert_eq!(p.stubble, Paint::dyed(Mat::Wax, between));
     assert_eq!(mix([0.0; 3], [1.0, 0.5, 0.0], 0.5), [0.5, 0.25, 0.0]);
     let (bx, bz) = belt_size(&PROFESSIONAL);
-    assert!((bx - (0.17 + 0.03 + 0.028)).abs() < 1e-6);
-    assert!((bz - (0.125 + 0.018 + 0.028)).abs() < 1e-6);
+    assert!((bx - (WAIST_X + 0.03 + 0.028)).abs() < 1e-6);
+    assert!((bz - (WAIST_Z + 0.018 + 0.028)).abs() < 1e-6);
     let (bx, _) = belt_size(&GERALD);
-    assert!((bx - 0.184).abs() < 1e-6);
+    assert!((bx - 0.172).abs() < 1e-6);
 }
 
 #[test]

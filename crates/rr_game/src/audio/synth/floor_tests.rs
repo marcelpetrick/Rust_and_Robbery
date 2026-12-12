@@ -220,6 +220,7 @@ fn every_floor_sound_is_clean() {
         Sfx::ChestCreakFast,
         Sfx::ChestCreakSlow,
         Sfx::LockRattle,
+        Sfx::PegTock,
     ];
     for sfx in floors.chain(extra) {
         for seed in 0..3 {
@@ -233,6 +234,41 @@ fn every_floor_sound_is_clean() {
             assert!(s[last] == 0.0 && s[last - 1].abs() < 0.01, "{sfx:?} end");
         }
     }
+}
+
+#[test]
+fn a_peg_goes_tock_once_short_and_woody() {
+    // The bank keeps three takes of the tock.
+    for seed in 0..3 {
+        let tock = synth(Sfx::PegTock, seed).samples;
+        let wood = synth(Sfx::Footstep(Floor::Wood), seed).samples;
+        let stone = synth(Sfx::Footstep(Floor::Stone), seed).samples;
+        // One hit, no heel and toe: a peg lands all at once.
+        let hits = onsets(&tock, 0.4, 0.04);
+        assert_eq!(hits.len(), 1, "seed {seed}: {hits:?}");
+        assert!(hits[0] < 0.01, "seed {seed}: {hits:?}");
+        // Short: nearly all of it is over within 60 ms.
+        let total: f32 = tock.iter().map(|x| x * x).sum();
+        let early: f32 = tock[..secs(0.06)].iter().map(|x| x * x).sum();
+        assert!(early > 0.9 * total, "seed {seed}: {}", early / total);
+        // The hollow ring of the turned wood sits between the low thud of a
+        // booted step on boards and the bright clack of stone.
+        let c = centroid(&tock);
+        assert!((700.0..1500.0).contains(&c), "seed {seed}: {c}");
+        assert!(
+            c > centroid(&wood) && c < centroid(&stone),
+            "seed {seed}: {c}"
+        );
+        assert!(share_below(&tock, 300.0) < 0.5 * share_below(&wood, 300.0));
+        // Its loudest band is the ring of the peg near 820 Hz.
+        let s = spectrum(&tock);
+        let loudest = (0..s.len()).max_by(|a, b| s[*a].total_cmp(&s[*b])).unwrap();
+        assert!((700.0..950.0).contains(&bin_hz(loudest)), "seed {seed}");
+    }
+    // The takes differ a little in pitch.
+    let a = centroid(&synth(Sfx::PegTock, 0).samples);
+    let b = centroid(&synth(Sfx::PegTock, 1).samples);
+    assert!((a - b).abs() > 5.0 && (a - b).abs() < 150.0, "{a} {b}");
 }
 
 /// Minimal sanity check of the analysis itself.
