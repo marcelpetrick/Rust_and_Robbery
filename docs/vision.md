@@ -1,11 +1,11 @@
 # Vision — A grounded medieval stealth game
 
-**Status:** Game vision and implementation brief for the Agentic Software Engineering Framework (ASEF)  
+**Status:** Game vision and implementation brief  
 **Revision date:** 2026-12-10 (consolidated requirements baseline; Rust engineering policy expanded)  
 **Working title:** *The Quiet Hand* (provisional)  
 **Target:** A polished, independently playable, original first-person 3D stealth game written in Rust.
 
-**Development framing:** A playable exploratory prototype to demonstrate what agentic software engineering can achieve. The tutorial is the first quality gate; the complete campaign is a longer-term vision, not a claim of existing implementation.
+**Development framing:** A playable exploratory prototype to show what a small, test-first team can build. The tutorial is the first quality gate; the complete campaign is a longer-term vision, not a claim of existing implementation.
 
 ## 1. Product vision
 
@@ -456,23 +456,6 @@ Follow test-driven development for game rules and behavior. Use explicit accepta
 - Run formatting, Clippy, build, tests, asset validation, dependency/license/security checks and packaging checks in CI. Pin the toolchain and dependencies reproducibly and update them deliberately with regression tests.
 - Require manual playtest reports for level quality, input feel, guard believability, audio, atmosphere and accessibility. Passing automation is necessary but not sufficient.
 
-## 18. Agentic software engineering execution
-
-Use the existing Agentic Software Engineering Framework to orchestrate implementation. This document is the source of product intent; follow the actual repository's agent instructions, engineering policies, and development workflow after inspecting them. Do not invent framework-specific command names or assume an existing codebase structure.
-
-The user intends to provide a substantial agent budget. Prioritize quality and sustained iteration over a quick prototype, while monitoring actual resource limits and avoiding waste. Divide work into independently verifiable slices with clear contracts, tests and integration points. Suggested workstreams: gameplay architecture, movement/physics, stealth/AI, combat/inventory, graphics/art, level design, audio/UI, persistence, testing and performance. Coordinate shared APIs and asset formats centrally. Delegate only compatible work in parallel; merge continuously and resolve conflicts deliberately.
-
-For each iteration:
-
-1. Inspect the current repository, instructions, dependencies and baseline tests. Identify the correct integration branch and respect the repository's actual workflow.
-2. Translate the next slice into a testable specification and acceptance criteria.
-3. Implement tests and minimal production changes, integrate with existing systems, and add original assets where required.
-4. Run relevant tests, full regression checks, graphical review and profiling; fix failures and document material limitations.
-5. Commit coherent changes with meaningful conventional commit messages where repository policy permits. Update architecture documentation, controls, asset provenance and changelog.
-6. Review the integrated playable build rather than relying on isolated agent claims. Advance only when the milestone criteria are satisfied or a documented exception is approved.
-
-Never describe a feature as complete merely because scaffolding compiles. Do not leave fake implementations, ignored failing tests or critical TODOs in a release. If a dependency or design is unsuitable, investigate an alternative and preserve behavior. Maintain a working baseline throughout development.
-
 ## 19. Roadmap and release gates
 
 | Milestone | Deliverable and gate |
@@ -685,7 +668,7 @@ Supply the executable and assets, reproducible Rust source/build instructions, c
 |---|---|---|---|
 | PERF-001 | C | Smooth responsive gameplay; profile actual builds and improve bottlenecks. | B/V: collect CPU/GPU frame traces on representative scenes and playtest. |
 | PERF-002 | C | Automated unit and end-to-end tests, with integration coverage of systems. | I/E/T: CI reports include actual gameplay scenarios. |
-| PERF-003 | C | Agentic engineering must produce a complete working game with sustained quality and polish. | I/E/V: integrated review, not isolated agent completion claims. |
+| PERF-003 | C | The project must produce a complete working game with sustained quality and polish. | I/E/V: integrated review, not isolated completion claims. |
 | PERF-004 | P | Provisional 60 FPS at 1080p on reference desktop, with hardware and thresholds documented before gating. | B: p95/p99, average FPS, memory and scene settings recorded. |
 | PERF-005 | C | Mandatory automated formatting, linting, regression and build quality gates; use the detailed engineering policy in section 22.16 for dependency/security/license and asset validation. | I/T: CI runs on clean checkout and catches invalid fixture. |
 | PERF-006 | P | Trace requirements to tests and milestone evidence; maintain ADRs and stable IDs. | I: coverage map contains no orphan mandatory requirements. |
@@ -722,7 +705,7 @@ Supply the executable and assets, reproducible Rust source/build instructions, c
 | ENG-012 | P | Scan dependencies using RustSec tooling (cargo-audit and/or cargo-deny), enforce approved licenses/sources, review build scripts and proc macros, and generate a release SBOM including native/runtime dependencies as applicable. | I/T: audit results, exception register, license notices and SBOM artifacts. |
 | ENG-013 | P | Generate rustdoc/API documentation and maintain architecture decisions, C4/Mermaid views, build instructions, developer setup and gameplay-system documentation alongside code. | I/T: documentation build succeeds; design and interfaces match implementation. |
 | ENG-014 | P | Integrate repeatable CPU/GPU profiling, frame-time benchmarks and memory/asset regression tests. Use release builds, fixed scenarios and representative hardware; no arbitrary performance claims. | B/I: raw measurements, comparison baseline and reviewed regression thresholds. |
-| ENG-015 | P | Provide one documented local verification entry point (e.g. a Cargo xtask) used by CI and agents. Use atomic conventional commits where repository policy permits, review integration changes and preserve a runnable baseline. | I/E: clean local verification matches CI; commit and traceability review. |
+| ENG-015 | P | Provide one documented local verification entry point (e.g. a Cargo xtask) used by CI and contributors. Use atomic conventional commits where repository policy permits, review integration changes and preserve a runnable baseline. | I/E: clean local verification matches CI; commit and traceability review. |
 | ENG-016 | P | Evaluate property tests, fuzzing for untrusted saves/assets, Miri for applicable unsafe or low-level code, and mutation testing for critical rules; adopt where useful rather than indiscriminately enabling every tool. | I/T: risk-based tooling decision and applicable test results. |
 | ENG-017 | P | Run dependency maintenance as a dedicated workflow: inspect available releases, resolve a coherent Bevy/plugin stack, check advisories and changelogs, apply focused upgrades, migrate APIs, run CI and representative playtests, document exceptions or revert regressions. | I/E: maintenance log demonstrates no unsupported upgrade or broken baseline. |
 | ENG-018 | P | Keep release builds and asset processing reproducible in documented environments; pin inputs and tool versions, use checksums where applicable, and distinguish reproducible dependency resolution from bit-identical binaries. | I/E: clean build/package and provenance verification on supported platforms. |
@@ -751,7 +734,7 @@ Tool references (verify exact versions and options during initialization): [Carg
 
 ## 23. Open decisions and deferred scope
 
-These are intentionally not frozen. Agents may prototype alternatives without representing them as approved product requirements.
+These are intentionally not frozen. Contributors may prototype alternatives without representing them as approved product requirements.
 
 | ID | Status | Decision to refine | Current constraint / next evidence |
 |---|---|---|---|
