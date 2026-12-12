@@ -4,8 +4,10 @@ use crate::collision::Aabb;
 use crate::hud::SubtitleLine;
 use crate::level::blueprint::{DoorSpec, ZoneSpec};
 use crate::player::motor::Motion;
+use bevy::audio::AddAudioSource;
 use mix::{STEPS_DB, db, distance_gain, level_db, step_volume};
 use rr_core::stealth::{BOARD_CREAK_CHANCE, step_roll};
+use std::any::TypeId;
 use std::collections::HashSet;
 use variety::{LEVEL_RANGE, SPEED_RANGE};
 
@@ -137,6 +139,44 @@ fn a_guard_walking_ten_metres_away_is_still_heard() {
     assert!((at(2.0) - at(3.0)).abs() < 1e-4, "full volume up close");
     let grass = STEPS_DB + db(guard_step_volume(SurfaceKind::Grass)) + db(distance_gain(10.0));
     assert!(grass < at(10.0));
+}
+
+/// The engine with Bevy's own audio output, as a windowed or offscreen run
+/// has it.
+fn engine_with_audio() -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin::default(),
+        bevy::audio::AudioPlugin::default(),
+    ));
+    app
+}
+
+/// Every system type in `PostUpdate` after one frame.
+fn post_update_systems(app: &mut App) -> HashSet<TypeId> {
+    app.update();
+    app.get_schedule(PostUpdate)
+        .unwrap()
+        .systems()
+        .unwrap()
+        .map(|(_, s)| s.system_type())
+        .collect()
+}
+
+#[test]
+fn synthesized_sounds_reach_the_audio_output() {
+    // Bevy plays an `AudioPlayer<T>` only when `T` is registered as an
+    // audio source; otherwise every cue is spawned and never heard.
+    let mut reference = engine_with_audio();
+    reference.add_audio_source::<SynthSound>();
+    let needed = post_update_systems(&mut reference);
+    let mut game = engine_with_audio();
+    game.add_plugins(AudioPlugin);
+    let scheduled = post_update_systems(&mut game);
+    assert_eq!(needed.difference(&scheduled).count(), 0);
+    let bank: usize = synth::Sfx::ALL.iter().map(|s| takes(*s)).sum();
+    assert_eq!(game.world().resource::<Assets<SynthSound>>().len(), bank);
 }
 
 fn audio_app() -> App {

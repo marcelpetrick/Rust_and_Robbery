@@ -32,7 +32,7 @@ use crate::menu::MenuSound;
 use crate::player::{FootstepMessage, LandedMessage, PlayerState};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::{creak_noise, footstep_noise, landing_noise, rustle_noise};
-use bevy::audio::{AudioPlayer, PlaybackSettings, SpatialScale, Volume};
+use bevy::audio::{AddAudioSource, AudioPlayer, PlaybackSettings, SpatialScale, Volume};
 use bevy::prelude::*;
 use rr_core::stealth::{MotionState, Stance, footstep_loudness};
 use source::SynthSound;
@@ -486,7 +486,12 @@ pub struct AudioPlugin;
 
 impl Plugin for AudioPlugin {
     fn build(&self, app: &mut App) {
-        if !app.world().contains_resource::<Assets<SynthSound>>() {
+        if app.is_plugin_added::<bevy::audio::AudioPlugin>() {
+            // Bevy plays an `AudioPlayer<SynthSound>` only through the
+            // playback systems this registers (it creates the store too).
+            app.add_audio_source::<SynthSound>();
+        } else if !app.world().contains_resource::<Assets<SynthSound>>() {
+            // Headless: no audio output, so only the store is needed.
             app.init_asset::<SynthSound>();
         }
         app.init_resource::<Shuffle>()
