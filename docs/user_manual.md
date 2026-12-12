@@ -250,6 +250,8 @@ Sound gets weaker with distance. At 4 m a guard hears half of it. A wall in betw
 
 You hear the guards too. Their boots are louder than your soft shoes, and you hear each step on stone from about 15 m away. Put a carried body down on a rug or on grass when you can.
 
+A guard with a peg leg sounds different. On wood, stone and cobbles every other step is a wooden "tock": a quick tock and step, then a longer pause. On other floors you hear a normal step. See [Peg-legged guards](#peg-legged-guards).
+
 ## 7. Guards and their moods
 
 Guards are not psychic. They only know what they see and hear.
@@ -301,6 +303,16 @@ flowchart LR
 | Pursuit | Runs at you. Catches you within about 1.6 m. | "There you are! Stop being there!" |
 | Searching | Checks where you were last seen, then a few spots nearby. | "Where'd they go? Where does anyone go?" |
 | Guarded | Stays watchful for a while, then goes back to work. | "Must've been the wind. The wind that wears boots." |
+
+### Peg-legged guards
+
+Some guards in the missions walk on a wooden peg leg. About one guard in four has one, and every mission has at least one who walks a route. Gerald in the practice yard has two good legs.
+
+- **Slower.** A peg-legged guard walks and runs 15 % slower than the others. Your head start lasts longer.
+- **Limp.** The guard hurries over the peg and rests longer on the good leg.
+- **Tock.** On wood, stone and cobbles you hear a wooden "tock" on every other step. You know who is coming before you see them.
+
+You can check it: stand still in a dark spot near a stone floor and listen. A tock, a step, a pause: that is the peg leg.
 
 ### How suspicion works
 
