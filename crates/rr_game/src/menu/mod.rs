@@ -939,6 +939,7 @@ pub fn drive_menu(
                 MenuCommand::Continue => Some(FlowRequest::Continue),
                 MenuCommand::StartMission(id) => Some(FlowRequest::Brief(id)),
                 MenuCommand::NewGame => Some(FlowRequest::NewGame),
+                MenuCommand::SetFreeChoice(on) => Some(FlowRequest::SetFreeChoice(on)),
                 MenuCommand::Quit => {
                     exit.write(AppExit::Success);
                     None

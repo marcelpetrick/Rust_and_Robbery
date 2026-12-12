@@ -8,7 +8,7 @@ This document describes the two missions that follow the tutorial. It covers the
 
 ## 1. Campaign order
 
-Missions are played in a fixed order. A mission unlocks when the one before it is completed. The tutorial is always unlocked.
+The campaign order is the tutorial, the mansion, the warehouse. With free choice of jobs (WISH-036, on by default since 2026-12-12) every mission can be started from the job board. With it off, a mission unlocks when the one before it is completed, and the tutorial is always unlocked. See [the menu design](menu.md#3-mission-list).
 
 Purpose of the diagram: show the order and what unlocks each mission. Edges are labelled with the condition.
 

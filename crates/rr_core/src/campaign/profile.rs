@@ -2,7 +2,11 @@
 //! The player's campaign progress, kept between missions as versioned JSON.
 //!
 //! Rules:
-//! - Missions unlock in campaign order. The tutorial is always unlocked.
+//! - With free choice of jobs (WISH-036, on by default) every mission is
+//!   unlocked. With it off, missions unlock in campaign order and the
+//!   tutorial is always unlocked (PRD-003).
+//! - The completed list is kept in campaign order without repeats. It may
+//!   have gaps, because free choice lets a later job be done first.
 //! - Completing a mission credits its reward once. Replaying a completed
 //!   mission is allowed but credits nothing, so money cannot be farmed.
 //! - Money only comes from [`mission_reward`], which ignores kills,
@@ -33,6 +37,26 @@ pub struct Profile {
     /// and left out while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub best: Vec<BestRun>,
+    /// Free choice of jobs (WISH-036): every mission can be started from
+    /// the job board. Added after version 1 shipped: a file without it
+    /// means on, and it is only written when off, so older files stay
+    /// byte-identical when saved again.
+    #[serde(
+        default = "free_choice_default",
+        skip_serializing_if = "is_default_choice"
+    )]
+    pub free_choice: bool,
+}
+
+/// Free choice of jobs is on unless the player switches it off.
+fn free_choice_default() -> bool {
+    true
+}
+
+// Serde passes the field by reference.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_default_choice(free_choice: &bool) -> bool {
+    *free_choice == free_choice_default()
 }
 
 /// The best result of one mission over all completed runs. Loot and time
@@ -96,7 +120,7 @@ pub enum ProfileError {
         /// Version this build reads.
         expected: u32,
     },
-    /// The completed missions are not a prefix of the campaign order.
+    /// The completed missions repeat or leave the campaign order.
     OutOfOrder,
 }
 
@@ -139,6 +163,7 @@ impl Profile {
             completed: Vec::new(),
             money: 0,
             best: Vec::new(),
+            free_choice: free_choice_default(),
         }
     }
 
@@ -147,10 +172,13 @@ impl Profile {
         self.completed.contains(&id)
     }
 
-    /// True when the mission may be played: the first mission always, later
-    /// ones once the previous mission is completed.
+    /// True when the mission may be played: every mission with free choice
+    /// of jobs; otherwise the first mission always, a completed one for a
+    /// replay, and later ones once the previous mission is completed.
     pub fn unlocked(&self, id: MissionId) -> bool {
-        id.previous().is_none_or(|prev| self.is_completed(prev))
+        self.free_choice
+            || self.is_completed(id)
+            || id.previous().is_none_or(|prev| self.is_completed(prev))
     }
 
     /// The first mission not yet completed, or `None` when the campaign is done.
@@ -194,7 +222,8 @@ impl Profile {
         if self.is_completed(id) {
             return Ok(0);
         }
-        self.completed.push(id);
+        let at = self.completed.partition_point(|&done| done < id);
+        self.completed.insert(at, id);
         self.money = self.money.saturating_add(reward);
         Ok(reward)
     }
@@ -234,8 +263,8 @@ impl Profile {
     /// [`ProfileError::Malformed`] for broken JSON,
     /// [`ProfileError::UnsupportedVersion`] for another version,
     /// [`ProfileError::Invalid`] for missing or mistyped fields, and
-    /// [`ProfileError::OutOfOrder`] when the completed list skips, repeats
-    /// or reorders missions.
+    /// [`ProfileError::OutOfOrder`] when the completed list repeats or
+    /// reorders missions. Gaps are allowed (free choice of jobs).
     pub fn from_json(text: &str) -> Result<Self, ProfileError> {
         let probe: VersionProbe = serde_json::from_str(text)?;
         if probe.version != PROFILE_VERSION {
@@ -245,9 +274,7 @@ impl Profile {
             });
         }
         let profile: Self = serde_json::from_str(text)?;
-        let in_order = MissionId::ALL
-            .get(..profile.completed.len())
-            .is_some_and(|prefix| prefix == profile.completed.as_slice());
+        let in_order = profile.completed.windows(2).all(|w| w[0] < w[1]);
         if in_order {
             Ok(profile)
         } else {
@@ -276,6 +303,14 @@ mod tests {
         state
     }
 
+    /// A profile with free choice of jobs switched off: the campaign order.
+    fn in_order() -> Profile {
+        Profile {
+            free_choice: false,
+            ..Profile::new()
+        }
+    }
+
     #[test]
     fn new_profile_starts_at_the_tutorial() {
         let p = Profile::new();
@@ -283,15 +318,66 @@ mod tests {
         assert_eq!(p.version, PROFILE_VERSION);
         assert_eq!(p.money, 0);
         assert_eq!(p.next_mission(), Some(MissionId::Tutorial));
+        assert!(!p.is_completed(MissionId::Tutorial));
+        // WISH-036: free choice of jobs is on by default.
+        assert!(p.free_choice);
+        let p = in_order();
         assert!(p.unlocked(MissionId::Tutorial));
         assert!(!p.unlocked(MissionId::Mansion));
         assert!(!p.unlocked(MissionId::Warehouse));
-        assert!(!p.is_completed(MissionId::Tutorial));
+    }
+
+    #[test]
+    fn free_choice_opens_every_job_and_keeps_the_list_in_campaign_order() {
+        let mut p = Profile::new();
+        for id in MissionId::ALL {
+            assert!(p.unlocked(id), "{id}");
+        }
+        assert_eq!(p.record_completion(MissionId::Warehouse, 400), Ok(400));
+        assert_eq!(p.completed, vec![MissionId::Warehouse]);
+        assert_eq!(p.next_mission(), Some(MissionId::Tutorial));
+        assert_eq!(p.record_completion(MissionId::Tutorial, 20), Ok(20));
+        assert_eq!(p.completed, vec![MissionId::Tutorial, MissionId::Warehouse]);
+        assert_eq!(p.next_mission(), Some(MissionId::Mansion));
+        assert_eq!(p.record_completion(MissionId::Warehouse, 400), Ok(0));
+        assert_eq!(p.money, 420);
+        // The list stays valid when the setting is switched off later.
+        p.free_choice = false;
+        assert_eq!(Profile::from_json(&p.to_json()), Ok(p.clone()));
+        assert!(p.unlocked(MissionId::Mansion));
+        // A job done out of order can be replayed with the setting off.
+        assert!(p.unlocked(MissionId::Warehouse));
+        assert_eq!(p.record_completion(MissionId::Warehouse, 400), Ok(0));
+        p.completed = vec![MissionId::Warehouse];
+        assert!(!p.unlocked(MissionId::Mansion));
+        assert!(p.unlocked(MissionId::Tutorial));
+    }
+
+    #[test]
+    fn free_choice_records_the_best_run_of_a_job_out_of_order() {
+        let mut p = Profile::new();
+        let mut run = finished(MissionId::Warehouse, 260);
+        run.elapsed = 300.2;
+        assert_eq!(p.finish_mission(MissionId::Warehouse, &run), Ok(360));
+        assert_eq!(
+            p.best(MissionId::Warehouse),
+            Some(BestRun {
+                mission: MissionId::Warehouse,
+                loot: 260,
+                seconds: 300
+            })
+        );
+        let mut strict = in_order();
+        assert_eq!(
+            strict.finish_mission(MissionId::Warehouse, &run),
+            Err(CompletionError::Locked(MissionId::Warehouse))
+        );
+        assert_eq!(strict.best(MissionId::Warehouse), None);
     }
 
     #[test]
     fn missions_unlock_in_order() {
-        let mut p = Profile::new();
+        let mut p = in_order();
         assert_eq!(
             p.record_completion(MissionId::Mansion, 500),
             Err(CompletionError::Locked(MissionId::Mansion))
@@ -354,7 +440,7 @@ mod tests {
         assert_eq!(p.finish_mission(MissionId::Mansion, &partial), Ok(400));
         assert_eq!(p.money, 515);
         // Locked check still applies to a finished state.
-        let mut fresh = Profile::new();
+        let mut fresh = in_order();
         assert_eq!(
             fresh.finish_mission(MissionId::Warehouse, &finished(MissionId::Warehouse, 300)),
             Err(CompletionError::Locked(MissionId::Warehouse))
@@ -445,12 +531,11 @@ mod tests {
     }
 
     #[test]
-    fn completed_missions_must_follow_campaign_order() {
+    fn completed_missions_must_be_distinct_and_in_campaign_order() {
         for list in [
-            r#"["mansion"]"#,
             r#"["tutorial", "tutorial"]"#,
-            r#"["tutorial", "warehouse"]"#,
             r#"["mansion", "tutorial"]"#,
+            r#"["warehouse", "mansion"]"#,
             r#"["tutorial", "mansion", "warehouse", "tutorial"]"#,
         ] {
             let text = format!(r#"{{"version": 1, "completed": {list}, "money": 3}}"#);
@@ -463,6 +548,65 @@ mod tests {
         let all =
             r#"{"version": 1, "completed": ["tutorial", "mansion", "warehouse"], "money": 3}"#;
         assert_eq!(Profile::from_json(all).unwrap().next_mission(), None);
+        // Gaps are fine: with free choice a later job may be done first.
+        for (list, next) in [
+            (r#"["mansion"]"#, Some(MissionId::Tutorial)),
+            (r#"["tutorial", "warehouse"]"#, Some(MissionId::Mansion)),
+        ] {
+            let text = format!(r#"{{"version": 1, "completed": {list}, "money": 3}}"#);
+            assert_eq!(
+                Profile::from_json(&text).unwrap().next_mission(),
+                next,
+                "{list}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_0_3_0_profile_loads_with_free_choice_on() {
+        // Written by v0.3.0, which knew nothing of free choice.
+        let old = r#"{
+  "version": 1,
+  "completed": [
+    "tutorial"
+  ],
+  "money": 115,
+  "best": [
+    {
+      "mission": "tutorial",
+      "loot": 15,
+      "seconds": 61
+    }
+  ]
+}"#;
+        let p = Profile::from_json(old).unwrap();
+        assert!(p.free_choice);
+        assert_eq!(p.completed, vec![MissionId::Tutorial]);
+        assert_eq!(p.money, 115);
+        // Saved again unchanged, it is the same file: on is not written.
+        assert_eq!(p.to_json(), old);
+    }
+
+    #[test]
+    fn free_choice_off_is_written_and_read_back() {
+        let p = in_order();
+        let json = p.to_json();
+        assert_eq!(
+            json,
+            "{\n  \"version\": 1,\n  \"completed\": [],\n  \"money\": 0,\n  \"free_choice\": false\n}"
+        );
+        assert_eq!(Profile::from_json(&json), Ok(p));
+        let on = Profile::from_json(
+            r#"{"version": 1, "completed": [], "money": 0, "free_choice": true}"#,
+        )
+        .unwrap();
+        assert!(on.free_choice);
+        assert!(matches!(
+            Profile::from_json(
+                r#"{"version": 1, "completed": [], "money": 0, "free_choice": "ja"}"#
+            ),
+            Err(ProfileError::Invalid(_))
+        ));
     }
 
     #[test]
@@ -548,7 +692,7 @@ mod tests {
 
     #[test]
     fn failed_finishes_record_no_best_run() {
-        let mut p = Profile::new();
+        let mut p = in_order();
         let open = new_mission_state(MissionId::Tutorial);
         assert!(p.finish_mission(MissionId::Tutorial, &open).is_err());
         let locked = finished(MissionId::Mansion, 500);

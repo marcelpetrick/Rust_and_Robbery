@@ -61,7 +61,7 @@ Rules:
 1. Inputs are Up, Down, Confirm and Back. Keyboard and gamepad map to the same four inputs.
 2. Up and Down wrap around at both ends of every list.
 3. On the main page, Up and Down skip disabled entries. Back moves the selection to Quit; a second Confirm then quits.
-4. On the mission list, every row can be selected, locked ones too, so the player can read why a mission is locked. Confirm on a locked row does nothing.
+4. On the mission list, every row can be selected, locked ones too, so the player can read why a mission is locked. Confirm on a locked row does nothing. After the missions comes the row "Free choice of jobs" (section 3); Confirm on it switches the setting.
 5. On Controls and Credits, Up and Down do nothing. Confirm and Back return to the main page.
 6. On "Start over?", the selection starts on No. Up and Down switch between Yes and No. Back is the same as No.
 7. After any command except None, the game leaves the menu.
@@ -70,11 +70,15 @@ Rules:
 
 The list shows the missions in campaign order (PRD-003): the tutorial, the mansion, the warehouse.
 
+Free choice of jobs (WISH-036, owner 2026-12-12): a row after the missions shows "Free choice of jobs: on" or "Free choice of jobs: off" with a second line that says what it does. It is on by default. While it is on, every mission is Playable or Completed; nothing is Locked. While it is off, the table below applies. Confirm on the row switches the setting, the mission rows change at once, and the game saves the profile. A new game keeps the setting.
+
 | Status | Rule | Second line of the row |
 |---|---|---|
 | Completed | The mission is in the profile's completed list. It can be replayed. | "Best haul: 340 crowns. Fastest: 12:05." or, without a recorded best run, "Done. Nobody wrote down the numbers." |
-| Playable | The mission is the next one after the last completed mission. The tutorial is always playable. | "Not done yet. The job is waiting." |
-| Locked | Any other mission. | A short reason, for example "Wrenna does not hire strangers. Finish the practice yard first." |
+| Playable | Free choice is on, or the mission is the next one after the last completed mission. The tutorial is always playable. | "Not done yet. The job is waiting." |
+| Locked | Free choice is off and the mission before it is not completed. | A short reason, for example "Wrenna does not hire strangers. Finish the practice yard first." |
+
+The profile keeps the completed list in campaign order without repeats. With free choice it may have gaps, for example only the warehouse. A file with repeats or a wrong order is refused (`ProfileError::OutOfOrder`).
 
 The list opens on the next mission to play, or on the last mission when the campaign is done.
 
@@ -96,6 +100,8 @@ The Controls rows come from the game's own key bindings (`rr_game::input::InputB
 | MENU-A4 | The `best` field is optional in the profile file and left out while empty. The profile version stays 1. | Older profiles still load; files without best runs stay byte-for-byte the same. |
 | MENU-A5 | Locked missions can be selected but not started. | The player can read the reason. |
 | MENU-A6 | Key bindings for Controls come from the game, not from `rr_core`. | `rr_core` has no engine types; the bindings live in `rr_game`. |
+| MENU-A7 | Free choice of jobs (WISH-036) is the optional profile field `free_choice`. A file without it means on; it is written only when off. The profile version stays 1. | Profiles from v0.3.0 load with free choice on and stay byte-for-byte the same when saved again. A v0.3.0 game refuses a newer profile that lists a later job without the earlier ones. |
+| MENU-A8 | The free choice switch is a row on the job board, next to Back, not a separate settings page. A new game keeps it. A completed mission can be replayed even with free choice off. | The setting is about the job board, so it sits there. Starting over is about progress, not preferences. |
 
 ## 6. Decision: TUT-001 and the start screen
 

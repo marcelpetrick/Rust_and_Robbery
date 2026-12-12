@@ -2,8 +2,10 @@
 //! The campaign: mission order, briefings, objectives, levels and the
 //! player's progress between missions.
 //!
-//! Missions are played in a fixed order (requirement PRD-003):
-//! the tutorial, then "The Merchant's Mansion", then "The Guild Warehouse".
+//! The campaign order (requirement PRD-003) is the tutorial, then "The
+//! Merchant's Mansion", then "The Guild Warehouse". With free choice of
+//! jobs (WISH-036, on by default) any mission can be played first; with
+//! it off, each one unlocks when the one before it is complete.
 //! The design document is `docs/design/missions.md`.
 
 mod build;

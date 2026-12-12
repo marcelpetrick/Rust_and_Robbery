@@ -118,6 +118,9 @@ pub enum FlowRequest {
     NewGame,
     /// Open a read-only page of the main menu (controls or credits).
     OpenPage(MenuEntry),
+    /// Store the free choice of jobs setting in the profile (WISH-036).
+    /// The menu already shows the new state.
+    SetFreeChoice(bool),
 }
 
 /// The mission state a run starts with.
@@ -339,8 +342,18 @@ fn handle(world: &mut World, request: FlowRequest) {
                 world.insert_resource(MenuNotice(Some(FISHY.to_string())));
             }
         },
+        FlowRequest::SetFreeChoice(on) => {
+            let mut profile = world.resource_mut::<CurrentProfile>();
+            profile.0.free_choice = on;
+            let failed = save_profile(&dir, &profile.0).err();
+            world.insert_resource(MenuNotice(failed.map(|e| format!("Could not save: {e}"))));
+        }
         FlowRequest::NewGame => {
-            let fresh = Profile::new();
+            // A new career keeps the player's settings.
+            let fresh = Profile {
+                free_choice: world.resource::<CurrentProfile>().0.free_choice,
+                ..Profile::new()
+            };
             let failed = save_profile(&dir, &fresh).err();
             let notice = failed.map(|e| format!("Could not save: {e}"));
             world.insert_resource(MenuNotice(notice));

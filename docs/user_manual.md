@@ -452,9 +452,11 @@ Pick a job on the job board: **Missions** in the main menu. Read the briefing an
 
 ![The job board](screenshots/job-board.png)
 
-Missions are played in a fixed order. Each one unlocks when the one before it is complete.
+**Free choice of jobs** is on at the start. Then you can take any job in any order, even the warehouse on day one. The row under the notices shows the setting: "Free choice of jobs: on". To switch it, select the row and press **Enter**. The game saves the setting at once, and **New game** keeps it.
 
-Purpose of the diagram: show the mission order and what unlocks each mission.
+With free choice off, the missions go in the story order below. Each one unlocks when the one before it is complete. A sealed notice says what to finish first.
+
+Purpose of the diagram: show the story order of the missions and what unlocks each one while free choice is off.
 
 ```mermaid
 flowchart LR
@@ -477,7 +479,7 @@ Both jobs come from **Mother Wrenna**, a fence behind a turnip stall. She calls 
 ### How a mission is scored
 
 - **Success:** every required objective is done and the loot target is met.
-- **Partial success:** every required objective is done, but the loot is short. The next mission still unlocks. Mother Wrenna grumbles.
+- **Partial success:** every required objective is done, but the loot is short. The mission still counts as done, so the next one unlocks. Mother Wrenna grumbles.
 - **Reward:** loot value, plus 50 crowns per optional objective, plus 100 crowns for all required objectives.
 - Knockouts, kills and alarms do not change the pay.
 - A replayed mission pays nothing. Money cannot be farmed.

@@ -61,7 +61,7 @@ A bad script stops the game before it starts: exit code 2 and a message that nam
 | E2E-001 | Tutorial completed by the scripted player | TUT-001, TUT-003, TUT-004, UI-003 | Headless (binary and in-process) | Exists |
 | E2E-002 | Start → main menu → New game → tutorial complete | WISH-016, TUT-001 | Headless (binary) | Exists |
 | E2E-003 | Continue from the newest quicksave | WISH-016, UI-003, UI-006 | Headless (binary) | Exists |
-| E2E-004 | Mission select respects the lock order | WISH-016, PRD-003, MSN-001 | Headless (binary) | Exists |
+| E2E-004 | With free choice off, mission select respects the lock order | WISH-016, WISH-036, PRD-003, MSN-001 | Headless (binary) | Exists |
 | E2E-005 | Main menu Quit and New game confirmation | WISH-016 | Headless (binary) | Exists |
 | E2E-006 | Mansion completed | WISH-005, MSN-001, MSN-003, PRD-004 | Headless (binary and in-process) | Exists |
 | E2E-007 | Warehouse completed | WISH-005, PRD-003 | Headless (binary and in-process) | Partial |
@@ -80,6 +80,7 @@ A bad script stops the game before it starts: exit code 2 and a message that nam
 | E2E-020 | Command-line errors exit with code 2 and usage | ENG-010 | Binary only | Exists |
 | E2E-021 | Rendered frames are not blank | ENG-010, TEC-003 | Rendered | Exists |
 | E2E-022 | The game says which build runs | WISH-025 | Binary only | Exists |
+| E2E-023 | Free choice: a fresh profile takes the warehouse from the job board | WISH-036, PRD-003 | Headless (binary) | Exists |
 
 The automated checks per journey:
 
@@ -88,10 +89,10 @@ The automated checks per journey:
 | E2E-001 | `e2e_tutorial.rs`: `the_scripted_player_completes_the_tutorial`; `e2e_cli.rs`: `an_autoplay_run_cut_short_fails_with_code_1`; in-process `autoplay_tutorial.rs`: `autoplay_completes_the_tutorial_headless` |
 | E2E-002 | `e2e_menu.rs`: `new_game_from_the_main_menu_plays_the_tutorial` |
 | E2E-003 | `e2e_saves.rs`: `continue_resumes_the_newest_quicksave` |
-| E2E-004 | `e2e_menu.rs`: `the_job_board_starts_only_unlocked_jobs` |
+| E2E-004 | `e2e_menu.rs`: `with_free_choice_off_the_job_board_starts_only_unlocked_jobs` |
 | E2E-005 | `e2e_menu.rs`: `new_game_asks_before_wiping_progress`, `back_then_confirm_quits_from_the_main_menu` |
 | E2E-006 | `e2e_missions.rs`: `the_scripted_player_completes_the_mansion`, `reaching_the_cart_without_the_box_completes_nothing`; in-process `autoplay_missions.rs`: `autoplay_completes_the_mansion_headless` |
-| E2E-007 | `e2e_missions.rs`: `the_scripted_player_completes_the_warehouse`, `a_job_out_of_campaign_order_is_not_recorded`; in-process `autoplay_missions.rs`: `autoplay_completes_the_warehouse_headless` |
+| E2E-007 | `e2e_missions.rs`: `the_scripted_player_completes_the_warehouse`, `with_free_choice_off_a_job_out_of_campaign_order_is_not_recorded`, `with_free_choice_a_job_out_of_campaign_order_is_recorded`; in-process `autoplay_missions.rs`: `autoplay_completes_the_warehouse_headless` |
 | E2E-008 | `e2e_saves.rs`: `a_deadly_fall_shows_the_death_screen_until_restart` |
 | E2E-009 | `e2e_saves.rs`: `a_damaged_quicksave_is_reported_and_kept` |
 | E2E-010 | `e2e_tutorial.rs`: `the_scripted_player_completes_the_tutorial` (`quickload ok`); in-process `gameplay.rs`: `quicksave_and_quickload_round_trip_the_world` |
@@ -102,6 +103,7 @@ The automated checks per journey:
 | E2E-020 | `e2e_cli.rs`: `bad_arguments_exit_with_code_2_and_the_usage_line`, `a_frame_limited_headless_run_exits_cleanly` |
 | E2E-021 | `scripts/e2e_render.sh` with `scripts/check_png.py` (seven pictures and three recorded frames); the checker's own `--self-test` |
 | E2E-022 | `e2e_cli.rs`: `the_version_flag_prints_the_build_and_exits`, `a_frame_limited_headless_run_exits_cleanly` |
+| E2E-023 | `e2e_menu.rs`: `a_fresh_profile_takes_the_warehouse_from_the_job_board`, `the_free_choice_row_switches_the_setting_and_seals_the_board` |
 
 ## 5. Journeys
 
@@ -131,13 +133,13 @@ Each journey lists its entry point, the steps, the expected result and the failu
 - Failure paths: without a quicksave, Continue is skipped by the navigation (rules test); a damaged quicksave shows the message of E2E-009 and stays in the menu (`a_damaged_quicksave_is_reported_and_kept`).
 - Evidence today: `e2e_saves.rs`: `continue_resumes_the_newest_quicksave`.
 
-### E2E-004 Mission select respects the lock order
+### E2E-004 With free choice off, mission select respects the lock order
 
-- Entry point: `rust_and_robbery --headless --menu main --script <file>` with a prepared profile in the save folder.
+- Entry point: `rust_and_robbery --headless --menu main --script <file>` with a prepared profile in the save folder that has free choice of jobs off (`"free_choice": false`).
 - Steps: open Missions; with nothing completed try the mansion; with the tutorial completed try the mansion and the warehouse.
 - Expected: the next mission opens its briefing; a locked row starts nothing and the main menu screen stays up.
-- Failure paths: a profile with missions out of order is refused with a message (`ProfileError::OutOfOrder`): rules test only.
-- Evidence today: `e2e_menu.rs`: `the_job_board_starts_only_unlocked_jobs`; rules in `rr_core`: `menu::tests::mission_rows_follow_campaign_order_and_lock_rules`, `menu::tests::missions_page_wraps_and_starts_playable_jobs_only`, `campaign::profile::tests::completed_missions_must_follow_campaign_order`. The locked reason on screen is not checked by a binary run.
+- Failure paths: a profile that repeats a mission or lists missions out of campaign order is refused (`ProfileError::OutOfOrder`): rules test only.
+- Evidence today: `e2e_menu.rs`: `with_free_choice_off_the_job_board_starts_only_unlocked_jobs`; rules in `rr_core`: `menu::tests::mission_rows_follow_campaign_order_and_lock_rules`, `menu::tests::missions_page_wraps_and_starts_playable_jobs_only`, `campaign::profile::tests::completed_missions_must_be_distinct_and_in_campaign_order`. The locked reason on screen is not checked by a binary run.
 
 ### E2E-005 Main menu Quit and New game confirmation
 
@@ -261,6 +263,14 @@ Each journey lists its entry point, the steps, the expected result and the failu
 - Expected: `--version` and `-V` exit with 0 and print one line, for example `Rust & Robbery 0.2.0 (7edf218, debug)`, with nothing on standard error. The commit in the line is the one `git rev-parse --short HEAD` reports for the checkout, or `unknown` without git. A normal run prints the same line first.
 - Failure paths: a bad command line prints no version line (E2E-020); an unknown flag such as `-v` is refused (`cli::tests`).
 - Evidence today: `e2e_cli.rs`: `the_version_flag_prints_the_build_and_exits`, `a_frame_limited_headless_run_exits_cleanly`.
+
+### E2E-023 Free choice: a fresh profile takes the warehouse from the job board
+
+- Entry point: `rust_and_robbery --headless --menu main --script <file> --autoplay` with an empty save folder.
+- Steps: open Missions, move down twice to the warehouse, take it, take the job on the briefing; the scripted player plays it.
+- Expected: exit code 0; the briefing of the warehouse shows; the last line starts with `autoplay: mission complete | mission warehouse`; `profile.json` lists only the warehouse as completed, with a best run and money, and free choice still on.
+- Failure paths: switching the free choice row off is saved in the profile and seals the mansion again, so Confirm on it starts nothing; with free choice off a job out of order is not recorded (E2E-007).
+- Evidence today: `e2e_menu.rs`: `a_fresh_profile_takes_the_warehouse_from_the_job_board`, `the_free_choice_row_switches_the_setting_and_seals_the_board`; rules in `rr_core`: `campaign::profile::tests::free_choice_opens_every_job_and_keeps_the_list_in_campaign_order`, `a_0_3_0_profile_loads_with_free_choice_on`, `menu::tests::the_free_choice_row_toggles_the_setting_and_the_locks`; game: `flow::tests::switching_free_choice_saves_the_profile_and_keeps_the_board`.
 
 ## 6. Planned work, in order
 

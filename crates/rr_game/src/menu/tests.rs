@@ -129,7 +129,11 @@ fn every_input_has_its_menu_sound() {
 
 #[test]
 fn the_tavern_menu_is_drawn_and_driven_by_keys() {
-    let mut app = menu_app(Profile::new());
+    // Free choice off, so the board has a sealed job to refuse.
+    let mut app = menu_app(Profile {
+        free_choice: false,
+        ..Profile::new()
+    });
     assert_eq!(root_display(&mut app), Display::Flex);
     let art = app.world().resource::<MenuArt>().clone();
     assert!(
@@ -159,13 +163,14 @@ fn the_tavern_menu_is_drawn_and_driven_by_keys() {
         .unwrap()
         .width;
     assert_eq!(width, percent(100));
-    // Missions: the job board with three notices and a back tab.
+    // Missions: the job board with three notices, the free choice tab
+    // and a back tab.
     key(&mut app, KeyCode::KeyS);
     key(&mut app, KeyCode::Enter);
     assert_eq!(menu(&app).page(), MenuPage::Missions);
     assert!(app.world().resource::<CandleFlare>().0 > 0.0);
     run(&mut app, 1);
-    assert_eq!(rows(&mut app).len(), 4);
+    assert_eq!(rows(&mut app).len(), 5);
     // A sealed job cannot be taken.
     key(&mut app, KeyCode::ArrowDown);
     key(&mut app, KeyCode::Enter);
@@ -262,7 +267,7 @@ fn the_mouse_hovers_and_clicks_rows() {
     assert_eq!(*app.world().resource::<Screen>(), Screen::MainMenu);
     assert_eq!(menu(&app).page(), MenuPage::Missions);
     // Take the job from the briefing: the mansion is built and played.
-    assert_eq!(menu(&app).selected_mission(), MissionId::Mansion);
+    assert_eq!(menu(&app).selected_mission(), Some(MissionId::Mansion));
     key(&mut app, KeyCode::Enter);
     run(&mut app, 1);
     key(&mut app, KeyCode::Space);

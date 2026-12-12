@@ -120,6 +120,8 @@ pub enum MenuCommand {
     StartMission(MissionId),
     /// Reset the profile and start the tutorial.
     NewGame,
+    /// Free choice of jobs was switched; store it in the profile.
+    SetFreeChoice(bool),
     /// Leave the game.
     Quit,
 }
@@ -207,8 +209,9 @@ pub fn locked_reason(id: MissionId) -> &'static str {
     }
 }
 
-/// The mission list in campaign order. A mission is playable when it was
-/// completed before or is the next one after the last completed mission.
+/// The mission list in campaign order. A mission is playable when the
+/// profile unlocks it: always with free choice of jobs, otherwise when it
+/// was completed before or is the next one after the last completed one.
 pub fn mission_rows(profile: &Profile) -> Vec<MissionRow> {
     MissionId::ALL
         .into_iter()
@@ -240,9 +243,12 @@ pub fn clock(seconds: u32) -> String {
 pub struct MainMenu {
     page: MenuPage,
     entry: MenuEntry,
+    /// Highlighted row of the job board: a mission, or the free choice
+    /// row after the last mission.
     mission: usize,
     choice: ConfirmChoice,
     missions: Vec<MissionRow>,
+    profile: Profile,
     can_continue: bool,
     has_progress: bool,
 }
@@ -268,6 +274,7 @@ impl MainMenu {
             mission,
             choice: ConfirmChoice::No,
             missions,
+            profile: profile.clone(),
             can_continue: has_quicksave,
             has_progress: has_quicksave || !profile.completed.is_empty(),
         }
@@ -305,9 +312,38 @@ impl MainMenu {
         &self.missions
     }
 
-    /// The highlighted mission of the mission list.
-    pub fn selected_mission(&self) -> MissionId {
-        self.missions[self.mission].id
+    /// The highlighted mission of the mission list; `None` while the free
+    /// choice row is highlighted.
+    pub fn selected_mission(&self) -> Option<MissionId> {
+        self.missions.get(self.mission).map(|row| row.id)
+    }
+
+    /// True when every job can be started (WISH-036).
+    pub fn free_choice(&self) -> bool {
+        self.profile.free_choice
+    }
+
+    /// True while the free choice row of the job board is highlighted.
+    pub fn free_choice_selected(&self) -> bool {
+        self.mission == self.missions.len()
+    }
+
+    /// The text of the free choice row.
+    pub fn free_choice_label(&self) -> &'static str {
+        if self.free_choice() {
+            text::FREE_CHOICE_ON
+        } else {
+            text::FREE_CHOICE_OFF
+        }
+    }
+
+    /// The second line of the free choice row: what the setting does.
+    pub fn free_choice_note(&self) -> &'static str {
+        if self.free_choice() {
+            text::FREE_CHOICE_ON_NOTE
+        } else {
+            text::FREE_CHOICE_OFF_NOTE
+        }
     }
 
     /// The highlighted answer of the new-game confirmation.
@@ -368,17 +404,21 @@ impl MainMenu {
     }
 
     fn on_missions(&mut self, input: MenuInput) -> MenuCommand {
-        let n = self.missions.len();
+        // The jobs, then the free choice row.
+        let n = self.missions.len() + 1;
         match input {
             MenuInput::Up => self.mission = (self.mission + n - 1) % n,
             MenuInput::Down => self.mission = (self.mission + 1) % n,
             MenuInput::Back => self.page = MenuPage::Main,
-            MenuInput::Confirm => {
-                let row = self.missions[self.mission];
-                if row.is_playable() {
-                    return MenuCommand::StartMission(row.id);
+            MenuInput::Confirm => match self.missions.get(self.mission) {
+                Some(row) if row.is_playable() => return MenuCommand::StartMission(row.id),
+                Some(_) => {}
+                None => {
+                    self.profile.free_choice = !self.profile.free_choice;
+                    self.missions = mission_rows(&self.profile);
+                    return MenuCommand::SetFreeChoice(self.profile.free_choice);
                 }
-            }
+            },
         }
         MenuCommand::None
     }
@@ -420,6 +460,10 @@ pub fn static_text() -> Vec<&'static str> {
         text::MISSION_DONE_NO_RECORD,
         text::BEST_LOOT,
         text::BEST_CROWNS,
+        text::FREE_CHOICE_ON,
+        text::FREE_CHOICE_OFF,
+        text::FREE_CHOICE_ON_NOTE,
+        text::FREE_CHOICE_OFF_NOTE,
     ];
     all.extend(MenuEntry::ALL.map(MenuEntry::label));
     all.extend([ConfirmChoice::Yes, ConfirmChoice::No].map(ConfirmChoice::label));

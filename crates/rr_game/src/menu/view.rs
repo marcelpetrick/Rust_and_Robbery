@@ -200,11 +200,17 @@ pub fn menu_view(menu: &MainMenu, bindings: &InputBindings, notice: Option<&str>
                     ..row(
                         m.title,
                         Some(m.detail()),
-                        menu.selected_mission() == m.id,
+                        menu.selected_mission() == Some(m.id),
                         RowAction::Pick(i),
                     )
                 })
                 .collect();
+            view.rows.push(row(
+                menu.free_choice_label(),
+                Some(menu.free_choice_note().to_string()),
+                menu.free_choice_selected(),
+                RowAction::Pick(menu.missions().len()),
+            ));
             view.rows.push(back_row());
         }
         MenuPage::Controls => {
@@ -282,10 +288,13 @@ pub fn selected_row(menu: &MainMenu) -> Option<usize> {
         MenuPage::Main => MenuEntry::ALL
             .iter()
             .position(|e| *e == menu.selected_entry()),
-        MenuPage::Missions => menu
-            .missions()
-            .iter()
-            .position(|m| m.id == menu.selected_mission()),
+        // The free choice row follows the jobs.
+        MenuPage::Missions => Some(
+            menu.missions()
+                .iter()
+                .position(|m| Some(m.id) == menu.selected_mission())
+                .unwrap_or(menu.missions().len()),
+        ),
         MenuPage::ConfirmNewGame => Some(usize::from(menu.confirm_choice() == ConfirmChoice::No)),
         MenuPage::Controls | MenuPage::Credits => None,
     }
@@ -303,7 +312,7 @@ pub fn select_row(menu: &mut MainMenu, index: usize) -> bool {
     }
     let steps = match menu.page() {
         MenuPage::Main => MenuEntry::ALL.len(),
-        MenuPage::Missions => menu.missions().len(),
+        MenuPage::Missions => menu.missions().len() + 1,
         _ => 2,
     };
     for _ in 0..steps {
@@ -384,6 +393,7 @@ mod tests {
     #[test]
     fn the_job_board_stamps_done_open_and_sealed_jobs() {
         let mut profile = Profile::new();
+        profile.free_choice = false;
         profile.completed.push(MissionId::Tutorial);
         let menu = missions_menu(&profile);
         let v = menu_view(&menu, &InputBindings::default(), None);
@@ -392,13 +402,60 @@ mod tests {
         let stamps: Vec<Stamp> = v.rows.iter().map(|r| r.stamp).collect();
         assert_eq!(
             stamps,
-            [Stamp::Done, Stamp::Open, Stamp::Sealed, Stamp::None]
+            [
+                Stamp::Done,
+                Stamp::Open,
+                Stamp::Sealed,
+                Stamp::None,
+                Stamp::None
+            ]
         );
         assert_eq!(v.rows[1].label, "The Merchant's Mansion");
         assert!(v.rows[1].selected);
         assert!(!v.rows[2].enabled);
         assert_eq!(v.rows[2].detail.as_deref(), Some(text::LOCKED_WAREHOUSE));
-        assert_eq!(v.rows[3].action, RowAction::Back);
+        assert_eq!(v.rows[3].label, text::FREE_CHOICE_OFF);
+        assert_eq!(
+            v.rows[3].detail.as_deref(),
+            Some(text::FREE_CHOICE_OFF_NOTE)
+        );
+        assert_eq!(v.rows[3].action, RowAction::Pick(3));
+        assert!(!v.rows[3].selected);
+        assert_eq!(v.rows[4].action, RowAction::Back);
+    }
+
+    #[test]
+    fn free_choice_opens_every_notice_and_its_row_can_be_picked() {
+        let mut menu = missions_menu(&Profile::new());
+        let v = menu_view(&menu, &InputBindings::default(), None);
+        let stamps: Vec<Stamp> = v.rows.iter().map(|r| r.stamp).collect();
+        assert_eq!(
+            stamps,
+            [
+                Stamp::Open,
+                Stamp::Open,
+                Stamp::Open,
+                Stamp::None,
+                Stamp::None
+            ]
+        );
+        assert!(v.rows.iter().all(|r| r.enabled));
+        assert_eq!(v.rows[3].label, text::FREE_CHOICE_ON);
+        assert_eq!(selected_row(&menu), Some(0));
+        assert!(select_row(&mut menu, 3));
+        assert_eq!(selected_row(&menu), Some(3));
+        assert!(menu.free_choice_selected());
+        let v = menu_view(&menu, &InputBindings::default(), None);
+        assert!(v.rows[3].selected);
+        assert!(!v.rows[0].selected);
+        assert_eq!(
+            click_free_choice(&mut menu),
+            rr_core::menu::MenuCommand::SetFreeChoice(false)
+        );
+    }
+
+    fn click_free_choice(menu: &mut MainMenu) -> rr_core::menu::MenuCommand {
+        menu.apply(MenuInput::Confirm)
     }
 
     #[test]
@@ -488,6 +545,6 @@ mod tests {
         assert_eq!(menu.selected_entry(), MenuEntry::Credits);
         let mut board = missions_menu(&Profile::new());
         assert!(select_row(&mut board, 2));
-        assert_eq!(board.selected_mission(), MissionId::Warehouse);
+        assert_eq!(board.selected_mission(), Some(MissionId::Warehouse));
     }
 }

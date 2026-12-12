@@ -41,6 +41,17 @@ pub const CONFIRM_YES: &str = "Yes, start over";
 /// Confirmation answer: keep the progress.
 pub const CONFIRM_NO: &str = "No, keep my ill-gotten gains";
 
+/// The free choice row of the job board while every job is open (WISH-036).
+pub const FREE_CHOICE_ON: &str = "Free choice of jobs: on";
+/// The free choice row while jobs open in campaign order.
+pub const FREE_CHOICE_OFF: &str = "Free choice of jobs: off";
+/// What free choice does while it is on.
+pub const FREE_CHOICE_ON_NOTE: &str =
+    "Any job, any order. Wrenna hires anyone who can carry a sack. Press Enter to switch.";
+/// What free choice does while it is off.
+pub const FREE_CHOICE_OFF_NOTE: &str =
+    "Jobs open one at a time, in order, as Wrenna learns to trust you. Press Enter to switch.";
+
 /// Detail of a playable mission that is not completed.
 pub const MISSION_OPEN: &str = "Not done yet. The job is waiting.";
 /// Detail of a completed mission without a recorded best run.
