@@ -307,6 +307,18 @@ fn beds_cap_the_mattress_where_the_posts_and_headboard_still_fit() {
 }
 
 #[test]
+fn a_low_bed_keeps_its_posts_above_the_floor() {
+    // Below the floor limit the mattress top stays at it, so the turned
+    // post never folds below its own foot.
+    let low = v(1.6, 0.3, 2.0);
+    assert!((mattress_top(low) - BED_TOP_MIN).abs() < 1e-6);
+    let profile = post_profile(BED_TOP_MIN);
+    assert!(profile.iter().all(|p| p.1 >= 0.0), "{profile:?}");
+    assert!(profile.windows(2).all(|w| w[0].1 <= w[1].1), "{profile:?}");
+    assert_eq!(bed(low, 2), bed(v(1.6, BED_TOP_MIN, 2.0), 2));
+}
+
+#[test]
 fn cloth_rounds_its_size_and_wraps_its_seed() {
     let size = v(1.600_4, 0.55, 1.999_8);
     assert_eq!(

@@ -38,6 +38,9 @@ const HEADBOARD_RISE: f32 = 0.85;
 /// Highest mattress top of a four-poster: above it the post's vase would
 /// climb past its waist and the headboard would reach the tester.
 pub const BED_TOP_MAX: f32 = POST_WAIST - POST_SWELL;
+/// Lowest mattress top of a four-poster: the post's lower collar starts
+/// 0.4 m below the top, so a lower bed would fold the post below its foot.
+pub const BED_TOP_MIN: f32 = 0.4;
 /// Depth of the pleated valance round a canopy.
 const VALANCE: f32 = 0.28;
 /// Width of one door plank.
@@ -313,7 +316,8 @@ fn turned_post(top: f32, k: u32) -> MeshData {
 }
 
 /// Outline of a turned post as (radius in post radii, height) pairs from
-/// the foot up, for a mattress top of `top` (at most [`BED_TOP_MAX`]).
+/// the foot up, for a mattress top of `top` (from [`BED_TOP_MIN`] to
+/// [`BED_TOP_MAX`]).
 fn post_profile(top: f32) -> [(f32, f32); 19] {
     [
         (0.0, 0.0),
@@ -393,9 +397,9 @@ fn mattress(half: Vec3) -> MeshData {
 }
 
 /// Height of the mattress top of a bed of `size`: `size.y`, but never
-/// above [`BED_TOP_MAX`].
+/// below [`BED_TOP_MIN`] or above [`BED_TOP_MAX`].
 fn mattress_top(size: Vec3) -> f32 {
-    size.y.min(BED_TOP_MAX)
+    size.y.clamp(BED_TOP_MIN, BED_TOP_MAX)
 }
 
 /// Where the mattress of a bed of `size` lies: its half extents and the
