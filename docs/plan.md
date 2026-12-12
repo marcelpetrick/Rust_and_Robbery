@@ -70,15 +70,15 @@ State on 2026-12-12 01:20 Berlin: v0.3.0 is released. The plan for v0.4.0 to v0.
 | Guards pass 2: body shape, idle life, peg legs | WISH-024, WISH-030 | `wip/guards2` | In work; release v0.5.0 |
 | Sword and blackjack swings, refined bow, draw sound, arrows on 4, 5, 6, glowing fire arrow | WISH-034, WISH-035 (owner 2026-12-12) | `wip/weapons` | In work; release v0.6.0 |
 | Graphics presets: ambient occlusion, anti-aliasing, soft shadows, grading, torch flicker | WISH-033 | `wip/graphics` | In work; release v0.6.0 |
-| Sound v2: natural steps, hits, owls, night ambience, spatial reverb | WISH-032 | `wip/sound2` | Plan written, red team next; release v0.6.0 |
-| Particles, audio engine, physics, CI hardening | WISH-031 | — | Planned; release v0.6.0 |
+| Sound v2: natural steps, hits, owls, night ambience, spatial reverb | WISH-032 | `wip/sound2` | Plan written, red team next; release v0.8.0 |
+| Particles, audio engine, physics, CI hardening | WISH-031 | — | Planned; release v0.8.0 |
 | Storyline: apprentice to heir, the illegitimate son of the last mansion's owner | WISH-039 (owner 2026-12-12) | — | Planned; release v0.8.0 |
 | Five missions (three new levels), retry any mission | WISH-040 (owner 2026-12-12) | — | Planned; release v0.8.0 |
 | Level layouts with foliage, nooks and shadowy places; the spooky dark house with many guards | WISH-041 (owner 2026-12-12) | — | Planned; release v0.8.0 |
 | Servants who may help for an apple | WISH-042 (owner 2026-12-12) | — | Planned; release v0.8.0 |
-| 100 % line and branch coverage gate | WISH-043 (owner 2026-12-12) | `wip/coverage` | Planned; release v0.7.0 |
-| End-to-end journeys for every new feature | WISH-044 (owner 2026-12-12) | `wip/coverage` | Planned; release v0.7.0 |
-| More Rust checks: unused dependencies, spelling, stricter lints | WISH-045 (owner 2026-12-12) | `wip/coverage` | Planned; release v0.7.0 |
+| 100 % line and branch coverage gate | WISH-043 (owner 2026-12-12) | `wip/quality` | Planned; release v0.7.0 |
+| End-to-end journeys for every new feature | WISH-044 (owner 2026-12-12) | `wip/quality` | Planned; release v0.7.0 |
+| More Rust checks: unused dependencies, spelling, stricter lints | WISH-045 (owner 2026-12-12) | `wip/quality` | Planned; release v0.7.0 |
 | More detailed figures, houses and props while High stays at 60 FPS or more | WISH-047 (owner 2026-12-12) | — | Planned; release v0.8.0 |
 | Water: a creek, spring or well | WISH-048 (owner 2026-12-12) | — | Planned; release v0.8.0 |
 | Breakable glass: glasses, bottles, window panes | WISH-049 (owner 2026-12-12) | — | Planned; release v0.8.0 |
