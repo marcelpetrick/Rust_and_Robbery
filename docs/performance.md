@@ -241,8 +241,7 @@ frames, so neither binary is capped. An earlier single-run reading (3.0 %, two r
 replaced by this section.
 
 **How firm the figure is.** The pass rests on the medians. The exact figure is below the noise: the baseline runs spread
-by 12 %, and 3 of the 6 kitchen runs were not steady at the start (their first 870 frames ran at 42.6 to 46.9 FPS, then
-about 35 FPS; worked back by the timing method, their start-up comes out negative). Read from the N2 runs alone, the cost
+by 12 %, and two kitchen runs started fast: `KA-r1` ran its first 870 frames at 46.9 FPS and then 38.7 FPS, `KB-r3` at 42.6 and then 36.3 FPS. `KA-r3` ran its long run slower than its short one (32.8 against 34.8 FPS). Worked back by the timing method, these three runs give a negative start-up. Read from the N2 runs alone, the cost
 is about 1.1 % by medians and 10.9 % for the worst pairing. Limits of the comparison: the models binary (`48c8bd4`, a
 scratch merge of the stream tags) lacks the later review fixes, among them `c5f5dc2` (at most two more pot meshes in
 this view) and the models2 seam fixes; and no guard is in sight in the kitchen, so the guard bodies are not in the figure.
@@ -258,3 +257,17 @@ alternation) is replaced by this section.
 Follow-up F-B3a (v0.6.0): every build crashes (exit 139) or hangs when it is told to quit after 1 or 5 frames
 (`--frames 1`, `--frames 5`); 120 frames work. The game quits while it still loads, and the GPU driver is likely
 involved. It affects only test runs and is older than 0.5.0.
+
+## P3a: before the 0.5.0 bump (2026-12-12)
+
+Same method as P1. Measured commit `006f256` on `rc/v0.5.0` (binary SHA-256
+`2c9720c2a697dd42e29cecc1de317d2a37b637e6edcbc445825186b4aae7cf6d`). Every commit since P3 changes only documentation, so
+the game code is that of P3; this run checks that nothing else changed.
+
+| View | Own code | Workers | Driver thread | Render thread | Main thread | FPS (capped) | Start-up |
+|---|---|---|---|---|---|---|---|
+| yard | 0.91 % | 60.1 % | 20.5 % | 16.0 % | 3.1 % | 59.29 | 1.06 s |
+| mansion | 1.34 % | 62.9 % | 18.1 % | 15.8 % | 2.8 % | 59.52 | 1.33 s |
+| warehouse | 1.23 % | 64.3 % | 16.5 % | 15.5 % | 3.3 % | 59.41 | 1.13 s |
+
+The top ten are those of P3, in the same order within 0.5 points. No new hot spot.
