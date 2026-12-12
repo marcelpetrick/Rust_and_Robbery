@@ -690,3 +690,54 @@ fn spawns_and_extractions() {
     );
     assert!(w.spawn_yaw.abs() < 1e-6);
 }
+
+#[test]
+fn the_yard_starts_with_the_blackjack_and_the_sword_only() {
+    // WISH-056: the practice yard teaches the bow, so the bow lies there.
+    let kit = starting_inventory(MissionId::Tutorial);
+    let mut expected = Inventory::new();
+    expected.blackjack = true;
+    expected.sword = true;
+    assert_eq!(kit, expected);
+    assert!(!kit.bow);
+    assert_eq!(kit.arrows, [0; 5]);
+}
+
+#[test]
+fn every_job_after_the_yard_starts_with_the_bow_and_a_full_quiver() {
+    use crate::inventory::ArrowKind;
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let kit = starting_inventory(id);
+        assert!(kit.bow, "{id}: bow");
+        assert!(kit.blackjack, "{id}: blackjack");
+        assert!(kit.sword, "{id}: sword");
+        let arrows = |k: ArrowKind| kit.arrows[k.index()];
+        assert_eq!(arrows(ArrowKind::Broadhead), 20, "{id}");
+        assert_eq!(arrows(ArrowKind::Water), 20, "{id}");
+        assert_eq!(arrows(ArrowKind::Blunt), 20, "{id}");
+        assert_eq!(arrows(ArrowKind::Fire), 0, "{id}");
+        assert_eq!(arrows(ArrowKind::Poison), 0, "{id}");
+        assert_eq!(kit.food, [0; 4], "{id}: no food");
+        assert_eq!(kit.meat, 0, "{id}: no meat");
+        assert_eq!(kit.loot, Vec::new(), "{id}: no loot");
+        assert_eq!(kit.keys, Vec::new(), "{id}: no keys");
+        assert_eq!(
+            kit.quest_items,
+            Vec::<String>::new(),
+            "{id}: no mission items"
+        );
+        assert_eq!(kit.selected, None, "{id}: nothing in hand");
+        assert_eq!(kit.arrow_kind, ArrowKind::Broadhead, "{id}");
+    }
+}
+
+#[test]
+fn every_starting_kit_stays_within_the_stack_limits() {
+    use crate::inventory::{ARROW_STACK_LIMIT, FOOD_STACK_LIMIT, MEAT_STACK_LIMIT};
+    for id in MissionId::ALL {
+        let kit = starting_inventory(id);
+        assert!(kit.arrows.iter().all(|&n| n <= ARROW_STACK_LIMIT), "{id}");
+        assert!(kit.food.iter().all(|&n| n <= FOOD_STACK_LIMIT), "{id}");
+        assert!(kit.meat <= MEAT_STACK_LIMIT, "{id}");
+    }
+}

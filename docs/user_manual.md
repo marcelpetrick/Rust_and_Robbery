@@ -350,7 +350,12 @@ You can check it: stand still in a dark spot near a stone floor and listen. A to
 
 ## 8. Tools
 
-You carry three pieces of equipment, one per number key.
+There are three pieces of equipment, one per number key.
+
+- **In the practice yard** you start with the blackjack and the sword. The bow and a quiver lie in the yard, because the yard teaches the bow.
+- **On every job** you start with all three and a full quiver: 20 broadhead, 20 water and 20 blunt arrows. There are no fire or poison arrows, no food and no meat at the start.
+
+Your hands start empty. Press a number key to take a tool in hand.
 
 | Slot | Tool | Use | Description |
 |---|---|---|---|
@@ -373,7 +378,7 @@ Release too early (less than a fifth of a draw) and the arrow just drops at your
 
 ### Arrows
 
-The quiver holds up to 20 arrows of each kind. Arrows you shoot are gone.
+The quiver holds up to 20 arrows of each kind. Arrows you shoot are gone. A job starts with 20 broadhead, 20 water and 20 blunt arrows; the yard starts with none.
 
 | Arrow | What it does | Description |
 |---|---|---|
@@ -540,6 +545,15 @@ flowchart LR
 ```
 
 Both jobs come from **Mother Wrenna**, a fence behind a turnip stall. She calls everyone "dear", owns a lot of cats and judges hats harshly.
+
+### What you start with
+
+You start each job with the bow, the sword, the blackjack and a full quiver: 20 broadhead, 20 water and 20 blunt arrows. Nothing carries over from an earlier job.
+
+1. Press **3**. The bow is in your hands.
+2. You know it worked when the status line shows "Bow: Broadhead x20".
+
+A restart gives the starting gear back. A quickload gives you what you carried when you saved.
 
 ### How a mission is scored
 

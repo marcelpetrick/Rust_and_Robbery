@@ -834,3 +834,81 @@ fn a_new_game_that_cannot_be_saved_is_reported() {
         "{notice:?}"
     );
 }
+
+fn broadheads(app: &App) -> u32 {
+    app.world().resource::<PlayerInventory>().0.arrows
+        [rr_core::inventory::ArrowKind::Broadhead.index()]
+}
+
+#[test]
+fn a_job_starts_with_its_gear_and_the_yard_without_it() {
+    // WISH-056: the jobs start with the bow and a full quiver; nothing a
+    // run picked up carries over into the next one.
+    assert_eq!(
+        PlayerInventory::default().0,
+        starting_inventory(MissionId::Tutorial)
+    );
+    let mut app = game_app();
+    request(&mut app, FlowRequest::Start(MissionId::Warehouse));
+    let kit = app.world().resource::<PlayerInventory>().0.clone();
+    assert!(kit.bow, "the Warehouse starts with the bow");
+    assert_eq!(kit, starting_inventory(MissionId::Warehouse));
+    app.world_mut()
+        .resource_mut::<PlayerInventory>()
+        .0
+        .loot
+        .push(rr_core::inventory::LootItem {
+            name: "Pewter jug".to_string(),
+            value: 7,
+        });
+    request(&mut app, FlowRequest::Start(MissionId::Tutorial));
+    let yard = app.world().resource::<PlayerInventory>().0.clone();
+    assert!(!yard.bow, "the yard keeps its bow lesson");
+    assert_eq!(yard.arrows, [0; 5]);
+    assert_eq!(yard.loot, Vec::<rr_core::inventory::LootItem>::new());
+    assert_eq!(yard, starting_inventory(MissionId::Tutorial));
+}
+
+#[test]
+fn a_restart_gives_the_starting_gear_back() {
+    let mut app = game_app();
+    request(&mut app, FlowRequest::Start(MissionId::Mansion));
+    assert_eq!(broadheads(&app), 20);
+    for _ in 0..3 {
+        let shot = app
+            .world_mut()
+            .resource_mut::<PlayerInventory>()
+            .0
+            .take_arrow();
+        assert_eq!(shot, Some(rr_core::inventory::ArrowKind::Broadhead));
+    }
+    assert_eq!(broadheads(&app), 17);
+    app.world_mut()
+        .write_message(crate::screens::RestartRequest);
+    run(&mut app, 2);
+    assert_eq!(broadheads(&app), 20);
+    assert!(app.world().resource::<PlayerInventory>().0.bow);
+}
+
+#[test]
+fn a_continued_save_keeps_its_own_arrows() {
+    // The saved inventory wins over the starting gear: Continue builds the
+    // job (gear set) and then applies the save.
+    let mut app = game_app();
+    request(&mut app, FlowRequest::Start(MissionId::Warehouse));
+    assert_eq!(broadheads(&app), 20);
+    app.world_mut().resource_mut::<PlayerInventory>().0.arrows
+        [rr_core::inventory::ArrowKind::Broadhead.index()] = 5;
+    app.world_mut()
+        .write_message(crate::player::GameCommand::QuickSave);
+    run(&mut app, 1);
+    request(&mut app, FlowRequest::Start(MissionId::Tutorial));
+    assert_eq!(broadheads(&app), 0);
+    request(&mut app, FlowRequest::Continue);
+    assert_eq!(
+        app.world().resource::<SelectedMission>().0,
+        MissionId::Warehouse
+    );
+    assert_eq!(broadheads(&app), 5);
+    assert!(app.world().resource::<PlayerInventory>().0.bow);
+}
