@@ -96,7 +96,7 @@ The automated checks per journey:
 | E2E-010 | `e2e_tutorial.rs`: `the_scripted_player_completes_the_tutorial` (`quickload ok`); in-process `gameplay.rs`: `quicksave_and_quickload_round_trip_the_world` |
 | E2E-011 | `e2e_saves.rs`: `quit_ends_the_game_only_from_the_pause_menu` |
 | E2E-012 | in-process `gameplay.rs`: `walking_reveals_the_map` |
-| E2E-013 | `e2e_journal.rs`: `j_opens_the_journal_over_the_stopped_game_and_j_or_esc_close_it`, `the_journal_ticks_lessons_off_as_the_scripted_player_learns_them`, `the_journal_can_open_at_start_over_any_mission` (`--menu journal`); in-process `journal.rs`: `tutorial_lessons_tick_off_in_the_journal`, `taking_the_reliquary_ticks_the_target_in_the_mansion`; `scripts/e2e_render.sh`: screenshot `journal.png` |
+| E2E-013 | `e2e_journal.rs`: `j_opens_the_journal_over_the_stopped_game_and_j_or_esc_close_it`, `the_journal_ticks_lessons_off_as_the_scripted_player_learns_them`, `the_journal_can_open_at_start_over_any_mission` (`--menu journal`); in-process `journal.rs`: `tutorial_lessons_tick_off_in_the_journal`, `taking_the_reliquary_ticks_the_target_in_the_mansion`; `scripts/e2e_render.sh`: screenshot `journal.png` (pending a render on a machine with a GPU; not verified yet) |
 | E2E-014 to E2E-016 | `scripts/e2e_render.sh`: screenshots `sword.png`, `blackjack.png`, `bow.png` (weapon in hand, posed) |
 | E2E-020 | `e2e_cli.rs`: `bad_arguments_exit_with_code_2_and_the_usage_line`, `a_frame_limited_headless_run_exits_cleanly` |
 | E2E-021 | `scripts/e2e_render.sh` with `scripts/check_png.py` (seven pictures and three recorded frames); the checker's own `--self-test` |

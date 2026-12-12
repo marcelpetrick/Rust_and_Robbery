@@ -259,7 +259,7 @@ flowchart LR
 | `main.rs` | Parses the command line, prints usage on a bad argument (exit code 2), runs the app. |
 | `cli` | The command-line flags (`--screenshot`, `--frames`, `--spawn`, `--offscreen`, `--headless`, `--autoplay`, `--mission`, `--menu`, `--script`, `--record`, ...), the frame-by-frame capture decision and which frames a recorded run saves. |
 | `script` | Input scripts for end-to-end runs (`--script`): parses timed commands and plays them through the action layer and the menu keys; prints state reports. |
-| `journal` | The journal on J: opens and closes it (it pauses the game through the same `Paused` flag as the pause menu), draws its parchment card, and shows "Journal updated (J)" when an entry is ticked. |
+| `journal` | The journal on J: draws its parchment card while the single `Overlay` state (none, pause menu or journal; in `player`) is the journal, which pauses the game like the pause menu, and shows "Journal updated (J)" when an entry is ticked. |
 | `autoplay` | The scripted player (`--autoplay`): the tutorial lessons and the mission routes (`autoplay::routes`), played through the action layer. |
 | `bootstrap` | The thin GPU layer: default plugins, camera, fog, bloom, window or offscreen target, screenshot driver. Excluded from coverage (see `docs/coverage.md`). |
 | `GamePlugin` | Adds the input, texture, level, player and HUD plugins. Runs headless in tests. |
