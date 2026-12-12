@@ -32,8 +32,9 @@ fn yard() -> Vec<Plant> {
     ]
 }
 
-/// The Fuchs garden: fruit trees, bushes along the north hedge behind
-/// Henrike's beat, a hedge inside it, and a bush on the west lawn.
+/// The Fuchs garden: fruit trees, bushes along the clipped north hedge
+/// behind Henrike's beat, a loose hedge inside it, and a bush on the west
+/// lawn.
 fn mansion() -> Vec<Plant> {
     vec![
         Plant::tree(Species::Oak, -19.0, 0.0, -11.5),

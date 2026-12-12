@@ -269,20 +269,33 @@ fn plants_stand_clear_of_the_scenery() {
 }
 
 #[test]
-fn the_garden_hedges_are_models_on_solid_blockers() {
+fn the_garden_wall_hedges_are_clipped_models_on_solid_blockers() {
     let s = scene(MissionId::Mansion);
     let hedges: Vec<(f32, Vec3, f32)> = s
         .props
         .iter()
         .filter_map(|p| match p {
             SceneProp::Model {
-                kind: crate::models::PropKind::Hedge { length, .. },
+                kind: crate::models::PropKind::ClippedHedge { size },
                 at,
                 yaw,
-            } => Some((*length, *at, *yaw)),
+            } => {
+                // As high and as deep as the blocker under it.
+                assert!((size.y - 1.3).abs() < 1e-4, "{size}");
+                assert!((size.z - 0.7).abs() < 1e-4, "{size}");
+                Some((size.x, *at, *yaw))
+            }
             _ => None,
         })
         .collect();
+    // The loose, walk-in hedge is a plant, never a scene model.
+    assert!(!s.props.iter().any(|p| matches!(
+        p,
+        SceneProp::Model {
+            kind: crate::models::PropKind::LooseHedge { .. },
+            ..
+        }
+    )));
     // 49.8 m along the north wall and 15.25 m along the west wall.
     assert_eq!(hedges.len(), 10 + 4);
     let north: f32 = hedges.iter().filter(|h| h.2 == 0.0).map(|h| h.0).sum();
@@ -768,7 +781,7 @@ fn the_plugin_spawns_each_mission() {
         let trunks = plants.iter().filter(|p| p.trunk().is_some()).count();
         assert_eq!(count::<Collider>(&mut app), s.colliders().len() + trunks);
         assert_eq!(
-            count::<crate::stealth::FoliageCover>(&mut app),
+            count::<crate::level::FoliageCover>(&mut app),
             plants.len() - trunks
         );
         assert_eq!(count::<GameLight>(&mut app), s.lights.len());

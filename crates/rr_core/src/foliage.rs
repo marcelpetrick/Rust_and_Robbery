@@ -3,7 +3,7 @@
 //!
 //! A [`Plant`] is static level data. Trees have a trunk that blocks
 //! movement and sight like a pillar; their canopy blocks nothing. Bushes and
-//! hedges block nothing either, but a player whose feet are inside their
+//! loose hedges block nothing either, but a player whose feet are inside their
 //! [`Cover`] is harder to see ([`concealment`]) and rustles when moving
 //! ([`rustle_loudness`]). The design note is `docs/design/foliage.md`.
 
@@ -96,7 +96,8 @@ pub enum PlantKind {
     Tree(Species),
     /// A round bush you can walk into.
     Bush(BushSize),
-    /// A straight hedge you can push into, `length` metres long.
+    /// A loose hedge you can push into, `length` metres long. Clipped,
+    /// solid hedges are level blockers, not plants.
     Hedge {
         /// Length along its local X axis.
         length: f32,
@@ -163,7 +164,7 @@ impl Plant {
         }
     }
 
-    /// The foliage a player can hide in, for bushes and hedges.
+    /// The foliage a player can hide in, for bushes and loose hedges.
     pub fn cover(&self) -> Option<Cover> {
         match self.shape() {
             Shape::Leaves(c) => Some(c),
@@ -211,7 +212,8 @@ pub fn seed_at(pos: V3) -> u32 {
     (SplitMix64::new(seed).next_u64() >> 32) as u32
 }
 
-/// The space inside a bush or hedge, standing on the ground at `base`.
+/// The space inside a bush or loose hedge, standing on the ground at
+/// `base`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cover {
     /// Middle of the foot of the cover.

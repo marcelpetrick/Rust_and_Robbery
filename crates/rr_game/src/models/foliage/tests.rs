@@ -155,10 +155,10 @@ fn bushes_fill_their_cover_and_keep_their_budget() {
 }
 
 #[test]
-fn hedges_fill_their_box_and_grow_with_their_length() {
+fn loose_hedges_fill_their_cover_and_grow_with_their_length() {
     for length in [1.0, 4.0, 5.0] {
         for seed in SEEDS {
-            let m = hedge(length, seed);
+            let m = loose_hedge(length, seed);
             check_mesh(&m);
             let (lo, hi) = m.bounds();
             assert!(hi.x <= length * 0.5 + 1e-4 && -lo.x <= length * 0.5 + 1e-4);
@@ -169,13 +169,104 @@ fn hedges_fill_their_box_and_grow_with_their_length() {
             assert!(hi.z > HEDGE_DEPTH * 0.35, "{length}: {hi}");
             assert!(hi.y <= HEDGE_HEIGHT + 1e-4 && hi.y > HEDGE_HEIGHT * 0.85);
             assert!(lo.y > -0.25);
-            let per_metre = m.triangles() as f32 / length;
+            // Below 1.5 m a hedge may use the triangles of 1.5 m.
+            let per_metre = m.triangles() as f32 / length.max(1.5);
             assert!(per_metre < 700.0, "{length}: {per_metre}");
+            // Light, loose leaves: never the dark clipped green.
+            assert_eq!(leafy(&m), vec![Mat::Leaves, Mat::LeavesLight]);
         }
     }
-    let short = hedge(1.0, 3).triangles();
-    let long = hedge(5.0, 3).triangles();
+    let short = loose_hedge(1.0, 3).triangles();
+    let long = loose_hedge(5.0, 3).triangles();
     assert!(long > short * 3, "{short} {long}");
+}
+
+#[test]
+fn loose_hedges_have_notches_every_metre_or_so() {
+    assert_eq!(notches(1.0), vec![0.0]);
+    let four = notches(4.0);
+    assert_eq!(four.len(), 2);
+    assert!((four[0] + 2.0 / 3.0).abs() < 1e-5 && (four[1] - 2.0 / 3.0).abs() < 1e-5);
+    assert_eq!(notches(5.0), vec![-1.25, 0.0, 1.25]);
+    assert_eq!(notches(0.5), vec![0.0], "even a short hedge has one");
+    assert_eq!(NOTCH_HALF_WIDTH, 0.12);
+    assert_eq!(BODY_TOP, 0.6);
+}
+
+#[test]
+fn a_loose_hedge_dips_to_its_low_body_at_every_notch() {
+    // Through a notch only the low body grows: you see over it into the
+    // garden. Beside the notch the tufts reach almost the full height.
+    let floor = BODY_TOP * HEDGE_HEIGHT + 1e-4;
+    for length in [1.0, 4.0, 5.0] {
+        for seed in SEEDS {
+            let m = loose_hedge(length, seed);
+            for x in notches(length) {
+                let mut through = 0;
+                for (_, d) in &m.pieces {
+                    for tri in d.indices.chunks(3) {
+                        let p = [tri[0], tri[1], tri[2]]
+                            .map(|i| Vec3::from_array(d.positions[i as usize]));
+                        let lo = p[0].x.min(p[1].x).min(p[2].x);
+                        let hi = p[0].x.max(p[1].x).max(p[2].x);
+                        if (lo..=hi).contains(&x) {
+                            through += 1;
+                            let top = p[0].y.max(p[1].y).max(p[2].y);
+                            assert!(top <= floor, "{length} {seed}: {top} at notch {x}");
+                        }
+                    }
+                }
+                assert!(through > 0, "{length} {seed}: the body runs on under {x}");
+                let beside = m
+                    .pieces
+                    .iter()
+                    .flat_map(|(_, d)| &d.positions)
+                    .filter(|p| (p[0] - x).abs() < NOTCH_HALF_WIDTH + 0.45)
+                    .map(|p| p[1])
+                    .fold(0.0, f32::max);
+                assert!(
+                    beside > HEDGE_HEIGHT * 0.8,
+                    "{length} {seed}: {beside} beside {x}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn clipped_hedges_are_dark_boxes_with_straight_edges() {
+    let size = Vec3::new(4.98, 1.3, 0.7);
+    let m = clipped_hedge(size);
+    check_mesh(&m);
+    // One dark material, filling the box exactly: what you see is the wall.
+    assert_eq!(leafy(&m), vec![Mat::Needles]);
+    assert_eq!(m.pieces.len(), 1);
+    let (lo, hi) = m.bounds();
+    assert!(lo.abs_diff_eq(Vec3::new(-2.49, 0.0, -0.35), 1e-5), "{lo}");
+    assert!(hi.abs_diff_eq(Vec3::new(2.49, 1.3, 0.35), 1e-5), "{hi}");
+    // A flat top: its straight edges run the whole length but for the
+    // small rounding of the arris.
+    let top: Vec<[f32; 3]> = m.pieces[0]
+        .1
+        .positions
+        .iter()
+        .copied()
+        .filter(|p| (p[1] - 1.3).abs() < 1e-5)
+        .collect();
+    let reach = top.iter().map(|p| p[0].abs()).fold(0.0, f32::max);
+    assert!((reach - (2.49 - CLIP_ROUND)).abs() < 1e-5, "{reach}");
+    let across = top.iter().map(|p| p[2].abs()).fold(0.0, f32::max);
+    assert!((across - (0.35 - CLIP_ROUND)).abs() < 1e-5, "{across}");
+    assert_eq!(CLIP_ROUND, 0.04);
+    // Darker than any leaf of a loose hedge.
+    let lum = |m: Mat| {
+        let c = m.tint().to_srgba();
+        c.red + c.green + c.blue
+    };
+    for loose in [Mat::Leaves, Mat::LeavesLight] {
+        assert!(lum(Mat::Needles) < lum(loose), "{loose:?}");
+    }
+    assert!(m.triangles() < 400, "{}", m.triangles());
 }
 
 #[test]
@@ -187,8 +278,8 @@ fn models_follow_the_seed_and_differ_between_seeds() {
     assert_eq!(bush(BushSize::Large, 9), bush(BushSize::Large, 9));
     assert_ne!(bush(BushSize::Large, 9), bush(BushSize::Large, 10));
     assert_ne!(bush(BushSize::Small, 9), bush(BushSize::Large, 9));
-    assert_eq!(hedge(3.0, 9), hedge(3.0, 9));
-    assert_ne!(hedge(3.0, 9), hedge(3.0, 10));
+    assert_eq!(loose_hedge(3.0, 9), loose_hedge(3.0, 9));
+    assert_ne!(loose_hedge(3.0, 9), loose_hedge(3.0, 10));
     // Different seeds give different heights, not just shuffled leaves.
     let tops: Vec<f32> = (0..8).map(|s| tree(Species::Oak, s).bounds().1.y).collect();
     let (low, high) = tops
@@ -215,10 +306,11 @@ fn a_plant_becomes_its_prop() {
             seed: bush_plant.seed()
         }
     );
+    // A planted hedge is always the loose one you can walk into.
     let hedge_plant = Plant::hedge(3.5, 1.0, 0.0, 2.0, 0.3);
     assert_eq!(
         prop_kind(&hedge_plant),
-        PropKind::Hedge {
+        PropKind::LooseHedge {
             length: 3.5,
             seed: hedge_plant.seed()
         }
@@ -231,18 +323,31 @@ fn a_plant_becomes_its_prop() {
         build(prop_kind(&bush_plant)),
         bush(BushSize::Small, bush_plant.seed())
     );
-    let hedge_kind = PropKind::Hedge {
+    let hedge_kind = PropKind::LooseHedge {
         length: 3.500_2,
         seed: 77,
     };
     assert_eq!(
         hedge_kind.canonical(),
-        PropKind::Hedge {
+        PropKind::LooseHedge {
             length: 3.5,
             seed: 77
         }
     );
-    assert_eq!(build(hedge_kind), hedge(3.500_2, 77));
+    assert_eq!(build(hedge_kind), loose_hedge(3.500_2, 77));
+    // Clipped hedges have no seed: every segment of a wall looks the same
+    // and shares one mesh.
+    let clipped = PropKind::ClippedHedge {
+        size: Vec3::new(4.980_2, 1.3, 0.7),
+    };
+    assert_eq!(
+        clipped.canonical(),
+        PropKind::ClippedHedge {
+            size: Vec3::new(4.98, 1.3, 0.7)
+        }
+    );
+    assert_eq!(build(clipped), clipped_hedge(Vec3::new(4.980_2, 1.3, 0.7)));
+    assert_ne!(build(clipped), build(hedge_kind));
 }
 
 #[test]

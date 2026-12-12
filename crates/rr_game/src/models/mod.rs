@@ -260,8 +260,15 @@ pub enum PropKind {
         /// Look of this one bush.
         seed: u32,
     },
-    /// A hedge centred on the origin, running along X.
-    Hedge {
+    /// A clipped box hedge filling `size`, centred on the origin along X
+    /// with its foot at y = 0. A wall: levels put it on a blocker.
+    ClippedHedge {
+        /// Length, height and depth.
+        size: Vec3,
+    },
+    /// A loose, shaggy hedge centred on the origin, running along X and
+    /// notched from the top. Cover you can walk into.
+    LooseHedge {
         /// Length along X.
         length: f32,
         /// Look of this one hedge.
@@ -356,7 +363,8 @@ impl PropKind {
             },
             // Plants keep their whole seed: no two may look the same.
             Self::Tree { .. } | Self::Bush { .. } => self,
-            Self::Hedge { length, seed } => Self::Hedge {
+            Self::ClippedHedge { size } => Self::ClippedHedge { size: size.map(mm) },
+            Self::LooseHedge { length, seed } => Self::LooseHedge {
                 length: mm(length),
                 seed,
             },
@@ -401,7 +409,8 @@ pub fn build(kind: PropKind) -> Model {
         PropKind::Desk { size, seed } => furniture::desk(size, seed),
         PropKind::Tree { species, seed } => foliage::tree(species, seed),
         PropKind::Bush { size, seed } => foliage::bush(size, seed),
-        PropKind::Hedge { length, seed } => foliage::hedge(length, seed),
+        PropKind::ClippedHedge { size } => foliage::clipped_hedge(size),
+        PropKind::LooseHedge { length, seed } => foliage::loose_hedge(length, seed),
     }
 }
 

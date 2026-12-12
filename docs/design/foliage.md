@@ -9,7 +9,8 @@ Game side: `rr_game::stealth` (cover and rustle), `rr_game::level` (spawning), `
 
 ## 1. What the player does
 
-1. Walk into a bush or a hedge. Nothing stops you: plants have no collider, only tree trunks do.
+1. Walk into a bush or a loose hedge. Nothing stops you: plants have no collider, only tree trunks do.
+   Clipped hedges are walls. Shaggy bushes and loose hedges let you in (see section 3).
 2. Crouch. While your feet are inside the leaves, guards see a quarter of you.
 3. Stand still. Each step inside the leaves rustles; standing still is silent.
 4. Hide behind a tree trunk. It blocks movement and sight like a pillar. Its canopy blocks nothing.
@@ -29,7 +30,7 @@ soft leaf rustle.
 | Rustle while standing still | none | `foliage::rustle_loudness` |
 | Trunk collider | trunk radius each side, 3 m high | `Plant::trunk` |
 | Bush cover (small, large) | radius 0.75 m, 1.0 m high; radius 1.1 m, 1.4 m high | `BushSize` |
-| Hedge cover | its length × 0.9 m, 1.3 m high, turned by its yaw | `Plant::cover` |
+| Loose hedge cover | its length × 0.9 m, 1.3 m high, turned by its yaw | `Plant::cover` |
 
 The foliage factor multiplies the visibility after light, stance, motion and clothing. The light gem shows the
 result. Guards use the same visibility, so their line of sight through a bush is not blocked, only weakened.
@@ -45,7 +46,12 @@ All plants are built in code from `models::geom` (lathe, tube, Bézier paths, sm
   - Birch: tall pale trunk, narrow crown of light leaves.
   - Pine: six to eight ragged, drooping tiers of dark needles, on a bare lower trunk.
 - **Bushes.** Three short stems and five (small) or seven (large) lumpy clumps, all inside the cover.
-- **Hedges.** A row of clumps along the hedge with a ragged row of smaller clumps on top.
+- **Loose hedges** (`PropKind::LooseHedge`, the plant you can walk into). Light green, shaggy clumps: a low,
+  unbroken body up to 0.6 of the height, and on top groups of taller tufts with a stray sprig each. About every 1.2 m
+  a notch 0.24 m wide reaches down to the body (`models::foliage::notches`), so you see over the hedge there.
+  The notches are in the top only: the cover is the whole box, so a gap down to the ground would show a "hidden" thief.
+- **Clipped hedges** (`PropKind::ClippedHedge`, the solid wall hedges). One dark box (the `Needles` green) with flat
+  faces and straight edges, rounded by 4 cm. It fills its blocker exactly, so what you see is what stops you.
 
 No leaf of any tree hangs lower than 2.1 m, so a thief who walks up to a trunk does not get needles in the eyes.
 
@@ -53,23 +59,33 @@ A leaf clump is a sphere whose surface is pushed in and out by smooth seeded noi
 materials per plant. The seed comes from the plant's position on a centimetre grid, so no two plants look alike and a
 level always looks the same.
 
-Budgets, checked by `models::foliage::tests`: a tree has at most 6000 triangles, a bush at most 2500.
+Budgets, checked by `models::foliage::tests`: a tree has at most 6000 triangles, a bush at most 2500, a loose hedge
+under 700 a metre (a hedge shorter than 1.5 m counts as 1.5 m).
 
 ## 4. Where plants grow
 
 | Level | Trees | Bushes and hedges |
 |---|---|---|
 | Practice yard | Oak west of the tunnel, birch in the south-east corner | Two bushes along the west wall, three along the south wall east of the gate, near Gerald's gate beat |
-| Fuchs mansion | Oak and birch in the garden, pine on the west lawn (where the fruit trees stood) | Four bushes along the north hedge behind Henrike's beat, a hedge inside her beat, one bush on the west lawn |
+| Fuchs mansion | Oak and birch in the garden, pine on the west lawn (where the fruit trees stood) | Four bushes along the clipped north hedge behind Henrike's beat, a loose hedge inside her beat, one bush on the west lawn |
 | Guild warehouse | A scraggly pine by the alley | A bush by the pine, a bush where Sigrun turns at the east end |
 
-Plants keep out of every route, door, climb, item, chest, animal, spawn and exit. The placement tests check that
-(`campaign::foliage::tests`, `level::blueprint::tests::the_yard_grows_trees_and_bushes_out_of_the_way`,
-`mission_level::tests::plants_stand_clear_of_the_scenery`,
-`autoplay::tests::no_bush_or_trunk_lies_on_a_scripted_route`). The scripted autoplay routes stay unchanged.
+Plants keep out of every route, door, climb, item, chest, animal, spawn and exit. The rule is split by what each test
+can see, and these four tests together own it:
 
-The solid hedges along the mansion's north and west walls keep their collider. They now draw with hedge models instead
-of a green box.
+| Test | Levels | What it checks |
+|---|---|---|
+| `rr_core` `campaign::foliage::tests` | Mansion, warehouse | Plants against the core layouts: floor, walls, doors, windows, items, animals, climbs, chests, spawn, exit; trunks off guard routes |
+| `level::blueprint::tests::the_yard_grows_trees_and_bushes_out_of_the_way` | Practice yard | Plants against the yard blueprint, which lives in `rr_game` |
+| `mission_level::tests::plants_stand_clear_of_the_scenery` | Mansion, warehouse | Plants against the built scene boxes |
+| `autoplay::tests::no_plant_stands_on_a_ground_waypoint_or_a_straight_ground_leg` | All three | Every ground waypoint of the scripted routes, and each ground leg between two known points |
+
+The yard's plants are defined in `rr_core` with the others, but the yard itself is a `rr_game` blueprint, so its
+placement test sits next to that blueprint. The scripted autoplay routes stay unchanged; the autoplay suites walk the
+legs after a climb or jump, whose start only a real run knows.
+
+The solid hedges along the mansion's north and west walls keep their collider. They draw as clipped hedges (section 3),
+so they look like the wall they are (`mission_level::tests::the_garden_wall_hedges_are_clipped_models_on_solid_blockers`).
 
 ## 5. Assumptions
 
@@ -79,7 +95,7 @@ of a green box.
   visibility). It applies when the player's feet are inside the cover, not per guard ray for a player behind a bush.
 - A3: the rustle is an extra noise next to the footstep, not a replacement. The sound is synthesized
   (`audio::synth::leaves`), three takes, on the Effects bus.
-- A4: bushes and hedges have no collider; tree trunks do. The guards' navigation grid and line of sight are built from
+- A4: bushes and loose hedges have no collider; tree trunks do. The guards' navigation grid and line of sight are built from
   the colliders, so trunks are obstacles and bushes are not
   (`mission_level::tests::trunks_block_guards_and_sight_but_bushes_do_not`). Animals have rules only so far
   (`rr_core::animal`); when they walk in the game they use the same colliders.
@@ -87,6 +103,11 @@ of a green box.
   climb, item, chest and animal (section 4). The walnut tree of the mansion keeps its climbable trunk, bough and
   crown; it is route geometry, not a plant.
 - A6: plants are static level data. The save format does not change.
+- A7: a player must tell a solid hedge from a soft one at a glance. Decided 2026-12-12 after a review found that the
+  wall hedges and the walk-in hedge used one model: clipped hedges are walls, shaggy bushes and loose hedges let you in.
+  The wall hedges stay solid and draw as dark, straight-edged boxes; the walk-in hedge is a separate, looser model with
+  notches. Check: `models::foliage::tests` (`clipped_hedges_are_dark_boxes_with_straight_edges`,
+  `a_loose_hedge_dips_to_its_low_body_at_every_notch`, `a_plant_becomes_its_prop`) and the mansion test above.
 
 ## 6. Screenshots
 

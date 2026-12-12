@@ -23,7 +23,6 @@ use crate::models::flame::FlameLook;
 use crate::models::foliage::prop_kind;
 use crate::models::{ModelLibrary, spawn_prop as spawn_model};
 use crate::player::motor::LadderVolume;
-use crate::stealth::FoliageCover;
 use crate::textures::noise::value_noise;
 use crate::textures::{BuildMaterials, GameMaterials};
 use bevy::ecs::observer::Observer;
@@ -32,7 +31,7 @@ use bevy::ecs::schedule::ScheduleLabel;
 use bevy::light::{CascadeShadowConfigBuilder, GlobalAmbientLight, NotShadowCaster};
 use bevy::prelude::*;
 use blueprint::{Blueprint, LightKind, Prop, SurfaceKind, ZoneSpec};
-use rr_core::foliage::Plant;
+use rr_core::foliage::{Cover, Plant};
 use std::collections::HashSet;
 
 /// A static axis-aligned collision box centred on the entity's translation.
@@ -63,6 +62,12 @@ pub struct GameLight {
     /// Burning; an extinguished light gives no light.
     pub lit: bool,
 }
+
+/// A bush or loose hedge the player can hide in (see
+/// [`rr_core::foliage`]). Spawned with the plant; read by `stealth` and
+/// `audio`.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct FoliageCover(pub Cover);
 
 /// A floor area with a footstep surface.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -237,7 +242,7 @@ pub fn spawn_level(
     commands.insert_resource(bp.layout.clone());
 }
 
-/// Spawns the model of a tree, bush or hedge; bushes and hedges carry
+/// Spawns the model of a tree, bush or loose hedge; bushes and hedges carry
 /// their [`FoliageCover`]. Trunk colliders come from [`Blueprint::trunks`].
 fn spawn_plant(
     commands: &mut Commands,

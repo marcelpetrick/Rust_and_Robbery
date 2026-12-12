@@ -4,17 +4,19 @@
 //! Every plant stands on its foot at the origin. A tree grows a tapered,
 //! gently bent trunk with a root flare and two to four branches. Oaks and
 //! birches carry a crown of overlapping, lumpy leaf clumps; pines a stack of
-//! ragged, drooping tiers. A bush is a few clumps on short stems, a hedge a
-//! row of clumps along X. The seed comes from the plant's position (see
+//! ragged, drooping tiers. A bush is a few clumps on short stems. A loose
+//! hedge, which you can walk into, is a shaggy row of clumps along X,
+//! notched from the top; a clipped hedge, which is a wall, is one dark box
+//! with straight edges. The seed comes from the plant's position (see
 //! [`rr_core::foliage::seed_at`]), so no two plants look alike. Leaf clumps
 //! alternate between two leaf materials, which gives each plant some
 //! colour variation. Sizes follow the rules in [`rr_core::foliage`]: the
-//! bark hugs the trunk collider, and bushes and hedges stay inside the
-//! cover a player can hide in.
+//! bark hugs the trunk collider, bushes and loose hedges stay inside the
+//! cover a player can hide in, and a clipped hedge fills its blocker.
 
 use super::geom::{
-    bezier, compute_tangents, lathe, lathe_warped, smooth_normals, sphere_profile, transformed,
-    tube,
+    bezier, compute_tangents, lathe, lathe_warped, rounded_box, smooth_normals, sphere_profile,
+    transformed, tube,
 };
 use super::{Model, PropKind};
 use crate::level::mesh::MeshData;
@@ -85,11 +87,22 @@ fn random_dir(rng: &mut SplitMix64) -> Vec3 {
 /// A lumpy leaf clump: an ellipsoid with `radii` around `centre`, its
 /// surface pushed in and out by up to [`ROUGH`] of the radii.
 fn clump(rng: &mut SplitMix64, centre: Vec3, radii: Vec3) -> MeshData {
+    rough_clump(rng, centre, radii, ROUGH)
+}
+
+/// A clump of a loose hedge, rougher than [`clump`]: up to [`SHAGGY`].
+fn shaggy_clump(rng: &mut SplitMix64, centre: Vec3, radii: Vec3) -> MeshData {
+    rough_clump(rng, centre, radii, SHAGGY)
+}
+
+/// An ellipsoid with `radii` around `centre`, its surface pushed in and
+/// out by up to `rough` of the radii.
+fn rough_clump(rng: &mut SplitMix64, centre: Vec3, radii: Vec3, rough: f32) -> MeshData {
     let lumps = Lumps::new(rng);
     let mut data = lathe(&sphere_profile(CLUMP_RINGS), CLUMP_SEGMENTS);
     for p in &mut data.positions {
         let dir = Vec3::from_array(*p);
-        let k = 1.0 + ROUGH * lumps.at(dir);
+        let k = 1.0 + rough * lumps.at(dir);
         *p = (centre + dir * radii * k).to_array();
     }
     smooth_normals(&mut data);
@@ -103,7 +116,7 @@ pub fn prop_kind(plant: &Plant) -> PropKind {
     match plant.kind {
         PlantKind::Tree(species) => PropKind::Tree { species, seed },
         PlantKind::Bush(size) => PropKind::Bush { size, seed },
-        PlantKind::Hedge { length } => PropKind::Hedge { length, seed },
+        PlantKind::Hedge { length } => PropKind::LooseHedge { length, seed },
     }
 }
 
@@ -366,27 +379,98 @@ pub fn bush(size: BushSize, seed: u32) -> Model {
     m
 }
 
-/// Builds the model of a hedge `length` metres long along X: a row of
-/// clumps and a ragged row of smaller ones on top, inside its box cover.
-pub fn hedge(length: f32, seed: u32) -> Model {
-    let rng = &mut SplitMix64::new(u64::from(seed) ^ 0x4ED6_0000_0000);
-    let (half, h) = (length * 0.5, HEDGE_HEIGHT);
-    let n = ((length / 0.6).ceil() as usize).max(2);
-    let rx = 0.75 * length / n as f32;
-    let first = (half - rx * (1.0 + ROUGH)).max(0.0);
-    let rz = HEDGE_DEPTH * 0.5 / (1.0 + ROUGH);
-    let shades = [Mat::Leaves, Mat::LeavesDark];
+/// Edge radius of a clipped hedge, in metres: straight, gardener-sharp
+/// edges with just enough rounding to catch the light.
+pub const CLIP_ROUND: f32 = 0.04;
+/// How far a shaggy clump's surface moves in or out, as a share of its
+/// radii.
+const SHAGGY: f32 = 0.3;
+/// A loose hedge has a notch about every this many metres.
+const NOTCH_SPACING: f32 = 1.2;
+/// Half the width of a notch, in metres.
+pub const NOTCH_HALF_WIDTH: f32 = 0.12;
+/// Top of the low, unbroken body of a loose hedge, as a share of its
+/// height. Notches reach down to it.
+pub const BODY_TOP: f32 = 0.6;
+
+/// Builds the model of a clipped box hedge filling `size`, centred on the
+/// origin along X with its foot at y = 0: one dark box with flat faces
+/// and straight edges. It stands on a blocker, so what you see is exactly
+/// the wall you bump into.
+pub fn clipped_hedge(size: Vec3) -> Model {
+    let half = size * 0.5;
+    let mat = Mat::Needles;
+    let data = transformed(
+        &rounded_box(half, CLIP_ROUND, 1, mat.world_size()),
+        Mat4::from_translation(Vec3::Y * half.y),
+    );
     let mut m = Model::default();
-    let x_at = |i: f32| -first + 2.0 * first * i / (n - 1) as f32;
-    for i in 0..n {
-        let centre = Vec3::new(x_at(i as f32), 0.42 * h, 0.0);
-        let radii = Vec3::new(rx, 0.42 * h / (1.0 + ROUGH), rz * rng.range_f32(0.85, 1.0));
-        m.add(shades[i % 2], &clump(rng, centre, radii));
+    m.add(mat, &data);
+    m
+}
+
+/// Positions along X of the notches of a loose hedge `length` metres
+/// long: evenly between groups about 1.2 m long, at least one.
+pub fn notches(length: f32) -> Vec<f32> {
+    let groups = ((length / NOTCH_SPACING).round() as usize).max(2);
+    (1..groups)
+        .map(|k| -length * 0.5 + length * k as f32 / groups as f32)
+        .collect()
+}
+
+/// Builds the model of a loose hedge `length` metres long along X, inside
+/// its box cover: a low, unbroken body of shaggy clumps, and on top of it
+/// groups of taller tufts with a stray sprig each. Between the groups the
+/// hedge is notched down to the body (see [`notches`]), so it reads as
+/// grown, not clipped, and as something you can push into.
+pub fn loose_hedge(length: f32, seed: u32) -> Model {
+    let rng = &mut SplitMix64::new(u64::from(seed) ^ 0x4ED6_0000_0000);
+    let (half, height) = (length * 0.5, HEDGE_HEIGHT);
+    let swell = 1.0 + SHAGGY;
+    let rz = HEDGE_DEPTH * 0.5 / swell;
+    let shades = [Mat::Leaves, Mat::LeavesLight];
+    let mut m = Model::default();
+    // The body: a row of clumps from the ground up to BODY_TOP.
+    let count = ((length / 0.6).ceil() as usize).max(2);
+    let rx = 0.75 * length / count as f32;
+    let first = (half - rx * swell).max(0.0);
+    let body = BODY_TOP * height * 0.5;
+    for i in 0..count {
+        let x = -first + 2.0 * first * i as f32 / (count - 1) as f32;
+        let radii = Vec3::new(rx, body / swell, rz * rng.range_f32(0.85, 1.0));
+        m.add(
+            shades[i % 2],
+            &shaggy_clump(rng, Vec3::new(x, body, 0.0), radii),
+        );
     }
-    for i in 0..n - 1 {
-        let centre = Vec3::new(x_at(i as f32 + 0.5), 0.72 * h, 0.0);
-        let radii = Vec3::new(rx, 0.23 * h, rz * 0.8);
-        m.add(shades[(i + 1) % 2], &clump(rng, centre, radii));
+    // The groups of tufts between the notches.
+    let cuts = notches(length);
+    let starts = std::iter::once(-half).chain(cuts.iter().map(|x| x + NOTCH_HALF_WIDTH));
+    let ends = cuts.iter().map(|x| x - NOTCH_HALF_WIDTH).chain([half]);
+    for (g, (lo, hi)) in starts.zip(ends).enumerate() {
+        let width = hi - lo;
+        let tufts = ((width / 0.6).round() as usize).max(1);
+        let reach = width / (2.0 * tufts as f32);
+        for j in 0..tufts {
+            let x = lo + reach * (2 * j + 1) as f32;
+            let y = height * rng.range_f32(0.62, 0.68);
+            let radii = Vec3::new(
+                reach / swell * rng.range_f32(0.9, 1.0),
+                (0.9 * height - y) / swell,
+                rz * rng.range_f32(0.75, 0.95),
+            );
+            m.add(
+                shades[(g + j + 1) % 2],
+                &shaggy_clump(rng, Vec3::new(x, y, 0.0), radii),
+            );
+        }
+        // A stray sprig nobody has trimmed, up to the full height.
+        let x = lo + width * rng.range_f32(0.3, 0.7);
+        let radii = Vec3::new(0.06, 0.2, 0.06) / swell;
+        m.add(
+            Mat::LeavesLight,
+            &shaggy_clump(rng, Vec3::new(x, height - 0.2, 0.0), radii),
+        );
     }
     m
 }

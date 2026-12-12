@@ -18,7 +18,7 @@ use bevy::math::{Quat, Vec3};
 use rr_core::campaign::MissionId;
 use rr_core::campaign::layout::{Piece, Surface};
 
-/// Longest hedge model in a row of hedge along a wall (metres).
+/// Longest clipped hedge model in a row of hedge along a wall (metres).
 pub const HEDGE_SEGMENT: f32 = 5.0;
 
 /// Footprint of the merchant's house.
@@ -948,7 +948,8 @@ fn garden(b: &mut Builder) {
             hi + v(0.0, 0.45, 0.0),
         );
     }
-    // Hedges along the north and west walls: solid, backed by the wall.
+    // Clipped hedges along the north and west walls: solid, backed by the
+    // wall, and drawn as dark boxes so nobody takes them for cover.
     for (lo, hi) in [
         (v(-24.9, 0.0, -24.95), v(24.9, 1.3, -24.25)),
         (v(-24.95, 0.0, -24.25), v(-24.25, 1.3, -9.0)),
@@ -990,12 +991,16 @@ fn garden(b: &mut Builder) {
     }
 }
 
-/// Hedge models filling the box `lo..hi` along its long side, in
+/// Clipped hedge models filling the box `lo..hi` along its long side, in
 /// segments of at most [`HEDGE_SEGMENT`] metres.
 fn hedge_row(b: &mut Builder, lo: Vec3, hi: Vec3) {
     let size = hi - lo;
     let along_x = size.x > size.z;
-    let length = if along_x { size.x } else { size.z };
+    let (length, depth) = if along_x {
+        (size.x, size.z)
+    } else {
+        (size.z, size.x)
+    };
     let n = (length / HEDGE_SEGMENT).ceil();
     let piece = length / n;
     for i in 0..n as usize {
@@ -1008,11 +1013,9 @@ fn hedge_row(b: &mut Builder, lo: Vec3, hi: Vec3) {
                 std::f32::consts::FRAC_PI_2,
             )
         };
-        let seed = rr_core::foliage::seed_at(crate::bridge::v3(at));
         b.model(
-            PropKind::Hedge {
-                length: piece,
-                seed,
+            PropKind::ClippedHedge {
+                size: v(piece, size.y, depth),
             },
             at,
             yaw,

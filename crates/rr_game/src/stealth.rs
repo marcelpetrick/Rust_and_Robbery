@@ -4,16 +4,16 @@
 //! Every fixed tick [`StealthPlugin`] rebuilds an `rr_core` [`LightField`]
 //! from the [`GameLight`] entities (plus the moon), keeps solid level boxes as
 //! [`AabbOccluders`], and computes how lit and how visible the player is
-//! ([`PlayerExposure`]). Bushes and hedges ([`FoliageCover`]) hide a player
+//! ([`PlayerExposure`]). Bushes and loose hedges ([`FoliageCover`]) hide a player
 //! whose feet are inside them. Footsteps and landings become [`Noise`]
 //! messages that guards hear, and so does the rustle of every step through
 //! foliage. Other systems (doors, arrows, the blackjack) send [`Noise`] too.
 
 use crate::bridge;
-use crate::level::{GameLight, StaticWorld, moon_direction};
+use crate::level::{FoliageCover, GameLight, StaticWorld, moon_direction};
 use crate::player::{FootstepMessage, LandedMessage, PlayerState, simulate_player};
 use bevy::prelude::*;
-use rr_core::foliage::{Cover, cover_factor, rustle_loudness};
+use rr_core::foliage::{cover_factor, rustle_loudness};
 use rr_core::light::{AabbOccluders, LightField, LightId, LightKind, LightSource, Occlusion};
 use rr_core::stealth::{
     self, NoiseEvent, NoiseKind, board_creak, exposure_level, footstep_loudness, landing_loudness,
@@ -34,10 +34,6 @@ pub const CHEST_SHARE: f32 = 0.7;
 /// A sound in the world, for guards to hear.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct Noise(pub NoiseEvent);
-
-/// A bush or hedge the player can hide in (see [`rr_core::foliage`]).
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
-pub struct FoliageCover(pub Cover);
 
 /// The gameplay light field, rebuilt every fixed tick.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
@@ -128,9 +124,12 @@ pub fn creak_noise(step: &FootstepMessage, stance: stealth::Stance) -> Option<No
 
 /// The rustle of a step through foliage, or `None` when the step is
 /// outside every cover or the feet are still.
-pub fn rustle_noise(step: &FootstepMessage, covers: &[FoliageCover]) -> Option<NoiseEvent> {
+pub fn rustle_noise<'a>(
+    step: &FootstepMessage,
+    covers: impl IntoIterator<Item = &'a FoliageCover>,
+) -> Option<NoiseEvent> {
     let pos = bridge::v3(step.position);
-    if !covers.iter().any(|c| c.0.contains(pos)) {
+    if !covers.into_iter().any(|c| c.0.contains(pos)) {
         return None;
     }
     rustle_loudness(bridge::motion_state(step.motion)).map(|loudness| NoiseEvent {
@@ -195,13 +194,12 @@ pub fn emit_movement_noise(
     mut noise: MessageWriter<Noise>,
 ) {
     let stance = bridge::stance(state.stance());
-    let covers: Vec<FoliageCover> = covers.iter().copied().collect();
     for step in steps.read() {
         noise.write(Noise(footstep_noise(step, stance)));
         if let Some(creak) = creak_noise(step, stance) {
             noise.write(Noise(creak));
         }
-        if let Some(rustle) = rustle_noise(step, &covers) {
+        if let Some(rustle) = rustle_noise(step, covers.iter()) {
             noise.write(Noise(rustle));
         }
     }

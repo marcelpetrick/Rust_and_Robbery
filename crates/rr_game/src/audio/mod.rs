@@ -25,11 +25,11 @@ use crate::falls::{Impact, ImpactKind};
 use crate::guards::{Carried, GuardWalk};
 use crate::hud::{LineStarted, VoiceId};
 use crate::interact::Door;
-use crate::level::StaticWorld;
 use crate::level::blueprint::{SurfaceKind, surface_at};
+use crate::level::{FoliageCover, StaticWorld};
 use crate::player::{FootstepMessage, LandedMessage, PlayerState};
 use crate::sfx::{Sfx, SoundId};
-use crate::stealth::{FoliageCover, creak_noise, footstep_noise, landing_noise, rustle_noise};
+use crate::stealth::{creak_noise, footstep_noise, landing_noise, rustle_noise};
 use bevy::audio::{AudioPlayer, PlaybackSettings, SpatialScale, Volume};
 use bevy::prelude::*;
 use rr_core::stealth::{MotionState, Stance, footstep_loudness};
@@ -262,7 +262,6 @@ pub fn cue_player_steps(
     mut cues: MessageWriter<Cue>,
 ) {
     let stance = state.map_or(Stance::Standing, |s| bridge::stance(s.stance()));
-    let covers: Vec<FoliageCover> = covers.iter().copied().collect();
     for s in steps.read() {
         cues.write(Cue {
             sfx: synth::Sfx::Footstep(floor_of(s.surface)),
@@ -276,7 +275,7 @@ pub fn cue_player_steps(
                 volume: mix::step_volume(creak.loudness),
             });
         }
-        if let Some(rustle) = rustle_noise(s, &covers) {
+        if let Some(rustle) = rustle_noise(s, covers.iter()) {
             cues.write(Cue {
                 sfx: synth::Sfx::Rustle,
                 at: Some(s.position),

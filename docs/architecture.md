@@ -195,7 +195,7 @@ flowchart LR
 | `health` | 100 hit points, injury levels, food, falls, stamina and death messages. |
 | `mission` | Objectives, loot total, reward, tutorial steps with mentor lines and hints. |
 | `save` | The save game as versioned JSON (version 3, older files are migrated); refuses damaged, invalid, unknown-version or newer files. |
-| `foliage` | Trees, bushes and hedges: trunk colliders, the cover a player hides in (×0.25 crouched, ×0.6 standing) and the rustle of a step through leaves. See [the foliage design](design/foliage.md). |
+| `foliage` | Trees, bushes and loose hedges: trunk colliders, the cover a player hides in (×0.25 crouched, ×0.6 standing) and the rustle of a step through leaves. See [the foliage design](design/foliage.md). |
 | `chest` | Treasure chests: locked, closed, opening and open; a tap opens fast with a creak noise, a hold opens slowly and silently; taking the top item, then all. See [the chest design](design/chests.md). |
 | `menu` | The main menu as a state machine: entries, sub-pages, up/down/confirm/back navigation, the mission list with lock reasons and best runs, the commands for the game, and one table of every menu string for the font glyph check. |
 | `math`, `rng` | Small vector maths and a seeded random number generator, so every rule is deterministic. |
@@ -261,7 +261,7 @@ flowchart LR
 | `GamePlugin` | Adds the input, texture, level, player and HUD plugins. Runs headless in tests. |
 | `input` | The 21 actions, their default keys, and the per-frame action state. |
 | `textures` | Procedural textures (`noise`, `patterns`) and the material set. |
-| `level` | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights. |
+| `level` | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights; the plants of every level and the `FoliageCover` of each bush and loose hedge. |
 | `collision` | Axis-aligned boxes, the player capsule and sweep tests. |
 | `player` | Mouse look, walking, crouching, jumping, mantling, ladders, pause and cursor capture; `player::motor` holds the movement rules. |
 | `hud` | FPS label, crosshair, light gem, mentor subtitles, status line and pause notice. |
@@ -312,7 +312,7 @@ flowchart LR
 |---|---|
 | `falls` | The `Impact` message for anything that falls, its noise for guards, and the watcher that turns a guard going down into an impact. |
 | `chests` | Spawns the treasure chests of the level, turns F into chest presses, moves the lid, sends the creak `Noise` of a tapped lid and asks for creak, rattle and coin sounds. |
-| `stealth` | Turns steps, board creaks, landings and steps through foliage into `Noise`. The creak roll comes from the step position, so audio and noise agree. Scales the player's visibility by the `FoliageCover` the feet are in. |
+| `stealth` | Turns steps, board creaks, landings and steps through foliage into `Noise`. The creak roll comes from the step position, so audio and noise agree. Scales the player's visibility by the `FoliageCover` (spawned by `level`) the feet are in. |
 | `audio` | Turns requests, steps, guard footfalls, impacts and door slams into cues; plays one take per cue with pitch and level variation; spatial with a scale of 0.3. |
 | `audio::mix` | Bus levels (gated RMS, not LUFS), peak ceiling, distance gain, loudness-to-volume curves. |
 | `audio::variety` | Take picking without repeats, pitch and level jitter. |

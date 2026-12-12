@@ -153,11 +153,14 @@ Your visibility is the light on you, multiplied by your stance, your movement an
 | Stance | Standing (×1.0) | Crouched (×0.6) |
 | Movement | Running (×1.35), walking (×1.0) | Standing still (×0.75) |
 | Light on you | Next to a torch or brazier | Out of every light's reach |
-| Foliage | Out in the open (×1.0) | Inside a bush or hedge: standing (×0.6), crouched (×0.25) |
+| Foliage | Out in the open (×1.0) | Inside a bush or loose hedge: standing (×0.6), crouched (×0.25) |
 
 ### Hiding in bushes
 
-Bushes and hedges grow in the practice yard, in the Fuchs garden and on the Salt Quay. You can walk into them.
+Bushes grow in the practice yard, in the Fuchs garden and on the Salt Quay; the Fuchs garden also has a loose hedge.
+Clipped hedges are walls. Shaggy bushes and loose hedges let you in.
+A clipped hedge is a dark box with flat sides and straight edges, like the ones along the Fuchs garden walls.
+A loose hedge is lighter, ragged, and has notches in its top you can see through.
 
 1. Walk into a bush until your feet are inside its leaves.
 2. Press **C** to crouch.
@@ -221,7 +224,7 @@ Other sounds guards can hear:
 | Anything else that falls | Louder when it is heavier, falls faster or hits a harder floor |
 | A shout | 2.0 |
 | You landing from a jump | Louder the faster you land |
-| You moving through a bush or hedge | 0.375 a step, like a crouched step on gravel; 0.675 when running |
+| You moving through a bush or loose hedge | 0.375 a step, like a crouched step on gravel; 0.675 when running |
 
 Sound gets weaker with distance. At 4 m a guard hears half of it. A wall in between leaves about a third.
 

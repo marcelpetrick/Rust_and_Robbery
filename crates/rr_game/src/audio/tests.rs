@@ -338,8 +338,8 @@ fn creaky_boards_add_a_creak_and_body_and_meat_sound_their_part() {
 
 #[test]
 fn steps_through_a_bush_rustle_the_leaves() {
+    use crate::level::FoliageCover;
     use crate::player::motor::Motion;
-    use crate::stealth::FoliageCover;
     use rr_core::foliage::{BushSize, Plant};
     let mut app = audio_app();
     let cover = Plant::bush(BushSize::Small, 0.0, 0.0, 0.0).cover().unwrap();
