@@ -23,18 +23,21 @@ pub enum MenuEntry {
     Controls,
     /// Show the credits.
     Credits,
+    /// Show who made the game and with what.
+    About,
     /// Leave the game.
     Quit,
 }
 
 impl MenuEntry {
     /// Every entry in display order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Continue,
         Self::NewGame,
         Self::Missions,
         Self::Controls,
         Self::Credits,
+        Self::About,
         Self::Quit,
     ];
 
@@ -46,6 +49,7 @@ impl MenuEntry {
             Self::Missions => text::MISSIONS,
             Self::Controls => text::CONTROLS,
             Self::Credits => text::CREDITS_LABEL,
+            Self::About => text::ABOUT_LABEL,
             Self::Quit => text::QUIT,
         }
     }
@@ -67,6 +71,8 @@ pub enum MenuPage {
     Controls,
     /// The read-only credits.
     Credits,
+    /// Who made the game, with a row that opens the project page.
+    About,
     /// "Start over?" before a new game wipes the progress.
     ConfirmNewGame,
 }
@@ -79,6 +85,7 @@ impl MenuPage {
             Self::Missions => text::MISSIONS_TITLE,
             Self::Controls => text::CONTROLS,
             Self::Credits => text::CREDITS_LABEL,
+            Self::About => text::ABOUT_LABEL,
             Self::ConfirmNewGame => text::CONFIRM_TITLE,
         }
     }
@@ -91,6 +98,7 @@ impl MenuPage {
             Self::Missions => &[text::MISSIONS_NOTE],
             Self::Controls => &[text::CONTROLS_NOTE],
             Self::Credits => &text::CREDITS,
+            Self::About => &text::ABOUT,
             Self::ConfirmNewGame => &[text::CONFIRM_TEXT],
         }
     }
@@ -109,7 +117,9 @@ pub enum MenuInput {
     Back,
 }
 
-/// What the game should do after an input.
+/// What the game should do after an input. The menu stays open after
+/// [`MenuCommand::None`] and [`MenuCommand::OpenProjectPage`]; after any
+/// other command the game leaves the menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MenuCommand {
     /// Nothing; redraw the menu.
@@ -122,6 +132,10 @@ pub enum MenuCommand {
     NewGame,
     /// Leave the game.
     Quit,
+    /// Open the project page ([`text::PROJECT_URL`]) in the browser and stay
+    /// on the About page. When that fails the game calls
+    /// [`MainMenu::note_link_failed`].
+    OpenProjectPage,
 }
 
 /// The answer selected on the new-game confirmation.
@@ -245,6 +259,7 @@ pub struct MainMenu {
     missions: Vec<MissionRow>,
     can_continue: bool,
     has_progress: bool,
+    link_failed: bool,
 }
 
 impl MainMenu {
@@ -270,6 +285,7 @@ impl MainMenu {
             missions,
             can_continue: has_quicksave,
             has_progress: has_quicksave || !profile.completed.is_empty(),
+            link_failed: false,
         }
     }
 
@@ -315,13 +331,26 @@ impl MainMenu {
         self.choice
     }
 
-    /// Applies one input and says what the game should do. After a command
-    /// other than [`MenuCommand::None`] the game leaves the menu.
+    /// Records that the browser could not be started, so the About page
+    /// shows [`text::OPEN_FAILED`] until the player leaves it.
+    pub fn note_link_failed(&mut self) {
+        self.link_failed = true;
+    }
+
+    /// The note under the About page: why the project page did not open.
+    /// `None` on every other page.
+    pub fn about_note(&self) -> Option<&'static str> {
+        (self.page == MenuPage::About && self.link_failed).then_some(text::OPEN_FAILED)
+    }
+
+    /// Applies one input and says what the game should do (see
+    /// [`MenuCommand`] for which commands keep the menu open).
     pub fn apply(&mut self, input: MenuInput) -> MenuCommand {
         match self.page {
             MenuPage::Main => self.on_main(input),
             MenuPage::Missions => self.on_missions(input),
             MenuPage::Controls | MenuPage::Credits => self.on_read_only(input),
+            MenuPage::About => self.on_about(input),
             MenuPage::ConfirmNewGame => self.on_confirm(input),
         }
     }
@@ -358,12 +387,25 @@ impl MainMenu {
             MenuEntry::Missions => self.open(MenuPage::Missions),
             MenuEntry::Controls => self.open(MenuPage::Controls),
             MenuEntry::Credits => self.open(MenuPage::Credits),
+            MenuEntry::About => self.open(MenuPage::About),
             MenuEntry::Quit => MenuCommand::Quit,
         }
     }
 
     fn open(&mut self, page: MenuPage) -> MenuCommand {
         self.page = page;
+        self.link_failed = false;
+        MenuCommand::None
+    }
+
+    fn on_about(&mut self, input: MenuInput) -> MenuCommand {
+        match input {
+            MenuInput::Confirm => return MenuCommand::OpenProjectPage,
+            MenuInput::Back => {
+                self.open(MenuPage::Main);
+            }
+            MenuInput::Up | MenuInput::Down => {}
+        }
         MenuCommand::None
     }
 
@@ -416,6 +458,8 @@ pub fn static_text() -> Vec<&'static str> {
         text::CREDITS_LABEL,
         text::CONFIRM_TITLE,
         text::CONFIRM_TEXT,
+        text::OPEN_PROJECT_PAGE,
+        text::OPEN_FAILED,
         text::MISSION_OPEN,
         text::MISSION_DONE_NO_RECORD,
         text::BEST_LOOT,
@@ -424,6 +468,7 @@ pub fn static_text() -> Vec<&'static str> {
     all.extend(MenuEntry::ALL.map(MenuEntry::label));
     all.extend([ConfirmChoice::Yes, ConfirmChoice::No].map(ConfirmChoice::label));
     all.extend(text::CREDITS);
+    all.extend(text::ABOUT);
     all.extend(MissionId::ALL.map(locked_reason));
     all.extend(MissionId::ALL.map(|id| mission_def(id).title));
     all.sort_unstable();

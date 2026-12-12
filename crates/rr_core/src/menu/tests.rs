@@ -33,6 +33,7 @@ fn entries_have_fixed_order_and_labels() {
             MenuEntry::Missions,
             MenuEntry::Controls,
             MenuEntry::Credits,
+            MenuEntry::About,
             MenuEntry::Quit,
         ]
     );
@@ -40,7 +41,7 @@ fn entries_have_fixed_order_and_labels() {
     assert_eq!(
         labels,
         [
-            "Continue", "New game", "Missions", "Controls", "Credits", "Quit"
+            "Continue", "New game", "Missions", "Controls", "Credits", "About", "Quit"
         ]
     );
 }
@@ -51,6 +52,7 @@ fn pages_have_titles() {
     assert_eq!(MenuPage::Missions.title(), "Jobs");
     assert_eq!(MenuPage::Controls.title(), "Controls");
     assert_eq!(MenuPage::Credits.title(), "Credits");
+    assert_eq!(MenuPage::About.title(), "About");
     assert_eq!(MenuPage::ConfirmNewGame.title(), "Start over?");
 }
 
@@ -61,6 +63,7 @@ fn pages_have_body_text() {
     assert_eq!(MenuPage::Controls.body(), [text::CONTROLS_NOTE]);
     assert_eq!(MenuPage::Credits.body(), text::CREDITS);
     assert_eq!(MenuPage::Credits.body().len(), 7);
+    assert_eq!(MenuPage::About.body(), text::ABOUT);
     assert_eq!(MenuPage::ConfirmNewGame.body(), [text::CONFIRM_TEXT]);
 }
 
@@ -93,7 +96,7 @@ fn a_quicksave_starts_on_continue() {
 fn up_and_down_wrap_and_skip_continue_when_disabled() {
     let mut menu = MainMenu::new(&Profile::new(), false);
     let mut seen = Vec::new();
-    for _ in 0..6 {
+    for _ in 0..7 {
         assert_eq!(menu.apply(MenuInput::Down), MenuCommand::None);
         seen.push(menu.selected_entry());
     }
@@ -103,6 +106,7 @@ fn up_and_down_wrap_and_skip_continue_when_disabled() {
             MenuEntry::Missions,
             MenuEntry::Controls,
             MenuEntry::Credits,
+            MenuEntry::About,
             MenuEntry::Quit,
             MenuEntry::NewGame,
             MenuEntry::Missions,
@@ -216,6 +220,98 @@ fn controls_and_credits_are_read_only_pages() {
             assert_eq!(menu.selected_entry(), MenuEntry::ALL[1 + downs]);
         }
     }
+}
+
+/// The menu on the About page: four steps down from New game.
+fn about_menu() -> MainMenu {
+    let mut menu = MainMenu::new(&Profile::new(), false);
+    for _ in 0..4 {
+        menu.apply(MenuInput::Down);
+    }
+    assert_eq!(menu.selected_entry(), MenuEntry::About);
+    assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::None);
+    assert_eq!(menu.page(), MenuPage::About);
+    menu
+}
+
+#[test]
+fn the_about_page_opens_the_project_page_and_goes_back() {
+    // WISH-028: Enter asks the game to open the project page and stays on
+    // the page; Up and Down do nothing; Esc goes back to the About entry.
+    let mut menu = about_menu();
+    assert_eq!(menu.about_note(), None);
+    assert_eq!(
+        press(&mut menu, &[MenuInput::Up, MenuInput::Down]),
+        [MenuCommand::None, MenuCommand::None]
+    );
+    assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::OpenProjectPage);
+    assert_eq!(menu.page(), MenuPage::About);
+    assert_eq!(menu.apply(MenuInput::Back), MenuCommand::None);
+    assert_eq!(menu.page(), MenuPage::Main);
+    assert_eq!(menu.selected_entry(), MenuEntry::About);
+}
+
+#[test]
+fn a_failed_browser_shows_a_note_until_the_page_is_left() {
+    let mut menu = about_menu();
+    menu.note_link_failed();
+    assert_eq!(menu.about_note(), Some(text::OPEN_FAILED));
+    // Trying again keeps the note; leaving clears it.
+    assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::OpenProjectPage);
+    assert_eq!(menu.about_note(), Some(text::OPEN_FAILED));
+    menu.apply(MenuInput::Back);
+    assert_eq!(menu.about_note(), None);
+    assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::None);
+    assert_eq!(menu.page(), MenuPage::About);
+    assert_eq!(menu.about_note(), None);
+    // A note asked for on another page is never shown.
+    let mut main = MainMenu::new(&Profile::new(), false);
+    main.note_link_failed();
+    assert_eq!(main.about_note(), None);
+    for _ in 0..4 {
+        main.apply(MenuInput::Down);
+    }
+    main.apply(MenuInput::Confirm);
+    assert_eq!(main.about_note(), None);
+}
+
+#[test]
+fn the_about_text_names_the_makers_the_author_and_the_project_page() {
+    assert_eq!(
+        text::PROJECT_URL,
+        "https://github.com/marcelpetrick/Rust_and_Robbery"
+    );
+    assert_eq!(text::AUTHOR_MAIL, "mail@marcelpetrick.it");
+    assert!(
+        text::ABOUT[0].starts_with("Made by Garlic Buddies."),
+        "{}",
+        text::ABOUT[0]
+    );
+    assert_eq!(
+        text::ABOUT[1],
+        "Author: Marcel Petrick, mail@marcelpetrick.it"
+    );
+    assert_eq!(
+        text::ABOUT[2],
+        "Project page: https://github.com/marcelpetrick/Rust_and_Robbery"
+    );
+    assert!(
+        text::ABOUT[3].starts_with("License: GPL-3.0-or-later."),
+        "{}",
+        text::ABOUT[3]
+    );
+    assert!(
+        text::ABOUT
+            .iter()
+            .any(|l| l.contains("CC0") && l.contains("ambientCG (https://ambientcg.com)")),
+        "{:?}",
+        text::ABOUT
+    );
+    assert_eq!(text::OPEN_PROJECT_PAGE, "Open the project page");
+    assert_eq!(
+        text::OPEN_FAILED,
+        "Could not open the browser. The address is shown above."
+    );
 }
 
 #[test]
@@ -370,11 +466,12 @@ fn text_table_has_every_static_string_once_and_clean() {
         MenuPage::Missions,
         MenuPage::Controls,
         MenuPage::Credits,
+        MenuPage::About,
         MenuPage::ConfirmNewGame,
     ] {
         assert!(table.contains(&p.title()));
     }
-    for s in text::CREDITS {
+    for s in text::CREDITS.into_iter().chain(text::ABOUT) {
         assert!(table.contains(&s));
     }
     for s in [
@@ -384,6 +481,8 @@ fn text_table_has_every_static_string_once_and_clean() {
         text::CONFIRM_TEXT,
         text::MISSION_OPEN,
         text::MISSION_DONE_NO_RECORD,
+        text::OPEN_PROJECT_PAGE,
+        text::OPEN_FAILED,
     ] {
         assert!(table.contains(&s), "{s:?}");
     }
@@ -415,6 +514,10 @@ fn every_shown_string() -> Vec<String> {
                         shown.push(row.detail());
                     }
                     shown.push(menu.confirm_choice().label().to_owned());
+                    shown.extend(menu.about_note().map(str::to_owned));
+                    let mut failed = menu.clone();
+                    failed.note_link_failed();
+                    shown.extend(failed.about_note().map(str::to_owned));
                     for i in ALL_INPUTS {
                         let mut m = menu.clone();
                         m.apply(i);
