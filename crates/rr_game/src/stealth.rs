@@ -4,14 +4,16 @@
 //! Every fixed tick [`StealthPlugin`] rebuilds an `rr_core` [`LightField`]
 //! from the [`GameLight`] entities (plus the moon), keeps solid level boxes as
 //! [`AabbOccluders`], and computes how lit and how visible the player is
-//! ([`PlayerExposure`]). Footsteps and landings become [`Noise`] messages
-//! that guards hear. Other systems (doors, arrows, the blackjack) send
-//! [`Noise`] too.
+//! ([`PlayerExposure`]). Bushes and hedges ([`FoliageCover`]) hide a player
+//! whose feet are inside them. Footsteps and landings become [`Noise`]
+//! messages that guards hear, and so does the rustle of every step through
+//! foliage. Other systems (doors, arrows, the blackjack) send [`Noise`] too.
 
 use crate::bridge;
 use crate::level::{GameLight, StaticWorld, moon_direction};
 use crate::player::{FootstepMessage, LandedMessage, PlayerState, simulate_player};
 use bevy::prelude::*;
+use rr_core::foliage::{Cover, cover_factor, rustle_loudness};
 use rr_core::light::{AabbOccluders, LightField, LightId, LightKind, LightSource, Occlusion};
 use rr_core::stealth::{
     self, NoiseEvent, NoiseKind, board_creak, exposure_level, footstep_loudness, landing_loudness,
@@ -32,6 +34,10 @@ pub const CHEST_SHARE: f32 = 0.7;
 /// A sound in the world, for guards to hear.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct Noise(pub NoiseEvent);
+
+/// A bush or hedge the player can hide in (see [`rr_core::foliage`]).
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct FoliageCover(pub Cover);
 
 /// The gameplay light field, rebuilt every fixed tick.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
@@ -78,16 +84,18 @@ pub fn light_field<'a>(lights: impl IntoIterator<Item = (Vec3, &'a GameLight)>) 
     field
 }
 
-/// Exposure of a player at `chest` in the given stance and motion.
+/// Exposure of a player at `chest` in the given stance and motion, with
+/// visibility scaled by the foliage factor `cover` (1 in the open).
 pub fn exposure_at(
     field: &LightField,
     occ: &dyn Occlusion,
     chest: Vec3,
     stance: stealth::Stance,
     motion: stealth::MotionState,
+    cover: f32,
 ) -> PlayerExposure {
     let illumination = field.illumination_dyn(bridge::v3(chest), occ);
-    let visibility = player_visibility(illumination, stance, motion, CLOTHING_CONTRAST);
+    let visibility = player_visibility(illumination, stance, motion, CLOTHING_CONTRAST) * cover;
     PlayerExposure {
         illumination,
         visibility,
@@ -118,6 +126,20 @@ pub fn creak_noise(step: &FootstepMessage, stance: stealth::Stance) -> Option<No
     })
 }
 
+/// The rustle of a step through foliage, or `None` when the step is
+/// outside every cover or the feet are still.
+pub fn rustle_noise(step: &FootstepMessage, covers: &[FoliageCover]) -> Option<NoiseEvent> {
+    let pos = bridge::v3(step.position);
+    if !covers.iter().any(|c| c.0.contains(pos)) {
+        return None;
+    }
+    rustle_loudness(bridge::motion_state(step.motion)).map(|loudness| NoiseEvent {
+        pos,
+        loudness,
+        kind: NoiseKind::Rustle,
+    })
+}
+
 /// The noise of a landing.
 pub fn landing_noise(landing: &LandedMessage) -> NoiseEvent {
     let surface = bridge::surface(landing.surface);
@@ -143,34 +165,44 @@ pub fn rebuild_light_field(
     field.0 = light_field(lights.iter().map(|(t, l)| (t.translation, l)));
 }
 
-/// Computes the player's exposure.
+/// Computes the player's exposure, hidden by any bush the feet are in.
 pub fn update_exposure(
     state: Res<PlayerState>,
     field: Res<LightFieldRes>,
     occ: Res<Occluders>,
+    covers: Query<&FoliageCover>,
     mut exposure: ResMut<PlayerExposure>,
 ) {
+    let stance = bridge::stance(state.stance());
+    let feet = bridge::v3(state.position());
+    let cover = cover_factor(covers.iter().map(|c| &c.0), feet, stance);
     *exposure = exposure_at(
         &field.0,
         &occ.0,
         chest(&state),
-        bridge::stance(state.stance()),
+        stance,
         bridge::motion_state(state.motion()),
+        cover,
     );
 }
 
-/// Turns footsteps and landings into noise.
+/// Turns footsteps, landings and rustling leaves into noise.
 pub fn emit_movement_noise(
     state: Res<PlayerState>,
+    covers: Query<&FoliageCover>,
     mut steps: MessageReader<FootstepMessage>,
     mut landings: MessageReader<LandedMessage>,
     mut noise: MessageWriter<Noise>,
 ) {
     let stance = bridge::stance(state.stance());
+    let covers: Vec<FoliageCover> = covers.iter().copied().collect();
     for step in steps.read() {
         noise.write(Noise(footstep_noise(step, stance)));
         if let Some(creak) = creak_noise(step, stance) {
             noise.write(Noise(creak));
+        }
+        if let Some(rustle) = rustle_noise(step, &covers) {
+            noise.write(Noise(rustle));
         }
     }
     for landing in landings.read() {
@@ -212,6 +244,7 @@ mod tests {
     use super::*;
     use crate::level::blueprint::{LightKind as LevelLight, SurfaceKind};
     use crate::player::motor::Motion;
+    use rr_core::foliage::{BushSize, Plant};
     use rr_core::light::NoOcclusion;
     use rr_core::stealth::{MotionState, Stance, Surface};
 
@@ -248,17 +281,124 @@ mod tests {
         // Hide the moon to test the candle alone.
         f.set_lit(LightId(MOON_ID), false);
         let at = Vec3::new(0.0, 1.0, 0.0);
-        let lit = exposure_at(&f, &NoOcclusion, at, Stance::Standing, MotionState::Walking);
+        let lit = exposure_at(
+            &f,
+            &NoOcclusion,
+            at,
+            Stance::Standing,
+            MotionState::Walking,
+            1.0,
+        );
         assert!((lit.illumination - (AMBIENT + 0.35)).abs() < 1e-5);
         let contrast = 0.7 + 0.6 * CLOTHING_CONTRAST;
         assert!((lit.visibility - lit.illumination * contrast).abs() < 1e-5);
         assert_eq!(lit.level, exposure_level(lit.visibility));
-        let low = exposure_at(&f, &NoOcclusion, at, Stance::Crouched, MotionState::Still);
+        let low = exposure_at(
+            &f,
+            &NoOcclusion,
+            at,
+            Stance::Crouched,
+            MotionState::Still,
+            1.0,
+        );
         assert!(low.visibility < lit.visibility * 0.5);
         f.extinguish(LightId(1));
-        let dark = exposure_at(&f, &NoOcclusion, at, Stance::Standing, MotionState::Walking);
+        let dark = exposure_at(
+            &f,
+            &NoOcclusion,
+            at,
+            Stance::Standing,
+            MotionState::Walking,
+            1.0,
+        );
         assert!((dark.illumination - AMBIENT).abs() < 1e-5);
         assert_eq!(dark.level, 0);
+    }
+
+    #[test]
+    fn foliage_scales_visibility_and_the_light_gem() {
+        let a = candle(1, true);
+        let mut f = light_field([(Vec3::new(0.0, 1.0, 0.0), &a)]);
+        f.set_lit(LightId(MOON_ID), false);
+        let at = Vec3::new(0.0, 1.0, 0.0);
+        let walk = (Stance::Standing, MotionState::Walking);
+        let open = exposure_at(&f, &NoOcclusion, at, walk.0, walk.1, 1.0);
+        let hidden = exposure_at(&f, &NoOcclusion, at, walk.0, walk.1, 0.6);
+        assert!((hidden.visibility - open.visibility * 0.6).abs() < 1e-6);
+        assert!((hidden.illumination - open.illumination).abs() < f32::EPSILON);
+        assert_eq!(hidden.level, exposure_level(hidden.visibility));
+        let deep = exposure_at(&f, &NoOcclusion, at, walk.0, walk.1, 0.25);
+        assert!((deep.visibility - open.visibility * 0.25).abs() < 1e-6);
+        assert_eq!((open.level, hidden.level, deep.level), (1, 1, 0));
+    }
+
+    fn bush() -> FoliageCover {
+        FoliageCover(Plant::bush(BushSize::Large, 0.0, 0.0, 0.0).cover().unwrap())
+    }
+
+    fn step_at(x: f32, motion: Motion) -> FootstepMessage {
+        FootstepMessage {
+            position: Vec3::new(x, 0.0, 0.0),
+            surface: SurfaceKind::Earth,
+            motion,
+        }
+    }
+
+    #[test]
+    fn steps_inside_a_bush_rustle() {
+        let covers = [bush()];
+        let inside = rustle_noise(&step_at(0.5, Motion::Walking), &covers).unwrap();
+        assert_eq!(inside.kind, NoiseKind::Rustle);
+        assert_eq!(inside.pos, rr_core::math::V3::new(0.5, 0.0, 0.0));
+        assert!((inside.loudness - 0.375).abs() < 1e-6);
+        let running = rustle_noise(&step_at(0.5, Motion::Running), &covers).unwrap();
+        assert!((running.loudness - 0.375 * 1.8).abs() < 1e-6);
+        let sneaking = rustle_noise(&step_at(0.5, Motion::Sneaking), &covers).unwrap();
+        assert!((sneaking.loudness - 0.375).abs() < 1e-6);
+        assert_eq!(rustle_noise(&step_at(0.5, Motion::Idle), &covers), None);
+        assert_eq!(rustle_noise(&step_at(1.5, Motion::Walking), &covers), None);
+        assert_eq!(rustle_noise(&step_at(0.5, Motion::Walking), &[]), None);
+    }
+
+    #[test]
+    fn crouching_in_a_bush_hides_the_player_and_moving_rustles() {
+        let mut app = App::new();
+        let mut state = PlayerState::default();
+        state.body.stance = crate::player::motor::Stance::Crouching;
+        state.eye_height = 1.0;
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(state)
+            .init_resource::<LightFieldRes>()
+            .init_resource::<Occluders>()
+            .init_resource::<PlayerExposure>()
+            .add_message::<FootstepMessage>()
+            .add_message::<LandedMessage>()
+            .add_message::<Noise>()
+            .add_systems(Update, (update_exposure, emit_movement_noise));
+        app.world_mut().resource_mut::<LightFieldRes>().0 = LightField::new(0.5);
+        app.update();
+        let open = *app.world().resource::<PlayerExposure>();
+        let leaves = app.world_mut().spawn(bush()).id();
+        app.world_mut()
+            .write_message(step_at(0.0, Motion::Sneaking));
+        app.update();
+        let hidden = *app.world().resource::<PlayerExposure>();
+        assert!(open.visibility > 0.0);
+        assert!((hidden.visibility - open.visibility * 0.25).abs() < 1e-6);
+        let kinds: Vec<NoiseKind> = app
+            .world_mut()
+            .resource_mut::<Messages<Noise>>()
+            .drain()
+            .map(|n| n.0.kind)
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![NoiseKind::Footstep(Surface::Earth), NoiseKind::Rustle]
+        );
+        app.world_mut().despawn(leaves);
+        app.update();
+        let again = *app.world().resource::<PlayerExposure>();
+        assert!((again.visibility - open.visibility).abs() < 1e-6);
     }
 
     #[test]

@@ -14,6 +14,7 @@
 mod chest;
 #[cfg(test)]
 mod floor_tests;
+mod leaves;
 mod steps;
 
 use std::f32::consts::{PI, TAU};
@@ -612,6 +613,8 @@ pub enum Sfx {
     ChestCreakSlow,
     /// A padlock and hasp rattled without the key.
     LockRattle,
+    /// Leaves rustling around someone moving through a bush.
+    Rustle,
 }
 
 impl Sfx {
@@ -666,6 +669,7 @@ impl Sfx {
         Sfx::ChestCreakFast,
         Sfx::ChestCreakSlow,
         Sfx::LockRattle,
+        Sfx::Rustle,
     ];
 }
 
@@ -683,6 +687,7 @@ pub fn synth(sfx: Sfx, seed: u32) -> Pcm {
         Sfx::ChestCreakFast => (chest::creak_fast(rng), 0.8),
         Sfx::ChestCreakSlow => (chest::creak_slow(rng), 0.25),
         Sfx::LockRattle => (chest::lock_rattle(rng), 0.6),
+        Sfx::Rustle => (leaves::leaf_rustle(rng), 0.5),
         Sfx::BowCreak => (bow_creak(rng), 0.5),
         Sfx::BowRelease => (bow_release(rng), 0.7),
         Sfx::ArrowImpactWood => (arrow_wood(rng), 0.75),
@@ -1888,8 +1893,8 @@ mod tests {
 
     #[test]
     fn sfx_all_lists_every_effect_once() {
-        assert_eq!(Sfx::ALL.len(), 49);
-        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 49);
+        assert_eq!(Sfx::ALL.len(), 50);
+        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 50);
         assert_eq!(Floor::ALL.iter().collect::<HashSet<_>>().len(), 8);
         for floor in Floor::ALL {
             assert!(Sfx::ALL.contains(&Sfx::Footstep(floor)));
@@ -2460,6 +2465,7 @@ mod tests {
             (Sfx::ChestCreakFast, 0.08922, 0.10370),
             (Sfx::ChestCreakSlow, 0.01712, 0.01887),
             (Sfx::LockRattle, 0.04890, 0.11774),
+            (Sfx::Rustle, 0.08208, 0.27193),
         ];
         assert_eq!(expected.len(), Sfx::ALL.len());
         for (sfx, want_rms, want_zcr) in expected {

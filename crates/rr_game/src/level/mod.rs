@@ -20,8 +20,10 @@ pub mod mesh;
 
 use crate::collision::{Aabb, CollisionWorld};
 use crate::models::flame::FlameLook;
+use crate::models::foliage::prop_kind;
 use crate::models::{ModelLibrary, spawn_prop as spawn_model};
 use crate::player::motor::LadderVolume;
+use crate::stealth::FoliageCover;
 use crate::textures::noise::value_noise;
 use crate::textures::{BuildMaterials, GameMaterials};
 use bevy::ecs::observer::Observer;
@@ -30,6 +32,7 @@ use bevy::ecs::schedule::ScheduleLabel;
 use bevy::light::{CascadeShadowConfigBuilder, GlobalAmbientLight, NotShadowCaster};
 use bevy::prelude::*;
 use blueprint::{Blueprint, LightKind, Prop, SurfaceKind, ZoneSpec};
+use rr_core::foliage::Plant;
 use std::collections::HashSet;
 
 /// A static axis-aligned collision box centred on the entity's translation.
@@ -180,6 +183,17 @@ pub fn spawn_level(
     for prop in &bp.props {
         spawn_prop(&mut commands, bp, &palette, &mut meshes, &mut library, prop);
     }
+    for plant in &bp.plants {
+        spawn_plant(&mut commands, &palette, &mut meshes, &mut library, plant);
+    }
+    for trunk in bp.trunks() {
+        commands.spawn((
+            Transform::from_translation(trunk.center()),
+            Collider {
+                half_extents: (trunk.max - trunk.min) * 0.5,
+            },
+        ));
+    }
     for spec in &bp.lights {
         let [r, g, b] = spec.kind.color();
         commands.spawn((
@@ -221,6 +235,30 @@ pub fn spawn_level(
     }
     spawn_moonlight(&mut commands);
     commands.insert_resource(bp.layout.clone());
+}
+
+/// Spawns the model of a tree, bush or hedge; bushes and hedges carry
+/// their [`FoliageCover`]. Trunk colliders come from [`Blueprint::trunks`].
+fn spawn_plant(
+    commands: &mut Commands,
+    palette: &GameMaterials,
+    meshes: &mut Assets<Mesh>,
+    library: &mut ModelLibrary,
+    plant: &Plant,
+) {
+    let root = spawn_model(
+        commands,
+        library,
+        meshes,
+        palette,
+        prop_kind(plant),
+        crate::bridge::vec3(plant.pos),
+        plant.yaw,
+        (),
+    );
+    if let Some(cover) = plant.cover() {
+        commands.entity(root).insert(FoliageCover(cover));
+    }
 }
 
 fn spawn_prop(
@@ -512,6 +550,21 @@ mod tests {
         assert_eq!(flames, bp.lights.len());
         let colliders = world.query::<&Collider>().iter(world).count();
         assert_eq!(colliders, bp.colliders().len());
+        let covers: Vec<FoliageCover> = world
+            .query::<&FoliageCover>()
+            .iter(world)
+            .copied()
+            .collect();
+        let expected: Vec<FoliageCover> = bp
+            .plants
+            .iter()
+            .filter_map(Plant::cover)
+            .map(FoliageCover)
+            .collect();
+        assert_eq!(covers.len(), 5);
+        for c in &expected {
+            assert!(covers.contains(c), "{c:?} was not spawned");
+        }
         let snapshot = world.resource::<StaticWorld>();
         assert_eq!(snapshot.collision.boxes.len(), bp.colliders().len());
         assert_eq!(snapshot.ladders.len(), 1);
@@ -599,8 +652,17 @@ mod tests {
             .iter(world)
             .count();
         assert_eq!(untagged_lights, 0);
+        // Bushes and trunk colliders are level entities too.
+        let untagged_covers = world
+            .query_filtered::<&FoliageCover, Without<LevelEntity>>()
+            .iter(world)
+            .count();
+        assert_eq!(untagged_covers, 0);
+        assert_eq!(world.query::<&FoliageCover>().iter(world).count(), 5);
         clear_level(world);
         assert_eq!(world.query::<&GameLight>().iter(world).count(), 0);
+        assert_eq!(world.query::<&FoliageCover>().iter(world).count(), 0);
+        assert_eq!(world.query::<&Collider>().iter(world).count(), 0);
         assert_eq!(world.query::<&LevelEntity>().iter(world).count(), 0);
         assert!(world.get_entity(keep).is_ok());
         // Resources live on: the layout of the cleared level is still there.

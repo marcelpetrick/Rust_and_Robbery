@@ -71,11 +71,23 @@ pub enum Mat {
     Apple,
     /// Pale yellow cheese.
     Cheese,
+    /// Furrowed brown bark of oaks, pines and bushes.
+    Bark,
+    /// Pale, papery birch bark.
+    BirchBark,
+    /// Mid-green leaves.
+    Leaves,
+    /// Shaded, dark green leaves.
+    LeavesDark,
+    /// Light, yellowish birch leaves.
+    LeavesLight,
+    /// Dark, blue-green pine needles.
+    Needles,
 }
 
 impl Mat {
     /// Every material, in a stable order.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 30] = [
         Self::Limestone,
         Self::StoneTrim,
         Self::Plaster,
@@ -100,16 +112,26 @@ impl Mat {
         Self::Cloth,
         Self::Apple,
         Self::Cheese,
+        Self::Bark,
+        Self::BirchBark,
+        Self::Leaves,
+        Self::LeavesDark,
+        Self::LeavesLight,
+        Self::Needles,
     ];
 
     /// The painted texture this material uses, if any.
     pub fn texture(self) -> Option<TextureKind> {
         match self {
             Self::Limestone | Self::StoneTrim => Some(TextureKind::Limestone),
-            Self::Plaster | Self::Linen | Self::TargetPaint => Some(TextureKind::Plaster),
-            Self::Oak | Self::OakDark => Some(TextureKind::Oak),
+            Self::Plaster | Self::Linen | Self::TargetPaint | Self::BirchBark => {
+                Some(TextureKind::Plaster)
+            }
+            Self::Oak | Self::OakDark | Self::Bark => Some(TextureKind::Oak),
             Self::Cobble => Some(TextureKind::Cobble),
-            Self::Ground => Some(TextureKind::Ground),
+            Self::Ground | Self::Leaves | Self::LeavesDark | Self::LeavesLight | Self::Needles => {
+                Some(TextureKind::Ground)
+            }
             Self::Straw => Some(TextureKind::Straw),
             Self::Iron => Some(TextureKind::Iron),
             Self::Wax | Self::Cheese => Some(TextureKind::Wax),
@@ -139,6 +161,12 @@ impl Mat {
             Self::LeatherDark => Color::srgb(0.42, 0.4, 0.4),
             Self::Apple => Color::srgb(0.5, 0.17, 0.1),
             Self::Cheese => Color::srgb(1.0, 0.86, 0.52),
+            Self::Bark => Color::srgb(0.5, 0.44, 0.38),
+            Self::BirchBark => Color::srgb(0.9, 0.88, 0.82),
+            Self::Leaves => Color::srgb(0.34, 0.5, 0.24),
+            Self::LeavesDark => Color::srgb(0.22, 0.36, 0.18),
+            Self::LeavesLight => Color::srgb(0.5, 0.6, 0.28),
+            Self::Needles => Color::srgb(0.2, 0.33, 0.24),
             Self::Flame | Self::Ember => Color::BLACK,
             Self::Limestone
             | Self::Plaster
@@ -423,6 +451,27 @@ mod tests {
         assert_eq!(Mat::TargetPaint.tint(), Color::srgb(0.75, 0.33, 0.24));
         assert_eq!(Mat::Ember.tint(), Color::BLACK);
         assert_eq!(Mat::Oak.emissive(), LinearRgba::BLACK);
+        assert_eq!(Mat::Bark.texture(), Some(TextureKind::Oak));
+        assert_eq!(Mat::BirchBark.texture(), Some(TextureKind::Plaster));
+        for leaf in [Mat::Leaves, Mat::LeavesDark, Mat::LeavesLight, Mat::Needles] {
+            assert_eq!(leaf.texture(), Some(TextureKind::Ground), "{leaf:?}");
+            let c = leaf.tint().to_srgba();
+            assert!(c.green > c.red && c.green > c.blue, "{leaf:?} is green");
+        }
+        assert_eq!(Mat::Bark.tint(), Color::srgb(0.5, 0.44, 0.38));
+        assert_eq!(Mat::BirchBark.tint(), Color::srgb(0.9, 0.88, 0.82));
+        assert_eq!(Mat::Leaves.tint(), Color::srgb(0.34, 0.5, 0.24));
+        assert_eq!(Mat::LeavesDark.tint(), Color::srgb(0.22, 0.36, 0.18));
+        assert_eq!(Mat::LeavesLight.tint(), Color::srgb(0.5, 0.6, 0.28));
+        assert_eq!(Mat::Needles.tint(), Color::srgb(0.2, 0.33, 0.24));
+        // Birch bark is the palest wood, needles the darkest green.
+        let lum = |m: Mat| {
+            let c = m.tint().to_srgba();
+            c.red + c.green + c.blue
+        };
+        assert!(lum(Mat::BirchBark) > lum(Mat::Bark));
+        assert!(lum(Mat::Needles) < lum(Mat::Leaves));
+        assert!(lum(Mat::LeavesLight) > lum(Mat::Leaves));
     }
 
     #[test]

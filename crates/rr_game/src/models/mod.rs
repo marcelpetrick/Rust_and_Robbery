@@ -9,6 +9,7 @@
 //! few meshes, not hundreds.
 
 pub mod flame;
+pub mod foliage;
 pub mod furniture;
 pub mod geom;
 pub mod pickups;
@@ -18,6 +19,7 @@ use crate::level::mesh::{MeshData, to_mesh};
 use crate::textures::{GameMaterials, Mat};
 use bevy::math::Mat4;
 use bevy::prelude::*;
+use rr_core::foliage::{BushSize, Species};
 use std::collections::HashMap;
 
 /// A finished model: one mesh per material.
@@ -244,6 +246,27 @@ pub enum PropKind {
         /// Variant.
         seed: u32,
     },
+    /// A tree standing on its foot at the origin.
+    Tree {
+        /// Oak, birch or pine.
+        species: Species,
+        /// Look of this one tree (not folded into a few variants).
+        seed: u32,
+    },
+    /// A bush standing on its foot at the origin.
+    Bush {
+        /// Small or large.
+        size: BushSize,
+        /// Look of this one bush.
+        seed: u32,
+    },
+    /// A hedge centred on the origin, running along X.
+    Hedge {
+        /// Length along X.
+        length: f32,
+        /// Look of this one hedge.
+        seed: u32,
+    },
 }
 
 /// Number of distinct variants per seeded prop; seeds wrap to it so the
@@ -331,6 +354,12 @@ impl PropKind {
                 size: size.map(mm),
                 seed: s(seed),
             },
+            // Plants keep their whole seed: no two may look the same.
+            Self::Tree { .. } | Self::Bush { .. } => self,
+            Self::Hedge { length, seed } => Self::Hedge {
+                length: mm(length),
+                seed,
+            },
         }
     }
 }
@@ -370,6 +399,9 @@ pub fn build(kind: PropKind) -> Model {
         } => furniture::barrel(radius, height, seed),
         PropKind::Bookcase { size, seed } => furniture::bookcase(size, seed),
         PropKind::Desk { size, seed } => furniture::desk(size, seed),
+        PropKind::Tree { species, seed } => foliage::tree(species, seed),
+        PropKind::Bush { size, seed } => foliage::bush(size, seed),
+        PropKind::Hedge { length, seed } => foliage::hedge(length, seed),
     }
 }
 

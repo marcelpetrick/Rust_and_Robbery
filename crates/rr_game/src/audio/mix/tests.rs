@@ -23,6 +23,7 @@ fn buses_have_their_levels() {
     assert_eq!(bus_of(Sfx::BoardCreak), Bus::Steps);
     assert_eq!(bus_of(Sfx::Drop(Floor::Stone)), Bus::Effects);
     assert_eq!(bus_of(Sfx::DoorThud), Bus::Effects);
+    assert_eq!(bus_of(Sfx::Rustle), Bus::Effects);
 }
 
 #[test]

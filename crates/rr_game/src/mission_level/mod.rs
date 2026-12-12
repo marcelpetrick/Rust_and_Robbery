@@ -151,6 +151,7 @@ pub fn select_level(
         ladders: Vec::new(),
         zones: Vec::new(),
         doors: Vec::new(),
+        plants: rr_core::campaign::plants(selected.0),
         layout: scene.layout.clone(),
     };
     commands.insert_resource(MissionLevel {

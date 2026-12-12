@@ -31,6 +31,80 @@ fn sighting(x: f32, facing_x: f32, alert: bool) -> Sighting {
     }
 }
 
+/// Ground legs of a plan: consecutive walking targets on the ground with
+/// no climb, jump or hold between them.
+fn ground_legs(plan: &[Task]) -> Vec<(Vec3, Vec3)> {
+    let mut legs = Vec::new();
+    let mut last: Option<Vec3> = None;
+    for task in plan {
+        match task {
+            Task::Go { to, .. } | Task::Straight { to, .. } => {
+                if let Some(from) = last.filter(|f| f.y.abs() < 0.1 && to.y.abs() < 0.1) {
+                    legs.push((from, *to));
+                }
+                last = Some(*to);
+            }
+            Task::Hold { .. } | Task::Jump { .. } => last = None,
+            _ => {}
+        }
+    }
+    legs
+}
+
+#[test]
+fn no_bush_or_trunk_lies_on_a_scripted_route() {
+    use rr_core::campaign::{self, plants};
+    let yard = crate::level::blueprint::practice_yard().layout;
+    let mut counts = Vec::new();
+    for id in MissionId::ALL {
+        let layout = match campaign::layout(id) {
+            Some(l) => {
+                let theme = crate::mission_level::dress::Theme::for_mission(id);
+                crate::mission_level::convert::build_scene(theme, &l).layout
+            }
+            None => yard.clone(),
+        };
+        let legs = ground_legs(&plan_for(id, &layout));
+        counts.push(legs.len());
+        for plant in plants(id) {
+            let f = plant.footprint();
+            let (lo, hi) = (crate::bridge::vec3(f.min), crate::bridge::vec3(f.max));
+            for (a, b) in &legs {
+                for s in 0..=50 {
+                    let p = a.lerp(*b, s as f32 / 50.0);
+                    let inside = (lo.x - 0.8..=hi.x + 0.8).contains(&p.x)
+                        && (lo.z - 0.8..=hi.z + 0.8).contains(&p.z);
+                    assert!(!inside, "{id}: {plant:?} is on the leg {a} -> {b}");
+                }
+            }
+        }
+    }
+    // A leg after a climb, jump or hold starts where the move ended, which
+    // only the real runs know; the autoplay suites walk those.
+    assert_eq!(counts, vec![23, 1, 3]);
+    let plan = [
+        Task::Go {
+            to: Vec3::ZERO,
+            gait: Gait::Walk,
+        },
+        Task::Straight {
+            to: Vec3::X,
+            gait: Gait::Walk,
+        },
+        Task::Jump { to: Vec3::Y },
+        Task::Go {
+            to: Vec3::Z,
+            gait: Gait::Walk,
+        },
+        Task::Wait(1),
+        Task::Go {
+            to: Vec3::new(0.0, 3.0, 0.0),
+            gait: Gait::Walk,
+        },
+    ];
+    assert_eq!(ground_legs(&plan), vec![(Vec3::ZERO, Vec3::X)]);
+}
+
 #[test]
 fn a_guard_is_gone_when_walking_away_past_the_mark() {
     let east = Cond::GuardGoing {
