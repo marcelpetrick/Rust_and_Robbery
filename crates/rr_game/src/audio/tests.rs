@@ -564,7 +564,7 @@ fn a_peg_legged_guard_tocks_on_every_other_footfall() {
 
 /// Footfalls of a guard walking on stone for `seconds` at 60 frames per
 /// second: when each came, and what it sounded like. The walk cycle moves
-/// as in `advance_guards`, and a footfall is cued as in `cue_guard_steps`.
+/// as in `guard_move`, and a footfall is cued as in `cue_guard_steps`.
 fn footfalls(peg: Option<Side>, seconds: f32) -> Vec<(f32, synth::Sfx)> {
     let dt = 1.0 / 60.0;
     let speed = 1.4;
