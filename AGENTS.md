@@ -74,7 +74,7 @@ These notes add project facts to the rules above. They were recorded on 2026-12-
 
 - The repository uses SHA-256 object IDs. Use the `git` command line. Tools built on libgit2, such as git-cliff,
   cannot open the repository. Release notes come from `scripts/release_notes.py`, badges from `scripts/publish_badges.sh`.
-- Coverage gates: line coverage at least 99%; branch coverage is a ratchet that starts at 92% and rises toward 99%.
+- Coverage gates: line coverage at least 99%; branch coverage is a ratchet that started at 92%, stands at 93% since 0.4.0 and rises toward 99%.
 - Mutation testing is postponed by the owner. Do not run it until the owner says "now we do mutation testing".
   CI runs the mutation job only when it is started by hand.
 - Run the slow end-to-end suite once per batch of commits and in CI, not after every commit.
