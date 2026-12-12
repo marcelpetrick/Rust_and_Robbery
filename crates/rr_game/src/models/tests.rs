@@ -412,6 +412,63 @@ fn every_prop_keeps_its_triangle_budget() {
             },
             2_500,
         ),
+        // Fixtures, at the sizes the levels place.
+        (
+            PropKind::Bed {
+                size: v(1.6, 0.55, 2.0),
+                seed: 0,
+            },
+            5_000,
+        ),
+        (
+            PropKind::StrawPallet {
+                size: v(1.75, 0.3, 1.95),
+                seed: 0,
+            },
+            2_000,
+        ),
+        (
+            PropKind::Ladder {
+                height: 4.9,
+                width: 0.56,
+                seed: 0,
+            },
+            2_500,
+        ),
+        (
+            PropKind::DoorLeaf {
+                size: v(1.0, 2.1, 0.08),
+                double: false,
+                seed: 0,
+            },
+            3_000,
+        ),
+        (
+            PropKind::DoorLeaf {
+                size: v(2.0, 2.4, 0.08),
+                double: true,
+                seed: 0,
+            },
+            6_000,
+        ),
+        (
+            PropKind::Rope {
+                length: 4.0,
+                seed: 0,
+            },
+            2_000,
+        ),
+        (PropKind::Pan { seed: 0 }, 800),
+        (PropKind::Pot { seed: 0 }, 1_000),
+        (
+            PropKind::Shelf {
+                size: v(0.5, 2.0, 1.4),
+                boards: 4,
+                seed: 0,
+            },
+            1_000,
+        ),
+        (PropKind::ArcheryButt { seed: 0 }, 2_500),
     ];
     for (kind, budget) in budgets {
         for seed in 0..VARIANTS {
@@ -437,6 +494,21 @@ fn every_prop_keeps_its_triangle_budget() {
                 },
                 PropKind::Bookcase { size, .. } => PropKind::Bookcase { size, seed },
                 PropKind::Desk { size, .. } => PropKind::Desk { size, seed },
+                PropKind::Bed { size, .. } => PropKind::Bed { size, seed },
+                PropKind::StrawPallet { size, .. } => PropKind::StrawPallet { size, seed },
+                PropKind::Ladder { height, width, .. } => PropKind::Ladder {
+                    height,
+                    width,
+                    seed,
+                },
+                PropKind::DoorLeaf { size, double, .. } => {
+                    PropKind::DoorLeaf { size, double, seed }
+                }
+                PropKind::Rope { length, .. } => PropKind::Rope { length, seed },
+                PropKind::Pan { .. } => PropKind::Pan { seed },
+                PropKind::Pot { .. } => PropKind::Pot { seed },
+                PropKind::Shelf { size, boards, .. } => PropKind::Shelf { size, boards, seed },
+                PropKind::ArcheryButt { .. } => PropKind::ArcheryButt { seed },
                 other => other,
             };
             let t = build(k).triangles();
