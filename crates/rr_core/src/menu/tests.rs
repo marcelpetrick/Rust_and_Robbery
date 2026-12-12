@@ -7,7 +7,7 @@ use crate::campaign::{BestRun, MissionId, Profile, mission_def};
 fn profile(done: &[MissionId]) -> Profile {
     let mut p = Profile::new();
     for &id in done {
-        p.record_completion(id, 10).unwrap();
+        p.record_completion(id, 10);
     }
     p
 }

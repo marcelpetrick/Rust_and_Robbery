@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! E2E-006 and E2E-007: the scripted player completes the mansion and the
 //! warehouse in the built game, headless, along their documented no-kill
-//! routes; the profile records each job. Failure paths: leaving without
-//! the target completes nothing, and with free choice of jobs off a job
-//! started out of campaign order is not recorded.
+//! routes; the profile records each job. Failure path: leaving without
+//! the target completes nothing. With free choice of jobs off, a job
+//! started out of campaign order (here from the command line) still
+//! counts once finished: the setting only seals jobs on the job board.
 
 mod e2e_support;
 
@@ -61,9 +62,9 @@ fn the_scripted_player_completes_the_warehouse() {
 }
 
 #[test]
-fn with_free_choice_off_a_job_out_of_campaign_order_is_not_recorded() {
-    // The warehouse is still locked on a strict profile that only has the
-    // tutorial: the run plays, but the profile does not take it.
+fn with_free_choice_off_a_finished_job_out_of_campaign_order_still_counts() {
+    // The board seals the warehouse on a strict profile that only has the
+    // tutorial, but a finished run counts all the same (WISH-036).
     let dir = fresh_dir("mission_out_of_order");
     seed_strict_profile(&dir, &[MissionId::Tutorial]);
     let run = run_game(&[
@@ -75,9 +76,18 @@ fn with_free_choice_off_a_job_out_of_campaign_order_is_not_recorded() {
         dir.to_string_lossy().into_owned(),
     ]);
     assert_eq!(run.code, Some(0), "{}", run.stdout);
+    let last = run.stdout.lines().last().unwrap_or_default();
+    assert!(
+        last.starts_with("autoplay: mission complete | mission warehouse | time "),
+        "{last}"
+    );
     let p = profile(&dir);
-    assert_eq!(p.completed, vec![MissionId::Tutorial]);
-    assert_eq!(p.best(MissionId::Warehouse), None);
+    assert_eq!(p.completed, vec![MissionId::Tutorial, MissionId::Warehouse]);
+    assert!(
+        p.best(MissionId::Warehouse).is_some_and(|b| b.loot > 0),
+        "{p:?}"
+    );
+    assert!(p.money > 0, "{p:?}");
     assert!(!p.free_choice);
     let _ = std::fs::remove_dir_all(dir);
 }

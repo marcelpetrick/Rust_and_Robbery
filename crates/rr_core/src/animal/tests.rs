@@ -293,6 +293,8 @@ fn explanations_teach_the_mechanic() {
     assert!(CAT_EXPLANATION.contains("Stand still"));
     assert!(CAT_EXPLANATION.contains("run past it"));
     assert!(DOG_EXPLANATION.contains("meat"));
+    // The only first-time word on meat names the throw key.
+    assert!(DOG_EXPLANATION.contains("throw some with {throw_meat}"));
     assert!(DOG_EXPLANATION.contains("smells you even in the dark"));
     for text in [CAT_EXPLANATION, DOG_EXPLANATION] {
         // One or two sentences.

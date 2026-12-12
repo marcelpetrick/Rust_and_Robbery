@@ -4,7 +4,11 @@
 //! Rules:
 //! - With free choice of jobs (WISH-036, on by default) every mission is
 //!   unlocked. With it off, missions unlock in campaign order and the
-//!   tutorial is always unlocked (PRD-003).
+//!   tutorial is always unlocked (PRD-003). The lock only decides which
+//!   jobs the job board lets the player start.
+//! - A finished mission always counts, pays and records its best run,
+//!   whatever the free choice setting is now: a run started with free
+//!   choice on and finished after switching it off is not lost.
 //! - The completed list is kept in campaign order without repeats. It may
 //!   have gaps, because free choice lets a later job be done first.
 //! - Completing a mission credits its reward once. Replaying a completed
@@ -89,8 +93,6 @@ impl Default for Profile {
 /// Why a mission could not be recorded as completed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompletionError {
-    /// The previous mission is not completed yet.
-    Locked(MissionId),
     /// A required objective is still open.
     Unfinished(MissionId),
 }
@@ -98,7 +100,6 @@ pub enum CompletionError {
 impl fmt::Display for CompletionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Locked(id) => write!(f, "mission {id} is not unlocked yet"),
             Self::Unfinished(id) => write!(f, "mission {id} has open required objectives"),
         }
     }
@@ -207,25 +208,17 @@ impl Profile {
     }
 
     /// Records a completed mission and credits `reward` crowns. Returns the
-    /// crowns credited: `reward` the first time, 0 for a replay.
-    ///
-    /// # Errors
-    /// [`CompletionError::Locked`] when the mission is not unlocked.
-    pub fn record_completion(
-        &mut self,
-        id: MissionId,
-        reward: u32,
-    ) -> Result<u32, CompletionError> {
-        if !self.unlocked(id) {
-            return Err(CompletionError::Locked(id));
-        }
+    /// crowns credited: `reward` the first time, 0 for a replay. The lock
+    /// is not checked: a finished job always counts (see the module rules).
+    /// The mission goes into its campaign place in the completed list.
+    pub fn record_completion(&mut self, id: MissionId, reward: u32) -> u32 {
         if self.is_completed(id) {
-            return Ok(0);
+            return 0;
         }
         let at = self.completed.partition_point(|&done| done < id);
         self.completed.insert(at, id);
         self.money = self.money.saturating_add(reward);
-        Ok(reward)
+        reward
     }
 
     /// Records a mission from its final state, paying [`mission_reward`].
@@ -233,8 +226,7 @@ impl Profile {
     /// Every accepted run, replays included, updates the best run.
     ///
     /// # Errors
-    /// [`CompletionError::Unfinished`] while a required objective is open,
-    /// [`CompletionError::Locked`] when the mission is not unlocked.
+    /// [`CompletionError::Unfinished`] while a required objective is open.
     pub fn finish_mission(
         &mut self,
         id: MissionId,
@@ -243,7 +235,7 @@ impl Profile {
         if outcome(state) == Outcome::Incomplete {
             return Err(CompletionError::Unfinished(id));
         }
-        let paid = self.record_completion(id, mission_reward(state))?;
+        let paid = self.record_completion(id, mission_reward(state));
         self.record_best(id, state.loot_collected, whole_seconds(state.elapsed));
         Ok(paid)
     }
@@ -333,13 +325,13 @@ mod tests {
         for id in MissionId::ALL {
             assert!(p.unlocked(id), "{id}");
         }
-        assert_eq!(p.record_completion(MissionId::Warehouse, 400), Ok(400));
+        assert_eq!(p.record_completion(MissionId::Warehouse, 400), 400);
         assert_eq!(p.completed, vec![MissionId::Warehouse]);
         assert_eq!(p.next_mission(), Some(MissionId::Tutorial));
-        assert_eq!(p.record_completion(MissionId::Tutorial, 20), Ok(20));
+        assert_eq!(p.record_completion(MissionId::Tutorial, 20), 20);
         assert_eq!(p.completed, vec![MissionId::Tutorial, MissionId::Warehouse]);
         assert_eq!(p.next_mission(), Some(MissionId::Mansion));
-        assert_eq!(p.record_completion(MissionId::Warehouse, 400), Ok(0));
+        assert_eq!(p.record_completion(MissionId::Warehouse, 400), 0);
         assert_eq!(p.money, 420);
         // The list stays valid when the setting is switched off later.
         p.free_choice = false;
@@ -347,7 +339,7 @@ mod tests {
         assert!(p.unlocked(MissionId::Mansion));
         // A job done out of order can be replayed with the setting off.
         assert!(p.unlocked(MissionId::Warehouse));
-        assert_eq!(p.record_completion(MissionId::Warehouse, 400), Ok(0));
+        assert_eq!(p.record_completion(MissionId::Warehouse, 400), 0);
         p.completed = vec![MissionId::Warehouse];
         assert!(!p.unlocked(MissionId::Mansion));
         assert!(p.unlocked(MissionId::Tutorial));
@@ -367,29 +359,44 @@ mod tests {
                 seconds: 300
             })
         );
+        // With free choice off the finished job counts all the same: the
+        // setting only decides what the job board lets you start.
         let mut strict = in_order();
+        assert!(!strict.unlocked(MissionId::Warehouse));
+        assert_eq!(strict.finish_mission(MissionId::Warehouse, &run), Ok(360));
+        assert_eq!(strict.money, 360);
+        assert_eq!(strict.completed, vec![MissionId::Warehouse]);
         assert_eq!(
-            strict.finish_mission(MissionId::Warehouse, &run),
-            Err(CompletionError::Locked(MissionId::Warehouse))
+            strict.best(MissionId::Warehouse),
+            p.best(MissionId::Warehouse)
         );
-        assert_eq!(strict.best(MissionId::Warehouse), None);
+        // The gap is kept, the list stays in campaign order, the file loads,
+        // and the board still seals the mansion.
+        assert_eq!(Profile::from_json(&strict.to_json()), Ok(strict.clone()));
+        assert!(!strict.unlocked(MissionId::Mansion));
+        assert_eq!(
+            strict.finish_mission(MissionId::Tutorial, &finished(MissionId::Tutorial, 15)),
+            Ok(115)
+        );
+        assert_eq!(
+            strict.completed,
+            vec![MissionId::Tutorial, MissionId::Warehouse]
+        );
+        assert!(strict.unlocked(MissionId::Mansion));
     }
 
     #[test]
     fn missions_unlock_in_order() {
         let mut p = in_order();
-        assert_eq!(
-            p.record_completion(MissionId::Mansion, 500),
-            Err(CompletionError::Locked(MissionId::Mansion))
-        );
+        assert!(!p.unlocked(MissionId::Mansion));
         assert_eq!(p.money, 0);
-        assert_eq!(p.record_completion(MissionId::Tutorial, 20), Ok(20));
+        assert_eq!(p.record_completion(MissionId::Tutorial, 20), 20);
         assert_eq!(p.next_mission(), Some(MissionId::Mansion));
         assert!(p.unlocked(MissionId::Mansion));
         assert!(!p.unlocked(MissionId::Warehouse));
-        assert_eq!(p.record_completion(MissionId::Mansion, 450), Ok(450));
+        assert_eq!(p.record_completion(MissionId::Mansion, 450), 450);
         assert_eq!(p.next_mission(), Some(MissionId::Warehouse));
-        assert_eq!(p.record_completion(MissionId::Warehouse, 400), Ok(400));
+        assert_eq!(p.record_completion(MissionId::Warehouse, 400), 400);
         assert_eq!(p.next_mission(), None);
         assert_eq!(
             p.completed,
@@ -405,8 +412,8 @@ mod tests {
     #[test]
     fn replays_credit_nothing() {
         let mut p = Profile::new();
-        p.record_completion(MissionId::Tutorial, 20).unwrap();
-        assert_eq!(p.record_completion(MissionId::Tutorial, 999), Ok(0));
+        p.record_completion(MissionId::Tutorial, 20);
+        assert_eq!(p.record_completion(MissionId::Tutorial, 999), 0);
         assert_eq!(p.money, 20);
         assert_eq!(p.completed, vec![MissionId::Tutorial]);
     }
@@ -415,7 +422,7 @@ mod tests {
     fn money_saturates() {
         let mut p = Profile::new();
         p.money = u32::MAX - 5;
-        assert_eq!(p.record_completion(MissionId::Tutorial, 10), Ok(10));
+        assert_eq!(p.record_completion(MissionId::Tutorial, 10), 10);
         assert_eq!(p.money, u32::MAX);
     }
 
@@ -439,12 +446,13 @@ mod tests {
         partial.complete("love_letters");
         assert_eq!(p.finish_mission(MissionId::Mansion, &partial), Ok(400));
         assert_eq!(p.money, 515);
-        // Locked check still applies to a finished state.
+        // A finished job pays even where the board would seal it.
         let mut fresh = in_order();
         assert_eq!(
             fresh.finish_mission(MissionId::Warehouse, &finished(MissionId::Warehouse, 300)),
-            Err(CompletionError::Locked(MissionId::Warehouse))
+            Ok(400)
         );
+        assert_eq!(fresh.money, 400);
     }
 
     #[test]
@@ -467,8 +475,8 @@ mod tests {
     #[test]
     fn json_round_trip_uses_stable_ids() {
         let mut p = Profile::new();
-        p.record_completion(MissionId::Tutorial, 120).unwrap();
-        p.record_completion(MissionId::Mansion, 7).unwrap();
+        p.record_completion(MissionId::Tutorial, 120);
+        p.record_completion(MissionId::Mansion, 7);
         let json = p.to_json();
         assert_eq!(
             json,
@@ -693,20 +701,21 @@ mod tests {
     #[test]
     fn failed_finishes_record_no_best_run() {
         let mut p = in_order();
-        let open = new_mission_state(MissionId::Tutorial);
-        assert!(p.finish_mission(MissionId::Tutorial, &open).is_err());
-        let locked = finished(MissionId::Mansion, 500);
+        let mut open = new_mission_state(MissionId::Mansion);
+        open.add_loot(500);
         assert_eq!(
-            p.finish_mission(MissionId::Mansion, &locked),
-            Err(CompletionError::Locked(MissionId::Mansion))
+            p.finish_mission(MissionId::Mansion, &open),
+            Err(CompletionError::Unfinished(MissionId::Mansion))
         );
         assert_eq!(p.best, Vec::<BestRun>::new());
+        assert_eq!(p.completed, Vec::<MissionId>::new());
+        assert_eq!(p.money, 0);
     }
 
     #[test]
     fn best_runs_round_trip_and_old_files_still_load() {
         let mut p = Profile::new();
-        p.record_completion(MissionId::Tutorial, 5).unwrap();
+        p.record_completion(MissionId::Tutorial, 5);
         p.record_best(MissionId::Tutorial, 15, 61);
         let json = p.to_json();
         assert_eq!(
@@ -755,10 +764,6 @@ mod tests {
         assert_eq!(
             ProfileError::OutOfOrder.to_string(),
             "profile lists completed missions out of order"
-        );
-        assert_eq!(
-            CompletionError::Locked(MissionId::Warehouse).to_string(),
-            "mission warehouse is not unlocked yet"
         );
         assert_eq!(
             CompletionError::Unfinished(MissionId::Mansion).to_string(),

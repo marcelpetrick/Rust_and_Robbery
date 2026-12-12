@@ -78,7 +78,7 @@ Do these steps in the repository root. You need a machine with a GPU.
 
 1. Build the game: `cargo build --release -p rr_game`. The build is complete when the command ends with `Finished`.
 2. Run one command for each screen from the table below. Each command opens a hidden window, waits a few frames, saves the picture and exits.
-3. Check that each PNG file exists and shows the screen named in the table. A fresh `--save-dir` gives a fresh profile: only the tutorial is open on the job board.
+3. Check that each PNG file exists and shows the screen named in the table. A fresh `--save-dir` gives a fresh profile: free choice of jobs is on, so every job is open and none is done.
 
 | Screen | Command |
 | --- | --- |

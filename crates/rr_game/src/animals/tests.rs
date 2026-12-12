@@ -1084,10 +1084,20 @@ fn the_note_waits_for_the_mentor_and_shows_once_per_kind() {
     quiet_mentor(&mut app);
     run(&mut app, 10);
     assert!(!mentor_says(&app, CAT_EXPLANATION));
-    // A dog is new, though.
+    // A dog is new, though. Its note names the player's own throw key.
+    app.world_mut()
+        .resource_mut::<crate::input::InputBindings>()
+        .rebind(
+            crate::input::Action::ThrowMeat,
+            crate::input::Binding::Key(KeyCode::KeyT),
+        );
     spawn_dog(&mut app, 2, cat_feet + Vec3::X * 2.0);
     run(&mut app, 2);
-    assert!(mentor_says(&app, DOG_EXPLANATION));
+    let (before, after) = DOG_EXPLANATION.split_once("{throw_meat}").unwrap();
+    assert!(mentor_says(&app, &format!("{before}T{after}")));
+    let shown = app.world().resource::<Subtitles>().current_text().unwrap();
+    assert!(!shown.contains('{') && !shown.contains("[throw"), "{shown}");
+    assert!(shown.chars().all(crate::text::font_has), "{shown}");
     assert_eq!(
         app.world().resource::<Encounters>().0,
         FirstEncounters {

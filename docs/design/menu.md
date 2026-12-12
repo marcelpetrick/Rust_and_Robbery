@@ -64,7 +64,7 @@ flowchart LR
 
 Rules:
 
-1. Inputs are Up, Down, Confirm and Back. Keyboard and gamepad map to the same four inputs.
+1. Inputs are Up, Down, Confirm and Back, from the keyboard and the mouse. There is no gamepad support: it was removed until gamepad controls are built (owner, 2026-12-11, decision D5 in `plans/v0.4.0.md`).
 2. Up and Down wrap around at both ends of every list.
 3. On the main page, Up and Down skip disabled entries. Back moves the selection to Quit; a second Confirm then quits.
 4. On the mission list, every row can be selected, locked ones too, so the player can read why a mission is locked. Confirm on a locked row does nothing. After the missions comes the row "Free choice of jobs" (section 3); Confirm on it switches the setting.
@@ -79,6 +79,8 @@ Rules:
 The list shows the missions in campaign order (PRD-003): the tutorial, the mansion, the warehouse.
 
 Free choice of jobs (WISH-036, owner 2026-12-12): a row after the missions shows "Free choice of jobs: on" or "Free choice of jobs: off" with a second line that says what it does. It is on by default. While it is on, every mission is Playable or Completed; nothing is Locked. While it is off, the table below applies. Confirm on the row switches the setting, the mission rows change at once, and the game saves the profile. A new game keeps the setting.
+
+The setting only decides which jobs the job board lets the player start. A finished job always counts: it pays, it goes into the completed list and its best run is kept, whatever the setting is at that moment (MENU-A10).
 
 | Status | Rule | Second line of the row |
 |---|---|---|
@@ -111,6 +113,7 @@ The Controls rows come from the game's own key bindings (`rr_game::input::InputB
 | MENU-A7 | Free choice of jobs (WISH-036) is the optional profile field `free_choice`. A file without it means on; it is written only when off. The profile version stays 1. | Profiles from v0.3.0 load with free choice on and stay byte-for-byte the same when saved again. A v0.3.0 game cannot read a newer profile that lists a later job without the earlier ones. It then starts with a fresh profile without a message, and its next save overwrites the file. Going back to v0.3.0 after such a job therefore loses money and progress. This is a known data loss; v0.3.0 cannot be changed. From v0.4.0 the game keeps a copy first (MENU-A9). |
 | MENU-A8 | The free choice switch is a row on the job board, next to Back, not a separate settings page. A new game keeps it. A completed mission can be replayed even with free choice off. | The setting is about the job board, so it sits there. Starting over is about progress, not preferences. |
 | MENU-A9 | When `profile.json` exists but cannot be read (damaged, a newer format, text that is not UTF-8), the game copies it byte for byte to `profile.json.bad` in the save folder, then starts with a new profile. A missing profile is not copied. A later unreadable profile replaces an older `profile.json.bad`. | The next save overwrites an unreadable profile, so without the copy the old money and progress were lost without a trace (review of 2026-12-12). The copy can be renamed back by hand, for example after going back to a newer release. Check: `flow::tests::an_unreadable_profile_is_kept_as_a_backup_before_it_is_replaced`. |
+| MENU-A10 | A finished job always counts, pays and records its best run, whatever the free choice setting is now. Free choice only decides which jobs the job board lets the player start. The completed list stays in campaign order and may have gaps. | Without this rule a player who quicksaved a job with free choice on, switched it off and pressed Continue finished the job for nothing: no pay, no record, no message (batch review of v0.4.0, 2026-12-12). Checks: `flow::tests::with_free_choice_off_a_finished_job_still_counts`, `campaign::profile::tests::free_choice_records_the_best_run_of_a_job_out_of_order`, `e2e_missions.rs` `with_free_choice_off_a_finished_job_out_of_campaign_order_still_counts`. |
 
 ## 6. Decision: TUT-001 and the start screen
 

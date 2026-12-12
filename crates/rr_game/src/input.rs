@@ -252,6 +252,7 @@ impl InputBindings {
             "map" => Action::Map,
             "journal" => Action::Journal,
             "inventory" => Action::Inventory,
+            "throw_meat" => Action::ThrowMeat,
             _ => return format!("[{name}]"),
         };
         self.label(action)
@@ -508,6 +509,7 @@ mod tests {
         assert_eq!(b.label_for_name("forward"), "W");
         assert_eq!(b.label_for_name("map"), "M");
         assert_eq!(b.label_for_name("journal"), "J");
+        assert_eq!(b.label_for_name("throw_meat"), "G");
         assert_eq!(b.label_for_name("fly"), "[fly]");
         b.rebind(Action::Interact, Binding::Key(KeyCode::KeyG));
         assert_eq!(b.label_for_name("interact"), "G");
