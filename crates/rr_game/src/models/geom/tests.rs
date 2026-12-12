@@ -616,3 +616,36 @@ fn creased_smoothing_rounds_arcs_and_keeps_corners() {
     assert_eq!(lonely.normals[4], [1.0, 0.0, 0.0]);
     assert_eq!(lonely.normals[0], [0.0, 0.0, 1.0]);
 }
+
+#[test]
+fn a_tilted_loop_closes_without_a_twist() {
+    // A ring in a vertical plane, starting at 45 degrees: parallel transport
+    // alone comes back turned, so the last segment would twist.
+    let steps = 24;
+    let path: Vec<Vec3> = (0..=steps)
+        .map(|k| {
+            let a = FRAC_PI_4 + k as f32 / steps as f32 * TAU;
+            Vec3::new(0.0, 0.05 * a.sin(), 0.03 * a.cos())
+        })
+        .collect();
+    let sides = 6;
+    let ring = sides as usize + 1;
+    let m = tube_loop(&path, |_| 0.003, sides);
+    let at = |r: usize, j: usize| Vec3::from(m.positions[r * ring + j]);
+    // Corner j turns by the same angle on every segment; a leftover twist
+    // would turn it further on the welded last segment.
+    let turn = |r: usize, j: usize| {
+        let a = at(r, j) - path[r];
+        let b = at(r + 1, j) - path[r + 1];
+        a.angle_between(b)
+    };
+    let last = steps as usize - 1;
+    let usual = (0..last).map(|r| turn(r, 0)).fold(0.0, f32::max);
+    for j in 0..ring {
+        let seam = turn(last, j);
+        assert!(
+            seam <= usual + 0.02,
+            "corner {j}: {seam} rad against {usual}"
+        );
+    }
+}

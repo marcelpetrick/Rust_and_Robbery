@@ -305,7 +305,9 @@ pub fn tube(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, caps: bool) 
 }
 
 /// A [`tube`] along a closed `path` whose last point repeats the first,
-/// such as a [`circle`]: a ring without a seam. The ring at the joint
+/// such as a [`circle`]: a ring without a seam when the path lies in one
+/// plane, at any tilt (parallel transport comes back unturned there; a
+/// path that leaves its plane can come back turned). The ring at the joint
 /// stands square to the path through it, and the last ring repeats the
 /// first, so the two ends meet exactly.
 pub fn tube_loop(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32) -> MeshData {
