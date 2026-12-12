@@ -412,13 +412,13 @@ fn every_prop_keeps_its_triangle_budget() {
             },
             2_500,
         ),
-        // Fixtures, at the sizes the levels place.
+        // Fixtures: the largest bed, shelf and door leaves the levels place.
         (
             PropKind::Bed {
-                size: v(1.6, 0.55, 2.0),
+                size: v(2.0, 0.6, 3.0),
                 seed: 0,
             },
-            5_000,
+            6_000,
         ),
         (
             PropKind::StrawPallet {
@@ -462,7 +462,7 @@ fn every_prop_keeps_its_triangle_budget() {
         (PropKind::Pot { seed: 0 }, 1_000),
         (
             PropKind::Shelf {
-                size: v(0.5, 2.0, 1.4),
+                size: v(1.8, 1.9, 0.4),
                 boards: 4,
                 seed: 0,
             },
