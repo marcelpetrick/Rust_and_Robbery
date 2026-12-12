@@ -480,13 +480,13 @@ impl Builder {
     }
 
     fn torch(&mut self, wall_point: Vec3, facing: Vec3, shadows: bool) {
-        // An iron arm from the wall face out to the handle's axis, through
-        // the torch's socket.
+        // An iron arm from the wall face out to the handle's axis, within
+        // the height of the torch's socket.
         let axis = wall_point + facing * 0.2;
         let sideways = v(facing.z.abs(), 0.0, facing.x.abs()) * 0.04;
         self.deco(
-            wall_point.min(axis) - sideways - v(0.0, 0.12, 0.0),
-            wall_point.max(axis) + sideways + v(0.0, 0.02, 0.0),
+            wall_point.min(axis) - sideways - v(0.0, 0.04, 0.0),
+            wall_point.max(axis) + sideways,
             Mat::Iron,
         );
         let handle = axis + v(0.0, 0.08, 0.0);
@@ -1102,8 +1102,8 @@ mod tests {
                     && at.x <= b.max.x + 1e-4
                     && b.min.z - 1e-4 <= at.z
                     && at.z <= b.max.z + 1e-4
-                    && b.min.y < high
-                    && low < b.max.y
+                    && low - 1e-4 <= b.min.y
+                    && b.max.y <= high + 1e-4
                     && bp.solids.iter().any(|w| {
                         let c = w.aabb();
                         w.collide
