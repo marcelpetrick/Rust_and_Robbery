@@ -72,6 +72,10 @@ State on 2026-12-12 01:20 Berlin: v0.3.0 is released. The plan for v0.4.0 to v0.
 | Graphics presets: ambient occlusion, anti-aliasing, soft shadows, grading, torch flicker | WISH-033 | `wip/graphics` | In work; release v0.5.0 |
 | Sound v2: natural steps, hits, owls, night ambience, spatial reverb | WISH-032 | `wip/sound2` | Plan written, red team next; release v0.6.0 |
 | Particles, audio engine, physics, CI hardening | WISH-031 | — | Planned; release v0.6.0 |
+| Storyline: apprentice to heir, the illegitimate son of the last mansion's owner | WISH-039 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| Five missions (three new levels), retry any mission | WISH-040 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| Level layouts with foliage, nooks and shadowy places; the spooky dark house with many guards | WISH-041 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| Servants who may help for an apple | WISH-042 (owner 2026-12-12) | — | Planned; release v0.6.0 |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
 
