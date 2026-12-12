@@ -8,13 +8,15 @@ Update this page whenever a slice is merged.
 
 ```mermaid
 flowchart LR
-    m0[M0 Workspace and pipeline]:::done --> m1[M1 Walkable tutorial yard]:::done
-    m1 --> m2[M2 Stealth, guards, bow, saves]:::done
-    m2 --> r1[Release v0.1.0 tutorial]:::done
-    r1 --> m4[M4 Menu, missions, art, chests, sound, sky]:::done
-    m4 --> r2[Release v0.2.0 first missions]:::done
-    r2 --> m5[M5 Journal, animals, health, models, version]:::active
-    m5 --> r3[Release v0.3.0]:::next
+    m0[M0 Workspace and pipeline]:::done --> r1[v0.1.0 tutorial]:::done
+    r1 --> r2[v0.2.0 first missions]:::done
+    r2 --> r3[v0.3.0 journal, animals, health]:::done
+    r3 --> r4[v0.4.0 art, sound, chests]:::done
+    r4 --> r5[v0.5.0 guards, foliage, profiling]:::done
+    r5 --> r51[v0.5.1 sound heard, best gear]:::active
+    r51 --> r6[v0.6.0 combat, items, satchel, menu, mission 3]:::next
+    r6 --> r7[v0.7.0 natural ground, mission 4]:::next
+    r7 --> r8[v0.8.0 mission 5, kitchen view]:::next
 
     classDef done fill:#555D43,stroke:#4D392C,color:#F3EBDD
     classDef active fill:#CF9751,stroke:#4D392C,color:#1E1A16
@@ -106,6 +108,17 @@ State on 2026-12-12 23:29 Berlin: v0.5.0 is released. The patch v0.5.1 (sound, s
 | Weapon swings that connect | WISH-067 (owner 2026-12-12) | — | Planned; release v0.6.0 |
 | Combat system rethought, realistic guard attacks | WISH-068 (owner 2026-12-12) | — | Planned; plan and studies in v0.6.0, the rest may follow in v0.7.0 |
 | Lock picking as a small game | WISH-069 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| Main menu on a parchment town map in book letters | WISH-070 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| Harp music in the main menu | WISH-071 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| Arrows wound; only a head shot kills an unaware guard | WISH-072 (owner 2026-12-12) | — | Planned; release v0.6.0 (combat redesign) |
+| Shot arrows stay and can be picked up | WISH-073 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| A textured dog | WISH-074 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| Every item has its own model; a key is a key | WISH-075 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| A satchel to open; the player chooses what to eat | WISH-076 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| Natural outdoor ground: slopes, bumps and hollows | WISH-077 (owner 2026-12-12) | — | Planned; study in v0.6.0, build in v0.7.0 |
+| Darker nights: more fog and torches, light only where flames glow | WISH-078 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| Branch coverage raised to 99 % step by step | WISH-079 (owner 2026-12-12) | — | Planned; from v0.6.0 |
+| Five real missions with one plot, plus the training yard | WISH-080 (owner 2026-12-12) | — | Story study running; one new mission per release, v0.6.0 to v0.8.0 |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
 
@@ -115,12 +128,11 @@ no healing while the world is paused.
 
 ## Next
 
-1. Finish each branch: commit, review the branch, fix findings, run its checks.
-2. Merge the branches into one integration branch, run `./localPipeline.sh` once for the batch, check screenshots.
-3. Merge to `main`, green CI, bump to 0.3.0 with a changelog, tag `v0.3.0`.
-4. Afterwards: branch coverage ratchet towards 99%; guards on upper floors use their own walk grid;
-   the signet ring and gold tooth get their own models.
-5. Mutation testing only when the owner says "now we do mutation testing".
+1. Release 0.5.1 by [plan v0.5.1](../plans/v0.5.1.md): the sound is heard again, the missions start with the best
+   gear; the maintenance cycle (exact pins, latest dependencies, Dependabot alerts, docs, README and badges, C4 views).
+2. Revise [plan v0.6.0](../plans/v0.6.0.md) with WISH-051 to WISH-080, red-team it, run its studies (combat, lock
+   picking, menu map, harp, satchel, ground, story), then build its streams.
+3. Mutation testing only when the owner says "now we do mutation testing".
 
 ## Open questions
 
