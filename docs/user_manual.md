@@ -315,8 +315,8 @@ Every guard has a face, fitted hair, a shaped body and clothes that hang from it
 the mood.
 
 - **Bored.** A guard on routine breathes, shifts the weight from foot to foot and now and then glances to the side.
-  A glancing guard is calm.
-- **Alert.** The glancing stops. The head turns smoothly to the noise or to you.
+  A guard who only glances now and then is calm. A guard who sweeps the head from side to side is watchful.
+- **Alert.** The glancing stops. The head turns to the noise or to you.
 - **Knocked out, or carried by you.** No idle life at all.
 
 ### Peg-legged guards

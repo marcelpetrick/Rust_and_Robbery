@@ -39,7 +39,7 @@ lists the libraries and their licenses, and opens this project page in your brow
 - Hide in a bush: crouch in it and the guards walk past. Leaves rustle when you push through, and guards hear it.
 - Listen for the peg-legged guards: they walk slower, limp, and their wooden peg goes "tock" on hard floors.
 - Look around: oaks, birches, pines and hedges outside; four-poster beds, shelves with pots, hanging pans, braziers,
-  barrels, crates, ladders and knotted ropes inside. Every prop is modelled with rounded edges and smooth shading.
+  barrels, crates, ladders and knotted ropes inside. The props are modelled with rounded edges and smooth shading.
 - Save and load at any moment with F5 and F9.
 
 ## Screenshots
