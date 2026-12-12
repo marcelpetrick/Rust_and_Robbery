@@ -99,6 +99,10 @@ These notes add project facts to the rules above. They were recorded on 2026-12-
   integration branch, once it is green. A release with new features bumps MINOR, a release with fixes only bumps PATCH.
 - Version numbers (owner, 2026-12-12): never raise MAJOR (for example to 1.0.0); only the owner does that. The
   coordinator changes only MINOR and PATCH.
+- Each public release (owner, 2026-12-12) refreshes the README, the manual, the screenshots and the GIF clips, and
+  adds its row to the gallery (`docs/gallery.md`, WISH-055).
+- Work loop (owner, 2026-12-12): plan ahead with ideas that make the game nicer, implement them, review, and repeat.
+  New ideas go into the next plan file and, once the owner agrees, into `docs/decisions/0002-owner-wishes.md`.
 - Release in steps (owner, 2026-12-11): publish a public GitHub release as soon as a batch of streams is merged and
   green, so people can follow the progress. The newest plan file under `plans/` lists the next steps.
 - Sub-agents work in their own worktree and never commit. The coordinator commits, reviews and merges.
