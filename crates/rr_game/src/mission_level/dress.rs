@@ -1122,7 +1122,7 @@ fn rooms(b: &mut Builder) {
     );
     for (i, top) in shelf_tops(size.y, 4).into_iter().take(3).enumerate() {
         for (k, z) in [4.85, 5.27, 5.69, 6.11].into_iter().enumerate() {
-            let seed = (i * 3 + k) as u32;
+            let seed = (i * 4 + k) as u32;
             b.model(PropKind::Pot { seed }, v(11.3, top, z), seed as f32 * 1.3);
         }
     }
