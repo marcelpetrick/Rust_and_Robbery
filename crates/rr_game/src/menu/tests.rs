@@ -442,3 +442,34 @@ fn continue_in_the_menu_asks_the_flow() {
     assert_eq!(*app.world().resource::<Screen>(), Screen::MainMenu);
     assert!(app.world().resource::<MenuNotice>().0.is_some());
 }
+
+#[test]
+fn a_board_tab_with_a_note_wraps_inside_its_parchment() {
+    // The free choice note is long: its tab gets a fixed width and wide
+    // padding so the text wraps inside the torn edge of the strip.
+    let mut app = menu_app(Profile::new());
+    key(&mut app, KeyCode::KeyS);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::Missions);
+    let view = crate::menu::view::menu_view(&menu(&app), &InputBindings::default(), None);
+    let index = view
+        .rows
+        .iter()
+        .position(|r| r.label == rr_core::menu::text::FREE_CHOICE_ON)
+        .expect("free choice row");
+    let button = rows(&mut app)
+        .into_iter()
+        .find(|(_, r)| r.index == index)
+        .map(|(e, _)| e)
+        .expect("free choice button");
+    let tab = app.world().get::<ChildOf>(button).unwrap().parent();
+    let node = app.world().get::<Node>(tab).unwrap();
+    let Val::Px(width) = node.width else {
+        panic!("the tab needs a fixed width, got {:?}", node.width);
+    };
+    assert!(width <= 1020.0, "{width} is wider than the board");
+    let Val::Px(side) = node.padding.left else {
+        panic!("{:?}", node.padding.left)
+    };
+    assert!(side >= 36.0, "{side} px leaves the text on the torn edge");
+}

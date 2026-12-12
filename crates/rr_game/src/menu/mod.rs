@@ -705,6 +705,7 @@ pub fn spawn_board(p: &mut ChildSpawnerCommands, view: &ScreenView, style: &Styl
         });
         b.spawn(Node {
             margin: UiRect::top(px(10)),
+            column_gap: px(20),
             ..default()
         })
         .with_children(|back| {
@@ -714,10 +715,18 @@ pub fn spawn_board(p: &mut ChildSpawnerCommands, view: &ScreenView, style: &Styl
                 .enumerate()
                 .filter(|(_, r)| r.stamp == Stamp::None)
             {
+                // A tab with a note gets a fixed width, so its text wraps
+                // inside the torn edge of the strip instead of running off it.
+                let (width, side) = if row.detail.is_some() {
+                    (px(560), px(44))
+                } else {
+                    (Val::Auto, px(26))
+                };
                 back.spawn((
                     sheet(&style.art.notice),
                     Node {
-                        padding: UiRect::axes(px(26), px(8)),
+                        width,
+                        padding: UiRect::axes(side, px(8)),
                         ..default()
                     },
                 ))
