@@ -22,6 +22,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+use crate::inventory::{ARROW_STACK_LIMIT, ArrowKind, Inventory};
 use crate::mission::{MissionState, Objective};
 
 pub use chests::{ChestDef, Content, Trinket, chests, trinket};
@@ -352,6 +353,28 @@ pub fn new_mission_state(id: MissionId) -> MissionState {
         def.objectives.iter().map(|o| o.to_objective()).collect(),
         def.loot_target,
     )
+}
+
+/// The kit the player carries when mission `id` starts (WISH-056).
+///
+/// The practice yard starts with the blackjack and the sword; its bow and
+/// quiver lie in the yard, because the yard teaches the bow. Every job
+/// after it starts with all three weapons and 20 broadhead, 20 water and
+/// 20 blunt arrows. No food, no meat, nothing in hand.
+pub fn starting_inventory(id: MissionId) -> Inventory {
+    let mut kit = Inventory::new();
+    kit.blackjack = true;
+    kit.sword = true;
+    match id {
+        MissionId::Tutorial => {}
+        MissionId::Mansion | MissionId::Warehouse => {
+            kit.bow = true;
+            for kind in [ArrowKind::Broadhead, ArrowKind::Water, ArrowKind::Blunt] {
+                kit.arrows[kind.index()] = ARROW_STACK_LIMIT;
+            }
+        }
+    }
+    kit
 }
 
 /// The level layout of a mission. The tutorial yard is built by the game

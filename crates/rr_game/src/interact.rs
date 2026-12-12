@@ -256,11 +256,9 @@ pub struct StrawTarget {
 pub struct PlayerInventory(pub Inventory);
 
 impl Default for PlayerInventory {
+    /// The practice yard's kit, the same table every mission starts from.
     fn default() -> Self {
-        let mut inv = Inventory::new();
-        inv.blackjack = true;
-        inv.sword = true;
-        Self(inv)
+        Self(rr_core::campaign::starting_inventory(MissionId::Tutorial))
     }
 }
 

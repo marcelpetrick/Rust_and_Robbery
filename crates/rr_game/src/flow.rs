@@ -34,7 +34,9 @@ use crate::tutorial::{LessonTracker, ObjectivesShown, Tutorial};
 use crate::vitals::{DeathCause, IdleRecovery, PlayerHealth};
 use bevy::prelude::*;
 use rr_core::campaign::layout::DoorAccess;
-use rr_core::campaign::{MissionId, Outcome, Profile, mission_def, new_mission_state, outcome};
+use rr_core::campaign::{
+    MissionId, Outcome, Profile, mission_def, new_mission_state, outcome, starting_inventory,
+};
 use rr_core::menu::{MainMenu, MenuEntry, MenuInput};
 use rr_core::mission::{MissionState, TutorialProgress, TutorialStep};
 use std::collections::BTreeSet;
@@ -209,14 +211,19 @@ pub fn menu_for(profile: &Profile, quicksave: bool, open: Option<MenuEntry>) -> 
     menu
 }
 
-/// Sets the mission and tutorial state for the level being built.
+/// Sets the mission state, the tutorial state and the starting gear
+/// (WISH-056) for the level being built. It runs before the restart
+/// snapshot, so a restart gives the gear back; a loaded save is applied
+/// after the build, so its inventory wins.
 pub fn prepare_run(
     selected: Res<SelectedMission>,
     mut mission: ResMut<Mission>,
     mut tutorial: ResMut<Tutorial>,
+    mut inventory: ResMut<PlayerInventory>,
 ) {
     mission.0 = mission_state_for(selected.0);
     tutorial.0 = tutorial_for(selected.0);
+    inventory.0 = starting_inventory(selected.0);
 }
 
 /// The request that opens a start screen (`None` for the pause menu and

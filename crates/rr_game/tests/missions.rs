@@ -7,8 +7,11 @@
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use rr_core::campaign::MissionId;
+use rr_core::inventory::{ArrowKind, Equip};
 use rr_game::guards::GuardInfo;
+use rr_game::hud::Notice;
 use rr_game::input::{Action, VirtualInput};
+use rr_game::interact::PlayerInventory;
 use rr_game::level::blueprint::LevelLayout;
 use rr_game::mission_level::SelectedMission;
 use rr_game::player::{Phase, PlayerCamera, PlayerState};
@@ -103,6 +106,27 @@ fn both_missions_start_and_run_with_every_plugin() {
             loaded_at.distance(saved_at) < 0.05,
             "{id}: loaded at {loaded_at}, saved at {saved_at}"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
+fn a_job_launched_directly_puts_the_bow_in_hand_on_3() {
+    // WISH-056: `--mission` skips the menu, and the gear is there anyway.
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let (mut app, dir) = mission_app(id);
+        run(&mut app, 2);
+        assert_eq!(
+            app.world().resource::<PlayerInventory>().0.selected,
+            None,
+            "{id}: hands empty at the start"
+        );
+        tap(&mut app, Action::Slot3);
+        let inventory = &app.world().resource::<PlayerInventory>().0;
+        assert_eq!(inventory.selected, Some(Equip::Bow), "{id}");
+        assert_eq!(inventory.arrows[ArrowKind::Broadhead.index()], 20, "{id}");
+        let note = &app.world().resource::<Notice>().text;
+        assert!(!note.contains("Not yet"), "{id}: {note}");
         let _ = std::fs::remove_dir_all(dir);
     }
 }
