@@ -874,6 +874,16 @@ pub fn chest(size: Vec3, seed: u32) -> Model {
     m
 }
 
+/// Radius of the head of a forged crate nail.
+const NAIL: f32 = 0.0075;
+
+/// Distance of `q` from the centre line of a brace that runs through
+/// `centre`, tilted by `angle` from the horizontal.
+fn brace_distance(q: Vec2, centre: Vec2, angle: f32) -> f32 {
+    let (sin, cos) = angle.sin_cos();
+    (cos * (q.y - centre.y) - sin * (q.x - centre.x)).abs()
+}
+
 /// Planks, rails and a diagonal brace of one crate side, built for the +Z
 /// side: \`width\` across X, \`plane\` the outer face. \`dir\` (±1) tilts the
 /// brace.
@@ -931,17 +941,23 @@ fn crate_side(
         0.004,
         k + 21,
     );
-    let tilt = Mat4::from_translation(v(0.0, rail + ph * 0.5, 0.0))
-        * Mat4::from_rotation_z(dir * ph.atan2(pw));
+    let centre = p(0.0, rail + ph * 0.5);
+    let angle = dir * ph.atan2(pw);
+    let tilt = Mat4::from_translation(centre.extend(0.0)) * Mat4::from_rotation_z(angle);
     put(Mat::OakDark, transformed(&brace, tilt));
-    // A square forged nail near each end of every plank.
-    let nail = stud(0.0075, 0.003, 4);
+    // A square forged nail near each end of every plank, except where the
+    // centre of the nail lies under the brace: it could never be seen.
+    let nail = stud(NAIL, 0.003, 4);
     let reach = half - batten - 0.03;
     for (y0, y1) in planks {
         for x in [-reach, reach] {
+            let spot = p(x, f32::midpoint(y0, y1));
+            if brace_distance(spot, centre, angle) < thick * 0.5 {
+                continue;
+            }
             let head = Mat4::from_rotation_translation(
                 Quat::from_rotation_x(FRAC_PI_2),
-                v(x, f32::midpoint(y0, y1), face.1),
+                spot.extend(face.1),
             );
             put(Mat::Iron, transformed(&nail, head));
         }
@@ -962,9 +978,9 @@ struct CrateDims {
 }
 
 /// A slatted crate filling \`size\`: planked sides with gaps showing the
-/// dark inside, a forged nail at each plank end, rails at top and bottom,
-/// corner battens, a diagonal brace on every side and a planked lid flush
-/// with the top.
+/// dark inside, forged nails at the plank ends the brace leaves free,
+/// rails at top and bottom, corner battens, a diagonal brace on every side
+/// and a planked lid flush with the top.
 pub fn wooden_crate(size: Vec3, dark: bool, seed: u32) -> Model {
     let (hx, hz) = (size.x * 0.5, size.z * 0.5);
     let mut m = Model::default();

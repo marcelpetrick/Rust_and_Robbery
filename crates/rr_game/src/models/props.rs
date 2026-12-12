@@ -39,6 +39,14 @@ fn ring_noise(angle: f32, bumps: i32, seed: u32) -> f32 {
 /// Height of the wick top above the dish of a candle on its default
 /// holder: the flame of a blueprint candle starts here.
 pub const CANDLE_WICK: f32 = 0.18;
+/// Drop from the flame of a torch (its light) to the torch origin.
+pub const TORCH_FLAME_DROP: f32 = 0.1;
+/// Drop from the flame of a torch to the point on its handle from which
+/// the level builders place their wall brackets.
+pub const TORCH_HANDLE_DROP: f32 = 0.36;
+/// Lowest and highest point of the iron socket of a torch, relative to its
+/// origin. Wall brackets must overlap this span to hold the torch.
+pub const TORCH_SOCKET: [f32; 2] = [-0.412, -0.31];
 /// Height of the candle dish (the wax starts here).
 pub const DISH_TOP: f32 = 0.012;
 
@@ -234,14 +242,15 @@ pub fn torch(seed: u32) -> Model {
     );
     m.add(Mat::OakDark, &handle);
     // The socket of the bracket arm: a short iron sleeve round the handle.
+    let [low, high] = TORCH_SOCKET;
     let socket = lathe(
         &[
-            p(0.022, -0.412),
-            p(0.031, -0.41),
-            p(0.033, -0.4),
-            p(0.033, -0.322),
-            p(0.031, -0.312),
-            p(0.024, -0.31),
+            p(0.022, low),
+            p(0.031, low + 0.002),
+            p(0.033, low + 0.012),
+            p(0.033, high - 0.012),
+            p(0.031, high - 0.002),
+            p(0.024, high),
         ],
         16,
     );

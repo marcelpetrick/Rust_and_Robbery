@@ -215,6 +215,17 @@ fn torches_have_a_socket_a_wound_rag_and_a_blunt_head() {
             .map(|q| q[0].hypot(q[2]))
             .fold(0.0, f32::max);
         assert!((socket - 0.033).abs() < 1e-4, "{socket}");
+        // The sleeve spans exactly the socket the level builders hang their
+        // brackets on.
+        let sleeve: Vec<f32> = iron
+            .positions
+            .iter()
+            .map(|q| q[1])
+            .filter(|y| *y < -0.2)
+            .collect();
+        let low = sleeve.iter().copied().fold(f32::MAX, f32::min);
+        let high = sleeve.iter().copied().fold(f32::MIN, f32::max);
+        assert_eq!([low, high], TORCH_SOCKET);
         // The rag lies on the head, a little proud of it.
         let rag = piece(&t, Mat::Leather);
         for q in &rag.positions {

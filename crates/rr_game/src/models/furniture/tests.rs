@@ -282,6 +282,19 @@ fn chests_have_lids_straps_and_fittings() {
 }
 
 #[test]
+fn brace_distance_is_measured_across_the_brace() {
+    let o = p(0.0, 0.0);
+    assert!((brace_distance(p(0.0, 1.0), o, 0.0) - 1.0).abs() < 1e-6);
+    assert!((brace_distance(p(0.0, -1.0), o, 0.0) - 1.0).abs() < 1e-6);
+    assert!(brace_distance(p(5.0, 0.0), o, 0.0).abs() < 1e-6, "along it");
+    let q = std::f32::consts::FRAC_PI_4;
+    assert!(brace_distance(p(3.0, 4.0), p(2.0, 3.0), q).abs() < 1e-6);
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    assert!((brace_distance(p(3.0, 3.0), p(2.0, 3.0), q) - half).abs() < 1e-6);
+    assert!((brace_distance(p(3.0, 4.0), p(2.0, 3.0), -q) - 2.0 * half).abs() < 1e-6);
+}
+
+#[test]
 fn crates_are_slatted_braced_and_flat_on_top() {
     for (size, dark) in [(v(0.9, 0.9, 0.9), false), (v(1.2, 0.5, 0.6), true)] {
         let (lo, hi) = centred(size);
@@ -303,9 +316,15 @@ fn crates_are_slatted_braced_and_flat_on_top() {
     }
     let c = wooden_crate(v(0.9, 0.9, 0.9), false, 5);
     // 4 sides x (4 planks + 2 rails + brace) + 4 battens + 6 lid boards,
-    // the dark inside and a nail of ten triangles at each plank end.
-    assert_eq!(c.triangles(), (4 * 7 + 4 + 6) * BOARD + 12 + 4 * 4 * 2 * 10);
-    assert_eq!(tris(&c, Mat::Iron), 4 * 4 * 2 * 10);
+    // the dark inside and a nail of ten triangles at each plank end the
+    // brace leaves free: it covers one end of the bottom and of the top
+    // plank on every side.
+    assert_eq!(c.triangles(), (4 * 7 + 4 + 6) * BOARD + 12 + 4 * 6 * 10);
+    assert_eq!(tris(&c, Mat::Iron), 4 * 6 * 10);
+    // On the low crate the brace passes 6 mm beside two plank-end nails of
+    // each narrow side: the nails stay, mostly visible.
+    let low = wooden_crate(v(1.2, 0.5, 0.6), true, 5);
+    assert_eq!(tris(&low, Mat::Iron), 4 * 4 * 10);
     // The nails sit on the recessed planks, inside the box.
     let iron = &c.pieces.iter().find(|(m, _)| *m == Mat::Iron).unwrap().1;
     let deepest = iron
@@ -333,6 +352,25 @@ fn crates_are_slatted_braced_and_flat_on_top() {
     let down = seed_where(0, 0.5, false);
     // Rails and battens are symmetric and cancel out; the brace does not.
     assert!(brace_top(up) > 0.5 && brace_top(down) < -0.5);
+    // No nail hides under the brace of the front: every nail vertex stays
+    // at least half the brace thickness (0.9 x 0.07) from its centre line,
+    // which runs through the middle of the panel (0.76 x 0.678 between
+    // the battens and the rails).
+    for (seed, dir) in [(up, 1.0_f32), (down, -1.0)] {
+        let m = wooden_crate(v(0.9, 0.9, 0.9), false, seed);
+        let iron = &m.pieces.iter().find(|(x, _)| *x == Mat::Iron).unwrap().1;
+        let (sin, cos) = (dir * 0.678_f32.atan2(0.76)).sin_cos();
+        let front: Vec<&[f32; 3]> = iron.positions.iter().filter(|q| q[2] > 0.4).collect();
+        assert_eq!(
+            front.len(),
+            6 * iron.positions.len() / 24,
+            "six front nails"
+        );
+        for q in front {
+            let off = (cos * (q[1] - (0.1 + 0.339)) - sin * q[0]).abs();
+            assert!(off >= 0.063 * 0.5, "{seed}: nail under the brace at {q:?}");
+        }
+    }
 }
 
 #[test]

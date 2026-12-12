@@ -14,7 +14,7 @@ use crate::collision::Aabb;
 use crate::mist::MistPatch;
 use crate::models::PropKind;
 use crate::models::furniture::{fit, lengthwise, seed_at};
-use crate::models::props::CANDLE_WICK;
+use crate::models::props::{CANDLE_WICK, TORCH_FLAME_DROP, TORCH_HANDLE_DROP};
 use crate::textures::Mat;
 use bevy::math::{Quat, Vec3};
 use bevy::prelude::Resource;
@@ -487,9 +487,13 @@ impl Builder {
             Mat::Iron,
         );
         let handle = wall_point + facing * 0.2 + v(0.0, 0.08, 0.0);
-        let flame = handle + v(0.0, 0.36, 0.0);
+        let flame = handle + v(0.0, TORCH_HANDLE_DROP, 0.0);
         let seed = self.lights.len() as u32;
-        self.model(PropKind::Torch { seed }, flame - v(0.0, 0.1, 0.0), 0.0);
+        self.model(
+            PropKind::Torch { seed },
+            flame - v(0.0, TORCH_FLAME_DROP, 0.0),
+            0.0,
+        );
         self.light(LightKind::Torch, flame, shadows);
     }
 
@@ -1058,6 +1062,43 @@ mod tests {
         assert_eq!(count(LightKind::Brazier), 3);
         let shadowed = bp.lights.iter().filter(|s| s.shadows).count();
         assert_eq!(shadowed, 3);
+    }
+
+    #[test]
+    fn every_torch_sits_in_its_bracket() {
+        use crate::models::props::TORCH_SOCKET;
+        let bp = practice_yard();
+        let torches: Vec<Vec3> = bp
+            .props
+            .iter()
+            .filter_map(|p| match p {
+                Prop::Model {
+                    kind: PropKind::Torch { .. },
+                    at,
+                    ..
+                } => Some(*at),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(torches.len(), 6);
+        for at in torches {
+            let flame = bp
+                .lights
+                .iter()
+                .find(|l| l.kind == LightKind::Torch && l.position.distance(at) < 0.2)
+                .unwrap();
+            assert!((flame.position - at).abs_diff_eq(v(0.0, TORCH_FLAME_DROP, 0.0), 1e-5));
+            let (low, high) = (at.y + TORCH_SOCKET[0], at.y + TORCH_SOCKET[1]);
+            let held = bp.solids.iter().any(|s| {
+                let b = s.aabb();
+                s.mat == Mat::Iron
+                    && !s.collide
+                    && Vec2::new(b.center().x - at.x, b.center().z - at.z).length() < 0.1
+                    && b.min.y < high
+                    && low < b.max.y
+            });
+            assert!(held, "no bracket at the socket of the torch at {at}");
+        }
     }
 
     #[test]
