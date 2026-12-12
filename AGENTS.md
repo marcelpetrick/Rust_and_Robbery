@@ -81,15 +81,20 @@ These notes add project facts to the rules above. They were recorded on 2026-12-
 - Record every owner wish in `docs/decisions/0002-owner-wishes.md` and keep `docs/plan.md` current.
 - Rebuild before you run the game (`cargo run`). An old binary in `target/` can show fixed bugs.
 - Keep work branches in separate Git worktrees next to the repository (`../RR_wt_<name>`) and merge them in batches.
-- Order of work for a release (recorded 2026-12-11):
+- Order of work for a release (recorded 2026-12-11; step 3 added by the owner on 2026-12-12):
   1. Write a plan file in the integration branch (`plans/v<version>.md`): verdict, why, environment as checked,
-     decisions table, open questions, the commits, a checklist (do, expected, check, abort), rollback, risks, follow-ups.
-     Keep its status line current with date and time.
+     decisions table, open questions, studies, the commits, a checklist (do, expected, check, abort), rollback, risks,
+     follow-ups. Keep its status line current with date and time.
   2. Red-team the plan in a fresh context. Fix every real hole and repeat until no HIGH or MEDIUM finding is left.
-  3. Implement each stream on its own branch, test first. Review each branch in a fresh context with a risk-based
+  3. Run studies: small prototypes, measurements or code reading that answer the plan's open questions and risky
+     assumptions; record question, method, result and decision in the plan. Implement only after the studies
+     (owner, 2026-12-12).
+  4. Implement each stream on its own branch, test first. Review each branch in a fresh context with a risk-based
      branch review and a code review. Fix every HIGH and MEDIUM finding in the branch before it merges.
-  4. Merge the streams into one integration branch, run `./localPipeline.sh` once for the batch, refresh screenshots.
-  5. The last commit bumps the version and the changelog. Fast-forward `main`, wait for green CI, then tag.
+  5. Merge the streams into one integration branch, run `./localPipeline.sh` once for the batch, refresh screenshots.
+  6. The last commit bumps the version and the changelog. Fast-forward `main`, wait for green CI, then tag.
+- Open owner questions go into `questions.md` in the main checkout with a proposed answer; the owner edits an answer
+  to change it (owner, 2026-12-12).
 - Performance (owner, 2026-12-12, WISH-046): after every five commits on the integration branch, run a profiling
   run (CPU profile and frame times of each level, start-up time) and record it in `docs/performance.md`. Fix hot spots
   with a test or benchmark that shows the gain.
