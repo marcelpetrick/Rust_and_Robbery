@@ -301,9 +301,7 @@ fn the_about_text_names_the_makers_the_author_and_the_project_page() {
         text::ABOUT[3]
     );
     assert!(
-        text::ABOUT
-            .iter()
-            .any(|l| *l == "Art and sound: made by the game, in code."),
+        text::ABOUT.contains(&"Art and sound: made by the game, in code."),
         "{:?}",
         text::ABOUT
     );
