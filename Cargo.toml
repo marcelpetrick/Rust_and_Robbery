@@ -11,7 +11,36 @@ publish = false
 
 [workspace.dependencies]
 rr_core = { path = "crates/rr_core" }
-bevy = "0.20.1"
+# Only the Bevy parts the game uses (owner decision 2026-12-11, WISH-031): no gamepad,
+# glTF, scenes, Ogg or system info. Wayland comes through winit below, without the
+# title-bar font stack (ttf-parser, RUSTSEC-2026-0192).
+bevy = { version = "0.20.1", default-features = false, features = [
+  "default_app",
+  "std",
+  "multi_threaded",
+  "bevy_winit",
+  "x11",
+  "custom_cursor",
+  "default_font",
+  "3d_api",
+  "bevy_render",
+  "bevy_core_pipeline",
+  "bevy_gizmos_render",
+  "bevy_anti_alias",
+  "bevy_pbr",
+  "bevy_post_process",
+  "ui_api",
+  "ui_bevy_render",
+  "bevy_ui_widgets",
+  "bevy_picking",
+  "ui_picking",
+  "bevy_audio",
+] }
+winit = { version = "0.30.13", default-features = false, features = [
+  "wayland",
+  "wayland-dlopen",
+  "wayland-csd-adwaita-notitle",
+] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
