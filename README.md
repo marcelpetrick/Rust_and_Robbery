@@ -20,7 +20,8 @@ The setting is grounded and muted. The writing is not.
 The game opens at a tavern table: the main menu. Pick **New game** to start the tutorial,
 **Old Benedikt's Practice Yard**, or pick any job on the job board (**Missions**).
 Two missions follow the tutorial: **The Merchant's Mansion** and **The Guild Warehouse**.
-You start each job with the bow, the sword, the blackjack and a full quiver of broadhead, water and blunt arrows.
+You start the Mansion and the Warehouse with the bow, the sword, the blackjack and a full quiver of broadhead, water
+and blunt arrows. In the practice yard you find the bow in its own lesson.
 **Free choice of jobs** is on at the start, so you can take the jobs in any order.
 Switch it off on the job board to play them in story order; a job you finish always counts.
 The **About** page in the main menu names the makers (Garlic Buddies) and the author with the mail address,
