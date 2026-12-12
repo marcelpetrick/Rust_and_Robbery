@@ -676,6 +676,8 @@ The same line is the first line the game prints on every start. It is also in th
 
 ### No sound
 
+Versions 0.4.0 and 0.5.0 played no sound at all; 0.5.1 fixes it.
+
 1. Check that the system volume is up and the right output device is selected.
 2. Start the game after the headphones or speakers are connected.
 3. On Linux, the game needs ALSA. With PipeWire or PulseAudio, check that the ALSA bridge is installed.
