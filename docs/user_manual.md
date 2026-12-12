@@ -17,7 +17,7 @@ Each step is short. Each step tells you what you see when it is done.
 - [6. Sound and surfaces](#6-sound-and-surfaces)
 - [7. Guards and their moods](#7-guards-and-their-moods)
 - [8. Tools](#8-tools)
-- [9. Map](#9-map)
+- [9. Map and journal](#9-map-and-journal)
 - [10. Saving and loading](#10-saving-and-loading)
 - [11. Tutorial walkthrough](#11-tutorial-walkthrough)
 - [12. Missions](#12-missions)
@@ -74,6 +74,21 @@ Each release has archives for Linux and Windows, a checksum file and a parts lis
 
    ![The pause card](screenshots/pause-card.png)
 
+### Who made the game: the About page
+
+1. In the main menu, press **S** or the Down arrow until **About** is underlined. It is the row above **Quit**.
+2. Press **Enter**. The About page opens. It shows the version line, the makers (Garlic Buddies),
+   the author Marcel Petrick and the mail address `mail@marcelpetrick.it`,
+   the project page `https://github.com/marcelpetrick/Rust_and_Robbery`, the license (GPL-3.0-or-later),
+   the fonts, where art and sound come from, and the Rust version and libraries the game is built with.
+3. Press **Enter** on **Open the project page**. Your web browser opens the project page.
+   If no browser can start, or the browser program reports an error, the page says "Could not open the browser. The address is shown above."
+   Type the address from the page into a browser yourself.
+4. Press **Esc**, or click **Back**, to return to the main menu.
+
+Runs with `--headless`, `--offscreen`, `--frames`, `--screenshot`, `--script` or `--autoplay` never start a browser.
+They print the address on standard output instead, after `link: not opened in this run:`.
+
 ## 3. Controls
 
 These are the default bindings. Several keys can do the same thing.
@@ -92,15 +107,18 @@ These are the default bindings. Several keys can do the same thing.
 | Lean right (hold) | E |
 | Interact: pick up, use a door, climb a ladder, pinch out a candle, open a chest (tap: fast and loud, hold: slow and quiet) | F |
 | Primary weapon action (hold to draw the bow, release to shoot) | Left mouse button |
-| Secondary action | Right mouse button |
-| Cancel a drawn bow | R |
+| Ease a drawn bow without shooting | Right mouse button |
 | Equipment slot 1: blackjack | 1 |
 | Equipment slot 2: sword | 2 |
 | Equipment slot 3: bow | 3 |
+| Eat something from the satchel | H |
+| Throw a piece of meat for a dog | G |
 | Map | M |
-| Inventory and objectives | Tab or J |
+| Lessons and tasks at a glance (the game goes on) | Tab |
+| Journal: the task, a hint and what is done (the game stops) | J |
 | Quicksave | F5 |
 | Quickload | F9 |
+| Restart after a fall (on the death screen) | R |
 | Pause and free the mouse | Esc |
 
 Look options, as shipped:
@@ -121,6 +139,8 @@ The screen stays almost empty. Everything on it has a job.
 | Above the gem | A dark panel with text | **Subtitles.** Spoken lines, written as `Speaker: text`. One line at a time. |
 | Bottom left | `Standing, still · Health: unhurt` | Your stance, how you move, and your health. |
 | Middle | The parchment pause card | The game is paused. Choose **Resume** or press **Esc** to play on. |
+| Middle | The parchment journal card | The journal is open and the game is paused. Press **J** or **Esc** to play on. See [Map and journal](#9-map-and-journal). |
+| Top centre | `Journal updated (J)` | The journal has news: a lesson or a task is ticked off. Press **J** to read it. |
 
 The status line changes as you move. Examples:
 
@@ -309,7 +329,7 @@ You carry three pieces of equipment, one per number key.
 |---|---|---|---|
 | 1 | Blackjack | Strike from behind. The guard takes a nap. An alerted guard who faces you sees it coming. | "A leather sap full of sand. For people who need a nap and don't know it yet." |
 | 2 | Sword | Melee attack. Kills an unaware guard; an alert guard falls at the second blow. Fighting several guards is a bad idea. | "A sword. Fine for duels, terrible for a career in quiet burglary." |
-| 3 | Bow | Hold the primary button to draw, release to shoot, R to cancel. | "A yew bow. Points arrows at problems. Occasionally at the right ones." |
+| 3 | Bow | Hold the primary button to draw, release to shoot, right mouse button to cancel. | "A yew bow. Points arrows at problems. Occasionally at the right ones." |
 
 ![The sword in hand](screenshots/sword.png)
 
@@ -319,7 +339,7 @@ You carry three pieces of equipment, one per number key.
 2. Hold the **left mouse button**. The string draws. Full draw takes 0.6 seconds.
 3. Aim at the target.
 4. Release the button. The arrow flies.
-5. To stop without shooting, press **R**.
+5. To stop without shooting, press the **right mouse button**. The string eases back.
 
 Hold a full draw for more than 3 seconds and your arms tire. The aim starts to sway, and it gets worse every second.
 Release too early (less than a fifth of a draw) and the arrow just drops at your feet.
@@ -357,6 +377,7 @@ Injuries slow you down:
 | 30 to 54 | Wounded | 80% | ×1.4 | 70% |
 | below 30 | Severely wounded | 60% | ×1.9 | 45% |
 
+- Stand still to recover: 1 health every 2 seconds. Standing or crouched both count. Any step, a jump, a climb or a hit starts the count again. Nothing heals while the game is paused. Watch the health on the status line rise.
 - Food does not cure a severe wound. You stay severely wounded until the mission ends.
 - Falling hurts when you land faster than 7 m/s. Roughly: do not jump off roofs.
 - Every new mission starts at full health.
@@ -388,60 +409,78 @@ You can see it worked: the lid is up and the notice line names what you took. De
 
 ![Fuchs's strongbox in the study, open, with the ring and the purse](screenshots/chest-strongbox.png)
 
-## 9. Map
+## 9. Map and journal
+
+### Map
 
 1. Press **M**. The map opens.
 2. Press **M** again. The map closes.
 
-Press **Tab** or **J** to open the inventory and the objectives. Press it again to close them.
+### Journal
+
+The journal tells you what to do now, how to do it, and what you have already done.
+
+1. Press **J**. The journal opens on a parchment card over the game.
+   The game stops behind it: guards, arrows and the mission clock all wait.
+2. Read the card:
+   - **Now**: the task to do now. In the tutorial this is the current lesson.
+   - **Hint**: how to do it. The hint names your own keys. If you change a key, the hint shows the new one.
+   - **Lessons** (tutorial only), **The job** (the required tasks) and **Extra credit** (the optional tasks).
+   - **Loot**: the crowns you carry and the crowns the job asks for.
+   - A quill tick marks a finished entry. A pointing hand (☞) marks the task to do now. A dot marks an entry that is still open.
+3. Press **J** or **Esc**. The card closes and the game goes on.
+
+You can also open the journal from the pause menu: choose **Journal**.
+
+When a lesson or a task is ticked off, `Journal updated (J)` shows near the top of the screen for three seconds.
+It has its own line, so the notice about what you picked up stays readable.
+
+Press **Tab** to see the lessons (in the tutorial) and the tasks at a glance in a small panel. The game goes on while it shows. Press **Tab** again to hide it.
 
 ## 10. Saving and loading
 
 1. Press **F5** to quicksave.
 2. Press **F9** to load the quicksave.
 
-A save holds your position and view, your health, your inventory and stance, every guard, which lights are on, which items you took, every treasure chest (open, shut, locked and what is still inside), the mission state, the tutorial progress and the time.
+A save holds your position and view, your health, your inventory and stance, every guard, which lights are on, which items you took, every treasure chest (open, shut, locked and what is still inside), every cat and dog with its mood, the meat on the floor, which animal notes you have seen, the mission state, the tutorial progress and the time. A load never makes an animal hiss or bark by itself.
 
-The save file is plain JSON text with a version number (version 3). Saves of versions 1 and 2 from older game versions are converted when they load.
+The save file is plain JSON text with a version number (version 4). Saves of versions 1, 2 and 3 from older game versions are converted when they load. A version 3 save has no animals in it: the animals start where the level puts them.
 If the game cannot use a save file, it refuses it and tells you why:
 
 | Message | Meaning | What to do |
 |---|---|---|
 | `save file is damaged: ...` | The file is not valid JSON. It was cut short or edited. | Load an older save. |
 | `save file content is invalid: ...` | The JSON is fine but fields are wrong or missing. | Load an older save. Do not hand-edit saves. |
-| `save file version N is not supported (expected 3)` | The save comes from a newer game version, or its version number is unknown. | Use the game version that wrote it. |
+| `save file version N is not supported (expected 4)` | The save comes from a newer game version, or its version number is unknown. | Use the game version that wrote it. |
 
 The version is checked first. A save with an unknown or newer version is refused before anything else is read.
 
 ## 11. Tutorial walkthrough
 
-The tutorial has 11 steps. Each step starts with a line from Old Benedikt and ends when you do the thing.
-The keys below are the defaults.
+Old Benedikt's practice yard has 11 lessons. **They go in order.** The line at the top of the screen always shows the next lesson with its number and the keys for it, for example "Lesson 4 of 11: Jump onto the crates. Press Space to jump onto the crates." When you finish a lesson, the line moves on to the next one, and a short note says "Journal updated (J)".
 
-1. **Look and move.** "Right, apprentice. Look about. Walk about. Try not to trip over your own ambitions."
-   Move with W, A, S, D and look with the mouse. Done when you have moved.
-2. **Sprint.** "Now run. Running is for emergencies, cowards and the late. You are all three."
-   Hold Shift while moving. Done when you have sprinted.
-3. **Crouch under.** "Crouch. Lower. No, lower. Think like a disappointed cat."
-   Hold Ctrl or C and pass under the low beam. Done when you are through.
-4. **Jump.** "Over the crate. Jump it. Don't scale it like a toddler conquering a sofa."
-   Face the crate and press Space. Against a ledge, Space hauls you up. Done when you have jumped onto it.
-5. **Climb the ladder.** "Up the ladder. The rungs are the flat bits. Hands and feet, ideally both."
-   Face the ladder and press F. Done when you have climbed it.
-6. **Douse a light.** "See that candle? It's a snitch. Put it out and the shadows start liking you."
-   Stand by the candle and press F. Done when the flame is out.
-7. **Sneak past the guard.** "That's Ulf. Ulf is a guard today. Ulf takes it very seriously. Get past him unseen."
-   Stay in the dark, crouch, move slowly. Done when you are past Ulf without being seen.
-8. **Take the bow.** "Take the bow. Pointy end away from you. That's lesson one."
-   Press F at the bow. Done when it is in your inventory.
-9. **Shoot a target.** "Draw, hold, loose. Hold too long and your arms will file a complaint."
-   Press 3, hold the left mouse button, release. Done when you hit a straw target.
-10. **Blackjack.** "The blackjack. One tap behind the ear and the dummy has a lovely nap. Never the front."
-    Press 1, walk behind the straw dummy, click. Done when the dummy is knocked out.
-11. **Grab the loot and leave.** "Grab the purse and slip out. A good thief leaves nothing behind but confusion."
-    Press F at the purse, then leave through the gate. Done when the tutorial is complete.
+How to see where you are:
 
-The tutorial has two objectives: lift the practice purse and leave the yard. Completing it unlocks the first mission.
+- Press **Tab** for the numbered list of lessons and the yard's tasks. The game goes on while it shows. A tick (`[x]`) marks a lesson that is done, `[>]` the lesson to do now.
+- Press **J** for the journal. It stops the game and shows the lesson to do now with a hint, all lessons and the tasks.
+
+Did a lesson early by accident, for example took the bow while still learning to walk? It is ticked at once, and the line names the first lesson that is still open. Two lessons count only in their turn: sneaking past Gerald (7) and the last one (11).
+
+The keys below are the defaults. The game always shows your own keys.
+
+1. **Look around and walk.** Walk with W, A, S, D and look around with the mouse. A few steps will do.
+2. **Sprint.** Hold Shift while you walk.
+3. **Crouch through the tunnel.** Hold Ctrl to crouch, then walk under the low beam into the tunnel.
+4. **Jump onto the crates.** Press Space next to the crates.
+5. **Climb the ladder to the rampart.** Walk into the ladder with W and keep walking.
+6. **Pinch out the candle.** Stand next to the candle and press F. Watch your light gem go dim.
+7. **Sneak past Gerald.** Go down the ladder and get behind the archery butts without being seen. Hold Ctrl to crouch and keep to the dark. If Gerald notices you, Benedikt tells you to climb back to the rampart and try again.
+8. **Take the bow.** Walk to the bow and press F.
+9. **Hit two straw targets.** Press 3 for the bow, hold the left mouse button to draw, let go to shoot.
+10. **Blackjack the dummy from behind.** Press 1 for the blackjack, walk up behind the dummy and click.
+11. **Take the lucky spoon and leave by the gate unseen.** The spoon lies in the yard near the gate. Press F to take it, then walk out through the gate while no guard is after you.
+
+The tutorial's tasks match the last lesson: take Benedikt's lucky spoon, and leave through the gate unseen once every lesson is done. The silver goblet on the crates and the coin purse on the rampart are extra credit.
 
 ## 12. Missions
 
@@ -449,9 +488,13 @@ Pick a job on the job board: **Missions** in the main menu. Read the briefing an
 
 ![The job board](screenshots/job-board.png)
 
-Missions are played in a fixed order. Each one unlocks when the one before it is complete.
+**Free choice of jobs** is on at the start. Then you can take any job in any order, even the warehouse on day one. The row under the notices shows the setting: "Free choice of jobs: on". To switch it, select the row and press **Enter**. The game saves the setting at once, and **New game** keeps it.
 
-Purpose of the diagram: show the mission order and what unlocks each mission.
+The setting only decides which jobs the board lets you start. A job you have finished always counts: it pays, it is ticked off and its best run is kept, even if you switched free choice off while that job was still in a quicksave.
+
+With free choice off, the missions go in the story order below. Each one unlocks when the one before it is complete. A sealed notice says what to finish first.
+
+Purpose of the diagram: show the story order of the missions and what unlocks each one while free choice is off.
 
 ```mermaid
 flowchart LR
@@ -459,7 +502,7 @@ flowchart LR
     man[Mission 1<br/>The Merchant's Mansion]
     war[Mission 2<br/>The Guild Warehouse]
     done([Campaign so far complete])
-    tut -->|purse lifted, yard left| man
+    tut -->|spoon taken, gate left unseen| man
     man -->|reliquary delivered| war
     war -->|seal delivered| done
     classDef mission fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
@@ -474,7 +517,7 @@ Both jobs come from **Mother Wrenna**, a fence behind a turnip stall. She calls 
 ### How a mission is scored
 
 - **Success:** every required objective is done and the loot target is met.
-- **Partial success:** every required objective is done, but the loot is short. The next mission still unlocks. Mother Wrenna grumbles.
+- **Partial success:** every required objective is done, but the loot is short. The mission still counts as done, so the next one unlocks. Mother Wrenna grumbles.
 - **Reward:** loot value, plus 50 crowns per optional objective, plus 100 crowns for all required objectives.
 - Knockouts, kills and alarms do not change the pay.
 - A replayed mission pays nothing. Money cannot be farmed.
@@ -511,15 +554,40 @@ The full designs, with maps and routes, are in [Mission design](design/missions.
 
 ## 13. Animals
 
-**Coming in v0.2.0.** The behaviour below is the agreed design (WISH-006 to WISH-008 in [the owner wishes](decisions/0002-owner-wishes.md)).
+Cats and dogs live in the levels. They do not call the guards. They make noise, and the guards hear it like any other noise.
 
-- **Cats** stroll around. Move fast or close and a cat gets annoyed. An annoyed cat hisses and screams, and guards hear the scream like any other noise.
-- To calm a cat, wait near it. A calm cat sometimes rubs on your legs. Accept this. It is an honour.
-- **Dogs** get suspicious when they smell, see or hear you. A suspicious dog may bark, and guards hear the bark.
-- **Meat** calms dogs. Throw or drop a piece and the dog is distracted and calmer.
-- The first time you meet each kind of animal, a short explanation appears. It appears once per kind and is kept in your save.
+| Level | Animals |
+|---|---|
+| Tutorial yard | Grimalkin, Benedikt's cat. She roams the yard and has never been caught. |
+| The Merchant's Mansion | Duchess the cat and Brutus the dog, both in the garden. The Gardener's Ham Hock lies on the garden bench. |
+| The Guild Warehouse | Anchor, Ewald's dog, by the hut on the quay. The Ship's Salt Beef lies on the quay near the start. |
 
-The planned levels name their animals: the cats Duchess, Pepper, Admiral and Bilge, and the dogs Brutus and Anchor. Brutus is "large, loud, bribable with meat."
+### Cats
+
+- A cat strolls, naps and grooms near its home spot.
+- Run near a cat, walk right past it, bump into it or make a sudden noise, and it gets annoyed. First it watches you and meows. Then it hisses. A hiss is quiet: only a guard within about 6 m hears it.
+- Annoy it further and it screams and runs home. A guard within about 6 m hears the scream and comes to look.
+- To calm a cat, stand still or crouch near it. Waiting calms it four times faster than walking away.
+- A calm cat may walk up and rub your legs. The subtitle under the cat's name says `*rubs against your legs*` and you hear a purr. Do not move. It is an honour.
+
+### Dogs
+
+- A dog patrols near its post. It smells you, even in the dark, within about 8 m, and less well through a wall. It sees you within 12 m when you are in front of it and in the light. It also hears noise.
+- A suspicious dog sniffs, then growls (quiet), then barks. A guard within about 8 m hears a bark and comes to look. A dog that keeps you in its senses chases you, barking. It never bites, and it never leaves its post by more than 12 m.
+- A dog that finds a knocked-out guard barks at once.
+
+### Meat
+
+1. Pick up a piece of meat with **F**, like any other item. The status line shows `Meat x1`. You can carry 3 pieces.
+2. Face where the dog will find it and press **G**. You toss the meat about 3 m ahead. Next to a wall it drops short of the wall. With no meat, G only tells you so.
+3. The dog smells meat within about 10 m. It forgets you, runs to the meat and eats it for about 6 seconds.
+4. Done when the subtitle shows the dog chewing. After the meal the dog stays friendly for 45 seconds and ignores you.
+
+A piece the dog cannot reach (on a shelf, behind a fence) is not wasted on purpose: after 15 seconds the dog whines and gives up on that piece.
+
+### First meeting
+
+The first time you see a cat, and the first time you see a dog, Benedikt explains it. Each note shows once while the game runs, in every level. It is kept in your quicksave too: after you load a save made after the note, you do not see it again. A new game shows the notes again. If you quit and start the game again without loading a quicksave, a note can show once more.
 
 ## 14. Tips
 
@@ -533,6 +601,8 @@ The planned levels name their animals: the cats Duchess, Pepper, Admiral and Bil
 - **Save before a risky move.** F5 is cheaper than a bandage.
 - **Do not draw the bow early.** Your arms tire after 3 seconds at full draw.
 - **The sword is a last resort.** One or two hits can end you as well as them.
+- **Feed the dog before it smells you.** Meat thrown early buys 45 quiet seconds. Meat thrown at a barking dog still works, but the guards are already on their way.
+- **Never run past a cat.** Walk wide, or stand still and let it get bored of you.
 
 ## 15. Troubleshooting
 
@@ -547,6 +617,21 @@ The game draws with the graphics card through Vulkan (Linux) or Direct3D 12 / Vu
 4. On a machine without a display, the game cannot open a window. For a screenshot only, use `--offscreen`.
 
 If the game prints `rust_and_robbery: unknown argument ...`, a command-line option is misspelled. The next line shows the correct usage.
+
+### Which build is running?
+
+An old copy of the game can look just like a new one. Check which build you started.
+
+1. In a terminal, run `./rust_and_robbery --version` (Windows: `rust_and_robbery.exe --version`).
+   You see one line, for example `Rust & Robbery 0.2.0 (7edf218, release)`, and the game does not start.
+2. Read the line.
+   - `0.2.0` is the game version.
+   - `7edf218` is the commit (the saved state of the source code) the program was built from.
+     `-dirty` after it means the source had unsaved changes. `unknown` means it was built without git.
+   - `release` is the fast build that releases use. `debug` is a slower build for developers.
+3. Compare the version and commit with the [latest release](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest). If they differ, you run an older build.
+
+The same line is the first line the game prints on every start. It is also in the bottom-right corner of the main menu, at the end of the Credits page and at the top of the About page.
 
 ### No sound
 
@@ -572,7 +657,7 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
 
 1. Build the release binary: `cargo build --release -p rr_game`. Done when it prints `Finished`.
 2. Pick a camera position: feet position `x,y,z` in metres, a turn (yaw) in degrees and, if you like, a pitch in degrees.
-3. Run one command per picture. Each uses a fresh save folder, so only the tutorial is open:
+3. Run one command per picture. Each uses a fresh save folder, so free choice is on and no job is done yet:
 
    | Picture | Options after `./target/release/rust_and_robbery --offscreen --save-dir /tmp/rr-shots --screenshot docs/screenshots/<name>.png` |
    |---|---|
@@ -580,12 +665,15 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
    | `main-menu.png` | `--menu main` |
    | `job-board.png` | `--menu jobs` |
    | `pause-card.png` | `--menu pause` |
+   | `about.png` | `--menu about` |
+   | `controls.png` (not in the manual yet) | `--menu controls` |
+   | `journal.png` | `--menu journal` |
    | `sword.png` | `--spawn 0,0,-6,180,5 --equip sword --pose rest` |
    | `moon-sky.png` | `--spawn 0,0,6,45,15` |
    | `mansion.png` | `--mission mansion --spawn -5,0,20,10,8` |
    | `chest-closed.png` | `--spawn -16.4,0,-12.8,0,-35` |
-   | `chest-open.png` | `--open-chests --spawn -16.4,0,-13.3,0,-70` |
-   | `chest-strongbox.png` | `--mission mansion --open-chests --spawn 10.2,3.5,-5.7,0,-60` |
+   | `chest-open.png` | `--open-chests --spawn -16.4,0,-13.0,0,-28` |
+   | `chest-strongbox.png` | `--mission mansion --open-chests --spawn 10.2,3.5,-5.5,0,-28` |
 
 4. `--offscreen` draws without a window; leave it out to watch. A display or a GPU is still needed.
 5. Done: each PNG exists and the game has exited with code 0. Look at every picture before you commit it.

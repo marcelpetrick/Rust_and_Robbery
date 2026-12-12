@@ -215,6 +215,17 @@ fn torches_have_a_socket_a_wound_rag_and_a_blunt_head() {
             .map(|q| q[0].hypot(q[2]))
             .fold(0.0, f32::max);
         assert!((socket - 0.033).abs() < 1e-4, "{socket}");
+        // The sleeve spans exactly the socket the level builders hang their
+        // brackets on.
+        let sleeve: Vec<f32> = iron
+            .positions
+            .iter()
+            .map(|q| q[1])
+            .filter(|y| *y < -0.2)
+            .collect();
+        let low = sleeve.iter().copied().fold(f32::MAX, f32::min);
+        let high = sleeve.iter().copied().fold(f32::MIN, f32::max);
+        assert_eq!([low, high], TORCH_SOCKET);
         // The rag lies on the head, a little proud of it.
         let rag = piece(&t, Mat::Leather);
         for q in &rag.positions {
@@ -342,4 +353,32 @@ fn the_glowing_bed_shows_only_between_the_coals() {
     bare.pieces.retain(|(m, _)| *m != Mat::LeatherDark);
     bare.add(Mat::LeatherDark, &crate::models::geom::card(0.01, 0.01));
     assert!(exposed_glow(&bare, 0.25) > 0.99);
+}
+
+#[test]
+fn meat_is_a_crusted_hock_that_rests_on_the_floor() {
+    let model = meat();
+    assert_eq!(model.pieces.len(), 1);
+    assert!(model.uses(Mat::Crust));
+    let m = piece(&model, Mat::Crust);
+    assert_well_formed(m);
+    let (lo, hi) = model.bounds();
+    assert!(lo.y.abs() < 1e-5, "rests on y=0: {lo}");
+    assert!(hi.y < 0.2, "{hi}");
+    assert!(
+        ((hi.x - lo.x) - 0.2).abs() < 0.01,
+        "lies along X: {lo} {hi}"
+    );
+    // Lumpy: the thick end is not a perfect circle.
+    let thick: Vec<f32> = m
+        .positions
+        .iter()
+        .filter(|p| (p[0] - lo.x - 0.05).abs() < 0.002)
+        .map(|p| Vec2::new(p[1], p[2]).length())
+        .collect();
+    assert!(thick.len() > 3);
+    let (a, b) = thick
+        .iter()
+        .fold((f32::INFINITY, 0.0_f32), |(l, h), r| (l.min(*r), h.max(*r)));
+    assert!(b - a > 0.002);
 }

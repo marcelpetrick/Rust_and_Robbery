@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Campaign tests: mission order, authored data and the two mission levels.
 
-use super::layout::{AnimalKind, GuardRole, ItemRole, PieceKind};
+use super::layout::{AnimalKind, GuardRole, ItemRole, PieceKind, p};
 use super::nav::{NavGrid, check_layout, check_route};
 use super::*;
+use crate::animal::AnimalId;
 use crate::mission::{OPTIONAL_OBJECTIVE_BONUS, SUCCESS_BONUS, mission_reward};
 
 fn words(text: &str) -> usize {
@@ -75,7 +76,8 @@ fn mission_titles_contacts_and_targets() {
     assert_eq!(t.id, MissionId::Tutorial);
     assert_eq!(t.title, "Old Benedikt's Practice Yard");
     assert_eq!(t.contact, "Old Benedikt");
-    assert_eq!(t.loot_target, 0);
+    // The lucky spoon is worth five crowns.
+    assert_eq!(t.loot_target, 5);
     let m = mission_def(MissionId::Mansion);
     assert_eq!(m.id, MissionId::Mansion);
     assert_eq!(m.title, "The Merchant's Mansion");
@@ -99,7 +101,12 @@ fn objectives_in_journal_order() {
     };
     assert_eq!(
         ids(MissionId::Tutorial),
-        vec![("practice_purse", false), ("leave_yard", false)]
+        vec![
+            ("spoon", false),
+            ("leave", false),
+            ("goblet", true),
+            ("purse", true)
+        ]
     );
     assert_eq!(
         ids(MissionId::Mansion),
@@ -132,23 +139,120 @@ fn objectives_in_journal_order() {
 
 #[test]
 fn briefings_are_120_to_200_words_and_name_the_target() {
-    assert_eq!(words(mission_def(MissionId::Tutorial).briefing), 152);
-    assert_eq!(words(mission_def(MissionId::Mansion).briefing), 184);
-    assert_eq!(words(mission_def(MissionId::Warehouse).briefing), 189);
-    assert!(
-        mission_def(MissionId::Mansion)
-            .briefing
-            .contains("Silver Reliquary Box")
+    assert_eq!(
+        words(mission_def(MissionId::Tutorial).briefing),
+        WORDS_TUTORIAL
     );
-    assert!(
-        mission_def(MissionId::Mansion)
-            .briefing
-            .contains("Albrecht Fuchs")
+    assert_eq!(
+        words(mission_def(MissionId::Mansion).briefing),
+        WORDS_MANSION
     );
+    assert_eq!(
+        words(mission_def(MissionId::Warehouse).briefing),
+        WORDS_WAREHOUSE
+    );
+    for n in [WORDS_TUTORIAL, WORDS_MANSION, WORDS_WAREHOUSE] {
+        assert!((120..=200).contains(&n), "{n}");
+    }
+    let brief = |id| mission_def(id).briefing;
+    assert!(brief(MissionId::Mansion).contains("Silver Reliquary Box"));
+    assert!(brief(MissionId::Mansion).contains("Albrecht Fuchs"));
+    assert!(brief(MissionId::Warehouse).contains("Harbour Toll Seal"));
+    // WISH-037: each briefing first says what the job is.
+    assert!(brief(MissionId::Mansion).contains("The job: steal the Silver Reliquary Box"));
+    assert!(brief(MissionId::Warehouse).contains("The job: steal the Harbour Toll Seal"));
+}
+
+const WORDS_TUTORIAL: usize = 195;
+const WORDS_MANSION: usize = 192;
+const WORDS_WAREHOUSE: usize = 182;
+
+#[test]
+fn the_tutorial_briefing_explains_the_lessons_and_agrees_with_the_objectives() {
+    // WISH-037: the lessons go in order, the keys show them, and the last
+    // lesson is the same spoon and gate as the required objectives.
+    let t = mission_def(MissionId::Tutorial);
+    for needle in [
+        "eleven lessons",
+        "in order",
+        "{inventory}",
+        "{journal}",
+        "lucky spoon",
+        "leave by the gate unseen",
+        "Gerald",
+    ] {
+        assert!(t.briefing.contains(needle), "{needle}");
+    }
+    for stale in ["purse", "Ulf"] {
+        assert!(!t.briefing.contains(stale), "{stale}");
+    }
+    let required: Vec<&str> = t
+        .objectives
+        .iter()
+        .filter(|o| !o.optional)
+        .map(|o| o.text)
+        .collect();
+    assert_eq!(
+        required,
+        [
+            "Take Benedikt's lucky spoon",
+            "Leave through the gate unseen, once every lesson is done"
+        ]
+    );
+    let last = crate::mission::TutorialStep::LAST.title();
     assert!(
-        mission_def(MissionId::Warehouse)
-            .briefing
-            .contains("Harbour Toll Seal")
+        last.contains("lucky spoon") && last.contains("gate unseen"),
+        "{last}"
+    );
+}
+
+#[test]
+fn the_tutorial_briefing_names_every_lesson_that_counts_only_in_its_turn() {
+    // WISH-037: the briefing and the rule must agree. Each lesson that
+    // cannot be done early is named in the briefing's exception.
+    use crate::mission::TutorialStep as S;
+    let in_turn: Vec<S> = S::ALL
+        .into_iter()
+        .filter(|s| !s.can_be_done_early())
+        .collect();
+    let named = |s: S| match s {
+        S::SneakPastGuard => "sneaking past Gerald",
+        S::GrabLootAndLeave => "the last one",
+        other => panic!("{other:?} counts only in its turn; name it in the briefing"),
+    };
+    assert_eq!(in_turn.len(), 2, "{in_turn:?}");
+    let exception = format!("except {} and {}.", named(in_turn[0]), named(in_turn[1]));
+    let briefing = mission_def(MissionId::Tutorial).briefing;
+    assert!(
+        briefing.contains(&format!("I tick it anyway, {exception}")),
+        "{briefing}"
+    );
+}
+
+#[test]
+fn every_required_objective_has_advice_and_extras_have_none() {
+    for id in MissionId::ALL {
+        let objectives = mission_def(id).objectives;
+        assert_eq!(objectives.iter().filter(|o| !o.optional).count(), 2, "{id}");
+        for o in &objectives {
+            if o.optional {
+                assert_eq!(o.hint, None, "{id} {}", o.id);
+            } else {
+                let hint = o.hint.unwrap_or_default();
+                assert!(hint.chars().count() > 40, "{id} {}: {hint}", o.id);
+            }
+        }
+    }
+    // The tutorial's objectives are the one yard list.
+    assert_eq!(
+        mission_def(MissionId::Tutorial).objectives,
+        YARD_OBJECTIVES.to_vec()
+    );
+    assert_eq!(
+        mission_def(MissionId::Warehouse).objectives[1].hint,
+        Some(
+            "Get down to the rowing boat at the quay steps. Press {map} for the way. The water is not the way."
+        )
     );
 }
 
@@ -157,6 +261,7 @@ fn objective_def_becomes_an_open_objective() {
     let def = ObjectiveDef {
         id: "seal",
         text: "Take the seal.",
+        hint: None,
         optional: true,
     };
     let o = def.to_objective();
@@ -183,7 +288,9 @@ fn new_mission_state_is_open_with_the_loot_target() {
         "letters and no-alarm"
     );
     assert_eq!(new_mission_state(MissionId::Warehouse).loot_target, 250);
-    assert_eq!(new_mission_state(MissionId::Tutorial).objectives.len(), 2);
+    let yard = new_mission_state(MissionId::Tutorial);
+    assert_eq!(yard.objectives.len(), 4);
+    assert_eq!(yard.loot_target, 5);
 }
 
 #[test]
@@ -275,7 +382,7 @@ fn mansion_items_and_values() {
         .sum();
     assert_eq!(loot, 635);
     assert_eq!(l.items_with(ItemRole::Key).count(), 3);
-    assert_eq!(l.items.len(), 13);
+    assert_eq!(l.items.len(), 14);
     let key = l.item("strongbox_key").unwrap();
     assert_eq!(key.value, 0);
     assert!(l.piece("bedroom").unwrap().covers_xz(key.pos.x, key.pos.z));
@@ -297,7 +404,7 @@ fn warehouse_items_and_values() {
         .sum();
     assert_eq!(loot, 550);
     assert_eq!(l.items_with(ItemRole::Key).count(), 2);
-    assert_eq!(l.items.len(), 11);
+    assert_eq!(l.items.len(), 12);
 }
 
 #[test]
@@ -339,19 +446,89 @@ fn people_and_animals() {
     };
     assert_eq!(
         animals(MissionId::Mansion),
-        vec![
-            ("Duchess", AnimalKind::Cat),
-            ("Pepper", AnimalKind::Cat),
-            ("Brutus", AnimalKind::Dog),
-        ]
+        vec![("Duchess", AnimalKind::Cat), ("Brutus", AnimalKind::Dog)]
     );
     assert_eq!(
         animals(MissionId::Warehouse),
-        vec![
-            ("Admiral", AnimalKind::Cat),
-            ("Bilge", AnimalKind::Cat),
-            ("Anchor", AnimalKind::Dog),
-        ]
+        vec![("Anchor", AnimalKind::Dog)]
+    );
+}
+
+#[test]
+fn every_animal_has_a_stable_id_unique_in_its_level() {
+    let ids = |id| {
+        super::animals(id)
+            .iter()
+            .map(|a| (a.id, a.name))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(MissionId::Tutorial), vec![(AnimalId(1), "Grimalkin")]);
+    assert_eq!(
+        ids(MissionId::Mansion),
+        vec![(AnimalId(1), "Duchess"), (AnimalId(2), "Brutus")]
+    );
+    assert_eq!(ids(MissionId::Warehouse), vec![(AnimalId(1), "Anchor")]);
+    for mission in MissionId::ALL {
+        let all = ids(mission);
+        let unique: std::collections::BTreeSet<AnimalId> = all.iter().map(|(id, _)| *id).collect();
+        assert_eq!(unique.len(), all.len(), "{mission:?}: {all:?}");
+    }
+}
+
+#[test]
+fn every_level_has_its_animals_and_each_dog_level_one_piece_of_meat() {
+    let names = |id| {
+        super::animals(id)
+            .iter()
+            .map(|a| (a.name, a.kind))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(MissionId::Tutorial),
+        vec![("Grimalkin", AnimalKind::Cat)]
+    );
+    assert_eq!(super::animals(MissionId::Tutorial), vec![super::YARD_CAT]);
+    assert_eq!(super::YARD_CAT.pos, p(14.75, 0.0, 9.25));
+    assert_eq!(
+        names(MissionId::Mansion),
+        vec![("Duchess", AnimalKind::Cat), ("Brutus", AnimalKind::Dog)]
+    );
+    assert_eq!(
+        names(MissionId::Warehouse),
+        vec![("Anchor", AnimalKind::Dog)]
+    );
+    // Brutus guards the garden, well away from the walnut-tree route.
+    let mansion = real_layout(MissionId::Mansion);
+    let brutus = mansion.animals[1].pos;
+    assert!(
+        mansion
+            .piece("garden")
+            .unwrap()
+            .covers_xz(brutus.x, brutus.z)
+    );
+    let bait = |l: &Layout| {
+        l.items_with(ItemRole::Bait)
+            .map(|i| (i.id, i.value))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(bait(&mansion), vec![("ham_hock", 0)]);
+    assert_eq!(
+        mansion.item("ham_hock").unwrap().pos,
+        p(-14.6, 0.45, -14.75)
+    );
+    // No item of a mission lies on top of another one.
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let l = real_layout(id);
+        for (i, a) in l.items.iter().enumerate() {
+            for b in &l.items[i + 1..] {
+                let gap = (a.pos - b.pos).len();
+                assert!(gap >= 0.3, "{} and {} are {gap} m apart", a.id, b.id);
+            }
+        }
+    }
+    assert_eq!(
+        bait(&real_layout(MissionId::Warehouse)),
+        vec![("salt_beef", 0)]
     );
 }
 

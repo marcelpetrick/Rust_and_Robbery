@@ -13,6 +13,7 @@ pub mod chest;
 pub mod foliage;
 pub mod health;
 pub mod inventory;
+pub mod journal;
 pub mod light;
 pub mod math;
 pub mod menu;

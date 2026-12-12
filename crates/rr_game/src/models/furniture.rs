@@ -480,6 +480,8 @@ const CHEST_EDGE: f32 = 0.006;
 const CHEST_BOTTOM: f32 = 0.02;
 /// Thickness of the dark lining inside the chest.
 const CHEST_LINING: f32 = 0.004;
+/// Depth of the quilt's top below the wall tops.
+const CHEST_QUILT_GAP: f32 = 0.12;
 /// Width of the iron straps.
 const CHEST_STRAP: f32 = 0.045;
 /// How far the rivet heads stand proud of the body straps.
@@ -503,6 +505,8 @@ pub struct ChestParts {
     pub hinge: Vec3,
     /// Height of the inside floor, where the contents rest.
     pub floor: f32,
+    /// Height of the underside of the shut lid.
+    pub lid_base: f32,
 }
 
 /// Measures shared by the body and the lid of one chest.
@@ -521,6 +525,12 @@ struct ChestShape {
     hinge_xs: [f32; 2],
     lock: f32,
     size_y: f32,
+}
+
+/// Height of the quilt's top, where the contents rest: a hand below the
+/// wall tops, so the contents show over the front wall.
+fn quilt_top(s: &ChestShape) -> f32 {
+    s.body - CHEST_QUILT_GAP
 }
 
 fn chest_shape(size: Vec3, seed: u32) -> ChestShape {
@@ -623,6 +633,21 @@ fn chest_body(s: &ChestShape, seed: u32, padlock: bool) -> Model {
             ),
         );
     }
+    // A padded quilt on the lining lifts the contents up to the rim.
+    let quilt = v(ix - CHEST_LINING, 0.0, iz - CHEST_LINING);
+    let (q0, q1) = (floor, quilt_top(s));
+    m.add(
+        Mat::Quilt,
+        &at(
+            &rounded_box(
+                v(quilt.x, (q1 - q0) * 0.5, quilt.z),
+                0.02,
+                2,
+                Mat::Quilt.world_size(),
+            ),
+            v(0.0, f32::midpoint(q0, q1), 0.0),
+        ),
+    );
     // Straps down the front and back of the body, each held by three
     // rivets whose heads end on the outside of the chest.
     let rivet = stud(0.0065, CHEST_RIVET, 6);
@@ -860,7 +885,8 @@ pub fn chest_parts(size: Vec3, seed: u32, padlock: bool) -> ChestParts {
         body: chest_body(&s, seed, padlock),
         lid: chest_lid(&s, seed).moved(Mat4::from_translation(-hinge)),
         hinge,
-        floor: CHEST_BOTTOM + CHEST_LINING,
+        floor: quilt_top(&s),
+        lid_base: s.lid_base,
     }
 }
 
@@ -872,6 +898,16 @@ pub fn chest(size: Vec3, seed: u32) -> Model {
     let mut m = parts.body;
     m.add_all(&parts.lid.moved(Mat4::from_translation(parts.hinge)));
     m
+}
+
+/// Radius of the head of a forged crate nail.
+const NAIL: f32 = 0.0075;
+
+/// Distance of `q` from the centre line of a brace that runs through
+/// `centre`, tilted by `angle` from the horizontal.
+fn brace_distance(q: Vec2, centre: Vec2, angle: f32) -> f32 {
+    let (sin, cos) = angle.sin_cos();
+    (cos * (q.y - centre.y) - sin * (q.x - centre.x)).abs()
 }
 
 /// Planks, rails and a diagonal brace of one crate side, built for the +Z
@@ -931,17 +967,23 @@ fn crate_side(
         0.004,
         k + 21,
     );
-    let tilt = Mat4::from_translation(v(0.0, rail + ph * 0.5, 0.0))
-        * Mat4::from_rotation_z(dir * ph.atan2(pw));
+    let centre = p(0.0, rail + ph * 0.5);
+    let angle = dir * ph.atan2(pw);
+    let tilt = Mat4::from_translation(centre.extend(0.0)) * Mat4::from_rotation_z(angle);
     put(Mat::OakDark, transformed(&brace, tilt));
-    // A square forged nail near each end of every plank.
-    let nail = stud(0.0075, 0.003, 4);
+    // A square forged nail near each end of every plank, except where the
+    // centre of the nail lies under the brace: it could never be seen.
+    let nail = stud(NAIL, 0.003, 4);
     let reach = half - batten - 0.03;
     for (y0, y1) in planks {
         for x in [-reach, reach] {
+            let spot = p(x, f32::midpoint(y0, y1));
+            if brace_distance(spot, centre, angle) < thick * 0.5 {
+                continue;
+            }
             let head = Mat4::from_rotation_translation(
                 Quat::from_rotation_x(FRAC_PI_2),
-                v(x, f32::midpoint(y0, y1), face.1),
+                spot.extend(face.1),
             );
             put(Mat::Iron, transformed(&nail, head));
         }
@@ -962,9 +1004,9 @@ struct CrateDims {
 }
 
 /// A slatted crate filling \`size\`: planked sides with gaps showing the
-/// dark inside, a forged nail at each plank end, rails at top and bottom,
-/// corner battens, a diagonal brace on every side and a planked lid flush
-/// with the top.
+/// dark inside, forged nails at the plank ends the brace leaves free,
+/// rails at top and bottom, corner battens, a diagonal brace on every side
+/// and a planked lid flush with the top.
 pub fn wooden_crate(size: Vec3, dark: bool, seed: u32) -> Model {
     let (hx, hz) = (size.x * 0.5, size.z * 0.5);
     let mut m = Model::default();

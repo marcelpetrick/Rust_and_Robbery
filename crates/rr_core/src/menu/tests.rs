@@ -7,9 +7,17 @@ use crate::campaign::{BestRun, MissionId, Profile, mission_def};
 fn profile(done: &[MissionId]) -> Profile {
     let mut p = Profile::new();
     for &id in done {
-        p.record_completion(id, 10).unwrap();
+        p.record_completion(id, 10);
     }
     p
+}
+
+/// The same profile with free choice of jobs off: the campaign order.
+fn strict(done: &[MissionId]) -> Profile {
+    Profile {
+        free_choice: false,
+        ..profile(done)
+    }
 }
 
 fn press(menu: &mut MainMenu, inputs: &[MenuInput]) -> Vec<MenuCommand> {
@@ -33,6 +41,7 @@ fn entries_have_fixed_order_and_labels() {
             MenuEntry::Missions,
             MenuEntry::Controls,
             MenuEntry::Credits,
+            MenuEntry::About,
             MenuEntry::Quit,
         ]
     );
@@ -40,7 +49,7 @@ fn entries_have_fixed_order_and_labels() {
     assert_eq!(
         labels,
         [
-            "Continue", "New game", "Missions", "Controls", "Credits", "Quit"
+            "Continue", "New game", "Missions", "Controls", "Credits", "About", "Quit"
         ]
     );
 }
@@ -51,6 +60,7 @@ fn pages_have_titles() {
     assert_eq!(MenuPage::Missions.title(), "Jobs");
     assert_eq!(MenuPage::Controls.title(), "Controls");
     assert_eq!(MenuPage::Credits.title(), "Credits");
+    assert_eq!(MenuPage::About.title(), "About");
     assert_eq!(MenuPage::ConfirmNewGame.title(), "Start over?");
 }
 
@@ -61,6 +71,7 @@ fn pages_have_body_text() {
     assert_eq!(MenuPage::Controls.body(), [text::CONTROLS_NOTE]);
     assert_eq!(MenuPage::Credits.body(), text::CREDITS);
     assert_eq!(MenuPage::Credits.body().len(), 7);
+    assert_eq!(MenuPage::About.body(), text::ABOUT);
     assert_eq!(MenuPage::ConfirmNewGame.body(), [text::CONFIRM_TEXT]);
 }
 
@@ -93,7 +104,7 @@ fn a_quicksave_starts_on_continue() {
 fn up_and_down_wrap_and_skip_continue_when_disabled() {
     let mut menu = MainMenu::new(&Profile::new(), false);
     let mut seen = Vec::new();
-    for _ in 0..6 {
+    for _ in 0..7 {
         assert_eq!(menu.apply(MenuInput::Down), MenuCommand::None);
         seen.push(menu.selected_entry());
     }
@@ -103,6 +114,7 @@ fn up_and_down_wrap_and_skip_continue_when_disabled() {
             MenuEntry::Missions,
             MenuEntry::Controls,
             MenuEntry::Credits,
+            MenuEntry::About,
             MenuEntry::Quit,
             MenuEntry::NewGame,
             MenuEntry::Missions,
@@ -218,6 +230,96 @@ fn controls_and_credits_are_read_only_pages() {
     }
 }
 
+/// The menu on the About page: four steps down from New game.
+fn about_menu() -> MainMenu {
+    let mut menu = MainMenu::new(&Profile::new(), false);
+    for _ in 0..4 {
+        menu.apply(MenuInput::Down);
+    }
+    assert_eq!(menu.selected_entry(), MenuEntry::About);
+    assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::None);
+    assert_eq!(menu.page(), MenuPage::About);
+    menu
+}
+
+#[test]
+fn the_about_page_opens_the_project_page_and_goes_back() {
+    // WISH-028: Enter asks the game to open the project page and stays on
+    // the page; Up and Down do nothing; Esc goes back to the About entry.
+    let mut menu = about_menu();
+    assert_eq!(menu.about_note(), None);
+    assert_eq!(
+        press(&mut menu, &[MenuInput::Up, MenuInput::Down]),
+        [MenuCommand::None, MenuCommand::None]
+    );
+    assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::OpenProjectPage);
+    assert_eq!(menu.page(), MenuPage::About);
+    assert_eq!(menu.apply(MenuInput::Back), MenuCommand::None);
+    assert_eq!(menu.page(), MenuPage::Main);
+    assert_eq!(menu.selected_entry(), MenuEntry::About);
+}
+
+#[test]
+fn a_failed_browser_shows_a_note_until_the_page_is_left() {
+    let mut menu = about_menu();
+    menu.note_link_failed();
+    assert_eq!(menu.about_note(), Some(text::OPEN_FAILED));
+    // Trying again keeps the note; leaving clears it.
+    assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::OpenProjectPage);
+    assert_eq!(menu.about_note(), Some(text::OPEN_FAILED));
+    menu.apply(MenuInput::Back);
+    assert_eq!(menu.about_note(), None);
+    assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::None);
+    assert_eq!(menu.page(), MenuPage::About);
+    assert_eq!(menu.about_note(), None);
+    // A note asked for on another page is never shown.
+    let mut main = MainMenu::new(&Profile::new(), false);
+    main.note_link_failed();
+    assert_eq!(main.about_note(), None);
+    for _ in 0..4 {
+        main.apply(MenuInput::Down);
+    }
+    main.apply(MenuInput::Confirm);
+    assert_eq!(main.about_note(), None);
+}
+
+#[test]
+fn the_about_text_names_the_makers_the_author_and_the_project_page() {
+    assert_eq!(
+        text::PROJECT_URL,
+        "https://github.com/marcelpetrick/Rust_and_Robbery"
+    );
+    assert_eq!(text::AUTHOR_MAIL, "mail@marcelpetrick.it");
+    assert!(
+        text::ABOUT[0].starts_with("Made by Garlic Buddies."),
+        "{}",
+        text::ABOUT[0]
+    );
+    assert_eq!(
+        text::ABOUT[1],
+        "Author: Marcel Petrick, mail@marcelpetrick.it"
+    );
+    assert_eq!(
+        text::ABOUT[2],
+        "Project page: https://github.com/marcelpetrick/Rust_and_Robbery"
+    );
+    assert!(
+        text::ABOUT[3].starts_with("License: GPL-3.0-or-later."),
+        "{}",
+        text::ABOUT[3]
+    );
+    assert!(
+        text::ABOUT.contains(&"Art and sound: made by the game, in code."),
+        "{:?}",
+        text::ABOUT
+    );
+    assert_eq!(text::OPEN_PROJECT_PAGE, "Open the project page");
+    assert_eq!(
+        text::OPEN_FAILED,
+        "Could not open the browser. The address is shown above."
+    );
+}
+
 #[test]
 fn locked_reasons_are_funny_and_specific() {
     assert_eq!(
@@ -236,7 +338,7 @@ fn locked_reasons_are_funny_and_specific() {
 
 #[test]
 fn mission_rows_follow_campaign_order_and_lock_rules() {
-    let rows = mission_rows(&Profile::new());
+    let rows = mission_rows(&strict(&[]));
     let ids: Vec<MissionId> = rows.iter().map(|r| r.id).collect();
     assert_eq!(ids, MissionId::ALL);
     for row in &rows {
@@ -248,7 +350,7 @@ fn mission_rows_follow_campaign_order_and_lock_rules() {
     assert!(rows[0].is_playable());
     assert!(!rows[1].is_playable());
 
-    let mut p = profile(&[MissionId::Tutorial]);
+    let mut p = strict(&[MissionId::Tutorial]);
     p.record_best(MissionId::Tutorial, 15, 754);
     let rows = mission_rows(&p);
     assert_eq!(
@@ -270,6 +372,106 @@ fn mission_rows_follow_campaign_order_and_lock_rules() {
 }
 
 #[test]
+fn free_choice_makes_every_job_playable_on_a_fresh_profile() {
+    // WISH-036: the default profile opens every job.
+    let rows = mission_rows(&Profile::new());
+    let status: Vec<MissionStatus> = rows.iter().map(|r| r.status).collect();
+    assert_eq!(status, [MissionStatus::Playable; 3]);
+    let mut menu = MainMenu::new(&Profile::new(), false);
+    press(&mut menu, &[MenuInput::Down, MenuInput::Confirm]);
+    press(&mut menu, &[MenuInput::Down, MenuInput::Down]);
+    assert_eq!(menu.selected_mission(), Some(MissionId::Warehouse));
+    assert_eq!(
+        menu.apply(MenuInput::Confirm),
+        MenuCommand::StartMission(MissionId::Warehouse)
+    );
+}
+
+#[test]
+fn the_free_choice_row_toggles_the_setting_and_the_locks() {
+    let mut menu = MainMenu::new(&Profile::new(), false);
+    assert!(menu.free_choice());
+    press(&mut menu, &[MenuInput::Down, MenuInput::Confirm]);
+    // The row after the jobs is the setting.
+    press(&mut menu, &[MenuInput::Up]);
+    assert_eq!(menu.selected_mission(), None);
+    assert!(menu.free_choice_selected());
+    assert_eq!(menu.free_choice_label(), text::FREE_CHOICE_ON);
+    assert_eq!(menu.free_choice_note(), text::FREE_CHOICE_ON_NOTE);
+    assert_eq!(
+        menu.apply(MenuInput::Confirm),
+        MenuCommand::SetFreeChoice(false)
+    );
+    assert!(!menu.free_choice());
+    assert_eq!(menu.page(), MenuPage::Missions);
+    assert!(menu.free_choice_selected());
+    assert_eq!(menu.free_choice_label(), text::FREE_CHOICE_OFF);
+    assert_eq!(menu.free_choice_note(), text::FREE_CHOICE_OFF_NOTE);
+    assert_eq!(menu.missions(), mission_rows(&strict(&[])).as_slice());
+    assert_eq!(menu.missions()[2].status, MissionStatus::Locked);
+    // Down wraps from the setting to the first job.
+    menu.apply(MenuInput::Down);
+    assert_eq!(menu.selected_mission(), Some(MissionId::Tutorial));
+    menu.apply(MenuInput::Up);
+    assert_eq!(
+        menu.apply(MenuInput::Confirm),
+        MenuCommand::SetFreeChoice(true)
+    );
+    assert_eq!(menu.missions(), mission_rows(&Profile::new()).as_slice());
+    assert!(menu.free_choice_selected());
+    menu.apply(MenuInput::Down);
+    assert!(!menu.free_choice_selected());
+}
+
+#[test]
+fn switching_free_choice_keeps_completed_jobs_and_their_best_runs() {
+    // The menu keeps only the setting; the rows it rebuilds still show the
+    // completed jobs, their best runs and the campaign locks.
+    let mut p = profile(&[MissionId::Tutorial]);
+    p.record_best(MissionId::Tutorial, 165, 312);
+    let mut menu = MainMenu::new(&p, false);
+    press(&mut menu, &[MenuInput::Down, MenuInput::Confirm]);
+    while !menu.free_choice_selected() {
+        menu.apply(MenuInput::Down);
+    }
+    assert_eq!(
+        menu.apply(MenuInput::Confirm),
+        MenuCommand::SetFreeChoice(false)
+    );
+    let off = Profile {
+        free_choice: false,
+        ..p.clone()
+    };
+    assert_eq!(menu.missions(), mission_rows(&off).as_slice());
+    assert_eq!(
+        menu.missions()[0].status,
+        MissionStatus::Completed(p.best(MissionId::Tutorial))
+    );
+    assert_eq!(menu.missions()[1].status, MissionStatus::Playable);
+    assert_eq!(menu.missions()[2].status, MissionStatus::Locked);
+    assert_eq!(
+        menu.apply(MenuInput::Confirm),
+        MenuCommand::SetFreeChoice(true)
+    );
+    assert_eq!(menu.missions(), mission_rows(&p).as_slice());
+    // A completed job without a recorded best run stays completed too.
+    let mut menu = MainMenu::new(&profile(&[MissionId::Tutorial]), false);
+    press(&mut menu, &[MenuInput::Down, MenuInput::Confirm]);
+    // The list opens on the mansion, the next job; Up goes to the tutorial
+    // and wraps to the setting.
+    press(&mut menu, &[MenuInput::Up, MenuInput::Up]);
+    assert!(menu.free_choice_selected());
+    assert_eq!(
+        menu.apply(MenuInput::Confirm),
+        MenuCommand::SetFreeChoice(false)
+    );
+    assert_eq!(
+        menu.missions(),
+        mission_rows(&strict(&[MissionId::Tutorial])).as_slice()
+    );
+}
+
+#[test]
 fn mission_details_show_best_runs_open_jobs_and_lock_reasons() {
     let mut p = profile(&[MissionId::Tutorial, MissionId::Mansion]);
     p.record_best(MissionId::Mansion, 340, 725);
@@ -277,7 +479,11 @@ fn mission_details_show_best_runs_open_jobs_and_lock_reasons() {
     assert_eq!(rows[0].detail(), "Done. Nobody wrote down the numbers.");
     assert_eq!(rows[1].detail(), "Best haul: 340 crowns. Fastest: 12:05.");
     assert_eq!(rows[2].detail(), "Not done yet. The job is waiting.");
-    let fresh = mission_rows(&Profile::new());
+    assert_eq!(
+        mission_rows(&Profile::new())[2].detail(),
+        "Not done yet. The job is waiting."
+    );
+    let fresh = mission_rows(&strict(&[]));
     assert_eq!(fresh[1].detail(), locked_reason(MissionId::Mansion));
     assert_eq!(fresh[2].detail(), locked_reason(MissionId::Warehouse));
 }
@@ -305,7 +511,7 @@ fn missions_page_starts_on_the_next_job() {
         (&MissionId::ALL[..], MissionId::Warehouse),
     ] {
         let mut menu = MainMenu::new(&profile(done), false);
-        assert_eq!(menu.selected_mission(), expected, "{done:?}");
+        assert_eq!(menu.selected_mission(), Some(expected), "{done:?}");
         press(&mut menu, &[MenuInput::Down, MenuInput::Confirm]);
         assert_eq!(menu.page(), MenuPage::Missions);
         assert_eq!(menu.missions(), mission_rows(&profile(done)).as_slice());
@@ -314,26 +520,29 @@ fn missions_page_starts_on_the_next_job() {
 
 #[test]
 fn missions_page_wraps_and_starts_playable_jobs_only() {
-    let mut menu = MainMenu::new(&profile(&[MissionId::Tutorial]), false);
+    let mut menu = MainMenu::new(&strict(&[MissionId::Tutorial]), false);
     menu.apply(MenuInput::Down);
     assert_eq!(menu.selected_entry(), MenuEntry::Missions);
     menu.apply(MenuInput::Confirm);
-    assert_eq!(menu.selected_mission(), MissionId::Mansion);
+    assert_eq!(menu.selected_mission(), Some(MissionId::Mansion));
     // Locked jobs can be selected to read the reason, but not started.
     menu.apply(MenuInput::Down);
-    assert_eq!(menu.selected_mission(), MissionId::Warehouse);
+    assert_eq!(menu.selected_mission(), Some(MissionId::Warehouse));
     assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::None);
     assert_eq!(menu.page(), MenuPage::Missions);
     menu.apply(MenuInput::Down);
-    assert_eq!(menu.selected_mission(), MissionId::Tutorial);
+    assert_eq!(menu.selected_mission(), None);
+    menu.apply(MenuInput::Down);
+    assert_eq!(menu.selected_mission(), Some(MissionId::Tutorial));
     assert_eq!(
         menu.apply(MenuInput::Confirm),
         MenuCommand::StartMission(MissionId::Tutorial)
     );
     menu.apply(MenuInput::Up);
-    assert_eq!(menu.selected_mission(), MissionId::Warehouse);
     menu.apply(MenuInput::Up);
-    assert_eq!(menu.selected_mission(), MissionId::Mansion);
+    assert_eq!(menu.selected_mission(), Some(MissionId::Warehouse));
+    menu.apply(MenuInput::Up);
+    assert_eq!(menu.selected_mission(), Some(MissionId::Mansion));
     assert_eq!(
         menu.apply(MenuInput::Confirm),
         MenuCommand::StartMission(MissionId::Mansion)
@@ -370,11 +579,12 @@ fn text_table_has_every_static_string_once_and_clean() {
         MenuPage::Missions,
         MenuPage::Controls,
         MenuPage::Credits,
+        MenuPage::About,
         MenuPage::ConfirmNewGame,
     ] {
         assert!(table.contains(&p.title()));
     }
-    for s in text::CREDITS {
+    for s in text::CREDITS.into_iter().chain(text::ABOUT) {
         assert!(table.contains(&s));
     }
     for s in [
@@ -384,6 +594,12 @@ fn text_table_has_every_static_string_once_and_clean() {
         text::CONFIRM_TEXT,
         text::MISSION_OPEN,
         text::MISSION_DONE_NO_RECORD,
+        text::FREE_CHOICE_ON,
+        text::FREE_CHOICE_OFF,
+        text::FREE_CHOICE_ON_NOTE,
+        text::FREE_CHOICE_OFF_NOTE,
+        text::OPEN_PROJECT_PAGE,
+        text::OPEN_FAILED,
     ] {
         assert!(table.contains(&s), "{s:?}");
     }
@@ -393,7 +609,7 @@ fn text_table_has_every_static_string_once_and_clean() {
 /// after every input sequence of up to four inputs.
 fn every_shown_string() -> Vec<String> {
     let mut shown = Vec::new();
-    let profiles = [Profile::new(), profile(&[MissionId::Tutorial]), {
+    let profiles = [Profile::new(), strict(&[MissionId::Tutorial]), {
         let mut p = profile(&MissionId::ALL);
         p.record_best(MissionId::Warehouse, 1234, 4321);
         p
@@ -414,7 +630,13 @@ fn every_shown_string() -> Vec<String> {
                         shown.push(row.title.to_owned());
                         shown.push(row.detail());
                     }
+                    shown.push(menu.free_choice_label().to_owned());
+                    shown.push(menu.free_choice_note().to_owned());
                     shown.push(menu.confirm_choice().label().to_owned());
+                    shown.extend(menu.about_note().map(str::to_owned));
+                    let mut failed = menu.clone();
+                    failed.note_link_failed();
+                    shown.extend(failed.about_note().map(str::to_owned));
                     for i in ALL_INPUTS {
                         let mut m = menu.clone();
                         m.apply(i);
@@ -479,4 +701,16 @@ fn missing_glyphs_lists_what_a_font_lacks() {
         missing,
         ['&', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9']
     );
+}
+
+#[test]
+fn the_job_board_note_says_what_to_do_and_the_credits_name_gerald() {
+    // WISH-037: say what to do first; the practice guard is Gerald.
+    assert!(text::MISSIONS_NOTE.starts_with("Pick a job and press Enter"));
+    assert!(
+        text::CREDITS
+            .iter()
+            .any(|l| l.starts_with("Gerald, the practice guard"))
+    );
+    assert!(!text::CREDITS.iter().any(|l| l.contains("Ulf")));
 }

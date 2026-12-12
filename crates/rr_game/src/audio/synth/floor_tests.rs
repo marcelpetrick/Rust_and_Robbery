@@ -6,7 +6,7 @@ use super::*;
 use std::collections::HashSet;
 
 /// Root mean square of a buffer.
-fn rms(samples: &[f32]) -> f32 {
+pub(super) fn rms(samples: &[f32]) -> f32 {
     (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt()
 }
 
@@ -51,7 +51,7 @@ fn bin_hz(k: usize) -> f32 {
 }
 
 /// Spectral centroid in hertz: where the energy sits on average.
-fn centroid(samples: &[f32]) -> f32 {
+pub(super) fn centroid(samples: &[f32]) -> f32 {
     let s = spectrum(samples);
     let total: f32 = s.iter().sum();
     s.iter()
@@ -62,7 +62,7 @@ fn centroid(samples: &[f32]) -> f32 {
 }
 
 /// Share of the energy below `hz`.
-fn share_below(samples: &[f32], hz: f32) -> f32 {
+pub(super) fn share_below(samples: &[f32], hz: f32) -> f32 {
     let s = spectrum(samples);
     let total: f32 = s.iter().sum();
     s.iter()
@@ -82,14 +82,14 @@ fn step_centroid(floor: Floor) -> f32 {
 }
 
 /// Envelope: absolute value smoothed over about 1.5 ms.
-fn envelope(samples: &[f32]) -> Vec<f32> {
+pub(super) fn envelope(samples: &[f32]) -> Vec<f32> {
     let mut lp = OnePole::new(100.0);
     samples.iter().map(|s| lp.low(s.abs())).collect()
 }
 
 /// Times (s) of envelope peaks above `share` of the loudest, at least
 /// `gap` seconds apart.
-fn onsets(samples: &[f32], share: f32, gap: f32) -> Vec<f32> {
+pub(super) fn onsets(samples: &[f32], share: f32, gap: f32) -> Vec<f32> {
     let env = envelope(samples);
     let top = env.iter().copied().fold(0.0, f32::max);
     let mut found: Vec<f32> = Vec::new();
@@ -220,6 +220,14 @@ fn every_floor_sound_is_clean() {
         Sfx::ChestCreakFast,
         Sfx::ChestCreakSlow,
         Sfx::LockRattle,
+        Sfx::CatHiss,
+        Sfx::CatScream,
+        Sfx::CatMeow,
+        Sfx::CatPurr,
+        Sfx::DogBark,
+        Sfx::DogGrowl,
+        Sfx::DogChew,
+        Sfx::DogWhine,
         Sfx::Rustle,
     ];
     for sfx in floors.chain(extra) {

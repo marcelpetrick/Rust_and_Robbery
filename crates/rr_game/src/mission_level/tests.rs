@@ -16,8 +16,8 @@ use crate::player::motor::{Body, LadderVolume, MoveInput, MoveParams, Stance, st
 use crate::textures::{TexturePlugin, TextureSettings};
 use bevy::math::Vec2;
 use rr_core::campaign::layout::{
-    AnimalDef, AnimalKind, DoorAccess, GuardDef, GuardRole, ItemDef, ItemRole, Layout, LightDef,
-    Link, Piece, PieceKind, Surface,
+    AnimalDef, AnimalId, AnimalKind, DoorAccess, GuardDef, GuardRole, ItemDef, ItemRole, Layout,
+    LightDef, Link, Piece, PieceKind, Surface,
 };
 use rr_core::light::{LightId, LightKind as CoreLight};
 use rr_core::math::V3;
@@ -187,6 +187,50 @@ fn both_missions_build_complete_scenes() {
     let w = scene(MissionId::Warehouse);
     assert_eq!(w.ladders.len(), 2, "drainpipe and skylight rope");
     assert_eq!(w.windows, Vec::<super::scene::SceneWindow>::new());
+}
+
+#[test]
+fn wall_torches_sit_in_their_bracket_arms() {
+    use super::look::Look;
+    use crate::models::PropKind;
+    use crate::models::props::{TORCH_FLAME_DROP, TORCH_SOCKET};
+    let mut held = 0;
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let s = scene(id);
+        for p in &s.props {
+            let SceneProp::Model {
+                kind: PropKind::Torch { .. },
+                at,
+                ..
+            } = p
+            else {
+                continue;
+            };
+            let flame = at + v(0.0, TORCH_FLAME_DROP, 0.0);
+            assert!(s.lights.iter().any(|l| l.position == flame), "{id}: {at}");
+            // An iron arm reaches the handle and overlaps the socket, or a
+            // pole carries the torch.
+            let (low, high) = (at.y + TORCH_SOCKET[0], at.y + TORCH_SOCKET[1]);
+            let arm = s.boxes.iter().any(|b| {
+                let a = b.aabb();
+                b.look == Some(Look::Iron)
+                    && !b.collide
+                    && a.min.x - 1e-4 <= at.x
+                    && at.x <= a.max.x + 1e-4
+                    && a.min.z - 1e-4 <= at.z
+                    && at.z <= a.max.z + 1e-4
+                    && a.min.y < high
+                    && low < a.max.y
+            });
+            let pole = s.props.iter().any(|q| {
+                matches!(q, SceneProp::Cylinder { center, look: Look::OakDark, .. }
+                    if (center.x - at.x).abs() < 1e-4 && (center.z - at.z).abs() < 1e-4)
+            });
+            assert!(arm || pole, "{id}: the torch at {at} hangs in the air");
+            held += usize::from(arm);
+        }
+    }
+    assert!(held > 0, "some torches hang on walls");
 }
 
 fn to_v(p: V3) -> Vec3 {
@@ -621,6 +665,7 @@ fn odd_layout() -> Layout {
             route: vec![V3::new(-8.0, 0.0, 8.0)],
         }],
         animals: vec![AnimalDef {
+            id: AnimalId(1),
             kind: AnimalKind::Cat,
             name: "Mog",
             pos: V3::new(-8.0, 0.0, 6.0),

@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     ARRIVE_RADIUS, Animal, AnimalEmote, AnimalOutput, AnimalPerception, AnimalSound, AnimalState,
     EAT_REACH, MEAT_CHEW_TIME, MEAT_MATCH_RADIUS, at_height, emote, enter, flat_distance, loudest,
-    roam_point, smell_strength, sound,
+    roam_point, same_floor, smell_strength, sound,
 };
 use crate::ai::BODY_MATCH_RADIUS;
 use crate::math::{V3, clamp01};
@@ -312,7 +312,7 @@ fn seek_meat(a: &mut Animal, s: DogState, meat: V3) -> AnimalOutput {
         a.agitation = 0.0;
     }
     a.target = Some(meat);
-    if flat_distance(a.pos, meat) <= EAT_REACH {
+    if flat_distance(a.pos, meat) <= EAT_REACH && same_floor(a.pos, meat) {
         enter(a, dog(DogState::Eating));
         a.target = Some(meat);
         return AnimalOutput {

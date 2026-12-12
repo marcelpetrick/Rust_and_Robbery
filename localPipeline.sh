@@ -40,7 +40,7 @@ BLACK_VERSION="26.12.0"
 COVERAGE_EXCLUDE="${COVERAGE_EXCLUDE:-rr_game/src/(main|bootstrap)\\.rs$}"
 
 LINE_MIN="99"
-BRANCH_MIN="92" # ratchet floor, see docs/coverage.md; target 99
+BRANCH_MIN="93" # ratchet floor, see docs/coverage.md; target 99
 MUTATION_MIN="80"
 
 TOOLS_DIR="$ROOT/target/tools"
@@ -258,7 +258,7 @@ stage_mermaid() {
 stage_audit() {
     log "audit: RustSec advisories"
     # Narrow exceptions are listed with reasons in docs/maintenance-deferrals.md.
-    cargo audit --deny warnings --ignore RUSTSEC-2026-0192
+    cargo audit --deny warnings
 }
 
 stage_deny() {
