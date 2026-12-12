@@ -116,6 +116,8 @@ These are the default bindings. Several keys can do the same thing.
 | Equipment slot 1: blackjack | 1 |
 | Equipment slot 2: sword | 2 |
 | Equipment slot 3: bow | 3 |
+| Next arrow type | Mouse wheel down |
+| Previous arrow type | Mouse wheel up |
 | Eat something from the satchel | H |
 | Throw a piece of meat for a dog | G |
 | Map | M |
@@ -125,6 +127,8 @@ These are the default bindings. Several keys can do the same thing.
 | Quickload | F9 |
 | Restart after a fall (on the death screen) | R |
 | Pause and free the mouse | Esc |
+| Quit the game (in the pause menu only; while you play, Q leans left) | Q |
+| Guard debug overlay: view cones and each guard's state | F3 |
 
 Look options, as shipped:
 
@@ -142,19 +146,20 @@ The screen stays almost empty. Everything on it has a job.
 | Centre | A small pale dot | Where you aim and what you interact with. |
 | Bottom centre | A round gem in a brass ring | The **light gem**. How lit you are. See [Light and shadow](#5-light-and-shadow). |
 | Above the gem | A dark panel with text | **Subtitles.** Spoken lines, written as `Speaker: text`. One line at a time. |
-| Bottom left | `Standing, still · Health: unhurt` | Your stance, how you move, and your health. |
+| Bottom left | `Standing, still \| Health 100/100 (unhurt) \| Hands empty` | Your stance, how you move, your health, and what is in your hand: `Hands empty`, `Blackjack`, `Sword`, or the bow with the arrow type and count, for example `Bow: Water x20`. Meat you carry for dogs comes last, for example `\| Meat x1`. |
 | Middle | The parchment pause card | The game is paused. Choose **Resume** or press **Esc** to play on. |
 | Middle | The parchment journal card | The journal is open and the game is paused. Press **J** or **Esc** to play on. See [Map and journal](#9-map-and-journal). |
 | Top centre | `Journal updated (J)` | The journal has news: a lesson or a task is ticked off. Press **J** to read it. |
 
 The status line changes as you move. Examples:
 
-- `Crouching, sneaking · Health: unhurt` — you are low and slow. Good.
-- `Standing, running · Health: unhurt` — you are loud. Less good.
-- `Crouching, still (no headroom) · Health: unhurt` — something is above your head. You cannot stand up here.
+- `Crouching, sneaking | Health 100/100 (unhurt) | Blackjack` — you are low and slow. Good.
+- `Standing, running | Health 100/100 (unhurt) | Sword` — you are loud. Less good.
+- `Crouching, still (no headroom) | Health 100/100 (unhurt) | Hands empty` — something is above your head. You cannot stand up here.
+- `Standing, still | Health 70/100 (bruised) | Bow: Broadhead x20` — you took a hit. The words are unhurt, bruised, wounded and badly hurt.
 
 **Prompts.** Each tutorial step has a short hint that names your real key.
-For example, the sprint hint is "Hold {key} while moving to sprint.", with your sprint key in place of `{key}`.
+For example, the sprint hint is "Hold {key} while you walk to sprint. Fast, but loud.", with your sprint key in place of `{key}`.
 If you change a binding, the hint shows the new key.
 
 ## 5. Light and shadow
@@ -607,14 +612,14 @@ Cats and dogs live in the levels. They do not call the guards. They make noise, 
 
 - A cat strolls, naps and grooms near its home spot.
 - Run near a cat, walk right past it, bump into it or make a sudden noise, and it gets annoyed. First it watches you and meows. Then it hisses. A hiss is quiet: only a guard within about 6 m hears it.
-- Annoy it further and it screams and runs home. A guard within about 6 m hears the scream and comes to look.
+- Annoy it further and it screams and runs home. A scream is loud: a guard within about 15 m hears it, and a guard within about 11 m comes to look. A wall in between shortens both ranges.
 - To calm a cat, stand still or crouch near it. Waiting calms it four times faster than walking away.
 - A calm cat may walk up and rub your legs. The subtitle under the cat's name says `*rubs against your legs*` and you hear a purr. Do not move. It is an honour.
 
 ### Dogs
 
 - A dog patrols near its post. It smells you, even in the dark, within about 8 m, and less well through a wall. It sees you within 12 m when you are in front of it and in the light. It also hears noise.
-- A suspicious dog sniffs, then growls (quiet), then barks. A guard within about 8 m hears a bark and comes to look. A dog that keeps you in its senses chases you, barking. It never bites, and it never leaves its post by more than 12 m.
+- A suspicious dog sniffs, then growls (quiet), then barks. A guard within about 13 m hears a bark, and a guard within about 10 m comes to look. The dog barks again every 2 seconds, and each bark makes the guards more suspicious. A dog that keeps you in its senses chases you, barking. It never bites, and it never leaves its post by more than 12 m.
 - A dog that finds a knocked-out guard barks at once.
 
 ### Meat
@@ -664,10 +669,10 @@ If the game prints `rust_and_robbery: unknown argument ...`, a command-line opti
 An old copy of the game can look just like a new one. Check which build you started.
 
 1. In a terminal, run `./rust_and_robbery --version` (Windows: `rust_and_robbery.exe --version`).
-   You see one line, for example `Rust & Robbery 0.2.0 (7edf218, release)`, and the game does not start.
+   You see one line in the form `Rust & Robbery <version> (<commit>, release)`, and the game does not start.
 2. Read the line.
-   - `0.2.0` is the game version.
-   - `7edf218` is the commit (the saved state of the source code) the program was built from.
+   - `<version>` is the game version, for example `0.5.1`.
+   - `<commit>` is the short ID of the commit (the saved state of the source code) the program was built from, seven characters such as `a1b2c3d`.
      `-dirty` after it means the source had unsaved changes. `unknown` means it was built without git.
    - `release` is the fast build that releases use. `debug` is a slower build for developers.
 3. Compare the version and commit with the [latest release](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest). If they differ, you run an older build.

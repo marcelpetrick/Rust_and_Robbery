@@ -10,8 +10,8 @@ Update this page whenever a slice is merged.
 flowchart LR
     m0[M0 Workspace and pipeline]:::done --> r1[v0.1.0 tutorial]:::done
     r1 --> r2[v0.2.0 first missions]:::done
-    r2 --> r3[v0.3.0 journal, animals, health]:::done
-    r3 --> r4[v0.4.0 art, sound, chests]:::done
+    r2 --> r3[v0.3.0 health, version line]:::done
+    r3 --> r4[v0.4.0 journal, animals, free choice, About]:::done
     r4 --> r5[v0.5.0 guards, foliage, profiling]:::done
     r5 --> r51[v0.5.1 sound heard, best gear]:::active
     r51 --> r6[v0.6.0 combat, items, satchel, menu, mission 3]:::next
@@ -53,6 +53,17 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 | Mutation testing postponed, manual CI job only (owner decision 2026-12-11) | WISH-010 | `.github/workflows/ci.yml`, decision record 0002 |
 | Health regenerates while standing still | WISH-023 | `crates/rr_core/src/health.rs`, `crates/rr_game/src/vitals.rs` |
 | Version line at startup, `--version`, menu corner and credits | WISH-025 | `crates/rr_game/build.rs`, `crates/rr_game/src/version.rs`, `e2e_cli.rs` |
+| Release v0.3.0 (health regeneration, version line, tavern menu sounds) | WISH-023, WISH-025, WISH-004 | Tag `v0.3.0` |
+| Journal on J | WISH-015 | `crates/rr_core/src/journal`, `crates/rr_game/src/journal`, [review](reviews/v0.4.0-journal.md); release v0.4.0 |
+| Cats and dogs in the levels, meat, first-encounter notes | WISH-006..008 | `crates/rr_core/src/animal`, `crates/rr_game/src/animals`, [review](reviews/v0.4.0-animals.md); release v0.4.0 |
+| About page: Garlic Buddies, author, mail, project page, libraries | WISH-028 | `crates/rr_game/src/about`, [review](reviews/v0.4.0-about.md); release v0.4.0 |
+| Free choice of jobs; clear numbered tutorial; one quirky, explanatory voice for all texts | WISH-036, WISH-037 | [review](reviews/v0.4.0-story.md); release v0.4.0 |
+| Lean dependencies: unused Bevy features dropped, ttf-parser gone (part of WISH-031) | WISH-031 | `Cargo.toml`, `docs/dependencies.md`; release v0.4.0 |
+| More natural prop and fixture models | WISH-024 | `crates/rr_game/src/models`, reviews [models2](reviews/v0.5.0-models2.md) and [fixtures](reviews/v0.5.0-models2-fixtures.md); release v0.5.0 |
+| Trees and bushes to hide in, with rustle noise | WISH-027 | `crates/rr_core/src/foliage.rs`, `crates/rr_game/src/models/foliage`, [review](reviews/v0.5.0-foliage.md); release v0.5.0 |
+| Guards pass 2: body shape, idle life, peg legs with limp and "tock" steps | WISH-024, WISH-030 | `crates/rr_game/src/guards/model`, `crates/rr_core/src/ai/peg.rs`, [review](reviews/v0.5.0-guards2.md); release v0.5.0 |
+| Release v0.4.0 (journal, animals, free choice of jobs, About page) | — | Tag `v0.4.0` |
+| Release v0.5.0 (prop and guard models, foliage, peg legs, gallery, profiling) | — | Tag `v0.5.0` |
 
 ## In progress
 
@@ -62,16 +73,7 @@ State on 2026-12-12 23:29 Berlin: v0.5.0 is released. The patch v0.5.1 (sound, s
 
 | Slice | Requirements | Branch | State |
 |---|---|---|---|
-| Journal on J | WISH-015 | `wip/journal` | Done in its branch, in review; release v0.4.0 |
-| Cats and dogs in the levels, meat, first-encounter notes | WISH-006..008 | `wip/animals` | Done in its branch, in review; release v0.4.0 |
-| About page: Garlic Buddies, author, mail, project page, libraries | WISH-028 (owner 2026-12-11) | `wip/about` | In work; release v0.4.0 |
-| More natural guard and prop models | WISH-024 (owner 2026-12-11) | `wip/models2`, `wip/models2-fixtures`, `wip/models2-guards` | Done in `rc/v0.5.0`; release v0.5.0 |
-| Trees and bushes to hide in, with rustle noise | WISH-027 (owner 2026-12-11) | `wip/foliage` | Done in `rc/v0.5.0`; release v0.5.0 |
 | Photo-scanned CC0 textures (ambientCG) | WISH-029 (owner 2026-12-11) | `wip/textures` | In work; release v0.6.0 |
-| Some guards with a wooden peg leg, limp and "tock" steps | WISH-030 (owner 2026-12-11) | `wip/guards2` | Done in `rc/v0.5.0`; release v0.5.0 |
-| Lean dependencies: unused Bevy features dropped, ttf-parser gone | WISH-031 | `wip/deps` | Done in its branch; release v0.4.0 |
-| Free choice of jobs; clear numbered tutorial; one quirky, explanatory voice for all texts | WISH-036, WISH-037 (owner 2026-12-12) | `wip/story` | Done in its branch (part A: free choice; part B: tutorial and texts), in review; release v0.4.0 |
-| Guards pass 2: body shape, idle life, peg legs | WISH-024, WISH-030 | `wip/guards2` | Done in `rc/v0.5.0`; release v0.5.0 |
 | Sword and blackjack swings, refined bow, draw sound, arrows on 4, 5, 6, glowing fire arrow | WISH-034, WISH-035 (owner 2026-12-12) | `wip/weapons` | In work; release v0.6.0 |
 | Graphics presets: ambient occlusion, anti-aliasing, soft shadows, grading, torch flicker | WISH-033 | `wip/graphics` | In work; release v0.6.0 |
 | Sound v2: natural steps, hits, owls, night ambience, spatial reverb | WISH-032 | `wip/sound2` | Plan written, red team next; release v0.8.0 |
@@ -92,7 +94,7 @@ State on 2026-12-12 23:29 Berlin: v0.5.0 is released. The patch v0.5.1 (sound, s
 | Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | Planned for v0.6.0 |
 | Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/weapons` | Planned for v0.6.0 |
 | Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.5.0 (`d884a30` on `rc/v0.5.1`); each release adds its row |
-| Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1, P2, P3 and P3a recorded in `docs/performance.md`; next runs after each merge; bigger fixes in release v0.7.0 |
+| Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1, P2, P3, P3a and P3b recorded in `docs/performance.md`; next runs after each merge; bigger fixes in release v0.7.0 |
 | Sound plays again: the synthesized sounds reach the audio player (0.4.0 and 0.5.0 were silent) | WISH-021 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`bd76fe5`); the release build is heard (S4 at `502d7e1`); listening review open; release v0.5.1 |
 | Missions start with the best gear; the yard keeps its bow lesson | WISH-056 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`e723cbf`), reviewed; release v0.5.1 |
 | No body overlap; guards strike from arm's length | WISH-057 (owner 2026-12-12) | `wip/reach` | Planned for v0.6.0; first build committed on `wip/reach`, not reviewed (Q21) |

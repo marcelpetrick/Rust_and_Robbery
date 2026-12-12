@@ -199,7 +199,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 - Steps: press Q while playing; press Esc to open the pause menu; press Q.
 - Expected: Q while playing does nothing (the run goes on, not paused); after Esc the game is paused; Q then ends the process with code 0 (BUG-001). Without a frame limit only Quit can end the run before the test's time limit.
 - Failure paths: the Quit key does nothing outside the pause menu (checked); Esc again closes the pause menu (unit test only).
-- Evidence today: `e2e_saves.rs`: `quit_ends_the_game_only_from_the_pause_menu`; unit tests `screens::tests::the_pause_menu_resumes_restarts_and_quits`, `the_quit_key_leaves_only_from_the_menu` and `hovered_and_clicked_rows_act` (the mouse click).
+- Evidence today: `e2e_saves.rs`: `quit_ends_the_game_only_from_the_pause_menu`; unit tests `screens::tests::pause_entries_do_what_they_say`, `the_quit_key_leaves_only_from_the_menu` and `hovered_and_clicked_rows_act` (the mouse click).
 
 ### E2E-012 Walking reveals the map
 
@@ -262,7 +262,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 ### E2E-022 The game says which build runs
 
 - Entry point: the binary with `--version`, with `-V`, and a normal headless run (`--headless --frames 30`).
-- Expected: `--version` and `-V` exit with 0 and print one line, for example `Rust & Robbery 0.2.0 (7edf218, debug)`, with nothing on standard error. The commit in the line is the one `git rev-parse --short HEAD` reports for the checkout, or `unknown` without git. A normal run prints the same line first.
+- Expected: `--version` and `-V` exit with 0 and print one line in the form `Rust & Robbery <version> (<commit>, debug)`, with nothing on standard error. The commit in the line is the one `git rev-parse --short HEAD` reports for the checkout, or `unknown` without git. A normal run prints the same line first.
 - Failure paths: a bad command line prints no version line (E2E-020); an unknown flag such as `-v` is refused (`cli::tests`).
 - Evidence today: `e2e_cli.rs`: `the_version_flag_prints_the_build_and_exits`, `a_frame_limited_headless_run_exits_cleanly`.
 

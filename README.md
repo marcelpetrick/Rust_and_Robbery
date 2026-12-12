@@ -1,7 +1,7 @@
 # Rust & Robbery
 
 [![CI](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+[![License](https://img.shields.io/github/license/marcelpetrick/Rust_and_Robbery)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/marcelpetrick/Rust_and_Robbery?sort=semver)](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest)
 [![Line coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/line-coverage.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
 [![Branch coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/branch-coverage.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
@@ -170,8 +170,8 @@ Steps:
 
 Always start the game with `cargo run`, so it is rebuilt first.
 An old binary left in `target/` can still show bugs that are already fixed.
-To see which build runs, start it with `--version`. It prints one line, for example
-`Rust & Robbery 0.2.0 (7edf218, release)`, and quits. Every start prints this line first.
+To see which build runs, start it with `--version`. It prints one line in the form
+`Rust & Robbery <version> (<commit>, release)` and quits. Every start prints this line first.
 
 Useful command-line options:
 
