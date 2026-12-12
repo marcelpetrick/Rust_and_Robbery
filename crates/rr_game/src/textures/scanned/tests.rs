@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use crate::textures::TextureSettings;
 use bevy::image::ImageAddressMode;
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
-/// Every scan decoded once for all tests (decoding takes a moment).
+/// Every scan decoded once for all tests (decoding takes a moment), at
+/// the game's default texture setting.
 fn loaded() -> &'static [(Scan, Result<ScanImages, String>)] {
     static ALL: OnceLock<Vec<(Scan, Result<ScanImages, String>)>> = OnceLock::new();
-    ALL.get_or_init(load_all)
+    ALL.get_or_init(|| load_all(TextureSettings::default().max_size))
 }
 
 fn images_of(scan: Scan) -> &'static ScanImages {
@@ -220,7 +222,7 @@ fn broken_files_fail_with_the_name_of_the_map() {
         ),
     ];
     for (files, prefix) in cases {
-        let err = load_scan(&files).unwrap_err();
+        let err = load_scan(&files, TextureSettings::FULL_SIZE).unwrap_err();
         assert!(err.starts_with(prefix), "{err}");
     }
 }
@@ -293,4 +295,85 @@ fn scanned_materials_use_every_map_at_world_scale() {
         m.uv_transform.transform_point2(Vec2::ONE),
         Vec2::splat(1.25)
     );
+}
+
+#[test]
+fn scans_keep_their_size_at_full_settings_and_shrink_in_proportion_below() {
+    let full = TextureSettings::FULL_SIZE;
+    assert_eq!(full, 512);
+    assert_eq!(scan_edge(MAP_SIZE, full), MAP_SIZE);
+    assert_eq!(scan_edge(ROUGH_SIZE, full), ROUGH_SIZE);
+    assert_eq!(scan_edge(MAP_SIZE, 4096), MAP_SIZE);
+    assert_eq!(scan_edge(MAP_SIZE, full - 1), 512);
+    assert_eq!(scan_edge(MAP_SIZE, 256), 512);
+    // 300 of 512 asks for at most 600 px: the next halving is 512.
+    assert_eq!(scan_edge(MAP_SIZE, 300), 512);
+    assert_eq!(scan_edge(MAP_SIZE, 16), 32);
+    assert_eq!(scan_edge(MAP_SIZE, 8), 16);
+    assert_eq!(scan_edge(ROUGH_SIZE, 8), 8);
+    assert_eq!(scan_edge(MAP_SIZE, 1), 2);
+    // Never below one pixel.
+    assert_eq!(scan_edge(MAP_SIZE, 0), 1);
+    assert_eq!(scan_edge(1, 8), 1);
+}
+
+#[test]
+fn shrinking_halves_with_the_mip_box_filter() {
+    // 4×4 image, red channel = 10 × (x + 4y).
+    let mut rgba = Vec::new();
+    for i in 0..16u8 {
+        rgba.extend_from_slice(&[i * 10, 0, 255, 255]);
+    }
+    let image = Decoded { size: 4, rgba };
+    let half = shrink(image.clone(), 2);
+    assert_eq!(half.size, 2);
+    // Each pixel is the rounded mean of its 2×2 block, like the mip chain.
+    assert_eq!(
+        half.rgba,
+        vec![
+            25, 0, 255, 255, 45, 0, 255, 255, 105, 0, 255, 255, 125, 0, 255, 255
+        ]
+    );
+    assert_eq!(
+        shrink(image.clone(), 1),
+        Decoded {
+            size: 1,
+            rgba: vec![75, 0, 255, 255]
+        }
+    );
+    // Between two halvings the larger size that fits wins.
+    assert_eq!(shrink(image.clone(), 3).size, 2);
+    // Already small enough: unchanged.
+    assert_eq!(shrink(image.clone(), 4), image);
+    assert_eq!(shrink(image.clone(), 64), image);
+}
+
+#[test]
+fn small_settings_shrink_the_maps_but_keep_the_mean_colour() {
+    let small = load_scan(&Scan::Leather.files(), 8).unwrap();
+    assert_eq!(small.albedo.width(), 16);
+    assert_eq!(small.normal.width(), 16);
+    assert_eq!(small.orm.width(), 8);
+    // 16 px down to 1 px is 5 levels, 8 px is 4.
+    assert_eq!(small.albedo.texture_descriptor.mip_level_count, 5);
+    assert_eq!(small.normal.texture_descriptor.mip_level_count, 5);
+    assert_eq!(small.orm.texture_descriptor.mip_level_count, 4);
+    assert_eq!(
+        small.albedo.texture_descriptor.format,
+        TextureFormat::Rgba8UnormSrgb
+    );
+    // The mean comes from the full-size colour map, so dyed guard
+    // clothing has the same colour at every texture setting.
+    assert_eq!(small.mean, images_of(Scan::Leather).mean);
+    // The roughness still goes to green with metalness 0.
+    let data = small.orm.data.as_ref().unwrap();
+    assert!(
+        data[..8 * 8 * 4]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|px| px[0] == 255 && px[2] == 0 && px[3] == 255)
+    );
+    let rough = shrink(decode(Scan::Leather.files().rough).unwrap(), 8);
+    assert_eq!(&data[..4], &[255, rough.rgba[1], 0, 255]);
 }

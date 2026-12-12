@@ -224,13 +224,23 @@ impl Mat {
 /// Generation settings; tests lower `max_size` to stay fast.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TextureSettings {
-    /// Largest edge length in pixels of any generated texture.
+    /// Largest edge length in pixels of any generated texture. The
+    /// photo-scanned maps keep their full size at [`Self::FULL_SIZE`] and
+    /// above, and shrink in the same proportion below it (see
+    /// [`scanned::scan_edge`]).
     pub max_size: u32,
+}
+
+impl TextureSettings {
+    /// The default `max_size`: full quality for every texture.
+    pub const FULL_SIZE: u32 = 512;
 }
 
 impl Default for TextureSettings {
     fn default() -> Self {
-        Self { max_size: 512 }
+        Self {
+            max_size: Self::FULL_SIZE,
+        }
     }
 }
 
@@ -291,25 +301,32 @@ pub fn mip_chain(level0: &[u8], size: u32) -> (Vec<u8>, u32) {
     let mut edge = size as usize;
     let mut count = 1;
     while edge > 1 {
-        let next_edge = edge / 2;
-        let mut next = Vec::with_capacity(next_edge * next_edge * 4);
-        for y in 0..next_edge {
-            for x in 0..next_edge {
-                for c in 0..4 {
-                    let at = |dx: usize, dy: usize| {
-                        u32::from(current[((2 * y + dy) * edge + 2 * x + dx) * 4 + c])
-                    };
-                    let sum = at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1);
-                    next.push(((sum + 2) / 4) as u8);
-                }
-            }
-        }
+        let next = halve(&current, edge);
         data.extend_from_slice(&next);
         current = next;
-        edge = next_edge;
+        edge /= 2;
         count += 1;
     }
     (data, count)
+}
+
+/// Halves square RGBA8 pixels of edge `edge` by 2×2 box filtering,
+/// rounding each mean to the nearest value.
+pub fn halve(pixels: &[u8], edge: usize) -> Vec<u8> {
+    let next_edge = edge / 2;
+    let mut next = Vec::with_capacity(next_edge * next_edge * 4);
+    for y in 0..next_edge {
+        for x in 0..next_edge {
+            for c in 0..4 {
+                let at = |dx: usize, dy: usize| {
+                    u32::from(pixels[((2 * y + dy) * edge + 2 * x + dx) * 4 + c])
+                };
+                let sum = at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1);
+                next.push(((sum + 2) / 4) as u8);
+            }
+        }
+    }
+    next
 }
 
 /// Wraps RGBA8 pixels (with mips) into a repeating, trilinear image.
@@ -410,8 +427,8 @@ pub fn add_scans(
     }
 }
 
-/// Startup system: paints textures, decodes the scans when they are on,
-/// and fills [`GameMaterials`].
+/// Startup system: paints textures, decodes the scans when they are on
+/// (shrunk to the texture setting), and fills [`GameMaterials`].
 pub fn build_materials(
     mut commands: Commands,
     settings: Res<TextureSettings>,
@@ -429,7 +446,11 @@ pub fn build_materials(
         palette.images.insert(kind, surface);
     }
     if *source == TextureSource::Scanned {
-        add_scans(&mut palette, &mut images, scanned::load_all());
+        add_scans(
+            &mut palette,
+            &mut images,
+            scanned::load_all(settings.max_size),
+        );
     }
     for mat in Mat::ALL {
         let handle = materials.add(palette.material(mat));
@@ -651,10 +672,11 @@ mod tests {
                     bevy::math::Affine2::from_scale(Vec2::splat(scale)),
                     "{mat:?}"
                 );
-                assert_eq!(
-                    images.get(&maps.albedo).map(Image::width),
-                    Some(scanned::MAP_SIZE)
-                );
+                // 16 px of the full 512 px is a 32nd: 1024 px maps shrink
+                // to 32 px, 512 px roughness maps to 16 px.
+                assert_eq!(images.get(&maps.albedo).map(Image::width), Some(32));
+                assert_eq!(images.get(&maps.normal).map(Image::width), Some(32));
+                assert_eq!(images.get(&maps.orm).map(Image::width), Some(16));
             } else {
                 assert_eq!(m.base_color, mat.tint(), "{mat:?}");
                 let painted = mat.texture().map(|k| palette.images[&k].albedo.clone());

@@ -9,9 +9,12 @@
 //! time. They are decoded once at startup, in parallel, and get the same
 //! mip chain, repeat sampling and anisotropic filtering as the generated
 //! textures of [`super::patterns`], which stay as the fallback and for every
-//! surface without a scan.
+//! surface without a scan. At the default [`TextureSettings`] they keep
+//! their full size; a smaller `max_size` (headless runs use 8 px) shrinks
+//! them after decoding, in the same proportion (see [`scan_edge`]). The
+//! decoding itself still runs in full.
 
-use super::{SurfaceImages, make_image};
+use super::{SurfaceImages, TextureSettings, halve, make_image};
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{CompressedImageFormats, Image, ImageSampler, ImageType};
 use bevy::math::{Affine2, Vec2};
@@ -246,6 +249,33 @@ pub fn decode(bytes: &[u8]) -> Result<Decoded, String> {
     )
 }
 
+/// Edge length in pixels for a map of `native` pixels at the texture
+/// setting `max_size`: the full size at [`TextureSettings::FULL_SIZE`] and
+/// above; below it the map shrinks in the same proportion, halving until it
+/// fits, and never below one pixel. For example a 1024 px map gives 1024 px
+/// at 512, 512 px at 256 and 16 px at 8.
+pub fn scan_edge(native: u32, max_size: u32) -> u32 {
+    let full = u64::from(TextureSettings::FULL_SIZE);
+    let wanted = u64::from(native) * u64::from(max_size).min(full) / full;
+    let limit = wanted.max(1);
+    let mut edge = native;
+    while u64::from(edge) > limit {
+        edge /= 2;
+    }
+    edge
+}
+
+/// Halves a decoded map with the mip box filter until its edge is at most
+/// `edge` pixels (`edge` at least 1). A map already small enough comes back
+/// unchanged.
+pub fn shrink(mut map: Decoded, edge: u32) -> Decoded {
+    while map.size > edge {
+        map.rgba = halve(&map.rgba, map.size as usize);
+        map.size /= 2;
+    }
+    map
+}
+
 /// Turns grey roughness pixels into the metallic-roughness layout the
 /// renderer reads: roughness in green, metalness 0 in blue (red, unused,
 /// is set to 1 and alpha to opaque).
@@ -286,29 +316,38 @@ pub struct ScanImages {
     pub orm: Image,
 }
 
-/// Decodes one scan and builds its images with mips and repeat sampling.
+/// Decodes one scan, shrinks its maps to the texture setting `max_size`
+/// (see [`scan_edge`]) and builds its images with mips and repeat sampling.
+/// The mean colour comes from the full-size colour map, so it is the same
+/// at every setting.
 ///
 /// # Errors
 ///
 /// The first decode error, naming the map.
-pub fn load_scan(files: &ScanFiles) -> Result<ScanImages, String> {
+pub fn load_scan(files: &ScanFiles, max_size: u32) -> Result<ScanImages, String> {
     let color = decode(files.color).map_err(|e| format!("colour map: {e}"))?;
     let normal = decode(files.normal).map_err(|e| format!("normal map: {e}"))?;
     let rough = decode(files.rough).map_err(|e| format!("roughness map: {e}"))?;
+    let mean = mean_srgb(&color.rgba);
+    let fit = |map: Decoded| {
+        let edge = scan_edge(map.size, max_size);
+        shrink(map, edge)
+    };
+    let (color, normal, rough) = (fit(color), fit(normal), fit(rough));
     Ok(ScanImages {
-        mean: mean_srgb(&color.rgba),
+        mean,
         albedo: make_image(&color.rgba, color.size, true),
         normal: make_image(&normal.rgba, normal.size, false),
         orm: make_image(&roughness_to_orm(&rough.rgba), rough.size, false),
     })
 }
 
-/// Decodes every scan, in parallel.
-pub fn load_all() -> Vec<(Scan, Result<ScanImages, String>)> {
+/// Decodes every scan, in parallel, at the texture setting `max_size`.
+pub fn load_all(max_size: u32) -> Vec<(Scan, Result<ScanImages, String>)> {
     let pool = ComputeTaskPool::get_or_init(TaskPool::default);
     pool.scope(|scope| {
         for scan in Scan::ALL {
-            scope.spawn(async move { (scan, load_scan(&scan.files())) });
+            scope.spawn(async move { (scan, load_scan(&scan.files(), max_size)) });
         }
     })
 }
