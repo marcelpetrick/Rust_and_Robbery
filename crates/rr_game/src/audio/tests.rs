@@ -9,6 +9,7 @@ use mix::{STEPS_DB, db, distance_gain, level_db, step_volume};
 use rr_core::stealth::{BOARD_CREAK_CHANCE, step_roll};
 use std::any::TypeId;
 use std::collections::HashSet;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use variety::{LEVEL_RANGE, SPEED_RANGE};
 
 const SURFACES: [SurfaceKind; 8] = [
@@ -143,6 +144,16 @@ fn a_guard_walking_ten_metres_away_is_still_heard() {
 
 /// The engine with Bevy's own audio output, as a windowed or offscreen run
 /// has it.
+/// One audio device at a time: tests that start Bevy's audio output run one
+/// after the other, because parallel output streams crash on a Windows
+/// runner without a sound device.
+static AUDIO_DEVICE: Mutex<()> = Mutex::new(());
+
+/// Holds the audio device for one test; a panicking test does not block the rest.
+fn audio_device() -> MutexGuard<'static, ()> {
+    AUDIO_DEVICE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn engine_with_audio() -> App {
     let mut app = App::new();
     app.add_plugins((
@@ -168,9 +179,11 @@ fn post_update_systems(app: &mut App) -> HashSet<TypeId> {
 fn synthesized_sounds_reach_the_audio_output() {
     // Bevy plays an `AudioPlayer<T>` only when `T` is registered as an
     // audio source; otherwise every cue is spawned and never heard.
+    let _device = audio_device();
     let mut reference = engine_with_audio();
     reference.add_audio_source::<SynthSound>();
     let needed = post_update_systems(&mut reference);
+    drop(reference);
     let mut game = engine_with_audio();
     game.add_plugins(AudioPlugin);
     game.finish();
@@ -184,6 +197,7 @@ fn synthesized_sounds_reach_the_audio_output() {
 #[should_panic(expected = "add Bevy's audio plugin before the game's")]
 fn the_game_plugin_before_bevys_audio_stops_the_start() {
     // In this order the sounds would be stored but never played.
+    let _device = audio_device();
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))
         .add_plugins(AudioPlugin)
@@ -196,6 +210,7 @@ fn the_game_plugin_before_bevys_audio_stops_the_start() {
 #[should_panic(expected = "a sound store made before the game's AudioPlugin")]
 fn a_store_made_before_the_plugin_is_refused_when_sound_is_played() {
     // Registering the audio source replaces the store and its sounds.
+    let _device = audio_device();
     let mut app = engine_with_audio();
     app.init_asset::<SynthSound>();
     app.add_plugins(AudioPlugin);
