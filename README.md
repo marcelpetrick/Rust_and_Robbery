@@ -50,6 +50,10 @@ lists the libraries and their licenses, and opens this project page in your brow
 | Sword in hand | The Merchant's Mansion |
 | ![Benedikt's chest, closed](docs/screenshots/chest-closed.png) | ![Benedikt's chest, open, with bread and coins](docs/screenshots/chest-open.png) |
 | A chest, closed | The same chest, open |
+| ![The journal over the practice yard](docs/screenshots/journal.png) | ![The About page with the makers and the libraries](docs/screenshots/about.png) |
+| Journal | About page |
+| ![The controls page with every key](docs/screenshots/controls.png) | |
+| Controls page | |
 
 ![The scripted thief sneaks past Gerald](docs/media/sneak.gif)
 

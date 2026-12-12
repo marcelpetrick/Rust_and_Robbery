@@ -642,7 +642,7 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
    | `main-menu.png` | `--menu main` |
    | `job-board.png` | `--menu jobs` |
    | `pause-card.png` | `--menu pause` |
-   | `about.png` (not in the manual yet) | `--menu about` |
+   | `about.png` | `--menu about` |
    | `controls.png` (not in the manual yet) | `--menu controls` |
    | `journal.png` | `--menu journal` |
    | `sword.png` | `--spawn 0,0,-6,180,5 --equip sword --pose rest` |
