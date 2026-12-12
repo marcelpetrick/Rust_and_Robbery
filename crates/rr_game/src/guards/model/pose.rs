@@ -262,6 +262,13 @@ pub fn pose(input: &PoseInput) -> Pose {
         Quat::from_rotation_z(plant + side.sign() * out) * Quat::from_rotation_x(free(side) * 0.06)
     };
     let knee = |side: Side, bend: f32| bend * stiff(side) + limp * 0.35 + free(side) * 0.12;
+    // The look towards a noise already turns the head; the glance only gets
+    // the turn that is left, so the two never pass the neck's limit.
+    let look_yaw = input
+        .look_at
+        .filter(|_| looks_at_noise(input.state) && !input.carried)
+        .map_or(0.0, |(yaw, _)| yaw);
+    let room = (HEAD_YAW_LIMIT - look_yaw.abs()).max(0.0);
     Pose {
         lean: state_lean(input.state) * (1.0 - 0.5 * input.stride) * awake,
         head: input
@@ -275,7 +282,8 @@ pub fn pose(input: &PoseInput) -> Pose {
         lift: PEG_VAULT * s * peg_stance,
         twist: TWIST * s * phase.sin(),
         tilt: -0.8 * roll,
-        glance: glance(input.time, input.seed) * input.bored * awake * (0.3 + 0.7 * still),
+        glance: (glance(input.time, input.seed) * input.bored * awake * (0.3 + 0.7 * still))
+            .clamp(-room, room),
         knees: [
             knee(Side::Left, knee_bend(phase, s)),
             knee(Side::Right, knee_bend(phase + std::f32::consts::PI, s)),

@@ -203,10 +203,53 @@ fn bored_guards_glance_about_now_and_then() {
 
 #[test]
 fn only_routine_guards_on_their_own_feet_get_bored() {
-    assert!(near(boredom(AwarenessState::Routine, false), 1.0));
-    assert!(near(boredom(AwarenessState::Routine, true), 0.0));
-    assert!(near(boredom(AwarenessState::Alerted, false), 0.0));
-    assert!(near(boredom(AwarenessState::Unconscious, true), 0.0));
+    use AwarenessState::{
+        Alerted, Dead, Guarded, Investigating, Pursuit, Routine, Searching, Suspicious, Unconscious,
+    };
+    assert!(near(boredom(Routine, false), 1.0));
+    assert!(near(boredom(Routine, true), 0.0));
+    for state in [
+        Suspicious,
+        Investigating,
+        Alerted,
+        Pursuit,
+        Searching,
+        Guarded,
+        Unconscious,
+        Dead,
+    ] {
+        for carried in [false, true] {
+            assert!(near(boredom(state, carried), 0.0), "{state:?}");
+        }
+    }
+}
+
+#[test]
+fn a_fading_glance_never_turns_the_head_past_its_limit() {
+    // A guard who looks hard to one side while his glance fades out keeps
+    // the whole head turn within the limit.
+    let peak = FRAC_PI_2 / 0.17;
+    for side in [1.0, -1.0] {
+        let p = pose(&PoseInput {
+            time: peak,
+            bored: 1.0,
+            state: AwarenessState::Investigating,
+            look_at: Some((side * HEAD_YAW_LIMIT, 0.0)),
+            ..input()
+        });
+        assert!(p.head.is_some());
+        let total = side * HEAD_YAW_LIMIT + p.glance;
+        assert!(total.abs() <= HEAD_YAW_LIMIT + 1e-6, "{total}");
+    }
+    // Looking straight ahead leaves the glance alone.
+    let ahead = pose(&PoseInput {
+        time: peak,
+        bored: 1.0,
+        state: AwarenessState::Investigating,
+        look_at: Some((0.0, 0.0)),
+        ..input()
+    });
+    assert!(near(ahead.glance, GLANCE));
 }
 
 #[test]
