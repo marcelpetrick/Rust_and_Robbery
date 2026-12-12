@@ -226,6 +226,39 @@ fn pause_entries_do_what_they_say() {
 }
 
 #[test]
+fn a_restart_from_the_pause_menu_is_done_in_the_same_frame() {
+    // The save operations run after the pause menu's choices, so a restart
+    // never lands one frame late and swallows the next choice.
+    let mut app = seen_app();
+    run(&mut app, 1);
+    app.world_mut()
+        .resource_mut::<crate::tutorial::Tutorial>()
+        .0
+        .step_index = 3;
+    app.insert_resource(Overlay::Pause);
+    app.world_mut()
+        .write_message(MenuChoice(MenuButton::Restart));
+    run(&mut app, 1);
+    assert_eq!(
+        app.world()
+            .resource::<crate::tutorial::Tutorial>()
+            .0
+            .step_index,
+        0
+    );
+    assert!(
+        !app.world()
+            .resource::<crate::savegame::PendingSaveOps>()
+            .restart
+    );
+    app.insert_resource(Overlay::Pause);
+    app.world_mut()
+        .write_message(MenuChoice(MenuButton::Controls));
+    run(&mut app, 1);
+    assert!(app.world().resource::<PauseMenu>().controls);
+}
+
+#[test]
 fn the_quit_key_leaves_only_from_the_menu() {
     let mut app = seen_app();
     run(&mut app, 1);

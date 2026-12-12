@@ -481,7 +481,16 @@ impl Plugin for SavePlugin {
         app.init_resource::<SaveDir>()
             .init_resource::<PendingSaveOps>()
             .add_systems(crate::level::LevelBuilt, take_snapshot)
-            .add_systems(Update, (queue_save_ops, perform_save_ops).chain());
+            // After the screens' choices, so a restart or a load picked in the
+            // pause menu is done in the same frame and cannot swallow the
+            // next choice.
+            .add_systems(
+                Update,
+                (queue_save_ops, perform_save_ops)
+                    .chain()
+                    .after(crate::screens::pause_choices)
+                    .after(crate::screens::end_input),
+            );
     }
 }
 
