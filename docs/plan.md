@@ -73,6 +73,8 @@ State on 2026-12-12 01:20 Berlin: v0.3.0 is released. The plan for v0.4.0 to v0.
 | Sound v2: natural steps, hits, owls, night ambience, spatial reverb | WISH-032 | `wip/sound2` | Plan written, red team next; release v0.6.0 |
 | Particles, audio engine, physics, CI hardening | WISH-031 | — | Planned; release v0.6.0 |
 
+Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
+
 The WISH-023 to WISH-025 rows are added to [decision record 0002](decisions/0002-owner-wishes.md) by their branches.
 Assumptions for WISH-023: idle means no movement input in any stance; moving or taking damage restarts the 2 s timer;
 no healing while the world is paused.

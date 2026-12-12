@@ -1,0 +1,9 @@
+# Review records
+
+A review record is the written result of one independent review of one stream branch, and of the fix pass that followed it. AGENTS.md asks for a review of every atomic commit, with the reviewed commit SHA, the findings, the evidence, and how each finding was resolved outside the reviewed commit. Each file here covers one stream of one release and is named `v<version>-<stream>.md`. It names the reviewed branch and head SHA, the date, the scope, the checks with their results, and what was not verified. Its findings table has the columns `#`, severity (HIGH, MEDIUM, LOW or not rated), category (Code or Architecture), a one-sentence summary, the resolution, and the fix commit that resolved the finding. Every HIGH and MEDIUM finding is fixed in the stream branch before it merges. Short SHAs in the tables are the first seven characters of the full SHA-256 object ID; `git show <sha>` shows each one.
+
+| Release | Stream | Record |
+| --- | --- | --- |
+| v0.4.0 | Journal on J | [v0.4.0-journal.md](v0.4.0-journal.md) |
+| v0.4.0 | Cats, dogs and meat | [v0.4.0-animals.md](v0.4.0-animals.md) |
+| v0.4.0 | About page | [v0.4.0-about.md](v0.4.0-about.md) |
