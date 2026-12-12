@@ -74,6 +74,19 @@ Each release has archives for Linux and Windows, a checksum file and a parts lis
 
    ![The pause card](screenshots/pause-card.png)
 
+### Graphics quality
+
+The game has four graphics presets: `low`, `medium`, `high` (the default) and `ultra`.
+Finer presets add soft corner shadows, smoother edges, more shadow-casting torches and sharper moon shadows, and cost
+more frames per second. What each preset turns on: [the graphics design](design/graphics.md#2-the-presets).
+
+1. Start the game from a terminal with the preset, for example `./rust_and_robbery --quality ultra`
+   (Windows: `rust_and_robbery.exe --quality ultra`).
+2. Look at the FPS counter in the upper-left corner.
+3. If the number stays below 30, quit and start again with the next lower preset.
+
+The preset is not saved. Give the option on every start.
+
 ## 3. Controls
 
 These are the default bindings. Several keys can do the same thing.
@@ -540,6 +553,12 @@ An old copy of the game can look just like a new one. Check which build you star
 3. Compare the version and commit with the [latest release](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest). If they differ, you run an older build.
 
 The same line is the first line the game prints on every start. It is also in the bottom-right corner of the main menu and at the end of the Credits page.
+
+### The game runs slowly
+
+1. Start the game with `--quality medium`. Look at the FPS counter in the upper-left corner.
+2. If it is still below 30, start the game with `--quality low`.
+3. Close other programs that use the graphics card.
 
 ### No sound
 
