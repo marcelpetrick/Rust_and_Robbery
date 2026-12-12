@@ -16,6 +16,8 @@
 //! the game can swap levels without restarting.
 
 pub mod blueprint;
+#[cfg(test)]
+mod compat_tests;
 pub mod mesh;
 
 use crate::collision::{Aabb, CollisionWorld};
