@@ -90,6 +90,9 @@ These notes add project facts to the rules above. They were recorded on 2026-12-
      branch review and a code review. Fix every HIGH and MEDIUM finding in the branch before it merges.
   4. Merge the streams into one integration branch, run `./localPipeline.sh` once for the batch, refresh screenshots.
   5. The last commit bumps the version and the changelog. Fast-forward `main`, wait for green CI, then tag.
+- Performance (owner, 2026-12-12, WISH-046): after every five commits on the integration branch, run a profiling
+  run (CPU profile and frame times of each level, start-up time) and record it in `docs/performance.md`. Fix hot spots
+  with a test or benchmark that shows the gain.
 - Clean up after each batch: remove merged worktrees, their `target/` folders and temporary files. Keep unmerged work.
   Also clean up between steps when a stream has merged or a scratch file is no longer needed.
 - Release in steps (owner, 2026-12-11): publish a public GitHub release as soon as a batch of streams is merged and
