@@ -54,7 +54,7 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-12 22:30 Berlin: v0.5.0 is released. The patch v0.5.1 (sound, starting gear) is planned in
+State on 2026-12-12 22:42 Berlin: v0.5.0 is released. The patch v0.5.1 (sound, starting gear) is planned in
 `plans/v0.5.1.md` on branch `rc/v0.5.1`; arm's length (WISH-057) moved to v0.6.0 (Q21). v0.6.0 follows in
 `plans/v0.6.0.md`.
 
@@ -93,7 +93,7 @@ State on 2026-12-12 22:30 Berlin: v0.5.0 is released. The patch v0.5.1 (sound, s
 | Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1, P2, P3 and P3a recorded in `docs/performance.md`; next runs after each merge; bigger fixes in release v0.7.0 |
 | Sound plays again: the synthesized sounds reach the audio player (0.4.0 and 0.5.0 were silent) | WISH-021 (owner 2026-12-12) | `wip/sound` | Fix and review fixes in its branch; release v0.5.1 |
 | Missions start with the best gear; the yard keeps its bow lesson | WISH-056 (owner 2026-12-12) | `wip/kit` | Done in its branch, reviewed; release v0.5.1 |
-| No body overlap; guards strike from arm's length | WISH-057 (owner 2026-12-12) | `wip/reach` | Planned for v0.6.0; first build on `wip/reach`, uncommitted (Q21) |
+| No body overlap; guards strike from arm's length | WISH-057 (owner 2026-12-12) | `wip/reach` | Planned for v0.6.0; first build committed on `wip/reach`, not reviewed (Q21) |
 | First-person gloved hands | WISH-058 (owner 2026-12-12) | — | Planned; release v0.6.0 |
 | Weapon sway while walking, turning and breathing | WISH-059 (owner 2026-12-12) | — | Planned; release v0.6.0 |
 | HUD in parchment and ink | WISH-060 (owner 2026-12-12) | — | Planned; release v0.6.0 or v0.7.0 |
