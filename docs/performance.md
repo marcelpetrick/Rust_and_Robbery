@@ -271,3 +271,21 @@ the game code is that of P3; this run checks that nothing else changed.
 | warehouse | 1.23 % | 64.3 % | 16.5 % | 15.5 % | 3.3 % | 59.41 | 1.13 s |
 
 The top ten are those of P3, in the same order within 0.5 points. No new hot spot.
+
+## P3b: before the 0.5.1 bump (2026-12-12)
+
+Same method as P1 (capped at 60 FPS, `--offscreen`, 1900 frames under `perf`, FPS from the 600 and 1800 frame runs).
+Measured commit `ab19cb2` on `rc/v0.5.1` (binary SHA-256
+`1248dc09b44f881713a11034c944f6eea5e3ca3cb55c4a835a1d295e0d978ddf`), with the sound and starting-gear fixes merged. A
+sound device was present: the sound now plays (P3a ran a silent build), and the audio output thread `cpal_alsa_out`
+shows up in the profile.
+
+| View | Own code | Audio output thread (samples) | FPS (capped) | P3a FPS | Change | Start-up |
+|---|---|---|---|---|---|---|
+| yard | 0.84 % | 27 of 21210 (0.13 %) | 59.08 | 59.29 | −0.35 % | 1.03 s |
+| mansion | 1.20 % | 4 of 20370 (0.02 %) | 59.26 | 59.52 | −0.44 % | 1.30 s |
+| warehouse | 1.39 % | 23 of 15883 (0.14 %) | 59.49 | 59.41 | +0.13 % | 1.15 s |
+
+Every figure is within 3 % of P3a (WISH-046, plan v0.5.1 D7). The top ten are those of P3a: the C library, the
+graphics driver, the clock calls and the task scheduler's locks. The synthesis of the sounds (`rr_game::audio::synth`)
+takes 0.07 % in the yard. Both runs are capped at 60 FPS, so only a drop below the cap would show. No new hot spot.
