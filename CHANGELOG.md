@@ -1,9 +1,41 @@
 # Changelog
 
 All notable changes are listed here. The format follows Conventional Commits.
-Release notes on GitHub are generated from the commits by `scripts/release_notes.py`.
+The release job writes the GitHub release notes from the commits with `scripts/release_notes.py`; from 0.5.0 on, the
+hand-written section of this file is put above them.
 
 ## Unreleased
+
+## 0.5.0 - 2026-12-12
+
+### Compatibility
+
+- **saves:** Quicksaves stay at version 4: 0.4.0 quicksaves load in 0.5.0. A check places the player and
+  every guard at each 0.4.0 start and route point, and none of them starts inside a new tree,
+  hedge or piece of furniture. A quicksave made somewhere else in a level is not covered by that check.
+
+### Features
+
+- **game:** New prop models: braziers with live flames, torches on iron brackets, barrels, crates,
+  tables, benches, bookcases and desks, with bevelled edges and smooth shading.
+- **game:** Fixtures: four-poster beds with canopies and blankets, straw pallets, ladders, plank doors,
+  knotted climbing ropes, kitchen pots and hanging pans, shelves and archery butts.
+- **game:** Trees and bushes: oaks, birches and pines, bushes, clipped and loose hedges in all three
+  levels. Crouch in a bush to hide; walking through leaves rustles, and guards hear it.
+- **game:** Guards with shaped bodies, faces, fitted hair, draped clothes and hands. A bored guard
+  breathes, shifts its weight and glances about. Some guards walk on a wooden peg leg: slower, with
+  a limp and a wooden tock on every other step on hard floors.
+- **docs:** A release gallery shows the practice yard in every release, and a performance page records
+  a CPU profile after each merge.
+
+### Fixes
+
+- **game:** The desk plinth no longer flickers against its pedestal.
+- **game:** The yard torches sit in brackets that reach the wall.
+- **game:** Ring-shaped tubes (brazier rims, candle rings, the purse cord, the blackjack strap) close
+  without a seam or a twist.
+- **game:** A bored guard's idle glance fades out when the guard turns alert, instead of stopping at once.
+- **game:** Each kitchen pot has its own look.
 
 ## 0.4.0 - 2026-12-12
 
