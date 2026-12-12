@@ -32,6 +32,8 @@
 //!   screenshots of the contents).
 //! - `--script <file>`: play the timed input script in the file (see
 //!   [`crate::script`]); combine with `--menu main` to start in the menu.
+//! - `--version` or `-V`: print which build this is (version, commit,
+//!   build profile) and exit with 0 without starting the game.
 //! - `--record <dir>`: save every rendered frame (or every `n`-th with
 //!   `--record-every <n>`) as `frame-NNNNNN.png` in the folder, numbered
 //!   by the app frame. Meant for clips of an autoplay run.
@@ -48,7 +50,7 @@ pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames
 [--spawn x,y,z,yaw[,pitch]] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
 [--mission tutorial|mansion|warehouse] [--equip bow|sword|blackjack] \
 [--pose rest|swing|draw] [--menu [main|jobs|controls|credits|briefing|pause|journal]] \
-[--open-chests] [--script <file>] [--record <dir>] [--record-every <n>]";
+[--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] [--version]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
 /// lights have settled.
@@ -144,6 +146,8 @@ pub struct LaunchOptions {
     pub record: Option<PathBuf>,
     /// Save every n-th frame only (`--record-every`).
     pub record_every: Option<u32>,
+    /// Print the version line and exit (`--version`, `-V`).
+    pub version: bool,
 }
 
 impl LaunchOptions {
@@ -223,6 +227,7 @@ where
             "--offscreen" => options.offscreen = true,
             "--save-dir" => options.save_dir = Some(PathBuf::from(value()?)),
             "--autoplay" => options.autoplay = true,
+            "--version" | "-V" => options.version = true,
             "--headless" => options.headless = true,
             "--open-chests" => options.open_chests = true,
             "--menu" => {
@@ -980,6 +985,23 @@ mod tests {
             "{err}"
         );
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn version_flags_ask_for_the_version_line() {
+        for flag in ["--version", "-V"] {
+            let o = parse(args(&[flag])).unwrap();
+            assert!(o.version, "{flag}");
+            assert!(!o.is_automated());
+        }
+        let o = parse(args(&["--save-dir", "spür 🗝", "-V"])).unwrap();
+        assert!(o.version);
+        assert!(!parse(args(&[])).unwrap().version);
+        assert!(USAGE.contains("[--version]"), "{USAGE}");
+        assert_eq!(
+            parse(args(&["-v"])),
+            Err("unknown argument \"-v\"".to_string())
+        );
     }
 
     #[test]

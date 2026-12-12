@@ -45,7 +45,8 @@ shoot() {
     timeout 600 "${RUNNER[@]}" "$BIN" --save-dir "$SAVES" --screenshot "$OUT/$name.png" "$@"
 }
 
-YARD=(--spawn "-16.4,0,-12,180")
+# The middle of the yard, looking at the lit gate past the brazier.
+YARD=(--spawn "0,0,-6,180,5")
 shoot yard --offscreen "${YARD[@]}"
 shoot bow --offscreen "${YARD[@]}" --equip bow --pose draw
 shoot sword --offscreen "${YARD[@]}" --equip sword --pose swing

@@ -338,6 +338,7 @@ Injuries slow you down:
 | 30 to 54 | Wounded | 80% | ×1.4 | 70% |
 | below 30 | Severely wounded | 60% | ×1.9 | 45% |
 
+- Stand still to recover: 1 health every 2 seconds. Standing or crouched both count. Any step, a jump, a climb or a hit starts the count again. Nothing heals while the game is paused. Watch the health on the status line rise.
 - Food does not cure a severe wound. You stay severely wounded until the mission ends.
 - Falling hurts when you land faster than 7 m/s. Roughly: do not jump off roofs.
 - Every new mission starts at full health.
@@ -549,6 +550,21 @@ The game draws with the graphics card through Vulkan (Linux) or Direct3D 12 / Vu
 
 If the game prints `rust_and_robbery: unknown argument ...`, a command-line option is misspelled. The next line shows the correct usage.
 
+### Which build is running?
+
+An old copy of the game can look just like a new one. Check which build you started.
+
+1. In a terminal, run `./rust_and_robbery --version` (Windows: `rust_and_robbery.exe --version`).
+   You see one line, for example `Rust & Robbery 0.2.0 (7edf218, release)`, and the game does not start.
+2. Read the line.
+   - `0.2.0` is the game version.
+   - `7edf218` is the commit (the saved state of the source code) the program was built from.
+     `-dirty` after it means the source had unsaved changes. `unknown` means it was built without git.
+   - `release` is the fast build that releases use. `debug` is a slower build for developers.
+3. Compare the version and commit with the [latest release](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest). If they differ, you run an older build.
+
+The same line is the first line the game prints on every start. It is also in the bottom-right corner of the main menu and at the end of the Credits page.
+
 ### No sound
 
 1. Check that the system volume is up and the right output device is selected.
@@ -586,8 +602,8 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
    | `moon-sky.png` | `--spawn 0,0,6,45,15` |
    | `mansion.png` | `--mission mansion --spawn -5,0,20,10,8` |
    | `chest-closed.png` | `--spawn -16.4,0,-12.8,0,-35` |
-   | `chest-open.png` | `--open-chests --spawn -16.4,0,-13.3,0,-70` |
-   | `chest-strongbox.png` | `--mission mansion --open-chests --spawn 10.2,3.5,-5.7,0,-60` |
+   | `chest-open.png` | `--open-chests --spawn -16.4,0,-13.0,0,-28` |
+   | `chest-strongbox.png` | `--mission mansion --open-chests --spawn 10.2,3.5,-5.5,0,-28` |
 
 4. `--offscreen` draws without a window; leave it out to watch. A display or a GPU is still needed.
 5. Done: each PNG exists and the game has exited with code 0. Look at every picture before you commit it.

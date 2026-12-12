@@ -12,7 +12,7 @@ This page states what the coverage and mutation gates measure and what they leav
 
 Branch floor: the merged gameplay slice measured 92.41% branches (99.45% lines) on 2026-12-10. With the end-to-end work (WISH-017) it measured 92.52% branches (2263 of 2446) and 99.70% lines on 2026-12-11.
 The gate is a ratchet: it fails below 92% and is raised with every slice until it reaches 99%.
-Mutation testing reports a score but does not fail CI for now (owner decision 2026-12-10, see
+Mutation testing is postponed (owner decision 2026-12-11): CI runs it only when started by hand, and the README has no mutation badge until it runs regularly. When it runs, it reports a score but does not fail CI (owner decision 2026-12-10, see
 [owner wishes](decisions/0002-owner-wishes.md)).
 
 Ratios are compared without rounding by `scripts/quality_gate.py`.

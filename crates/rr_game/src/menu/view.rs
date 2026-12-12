@@ -213,6 +213,7 @@ pub fn menu_view(menu: &MainMenu, bindings: &InputBindings, notice: Option<&str>
             view.footer = READ_KEYS.to_string();
         }
         MenuPage::Credits => {
+            view.body.push(crate::version::current());
             view.rows.push(back_row());
             view.footer = READ_KEYS.to_string();
         }
@@ -437,7 +438,9 @@ mod tests {
         menu.apply(MenuInput::Confirm);
         let v = menu_view(&menu, &InputBindings::default(), None);
         assert_eq!(v.title, text::CREDITS_LABEL);
-        assert_eq!(v.body.len(), text::CREDITS.len());
+        // WISH-025: the last credits line says which build runs.
+        assert_eq!(v.body.len(), text::CREDITS.len() + 1);
+        assert_eq!(v.body.last(), Some(&crate::version::current()));
         assert_eq!(v.rows.len(), 1);
         menu.apply(MenuInput::Back);
         for _ in 0..3 {

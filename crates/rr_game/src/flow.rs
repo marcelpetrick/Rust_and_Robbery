@@ -31,7 +31,7 @@ use crate::savegame::{
     FISHY, LEGACY_QUICKSAVE, LoadError, SaveDir, apply, quicksave_name, read_save, write_atomic,
 };
 use crate::tutorial::{LessonTracker, ObjectivesShown, Tutorial};
-use crate::vitals::{DeathCause, PlayerHealth};
+use crate::vitals::{DeathCause, IdleRecovery, PlayerHealth};
 use bevy::prelude::*;
 use rr_core::campaign::layout::DoorAccess;
 use rr_core::campaign::{MissionId, Outcome, Profile, mission_def, new_mission_state, outcome};
@@ -260,6 +260,7 @@ pub fn start_mission(world: &mut World, id: MissionId) {
     world.insert_resource(ExploredMap::default());
     world.insert_resource(PlayerInventory::default());
     world.insert_resource(PlayerHealth::default());
+    world.insert_resource(IdleRecovery::default());
     world.insert_resource(DeathCause::default());
     world.insert_resource(Hands::default());
     world.insert_resource(crate::chests::HeldChest::default());
