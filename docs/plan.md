@@ -54,21 +54,24 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-11 21:20 Berlin: releases go out in steps (owner: "make public releases", "so people can see progress").
-The release plan with decisions, checklist and status is `plans/v0.3.0.md` on branch `rc/v0.3.0`.
+State on 2026-12-12 01:20 Berlin: v0.3.0 is released. The plan for v0.4.0 to v0.6.0 is `plans/v0.4.0.md` on branch `rc/v0.4.0`.
 
 | Slice | Requirements | Branch | State |
 |---|---|---|---|
-| Chest polish: contents on a quilt, menu tavern sounds, yard smoke shot | WISH-019, WISH-016 | `rc/v0.3.0` | Merged into the release branch |
-| Idle health regeneration: 1 health every 2 s while standing still | WISH-023 (owner 2026-12-11) | `rc/v0.3.0` | Merged into the release branch |
-| Version line at startup, `--version`, menu corner and credits | WISH-025 | `rc/v0.3.0` | Merged, reviewed; release v0.3.0 |
 | Journal on J | WISH-015 | `wip/journal` | Done in its branch, in review; release v0.4.0 |
 | Cats and dogs in the levels, meat, first-encounter notes | WISH-006..008 | `wip/animals` | Done in its branch, in review; release v0.4.0 |
 | About page: Garlic Buddies, author, mail, project page, libraries | WISH-028 (owner 2026-12-11) | `wip/about` | In work; release v0.4.0 |
-| More natural guard and prop models | WISH-024 (owner 2026-12-11) | `wip/models2`, `wip/models2-guards`, `wip/models2-fixtures` | Props and fixtures done, guards in work; release v0.5.0 |
+| More natural guard and prop models | WISH-024 (owner 2026-12-11) | `wip/models2`, `wip/models2-fixtures`, `wip/models2-guards` | Pass 1 done in the branches, guard pass 2 in work; release v0.5.0 |
 | Trees and bushes to hide in, with rustle noise | WISH-027 (owner 2026-12-11) | `wip/foliage` | In work; release v0.5.0 |
 | Photo-scanned CC0 textures (ambientCG) | WISH-029 (owner 2026-12-11) | `wip/textures` | In work; release v0.5.0 |
-| Some guards with a wooden peg leg, limp and "tock" steps | WISH-030 (owner 2026-12-11) | after `wip/models2-guards` | Queued; release v0.5.0 |
+| Some guards with a wooden peg leg, limp and "tock" steps | WISH-030 (owner 2026-12-11) | `wip/guards2` | In work; release v0.5.0 |
+| Lean dependencies: unused Bevy features dropped, ttf-parser gone | WISH-031 | `wip/deps` | Done in its branch; release v0.4.0 |
+| Free choice of jobs; clear numbered tutorial; one quirky, explanatory voice for all texts | WISH-036, WISH-037 (owner 2026-12-12) | `wip/story` | Queued after the journal fixes; release v0.4.0 |
+| Guards pass 2: body shape, idle life, peg legs | WISH-024, WISH-030 | `wip/guards2` | In work; release v0.5.0 |
+| Sword and blackjack swings, refined bow, draw sound, arrows on 4, 5, 6, glowing fire arrow | WISH-034, WISH-035 (owner 2026-12-12) | `wip/weapons` | In work; release v0.5.0 |
+| Graphics presets: ambient occlusion, anti-aliasing, soft shadows, grading, torch flicker | WISH-033 | `wip/graphics` | In work; release v0.5.0 |
+| Sound v2: natural steps, hits, owls, night ambience, spatial reverb | WISH-032 | `wip/sound2` | Plan written, red team next; release v0.6.0 |
+| Particles, audio engine, physics, CI hardening | WISH-031 | — | Planned; release v0.6.0 |
 
 The WISH-023 to WISH-025 rows are added to [decision record 0002](decisions/0002-owner-wishes.md) by their branches.
 Assumptions for WISH-023: idle means no movement input in any stance; moving or taking damage restarts the 2 s timer;

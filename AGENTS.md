@@ -93,8 +93,8 @@ These notes add project facts to the rules above. They were recorded on 2026-12-
 - Clean up after each batch: remove merged worktrees, their `target/` folders and temporary files. Keep unmerged work.
   Also clean up between steps when a stream has merged or a scratch file is no longer needed.
 - Release in steps (owner, 2026-12-11): publish a public GitHub release as soon as a batch of streams is merged and
-  green, so people can follow the progress. Planned steps: v0.3.0 (chest polish, health regeneration, version line),
-  v0.4.0 (journal, cats and dogs, About page), v0.5.0 (models, trees and bushes, scanned textures, peg legs).
+  green, so people can follow the progress. The newest plan file under `plans/` lists the next steps.
+- Subagents work in their own worktree and never commit. The coordinator commits, reviews and merges.
 - Third-party art (owner exception, 2026-12-11, "the game shall be impressive"): CC0 photo-scanned textures from
   ambientCG are allowed next to the generated ones. Each file is listed with its source in
   `crates/rr_game/assets/textures/SOURCES.md`. Audio stays self-rendered or CC0.
