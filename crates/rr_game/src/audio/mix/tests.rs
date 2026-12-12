@@ -23,6 +23,12 @@ fn buses_have_their_levels() {
     assert_eq!(bus_of(Sfx::BoardCreak), Bus::Steps);
     assert_eq!(bus_of(Sfx::Drop(Floor::Stone)), Bus::Effects);
     assert_eq!(bus_of(Sfx::DoorThud), Bus::Effects);
+    // WISH-016: menu sounds sit a little under the effects.
+    close(Bus::Ui.target_db(), UI_DB);
+    assert!(Bus::Ui.target_db() < effects && Bus::Ui.target_db() > Bus::Voice.target_db());
+    for sfx in [Sfx::MenuKnock, Sfx::MenuPage, Sfx::MenuCoin, Sfx::MenuBack] {
+        assert_eq!(bus_of(sfx), Bus::Ui);
+    }
 }
 
 #[test]

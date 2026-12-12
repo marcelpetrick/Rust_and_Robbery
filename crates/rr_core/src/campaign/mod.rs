@@ -112,11 +112,25 @@ pub struct ObjectiveDef {
     pub id: &'static str,
     /// Journal text.
     pub text: &'static str,
+    /// The journal's advice while this is the task to do, with `{name}`
+    /// placeholders for the player's keys (see `journal::fill_keys`).
+    /// Kept next to the text so a changed route changes its advice in the
+    /// same place. Optional objectives never become the task and have none.
+    pub hint: Option<&'static str>,
     /// Not needed for success.
     pub optional: bool,
 }
 
 impl ObjectiveDef {
+    /// The same objective with journal advice.
+    #[must_use]
+    pub const fn with_hint(self, hint: &'static str) -> Self {
+        Self {
+            hint: Some(hint),
+            ..self
+        }
+    }
+
     /// The open runtime objective.
     pub fn to_objective(self) -> Objective {
         Objective::new(self.id, self.text, self.optional)
@@ -181,6 +195,7 @@ const fn required(id: &'static str, text: &'static str) -> ObjectiveDef {
     ObjectiveDef {
         id,
         text,
+        hint: None,
         optional: false,
     }
 }
@@ -189,7 +204,31 @@ const fn optional(id: &'static str, text: &'static str) -> ObjectiveDef {
     ObjectiveDef {
         id,
         text,
+        hint: None,
         optional: true,
+    }
+}
+
+/// The objectives the tutorial yard really checks, in journal order. The
+/// tutorial briefing lists [`mission_def`]'s own pair instead; aligning
+/// the two is a separate change (decision 0002, WISH-015 item 4).
+pub const YARD_OBJECTIVES: [ObjectiveDef; 4] = [
+    required("spoon", "Take Benedikt's lucky spoon").with_hint(
+        "Find Benedikt's lucky spoon and take it with {interact}. He has counted his spoons. Twice.",
+    ),
+    required("leave", "Leave through the gate unseen").with_hint(
+        "Walk out through the gate while nobody is looking. Crouch with {crouch} to be less of a spectacle.",
+    ),
+    optional("goblet", "Find the silver goblet on the crates"),
+    optional("purse", "Pocket the coin purse on the rampart"),
+];
+
+/// The objectives a level of mission `id` really runs: the yard's own
+/// list in the tutorial, the briefing's list on a real job.
+pub fn running_objectives(id: MissionId) -> Vec<ObjectiveDef> {
+    match id {
+        MissionId::Tutorial => YARD_OBJECTIVES.to_vec(),
+        _ => mission_def(id).objectives,
     }
 }
 
@@ -256,8 +295,13 @@ bakes bread now. Happier, too.",
                 required(
                     "silver_reliquary",
                     "Steal the Silver Reliquary Box from the upstairs study.",
+                )
+                .with_hint(
+                    "Climb the walnut tree in the garden to the study balcony: walk into the trunk with {forward}. Or fetch the study key from the steward's desk. Take the box with {interact}. Do not open it. It is a toe.",
                 ),
-                required("escape", "Get back to Mother Wrenna's turnip cart."),
+                required("escape", "Get back to Mother Wrenna's turnip cart.").with_hint(
+                    "Walk to Mother Wrenna's turnip cart at the west end of the street. Press {map} if the street has moved.",
+                ),
                 optional(
                     "love_letters",
                     "Find the Embarrassing Love Letters hidden in the library.",
@@ -279,8 +323,13 @@ enough loot, so I am not. Next time fill your pockets. That is what pockets are 
                 required(
                     "toll_seal",
                     "Steal the Harbour Toll Seal from the guild office.",
+                )
+                .with_hint(
+                    "Climb the alley drainpipe to the skylight (walk into the pipe with {forward}), or borrow the loading door key from Ewald's nail. The office key is on the foreman's desk. Take the seal with {interact}.",
                 ),
-                required("escape", "Reach the rowing boat at the quay steps."),
+                required("escape", "Reach the rowing boat at the quay steps.").with_hint(
+                    "Get down to the rowing boat at the quay steps. Press {map} for the way. The water is not the way.",
+                ),
                 optional(
                     "smuggling_ledger",
                     "Find the guild's second ledger, the one nobody shows the tax men.",

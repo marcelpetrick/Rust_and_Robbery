@@ -22,6 +22,7 @@ pub mod guards;
 pub mod hud;
 pub mod input;
 pub mod interact;
+pub mod journal;
 pub mod level;
 pub mod map;
 pub mod menu;
@@ -39,6 +40,7 @@ pub mod stealth;
 pub mod text;
 pub mod textures;
 pub mod tutorial;
+pub mod version;
 pub mod viewmodel;
 pub mod vitals;
 
@@ -76,6 +78,7 @@ impl Plugin for GamePlugin {
             arrows::ArrowsPlugin,
             viewmodel::ViewModelPlugin,
             tutorial::TutorialPlugin,
+            journal::JournalPlugin,
             map::MapPlugin,
             screens::ScreensPlugin,
             savegame::SavePlugin,

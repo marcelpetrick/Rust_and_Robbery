@@ -113,6 +113,21 @@ fn root_display(app: &mut App) -> Display {
 }
 
 #[test]
+fn every_input_has_its_menu_sound() {
+    // WISH-016: a knock to move, a rustle to turn a page, a clink to choose
+    // and a thud to go back.
+    for turned in [false, true] {
+        assert_eq!(menu_sound(MenuInput::Up, turned), MenuSound::Move);
+        assert_eq!(menu_sound(MenuInput::Down, turned), MenuSound::Move);
+        assert_eq!(menu_sound(MenuInput::Back, turned), MenuSound::Back);
+    }
+    assert_eq!(menu_sound(MenuInput::Confirm, true), MenuSound::Page);
+    assert_eq!(menu_sound(MenuInput::Confirm, false), MenuSound::Confirm);
+    let all: std::collections::HashSet<MenuSound> = MenuSound::ALL.into_iter().collect();
+    assert_eq!(all.len(), 4);
+}
+
+#[test]
 fn the_tavern_menu_is_drawn_and_driven_by_keys() {
     let mut app = menu_app(Profile::new());
     assert_eq!(root_display(&mut app), Display::Flex);
@@ -159,12 +174,40 @@ fn the_tavern_menu_is_drawn_and_driven_by_keys() {
     key(&mut app, KeyCode::Escape);
     assert_eq!(menu(&app).page(), MenuPage::Main);
     let heard = &app.world().resource::<Heard>().0;
-    assert!(heard.contains(&MenuSound::Turn));
-    assert!(heard.contains(&MenuSound::Confirm));
+    // Move, Move, Move, Page (job board), Move, Confirm (sealed job), Back.
+    assert_eq!(
+        heard,
+        &vec![
+            MenuSound::Move,
+            MenuSound::Move,
+            MenuSound::Move,
+            MenuSound::Page,
+            MenuSound::Move,
+            MenuSound::Confirm,
+            MenuSound::Back,
+        ]
+    );
     // Esc on the main page moves to Quit; Enter quits.
     key(&mut app, KeyCode::Escape);
     key(&mut app, KeyCode::Enter);
     assert_eq!(app.world().resource::<Heard>().2, 1);
+}
+
+#[test]
+fn the_backdrop_shows_which_build_runs() {
+    let mut app = menu_app(Profile::new());
+    let (text, color, node, parent) = app
+        .world_mut()
+        .query_filtered::<(&Text, &TextColor, &Node, &ChildOf), With<VersionTag>>()
+        .single(app.world())
+        .map(|(t, c, n, p)| (t.0.clone(), c.0, n.clone(), p.parent()))
+        .unwrap();
+    assert_eq!(text, crate::version::current());
+    assert_eq!(color, VERSION_INK);
+    assert_eq!(node.position_type, PositionType::Absolute);
+    assert_eq!((node.right, node.bottom), (px(18), px(12)));
+    // It belongs to the backdrop, so it hides while the level is up.
+    assert!(app.world().get::<MenuRoot>(parent).is_some());
 }
 
 #[test]

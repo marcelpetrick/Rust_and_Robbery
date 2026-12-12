@@ -90,7 +90,7 @@ pub const TAKE_JOB: &str = "Take the job";
 pub const BRIEF_BY: &str = "Briefing by";
 
 /// Actions on the controls page, in reading order, with their names.
-pub const CONTROL_ACTIONS: [(Action, &str); 25] = [
+pub const CONTROL_ACTIONS: [(Action, &str); 26] = [
     (Action::Forward, "Walk forwards"),
     (Action::Back, "Walk backwards"),
     (Action::Left, "Step left"),
@@ -111,7 +111,8 @@ pub const CONTROL_ACTIONS: [(Action, &str); 25] = [
     (Action::Eat, "Eat"),
     (Action::ThrowMeat, "Throw meat for a dog"),
     (Action::Map, "Map"),
-    (Action::Inventory, "Journal"),
+    (Action::Inventory, "Objectives at a glance"),
+    (Action::Journal, "Journal"),
     (Action::QuickSave, "Quicksave"),
     (Action::QuickLoad, "Quickload"),
     (Action::Restart, "Restart after a fall"),
@@ -213,6 +214,7 @@ pub fn menu_view(menu: &MainMenu, bindings: &InputBindings, notice: Option<&str>
             view.footer = READ_KEYS.to_string();
         }
         MenuPage::Credits => {
+            view.body.push(crate::version::current());
             view.rows.push(back_row());
             view.footer = READ_KEYS.to_string();
         }
@@ -437,7 +439,9 @@ mod tests {
         menu.apply(MenuInput::Confirm);
         let v = menu_view(&menu, &InputBindings::default(), None);
         assert_eq!(v.title, text::CREDITS_LABEL);
-        assert_eq!(v.body.len(), text::CREDITS.len());
+        // WISH-025: the last credits line says which build runs.
+        assert_eq!(v.body.len(), text::CREDITS.len() + 1);
+        assert_eq!(v.body.last(), Some(&crate::version::current()));
         assert_eq!(v.rows.len(), 1);
         menu.apply(MenuInput::Back);
         for _ in 0..3 {

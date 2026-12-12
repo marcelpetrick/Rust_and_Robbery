@@ -5,7 +5,6 @@
 [![Latest release](https://img.shields.io/github/v/release/marcelpetrick/Rust_and_Robbery?sort=semver)](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest)
 [![Line coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/line-coverage.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
 [![Branch coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/branch-coverage.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
-[![Mutation score](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/mutation-score.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
 [![Rust 1.100.1](https://img.shields.io/badge/rust-1.100.1-orange.svg)](rust-toolchain.toml)
 
 A first-person medieval stealth game written in Rust.
@@ -65,7 +64,8 @@ Short clips of the scripted tutorial run: [sneaking](docs/media/sneak.gif), [the
 | Cancel bow draw | Right mouse button |
 | Select blackjack / sword / bow | 1 / 2 / 3 |
 | Change arrow type | Mouse wheel |
-| Objectives | Tab or J |
+| Objectives at a glance | Tab |
+| Journal (stops the game) | J |
 | Map | M |
 | Quicksave / quickload | F5 / F9 |
 | Debug overlay | F3 |
@@ -108,6 +108,7 @@ Useful command-line options:
 | `--menu [main\|jobs\|controls\|credits\|briefing\|pause]` | Open a menu screen even in an automated run. |
 | `--script <file>` | Play timed input from a file (see the [end-to-end plan](docs/testing/e2e-plan.md#input-scripts)). |
 | `--record <dir>`, `--record-every <n>` | Save every (n-th) rendered frame as a PNG, for clips. |
+| `--version`, `-V` | Print which build this is and quit, for example `Rust & Robbery 0.2.0 (7edf218, release)`. Every start prints this line first. |
 
 ## Test
 

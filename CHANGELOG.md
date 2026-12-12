@@ -5,6 +5,22 @@ Release notes on GitHub are generated from the commits by `scripts/release_notes
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-11
+
+### Features
+
+- **game:** Health comes back while you stand or crouch still: 1 point every 2 seconds. Moving,
+  taking a hit or pausing restarts the count.
+- **game:** The game says which build runs: the first line at startup, `--version` (or `-V`), the
+  corner of the main menu and the Credits page, for example `Rust & Robbery 0.3.0 (abc1234, release)`.
+- **game:** The menu sounds like a tavern: a knock on the table, a rustle of parchment, a coin clink.
+
+### Fixes
+
+- **game:** Things in an open chest lie on a quilt, large and centred, so you can see them; they no
+  longer reach into the closed lid, and aiming at them picks the thing, not the chest.
+- **e2e:** The rendered smoke run shows the yard from its middle again.
+
 ## 0.2.0 - 2026-12-11
 
 ### Features

@@ -68,4 +68,35 @@ Document the architecture with C4. Start with a system context view showing user
 
 Keep editable Mermaid blocks in version-controlled Markdown. State each diagram’s purpose and label its relationships. For C4 views, state the view level and scope. Verify the diagram renders in the intended viewer and update it when the architecture changes.
 
+## Project notes
+
+These notes add project facts to the rules above. They were recorded on 2026-12-11.
+
+- The repository uses SHA-256 object IDs. Use the `git` command line. Tools built on libgit2, such as git-cliff,
+  cannot open the repository. Release notes come from `scripts/release_notes.py`, badges from `scripts/publish_badges.sh`.
+- Coverage gates: line coverage at least 99%; branch coverage is a ratchet that starts at 92% and rises toward 99%.
+- Mutation testing is postponed by the owner. Do not run it until the owner says "now we do mutation testing".
+  CI runs the mutation job only when it is started by hand.
+- Run the slow end-to-end suite once per batch of commits and in CI, not after every commit.
+- Record every owner wish in `docs/decisions/0002-owner-wishes.md` and keep `docs/plan.md` current.
+- Rebuild before you run the game (`cargo run`). An old binary in `target/` can show fixed bugs.
+- Keep work branches in separate Git worktrees next to the repository (`../RR_wt_<name>`) and merge them in batches.
+- Order of work for a release (recorded 2026-12-11):
+  1. Write a plan file in the integration branch (`plans/v<version>.md`): verdict, why, environment as checked,
+     decisions table, open questions, the commits, a checklist (do, expected, check, abort), rollback, risks, follow-ups.
+     Keep its status line current with date and time.
+  2. Red-team the plan in a fresh context. Fix every real hole and repeat until no HIGH or MEDIUM finding is left.
+  3. Implement each stream on its own branch, test first. Review each branch in a fresh context with a risk-based
+     branch review and a code review. Fix every HIGH and MEDIUM finding in the branch before it merges.
+  4. Merge the streams into one integration branch, run `./localPipeline.sh` once for the batch, refresh screenshots.
+  5. The last commit bumps the version and the changelog. Fast-forward `main`, wait for green CI, then tag.
+- Clean up after each batch: remove merged worktrees, their `target/` folders and temporary files. Keep unmerged work.
+  Also clean up between steps when a stream has merged or a scratch file is no longer needed.
+- Release in steps (owner, 2026-12-11): publish a public GitHub release as soon as a batch of streams is merged and
+  green, so people can follow the progress. The newest plan file under `plans/` lists the next steps.
+- Subagents work in their own worktree and never commit. The coordinator commits, reviews and merges.
+- Third-party art (owner exception, 2026-12-11, "the game shall be impressive"): CC0 photo-scanned textures from
+  ambientCG are allowed next to the generated ones. Each file is listed with its source in
+  `crates/rr_game/assets/textures/SOURCES.md`. Audio stays self-rendered or CC0.
+
 Made with AgentsTemplateMaker v0.7.0 from <https://github.com/marcelpetrick/AgentsTemplateMaker>

@@ -17,6 +17,7 @@ mod animals;
 mod chest;
 #[cfg(test)]
 mod floor_tests;
+mod menu;
 mod steps;
 
 use std::f32::consts::{PI, TAU};
@@ -599,8 +600,14 @@ pub enum Sfx {
     Eat,
     /// A body hitting the floor.
     BodyDrop,
-    /// A menu button.
-    MenuClick,
+    /// Menu: a knuckle knock on the tavern table (the highlight moved).
+    MenuKnock,
+    /// Menu: a parchment page turned.
+    MenuPage,
+    /// Menu: a coin clinking onto the table (something was chosen).
+    MenuCoin,
+    /// Menu: a soft, low thud (back one page).
+    MenuBack,
     /// Something small dropped on a floor: a hit and, on hard floors, a bounce.
     Drop(Floor),
     /// A floorboard giving under a foot: a slow, pitched creak.
@@ -670,7 +677,10 @@ impl Sfx {
         Sfx::Pickup,
         Sfx::Eat,
         Sfx::BodyDrop,
-        Sfx::MenuClick,
+        Sfx::MenuKnock,
+        Sfx::MenuPage,
+        Sfx::MenuCoin,
+        Sfx::MenuBack,
         Sfx::Drop(Floor::Earth),
         Sfx::Drop(Floor::Cobble),
         Sfx::Drop(Floor::Wood),
@@ -736,7 +746,10 @@ pub fn synth(sfx: Sfx, seed: u32) -> Pcm {
         Sfx::Pickup => (pickup(rng), 0.4),
         Sfx::Eat => (eat(rng), 0.55),
         Sfx::BodyDrop => (body_drop(rng), 0.8),
-        Sfx::MenuClick => (menu_click(rng), 0.35),
+        Sfx::MenuKnock => (menu::knock(rng), 0.5),
+        Sfx::MenuPage => (menu::page(rng), 0.4),
+        Sfx::MenuCoin => (menu::coin(rng), 0.45),
+        Sfx::MenuBack => (menu::back(rng), 0.5),
     };
     finish(samples, peak)
 }
@@ -1051,15 +1064,6 @@ fn body_drop(rng: &mut Rng) -> Vec<f32> {
     add(&mut out, limb_at, &limb, 0.3);
     let gear = rustle(rng, 0.25, 1300.0);
     add(&mut out, 0.02, &gear, 0.25);
-    out
-}
-
-/// Menu click: a tiny wooden tick.
-fn menu_click(rng: &mut Rng) -> Vec<f32> {
-    let len = 0.06;
-    let mut out = mode(len, 1700.0 * rng.range(0.97, 1.03), 0.006);
-    let tick = burst(rng, len, 4000.0, 1.0, 0.0015);
-    add(&mut out, 0.0, &tick, 0.15);
     out
 }
 
@@ -1923,8 +1927,8 @@ mod tests {
 
     #[test]
     fn sfx_all_lists_every_effect_once() {
-        assert_eq!(Sfx::ALL.len(), 57);
-        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 57);
+        assert_eq!(Sfx::ALL.len(), 60);
+        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 60);
         assert_eq!(Floor::ALL.iter().collect::<HashSet<_>>().len(), 8);
         for floor in Floor::ALL {
             assert!(Sfx::ALL.contains(&Sfx::Footstep(floor)));
@@ -1982,6 +1986,39 @@ mod tests {
     }
 
     #[test]
+    fn menu_sounds_are_short_bounded_deterministic_and_distinct() {
+        // WISH-016: tavern sounds for the menu.
+        let menu = [Sfx::MenuKnock, Sfx::MenuPage, Sfx::MenuCoin, Sfx::MenuBack];
+        for sfx in menu {
+            for seed in 0..6 {
+                let pcm = synth(sfx, seed);
+                assert_eq!(pcm, synth(sfx, seed), "{sfx:?} is deterministic");
+                assert!(pcm.duration_secs() > 0.05 && pcm.duration_secs() < 0.5);
+                assert!(pcm.samples.iter().all(|s| s.is_finite() && s.abs() <= 1.0));
+                assert!(pcm.peak() > 0.2, "{sfx:?} is not silent");
+                assert!(rms(&pcm.samples) > 0.01, "{sfx:?} is not silent");
+            }
+            assert_ne!(synth(sfx, 1).samples, synth(sfx, 2).samples, "{sfx:?}");
+        }
+        let mean = |sfx: Sfx, measure: fn(&[f32]) -> f32| {
+            (0..6).map(|s| measure(&synth(sfx, s).samples)).sum::<f32>() / 6.0
+        };
+        // The coin rings high, the knock and the thud are low and wooden,
+        // the thud lower still; the parchment is noise, brighter than wood.
+        let coin = mean(Sfx::MenuCoin, brightness);
+        let knock = mean(Sfx::MenuKnock, brightness);
+        let back = mean(Sfx::MenuBack, brightness);
+        let page = mean(Sfx::MenuPage, zcr);
+        assert!(coin > knock * 2.0, "coin {coin} knock {knock}");
+        assert!(back < knock, "back {back} knock {knock}");
+        assert!(page > mean(Sfx::MenuKnock, zcr) * 2.0, "page {page}");
+        // The page rustle lasts longest of the four, the knock is the shortest.
+        let len = |sfx| synth(sfx, 3).samples.len();
+        assert!(len(Sfx::MenuPage) > len(Sfx::MenuCoin));
+        assert!(len(Sfx::MenuKnock) < len(Sfx::MenuBack));
+    }
+
+    #[test]
     fn effect_lengths_are_exact() {
         let expected = [
             (Sfx::Footstep(Floor::Earth), 4_410),
@@ -2018,7 +2055,10 @@ mod tests {
             (Sfx::Pickup, 7_718),
             (Sfx::Eat, 9_923),
             (Sfx::BodyDrop, 13_230),
-            (Sfx::MenuClick, 1_323),
+            (Sfx::MenuKnock, 2_646),
+            (Sfx::MenuPage, 7_056),
+            (Sfx::MenuCoin, 6_174),
+            (Sfx::MenuBack, 3_969),
             (Sfx::Drop(Floor::Earth), 9_261),
             (Sfx::Drop(Floor::Cobble), 9_261),
             (Sfx::Drop(Floor::Wood), 9_261),
@@ -2494,7 +2534,10 @@ mod tests {
             (Sfx::Pickup, 0.07374, 0.19280),
             (Sfx::Eat, 0.06224, 0.10662),
             (Sfx::BodyDrop, 0.09970, 0.03900),
-            (Sfx::MenuClick, 0.06022, 0.15420),
+            (Sfx::MenuKnock, 0.09650, 0.01663),
+            (Sfx::MenuPage, 0.07459, 0.34127),
+            (Sfx::MenuCoin, 0.08867, 0.29900),
+            (Sfx::MenuBack, 0.08723, 0.01209),
             (Sfx::Drop(Floor::Earth), 0.06188, 0.03801),
             (Sfx::Drop(Floor::Cobble), 0.05920, 0.23453),
             (Sfx::Drop(Floor::Wood), 0.07064, 0.03239),

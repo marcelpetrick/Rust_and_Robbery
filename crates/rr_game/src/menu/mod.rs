@@ -64,6 +64,8 @@ pub struct MenuArt {
     pub board: Handle<Image>,
     /// The selection marker.
     pub dagger: Handle<Image>,
+    /// The tick of a finished journal entry.
+    pub tick: Handle<Image>,
 }
 
 /// Picture size for a nominal size `n`: full size for real textures,
@@ -105,12 +107,21 @@ pub fn paint_art(
         glow: add(s(256), s(256), art::glow(s(256))),
         board: add(gw, gh, art::board(gw, gh)),
         dagger: add(dw, dh, art::dagger(dw, dh)),
+        tick: add(s(48), s(48), art::tick(s(48))),
     });
 }
 
 /// The tavern backdrop of the menu.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct MenuRoot;
+
+/// The version line in the corner of the backdrop (WISH-025).
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VersionTag;
+
+/// Muted parchment ink of the version line: readable on the dark table,
+/// quieter than the menu.
+pub const VERSION_INK: Color = Color::srgba(0.86, 0.78, 0.6, 0.55);
 
 /// Where the current menu screen is drawn.
 #[derive(Component, Debug, Clone, Copy)]
@@ -163,13 +174,34 @@ pub struct RowClicked(pub RowButton);
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RowHovered(pub RowButton);
 
-/// A menu sound to play: a page rustle or a mug clunk.
-#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+/// A menu sound to play: a knock on the table, a parchment rustle, a coin
+/// clink or a soft thud (WISH-016).
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MenuSound {
-    /// The highlight moved or a page turned.
-    Turn,
+    /// The highlight moved to another row.
+    Move,
+    /// A page turned: another page of the menu or a briefing opened.
+    Page,
     /// Something was chosen.
     Confirm,
+    /// Back one page.
+    Back,
+}
+
+impl MenuSound {
+    /// Every menu sound.
+    pub const ALL: [Self; 4] = [Self::Move, Self::Page, Self::Confirm, Self::Back];
+}
+
+/// The sound of a menu input; `page_turned` tells that a confirm opened
+/// another page instead of choosing something.
+pub fn menu_sound(input: MenuInput, page_turned: bool) -> MenuSound {
+    match input {
+        MenuInput::Up | MenuInput::Down => MenuSound::Move,
+        MenuInput::Back => MenuSound::Back,
+        MenuInput::Confirm if page_turned => MenuSound::Page,
+        MenuInput::Confirm => MenuSound::Confirm,
+    }
 }
 
 /// How much the candle flares after a choice (`0..=1`, fading).
@@ -219,6 +251,8 @@ pub fn all_menu_text(bindings: &InputBindings) -> Vec<String> {
         out.push(v.title);
     }
     out.extend(crate::screens::all_pause_text(bindings));
+    out.extend(crate::journal::all_journal_text(bindings));
+    out.push(crate::version::current());
     out
 }
 
@@ -269,7 +303,7 @@ fn at(left: Val, top: Val, size: Val) -> Node {
 }
 
 /// Builds the tavern backdrop (hidden while the level is on screen).
-pub fn spawn_menu_root(mut commands: Commands, art: Res<MenuArt>) {
+pub fn spawn_menu_root(mut commands: Commands, art: Res<MenuArt>, fonts: Res<MenuFonts>) {
     commands
         .spawn((
             Node {
@@ -332,6 +366,18 @@ pub fn spawn_menu_root(mut commands: Commands, art: Res<MenuArt>) {
                     ..full()
                 },
                 MenuSlot,
+            ));
+            t.spawn((
+                Text::new(crate::version::current()),
+                fonts.body(15.0),
+                TextColor(VERSION_INK),
+                Node {
+                    position_type: PositionType::Absolute,
+                    right: px(18),
+                    bottom: px(12),
+                    ..default()
+                },
+                VersionTag,
             ));
         });
 }
@@ -879,13 +925,14 @@ pub fn drive_menu(
         if let (Screen::MainMenu, RowAction::Pick(i)) = (*screen, hover.0.action)
             && select_row(&mut state, i)
         {
-            sound.write(MenuSound::Turn);
+            sound.write(MenuSound::Move);
         }
     }
     for click in clicks.read().filter(|c| c.0.owner == RowOwner::Menu) {
         inputs.extend(click_inputs(&mut state, click.0.action));
     }
     for input in inputs {
+        let page = state.page();
         let request = match *screen {
             Screen::MainMenu => match state.apply(input) {
                 MenuCommand::None => None,
@@ -900,13 +947,9 @@ pub fn drive_menu(
             Screen::Briefing(id) => briefing_request(id, input),
             Screen::Game => break,
         };
-        let confirm = input == MenuInput::Confirm;
-        sound.write(if confirm {
-            MenuSound::Confirm
-        } else {
-            MenuSound::Turn
-        });
-        if confirm {
+        let turned = state.page() != page || matches!(request, Some(FlowRequest::Brief(_)));
+        sound.write(menu_sound(input, turned));
+        if input == MenuInput::Confirm {
             flare.0 = 1.0;
         }
         if let Some(request) = request {

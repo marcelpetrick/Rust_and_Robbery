@@ -27,6 +27,7 @@ use crate::hud::{LineStarted, VoiceId};
 use crate::interact::Door;
 use crate::level::StaticWorld;
 use crate::level::blueprint::{SurfaceKind, surface_at};
+use crate::menu::MenuSound;
 use crate::player::{FootstepMessage, LandedMessage, PlayerState};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::{creak_noise, footstep_noise, landing_noise};
@@ -47,6 +48,9 @@ pub const SHUFFLE_SEED: u64 = 0x5_0FF1E;
 pub const TAKE_STRIDE: u32 = 7_919;
 /// Volume of a requested effect.
 pub const EFFECT_VOLUME: f32 = 0.8;
+/// Volume of a menu sound before its clip's gain; the clip's gain brings it
+/// to the UI bus level.
+pub const MENU_VOLUME: f32 = 1.0;
 /// Volume of a door slamming shut.
 pub const DOOR_SLAM_VOLUME: f32 = 0.9;
 /// Guards wear boots; the thief does not. Their steps are this much louder.
@@ -95,6 +99,16 @@ pub fn recipe(sound: SoundId) -> synth::Sfx {
         SoundId::DogGrowl => synth::Sfx::DogGrowl,
         SoundId::DogChew => synth::Sfx::DogChew,
         SoundId::DogWhine => synth::Sfx::DogWhine,
+    }
+}
+
+/// The tavern sound of a menu sound (WISH-016).
+pub fn menu_recipe(sound: MenuSound) -> synth::Sfx {
+    match sound {
+        MenuSound::Move => synth::Sfx::MenuKnock,
+        MenuSound::Page => synth::Sfx::MenuPage,
+        MenuSound::Confirm => synth::Sfx::MenuCoin,
+        MenuSound::Back => synth::Sfx::MenuBack,
     }
 }
 
@@ -269,6 +283,17 @@ pub fn cue_effects(
     }
 }
 
+/// Menu sounds become cues in the player's head, on the UI bus.
+pub fn cue_menu_sounds(mut sounds: MessageReader<MenuSound>, mut cues: MessageWriter<Cue>) {
+    for s in sounds.read() {
+        cues.write(Cue {
+            sfx: menu_recipe(*s),
+            at: None,
+            volume: MENU_VOLUME,
+        });
+    }
+}
+
 /// The player's footsteps, board creaks and landings become cues, as loud
 /// as the noise the guards hear.
 pub fn cue_player_steps(
@@ -428,12 +453,14 @@ impl Plugin for AudioPlugin {
             .add_message::<FootstepMessage>()
             .add_message::<LandedMessage>()
             .add_message::<LineStarted>()
+            .add_message::<MenuSound>()
             .add_systems(Startup, build_bank)
             .add_systems(
                 PostUpdate,
                 (
                     (
                         cue_effects,
+                        cue_menu_sounds,
                         cue_player_steps,
                         cue_impacts,
                         cue_guard_steps,
