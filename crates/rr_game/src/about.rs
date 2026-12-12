@@ -7,11 +7,15 @@
 //! and the direct dependencies, and the [`LinkOpener`] that starts the
 //! browser. The opener is plain data, so tests never start a browser: the
 //! default only writes the address to standard output, and the launcher
-//! installs the system browser only for a normal, windowed run.
+//! installs the system browser only for a normal, windowed run. A browser
+//! program that starts and then ends with an error raises [`LinkFailed`],
+//! which the menu reads.
 
 use bevy::prelude::Resource;
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Key help on the About page.
 pub const ABOUT_KEYS: &str = "Enter: open the page   Esc: back";
@@ -34,11 +38,16 @@ pub struct Dependency {
 /// in `Cargo.toml`, without the workspace's own crates). A unit test
 /// compares this list with `Cargo.toml`, `Cargo.lock` and
 /// `docs/dependencies.md`, so an update that forgets it fails the tests.
-pub const DEPENDENCIES: [Dependency; 3] = [
+pub const DEPENDENCIES: [Dependency; 4] = [
     Dependency {
         name: "bevy",
         version: "0.20.1",
         license: "MIT OR Apache-2.0",
+    },
+    Dependency {
+        name: "winit",
+        version: "0.30.13",
+        license: "Apache-2.0",
     },
     Dependency {
         name: "serde",
@@ -90,6 +99,33 @@ pub fn this_build_line() -> String {
     built_with_line(rust_version(RUSTC_VERSION_OUTPUT), &DEPENDENCIES)
 }
 
+/// Set when a started browser program ended with an error, for example
+/// `xdg-open` with no browser set up. Clones share the flag: the thread
+/// that waits for the program raises it, the menu takes it.
+#[derive(Resource, Debug, Clone, Default)]
+pub struct LinkFailed(Arc<AtomicBool>);
+
+impl LinkFailed {
+    /// Records a failure.
+    fn raise(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    /// True once after a failure; the flag is lowered again.
+    pub fn take(&self) -> bool {
+        self.0.swap(false, Ordering::Relaxed)
+    }
+}
+
+/// Waits for a started browser program and raises `failed` when it ends
+/// with an error, or when it cannot be waited for. Reaping also keeps the
+/// process from staying a zombie.
+fn reap(mut child: Child, failed: &LinkFailed) {
+    if !child.wait().is_ok_and(|status| status.success()) {
+        failed.raise();
+    }
+}
+
 /// How the game opens a web address.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LinkOpener {
@@ -136,13 +172,14 @@ impl LinkOpener {
 
     /// Opens `url`. A command is started without waiting for it, with no
     /// input and its output dropped, so a browser that stays open does not
-    /// stop the game.
+    /// stop the game. A thread waits for it and raises `failed` when it
+    /// ends with an error.
     ///
     /// # Errors
     ///
     /// When the program cannot be started (for example `xdg-open` is not
     /// installed).
-    pub fn open(&self, url: &str) -> std::io::Result<()> {
+    pub fn open(&self, url: &str, failed: &LinkFailed) -> std::io::Result<()> {
         match self {
             Self::Log => {
                 // A closed stdout must not stop the game.
@@ -153,15 +190,15 @@ impl LinkOpener {
                 Ok(())
             }
             Self::Command { program, args } => {
-                let mut child = Command::new(program)
+                let child = Command::new(program)
                     .args(*args)
                     .arg(url)
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
                     .spawn()?;
-                // Reap the process when it ends, so it leaves no zombie.
-                std::thread::spawn(move || child.wait());
+                let failed = failed.clone();
+                std::thread::spawn(move || reap(child, &failed));
                 Ok(())
             }
         }

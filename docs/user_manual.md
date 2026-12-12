@@ -82,7 +82,7 @@ Each release has archives for Linux and Windows, a checksum file and a parts lis
    the project page `https://github.com/marcelpetrick/Rust_and_Robbery`, the license (GPL-3.0-or-later),
    the fonts, where art and sound come from, and the Rust version and libraries the game is built with.
 3. Press **Enter** on **Open the project page**. Your web browser opens the project page.
-   If no browser can start, the page says "Could not open the browser. The address is shown above."
+   If no browser can start, or the browser program reports an error, the page says "Could not open the browser. The address is shown above."
    Type the address from the page into a browser yourself.
 4. Press **Esc**, or click **Back**, to return to the main menu.
 

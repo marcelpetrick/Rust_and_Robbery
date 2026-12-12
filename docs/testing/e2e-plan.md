@@ -268,7 +268,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
   The second run starts on the About page and presses Confirm at once.
 - Expected: standard output has exactly one line `link: not opened in this run: https://github.com/marcelpetrick/Rust_and_Robbery` (a headless run never starts a browser); the report shows the main menu with no menu notice; the run ends through Quit with exit code 0 and no frame limit.
   The rendered About page passes the check of E2E-021.
-- Failure paths: a browser that cannot start shows "Could not open the browser. The address is shown above." on the page and the game keeps running (`menu::tests::the_about_page_is_reached_by_keys_and_opens_the_project_page`, `about::tests::a_missing_browser_is_an_error_not_a_crash`); an unknown `--menu` page is refused with exit code 2 (E2E-020).
+- Failure paths: a browser program that cannot start, or that ends with an error, shows "Could not open the browser. The address is shown above." on the page and the game keeps running (`menu::tests::the_about_page_is_reached_by_keys_and_opens_the_project_page`, `menu::tests::a_browser_program_that_fails_later_shows_the_note`, `about::tests::a_missing_browser_is_an_error_not_a_crash`, `a_started_program_that_fails_is_reported_later`); an unknown `--menu` page is refused with exit code 2 (E2E-020).
 - Evidence today: `e2e_menu.rs`: `the_about_page_is_reached_by_keys_and_opens_the_project_page`, `the_about_page_opens_from_the_command_line`.
 
 ## 6. Planned work, in order

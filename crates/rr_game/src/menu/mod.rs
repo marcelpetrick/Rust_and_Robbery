@@ -18,7 +18,7 @@ pub mod art;
 pub mod fonts;
 pub mod view;
 
-use crate::about::LinkOpener;
+use crate::about::{LinkFailed, LinkOpener};
 use crate::flow::{FlowRequest, MenuNotice, MenuState, Screen};
 use crate::input::{InputBindings, ReadInput};
 use crate::textures::TextureSettings;
@@ -921,8 +921,16 @@ pub fn drive_menu(
     mut sound: MessageWriter<MenuSound>,
     mut flare: ResMut<CandleFlare>,
     opener: Res<LinkOpener>,
+    failed: Res<LinkFailed>,
 ) {
     let mut state = menu.0.clone();
+    // A browser program that ended with an error; the menu shows the note
+    // only on the About page and clears it when the page is left.
+    if failed.take() {
+        let url = rr_core::menu::text::PROJECT_URL;
+        warn!("the browser program for {url} ended with an error");
+        state.note_link_failed();
+    }
     let mut inputs: Vec<MenuInput> = nav.read().map(|n| n.0).collect();
     for hover in hovers.read().filter(|h| h.0.owner == RowOwner::Menu) {
         if let (Screen::MainMenu, RowAction::Pick(i)) = (*screen, hover.0.action)
@@ -948,7 +956,7 @@ pub fn drive_menu(
                 }
                 MenuCommand::OpenProjectPage => {
                     let url = rr_core::menu::text::PROJECT_URL;
-                    if let Err(err) = opener.open(url) {
+                    if let Err(err) = opener.open(url, &failed) {
                         warn!("could not open {url}: {err}");
                         state.note_link_failed();
                     }
@@ -982,6 +990,7 @@ impl Plugin for MenuPlugin {
         app.init_resource::<CandleFlare>()
             .init_resource::<MenuFonts>()
             .init_resource::<LinkOpener>()
+            .init_resource::<LinkFailed>()
             .add_message::<MenuNav>()
             .add_message::<RowClicked>()
             .add_message::<RowHovered>()

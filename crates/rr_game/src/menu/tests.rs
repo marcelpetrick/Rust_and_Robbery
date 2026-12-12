@@ -381,6 +381,42 @@ fn the_about_page_is_reached_by_keys_and_opens_the_project_page() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn a_browser_program_that_fails_later_shows_the_note() {
+    // WISH-028: the program starts, then ends with an error (xdg-open with
+    // no browser set up). The waiting thread reports it and the page shows
+    // the note a few frames later.
+    let mut app = menu_app(Profile::new());
+    app.insert_resource(LinkOpener::Command {
+        program: "sh",
+        args: &["-c", "exit 3"],
+    });
+    for _ in 0..4 {
+        key(&mut app, KeyCode::ArrowDown);
+    }
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::About);
+    key(&mut app, KeyCode::Enter);
+    let start = std::time::Instant::now();
+    while menu(&app).about_note().is_none() {
+        assert!(start.elapsed().as_secs() < 10, "the note never came");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        run(&mut app, 1);
+    }
+    assert_eq!(
+        menu(&app).about_note(),
+        Some(rr_core::menu::text::OPEN_FAILED)
+    );
+    // The failure was taken: leaving and coming back shows no note.
+    key(&mut app, KeyCode::Escape);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::About);
+    run(&mut app, 1);
+    assert_eq!(menu(&app).about_note(), None);
+    assert!(!app.world().resource::<LinkFailed>().take());
+}
+
 #[test]
 fn continue_in_the_menu_asks_the_flow() {
     let mut app = menu_app(Profile::new());

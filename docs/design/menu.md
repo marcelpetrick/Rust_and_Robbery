@@ -71,7 +71,7 @@ Rules:
 5. On Controls and Credits, Up and Down do nothing. Confirm and Back return to the main page.
 6. On "Start over?", the selection starts on No. Up and Down switch between Yes and No. Back is the same as No.
 7. On About, Up and Down do nothing. Confirm returns OpenProjectPage and the page stays open. Back returns to the main page.
-8. The game opens the project page on OpenProjectPage. When the browser cannot start, it calls `note_link_failed` and the page shows "Could not open the browser. The address is shown above." until the player leaves the page.
+8. The game opens the project page on OpenProjectPage. When the browser program cannot start, or starts and then ends with an error, it calls `note_link_failed` and the page shows "Could not open the browser. The address is shown above." until the player leaves the page.
 9. After any command except None and OpenProjectPage, the game leaves the menu.
 
 ## 3. Mission list
