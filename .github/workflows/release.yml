@@ -34,6 +34,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7.0.1
+      - name: Tag matches the version
+        shell: bash
+        run: |
+          version="$(grep -m1 -E '^version = ' Cargo.toml | cut -d'"' -f2)"
+          if [[ "v$version" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
+            exit 1
+          fi
       - name: Install system packages
         if: runner.os == 'Linux'
         run: |
@@ -51,6 +59,9 @@ jobs:
           name="rust_and_robbery-${GITHUB_REF_NAME}-${{ matrix.target }}"
           mkdir -p "dist/$name"
           cp LICENSE README.md "dist/$name/"
+          # The two fonts are built into the binary; their OFL licences travel with it.
+          mkdir -p "dist/$name/licenses"
+          cp crates/rr_game/assets/fonts/*-OFL.txt "dist/$name/licenses/"
           if [[ "${{ runner.os }}" == "Windows" ]]; then
             cp "target/${{ matrix.target }}/release/rust_and_robbery.exe" "dist/$name/"
             (cd dist && 7z a "$name.zip" "$name" >/dev/null)
@@ -78,20 +89,26 @@ jobs:
           pattern: dist-*
           path: dist
           merge-multiple: true
-      - name: Software bill of materials (CycloneDX)
+      - name: Software bill of materials (CycloneDX), one per target
         run: |
           cargo install --locked cargo-cyclonedx --version 0.5.10
-          cargo cyclonedx --format json --spec-version 1.5
-          cp crates/rr_game/rr_game.cdx.json "dist/rust_and_robbery-${GITHUB_REF_NAME}-sbom.cdx.json"
+          for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
+            cargo cyclonedx --format json --spec-version 1.5 \
+              --target "$target" --target-in-filename
+            cp "crates/rr_game/rr_game_${target}.cdx.json" \
+              "dist/rust_and_robbery-${GITHUB_REF_NAME}-${target}-sbom.cdx.json"
+          done
+      - name: Changelog since the previous release
+        # git-cliff cannot read SHA-256 repositories, so a stdlib script
+        # groups the Conventional Commits since the previous version tag.
+        run: |
+          python3 -I scripts/release_notes.py "$GITHUB_REF_NAME" RELEASE_NOTES.md
+          cp RELEASE_NOTES.md "dist/rust_and_robbery-${GITHUB_REF_NAME}-CHANGELOG.md"
       - name: Checksums
         run: |
           cd dist
           sha256sum -- * > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      - name: Changelog since the previous release
-        # git-cliff cannot read SHA-256 repositories, so a stdlib script
-        # groups the Conventional Commits since the previous version tag.
-        run: python3 -I scripts/release_notes.py "$GITHUB_REF_NAME" RELEASE_NOTES.md
       - name: Create release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
