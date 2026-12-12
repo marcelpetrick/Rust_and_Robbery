@@ -7,3 +7,8 @@ A review record is the written result of one independent review of one stream br
 | v0.4.0 | Journal on J | [v0.4.0-journal.md](v0.4.0-journal.md) |
 | v0.4.0 | Cats, dogs and meat | [v0.4.0-animals.md](v0.4.0-animals.md) |
 | v0.4.0 | About page | [v0.4.0-about.md](v0.4.0-about.md) |
+| v0.5.0 | Prop models (models2) | [v0.5.0-models2.md](v0.5.0-models2.md) |
+| v0.5.0 | Trees, bushes and hedges | [v0.5.0-foliage.md](v0.5.0-foliage.md) |
+| v0.5.0 | Fixtures (models2-fixtures) | [v0.5.0-models2-fixtures.md](v0.5.0-models2-fixtures.md) |
+| v0.5.0 | Guard bodies and peg legs (guards2) | [v0.5.0-guards2.md](v0.5.0-guards2.md) |
+| v0.5.0 | 0.4.0 points against 0.5.0 colliders (B8) | [v0.5.0-b8.md](v0.5.0-b8.md) |
