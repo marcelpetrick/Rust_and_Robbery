@@ -23,7 +23,7 @@ pub fn plants(id: MissionId) -> Vec<Plant> {
 fn yard() -> Vec<Plant> {
     vec![
         Plant::tree(Species::Oak, -15.5, 0.0, 1.5),
-        Plant::tree(Species::Birch, 15.5, 0.0, 9.5),
+        Plant::tree(Species::Birch, 16.0, 0.0, 10.2),
         Plant::bush(BushSize::Large, -18.7, 0.0, -3.0),
         Plant::bush(BushSize::Small, -18.9, 0.0, 4.5),
         Plant::bush(BushSize::Large, 11.0, 0.0, 13.6),
@@ -185,6 +185,19 @@ mod tests {
     fn mission_plants_keep_out_of_the_way() {
         for id in [MissionId::Mansion, MissionId::Warehouse] {
             assert_clear(id, &layout(id).unwrap());
+        }
+    }
+
+    #[test]
+    fn yard_trunks_keep_a_metre_from_the_yard_animals() {
+        for plant in plants(MissionId::Tutorial) {
+            if plant.trunk().is_none() {
+                continue;
+            }
+            for animal in crate::campaign::animals(MissionId::Tutorial) {
+                let d = (plant.pos.x - animal.pos.x).hypot(plant.pos.z - animal.pos.z);
+                assert!(d > 1.0, "{plant:?} is {d:.2} m from {}", animal.name);
+            }
         }
     }
 
