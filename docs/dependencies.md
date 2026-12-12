@@ -33,6 +33,7 @@ Versions were checked against their registries on 2026-12-10.
 | markdownlint-cli2 | 0.24.2 | markdown | Markdown lint (run through `npx`). |
 | mermaid-cli | 12.2.0 | mermaid | Renders every diagram. |
 | shellcheck | system package | shell | Shell lint. |
+| perf | system package (7.3.4) | none (profiling runs by hand, `docs/performance.md`) | Linux profiler (GPL-2.0), a tool only: never linked or shipped. Records use `perf report --stdio`. |
 
 ## Deferred updates
 
