@@ -20,7 +20,7 @@
 //! - [`card`]: a flat quad for flames, smoke and glints.
 
 use crate::level::mesh::MeshData;
-use bevy::math::{Mat3, Mat4, Vec2, Vec3};
+use bevy::math::{Mat3, Mat4, Quat, Vec2, Vec3};
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_4, TAU};
 
@@ -305,9 +305,8 @@ pub fn tube(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, caps: bool) 
 }
 
 /// A [`tube`] along a closed `path` whose last point repeats the first,
-/// such as a [`circle`]: a ring without a seam when the path lies in one
-/// plane, at any tilt (parallel transport comes back unturned there; a
-/// path that leaves its plane can come back turned). The ring at the joint
+/// such as a [`circle`]: a ring without a seam, in any plane or out of
+/// it (a turn left after going round is spread over the rings). The ring at the joint
 /// stands square to the path through it, and the last ring repeats the
 /// first, so the two ends meet exactly.
 pub fn tube_loop(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32) -> MeshData {
@@ -346,15 +345,36 @@ fn sweep(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, ends: Ends) -> 
         // before the joint to the one after it.
         tangents[0] = (path[1] - path[n - 2]).normalize_or(Vec3::Y);
     }
+    if ends == Ends::Closed {
+        tangents[n - 1] = tangents[0];
+    }
+    // Parallel transport: each ring's frame is the one before it, turned
+    // by the arc from the old tangent to the new one, so nothing drifts.
+    let mut frames = Vec::with_capacity(n);
     let mut side = tangents[0].any_orthonormal_vector();
+    for i in 0..n {
+        if i > 0 {
+            side = Quat::from_rotation_arc(tangents[i - 1], tangents[i]) * side;
+            side = (side - tangents[i] * side.dot(tangents[i])).normalize_or(side);
+        }
+        frames.push((side, tangents[i].cross(side)));
+    }
+    if ends == Ends::Closed {
+        // A loop that leaves its plane comes back turned: spread the turn
+        // over the rings so the last ring meets the first.
+        let (s0, u0) = frames[0];
+        let back = frames[n - 1].0;
+        let twist = back.dot(u0).atan2(back.dot(s0));
+        for (i, frame) in frames.iter_mut().enumerate() {
+            let (sin, cos) = (-twist * i as f32 / (n - 1) as f32).sin_cos();
+            let (s, u) = *frame;
+            *frame = (s * cos + u * sin, u * cos - s * sin);
+        }
+    }
     let ring = sides + 1;
     let mut rings = Vec::with_capacity(n);
     for i in 0..n {
-        let t = tangents[i];
-        // Parallel transport: remove the part of the old side vector that
-        // now points along the path.
-        side = (side - t * side.dot(t)).normalize_or(t.any_orthonormal_vector());
-        let up = t.cross(side);
+        let (side, up) = frames[i];
         let r = radius(lengths[i] / total);
         for j in 0..ring {
             let u = j as f32 / sides as f32;

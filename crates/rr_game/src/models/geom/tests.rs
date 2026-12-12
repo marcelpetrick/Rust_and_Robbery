@@ -619,33 +619,59 @@ fn creased_smoothing_rounds_arcs_and_keeps_corners() {
 
 #[test]
 fn a_tilted_loop_closes_without_a_twist() {
-    // A ring in a vertical plane, starting at 45 degrees: parallel transport
-    // alone comes back turned, so the last segment would twist.
+    // A ring in the XY plane, starting at 45 degrees. Carried round
+    // without a twist, every ring keeps its first corner at the same
+    // angle to the plane, so the welded last ring meets the one before it
+    // without a turn.
     let steps = 24;
     let path: Vec<Vec3> = (0..=steps)
         .map(|k| {
             let a = FRAC_PI_4 + k as f32 / steps as f32 * TAU;
-            Vec3::new(0.0, 0.05 * a.sin(), 0.03 * a.cos())
+            Vec3::new(0.05 * a.cos(), 0.05 * a.sin(), 0.0)
         })
         .collect();
     let sides = 6;
     let ring = sides as usize + 1;
     let m = tube_loop(&path, |_| 0.003, sides);
-    let at = |r: usize, j: usize| Vec3::from(m.positions[r * ring + j]);
-    // Corner j turns by the same angle on every segment; a leftover twist
-    // would turn it further on the welded last segment.
-    let turn = |r: usize, j: usize| {
-        let a = at(r, j) - path[r];
-        let b = at(r + 1, j) - path[r + 1];
-        a.angle_between(b)
+    let tilt = |r: usize| {
+        (Vec3::from(m.positions[r * ring]) - path[r])
+            .normalize()
+            .dot(Vec3::Z)
     };
-    let last = steps as usize - 1;
-    let usual = (0..last).map(|r| turn(r, 0)).fold(0.0, f32::max);
-    for j in 0..ring {
-        let seam = turn(last, j);
+    let first = tilt(0);
+    for r in 0..=steps as usize {
         assert!(
-            seam <= usual + 0.02,
-            "corner {j}: {seam} rad against {usual}"
+            (tilt(r) - first).abs() < 1e-3,
+            "ring {r}: {} against {first}",
+            tilt(r)
         );
     }
+}
+
+#[test]
+fn a_bent_loop_spreads_its_twist() {
+    // A saddle-shaped loop leaves its plane, so carrying the ring round
+    // comes back turned; the turn is spread over the rings, so no segment
+    // turns much more than its neighbours.
+    let steps = 32;
+    let path: Vec<Vec3> = (0..=steps)
+        .map(|k| {
+            let a = k as f32 / steps as f32 * TAU;
+            Vec3::new(0.05 * a.cos(), 0.02 * (2.0 * a).sin(), 0.05 * a.sin())
+        })
+        .collect();
+    let sides = 6;
+    let ring = sides as usize + 1;
+    let m = tube_loop(&path, |_| 0.003, sides);
+    let turn = |r: usize| {
+        let a = Vec3::from(m.positions[r * ring]) - path[r];
+        let b = Vec3::from(m.positions[(r + 1) * ring]) - path[r + 1];
+        a.angle_between(b)
+    };
+    let turns: Vec<f32> = (0..steps as usize).map(turn).collect();
+    let usual = turns[..steps as usize - 1]
+        .iter()
+        .copied()
+        .fold(0.0, f32::max);
+    assert!(turns[steps as usize - 1] <= usual * 1.2 + 0.01, "{turns:?}");
 }
