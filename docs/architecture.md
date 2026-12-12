@@ -101,7 +101,7 @@ flowchart LR
     subgraph rules[Rules]
         light[light<br/>light sources, occlusion, douse]
         stealth[stealth<br/>visibility, noise, hearing]
-        ai[ai and ai::bark<br/>guard moods, senses, voice lines]
+        ai[ai, ai::bark and ai::peg<br/>guard moods, senses, voice lines, peg legs]
         bow[bow<br/>draw, hold, fatigue]
         inv[inventory<br/>items, stacks, slots]
         health[health<br/>hit points, injuries, food]
@@ -129,7 +129,7 @@ flowchart LR
     stealth -->|blocks sight and sound with Occlusion| light
     ai -->|hears NoiseEvent from| stealth
     ai -->|takes ArrowKind hits from| inv
-    ai -->|draws seeded bark and search choices from| rng
+    ai -->|draws seeded bark, search and peg-leg choices from| rng
     health -->|reads food heal amounts from| inv
     save -->|stores Guard from| ai
     save -->|stores Health from| health
@@ -192,7 +192,7 @@ flowchart LR
 |---|---|
 | `light` | Candles, torches, braziers and the moon; illumination at a point; occlusion by boxes; `extinguish` and `douse_near`; saved lit states. |
 | `stealth` | Visibility from light, stance, motion and clothing; footstep and landing loudness per surface (carpet, grass, earth, straw, wood, stone, gravel); board creaks; loudness of falling things; perceived loudness with distance and walls. |
-| `ai` | Guard moods from Routine to Guarded, senses, suspicion, patrols, search, alarms, and hits by arrows, sword and blackjack. `ai::bark` picks voice lines. |
+| `ai` | Guard moods from Routine to Guarded, senses, suspicion, patrols, search, alarms, and hits by arrows, sword and blackjack. `ai::bark` picks voice lines. `ai::peg` picks the peg-legged guards of a mission from their names and whether they walk a route, and sets their slower pace. |
 | `bow` | Draw, hold, release, fatigue and sway. |
 | `inventory` | Item kinds, stack limits, the three equipment slots and item descriptions. |
 | `health` | 100 hit points, injury levels, food, falls, stamina and death messages. |

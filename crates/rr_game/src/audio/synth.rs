@@ -641,6 +641,8 @@ pub enum Sfx {
     DogWhine,
     /// Leaves rustling around someone moving through a bush.
     Rustle,
+    /// A wooden peg leg with an iron tip on a hard floor: a dry "tock".
+    PegTock,
 }
 
 impl Sfx {
@@ -707,6 +709,7 @@ impl Sfx {
         Sfx::DogChew,
         Sfx::DogWhine,
         Sfx::Rustle,
+        Sfx::PegTock,
     ];
 }
 
@@ -733,6 +736,7 @@ pub fn synth(sfx: Sfx, seed: u32) -> Pcm {
         Sfx::DogChew => (animals::dog_chew(rng), 0.5),
         Sfx::DogWhine => (animals::dog_whine(rng), 0.5),
         Sfx::Rustle => (leaves::leaf_rustle(rng), 0.5),
+        Sfx::PegTock => (steps::peg_tock(rng), 0.5),
         Sfx::BowCreak => (bow_creak(rng), 0.5),
         Sfx::BowRelease => (bow_release(rng), 0.7),
         Sfx::ArrowImpactWood => (arrow_wood(rng), 0.75),
@@ -1932,8 +1936,8 @@ mod tests {
 
     #[test]
     fn sfx_all_lists_every_effect_once() {
-        assert_eq!(Sfx::ALL.len(), 61);
-        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 61);
+        assert_eq!(Sfx::ALL.len(), 62);
+        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 62);
         assert_eq!(Floor::ALL.iter().collect::<HashSet<_>>().len(), 8);
         for floor in Floor::ALL {
             assert!(Sfx::ALL.contains(&Sfx::Footstep(floor)));
@@ -2086,6 +2090,7 @@ mod tests {
             (Sfx::DogGrowl, 26_460),
             (Sfx::DogChew, 22_050),
             (Sfx::DogWhine, 17_640),
+            (Sfx::PegTock, 4_851),
         ];
         for (sfx, len) in expected {
             assert_eq!(synth(sfx, 9).samples.len(), len, "{sfx:?}");
@@ -2587,6 +2592,7 @@ mod tests {
             (Sfx::DogChew, 0.07047, 0.09270),
             (Sfx::DogWhine, 0.12183, 0.09751),
             (Sfx::Rustle, 0.08208, 0.27193),
+            (Sfx::PegTock, 0.05315, 0.07586),
         ];
         assert_eq!(expected.len(), Sfx::ALL.len());
         for (sfx, want_rms, want_zcr) in expected {

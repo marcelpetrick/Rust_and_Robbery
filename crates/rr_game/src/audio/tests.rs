@@ -74,6 +74,8 @@ fn mappings_cover_every_case() {
     assert_eq!(takes(synth::Sfx::Landing(Floor::Wood)), 3);
     assert_eq!(takes(synth::Sfx::Drop(Floor::Wood)), 3);
     assert_eq!(takes(synth::Sfx::DoorThud), 2);
+    assert_eq!(takes(synth::Sfx::PegTock), 3);
+    assert_eq!(mix::bus_of(synth::Sfx::PegTock), mix::Bus::Steps);
     assert_eq!(takes(synth::Sfx::Rustle), 3);
     assert_eq!(take_seed(0), BANK_SEED);
     assert_eq!(take_seed(2), BANK_SEED + 2 * TAKE_STRIDE);
@@ -103,10 +105,15 @@ fn every_animal_sound_has_three_takes_on_the_effects_bus() {
 
 #[test]
 fn feet_come_down_twice_per_walk_cycle() {
-    assert!(foot_down(PI - 0.05, PI + 0.05));
-    assert!(foot_down(2.0 * PI - 0.05, 0.05));
+    // At the heel strikes: pi / 2 (the left foot) and 3 pi / 2 (the right).
+    let (left, right) = (0.5 * PI, 1.5 * PI);
+    assert!(foot_down(left - 0.05, left + 0.05));
+    assert!(foot_down(right - 0.05, right + 0.05));
+    // Not as the legs pass each other at 0 and pi, nor in between.
+    assert!(!foot_down(2.0 * PI - 0.05, 0.05));
+    assert!(!foot_down(PI - 0.05, PI + 0.05));
     assert!(!foot_down(0.5, 0.6));
-    assert!(!foot_down(PI + 0.1, PI + 0.3));
+    assert!(!foot_down(right + 0.1, right + 0.3));
     assert!(!foot_down(1.0, 1.0));
 }
 
@@ -463,16 +470,16 @@ fn walking_guards_step_on_every_footfall_but_carried_ones_do_not() {
     };
     let g = app
         .world_mut()
-        .spawn((Transform::from_translation(at), walk(3.0, 1.0)))
+        .spawn((Transform::from_translation(at), walk(4.6, 1.0)))
         .id();
     let carried = app
         .world_mut()
-        .spawn((Transform::default(), walk(3.0, 1.0), Carried))
+        .spawn((Transform::default(), walk(4.6, 1.0), Carried))
         .id();
     app.update();
     assert_eq!(cues(&mut app).len(), 0, "first sight is no footfall");
     for e in [g, carried] {
-        app.world_mut().get_mut::<GuardWalk>(e).unwrap().phase = 3.3;
+        app.world_mut().get_mut::<GuardWalk>(e).unwrap().phase = 4.8;
     }
     app.update();
     assert_eq!(
@@ -496,6 +503,136 @@ fn walking_guards_step_on_every_footfall_but_carried_ones_do_not() {
 }
 
 #[test]
+fn a_peg_goes_tock_on_hard_floors_and_steps_on_soft_ones() {
+    for floor in Floor::ALL {
+        let hard = matches!(floor, Floor::Wood | Floor::Stone | Floor::Cobble);
+        assert_eq!(tocks_on(floor), hard, "{floor:?}");
+    }
+    let stone = SurfaceKind::Stone;
+    let tock = (synth::Sfx::PegTock, peg_tock_volume(stone));
+    let step = (synth::Sfx::Footstep(Floor::Stone), guard_step_volume(stone));
+    assert_eq!(guard_footfall(stone, Side::Right, Some(Side::Right)), tock);
+    assert_eq!(guard_footfall(stone, Side::Left, Some(Side::Right)), step);
+    assert_eq!(guard_footfall(stone, Side::Left, None), step);
+    let grass = SurfaceKind::Grass;
+    assert_eq!(
+        guard_footfall(grass, Side::Left, Some(Side::Left)),
+        (synth::Sfx::Footstep(Floor::Grass), guard_step_volume(grass))
+    );
+    // Iron on stone is louder than a boot; both follow the floor.
+    assert!((peg_tock_volume(stone) - step_volume(0.6 * PEG_TOCK)).abs() < 1e-6);
+    assert!(peg_tock_volume(stone) > guard_step_volume(stone));
+    assert!(peg_tock_volume(SurfaceKind::Wood) < peg_tock_volume(stone));
+}
+
+#[test]
+fn a_peg_legged_guard_tocks_on_every_other_footfall() {
+    let mut app = audio_app();
+    app.insert_resource(world_with(SurfaceKind::Stone));
+    let info = GuardInfo {
+        name: "Pegleg".to_string(),
+        voice: crate::hud::VoiceId::Sergeant,
+        body: crate::guards::model::OTTOKAR,
+        peg: Some(rr_core::ai::peg::PegSide::Right),
+    };
+    let walk = |phase| GuardWalk {
+        phase,
+        stride: 1.0,
+        ..default()
+    };
+    let g = app
+        .world_mut()
+        .spawn((Transform::default(), walk(4.6), info))
+        .id();
+    app.update();
+    let mut heard = Vec::new();
+    // At 3 pi / 2 the right foot (the peg) lands, at pi / 2 the left.
+    for phase in [4.8, 1.4, 1.7, 4.6, 4.8] {
+        app.world_mut().get_mut::<GuardWalk>(g).unwrap().phase = phase;
+        app.update();
+        heard.extend(cues(&mut app).into_iter().map(|c| c.sfx));
+    }
+    assert_eq!(
+        heard,
+        [
+            synth::Sfx::PegTock,
+            synth::Sfx::Footstep(Floor::Stone),
+            synth::Sfx::PegTock
+        ]
+    );
+}
+
+/// Footfalls of a guard walking on stone for `seconds` at 60 frames per
+/// second: when each came, and what it sounded like. The walk cycle moves
+/// as in `guard_move`, and a footfall is cued as in `cue_guard_steps`.
+fn footfalls(peg: Option<Side>, seconds: f32) -> Vec<(f32, synth::Sfx)> {
+    let dt = 1.0 / 60.0;
+    let speed = 1.4;
+    let mut phase = 0.3;
+    let mut heard = Vec::new();
+    for frame in 1..=(seconds / dt) as usize {
+        let before = phase;
+        phase = crate::guards::model::advance_phase(phase, speed, dt, peg);
+        if foot_down(before, phase) {
+            let (sfx, _) = guard_footfall(SurfaceKind::Stone, planted(phase), peg);
+            heard.push((frame as f32 * dt, sfx));
+        }
+    }
+    heard
+}
+
+/// The gaps after a tock and after a step, averaged over a walk.
+fn gaps_after(heard: &[(f32, synth::Sfx)]) -> (f32, f32) {
+    let mut after_tock = Vec::new();
+    let mut after_step = Vec::new();
+    for pair in heard.windows(2) {
+        let gap = pair[1].0 - pair[0].0;
+        if pair[0].1 == synth::Sfx::PegTock {
+            after_tock.push(gap);
+        } else {
+            after_step.push(gap);
+        }
+    }
+    let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+    (mean(&after_tock), mean(&after_step))
+}
+
+#[test]
+fn a_peg_leg_is_heard_as_a_quick_tock_step_and_a_long_wait() {
+    // The peg is hurried over, so its tock is followed closely by the good
+    // foot's step, and the good leg is lingered on until the next tock.
+    let step = synth::Sfx::Footstep(Floor::Stone);
+    for peg in Side::BOTH {
+        let heard = footfalls(Some(peg), 20.0);
+        assert!(heard.len() > 20, "{peg:?}: {}", heard.len());
+        for pair in heard.windows(2) {
+            assert_ne!(pair[0].1, pair[1].1, "{peg:?}: tock and step take turns");
+        }
+        let (after_tock, after_step) = gaps_after(&heard);
+        // In walk-cycle time the peg carries for 4 atan(sqrt((1 - L) / (1 + L)))
+        // of the 2 pi; the good leg the rest (about 2.21 against 4.07).
+        let l = crate::guards::model::LIMP;
+        let on_peg = 4.0 * ((1.0 - l) / (1.0 + l)).sqrt().atan();
+        let want = (std::f32::consts::TAU - on_peg) / on_peg;
+        let ratio = after_step / after_tock;
+        assert!(
+            (ratio - want).abs() < 0.05,
+            "{peg:?}: {after_tock} {after_step} {ratio} {want}"
+        );
+        assert!(ratio > 1.8, "{peg:?}: {ratio}");
+    }
+    // Two good legs: even steps, and no tock.
+    let even = footfalls(None, 20.0);
+    assert!(even.iter().all(|(_, sfx)| *sfx == step));
+    let gaps: Vec<f32> = even.windows(2).map(|p| p[1].0 - p[0].0).collect();
+    let (lo, hi) = (
+        gaps.iter().copied().fold(f32::INFINITY, f32::min),
+        gaps.iter().copied().fold(0.0, f32::max),
+    );
+    assert!(hi - lo < 0.02, "{lo} {hi}");
+}
+
+#[test]
 fn a_guard_outside_any_level_walks_on_earth() {
     let mut app = audio_app();
     let g = app
@@ -503,14 +640,14 @@ fn a_guard_outside_any_level_walks_on_earth() {
         .spawn((
             Transform::default(),
             GuardWalk {
-                phase: 6.2,
+                phase: 4.6,
                 stride: 0.8,
                 ..default()
             },
         ))
         .id();
     app.update();
-    app.world_mut().get_mut::<GuardWalk>(g).unwrap().phase = 0.1;
+    app.world_mut().get_mut::<GuardWalk>(g).unwrap().phase = 4.8;
     app.update();
     assert_eq!(cues(&mut app)[0].sfx, synth::Sfx::Footstep(Floor::Earth));
 }

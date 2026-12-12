@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Mesh helpers for bodies: elliptical lofts, shells and outfits.
+//! Mesh helpers for bodies: elliptical lofts, wrapped and sculpted
+//! surfaces, shells and outfits.
 //!
 //! A [`loft`] sweeps upright ellipses ([`Ring`]s) like a lathe profile, so
 //! a torso can be wider than deep and a belly can push forward. An
@@ -13,7 +14,7 @@ use bevy::math::{Mat4, Vec3};
 use std::f32::consts::{PI, TAU};
 
 /// One upright elliptical cross-section of a loft.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Ring {
     /// Height of the ring.
     pub y: f32,
@@ -114,46 +115,59 @@ pub fn band(low: f32, high: f32, half: [f32; 2], dz: f32, bevel: f32, tile: f32)
             ring(high, bevel),
             closed(high),
         ],
-        20,
+        16,
         tile,
     )
 }
 
-/// A hanging shell (skirt, cape, aventail) from `top` down to `hem`,
-/// `thick` metres thick, closed so its inside never shows a hole. The
-/// hem is rounded: its lowest edge lies halfway through the thickness.
-pub fn shell(top: Ring, hem: Ring, thick: f32, tile: f32) -> MeshData {
+/// A hanging shell (skirt, cape, aventail) through `rings` from the top
+/// down to the hem, `thick` metres thick, closed so its inside never
+/// shows a hole. The hem is rounded: its lowest edge lies halfway through
+/// the thickness. Fewer than two rings give nothing.
+pub fn drape(rings: &[Ring], thick: f32, segments: u32, tile: f32) -> MeshData {
+    let (Some(&top), Some(&hem)) = (rings.first(), rings.last()) else {
+        return MeshData::default();
+    };
+    if rings.len() < 2 {
+        return MeshData::default();
+    }
     let inner = |r: Ring| r.grown(-thick);
     let closed = |r: Ring| Ring {
         x: 0.0,
         z: 0.0,
         ..r
     };
-    loft(
-        &[
-            closed(inner(top)),
-            inner(top),
-            Ring {
-                y: hem.y + thick,
-                ..inner(hem)
-            },
-            Ring {
-                y: hem.y,
-                ..hem.grown(-thick * 0.5)
-            },
-            Ring {
-                y: hem.y + thick * 0.5,
-                ..hem
-            },
-            top,
-            closed(Ring {
-                y: top.y + thick,
-                ..top
-            }),
-        ],
-        24,
-        tile,
-    )
+    let middle = &rings[1..rings.len() - 1];
+    let mut all = vec![closed(inner(top)), inner(top)];
+    all.extend(middle.iter().map(|&r| inner(r)));
+    all.extend([
+        Ring {
+            y: hem.y + thick,
+            ..inner(hem)
+        },
+        Ring {
+            y: hem.y,
+            ..hem.grown(-thick * 0.5)
+        },
+        Ring {
+            y: hem.y + thick * 0.5,
+            ..hem
+        },
+    ]);
+    all.extend(middle.iter().rev().copied());
+    all.extend([
+        top,
+        closed(Ring {
+            y: top.y + thick,
+            ..top
+        }),
+    ]);
+    loft(&all, segments, tile)
+}
+
+/// A hanging shell from `top` down to `hem` (see [`drape`]).
+pub fn shell(top: Ring, hem: Ring, thick: f32, tile: f32) -> MeshData {
+    drape(&[top, hem], thick, 24, tile)
 }
 
 /// Keeps every vertex height within `range(position)` (low, high) and
@@ -189,6 +203,25 @@ pub fn cut_away(data: &mut MeshData, gone: impl Fn(Vec3) -> bool) {
     data.indices = kept;
 }
 
+/// Removes every triangle whose corners all make `gone` true (unused
+/// vertices stay): drops what lies wholly under the skin and keeps the
+/// triangles that cross its edge, so the edge stays smooth.
+pub fn trim(data: &mut MeshData, gone: impl Fn(Vec3) -> bool) {
+    let gone: Vec<bool> = data
+        .positions
+        .iter()
+        .map(|p| gone(Vec3::from_array(*p)))
+        .collect();
+    let kept: Vec<u32> = data
+        .indices
+        .chunks(3)
+        .filter(|tri| !tri.iter().all(|&i| gone[i as usize]))
+        .flatten()
+        .copied()
+        .collect();
+    data.indices = kept;
+}
+
 /// How far towards the front (-Z) a point lies around a vertical axis
 /// through `centre`: 1 straight ahead, 0 at the sides and behind.
 pub fn frontness(p: Vec3, centre: Vec3) -> f32 {
@@ -208,8 +241,14 @@ pub fn placed(data: &MeshData, m: Mat4) -> MeshData {
 
 /// An ellipsoid with these radii centred on `centre`.
 pub fn blob(radii: Vec3, centre: Vec3) -> MeshData {
+    pebble(radii, centre, 8, 12)
+}
+
+/// An ellipsoid of `rings` by `segments` centred on `centre`, for
+/// small parts that need few triangles.
+pub fn pebble(radii: Vec3, centre: Vec3, rings: u32, segments: u32) -> MeshData {
     placed(
-        &geom::ellipsoid(radii, 8, 12),
+        &geom::ellipsoid(radii, rings, segments),
         Mat4::from_translation(centre),
     )
 }
@@ -282,6 +321,233 @@ impl Outfit {
     pub fn triangles(&self) -> usize {
         self.pieces.iter().map(|(_, d)| d.indices.len() / 3).sum()
     }
+}
+
+/// Smooth step from 0 at `a` to 1 at `b` (clamped outside).
+pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Spreads angles around a ring so more of them face the front (-Z):
+/// `k` from 0 (even) towards 1 (dense at the front, sparse behind).
+pub fn front_dense(angle: f32, k: f32) -> f32 {
+    angle - k * angle.cos()
+}
+
+/// A soft push: points near `centre` move by `offset`, fading with the
+/// distance measured in `radii` like a Gaussian. A `pair` also pushes
+/// the mirror image on the other side (X negated).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bump {
+    /// Middle of the bump.
+    pub centre: Vec3,
+    /// Reach along each axis.
+    pub radii: Vec3,
+    /// How far the middle moves.
+    pub offset: Vec3,
+    /// Also mirrored to the other side.
+    pub pair: bool,
+}
+
+impl Bump {
+    /// A bump from plain arrays.
+    pub const fn new(centre: [f32; 3], radii: [f32; 3], offset: [f32; 3], pair: bool) -> Self {
+        Self {
+            centre: Vec3::new(centre[0], centre[1], centre[2]),
+            radii: Vec3::new(radii[0], radii[1], radii[2]),
+            offset: Vec3::new(offset[0], offset[1], offset[2]),
+            pair,
+        }
+    }
+
+    /// How far this bump moves `p`.
+    pub fn at(&self, p: Vec3) -> Vec3 {
+        let push = |centre: Vec3, offset: Vec3| {
+            offset * (-((p - centre) / self.radii).length_squared()).exp()
+        };
+        let mut d = push(self.centre, self.offset);
+        if self.pair {
+            let mirror = Vec3::new(-1.0, 1.0, 1.0);
+            d += push(self.centre * mirror, self.offset * mirror);
+        }
+        d
+    }
+}
+
+/// `p` moved by every bump.
+pub fn bumped(p: Vec3, bumps: &[Bump]) -> Vec3 {
+    p + bumps.iter().map(|b| b.at(p)).sum::<Vec3>()
+}
+
+/// One horizontal ring of a head: a half ellipse behind and a flattened
+/// half (a superellipse of exponent `flat`) in front, widest at z = 0.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Oval {
+    /// Height of the ring.
+    pub y: f32,
+    /// Half width (along X); zero closes the ring to a pole.
+    pub x: f32,
+    /// Z of the front (negative).
+    pub front: f32,
+    /// Z of the back (positive).
+    pub back: f32,
+    /// Exponent of the front half: 2 is round, more is flatter.
+    pub flat: f32,
+}
+
+impl Oval {
+    /// An oval from `[y, x, front, back, flat]`.
+    pub const fn at(v: [f32; 5]) -> Self {
+        Self {
+            y: v[0],
+            x: v[1],
+            front: v[2],
+            back: v[3],
+            flat: v[4],
+        }
+    }
+
+    /// The point at `angle` (x = cos, z = sin, like [`loft`]) with the
+    /// ring grown outwards by `grow`. A closed ring is a pole, which a
+    /// growth lifts.
+    pub fn point(self, angle: f32, grow: f32) -> Vec3 {
+        if self.x <= 0.0 {
+            return Vec3::new(0.0, self.y + grow, 0.0);
+        }
+        let (sin, cos) = angle.sin_cos();
+        let x = self.x + grow;
+        if sin < 0.0 {
+            let e = 2.0 / self.flat;
+            Vec3::new(
+                x * cos.signum() * cos.abs().powf(e),
+                self.y,
+                (self.front - grow) * (-sin).powf(e),
+            )
+        } else {
+            Vec3::new(x * cos, self.y, (self.back + grow) * sin)
+        }
+    }
+
+    /// The ring `t` of the way from this one to `other`.
+    #[must_use]
+    pub fn lerp(self, other: Self, t: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        Self {
+            y: mix(self.y, other.y),
+            x: mix(self.x, other.x),
+            front: mix(self.front, other.front),
+            back: mix(self.back, other.back),
+            flat: mix(self.flat, other.flat),
+        }
+    }
+}
+
+/// The ring of `table` (sorted by height) at height `y`, blended
+/// between its neighbours; the end rings beyond the table, a default
+/// ring for an empty table.
+pub fn oval_at(table: &[Oval], y: f32) -> Oval {
+    let below = table.iter().rev().find(|o| o.y <= y).or(table.first());
+    let above = table.iter().find(|o| o.y >= y).or(table.last());
+    match (below, above) {
+        (Some(a), Some(b)) if b.y > a.y => a.lerp(*b, (y - a.y) / (b.y - a.y)),
+        (Some(a), _) => *a,
+        (None, _) => Oval::default(),
+    }
+}
+
+/// A surface wrapped around the Y axis: one ring of `cols` + 1 points
+/// per entry of `rows`, placed by `at(angle, row)` (angle `0..=TAU`,
+/// x = cos and z = sin like [`loft`]; rows run upwards so the surface
+/// faces out). `U` wraps a whole number of `tile`-metre repeats
+/// around, `V` follows the rows. Normals are smooth.
+pub fn wrap(rows: &[f32], cols: u32, tile: f32, at: impl Fn(f32, f32) -> Vec3) -> MeshData {
+    let cols = cols.max(3);
+    let ring = cols as usize + 1;
+    let mut data = MeshData::default();
+    for &row in rows {
+        for j in 0..ring {
+            let angle = j as f32 / cols as f32 * TAU;
+            data.positions.push(at(angle, row).to_array());
+        }
+    }
+    let point = |k: usize| Vec3::from_array(data.positions[k]);
+    let widest = (0..rows.len())
+        .map(|i| {
+            (0..ring - 1)
+                .map(|j| point(i * ring + j).distance(point(i * ring + j + 1)))
+                .sum::<f32>()
+        })
+        .fold(0.0, f32::max);
+    let repeats = (widest / tile).round().max(1.0);
+    let mut uvs = Vec::with_capacity(data.positions.len());
+    let mut along = 0.0;
+    for i in 0..rows.len() {
+        if i > 0 {
+            along += (0..ring)
+                .map(|j| point(i * ring + j).distance(point((i - 1) * ring + j)))
+                .sum::<f32>()
+                / ring as f32;
+        }
+        for j in 0..ring {
+            uvs.push([j as f32 / cols as f32 * repeats, along / tile]);
+        }
+    }
+    data.uvs = uvs;
+    let ring = ring as u32;
+    for i in 0..rows.len().saturating_sub(1) as u32 {
+        for j in 0..cols {
+            let a = i * ring + j;
+            let b = a + 1;
+            let c = a + ring;
+            let d = c + 1;
+            data.indices.extend_from_slice(&[a, c, b, b, c, d]);
+        }
+    }
+    data.normals = vec![[0.0, 1.0, 0.0]; data.positions.len()];
+    geom::smooth_normals(&mut data);
+    geom::compute_tangents(&mut data);
+    data
+}
+
+/// Quilts a surface made by [`loft`] or [`wrap`] with `segments` columns:
+/// every odd column is pushed out from the axis by `depth(position)`, so
+/// the stitched even columns lie in channels between padded ridges. The
+/// seam columns are even, so a closed surface stays closed.
+pub fn quilt(data: &mut MeshData, segments: u32, depth: impl Fn(Vec3) -> f32) {
+    let ring = segments as usize + 1;
+    for (k, p) in data.positions.iter_mut().enumerate() {
+        let j = k % ring;
+        if j % 2 == 1 {
+            let u = j as f32 / segments as f32 * TAU;
+            let d = depth(Vec3::from_array(*p));
+            p[0] += u.cos() * d;
+            p[2] += u.sin() * d;
+        }
+    }
+    geom::smooth_normals(data);
+    geom::compute_tangents(data);
+}
+
+/// Hanging folds: pushes every point out from the axis by a share of its
+/// distance, `amount(position)` times a wave of `folds` crests around,
+/// turned by `turn` radians. A skirt flares in soft pleats.
+pub fn pleat(data: &mut MeshData, folds: f32, turn: f32, amount: impl Fn(Vec3) -> f32) {
+    sculpt(data, |p| {
+        let wave = (p.z.atan2(p.x) * folds + turn).sin();
+        let k = 1.0 + amount(p) * wave;
+        Vec3::new(p.x * k, p.y, p.z * k)
+    });
+}
+
+/// Moves every vertex by `f` and rebuilds the normals: curls fingers,
+/// flattens the back of a beard.
+pub fn sculpt(data: &mut MeshData, f: impl Fn(Vec3) -> Vec3) {
+    for p in &mut data.positions {
+        *p = f(Vec3::from_array(*p)).to_array();
+    }
+    geom::smooth_normals(data);
+    geom::compute_tangents(data);
 }
 
 #[cfg(test)]
@@ -478,6 +744,25 @@ mod tests {
     }
 
     #[test]
+    fn trimming_keeps_triangles_with_a_corner_left() {
+        let mut d = loft(&closed_pill(), 8, 1.0);
+        let before = d.indices.len();
+        // Only the top cap lies wholly above; the band below it keeps a
+        // corner on the middle ring.
+        trim(&mut d, |p| p.y > 1.5);
+        assert_eq!(d.indices.len(), before / 4 * 3);
+        assert!(
+            d.indices
+                .chunks(3)
+                .all(|t| t.iter().any(|&i| d.positions[i as usize][1] <= 1.0))
+        );
+        trim(&mut d, |_| false);
+        assert_eq!(d.indices.len(), before / 4 * 3);
+        trim(&mut d, |_| true);
+        assert_eq!(d.indices, Vec::<u32>::new());
+    }
+
+    #[test]
     fn helpers_place_parts_where_asked() {
         let b = blob(Vec3::new(0.1, 0.2, 0.3), Vec3::new(1.0, 2.0, 3.0));
         let o = Outfit {
@@ -486,6 +771,11 @@ mod tests {
         let (lo, hi) = o.bounds();
         assert!(lo.abs_diff_eq(Vec3::new(0.9, 1.8, 2.7), 1e-4), "{lo}");
         assert!(hi.abs_diff_eq(Vec3::new(1.1, 2.2, 3.3), 1e-4), "{hi}");
+        let small = pebble(Vec3::splat(0.1), Vec3::X, 3, 4);
+        assert_eq!(small.positions.len(), 4 * 5);
+        assert_eq!(small.indices.len(), 3 * 4 * 6);
+        assert_well_formed(&small);
+        assert_outward(&small);
         let k = block(Vec3::new(0.1, 0.1, 0.2), 0.02, Vec3::Y, 1.0);
         let o = Outfit {
             pieces: vec![(Paint::Eye, k)],
@@ -520,5 +810,173 @@ mod tests {
         assert_eq!(both.triangles(), 2 * o.triangles());
         let up = o.moved(Mat4::from_translation(Vec3::Y));
         assert!(up.bounds().0.abs_diff_eq(Vec3::new(-0.1, 0.9, -0.1), 1e-5));
+    }
+
+    #[test]
+    fn smoothstep_and_front_density() {
+        assert!(smoothstep(0.0, 1.0, -1.0).abs() < f32::EPSILON);
+        assert!((smoothstep(0.0, 1.0, 2.0) - 1.0).abs() < f32::EPSILON);
+        assert!((smoothstep(0.0, 2.0, 1.0) - 0.5).abs() < 1e-6);
+        assert!((smoothstep(0.0, 1.0, 0.25) - 0.156_25).abs() < 1e-6);
+        assert!(front_dense(0.0, 0.0).abs() < f32::EPSILON);
+        assert!((front_dense(0.0, 0.5) + 0.5).abs() < 1e-6);
+        // Steps near the front (3/2 pi) shrink, steps behind grow.
+        let step = |a: f32| front_dense(a + 0.01, 0.5) - front_dense(a, 0.5);
+        assert!(step(1.5 * PI) < 0.006, "{}", step(1.5 * PI));
+        assert!(step(0.5 * PI) > 0.014, "{}", step(0.5 * PI));
+    }
+
+    #[test]
+    fn bumps_push_nearby_points_and_mirror_in_pairs() {
+        let b = Bump::new(
+            [0.1, 0.0, 0.0],
+            [0.01, 0.01, 0.01],
+            [0.0, 0.0, -0.02],
+            false,
+        );
+        let p = Vec3::new(0.1, 0.0, 0.0);
+        assert!(b.at(p).abs_diff_eq(Vec3::new(0.0, 0.0, -0.02), 1e-7));
+        assert!(b.at(-p).length() < 1e-9);
+        // One radius away the push falls to 1/e.
+        let one = b.at(Vec3::new(0.11, 0.0, 0.0));
+        assert!((one.z + 0.02 / std::f32::consts::E).abs() < 1e-6, "{one}");
+        let pair = Bump {
+            offset: Vec3::new(0.01, 0.0, 0.0),
+            pair: true,
+            ..b
+        };
+        assert!(pair.at(-p).abs_diff_eq(Vec3::new(-0.01, 0.0, 0.0), 1e-6));
+        assert!(pair.at(p).abs_diff_eq(Vec3::new(0.01, 0.0, 0.0), 1e-6));
+        assert!(bumped(p, &[b, b]).abs_diff_eq(Vec3::new(0.1, 0.0, -0.04), 1e-6));
+        assert_eq!(bumped(p, &[]), p);
+    }
+
+    #[test]
+    fn ovals_are_flat_in_front_round_behind_and_blend() {
+        let o = Oval::at([1.0, 0.1, -0.12, 0.08, 4.0]);
+        assert!(
+            o.point(0.0, 0.0)
+                .abs_diff_eq(Vec3::new(0.1, 1.0, 0.0), 1e-6)
+        );
+        assert!(
+            o.point(PI, 0.0)
+                .abs_diff_eq(Vec3::new(-0.1, 1.0, 0.0), 1e-4)
+        );
+        assert!(
+            o.point(1.5 * PI, 0.0)
+                .abs_diff_eq(Vec3::new(0.0, 1.0, -0.12), 1e-4)
+        );
+        assert!(
+            o.point(0.5 * PI, 0.0)
+                .abs_diff_eq(Vec3::new(0.0, 1.0, 0.08), 1e-6)
+        );
+        // Growing moves every side out.
+        assert!(
+            o.point(1.5 * PI, 0.01)
+                .abs_diff_eq(Vec3::new(0.0, 1.0, -0.13), 1e-4)
+        );
+        assert!(
+            o.point(0.0, 0.01)
+                .abs_diff_eq(Vec3::new(0.11, 1.0, 0.0), 1e-6)
+        );
+        assert!(
+            o.point(0.5 * PI, 0.01)
+                .abs_diff_eq(Vec3::new(0.0, 1.0, 0.09), 1e-6)
+        );
+        // The front is fuller than an ellipse halfway round.
+        let a = 1.75 * PI;
+        let p = o.point(a, 0.0);
+        let round = Oval { flat: 2.0, ..o }.point(a, 0.0);
+        assert!(p.x > round.x + 0.01, "{p} {round}");
+        assert!(p.z < round.z - 0.01, "{p} {round}");
+        // A closed ring is a pole that growth lifts.
+        let pole = Oval::at([0.3, 0.0, 0.0, 0.0, 2.0]);
+        assert!(
+            pole.point(1.0, 0.02)
+                .abs_diff_eq(Vec3::new(0.0, 0.32, 0.0), 1e-6)
+        );
+        let table = [
+            Oval::at([0.0, 0.1, -0.1, 0.1, 2.0]),
+            Oval::at([1.0, 0.3, -0.2, 0.2, 4.0]),
+        ];
+        let mid = oval_at(&table, 0.5);
+        assert!((mid.y - 0.5).abs() < 1e-6);
+        assert!((mid.x - 0.2).abs() < 1e-6);
+        assert!((mid.flat - 3.0).abs() < 1e-6);
+        assert!((mid.front + 0.15).abs() < 1e-6);
+        assert!((mid.back - 0.15).abs() < 1e-6);
+        assert_eq!(oval_at(&table, -1.0), table[0]);
+        assert_eq!(oval_at(&table, 2.0), table[1]);
+        assert_eq!(oval_at(&table, 1.0), table[1]);
+        assert_eq!(oval_at(&[], 0.5), Oval::default());
+    }
+
+    #[test]
+    fn wrapped_surfaces_follow_their_rows_and_face_out() {
+        let rows = [-1.0, -0.5, 0.0, 0.5, 1.0];
+        let sphere = |a: f32, y: f32| {
+            let r = (1.0 - y * y).max(0.0).sqrt();
+            Vec3::new(r * a.cos(), y, r * a.sin())
+        };
+        let d = wrap(&rows, 12, 1.0, sphere);
+        assert_well_formed(&d);
+        assert_outward(&d);
+        assert!(is_watertight(&d));
+        assert_eq!(d.positions.len(), 5 * 13);
+        assert_eq!(d.indices.len(), 4 * 12 * 6);
+        // The equator: 12 chords of a unit circle over 1 m tiles, 6 repeats.
+        let max_u = d.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
+        assert!((max_u - 6.0).abs() < 1e-5, "{max_u}");
+        // Rows 60, 30, 30 and 60 degrees apart.
+        let max_v = d.uvs.iter().map(|uv| uv[1]).fold(0.0, f32::max);
+        let expect = 2.0 + 4.0 * (PI / 12.0).sin();
+        assert!((max_v - expect).abs() < 1e-4, "{max_v} vs {expect}");
+        // Fewer than three columns are raised to three, a thin surface
+        // still gets one whole repeat, and no rows give nothing.
+        let axis = wrap(&rows, 1, 1.0, |_, y| Vec3::new(0.0, y, 0.0));
+        assert_eq!(axis.positions.len(), 5 * 4);
+        let max_u = axis.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
+        assert!((max_u - 1.0).abs() < 1e-6);
+        assert_eq!(wrap(&[], 8, 1.0, |_, _| Vec3::ZERO), MeshData::default());
+    }
+
+    #[test]
+    fn sculpting_moves_vertices_and_renews_normals() {
+        let mut d = loft(&closed_pill(), 8, 1.0);
+        sculpt(&mut d, |p| p * Vec3::new(2.0, 1.0, 1.0));
+        assert_well_formed(&d);
+        assert_outward(&d);
+        let max_x = d.positions.iter().map(|p| p[0]).fold(0.0, f32::max);
+        assert!((max_x - 0.6).abs() < 1e-5, "{max_x}");
+        let i = d
+            .positions
+            .iter()
+            .position(|p| (p[0] - 0.6).abs() < 1e-5)
+            .expect("widest vertex");
+        assert!(d.normals[i][0] > 0.9, "{:?}", d.normals[i]);
+    }
+
+    #[test]
+    fn drapes_pass_through_their_middle_rings() {
+        let top = Ring::at([1.0, 0.1, 0.1, 0.0], 1.0);
+        let mid = Ring::at([0.8, 0.3, 0.2, 0.0], 1.0);
+        let hem = Ring::at([0.5, 0.25, 0.2, 0.0], 1.0);
+        let d = drape(&[top, mid, hem], 0.01, 16, 1.0);
+        assert_well_formed(&d);
+        assert_outward(&d);
+        assert!(is_watertight(&d));
+        assert_eq!(d.positions.len(), 9 * 17);
+        let o = Outfit {
+            pieces: vec![(Paint::Eye, d)],
+        };
+        let (lo, hi) = o.bounds();
+        assert!((hi.x - 0.3).abs() < 1e-5, "{hi}");
+        assert!((lo.y - 0.5).abs() < 1e-6, "{lo}");
+        assert_eq!(
+            shell(top, hem, 0.01, 1.0),
+            drape(&[top, hem], 0.01, 24, 1.0)
+        );
+        assert_eq!(drape(&[top], 0.01, 16, 1.0), MeshData::default());
+        assert_eq!(drape(&[], 0.01, 16, 1.0), MeshData::default());
     }
 }

@@ -268,7 +268,7 @@ pub fn apply(world: &mut World, save: &SaveGame) {
         let Some(brain) = save.guards.iter().find(|g| g.id.0 == id) else {
             continue;
         };
-        let look = world.get::<GuardInfo>(e).map(|i| i.look);
+        let look = world.get::<GuardInfo>(e).map(|i| i.body);
         let eye = look.as_ref().map_or(1.6, model::eye_height);
         let feet = Vec3::new(brain.pos.x, brain.pos.y - eye, brain.pos.z);
         let yaw = crate::guards::yaw_towards(vec3(brain.facing));

@@ -12,8 +12,11 @@
 use super::body::{Joint, Segment, segment};
 use super::dress::LANTERN_LIGHT;
 use super::paint::{GuardPaint, LANTERN_GLOW, Paint, refine_paints};
-use super::pose::{Pose, PoseInput, chest_scale, leaned, look_angles, pose, side_index};
-use super::{Limb, Look, WAIST, eye_height, scale};
+use super::pose::{
+    NECK_FORWARD, Pose, PoseInput, about_waist, body_sway, chest_scale, look_angles, pose,
+    side_index, upper_body,
+};
+use super::{HIP, Limb, Look, WAIST, eye_height, scale};
 use crate::guards::{
     Carried, GuardBody, GuardBrain, GuardInfo, GuardWalk, LimbPivot, animate_guards,
 };
@@ -153,7 +156,7 @@ pub fn pose_guards(
 ) {
     let mut poses = HashMap::new();
     for (brain, walk, info, root, carried, children) in &guards {
-        let look = &info.look;
+        let look = &info.look();
         let s = scale(look);
         for child in children.iter() {
             let Ok((body, mut body_t, limbs)) = bodies.get_mut(child) else {
@@ -173,36 +176,19 @@ pub fn pose_guards(
                 state: brain.0.state,
                 carried,
                 look_at,
+                peg: look.peg,
+                bored: body.bored,
             });
-            body_t.translation.x += p.shift;
-            body_t.rotation *= Quat::from_rotation_z(p.shift * 1.5);
-            let lean = Quat::from_rotation_x(-p.lean);
+            let (offset, roll) = body_sway(&p, HIP * s);
+            let slumped = body_t.rotation;
+            body_t.translation += slumped * offset;
+            body_t.rotation *= roll;
             let waist = WAIST * s;
             for limb in limbs.iter() {
                 let Ok((pivot, mut t)) = pivots.get_mut(limb) else {
                     continue;
                 };
-                match pivot.limb {
-                    Limb::Torso => {}
-                    Limb::Head => {
-                        t.translation = leaned(pivot.rest, waist, p.lean);
-                        let turn = p.head.unwrap_or(t.rotation);
-                        t.rotation = lean * turn * Quat::from_rotation_x(-p.nod);
-                    }
-                    Limb::LeftArm | Limb::RightArm => {
-                        let sign = if pivot.limb == Limb::LeftArm {
-                            -1.0
-                        } else {
-                            1.0
-                        };
-                        let lift = Vec3::Y * 0.004 * p.breath * s;
-                        t.translation = leaned(pivot.rest + lift, waist, p.lean);
-                        t.rotation = lean * t.rotation * Quat::from_rotation_z(sign * p.arms_out);
-                    }
-                    Limb::LeftLeg | Limb::RightLeg => {
-                        t.rotation = Quat::from_rotation_x(p.hip_fold) * t.rotation;
-                    }
-                }
+                pose_limb(pivot, &mut t, &p, waist, s);
             }
             poses.insert(child, p);
         }
@@ -214,12 +200,49 @@ pub fn pose_guards(
     }
 }
 
+/// Poses one limb pivot on top of the walking swing already in `t`: the
+/// shoulders and the neck turn with the chest about the waist at height
+/// `waist`, the legs take their extra turn, a carried body folds.
+pub fn pose_limb(pivot: &LimbPivot, t: &mut Transform, p: &Pose, waist: f32, s: f32) {
+    let upper = upper_body(p);
+    match pivot.limb {
+        Limb::Torso => {}
+        Limb::Head => {
+            let forward = Vec3::NEG_Z * NECK_FORWARD * s;
+            t.translation = about_waist(pivot.rest + forward, waist, upper);
+            let turn = p.head.unwrap_or(t.rotation);
+            // The head stays level: it follows the lean, not the twist.
+            t.rotation = Quat::from_rotation_x(-p.lean)
+                * turn
+                * Quat::from_rotation_y(p.glance)
+                * Quat::from_rotation_x(-p.nod);
+        }
+        Limb::LeftArm | Limb::RightArm => {
+            let side = if pivot.limb == Limb::LeftArm {
+                super::Side::Left
+            } else {
+                super::Side::Right
+            };
+            let lift = Vec3::Y * 0.004 * p.breath * s;
+            t.translation = about_waist(pivot.rest + lift, waist, upper);
+            t.rotation = upper
+                * t.rotation
+                * Quat::from_rotation_x(p.arms_forward)
+                * Quat::from_rotation_z(side.sign() * p.arms_out);
+        }
+        Limb::LeftLeg | Limb::RightLeg => {
+            let i = usize::from(pivot.limb != Limb::LeftLeg);
+            t.rotation = Quat::from_rotation_x(p.hip_fold) * p.legs[i] * t.rotation;
+        }
+    }
+}
+
 /// The transform of a joint in a pose.
 pub fn joint_transform(joint: &GuardJoint, p: &Pose) -> Transform {
     let t = Transform::from_translation(joint.rest);
     match joint.joint {
         Joint::Chest => t
-            .with_rotation(Quat::from_rotation_x(-p.lean))
+            .with_rotation(upper_body(p))
             .with_scale(chest_scale(p.breath)),
         Joint::Elbow(side) => t.with_rotation(Quat::from_rotation_x(p.elbows[side_index(side)])),
         Joint::Knee(side) => t.with_rotation(Quat::from_rotation_x(-p.knees[side_index(side)])),
@@ -247,6 +270,66 @@ mod tests {
     use rr_core::ai::{AwarenessState, Guard, GuardId};
     use rr_core::math::V3;
 
+    /// Sideways part of where the head looks: the idle glance turns it,
+    /// the forward lean and the nod leave it alone.
+    fn head_aside(app: &mut App) -> f32 {
+        (pivot(app, Limb::Head).rotation * Vec3::NEG_Z).x
+    }
+
+    /// Runs `frames` frames of `step` seconds each.
+    fn run(app: &mut App, step: f32, frames: usize) {
+        use bevy::time::TimeUpdateStrategy;
+        let step = std::time::Duration::from_secs_f32(step);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(step));
+        for _ in 0..frames {
+            app.update();
+        }
+    }
+
+    /// Runs coarse frames until the head is near the peak of an idle
+    /// glance; returns how far aside it looks.
+    fn wait_for_glance(app: &mut App) -> f32 {
+        for _ in 0..400 {
+            let aside = head_aside(app);
+            if aside.abs() > 0.4 {
+                return aside;
+            }
+            run(app, 0.2, 1);
+        }
+        panic!("no idle glance in 80 s");
+    }
+
+    #[test]
+    fn a_bored_guard_who_turns_alert_brings_his_head_round_smoothly() {
+        let mut app = app();
+        app.add_systems(Update, animate_guards.before(pose_guards));
+        let g = spawn(&mut app, GERALD);
+        let before = wait_for_glance(&mut app);
+        app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.state = AwarenessState::Alerted;
+        run(&mut app, 1.0 / 60.0, 1);
+        let after = head_aside(&mut app);
+        // One frame of the fade (0.45 * 2.5 / 60, about 0.019), not the
+        // whole glance at once.
+        assert!((after - before).abs() < 0.03, "{before} -> {after}");
+        // Within half a second the head looks straight ahead.
+        run(&mut app, 1.0 / 60.0, 30);
+        assert!(
+            head_aside(&mut app).abs() < 1e-4,
+            "{}",
+            head_aside(&mut app)
+        );
+        // Bored again, a guard picked up mid-glance stops glancing too.
+        app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.state = AwarenessState::Routine;
+        wait_for_glance(&mut app);
+        app.world_mut().entity_mut(g).insert(Carried);
+        run(&mut app, 1.0 / 60.0, 30);
+        assert!(
+            head_aside(&mut app).abs() < 1e-4,
+            "{}",
+            head_aside(&mut app)
+        );
+    }
+
     fn app() -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
@@ -267,7 +350,8 @@ mod tests {
                     let info = GuardInfo {
                         name: "Test".to_string(),
                         voice: VoiceId::Trainee,
-                        look,
+                        body: look,
+                        peg: None,
                     };
                     spawn_guard(&mut commands, &mut meshes, &mut materials, info, brain)
                 },
@@ -338,12 +422,12 @@ mod tests {
             brain.0.last_known = Some(V3::new(-3.0, eye_height(&GERALD), -3.0));
         }
         app.update();
+        // The chest leans forward; standing, it only rolls a little against
+        // the hips over the leg that carries the weight.
         let chest = joint(&mut app, Joint::Chest);
-        assert!(
-            chest
-                .rotation
-                .abs_diff_eq(Quat::from_rotation_x(-0.22), 1e-5)
-        );
+        let up = chest.rotation * Vec3::Y;
+        assert!((up.z + 0.22f32.sin()).abs() < 2e-3, "{up}");
+        assert!(up.x.abs() < 0.04, "{up}");
         let head = pivot(&mut app, Limb::Head);
         let forward = head.rotation * Vec3::NEG_Z;
         assert!(forward.x < -0.5, "looks left: {forward}");
@@ -352,15 +436,14 @@ mod tests {
         assert!(head.translation.z < -0.05, "{}", head.translation);
         let arm = pivot(&mut app, Limb::LeftArm);
         assert!(arm.translation.z < -0.05);
-        // Standing still, the knees stay straight.
-        let knee = joint(&mut app, Joint::Knee(Side::Left));
-        assert!(knee.rotation.abs_diff_eq(Quat::IDENTITY, 1e-5));
+        // Standing still, the knees stay nearly straight (the free one eases).
+        for side in Side::BOTH {
+            let knee = joint(&mut app, Joint::Knee(side));
+            assert!(knee.rotation.angle_between(Quat::IDENTITY) < 0.13);
+        }
         let elbow = joint(&mut app, Joint::Elbow(Side::Right));
-        assert!(
-            elbow
-                .rotation
-                .abs_diff_eq(Quat::from_rotation_x(0.22), 1e-5)
-        );
+        let rest = Quat::from_rotation_x(super::super::pose::ELBOW_REST);
+        assert!(elbow.rotation.abs_diff_eq(rest, 1e-5));
     }
 
     #[test]
@@ -374,9 +457,11 @@ mod tests {
         app.world_mut().entity_mut(g).insert(Carried);
         app.world_mut().get_mut::<GuardWalk>(g).unwrap().stride = 0.0;
         app.update();
+        // Folded at the hips: the legs point forward.
         let leg = pivot(&mut app, Limb::RightLeg);
-        let fold = Quat::from_rotation_x(super::super::pose::CARRIED_FOLD);
-        assert!(leg.rotation.abs_diff_eq(fold, 1e-5), "{:?}", leg.rotation);
+        let down = leg.rotation * Vec3::NEG_Y;
+        let fold = super::super::pose::CARRIED_FOLD;
+        assert!(down.z < -fold.sin() + 0.02, "{down}");
     }
 
     #[test]
@@ -392,6 +477,13 @@ mod tests {
             elbows: [0.5, 0.6],
             arms_out: 0.0,
             hip_fold: 0.0,
+            roll: 0.0,
+            lift: 0.0,
+            twist: 0.0,
+            tilt: 0.0,
+            glance: 0.0,
+            legs: [Quat::IDENTITY; 2],
+            arms_forward: 0.0,
         };
         let body = Entity::PLACEHOLDER;
         let at = |joint: Joint| joint_transform(&GuardJoint { joint, rest, body }, &p);
