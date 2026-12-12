@@ -2404,9 +2404,26 @@ mod tests {
 
     /// Sines in one yardstick loop.
     const YARDSTICK_LEN: usize = 2_000_000;
-    /// Highest allowed synthesis time, in yardsticks. Measured: about 14
-    /// in a debug build and 33 under coverage instrumentation.
-    const MAX_SYNTH_RATIO: f32 = 150.0;
+    /// Allowed synthesis time per effect, in yardsticks: 150 for the 60
+    /// effects measured. The whole run measured about 14 yardsticks in a
+    /// debug build and 33 under coverage instrumentation.
+    const SYNTH_RATIO_PER_EFFECT: f32 = 2.5;
+
+    /// Highest allowed synthesis time for `effects` effects, in yardsticks.
+    /// It grows with the effect count, so new sounds do not push a healthy
+    /// run over the limit.
+    fn synthesis_limit(effects: usize) -> f32 {
+        SYNTH_RATIO_PER_EFFECT * effects as f32
+    }
+
+    #[test]
+    fn synthesis_limit_grows_with_the_effect_count() {
+        assert_eq!(synthesis_limit(0), 0.0);
+        assert_eq!(synthesis_limit(1), 2.5);
+        assert_eq!(synthesis_limit(60), 150.0);
+        assert_eq!(synthesis_limit(66), 165.0);
+    }
+
     /// Attempts before a slow synthesis fails the test.
     const SYNTH_ATTEMPTS: usize = 4;
 
@@ -2433,6 +2450,7 @@ mod tests {
         // A load spike from other tests can still hit the synthesis but
         // not the yardstick, so the best of a few attempts counts: a real
         // slowdown fails every attempt, a passing spike only one.
+        let limit = synthesis_limit(Sfx::ALL.len());
         let mut best = f32::INFINITY;
         let mut seen = Vec::new();
         for _ in 0..SYNTH_ATTEMPTS {
@@ -2453,11 +2471,14 @@ mod tests {
             let ratio = elapsed.as_secs_f32() / yard.as_secs_f32();
             seen.push(format!("{elapsed:?} = {ratio:.0} yardsticks"));
             best = best.min(ratio);
-            if best < MAX_SYNTH_RATIO {
+            if best < limit {
                 break;
             }
         }
-        assert!(best < MAX_SYNTH_RATIO, "every attempt was slow: {seen:?}");
+        assert!(
+            best < limit,
+            "every attempt was slower than {limit:.0} yardsticks: {seen:?}"
+        );
     }
 
     #[test]
