@@ -28,7 +28,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev \
+            libasound2-dev libwayland-dev libxkbcommon-dev \
             libxkbcommon-x11-0 xvfb mesa-vulkan-drivers shellcheck
       - uses: astral-sh/setup-uv@v10.4.2
       - uses: actions/setup-node@v7.2.0
@@ -57,7 +57,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev \
+            libasound2-dev libwayland-dev libxkbcommon-dev \
             libxkbcommon-x11-0 xvfb mesa-vulkan-drivers
       - uses: Swatinem/rust-cache@v2.9.3
       - name: End-to-end journeys and rendered smoke runs
@@ -90,7 +90,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev shellcheck
+            libasound2-dev libwayland-dev libxkbcommon-dev shellcheck
       - uses: astral-sh/setup-uv@v10.4.2
       - uses: actions/setup-node@v7.2.0
         with:
@@ -126,7 +126,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev shellcheck
+            libasound2-dev libwayland-dev libxkbcommon-dev shellcheck
       - uses: astral-sh/setup-uv@v10.4.2
       - uses: actions/setup-node@v7.2.0
         with:
