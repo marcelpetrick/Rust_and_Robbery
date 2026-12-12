@@ -9,7 +9,7 @@
 use super::Model;
 use super::geom::{
     bezier, circle, ellipsoid, extrude, faceted, lathe, lathe_warped, sphere_profile, transformed,
-    tube,
+    tube, tube_loop,
 };
 use crate::level::mesh::MeshData;
 use crate::textures::Mat;
@@ -86,7 +86,7 @@ pub fn candle(height: f32, seed: u32) -> Model {
                 Vec3::new(0.07 + 0.014 * a.cos(), 0.018 + 0.014 * a.sin(), 0.0)
             })
             .collect();
-        model.add(metal, &tube(&ring, |_| 0.0035, 6, false));
+        model.add(metal, &tube_loop(&ring, |_| 0.0035, 6));
     } else {
         for k in 0..3 {
             let a = k as f32 / 3.0 * TAU + 0.4;
@@ -360,7 +360,7 @@ pub fn brazier(height: f32, seed: u32) -> Model {
     m.add(Mat::Iron, &bowl);
     m.add(
         Mat::Iron,
-        &tube(&circle(0.428, height - 0.012, 40), |_| 0.016, 8, false),
+        &tube_loop(&circle(0.428, height - 0.012, 40), |_| 0.016, 8),
     );
     // Three legs, held by a ring where they pass its height.
     let ring_y = bottom * 0.42;
@@ -382,7 +382,7 @@ pub fn brazier(height: f32, seed: u32) -> Model {
         .map_or(0.0, |q| q.x);
     m.add(
         Mat::Iron,
-        &tube(&circle(reach, ring_y, 36), |_| 0.011, 6, false),
+        &tube_loop(&circle(reach, ring_y, 36), |_| 0.011, 6),
     );
     // The glowing bed: a low dome in the middle of the bowl, under the
     // lumps, so it shows only in the gaps between them.
@@ -654,7 +654,7 @@ pub fn coin_purse(seed: u32) -> Model {
             Vec3::new(0.0205 * a.cos(), neck + 0.002, 0.0205 * a.sin())
         })
         .collect();
-    m.add(Mat::Cloth, &tube(&ring, |_| 0.0022, 5, false));
+    m.add(Mat::Cloth, &tube_loop(&ring, |_| 0.0022, 5));
     for side in [-1.0_f32, 1.0] {
         let start = Vec3::new(0.02, neck + 0.002, side * 0.003);
         let end = Vec3::new(0.05, 0.01 + 0.02 * rnd(seed, 3), side * 0.02);

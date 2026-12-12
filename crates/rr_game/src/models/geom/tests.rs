@@ -279,6 +279,34 @@ fn tubes_follow_their_path_and_close_with_caps() {
 }
 
 #[test]
+fn loops_close_round_without_a_seam() {
+    let path = circle(1.0, 0.5, 12);
+    let n = path.len();
+    let ring = 9;
+    let d = tube_loop(&path, |t| 0.1 + 0.05 * (t * TAU).sin(), 8);
+    assert_well_formed(&d);
+    assert_outward(&d);
+    // Same rings and triangles as an open tube, but the ends are welded.
+    assert_eq!(d.positions.len(), n * ring);
+    assert_eq!(d.indices.len(), (n - 1) * 8 * 6);
+    assert!(is_watertight(&d));
+    assert!(!is_watertight(&tube(&path, |_| 0.1, 8, false)));
+    let last = (n - 1) * ring;
+    assert_eq!(d.positions[..ring], d.positions[last..]);
+    assert_eq!(d.normals[..ring], d.normals[last..]);
+    // The texture still runs once round: the last ring keeps v = 1.
+    assert!(d.uvs[..ring].iter().all(|uv| uv[1] == 0.0));
+    assert!(d.uvs[last..].iter().all(|uv| (uv[1] - 1.0).abs() < 1e-6));
+    // The seam ring stands square to the path through it.
+    let t = (path[1] - path[n - 2]).normalize();
+    for q in &d.positions[..ring] {
+        let off = Vec3::from_array(*q) - path[0];
+        assert!(off.dot(t).abs() < 1e-6, "{off}");
+        assert!((off.length() - 0.1).abs() < 1e-6, "{off}");
+    }
+}
+
+#[test]
 fn bezier_runs_from_start_to_end() {
     let pts = bezier(Vec3::ZERO, Vec3::Y, Vec3::X, 4);
     assert_eq!(pts.len(), 5);
