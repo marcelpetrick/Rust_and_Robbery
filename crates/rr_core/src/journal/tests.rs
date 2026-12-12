@@ -38,6 +38,49 @@ fn at_lesson(step_index: usize) -> TutorialProgress {
     TutorialProgress { step_index }
 }
 
+/// The entries the built journal shows ticked.
+fn ticked(j: &Journal) -> usize {
+    j.lessons
+        .iter()
+        .chain(&j.tasks)
+        .chain(&j.extras)
+        .chain(&j.loot)
+        .filter(|e| e.mark == Mark::Done)
+        .count()
+}
+
+#[test]
+fn ticks_count_what_the_journal_shows_ticked() {
+    let mut yard_done = yard();
+    yard_done.complete("spoon");
+    yard_done.complete("purse");
+    yard_done.add_loot(5);
+    let mut job = new_mission_state(MissionId::Warehouse);
+    job.complete("toll_seal");
+    job.add_loot(250);
+    let mut short = new_mission_state(MissionId::Mansion);
+    short.add_loot(299);
+    let no_target = MissionState::new(vec![Objective::new("x", "X.", false)], 0);
+    let cases = [
+        (MissionId::Tutorial, yard(), 0, 0),
+        (MissionId::Tutorial, yard(), 4, 4),
+        (MissionId::Tutorial, yard_done.clone(), 11, 14),
+        // A step counter past the end ticks every lesson once.
+        (MissionId::Tutorial, yard_done, 99, 14),
+        // A real job ignores a stray lesson counter.
+        (MissionId::Warehouse, job, 5, 2),
+        (MissionId::Mansion, short, 11, 0),
+        // No loot target: no loot line, so nothing to tick.
+        (MissionId::Mansion, no_target, 0, 0),
+    ];
+    for (id, state, step, want) in cases {
+        let tutorial = at_lesson(step);
+        let j = journal(id, &state, &tutorial, &keys);
+        assert_eq!(ticks(id, &state, &tutorial), want, "{id} {step}");
+        assert_eq!(ticked(&j), want, "{id} {step}");
+    }
+}
+
 #[test]
 fn marks_have_plain_text_forms() {
     assert_eq!(Mark::Done.ascii(), "[x]");
@@ -161,7 +204,11 @@ fn the_tutorial_starts_at_the_first_lesson() {
     );
     assert_eq!(j.extras.len(), 2);
     assert_eq!(j.loot, Some(Entry::new("Loot: 0 of 5 crowns", Mark::Open)));
-    assert_eq!(j.done_count(), 0);
+    assert_eq!(ticked(&j), 0);
+    assert_eq!(
+        ticks(MissionId::Tutorial, &yard(), &TutorialProgress::new()),
+        0
+    );
     assert_eq!(
         j.lines()[..5],
         [
@@ -193,7 +240,8 @@ fn lessons_tick_off_as_the_tutorial_goes_on() {
     );
     assert_eq!(j.loot, Some(Entry::new("Loot: 7 of 5 crowns", Mark::Done)));
     // Three lessons, the goblet and the loot.
-    assert_eq!(j.done_count(), 5);
+    assert_eq!(ticked(&j), 5);
+    assert_eq!(ticks(MissionId::Tutorial, &state, &at_lesson(3)), 5);
     let lines = j.lines();
     assert!(lines.contains(&"[x] Sprint".to_string()), "{lines:?}");
     assert!(lines.contains(&"Extra credit".to_string()));
@@ -281,7 +329,7 @@ fn the_mansion_ticks_the_box_and_moves_on_to_the_cart() {
         j.loot,
         Some(Entry::new("Loot: 120 of 300 crowns", Mark::Open))
     );
-    assert_eq!(j.done_count(), 2);
+    assert_eq!(ticked(&j), 2);
     assert!(
         j.lines()
             .contains(&"[x] Steal the Silver Reliquary Box from the upstairs study.".to_string())

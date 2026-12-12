@@ -8,7 +8,7 @@
 //! function from an action name (`"interact"`, `"map"`...) to the label
 //! of the key bound to it; the rules never name a key themselves.
 
-use crate::campaign::{MissionId, mission_def};
+use crate::campaign::{MissionId, mission_def, running_objectives};
 use crate::mission::{MissionState, TutorialProgress, TutorialStep};
 
 /// Heading of the current task.
@@ -94,17 +94,6 @@ pub struct Journal {
 }
 
 impl Journal {
-    /// Number of ticked entries. It grows when the journal gets news.
-    pub fn done_count(&self) -> usize {
-        self.lessons
-            .iter()
-            .chain(&self.tasks)
-            .chain(&self.extras)
-            .chain(&self.loot)
-            .filter(|e| e.mark == Mark::Done)
-            .count()
-    }
-
     /// The journal as plain text, one line each, with marks such as `[x]`.
     pub fn lines(&self) -> Vec<String> {
         let mut out = vec![self.title.clone(), format!("{NOW}: {}", self.task)];
@@ -158,30 +147,16 @@ pub fn fill_keys(template: &str, keys: &dyn Fn(&str) -> String) -> String {
     out
 }
 
-/// The advice for a required objective of a mission, with placeholders for
-/// keys. Objectives without their own advice get [`FALLBACK_HINT`].
+/// The advice for an objective of a mission, with placeholders for keys:
+/// the hint of the objective the level runs (see
+/// [`running_objectives`]). Objectives without their own advice get
+/// [`FALLBACK_HINT`].
 pub fn objective_hint(mission: MissionId, objective: &str) -> &'static str {
-    match (mission, objective) {
-        (MissionId::Tutorial, "spoon") => {
-            "Find Benedikt's lucky spoon and take it with {interact}. He has counted his spoons. Twice."
-        }
-        (MissionId::Tutorial, "leave") => {
-            "Walk out through the gate while nobody is looking. Crouch with {crouch} to be less of a spectacle."
-        }
-        (MissionId::Mansion, "silver_reliquary") => {
-            "Climb the walnut tree in the garden to the study balcony: walk into the trunk with {forward}. Or fetch the study key from the steward's desk. Take the box with {interact}. Do not open it. It is a toe."
-        }
-        (MissionId::Mansion, "escape") => {
-            "Walk to Mother Wrenna's turnip cart at the west end of the street. Press {map} if the street has moved."
-        }
-        (MissionId::Warehouse, "toll_seal") => {
-            "Climb the alley drainpipe to the skylight (walk into the pipe with {forward}), or borrow the loading door key from Ewald's nail. The office key is on the foreman's desk. Take the seal with {interact}."
-        }
-        (MissionId::Warehouse, "escape") => {
-            "Get down to the rowing boat at the quay steps. Press {map} for the way. The water is not the way."
-        }
-        _ => FALLBACK_HINT,
-    }
+    running_objectives(mission)
+        .into_iter()
+        .find(|o| o.id == objective)
+        .and_then(|o| o.hint)
+        .unwrap_or(FALLBACK_HINT)
 }
 
 /// The hint of a tutorial lesson with the player's keys in it.
@@ -201,6 +176,21 @@ fn lesson_mark(index: usize, current: usize) -> Mark {
         std::cmp::Ordering::Equal => Mark::Active,
         std::cmp::Ordering::Greater => Mark::Open,
     }
+}
+
+/// Number of entries the journal of mission `id` shows ticked: lessons
+/// learned (tutorial only), objectives done and a met loot target. It grows
+/// when the journal gets news. Counted straight from the state, without
+/// building the journal's strings.
+pub fn ticks(id: MissionId, mission: &MissionState, tutorial: &TutorialProgress) -> usize {
+    let lessons = if id == MissionId::Tutorial {
+        tutorial.step_index.min(TutorialStep::ALL.len())
+    } else {
+        0
+    };
+    let objectives = mission.objectives.iter().filter(|o| o.done).count();
+    let loot = usize::from(mission.loot_target > 0 && mission.loot_target_met());
+    lessons + objectives + loot
 }
 
 /// Builds the journal of mission `id` from its running state. In the
@@ -287,11 +277,8 @@ pub fn static_text() -> Vec<&'static str> {
         FALLBACK_HINT,
     ];
     for id in MissionId::ALL {
-        for o in mission_def(id).objectives {
-            out.push(objective_hint(id, o.id));
-        }
+        out.extend(running_objectives(id).into_iter().filter_map(|o| o.hint));
     }
-    out.extend(["spoon", "leave"].map(|o| objective_hint(MissionId::Tutorial, o)));
     out.extend(TutorialStep::ALL.map(TutorialStep::title));
     out
 }

@@ -296,14 +296,6 @@ impl TutorialStep {
         }
     }
 
-    /// The hint with `{key}` replaced by the player's binding for
-    /// [`Self::action`] and `{attack}` by the binding for attacking.
-    pub fn hint_with(self, key: &str, attack: &str) -> String {
-        self.hint()
-            .replace("{key}", key)
-            .replace("{attack}", attack)
-    }
-
     /// The player action that completes this step.
     pub fn completed_by(self) -> TutorialEvent {
         match self {
@@ -486,7 +478,7 @@ mod tests {
             assert!(line.chars().count() > 20, "{step:?}");
             lines.push(line);
             assert!(step.hint().contains("{key}"), "{step:?}");
-            let filled = step.hint_with("X", "Y");
+            let filled = crate::journal::lesson_hint(step, &|_| "X".to_string());
             assert!(!filled.contains('{') && !filled.contains('}'), "{filled}");
             assert_ne!(step.action(), "");
         }
@@ -501,24 +493,38 @@ mod tests {
 
     #[test]
     fn hints_use_actual_bindings_including_unicode() {
+        // Key labels as a German keyboard layout names them.
+        let keys = |name: &str| -> String {
+            match name {
+                "sprint" => "⇧ Shift",
+                "move" => "W A S D / ↑ ← ↓ →",
+                "crouch" => "Strg",
+                "slot_3" => "3",
+                "attack" => "Maus links 🖱",
+                "interact" => "F",
+                other => other,
+            }
+            .to_string()
+        };
+        let hint = |step| crate::journal::lesson_hint(step, &keys);
         assert_eq!(
-            TutorialStep::Sprint.hint_with("⇧ Shift", "Maus links"),
+            hint(TutorialStep::Sprint),
             "Hold ⇧ Shift while moving to sprint."
         );
         assert_eq!(
-            TutorialStep::LookAndMove.hint_with("W A S D / ↑ ← ↓ →", "-"),
+            hint(TutorialStep::LookAndMove),
             "Move with W A S D / ↑ ← ↓ → and look around with the mouse."
         );
         assert_eq!(
-            TutorialStep::CrouchUnder.hint_with("Strg", "-"),
+            hint(TutorialStep::CrouchUnder),
             "Press Strg to crouch, then pass under the beam."
         );
         assert_eq!(
-            TutorialStep::ShootTarget.hint_with("3", "Maus links 🖱"),
+            hint(TutorialStep::ShootTarget),
             "Press 3 to take out the bow. Hold Maus links 🖱 to draw, release to hit two targets."
         );
         assert_eq!(
-            TutorialStep::DouseLight.hint_with("F", "-"),
+            hint(TutorialStep::DouseLight),
             "Stand by the candle and press F to pinch it out. Watch the light gem go dim."
         );
         assert!(TutorialStep::DouseLight.mentor_line().contains("gem"));

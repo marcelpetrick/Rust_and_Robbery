@@ -153,10 +153,71 @@ fn briefings_are_120_to_200_words_and_name_the_target() {
 }
 
 #[test]
+fn every_required_objective_a_level_runs_has_advice_and_extras_have_none() {
+    for id in MissionId::ALL {
+        let running = running_objectives(id);
+        assert_eq!(running.iter().filter(|o| !o.optional).count(), 2, "{id}");
+        for o in &running {
+            if o.optional {
+                assert_eq!(o.hint, None, "{id} {}", o.id);
+            } else {
+                let hint = o.hint.unwrap_or_default();
+                assert!(hint.chars().count() > 40, "{id} {}: {hint}", o.id);
+            }
+        }
+    }
+    // The real jobs run the objectives of their briefing.
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        assert_eq!(running_objectives(id), mission_def(id).objectives);
+    }
+    // The yard runs its own list; the briefing's list has no advice.
+    let yard: Vec<(&str, &str, bool)> = running_objectives(MissionId::Tutorial)
+        .iter()
+        .map(|o| (o.id, o.text, o.optional))
+        .collect();
+    assert_eq!(
+        yard,
+        [
+            ("spoon", "Take Benedikt's lucky spoon", false),
+            ("leave", "Leave through the gate unseen", false),
+            ("goblet", "Find the silver goblet on the crates", true),
+            ("purse", "Pocket the coin purse on the rampart", true),
+        ]
+    );
+    assert!(
+        mission_def(MissionId::Tutorial)
+            .objectives
+            .iter()
+            .all(|o| o.hint.is_none())
+    );
+    assert_eq!(
+        mission_def(MissionId::Warehouse).objectives[1].hint,
+        Some(
+            "Get down to the rowing boat at the quay steps. Press {map} for the way. The water is not the way."
+        )
+    );
+}
+
+#[test]
+fn a_hint_is_added_to_an_objective_without_changing_the_rest() {
+    let def = required("seal", "Take the seal.").with_hint("Press {interact}.");
+    assert_eq!(
+        def,
+        ObjectiveDef {
+            id: "seal",
+            text: "Take the seal.",
+            hint: Some("Press {interact}."),
+            optional: false,
+        }
+    );
+}
+
+#[test]
 fn objective_def_becomes_an_open_objective() {
     let def = ObjectiveDef {
         id: "seal",
         text: "Take the seal.",
+        hint: None,
         optional: true,
     };
     let o = def.to_objective();
