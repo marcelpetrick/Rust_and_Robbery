@@ -8,6 +8,7 @@
 //! once and hands out shared handles, so a room full of candles costs a
 //! few meshes, not hundreds.
 
+pub mod fixtures;
 pub mod flame;
 pub mod foliage;
 pub mod furniture;
@@ -248,6 +249,74 @@ pub enum PropKind {
         /// Variant.
         seed: u32,
     },
+    /// A four-poster bed filling `size`, its head at -Z (see
+    /// [`fixtures::bed`]).
+    Bed {
+        /// Width, mattress top (at most [`fixtures::BED_TOP_MAX`]) and
+        /// length.
+        size: Vec3,
+        /// Variant.
+        seed: u32,
+    },
+    /// A straw pallet with a blanket filling `size`, its head at -Z.
+    StrawPallet {
+        /// Width, height and length.
+        size: Vec3,
+        /// Variant.
+        seed: u32,
+    },
+    /// A ladder `height` tall with its rails `width` apart across X.
+    Ladder {
+        /// Rail length.
+        height: f32,
+        /// Distance between the rail axes.
+        width: f32,
+        /// Variant.
+        seed: u32,
+    },
+    /// A plank door leaf filling `size`, hinged on -X (see
+    /// [`fixtures::door_leaf`]); a pair of leaves when `double`.
+    DoorLeaf {
+        /// Width, height and thickness.
+        size: Vec3,
+        /// Two leaves meeting in the middle.
+        double: bool,
+        /// Variant.
+        seed: u32,
+    },
+    /// A knotted rope hanging `length` metres below a bar along Z through
+    /// the origin (see [`fixtures::rope`]).
+    Rope {
+        /// Drop from the bar to the rope's foot.
+        length: f32,
+        /// Variant.
+        seed: u32,
+    },
+    /// A pan hanging by the loop of its handle from the origin.
+    Pan {
+        /// Variant.
+        seed: u32,
+    },
+    /// A kitchen pot, cauldron or jug.
+    Pot {
+        /// Variant.
+        seed: u32,
+    },
+    /// An open shelf rack filling `size`, open to +Z.
+    Shelf {
+        /// Width, height and depth.
+        size: Vec3,
+        /// Number of shelf boards.
+        boards: u32,
+        /// Variant.
+        seed: u32,
+    },
+    /// A straw archery butt with a painted face (see
+    /// [`fixtures::archery_butt`]).
+    ArcheryButt {
+        /// Variant.
+        seed: u32,
+    },
     /// A tree standing on its foot at the origin.
     Tree {
         /// Oak, birch or pine.
@@ -282,12 +351,18 @@ pub enum PropKind {
 /// library stays small.
 pub const VARIANTS: u32 = 4;
 
+/// A length rounded to whole millimetres, so sizes that look the same
+/// share meshes.
+fn round_mm(x: f32) -> f32 {
+    (x * 1000.0).round() / 1000.0
+}
+
 impl PropKind {
     /// The same prop with its seed wrapped to one of [`VARIANTS`] and
     /// sizes rounded to millimetres, so equal-looking props share meshes.
     #[must_use]
     pub fn canonical(self) -> Self {
-        let mm = |x: f32| (x * 1000.0).round() / 1000.0;
+        let mm = round_mm;
         let s = |seed: u32| seed % VARIANTS;
         match self {
             Self::Candle { height, seed } => Self::Candle {
@@ -364,6 +439,40 @@ impl PropKind {
                 size: size.map(mm),
                 seed: s(seed),
             },
+            Self::Bed { size, seed } => Self::Bed {
+                size: size.map(mm),
+                seed: s(seed),
+            },
+            Self::StrawPallet { size, seed } => Self::StrawPallet {
+                size: size.map(mm),
+                seed: s(seed),
+            },
+            Self::Ladder {
+                height,
+                width,
+                seed,
+            } => Self::Ladder {
+                height: mm(height),
+                width: mm(width),
+                seed: s(seed),
+            },
+            Self::DoorLeaf { size, double, seed } => Self::DoorLeaf {
+                size: size.map(mm),
+                double,
+                seed: s(seed),
+            },
+            Self::Rope { length, seed } => Self::Rope {
+                length: mm(length),
+                seed: s(seed),
+            },
+            Self::Pan { seed } => Self::Pan { seed: s(seed) },
+            Self::Pot { seed } => Self::Pot { seed: s(seed) },
+            Self::Shelf { size, boards, seed } => Self::Shelf {
+                size: size.map(mm),
+                boards,
+                seed: s(seed),
+            },
+            Self::ArcheryButt { seed } => Self::ArcheryButt { seed: s(seed) },
             // Plants keep their whole seed: no two may look the same.
             Self::Tree { .. } | Self::Bush { .. } => self,
             Self::ClippedHedge { size } => Self::ClippedHedge { size: size.map(mm) },
@@ -411,6 +520,19 @@ pub fn build(kind: PropKind) -> Model {
         } => furniture::barrel(radius, height, seed),
         PropKind::Bookcase { size, seed } => furniture::bookcase(size, seed),
         PropKind::Desk { size, seed } => furniture::desk(size, seed),
+        PropKind::Bed { size, seed } => fixtures::bed(size, seed),
+        PropKind::StrawPallet { size, seed } => fixtures::straw_pallet(size, seed),
+        PropKind::Ladder {
+            height,
+            width,
+            seed,
+        } => fixtures::ladder(height, width, seed),
+        PropKind::DoorLeaf { size, double, seed } => fixtures::door_leaf(size, double, seed),
+        PropKind::Rope { length, seed } => fixtures::rope(length, seed),
+        PropKind::Pan { seed } => fixtures::pan(seed),
+        PropKind::Pot { seed } => fixtures::pot(seed),
+        PropKind::Shelf { size, boards, seed } => fixtures::shelf(size, boards, seed),
+        PropKind::ArcheryButt { seed } => fixtures::archery_butt(seed),
         PropKind::Tree { species, seed } => foliage::tree(species, seed),
         PropKind::Bush { size, seed } => foliage::bush(size, seed),
         PropKind::ClippedHedge { size } => foliage::clipped_hedge(size),
@@ -422,6 +544,7 @@ pub fn build(kind: PropKind) -> Model {
 #[derive(Resource, Debug, Clone, Default)]
 pub struct ModelLibrary {
     built: HashMap<String, Built>,
+    cloth: HashMap<String, Handle<Mesh>>,
 }
 
 /// One built prop: its mesh handles and its bounds.
@@ -456,6 +579,22 @@ impl ModelLibrary {
                 bounds,
             }
         })
+    }
+
+    /// Mesh of a piece of cloth whose texture repeats every `tile` metres,
+    /// built on first use and shared like a prop's (see
+    /// [`fixtures::Fabric::canonical`]).
+    pub fn fabric(
+        &mut self,
+        fabric: fixtures::Fabric,
+        tile: f32,
+        meshes: &mut Assets<Mesh>,
+    ) -> Handle<Mesh> {
+        let fabric = fabric.canonical();
+        self.cloth
+            .entry(format!("{fabric:?} {tile}"))
+            .or_insert_with(|| meshes.add(to_mesh(fixtures::fabric(fabric, tile))))
+            .clone()
     }
 
     /// Number of distinct props built.

@@ -433,8 +433,8 @@ pub fn unlock_doors(
             continue;
         }
         commands.entity(e).remove::<Collider>();
-        // Inserted, not changed: a leaf has no Visibility until rendering
-        // asks for one.
+        // Inserted, not changed: Hidden overwrites the Visibility the leaf
+        // root was spawned with.
         for (part, _) in leaves.iter().filter(|(_, l)| l.door == door.id) {
             commands.entity(part).insert(Visibility::Hidden);
         }

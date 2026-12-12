@@ -19,8 +19,8 @@
 use super::dress::{self, Theme, WallStyle};
 use super::look::Look;
 use super::scene::{
-    Builder, EPS, MissionScene, SceneDoor, SceneLight, SceneWindow, aabb, overlaps, overlaps_xz,
-    subtract_all, touches_xz, v,
+    Builder, EPS, MissionScene, SceneDoor, SceneLeaf, SceneLight, SceneWindow, aabb, overlaps,
+    overlaps_xz, subtract_all, touches_xz, v,
 };
 use crate::collision::Aabb;
 use crate::level::blueprint::{LevelLayout, LightKind, SurfaceKind};
@@ -33,6 +33,7 @@ use bevy::math::{Quat, Vec3};
 use rr_core::campaign::layout::{DoorAccess, Layout, Link, Piece, PieceKind, Surface};
 use rr_core::light::LightKind as CoreLight;
 use rr_core::math::V3;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 /// Rise of a stair step where the treads are deep enough for it.
 ///
@@ -885,20 +886,17 @@ fn rope(b: &mut Builder, hole: &Aabb, l: &Link) {
     } else {
         (if sign < 0.0 { hole.min.z } else { hole.max.z }, centre.x)
     };
-    let inside = rim - sign * 0.08;
     let point = |a: f32, y: f32, m: f32| if along_x { v(a, y, m) } else { v(m, y, a) };
     let top = hole.max.y;
-    b.rod(
-        point(inside, low.y + 0.3, mid),
-        point(inside, top + 0.1, mid),
-        0.025,
-        Look::Canvas,
+    let bar = point(rim, top + 0.12, mid);
+    b.model(
+        PropKind::Rope {
+            length: bar.y - (low.y + 0.3),
+            seed: seed_at(bar),
+        },
+        bar,
+        rope_yaw(along_x, sign),
     );
-    let mut y = low.y + 0.6;
-    while y < top - 0.2 {
-        b.ball(point(inside, y, mid), 0.045, Vec3::ONE, Look::Canvas);
-        y += 0.5;
-    }
     b.rod(
         point(rim, top + 0.12, mid - 0.7),
         point(rim, top + 0.12, mid + 0.7),
@@ -1212,15 +1210,16 @@ fn doors(b: &mut Builder, theme: Theme, ctx: &Ctx) {
             open,
             opening: o,
             blocker: None,
-            parts: Vec::new(),
+            leaves: Vec::new(),
         };
         if arch {
             b.doors.push(door);
             continue;
         }
-        let mut leaf = Builder::default();
+        let seed = seed_at(o.min);
         if open {
-            open_leaf(&mut leaf, &b.colliders(), &o, along_x);
+            door.leaves
+                .push(open_leaf(&b.colliders(), &o, along_x, seed));
         } else {
             let mid = Face::of(&o, along_x, 1.0);
             let half_t = 0.05;
@@ -1228,60 +1227,55 @@ fn doors(b: &mut Builder, theme: Theme, ctx: &Ctx) {
             let (l0, l1) = (mid.l0, mid.l1);
             let a = mid.at(l0, o.min.y, -thick - half_t);
             let z = mid.at(l1, o.max.y, -thick + half_t);
-            leaf.deco(a, z, Look::Oak);
-            door.blocker = Some(aabb(a, z));
-            for sign in [-1.0, 1.0] {
-                let skin = Face {
-                    plane: mid.plane - thick + sign * half_t,
-                    sign,
-                    ..mid
-                };
-                for y in [0.35, 1.25, o.max.y - o.min.y - 0.45] {
-                    skin.slab(
-                        &mut leaf,
-                        [l0 + 0.04, l1 - 0.04],
-                        [o.min.y + y, o.min.y + y + 0.08],
-                        [0.0, 0.012],
-                        Look::Iron,
-                    );
-                }
-                let lock = if l1 - l0 >= 1.9 {
-                    f32::midpoint(l0, l1)
-                } else {
-                    l1 - 0.18
-                };
-                skin.slab(
-                    &mut leaf,
-                    [lock - 0.06, lock + 0.06],
-                    [o.min.y + 0.95, o.min.y + 1.15],
-                    [0.0, 0.02],
-                    Look::Iron,
-                );
-                if l1 - l0 >= 1.9 {
-                    skin.slab(
-                        &mut leaf,
-                        [lock - 0.015, lock + 0.015],
-                        [o.min.y, o.max.y],
-                        [0.0, 0.006],
-                        Look::Timber,
-                    );
-                }
-            }
+            let slab = aabb(a, z);
+            door.blocker = Some(slab);
+            door.leaves.push(SceneLeaf {
+                kind: PropKind::DoorLeaf {
+                    size: v(l1 - l0, o.max.y - o.min.y, 2.0 * half_t),
+                    double: l1 - l0 >= 1.9,
+                    seed,
+                },
+                at: v(slab.center().x, o.min.y, slab.center().z),
+                yaw: leaf_yaw(along_x, false),
+            });
         }
-        door.parts = leaf.boxes;
         b.doors.push(door);
     }
 }
 
+/// Turn of a door leaf model (hinged on its local -X edge) whose width
+/// runs along X (`along_x`) or Z; `flip` turns it round so the hinge
+/// sits on the other end.
+pub fn leaf_yaw(along_x: bool, flip: bool) -> f32 {
+    f32::from(u8::from(!along_x)) * FRAC_PI_2 + f32::from(u8::from(flip)) * PI
+}
+
+/// Turn of a rope model (see [`crate::models::fixtures::rope`]) so it
+/// hangs on the inside of a hatch rim whose outward side is `sign` along X
+/// (`along_x`) or Z.
+pub fn rope_yaw(along_x: bool, sign: f32) -> f32 {
+    if along_x {
+        FRAC_PI_2 * (1.0 - sign)
+    } else {
+        -sign * FRAC_PI_2
+    }
+}
+
+/// Gap between a wall and an open door leaf resting flat against it.
+const LEAF_OFF_WALL: f32 = 0.012;
+/// Thickness of an open door leaf; its slab reaches this far beyond
+/// [`LEAF_OFF_WALL`].
+const OPEN_LEAF: f32 = 0.058;
+
 /// An open leaf resting flat against the wall beside the opening, on the
-/// first side where it does not run into anything.
-fn open_leaf(leaf: &mut Builder, colliders: &[Aabb], o: &Aabb, along_x: bool) {
+/// first side where it does not run into anything, hinged at the opening.
+pub fn open_leaf(colliders: &[Aabb], o: &Aabb, along_x: bool, seed: u32) -> SceneLeaf {
     let width = if along_x {
         o.max.x - o.min.x
     } else {
         o.max.z - o.min.z
     };
-    let candidates: Vec<Aabb> = [(1.0, true), (1.0, false), (-1.0, true), (-1.0, false)]
+    let candidates: Vec<(Aabb, bool)> = [(1.0, true), (1.0, false), (-1.0, true), (-1.0, false)]
         .into_iter()
         .map(|(sign, before)| {
             let face = Face::of(o, along_x, sign);
@@ -1290,17 +1284,28 @@ fn open_leaf(leaf: &mut Builder, colliders: &[Aabb], o: &Aabb, along_x: bool) {
             } else {
                 (face.l1, face.l1 + width)
             };
-            aabb(
-                face.at(a, o.min.y + 0.02, 0.012),
-                face.at(c, o.max.y - 0.04, 0.07),
-            )
+            let slab = aabb(
+                face.at(a, o.min.y + 0.02, LEAF_OFF_WALL),
+                face.at(c, o.max.y - 0.04, LEAF_OFF_WALL + OPEN_LEAF),
+            );
+            (slab, before)
         })
         .collect();
-    let free = candidates
+    let (free, before) = candidates
         .iter()
-        .find(|c| !colliders.iter().any(|k| overlaps(k, c)))
-        .unwrap_or(&candidates[0]);
-    leaf.deco(free.min, free.max, Look::Oak);
+        .find(|(c, _)| !colliders.iter().any(|k| overlaps(k, c)))
+        .copied()
+        .unwrap_or(candidates[0]);
+    let centre = free.center();
+    SceneLeaf {
+        kind: PropKind::DoorLeaf {
+            size: v(width, free.max.y - free.min.y, OPEN_LEAF),
+            double: false,
+            seed,
+        },
+        at: v(centre.x, free.min.y, centre.z),
+        yaw: leaf_yaw(along_x, before == along_x),
+    }
 }
 
 /// Windows: a sill and open shutters on the outside.
