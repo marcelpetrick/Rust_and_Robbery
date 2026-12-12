@@ -10,6 +10,7 @@
 //! pursuit and search steer from remembered positions only.
 
 mod bark;
+pub mod peg;
 
 use std::f32::consts::TAU;
 
