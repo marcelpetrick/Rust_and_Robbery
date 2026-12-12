@@ -5,7 +5,7 @@ context first, then containers, then one component view per crate.
 Each diagram is an editable Mermaid block. The pipeline renders every block (`./localPipeline.sh mermaid`).
 
 **Checked against:** the source tree at commit `ab19cb2` on `rc/v0.5.1`, the content of release 0.5.1 (the version number is raised in the release commit), with `Cargo.toml` and `Cargo.lock` of that commit and the Bevy 0.20.1 sources.
-Every component node is a module in that tree. In views 3 and 4, every arrow is a `use` import or a call in that tree, unless the arrow is dotted and its label says otherwise. View 4.1 states its own arrow rule.
+Every component node is a module in that tree. In the diagrams of views 3 and 4 (3a to 3e, 4a to 4h), every arrow is a `use` import or a call in that tree, unless the arrow is dotted and its label says otherwise. A label "uses A, B and more of" names items that the module imports; "and more" means that it imports further items. View 4.1 (4.1a to 4.1d) states its own arrow rule.
 **Update rule:** when a module is added, removed or renamed, update the component view of its crate in the same commit (WISH-011).
 
 ## Colours
@@ -118,47 +118,105 @@ A `--headless` run has no Bevy audio plugin: the game keeps only the sound store
 
 **View level:** C4 level 3, components. **Scope:** crate `rr_core`: every module except `animal` (see [the animal design](design/animals.md)), and the 9 files of `campaign`. Arrows to and from `animal` are left out.
 **Purpose:** show which rule modules depend on which, and how the campaign data is built from them.
+**How to read:** the view is drawn as five diagrams, 3a to 3e, so that each one stays readable. Each diagram draws only the arrows that its scope line names, and every arrow of the view is drawn exactly once: 64 in all. A module can appear in more than one diagram. The table after the diagrams describes each module.
+
+### 3a Rules: light, noise, guards, items and plants
+
+**View level:** C4 level 3, components. **Scope:** the rule modules `light`, `stealth`, `ai`, `inventory`, `health`, `chest` and `foliage`, and the arrows between them. Their uses of `math` and `rng` are in 3b.
+**Purpose:** show which rule module reads which.
 
 ```mermaid
-flowchart LR
-    subgraph rules[Rules]
-        light[light<br/>light sources, occlusion, douse]
-        stealth[stealth<br/>visibility, noise, hearing]
-        ai[ai, ai::bark and ai::peg<br/>guard moods, senses, voice lines, peg legs]
-        bow[bow<br/>draw, hold, fatigue]
-        inv[inventory<br/>items, stacks, slots]
-        health[health<br/>hit points, injuries, food]
-        mission[mission<br/>objectives, tutorial steps, reward]
-        save[save<br/>versioned JSON save format]
-        chest[chest<br/>lid, lock, tap or hold, taking]
-        foliage[foliage<br/>trees, bushes, cover, rustle]
-        menu[menu<br/>main menu pages, navigation, mission list]
-        journal[journal<br/>task, hint with keys, ticked entries]
-    end
-    subgraph helpers[Helpers]
-        math[math<br/>vectors, clamping]
-        rng[rng<br/>seeded SplitMix64]
-    end
-    subgraph campaign[campaign]
-        cmod[campaign mod<br/>mission order, briefings, outcome, starting kit]
-        profile[campaign::profile<br/>progress and pay-outs]
-        layout[campaign::layout<br/>boxes, links, lights, people]
-        build[campaign::build<br/>layout constructors]
-        nav[campaign::nav<br/>reachability grid]
-        mansion[campaign::mansion<br/>mission 1 level]
-        warehouse[campaign::warehouse<br/>mission 2 level]
-        cchests[campaign::chests<br/>chests per level]
-        cfoliage[campaign::foliage<br/>plants per level]
-    end
+flowchart TB
+    ai[ai, ai::bark and ai::peg<br/>guard moods, senses, voice lines, peg legs]
+    health[health<br/>hit points, injuries, food]
+    stealth[stealth<br/>visibility, noise, hearing]
+    chest[chest<br/>lid, lock, tap or hold, taking]
+    foliage[foliage<br/>trees, bushes, cover, rustle]
+    inv[inventory<br/>items, stacks, slots]
+    light[light<br/>light sources, occlusion, douse]
 
     stealth -->|blocks sight and sound with Occlusion| light
     stealth -->|takes the chest lid creak loudness from| chest
     stealth -->|takes the leaf rustle loudness from| foliage
-    stealth -->|draws the seeded board creak roll from| rng
     ai -->|hears NoiseEvent from| stealth
     ai -->|takes ArrowKind hits from| inv
-    ai -->|draws seeded bark, search and peg-leg choices from| rng
     health -->|reads food heal amounts from| inv
+    chest -->|makes ChestLid NoiseEvent with| stealth
+    chest -->|moves items into| inv
+    foliage -->|gives trunks and hedges Aabb boxes from| light
+    foliage -->|reads Stance and MotionState from| stealth
+    classDef state fill:#713C36,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef rule fill:#555D43,stroke:#2E3324,color:#F3EBDD,stroke-width:2px
+    class ai,health,chest,inv state
+    class stealth,foliage,light rule
+    linkStyle default stroke:#77736B,stroke-width:2px
+```
+
+### 3b Helpers: `math` and `rng`
+
+**View level:** C4 level 3, components. **Scope:** the helper modules `math` and `rng`, and every module that uses them.
+**Purpose:** show that vectors, clamping and random rolls come from two small shared modules, so every rule is deterministic.
+
+```mermaid
+flowchart LR
+    light[light<br/>light sources, occlusion, douse]
+    math[math<br/>vectors, clamping]
+    stealth[stealth<br/>visibility, noise, hearing]
+    ai[ai, ai::bark and ai::peg<br/>guard moods, senses, voice lines, peg legs]
+    bow[bow<br/>draw, hold, fatigue]
+    chest[chest<br/>lid, lock, tap or hold, taking]
+    foliage[foliage<br/>trees, bushes, cover, rustle]
+    save[save<br/>versioned JSON save format]
+    cmod[campaign mod<br/>mission order, briefings, outcome, starting kit]
+    cchests[campaign::chests<br/>chests per level]
+    layout[campaign::layout<br/>boxes, links, lights, people]
+    nav[campaign::nav<br/>reachability grid]
+    rng[rng<br/>seeded SplitMix64]
+
+    light -->|uses vectors and clamping from| math
+    stealth -->|uses vectors and clamping from| math
+    ai -->|uses vectors and clamping from| math
+    bow -->|uses clamping from| math
+    chest -->|uses positions from| math
+    foliage -->|uses vectors from| math
+    save -->|stores positions as vectors from| math
+    cmod -->|places the yard cat with a position from| math
+    cchests -->|places chests with positions from| math
+    layout -->|uses positions from| math
+    nav -->|uses positions from| math
+    stealth -->|draws the seeded board creak roll from| rng
+    ai -->|draws seeded bark, search and peg-leg choices from| rng
+    foliage -->|seeds the look of each plant with| rng
+    classDef rule fill:#555D43,stroke:#2E3324,color:#F3EBDD,stroke-width:2px
+    classDef helper fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef state fill:#713C36,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef store fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
+    classDef data fill:#8A7346,stroke:#4D392C,color:#FFFFFF,stroke-width:2px
+    class light,stealth,bow,foliage rule
+    class math,rng helper
+    class ai,chest state
+    class save store
+    class cmod,cchests,layout,nav data
+    linkStyle default stroke:#77736B,stroke-width:2px
+```
+
+### 3c Save format
+
+**View level:** C4 level 3, components. **Scope:** the module `save` and the modules whose types it stores. Its use of `math` is in 3b.
+**Purpose:** show what a save game holds.
+
+```mermaid
+flowchart LR
+    save[save<br/>versioned JSON save format]
+    ai[ai, ai::bark and ai::peg<br/>guard moods, senses, voice lines, peg legs]
+    health[health<br/>hit points, injuries, food]
+    inv[inventory<br/>items, stacks, slots]
+    light[light<br/>light sources, occlusion, douse]
+    mission[mission<br/>objectives, tutorial steps, reward]
+    stealth[stealth<br/>visibility, noise, hearing]
+    chest[chest<br/>lid, lock, tap or hold, taking]
+    cmod[campaign mod<br/>mission order, briefings, outcome, starting kit]
+
     save -->|stores Guard from| ai
     save -->|stores Health from| health
     save -->|stores Inventory from| inv
@@ -167,69 +225,108 @@ flowchart LR
     save -->|stores Stance from| stealth
     save -->|stores Chest from| chest
     save -->|stores the MissionId of the save from| cmod
-    chest -->|makes ChestLid NoiseEvent with| stealth
-    chest -->|moves items into| inv
-    chest -->|uses positions from| math
-    foliage -->|gives trunks and hedges Aabb boxes from| light
-    foliage -->|reads Stance and MotionState from| stealth
-    foliage -->|seeds the look of each plant with| rng
-    foliage -->|uses vectors from| math
-    cchests -->|builds Chest from| chest
-    cchests -->|fills chests with items from| inv
-    cchests -->|places chests with positions from| math
-    cchests -->|reads MissionId from| cmod
-    cfoliage -->|builds Plant lists from| foliage
-    cfoliage -->|reads MissionId from| cmod
-    light -->|uses vectors and clamping from| math
-    stealth -->|uses vectors and clamping from| math
-    ai -->|uses vectors and clamping from| math
-    bow -->|uses clamping from| math
-    save -->|stores positions as vectors from| math
-    cmod -->|builds MissionState and Objective with| mission
-    cmod -->|builds the starting kit of each mission, starting_inventory, from| inv
-    cmod -->|places the yard cat with a position from| math
+    classDef store fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
+    classDef state fill:#713C36,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef rule fill:#555D43,stroke:#2E3324,color:#F3EBDD,stroke-width:2px
+    classDef data fill:#8A7346,stroke:#4D392C,color:#FFFFFF,stroke-width:2px
+    class save store
+    class ai,health,inv,chest state
+    class light,mission,stealth rule
+    class cmod data
+    linkStyle default stroke:#77736B,stroke-width:2px
+```
+
+### 3d Campaign data, menu and journal
+
+**View level:** C4 level 3, components. **Scope:** the `campaign` modules `mod`, `profile`, `chests` and `foliage`, the rule modules `menu` and `journal`, and the rule modules they read. The level layouts are in 3e, the uses of `math` in 3b.
+**Purpose:** show how the mission list, the profile and the chests and plants of each level are built from the rules, and what the menu and the journal read.
+
+```mermaid
+flowchart TB
+    subgraph campaign[campaign]
+        profile[campaign::profile<br/>progress and pay-outs]
+        cmod[campaign mod<br/>mission order, briefings, outcome, starting kit]
+        cchests[campaign::chests<br/>chests per level]
+        cfoliage[campaign::foliage<br/>plants per level]
+    end
+    menu[menu<br/>main menu pages, navigation, mission list]
+    journal[journal<br/>task, hint with keys, ticked entries]
+    mission[mission<br/>objectives, tutorial steps, reward]
+    inv[inventory<br/>items, stacks, slots]
+    chest[chest<br/>lid, lock, tap or hold, taking]
+    foliage[foliage<br/>trees, bushes, cover, rustle]
+
+    menu -->|reads MissionId and mission titles from| cmod
+    menu -->|reads unlocks and best runs from| profile
+    journal -->|reads objectives, loot and tutorial steps from| mission
+    journal -->|reads mission titles from| cmod
     profile -->|computes pay with mission_reward from| mission
     profile -->|reads MissionId and outcome from| cmod
     cmod -->|re-exports Profile from| profile
     cmod -->|re-exports the chests of every level from| cchests
     cmod -->|re-exports the plants of every level from| cfoliage
-    menu -->|reads MissionId and mission titles from| cmod
-    menu -->|reads unlocks and best runs from| profile
-    journal -->|reads objectives, loot and tutorial steps from| mission
-    journal -->|reads mission titles from| cmod
+    cmod -->|builds MissionState and Objective with| mission
+    cmod -->|builds the starting kit of each mission, starting_inventory, from| inv
+    cchests -->|builds Chest from| chest
+    cchests -->|fills chests with items from| inv
+    cchests -->|reads MissionId from| cmod
+    cfoliage -->|builds Plant lists from| foliage
+    cfoliage -->|reads MissionId from| cmod
+    classDef rule fill:#555D43,stroke:#2E3324,color:#F3EBDD,stroke-width:2px
+    classDef data fill:#8A7346,stroke:#4D392C,color:#FFFFFF,stroke-width:2px
+    classDef state fill:#713C36,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    class menu,journal,mission,foliage rule
+    class profile,cmod,cchests,cfoliage data
+    class inv,chest state
+    linkStyle default stroke:#77736B,stroke-width:2px
+    style campaign fill:#F3EBDD,stroke:#8A7346,color:#1E1A16
+```
+
+### 3e Level layouts
+
+**View level:** C4 level 3, components. **Scope:** the `campaign` modules `mod`, `layout`, `build`, `nav`, `mansion` and `warehouse`, and the rule modules they use. Their uses of `math` are in 3b.
+**Purpose:** show how the two mission levels are assembled and checked.
+
+```mermaid
+flowchart TB
+    subgraph campaign[campaign]
+        cmod[campaign mod<br/>mission order, briefings, outcome, starting kit]
+        mansion[campaign::mansion<br/>mission 1 level]
+        warehouse[campaign::warehouse<br/>mission 2 level]
+        nav[campaign::nav<br/>reachability grid]
+        build[campaign::build<br/>layout constructors]
+        layout[campaign::layout<br/>boxes, links, lights, people]
+    end
+    ai[ai, ai::bark and ai::peg<br/>guard moods, senses, voice lines, peg legs]
+    light[light<br/>light sources, occlusion, douse]
+
     cmod -->|re-exports Layout from| layout
     cmod -->|returns the mission 1 layout from| mansion
     cmod -->|returns the mission 2 layout from| warehouse
-    layout -->|places guards by GuardId from| ai
-    layout -->|uses boxes and light kinds from| light
-    layout -->|uses positions from| math
-    build -->|creates guards by GuardId from| ai
-    build -->|creates lights with| light
-    build -->|fills pieces and items of| layout
-    nav -->|walks a grid over| layout
-    nav -->|tests boxes with Aabb from| light
-    nav -->|uses positions from| math
     mansion -->|is assembled with| build
     mansion -->|is a Layout of| layout
     mansion -->|sets light kinds from| light
     warehouse -->|is assembled with| build
     warehouse -->|is a Layout of| layout
     warehouse -->|sets light kinds from| light
-    classDef rule fill:#555D43,stroke:#2E3324,color:#F3EBDD,stroke-width:2px
-    classDef state fill:#713C36,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    build -->|creates guards by GuardId from| ai
+    build -->|creates lights with| light
+    build -->|fills pieces and items of| layout
+    layout -->|places guards by GuardId from| ai
+    layout -->|uses boxes and light kinds from| light
+    nav -->|walks a grid over| layout
+    nav -->|tests boxes with Aabb from| light
     classDef data fill:#8A7346,stroke:#4D392C,color:#FFFFFF,stroke-width:2px
-    classDef helper fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
-    classDef store fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
-    class light,stealth,bow,mission,menu,journal,foliage rule
-    class ai,inv,health,chest state
-    class save store
-    class math,rng helper
-    class cmod,profile,layout,build,nav,mansion,warehouse,cchests,cfoliage data
+    classDef state fill:#713C36,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef rule fill:#555D43,stroke:#2E3324,color:#F3EBDD,stroke-width:2px
+    class cmod,mansion,warehouse,nav,build,layout data
+    class ai state
+    class light rule
     linkStyle default stroke:#77736B,stroke-width:2px
-    style rules fill:#F3EBDD,stroke:#555D43,color:#1E1A16
-    style helpers fill:#F3EBDD,stroke:#A19A87,color:#1E1A16
     style campaign fill:#F3EBDD,stroke:#8A7346,color:#1E1A16
 ```
+
+### Modules of `rr_core`
 
 | Component | Responsibility |
 |---|---|
@@ -250,69 +347,27 @@ flowchart LR
 
 ## 4. Components of `rr_game`
 
-**View level:** C4 level 3, components. **Scope:** crate `rr_game`: the binary entry point, its build script and all 39 modules, drawn in seven groups. An arrow to or from a group box stands for imports of at least one module in that group. The diagram draws the start-up path, the plugin registration, the calls into `rr_core` and Bevy that this page explains, and the main links between groups. The table lists every import of every module, so a missing arrow does not mean that there is no import.
+**View level:** C4 level 3, components. **Scope:** crate `rr_game`: the binary entry point, its build script and all 39 modules, in seven groups: start-up and automated runs (4a); flow, menus and saves (4c); world (4d); player and items (4e, 4f); guards, animals and falls (4g); sound (4h and [4.1](#41-sound-and-noise-path)); on-screen display (4e).
 **Purpose:** show how the binary starts the app and which plugin reads which other module.
+**How to read:** the view is drawn as eight diagrams, so that each one stays readable. 4a shows the start-up path. 4b shows the six plugin groups that `GamePlugin` registers, each as one box that names its modules, and the main links between them. 4h uses the same group boxes. An arrow to or from a group box stands for imports of at least one module in that group. 4c to 4g show the modules inside the groups and the imports between them; each diagram says which imports it draws. Together the diagrams draw the start-up path, the plugin registration, the calls into `rr_core` and Bevy that this page explains, the main links between groups and the imports inside the groups. The table after the diagrams lists every import of every module, so a missing arrow does not mean that there is no import.
+
+### 4a Start-up and automated runs
+
+**View level:** C4 level 3, components. **Scope:** `main.rs`, `build.rs` and the group "Start-up and automated runs": `cli`, `version`, `bootstrap`, `GamePlugin` in `lib.rs`, `script` and `autoplay`; with `input` and Bevy, which they call.
+**Purpose:** show how the binary starts the app, and how scripted and automated runs press keys.
 
 ```mermaid
-flowchart LR
+flowchart TB
     main([main.rs<br/>binary entry point])
     buildrs([build.rs<br/>build script])
+    cli[cli<br/>options, capture plan]
+    version[version<br/>which build runs]
+    boot[bootstrap<br/>engine plugins, camera, screenshots]
+    lib[GamePlugin in lib.rs<br/>adds the 28 gameplay plugins]
+    autoplay[autoplay<br/>scripted player and routes]
+    script[script<br/>timed input for end-to-end runs]
+    input[input<br/>bindings, action state]
     bevy[[Bevy 0.20.1 engine]]
-    core[[rr_core<br/>rules, campaign, save format]]
-    subgraph g_start[Start-up and automated runs]
-        cli[cli<br/>options, capture plan]
-        version[version<br/>which build runs]
-        boot[bootstrap<br/>engine plugins, camera, screenshots]
-        lib[GamePlugin in lib.rs<br/>adds the 28 gameplay plugins]
-        script[script<br/>timed input for end-to-end runs]
-        autoplay[autoplay<br/>scripted player and routes]
-    end
-    subgraph g_flow[Flow, menus and saves]
-        flow[flow<br/>screens, profile, prepare_run]
-        menu[menu<br/>main menu, job board, briefing]
-        screens[screens<br/>pause, death, summary]
-        journal[journal<br/>journal card on J]
-        tutorial[tutorial<br/>lessons, objectives]
-        savegame[savegame<br/>quicksave, quickload, restart]
-        about[about<br/>About page, link opener]
-    end
-    subgraph g_world[World]
-        level[level<br/>yard blueprint, meshes, lights]
-        mlevel[mission_level<br/>mission levels from layouts]
-        models[models<br/>procedural models]
-        textures[textures<br/>procedural materials]
-        sky[sky<br/>dome, stars, moon]
-        mist[mist<br/>ground mist]
-        collision[collision<br/>boxes, capsule sweeps]
-        navg[nav<br/>grid and A* paths]
-        bridge[bridge<br/>engine and rule types]
-    end
-    subgraph g_play[Player and items]
-        input[input<br/>bindings, action state]
-        player[player<br/>controller, motor, pause]
-        vitals[vitals<br/>health, damage, death]
-        stealth[stealth<br/>light field, noise]
-        interact[interact<br/>loot, doors, bodies, inventory]
-        chests[chests<br/>treasure chests]
-        equipment[equipment<br/>bow, sword, blackjack]
-        arrows[arrows<br/>arrows in flight]
-        viewmodel[viewmodel<br/>weapons in hand]
-    end
-    subgraph g_npc[Guards, animals and falls]
-        guards[guards<br/>bodies, senses, brain]
-        animals[animals<br/>cats and dogs]
-        falls[falls<br/>Impact]
-    end
-    subgraph g_sound[Sound]
-        audio[audio<br/>synthesized sound]
-        sfx[sfx<br/>Sfx requests]
-    end
-    subgraph g_screen[On-screen display]
-        hud[hud<br/>light gem, subtitles, status]
-        map[map<br/>parchment map]
-        dbg[debug_overlay<br/>guard overlay on F3]
-        text[text<br/>HUD-safe text]
-    end
 
     main -->|parses arguments with| cli
     main -->|prints the version line of| version
@@ -324,44 +379,289 @@ flowchart LR
     boot -->|adds after the engine plugins| lib
     boot -->|adds for autoplay runs the plugin of| autoplay
     boot -->|adds for script runs the plugin of| script
+    autoplay -->|plays through the action state of| input
+    script -->|plays through the action state of| input
+    cli -->|uses Script, Step and parse_script of| script
+    autoplay -->|uses screen_name of| script
+    classDef entry fill:#CF9751,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef engine fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
+    class main,buildrs entry
+    class cli,version,autoplay,script,input support
+    class boot,lib module
+    class bevy engine
+    linkStyle default stroke:#77736B,stroke-width:2px
+```
+
+### 4b Plugin groups
+
+**View level:** C4 level 3, components. **Scope:** `GamePlugin` in `lib.rs`, the six groups whose plugins it registers (one box each), and `rr_core`.
+**Purpose:** show which group reads which other group.
+
+```mermaid
+flowchart TB
+    lib[GamePlugin in lib.rs<br/>adds the 28 gameplay plugins]
+    g_flow[Flow, menus and saves<br/>flow, menu, screens, journal,<br/>tutorial, savegame, about]
+    g_screen[On-screen display<br/>hud, map, debug_overlay, text]
+    g_npc[Guards, animals and falls<br/>guards, animals, falls]
+    g_play[Player and items<br/>input, player, vitals, stealth, interact,<br/>chests, equipment, arrows, viewmodel]
+    g_world[World<br/>level, mission_level, models, textures,<br/>sky, mist, collision, nav, bridge]
+    g_sound[Sound<br/>audio, sfx]
+    core[[rr_core<br/>rules, campaign, save format]]
+
     lib -->|registers the plugins of| g_flow
     lib -->|registers the plugins of| g_world
     lib -->|registers the plugins of| g_play
     lib -->|registers the plugins of| g_npc
     lib -->|registers the plugins of| g_sound
     lib -->|registers the plugins of| g_screen
-    flow -->|prepare_run sets the starting kit from campaign::starting_inventory of| core
-    savegame -->|builds and parses the SaveGame JSON with the save format of| core
-    mlevel -->|builds mission levels from the campaign layouts of| core
-    g_npc -->|runs the guard and animal brains of| core
-    audio -->|registers SynthSound with add_audio_source and plays AudioPlayer entities through| bevy
-    autoplay -->|plays through the action state of| input
-    script -->|plays through the action state of| input
     g_play -->|reads the level, collision boxes, models and textures of| g_world
     g_npc -->|walks on the nav grid and level of| g_world
     g_npc -->|reads the player state and Noise of| g_play
-    g_play -->|sends Sfx requests through| sfx
-    g_npc -->|sends Sfx requests through| sfx
-    audio -->|reads steps, landings and door swings of| g_play
-    audio -->|reads impacts and guard walks of| g_npc
     g_flow -->|resets, saves and restores the state of| g_play
     g_flow -->|resets, saves and restores the state of| g_npc
-    player -->|stops the world outside the game screens of| flow
     g_screen -->|shows the stance, light and health of| g_play
-    classDef entry fill:#CF9751,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    g_npc -->|runs the guard and animal brains of| core
     classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
-    classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
-    classDef engine fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
     classDef rules fill:#555D43,stroke:#2E3324,color:#F3EBDD,stroke-width:2px
-    class main,buildrs entry
-    class boot,lib,flow,menu,screens,journal,tutorial,savegame,level,mlevel,player,stealth,interact,chests,equipment,arrows,guards,animals,audio,hud,map module
-    class cli,version,script,autoplay,about,models,textures,sky,mist,collision,navg,bridge,input,vitals,viewmodel,falls,sfx,dbg,text support
-    class bevy engine
+    class lib,g_flow,g_screen,g_npc,g_play,g_world,g_sound module
     class core rules
     linkStyle default stroke:#77736B,stroke-width:2px
 ```
 
-Every arrow of the diagram is in the table: the "Uses in `rr_game`" column lists, for each module, the modules of the
+### 4c Flow, menus and saves
+
+**View level:** C4 level 3, components. **Scope:** the seven modules of the group "Flow, menus and saves", with `player` and `rr_core`. Every import between the seven modules is drawn.
+**Purpose:** show how the screens, the menu, the journal, the tutorial and the saves use each other.
+
+```mermaid
+flowchart TB
+    player[player<br/>controller, motor, pause]
+    menu[menu<br/>main menu, job board, briefing]
+    about[about<br/>About page, link opener]
+    screens[screens<br/>pause, death, summary]
+    journal[journal<br/>journal card on J]
+    flow[flow<br/>screens, profile, prepare_run]
+    savegame[savegame<br/>quicksave, quickload, restart]
+    tutorial[tutorial<br/>lessons, objectives]
+    core[[rr_core<br/>rules, campaign, save format]]
+
+    player -->|stops the world outside the game screens of| flow
+    flow -->|prepare_run sets the starting kit from campaign::starting_inventory of| core
+    savegame -->|builds and parses the SaveGame JSON with the save format of| core
+    flow -->|uses read_save, apply, write_atomic and more of| savegame
+    flow -->|uses Tutorial, LessonTracker, ObjectivesShown and TutorialUpdate of| tutorial
+    flow -->|resets JournalSeen and JournalNote of| journal
+    menu -->|uses LinkOpener, LinkFailed, ABOUT_KEYS and this_build_line of| about
+    menu -->|uses FlowRequest, MenuNotice, MenuState and Screen of| flow
+    menu -->|uses all_pause_text and PAUSE_TITLE of| screens
+    menu -->|uses all_journal_text of| journal
+    screens -->|uses FlowRequest, Screen, Debrief and more of| flow
+    screens -->|uses spawn_card, MenuFonts, MenuArt and more of| menu
+    screens -->|uses clock of| tutorial
+    journal -->|uses Screen and mission_state_for of| flow
+    journal -->|uses MenuFonts, MenuArt, ink and sheet of| menu
+    journal -->|uses Tutorial and hint_for of| tutorial
+    journal -->|uses pause_choices of| screens
+    savegame -->|uses RestartRequest, pause_choices and end_input of| screens
+    savegame -->|uses Tutorial and LessonTracker of| tutorial
+    savegame -->|uses reset_key_doors of| flow
+    savegame -->|resets JournalSeen of| journal
+    classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef rules fill:#555D43,stroke:#2E3324,color:#F3EBDD,stroke-width:2px
+    class player,menu,screens,journal,flow,savegame,tutorial module
+    class about support
+    class core rules
+    linkStyle default stroke:#77736B,stroke-width:2px
+```
+
+### 4d World
+
+**View level:** C4 level 3, components. **Scope:** the nine modules of the group "World", with `rr_core`. Every import between the nine modules is drawn.
+**Purpose:** show how the yard and the mission levels are built from models, textures, mist and collision boxes.
+
+```mermaid
+flowchart TB
+    mlevel[mission_level<br/>mission levels from layouts]
+    sky[sky<br/>dome, stars, moon]
+    mist[mist<br/>ground mist]
+    level[level<br/>yard blueprint, meshes, lights]
+    models[models<br/>procedural models]
+    bridge[bridge<br/>engine and rule types]
+    textures[textures<br/>procedural materials]
+    collision[collision<br/>boxes, capsule sweeps]
+    navg[nav<br/>grid and A* paths]
+    core[[rr_core<br/>rules, campaign, save format]]
+
+    mlevel -->|builds mission levels from the campaign layouts of| core
+    mlevel -->|uses LevelBlueprint, spawn_level, LevelLayout and more of| level
+    mlevel -->|uses PropKind, ModelLibrary, spawn_prop and more of| models
+    mlevel -->|uses GameMaterials, TextureKind, Mat and SurfaceImages of| textures
+    mlevel -->|uses MistPatch of| mist
+    mlevel -->|uses Aabb of| collision
+    level -->|uses PropKind, ModelLibrary, spawn_prop and more of| models
+    level -->|uses Mat, GameMaterials, BuildMaterials and value_noise of| textures
+    level -->|uses MistPatch of| mist
+    level -->|uses Aabb and CollisionWorld of| collision
+    level -->|uses vec3 of| bridge
+    models -->|uses MeshData, to_mesh, GameLight and more of| level
+    models -->|uses Mat, GameMaterials, make_image and more of| textures
+    models -->|uses v3 of| bridge
+    sky -->|uses moon_direction of| level
+    sky -->|uses make_image and fbm of| textures
+    mist -->|uses LevelLayout of| level
+    mist -->|uses fbm of| textures
+    bridge -->|uses LightKind and SurfaceKind of| level
+    bridge -->|uses Aabb of| collision
+    navg -->|uses Aabb of| collision
+    classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef rules fill:#555D43,stroke:#2E3324,color:#F3EBDD,stroke-width:2px
+    class mlevel,level module
+    class sky,mist,models,bridge,textures,collision,navg support
+    class core rules
+    linkStyle default stroke:#77736B,stroke-width:2px
+```
+
+### 4e Player state and the on-screen display
+
+**View level:** C4 level 3, components. **Scope:** `input`, `player`, `vitals` and `stealth` of the group "Player and items", the four modules of the group "On-screen display", and `guards`, which the debug overlay reads. Every import between the first eight modules is drawn; the imports of `guards` are in 4g.
+**Purpose:** show where the player state comes from and how the HUD, the map and the debug overlay show it.
+
+```mermaid
+flowchart TB
+    map[map<br/>parchment map]
+    dbg[debug_overlay<br/>guard overlay on F3]
+    hud[hud<br/>light gem, subtitles, status]
+    text[text<br/>HUD-safe text]
+    guards[guards<br/>bodies, senses, brain]
+    vitals[vitals<br/>health, damage, death]
+    stealth[stealth<br/>light field, noise]
+    player[player<br/>controller, motor, pause]
+    input[input<br/>bindings, action state]
+
+    player -->|uses Action, ActionState, InputBindings and more of| input
+    vitals -->|uses PlayerState, LandedMessage, MoveIntent and more of| player
+    stealth -->|uses FootstepMessage, LandedMessage, PlayerState and simulate_player of| player
+    hud -->|uses PlayerState, Motion and Stance of| player
+    hud -->|uses PlayerExposure of| stealth
+    hud -->|uses PlayerHealth of| vitals
+    hud -->|uses hud_safe and visible_len of| text
+    map -->|uses BRASS, PARCHMENT and SOOT of| hud
+    map -->|uses GameCommand, PlayerState and simulate_player of| player
+    dbg -->|uses PARCHMENT and set_text of| hud
+    dbg -->|uses GuardBrain and GuardInfo of| guards
+    dbg -->|uses GameCommand of| player
+    classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    class map,hud,guards,stealth,player module
+    class dbg,text,vitals,input support
+    linkStyle default stroke:#77736B,stroke-width:2px
+```
+
+### 4f Items and combat
+
+**View level:** C4 level 3, components. **Scope:** `interact`, `chests`, `equipment`, `arrows` and `viewmodel` of the group "Player and items", with `stealth`. Every import between these six modules is drawn. Their uses of `input`, `player` and `vitals` are in the table.
+**Purpose:** show how loot, chests, weapons and arrows share the inventory and make noise.
+
+```mermaid
+flowchart TB
+    viewmodel[viewmodel<br/>weapons in hand]
+    equipment[equipment<br/>bow, sword, blackjack]
+    arrows[arrows<br/>arrows in flight]
+    chests[chests<br/>treasure chests]
+    interact[interact<br/>loot, doors, bodies, inventory]
+    stealth[stealth<br/>light field, noise]
+
+    equipment -->|uses Arrow and arrow_rotation of| arrows
+    equipment -->|uses PlayerInventory, Mission, Dummy and more of| interact
+    equipment -->|uses ArrowLook of| viewmodel
+    viewmodel -->|uses Hands and SWING_TIME of| equipment
+    viewmodel -->|uses Arrow of| arrows
+    viewmodel -->|uses PlayerInventory of| interact
+    arrows -->|uses Dummy, StrawTarget, ray_sphere and more of| interact
+    chests -->|uses interact, Focus, PlayerInventory and more of| interact
+    interact -->|uses ChestItem, TreasureChest, chest_label and item_label of| chests
+    interact -->|uses Noise of| stealth
+    chests -->|uses Noise of| stealth
+    equipment -->|uses Noise of| stealth
+    arrows -->|uses Noise and StealthUpdate of| stealth
+    viewmodel -->|uses PlayerExposure of| stealth
+    classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    class viewmodel support
+    class equipment,arrows,chests,interact,stealth module
+    linkStyle default stroke:#77736B,stroke-width:2px
+```
+
+### 4g Guards, animals and falls
+
+**View level:** C4 level 3, components. **Scope:** the three modules of the group "Guards, animals and falls", with `nav`, `hud`, `stealth`, `player` and `vitals`. Every import of the three modules on each other and on these five is drawn. Their other imports (`bridge`, `collision`, `input`, `interact`, `level`, `mission_level`, `models`, `sfx` and `textures`) are in the table.
+**Purpose:** show what guards and animals read of the player and the world, and that animals walk with the path code of `guards`.
+
+```mermaid
+flowchart TB
+    animals[animals<br/>cats and dogs]
+    falls[falls<br/>Impact]
+    guards[guards<br/>bodies, senses, brain]
+    navg[nav<br/>grid and A* paths]
+    hud[hud<br/>light gem, subtitles, status]
+    stealth[stealth<br/>light field, noise]
+    player[player<br/>controller, motor, pause]
+    vitals[vitals<br/>health, damage, death]
+
+    animals -->|uses Impact and ImpactKind of| falls
+    animals -->|uses Nav, follow_path, guard_think and more of| guards
+    falls -->|uses GuardBrain of| guards
+    guards -->|uses NavGrid of| navg
+    guards -->|uses Subtitles, SubtitleLine, VoiceId and reading_time of| hud
+    animals -->|uses Notify, Subtitles, VoiceId and more of| hud
+    guards -->|uses Noise, PlayerExposure, Occluders and more of| stealth
+    animals -->|uses Noise, PlayerExposure, Occluders and more of| stealth
+    falls -->|uses Noise of| stealth
+    guards -->|uses PlayerState and Phase of| player
+    animals -->|uses PlayerState, GameCommand and more of| player
+    guards -->|uses DamagePlayer of| vitals
+    classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    class animals,guards,hud,stealth,player module
+    class falls,navg,vitals support
+    linkStyle default stroke:#77736B,stroke-width:2px
+```
+
+### 4h Sound requests
+
+**View level:** C4 level 3, components. **Scope:** `audio` and `sfx` of the group "Sound", the groups "Player and items" and "Guards, animals and falls" as boxes, and Bevy.
+**Purpose:** show that gameplay only sends requests, and that only `audio` turns them into sound. [Section 4.1](#41-sound-and-noise-path) shows each message.
+
+```mermaid
+flowchart TB
+    g_play[Player and items<br/>input, player, vitals, stealth, interact,<br/>chests, equipment, arrows, viewmodel]
+    g_npc[Guards, animals and falls<br/>guards, animals, falls]
+    sfx[sfx<br/>Sfx requests]
+    audio[audio<br/>synthesized sound]
+    bevy[[Bevy 0.20.1 engine]]
+
+    g_play -->|sends Sfx requests through| sfx
+    g_npc -->|sends Sfx requests through| sfx
+    audio -->|reads steps, landings and door swings of| g_play
+    audio -->|reads impacts and guard walks of| g_npc
+    audio -->|registers SynthSound with add_audio_source and plays AudioPlayer entities through| bevy
+    audio -->|uses Sfx and SoundId of| sfx
+    classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef engine fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
+    class g_play,g_npc,audio module
+    class sfx support
+    class bevy engine
+    linkStyle default stroke:#77736B,stroke-width:2px
+```
+
+### Every import of `rr_game`
+
+Every arrow of the diagrams 4a to 4h is in the table: the "Uses in `rr_game`" column lists, for each module, the modules of the
 crate it imports (`use crate::…` or a `crate::` path, outside tests and comments). `GamePlugin` registers 28
 plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, `script`, `sfx`, `text` and
 `version` add none through it (`bootstrap` adds the autoplay and script plugins itself).
@@ -415,39 +715,32 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 
 **View level:** C4 level 3, components. **Scope:** the `rr_game` modules that make sounds and noise, and the `rr_core` rules they use; since 0.5.1 also the Bevy messages between them and the audio output down to the sound device.
 **Purpose:** show that one event feeds both the guards' hearing and the speakers, so what the player hears matches what the guards hear.
-**Arrows:** a solid arrow carries a Bevy message (a hexagon) from a module that writes it, or to a module that reads it, or carries the samples from Bevy to the sound device. A dotted arrow is a `use` import or a call, from the module that uses to the module it uses.
+**Arrows:** a solid arrow carries a Bevy message (a hexagon) from a module that writes it, or to a module that reads it, or carries the samples from Bevy to the sound device. A dotted arrow is a `use` import or a call, from the module that uses to the module it uses. This rule holds for all four diagrams 4.1a to 4.1d.
+**How to read:** the path is drawn as four diagrams. 4.1a is the noise path: what guards and animals hear. 4.1b and 4.1c are the sound path: what reaches `audio`. 4.1d goes from `audio` to the sound device. The same messages feed both paths: `FootstepMessage and LandedMessage` go to the stealth bridge (4.1a) and to `audio` (4.1c); the modules that write `Noise` in 4.1a also write `Sfx` or `Impact` in 4.1b.
+
+#### 4.1a Noise path
+
+**View level:** C4 level 3, components. **Scope:** the modules that write `Noise`, the modules that hear it, and the `rr_core` rules for loudness and chest lids.
+**Purpose:** show what guards and animals can hear, and where its loudness comes from.
 
 ```mermaid
-flowchart LR
+flowchart TB
     player[player<br/>steps and landings]
+    steps{{FootstepMessage and LandedMessage}}
+    stealth[stealth bridge<br/>steps, creaks, landings, rustles]
     interact[interact<br/>loot, doors, bodies]
     equipment[equipment<br/>bow, blows]
     arrows[arrows<br/>arrows in flight]
     chests[chests<br/>lids, lock rattle, coins]
     falls[falls<br/>Impact, collapse watcher]
     animals[animals<br/>hiss, scream, growl, bark, meat]
-    stealth[stealth bridge<br/>steps, creaks, landings, rustles]
-    guards[guards<br/>hear Noise, walk cycle, alarm horn]
-    hud[hud<br/>subtitles]
-    menu[menu<br/>tavern menu]
-    steps{{FootstepMessage and LandedMessage}}
     noise{{Noise}}
-    sfxmsg{{Sfx}}
-    impact{{Impact}}
-    line{{LineStarted}}
-    menusound{{MenuSound}}
-    audio[audio<br/>cues, bank, mix, variety]
-    synth[audio::synth<br/>recipes]
-    source[audio::source<br/>SynthSound asset]
+    guards[guards<br/>hear Noise, walk cycle, alarm horn]
     rules[[rr_core::stealth<br/>loudness, creak roll, impact loudness]]
     chestrules[[rr_core::chest<br/>lid states, yanked lid noise]]
-    bevyaudio[[Bevy audio<br/>bevy_audio 0.20.1]]
-    output[[rodio 0.22 and cpal 0.17]]
-    device[(Sound device<br/>of the operating system)]
 
     player -->|writes| steps
     steps -->|read by| stealth
-    steps -->|read by| audio
     stealth -->|writes| noise
     interact -->|writes| noise
     equipment -->|writes| noise
@@ -457,6 +750,39 @@ flowchart LR
     animals -->|writes hiss, scream, growl, bark| noise
     noise -->|heard by| guards
     noise -->|heard by| animals
+    stealth -.->|loudness, creak roll| rules
+    falls -.->|impact loudness| rules
+    chests -.->|takes lid events and the yanked lid noise from| chestrules
+    falls -.->|watches the incapacitated state of| guards
+    classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef message fill:#CF9751,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef rule fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
+    class player,interact,equipment,arrows,guards module
+    class steps,noise message
+    class stealth,chests,falls,animals support
+    class rules,chestrules rule
+    linkStyle default stroke:#77736B,stroke-width:2px
+```
+
+#### 4.1b Effect requests and impacts
+
+**View level:** C4 level 3, components. **Scope:** the modules that write `Sfx` and `Impact`, and the modules that read them.
+**Purpose:** show which gameplay events ask for an effect sound, and that a fall is both heard by guards (through `falls`) and played by `audio`.
+
+```mermaid
+flowchart TB
+    interact[interact<br/>loot, doors, bodies]
+    equipment[equipment<br/>bow, blows]
+    arrows[arrows<br/>arrows in flight]
+    chests[chests<br/>lids, lock rattle, coins]
+    animals[animals<br/>hiss, scream, growl, bark, meat]
+    guards[guards<br/>hear Noise, walk cycle, alarm horn]
+    falls[falls<br/>Impact, collapse watcher]
+    sfxmsg{{Sfx}}
+    impact{{Impact}}
+    audio[audio<br/>cues, bank, mix, variety]
+
     interact -->|writes| sfxmsg
     equipment -->|writes| sfxmsg
     arrows -->|writes| sfxmsg
@@ -469,18 +795,69 @@ flowchart LR
     falls -->|writes for a guard going down| impact
     impact -->|read by| falls
     impact -->|read by| audio
+    classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef message fill:#CF9751,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    class interact,equipment,arrows,guards,audio module
+    class chests,animals,falls support
+    class sfxmsg,impact message
+    linkStyle default stroke:#77736B,stroke-width:2px
+```
+
+#### 4.1c Steps, subtitles and menu sounds
+
+**View level:** C4 level 3, components. **Scope:** the messages `FootstepMessage and LandedMessage`, `LineStarted` and `MenuSound` on their way to `audio`, and the modules and rules that `audio` reads directly.
+**Purpose:** show that steps, voices and menu sounds reach `audio` as messages, and that step volume comes from the same rules as step noise.
+
+```mermaid
+flowchart TB
+    player[player<br/>steps and landings]
+    hud[hud<br/>subtitles]
+    menu[menu<br/>tavern menu]
+    steps{{FootstepMessage and LandedMessage}}
+    line{{LineStarted}}
+    menusound{{MenuSound}}
+    audio[audio<br/>cues, bank, mix, variety]
+    guards[guards<br/>hear Noise, walk cycle, alarm horn]
+    interact[interact<br/>loot, doors, bodies]
+    stealth[stealth bridge<br/>steps, creaks, landings, rustles]
+    rules[[rr_core::stealth<br/>loudness, creak roll, impact loudness]]
+
+    player -->|writes| steps
+    steps -->|read by| audio
     hud -->|writes| line
     line -->|read by, mumbled in the voice of the speaker| audio
     menu -->|writes| menusound
     menusound -->|read by| audio
-    falls -.->|watches the incapacitated state of| guards
     audio -.->|reads the walk phase and stride of| guards
     audio -.->|reads the door swings of| interact
     audio -.->|takes step volume from the noise functions of| stealth
     audio -.->|takes footstep loudness from| rules
-    stealth -.->|loudness, creak roll| rules
-    falls -.->|impact loudness| rules
-    chests -.->|takes lid events and the yanked lid noise from| chestrules
+    classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
+    classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef message fill:#CF9751,stroke:#4D392C,color:#1E1A16,stroke-width:2px
+    classDef rule fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
+    class player,audio,guards,interact module
+    class hud,menu,stealth support
+    class steps,line,menusound message
+    class rules rule
+    linkStyle default stroke:#77736B,stroke-width:2px
+```
+
+#### 4.1d From audio to the speakers
+
+**View level:** C4 level 3, components. **Scope:** `audio`, its parts `audio::synth` and `audio::source`, Bevy audio, rodio and cpal, and the sound device.
+**Purpose:** show how a synthesized take reaches the sound device.
+
+```mermaid
+flowchart TB
+    audio[audio<br/>cues, bank, mix, variety]
+    synth[audio::synth<br/>recipes]
+    source[audio::source<br/>SynthSound asset]
+    bevyaudio[[Bevy audio<br/>bevy_audio 0.20.1]]
+    output[[rodio 0.22 and cpal 0.17]]
+    device[(Sound device<br/>of the operating system)]
+
     audio -.->|renders takes with| synth
     audio -.->|stores each take as| source
     source -.->|implements Decodable of| bevyaudio
@@ -490,15 +867,15 @@ flowchart LR
     classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
     classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef rule fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
-    classDef message fill:#CF9751,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef external fill:#77736B,stroke:#4D392C,color:#FFFFFF,stroke-width:2px
-    class player,interact,equipment,arrows,guards,audio module
-    class falls,stealth,synth,source,chests,animals,hud,menu support
-    class steps,noise,sfxmsg,impact,line,menusound message
-    class rules,chestrules,bevyaudio,output rule
+    class audio module
+    class synth,source support
+    class bevyaudio,output rule
     class device external
     linkStyle default stroke:#77736B,stroke-width:2px
 ```
+
+#### Sound modules
 
 | Component | Responsibility |
 |---|---|
