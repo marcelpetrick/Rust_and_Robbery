@@ -203,7 +203,7 @@ flowchart LR
 | `menu` | The main menu as a state machine: entries, sub-pages, up/down/confirm/back navigation, the mission list with lock reasons and best runs, the commands for the game, and one table of every menu string for the font glyph check. |
 | `journal` | The thief's journal (WISH-015): from the running mission state, the task to do now, its hint with the player's keys (passed in by name), the lessons, tasks and extras with their marks, and the loot line. |
 | `math`, `rng` | Small vector maths and a seeded random number generator, so every rule is deterministic. |
-| `campaign` | Mission order and briefings (`mod`), the profile with progress, pay-outs and best runs, level layouts and their constructors, the reachability checker, the mansion and warehouse levels, the treasure chests of every level (`chests`) and where trees and bushes grow (`plants`). |
+| `campaign` | Mission order and briefings (`mod`), the profile with progress, pay-outs and best runs, level layouts and their constructors, the reachability checker, the mansion and warehouse levels, the treasure chests of every level (`chests`) and where trees and bushes grow (`foliage`, through `plants`). |
 
 ## 4. Components of `rr_game`
 

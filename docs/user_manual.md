@@ -183,7 +183,7 @@ A clipped hedge is a dark box with flat sides and straight edges, like the ones 
 A loose hedge is lighter, ragged, and has notches in its top you can see through.
 
 1. Walk into a bush until your feet are inside its leaves.
-2. Press **C** to crouch.
+2. Hold **C** to crouch.
 3. Stand still. Your light gem turns greyer: a crouched thief in a bush is a quarter as visible as one in the open.
    Standing up in a bush still hides part of you (×0.6), but your head and the bush look equally suspicious.
 4. Wait until the guard walks on. Then crouch-walk out on the far side.
