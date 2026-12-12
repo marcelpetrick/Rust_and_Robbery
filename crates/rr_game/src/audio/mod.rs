@@ -291,10 +291,14 @@ fn play(
         .with_volume(Volume::Linear(volume));
     settings.speed = speed;
     settings.spatial_scale = at.map(|_| SpatialScale::new(mix::WORLD_SCALE));
+    let at = at.unwrap_or_default();
+    // The global position too, so the first frame plays at the right place
+    // even before Bevy updates the transforms.
     commands.spawn((
         AudioPlayer(handle.clone()),
         settings,
-        Transform::from_translation(at.unwrap_or_default()),
+        Transform::from_translation(at),
+        GlobalTransform::from_translation(at),
     ));
 }
 
@@ -480,16 +484,31 @@ pub fn speak_lines(
     }
 }
 
+/// Marks that [`SynthSound`] is registered with Bevy's audio player.
+#[derive(Resource)]
+struct HeardThroughBevy;
+
 /// Synthesized sound and voices.
+///
+/// Add it after Bevy's audio plugin, or no sound is ever played; the start
+/// stops when the order is wrong. With Bevy's audio plugin present, no
+/// `Assets<SynthSound>` store may exist yet: registering the sound type
+/// makes a new store and would drop the sounds of an earlier one. Without
+/// Bevy's audio plugin (headless runs) an existing store is kept.
 #[derive(Debug, Default)]
 pub struct AudioPlugin;
 
 impl Plugin for AudioPlugin {
     fn build(&self, app: &mut App) {
         if app.is_plugin_added::<bevy::audio::AudioPlugin>() {
+            debug_assert!(
+                !app.world().contains_resource::<Assets<SynthSound>>(),
+                "a sound store made before the game's AudioPlugin would be replaced"
+            );
             // Bevy plays an `AudioPlayer<SynthSound>` only through the
             // playback systems this registers (it creates the store too).
-            app.add_audio_source::<SynthSound>();
+            app.add_audio_source::<SynthSound>()
+                .insert_resource(HeardThroughBevy);
         } else if !app.world().contains_resource::<Assets<SynthSound>>() {
             // Headless: no audio output, so only the store is needed.
             app.init_asset::<SynthSound>();
@@ -521,6 +540,16 @@ impl Plugin for AudioPlugin {
                     .chain(),
             )
             .add_systems(PostUpdate, speak_lines);
+    }
+
+    /// Stops the start when Bevy's audio plugin came after this one: the
+    /// game would run, store every sound and play none of them.
+    fn finish(&self, app: &mut App) {
+        assert!(
+            !app.is_plugin_added::<bevy::audio::AudioPlugin>()
+                || app.world().contains_resource::<HeardThroughBevy>(),
+            "add Bevy's audio plugin before the game's AudioPlugin, or no sound is ever played"
+        );
     }
 }
 
