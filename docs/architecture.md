@@ -265,10 +265,10 @@ flowchart LR
 | `main.rs` | Parses the command line, prints usage on a bad argument (exit code 2), prints the version line first (and stops there for `--version`), runs the app. |
 | `build.rs` | The build script: records the short commit id, whether the tree had uncommitted changes and the build profile, or `unknown` without git (WISH-025). |
 | `version` | The version line, for example `Rust & Robbery 0.2.0 (7edf218, release)`, for the terminal, the log, the menu corner and the credits (WISH-025). |
-| `cli` | The command-line flags (`--screenshot`, `--frames`, `--spawn`, `--offscreen`, `--headless`, `--autoplay`, `--mission`, `--menu`, `--script`, `--record`, `--quality`, ...), the frame-by-frame capture decision and which frames a recorded run saves. |
+| `cli` | The command-line flags (`--screenshot`, `--frames`, `--spawn`, `--offscreen`, `--headless`, `--autoplay`, `--mission`, `--menu`, `--script`, `--record`, `--quality`, `--uncapped`, ...), the frame-by-frame capture decision, which frames a recorded run saves, and how a run paces its frames (the 60 FPS offscreen cap, or none and a wait for the GPU with `--uncapped`). |
 | `script` | Input scripts for end-to-end runs (`--script`): parses timed commands and plays them through the action layer and the menu keys; prints state reports. |
 | `autoplay` | The scripted player (`--autoplay`): the tutorial lessons and the mission routes (`autoplay::routes`), played through the action layer. |
-| `bootstrap` | The thin GPU layer: default plugins, camera, fog, bloom, window or offscreen target, screenshot driver. Excluded from coverage (see `docs/coverage.md`). |
+| `bootstrap` | The thin GPU layer: default plugins, camera, fog, bloom, window or offscreen target, screenshot driver, the wait for the GPU after each frame with `--uncapped`. Excluded from coverage (see `docs/coverage.md`). |
 | `GamePlugin` | Adds the input, texture, level, player, HUD and graphics plugins. Runs headless in tests. |
 | `graphics` | The graphics presets (`--quality low/medium/high/ultra`, WISH-033): ambient occlusion, anti-aliasing, shadow filtering and sizes, contact shadows, colour grading and vignette on the right one of the two cameras; the nearest torches and braziers get shadow maps. See [the graphics design](design/graphics.md). |
 | `input` | The 21 actions, their default keys, and the per-frame action state. |

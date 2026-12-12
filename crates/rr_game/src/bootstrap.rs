@@ -24,6 +24,11 @@
 //! The graphics preset (`--quality`) is handed to
 //! [`crate::graphics::GraphicsPlugin`], which puts the post-processing on
 //! both cameras.
+//!
+//! Offscreen runs are capped at 60 frames per second. `--uncapped` lifts
+//! the cap and makes every frame wait for the GPU (`add_gpu_wait`), so a
+//! timed run measures how fast the GPU draws (see
+//! [`crate::cli::LaunchOptions::frame_pacing`]).
 
 use crate::GamePlugin;
 use crate::autoplay::{Autoplay, AutoplayPlugin};
@@ -41,7 +46,7 @@ use crate::player::{CursorPolicy, PlayerCamera, SpawnOverride};
 use crate::savegame::SaveDir;
 use crate::script::ScriptPlugin;
 use crate::viewmodel::{EXPOSURE_EV100, ViewModelPin, viewmodel_camera};
-use bevy::app::ScheduleRunnerPlugin;
+use bevy::app::{RunMode, ScheduleRunnerPlugin};
 use bevy::camera::{Exposure, Hdr, RenderTarget};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::diagnostic::{FrameCount, FrameTimeDiagnosticsPlugin};
@@ -55,7 +60,7 @@ use bevy::ui::IsDefaultUiCamera;
 use bevy::window::{CursorGrabMode, CursorOptions, ExitCondition, WindowResolution};
 use bevy::winit::WinitPlugin;
 use std::io::Write;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// Render size in pixels (window or offscreen image).
 pub const RESOLUTION: (u32, u32) = (1600, 900);
@@ -74,6 +79,7 @@ pub struct CaptureRun {
 /// Builds the full game application.
 pub fn build_app(options: LaunchOptions) -> App {
     let automated = options.is_automated();
+    let pacing = options.frame_pacing();
     let mut app = App::new();
     if options.headless {
         crate::add_headless_engine(&mut app);
@@ -87,7 +93,11 @@ pub fn build_app(options: LaunchOptions) -> App {
                     close_when_requested: false,
                 })
                 .disable::<WinitPlugin>(),
-            ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(1.0 / 60.0)),
+            ScheduleRunnerPlugin {
+                run_mode: RunMode::Loop {
+                    wait: pacing.loop_wait,
+                },
+            },
         ));
     } else {
         app.add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -107,6 +117,9 @@ pub fn build_app(options: LaunchOptions) -> App {
             }),
             ..default()
         }));
+    }
+    if pacing.wait_for_gpu {
+        add_gpu_wait(&mut app);
     }
     app.add_plugins((FrameTimeDiagnosticsPlugin::default(), GamePlugin))
         .insert_resource(CursorPolicy { grab: !automated })
@@ -142,6 +155,31 @@ pub fn build_app(options: LaunchOptions) -> App {
         target: None,
     });
     app
+}
+
+/// Makes every frame wait for the GPU (`--uncapped`). Right after the
+/// frame's submit, the render thread blocks until the GPU has finished
+/// all submitted work. Without the wait an uncapped run can measure how
+/// fast the CPU hands out frames, because nothing limits queued work.
+/// Call it after the default plugins, which create the render app.
+///
+/// # Panics
+///
+/// When there is no render app (no GPU adapter): an uncapped run without
+/// a renderer would measure nothing, so it stops at the start.
+fn add_gpu_wait(app: &mut App) {
+    fn wait_for_gpu(device: Res<bevy::render::renderer::RenderDevice>) {
+        let wait = bevy::render::render_resource::PollType::wait_indefinitely();
+        if let Err(error) = device.poll(wait) {
+            error!("waiting for the GPU failed: {error}");
+        }
+    }
+    app.get_sub_app_mut(bevy::render::RenderApp)
+        .expect("--uncapped needs the renderer, but there is no render app")
+        .add_systems(
+            bevy::render::Render,
+            wait_for_gpu.after(bevy::render::renderer::render_system),
+        );
 }
 
 /// Spawns the first-person camera with night-time exposure and fog, and

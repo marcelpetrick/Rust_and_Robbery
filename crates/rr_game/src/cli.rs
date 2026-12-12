@@ -40,6 +40,10 @@
 //! - `--quality <low|medium|high|ultra>`: the graphics preset (default
 //!   `high`); see [`crate::graphics`] for what each one turns on. Not
 //!   with `--headless`, which draws nothing.
+//! - `--uncapped`: for timed `--offscreen` runs. Lifts the cap of 60
+//!   frames per second and waits for the GPU to finish each frame, so the
+//!   run is as fast as the GPU draws. A window still follows the screen's
+//!   refresh rate.
 
 use crate::graphics::GraphicsQuality;
 use crate::script::{Script, Step, parse_script};
@@ -48,6 +52,7 @@ use rr_core::campaign::MissionId;
 use rr_core::inventory::Equip;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// One-line usage summary printed after a command-line error.
 pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] \
@@ -55,7 +60,7 @@ pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames
 [--mission tutorial|mansion|warehouse] [--equip bow|sword|blackjack] \
 [--pose rest|swing|draw] [--menu [main|jobs|controls|credits|briefing|pause]] \
 [--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] \
-[--quality low|medium|high|ultra] [--version]";
+[--quality low|medium|high|ultra] [--uncapped] [--version]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
 /// lights have settled.
@@ -184,6 +189,19 @@ pub struct LaunchOptions {
     pub version: bool,
     /// Graphics preset (`--quality`); `None` means the default.
     pub quality: Option<GraphicsQuality>,
+    /// Lift the offscreen frame cap and wait for the GPU every frame
+    /// (`--uncapped`), so a timed run measures the GPU.
+    pub uncapped: bool,
+}
+
+/// How a rendered run paces its frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FramePacing {
+    /// Least time between two frames of an offscreen run; `None` lets the
+    /// next frame start at once.
+    pub loop_wait: Option<Duration>,
+    /// Block after each frame's submit until the GPU has drawn it.
+    pub wait_for_gpu: bool,
 }
 
 impl LaunchOptions {
@@ -219,6 +237,16 @@ impl LaunchOptions {
     /// [`GraphicsQuality::High`].
     pub fn graphics_quality(&self) -> GraphicsQuality {
         self.quality.unwrap_or_default()
+    }
+
+    /// How the run paces its frames: capped at 60 per second without
+    /// `--uncapped`; with it, no cap and a wait for the GPU after every
+    /// frame (a headless run has no GPU to wait for).
+    pub fn frame_pacing(&self) -> FramePacing {
+        FramePacing {
+            loop_wait: (!self.uncapped).then(|| Duration::from_secs_f64(1.0 / 60.0)),
+            wait_for_gpu: self.uncapped && !self.headless,
+        }
     }
 
     /// The level to build at startup.
@@ -311,6 +339,7 @@ where
                     text.parse().map_err(|e| format!("--quality: {e}"))?;
                 options.quality = Some(quality);
             }
+            "--uncapped" => options.uncapped = true,
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
@@ -690,6 +719,42 @@ mod tests {
     }
 
     #[test]
+    fn uncapped_lifts_the_frame_cap_and_waits_for_the_gpu() {
+        let capped = FramePacing {
+            loop_wait: Some(Duration::from_secs_f64(1.0 / 60.0)),
+            wait_for_gpu: false,
+        };
+        // Without the option nothing changes: 60 frames per second at most.
+        assert!(!LaunchOptions::default().uncapped);
+        assert_eq!(LaunchOptions::default().frame_pacing(), capped);
+        let o = parse(args(&["--offscreen", "--frames", "2"])).unwrap();
+        assert!(!o.uncapped);
+        assert_eq!(o.frame_pacing(), capped);
+        // With it: no cap, and every frame waits for the GPU.
+        let o = parse(args(&["--offscreen", "--uncapped", "--frames", "2"])).unwrap();
+        assert!(o.uncapped);
+        assert!(o.offscreen);
+        assert_eq!(o.frames, Some(2));
+        assert_eq!(
+            o.frame_pacing(),
+            FramePacing {
+                loop_wait: None,
+                wait_for_gpu: true,
+            }
+        );
+        // A headless run draws nothing, so there is no GPU to wait for.
+        let o = parse(args(&["--uncapped", "--headless", "--frames", "2"])).unwrap();
+        assert!(o.uncapped);
+        assert_eq!(
+            o.frame_pacing(),
+            FramePacing {
+                loop_wait: None,
+                wait_for_gpu: false,
+            }
+        );
+    }
+
+    #[test]
     fn the_fps_clock_starts_after_the_warm_up_and_reports_only_drawn_runs() {
         assert!(!fps_clock_starts(0));
         assert!(!fps_clock_starts(FPS_WARMUP - 1));
@@ -772,10 +837,11 @@ mod tests {
             "--record",
             "--record-every",
             "--quality",
+            "--uncapped",
         ] {
             assert!(USAGE.contains(flag), "{flag}");
         }
-        assert!(USAGE.contains("[--quality low|medium|high|ultra]"));
+        assert!(USAGE.contains("[--quality low|medium|high|ultra] [--uncapped] [--version]"));
         assert!(USAGE.starts_with("usage: rust_and_robbery ["));
         assert!(!USAGE.contains('\n'));
     }

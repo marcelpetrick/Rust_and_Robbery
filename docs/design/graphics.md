@@ -105,27 +105,102 @@ Expected cost against 0.3.0 (4x MSAA, Gaussian filter, 2048 px moon map with 3 c
 - `low` and `ultra` have no 0.3.0 counterpart.
 
 Rule (WISH-033): `high` keeps at least 85 % of the frame rate of version 0.3.0 at the same view. `ultra` may cost more.
+Both frame rates are measured as described below: this build with `--uncapped`, the `v0.3.0` tag with the
+measurement-only patch.
 If `high` misses the rule, lower its SSAO to `Low` first, then its lamp shadow count to 2.
 
 ### Measure the frame rate
 
-A rendered run that ends by `--frames` or `--screenshot` prints one line at the end, for example
-`render: 540 frames after warm-up in 20.0 s, 27.0 FPS`. The first 60 frames are left out while shaders compile.
-Offscreen runs are capped at 60 frames per second.
+Use this method for every frame-rate figure: the presets of this build, and every comparison with an older build.
+Both sides of a comparison are measured the same way.
 
-1. Build: `cargo build --release -p rr_game`.
-2. For each preset and view, run:
+Terms used below:
+
+- `N1` and `N2`: the frame counts of the short and the long timed run.
+- `t1` and `t2`: the wall-clock times of these runs, in seconds.
+- `t0`: the time of a run of 1 frame (start-up only).
+- FPS: frames per second, `FPS = (N2 - N1) / (t2 - t1)`. Start-up and the first frames are in both runs, so
+  they cancel out.
+
+Why `--uncapped`: an offscreen run waits 1/60 s between frames, so it never runs faster than 60 frames per second.
+A reading at that cap measures the cap, not the GPU. `--uncapped` removes the wait. It also makes each frame wait
+until the GPU has finished drawing it, so the frame rate is how fast the GPU draws, not how fast the CPU queues
+frames. A window is still held to the screen's refresh rate, so always measure with `--offscreen`. Builds older
+than this option (the `v0.3.0` baseline, for example) get a measurement-only patch with the same code. The patch
+is never committed.
+
+Conditions for every timed run:
+
+- A release build: `cargo build --release -p rr_game --locked`. Done when the command ends without an error.
+- No other build and no other GPU load on the machine. Mains power. The same power profile for all runs. Write it
+  down.
+- Two builds are compared back to back: A B A B A B (three runs each). The median of each build counts.
+
+Views (`<V>`), the same in every run:
+
+| Name | Options |
+|---|---|
+| yard | `--spawn 0,0,-6,180,5` |
+| mansion | `--mission mansion --spawn 0.25,0,14.3,180` |
+| warehouse | `--mission warehouse --spawn -10,0,18,62,6` |
+
+`<Q>` is `--quality <low|medium|high|ultra> --uncapped` for this build. It is empty for a patched build without
+these options.
+
+1. Set the binary: `BIN=./target/release/rust_and_robbery`.
+2. Make one fresh, empty save folder for this binary, for example
+   `mkdir -p /tmp/rr-fps && mkdir /tmp/rr-fps/saves-high`. The second `mkdir` fails when the folder already
+   exists: then pick a new name. Every run of this binary uses this folder as `<saves>`.
+3. Prove that the cap is gone, before any reading of this binary counts. Read the FPS with steps 4 to 9.
+   - With `--quality`: `--quality low` in the yard reads at least 70 FPS, and `--quality ultra` in the yard reads
+     fewer FPS than `--quality low`. If ultra is not slower, the GPU wait does not work.
+   - Without `--quality` (a patched old build): the main menu reads at least 70 FPS. Here `<V>` is
+     `--menu main`, and the runs go without `--record` and `--record-every`, so step 8 does not apply:
+     `/usr/bin/time -f %e $BIN --offscreen --save-dir <saves> --frames <N> --menu main`.
+
+   Done when the check passes (both parts with `--quality`). If it fails, no reading of this binary is valid: fix
+   the option or the patch and prove again.
+4. Measure the start-up time `t0` for each view. The last line of the output is the time in seconds:
 
    ```sh
-   ./target/release/rust_and_robbery --offscreen --save-dir /tmp/rr-fps --frames 660 --quality high --spawn 0,0,-6,180,5
-   ./target/release/rust_and_robbery --offscreen --save-dir /tmp/rr-fps --frames 660 --quality high --mission mansion --spawn 0.25,0,14.3,180
+   /usr/bin/time -f %e $BIN --offscreen --save-dir <saves> --frames 1 <Q> <V>
    ```
 
-3. Read the last line. Write the FPS into the table in section 7.
-4. For the 0.3.0 baseline, build the tag `v0.3.0` (it has no FPS line). Time two runs of the old binary and subtract,
-   so start-up cancels out: `/usr/bin/time -f %e <binary> --offscreen --save-dir /tmp/rr-fps --frames 1260 <view>`
-   and the same with `--frames 660`. FPS = 600 / (time of 1260 frames - time of 660 frames).
-   Measure the new build the same way once, to check that both methods agree.
+5. Choose `N1`. It must be at least 600, and the `N1` run must take at least 10 s more than `t0`
+   (`t1 - t0` at least 10 s). By then the shaders are built and the scene has settled. In a comparison, the
+   faster build sets `N1`, and both builds use the same `N1`.
+6. Choose `N2` so that `t2 - t1` is at least 30 s. Both builds use the same `N2`.
+7. Run each timed run. Make a fresh, empty folder `<shots>` for each run first. Run it once with `N = N2` and once
+   with `N = N1`:
+
+   ```sh
+   /usr/bin/time -f %e $BIN --offscreen --save-dir <saves> --record <shots> --record-every <N - 30> --frames <N> <Q> <V>
+   ```
+
+   Example, yard, preset `high`, `N = 1200`:
+
+   ```sh
+   mkdir /tmp/rr-fps/shots-high-yard-1200
+   /usr/bin/time -f %e $BIN --offscreen --save-dir /tmp/rr-fps/saves-high --record /tmp/rr-fps/shots-high-yard-1200 \
+     --record-every 1170 --frames 1200 --quality high --uncapped --spawn 0,0,-6,180,5
+   ```
+
+   The last line is the time in seconds. Each run saves two pictures, `frame-000000.png` and the picture of frame
+   `N - 30` (here `frame-001170.png`). Both runs save two, so their cost cancels out.
+8. Check the scene of each run. Open the last picture. The run counts only when it shows the player alive at the
+   view's spawn, with no death, caught or menu overlay and no guard on the player. The scene must be the same in
+   both builds (the builds may look different; the place and the situation are the same). A run without its last
+   picture does not count. If a view never stays steady, move its spawn for both builds and record the new spawn.
+9. Compute `FPS = (N2 - N1) / (t2 - t1)`. Write it into the table in section 7. Also record `t0`, `t1`, `t2`,
+   `N1`, `N2` and the names of the pictures.
+10. Cross-check with the render line. A rendered run that ends by `--frames` or `--screenshot` prints one line at
+    the end, for example `render: 540 frames after warm-up in 20.0 s, 27.0 FPS`. It leaves out only the first 60
+    frames. An uncapped run passes them in under a second, while the shaders may still be building. So this line is
+    a cross-check only: write it next to the timing figure, and note it when it differs from the timing figure by
+    more than 5 %. It never decides a limit.
+
+A reading between 58 and 62 FPS is suspect only when the binary has not passed step 3. After step 3 has passed,
+every reading of that binary counts.
 
 ## 6. Screenshots before and after
 
