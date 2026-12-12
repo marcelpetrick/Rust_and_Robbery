@@ -168,8 +168,12 @@ fn the_yard_grid_lets_guards_walk_between_patrol_points() {
 #[test]
 fn every_mission_has_a_peg_legged_guard_who_walks() {
     use rr_core::campaign::{MissionId, layout};
-    for id in [MissionId::Mansion, MissionId::Warehouse] {
-        let level = layout(id).unwrap();
+    // Every mission but the tutorial: Gerald keeps both legs.
+    for id in MissionId::ALL
+        .into_iter()
+        .filter(|&id| id != MissionId::Tutorial)
+    {
+        let level = layout(id).expect("a mission has a layout");
         let legs = mission_peg_legs(&level.guards);
         let walking: Vec<&str> = level
             .guards
