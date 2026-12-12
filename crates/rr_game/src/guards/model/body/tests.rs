@@ -633,7 +633,8 @@ fn peg_legs_stand_on_an_iron_tip_with_a_strapped_cup() {
         let dark = Paint::Plain(Mat::LeatherDark);
         assert!(thigh.uses(dark) && !other_thigh.uses(dark));
         // The cheaper mesh: a peg costs fewer triangles than a boot.
-        assert!(peg.triangles() < segment(&look, Segment::Shin(other)).triangles() + 400);
+        let (peg_tris, boot_tris) = (peg.triangles(), leg.triangles());
+        assert!(peg_tris < boot_tris, "{peg_tris} {boot_tris}");
     }
 }
 
