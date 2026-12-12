@@ -95,6 +95,8 @@ These notes add project facts to the rules above. They were recorded on 2026-12-
   with a test or benchmark that shows the gain.
 - Clean up after each batch: remove merged worktrees, their `target/` folders and temporary files. Keep unmerged work.
   Also clean up between steps when a stream has merged or a scratch file is no longer needed.
+- Release cadence (owner, 2026-12-12): make an intermediate public release after about every tenth commit on the
+  integration branch, once it is green. A release with new features bumps MINOR, a release with fixes only bumps PATCH.
 - Release in steps (owner, 2026-12-11): publish a public GitHub release as soon as a batch of streams is merged and
   green, so people can follow the progress. The newest plan file under `plans/` lists the next steps.
 - Sub-agents work in their own worktree and never commit. The coordinator commits, reviews and merges.
