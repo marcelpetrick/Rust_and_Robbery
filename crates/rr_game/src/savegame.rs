@@ -408,6 +408,15 @@ pub fn take_snapshot(world: &mut World) {
     world.insert_resource(InitialSnapshot(save));
 }
 
+/// The note when a quickload finds no quicksave: what happened and which
+/// key makes one.
+pub fn no_quicksave_note(bindings: &crate::input::InputBindings) -> String {
+    format!(
+        "No quicksave yet. Press {} to make one, ideally before the fall.",
+        bindings.label(crate::input::Action::QuickSave)
+    )
+}
+
 /// Performs pending saves, loads and restarts.
 pub fn perform_save_ops(world: &mut World) {
     let ops = std::mem::take(&mut *world.resource_mut::<PendingSaveOps>());
@@ -433,7 +442,8 @@ pub fn perform_save_ops(world: &mut World) {
                 world.write_message(Notify("Quickloaded.".to_string()));
             }
             Err(LoadError::Missing) => {
-                world.write_message(Notify("No quicksave yet.".to_string()));
+                let note = no_quicksave_note(world.resource::<crate::input::InputBindings>());
+                world.write_message(Notify(note));
             }
             Err(LoadError::Io(_) | LoadError::Bad(_)) => {
                 world

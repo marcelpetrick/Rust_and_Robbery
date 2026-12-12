@@ -307,10 +307,10 @@ fn the_journal_command_prints_the_journal() {
         lines[..5],
         [
             "journal: Old Benedikt's Practice Yard",
-            "journal: Now: Look and move",
-            "journal: Hint: Move with W A S D and look around with the mouse.",
-            "journal: Lessons",
-            "journal: [>] Look and move",
+            "journal: Now: Lesson 1 of 11: Look around and walk",
+            "journal: Hint: Walk with W A S D and look around with the mouse. A few steps will do.",
+            "journal: Lessons, in order",
+            "journal: [>] 1. Look around and walk",
         ]
     );
     assert_eq!(

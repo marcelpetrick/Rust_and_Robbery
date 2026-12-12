@@ -26,9 +26,11 @@ fn the_scripted_player_completes_the_tutorial() {
         .filter(|l| l.contains(" | lesson "))
         .collect();
     assert_eq!(lessons.len(), 11, "{}", run.stdout);
-    assert!(lessons[0].ends_with("| lesson 0 \"Look and move\""));
+    assert!(lessons[0].ends_with("| lesson 0 \"Look around and walk\""));
     assert!(lessons[6].ends_with("| lesson 6 \"Sneak past Gerald\""));
-    assert!(lessons[10].ends_with("| lesson 10 \"Take the spoon and leave unseen\""));
+    assert!(
+        lessons[10].ends_with("| lesson 10 \"Take the lucky spoon and leave by the gate unseen\"")
+    );
     let frames: Vec<u32> = lessons
         .iter()
         .map(|l| {

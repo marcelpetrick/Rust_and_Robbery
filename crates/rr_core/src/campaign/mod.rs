@@ -211,64 +211,61 @@ const fn optional(id: &'static str, text: &'static str) -> ObjectiveDef {
     }
 }
 
-/// The objectives the tutorial yard really checks, in journal order. The
-/// tutorial briefing lists [`mission_def`]'s own pair instead; aligning
-/// the two is a separate change (decision 0002, WISH-015 item 4).
+/// The tutorial's objectives, in journal order. The yard's own checks
+/// complete them: taking the lucky spoon (item `lucky_spoon`) ticks
+/// `spoon`, and finishing the last lesson, which is leaving through the
+/// gate unseen with the spoon, ticks `leave`.
 pub const YARD_OBJECTIVES: [ObjectiveDef; 4] = [
     required("spoon", "Take Benedikt's lucky spoon").with_hint(
-        "Find Benedikt's lucky spoon and take it with {interact}. He has counted his spoons. Twice.",
+        "The lucky spoon lies in the yard near the gate. Take it with {interact}. Benedikt has counted his spoons. Twice.",
     ),
-    required("leave", "Leave through the gate unseen").with_hint(
-        "Walk out through the gate while nobody is looking. Crouch with {crouch} to be less of a spectacle.",
+    required("leave", "Leave through the gate unseen, once every lesson is done").with_hint(
+        "When the other ten lessons are ticked, walk out through the gate while no guard is after you. Crouch with {crouch} to be less of a spectacle.",
     ),
     optional("goblet", "Find the silver goblet on the crates"),
     optional("purse", "Pocket the coin purse on the rampart"),
 ];
 
-/// The objectives a level of mission `id` really runs: the yard's own
-/// list in the tutorial, the briefing's list on a real job.
-pub fn running_objectives(id: MissionId) -> Vec<ObjectiveDef> {
-    match id {
-        MissionId::Tutorial => YARD_OBJECTIVES.to_vec(),
-        _ => mission_def(id).objectives,
-    }
-}
-
 const NO_ALARM: ObjectiveDef = optional("no_alarm", "Leave without anyone raising the alarm.");
 
+/// Briefings may name keys as `{action}` placeholders (see
+/// `journal::fill_keys`); the briefing card fills in the player's keys.
 const TUTORIAL_BRIEFING: &str = "So you want to be a thief. Wonderful. Everyone does, until \
-the first dog. This is my practice yard. It has a wall, a ladder, a candle, a bow, a straw \
-target, a dummy with a better attitude than yours, and Ulf. Ulf is playing a guard today. Ulf \
-takes it very seriously, so please do not laugh at his helmet. You will walk, run, crouch, jump \
-and climb. You will pinch out a candle and learn why the dark is your best friend and a candle \
-is a snitch. You will shoot a target, tap a dummy behind the ear, and lift my practice purse \
-without Ulf noticing. Then you leave by the gate as if you were never here. Do it well and I \
-will introduce you to Mother Wrenna, who buys stolen goods and pays in real coin. Do it badly \
-and I will introduce you to the mop.";
+the first dog. This is my practice yard, and this is how it works. You learn eleven lessons, \
+in order. The line at the top of the screen always names the next one and the key it needs, \
+so read it. Press {inventory} for the list of lessons, or {journal} for your journal and a \
+proper hint. Do a lesson early by accident and I tick it anyway, except the last one. You \
+will walk, sprint, crouch, jump and climb. You will pinch out a candle and learn why the dark \
+is your friend and a candle is a snitch. You will sneak past Gerald, who is playing a guard \
+today and takes it very seriously, so please do not laugh at his helmet. Then the bow, the \
+straw targets and the dummy. Last of all, take my lucky spoon and leave by the gate unseen. \
+Do it well and I will introduce you to Mother Wrenna, who pays in real coin. Do it badly and \
+I will introduce you to the mop.";
 
-const MANSION_BRIEFING: &str = "Sit down, dear, and stop dripping on my rug. Albrecht Fuchs, \
-cloth merchant, owns half the docks and all of his own opinions. He keeps a Silver Reliquary \
-Box in the upstairs study of his mansion on Linden Row. A client of mine wants it. Do not ask \
-what is inside. I did, and the answer was a toe. A saint's toe, allegedly. Rich people collect \
-the strangest feet. Bring the box, plus three hundred crowns of anything not nailed down, so \
-my evening is worth it. Fuchs also hides love letters in his library; half the town would pay \
-to read them, and so would I. The old walnut tree in the garden leans over the study balcony. \
-The service gate key lives under a flowerpot, because of course it does. Or slip past Gustav \
-at the front gate; Gustav is distracted by anything, including weather. There is a dog in the \
-yard and a cook in the kitchen, and I am not sure which bites harder. My turnip cart waits at \
-the west end of the street. Turnips wilt, so be quick.";
+const MANSION_BRIEFING: &str = "Sit down, dear, and stop dripping on my rug. The job: steal \
+the Silver Reliquary Box from the upstairs study of Albrecht Fuchs, cloth merchant, in his \
+mansion on Linden Row. Bring three hundred crowns of anything not nailed down as well, so my \
+evening is worth it. Do not ask what is inside the box. I did, and the answer was a toe. A \
+saint's toe, allegedly. Two ways into the study: the old walnut tree in the garden leans over \
+the study balcony, so walk into the trunk with {forward} to climb it; or take the study key \
+from the steward's desk. The service gate key lives under a flowerpot, because of course it \
+does. Or slip past Gustav at the front gate; Gustav is distracted by anything, including \
+weather. There is a dog in the yard and a cook in the kitchen, and I am not sure which bites \
+harder. Fuchs also hides love letters in his library. Half the town would pay to read them, \
+and so would I. Then come back to my turnip cart at the west end of the street. Turnips \
+wilt, so be quick.";
 
-const WAREHOUSE_BRIEFING: &str = "Back again? Good. The Fuchs job made me popular, which is \
-dangerous, so here is something quieter. The Harbour Guild keeps its Harbour Toll Seal in the \
-office of the warehouse on the quay. Whoever holds that seal can stamp a toll receipt for any \
-cargo in the city. The guild uses it to cheat captains. My client wants to use it to cheat the \
-guild. I call that balance. The office sits on the upper floor, right under a skylight nobody \
-has cleaned since the last king. A drainpipe in the alley goes all the way to the roof, if you \
-trust drainpipes. Or use the loading door: old Ewald keeps its key on a nail outside his hut \
-and sleeps beside it, which is the guild's entire security plan. The office has its own lock, \
-and the foreman keeps that key on his desk. Bring the seal and two hundred and fifty crowns of \
-cargo. There is a rumour of a second ledger, the one the guild shows nobody. Find it and I \
-will be generous, by my standards. A rowing boat waits by the quay steps.";
+const WAREHOUSE_BRIEFING: &str = "Back again? Good. The job: steal the Harbour Toll Seal from \
+the guild office in the warehouse on the quay, plus two hundred and fifty crowns of cargo. \
+Whoever holds that seal can stamp a toll receipt for any cargo in the city. The guild uses it \
+to cheat captains. My client wants to use it to cheat the guild. I call that balance. The \
+office is on the upper floor, under a skylight nobody has cleaned since the last king. A \
+drainpipe in the alley goes all the way to the roof: walk into it with {forward} to climb, \
+if you trust drainpipes. Or use the loading door: old Ewald keeps its key on a nail outside \
+his hut and sleeps beside it, which is the guild's entire security plan. The office has its \
+own lock, and the foreman keeps that key on his desk. There is a rumour of a second ledger, \
+the one the guild shows nobody. Find it and I will be generous, by my standards. When you \
+are done, a rowing boat waits by the quay steps.";
 
 /// The authored data of a mission.
 pub fn mission_def(id: MissionId) -> MissionDef {
@@ -278,13 +275,11 @@ pub fn mission_def(id: MissionId) -> MissionDef {
             title: "Old Benedikt's Practice Yard",
             contact: "Old Benedikt",
             briefing: TUTORIAL_BRIEFING,
-            objectives: vec![
-                required("practice_purse", "Lift Old Benedikt's practice purse."),
-                required("leave_yard", "Leave the yard by the gate."),
-            ],
-            loot_target: 0,
+            objectives: YARD_OBJECTIVES.to_vec(),
+            // The spoon is worth five crowns.
+            loot_target: 5,
             debrief_success: "Not bad. You only knocked over half my yard. Go and see \
-Mother Wrenna. Tell her Benedikt sent you, then duck.",
+Mother Wrenna; her jobs are on the job board. Tell her Benedikt sent you, then duck.",
             debrief_partial: "You finished, which is more than the last apprentice did. He \
 bakes bread now. Happier, too.",
         },
@@ -299,7 +294,7 @@ bakes bread now. Happier, too.",
                     "Steal the Silver Reliquary Box from the upstairs study.",
                 )
                 .with_hint(
-                    "Climb the walnut tree in the garden to the study balcony: walk into the trunk with {forward}. Or fetch the study key from the steward's desk. Take the box with {interact}. Do not open it. It is a toe.",
+                    "Take the box with {interact}. To reach the study, walk into the walnut tree in the garden with {forward} and climb to the balcony, or fetch the study key from the steward's desk. Do not open the box. It is a toe.",
                 ),
                 required("escape", "Get back to Mother Wrenna's turnip cart.").with_hint(
                     "Walk to Mother Wrenna's turnip cart at the west end of the street. Press {map} if the street has moved.",
@@ -327,7 +322,7 @@ enough loot, so I am not. Next time fill your pockets. That is what pockets are 
                     "Steal the Harbour Toll Seal from the guild office.",
                 )
                 .with_hint(
-                    "Climb the alley drainpipe to the skylight (walk into the pipe with {forward}), or borrow the loading door key from Ewald's nail. The office key is on the foreman's desk. Take the seal with {interact}.",
+                    "Take the seal with {interact}. To get in, walk into the alley drainpipe with {forward} and climb to the skylight, or borrow the loading door key from Ewald's nail. The office key is on the foreman's desk.",
                 ),
                 required("escape", "Reach the rowing boat at the quay steps.").with_hint(
                     "Get down to the rowing boat at the quay steps. Press {map} for the way. The water is not the way.",

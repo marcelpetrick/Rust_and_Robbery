@@ -115,13 +115,7 @@ pub fn objective_for(id: &str) -> Option<&'static str> {
 
 /// The tutorial's mission: required spoon and exit, optional extra loot.
 pub fn tutorial_mission() -> MissionState {
-    MissionState::new(
-        rr_core::campaign::YARD_OBJECTIVES
-            .iter()
-            .map(|o| o.to_objective())
-            .collect(),
-        5,
-    )
+    rr_core::campaign::new_mission_state(rr_core::campaign::MissionId::Tutorial)
 }
 
 /// Adds a pickup to the inventory. Returns what to tell the player.
@@ -133,7 +127,7 @@ pub fn take(inventory: &mut Inventory, kind: &PickupKind) -> String {
                 name: name.clone(),
                 value: *value,
             });
-            format!("Took {name} ({value} coins)")
+            format!("Took {name} ({value} crowns)")
         }
         PickupKind::Food(f) => match inventory.add(ItemKind::Food(*f)) {
             Ok(()) => "Food for later".to_string(),

@@ -4,11 +4,15 @@
 //! statistics.
 //!
 //! Each lesson ([`TutorialStep`]) is done when a check on the world state
-//! passes ([`step_done`]), so a lesson the player already did out of order
-//! is recognised as soon as it comes up. "Unseen" means no guard is
-//! hunting the player (alerted, pursuing or searching) at that moment; the
-//! sneaking lesson is also spoiled for the attempt if any guard becomes
-//! alert while it runs, until the player climbs back onto the rampart.
+//! passes ([`step_done`]). Every open lesson is checked each frame, so a
+//! lesson the player does early is ticked at once (WISH-037); the hint
+//! line always names the first open lesson, with its number. Sneaking past
+//! Gerald counts only in its turn, and the last lesson, which ends the
+//! tutorial, only when every other one is done.
+//! "Unseen" means no guard is hunting the player (alerted, pursuing or
+//! searching) at that moment; while sneaking is the lesson to do, the
+//! attempt is also spoiled if any guard becomes alert, until the player
+//! climbs back onto the rampart.
 
 use crate::bridge::v3;
 use crate::guards::{GuardBrain, GuardEvent, GuardInfo};
@@ -33,9 +37,11 @@ pub const TARGETS_NEEDED: usize = 2;
 pub const LESSON_SECONDS: f32 = 6.0;
 /// Line when a sneak attempt is spoiled.
 pub const SPOILED_LINE: &str =
-    "Gerald noticed you. Climb back up to the rampart and try again, quieter.";
+    "Gerald saw you. Climb back up the ladder to the rampart and try again, quieter.";
 /// Line when a spoiled attempt may start over.
-pub const RETRY_LINE: &str = "Better. Now, down the ladder and past Gerald. Softly.";
+pub const RETRY_LINE: &str = "Better. Now down the ladder and past Gerald again. Softly.";
+/// World item id of the lucky spoon, the loot of the last lesson.
+pub const SPOON_ID: &str = "lucky_spoon";
 /// Line when the yard is left with the spoon.
 pub const FAREWELL_LINE: &str = "Out with my spoon and not a whisker seen. I might even be proud.";
 
@@ -147,42 +153,62 @@ pub fn hint_for(step: TutorialStep, bindings: &InputBindings) -> String {
     rr_core::journal::lesson_hint(step, &|name| bindings.label_for_name(name))
 }
 
+/// The hint line: the lesson to do now, with its number, and how to do it
+/// with the player's keys.
+pub fn hint_line(step: TutorialStep, bindings: &InputBindings) -> String {
+    rr_core::journal::lesson_line(step, &|name| bindings.label_for_name(name))
+}
+
 /// Seconds as "m:ss".
 pub fn clock(seconds: f32) -> String {
     let s = seconds.max(0.0).floor() as u32;
     format!("{}:{:02}", s / 60, s % 60)
 }
 
-/// Lines of the objectives panel.
+/// Lines of the objectives panel: the numbered lessons from the same list
+/// as the journal ([`rr_core::journal::lesson_entries`]), then the job's
+/// tasks and extras under the journal's headings.
 pub fn objectives_text(progress: &TutorialProgress, mission: &MissionState) -> String {
+    use rr_core::journal::{EXTRAS, Entry, LESSONS, Mark, TASKS, lesson_entries};
     let mut out = Vec::new();
     // A real job has no lessons (they start out complete there), and a
     // finished yard needs no list of them either.
     if !progress.is_complete() {
-        out.push("Lessons".to_string());
-        for (i, step) in TutorialStep::ALL.iter().enumerate() {
-            let mark = match i.cmp(&progress.step_index) {
-                std::cmp::Ordering::Less => "[x]",
-                std::cmp::Ordering::Equal => "[>]",
-                std::cmp::Ordering::Greater => "[ ]",
-            };
-            out.push(format!("{mark} {}", step.title()));
-        }
+        out.push(LESSONS.to_string());
+        out.extend(lesson_entries(progress).iter().map(Entry::line));
         out.push(String::new());
     }
-    out.push("Objectives".to_string());
-    for o in &mission.objectives {
-        let mark = if o.done { "[x]" } else { "[ ]" };
-        let optional = if o.optional { " (optional)" } else { "" };
-        out.push(format!("{mark} {}{optional}", o.text));
+    for (heading, optional) in [(TASKS, false), (EXTRAS, true)] {
+        out.push(heading.to_string());
+        for o in mission.objectives.iter().filter(|o| o.optional == optional) {
+            let mark = if o.done { Mark::Done } else { Mark::Open };
+            out.push(
+                Entry {
+                    text: o.text.clone(),
+                    mark,
+                }
+                .line(),
+            );
+        }
     }
     out.push(String::new());
     out.push(format!(
-        "Loot: {} coins | Time {}",
+        "Loot: {} crowns | Time {}",
         mission.loot_collected,
         clock(mission.elapsed)
     ));
     out.join("\n")
+}
+
+/// The lessons the facts complete this frame, in lesson order: every open
+/// lesson whose check passes and that may count now, the one to do or one
+/// that may be done early (see [`TutorialStep::can_be_done_early`]).
+pub fn lessons_done(progress: &TutorialProgress, facts: &Facts) -> Vec<TutorialStep> {
+    TutorialStep::ALL
+        .into_iter()
+        .filter(|&s| !progress.is_done(s) && step_done(s, facts))
+        .filter(|&s| s.can_be_done_early() || progress.current() == Some(s))
+        .collect()
 }
 
 /// Tracks the lesson totals and advances lessons.
@@ -224,6 +250,8 @@ pub fn advance_lessons(
     let Some(step) = tutorial.0.current() else {
         return;
     };
+    // The spoiled and retry lines belong to sneaking while it is the
+    // lesson to do.
     if step == TutorialStep::SneakPastGuard {
         if hunted && !tracker.spoiled {
             tracker.spoiled = true;
@@ -246,22 +274,17 @@ pub fn advance_lessons(
         has_bow: inventory.0.bow,
         targets_hit: yard.targets_hit.len(),
         dummy_down: dummies.iter().any(|d| d.down),
-        has_spoon: inventory
-            .0
-            .loot
-            .iter()
-            .any(|l| l.name == "Benedikt's lucky spoon"),
+        // By item id, so a renamed spoon cannot break the last lesson.
+        has_spoon: yard.collected.contains(SPOON_ID),
         hunted,
         spoiled: tracker.spoiled,
         exit: layout.exit,
     };
-    if !step_done(step, &facts) || !tutorial.0.advance_if(step.completed_by()) {
-        return;
+    let done = lessons_done(&tutorial.0, &facts);
+    for &lesson in &done {
+        tutorial.0.complete(lesson);
     }
-    tracker.walked = 0.0;
-    tracker.turned = 0.0;
-    tracker.sprinted = 0.0;
-    if step == TutorialStep::SneakPastGuard {
+    if done.contains(&TutorialStep::SneakPastGuard) {
         // Lesson over: Gerald takes up his post by the gate.
         for (mut g, info) in &mut guards {
             if info.name == "Gerald" {
@@ -372,12 +395,12 @@ pub fn update_tutorial_ui(
             shown.0 = !shown.0;
         }
     }
-    let hint_line = tutorial
+    let line = tutorial
         .0
         .current()
-        .map_or_else(String::new, |s| hint_for(s, &bindings));
+        .map_or_else(String::new, |s| hint_line(s, &bindings));
     for mut t in &mut hint {
-        crate::hud::set_text(&mut t, &hint_line);
+        crate::hud::set_text(&mut t, &line);
     }
     let display = if shown.0 {
         Display::Flex

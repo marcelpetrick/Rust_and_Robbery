@@ -323,7 +323,7 @@ fn a_fishy_save_is_refused_without_a_crash() {
     run(&mut app, 1);
     assert_eq!(
         app.world().resource::<crate::hud::Notice>().text,
-        "No quicksave yet."
+        "No quicksave yet. Press F5 to make one, ideally before the fall."
     );
     write_atomic(&dir, &quicksave_name(MissionId::Tutorial), "🐟 not json").unwrap();
     let before = *app.world().resource::<PlayerState>();

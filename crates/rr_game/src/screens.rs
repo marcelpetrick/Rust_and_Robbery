@@ -231,9 +231,9 @@ pub fn summary_screen(
     };
     format!(
         "Mission complete\n{said}\
-         Loot value: {} coins\nTime: {}\nOptional objectives: {}\n\
+         Loot value: {} crowns\nTime: {}\nOptional objectives: {}\n\
          Alarms raised: {}\nKnockouts: {}\nKills: {}\n\n\
-         Reward: {} coins{paid}\n\nEnter or {} for the next job, {} to play again",
+         Reward: {} crowns{paid}\n\nEnter or {} for the next job, {} to play again",
         mission.loot_collected,
         clock(mission.elapsed),
         optional_done,

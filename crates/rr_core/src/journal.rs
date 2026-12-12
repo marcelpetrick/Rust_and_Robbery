@@ -8,7 +8,7 @@
 //! function from an action name (`"interact"`, `"map"`...) to the label
 //! of the key bound to it; the rules never name a key themselves.
 
-use crate::campaign::{MissionId, mission_def, running_objectives};
+use crate::campaign::{MissionId, mission_def};
 use crate::mission::{MissionState, TutorialProgress, TutorialStep};
 
 /// Heading of the current task.
@@ -16,7 +16,7 @@ pub const NOW: &str = "Now";
 /// Heading of the hint.
 pub const HINT: &str = "Hint";
 /// Heading of the tutorial lessons.
-pub const LESSONS: &str = "Lessons";
+pub const LESSONS: &str = "Lessons, in order";
 /// Heading of the required objectives.
 pub const TASKS: &str = "The job";
 /// Heading of the optional objectives.
@@ -148,11 +148,11 @@ pub fn fill_keys(template: &str, keys: &dyn Fn(&str) -> String) -> String {
 }
 
 /// The advice for an objective of a mission, with placeholders for keys:
-/// the hint of the objective the level runs (see
-/// [`running_objectives`]). Objectives without their own advice get
-/// [`FALLBACK_HINT`].
+/// the hint stored on the objective in the mission's data. Objectives
+/// without their own advice get [`FALLBACK_HINT`].
 pub fn objective_hint(mission: MissionId, objective: &str) -> &'static str {
-    running_objectives(mission)
+    mission_def(mission)
+        .objectives
         .into_iter()
         .find(|o| o.id == objective)
         .and_then(|o| o.hint)
@@ -170,12 +170,32 @@ pub fn lesson_hint(step: TutorialStep, keys: &dyn Fn(&str) -> String) -> String 
     })
 }
 
-fn lesson_mark(index: usize, current: usize) -> Mark {
-    match index.cmp(&current) {
-        std::cmp::Ordering::Less => Mark::Done,
-        std::cmp::Ordering::Equal => Mark::Active,
-        std::cmp::Ordering::Greater => Mark::Open,
+/// How far a lesson is: done (in order or early), the one to do now, or
+/// still to do.
+pub fn lesson_mark(step: TutorialStep, tutorial: &TutorialProgress) -> Mark {
+    if tutorial.is_done(step) {
+        Mark::Done
+    } else if tutorial.current() == Some(step) {
+        Mark::Active
+    } else {
+        Mark::Open
     }
+}
+
+/// Every lesson, numbered in the one lesson order ([`TutorialStep::ALL`]),
+/// with its mark. The journal and the objectives panel both show these.
+pub fn lesson_entries(tutorial: &TutorialProgress) -> Vec<Entry> {
+    TutorialStep::ALL
+        .iter()
+        .map(|&step| Entry::new(step.list_entry(), lesson_mark(step, tutorial)))
+        .collect()
+}
+
+/// The line that says what to learn now, with the player's keys, for
+/// example "Lesson 4 of 11: Jump onto the crates. Press Space to jump
+/// onto the crates." The tutorial's hint line shows it.
+pub fn lesson_line(step: TutorialStep, keys: &dyn Fn(&str) -> String) -> String {
+    format!("{}. {}", step.label(), lesson_hint(step, keys))
 }
 
 /// Number of entries the journal of mission `id` shows ticked: lessons
@@ -184,7 +204,7 @@ fn lesson_mark(index: usize, current: usize) -> Mark {
 /// building the journal's strings.
 pub fn ticks(id: MissionId, mission: &MissionState, tutorial: &TutorialProgress) -> usize {
     let lessons = if id == MissionId::Tutorial {
-        tutorial.step_index.min(TutorialStep::ALL.len())
+        tutorial.done_count()
     } else {
         0
     };
@@ -194,9 +214,9 @@ pub fn ticks(id: MissionId, mission: &MissionState, tutorial: &TutorialProgress)
 }
 
 /// Builds the journal of mission `id` from its running state. In the
-/// tutorial the current lesson is the task; after the last lesson, and in
-/// a real job, the first open required objective is. `keys` names the key
-/// bound to an action name.
+/// tutorial the first open lesson is the task, with its number; after the
+/// last lesson, and in a real job, the first open required objective is.
+/// `keys` names the key bound to an action name.
 pub fn journal(
     id: MissionId,
     mission: &MissionState,
@@ -204,11 +224,7 @@ pub fn journal(
     keys: &dyn Fn(&str) -> String,
 ) -> Journal {
     let lessons: Vec<Entry> = if id == MissionId::Tutorial {
-        TutorialStep::ALL
-            .iter()
-            .enumerate()
-            .map(|(i, step)| Entry::new(step.title(), lesson_mark(i, tutorial.step_index)))
-            .collect()
+        lesson_entries(tutorial)
     } else {
         Vec::new()
     };
@@ -219,7 +235,7 @@ pub fn journal(
         .find(|o| !o.optional && !o.done)
         .filter(|_| lesson.is_none());
     let (task, hint) = match (lesson, focus) {
-        (Some(step), _) => (step.title().to_string(), lesson_hint(step, keys)),
+        (Some(step), _) => (step.label(), lesson_hint(step, keys)),
         (None, Some(o)) => (o.text.clone(), fill_keys(objective_hint(id, &o.id), keys)),
         (None, None) => (ALL_DONE.to_string(), String::new()),
     };
@@ -277,9 +293,16 @@ pub fn static_text() -> Vec<&'static str> {
         FALLBACK_HINT,
     ];
     for id in MissionId::ALL {
-        out.extend(running_objectives(id).into_iter().filter_map(|o| o.hint));
+        out.extend(
+            mission_def(id)
+                .objectives
+                .into_iter()
+                .filter_map(|o| o.hint),
+        );
     }
     out.extend(TutorialStep::ALL.map(TutorialStep::title));
+    out.extend(TutorialStep::ALL.map(TutorialStep::hint));
+    out.extend(TutorialStep::ALL.map(TutorialStep::mentor_line));
     out
 }
 

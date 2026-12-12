@@ -112,7 +112,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 ### E2E-001 Tutorial completed by the scripted player
 
 - Entry point: `rust_and_robbery --headless --autoplay --save-dir <dir>`.
-- Steps: the scripted player walks every tutorial step, quicksaves and quickloads once, lifts the purse and leaves by the gate.
+- Steps: the scripted player learns the 11 lessons in order, quicksaves and quickloads once, takes the lucky spoon and leaves by the gate unseen.
 - Expected: exit code 0; the last line starts with `autoplay: mission complete | mission tutorial` and names time, loot, reward, alarms and the quickload; one line per lesson with its frame number; `quicksave-tutorial.json` and `profile.json` (tutorial completed, with a best run) in the save folder.
 - Failure paths: the player dies or the frame limit runs out: exit code 1 and a line that says why.
 - Evidence today: `e2e_tutorial.rs` and `e2e_cli.rs` (binary, the frame-limit failure path); the in-process test `autoplay_completes_the_tutorial_headless`. The player-dies path is checked only by the unit rules of the result line.
@@ -211,7 +211,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 
 - Entry point: `rust_and_robbery --headless --mission tutorial --script <file>` (keys), the same with `--autoplay` (progress), and a rendered run `--offscreen --menu journal --screenshot <file>` for the picture.
 - Steps: print the journal at the start (script command `journal`); press J; hold forward for half a second; press J; press J, then Esc. With the scripted player, print the journal at frames 1, 900, 1800 and 2700.
-- Expected: at the start the task is "Look and move" with the hint "Move with W A S D and look around with the mouse." (the real keys), the lessons, the tasks and the extra credit are listed, and the loot line shows. J opens the journal over the paused game: the player does not move while it is open. J closes it, and Esc closes it without opening the pause menu. With the scripted player, the ticked lessons grow from print to print, always come first, and the task is the lesson the player last started (WISH-015). The rendered run saves a picture of the open journal that passes E2E-021.
+- Expected: at the start the task is "Lesson 1 of 11: Look around and walk" with the hint "Walk with W A S D and look around with the mouse. A few steps will do." (the real keys), the lessons, the tasks and the extra credit are listed, and the loot line shows. J opens the journal over the paused game: the player does not move while it is open. J closes it, and Esc closes it without opening the pause menu. With the scripted player, the ticked lessons grow from print to print, always come first, and the task is the lesson the player last started (WISH-015). The rendered run saves a picture of the open journal that passes E2E-021.
 - Failure paths: J again closes the journal; Esc closes it and the game goes on; a death or a new level shuts it (unit tests `journal::tests::the_journal_shuts_when_the_level_stops_playing`); a load is not news (`a_loaded_game_is_not_news`).
 - In-process: `tests/journal.rs` checks every frame of the tutorial that the journal ticks exactly the lessons the tutorial counts as done, and that taking the Silver Reliquary Box in the mansion ticks the target and moves the task on to the cart.
 

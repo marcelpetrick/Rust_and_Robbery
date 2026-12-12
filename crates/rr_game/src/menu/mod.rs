@@ -246,7 +246,7 @@ pub fn all_menu_text(bindings: &InputBindings) -> Vec<String> {
         out.push(keys);
     }
     for id in MissionId::ALL {
-        let v = briefing_view(id);
+        let v = briefing_view(id, bindings);
         out.extend(v.body);
         out.push(v.title);
     }
@@ -405,7 +405,7 @@ pub fn screen_view(
 ) -> Option<ScreenView> {
     match screen {
         Screen::MainMenu => Some(menu_view(&menu.0, bindings, notice.0.as_deref())),
-        Screen::Briefing(id) => Some(briefing_view(id)),
+        Screen::Briefing(id) => Some(briefing_view(id, bindings)),
         Screen::Game => None,
     }
 }

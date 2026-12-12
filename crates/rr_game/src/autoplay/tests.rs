@@ -127,12 +127,12 @@ fn the_compass_yaws_face_their_directions() {
 
 #[test]
 fn stages_and_lessons_are_named_for_the_log() {
-    assert_eq!(stage_name(0, 7), "lesson \"Look and move\"");
+    assert_eq!(stage_name(0, 7), "lesson \"Look around and walk\"");
     assert_eq!(stage_name(6, 0), "lesson \"Sneak past Gerald\"");
     assert_eq!(stage_name(TutorialStep::ALL.len(), 12), "task 12");
     assert_eq!(
         lesson_line(0, 0),
-        "autoplay: frame 0 | lesson 0 \"Look and move\""
+        "autoplay: frame 0 | lesson 0 \"Look around and walk\""
     );
     assert_eq!(
         lesson_line(1912, 6),

@@ -553,3 +553,15 @@ fn missing_glyphs_lists_what_a_font_lacks() {
         ['&', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9']
     );
 }
+
+#[test]
+fn the_job_board_note_says_what_to_do_and_the_credits_name_gerald() {
+    // WISH-037: say what to do first; the practice guard is Gerald.
+    assert!(text::MISSIONS_NOTE.starts_with("Pick a job and press Enter"));
+    assert!(
+        text::CREDITS
+            .iter()
+            .any(|l| l.starts_with("Gerald, the practice guard"))
+    );
+    assert!(!text::CREDITS.iter().any(|l| l.contains("Ulf")));
+}

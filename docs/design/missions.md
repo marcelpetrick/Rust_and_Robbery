@@ -18,7 +18,7 @@ flowchart LR
     man[Mission 1<br/>The Merchant's Mansion]
     war[Mission 2<br/>The Guild Warehouse]
     done([Campaign so far complete])
-    tut -->|purse lifted, yard left| man
+    tut -->|spoon taken, gate left unseen| man
     man -->|reliquary delivered| war
     war -->|seal delivered| done
     classDef mission fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
@@ -30,7 +30,7 @@ flowchart LR
 
 | Stable id | Title | Contact | Loot target (crowns) |
 |---|---|---|---|
-| `tutorial` | Old Benedikt's Practice Yard | Old Benedikt | 0 |
+| `tutorial` | Old Benedikt's Practice Yard | Old Benedikt | 5 (the lucky spoon) |
 | `mansion` | The Merchant's Mansion | Mother Wrenna | 300 |
 | `warehouse` | The Guild Warehouse | Mother Wrenna | 250 |
 
@@ -100,9 +100,11 @@ The player starts in the street at night, outside the perimeter wall.
 
 Loot target: 300 crowns.
 
-### Briefing (Mother Wrenna, 184 words)
+### Briefing (Mother Wrenna, 192 words)
 
-> Sit down, dear, and stop dripping on my rug. Albrecht Fuchs, cloth merchant, owns half the docks and all of his own opinions. He keeps a Silver Reliquary Box in the upstairs study of his mansion on Linden Row. A client of mine wants it. Do not ask what is inside. I did, and the answer was a toe. A saint's toe, allegedly. Rich people collect the strangest feet. Bring the box, plus three hundred crowns of anything not nailed down, so my evening is worth it. Fuchs also hides love letters in his library; half the town would pay to read them, and so would I. The old walnut tree in the garden leans over the study balcony. The service gate key lives under a flowerpot, because of course it does. Or slip past Gustav at the front gate; Gustav is distracted by anything, including weather. There is a dog in the yard and a cook in the kitchen, and I am not sure which bites harder. My turnip cart waits at the west end of the street. Turnips wilt, so be quick.
+The game shows the player's own key where this text says "the forward key" (WISH-037).
+
+> Sit down, dear, and stop dripping on my rug. The job: steal the Silver Reliquary Box from the upstairs study of Albrecht Fuchs, cloth merchant, in his mansion on Linden Row. Bring three hundred crowns of anything not nailed down as well, so my evening is worth it. Do not ask what is inside the box. I did, and the answer was a toe. A saint's toe, allegedly. Two ways into the study: the old walnut tree in the garden leans over the study balcony, so walk into the trunk with the forward key to climb it; or take the study key from the steward's desk. The service gate key lives under a flowerpot, because of course it does. Or slip past Gustav at the front gate; Gustav is distracted by anything, including weather. There is a dog in the yard and a cook in the kitchen, and I am not sure which bites harder. Fuchs also hides love letters in his library. Half the town would pay to read them, and so would I. Then come back to my turnip cart at the west end of the street. Turnips wilt, so be quick.
 
 ### Debrief
 
@@ -333,9 +335,9 @@ The player starts at the east end of the quay.
 
 Loot target: 250 crowns.
 
-### Briefing (Mother Wrenna, 189 words)
+### Briefing (Mother Wrenna, 182 words)
 
-> Back again? Good. The Fuchs job made me popular, which is dangerous, so here is something quieter. The Harbour Guild keeps its Harbour Toll Seal in the office of the warehouse on the quay. Whoever holds that seal can stamp a toll receipt for any cargo in the city. The guild uses it to cheat captains. My client wants to use it to cheat the guild. I call that balance. The office sits on the upper floor, right under a skylight nobody has cleaned since the last king. A drainpipe in the alley goes all the way to the roof, if you trust drainpipes. Or use the loading door: old Ewald keeps its key on a nail outside his hut and sleeps beside it, which is the guild's entire security plan. The office has its own lock, and the foreman keeps that key on his desk. Bring the seal and two hundred and fifty crowns of cargo. There is a rumour of a second ledger, the one the guild shows nobody. Find it and I will be generous, by my standards. A rowing boat waits by the quay steps.
+> Back again? Good. The job: steal the Harbour Toll Seal from the guild office in the warehouse on the quay, plus two hundred and fifty crowns of cargo. Whoever holds that seal can stamp a toll receipt for any cargo in the city. The guild uses it to cheat captains. My client wants to use it to cheat the guild. I call that balance. The office is on the upper floor, under a skylight nobody has cleaned since the last king. A drainpipe in the alley goes all the way to the roof: walk into it with the forward key to climb, if you trust drainpipes. Or use the loading door: old Ewald keeps its key on a nail outside his hut and sleeps beside it, which is the guild's entire security plan. The office has its own lock, and the foreman keeps that key on his desk. There is a rumour of a second ledger, the one the guild shows nobody. Find it and I will be generous, by my standards. When you are done, a rowing boat waits by the quay steps.
 
 ### Debrief
 

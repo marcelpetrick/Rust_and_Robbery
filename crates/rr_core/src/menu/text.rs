@@ -26,7 +26,8 @@ pub const CONTINUE_DISABLED: &str = "Nothing to continue. You have not stolen an
 /// Title of the mission list.
 pub const MISSIONS_TITLE: &str = "Jobs";
 /// Line under the mission list title.
-pub const MISSIONS_NOTE: &str = "Pick a job. Wrenna pays on delivery, not on enthusiasm.";
+pub const MISSIONS_NOTE: &str =
+    "Pick a job and press Enter to read the briefing. Wrenna pays on delivery, not on enthusiasm.";
 /// Line under the controls title. The rows come from the game's bindings.
 pub const CONTROLS_NOTE: &str =
     "Your fingers will learn these. Old Benedikt's did, eventually, after the incident.";
@@ -77,7 +78,7 @@ return what you borrow.",
     "Levels, textures, sounds and jokes are made by the project, in code, from scratch.",
     "Built with Rust and the Bevy engine.",
     "Free software under the GNU GPL, version 3 or later. Steal this game. Legally.",
-    "Ulf, the practice guard, appears courtesy of himself.",
+    "Gerald, the practice guard, appears courtesy of himself.",
     "No dogs were bribed during development. Several were offered meat.",
     "Thank you for playing. Please return anything you stole on the way out.",
 ];

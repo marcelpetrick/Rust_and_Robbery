@@ -7,7 +7,9 @@ use crate::input::{Action, InputBindings};
 use bevy::input::ButtonInput;
 use bevy::prelude::KeyCode;
 use rr_core::campaign::{MissionId, mission_def};
+use rr_core::journal::{LESSONS, fill_keys};
 use rr_core::menu::{ConfirmChoice, MainMenu, MenuEntry, MenuInput, MenuPage, MissionStatus};
+use rr_core::mission::TutorialStep;
 
 /// How a screen is laid out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,14 +105,14 @@ pub const CONTROL_ACTIONS: [(Action, &str); 25] = [
     (Action::Interact, "Take, open, use"),
     (Action::Primary, "Attack or draw the bow"),
     (Action::Cancel, "Ease the bow"),
-    (Action::Slot1, "Sword"),
-    (Action::Slot2, "Blackjack"),
+    (Action::Slot1, "Blackjack"),
+    (Action::Slot2, "Sword"),
     (Action::Slot3, "Bow"),
     (Action::NextArrow, "Next arrow"),
     (Action::PrevArrow, "Previous arrow"),
     (Action::Eat, "Eat"),
     (Action::Map, "Map"),
-    (Action::Inventory, "Objectives at a glance"),
+    (Action::Inventory, "Lessons and tasks at a glance"),
     (Action::Journal, "Journal"),
     (Action::QuickSave, "Quicksave"),
     (Action::QuickLoad, "Quickload"),
@@ -241,13 +243,19 @@ pub fn menu_view(menu: &MainMenu, bindings: &InputBindings, notice: Option<&str>
     view
 }
 
-/// The briefing card of a mission.
-pub fn briefing_view(id: MissionId) -> ScreenView {
+/// The briefing card of a mission: who briefs, the briefing with the
+/// player's keys, the tutorial's numbered lessons from the one lesson list
+/// (WISH-037), and the objectives.
+pub fn briefing_view(id: MissionId, bindings: &InputBindings) -> ScreenView {
     let def = mission_def(id);
     let mut body = vec![
         format!("{BRIEF_BY} {}", def.contact),
-        def.briefing.to_string(),
+        fill_keys(def.briefing, &|name| bindings.label_for_name(name)),
     ];
+    if id == MissionId::Tutorial {
+        let lessons: Vec<String> = TutorialStep::ALL.iter().map(|s| s.list_entry()).collect();
+        body.push(format!("{LESSONS}: {}.", lessons.join("; ")));
+    }
     body.extend(def.objectives.iter().map(|o| {
         let optional = if o.optional { " (optional)" } else { "" };
         format!("- {}{optional}", o.text)
@@ -516,11 +524,14 @@ mod tests {
 
     #[test]
     fn the_briefing_names_the_contact_and_the_objectives() {
-        let v = briefing_view(MissionId::Mansion);
+        let v = briefing_view(MissionId::Mansion, &InputBindings::default());
         assert_eq!(v.layout, Layout::Briefing);
         assert_eq!(v.title, "The Merchant's Mansion");
         assert_eq!(v.body[0], "Briefing by Mother Wrenna");
         assert!(v.body[1].starts_with("Sit down, dear"));
+        // The briefing names the player's keys, never a placeholder.
+        assert!(v.body[1].contains("walk into the trunk with W to climb it"));
+        assert!(!v.body.iter().any(|l| l.contains(['{', '}'])));
         assert!(v.body.contains(
             &"- Find the Embarrassing Love Letters hidden in the library. (optional)".to_string()
         ));
@@ -531,6 +542,51 @@ mod tests {
         assert_eq!(v.rows[0].label, TAKE_JOB);
         assert_eq!(v.rows[1].action, RowAction::Back);
         assert_eq!(v.footer, BRIEF_KEYS);
+    }
+
+    #[test]
+    fn the_tutorial_briefing_lists_the_numbered_lessons_and_the_keys() {
+        // WISH-037: the briefing reads the one lesson list and the bindings.
+        let mut bindings = InputBindings::default();
+        bindings.rebind(Action::Journal, crate::input::Binding::Key(KeyCode::KeyK));
+        let v = briefing_view(MissionId::Tutorial, &bindings);
+        assert_eq!(v.body[0], "Briefing by Old Benedikt");
+        assert!(v.body[1].contains("eleven lessons, in order"));
+        assert!(v.body[1].contains("Press Tab for the list of lessons, or K for your journal"));
+        assert_eq!(
+            v.body[2],
+            "Lessons, in order: 1. Look around and walk; 2. Sprint; 3. Crouch through the \
+tunnel; 4. Jump onto the crates; 5. Climb the ladder to the rampart; 6. Pinch out the candle; \
+7. Sneak past Gerald; 8. Take the bow; 9. Hit two straw targets; 10. Blackjack the dummy from \
+behind; 11. Take the lucky spoon and leave by the gate unseen."
+        );
+        assert_eq!(
+            v.body[3..],
+            [
+                "- Take Benedikt's lucky spoon",
+                "- Leave through the gate unseen, once every lesson is done",
+                "- Find the silver goblet on the crates (optional)",
+                "- Pocket the coin purse on the rampart (optional)",
+            ]
+        );
+        assert!(!v.body.iter().any(|l| l.contains(['{', '}'])));
+    }
+
+    #[test]
+    fn the_controls_name_the_real_slots() {
+        // Slot 1 holds the blackjack and slot 2 the sword
+        // (`rr_core::inventory`), and the controls page says so.
+        let pairs = control_pairs(&InputBindings::default());
+        assert!(pairs.contains(&("Blackjack".to_string(), "1".to_string())));
+        assert!(pairs.contains(&("Sword".to_string(), "2".to_string())));
+        assert_eq!(
+            rr_core::inventory::slot(1),
+            Some(rr_core::inventory::Equip::Blackjack)
+        );
+        assert_eq!(
+            rr_core::inventory::slot(2),
+            Some(rr_core::inventory::Equip::Sword)
+        );
     }
 
     #[test]

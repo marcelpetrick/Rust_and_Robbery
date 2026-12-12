@@ -431,6 +431,14 @@ pub fn all_journal_text(bindings: &InputBindings) -> Vec<String> {
         .collect();
     out.extend([ACTIVE_MARK, OPEN_MARK].map(str::to_string));
     out.push(close_keys(bindings));
+    // Each lesson becomes the task in turn, with its hint.
+    for step in rr_core::mission::TutorialStep::ALL {
+        out.push(format!("{NOW}: {}", step.label()));
+        out.push(format!(
+            "{HINT}: {}",
+            crate::tutorial::hint_for(step, bindings)
+        ));
+    }
     for id in MissionId::ALL {
         let mut state = crate::flow::mission_state_for(id);
         let start = TutorialProgress::new();
@@ -440,6 +448,7 @@ pub fn all_journal_text(bindings: &InputBindings) -> Vec<String> {
         }
         let end = TutorialProgress {
             step_index: rr_core::mission::TutorialStep::ALL.len(),
+            early: 0,
         };
         out.extend(current_journal(id, &state, &end, bindings).lines());
     }

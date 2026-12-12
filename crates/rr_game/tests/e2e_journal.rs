@@ -56,12 +56,12 @@ fn j_opens_the_journal_over_the_stopped_game_and_j_or_esc_close_it() {
     assert_eq!(reports.len(), 5, "{}", run.stdout);
     assert_report(reports[0], &["| paused no |", "| journal closed |"]);
     let j = &journals(&run.stdout)[0];
-    assert_eq!(j[1], "Now: Look and move");
+    assert_eq!(j[1], "Now: Lesson 1 of 11: Look around and walk");
     assert_eq!(
         j[2],
-        "Hint: Move with W A S D and look around with the mouse."
+        "Hint: Walk with W A S D and look around with the mouse. A few steps will do."
     );
-    assert!(j.contains(&"[>] Look and move"), "{j:?}");
+    assert!(j.contains(&"[>] 1. Look around and walk"), "{j:?}");
     assert!(j.contains(&"[ ] Take Benedikt's lucky spoon"), "{j:?}");
     assert!(j.contains(&"Extra credit"), "{j:?}");
     // Open: the game is paused, and walking does not move the player.
@@ -89,9 +89,11 @@ fn the_journal_ticks_lessons_off_as_the_scripted_player_learns_them() {
     let mut announced: Vec<String> = Vec::new();
     let mut latest = String::new();
     for line in run.stdout.lines() {
-        if let Some((_, name)) = line.split_once(" | lesson ") {
-            let name = name.split_once(' ').map_or(name, |(_, n)| n);
-            latest = name.trim_matches('"').to_string();
+        if let Some((_, rest)) = line.split_once(" | lesson ") {
+            // `6 "Sneak past Gerald"`: the index and the title.
+            let (index, name) = rest.split_once(' ').unwrap_or((rest, ""));
+            let number = index.parse::<usize>().expect("lesson index") + 1;
+            latest = format!("Lesson {number} of 11: {}", name.trim_matches('"'));
         } else if line == "journal: Old Benedikt's Practice Yard" {
             announced.push(latest.clone());
         }
@@ -101,15 +103,28 @@ fn the_journal_ticks_lessons_off_as_the_scripted_player_learns_them() {
     }
     let mut ticked_before = None;
     for block in &blocks {
-        let start = block.iter().position(|l| *l == "Lessons").expect("lessons");
+        let start = block
+            .iter()
+            .position(|l| *l == "Lessons, in order")
+            .expect("lessons");
         let lessons = &block[start + 1..start + 12];
-        let ticked = lessons.iter().take_while(|l| l.starts_with("[x] ")).count();
-        // Done lessons come first, then the one to do now, then the rest.
-        if ticked < 11 {
-            assert!(lessons[ticked].starts_with("[>] "), "{block:?}");
-            assert_eq!(block[1], format!("Now: {}", &lessons[ticked][4..]));
+        let ticked = lessons.iter().filter(|l| l.starts_with("[x] ")).count();
+        // Lessons are numbered in order. Every lesson before the one to do
+        // now is done; after it, lessons are open or done early.
+        for (i, l) in lessons.iter().enumerate() {
+            assert!(l[4..].starts_with(&format!("{}. ", i + 1)), "{block:?}");
+        }
+        if let Some(active) = lessons.iter().position(|l| l.starts_with("[>] ")) {
+            let title = lessons[active][4..].split_once(". ").expect("number").1;
+            assert_eq!(
+                block[1],
+                format!("Now: Lesson {} of 11: {title}", active + 1)
+            );
+            assert!(lessons[..active].iter().all(|l| l.starts_with("[x] ")));
             assert!(
-                lessons[ticked + 1..].iter().all(|l| l.starts_with("[ ] ")),
+                lessons[active + 1..]
+                    .iter()
+                    .all(|l| l.starts_with("[ ] ") || l.starts_with("[x] ")),
                 "{block:?}"
             );
         }
@@ -118,7 +133,7 @@ fn the_journal_ticks_lessons_off_as_the_scripted_player_learns_them() {
         }
         ticked_before = Some(ticked);
     }
-    assert_eq!(blocks[0][1], "Now: Look and move");
+    assert_eq!(blocks[0][1], "Now: Lesson 1 of 11: Look around and walk");
     let last = run.line("autoplay: mission complete");
     assert!(last.contains("| mission tutorial |"), "{last}");
     let _ = std::fs::remove_dir_all(dir);
@@ -128,7 +143,7 @@ fn the_journal_ticks_lessons_off_as_the_scripted_player_learns_them() {
 fn the_journal_can_open_at_start_over_any_mission() {
     // `--menu journal` is how the screenshots of the journal are taken.
     for (mission, task) in [
-        ("tutorial", "Now: Look and move"),
+        ("tutorial", "Now: Lesson 1 of 11: Look around and walk"),
         (
             "mansion",
             "Now: Steal the Silver Reliquary Box from the upstairs study.",

@@ -138,6 +138,7 @@ pub fn tutorial_for(id: MissionId) -> TutorialProgress {
         MissionId::Tutorial => TutorialProgress::new(),
         _ => TutorialProgress {
             step_index: TutorialStep::ALL.len(),
+            early: 0,
         },
     }
 }

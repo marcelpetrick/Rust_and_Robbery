@@ -66,7 +66,7 @@ State on 2026-12-12 01:20 Berlin: v0.3.0 is released. The plan for v0.4.0 to v0.
 | Photo-scanned CC0 textures (ambientCG) | WISH-029 (owner 2026-12-11) | `wip/textures` | In work; release v0.5.0 |
 | Some guards with a wooden peg leg, limp and "tock" steps | WISH-030 (owner 2026-12-11) | `wip/guards2` | In work; release v0.5.0 |
 | Lean dependencies: unused Bevy features dropped, ttf-parser gone | WISH-031 | `wip/deps` | Done in its branch; release v0.4.0 |
-| Free choice of jobs; clear numbered tutorial; one quirky, explanatory voice for all texts | WISH-036, WISH-037 (owner 2026-12-12) | `wip/story` | Queued after the journal fixes; release v0.4.0 |
+| Free choice of jobs; clear numbered tutorial; one quirky, explanatory voice for all texts | WISH-036, WISH-037 (owner 2026-12-12) | `wip/story` | Done in its branch (part A: free choice; part B: tutorial and texts), in review; release v0.4.0 |
 | Guards pass 2: body shape, idle life, peg legs | WISH-024, WISH-030 | `wip/guards2` | In work; release v0.5.0 |
 | Sword and blackjack swings, refined bow, draw sound, arrows on 4, 5, 6, glowing fire arrow | WISH-034, WISH-035 (owner 2026-12-12) | `wip/weapons` | In work; release v0.5.0 |
 | Graphics presets: ambient occlusion, anti-aliasing, soft shadows, grading, torch flicker | WISH-033 | `wip/graphics` | In work; release v0.5.0 |
