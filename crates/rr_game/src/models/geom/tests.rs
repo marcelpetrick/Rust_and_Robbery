@@ -650,28 +650,46 @@ fn a_tilted_loop_closes_without_a_twist() {
 
 #[test]
 fn a_bent_loop_spreads_its_twist() {
-    // A saddle-shaped loop leaves its plane, so carrying the ring round
-    // comes back turned; the turn is spread over the rings, so no segment
-    // turns much more than its neighbours.
+    // This loop leaves its plane, so carrying the ring round comes back
+    // turned (about 14 degrees). Spread along the length, the turn shows as
+    // the same small extra roll per metre on every segment.
     let steps = 32;
     let path: Vec<Vec3> = (0..=steps)
         .map(|k| {
             let a = k as f32 / steps as f32 * TAU;
-            Vec3::new(0.05 * a.cos(), 0.02 * (2.0 * a).sin(), 0.05 * a.sin())
+            Vec3::new(
+                0.05 * a.cos(),
+                0.02 * (2.0 * a).sin() + 0.03 * a.cos(),
+                0.05 * a.sin(),
+            )
         })
         .collect();
-    let sides = 6;
+    let sides = 8;
     let ring = sides as usize + 1;
     let m = tube_loop(&path, |_| 0.003, sides);
-    let turn = |r: usize| {
-        let a = Vec3::from(m.positions[r * ring]) - path[r];
-        let b = Vec3::from(m.positions[(r + 1) * ring]) - path[r + 1];
-        a.angle_between(b)
+    let corner = |r: usize, j: usize| (Vec3::from(m.positions[r * ring + j]) - path[r]).normalize();
+    // The tangent comes from the mesh: corner 2 is a quarter turn on.
+    let frame = |r: usize| {
+        let a = corner(r, 0);
+        (a, a.cross(corner(r, 2)).normalize())
     };
-    let turns: Vec<f32> = (0..steps as usize).map(turn).collect();
-    let usual = turns[..steps as usize - 1]
+    let roll: Vec<f32> = (0..steps as usize)
+        .map(|r| {
+            let (a0, t0) = frame(r);
+            let (a1, t1) = frame(r + 1);
+            (Quat::from_rotation_arc(t0, t1) * a0).angle_between(a1)
+        })
+        .collect();
+    let per_metre: Vec<f32> = roll
         .iter()
-        .copied()
-        .fold(0.0, f32::max);
-    assert!(turns[steps as usize - 1] <= usual * 1.2 + 0.01, "{turns:?}");
+        .enumerate()
+        .map(|(r, d)| d / path[r].distance(path[r + 1]))
+        .collect();
+    assert!(roll[0] > 0.005, "the loop must twist: {roll:?}");
+    for p in &per_metre {
+        assert!(
+            (p - per_metre[0]).abs() < 0.05 * per_metre[0],
+            "{per_metre:?}"
+        );
+    }
 }

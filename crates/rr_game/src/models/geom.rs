@@ -342,10 +342,8 @@ fn sweep(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, ends: Ends) -> 
         .collect();
     if ends == Ends::Closed {
         // The first point is also the last: its tangent runs from the point
-        // before the joint to the one after it.
+        // before the joint to the one after it, at both ends.
         tangents[0] = (path[1] - path[n - 2]).normalize_or(Vec3::Y);
-    }
-    if ends == Ends::Closed {
         tangents[n - 1] = tangents[0];
     }
     // Parallel transport: each ring's frame is the one before it, turned
@@ -366,7 +364,7 @@ fn sweep(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, ends: Ends) -> 
         let back = frames[n - 1].0;
         let twist = back.dot(u0).atan2(back.dot(s0));
         for (i, frame) in frames.iter_mut().enumerate() {
-            let (sin, cos) = (-twist * i as f32 / (n - 1) as f32).sin_cos();
+            let (sin, cos) = (-twist * lengths[i] / total).sin_cos();
             let (s, u) = *frame;
             *frame = (s * cos + u * sin, u * cos - s * sin);
         }
