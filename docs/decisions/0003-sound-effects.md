@@ -28,7 +28,7 @@ Evidence for DEC-SND-009 (all automated, run by `cargo test` in `localPipeline.s
 - Mapping from input to sound: `rr_game` `menu::tests::every_input_has_its_menu_sound`, `the_tavern_menu_is_drawn_and_driven_by_keys` (the exact sounds of a key sequence).
 - Mapping from sound to recipe and bus: `audio::tests::every_menu_sound_has_its_own_tavern_recipe_on_the_ui_bus`, `audio::mix::tests::buses_have_their_levels`.
 - Synthesis is not silent, stays in -1..1, is deterministic per seed and differs between seeds, and each sound has its character (the coin is brightest, the thud darkest, the page noisiest): `audio::synth::tests::menu_sounds_are_short_bounded_deterministic_and_distinct`, `effect_lengths_are_exact`, `effect_fingerprints_stay_stable`.
-- Playback: `audio::tests::a_menu_sound_plays_in_the_head_at_the_ui_level` (not spatial, within 2 dB under the UI bus level).
+- Playback: `audio::tests::a_menu_sound_plays_in_the_head_at_the_ui_level` (not spatial, within 2 dB under the UI bus level). `audio::tests::synthesized_sounds_reach_the_audio_output` shows that the sounds are registered with Bevy's audio player; this test checks the schedule, not the speakers. The recording proves the output: over 12 s of `--offscreen --autoplay`, taken from the sink monitor on the owner's machine on 2026-12-12, v0.4.0 and v0.5.0 gave RMS 0 and peak 0 (no sound), and the fixed build gave RMS 2859.9 and peak 18790.
 
 ## Open items
 
