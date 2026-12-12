@@ -601,6 +601,10 @@ fn each_start_screen_has_its_request() {
         Some(FlowRequest::OpenPage(MenuEntry::Credits))
     );
     assert_eq!(
+        start_request(MenuStart::About, &p),
+        Some(FlowRequest::OpenPage(MenuEntry::About))
+    );
+    assert_eq!(
         start_request(MenuStart::Briefing, &p),
         Some(FlowRequest::Brief(MissionId::Tutorial))
     );
@@ -622,6 +626,7 @@ fn a_launch_can_open_a_page_or_the_pause_menu() {
     for (start, page) in [
         (MenuStart::Controls, MenuPage::Controls),
         (MenuStart::Credits, MenuPage::Credits),
+        (MenuStart::About, MenuPage::About),
         (MenuStart::Jobs, MenuPage::Missions),
     ] {
         let mut app = game_app();

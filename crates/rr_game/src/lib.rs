@@ -5,6 +5,7 @@
 //! [`bootstrap::build_app`]. Gameplay lives in engine plugins that also run
 //! headless, so tests build them on top of `MinimalPlugins`.
 
+pub mod about;
 pub mod arrows;
 pub mod audio;
 pub mod autoplay;

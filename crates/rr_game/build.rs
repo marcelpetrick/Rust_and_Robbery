@@ -3,7 +3,8 @@
 //! tree had uncommitted changes, and the build profile. The values reach
 //! the code as `RR_GIT_COMMIT`, `RR_GIT_DIRTY` (`1` or `0`) and
 //! `RR_BUILD_PROFILE`. Without git (for example a source archive) the
-//! commit is `unknown`.
+//! commit is `unknown`. It also records what `rustc --version` says as
+//! `RR_RUSTC_VERSION`, for the About page (WISH-028).
 
 use std::path::Path;
 use std::process::Command;
@@ -38,6 +39,24 @@ fn watch_git(name: &str) {
     }
 }
 
+/// The first line of `rustc --version` of the compiler cargo uses, or
+/// `unknown` when it cannot be asked.
+fn rustc_version() -> String {
+    let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
+    Command::new(rustc)
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| {
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .next()
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
 fn main() {
     let commit = git(&["rev-parse", "--short", "HEAD"])
         .filter(|c| !c.is_empty() && c.chars().all(|ch| ch.is_ascii_hexdigit()));
@@ -49,6 +68,7 @@ fn main() {
     );
     println!("cargo:rustc-env=RR_GIT_DIRTY={}", u8::from(dirty));
     println!("cargo:rustc-env=RR_BUILD_PROFILE={profile}");
+    println!("cargo:rustc-env=RR_RUSTC_VERSION={}", rustc_version());
     println!("cargo:rerun-if-changed=build.rs");
     // A new commit moves HEAD or the branch it points to and adds a reflog
     // line; staging changes the index.
