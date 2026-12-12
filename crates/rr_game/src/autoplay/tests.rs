@@ -145,6 +145,20 @@ fn stages_and_lessons_are_named_for_the_log() {
 }
 
 #[test]
+fn every_lesson_reached_or_jumped_over_gets_its_log_line() {
+    // The first frame logs the lesson it sees.
+    assert_eq!(lessons_to_log(None, 0), [0]);
+    // The same lesson again logs nothing.
+    assert_eq!(lessons_to_log(Some(4), 4), Vec::<usize>::new());
+    // One step on logs that lesson.
+    assert_eq!(lessons_to_log(Some(4), 5), [5]);
+    // A lesson done early is jumped over, and still gets its line, in order.
+    assert_eq!(lessons_to_log(Some(6), 9), [7, 8, 9]);
+    // A quickload back to an earlier lesson logs the lesson it lands on.
+    assert_eq!(lessons_to_log(Some(7), 5), [5]);
+}
+
+#[test]
 fn result_lines_name_the_mission_and_the_outcome() {
     let mut state = crate::flow::mission_state_for(MissionId::Mansion);
     state.add_loot(305);

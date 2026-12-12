@@ -424,6 +424,54 @@ fn the_free_choice_row_toggles_the_setting_and_the_locks() {
 }
 
 #[test]
+fn switching_free_choice_keeps_completed_jobs_and_their_best_runs() {
+    // The menu keeps only the setting; the rows it rebuilds still show the
+    // completed jobs, their best runs and the campaign locks.
+    let mut p = profile(&[MissionId::Tutorial]);
+    p.record_best(MissionId::Tutorial, 165, 312);
+    let mut menu = MainMenu::new(&p, false);
+    press(&mut menu, &[MenuInput::Down, MenuInput::Confirm]);
+    while !menu.free_choice_selected() {
+        menu.apply(MenuInput::Down);
+    }
+    assert_eq!(
+        menu.apply(MenuInput::Confirm),
+        MenuCommand::SetFreeChoice(false)
+    );
+    let off = Profile {
+        free_choice: false,
+        ..p.clone()
+    };
+    assert_eq!(menu.missions(), mission_rows(&off).as_slice());
+    assert_eq!(
+        menu.missions()[0].status,
+        MissionStatus::Completed(p.best(MissionId::Tutorial))
+    );
+    assert_eq!(menu.missions()[1].status, MissionStatus::Playable);
+    assert_eq!(menu.missions()[2].status, MissionStatus::Locked);
+    assert_eq!(
+        menu.apply(MenuInput::Confirm),
+        MenuCommand::SetFreeChoice(true)
+    );
+    assert_eq!(menu.missions(), mission_rows(&p).as_slice());
+    // A completed job without a recorded best run stays completed too.
+    let mut menu = MainMenu::new(&profile(&[MissionId::Tutorial]), false);
+    press(&mut menu, &[MenuInput::Down, MenuInput::Confirm]);
+    // The list opens on the mansion, the next job; Up goes to the tutorial
+    // and wraps to the setting.
+    press(&mut menu, &[MenuInput::Up, MenuInput::Up]);
+    assert!(menu.free_choice_selected());
+    assert_eq!(
+        menu.apply(MenuInput::Confirm),
+        MenuCommand::SetFreeChoice(false)
+    );
+    assert_eq!(
+        menu.missions(),
+        mission_rows(&strict(&[MissionId::Tutorial])).as_slice()
+    );
+}
+
+#[test]
 fn mission_details_show_best_runs_open_jobs_and_lock_reasons() {
     let mut p = profile(&[MissionId::Tutorial, MissionId::Mansion]);
     p.record_best(MissionId::Mansion, 340, 725);

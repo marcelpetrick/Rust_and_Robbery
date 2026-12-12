@@ -220,7 +220,7 @@ pub const YARD_OBJECTIVES: [ObjectiveDef; 4] = [
         "The lucky spoon lies in the yard near the gate. Take it with {interact}. Benedikt has counted his spoons. Twice.",
     ),
     required("leave", "Leave through the gate unseen, once every lesson is done").with_hint(
-        "When the other ten lessons are ticked, walk out through the gate while no guard is after you. Crouch with {crouch} to be less of a spectacle.",
+        "When the other ten lessons are ticked, walk out through the gate while no guard is after you. Hold {crouch} to crouch and be less of a spectacle.",
     ),
     optional("goblet", "Find the silver goblet on the crates"),
     optional("purse", "Pocket the coin purse on the rampart"),
@@ -232,15 +232,15 @@ const NO_ALARM: ObjectiveDef = optional("no_alarm", "Leave without anyone raisin
 /// `journal::fill_keys`); the briefing card fills in the player's keys.
 const TUTORIAL_BRIEFING: &str = "So you want to be a thief. Wonderful. Everyone does, until \
 the first dog. This is my practice yard, and this is how it works. You learn eleven lessons, \
-in order. The line at the top of the screen always names the next one and the key it needs, \
-so read it. Press {inventory} for the list of lessons, or {journal} for your journal and a \
-proper hint. Do a lesson early by accident and I tick it anyway, except the last one. You \
-will walk, sprint, crouch, jump and climb. You will pinch out a candle and learn why the dark \
-is your friend and a candle is a snitch. You will sneak past Gerald, who is playing a guard \
-today and takes it very seriously, so please do not laugh at his helmet. Then the bow, the \
-straw targets and the dummy. Last of all, take my lucky spoon and leave by the gate unseen. \
-Do it well and I will introduce you to Mother Wrenna, who pays in real coin. Do it badly and \
-I will introduce you to the mop.";
+in order. The line at the top of the screen always names the next one and the key it needs, so \
+read it. Press {inventory} for the list of lessons, or {journal} for your journal and a proper \
+hint. Do a lesson early by accident and I tick it anyway, except sneaking past Gerald and the \
+last one. Those I only count in their turn. You will walk, sprint, crouch, jump and climb. You \
+will pinch out a candle and learn why the dark is your friend and a candle is a snitch. You \
+will sneak past Gerald, who is playing a guard today and takes it very seriously, so please do \
+not laugh at his helmet. Then the bow, the straw targets and the dummy. Last of all, take my \
+lucky spoon and leave by the gate unseen. Do it well and I will introduce you to Mother \
+Wrenna, who pays in real coin. Do it badly and I will introduce you to the mop.";
 
 const MANSION_BRIEFING: &str = "Sit down, dear, and stop dripping on my rug. The job: steal \
 the Silver Reliquary Box from the upstairs study of Albrecht Fuchs, cloth merchant, in his \

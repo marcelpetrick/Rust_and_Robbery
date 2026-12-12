@@ -115,7 +115,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 
 - Entry point: `rust_and_robbery --headless --autoplay --save-dir <dir>`.
 - Steps: the scripted player learns the 11 lessons in order, quicksaves and quickloads once, takes the lucky spoon and leaves by the gate unseen.
-- Expected: exit code 0; the last line starts with `autoplay: mission complete | mission tutorial` and names time, loot, reward, alarms and the quickload; one line per lesson with its frame number; `quicksave-tutorial.json` and `profile.json` (tutorial completed, with a best run) in the save folder.
+- Expected: exit code 0; the last line starts with `autoplay: mission complete | mission tutorial` and names time, loot, reward, alarms and the quickload; one line per lesson with its frame number, in lesson order (a lesson done early is logged in the same frame as the lesson after it, so the frame numbers never fall but may repeat); `quicksave-tutorial.json` and `profile.json` (tutorial completed, with a best run) in the save folder.
 - Failure paths: the player dies or the frame limit runs out: exit code 1 and a line that says why.
 - Evidence today: `e2e_tutorial.rs` and `e2e_cli.rs` (binary, the frame-limit failure path); the in-process test `autoplay_completes_the_tutorial_headless`. The player-dies path is checked only by the unit rules of the result line.
 

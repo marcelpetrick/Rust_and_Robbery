@@ -246,6 +246,24 @@ pub fn mission_rows(profile: &Profile) -> Vec<MissionRow> {
         .collect()
 }
 
+/// The job board's rows again after free choice was switched. They are
+/// rebuilt from a profile that holds only what the rows show (the
+/// completed jobs and their best runs), so the lock rule stays in one
+/// place, [`Profile::unlocked`].
+fn rows_with_free_choice(rows: &[MissionRow], free_choice: bool) -> Vec<MissionRow> {
+    let mut profile = Profile {
+        free_choice,
+        ..Profile::new()
+    };
+    for row in rows {
+        if let MissionStatus::Completed(best) = row.status {
+            profile.completed.push(row.id);
+            profile.best.extend(best);
+        }
+    }
+    mission_rows(&profile)
+}
+
 /// Whole seconds as minutes and seconds, for example `725` as `"12:05"`.
 /// Minutes are not wrapped into hours.
 pub fn clock(seconds: u32) -> String {
@@ -253,6 +271,9 @@ pub fn clock(seconds: u32) -> String {
 }
 
 /// The main menu state.
+// Four independent yes-or-no facts (continue, progress, link failure, free
+// choice), not the states of one machine, so an enum would not fit.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MainMenu {
     page: MenuPage,
@@ -262,7 +283,9 @@ pub struct MainMenu {
     mission: usize,
     choice: ConfirmChoice,
     missions: Vec<MissionRow>,
-    profile: Profile,
+    /// Free choice of jobs (WISH-036). The menu keeps only this setting;
+    /// the flow stores it in the profile on [`MenuCommand::SetFreeChoice`].
+    free_choice: bool,
     can_continue: bool,
     has_progress: bool,
     link_failed: bool,
@@ -289,7 +312,7 @@ impl MainMenu {
             mission,
             choice: ConfirmChoice::No,
             missions,
-            profile: profile.clone(),
+            free_choice: profile.free_choice,
             can_continue: has_quicksave,
             has_progress: has_quicksave || !profile.completed.is_empty(),
             link_failed: false,
@@ -336,7 +359,7 @@ impl MainMenu {
 
     /// True when every job can be started (WISH-036).
     pub fn free_choice(&self) -> bool {
-        self.profile.free_choice
+        self.free_choice
     }
 
     /// True while the free choice row of the job board is highlighted.
@@ -456,9 +479,9 @@ impl MainMenu {
                 Some(row) if row.is_playable() => return MenuCommand::StartMission(row.id),
                 Some(_) => {}
                 None => {
-                    self.profile.free_choice = !self.profile.free_choice;
-                    self.missions = mission_rows(&self.profile);
-                    return MenuCommand::SetFreeChoice(self.profile.free_choice);
+                    self.free_choice = !self.free_choice;
+                    self.missions = rows_with_free_choice(&self.missions, self.free_choice);
+                    return MenuCommand::SetFreeChoice(self.free_choice);
                 }
             },
         }

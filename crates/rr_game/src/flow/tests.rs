@@ -26,6 +26,33 @@ fn a_run_starts_with_its_mission_and_lessons() {
 }
 
 #[test]
+fn an_unreadable_profile_is_kept_as_a_backup_before_it_is_replaced() {
+    // MENU-A9: the next save overwrites the profile, so a damaged or too
+    // new file is copied to profile.json.bad first, byte for byte.
+    let dir = temp_save_dir();
+    let bad = dir.join(BAD_PROFILE_FILE);
+    assert_eq!(BAD_PROFILE_FILE, "profile.json.bad");
+    // No profile yet: nothing to keep.
+    std::fs::create_dir_all(&dir).unwrap();
+    assert_eq!(load_profile(&dir), Profile::new());
+    assert!(!bad.exists());
+    // A good profile is not copied.
+    save_profile(&dir, &Profile::new()).unwrap();
+    assert_eq!(load_profile(&dir), Profile::new());
+    assert!(!bad.exists());
+    // A profile this version refuses (a newer format) is kept.
+    let newer = "{\"version\": 99, \"completed\": [], \"money\": 4500}";
+    std::fs::write(dir.join(PROFILE_FILE), newer).unwrap();
+    assert_eq!(load_profile(&dir), Profile::new());
+    assert_eq!(std::fs::read_to_string(&bad).unwrap(), newer);
+    // Text that is not UTF-8 is kept as it is.
+    let bytes = [b'{', 0xFF, 0xFE, b'}'];
+    std::fs::write(dir.join(PROFILE_FILE), bytes).unwrap();
+    assert_eq!(load_profile(&dir), Profile::new());
+    assert_eq!(std::fs::read(&bad).unwrap(), bytes);
+}
+
+#[test]
 fn the_profile_is_saved_and_loaded() {
     let dir = temp_save_dir();
     assert_eq!(load_profile(&dir), Profile::new());

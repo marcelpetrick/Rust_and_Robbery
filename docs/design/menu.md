@@ -72,7 +72,7 @@ Rules:
 6. On "Start over?", the selection starts on No. Up and Down switch between Yes and No. Back is the same as No.
 7. On About, Up and Down do nothing. Confirm returns OpenProjectPage and the page stays open. Back returns to the main page.
 8. The game opens the project page on OpenProjectPage. When the browser program cannot start, or starts and then ends with an error, it calls `note_link_failed` and the page shows "Could not open the browser. The address is shown above." until the player leaves the page.
-9. After any command except None and OpenProjectPage, the game leaves the menu.
+9. After any command except None, OpenProjectPage and SetFreeChoice, the game leaves the menu. On SetFreeChoice the game saves the setting and the job board stays open (section 3).
 
 ## 3. Mission list
 
@@ -108,8 +108,9 @@ The Controls rows come from the game's own key bindings (`rr_game::input::InputB
 | MENU-A4 | The `best` field is optional in the profile file and left out while empty. The profile version stays 1. | Older profiles still load; files without best runs stay byte-for-byte the same. |
 | MENU-A5 | Locked missions can be selected but not started. | The player can read the reason. |
 | MENU-A6 | Key bindings for Controls come from the game, not from `rr_core`. | `rr_core` has no engine types; the bindings live in `rr_game`. |
-| MENU-A7 | Free choice of jobs (WISH-036) is the optional profile field `free_choice`. A file without it means on; it is written only when off. The profile version stays 1. | Profiles from v0.3.0 load with free choice on and stay byte-for-byte the same when saved again. A v0.3.0 game refuses a newer profile that lists a later job without the earlier ones. |
+| MENU-A7 | Free choice of jobs (WISH-036) is the optional profile field `free_choice`. A file without it means on; it is written only when off. The profile version stays 1. | Profiles from v0.3.0 load with free choice on and stay byte-for-byte the same when saved again. A v0.3.0 game cannot read a newer profile that lists a later job without the earlier ones. It then starts with a fresh profile without a message, and its next save overwrites the file. Going back to v0.3.0 after such a job therefore loses money and progress. This is a known data loss; v0.3.0 cannot be changed. From v0.4.0 the game keeps a copy first (MENU-A9). |
 | MENU-A8 | The free choice switch is a row on the job board, next to Back, not a separate settings page. A new game keeps it. A completed mission can be replayed even with free choice off. | The setting is about the job board, so it sits there. Starting over is about progress, not preferences. |
+| MENU-A9 | When `profile.json` exists but cannot be read (damaged, a newer format, text that is not UTF-8), the game copies it byte for byte to `profile.json.bad` in the save folder, then starts with a new profile. A missing profile is not copied. A later unreadable profile replaces an older `profile.json.bad`. | The next save overwrites an unreadable profile, so without the copy the old money and progress were lost without a trace (review of 2026-12-12). The copy can be renamed back by hand, for example after going back to a newer release. Check: `flow::tests::an_unreadable_profile_is_kept_as_a_backup_before_it_is_replaced`. |
 
 ## 6. Decision: TUT-001 and the start screen
 

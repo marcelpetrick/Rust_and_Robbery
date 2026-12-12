@@ -307,7 +307,7 @@ impl TutorialStep {
             }
             Self::Sprint => "Hold {key} while you walk to sprint. Fast, but loud.",
             Self::CrouchUnder => {
-                "Press {key} to crouch, then walk under the low beam into the tunnel."
+                "Hold {key} to crouch, then walk under the low beam into the tunnel."
             }
             Self::JumpObstacle => "Press {key} to jump onto the crates.",
             Self::ClimbLadder => "Walk into the ladder with {key} and keep walking to climb up.",
@@ -368,6 +368,7 @@ impl TutorialStep {
 /// tutorial and so waits for all the others, and sneaking past Gerald,
 /// which counts only in its turn.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "SavedProgress")]
 pub struct TutorialProgress {
     /// Index into [`TutorialStep::ALL`] of the first open lesson. Every
     /// lesson before it is done.
@@ -385,9 +386,39 @@ fn is_zero(bits: &u16) -> bool {
     *bits == 0
 }
 
-/// The bit of lesson `index` in [`TutorialProgress::early`].
+/// The bit of lesson `index` in [`TutorialProgress::early`]; none for an
+/// index past the bit field.
 fn bit(index: usize) -> u16 {
-    1 << index
+    u32::try_from(index)
+        .ok()
+        .and_then(|i| 1u16.checked_shl(i))
+        .unwrap_or(0)
+}
+
+/// Tutorial progress as a save file holds it, before it is checked.
+#[derive(Deserialize)]
+struct SavedProgress {
+    step_index: usize,
+    #[serde(default)]
+    early: u16,
+}
+
+impl From<SavedProgress> for TutorialProgress {
+    /// Keeps only the early bits the game itself can set: lessons after
+    /// the one to do that may be done early. A hand-edited or damaged file
+    /// cannot skip the lesson to do, Gerald or the last lesson, and cannot
+    /// set bits past the last lesson.
+    fn from(saved: SavedProgress) -> Self {
+        let allowed = TutorialStep::ALL
+            .iter()
+            .enumerate()
+            .filter(|&(i, step)| i > saved.step_index && step.can_be_done_early())
+            .fold(0, |bits, (i, _)| bits | bit(i));
+        Self {
+            step_index: saved.step_index,
+            early: saved.early & allowed,
+        }
+    }
 }
 
 impl TutorialProgress {
@@ -624,7 +655,7 @@ mod tests {
         );
         assert_eq!(
             hint(TutorialStep::CrouchUnder),
-            "Press Strg to crouch, then walk under the low beam into the tunnel."
+            "Hold Strg to crouch, then walk under the low beam into the tunnel."
         );
         assert_eq!(
             hint(TutorialStep::ShootTarget),
@@ -639,6 +670,24 @@ mod tests {
             "Stand next to the candle and press F to pinch it out. Watch your light gem go dim."
         );
         assert!(TutorialStep::DouseLight.mentor_line().contains("gem"));
+    }
+
+    #[test]
+    fn every_crouch_hint_says_hold_because_crouch_is_held() {
+        // Crouch is held by default; a player who presses and lets go
+        // stands up again before the beam.
+        let crouching: Vec<TutorialStep> = TutorialStep::ALL
+            .into_iter()
+            .filter(|s| s.action() == "crouch")
+            .collect();
+        assert_eq!(
+            crouching,
+            [TutorialStep::CrouchUnder, TutorialStep::SneakPastGuard]
+        );
+        for step in crouching {
+            assert!(step.hint().contains("Hold {key} to crouch"), "{step:?}");
+            assert!(!step.hint().contains("Press {key}"), "{step:?}");
+        }
     }
 
     #[test]
@@ -787,6 +836,41 @@ mod tests {
         assert!(t.complete(S::LAST));
         assert!(t.is_complete());
         assert!(!t.complete(S::LAST));
+    }
+
+    #[test]
+    fn a_damaged_early_field_is_cleaned_when_loaded() {
+        let load = |json: &str| serde_json::from_str::<TutorialProgress>(json).unwrap();
+        // Lesson 7 is the one to do: its own bit would skip it for good.
+        let stuck = load(r#"{"step_index":6,"early":64}"#);
+        assert_eq!(stuck.early, 0);
+        assert_eq!(stuck.current(), Some(TutorialStep::SneakPastGuard));
+        // Bits past the last lesson are dropped, so the skip never runs
+        // off the end of the bit field.
+        let mut past = load(r#"{"step_index":10,"early":63488}"#);
+        assert_eq!(past.early, 0);
+        assert!(past.complete(TutorialStep::LAST));
+        assert!(past.is_complete());
+        // Gerald and the last lesson never count early, not even from a file.
+        let only_in_turn = load(r#"{"step_index":5,"early":1088}"#);
+        assert_eq!(only_in_turn.early, 0);
+        // Bits for lessons already passed are dropped; real early ones stay.
+        let mixed = load(r#"{"step_index":2,"early":387}"#);
+        assert_eq!(mixed.early, 384);
+        assert_eq!(mixed.done_count(), 4);
+        // A step index past the end reads as finished and keeps no bits.
+        let over = load(r#"{"step_index":99,"early":2}"#);
+        assert_eq!(over.early, 0);
+        assert!(over.is_complete());
+        assert_eq!(over.done_count(), TutorialStep::ALL.len());
+    }
+
+    #[test]
+    fn a_bit_past_the_field_is_none() {
+        assert_eq!(bit(0), 1);
+        assert_eq!(bit(15), 0x8000);
+        assert_eq!(bit(16), 0);
+        assert_eq!(bit(usize::MAX), 0);
     }
 
     #[test]

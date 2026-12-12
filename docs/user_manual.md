@@ -447,11 +447,11 @@ The keys below are the defaults. The game always shows your own keys.
 
 1. **Look around and walk.** Walk with W, A, S, D and look around with the mouse. A few steps will do.
 2. **Sprint.** Hold Shift while you walk.
-3. **Crouch through the tunnel.** Press Ctrl to crouch, then walk under the low beam into the tunnel.
+3. **Crouch through the tunnel.** Hold Ctrl to crouch, then walk under the low beam into the tunnel.
 4. **Jump onto the crates.** Press Space next to the crates.
 5. **Climb the ladder to the rampart.** Walk into the ladder with W and keep walking.
 6. **Pinch out the candle.** Stand next to the candle and press F. Watch your light gem go dim.
-7. **Sneak past Gerald.** Go down the ladder and get behind the archery butts without being seen. Crouch and keep to the dark. If Gerald notices you, Benedikt tells you to climb back to the rampart and try again.
+7. **Sneak past Gerald.** Go down the ladder and get behind the archery butts without being seen. Hold Ctrl to crouch and keep to the dark. If Gerald notices you, Benedikt tells you to climb back to the rampart and try again.
 8. **Take the bow.** Walk to the bow and press F.
 9. **Hit two straw targets.** Press 3 for the bow, hold the left mouse button to draw, let go to shoot.
 10. **Blackjack the dummy from behind.** Press 1 for the blackjack, walk up behind the dummy and click.

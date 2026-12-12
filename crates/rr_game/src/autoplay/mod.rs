@@ -921,14 +921,28 @@ fn finish(world: &mut World, bot: &mut Autoplay, outcome: Outcome) {
     world.resource_mut::<VirtualInput>().release_all();
 }
 
-/// Prints the lesson log line when the tutorial lesson changed.
+/// The lessons to log when the bot saw lesson `last` on the previous
+/// frame and sees `now`: each lesson reached, in order. A lesson done
+/// early is jumped over and still gets its line, so the log always has one
+/// line per lesson. A quickload back to an earlier lesson logs that one.
+pub fn lessons_to_log(last: Option<usize>, now: usize) -> Vec<usize> {
+    match last {
+        Some(last) if last < now => (last + 1..=now).collect(),
+        Some(last) if last == now => Vec::new(),
+        _ => vec![now],
+    }
+}
+
+/// Prints a lesson log line for each lesson reached since the last frame.
 fn log_lesson(world: &World, bot: &mut Autoplay, lesson: usize) {
-    if bot.lesson == Some(lesson) || world.resource::<SelectedMission>().0 != MissionId::Tutorial {
+    if world.resource::<SelectedMission>().0 != MissionId::Tutorial {
         return;
     }
-    bot.lesson = Some(lesson);
     let frame = world.get_resource::<FrameCount>().map_or(0, |f| f.0);
-    println!("{}", lesson_line(frame, lesson));
+    for reached in lessons_to_log(bot.lesson, lesson) {
+        println!("{}", lesson_line(frame, reached));
+    }
+    bot.lesson = Some(lesson);
 }
 
 /// Counts a frame spent outside the level (a menu or a briefing). A run

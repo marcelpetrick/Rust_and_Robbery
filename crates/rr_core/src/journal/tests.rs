@@ -280,7 +280,7 @@ fn after_the_last_lesson_the_objectives_lead() {
     );
     assert_eq!(
         j.hint,
-        "When the other ten lessons are ticked, walk out through the gate while no guard is after you. Crouch with Ctrl to be less of a spectacle."
+        "When the other ten lessons are ticked, walk out through the gate while no guard is after you. Hold Ctrl to crouch and be less of a spectacle."
     );
     assert_eq!(
         j.tasks,

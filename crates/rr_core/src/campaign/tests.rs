@@ -163,7 +163,7 @@ fn briefings_are_120_to_200_words_and_name_the_target() {
     assert!(brief(MissionId::Warehouse).contains("The job: steal the Harbour Toll Seal"));
 }
 
-const WORDS_TUTORIAL: usize = 184;
+const WORDS_TUTORIAL: usize = 195;
 const WORDS_MANSION: usize = 192;
 const WORDS_WAREHOUSE: usize = 182;
 
@@ -203,6 +203,29 @@ fn the_tutorial_briefing_explains_the_lessons_and_agrees_with_the_objectives() {
     assert!(
         last.contains("lucky spoon") && last.contains("gate unseen"),
         "{last}"
+    );
+}
+
+#[test]
+fn the_tutorial_briefing_names_every_lesson_that_counts_only_in_its_turn() {
+    // WISH-037: the briefing and the rule must agree. Each lesson that
+    // cannot be done early is named in the briefing's exception.
+    use crate::mission::TutorialStep as S;
+    let in_turn: Vec<S> = S::ALL
+        .into_iter()
+        .filter(|s| !s.can_be_done_early())
+        .collect();
+    let named = |s: S| match s {
+        S::SneakPastGuard => "sneaking past Gerald",
+        S::GrabLootAndLeave => "the last one",
+        other => panic!("{other:?} counts only in its turn; name it in the briefing"),
+    };
+    assert_eq!(in_turn.len(), 2, "{in_turn:?}");
+    let exception = format!("except {} and {}.", named(in_turn[0]), named(in_turn[1]));
+    let briefing = mission_def(MissionId::Tutorial).briefing;
+    assert!(
+        briefing.contains(&format!("I tick it anyway, {exception}")),
+        "{briefing}"
     );
 }
 
