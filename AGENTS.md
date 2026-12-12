@@ -92,6 +92,10 @@ These notes add project facts to the rules above. They were recorded on 2026-12-
   4. Implement each stream on its own branch, test first. Review each branch in a fresh context with a risk-based
      branch review and a code review. Fix every HIGH and MEDIUM finding in the branch before it merges.
   5. Merge the streams into one integration branch, run `./localPipeline.sh` once for the batch, refresh screenshots.
+     Before the bump, check that the release build is heard (WISH-021): record the default sink monitor
+     (`parec --device=@DEFAULT_MONITOR@`) for 10 s without the game, then during an offscreen autoplay run of the
+     release build. Done when the first recording reads RMS 0 and the second RMS > 0. This check is manual, because CI
+     runners have no sound device.
   6. The last commit bumps the version and the changelog. Fast-forward `main`, wait for green CI, then tag.
 - Open owner questions go into `questions.md` in the main checkout with a proposed answer; the owner edits an answer
   to change it (owner, 2026-12-12).
