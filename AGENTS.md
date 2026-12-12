@@ -114,6 +114,17 @@ These notes add project facts to the rules above. They were recorded on 2026-12-
   New ideas go into the next plan file and, once the owner agrees, into `docs/decisions/0002-owner-wishes.md`.
 - Release in steps (owner, 2026-12-11): publish a public GitHub release as soon as a batch of streams is merged and
   green, so people can follow the progress. The newest plan file under `plans/` lists the next steps.
+- Branches (owner, 2026-12-12): once a release tag is set, delete the branches whose work it contains, local and on
+  GitHub. Keep branches with unreleased work and the `badges` branch that holds the badge data.
+- Security (owner, 2026-12-12): Dependabot alerts are on for the repository. Check them before each release, next to
+  `cargo audit` and `cargo deny`, and record any alert that cannot be fixed in `docs/maintenance-deferrals.md`.
+- Maintenance (owner, 2026-12-12): each release also runs the maintenance cycle: exact pins and the latest stable
+  dependencies, Dependabot, docs and C4 views checked against the code, README and badges, root folder tidy,
+  cleanup. Mutation testing stays out until the owner says so.
+- Badges (owner, 2026-12-12): the README carries many badges, each kept current by CI or read live from the
+  repository (no badge with a value typed by hand).
+- Story (owner, 2026-12-12): the campaign has five real missions plus the training yard, tied by one plot. Each new
+  mission gets a plot review in a fresh context ("does the plot fit?") before it is built.
 - Sub-agents work in their own worktree and never commit. The coordinator commits, reviews and merges.
 - Third-party art (owner exception, 2026-12-11, "the game shall be impressive"): CC0 photo-scanned textures from
   ambientCG are allowed next to the generated ones. Each file is listed with its source in
