@@ -9,7 +9,6 @@ use mix::{STEPS_DB, db, distance_gain, level_db, step_volume};
 use rr_core::stealth::{BOARD_CREAK_CHANCE, step_roll};
 use std::any::TypeId;
 use std::collections::HashSet;
-use std::sync::{Mutex, MutexGuard, PoisonError};
 use variety::{LEVEL_RANGE, SPEED_RANGE};
 
 const SURFACES: [SurfaceKind; 8] = [
@@ -142,18 +141,37 @@ fn a_guard_walking_ten_metres_away_is_still_heard() {
     assert!(grass < at(10.0));
 }
 
-/// The engine with Bevy's own audio output, as a windowed or offscreen run
-/// has it.
-/// One audio device at a time: tests that start Bevy's audio output run one
-/// after the other, because parallel output streams crash on a Windows
-/// runner without a sound device.
-static AUDIO_DEVICE: Mutex<()> = Mutex::new(());
-
-/// Holds the audio device for one test; a panicking test does not block the rest.
-fn audio_device() -> MutexGuard<'static, ()> {
-    AUDIO_DEVICE.lock().unwrap_or_else(PoisonError::into_inner)
+/// Every check that starts Bevy's audio output runs here, on one thread.
+/// The audio library keeps one device list for the whole program, made on
+/// the thread that first opens it; on Windows that list stops working when
+/// its thread ends, and a later test thread crashed the Windows runner.
+#[test]
+fn checks_that_open_the_audio_device() {
+    synthesized_sounds_reach_the_audio_output();
+    expect_panic(
+        the_game_plugin_before_bevys_audio_stops_the_start,
+        "add Bevy's audio plugin before the game's",
+    );
+    #[cfg(debug_assertions)]
+    expect_panic(
+        a_store_made_before_the_plugin_is_refused_when_sound_is_played,
+        "a sound store made before the game's AudioPlugin",
+    );
 }
 
+/// Runs `check` and asserts that it stops with a panic naming `expected`.
+fn expect_panic(check: fn(), expected: &str) {
+    let err = std::panic::catch_unwind(check).expect_err("the check should stop the start");
+    let message = err
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| err.downcast_ref::<&str>().copied())
+        .unwrap_or_default();
+    assert!(message.contains(expected), "{message}");
+}
+
+/// The engine with Bevy's own audio output, as a windowed or offscreen run
+/// has it.
 fn engine_with_audio() -> App {
     let mut app = App::new();
     app.add_plugins((
@@ -175,11 +193,9 @@ fn post_update_systems(app: &mut App) -> HashSet<TypeId> {
         .collect()
 }
 
-#[test]
 fn synthesized_sounds_reach_the_audio_output() {
     // Bevy plays an `AudioPlayer<T>` only when `T` is registered as an
     // audio source; otherwise every cue is spawned and never heard.
-    let _device = audio_device();
     let mut reference = engine_with_audio();
     reference.add_audio_source::<SynthSound>();
     let needed = post_update_systems(&mut reference);
@@ -193,11 +209,8 @@ fn synthesized_sounds_reach_the_audio_output() {
     assert_eq!(game.world().resource::<Assets<SynthSound>>().len(), bank);
 }
 
-#[test]
-#[should_panic(expected = "add Bevy's audio plugin before the game's")]
 fn the_game_plugin_before_bevys_audio_stops_the_start() {
     // In this order the sounds would be stored but never played.
-    let _device = audio_device();
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))
         .add_plugins(AudioPlugin)
@@ -205,12 +218,9 @@ fn the_game_plugin_before_bevys_audio_stops_the_start() {
     app.finish();
 }
 
-#[test]
 #[cfg(debug_assertions)]
-#[should_panic(expected = "a sound store made before the game's AudioPlugin")]
 fn a_store_made_before_the_plugin_is_refused_when_sound_is_played() {
     // Registering the audio source replaces the store and its sounds.
-    let _device = audio_device();
     let mut app = engine_with_audio();
     app.init_asset::<SynthSound>();
     app.add_plugins(AudioPlugin);
