@@ -279,6 +279,34 @@ fn tubes_follow_their_path_and_close_with_caps() {
 }
 
 #[test]
+fn loops_close_round_without_a_seam() {
+    let path = circle(1.0, 0.5, 12);
+    let n = path.len();
+    let ring = 9;
+    let d = tube_loop(&path, |t| 0.1 + 0.05 * (t * TAU).sin(), 8);
+    assert_well_formed(&d);
+    assert_outward(&d);
+    // Same rings and triangles as an open tube, but the ends are welded.
+    assert_eq!(d.positions.len(), n * ring);
+    assert_eq!(d.indices.len(), (n - 1) * 8 * 6);
+    assert!(is_watertight(&d));
+    assert!(!is_watertight(&tube(&path, |_| 0.1, 8, false)));
+    let last = (n - 1) * ring;
+    assert_eq!(d.positions[..ring], d.positions[last..]);
+    assert_eq!(d.normals[..ring], d.normals[last..]);
+    // The texture still runs once round: the last ring keeps v = 1.
+    assert!(d.uvs[..ring].iter().all(|uv| uv[1] == 0.0));
+    assert!(d.uvs[last..].iter().all(|uv| (uv[1] - 1.0).abs() < 1e-6));
+    // The seam ring stands square to the path through it.
+    let t = (path[1] - path[n - 2]).normalize();
+    for q in &d.positions[..ring] {
+        let off = Vec3::from_array(*q) - path[0];
+        assert!(off.dot(t).abs() < 1e-6, "{off}");
+        assert!((off.length() - 0.1).abs() < 1e-6, "{off}");
+    }
+}
+
+#[test]
 fn bezier_runs_from_start_to_end() {
     let pts = bezier(Vec3::ZERO, Vec3::Y, Vec3::X, 4);
     assert_eq!(pts.len(), 5);
@@ -587,4 +615,81 @@ fn creased_smoothing_rounds_arcs_and_keeps_corners() {
     smooth_normals_creased(&mut lonely, 0.5);
     assert_eq!(lonely.normals[4], [1.0, 0.0, 0.0]);
     assert_eq!(lonely.normals[0], [0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn a_tilted_loop_closes_without_a_twist() {
+    // A ring in the XY plane, starting at 45 degrees. Carried round
+    // without a twist, every ring keeps its first corner at the same
+    // angle to the plane, so the welded last ring meets the one before it
+    // without a turn.
+    let steps = 24;
+    let path: Vec<Vec3> = (0..=steps)
+        .map(|k| {
+            let a = FRAC_PI_4 + k as f32 / steps as f32 * TAU;
+            Vec3::new(0.05 * a.cos(), 0.05 * a.sin(), 0.0)
+        })
+        .collect();
+    let sides = 6;
+    let ring = sides as usize + 1;
+    let m = tube_loop(&path, |_| 0.003, sides);
+    let tilt = |r: usize| {
+        (Vec3::from(m.positions[r * ring]) - path[r])
+            .normalize()
+            .dot(Vec3::Z)
+    };
+    let first = tilt(0);
+    for r in 0..=steps as usize {
+        assert!(
+            (tilt(r) - first).abs() < 1e-3,
+            "ring {r}: {} against {first}",
+            tilt(r)
+        );
+    }
+}
+
+#[test]
+fn a_bent_loop_spreads_its_twist() {
+    // This loop leaves its plane, so carrying the ring round comes back
+    // turned (about 14 degrees). Spread along the length, the turn shows as
+    // the same small extra roll per metre on every segment.
+    let steps = 32;
+    let path: Vec<Vec3> = (0..=steps)
+        .map(|k| {
+            let a = k as f32 / steps as f32 * TAU;
+            Vec3::new(
+                0.05 * a.cos(),
+                0.02 * (2.0 * a).sin() + 0.03 * a.cos(),
+                0.05 * a.sin(),
+            )
+        })
+        .collect();
+    let sides = 8;
+    let ring = sides as usize + 1;
+    let m = tube_loop(&path, |_| 0.003, sides);
+    let corner = |r: usize, j: usize| (Vec3::from(m.positions[r * ring + j]) - path[r]).normalize();
+    // The tangent comes from the mesh: corner 2 is a quarter turn on.
+    let frame = |r: usize| {
+        let a = corner(r, 0);
+        (a, a.cross(corner(r, 2)).normalize())
+    };
+    let roll: Vec<f32> = (0..steps as usize)
+        .map(|r| {
+            let (a0, t0) = frame(r);
+            let (a1, t1) = frame(r + 1);
+            (Quat::from_rotation_arc(t0, t1) * a0).angle_between(a1)
+        })
+        .collect();
+    let per_metre: Vec<f32> = roll
+        .iter()
+        .enumerate()
+        .map(|(r, d)| d / path[r].distance(path[r + 1]))
+        .collect();
+    assert!(roll[0] > 0.005, "the loop must twist: {roll:?}");
+    for p in &per_metre {
+        assert!(
+            (p - per_metre[0]).abs() < 0.05 * per_metre[0],
+            "{per_metre:?}"
+        );
+    }
 }
