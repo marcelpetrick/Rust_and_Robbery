@@ -10,6 +10,7 @@ pub mod animal;
 pub mod bow;
 pub mod campaign;
 pub mod chest;
+pub mod foliage;
 pub mod health;
 pub mod inventory;
 pub mod light;

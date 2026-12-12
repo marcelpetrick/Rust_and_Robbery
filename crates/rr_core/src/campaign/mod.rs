@@ -8,6 +8,7 @@
 
 mod build;
 pub mod chests;
+mod foliage;
 pub mod layout;
 mod mansion;
 pub mod nav;
@@ -22,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use crate::mission::{MissionState, Objective};
 
 pub use chests::{ChestDef, Content, Trinket, chests, trinket};
+pub use foliage::plants;
 pub use layout::Layout;
 pub use profile::{
     BestRun, CompletionError, PROFILE_VERSION, Profile, ProfileError, whole_seconds,
