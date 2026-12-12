@@ -5,6 +5,67 @@ Release notes on GitHub are generated from the commits by `scripts/release_notes
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-12
+
+### Compatibility
+
+- **saves:** Quicksaves are now version 4 and store cats, dogs and meat. Version 0.3.0 and older
+  cannot load them. Older quicksaves still load.
+- **profile:** With free choice of jobs you can finish jobs out of order. Version 0.3.0 cannot read
+  such a profile: it starts a new one without a word and overwrites the file at its next save, so
+  going back to 0.3.0 loses money and progress. Copy `profile.json` before you go back. From 0.4.0
+  on, an unreadable profile is first kept as `profile.json.bad`.
+- **controls:** J now opens the journal; the lessons and tasks at a glance stay on Tab.
+- **linux:** On Wayland the title bar of the window no longer shows the game's name.
+
+### Features
+
+- **game:** A journal on J: the current task with a hint, the lessons or tasks done so far and the
+  loot, on a parchment card over the paused game.
+- **game:** Cats and dogs live in the levels. An annoyed cat hisses, then screams and runs, and
+  nearby guards come to look. A dog growls, then barks. Throw it meat with G and it forgets you for
+  a while. A note explains each animal the first time you meet it, with your real keys.
+- **game:** Free choice of jobs: take any job in any order. Switch it off on the job board to play
+  the campaign in order. A job you finish always counts and pays, whatever the setting.
+- **game:** The tutorial teaches eleven numbered lessons. A lesson done early is ticked at once;
+  sneaking past Gerald and the last lesson count only in their turn. The hint line, the objectives
+  panel, the journal and the briefing all count them the same way.
+- **game:** The briefings, lesson hints, journal lines and job board texts are rewritten: clear about
+  what to do, and still the voice of a cheerful thief. The practice guard is Gerald everywhere.
+- **game:** An About page in the main menu: who made the game, how to reach the author, the project
+  page, the license, the Rust version and each direct dependency with its version and license.
+
+### Fixes
+
+- **game:** A restart or load chosen in the pause menu happens in the same frame, so the next choice
+  is not lost.
+- **game:** The crouch hints say "hold", because crouch is held by default.
+- **game:** The controls page names slot 1 the blackjack and slot 2 the sword, as the game does.
+
+### Build
+
+- **coverage:** The branch coverage floor rises from 92 % to 93 % (measured 93.24 %).
+
+- **deps:** Only the Bevy parts the game uses are built. The title-bar font stack (ttf-parser) is
+  gone, and with it a security advisory.
+- **ci:** The runners no longer install libudev and drop a flaky package source before updating.
+
+## 0.3.0 - 2026-12-11
+
+### Features
+
+- **game:** Health comes back while you stand or crouch still: 1 point every 2 seconds. Moving,
+  taking a hit or pausing restarts the count.
+- **game:** The game says which build runs: the first line at startup, `--version` (or `-V`), the
+  corner of the main menu and the Credits page, for example `Rust & Robbery 0.3.0 (abc1234, release)`.
+- **game:** The menu sounds like a tavern: a knock on the table, a rustle of parchment, a coin clink.
+
+### Fixes
+
+- **game:** Things in an open chest lie on a quilt, large and centred, so you can see them; they no
+  longer reach into the closed lid, and aiming at them picks the thing, not the chest.
+- **e2e:** The rendered smoke run shows the yard from its middle again.
+
 ## 0.2.0 - 2026-12-11
 
 ### Features

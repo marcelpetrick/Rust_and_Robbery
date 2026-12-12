@@ -26,6 +26,33 @@ fn a_run_starts_with_its_mission_and_lessons() {
 }
 
 #[test]
+fn an_unreadable_profile_is_kept_as_a_backup_before_it_is_replaced() {
+    // MENU-A9: the next save overwrites the profile, so a damaged or too
+    // new file is copied to profile.json.bad first, byte for byte.
+    let dir = temp_save_dir();
+    let bad = dir.join(BAD_PROFILE_FILE);
+    assert_eq!(BAD_PROFILE_FILE, "profile.json.bad");
+    // No profile yet: nothing to keep.
+    std::fs::create_dir_all(&dir).unwrap();
+    assert_eq!(load_profile(&dir), Profile::new());
+    assert!(!bad.exists());
+    // A good profile is not copied.
+    save_profile(&dir, &Profile::new()).unwrap();
+    assert_eq!(load_profile(&dir), Profile::new());
+    assert!(!bad.exists());
+    // A profile this version refuses (a newer format) is kept.
+    let newer = "{\"version\": 99, \"completed\": [], \"money\": 4500}";
+    std::fs::write(dir.join(PROFILE_FILE), newer).unwrap();
+    assert_eq!(load_profile(&dir), Profile::new());
+    assert_eq!(std::fs::read_to_string(&bad).unwrap(), newer);
+    // Text that is not UTF-8 is kept as it is.
+    let bytes = [b'{', 0xFF, 0xFE, b'}'];
+    std::fs::write(dir.join(PROFILE_FILE), bytes).unwrap();
+    assert_eq!(load_profile(&dir), Profile::new());
+    assert_eq!(std::fs::read(&bad).unwrap(), bytes);
+}
+
+#[test]
 fn the_profile_is_saved_and_loaded() {
     let dir = temp_save_dir();
     assert_eq!(load_profile(&dir), Profile::new());
@@ -53,7 +80,7 @@ fn the_menu_can_open_on_the_job_board() {
     assert_eq!(main.selected_entry(), MenuEntry::NewGame);
     let jobs = menu_for(&Profile::new(), true, Some(MenuEntry::Missions));
     assert_eq!(jobs.page(), MenuPage::Missions);
-    assert_eq!(jobs.selected_mission(), MissionId::Tutorial);
+    assert_eq!(jobs.selected_mission(), Some(MissionId::Tutorial));
     assert_eq!(
         MenuState::default().0,
         MainMenu::new(&Profile::new(), false)
@@ -154,14 +181,14 @@ fn the_game_opens_at_the_menu_with_time_stopped() {
     let mut app = menu_app();
     run(&mut app, 1);
     assert_eq!(screen(&app), Screen::MainMenu);
-    assert!(app.world().resource::<Paused>().0);
+    assert!(app.world().resource::<Overlay>().is_paused());
     assert!(app.world().resource::<Time<Virtual>>().is_paused());
     // Esc belongs to the menu: it does not unpause the level behind it.
     app.world_mut()
         .resource_mut::<VirtualInput>()
         .set(Action::Pause, true);
     run(&mut app, 1);
-    assert!(app.world().resource::<Paused>().0);
+    assert!(app.world().resource::<Overlay>().is_paused());
     // Fresh profile: New game is preselected; one key starts the tutorial
     // briefing, a second one the tutorial.
     assert_eq!(
@@ -174,7 +201,7 @@ fn the_game_opens_at_the_menu_with_time_stopped() {
     key(&mut app, KeyCode::Enter);
     run(&mut app, 1);
     assert_eq!(screen(&app), Screen::Game);
-    assert!(!app.world().resource::<Paused>().0);
+    assert!(!app.world().resource::<Overlay>().is_paused());
     assert!(!app.world().resource::<Time<Virtual>>().is_paused());
     assert!(
         dir(&app).join(PROFILE_FILE).is_file(),
@@ -315,8 +342,64 @@ fn an_alarm_spoils_the_quiet_exit() {
     let m = app.world().resource::<Mission>().0.clone();
     assert!(m.objective("escape").unwrap().done);
     assert!(!m.objective("no_alarm").unwrap().done);
-    // Locked out of the warehouse: the profile refuses, nothing is paid.
-    assert_eq!(app.world().resource::<Debrief>().0.unwrap().paid, 0);
+    // Free choice (the default): the job counts. No loot, so only the
+    // success bonus is paid.
+    assert_eq!(app.world().resource::<Debrief>().0.unwrap().paid, 100);
+    assert!(
+        app.world()
+            .resource::<CurrentProfile>()
+            .0
+            .is_completed(MissionId::Warehouse)
+    );
+}
+
+#[test]
+fn with_free_choice_off_a_finished_job_still_counts() {
+    // A job started from a free choice quicksave counts even after the
+    // player switches free choice off: the setting only decides which jobs
+    // the job board lets you start (WISH-036).
+    let mut app = game_app();
+    request(&mut app, FlowRequest::Start(MissionId::Warehouse));
+    app.world_mut()
+        .write_message(crate::player::GameCommand::QuickSave);
+    run(&mut app, 1);
+    assert!(has_quicksave(&dir(&app)));
+    request(&mut app, FlowRequest::OpenMenu { jobs: true });
+    request(&mut app, FlowRequest::SetFreeChoice(false));
+    assert!(!load_profile(&dir(&app)).free_choice);
+    request(&mut app, FlowRequest::Continue);
+    assert_eq!(screen(&app), Screen::Game);
+    {
+        let mut m = app.world_mut().resource_mut::<Mission>();
+        m.0.complete("toll_seal");
+        m.0.add_loot(40);
+        m.0.elapsed = 99.6;
+    }
+    let zone = app.world().resource::<MissionLevel>().scene.extraction;
+    let feet = Vec3::new(zone.center().x, zone.min.y, zone.center().z);
+    let mut s = app.world_mut().resource_mut::<PlayerState>();
+    s.body = crate::player::motor::Body::at(feet);
+    s.previous = feet;
+    run(&mut app, 3);
+    // 40 crowns of loot, the success bonus and 50 for the quiet exit.
+    assert!(
+        app.world()
+            .resource::<Mission>()
+            .0
+            .objective("no_alarm")
+            .unwrap()
+            .done
+    );
+    assert_eq!(app.world().resource::<Debrief>().0.unwrap().paid, 190);
+    let p = app.world().resource::<CurrentProfile>().0.clone();
+    assert!(!p.free_choice);
+    assert_eq!(p.completed, vec![MissionId::Warehouse]);
+    assert_eq!(p.money, 190);
+    let best = p.best(MissionId::Warehouse).unwrap();
+    assert_eq!(best.loot, 40);
+    assert!((100..=101).contains(&best.seconds), "{best:?}");
+    // The profile on disk says the same, so the next start keeps it.
+    assert_eq!(load_profile(&dir(&app)), p);
 }
 
 /// A locked door of the mansion with a visible leaf (archways have
@@ -575,10 +658,72 @@ fn a_new_game_forgets_the_career() {
     app.insert_resource(CurrentProfile(p));
     request(&mut app, FlowRequest::NewGame);
     assert_eq!(screen(&app), Screen::Briefing(MissionId::Tutorial));
-    assert!(app.world().resource::<Paused>().0);
+    assert!(app.world().resource::<Overlay>().is_paused());
     assert_eq!(app.world().resource::<CurrentProfile>().0, Profile::new());
     assert!(!has_quicksave(&d));
     assert_eq!(load_profile(&d), Profile::new());
+}
+
+#[test]
+fn a_new_game_keeps_the_free_choice_setting() {
+    let mut app = game_app();
+    let d = dir(&app);
+    let p = Profile {
+        free_choice: false,
+        completed: vec![MissionId::Tutorial],
+        ..Profile::new()
+    };
+    app.insert_resource(CurrentProfile(p));
+    request(&mut app, FlowRequest::NewGame);
+    let kept = Profile {
+        free_choice: false,
+        ..Profile::new()
+    };
+    assert_eq!(app.world().resource::<CurrentProfile>().0, kept);
+    assert_eq!(load_profile(&d), kept);
+}
+
+#[test]
+fn switching_free_choice_saves_the_profile_and_keeps_the_board() {
+    let mut app = menu_app();
+    let d = dir(&app);
+    request(&mut app, FlowRequest::OpenMenu { jobs: true });
+    // The board: three jobs, then the free choice row.
+    for _ in 0..3 {
+        key(&mut app, KeyCode::ArrowDown);
+        run(&mut app, 1);
+    }
+    let menu = app.world().resource::<MenuState>().0.clone();
+    assert!(menu.free_choice_selected());
+    key(&mut app, KeyCode::Enter);
+    run(&mut app, 2);
+    assert_eq!(screen(&app), Screen::MainMenu);
+    let menu = app.world().resource::<MenuState>().0.clone();
+    assert_eq!(menu.page(), MenuPage::Missions);
+    assert!(menu.free_choice_selected());
+    assert!(!menu.free_choice());
+    assert!(!app.world().resource::<CurrentProfile>().0.free_choice);
+    assert!(!load_profile(&d).free_choice);
+    assert_eq!(app.world().resource::<MenuNotice>().0, None);
+    // And back on.
+    request(&mut app, FlowRequest::SetFreeChoice(true));
+    assert!(load_profile(&d).free_choice);
+    assert!(app.world().resource::<CurrentProfile>().0.free_choice);
+}
+
+#[test]
+fn a_free_choice_that_cannot_be_saved_is_reported() {
+    let mut app = game_app();
+    blocked_dir(&mut app);
+    request(&mut app, FlowRequest::SetFreeChoice(false));
+    assert!(!app.world().resource::<CurrentProfile>().0.free_choice);
+    let notice = app.world().resource::<MenuNotice>().0.clone();
+    assert!(
+        notice
+            .as_deref()
+            .is_some_and(|n| n.starts_with("Could not save: ")),
+        "{notice:?}"
+    );
 }
 
 #[test]
@@ -601,6 +746,10 @@ fn each_start_screen_has_its_request() {
         Some(FlowRequest::OpenPage(MenuEntry::Credits))
     );
     assert_eq!(
+        start_request(MenuStart::About, &p),
+        Some(FlowRequest::OpenPage(MenuEntry::About))
+    );
+    assert_eq!(
         start_request(MenuStart::Briefing, &p),
         Some(FlowRequest::Brief(MissionId::Tutorial))
     );
@@ -615,6 +764,7 @@ fn each_start_screen_has_its_request() {
         Some(FlowRequest::Brief(MissionId::Mansion))
     );
     assert_eq!(start_request(MenuStart::Pause, &p), None);
+    assert_eq!(start_request(MenuStart::Journal, &p), None);
 }
 
 #[test]
@@ -622,6 +772,7 @@ fn a_launch_can_open_a_page_or_the_pause_menu() {
     for (start, page) in [
         (MenuStart::Controls, MenuPage::Controls),
         (MenuStart::Credits, MenuPage::Credits),
+        (MenuStart::About, MenuPage::About),
         (MenuStart::Jobs, MenuPage::Missions),
     ] {
         let mut app = game_app();
@@ -636,7 +787,14 @@ fn a_launch_can_open_a_page_or_the_pause_menu() {
     app.world_mut().run_system_once(open_start_screen).unwrap();
     run(&mut app, 1);
     assert_eq!(screen(&app), Screen::Game);
-    assert!(app.world().resource::<Paused>().0);
+    assert_eq!(*app.world().resource::<Overlay>(), Overlay::Pause);
+    // The journal opens over the paused level instead of the pause card.
+    let mut app = game_app();
+    app.insert_resource(StartInMenu(Some(MenuStart::Journal)));
+    app.world_mut().run_system_once(open_start_screen).unwrap();
+    run(&mut app, 1);
+    assert_eq!(screen(&app), Screen::Game);
+    assert_eq!(*app.world().resource::<Overlay>(), Overlay::Journal);
 }
 
 /// A save folder that cannot be created: a file stands in its way.

@@ -65,7 +65,8 @@ fn every_action_has_one_script_name() {
         );
     }
     assert_eq!(action_named("attack"), Some(Action::Primary));
-    assert_eq!(action_named("journal"), Some(Action::Inventory));
+    assert_eq!(action_named("journal"), Some(Action::Journal));
+    assert_eq!(action_named("inventory"), Some(Action::Inventory));
     assert_eq!(action_named("Forward"), None);
     for (name, key) in MENU_NAMES {
         assert_eq!(menu_key_named(name), Some(key));
@@ -88,7 +89,7 @@ fn reports_the_first_bad_line() {
         ("# fine\n\n7", "line 3: a frame needs a command"),
         (
             "1 fly",
-            "line 1: unknown command \"fly\" (expected press, hold, release, menu, report or exit)",
+            "line 1: unknown command \"fly\" (expected press, hold, release, menu, report, journal or exit)",
         ),
         ("1 press", "line 1: press needs an action"),
         ("1 hold", "line 1: hold needs an action"),
@@ -146,19 +147,23 @@ fn the_report_line_quotes_the_notices() {
         notice: None,
         bark: None,
         menu_notice: None,
+        journal: false,
+        journal_note: None,
     };
     assert_eq!(
         report_line(&r),
-        "script: frame 42 | screen game | mission mansion | phase dead | paused no | at -1.23,0.00,22.50 | notice none | bark none | menu notice none"
+        "script: frame 42 | screen game | mission mansion | phase dead | paused no | at -1.23,0.00,22.50 | notice none | bark none | menu notice none | journal closed | journal note none"
     );
     r.paused = true;
     assert!(report_line(&r).contains("| phase dead | paused yes | at "));
     r.notice = Some("Schön \"leise\" 🤫".to_string());
     r.bark = Some("Gerald: Wer da?".to_string());
     r.menu_notice = Some("No quicksave yet.".to_string());
+    r.journal = true;
+    r.journal_note = Some("Journal updated (J)".to_string());
     assert!(
         report_line(&r).ends_with(
-            "| notice \"Schön \\\"leise\\\" 🤫\" | bark \"Gerald: Wer da?\" | menu notice \"No quicksave yet.\""
+            "| notice \"Schön \\\"leise\\\" 🤫\" | bark \"Gerald: Wer da?\" | menu notice \"No quicksave yet.\" | journal open | journal note \"Journal updated (J)\""
         ),
         "{}",
         report_line(&r)
@@ -266,4 +271,50 @@ fn the_report_shows_a_notice_only_while_it_is_up() {
         left: 0.0,
     });
     assert_eq!(report(app.world(), 8).notice, None);
+    // The journal note, likewise.
+    assert_eq!(report(app.world(), 8).journal_note, None);
+    assert!(!report(app.world(), 8).journal);
+    app.insert_resource(crate::journal::JournalNote {
+        text: "Journal updated (J)".to_string(),
+        left: 0.5,
+    });
+    app.insert_resource(crate::player::Overlay::Journal);
+    let r = report(app.world(), 9);
+    assert_eq!(r.journal_note.as_deref(), Some("Journal updated (J)"));
+    assert!(r.journal);
+}
+
+#[test]
+fn the_journal_command_prints_the_journal() {
+    assert_eq!(
+        parse_script("4 journal").unwrap().commands,
+        vec![at(4, Step::Journal)]
+    );
+    assert_eq!(
+        parse_script("4 journal now"),
+        Err("line 1: journal takes no argument, got \"now\"".to_string())
+    );
+    let mut app = game_app();
+    let start = app.world().resource::<FrameCount>().0;
+    app.insert_resource(ScriptRun {
+        script: parse_script(&format!("{start} journal")).unwrap(),
+        ..ScriptRun::default()
+    })
+    .add_systems(PreUpdate, run_script.before(ReadInput));
+    run(&mut app, 1);
+    let lines = &app.world().resource::<ScriptRun>().reports;
+    assert_eq!(
+        lines[..5],
+        [
+            "journal: Old Benedikt's Practice Yard",
+            "journal: Now: Lesson 1 of 11: Look around and walk",
+            "journal: Hint: Walk with W A S D and look around with the mouse. A few steps will do.",
+            "journal: Lessons, in order",
+            "journal: [>] 1. Look around and walk",
+        ]
+    );
+    assert_eq!(
+        lines.last().map(String::as_str),
+        Some("journal: [ ] Loot: 0 of 5 crowns")
+    );
 }

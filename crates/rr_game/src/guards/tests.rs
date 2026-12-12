@@ -504,7 +504,7 @@ fn a_paused_world_stands_still_and_resumes() {
         app.world_mut().insert_resource(lit);
         run(&mut app, 1);
     }
-    app.insert_resource(crate::player::Paused(true));
+    app.insert_resource(crate::player::Overlay::Pause);
     run(&mut app, 1);
     let frozen = (brain(&app, g), feet(&app, g));
     let clock = app.world().resource::<Time<Virtual>>().elapsed();
@@ -518,7 +518,7 @@ fn a_paused_world_stands_still_and_resumes() {
     let hp = app.world().resource::<crate::vitals::PlayerHealth>().0.hp;
     assert!((hp - 100.0).abs() < f32::EPSILON, "{hp}");
     // Resume: the world goes on and Gerald catches the player.
-    app.insert_resource(crate::player::Paused(false));
+    app.insert_resource(crate::player::Overlay::None);
     let mut caught = false;
     for _ in 0..300 {
         app.world_mut().insert_resource(lit);

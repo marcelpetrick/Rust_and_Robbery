@@ -68,6 +68,8 @@ View: state diagram of one chest (`rr_core::chest::ChestState`). "Deciding", "Sl
 | Creak when crouched | half | `chest::creak_loudness` (uses `Stance::loudness_factor`) |
 | Slow lid | no noise at all | `Chest::tick` returns `Eased`, never a `NoiseEvent` |
 | Lid opening angle | 1.75 rad (100 degrees), smooth start and stop | `chests::LID_OPEN_ANGLE`, `chests::ease` |
+| Quilt top, where the contents rest | 0.12 m below the wall tops | `furniture::CHEST_QUILT_GAP` |
+| Contents layout | centred front to back, spread over 70 % of the width, up to 1.4 times their size on the ground; smaller when a thing would come within 0.01 m of the shut lid or fill more than 95 % of its slot; a thing that can be larger lying down (a goblet) lies on its side | `chests::CONTENT_SPREAD`, `chests::CONTENT_SCALE`, `chests::content_pose` |
 | Space behind a chest | enough for the open lid: each chest stands 0.3 to 0.45 m from its wall | `chests::tests::open_lids_stay_out_of_the_walls` |
 
 The creak is a `NoiseEvent` of kind `NoiseKind::ChestLid`. Guards hear it through the normal rule: perceived loudness is
@@ -124,6 +126,7 @@ still deciding (F held for less than 0.25 s) is treated as let go after loading,
 | Save and load | `chests::tests::chests_survive_quicksave_quickload_and_restart`; `rr_core` `save::tests::chests_round_trip_in_the_world`, `version_2_files_get_an_empty_chest_list` |
 | Level data | `rr_core` `campaign::chests::tests`; `chests::tests::mission_levels_bring_their_own_chests` |
 | Autoplay opens the yard chest | `tests/autoplay_tutorial.rs` |
+| Contents show from a standing view (raised on the quilt, centred, larger) | `chests::tests::the_contents_lie_large_and_centred_on_the_quilt`, `every_content_fits_under_the_closed_lid`, `the_grab_sphere_of_a_thing_in_a_chest_holds_all_of_it`; `models::furniture::tests::a_quilt_raises_the_contents_close_to_the_rim`; screenshots in section 9 |
 | Glint and twinkle | `models::pickups::tests::glints_breathe_and_valuables_twinkle_now_and_then`, `valuables_twinkle_only_in_the_light` |
 
 ## 9. Screenshots
@@ -133,8 +136,8 @@ Run these from the repository root on a machine with a GPU. Each command is done
 ```sh
 # Benedikt's chest, closed, seen from the middle of the shed.
 cargo run --release -- --spawn -16.4,0,-12.8,0,-35 --screenshot docs/screenshots/chest-closed.png
-# The same chest open, seen from above, with the bread and the coins inside.
-cargo run --release -- --open-chests --spawn -16.4,0,-13.3,0,-70 --screenshot docs/screenshots/chest-open.png
+# The same chest open, seen while standing, with the bread and the coins on the quilt.
+cargo run --release -- --open-chests --spawn -16.4,0,-13.0,0,-28 --screenshot docs/screenshots/chest-open.png
 # Fuchs's strongbox in the study, open, with the ring (goblet model) and the purse.
-cargo run --release -- --mission mansion --open-chests --spawn 10.2,3.5,-5.7,0,-60 --screenshot docs/screenshots/chest-strongbox.png
+cargo run --release -- --mission mansion --open-chests --spawn 10.2,3.5,-5.5,0,-28 --screenshot docs/screenshots/chest-strongbox.png
 ```

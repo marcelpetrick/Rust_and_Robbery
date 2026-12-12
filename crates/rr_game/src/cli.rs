@@ -24,14 +24,16 @@
 //! - `--pose <rest|swing|draw>`: hold the weapon in this pose for the whole
 //!   run: at rest, mid-blow (sword or blackjack) or at full draw (bow).
 //!   Needs `--equip`.
-//! - `--menu [main|jobs|controls|credits|briefing|pause]`: open a menu
-//!   screen even in an automated run (for menu screenshots); `pause` opens
-//!   the pause menu over the level. Without automation flags the game always
-//!   opens the main menu.
+//! - `--menu [main|jobs|controls|credits|about|briefing|pause|journal]`: open
+//!   a menu screen even in an automated run (for menu screenshots); `pause`
+//!   opens the pause menu over the level, `journal` the journal. Without
+//!   automation flags the game always opens the main menu.
 //! - `--open-chests`: every treasure chest starts with its lid up (for
 //!   screenshots of the contents).
 //! - `--script <file>`: play the timed input script in the file (see
 //!   [`crate::script`]); combine with `--menu main` to start in the menu.
+//! - `--version` or `-V`: print which build this is (version, commit,
+//!   build profile) and exit with 0 without starting the game.
 //! - `--record <dir>`: save every rendered frame (or every `n`-th with
 //!   `--record-every <n>`) as `frame-NNNNNN.png` in the folder, numbered
 //!   by the app frame. Meant for clips of an autoplay run.
@@ -47,8 +49,8 @@ use std::path::PathBuf;
 pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] \
 [--spawn x,y,z,yaw[,pitch]] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
 [--mission tutorial|mansion|warehouse] [--equip bow|sword|blackjack] \
-[--pose rest|swing|draw] [--menu [main|jobs|controls|credits|briefing|pause]] \
-[--open-chests] [--script <file>] [--record <dir>] [--record-every <n>]";
+[--pose rest|swing|draw] [--menu [main|jobs|controls|credits|about|briefing|pause|journal]] \
+[--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] [--version]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
 /// lights have settled.
@@ -80,10 +82,14 @@ pub enum MenuStart {
     Controls,
     /// The credits page.
     Credits,
+    /// The About page.
+    About,
     /// The briefing of the next job.
     Briefing,
     /// The pause menu over the level.
     Pause,
+    /// The journal over the level.
+    Journal,
 }
 
 impl std::str::FromStr for MenuStart {
@@ -95,11 +101,13 @@ impl std::str::FromStr for MenuStart {
             "jobs" => Self::Jobs,
             "controls" => Self::Controls,
             "credits" => Self::Credits,
+            "about" => Self::About,
             "briefing" => Self::Briefing,
             "pause" => Self::Pause,
+            "journal" => Self::Journal,
             other => {
                 return Err(format!(
-                    "--menu: unknown screen {other:?} (expected main, jobs, controls, credits, briefing or pause)"
+                    "--menu: unknown screen {other:?} (expected main, jobs, controls, credits, about, briefing, pause or journal)"
                 ));
             }
         })
@@ -141,6 +149,8 @@ pub struct LaunchOptions {
     pub record: Option<PathBuf>,
     /// Save every n-th frame only (`--record-every`).
     pub record_every: Option<u32>,
+    /// Print the version line and exit (`--version`, `-V`).
+    pub version: bool,
 }
 
 impl LaunchOptions {
@@ -152,6 +162,13 @@ impl LaunchOptions {
             || self.autoplay
             || self.headless
             || self.script.is_some()
+    }
+
+    /// True when the About page may start the system browser: a normal run
+    /// in a window. Headless, offscreen and automated runs only write the
+    /// address to standard output (WISH-028).
+    pub fn opens_links(&self) -> bool {
+        !(self.is_automated() || self.offscreen)
     }
 
     /// Where to save frame `frame` of a recorded run, or `None` when the
@@ -220,6 +237,7 @@ where
             "--offscreen" => options.offscreen = true,
             "--save-dir" => options.save_dir = Some(PathBuf::from(value()?)),
             "--autoplay" => options.autoplay = true,
+            "--version" | "-V" => options.version = true,
             "--headless" => options.headless = true,
             "--open-chests" => options.open_chests = true,
             "--menu" => {
@@ -505,8 +523,10 @@ mod tests {
             ("jobs", MenuStart::Jobs),
             ("controls", MenuStart::Controls),
             ("credits", MenuStart::Credits),
+            ("about", MenuStart::About),
             ("briefing", MenuStart::Briefing),
             ("pause", MenuStart::Pause),
+            ("journal", MenuStart::Journal),
         ] {
             let o = parse(args(&["--menu", name, "--frames", "2"])).unwrap();
             assert_eq!(o.start_menu(), Some(page));
@@ -515,8 +535,23 @@ mod tests {
         assert_eq!(MenuStart::default(), MenuStart::Main);
         assert_eq!(
             parse(args(&["--menu", "cellar"])),
-            Err("--menu: unknown screen \"cellar\" (expected main, jobs, controls, credits, briefing or pause)".to_string())
+            Err("--menu: unknown screen \"cellar\" (expected main, jobs, controls, credits, about, briefing, pause or journal)".to_string())
         );
+    }
+
+    #[test]
+    fn only_a_normal_windowed_run_opens_the_browser() {
+        assert!(parse(args(&[])).unwrap().opens_links());
+        assert!(parse(args(&["--menu", "about"])).unwrap().opens_links());
+        for flags in [
+            &["--headless"][..],
+            &["--offscreen"],
+            &["--frames", "3"],
+            &["--screenshot", "a.png"],
+            &["--autoplay"],
+        ] {
+            assert!(!parse(args(flags)).unwrap().opens_links(), "{flags:?}");
+        }
     }
 
     #[test]
@@ -976,6 +1011,23 @@ mod tests {
             "{err}"
         );
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn version_flags_ask_for_the_version_line() {
+        for flag in ["--version", "-V"] {
+            let o = parse(args(&[flag])).unwrap();
+            assert!(o.version, "{flag}");
+            assert!(!o.is_automated());
+        }
+        let o = parse(args(&["--save-dir", "spür 🗝", "-V"])).unwrap();
+        assert!(o.version);
+        assert!(!parse(args(&[])).unwrap().version);
+        assert!(USAGE.contains("[--version]"), "{USAGE}");
+        assert_eq!(
+            parse(args(&["-v"])),
+            Err("unknown argument \"-v\"".to_string())
+        );
     }
 
     #[test]

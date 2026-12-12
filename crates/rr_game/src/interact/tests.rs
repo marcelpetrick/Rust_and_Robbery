@@ -56,9 +56,25 @@ fn taking_fills_the_inventory() {
     let spoon = pickup_for("lucky_spoon").unwrap();
     assert_eq!(
         take(&mut inv, &spoon),
-        "Took Benedikt's lucky spoon (5 coins)"
+        "Took Benedikt's lucky spoon (5 crowns)"
     );
     assert_eq!(inv.loot_total(), 5);
+}
+
+#[test]
+fn meat_for_the_dogs_is_taken_as_meat_up_to_a_full_satchel() {
+    for id in ["ham_hock", "salt_beef"] {
+        assert_eq!(pickup_for(id), Some(PickupKind::Meat), "{id}");
+    }
+    assert_eq!(PickupKind::Meat.label(), "Take the meat");
+    let mut inv = Inventory::new();
+    for n in 1..=rr_core::inventory::MEAT_STACK_LIMIT {
+        assert_eq!(take(&mut inv, &PickupKind::Meat), MEAT_TAKEN);
+        assert_eq!(inv.meat, n);
+    }
+    let full = take(&mut inv, &PickupKind::Meat);
+    assert!(full.starts_with("No room: "), "{full}");
+    assert_eq!(inv.meat, 3);
 }
 
 #[test]
@@ -232,6 +248,63 @@ fn the_shed_door_opens_and_its_collider_moves() {
         nav.find_path(Vec3::new(-16.4, 0.0, -10.4), Vec3::new(-16.4, 0.0, -7.5))
             .is_some()
     );
+}
+
+/// World bounds of every mesh hung from the yard door's leaf.
+fn leaf_model_bounds(app: &mut App) -> Aabb {
+    let world = app.world_mut();
+    let (root, at) = world
+        .query::<(Entity, &Transform, &DoorLeaf)>()
+        .single(world)
+        .map(|(e, t, _)| (e, t.to_matrix()))
+        .unwrap();
+    let parts: Vec<(Handle<Mesh>, Mat4)> = world
+        .query::<(&ChildOf, &Mesh3d, &Transform)>()
+        .iter(world)
+        .filter(|(c, _, _)| c.parent() == root)
+        .map(|(_, m, t)| (m.0.clone(), at * t.to_matrix()))
+        .collect();
+    assert_ne!(parts.len(), 0);
+    let meshes = world.resource::<Assets<Mesh>>();
+    let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+    for (handle, m) in parts {
+        let mesh = meshes.get(&handle).unwrap();
+        let positions = mesh
+            .attribute(Mesh::ATTRIBUTE_POSITION)
+            .and_then(|a| a.as_float3())
+            .unwrap();
+        for p in positions {
+            let w = m.transform_point3(Vec3::from_array(*p));
+            (lo, hi) = (lo.min(w), hi.max(w));
+        }
+    }
+    Aabb { min: lo, max: hi }
+}
+
+/// The model fills `want`: inside it, and reaching each face to within
+/// 2 cm (plank ends are a little uneven at the foot).
+fn fills(got: &Aabb, want: &Aabb) {
+    let e = Vec3::splat(2e-3);
+    assert!(
+        got.min.cmpge(want.min - e).all() && got.max.cmple(want.max + e).all(),
+        "{got:?} {want:?}"
+    );
+    assert!(
+        got.min.abs_diff_eq(want.min, 0.02) && got.max.abs_diff_eq(want.max, 0.02),
+        "{got:?} {want:?}"
+    );
+}
+
+#[test]
+fn the_yard_door_model_fills_its_leaf_closed_and_open() {
+    let mut app = game_app();
+    let door = app.world().resource::<LevelBlueprint>().0.doors[0].clone();
+    place(&mut app, Vec3::new(-16.4, 0.0, -10.4), door.center(0.0));
+    run(&mut app, 2);
+    fills(&leaf_model_bounds(&mut app), &door.bounds(0.0));
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 60);
+    fills(&leaf_model_bounds(&mut app), &door.bounds(1.0));
 }
 
 #[test]

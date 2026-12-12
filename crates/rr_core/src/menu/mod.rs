@@ -23,18 +23,21 @@ pub enum MenuEntry {
     Controls,
     /// Show the credits.
     Credits,
+    /// Show who made the game and with what.
+    About,
     /// Leave the game.
     Quit,
 }
 
 impl MenuEntry {
     /// Every entry in display order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Continue,
         Self::NewGame,
         Self::Missions,
         Self::Controls,
         Self::Credits,
+        Self::About,
         Self::Quit,
     ];
 
@@ -46,6 +49,7 @@ impl MenuEntry {
             Self::Missions => text::MISSIONS,
             Self::Controls => text::CONTROLS,
             Self::Credits => text::CREDITS_LABEL,
+            Self::About => text::ABOUT_LABEL,
             Self::Quit => text::QUIT,
         }
     }
@@ -67,6 +71,8 @@ pub enum MenuPage {
     Controls,
     /// The read-only credits.
     Credits,
+    /// Who made the game, with a row that opens the project page.
+    About,
     /// "Start over?" before a new game wipes the progress.
     ConfirmNewGame,
 }
@@ -79,6 +85,7 @@ impl MenuPage {
             Self::Missions => text::MISSIONS_TITLE,
             Self::Controls => text::CONTROLS,
             Self::Credits => text::CREDITS_LABEL,
+            Self::About => text::ABOUT_LABEL,
             Self::ConfirmNewGame => text::CONFIRM_TITLE,
         }
     }
@@ -91,6 +98,7 @@ impl MenuPage {
             Self::Missions => &[text::MISSIONS_NOTE],
             Self::Controls => &[text::CONTROLS_NOTE],
             Self::Credits => &text::CREDITS,
+            Self::About => &text::ABOUT,
             Self::ConfirmNewGame => &[text::CONFIRM_TEXT],
         }
     }
@@ -109,7 +117,9 @@ pub enum MenuInput {
     Back,
 }
 
-/// What the game should do after an input.
+/// What the game should do after an input. The menu stays open after
+/// [`MenuCommand::None`] and [`MenuCommand::OpenProjectPage`]; after any
+/// other command the game leaves the menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MenuCommand {
     /// Nothing; redraw the menu.
@@ -120,8 +130,14 @@ pub enum MenuCommand {
     StartMission(MissionId),
     /// Reset the profile and start the tutorial.
     NewGame,
+    /// Free choice of jobs was switched; store it in the profile.
+    SetFreeChoice(bool),
     /// Leave the game.
     Quit,
+    /// Open the project page ([`text::PROJECT_URL`]) in the browser and stay
+    /// on the About page. When that fails the game calls
+    /// [`MainMenu::note_link_failed`].
+    OpenProjectPage,
 }
 
 /// The answer selected on the new-game confirmation.
@@ -207,8 +223,9 @@ pub fn locked_reason(id: MissionId) -> &'static str {
     }
 }
 
-/// The mission list in campaign order. A mission is playable when it was
-/// completed before or is the next one after the last completed mission.
+/// The mission list in campaign order. A mission is playable when the
+/// profile unlocks it: always with free choice of jobs, otherwise when it
+/// was completed before or is the next one after the last completed one.
 pub fn mission_rows(profile: &Profile) -> Vec<MissionRow> {
     MissionId::ALL
         .into_iter()
@@ -229,6 +246,24 @@ pub fn mission_rows(profile: &Profile) -> Vec<MissionRow> {
         .collect()
 }
 
+/// The job board's rows again after free choice was switched. They are
+/// rebuilt from a profile that holds only what the rows show (the
+/// completed jobs and their best runs), so the lock rule stays in one
+/// place, [`Profile::unlocked`].
+fn rows_with_free_choice(rows: &[MissionRow], free_choice: bool) -> Vec<MissionRow> {
+    let mut profile = Profile {
+        free_choice,
+        ..Profile::new()
+    };
+    for row in rows {
+        if let MissionStatus::Completed(best) = row.status {
+            profile.completed.push(row.id);
+            profile.best.extend(best);
+        }
+    }
+    mission_rows(&profile)
+}
+
 /// Whole seconds as minutes and seconds, for example `725` as `"12:05"`.
 /// Minutes are not wrapped into hours.
 pub fn clock(seconds: u32) -> String {
@@ -236,15 +271,24 @@ pub fn clock(seconds: u32) -> String {
 }
 
 /// The main menu state.
+// Four independent yes-or-no facts (continue, progress, link failure, free
+// choice), not the states of one machine, so an enum would not fit.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MainMenu {
     page: MenuPage,
     entry: MenuEntry,
+    /// Highlighted row of the job board: a mission, or the free choice
+    /// row after the last mission.
     mission: usize,
     choice: ConfirmChoice,
     missions: Vec<MissionRow>,
+    /// Free choice of jobs (WISH-036). The menu keeps only this setting;
+    /// the flow stores it in the profile on [`MenuCommand::SetFreeChoice`].
+    free_choice: bool,
     can_continue: bool,
     has_progress: bool,
+    link_failed: bool,
 }
 
 impl MainMenu {
@@ -268,8 +312,10 @@ impl MainMenu {
             mission,
             choice: ConfirmChoice::No,
             missions,
+            free_choice: profile.free_choice,
             can_continue: has_quicksave,
             has_progress: has_quicksave || !profile.completed.is_empty(),
+            link_failed: false,
         }
     }
 
@@ -305,9 +351,38 @@ impl MainMenu {
         &self.missions
     }
 
-    /// The highlighted mission of the mission list.
-    pub fn selected_mission(&self) -> MissionId {
-        self.missions[self.mission].id
+    /// The highlighted mission of the mission list; `None` while the free
+    /// choice row is highlighted.
+    pub fn selected_mission(&self) -> Option<MissionId> {
+        self.missions.get(self.mission).map(|row| row.id)
+    }
+
+    /// True when every job can be started (WISH-036).
+    pub fn free_choice(&self) -> bool {
+        self.free_choice
+    }
+
+    /// True while the free choice row of the job board is highlighted.
+    pub fn free_choice_selected(&self) -> bool {
+        self.mission == self.missions.len()
+    }
+
+    /// The text of the free choice row.
+    pub fn free_choice_label(&self) -> &'static str {
+        if self.free_choice() {
+            text::FREE_CHOICE_ON
+        } else {
+            text::FREE_CHOICE_OFF
+        }
+    }
+
+    /// The second line of the free choice row: what the setting does.
+    pub fn free_choice_note(&self) -> &'static str {
+        if self.free_choice() {
+            text::FREE_CHOICE_ON_NOTE
+        } else {
+            text::FREE_CHOICE_OFF_NOTE
+        }
     }
 
     /// The highlighted answer of the new-game confirmation.
@@ -315,13 +390,26 @@ impl MainMenu {
         self.choice
     }
 
-    /// Applies one input and says what the game should do. After a command
-    /// other than [`MenuCommand::None`] the game leaves the menu.
+    /// Records that the browser could not be started, so the About page
+    /// shows [`text::OPEN_FAILED`] until the player leaves it.
+    pub fn note_link_failed(&mut self) {
+        self.link_failed = true;
+    }
+
+    /// The note under the About page: why the project page did not open.
+    /// `None` on every other page.
+    pub fn about_note(&self) -> Option<&'static str> {
+        (self.page == MenuPage::About && self.link_failed).then_some(text::OPEN_FAILED)
+    }
+
+    /// Applies one input and says what the game should do (see
+    /// [`MenuCommand`] for which commands keep the menu open).
     pub fn apply(&mut self, input: MenuInput) -> MenuCommand {
         match self.page {
             MenuPage::Main => self.on_main(input),
             MenuPage::Missions => self.on_missions(input),
             MenuPage::Controls | MenuPage::Credits => self.on_read_only(input),
+            MenuPage::About => self.on_about(input),
             MenuPage::ConfirmNewGame => self.on_confirm(input),
         }
     }
@@ -358,27 +446,44 @@ impl MainMenu {
             MenuEntry::Missions => self.open(MenuPage::Missions),
             MenuEntry::Controls => self.open(MenuPage::Controls),
             MenuEntry::Credits => self.open(MenuPage::Credits),
+            MenuEntry::About => self.open(MenuPage::About),
             MenuEntry::Quit => MenuCommand::Quit,
         }
     }
 
     fn open(&mut self, page: MenuPage) -> MenuCommand {
         self.page = page;
+        self.link_failed = false;
+        MenuCommand::None
+    }
+
+    fn on_about(&mut self, input: MenuInput) -> MenuCommand {
+        match input {
+            MenuInput::Confirm => return MenuCommand::OpenProjectPage,
+            MenuInput::Back => {
+                self.open(MenuPage::Main);
+            }
+            MenuInput::Up | MenuInput::Down => {}
+        }
         MenuCommand::None
     }
 
     fn on_missions(&mut self, input: MenuInput) -> MenuCommand {
-        let n = self.missions.len();
+        // The jobs, then the free choice row.
+        let n = self.missions.len() + 1;
         match input {
             MenuInput::Up => self.mission = (self.mission + n - 1) % n,
             MenuInput::Down => self.mission = (self.mission + 1) % n,
             MenuInput::Back => self.page = MenuPage::Main,
-            MenuInput::Confirm => {
-                let row = self.missions[self.mission];
-                if row.is_playable() {
-                    return MenuCommand::StartMission(row.id);
+            MenuInput::Confirm => match self.missions.get(self.mission) {
+                Some(row) if row.is_playable() => return MenuCommand::StartMission(row.id),
+                Some(_) => {}
+                None => {
+                    self.free_choice = !self.free_choice;
+                    self.missions = rows_with_free_choice(&self.missions, self.free_choice);
+                    return MenuCommand::SetFreeChoice(self.free_choice);
                 }
-            }
+            },
         }
         MenuCommand::None
     }
@@ -416,14 +521,21 @@ pub fn static_text() -> Vec<&'static str> {
         text::CREDITS_LABEL,
         text::CONFIRM_TITLE,
         text::CONFIRM_TEXT,
+        text::OPEN_PROJECT_PAGE,
+        text::OPEN_FAILED,
         text::MISSION_OPEN,
         text::MISSION_DONE_NO_RECORD,
         text::BEST_LOOT,
         text::BEST_CROWNS,
+        text::FREE_CHOICE_ON,
+        text::FREE_CHOICE_OFF,
+        text::FREE_CHOICE_ON_NOTE,
+        text::FREE_CHOICE_OFF_NOTE,
     ];
     all.extend(MenuEntry::ALL.map(MenuEntry::label));
     all.extend([ConfirmChoice::Yes, ConfirmChoice::No].map(ConfirmChoice::label));
     all.extend(text::CREDITS);
+    all.extend(text::ABOUT);
     all.extend(MissionId::ALL.map(locked_reason));
     all.extend(MissionId::ALL.map(|id| mission_def(id).title));
     all.sort_unstable();

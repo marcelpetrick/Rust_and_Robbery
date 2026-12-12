@@ -10,6 +10,7 @@ use super::look::Look;
 use crate::collision::Aabb;
 use crate::level::blueprint::{LevelLayout, LightKind, SurfaceKind, ZoneSpec};
 use crate::models::PropKind;
+use crate::models::fixtures::Fabric;
 use bevy::math::{Quat, Vec3};
 use rr_core::campaign::layout::{AnimalDef, DoorAccess, GuardDef, ItemDef};
 
@@ -184,6 +185,17 @@ pub enum SceneProp {
         /// Turn about +Y in radians.
         yaw: f32,
     },
+    /// Cloth coloured by a level look, placed like a model.
+    Fabric {
+        /// Which piece of cloth.
+        fabric: Fabric,
+        /// Origin of the cloth.
+        at: Vec3,
+        /// Turn about +Y in radians.
+        yaw: f32,
+        /// Surface.
+        look: Look,
+    },
     /// A gable: a triangular prism with its base on `base`.
     Gable {
         /// Centre of the base rectangle.
@@ -218,6 +230,17 @@ pub struct SceneLight {
     pub shadows: bool,
 }
 
+/// A door leaf model standing at `at`, turned by `yaw` about +Y.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SceneLeaf {
+    /// The leaf model.
+    pub kind: PropKind,
+    /// Origin of the model: the middle of the leaf's foot.
+    pub at: Vec3,
+    /// Turn about +Y in radians.
+    pub yaw: f32,
+}
+
 /// A door of the level.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SceneDoor {
@@ -231,8 +254,8 @@ pub struct SceneDoor {
     pub opening: Aabb,
     /// Collision box of the closed leaves; `None` when open.
     pub blocker: Option<Aabb>,
-    /// Visible parts: leaves, bands, handles.
-    pub parts: Vec<SceneBox>,
+    /// Visible leaves (none for an archway).
+    pub leaves: Vec<SceneLeaf>,
 }
 
 /// A window of the level.
@@ -274,7 +297,10 @@ pub struct MissionScene {
 }
 
 impl MissionScene {
-    /// Every collision box: colliding boxes plus closed door leaves.
+    /// Every collision box of the scenery: colliding boxes plus closed
+    /// door leaves, without plants. Tree trunks collide too, but they come
+    /// from `rr_core::campaign::plants` through `Blueprint::trunks`, so the
+    /// full collision set of a mission is this list plus those trunks.
     pub fn colliders(&self) -> Vec<Aabb> {
         self.boxes
             .iter()
@@ -411,7 +437,8 @@ impl Builder {
         self.lights.push(light);
     }
 
-    /// Every colliding box so far, door leaves included.
+    /// Every colliding box so far, door leaves included, without plants
+    /// (see [`MissionScene::colliders`]).
     pub fn colliders(&self) -> Vec<Aabb> {
         self.boxes
             .iter()

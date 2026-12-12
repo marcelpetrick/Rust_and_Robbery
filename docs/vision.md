@@ -514,7 +514,7 @@ Supply the executable and assets, reproducible Rust source/build instructions, c
 |---|---|---|---|
 | PRD-001 | C | Original single-player, first-person, real-time 3D stealth game in Rust, inspired by the early-2000s Thief games without copying protected content. | E/I: launch and play a native Rust build; inspect original content. |
 | PRD-002 | C | Grounded medieval European-inspired setting; no magic, undead or supernatural mechanics. | I/V: content audit and representative playthrough. |
-| PRD-003 | C | Fixed linear narrative mission order, no branching plot or open-city requirement. | E: tutorial then mission 1 then next configured mission in fixed order. |
+| PRD-003 | C | Fixed linear narrative mission order, no branching plot or open-city requirement. | E: tutorial then mission 1 then next configured mission in fixed order, while the setting "Free choice of jobs" is off. Owner decision 2026-12-12 (WISH-036): the setting is on by default, so every mission can be started from the job board; the order rule stays in the code behind it and is tested both ways. |
 | PRD-004 | C | Mission briefing tells the player the story, goal and target before each substantive mission. | E/V: briefing and objectives display and agree with mission state. |
 | PRD-005 | C | Within each mission, allow exploration and alternative routes; stealing and escape are the main activities. | E: mansion completed via different routes. |
 | PRD-006 | C | Mission loot earns money usable between missions to buy better equipment. | E/T: credited loot funds purchases; balances correct and persist. |

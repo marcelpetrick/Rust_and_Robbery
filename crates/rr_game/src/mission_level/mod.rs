@@ -151,6 +151,7 @@ pub fn select_level(
         ladders: Vec::new(),
         zones: Vec::new(),
         doors: Vec::new(),
+        plants: rr_core::campaign::plants(selected.0),
         layout: scene.layout.clone(),
     };
     commands.insert_resource(MissionLevel {
@@ -327,12 +328,15 @@ pub fn spawn_mission_level(
             )),
             None => e.insert(Transform::from_translation(d.opening.center())),
         };
-        for part in &d.parts {
-            spawn_box(
+        for leaf in &d.leaves {
+            spawn_model(
                 &mut commands,
+                &mut library,
                 &mut meshes,
-                &looks,
-                part,
+                &painted,
+                leaf.kind,
+                leaf.at,
+                leaf.yaw,
                 DoorLeaf { door: d.id },
             );
         }
@@ -482,6 +486,19 @@ fn spawn_prop(
                 yaw,
                 MissionGeometry,
             );
+        }
+        SceneProp::Fabric {
+            fabric,
+            at,
+            yaw,
+            look,
+        } => {
+            commands.spawn((
+                Mesh3d(library.fabric(fabric, look.tile(), meshes)),
+                MeshMaterial3d(looks[&look].clone()),
+                Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)),
+                MissionGeometry,
+            ));
         }
         SceneProp::Gable {
             base,

@@ -14,6 +14,7 @@ use crate::guards::{Carried, GuardBrain, GuardInfo};
 use crate::input::{Action, InputBindings};
 use crate::level::blueprint::{DoorSpec, LevelLayout, LightKind};
 use crate::level::{Collider, GameLight, LevelBlueprint};
+use crate::models::{ModelLibrary, PropKind, attach_model};
 use crate::player::motor::{forward_from_yaw, right_from_yaw};
 use crate::player::{GameCommand, PlayerState, SpeedFactor};
 use crate::sfx::{Sfx, SoundId};
@@ -21,11 +22,14 @@ use crate::stealth::Noise;
 use crate::textures::{GameMaterials, Mat};
 use bevy::prelude::*;
 use rr_core::campaign::MissionId;
+use rr_core::campaign::layout::ItemRole;
 use rr_core::inventory::{ArrowKind, FoodKind, Inventory, ItemKind};
-use rr_core::mission::{MissionState, Objective};
+use rr_core::mission::MissionState;
 use rr_core::stealth::{NoiseEvent, NoiseKind};
 use std::collections::BTreeSet;
 
+/// What the HUD says when the player pockets a piece of meat.
+pub const MEAT_TAKEN: &str = "Meat for the dog. Not for you. Probably not for anyone.";
 /// Farthest reach of a hand in metres.
 pub const REACH: f32 = 2.3;
 /// Walking speed while carrying a body.
@@ -55,6 +59,8 @@ pub enum PickupKind {
     Bow,
     /// A quiver of mixed arrows.
     Quiver,
+    /// A piece of meat for a dog.
+    Meat,
 }
 
 impl PickupKind {
@@ -68,6 +74,7 @@ impl PickupKind {
             Self::Food(_) => "Take the food".to_string(),
             Self::Bow => "Take the bow".to_string(),
             Self::Quiver => "Take the quiver".to_string(),
+            Self::Meat => "Take the meat".to_string(),
         }
     }
 }
@@ -90,16 +97,20 @@ pub fn pickup_for(id: &str) -> Option<PickupKind> {
     })
 }
 
-/// An item of a campaign mission as a pickup: everything there is taken
-/// as loot worth its value (keys and documents are worth nothing).
+/// An item of a campaign mission as a pickup: meat for the dogs is meat,
+/// everything else is taken as loot worth its value (keys and documents
+/// are worth nothing).
 pub fn mission_pickup(id: &str) -> Option<PickupKind> {
     MissionId::ALL
         .into_iter()
         .filter_map(rr_core::campaign::layout)
         .find_map(|l| l.item(id).copied())
-        .map(|item| PickupKind::Loot {
-            name: item.name.to_string(),
-            value: item.value,
+        .map(|item| match item.role {
+            ItemRole::Bait => PickupKind::Meat,
+            _ => PickupKind::Loot {
+                name: item.name.to_string(),
+                value: item.value,
+            },
         })
 }
 
@@ -115,15 +126,7 @@ pub fn objective_for(id: &str) -> Option<&'static str> {
 
 /// The tutorial's mission: required spoon and exit, optional extra loot.
 pub fn tutorial_mission() -> MissionState {
-    MissionState::new(
-        vec![
-            Objective::new("spoon", "Take Benedikt's lucky spoon", false),
-            Objective::new("leave", "Leave through the gate unseen", false),
-            Objective::new("goblet", "Find the silver goblet on the crates", true),
-            Objective::new("purse", "Pocket the coin purse on the rampart", true),
-        ],
-        5,
-    )
+    rr_core::campaign::new_mission_state(rr_core::campaign::MissionId::Tutorial)
 }
 
 /// Adds a pickup to the inventory. Returns what to tell the player.
@@ -135,7 +138,7 @@ pub fn take(inventory: &mut Inventory, kind: &PickupKind) -> String {
                 name: name.clone(),
                 value: *value,
             });
-            format!("Took {name} ({value} coins)")
+            format!("Took {name} ({value} crowns)")
         }
         PickupKind::Food(f) => match inventory.add(ItemKind::Food(*f)) {
             Ok(()) => "Food for later".to_string(),
@@ -152,6 +155,10 @@ pub fn take(inventory: &mut Inventory, kind: &PickupKind) -> String {
                 .sum();
             format!("Took {added} arrows")
         }
+        PickupKind::Meat => match inventory.add(ItemKind::Meat) {
+            Ok(()) => MEAT_TAKEN.to_string(),
+            Err(e) => format!("No room: {e}"),
+        },
     }
 }
 
@@ -326,7 +333,7 @@ fn pickup_bundle(
             tint(materials, 0.5, 0.16, 0.1, 0.0),
             Vec3::new(0.0, 0.045, 0.0),
         ),
-        (PickupKind::Food(_), _) => (
+        (PickupKind::Food(_) | PickupKind::Meat, _) => (
             meshes.add(Capsule3d::new(0.06, 0.14)),
             tint(materials, 0.62, 0.45, 0.25, 0.0),
             Vec3::new(0.0, 0.06, 0.0),
@@ -385,6 +392,7 @@ pub fn spawn_interactables(
     palette: Res<GameMaterials>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut library: ResMut<ModelLibrary>,
 ) {
     let layout = &level.0.layout;
     spawn_pickups(
@@ -408,12 +416,28 @@ pub fn spawn_interactables(
                 half_extents: (b.max - b.min) * 0.5,
             },
         ));
-        commands.spawn((
-            Mesh3d(meshes.add(Cuboid::new(spec.width, spec.height, spec.thickness))),
-            MeshMaterial3d(palette.get(Mat::OakDark)),
-            Transform::from_translation(spec.center(0.0)).with_rotation(spec.rotation(0.0)),
-            DoorLeaf(spec.id.clone()),
-        ));
+        // The leaf turns about its centre's entity; its plank model hangs
+        // from it, hinged on the leaf's -X edge like the spec.
+        let leaf = commands
+            .spawn((
+                Transform::from_translation(spec.center(0.0)).with_rotation(spec.rotation(0.0)),
+                Visibility::default(),
+                DoorLeaf(spec.id.clone()),
+            ))
+            .id();
+        attach_model(
+            &mut commands,
+            &mut library,
+            &mut meshes,
+            &palette,
+            leaf,
+            PropKind::DoorLeaf {
+                size: Vec3::new(spec.width, spec.height, spec.thickness),
+                double: false,
+                seed: 5,
+            },
+            Transform::from_xyz(0.0, -spec.height * 0.5, 0.0),
+        );
     }
     for (index, center) in layout.targets.iter().enumerate() {
         commands.spawn((
@@ -573,8 +597,8 @@ pub fn chest_item_candidates(
                         (
                             Candidate {
                                 entity: e,
-                                center: t.translation() + Vec3::Y * 0.05,
-                                radius: 0.13,
+                                center: t.transform_point(i.centre),
+                                radius: i.radius,
                             },
                             format!("Take {}", item_label(thing)),
                         )
@@ -805,6 +829,7 @@ pub struct InteractPlugin;
 impl Plugin for InteractPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PlayerInventory>()
+            .init_resource::<ModelLibrary>()
             .init_resource::<Mission>()
             .init_resource::<YardState>()
             .init_resource::<Focus>()

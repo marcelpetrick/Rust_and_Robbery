@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 pub const ARROW_STACK_LIMIT: u32 = 20;
 /// Most portions of one food kind the satchel holds.
 pub const FOOD_STACK_LIMIT: u32 = 5;
+/// Most pieces of meat the satchel holds.
+pub const MEAT_STACK_LIMIT: u32 = 3;
 /// Loot at or above this value gets the "very valuable" description.
 pub const PRECIOUS_LOOT_VALUE: u32 = 100;
 
@@ -124,6 +126,8 @@ pub enum ItemKind {
     Key(KeyId),
     /// A mission item, identified by name.
     QuestItem(String),
+    /// A piece of meat, for a dog rather than for the thief.
+    Meat,
 }
 
 /// Equipment that can be held in hand.
@@ -201,6 +205,9 @@ pub struct Inventory {
     pub keys: Vec<KeyId>,
     /// Carried mission items.
     pub quest_items: Vec<String>,
+    /// Pieces of meat for dogs. Missing in saves from before animals.
+    #[serde(default)]
+    pub meat: u32,
     /// Equipment in hand.
     pub selected: Option<Equip>,
     /// Arrow kind that will be nocked next.
@@ -218,6 +225,7 @@ impl Default for Inventory {
             loot: Vec::new(),
             keys: Vec::new(),
             quest_items: Vec::new(),
+            meat: 0,
             selected: None,
             arrow_kind: ArrowKind::Broadhead,
         }
@@ -284,6 +292,7 @@ impl Inventory {
             }
             ItemKind::Key(id) => add_unique(&mut self.keys, id.clone(), item),
             ItemKind::QuestItem(name) => add_unique(&mut self.quest_items, name.clone(), item),
+            ItemKind::Meat => add_stack(&mut self.meat, MEAT_STACK_LIMIT, item),
         }
     }
 
@@ -322,6 +331,7 @@ impl Inventory {
             }
             ItemKind::Key(id) => remove_first(&mut self.keys, |k| k == id),
             ItemKind::QuestItem(name) => remove_first(&mut self.quest_items, |q| q == name),
+            ItemKind::Meat => remove_stack(&mut self.meat),
         };
         if removed {
             Ok(())
@@ -355,6 +365,7 @@ impl Inventory {
                 .count() as u32,
             ItemKind::Key(id) => u32::from(self.keys.contains(id)),
             ItemKind::QuestItem(name) => u32::from(self.quest_items.contains(name)),
+            ItemKind::Meat => self.meat,
         }
     }
 
@@ -455,6 +466,9 @@ pub fn description(item: &ItemKind) -> &'static str {
         }
         ItemKind::Key(_) => "Opens a door. Which door? That's the fun part.",
         ItemKind::QuestItem(_) => "Important. Do not sell, lose, or eat.",
+        ItemKind::Meat => {
+            "A lump of meat. Not for you. For the dog, who will love you for exactly six seconds."
+        }
     }
 }
 
@@ -736,6 +750,7 @@ mod tests {
             ItemKind::Sword,
             ItemKind::Key(KeyId("k".to_owned())),
             ItemKind::QuestItem("q".to_owned()),
+            ItemKind::Meat,
             loot("cup", 5),
             loot("crown", 500),
         ];
@@ -788,11 +803,49 @@ mod tests {
     }
 
     #[test]
+    fn meat_stacks_to_three_and_is_used_up() {
+        let mut inv = Inventory::new();
+        assert_eq!(inv.count(&ItemKind::Meat), 0);
+        assert_eq!(
+            inv.remove(&ItemKind::Meat),
+            Err(InventoryError::NotCarried(ItemKind::Meat))
+        );
+        for n in 1..=MEAT_STACK_LIMIT {
+            assert_eq!(inv.add(ItemKind::Meat), Ok(()));
+            assert_eq!(inv.count(&ItemKind::Meat), n);
+        }
+        assert_eq!(MEAT_STACK_LIMIT, 3);
+        assert_eq!(
+            inv.add(ItemKind::Meat),
+            Err(InventoryError::StackFull {
+                item: ItemKind::Meat,
+                limit: 3
+            })
+        );
+        assert_eq!(inv.remove(&ItemKind::Meat), Ok(()));
+        assert_eq!(inv.meat, 2);
+        assert_eq!(
+            description(&ItemKind::Meat),
+            "A lump of meat. Not for you. For the dog, who will love you for exactly six seconds."
+        );
+    }
+
+    #[test]
+    fn inventories_from_before_meat_load_without_any() {
+        let mut value = serde_json::to_value(Inventory::new()).unwrap();
+        value.as_object_mut().unwrap().remove("meat");
+        let back: Inventory = serde_json::from_value(value).unwrap();
+        assert_eq!(back, Inventory::new());
+        assert_eq!(back.meat, 0);
+    }
+
+    #[test]
     fn serde_round_trip() {
         let mut inv = Inventory::new();
         inv.add(ItemKind::Bow).unwrap();
         inv.add_arrows(ArrowKind::Water, 4);
         inv.add(loot("Zlatá mince 🪙", 10)).unwrap();
+        inv.add(ItemKind::Meat).unwrap();
         inv.select(3).unwrap();
         let json = serde_json::to_string(&inv).unwrap();
         let back: Inventory = serde_json::from_str(&json).unwrap();

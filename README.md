@@ -5,7 +5,6 @@
 [![Latest release](https://img.shields.io/github/v/release/marcelpetrick/Rust_and_Robbery?sort=semver)](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest)
 [![Line coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/line-coverage.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
 [![Branch coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/branch-coverage.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
-[![Mutation score](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/marcelpetrick/Rust_and_Robbery/badges/mutation-score.json)](https://github.com/marcelpetrick/Rust_and_Robbery/actions/workflows/ci.yml)
 [![Rust 1.100.1](https://img.shields.io/badge/rust-1.100.1-orange.svg)](rust-toolchain.toml)
 
 A first-person medieval stealth game written in Rust.
@@ -19,8 +18,12 @@ The setting is grounded and muted. The writing is not.
 ## What you can do
 
 The game opens at a tavern table: the main menu. Pick **New game** to start the tutorial,
-**Old Benedikt's Practice Yard**, or pick an unlocked job on the job board.
+**Old Benedikt's Practice Yard**, or pick any job on the job board (**Missions**).
 Two missions follow the tutorial: **The Merchant's Mansion** and **The Guild Warehouse**.
+**Free choice of jobs** is on at the start, so you can take the jobs in any order.
+Switch it off on the job board to play them in story order; a job you finish always counts.
+The **About** page in the main menu names the makers (Garlic Buddies) and the author with the mail address,
+lists the libraries and their licenses, and opens this project page in your browser.
 
 - Walk, sprint, crouch, jump, mantle crates and climb a ladder.
 - Watch the light gem. Douse candles to make the yard darker.
@@ -30,6 +33,9 @@ Two missions follow the tutorial: **The Merchant's Mansion** and **The Guild War
 - Knock out the straw dummy with the blackjack and carry it away.
 - Collect loot, check the explored map, and leave through the gate.
 - Open treasure chests: tap F to yank the lid (loud) or hold F to ease it open (silent).
+- Meet cats and dogs. A cat screams when you rush past it; wait and it calms down.
+  A dog smells you even in the dark; throw it a piece of meat with G and it forgets you.
+- Read the journal (J): the task, a hint with your real keys, and what is done. Tab shows the lessons and tasks at a glance.
 - Save and load at any moment with F5 and F9.
 
 ## Screenshots
@@ -44,6 +50,10 @@ Two missions follow the tutorial: **The Merchant's Mansion** and **The Guild War
 | Sword in hand | The Merchant's Mansion |
 | ![Benedikt's chest, closed](docs/screenshots/chest-closed.png) | ![Benedikt's chest, open, with bread and coins](docs/screenshots/chest-open.png) |
 | A chest, closed | The same chest, open |
+| ![The journal over the practice yard](docs/screenshots/journal.png) | ![The About page with the makers and the libraries](docs/screenshots/about.png) |
+| Journal | About page |
+| ![The controls page with every key](docs/screenshots/controls.png) | |
+| Controls page | |
 
 ![The scripted thief sneaks past Gerald](docs/media/sneak.gif)
 
@@ -65,9 +75,13 @@ Short clips of the scripted tutorial run: [sneaking](docs/media/sneak.gif), [the
 | Cancel bow draw | Right mouse button |
 | Select blackjack / sword / bow | 1 / 2 / 3 |
 | Change arrow type | Mouse wheel |
-| Objectives | Tab or J |
+| Eat something from the satchel | H |
+| Throw meat for a dog | G |
+| Lessons and tasks at a glance | Tab |
+| Journal (stops the game) | J |
 | Map | M |
 | Quicksave / quickload | F5 / F9 |
+| Restart after a fall | R |
 | Debug overlay | F3 |
 | Pause | Esc |
 
@@ -86,7 +100,7 @@ Prerequisites:
 
 - [rustup](https://rustup.rs/). It installs the pinned toolchain from `rust-toolchain.toml` by itself.
 - On Linux, the system libraries for audio, input and windowing:
-  `sudo apt-get install libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev`.
+  `sudo apt-get install libasound2-dev libwayland-dev libxkbcommon-dev`.
 
 Steps:
 
@@ -105,9 +119,10 @@ Useful command-line options:
 | `--autoplay` | A scripted thief plays the whole tutorial (or the mission named by `--mission`). Exit code 0 means it succeeded. |
 | `--headless` | Run the game rules without a window or GPU (with `--autoplay`, `--script` or `--frames`). |
 | `--mission <tutorial\|mansion\|warehouse>` | Start straight in this level. |
-| `--menu [main\|jobs\|controls\|credits\|briefing\|pause]` | Open a menu screen even in an automated run. |
+| `--menu [main\|jobs\|controls\|credits\|about\|briefing\|pause\|journal]` | Open a menu screen even in an automated run. |
 | `--script <file>` | Play timed input from a file (see the [end-to-end plan](docs/testing/e2e-plan.md#input-scripts)). |
 | `--record <dir>`, `--record-every <n>` | Save every (n-th) rendered frame as a PNG, for clips. |
+| `--version`, `-V` | Print which build this is and quit, for example `Rust & Robbery 0.2.0 (7edf218, release)`. Every start prints this line first. |
 
 ## Test
 
@@ -118,7 +133,7 @@ Run the whole pipeline, the same one CI runs:
 ```
 
 It installs the pinned tools, then runs formatting, lints, tests, docs, the release build,
-the end-to-end journeys, coverage (at least 99% line and 92% branch),
+the end-to-end journeys, coverage (at least 99% line and 93% branch),
 shell, Python (Ruff and Black), YAML, workflow, Markdown and Mermaid checks, and the security and license audits.
 It stops at the first failure. When everything passes, the last line is `PIPELINE PASSED`.
 Mutation testing (target 80%, informational) runs only on request: `./localPipeline.sh mutants`.

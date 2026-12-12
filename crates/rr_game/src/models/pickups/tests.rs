@@ -54,6 +54,7 @@ fn every_pickup_has_a_fitting_prop() {
         pickup_prop(&PickupKind::Quiver, "quiver"),
         PropKind::Quiver { seed: s("quiver") }
     );
+    assert_eq!(pickup_prop(&PickupKind::Meat, "ham_hock"), PropKind::Meat);
     // Seeds are stable and depend on every character, Unicode included.
     assert_eq!(id_seed(""), 17);
     assert_eq!(id_seed("a"), 17 * 31 + 97);

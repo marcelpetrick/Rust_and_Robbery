@@ -113,8 +113,27 @@ fn root_display(app: &mut App) -> Display {
 }
 
 #[test]
+fn every_input_has_its_menu_sound() {
+    // WISH-016: a knock to move, a rustle to turn a page, a clink to choose
+    // and a thud to go back.
+    for turned in [false, true] {
+        assert_eq!(menu_sound(MenuInput::Up, turned), MenuSound::Move);
+        assert_eq!(menu_sound(MenuInput::Down, turned), MenuSound::Move);
+        assert_eq!(menu_sound(MenuInput::Back, turned), MenuSound::Back);
+    }
+    assert_eq!(menu_sound(MenuInput::Confirm, true), MenuSound::Page);
+    assert_eq!(menu_sound(MenuInput::Confirm, false), MenuSound::Confirm);
+    let all: std::collections::HashSet<MenuSound> = MenuSound::ALL.into_iter().collect();
+    assert_eq!(all.len(), 4);
+}
+
+#[test]
 fn the_tavern_menu_is_drawn_and_driven_by_keys() {
-    let mut app = menu_app(Profile::new());
+    // Free choice off, so the board has a sealed job to refuse.
+    let mut app = menu_app(Profile {
+        free_choice: false,
+        ..Profile::new()
+    });
     assert_eq!(root_display(&mut app), Display::Flex);
     let art = app.world().resource::<MenuArt>().clone();
     assert!(
@@ -123,7 +142,7 @@ fn the_tavern_menu_is_drawn_and_driven_by_keys() {
             .get(&art.table)
             .is_some()
     );
-    assert_eq!(rows(&mut app).len(), 6);
+    assert_eq!(rows(&mut app).len(), 7);
     assert_eq!(
         app.world_mut()
             .query::<&Underline>()
@@ -144,13 +163,14 @@ fn the_tavern_menu_is_drawn_and_driven_by_keys() {
         .unwrap()
         .width;
     assert_eq!(width, percent(100));
-    // Missions: the job board with three notices and a back tab.
+    // Missions: the job board with three notices, the free choice tab
+    // and a back tab.
     key(&mut app, KeyCode::KeyS);
     key(&mut app, KeyCode::Enter);
     assert_eq!(menu(&app).page(), MenuPage::Missions);
     assert!(app.world().resource::<CandleFlare>().0 > 0.0);
     run(&mut app, 1);
-    assert_eq!(rows(&mut app).len(), 4);
+    assert_eq!(rows(&mut app).len(), 5);
     // A sealed job cannot be taken.
     key(&mut app, KeyCode::ArrowDown);
     key(&mut app, KeyCode::Enter);
@@ -159,12 +179,40 @@ fn the_tavern_menu_is_drawn_and_driven_by_keys() {
     key(&mut app, KeyCode::Escape);
     assert_eq!(menu(&app).page(), MenuPage::Main);
     let heard = &app.world().resource::<Heard>().0;
-    assert!(heard.contains(&MenuSound::Turn));
-    assert!(heard.contains(&MenuSound::Confirm));
+    // Move, Move, Move, Page (job board), Move, Confirm (sealed job), Back.
+    assert_eq!(
+        heard,
+        &vec![
+            MenuSound::Move,
+            MenuSound::Move,
+            MenuSound::Move,
+            MenuSound::Page,
+            MenuSound::Move,
+            MenuSound::Confirm,
+            MenuSound::Back,
+        ]
+    );
     // Esc on the main page moves to Quit; Enter quits.
     key(&mut app, KeyCode::Escape);
     key(&mut app, KeyCode::Enter);
     assert_eq!(app.world().resource::<Heard>().2, 1);
+}
+
+#[test]
+fn the_backdrop_shows_which_build_runs() {
+    let mut app = menu_app(Profile::new());
+    let (text, color, node, parent) = app
+        .world_mut()
+        .query_filtered::<(&Text, &TextColor, &Node, &ChildOf), With<VersionTag>>()
+        .single(app.world())
+        .map(|(t, c, n, p)| (t.0.clone(), c.0, n.clone(), p.parent()))
+        .unwrap();
+    assert_eq!(text, crate::version::current());
+    assert_eq!(color, VERSION_INK);
+    assert_eq!(node.position_type, PositionType::Absolute);
+    assert_eq!((node.right, node.bottom), (px(18), px(12)));
+    // It belongs to the backdrop, so it hides while the level is up.
+    assert!(app.world().get::<MenuRoot>(parent).is_some());
 }
 
 #[test]
@@ -219,7 +267,7 @@ fn the_mouse_hovers_and_clicks_rows() {
     assert_eq!(*app.world().resource::<Screen>(), Screen::MainMenu);
     assert_eq!(menu(&app).page(), MenuPage::Missions);
     // Take the job from the briefing: the mansion is built and played.
-    assert_eq!(menu(&app).selected_mission(), MissionId::Mansion);
+    assert_eq!(menu(&app).selected_mission(), Some(MissionId::Mansion));
     key(&mut app, KeyCode::Enter);
     run(&mut app, 1);
     key(&mut app, KeyCode::Space);
@@ -263,7 +311,7 @@ fn pointer_over_a_row_reports_it() {
     );
     let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
     app.world_mut().trigger(PointerOver {
-        entity: r[5].0,
+        entity: r[6].0,
         pointer: pointer.clone(),
         hit: hit.clone(),
     });
@@ -275,6 +323,103 @@ fn pointer_over_a_row_reports_it() {
     });
     run(&mut app, 1);
     assert_eq!(menu(&app).selected_entry(), MenuEntry::Quit);
+}
+
+#[test]
+fn the_about_page_is_reached_by_keys_and_opens_the_project_page() {
+    // WISH-028: four steps down from New game, Enter opens the page.
+    let mut app = menu_app(Profile::new());
+    assert_eq!(*app.world().resource::<LinkOpener>(), LinkOpener::Log);
+    for _ in 0..4 {
+        key(&mut app, KeyCode::ArrowDown);
+    }
+    assert_eq!(menu(&app).selected_entry(), MenuEntry::About);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::About);
+    run(&mut app, 1);
+    assert_eq!(rows(&mut app).len(), 2);
+    // The log opener opens nothing and succeeds: no note.
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::About);
+    assert_eq!(menu(&app).about_note(), None);
+    // A browser that cannot start leaves a note on the page, not a crash.
+    app.insert_resource(LinkOpener::Command {
+        program: "rr-no-such-browser-program",
+        args: &[],
+    });
+    key(&mut app, KeyCode::Space);
+    assert_eq!(
+        menu(&app).about_note(),
+        Some(rr_core::menu::text::OPEN_FAILED)
+    );
+    run(&mut app, 1);
+    let shown: Vec<String> = app
+        .world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .map(|t| t.0.clone())
+        .collect();
+    assert!(
+        shown.iter().any(|t| t == rr_core::menu::text::OPEN_FAILED),
+        "{shown:?}"
+    );
+    // Esc goes back to the main page, on the About entry.
+    key(&mut app, KeyCode::Escape);
+    assert_eq!(menu(&app).page(), MenuPage::Main);
+    assert_eq!(menu(&app).selected_entry(), MenuEntry::About);
+    assert_eq!(*app.world().resource::<Screen>(), Screen::MainMenu);
+    let heard = &app.world().resource::<Heard>().0;
+    assert_eq!(
+        heard[4..],
+        [
+            MenuSound::Page,
+            MenuSound::Confirm,
+            MenuSound::Confirm,
+            MenuSound::Back
+        ]
+    );
+    // Opening the project page never leaves the menu: the only request
+    // is the one that opened the menu at startup.
+    assert_eq!(
+        app.world().resource::<Heard>().1,
+        vec![FlowRequest::OpenMenu { jobs: false }]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_browser_program_that_fails_later_shows_the_note() {
+    // WISH-028: the program starts, then ends with an error (xdg-open with
+    // no browser set up). The waiting thread reports it and the page shows
+    // the note a few frames later.
+    let mut app = menu_app(Profile::new());
+    app.insert_resource(LinkOpener::Command {
+        program: "sh",
+        args: &["-c", "exit 3"],
+    });
+    for _ in 0..4 {
+        key(&mut app, KeyCode::ArrowDown);
+    }
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::About);
+    key(&mut app, KeyCode::Enter);
+    let start = std::time::Instant::now();
+    while menu(&app).about_note().is_none() {
+        assert!(start.elapsed().as_secs() < 10, "the note never came");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        run(&mut app, 1);
+    }
+    assert_eq!(
+        menu(&app).about_note(),
+        Some(rr_core::menu::text::OPEN_FAILED)
+    );
+    // The failure was taken: leaving and coming back shows no note.
+    key(&mut app, KeyCode::Escape);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::About);
+    run(&mut app, 1);
+    assert_eq!(menu(&app).about_note(), None);
+    assert!(!app.world().resource::<LinkFailed>().take());
 }
 
 #[test]
@@ -296,4 +441,35 @@ fn continue_in_the_menu_asks_the_flow() {
     // No real save is on disk, so the menu stays with a notice.
     assert_eq!(*app.world().resource::<Screen>(), Screen::MainMenu);
     assert!(app.world().resource::<MenuNotice>().0.is_some());
+}
+
+#[test]
+fn a_board_tab_with_a_note_wraps_inside_its_parchment() {
+    // The free choice note is long: its tab gets a fixed width and wide
+    // padding so the text wraps inside the torn edge of the strip.
+    let mut app = menu_app(Profile::new());
+    key(&mut app, KeyCode::KeyS);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::Missions);
+    let view = crate::menu::view::menu_view(&menu(&app), &InputBindings::default(), None);
+    let index = view
+        .rows
+        .iter()
+        .position(|r| r.label == rr_core::menu::text::FREE_CHOICE_ON)
+        .expect("free choice row");
+    let button = rows(&mut app)
+        .into_iter()
+        .find(|(_, r)| r.index == index)
+        .map(|(e, _)| e)
+        .expect("free choice button");
+    let tab = app.world().get::<ChildOf>(button).unwrap().parent();
+    let node = app.world().get::<Node>(tab).unwrap();
+    let Val::Px(width) = node.width else {
+        panic!("the tab needs a fixed width, got {:?}", node.width);
+    };
+    assert!(width <= 1020.0, "{width} is wider than the board");
+    let Val::Px(side) = node.padding.left else {
+        panic!("{:?}", node.padding.left)
+    };
+    assert!(side >= 36.0, "{side} px leaves the text on the torn edge");
 }

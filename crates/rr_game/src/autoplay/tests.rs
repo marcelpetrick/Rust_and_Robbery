@@ -31,6 +31,100 @@ fn sighting(x: f32, facing_x: f32, alert: bool) -> Sighting {
     }
 }
 
+/// Walking targets of a plan on the ground (feet within 10 cm of y = 0).
+fn ground_waypoints(plan: &[Task]) -> Vec<Vec3> {
+    plan.iter()
+        .filter_map(|task| match task {
+            Task::Go { to, .. } | Task::Straight { to, .. } if to.y.abs() < 0.1 => Some(*to),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Ground legs of a plan: consecutive walking targets on the ground with
+/// no climb, jump or hold between them.
+fn ground_legs(plan: &[Task]) -> Vec<(Vec3, Vec3)> {
+    let mut legs = Vec::new();
+    let mut last: Option<Vec3> = None;
+    for task in plan {
+        match task {
+            Task::Go { to, .. } | Task::Straight { to, .. } => {
+                if let Some(from) = last.filter(|f| f.y.abs() < 0.1 && to.y.abs() < 0.1) {
+                    legs.push((from, *to));
+                }
+                last = Some(*to);
+            }
+            Task::Hold { .. } | Task::Jump { .. } => last = None,
+            _ => {}
+        }
+    }
+    legs
+}
+
+#[test]
+fn no_plant_stands_on_a_ground_waypoint_or_a_straight_ground_leg() {
+    use rr_core::campaign::{self, plants};
+    let yard = crate::level::blueprint::practice_yard().layout;
+    let mut counts = Vec::new();
+    for id in MissionId::ALL {
+        let layout = match campaign::layout(id) {
+            Some(l) => {
+                let theme = crate::mission_level::dress::Theme::for_mission(id);
+                crate::mission_level::convert::build_scene(theme, &l).layout
+            }
+            None => yard.clone(),
+        };
+        let plan = plan_for(id, &layout);
+        let legs = ground_legs(&plan);
+        let points = ground_waypoints(&plan);
+        counts.push((legs.len(), points.len()));
+        for plant in plants(id) {
+            let f = plant.footprint();
+            let (lo, hi) = (crate::bridge::vec3(f.min), crate::bridge::vec3(f.max));
+            for p in &points {
+                let inside = (lo.x - 0.8..=hi.x + 0.8).contains(&p.x)
+                    && (lo.z - 0.8..=hi.z + 0.8).contains(&p.z);
+                assert!(!inside, "{id}: {plant:?} is on the waypoint {p}");
+            }
+            for (a, b) in &legs {
+                for s in 0..=50 {
+                    let p = a.lerp(*b, s as f32 / 50.0);
+                    let inside = (lo.x - 0.8..=hi.x + 0.8).contains(&p.x)
+                        && (lo.z - 0.8..=hi.z + 0.8).contains(&p.z);
+                    assert!(!inside, "{id}: {plant:?} is on the leg {a} -> {b}");
+                }
+            }
+        }
+    }
+    // Every ground waypoint is checked, also the ones after a climb. A leg
+    // after a climb, jump or hold starts where the move ended, which only
+    // the real runs know, so only legs between two known points are
+    // checked as lines; the autoplay suites walk the rest.
+    assert_eq!(counts, vec![(23, 26), (1, 5), (3, 5)]);
+    let plan = [
+        Task::Go {
+            to: Vec3::ZERO,
+            gait: Gait::Walk,
+        },
+        Task::Straight {
+            to: Vec3::X,
+            gait: Gait::Walk,
+        },
+        Task::Jump { to: Vec3::Y },
+        Task::Go {
+            to: Vec3::Z,
+            gait: Gait::Walk,
+        },
+        Task::Wait(1),
+        Task::Go {
+            to: Vec3::new(0.0, 3.0, 0.0),
+            gait: Gait::Walk,
+        },
+    ];
+    assert_eq!(ground_legs(&plan), vec![(Vec3::ZERO, Vec3::X)]);
+    assert_eq!(ground_waypoints(&plan), vec![Vec3::ZERO, Vec3::X, Vec3::Z]);
+}
+
 #[test]
 fn a_guard_is_gone_when_walking_away_past_the_mark() {
     let east = Cond::GuardGoing {
@@ -127,12 +221,12 @@ fn the_compass_yaws_face_their_directions() {
 
 #[test]
 fn stages_and_lessons_are_named_for_the_log() {
-    assert_eq!(stage_name(0, 7), "lesson \"Look and move\"");
+    assert_eq!(stage_name(0, 7), "lesson \"Look around and walk\"");
     assert_eq!(stage_name(6, 0), "lesson \"Sneak past Gerald\"");
     assert_eq!(stage_name(TutorialStep::ALL.len(), 12), "task 12");
     assert_eq!(
         lesson_line(0, 0),
-        "autoplay: frame 0 | lesson 0 \"Look and move\""
+        "autoplay: frame 0 | lesson 0 \"Look around and walk\""
     );
     assert_eq!(
         lesson_line(1912, 6),
@@ -142,6 +236,20 @@ fn stages_and_lessons_are_named_for_the_log() {
         lesson_line(4000, 11),
         "autoplay: frame 4000 | lesson 11 \"all lessons done\""
     );
+}
+
+#[test]
+fn every_lesson_reached_or_jumped_over_gets_its_log_line() {
+    // The first frame logs the lesson it sees.
+    assert_eq!(lessons_to_log(None, 0), [0]);
+    // The same lesson again logs nothing.
+    assert_eq!(lessons_to_log(Some(4), 4), Vec::<usize>::new());
+    // One step on logs that lesson.
+    assert_eq!(lessons_to_log(Some(4), 5), [5]);
+    // A lesson done early is jumped over, and still gets its line, in order.
+    assert_eq!(lessons_to_log(Some(6), 9), [7, 8, 9]);
+    // A quickload back to an earlier lesson logs the lesson it lands on.
+    assert_eq!(lessons_to_log(Some(7), 5), [5]);
 }
 
 #[test]
@@ -374,6 +482,55 @@ fn use_presses_only_when_aimed_and_offered() {
     v.focus = Some("F: Take the BOW".to_string());
     assert_eq!(tick(task, &v, &mut mem, None).held, vec![Action::Interact]);
     assert!(tick(task, &v, &mut mem, None).done);
+}
+
+#[test]
+fn throw_turns_to_the_spot_then_throws_once() {
+    let v = view();
+    let mut mem = Memory::default();
+    // Off to the side: turn, throw nothing yet.
+    let aside = Task::Throw {
+        at: v.eye + Vec3::new(3.0, 0.0, 0.0),
+    };
+    let c = tick(aside, &v, &mut mem, None);
+    assert_eq!(c.held, Vec::<Action>::new());
+    assert_ne!(c.look, Vec2::ZERO);
+    assert!(!c.done);
+    // Straight ahead: throw for one frame, then done.
+    let ahead = Task::Throw {
+        at: v.eye + Vec3::new(0.0, 0.0, -3.0),
+    };
+    assert_eq!(
+        tick(ahead, &v, &mut mem, None).held,
+        vec![Action::ThrowMeat]
+    );
+    assert!(tick(ahead, &v, &mut mem, None).done);
+}
+
+#[test]
+fn the_warehouse_plan_feeds_the_dog_first() {
+    let id = MissionId::Warehouse;
+    let scene = crate::mission_level::convert::build_scene(
+        crate::mission_level::dress::Theme::for_mission(id),
+        &rr_core::campaign::layout(id).unwrap(),
+    );
+    let plan = plan_for(id, &scene.layout);
+    assert!(
+        matches!(plan[0], Task::Use { label: "meat", .. }),
+        "{:?}",
+        plan[0]
+    );
+    assert!(
+        matches!(plan[1], Task::Until(Cond::Has("salt_beef"))),
+        "{:?}",
+        plan[1]
+    );
+    assert_eq!(
+        plan[2],
+        Task::Throw {
+            at: Vec3::new(12.75, 0.0, 16.25)
+        }
+    );
 }
 
 #[test]

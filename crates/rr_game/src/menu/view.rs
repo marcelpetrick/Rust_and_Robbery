@@ -7,7 +7,9 @@ use crate::input::{Action, InputBindings};
 use bevy::input::ButtonInput;
 use bevy::prelude::KeyCode;
 use rr_core::campaign::{MissionId, mission_def};
-use rr_core::menu::{ConfirmChoice, MainMenu, MenuEntry, MenuInput, MenuPage, MissionStatus};
+use rr_core::journal::{LESSONS, fill_keys};
+use rr_core::menu::{ConfirmChoice, MainMenu, MenuEntry, MenuInput, MenuPage, MissionStatus, text};
+use rr_core::mission::TutorialStep;
 
 /// How a screen is laid out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +20,8 @@ pub enum Layout {
     Board,
     /// The parchment card with a long briefing.
     Briefing,
+    /// The wide parchment card of the About page.
+    About,
 }
 
 /// The mark on a job notice.
@@ -90,7 +94,7 @@ pub const TAKE_JOB: &str = "Take the job";
 pub const BRIEF_BY: &str = "Briefing by";
 
 /// Actions on the controls page, in reading order, with their names.
-pub const CONTROL_ACTIONS: [(Action, &str); 24] = [
+pub const CONTROL_ACTIONS: [(Action, &str); 26] = [
     (Action::Forward, "Walk forwards"),
     (Action::Back, "Walk backwards"),
     (Action::Left, "Step left"),
@@ -103,14 +107,16 @@ pub const CONTROL_ACTIONS: [(Action, &str); 24] = [
     (Action::Interact, "Take, open, use"),
     (Action::Primary, "Attack or draw the bow"),
     (Action::Cancel, "Ease the bow"),
-    (Action::Slot1, "Sword"),
-    (Action::Slot2, "Blackjack"),
+    (Action::Slot1, "Blackjack"),
+    (Action::Slot2, "Sword"),
     (Action::Slot3, "Bow"),
     (Action::NextArrow, "Next arrow"),
     (Action::PrevArrow, "Previous arrow"),
     (Action::Eat, "Eat"),
+    (Action::ThrowMeat, "Throw meat for a dog"),
     (Action::Map, "Map"),
-    (Action::Inventory, "Journal"),
+    (Action::Inventory, "Lessons and tasks at a glance"),
+    (Action::Journal, "Journal"),
     (Action::QuickSave, "Quicksave"),
     (Action::QuickLoad, "Quickload"),
     (Action::Restart, "Restart after a fall"),
@@ -199,11 +205,17 @@ pub fn menu_view(menu: &MainMenu, bindings: &InputBindings, notice: Option<&str>
                     ..row(
                         m.title,
                         Some(m.detail()),
-                        menu.selected_mission() == m.id,
+                        menu.selected_mission() == Some(m.id),
                         RowAction::Pick(i),
                     )
                 })
                 .collect();
+            view.rows.push(row(
+                menu.free_choice_label(),
+                Some(menu.free_choice_note().to_string()),
+                menu.free_choice_selected(),
+                RowAction::Pick(menu.missions().len()),
+            ));
             view.rows.push(back_row());
         }
         MenuPage::Controls => {
@@ -212,8 +224,24 @@ pub fn menu_view(menu: &MainMenu, bindings: &InputBindings, notice: Option<&str>
             view.footer = READ_KEYS.to_string();
         }
         MenuPage::Credits => {
+            view.body.push(crate::version::current());
             view.rows.push(back_row());
             view.footer = READ_KEYS.to_string();
+        }
+        MenuPage::About => {
+            // WISH-028: the version line first, the libraries after the
+            // fixed lines, and the note of a failed browser last, under the
+            // address it points to.
+            view.layout = Layout::About;
+            let at = view.body.len() - page.body().len();
+            view.body.insert(at, crate::version::current());
+            view.body.push(crate::about::this_build_line());
+            view.body.extend(menu.about_note().map(str::to_string));
+            view.rows = vec![
+                row(text::OPEN_PROJECT_PAGE, None, true, RowAction::Pick(0)),
+                back_row(),
+            ];
+            view.footer = crate::about::ABOUT_KEYS.to_string();
         }
         MenuPage::ConfirmNewGame => {
             view.rows = [ConfirmChoice::Yes, ConfirmChoice::No]
@@ -233,13 +261,19 @@ pub fn menu_view(menu: &MainMenu, bindings: &InputBindings, notice: Option<&str>
     view
 }
 
-/// The briefing card of a mission.
-pub fn briefing_view(id: MissionId) -> ScreenView {
+/// The briefing card of a mission: who briefs, the briefing with the
+/// player's keys, the tutorial's numbered lessons from the one lesson list
+/// (WISH-037), and the objectives.
+pub fn briefing_view(id: MissionId, bindings: &InputBindings) -> ScreenView {
     let def = mission_def(id);
     let mut body = vec![
         format!("{BRIEF_BY} {}", def.contact),
-        def.briefing.to_string(),
+        fill_keys(def.briefing, &|name| bindings.label_for_name(name)),
     ];
+    if id == MissionId::Tutorial {
+        let lessons: Vec<String> = TutorialStep::ALL.iter().map(|s| s.list_entry()).collect();
+        body.push(format!("{LESSONS}: {}.", lessons.join("; ")));
+    }
     body.extend(def.objectives.iter().map(|o| {
         let optional = if o.optional { " (optional)" } else { "" };
         format!("- {}{optional}", o.text)
@@ -280,11 +314,16 @@ pub fn selected_row(menu: &MainMenu) -> Option<usize> {
         MenuPage::Main => MenuEntry::ALL
             .iter()
             .position(|e| *e == menu.selected_entry()),
-        MenuPage::Missions => menu
-            .missions()
-            .iter()
-            .position(|m| m.id == menu.selected_mission()),
+        // The free choice row follows the jobs.
+        MenuPage::Missions => Some(
+            menu.missions()
+                .iter()
+                .position(|m| Some(m.id) == menu.selected_mission())
+                .unwrap_or(menu.missions().len()),
+        ),
         MenuPage::ConfirmNewGame => Some(usize::from(menu.confirm_choice() == ConfirmChoice::No)),
+        // Enter always opens the project page; the back row is taken by Esc.
+        MenuPage::About => Some(0),
         MenuPage::Controls | MenuPage::Credits => None,
     }
 }
@@ -301,7 +340,7 @@ pub fn select_row(menu: &mut MainMenu, index: usize) -> bool {
     }
     let steps = match menu.page() {
         MenuPage::Main => MenuEntry::ALL.len(),
-        MenuPage::Missions => menu.missions().len(),
+        MenuPage::Missions => menu.missions().len() + 1,
         _ => 2,
     };
     for _ in 0..steps {
@@ -321,7 +360,6 @@ pub fn select_row(menu: &mut MainMenu, index: usize) -> bool {
 mod tests {
     use super::*;
     use rr_core::campaign::Profile;
-    use rr_core::menu::text;
 
     fn press(keys: &[KeyCode]) -> Vec<MenuInput> {
         let mut input = ButtonInput::<KeyCode>::default();
@@ -349,7 +387,7 @@ mod tests {
     }
 
     #[test]
-    fn the_main_page_lists_six_entries_with_continue_disabled() {
+    fn the_main_page_lists_seven_entries_with_continue_disabled() {
         let menu = MainMenu::new(&Profile::new(), false);
         let v = menu_view(&menu, &InputBindings::default(), None);
         assert_eq!(v.layout, Layout::Card);
@@ -359,14 +397,14 @@ mod tests {
         assert_eq!(
             labels,
             [
-                "Continue", "New game", "Missions", "Controls", "Credits", "Quit"
+                "Continue", "New game", "Missions", "Controls", "Credits", "About", "Quit"
             ]
         );
         assert!(!v.rows[0].enabled);
         assert_eq!(v.rows[0].detail.as_deref(), Some(text::CONTINUE_DISABLED));
         assert!(v.rows[1].selected && v.rows[1].enabled);
         assert_eq!(v.rows.iter().filter(|r| r.selected).count(), 1);
-        assert_eq!(v.rows[5].action, RowAction::Pick(5));
+        assert_eq!(v.rows[6].action, RowAction::Pick(6));
         assert_eq!(v.footer, LIST_KEYS);
         let noted = menu_view(&menu, &InputBindings::default(), Some("Hm."));
         assert_eq!(noted.body[0], "Hm.");
@@ -382,6 +420,7 @@ mod tests {
     #[test]
     fn the_job_board_stamps_done_open_and_sealed_jobs() {
         let mut profile = Profile::new();
+        profile.free_choice = false;
         profile.completed.push(MissionId::Tutorial);
         let menu = missions_menu(&profile);
         let v = menu_view(&menu, &InputBindings::default(), None);
@@ -390,13 +429,60 @@ mod tests {
         let stamps: Vec<Stamp> = v.rows.iter().map(|r| r.stamp).collect();
         assert_eq!(
             stamps,
-            [Stamp::Done, Stamp::Open, Stamp::Sealed, Stamp::None]
+            [
+                Stamp::Done,
+                Stamp::Open,
+                Stamp::Sealed,
+                Stamp::None,
+                Stamp::None
+            ]
         );
         assert_eq!(v.rows[1].label, "The Merchant's Mansion");
         assert!(v.rows[1].selected);
         assert!(!v.rows[2].enabled);
         assert_eq!(v.rows[2].detail.as_deref(), Some(text::LOCKED_WAREHOUSE));
-        assert_eq!(v.rows[3].action, RowAction::Back);
+        assert_eq!(v.rows[3].label, text::FREE_CHOICE_OFF);
+        assert_eq!(
+            v.rows[3].detail.as_deref(),
+            Some(text::FREE_CHOICE_OFF_NOTE)
+        );
+        assert_eq!(v.rows[3].action, RowAction::Pick(3));
+        assert!(!v.rows[3].selected);
+        assert_eq!(v.rows[4].action, RowAction::Back);
+    }
+
+    #[test]
+    fn free_choice_opens_every_notice_and_its_row_can_be_picked() {
+        let mut menu = missions_menu(&Profile::new());
+        let v = menu_view(&menu, &InputBindings::default(), None);
+        let stamps: Vec<Stamp> = v.rows.iter().map(|r| r.stamp).collect();
+        assert_eq!(
+            stamps,
+            [
+                Stamp::Open,
+                Stamp::Open,
+                Stamp::Open,
+                Stamp::None,
+                Stamp::None
+            ]
+        );
+        assert!(v.rows.iter().all(|r| r.enabled));
+        assert_eq!(v.rows[3].label, text::FREE_CHOICE_ON);
+        assert_eq!(selected_row(&menu), Some(0));
+        assert!(select_row(&mut menu, 3));
+        assert_eq!(selected_row(&menu), Some(3));
+        assert!(menu.free_choice_selected());
+        let v = menu_view(&menu, &InputBindings::default(), None);
+        assert!(v.rows[3].selected);
+        assert!(!v.rows[0].selected);
+        assert_eq!(
+            click_free_choice(&mut menu),
+            rr_core::menu::MenuCommand::SetFreeChoice(false)
+        );
+    }
+
+    fn click_free_choice(menu: &mut MainMenu) -> rr_core::menu::MenuCommand {
+        menu.apply(MenuInput::Confirm)
     }
 
     #[test]
@@ -436,7 +522,9 @@ mod tests {
         menu.apply(MenuInput::Confirm);
         let v = menu_view(&menu, &InputBindings::default(), None);
         assert_eq!(v.title, text::CREDITS_LABEL);
-        assert_eq!(v.body.len(), text::CREDITS.len());
+        // WISH-025: the last credits line says which build runs.
+        assert_eq!(v.body.len(), text::CREDITS.len() + 1);
+        assert_eq!(v.body.last(), Some(&crate::version::current()));
         assert_eq!(v.rows.len(), 1);
         menu.apply(MenuInput::Back);
         for _ in 0..3 {
@@ -453,13 +541,54 @@ mod tests {
         assert_eq!(menu.confirm_choice(), ConfirmChoice::Yes);
     }
 
+    fn about_menu() -> MainMenu {
+        crate::flow::menu_for(&Profile::new(), false, Some(MenuEntry::About))
+    }
+
+    #[test]
+    fn the_about_page_names_the_build_the_makers_and_the_libraries() {
+        // WISH-028.
+        let mut menu = about_menu();
+        let v = menu_view(&menu, &InputBindings::default(), None);
+        assert_eq!(v.layout, Layout::About);
+        assert_eq!(v.title, text::ABOUT_LABEL);
+        let mut body = vec![crate::version::current()];
+        body.extend(text::ABOUT.map(str::to_string));
+        body.push(crate::about::this_build_line());
+        assert_eq!(v.body, body);
+        assert_eq!(
+            v.rows,
+            vec![
+                row(text::OPEN_PROJECT_PAGE, None, true, RowAction::Pick(0)),
+                back_row()
+            ]
+        );
+        assert_eq!(v.footer, crate::about::ABOUT_KEYS);
+        assert_eq!(selected_row(&menu), Some(0));
+        assert!(!select_row(&mut menu, 0));
+        assert!(!select_row(&mut menu, 1));
+        assert_eq!(menu.page(), MenuPage::About);
+        // A notice (a damaged save) still comes first; the note of a
+        // failed browser comes last, under the address.
+        menu.note_link_failed();
+        let v = menu_view(&menu, &InputBindings::default(), Some("Hm."));
+        assert_eq!(v.body[0], "Hm.");
+        assert_eq!(v.body[1], crate::version::current());
+        assert_eq!(v.body[2], text::ABOUT[0]);
+        assert_eq!(v.body.last().map(String::as_str), Some(text::OPEN_FAILED));
+        assert_eq!(v.body.len(), body.len() + 2);
+    }
+
     #[test]
     fn the_briefing_names_the_contact_and_the_objectives() {
-        let v = briefing_view(MissionId::Mansion);
+        let v = briefing_view(MissionId::Mansion, &InputBindings::default());
         assert_eq!(v.layout, Layout::Briefing);
         assert_eq!(v.title, "The Merchant's Mansion");
         assert_eq!(v.body[0], "Briefing by Mother Wrenna");
         assert!(v.body[1].starts_with("Sit down, dear"));
+        // The briefing names the player's keys, never a placeholder.
+        assert!(v.body[1].contains("walk into the trunk with W to climb it"));
+        assert!(!v.body.iter().any(|l| l.contains(['{', '}'])));
         assert!(v.body.contains(
             &"- Find the Embarrassing Love Letters hidden in the library. (optional)".to_string()
         ));
@@ -470,6 +599,51 @@ mod tests {
         assert_eq!(v.rows[0].label, TAKE_JOB);
         assert_eq!(v.rows[1].action, RowAction::Back);
         assert_eq!(v.footer, BRIEF_KEYS);
+    }
+
+    #[test]
+    fn the_tutorial_briefing_lists_the_numbered_lessons_and_the_keys() {
+        // WISH-037: the briefing reads the one lesson list and the bindings.
+        let mut bindings = InputBindings::default();
+        bindings.rebind(Action::Journal, crate::input::Binding::Key(KeyCode::KeyK));
+        let v = briefing_view(MissionId::Tutorial, &bindings);
+        assert_eq!(v.body[0], "Briefing by Old Benedikt");
+        assert!(v.body[1].contains("eleven lessons, in order"));
+        assert!(v.body[1].contains("Press Tab for the list of lessons, or K for your journal"));
+        assert_eq!(
+            v.body[2],
+            "Lessons, in order: 1. Look around and walk; 2. Sprint; 3. Crouch through the \
+tunnel; 4. Jump onto the crates; 5. Climb the ladder to the rampart; 6. Pinch out the candle; \
+7. Sneak past Gerald; 8. Take the bow; 9. Hit two straw targets; 10. Blackjack the dummy from \
+behind; 11. Take the lucky spoon and leave by the gate unseen."
+        );
+        assert_eq!(
+            v.body[3..],
+            [
+                "- Take Benedikt's lucky spoon",
+                "- Leave through the gate unseen, once every lesson is done",
+                "- Find the silver goblet on the crates (optional)",
+                "- Pocket the coin purse on the rampart (optional)",
+            ]
+        );
+        assert!(!v.body.iter().any(|l| l.contains(['{', '}'])));
+    }
+
+    #[test]
+    fn the_controls_name_the_real_slots() {
+        // Slot 1 holds the blackjack and slot 2 the sword
+        // (`rr_core::inventory`), and the controls page says so.
+        let pairs = control_pairs(&InputBindings::default());
+        assert!(pairs.contains(&("Blackjack".to_string(), "1".to_string())));
+        assert!(pairs.contains(&("Sword".to_string(), "2".to_string())));
+        assert_eq!(
+            rr_core::inventory::slot(1),
+            Some(rr_core::inventory::Equip::Blackjack)
+        );
+        assert_eq!(
+            rr_core::inventory::slot(2),
+            Some(rr_core::inventory::Equip::Sword)
+        );
     }
 
     #[test]
@@ -484,6 +658,6 @@ mod tests {
         assert_eq!(menu.selected_entry(), MenuEntry::Credits);
         let mut board = missions_menu(&Profile::new());
         assert!(select_row(&mut board, 2));
-        assert_eq!(board.selected_mission(), MissionId::Warehouse);
+        assert_eq!(board.selected_mission(), Some(MissionId::Warehouse));
     }
 }

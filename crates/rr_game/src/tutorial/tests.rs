@@ -159,16 +159,22 @@ fn texts_use_real_keys_and_the_font() {
     let b = InputBindings::default();
     assert_eq!(
         hint_for(TutorialStep::LookAndMove, &b),
-        "Move with W A S D and look around with the mouse."
+        "Walk with W A S D and look around with the mouse. A few steps will do."
     );
     assert_eq!(
         hint_for(TutorialStep::ShootTarget, &b),
-        "Press 3 to take out the bow. Hold Left Mouse to draw, release to hit two targets."
+        "Press 3 to take out the bow. Hold Left Mouse to draw, let go to shoot. Hit two straw targets."
+    );
+    assert_eq!(
+        hint_line(TutorialStep::Blackjack, &b),
+        "Lesson 10 of 11: Blackjack the dummy from behind. Press 1 to take out the blackjack. \
+Walk up behind the dummy and press Left Mouse."
     );
     for step in TutorialStep::ALL {
         assert_font_safe(&hint_for(step, &b));
+        assert_font_safe(&hint_line(step, &b));
         assert_font_safe(step.mentor_line());
-        assert_font_safe(lesson_name(step));
+        assert_font_safe(step.title());
     }
     for line in [SPOILED_LINE, RETRY_LINE, FAREWELL_LINE] {
         assert_font_safe(line);
@@ -181,21 +187,78 @@ fn texts_use_real_keys_and_the_font() {
 #[test]
 fn the_panel_marks_done_current_and_open() {
     let mut p = TutorialProgress::new();
-    p.step_index = 1;
+    p.complete(TutorialStep::LookAndMove);
+    // Done early: ticked, while the sprint stays the lesson to do.
+    p.complete(TutorialStep::PickUpBow);
     let mut m = crate::interact::tutorial_mission();
     m.complete("goblet");
     m.add_loot(120);
     m.elapsed = 61.0;
     let text = objectives_text(&p, &m);
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines[0], "Lessons");
-    assert_eq!(lines[1], "[x] Look and move");
-    assert_eq!(lines[2], "[>] Sprint");
-    assert_eq!(lines[3], "[ ] Crouch through the tunnel");
-    assert!(text.contains("[x] Find the silver goblet on the crates (optional)"));
-    assert!(text.contains("[ ] Take Benedikt's lucky spoon\n"));
-    assert!(text.ends_with("Loot: 120 coins | Time 1:01"));
+    assert_eq!(lines[0], "Lessons, in order");
+    assert_eq!(lines[1], "[x] 1. Look around and walk");
+    assert_eq!(lines[2], "[>] 2. Sprint");
+    assert_eq!(lines[3], "[ ] 3. Crouch through the tunnel");
+    assert_eq!(lines[8], "[x] 8. Take the bow");
+    // The same lesson entries as the journal (one source, WISH-037).
+    let journal =
+        rr_core::journal::journal(rr_core::campaign::MissionId::Tutorial, &m, &p, &|_| {
+            String::new()
+        });
+    let listed: Vec<String> = journal
+        .lessons
+        .iter()
+        .map(rr_core::journal::Entry::line)
+        .collect();
+    assert_eq!(lines[1..12], listed);
+    assert_eq!(lines[13], "The job");
+    assert_eq!(lines[14], "[ ] Take Benedikt's lucky spoon");
+    assert_eq!(lines[16], "Extra credit");
+    assert_eq!(lines[17], "[x] Find the silver goblet on the crates");
+    assert!(text.ends_with("Loot: 120 crowns | Time 1:01"));
     assert_font_safe(&text);
+}
+
+#[test]
+fn early_lessons_tick_at_once_and_the_last_waits() {
+    use TutorialStep as S;
+    let f = facts();
+    let p = TutorialProgress::new();
+    // Holding the bow and standing on the crates while learning to walk.
+    let early = Facts {
+        has_bow: true,
+        feet: Vec3::new(2.5, 0.9, -7.0),
+        ..f
+    };
+    assert_eq!(lessons_done(&p, &early), [S::JumpObstacle, S::PickUpBow]);
+    // Out through the gate with the spoon: not yet, other lessons are open.
+    let out = Facts {
+        feet: Vec3::new(0.0, 0.0, 14.0),
+        has_spoon: true,
+        ..f
+    };
+    assert_eq!(lessons_done(&p, &out), []);
+    let mut last = TutorialProgress::new();
+    for s in &S::ALL[..S::ALL.len() - 1] {
+        last.complete(*s);
+    }
+    assert_eq!(lessons_done(&last, &out), [S::LAST]);
+    // Behind the archery butts unseen before its turn: sneaking waits.
+    let behind = Facts {
+        feet: Vec3::new(15.5, 0.0, -12.5),
+        ..f
+    };
+    assert_eq!(lessons_done(&p, &behind), []);
+    let mut sneak = TutorialProgress::new();
+    for s in &S::ALL[..6] {
+        sneak.complete(*s);
+    }
+    assert_eq!(lessons_done(&sneak, &behind), [S::SneakPastGuard]);
+    // Done lessons are not done again.
+    let mut done = TutorialProgress::new();
+    done.complete(S::PickUpBow);
+    assert_eq!(lessons_done(&done, &early), [S::JumpObstacle]);
 }
 
 fn step(app: &App) -> Option<TutorialStep> {
@@ -217,7 +280,10 @@ fn the_first_lessons_follow_the_player() {
         .unwrap()
         .0
         .clone();
-    assert_eq!(hint, "Move with W A S D and look around with the mouse.");
+    assert_eq!(
+        hint,
+        "Lesson 1 of 11: Look around and walk. Walk with W A S D and look around with the mouse. A few steps will do."
+    );
     // Walk out of the shed while turning.
     for i in 0..30 {
         let p = Vec3::new(-16.4, 0.0, -12.0 + i as f32 * 0.1);
@@ -245,7 +311,7 @@ fn the_first_lessons_follow_the_player() {
         .unwrap()
         .0
         .clone();
-    assert!(panel.contains("[>] Sprint"));
+    assert!(panel.contains("[>] 2. Sprint"));
 }
 
 #[test]
@@ -304,14 +370,11 @@ fn sneaking_is_spoiled_by_an_alert_and_retried_from_the_rampart() {
 fn leaving_with_the_spoon_completes_the_mission() {
     let mut app = game_app();
     app.world_mut().resource_mut::<Tutorial>().0.step_index = 10;
+    // The last lesson checks the spoon by its item id.
     app.world_mut()
-        .resource_mut::<PlayerInventory>()
-        .0
-        .loot
-        .push(rr_core::inventory::LootItem {
-            name: "Benedikt's lucky spoon".to_string(),
-            value: 5,
-        });
+        .resource_mut::<YardState>()
+        .collected
+        .insert(SPOON_ID.to_string());
     // An alarm is counted, but does not change the reward.
     let g = app
         .world_mut()
@@ -344,7 +407,7 @@ fn the_mission_clock_stops_while_paused() {
     run(&mut app, 30);
     let started = app.world().resource::<Mission>().0.elapsed;
     assert!(started > 0.4, "{started}");
-    app.insert_resource(crate::player::Paused(true));
+    app.insert_resource(crate::player::Overlay::Pause);
     run(&mut app, 1);
     let paused_at = app.world().resource::<Mission>().0.elapsed;
     run(&mut app, 120);
@@ -352,7 +415,7 @@ fn the_mission_clock_stops_while_paused() {
         (app.world().resource::<Mission>().0.elapsed - paused_at).abs() < f32::EPSILON,
         "the clock ran on while paused"
     );
-    app.insert_resource(crate::player::Paused(false));
+    app.insert_resource(crate::player::Overlay::None);
     run(&mut app, 61);
     let resumed = app.world().resource::<Mission>().0.elapsed - paused_at;
     assert!((resumed - 1.0).abs() < 0.02, "{resumed}");
@@ -364,6 +427,39 @@ fn a_job_panel_has_no_lessons() {
     p.step_index = TutorialStep::ALL.len();
     let m = crate::interact::tutorial_mission();
     let text = objectives_text(&p, &m);
-    assert!(text.starts_with("Objectives\n"), "{text}");
+    assert!(text.starts_with("The job\n"), "{text}");
     assert!(!text.contains("Lessons"));
+}
+
+#[test]
+fn the_last_lesson_and_the_required_objectives_match_the_level_data() {
+    // WISH-037: the yard really has the spoon the last lesson and the
+    // `spoon` objective ask for, and the gate exit the check uses.
+    let layout = crate::level::blueprint::practice_yard().layout;
+    let spoon = layout.spot(SPOON_ID).expect("the yard has the lucky spoon");
+    assert_eq!(crate::interact::objective_for(SPOON_ID), Some("spoon"));
+    let required: Vec<String> = crate::interact::tutorial_mission()
+        .objectives
+        .iter()
+        .filter(|o| !o.optional)
+        .map(|o| o.id.clone())
+        .collect();
+    assert_eq!(required, ["spoon", "leave"]);
+    // The spoon lies near the gate, as its hint says.
+    assert!(spoon.distance(layout.exit.center()) < 8.0, "{spoon}");
+    let mut last = TutorialProgress::new();
+    for s in &TutorialStep::ALL[..TutorialStep::ALL.len() - 1] {
+        last.complete(*s);
+    }
+    let at_gate = Facts {
+        feet: Vec3::new(
+            layout.exit.center().x,
+            layout.exit.min.y,
+            layout.exit.center().z,
+        ),
+        has_spoon: true,
+        exit: layout.exit,
+        ..facts()
+    };
+    assert_eq!(lessons_done(&last, &at_gate), [TutorialStep::LAST]);
 }
