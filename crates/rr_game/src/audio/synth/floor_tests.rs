@@ -228,6 +228,7 @@ fn every_floor_sound_is_clean() {
         Sfx::DogGrowl,
         Sfx::DogChew,
         Sfx::DogWhine,
+        Sfx::Rustle,
     ];
     for sfx in floors.chain(extra) {
         for seed in 0..3 {
@@ -241,6 +242,32 @@ fn every_floor_sound_is_clean() {
             assert!(s[last] == 0.0 && s[last - 1].abs() < 0.01, "{sfx:?} end");
         }
     }
+}
+
+#[test]
+fn leaves_rustle_bright_crackly_and_short() {
+    let grass = step_centroid(Floor::Grass);
+    let mut takes = Vec::new();
+    for seed in 0..4 {
+        let s = synth(Sfx::Rustle, seed).samples;
+        // Half a second: long enough to hear, short enough for every step.
+        assert_eq!(s.len(), secs(super::leaves::LEAVES_LEN), "seed {seed}");
+        // Leaves are bright: the energy sits high, above a grass step, and
+        // almost none of it is a low thump.
+        let c = centroid(&s);
+        assert!((2_000.0..6_000.0).contains(&c), "seed {seed}: centroid {c}");
+        assert!(c > grass, "seed {seed}: {c} vs grass {grass}");
+        assert!(share_below(&s, 300.0) < 0.05, "seed {seed}: too boomy");
+        // Many small crackles, not one hit.
+        let hits = onsets(&s, 0.2, 0.01).len();
+        assert!(hits >= 6, "seed {seed}: {hits} crackles");
+        // The middle of the push is busier than its ends.
+        let middle = rms(&s[secs(0.15)..secs(0.35)]);
+        let tail = rms(&s[secs(0.42)..]);
+        assert!(middle > 2.0 * tail, "seed {seed}: {middle} vs {tail}");
+        takes.push(s);
+    }
+    assert_ne!(takes[0], takes[1]);
 }
 
 /// Minimal sanity check of the analysis itself.

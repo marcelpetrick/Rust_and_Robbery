@@ -287,6 +287,84 @@ fn every_marker_stands_on_a_floor_and_in_free_space() {
 }
 
 #[test]
+fn plants_stand_clear_of_the_scenery() {
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let s = scene(id);
+        let boxes: Vec<crate::collision::Aabb> = s
+            .colliders()
+            .into_iter()
+            .filter(|b| b.max.y > 0.05)
+            .collect();
+        let plants = rr_core::campaign::plants(id);
+        assert_ne!(plants.len(), 0);
+        for plant in plants {
+            let f = plant.footprint();
+            let (lo, hi) = (to_v(f.min), to_v(f.max));
+            for b in &boxes {
+                let hit = b.min.cmplt(hi).all() && b.max.cmpgt(lo).all();
+                assert!(!hit, "{id}: {plant:?} runs into {b:?}");
+            }
+            assert!(
+                rests_on(&s.colliders(), to_v(plant.pos)),
+                "{id}: {plant:?} floats"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_garden_wall_hedges_are_clipped_models_on_solid_blockers() {
+    let s = scene(MissionId::Mansion);
+    let hedges: Vec<(f32, Vec3, f32)> = s
+        .props
+        .iter()
+        .filter_map(|p| match p {
+            SceneProp::Model {
+                kind: crate::models::PropKind::ClippedHedge { size },
+                at,
+                yaw,
+            } => {
+                // As high and as deep as the blocker under it.
+                assert!((size.y - 1.3).abs() < 1e-4, "{size}");
+                assert!((size.z - 0.7).abs() < 1e-4, "{size}");
+                Some((size.x, *at, *yaw))
+            }
+            _ => None,
+        })
+        .collect();
+    // The loose, walk-in hedge is a plant, never a scene model.
+    assert!(!s.props.iter().any(|p| matches!(
+        p,
+        SceneProp::Model {
+            kind: crate::models::PropKind::LooseHedge { .. },
+            ..
+        }
+    )));
+    // 49.8 m along the north wall and 15.25 m along the west wall.
+    assert_eq!(hedges.len(), 10 + 4);
+    let north: f32 = hedges.iter().filter(|h| h.2 == 0.0).map(|h| h.0).sum();
+    let west: f32 = hedges.iter().filter(|h| h.2 != 0.0).map(|h| h.0).sum();
+    assert!((north - 49.8).abs() < 1e-3, "{north}");
+    assert!((west - 15.25).abs() < 1e-3, "{west}");
+    assert!(
+        hedges
+            .iter()
+            .all(|h| h.0 <= super::dress::HEDGE_SEGMENT + 1e-4)
+    );
+    let w = world(&s);
+    let body = crate::collision::Capsule {
+        radius: 0.3,
+        height: 1.75,
+    };
+    for (_, at, _) in &hedges {
+        assert!(
+            w.overlaps(*at + Vec3::Y * 0.1, body),
+            "hedge at {at} is soft"
+        );
+    }
+}
+
+#[test]
 fn surfaces_follow_the_rooms() {
     let s = scene(MissionId::Mansion);
     let at = |x: f32, y: f32, z: f32| surface_at(&s.zones, v(x, y, z));
@@ -744,7 +822,13 @@ fn the_plugin_spawns_each_mission() {
         let mut app = headless(id);
         let s = app.world().resource::<MissionLevel>().scene.clone();
         assert_eq!(app.world().resource::<MissionLevel>().mission, id);
-        assert_eq!(count::<Collider>(&mut app), s.colliders().len());
+        let plants = rr_core::campaign::plants(id);
+        let trunks = plants.iter().filter(|p| p.trunk().is_some()).count();
+        assert_eq!(count::<Collider>(&mut app), s.colliders().len() + trunks);
+        assert_eq!(
+            count::<crate::level::FoliageCover>(&mut app),
+            plants.len() - trunks
+        );
         assert_eq!(count::<GameLight>(&mut app), s.lights.len());
         assert_eq!(count::<Flame>(&mut app), s.lights.len());
         assert_eq!(count::<PointLight>(&mut app), s.lights.len());
@@ -760,7 +844,7 @@ fn the_plugin_spawns_each_mission() {
         let layout = app.world().resource::<LevelLayout>().clone();
         assert_eq!(layout, s.layout);
         let snapshot = app.world().resource::<StaticWorld>();
-        assert_eq!(snapshot.collision.boxes.len(), s.colliders().len());
+        assert_eq!(snapshot.collision.boxes.len(), s.colliders().len() + trunks);
         assert_eq!(snapshot.ladders.len(), s.ladders.len());
         // Markers sit where the layout says.
         let world = app.world_mut();
@@ -792,6 +876,44 @@ fn the_plugin_spawns_each_mission() {
             let def = s.doors.iter().find(|d| d.id == door.id).unwrap();
             assert!(def.opening.contains(t.translation));
         }
+    }
+}
+
+/// Trunks block a guard's path and sight; bushes block neither.
+fn assert_trunks_block_and_bushes_do_not(
+    id: MissionId,
+    interior: crate::collision::Aabb,
+    boxes: &[crate::collision::Aabb],
+) {
+    use rr_core::light::Occlusion;
+    let nav = crate::guards::build_nav(interior, boxes);
+    let sight = crate::bridge::occluders(boxes);
+    for plant in rr_core::campaign::plants(id) {
+        let solid = plant.trunk().is_some();
+        let cell = nav.cell_of(to_v(plant.pos)).unwrap();
+        assert_eq!(nav.is_walkable(cell), !solid, "{id}: {plant:?}");
+        let across = |dx: f32| V3::new(plant.pos.x + dx, 1.0, plant.pos.z);
+        assert_eq!(
+            sight.blocked(across(-0.5), across(0.5)),
+            solid,
+            "{id}: {plant:?}"
+        );
+    }
+}
+
+#[test]
+fn trunks_block_guards_and_sight_but_bushes_do_not() {
+    let yard = crate::level::blueprint::practice_yard();
+    assert_trunks_block_and_bushes_do_not(
+        MissionId::Tutorial,
+        yard.layout.interior,
+        &yard.colliders(),
+    );
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let app = headless(id);
+        let boxes = &app.world().resource::<StaticWorld>().collision.boxes;
+        let interior = app.world().resource::<LevelLayout>().interior;
+        assert_trunks_block_and_bushes_do_not(id, interior, boxes);
     }
 }
 

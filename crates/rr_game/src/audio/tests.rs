@@ -74,6 +74,7 @@ fn mappings_cover_every_case() {
     assert_eq!(takes(synth::Sfx::Landing(Floor::Wood)), 3);
     assert_eq!(takes(synth::Sfx::Drop(Floor::Wood)), 3);
     assert_eq!(takes(synth::Sfx::DoorThud), 2);
+    assert_eq!(takes(synth::Sfx::Rustle), 3);
     assert_eq!(take_seed(0), BANK_SEED);
     assert_eq!(take_seed(2), BANK_SEED + 2 * TAKE_STRIDE);
     assert_eq!(voice_of(VoiceId::Caption), None);
@@ -359,6 +360,40 @@ fn creaky_boards_add_a_creak_and_body_and_meat_sound_their_part() {
     let creak = sent[0];
     assert_eq!(creak.at, Some(creaky.position));
     assert!((creak.volume - step_volume(rr_core::stealth::BOARD_CREAK_LOUDNESS)).abs() < 1e-6);
+}
+
+#[test]
+fn steps_through_a_bush_rustle_the_leaves() {
+    use crate::level::FoliageCover;
+    use crate::player::motor::Motion;
+    use rr_core::foliage::{BushSize, Plant};
+    let mut app = audio_app();
+    let cover = Plant::bush(BushSize::Small, 0.0, 0.0, 0.0).cover().unwrap();
+    app.world_mut().spawn(FoliageCover(cover));
+    let inside = FootstepMessage {
+        position: Vec3::new(0.2, 0.0, 0.1),
+        surface: SurfaceKind::Grass,
+        motion: Motion::Walking,
+    };
+    app.world_mut().write_message(inside);
+    app.update();
+    let sent = cues(&mut app);
+    let sfx: Vec<synth::Sfx> = sent.iter().map(|c| c.sfx).collect();
+    assert_eq!(
+        sfx,
+        vec![synth::Sfx::Footstep(Floor::Grass), synth::Sfx::Rustle]
+    );
+    let rustle = sent[1];
+    assert_eq!(rustle.at, Some(inside.position));
+    assert!((rustle.volume - step_volume(rr_core::foliage::RUSTLE_LOUDNESS)).abs() < 1e-6);
+    let outside = FootstepMessage {
+        position: Vec3::new(3.0, 0.0, 0.0),
+        ..inside
+    };
+    app.world_mut().write_message(outside);
+    app.update();
+    let sfx: Vec<synth::Sfx> = cues(&mut app).iter().map(|c| c.sfx).collect();
+    assert_eq!(sfx, vec![synth::Sfx::Footstep(Floor::Grass)]);
 }
 
 #[test]

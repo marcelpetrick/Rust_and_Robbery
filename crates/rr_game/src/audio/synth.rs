@@ -17,6 +17,7 @@ mod animals;
 mod chest;
 #[cfg(test)]
 mod floor_tests;
+mod leaves;
 mod menu;
 mod steps;
 
@@ -638,6 +639,8 @@ pub enum Sfx {
     DogChew,
     /// A high, nasal, falling whine, about 0.8 s.
     DogWhine,
+    /// Leaves rustling around someone moving through a bush.
+    Rustle,
 }
 
 impl Sfx {
@@ -703,6 +706,7 @@ impl Sfx {
         Sfx::DogGrowl,
         Sfx::DogChew,
         Sfx::DogWhine,
+        Sfx::Rustle,
     ];
 }
 
@@ -728,6 +732,7 @@ pub fn synth(sfx: Sfx, seed: u32) -> Pcm {
         Sfx::DogGrowl => (animals::dog_growl(rng), 0.6),
         Sfx::DogChew => (animals::dog_chew(rng), 0.5),
         Sfx::DogWhine => (animals::dog_whine(rng), 0.5),
+        Sfx::Rustle => (leaves::leaf_rustle(rng), 0.5),
         Sfx::BowCreak => (bow_creak(rng), 0.5),
         Sfx::BowRelease => (bow_release(rng), 0.7),
         Sfx::ArrowImpactWood => (arrow_wood(rng), 0.75),
@@ -1927,8 +1932,8 @@ mod tests {
 
     #[test]
     fn sfx_all_lists_every_effect_once() {
-        assert_eq!(Sfx::ALL.len(), 60);
-        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 60);
+        assert_eq!(Sfx::ALL.len(), 61);
+        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 61);
         assert_eq!(Floor::ALL.iter().collect::<HashSet<_>>().len(), 8);
         for floor in Floor::ALL {
             assert!(Sfx::ALL.contains(&Sfx::Footstep(floor)));
@@ -2581,6 +2586,7 @@ mod tests {
             (Sfx::DogGrowl, 0.12479, 0.02109),
             (Sfx::DogChew, 0.07047, 0.09270),
             (Sfx::DogWhine, 0.12183, 0.09751),
+            (Sfx::Rustle, 0.08208, 0.27193),
         ];
         assert_eq!(expected.len(), Sfx::ALL.len());
         for (sfx, want_rms, want_zcr) in expected {

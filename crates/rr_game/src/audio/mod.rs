@@ -25,12 +25,12 @@ use crate::falls::{Impact, ImpactKind};
 use crate::guards::{Carried, GuardWalk};
 use crate::hud::{LineStarted, VoiceId};
 use crate::interact::Door;
-use crate::level::StaticWorld;
 use crate::level::blueprint::{SurfaceKind, surface_at};
+use crate::level::{FoliageCover, StaticWorld};
 use crate::menu::MenuSound;
 use crate::player::{FootstepMessage, LandedMessage, PlayerState};
 use crate::sfx::{Sfx, SoundId};
-use crate::stealth::{creak_noise, footstep_noise, landing_noise};
+use crate::stealth::{creak_noise, footstep_noise, landing_noise, rustle_noise};
 use bevy::audio::{AudioPlayer, PlaybackSettings, SpatialScale, Volume};
 use bevy::prelude::*;
 use rr_core::stealth::{MotionState, Stance, footstep_loudness};
@@ -146,7 +146,8 @@ pub fn takes(sfx: synth::Sfx) -> usize {
         | synth::Sfx::DogBark
         | synth::Sfx::DogGrowl
         | synth::Sfx::DogChew
-        | synth::Sfx::DogWhine => 3,
+        | synth::Sfx::DogWhine
+        | synth::Sfx::Rustle => 3,
         _ => 2,
     }
 }
@@ -294,10 +295,11 @@ pub fn cue_menu_sounds(mut sounds: MessageReader<MenuSound>, mut cues: MessageWr
     }
 }
 
-/// The player's footsteps, board creaks and landings become cues, as loud
-/// as the noise the guards hear.
+/// The player's footsteps, board creaks, rustling leaves and landings
+/// become cues, as loud as the noise the guards hear.
 pub fn cue_player_steps(
     state: Option<Res<PlayerState>>,
+    covers: Query<&FoliageCover>,
     mut steps: MessageReader<FootstepMessage>,
     mut landings: MessageReader<LandedMessage>,
     mut cues: MessageWriter<Cue>,
@@ -314,6 +316,13 @@ pub fn cue_player_steps(
                 sfx: synth::Sfx::BoardCreak,
                 at: Some(s.position),
                 volume: mix::step_volume(creak.loudness),
+            });
+        }
+        if let Some(rustle) = rustle_noise(s, covers.iter()) {
+            cues.write(Cue {
+                sfx: synth::Sfx::Rustle,
+                at: Some(s.position),
+                volume: mix::step_volume(rustle.loudness),
             });
         }
     }

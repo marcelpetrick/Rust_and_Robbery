@@ -18,6 +18,9 @@ use bevy::math::{Quat, Vec3};
 use rr_core::campaign::MissionId;
 use rr_core::campaign::layout::{Piece, Surface};
 
+/// Longest clipped hedge model in a row of hedge along a wall (metres).
+pub const HEDGE_SEGMENT: f32 = 5.0;
+
 /// Footprint of the merchant's house.
 pub const MANSION_HOUSE: Aabb = Aabb {
     min: Vec3::new(-12.0, -3.2, -8.0),
@@ -930,7 +933,7 @@ fn ground_floor_beams(b: &mut Builder, ctx: &Ctx) {
     }
 }
 
-/// Paths, hedges, flower beds and small trees.
+/// Paths, hedges and flower beds.
 fn garden(b: &mut Builder) {
     use crate::level::blueprint::SurfaceKind;
     for (lo, hi, lift) in [
@@ -945,24 +948,14 @@ fn garden(b: &mut Builder) {
             hi + v(0.0, 0.45, 0.0),
         );
     }
-    // Hedges along the north and west walls.
+    // Clipped hedges along the north and west walls: solid, backed by the
+    // wall, and drawn as dark boxes so nobody takes them for cover.
     for (lo, hi) in [
         (v(-24.9, 0.0, -24.95), v(24.9, 1.3, -24.25)),
         (v(-24.95, 0.0, -24.25), v(-24.25, 1.3, -9.0)),
     ] {
-        b.solid(lo, hi, Look::Foliage);
-        let size = hi - lo;
-        let along_x = size.x > size.z;
-        let n = ((if along_x { size.x } else { size.z }) / 1.2) as usize;
-        for i in 0..n {
-            let t = (i as f32 + 0.5) / n as f32;
-            let c = if along_x {
-                v(lo.x + size.x * t, hi.y, f32::midpoint(lo.z, hi.z))
-            } else {
-                v(f32::midpoint(lo.x, hi.x), hi.y, lo.z + size.z * t)
-            };
-            b.ball(c, 0.5, v(1.0, 0.45, 1.0), Look::Foliage);
-        }
+        b.blocker(lo, hi);
+        hedge_row(b, lo, hi);
     }
     // Flower beds along the north front, clear of the garden doors.
     for (x0, x1) in [(-11.6, -8.4), (-5.6, -0.6), (0.6, 3.6)] {
@@ -979,18 +972,7 @@ fn garden(b: &mut Builder) {
             x += 0.45;
         }
     }
-    // Small fruit trees.
-    for (x, z) in [(-19.0, -11.5), (17.0, -11.5), (-19.5, 4.0)] {
-        b.blocker(v(x - 0.2, 0.0, z - 0.2), v(x + 0.2, 2.4, z + 0.2));
-        b.post(v(x, 0.0, z), 0.17, 2.6, Look::Bark);
-        for (dx, dy, dz, r) in [
-            (0.0, 3.2, 0.0, 1.4),
-            (0.8, 2.8, 0.4, 0.9),
-            (-0.7, 2.9, -0.5, 1.0),
-        ] {
-            b.ball(v(x + dx, dy, z + dz), r, v(1.0, 0.8, 1.0), Look::Foliage);
-        }
-    }
+    // The fruit trees and the bushes are plants (rr_core::campaign::plants).
     // Planters with bay trees beside the front door, and its step.
     for x in [-2.8, 2.8] {
         b.solid(
@@ -1006,6 +988,38 @@ fn garden(b: &mut Builder) {
     for (i, y) in [0.2, 0.2, 0.2, 0.55, 0.55, 0.9].into_iter().enumerate() {
         let x = 24.2 + 0.3 * (i % 3) as f32 + if y > 0.5 { 0.15 } else { 0.0 };
         b.rod(v(x, y, 0.1), v(x, y, 3.9), 0.17, Look::OakDark);
+    }
+}
+
+/// Clipped hedge models filling the box `lo..hi` along its long side, in
+/// segments of at most [`HEDGE_SEGMENT`] metres.
+fn hedge_row(b: &mut Builder, lo: Vec3, hi: Vec3) {
+    let size = hi - lo;
+    let along_x = size.x > size.z;
+    let (length, depth) = if along_x {
+        (size.x, size.z)
+    } else {
+        (size.z, size.x)
+    };
+    let n = (length / HEDGE_SEGMENT).ceil();
+    let piece = length / n;
+    for i in 0..n as usize {
+        let t = (i as f32 + 0.5) * piece;
+        let (at, yaw) = if along_x {
+            (v(lo.x + t, lo.y, f32::midpoint(lo.z, hi.z)), 0.0)
+        } else {
+            (
+                v(f32::midpoint(lo.x, hi.x), lo.y, lo.z + t),
+                std::f32::consts::FRAC_PI_2,
+            )
+        };
+        b.model(
+            PropKind::ClippedHedge {
+                size: v(piece, size.y, depth),
+            },
+            at,
+            yaw,
+        );
     }
 }
 
