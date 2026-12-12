@@ -153,6 +153,24 @@ Your visibility is the light on you, multiplied by your stance, your movement an
 | Stance | Standing (×1.0) | Crouched (×0.6) |
 | Movement | Running (×1.35), walking (×1.0) | Standing still (×0.75) |
 | Light on you | Next to a torch or brazier | Out of every light's reach |
+| Foliage | Out in the open (×1.0) | Inside a bush or hedge: standing (×0.6), crouched (×0.25) |
+
+### Hiding in bushes
+
+Bushes and hedges grow in the practice yard, in the Fuchs garden and on the Salt Quay. You can walk into them.
+
+1. Walk into a bush until your feet are inside its leaves.
+2. Press **C** to crouch.
+3. Stand still. Your light gem turns greyer: a crouched thief in a bush is a quarter as visible as one in the open.
+   Standing up in a bush still hides part of you (×0.6), but your head and the bush look equally suspicious.
+4. Wait until the guard walks on. Then crouch-walk out on the far side.
+
+Guards can still see into a bush. They are not blind, only short of evidence.
+Leaves rustle when you move through them (see [section 6](#6-sound-and-surfaces)). Standing still in a bush is silent.
+
+Trees are not bushes. A trunk blocks you and a guard's view like a pillar, so you can hide behind one.
+The leaves high up block nothing. Nobody has ever escaped a guard by climbing into a crown of leaves, except in
+songs, and the songs are wrong.
 
 ### Lights in the world
 
@@ -203,6 +221,7 @@ Other sounds guards can hear:
 | Anything else that falls | Louder when it is heavier, falls faster or hits a harder floor |
 | A shout | 2.0 |
 | You landing from a jump | Louder the faster you land |
+| You moving through a bush or hedge | 0.375 a step, like a crouched step on gravel; 0.675 when running |
 
 Sound gets weaker with distance. At 4 m a guard hears half of it. A wall in between leaves about a third.
 
@@ -504,6 +523,7 @@ The planned levels name their animals: the cats Duchess, Pepper, Admiral and Bil
 - **Read the gem before you move, not after.** If it glows amber, you are already a story the guards will tell.
 - **Crouch on stone and wood.** Walk on carpet and grass. Never run on gravel.
 - **Stand still in the dark.** Standing still makes you less visible and silent.
+- **Crouch in a bush, then stay put.** Leaves hide you; leaves you push through tell on you.
 - **Put out lights you need to pass.** A dark corridor is a safe corridor.
 - **Listen to the barks.** A guard who says "Probably rats" is Suspicious. Wait, and the guard calms down.
 - **Noise draws a guard; it cannot convict you.** A blunt arrow against a far wall moves a guard out of your way.
