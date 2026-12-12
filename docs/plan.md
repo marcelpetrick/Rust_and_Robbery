@@ -80,6 +80,7 @@ State on 2026-12-12 01:20 Berlin: v0.3.0 is released. The plan for v0.4.0 to v0.
 | End-to-end journeys for every new feature | WISH-044 (owner 2026-12-12) | `wip/coverage` | Planned; release v0.5.0 |
 | More Rust checks: unused dependencies, spelling, stricter lints | WISH-045 (owner 2026-12-12) | `wip/coverage` | Planned; release v0.5.0 |
 | More detailed figures, houses and props while High stays at 60 FPS or more | WISH-047 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| Water: a creek, spring or well | WISH-048 (owner 2026-12-12) | — | Planned; release v0.6.0 |
 | Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | Planned; first run in release v0.5.0, then every five commits |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
