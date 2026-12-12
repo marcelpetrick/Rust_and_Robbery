@@ -289,6 +289,7 @@ pub fn spawn_mission_level(
             Flicker {
                 lumens: l.kind.lumens(),
                 seed: l.id.wrapping_mul(7919),
+                anchor: l.position,
             },
             MissionGeometry,
         ));

@@ -42,6 +42,10 @@ pub const FILL_OFFSET: Vec3 = Vec3::new(-0.3, 0.35, 0.05);
 /// Reach of the fill lamp; it only has to light what is in hand.
 pub const FILL_RANGE: f32 = 2.0;
 
+/// Marks the viewmodel camera, which tonemaps and finishes the frame.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ViewModelCamera;
+
 /// The render layers of everything in hand.
 pub fn viewmodel_layers() -> RenderLayers {
     RenderLayers::layer(VIEWMODEL_LAYER)
@@ -61,6 +65,7 @@ pub fn viewmodel_projection() -> Projection {
 /// Components of the viewmodel camera. Spawn it as a child of the world
 /// camera (identity transform) on the same render target.
 pub fn viewmodel_camera() -> (
+    ViewModelCamera,
     Camera3d,
     Camera,
     Projection,
@@ -71,6 +76,7 @@ pub fn viewmodel_camera() -> (
     Transform,
 ) {
     (
+        ViewModelCamera,
         Camera3d {
             depth_load_op: Camera3dDepthLoadOp::Clear(0.0),
             ..default()
@@ -120,8 +126,9 @@ mod tests {
 
     #[test]
     fn the_viewmodel_camera_draws_over_the_world_once() {
-        let (cam3d, camera, projection, layers, _, tonemapping, exposure, transform) =
+        let (marker, cam3d, camera, projection, layers, _, tonemapping, exposure, transform) =
             viewmodel_camera();
+        assert_eq!(marker, ViewModelCamera);
         assert!(matches!(cam3d.depth_load_op, Camera3dDepthLoadOp::Clear(d) if d == 0.0));
         assert_eq!(camera.order, 1);
         assert!(matches!(camera.clear_color, ClearColorConfig::None));

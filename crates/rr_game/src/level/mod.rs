@@ -27,7 +27,9 @@ use crate::textures::{BuildMaterials, GameMaterials};
 use bevy::ecs::observer::Observer;
 use bevy::ecs::resource::IsResource;
 use bevy::ecs::schedule::ScheduleLabel;
-use bevy::light::{CascadeShadowConfigBuilder, GlobalAmbientLight, NotShadowCaster};
+use bevy::light::{
+    CascadeShadowConfig, CascadeShadowConfigBuilder, GlobalAmbientLight, NotShadowCaster,
+};
 use bevy::prelude::*;
 use blueprint::{Blueprint, LightKind, Prop, SurfaceKind, ZoneSpec};
 use std::collections::HashSet;
@@ -84,6 +86,8 @@ pub struct Flicker {
     pub lumens: f32,
     /// Per-light variation.
     pub seed: u32,
+    /// Resting position of the light; it dances around this point.
+    pub anchor: Vec3,
 }
 
 /// The level description in use.
@@ -107,11 +111,37 @@ pub struct StaticWorld {
     pub zones: Vec<ZoneSpec>,
 }
 
+/// Noise cells per second of the fast flame flutter. Value noise turns
+/// direction at about two thirds of its cells, so 21 cells give a flutter
+/// of about 7 to 9 Hz, in the 6 to 10 Hz range of a real flame.
+pub const FLUTTER_RATE: f32 = 21.0;
+
+/// Largest sideways drift of a flame's light in metres.
+pub const JITTER_SIDE: f32 = 0.012;
+
+/// Largest rise or fall of a flame's light in metres.
+pub const JITTER_RISE: f32 = 0.015;
+
 /// Brightness factor of a flame at time `t` seconds; stays in `[0.84, 1.06]`.
+/// A slow swell (about 0.6 Hz) carries a fast flutter ([`FLUTTER_RATE`]).
 pub fn flicker(t: f32, seed: u32) -> f32 {
     let slow = value_noise(t * 1.7, seed as f32 * 0.37, 4096, seed);
-    let fast = value_noise(t * 9.0, 11.0, 4096, seed ^ 0xF1A);
+    let fast = value_noise(t * FLUTTER_RATE, 11.0, 4096, seed ^ 0xF1A);
     0.84 + 0.14 * slow + 0.08 * fast
+}
+
+/// How far a flame's light sits from its resting point at time `t`.
+///
+/// The light rises when the flame burns taller (the same [`flicker`]
+/// value that stretches the flame cards, see [`crate::models::flame`]) and
+/// drifts sideways with the flutter. The drift stays within
+/// [`JITTER_SIDE`] and [`JITTER_RISE`]: enough to make shadows tremble,
+/// far too little to change what the guards see.
+pub fn flicker_offset(t: f32, seed: u32) -> Vec3 {
+    let up = (flicker(t, seed) - 0.95) / 0.11;
+    let x = 2.0 * value_noise(t * FLUTTER_RATE, 5.0, 4096, seed ^ 0x51DE) - 1.0;
+    let z = 2.0 * value_noise(t * FLUTTER_RATE, 13.0, 4096, seed ^ 0x51DF) - 1.0;
+    Vec3::new(x * JITTER_SIDE, up * JITTER_RISE, z * JITTER_SIDE)
 }
 
 /// Sky colour behind the yard.
@@ -202,6 +232,7 @@ pub fn spawn_level(
             Flicker {
                 lumens: spec.kind.lumens(),
                 seed: spec.id.wrapping_mul(7919),
+                anchor: spec.position,
             },
         ));
     }
@@ -294,14 +325,20 @@ fn spawn_moonlight(commands: &mut Commands) {
             ..default()
         },
         Transform::from_translation(-dir).looking_at(Vec3::ZERO, Vec3::Y),
-        CascadeShadowConfigBuilder {
-            num_cascades: 3,
-            maximum_distance: 60.0,
-            first_cascade_far_bound: 12.0,
-            ..default()
-        }
-        .build(),
+        moon_cascades(3),
     ));
+}
+
+/// Shadow cascades of the moon: `cascades` slices (at least two) out to
+/// 60 m, the first one ending 12 m from the eye.
+pub fn moon_cascades(cascades: usize) -> CascadeShadowConfig {
+    CascadeShadowConfigBuilder {
+        num_cascades: cascades,
+        maximum_distance: 60.0,
+        first_cascade_far_bound: 12.0,
+        ..default()
+    }
+    .build()
 }
 
 /// Rebuilds [`StaticWorld`] when level collision entities change.
@@ -345,15 +382,24 @@ pub fn sync_static_world(
         .collect();
 }
 
-/// Flickers burning lights and switches extinguished ones off.
-pub fn animate_lights(time: Res<Time>, mut lights: Query<(&mut PointLight, &Flicker, &GameLight)>) {
+/// Flickers burning lights, lets them dance around their resting point,
+/// and switches extinguished ones off.
+pub fn animate_lights(
+    time: Res<Time>,
+    mut lights: Query<(&mut PointLight, &mut Transform, &Flicker, &GameLight)>,
+) {
     let t = time.elapsed_secs();
-    for (mut light, f, game) in &mut lights {
-        light.intensity = if game.lit {
-            f.lumens * flicker(t, f.seed)
+    for (mut light, mut transform, f, game) in &mut lights {
+        let (intensity, at) = if game.lit {
+            (
+                f.lumens * flicker(t, f.seed),
+                f.anchor + flicker_offset(t, f.seed),
+            )
         } else {
-            0.0
+            (0.0, f.anchor)
         };
+        light.intensity = intensity;
+        transform.translation = at;
     }
 }
 
@@ -473,6 +519,72 @@ mod tests {
         }
         assert!((flicker(1.0, 3) - flicker(1.0, 3)).abs() < f32::EPSILON);
         assert!((flicker(1.0, 3) - flicker(1.0, 4)).abs() > 1e-4);
+    }
+
+    /// Dominant frequency of `f` over `seconds`: direction changes per
+    /// second, halved (one rise and one fall make one cycle).
+    fn dominant_hz(f: impl Fn(f32) -> f32, seconds: f32) -> f32 {
+        let rate = 600.0;
+        let steps = (seconds * rate) as u32;
+        let mut reversals = 0_u32;
+        let mut previous = f(0.0);
+        // 0 before the first move, then +1 rising or -1 falling.
+        let mut direction = 0_i8;
+        for i in 1..=steps {
+            let value = f(i as f32 / rate);
+            let delta = value - previous;
+            if delta.abs() > 1e-6 {
+                let now = if delta > 0.0 { 1 } else { -1 };
+                if direction != 0 && now != direction {
+                    reversals += 1;
+                }
+                direction = now;
+            }
+            previous = value;
+        }
+        reversals as f32 / 2.0 / seconds
+    }
+
+    #[test]
+    fn flicker_has_six_to_ten_hertz_content() {
+        for seed in [7, 7919, 31_337] {
+            let hz = dominant_hz(|t| flicker(t, seed), 20.0);
+            assert!((6.0..=10.0).contains(&hz), "seed {seed}: {hz} Hz");
+        }
+    }
+
+    #[test]
+    fn flicker_offset_is_tiny_deterministic_and_follows_the_flame() {
+        let mut moved = false;
+        for i in 0..2000 {
+            let t = i as f32 * 0.013;
+            let o = flicker_offset(t, 7);
+            assert!(o.x.abs() <= JITTER_SIDE && o.z.abs() <= JITTER_SIDE, "{o}");
+            assert!(o.y.abs() <= JITTER_RISE, "{o}");
+            // A taller flame (a brighter moment) lifts the light.
+            let expected_y = (flicker(t, 7) - 0.95) / 0.11 * JITTER_RISE;
+            assert!((o.y - expected_y).abs() < 1e-6, "{} vs {expected_y}", o.y);
+            assert_eq!(o, flicker_offset(t, 7));
+            moved |= o.x.abs() > JITTER_SIDE * 0.5 && o.z.abs() > JITTER_SIDE * 0.5;
+        }
+        assert!(moved, "the light drifts sideways in both directions");
+        assert_ne!(flicker_offset(1.0, 7), flicker_offset(1.0, 8));
+        assert!((JITTER_SIDE - 0.012).abs() < f32::EPSILON);
+        assert!((JITTER_RISE - 0.015).abs() < f32::EPSILON);
+        for seed in [7, 7919] {
+            let hz = dominant_hz(|t| flicker_offset(t, seed).x, 20.0);
+            assert!((6.0..=10.0).contains(&hz), "sideways {seed}: {hz} Hz");
+        }
+    }
+
+    #[test]
+    fn moon_cascades_reach_sixty_metres() {
+        for n in [2, 3, 4] {
+            let c = moon_cascades(n);
+            assert_eq!(c.bounds.len(), n);
+            assert!((c.bounds[0] - 12.0).abs() < 1e-3, "{:?}", c.bounds);
+            assert!((c.bounds[n - 1] - 60.0).abs() < 1e-3, "{:?}", c.bounds);
+        }
     }
 
     #[test]
@@ -635,12 +747,28 @@ mod tests {
             }
         }
         app.update();
+        let t = app.world().resource::<Time>().elapsed_secs();
         let world = app.world_mut();
-        for (light, game) in world.query::<(&PointLight, &GameLight)>().iter(world) {
+        let spec = blueprint::practice_yard();
+        let mut q = world.query::<(&PointLight, &GameLight, &Flicker, &Transform)>();
+        for (light, game, flicker, transform) in q.iter(world) {
+            let anchor = spec
+                .lights
+                .iter()
+                .find(|l| l.id == game.id)
+                .unwrap()
+                .position;
+            assert_eq!(flicker.anchor, anchor);
             if game.id == 1 {
                 assert!(light.intensity.abs() < f32::EPSILON);
+                // A dead flame does not dance.
+                assert_eq!(transform.translation, anchor);
             } else {
                 assert!(light.intensity > 100.0);
+                assert_eq!(
+                    transform.translation,
+                    anchor + flicker_offset(t, flicker.seed)
+                );
             }
         }
         for (flame, vis) in world.query::<(&Flame, &Visibility)>().iter(world) {

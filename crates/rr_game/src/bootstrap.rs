@@ -21,11 +21,17 @@
 //! main texture, draws the weapon in hand on top with depth cleared,
 //! tonemaps the whole frame once, and, as the default UI camera, draws the
 //! HUD over everything. Both cameras get the offscreen image as target.
+//! The graphics preset (`--quality`) is handed to
+//! [`crate::graphics::GraphicsPlugin`], which puts the post-processing on
+//! both cameras.
 
 use crate::GamePlugin;
 use crate::autoplay::{Autoplay, AutoplayPlugin};
 use crate::chests::ChestStart;
-use crate::cli::{CaptureAction, CaptureProgress, LaunchOptions, capture_action, cut_short_line};
+use crate::cli::{
+    CaptureAction, CaptureProgress, FPS_WARMUP, LaunchOptions, capture_action, cut_short_line,
+    fps_line,
+};
 use crate::debug_overlay::{DebugOverlay, debug_shapes};
 use crate::flow::StartInMenu;
 use crate::guards::GuardBrain;
@@ -48,7 +54,8 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_dis
 use bevy::ui::IsDefaultUiCamera;
 use bevy::window::{CursorGrabMode, CursorOptions, ExitCondition, WindowResolution};
 use bevy::winit::WinitPlugin;
-use std::time::Duration;
+use std::io::Write;
+use std::time::{Duration, Instant};
 
 /// Render size in pixels (window or offscreen image).
 pub const RESOLUTION: (u32, u32) = (1600, 900);
@@ -107,6 +114,7 @@ pub fn build_app(options: LaunchOptions) -> App {
         .insert_resource(SelectedMission(options.selected_mission()))
         .insert_resource(ViewModelPin::from_options(&options))
         .insert_resource(StartInMenu(options.start_menu()))
+        .insert_resource(options.graphics_quality())
         .insert_resource(ChestStart {
             open: options.open_chests,
         })
@@ -222,13 +230,19 @@ fn follow_autoplay(bot: Res<Autoplay>, mut run: ResMut<CaptureRun>) {
     run.progress.finished = bot.verdict();
 }
 
-/// Takes the screenshot or stops the app when the plan says so.
+/// Takes the screenshot or stops the app when the plan says so. A
+/// rendered run prints its average frame rate after the warm-up when it
+/// ends (see [`fps_line`]).
 fn drive_capture(
     mut commands: Commands,
     frames: Res<FrameCount>,
     mut run: ResMut<CaptureRun>,
     mut exit: MessageWriter<AppExit>,
+    mut clock: Local<Option<Instant>>,
 ) {
+    if frames.0 == FPS_WARMUP {
+        *clock = Some(Instant::now());
+    }
     if let Some(path) = run.options.record_path(frames.0) {
         let shot = run
             .target
@@ -259,6 +273,11 @@ fn drive_capture(
             );
         }
         CaptureAction::Exit => {
+            if let (Some(start), false) = (*clock, run.options.headless) {
+                let line = fps_line(frames.0 - FPS_WARMUP, start.elapsed().as_secs_f64());
+                // A closed stdout must not stop the exit, so the result is ignored.
+                let _ = writeln!(std::io::stdout().lock(), "{line}");
+            }
             exit.write(AppExit::Success);
         }
         CaptureAction::Fail => {

@@ -17,7 +17,10 @@ pub mod camera;
 pub mod pose;
 pub mod shapes;
 
-pub use camera::{EXPOSURE_EV100, VIEWMODEL_LAYER, fill_light, viewmodel_camera, viewmodel_layers};
+pub use camera::{
+    EXPOSURE_EV100, VIEWMODEL_LAYER, ViewModelCamera, fill_light, viewmodel_camera,
+    viewmodel_layers,
+};
 pub use pose::{
     BLACKJACK_REST, BOW_REST, DRAW_LENGTH, SWORD_REST, arrow_seat, bar_between, fill_lumens,
     held_pose, nock, sway_offset,

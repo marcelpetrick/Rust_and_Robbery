@@ -5,11 +5,12 @@
 #
 # Usage: scripts/e2e_render.sh <game binary> [<output folder>]
 #
-# Draws real frames and saves one screenshot each of: the tutorial yard,
-# every weapon in hand (bow drawn, sword and blackjack mid-swing) and the
-# main menu, plus one picture through a real window and three frames of a
-# short --record run. Then checks that each PNG has the render size and is
-# not blank (scripts/check_png.py).
+# Draws real frames and saves one screenshot each of: the tutorial yard
+# (with the default graphics preset, high, and once with each other preset:
+# low, medium and ultra), every weapon in hand (bow drawn, sword and
+# blackjack mid-swing) and the main menu, plus one picture through a real
+# window and three frames of a short --record run. Then checks that each
+# PNG has the render size and is not blank (scripts/check_png.py).
 # The output folder defaults to target/reports/render. To refresh the
 # pictures in the documentation, pass docs/media and review the result.
 #
@@ -48,6 +49,10 @@ shoot() {
 # The middle of the yard, looking at the lit gate past the brazier.
 YARD=(--spawn "0,0,-6,180,5")
 shoot yard --offscreen "${YARD[@]}"
+# The same view with each other graphics preset (WISH-033).
+for quality in low medium ultra; do
+    shoot "yard-$quality" --offscreen "${YARD[@]}" --quality "$quality"
+done
 shoot bow --offscreen "${YARD[@]}" --equip bow --pose draw
 shoot sword --offscreen "${YARD[@]}" --equip sword --pose swing
 shoot blackjack --offscreen "${YARD[@]}" --equip blackjack --pose swing
@@ -61,7 +66,7 @@ timeout 600 "${RUNNER[@]}" "$BIN" --save-dir "$SAVES" --offscreen "${YARD[@]}" \
     --frames 150 --record "$OUT/record" --record-every 30
 
 python3 -I "$HERE/check_png.py" --width 1600 --height 900 \
-    "$OUT"/{yard,bow,sword,blackjack,menu}.png
+    "$OUT"/{yard,yard-low,yard-medium,yard-ultra,bow,sword,blackjack,menu}.png
 python3 -I "$HERE/check_png.py" --width 1600 --height 900 \
     "$OUT"/record/frame-{000060,000090,000120}.png
 # A window's size depends on the display's scale factor; only check content.

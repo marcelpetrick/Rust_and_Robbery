@@ -37,7 +37,10 @@
 //! - `--record <dir>`: save every rendered frame (or every `n`-th with
 //!   `--record-every <n>`) as `frame-NNNNNN.png` in the folder, numbered
 //!   by the app frame. Meant for clips of an autoplay run.
+//! - `--quality <low|medium|high|ultra>`: the graphics preset (default
+//!   `high`); see [`crate::graphics`] for what each one turns on.
 
+use crate::graphics::GraphicsQuality;
 use crate::script::{Script, Step, parse_script};
 use bevy::math::Vec3;
 use rr_core::campaign::MissionId;
@@ -50,7 +53,8 @@ pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames
 [--spawn x,y,z,yaw[,pitch]] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
 [--mission tutorial|mansion|warehouse] [--equip bow|sword|blackjack] \
 [--pose rest|swing|draw] [--menu [main|jobs|controls|credits|briefing|pause]] \
-[--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] [--version]";
+[--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] \
+[--quality low|medium|high|ultra] [--version]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
 /// lights have settled.
@@ -58,6 +62,21 @@ pub const SCREENSHOT_FRAME: u32 = 90;
 
 /// Frames to wait for a requested screenshot before giving up.
 pub const SCREENSHOT_TIMEOUT: u32 = 300;
+
+/// Frames left out of the frame rate measurement at the end of a rendered
+/// run, while shaders compile and the scene settles.
+pub const FPS_WARMUP: u32 = 60;
+
+/// The line a rendered automated run prints when it ends: the average
+/// frame rate of the `frames` frames after the warm-up, which took
+/// `seconds`.
+pub fn fps_line(frames: u32, seconds: f64) -> String {
+    if frames == 0 || seconds <= 0.0 {
+        return format!("render: too short to measure ({frames} frames after warm-up)");
+    }
+    let fps = f64::from(frames) / seconds;
+    format!("render: {frames} frames after warm-up in {seconds:.1} s, {fps:.1} FPS")
+}
 
 /// A pose to hold the weapon in for a screenshot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,6 +164,8 @@ pub struct LaunchOptions {
     pub record_every: Option<u32>,
     /// Print the version line and exit (`--version`, `-V`).
     pub version: bool,
+    /// Graphics preset (`--quality`); `None` means the default.
+    pub quality: Option<GraphicsQuality>,
 }
 
 impl LaunchOptions {
@@ -174,6 +195,12 @@ impl LaunchOptions {
         self.save_dir
             .clone()
             .unwrap_or_else(|| PathBuf::from("saves"))
+    }
+
+    /// The graphics preset to start with: `--quality`, else
+    /// [`GraphicsQuality::High`].
+    pub fn graphics_quality(&self) -> GraphicsQuality {
+        self.quality.unwrap_or_default()
     }
 
     /// The level to build at startup.
@@ -260,6 +287,12 @@ where
             }
             "--equip" => options.equip = Some(parse_equip(&value()?.to_string_lossy())?),
             "--pose" => options.pose = Some(parse_pose(&value()?.to_string_lossy())?),
+            "--quality" => {
+                let text = value()?.to_string_lossy().into_owned();
+                let quality: GraphicsQuality =
+                    text.parse().map_err(|e| format!("--quality: {e}"))?;
+                options.quality = Some(quality);
+            }
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
@@ -597,6 +630,65 @@ mod tests {
     }
 
     #[test]
+    fn parses_the_graphics_quality() {
+        assert_eq!(parse(args(&[])).unwrap().quality, None);
+        for (text, quality) in [
+            ("low", GraphicsQuality::Low),
+            ("medium", GraphicsQuality::Medium),
+            ("high", GraphicsQuality::High),
+            ("ultra", GraphicsQuality::Ultra),
+        ] {
+            let o = parse(args(&["--quality", text, "--frames", "2"])).unwrap();
+            assert_eq!(o.quality, Some(quality));
+            assert_eq!(o.frames, Some(2));
+            assert_eq!(o.graphics_quality(), quality);
+        }
+        assert_eq!(
+            LaunchOptions::default().graphics_quality(),
+            GraphicsQuality::High
+        );
+        assert_eq!(
+            parse(args(&["--quality"])),
+            Err("--quality needs a value".to_string())
+        );
+        assert_eq!(
+            parse(args(&["--quality", "Ultra"])),
+            Err(
+                "--quality: unknown quality \"Ultra\" (expected low, medium, high or ultra)"
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            parse(args(&["--quality", "überhoch 🔥"])),
+            Err(
+                "--quality: unknown quality \"überhoch 🔥\" (expected low, medium, high or ultra)"
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn the_fps_line_reports_the_average_after_the_warm_up() {
+        assert_eq!(FPS_WARMUP, 60);
+        assert_eq!(
+            fps_line(540, 20.0),
+            "render: 540 frames after warm-up in 20.0 s, 27.0 FPS"
+        );
+        assert_eq!(
+            fps_line(3, 0.5),
+            "render: 3 frames after warm-up in 0.5 s, 6.0 FPS"
+        );
+        assert_eq!(
+            fps_line(0, 0.0),
+            "render: too short to measure (0 frames after warm-up)"
+        );
+        assert_eq!(
+            fps_line(5, 0.0),
+            "render: too short to measure (5 frames after warm-up)"
+        );
+    }
+
+    #[test]
     fn headless_refuses_render_flags() {
         let message = Err(
             "--headless cannot render: drop --screenshot, --offscreen and --record".to_string(),
@@ -631,9 +723,11 @@ mod tests {
             "--script",
             "--record",
             "--record-every",
+            "--quality",
         ] {
             assert!(USAGE.contains(flag), "{flag}");
         }
+        assert!(USAGE.contains("[--quality low|medium|high|ultra]"));
         assert!(USAGE.starts_with("usage: rust_and_robbery ["));
         assert!(!USAGE.contains('\n'));
     }
