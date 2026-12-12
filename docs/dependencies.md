@@ -7,7 +7,7 @@ Versions were checked against their registries on 2026-12-10.
 
 | Crate | Version | License | Why |
 |---|---|---|---|
-| bevy | 0.20.1 | MIT OR Apache-2.0 | Game engine: windowing, rendering, input, audio, ECS. Vision TEC-001. |
+| bevy | 0.20.1 | MIT OR Apache-2.0 | Game engine: windowing, rendering, input, audio, ECS. Vision TEC-001. Feature `jpeg` (WISH-029) decodes the embedded photo-scanned textures; it pulls in `zune-jpeg` and `zune-core` (MIT OR Apache-2.0 OR Zlib). JPEG keeps the repository smaller than PNG. |
 | serde | 1 (resolved in `Cargo.lock`) | MIT OR Apache-2.0 | Serialization of save games. |
 | serde_json | 1 (resolved in `Cargo.lock`) | MIT OR Apache-2.0 | JSON save format. |
 
