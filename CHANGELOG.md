@@ -6,6 +6,34 @@ hand-written section of this file is put above them.
 
 ## Unreleased
 
+## 0.5.2 - 2026-12-13
+
+### Fixes
+
+- **guards:** A guard who cannot reach where he wants to go no longer walks through walls. He walks to
+  the nearest spot he can reach and plans again when a door opens or closes. A door that shuts behind a
+  guard no longer lets him step back through it.
+- **saves:** A quicksave is checked before it is written. If it would not load back, the game says
+  "Could not save: the save would not load back. Nothing was written." and the old quicksave stays. A
+  save file with a number that is too large is refused on load, and a refused save names its reason.
+- **menus:** A click on a greyed-out row does nothing, a resting mouse no longer moves the highlight, and
+  the keys of the main menu no longer act on the Controls page.
+- **player:** Arrows, sword and blackjack aim from the leaned view when you lean.
+- **items:** A knock-out is heard once, a body is put down on your side of a door, and stamina comes
+  back whatever you hold (before, only with the bow in hand).
+- **map:** The map frame has the shape of the map, the map paints only changed cells, and an old map notice
+  or smoke no longer stays on screen after a mission ends.
+- **audio:** Finished sounds are removed also when no sound device is present.
+- **campaign:** The patrol checks cover the last leg back to the first point, and a patrol step read from
+  a save at the largest index wraps to the first point instead of overflowing.
+- **build:** The quality gate fails without coverage data, the release notes list every commit type, the
+  mutation job has read-only access, and the branch coverage floor is 94 %.
+
+### Compatibility
+
+- **saves:** Quicksaves stay at version 4. Quicksaves of 0.5.1 load in 0.5.2, and 0.5.1 loads the
+  quicksaves of 0.5.2 (checked with the published 0.5.1 build).
+
 ## 0.5.1 - 2026-12-13
 
 ### Fixes
