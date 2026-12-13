@@ -373,7 +373,8 @@ Views: yard, mansion and warehouse as in P1; **kitchen** `--mission mansion --sp
 | mapview | 59.64 | 59.61, 59.64, 59.67 |
 | loadview | 59.64 | 59.64, 59.70, 59.61 |
 
-Every view holds the cap. The mansion, map and load views read 48.72 to 51.26 FPS in P4; P4 says the machine ran slower
+Every view holds the cap. The WISH-047 floor (60 FPS on High, uncapped) cannot be read from capped runs; the first
+uncapped run is P6. The mansion, map and load views read 48.72 to 51.26 FPS in P4; P4 says the machine ran slower
 from about 10:30 that day, and the v0.5.1 binary dropped the same way beside it. P5 shows the same code at the cap, so
 those P4 readings came from the machine, not from the code.
 
@@ -387,7 +388,8 @@ hot spot is new.
 
 ### Start-up
 
-Wall time of a 30-frame run, nine runs per view, median: yard 1.19 s, mansion 1.42 s, warehouse 1.22 s. A 120-frame
+Wall time of a 30-frame run, nine runs per view, median: yard 1.19 s, mansion 1.42 s, warehouse 1.22 s (eight runs:
+the crashed run below is left out). A 120-frame
 yard run (t0 for plan v0.6.0 D70): 2.70 s, median of three. These are lower than the P4 table (1.62 to 1.87 s), which
 was measured while the machine ran slower.
 
