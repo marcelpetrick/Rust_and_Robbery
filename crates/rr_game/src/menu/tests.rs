@@ -244,6 +244,57 @@ fn a_click_on_a_disabled_row_does_nothing() {
 }
 
 #[test]
+fn only_a_moving_mouse_moves_the_highlight() {
+    use bevy::camera::NormalizedRenderTarget;
+    use bevy::picking::backend::HitData;
+    use bevy::picking::events::{Pointer, PointerMove, PointerOver};
+    use bevy::picking::pointer::{Location, PointerId};
+    let mut profile = Profile::new();
+    profile.completed.push(MissionId::Tutorial);
+    let mut app = menu_app(profile);
+    // Pointer events bubble with a query that includes `Window`; a
+    // headless app has no window plugin to register it.
+    app.world_mut().register_component::<Window>();
+    let caption = |app: &App, row: Entity| {
+        let line = app.world().get::<Children>(row).unwrap()[0];
+        app.world().get::<Children>(line).unwrap()[1]
+    };
+    let pointer = Pointer::new(
+        PointerId::Mouse,
+        Location {
+            target: NormalizedRenderTarget::None {
+                width: 1600,
+                height: 900,
+            },
+            position: Vec2::new(800.0, 450.0),
+        },
+    );
+    let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
+    let start = menu(&app).selected_entry();
+    // A row drawn anew under a resting mouse gets `PointerOver` again; that
+    // alone must not take the highlight back from the keys.
+    let r = rows(&mut app);
+    let over = caption(&app, r[3].0);
+    app.world_mut().trigger(PointerOver {
+        entity: over,
+        pointer: pointer.clone(),
+        hit: hit.clone(),
+    });
+    run(&mut app, 1);
+    assert_eq!(menu(&app).selected_entry(), start);
+    // Moving the mouse over the row does.
+    let moved = caption(&app, r[3].0);
+    app.world_mut().trigger(PointerMove {
+        entity: moved,
+        pointer,
+        hit,
+        delta: Vec2::new(3.0, 1.0),
+    });
+    run(&mut app, 1);
+    assert_eq!(menu(&app).selected_entry(), MenuEntry::Controls);
+}
+
+#[test]
 fn the_mouse_hovers_and_clicks_rows() {
     let mut profile = Profile::new();
     profile.completed.push(MissionId::Tutorial);
@@ -320,7 +371,7 @@ fn the_mouse_hovers_and_clicks_rows() {
 }
 
 #[test]
-fn pointer_over_a_row_reports_it() {
+fn a_pointer_moving_over_a_row_reports_it() {
     use bevy::camera::NormalizedRenderTarget;
     use bevy::picking::backend::HitData;
     use bevy::picking::pointer::{Location, PointerId};
@@ -338,16 +389,18 @@ fn pointer_over_a_row_reports_it() {
         },
     );
     let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
-    app.world_mut().trigger(PointerOver {
+    app.world_mut().trigger(PointerMove {
         entity: r[6].0,
         pointer: pointer.clone(),
         hit: hit.clone(),
+        delta: Vec2::X,
     });
     let other = app.world_mut().spawn_empty().id();
-    app.world_mut().trigger(PointerOver {
+    app.world_mut().trigger(PointerMove {
         entity: other,
         pointer,
         hit,
+        delta: Vec2::X,
     });
     run(&mut app, 1);
     assert_eq!(menu(&app).selected_entry(), MenuEntry::Quit);

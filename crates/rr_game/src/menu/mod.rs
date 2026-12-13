@@ -24,7 +24,7 @@ use crate::input::{InputBindings, ReadInput};
 use crate::textures::TextureSettings;
 use bevy::app::AppExit;
 use bevy::input::ButtonInput;
-use bevy::picking::events::PointerOver;
+use bevy::picking::events::PointerMove;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use fonts::{MenuFonts, load_fonts};
@@ -894,13 +894,15 @@ pub fn on_row_click(
     }
 }
 
-/// Turns the mouse moving onto a row into a message.
-pub fn on_row_over(
-    over: On<PointerOver>,
+/// Turns the mouse moving over a row into a message. Only real motion
+/// counts: a row drawn anew under a resting mouse gets `PointerOver` again,
+/// and that must not take the highlight back from the keys.
+pub fn on_row_move(
+    moved: On<PointerMove>,
     rows: Query<&RowButton>,
     mut out: MessageWriter<RowHovered>,
 ) {
-    if let Ok(row) = rows.get(over.entity) {
+    if let Ok(row) = rows.get(moved.entity) {
         out.write(RowHovered(*row));
     }
 }
@@ -1022,7 +1024,7 @@ impl Plugin for MenuPlugin {
             .add_message::<MenuSound>()
             .add_message::<AppExit>()
             .add_observer(on_row_click)
-            .add_observer(on_row_over)
+            .add_observer(on_row_move)
             .add_systems(Startup, (load_fonts, paint_art, spawn_menu_root).chain())
             .add_systems(PreUpdate, read_menu_keys.after(ReadInput))
             .add_systems(
