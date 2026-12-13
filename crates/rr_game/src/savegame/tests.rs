@@ -413,13 +413,28 @@ fn a_save_that_would_not_load_keeps_the_old_quicksave() {
     run(&mut app, 1);
     assert_eq!(
         app.world().resource::<crate::hud::Notice>().text,
-        "Could not save: save file content is invalid: the save would not load back"
+        "Could not save: the save would not load back. Your last save is kept."
     );
     assert!(
         fs::read(&file).unwrap() == good,
         "the old quicksave is kept"
     );
     fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn other_save_refusals_keep_their_reason() {
+    assert_eq!(
+        save_refusal(&SaveError::Invalid(NO_ROUND_TRIP.to_string())),
+        "the save would not load back. Your last save is kept."
+    );
+    assert_eq!(
+        save_refusal(&SaveError::UnsupportedVersion {
+            found: 3,
+            expected: 4
+        }),
+        "save file version 3 is not supported (expected 4)"
+    );
 }
 
 #[test]

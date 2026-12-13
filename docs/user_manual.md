@@ -493,6 +493,8 @@ If the game cannot use a save file, it refuses it and tells you why:
 
 The version is checked first. A save with an unknown or newer version is refused before anything else is read.
 
+A quicksave is loaded back in memory before it is written. If it would not load back as the same game, the game does not write it and shows `Could not save: the save would not load back. Your last save is kept.` Your last quicksave stays on disk; load it with **F9**. You can see the refusal worked when the message shows and F9 still brings back your earlier save.
+
 ## 11. Tutorial walkthrough
 
 Old Benedikt's practice yard has 11 lessons. **They go in order.** The line at the top of the screen always shows the next lesson with its number and the keys for it, for example "Lesson 4 of 11: Jump onto the crates. Press Space to jump onto the crates." When you finish a lesson, the line moves on to the next one, and a short note says "Journal updated (J)".

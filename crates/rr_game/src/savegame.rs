@@ -44,7 +44,7 @@ use rr_core::ai::GuardId;
 use rr_core::campaign::{MissionId, chests};
 use rr_core::chest::Chest;
 use rr_core::light::LightId;
-use rr_core::save::{PlayerSave, SaveError, SaveGame, WorldState};
+use rr_core::save::{NO_ROUND_TRIP, PlayerSave, SaveError, SaveGame, WorldState};
 use rr_core::stealth;
 use std::collections::BTreeSet;
 use std::fs;
@@ -447,6 +447,17 @@ pub fn no_quicksave_note(bindings: &crate::input::InputBindings) -> String {
     )
 }
 
+/// Why a quicksave was refused. A save that would not load back says so in
+/// plain words, and that the old file stays; other reasons keep their text.
+pub fn save_refusal(e: &SaveError) -> String {
+    match e {
+        SaveError::Invalid(why) if why == NO_ROUND_TRIP => {
+            format!("{NO_ROUND_TRIP}. Your last save is kept.")
+        }
+        other => other.to_string(),
+    }
+}
+
 /// Performs pending saves, loads and restarts.
 pub fn perform_save_ops(world: &mut World) {
     let ops = std::mem::take(&mut *world.resource_mut::<PendingSaveOps>());
@@ -456,7 +467,7 @@ pub fn perform_save_ops(world: &mut World) {
         // A save that would not load back is not written: the old one stays.
         let note = match capture(world)
             .to_json()
-            .map_err(|e| e.to_string())
+            .map_err(|e| save_refusal(&e))
             .and_then(|text| {
                 write_atomic(&dir, &quicksave_name(mission), &text).map_err(|e| e.to_string())
             }) {
