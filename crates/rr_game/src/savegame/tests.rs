@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use crate::guards::{Nav, build_nav, guard_move, guard_think};
 use crate::level::blueprint::LevelLayout;
 use crate::testing::{command, game_app, place, run};
 use crate::text::tests::assert_font_safe;
@@ -159,6 +160,36 @@ fn save_app(name: &str) -> (App, PathBuf) {
     (app, dir)
 }
 
+/// A 60 m square cut into a winding corridor by walls every 1.5 m, each
+/// open at alternate ends: a route that needs more cells than several
+/// frames' planning budget.
+fn winding_yard() -> crate::nav::NavGrid {
+    use crate::collision::Aabb;
+    let yard = Aabb {
+        min: Vec3::ZERO,
+        max: Vec3::new(60.0, 3.0, 60.0),
+    };
+    let walls: Vec<Aabb> = (1..40)
+        .map(|i| {
+            let z = 1.5 * i as f32;
+            let (x0, x1) = if i % 2 == 0 { (2.0, 60.0) } else { (0.0, 58.0) };
+            Aabb {
+                min: Vec3::new(x0, 0.0, z - 0.05),
+                max: Vec3::new(x1, 3.0, z + 0.05),
+            }
+        })
+        .collect();
+    build_nav(yard, &walls)
+}
+
+/// A guard whose walking goal stays put whatever he thinks.
+#[derive(Resource)]
+struct PinnedGoal(Entity, Vec3);
+
+fn pin_goal(pin: Res<PinnedGoal>, mut intents: Query<&mut GuardIntent>) {
+    intents.get_mut(pin.0).unwrap().goal = Some(pin.1);
+}
+
 fn gerald(app: &mut App) -> Entity {
     app.world_mut()
         .query_filtered::<Entity, With<GuardBrain>>()
@@ -293,10 +324,20 @@ fn quicksave_and_quickload_restore_the_world() {
             .open
     );
 
-    // An open path search and a trail from before the load (R4B-6).
+    // An open path search and a trail from before the load (R4B-6):
+    // Gerald stands at the start of a winding yard whose route needs more
+    // cells than the next frames may expand, his goal pinned to its far end.
+    // One frame first, so the restart's level no longer rebuilds the grid.
+    run(&mut app, 1);
+    app.insert_resource(Nav(winding_yard()));
+    app.world_mut().get_mut::<Transform>(g).unwrap().translation = Vec3::new(1.0, 0.0, 0.7);
+    app.insert_resource(PinnedGoal(g, Vec3::new(59.0, 0.0, 59.3)))
+        .add_systems(FixedUpdate, pin_goal.after(guard_think).before(guard_move));
+    run(&mut app, 1);
     {
         let mut walk = app.world_mut().get_mut::<GuardWalk>(g).unwrap();
-        walk.searching = true;
+        assert!(walk.searching, "the planner holds his search before F9");
+        assert!(walk.path.is_empty(), "he waits while it runs");
         walk.trail.push_back(Vec3::new(9.0, 0.0, 9.0));
     }
 
