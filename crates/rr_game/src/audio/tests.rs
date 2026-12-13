@@ -862,6 +862,217 @@ fn voices_play_at_the_voice_level_and_captions_stay_silent() {
 }
 
 #[test]
+fn one_shot_sounds_end_without_a_sound_device() {
+    // Headless: no Bevy audio, so no sink ever despawns a finished sound.
+    let mut app = audio_app();
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(50),
+    ));
+    app.world_mut().write_message(Cue {
+        sfx: synth::Sfx::MenuKnock,
+        at: None,
+        volume: 1.0,
+    });
+    app.world_mut()
+        .write_message(LineStarted(SubtitleLine::mentor("Hello, apprentice!", 2.0)));
+    app.update();
+    let bank: usize = synth::Sfx::ALL.iter().map(|s| takes(*s)).sum();
+    let store = |app: &App| app.world().resource::<Assets<SynthSound>>().len();
+    assert_eq!(store(&app), bank + 1, "the spoken line is stored");
+    let played = players(&mut app);
+    assert_eq!(played.len(), 2);
+    let longest = played
+        .iter()
+        .map(|(_, h, s)| {
+            let sound = app.world().resource::<Assets<SynthSound>>().get(h).unwrap();
+            sound.samples.len() as f32 / sound.sample_rate as f32 / s.speed
+        })
+        .fold(0.0, f32::max);
+    // The copied handles would keep the spoken line alive.
+    drop(played);
+    assert!(longest > 0.5, "{longest}");
+    // Still there while the longer one plays.
+    let frames = |seconds: f32| (seconds / 0.05) as usize;
+    run_frames(&mut app, frames(longest * 0.9));
+    assert_eq!(players(&mut app).len(), 1);
+    // Gone, with the spoken line's samples, soon after the end (the timer
+    // starts after the first updates).
+    let start = usize::from(SOUND_START_UPDATES);
+    run_frames(
+        &mut app,
+        frames(longest * 0.1 + SOUND_TAIL_SECONDS) + 4 + start,
+    );
+    assert_eq!(players(&mut app).len(), 0);
+    assert_eq!(store(&app), bank, "the spoken line is freed");
+    assert_eq!(
+        *app.world().resource::<SoundLog>(),
+        SoundLog {
+            timer_removed: 2,
+            spoken: 1
+        }
+    );
+}
+
+fn run_frames(app: &mut App, frames: usize) {
+    for _ in 0..frames {
+        app.update();
+    }
+}
+
+#[test]
+fn a_long_frame_after_the_spawn_does_not_cut_a_sound() {
+    // A sound spawned at the end of one frame starts playing on a device
+    // only in the next frame's PostUpdate. Long frames before that (a
+    // level being built) must not count as time it has played.
+    let mut app = audio_app();
+    let step = |app: &mut App, millis: u64| {
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(millis),
+        ));
+        app.update();
+    };
+    app.world_mut().write_message(Cue {
+        sfx: synth::Sfx::MenuKnock,
+        at: None,
+        volume: 1.0,
+    });
+    step(&mut app, 10);
+    let played = players(&mut app);
+    assert_eq!(played.len(), 1);
+    let (_, handle, settings) = &played[0];
+    let sound = app
+        .world()
+        .resource::<Assets<SynthSound>>()
+        .get(handle)
+        .unwrap();
+    let length = sound.seconds() / settings.speed;
+    assert!(length < 1.0, "a short sound: {length}");
+    // Two long frames: the one before the sink starts and
+    // the one in which it starts.
+    step(&mut app, 1_300);
+    assert_eq!(
+        app.world().resource::<Time<Real>>().delta(),
+        std::time::Duration::from_millis(1_300)
+    );
+    assert_eq!(players(&mut app).len(), 1, "cut on the first long frame");
+    step(&mut app, 1_300);
+    assert_eq!(players(&mut app).len(), 1, "cut before it could play");
+    // Then it lives its length and the tail, counted from there.
+    let frames = ((length + SOUND_TAIL_SECONDS) / 0.01).floor() as usize;
+    for _ in 0..frames {
+        step(&mut app, 10);
+    }
+    assert_eq!(players(&mut app).len(), 1, "cut before its end and tail");
+    assert_eq!(app.world().resource::<SoundLog>().timer_removed, 0);
+    for _ in 0..3 {
+        step(&mut app, 10);
+    }
+    assert_eq!(players(&mut app).len(), 0, "kept after its end and tail");
+    assert_eq!(app.world().resource::<SoundLog>().timer_removed, 1);
+}
+
+/// One long update of `millis` real milliseconds.
+fn long_update(app: &mut App, millis: u64) {
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(millis),
+    ));
+    app.update();
+}
+
+/// Plays `sfx` (spatial when `at` is given), gives the new sound a real
+/// sink made without a device, and returns it with its timer.
+fn cue_with_a_sink(app: &mut App, sfx: synth::Sfx, at: Option<Vec3>) -> (Entity, SoundLife) {
+    app.world_mut().write_message(Cue {
+        sfx,
+        at,
+        volume: 1.0,
+    });
+    app.update();
+    let [(entity, _, settings)] = players(app).try_into().unwrap();
+    assert_eq!(settings.spatial, at.is_some());
+    let mut sound = app.world_mut().entity_mut(entity);
+    if at.is_some() {
+        let (mixer, _output) = rodio::mixer::mixer(
+            std::num::NonZero::new(2).unwrap(),
+            std::num::NonZero::new(44_100).unwrap(),
+        );
+        let player = rodio::SpatialPlayer::connect_new(
+            &mixer,
+            [0.0, 0.0, 0.0],
+            [-0.1, 0.0, 0.0],
+            [0.1, 0.0, 0.0],
+        );
+        sound.insert(SpatialAudioSink::new(player));
+    } else {
+        sound.insert(AudioSink::new(rodio::Player::new().0));
+    }
+    let life = *app.world().get::<SoundLife>(entity).unwrap();
+    (entity, life)
+}
+
+/// Runs long updates well past the timer's limit and checks that the
+/// sound with a sink is still there, untouched by the timer.
+fn outlives_the_timer(app: &mut App, entity: Entity, life: SoundLife, name: &str) {
+    assert!(life.seconds < 1.3, "the update outlasts the clip and tail");
+    for _ in 0..usize::from(SOUND_START_UPDATES) + 2 {
+        long_update(app, 1_300);
+        assert!(app.world().resource::<Time<Real>>().delta_secs() >= 1.3);
+    }
+    assert_eq!(
+        app.world().get::<Name>(entity).map(Name::as_str),
+        Some(name),
+        "the timer cut a sound with a sink"
+    );
+    assert_eq!(app.world().get::<SoundLife>(entity), Some(&life));
+    assert_eq!(app.world().resource::<SoundLog>().timer_removed, 0);
+}
+
+#[test]
+fn the_timer_leaves_a_plain_sound_with_a_sink_to_bevy() {
+    let mut app = audio_app();
+    let (entity, life) = cue_with_a_sink(&mut app, synth::Sfx::MenuKnock, None);
+    outlives_the_timer(&mut app, entity, life, "MenuKnock");
+}
+
+#[test]
+fn the_timer_leaves_a_spatial_sound_with_a_sink_to_bevy() {
+    let mut app = audio_app();
+    let at = Some(Vec3::new(2.0, 1.0, -3.0));
+    let (entity, life) = cue_with_a_sink(&mut app, synth::Sfx::DoorThud, at);
+    outlives_the_timer(&mut app, entity, life, "DoorThud");
+}
+
+#[test]
+fn a_spoken_line_is_counted_and_named_by_its_first_words() {
+    let mut app = audio_app();
+    app.world_mut()
+        .write_message(LineStarted(SubtitleLine::mentor(
+            "Gently, apprentice: a lock is a question, not a quarrel.",
+            2.0,
+        )));
+    app.update();
+    assert_eq!(app.world().resource::<SoundLog>().spoken, 1);
+    let mut names = app.world_mut().query::<&Name>();
+    let names: Vec<String> = names.iter(app.world()).map(ToString::to_string).collect();
+    assert_eq!(names.len(), 1);
+    assert!(
+        names[0].ends_with(": Gently, apprentice: a lock is a"),
+        "{names:?}"
+    );
+}
+
+#[test]
+fn first_words_keep_whole_words_and_letters() {
+    assert_eq!(
+        first_words("  Grüß   Gott,\tmein Herr  ", 6),
+        "Grüß Gott, mein Herr"
+    );
+    assert_eq!(first_words("Ça va? 🙂 oui, très bien.", 3), "Ça va? 🙂");
+    assert_eq!(first_words("", 6), "");
+    assert_eq!(first_words("one two", 0), "");
+}
+
+#[test]
 fn the_plugin_reuses_an_existing_sound_store() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))

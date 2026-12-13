@@ -15,6 +15,12 @@ not done yet, so the crate versions still rest on the crates.io check of 2026-12
 | serde | 1.0.230 | MIT OR Apache-2.0 | Serialization of save games. |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 | JSON save format. |
 
+Test-only crates (`[dev-dependencies]`, never part of the shipped game):
+
+| Crate | Version | License | Why |
+|---|---|---|---|
+| rodio | 0.22.2 | MIT OR Apache-2.0 | Real audio sinks without a sound device for the sound-timer tests of `rr_game` (D16 of plan v0.5.2). Bevy's audio already builds this exact version; `default-features = false`, no feature added. |
+
 `Cargo.toml` names the exact version of each crate, and a unit test checks that it matches `Cargo.lock` and this page.
 `Cargo.lock` is committed. Every build uses `--locked`, so the exact resolved versions of all crates are pinned.
 

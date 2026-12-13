@@ -14,6 +14,9 @@
 //! slamming shut), then plays every cue, spatial at its position. A new
 //! subtitle line is mumbled in its speaker's voice. Without an audio device
 //! (headless runs) the same entities are spawned and simply never heard.
+//! With a device, Bevy removes a one-shot sound when its sink has played
+//! it; each one also carries a [`SoundLife`] timer that removes it later,
+//! once its clip and a tail are over, for runs without a device.
 
 pub mod mix;
 pub mod source;
@@ -32,7 +35,10 @@ use crate::menu::MenuSound;
 use crate::player::{FootstepMessage, LandedMessage, PlayerState};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::{creak_noise, footstep_noise, landing_noise, rustle_noise};
-use bevy::audio::{AddAudioSource, AudioPlayer, PlaybackSettings, SpatialScale, Volume};
+use bevy::audio::{
+    AddAudioSource, AudioPlayer, AudioSink, PlaybackSettings, SpatialAudioSink, SpatialScale,
+    Volume,
+};
 use bevy::prelude::*;
 use rr_core::stealth::{MotionState, Stance, footstep_loudness};
 use source::SynthSound;
@@ -52,6 +58,8 @@ pub const EFFECT_VOLUME: f32 = 0.8;
 /// Volume of a menu sound before its clip's gain; the clip's gain brings it
 /// to the UI bus level.
 pub const MENU_VOLUME: f32 = 1.0;
+/// Extra time kept by the fallback timer after the clip's duration.
+pub const SOUND_TAIL_SECONDS: f32 = 0.25;
 /// Volume of a door slamming shut.
 pub const DOOR_SLAM_VOLUME: f32 = 0.9;
 /// Guards wear boots; the thief does not. Their steps are this much louder.
@@ -229,6 +237,58 @@ pub struct Clip {
     pub handle: Handle<SynthSound>,
     /// Gain to the bus level.
     pub gain: f32,
+    /// Length at normal speed.
+    pub seconds: f32,
+}
+
+/// Updates a new sound waits before its [`SoundLife`] runs: the one before
+/// Bevy can give it a sink and the one in which it does. Long frames then
+/// (a level being built) never count as time it has played.
+pub const SOUND_START_UPDATES: u8 = 2;
+
+/// How many sounds the timer removed and how many lines were spoken; the
+/// same events go to the log ("sound timer removed: ..." and
+/// "spoken line: ...") for the release listening check.
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct SoundLog {
+    /// Sounds removed by [`expire_sounds`].
+    pub timer_removed: usize,
+    /// Lines mumbled by [`speak_lines`].
+    pub spoken: usize,
+}
+
+/// Words of a spoken line named in the log.
+pub const LOGGED_WORDS: usize = 6;
+
+/// The first `count` words of `text`, joined by single spaces.
+pub fn first_words(text: &str, count: usize) -> String {
+    text.split_whitespace()
+        .take(count)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Real seconds left before a one-shot sound entity without a sink is
+/// removed, after [`SOUND_START_UPDATES`] updates. Bevy removes a finished
+/// sound only through its sink, so a sound that has one is never touched
+/// here; without one (no audio device) this timer frees the entity and any
+/// samples it owns.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct SoundLife {
+    /// Seconds of play left, with the tail.
+    pub seconds: f32,
+    /// Updates left before the seconds count.
+    pub start: u8,
+}
+
+impl SoundLife {
+    /// A timer for `seconds` of play.
+    pub fn new(seconds: f32) -> Self {
+        Self {
+            seconds,
+            start: SOUND_START_UPDATES,
+        }
+    }
 }
 
 /// Every synthesized effect, with all its takes.
@@ -266,10 +326,11 @@ pub fn build_bank(mut commands: Commands, mut sounds: ResMut<Assets<SynthSound>>
         let target = mix::bus_of(sfx).target_db();
         let clips = (0..takes(sfx))
             .map(|take| {
-                let pcm = synth(sfx, take_seed(take));
+                let sound = SynthSound::from_pcm(&synth(sfx, take_seed(take)));
                 Clip {
-                    gain: mix::gain_to(&pcm.samples, target),
-                    handle: sounds.add(SynthSound::from_pcm(&pcm)),
+                    gain: mix::gain_to(&sound.samples, target),
+                    seconds: sound.seconds(),
+                    handle: sounds.add(sound),
                 }
             })
             .collect();
@@ -278,10 +339,11 @@ pub fn build_bank(mut commands: Commands, mut sounds: ResMut<Assets<SynthSound>>
     commands.insert_resource(bank);
 }
 
-/// Spawns a one-shot sound.
+/// Spawns a one-shot sound `seconds` long at normal speed.
 fn play(
     commands: &mut Commands,
-    handle: &Handle<SynthSound>,
+    name: Name,
+    (handle, seconds): (&Handle<SynthSound>, f32),
     at: Option<Vec3>,
     volume: f32,
     speed: f32,
@@ -295,11 +357,40 @@ fn play(
     // The global position too, so the first frame plays at the right place
     // even before Bevy updates the transforms.
     commands.spawn((
+        name,
         AudioPlayer(handle.clone()),
         settings,
         Transform::from_translation(at),
         GlobalTransform::from_translation(at),
+        SoundLife::new(seconds / speed + SOUND_TAIL_SECONDS),
     ));
+}
+
+/// Removes one-shot sounds without a sink whose time is up. Real time,
+/// because sounds go on while the game is paused in a menu. A sound with
+/// either sink type plays on a device, and Bevy removes it when it ends.
+pub fn expire_sounds(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    mut log: ResMut<SoundLog>,
+    mut sounds: Query<
+        (Entity, &mut SoundLife, &Name),
+        (Without<AudioSink>, Without<SpatialAudioSink>),
+    >,
+) {
+    let dt = time.delta_secs();
+    for (sound, mut life, name) in &mut sounds {
+        if life.start > 0 {
+            life.start -= 1;
+            continue;
+        }
+        life.seconds -= dt;
+        if life.seconds <= 0.0 {
+            info!("sound timer removed: {name}");
+            log.timer_removed += 1;
+            commands.entity(sound).try_despawn();
+        }
+    }
 }
 
 /// Effect requests become cues; arrows sound like what they hit.
@@ -459,7 +550,8 @@ pub fn play_cues(
         let clip = &clips[take];
         play(
             &mut commands,
-            &clip.handle,
+            Name::new(format!("{:?}", cue.sfx)),
+            (&clip.handle, clip.seconds),
             cue.at,
             clip.gain * cue.volume * level,
             speed,
@@ -472,15 +564,27 @@ pub fn speak_lines(
     mut commands: Commands,
     mut lines: MessageReader<LineStarted>,
     mut sounds: ResMut<Assets<SynthSound>>,
+    mut log: ResMut<SoundLog>,
 ) {
     for line in lines.read() {
         let Some(voice) = voice_of(line.0.voice) else {
             continue;
         };
-        let pcm = mumble(&line.0.text, &voice);
-        let gain = mix::gain_to(&pcm.samples, mix::VOICE_DB);
-        let handle = sounds.add(SynthSound::from_pcm(&pcm));
-        play(&mut commands, &handle, None, gain, 1.0);
+        let sound = SynthSound::from_pcm(&mumble(&line.0.text, &voice));
+        let gain = mix::gain_to(&sound.samples, mix::VOICE_DB);
+        let seconds = sound.seconds();
+        let handle = sounds.add(sound);
+        let words = first_words(&line.0.text, LOGGED_WORDS);
+        info!("spoken line: {words}");
+        log.spoken += 1;
+        play(
+            &mut commands,
+            Name::new(format!("{}: {words}", line.0.speaker)),
+            (&handle, seconds),
+            None,
+            gain,
+            1.0,
+        );
     }
 }
 
@@ -514,6 +618,7 @@ impl Plugin for AudioPlugin {
             app.init_asset::<SynthSound>();
         }
         app.init_resource::<Shuffle>()
+            .init_resource::<SoundLog>()
             .init_resource::<GuardPhases>()
             .init_resource::<DoorSwings>()
             .add_message::<Sfx>()
@@ -539,7 +644,8 @@ impl Plugin for AudioPlugin {
                 )
                     .chain(),
             )
-            .add_systems(PostUpdate, speak_lines);
+            .add_systems(PostUpdate, speak_lines)
+            .add_systems(Update, expire_sounds);
     }
 
     /// Stops the start when Bevy's audio plugin came after this one: the

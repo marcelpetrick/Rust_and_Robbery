@@ -4224,6 +4224,7 @@ name = "rr_game"
 version = "0.5.1"
 dependencies = [
  "bevy",
+ "rodio",
  "rr_core",
  "serde",
  "serde_json",

@@ -48,5 +48,11 @@ winit.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+# Test only: real audio sinks made without a sound device (D16). Bevy's
+# audio already builds this exact version; no feature is needed for the
+# sink constructors.
+[dev-dependencies]
+rodio = { version = "=0.22.2", default-features = false }
+
 [lints]
 workspace = true
