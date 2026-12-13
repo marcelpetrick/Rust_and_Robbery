@@ -407,19 +407,25 @@ pub fn pause_input(
     }
     let mut next = *menu;
     let n = MenuButton::ALL.len();
+    // The controls page lists the keys; there they pick no entry, and the
+    // pause key (like Esc and Enter) goes back to the list.
     let mut picked: Vec<MenuButton> = MenuButton::ALL
         .into_iter()
         .filter(|b| {
-            b.key()
-                .is_some_and(|k| k != Action::Pause && actions.just_pressed(k))
+            !next.controls
+                && b.key()
+                    .is_some_and(|k| k != Action::Pause && actions.just_pressed(k))
         })
         .collect();
+    if actions.just_pressed(Action::Pause) {
+        next.controls = false;
+    }
     for input in keys.map_or_else(Vec::new, |k| menu_keys(&k)) {
-        match (input, next.controls) {
+        match (input, menu.controls) {
             (MenuInput::Up, false) => next.selected = (next.selected + n - 1) % n,
             (MenuInput::Down, false) => next.selected = (next.selected + 1) % n,
             (MenuInput::Confirm, false) => picked.push(MenuButton::ALL[next.selected]),
-            (MenuInput::Confirm, true) => next.controls = false,
+            (MenuInput::Confirm | MenuInput::Back, true) => next.controls = false,
             _ => {}
         }
     }

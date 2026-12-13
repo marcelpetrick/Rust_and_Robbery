@@ -273,6 +273,45 @@ fn the_quit_key_leaves_only_from_the_menu() {
 }
 
 #[test]
+fn the_controls_page_ignores_the_entry_keys_and_esc_goes_back() {
+    let mut app = seen_app();
+    tap(&mut app, Action::Pause);
+    app.world_mut()
+        .write_message(MenuChoice(MenuButton::Controls));
+    run(&mut app, 1);
+    assert!(app.world().resource::<PauseMenu>().controls);
+    // Q (also "Lean left" on this page), R, F9, F5 and J do nothing here.
+    for action in [
+        Action::Quit,
+        Action::Restart,
+        Action::QuickLoad,
+        Action::QuickSave,
+        Action::Journal,
+    ] {
+        tap(&mut app, action);
+        assert!(app.world().resource::<PauseMenu>().controls, "{action:?}");
+        assert_eq!(*app.world().resource::<Overlay>(), Overlay::Pause);
+    }
+    let seen = app.world().resource::<Seen>();
+    assert_eq!((seen.exits, seen.restarts), (0, 0));
+    // The pause key goes back to the list and keeps the game paused.
+    tap(&mut app, Action::Pause);
+    assert!(!app.world().resource::<PauseMenu>().controls);
+    assert_eq!(*app.world().resource::<Overlay>(), Overlay::Pause);
+    // So does Esc read as a menu key, even when the pause key is elsewhere.
+    app.world_mut()
+        .resource_mut::<InputBindings>()
+        .rebind(Action::Pause, crate::input::Binding::Key(KeyCode::KeyP));
+    app.world_mut().resource_mut::<PauseMenu>().controls = true;
+    key(&mut app, KeyCode::Escape);
+    assert!(!app.world().resource::<PauseMenu>().controls);
+    assert_eq!(*app.world().resource::<Overlay>(), Overlay::Pause);
+    // On the list, the pause key resumes as before.
+    key(&mut app, KeyCode::KeyP);
+    assert_eq!(*app.world().resource::<Overlay>(), Overlay::None);
+}
+
+#[test]
 fn hovered_and_clicked_rows_act() {
     let mut app = seen_app();
     tap(&mut app, Action::Pause);

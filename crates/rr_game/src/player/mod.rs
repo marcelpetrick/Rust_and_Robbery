@@ -534,20 +534,23 @@ pub fn next_overlay(now: Overlay, in_play: bool, pause: bool, journal: bool) -> 
 
 /// Handles the pause and journal keys and cursor capture. Outside the
 /// level (main menu, briefing) the pause key belongs to the menu and the
-/// cursor stays free.
+/// cursor stays free. On the pause menu's controls page the pause key
+/// belongs to that page: it goes back to the list.
 pub fn pause_and_cursor(
     actions: Res<ActionState>,
     policy: Res<CursorPolicy>,
     phase: Res<Phase>,
     screen: Option<Res<crate::flow::Screen>>,
+    pause_menu: Option<Res<crate::screens::PauseMenu>>,
     mut overlay: ResMut<Overlay>,
     mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
     let in_level = screen.is_none_or(|s| s.is_game());
+    let on_controls = *overlay == Overlay::Pause && pause_menu.is_some_and(|m| m.controls);
     let now = next_overlay(
         *overlay,
         in_level && phase.is_playing(),
-        actions.just_pressed(Action::Pause),
+        actions.just_pressed(Action::Pause) && !on_controls,
         actions.just_pressed(Action::Journal),
     );
     if now != *overlay {
