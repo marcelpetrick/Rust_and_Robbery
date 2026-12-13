@@ -601,6 +601,8 @@ Loot target: 250 crowns. Climb the drainpipe to a skylight, or borrow the loadin
 
 The full designs, with maps and routes, are in [Mission design](design/missions.md). It contains spoilers.
 
+The plot of the yard and all five jobs, built and planned, is in [Story](design/story.md). It spoils the ending.
+
 ## 13. Animals
 
 Cats and dogs live in the levels. They do not call the guards. They make noise, and the guards hear it like any other noise.
