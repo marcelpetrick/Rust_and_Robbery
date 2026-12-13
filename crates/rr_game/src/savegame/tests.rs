@@ -293,8 +293,19 @@ fn quicksave_and_quickload_restore_the_world() {
             .open
     );
 
+    // An open path search and a trail from before the load (R4B-6).
+    {
+        let mut walk = app.world_mut().get_mut::<GuardWalk>(g).unwrap();
+        walk.searching = true;
+        walk.trail.push_back(Vec3::new(9.0, 0.0, 9.0));
+    }
+
     command(&mut app, GameCommand::QuickLoad);
     run(&mut app, 1);
+    for walk in app.world_mut().query::<&GuardWalk>().iter(app.world()) {
+        assert!(!walk.searching, "a load drops the open path search");
+        assert!(walk.trail.is_empty(), "a load forgets the old trail");
+    }
     let state = *app.world().resource::<PlayerState>();
     assert!(state.position().distance(here) < 0.05);
     let inv = app.world().resource::<PlayerInventory>().0.clone();
