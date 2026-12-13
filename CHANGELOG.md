@@ -6,6 +6,27 @@ hand-written section of this file is put above them.
 
 ## Unreleased
 
+## 0.5.1 - 2026-12-13
+
+### Fixes
+
+- **audio:** The game plays sound again. Versions 0.4.0 and 0.5.0 played no sound at all: the synthesized
+  sounds were stored but never handed to the audio player. Sounds in the world now start where they happen.
+- **campaign:** The Mansion and the Warehouse start with the best gear: the bow, the sword, the blackjack
+  and 20 broadhead, 20 water and 20 blunt arrows. The practice yard keeps its bow lesson.
+- **release:** The archives carry the licences of the two built-in fonts. Each target gets its own
+  software bill of materials, the changelog is attached as a file, and the release stops when the tag
+  does not match the version.
+- **build:** `serde` and `serde_json` are pinned exactly; eight locked crates are updated.
+- **docs:** A new README with live badges. The architecture views are checked against the code and split
+  into readable diagrams. The manual lists the mouse wheel (arrow type), F3 and Q, and gives the real
+  hearing ranges of a cat's scream and a dog's bark.
+
+### Compatibility
+
+- **saves:** Quicksaves stay at version 4: 0.5.0 quicksaves load in 0.5.1. A 0.5.0 mission quicksave
+  keeps the gear it was saved with; restarting the mission gives the new kit.
+
 ## 0.5.0 - 2026-12-12
 
 ### Compatibility
