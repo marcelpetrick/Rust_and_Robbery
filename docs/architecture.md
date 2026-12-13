@@ -448,6 +448,7 @@ flowchart TB
     core[[rr_core<br/>rules, campaign, save format]]
 
     player -->|stops the world outside the game screens of| flow
+    player -->|uses PauseMenu of| screens
     flow -->|prepare_run sets the starting kit from campaign::starting_inventory of| core
     savegame -->|builds and parses the SaveGame JSON with the save format of| core
     flow -->|uses read_save, apply, write_atomic and more of| savegame
@@ -563,7 +564,7 @@ flowchart TB
 
 ### 4f Items and combat
 
-**View level:** C4 level 3, components. **Scope:** `interact`, `chests`, `equipment`, `arrows` and `viewmodel` of the group "Player and items", with `stealth`. Every import between these six modules is drawn. Their uses of `input`, `player` and `vitals` are in the table.
+**View level:** C4 level 3, components. **Scope:** `interact`, `chests`, `equipment`, `arrows` and `viewmodel` of the group "Player and items", with `stealth`. Every import between these six modules is drawn. Their uses of `input`, `level`, `player` and `vitals` are in the table.
 **Purpose:** show how loot, chests, weapons and arrows share the inventory and make noise.
 
 ```mermaid
@@ -584,6 +585,7 @@ flowchart TB
     arrows -->|uses Dummy, StrawTarget, ray_sphere and more of| interact
     chests -->|uses interact, Focus, PlayerInventory and more of| interact
     interact -->|uses ChestItem, TreasureChest, chest_label and item_label of| chests
+    interact -->|uses segment_aabb of| arrows
     interact -->|uses Noise of| stealth
     chests -->|uses Noise of| stealth
     equipment -->|uses Noise of| stealth
@@ -598,7 +600,7 @@ flowchart TB
 
 ### 4g Guards, animals and falls
 
-**View level:** C4 level 3, components. **Scope:** the three modules of the group "Guards, animals and falls", with `nav`, `hud`, `stealth`, `player` and `vitals`. Every import of the three modules on each other and on these five is drawn. Their other imports (`bridge`, `collision`, `input`, `interact`, `level`, `mission_level`, `models`, `sfx` and `textures`) are in the table.
+**View level:** C4 level 3, components. **Scope:** the three modules of the group "Guards, animals and falls", with `nav`, `hud`, `stealth`, `player` and `vitals`. Every import of the three modules on each other and on these five is drawn. Their other imports (`arrows`, `bridge`, `collision`, `input`, `interact`, `level`, `mission_level`, `models`, `sfx` and `textures`) are in the table.
 **Purpose:** show what guards and animals read of the player and the world, and that animals walk with the path code of `guards`.
 
 ```mermaid
@@ -615,7 +617,7 @@ flowchart TB
     animals -->|uses Impact and ImpactKind of| falls
     animals -->|uses Nav, follow_path, guard_think and more of| guards
     falls -->|uses GuardBrain of| guards
-    guards -->|uses NavGrid of| navg
+    guards -->|uses NavGrid and PathSearch of| navg
     guards -->|uses Subtitles, SubtitleLine, VoiceId and reading_time of| hud
     animals -->|uses Notify, Subtitles, VoiceId and more of| hud
     guards -->|uses Noise, PlayerExposure, Occluders and more of| stealth
@@ -676,14 +678,14 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `GamePlugin` in `lib.rs` | Start-up | Adds the 28 gameplay plugins, from input to the menu. `add_headless_engine` gives tests and `--headless` runs the engine parts without window, renderer or audio output. | input, textures, level, sky, mist, models, mission_level, player, vitals, stealth, guards, falls, animals, interact, chests, equipment, arrows, viewmodel, tutorial, journal, map, screens, savegame, audio, debug_overlay, hud, flow, menu (their plugins) | — |
 | `script` | Start-up | Input scripts for end-to-end runs (`--script`): parses timed commands and plays them through the action layer and the menu keys; prints state reports. | flow, hud, input, journal, menu, mission_level, player | campaign, menu |
 | `autoplay` | Start-up | The scripted player (`--autoplay`): the tutorial lessons and the mission routes (`autoplay::routes`), played through the action layer. | arrows, bridge, flow, guards, hud, input, interact, level, mission_level, nav, player, script, tutorial | campaign, inventory, mission |
-| `flow` | Flow | Which screen is up, the campaign profile (`profile.json` in the save folder) and the moves between menu, briefing, mission and debrief. `prepare_run` starts a run: the mission state, the tutorial and the starting kit from `rr_core::campaign::starting_inventory` (0.5.1, WISH-056). | animals, arrows, chests, cli, collision, equipment, guards, hud, interact, journal, level, map, mission_level, player, savegame, tutorial, vitals | campaign, menu, mission |
+| `flow` | Flow | Which screen is up, the campaign profile (`profile.json` in the save folder) and the moves between menu, briefing, mission and debrief. `prepare_run` starts a run: the mission state, the tutorial and the starting kit from `rr_core::campaign::starting_inventory` (0.5.1, WISH-056). | animals, arrows, chests, cli, collision, equipment, guards, hud, interact, journal, level, map, mission_level, models, player, savegame, tutorial, vitals | campaign, menu, mission |
 | `menu` | Flow | The main menu, the job board and the briefing on screen (`art`, `fonts`, `view`); the two fonts are compiled into the binary from `crates/rr_game/assets/fonts`. Sends `MenuSound` for the tavern menu sounds. | about, flow, input, journal, screens, textures, version | campaign, journal, menu, mission |
 | `screens` | Flow | Full-screen overlays in the level: the pause menu, the death screen and the mission summary with its debrief. | flow, hud, input, interact, menu, player, tutorial, vitals | menu, mission |
 | `journal` | Flow | The journal on J (WISH-015): draws its parchment card while the single `Overlay` state (none, pause menu or journal; in `player`) is the journal, which pauses the game like the pause menu, and shows "Journal updated (J)" when an entry is ticked. | flow, hud, input, interact, menu, mission_level, player, screens, tutorial | campaign, journal, mission |
 | `tutorial` | Flow | Old Benedikt's lessons in order, their checks, hints with the player's real keys, the objectives panel and mission statistics. | bridge, collision, guards, hud, input, interact, level, player | journal, mission |
-| `savegame` | Flow | Quicksave (F5), quickload (F9) and restart: one `rr_core` `SaveGame` per mission (`quicksave-<mission>.json`), written atomically through a temporary file; reads the old `quicksave.json` too. | animals, arrows, audio, bridge, chests, equipment, falls, flow, guards, hud, input, interact, journal, level, map, mission_level, player, screens, textures, tutorial, vitals | ai, animal, campaign, chest, light, save, stealth |
+| `savegame` | Flow | Quicksave (F5), quickload (F9) and restart: one `rr_core` `SaveGame` per mission (`quicksave-<mission>.json`), written atomically through a temporary file; reads the old `quicksave.json` too. | animals, arrows, audio, bridge, chests, equipment, falls, flow, guards, hud, input, interact, journal, level, map, mission_level, player, screens, text, textures, tutorial, vitals | ai, animal, campaign, chest, light, save, stealth |
 | `about` | Flow | The About page (WISH-028): what the game is built with, and opening the project page in the system browser (`xdg-open`, `open` on macOS, `cmd /C start` on Windows), in a normal windowed run only. | — | — |
-| `level` | World | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights; the plants of every level and the `FoliageCover` of each bush and loose hedge. | bridge, collision, mist, models, player, textures | campaign, foliage |
+| `level` | World | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights; the plants of every level and the `FoliageCover` of each bush and loose hedge. `sync_static_world` copies the collision boxes into the `StaticWorld` in `PreUpdate`; `interact` runs it again in each fixed tick after `swing_doors` and before `GuardUpdate`, so guards plan around a door that moved in the same tick (0.5.2). | bridge, collision, mist, models, player, textures | campaign, foliage |
 | `mission_level` | World | Mission levels built from the `rr_core::campaign` layouts: conversion, dressing, look and scene. | collision, level, mist, models, player, textures | ai, campaign, light, math |
 | `models` | World | Procedural models: mesh building blocks, props, pickups, furniture, fixtures, foliage and flames. | bridge, interact, level, stealth, textures | foliage, inventory, rng |
 | `textures` | World | Procedural textures (`noise`, `patterns`, `craft`) and the material set. | — | — |
@@ -693,15 +695,15 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `nav` | World | Grid navigation and A* path finding for walking characters. | collision | — |
 | `bridge` | World | Conversions between engine types and the engine-free types of `rr_core`. | collision, level, player | light, math, stealth |
 | `input` | Player | The 28 actions, their default keys, and the per-frame action state. | — | — |
-| `player` | Player | Mouse look, walking, crouching, jumping, mantling, ladders, pause and cursor capture; `player::motor` holds the movement rules. Sends `FootstepMessage` and `LandedMessage`. | collision, flow, input, level | — |
+| `player` | Player | Mouse look, walking, crouching, jumping, mantling, ladders, pause and cursor capture; `player::motor` holds the movement rules. Sends `FootstepMessage` and `LandedMessage`. | collision, flow, input, level, screens | — |
 | `vitals` | Player | Player health: fall damage, damage from guards, eating and death, with `rr_core::health`. | player | health |
 | `stealth` | Player | The stealth bridge: rebuilds the `rr_core` light field each tick, turns steps, board creaks, landings and rustles into `Noise`, and scales the player's visibility by the `FoliageCover` the feet are in. | bridge, level, player | foliage, light, stealth |
-| `interact` | Player | The interact key: loot, food, the bow and quiver, candles, doors and unconscious bodies; holds the player's inventory, which starts as the tutorial kit. | bridge, chests, collision, falls, guards, hud, input, level, models, player, sfx, stealth, textures | campaign, chest, inventory, mission, stealth |
+| `interact` | Player | The interact key: loot, food, the bow and quiver, candles, doors and unconscious bodies; holds the player's inventory, which starts as the tutorial kit. | arrows, bridge, chests, collision, falls, guards, hud, input, level, models, player, sfx, stealth, textures | campaign, chest, inventory, mission, stealth |
 | `chests` | Player | Spawns the treasure chests of the level, turns F into chest presses, moves the lid, sends the `Noise` of a yanked lid and asks for creak, rattle and coin sounds. | bridge, hud, input, interact, level, mission_level, models, player, sfx, stealth, textures | campaign, chest, inventory |
-| `equipment` | Player | Equipment in hand: slots and arrows, the bow's draw and release, blackjack and sword blows, and eating. | arrows, bridge, guards, hud, input, interact, player, sfx, stealth, viewmodel, vitals | ai, bow, health, inventory, rng, stealth |
+| `equipment` | Player | Equipment in hand: slots and arrows, the bow's draw and release, blackjack and sword blows, and eating. | arrows, bridge, guards, hud, input, interact, level, player, sfx, stealth, viewmodel, vitals | ai, bow, health, inventory, rng, stealth |
 | `arrows` | Player | Arrows in flight: gravity, a swept segment against the level, guards and targets, and what each arrow kind does on impact. | bridge, collision, guards, interact, level, player, sfx, stealth | ai, inventory, stealth |
 | `viewmodel` | Player | First-person models of the bow, blackjack and sword, their poses, and arrow meshes. | arrows, cli, equipment, interact, level, models, player, stealth, textures | inventory |
-| `guards` | Guards and animals | Guards: bodies (`guards::model`), senses, the `rr_core::ai` brain, walking, catching and the alarm horn. | bridge, collision, hud, level, mission_level, models, nav, player, sfx, stealth, textures, vitals | ai, campaign, health, light, math, stealth |
+| `guards` | Guards and animals | Guards: bodies (`guards::model`), senses, the `rr_core::ai` brain, walking, catching and the alarm horn. Paths come from `nav::PathSearch`, one planning turn per tick in the order of the requests, and a guard rebuilds the walk grid only when the walkable cells change (0.5.2). | arrows, bridge, collision, hud, level, mission_level, models, nav, player, sfx, stealth, textures, vitals | ai, campaign, health, light, math, stealth |
 | `animals` | Guards and animals | Cats and dogs: spawns the animals of the level from `rr_core::campaign::animals`, builds each tick's perception, runs the `rr_core::animal` brain, walks the animals on the guards' nav grid, sends hiss, scream, growl and bark as `Noise`, throws meat on G, shows the first-encounter notes. `animals::model` builds the bodies. See [the animal design](design/animals.md#9-in-the-game). | bridge, collision, falls, guards, hud, input, interact, level, mission_level, models, player, sfx, stealth, textures | animal, campaign, inventory, journal, light, math, stealth |
 | `falls` | Guards and animals | The `Impact` message for anything that falls, its `Noise` for guards, and the watcher that turns a guard going down into an impact. | bridge, guards, level, stealth | stealth |
 | `audio` | Sound | Synthesized sound: see [section 4.1](#41-sound-and-noise-path). | bridge, falls, guards, hud, interact, level, menu, player, sfx, stealth | rng, stealth |
@@ -882,7 +884,7 @@ flowchart TB
 | `falls` | The `Impact` message for anything that falls, its noise for guards, and the watcher that turns a guard going down into an impact. |
 | `chests` | Spawns the treasure chests of the level, turns F into chest presses, moves the lid, sends the `Noise` of a yanked lid and asks for creak, rattle and coin sounds. |
 | `stealth` | Turns steps, board creaks, landings and steps through foliage into `Noise`. The creak roll comes from the step position, so audio and noise agree. Scales the player's visibility by the `FoliageCover` (spawned by `level`) the feet are in. |
-| `audio` | Builds the sound bank at start-up. Each frame it turns effect requests, menu sounds, the player's and the guards' steps, board creaks, landings, impacts and door slams into cues; plays one take per cue as an `AudioPlayer` of a `SynthSound`, with pitch and level variation, spatial with a world scale of 0.3 (`mix::WORLD_SCALE`); mumbles each new subtitle line in its speaker's voice. Registers `SynthSound` with Bevy's `add_audio_source` when Bevy's audio plugin is present, and stops the start if that plugin comes after it. |
+| `audio` | Builds the sound bank at start-up. Each frame it turns effect requests, menu sounds, the player's and the guards' steps, board creaks, landings, impacts and door slams into cues; plays one take per cue as an `AudioPlayer` of a `SynthSound`, with pitch and level variation, spatial with a world scale of 0.3 (`mix::WORLD_SCALE`); mumbles each new subtitle line in its speaker's voice. `expire_sounds` removes, in real time, each one-shot sound without a sink once its time is up, also while a menu pauses the game (0.5.2). Registers `SynthSound` with Bevy's `add_audio_source` when Bevy's audio plugin is present, and stops the start if that plugin comes after it. |
 | `audio::source` | `SynthSound`: synthesized mono PCM in memory as a Bevy audio asset. Its `Decodable` implementation hands the samples to rodio as they are, so no file decoder is needed. |
 | `audio::mix` | Bus levels for steps, effects, voices and menu sounds (gated RMS, not LUFS), peak ceiling, distance gain, loudness-to-volume curves. |
 | `audio::variety` | Take picking without repeats, pitch and level jitter. |
