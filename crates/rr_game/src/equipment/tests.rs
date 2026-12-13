@@ -4,10 +4,12 @@ use crate::input::VirtualInput;
 use crate::interact::YardState;
 use crate::level::GameLight;
 use crate::level::blueprint::LevelLayout;
+use crate::stealth::Noise;
 use crate::testing::{command, game_app, lean_right, place, run};
 use crate::text::tests::assert_font_safe;
 use rr_core::ai::AwarenessState;
 use rr_core::health::Health;
+use rr_core::stealth::{NoiseEvent, NoiseKind};
 
 fn quiver() -> Inventory {
     let mut inv = Inventory::new();
@@ -380,6 +382,48 @@ fn the_sword_cuts_straw_and_the_blackjack_naps_a_guard_from_behind() {
     let brain = &app.world().get::<crate::guards::GuardBrain>(g).unwrap().0;
     assert_eq!(brain.state, AwarenessState::Unconscious);
     assert_eq!(app.world().resource::<Mission>().0.knockouts, 1);
+}
+
+#[test]
+fn a_knock_out_is_heard_once_as_the_body_falls() {
+    #[derive(Resource, Default)]
+    struct Heard(Vec<NoiseEvent>);
+    let mut app = game_app();
+    app.init_resource::<Heard>().add_systems(
+        Last,
+        |mut n: MessageReader<Noise>, mut h: ResMut<Heard>| {
+            h.0.extend(n.read().map(|n| n.0));
+        },
+    );
+    let mut inv = quiver();
+    inv.blackjack = true;
+    inv.selected = Some(Equip::Blackjack);
+    arm(&mut app, inv);
+    let (g, at) = app
+        .world_mut()
+        .query::<(Entity, &crate::guards::GuardBrain, &Transform)>()
+        .iter(app.world())
+        .map(|(e, _, t)| (e, t.translation))
+        .next()
+        .unwrap();
+    place(&mut app, at + Vec3::new(1.2, 0.0, 0.0), at + Vec3::Y * 1.2);
+    run(&mut app, 1);
+    app.world_mut().resource_mut::<Heard>().0.clear();
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 5);
+    let brain = &app.world().get::<crate::guards::GuardBrain>(g).unwrap().0;
+    assert_eq!(brain.state, AwarenessState::Unconscious);
+    // One body noise, from the fall, as loud as the floor makes it.
+    let bodies: Vec<NoiseEvent> = app
+        .world()
+        .resource::<Heard>()
+        .0
+        .iter()
+        .filter(|n| n.kind == NoiseKind::BodyDrop)
+        .copied()
+        .collect();
+    assert_eq!(bodies.len(), 1, "{bodies:?}");
+    assert!(bodies[0].loudness < 0.9, "{bodies:?}");
 }
 
 #[test]

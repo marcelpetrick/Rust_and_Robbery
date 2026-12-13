@@ -16,14 +16,12 @@ use crate::interact::{Dummy, Mission, Notify, PlayerInventory, view_forward};
 use crate::level::StaticWorld;
 use crate::player::{GameCommand, Overlay, Phase, PlayerState, aim_eye};
 use crate::sfx::{Sfx, SoundId};
-use crate::stealth::Noise;
 use crate::vitals::PlayerHealth;
 use bevy::prelude::*;
 use rr_core::ai::{HitOutcome, hit_by_sword, knock_out};
 use rr_core::bow::BowState;
 use rr_core::inventory::{ArrowKind, Equip, FoodKind, Inventory, ItemKind};
 use rr_core::rng::SplitMix64;
-use rr_core::stealth::{NoiseEvent, NoiseKind};
 
 /// Reach of a blackjack or sword blow in metres.
 pub const MELEE_REACH: f32 = 1.9;
@@ -282,7 +280,6 @@ pub fn melee(
     mut dummies: Query<(&mut Dummy, &Transform), Without<GuardBrain>>,
     mut mission: ResMut<Mission>,
     mut notify: MessageWriter<Notify>,
-    mut noise: MessageWriter<Noise>,
     mut sfx: MessageWriter<Sfx>,
 ) {
     hands.swing = (hands.swing - time.delta_secs()).max(0.0);
@@ -309,11 +306,9 @@ pub fn melee(
             let behind = is_behind(t.translation, crate::bridge::vec3(brain.0.facing), me);
             if behind && knock_out(&mut brain.0) {
                 mission.0.record_knockout();
+                // The fall itself is heard: `falls::watch_collapses` sends
+                // the body's impact, as loud as the floor makes it.
                 sfx.write(Sfx::at(SoundId::BlackjackThud, body));
-                noise.write(Noise(NoiseEvent::new(
-                    NoiseKind::BodyDrop,
-                    v3(t.translation),
-                )));
                 notify.write(Notify(format!("{} has a lovely nap.", info.name)));
             } else {
                 notify.write(Notify("Never the front. He saw that coming.".to_string()));
