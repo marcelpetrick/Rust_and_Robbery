@@ -493,7 +493,8 @@ fn patrol(g: &mut Guard, dt: f32) -> GuardOutput {
     }
     g.wait_timer += dt;
     if g.wait_timer >= g.params.patrol_wait {
-        g.patrol_index = (g.patrol_index + 1) % g.patrol.len();
+        // The index may come from a save: wrap it before stepping on.
+        g.patrol_index = (g.patrol_index % g.patrol.len() + 1) % g.patrol.len();
         g.wait_timer = 0.0;
     }
     GuardOutput::default()

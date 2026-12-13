@@ -204,6 +204,19 @@ fn empty_patrol_stands_still_and_bad_index_wraps() {
     assert_eq!(tick(&mut g, &quiet(), DT).desired_move, Some(ahead(9.0)));
 }
 
+#[test]
+fn the_largest_patrol_index_moves_on_to_the_first_point() {
+    // A loaded save may hold any index; the largest points at the last of
+    // two points, and the next one is the first.
+    let mut g = Guard {
+        patrol_index: usize::MAX,
+        ..Guard::new(GuardId(1), ahead(9.0), vec![ahead(1.0), ahead(9.0)], 1)
+    };
+    run(&mut g, &quiet(), 6, 0.5);
+    assert_eq!(g.patrol_index, 0);
+    assert_eq!(tick(&mut g, &quiet(), DT).desired_move, Some(ahead(1.0)));
+}
+
 // ---- sight-driven escalation ---------------------------------------------
 
 #[test]
