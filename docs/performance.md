@@ -397,4 +397,11 @@ was measured while the machine ran slower.
 
 One of the 27 runs of 30 frames (warehouse) ended with signal 11 (exit 139). This is defect BUG-003 (F-B3a): a run that
 quits soon after the start can crash. Before, only runs of 1 and 5 frames were known to fail. Study S3 of plan v0.6.0
-takes this case in.
+takes this case in. The crashed run was not repeated (the rule to repeat a crashed run came after P5, plan v0.6.0
+D69).
+
+## P5a: code unchanged since P5 (2026-12-13)
+
+Plan v0.6.0 D69 and question Q38: six commits since P5 (plan revisions, decisions, story, records). `git diff -U0
+b5f9ff4 1fe3542 -- crates Cargo.toml Cargo.lock rust-toolchain.toml` prints nothing, so the game code is the code P5
+measured. No new measurement.
