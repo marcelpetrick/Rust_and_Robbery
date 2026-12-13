@@ -347,8 +347,6 @@ pub fn look_for(tier: Tier, seed: u32) -> Look {
 pub const HIP: f32 = 0.9;
 /// Height of the knees on a 1.8 m body.
 pub const KNEE: f32 = 0.49;
-/// Height of the ankles on a 1.8 m body.
-pub const ANKLE: f32 = 0.08;
 /// Height of the shoulder joints on a 1.8 m body.
 pub const SHOULDER: f32 = 1.42;
 /// Height of the elbows on a 1.8 m body.

@@ -77,9 +77,19 @@ pub fn bus_of(sfx: Sfx) -> Bus {
     }
 }
 
-/// Decibels of a linear amplitude.
+/// Decibels of a linear amplitude (for the checks of the mix).
+#[cfg(test)]
 pub fn db(amplitude: f32) -> f32 {
     20.0 * amplitude.log10()
+}
+
+/// Volume of a sound at `distance` metres, as Bevy's spatial audio plays it
+/// with [`WORLD_SCALE`] (one ear, ignoring the small gap between the ears);
+/// for the checks of the mix.
+#[cfg(test)]
+pub fn distance_gain(distance: f32) -> f32 {
+    let d = distance * WORLD_SCALE;
+    (1.0 / (d * d)).min(1.0)
 }
 
 /// Linear amplitude of a level in decibels.
@@ -111,13 +121,6 @@ pub fn gain_to(samples: &[f32], target_db: f32) -> f32 {
     };
     let peak = samples.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
     amplitude(target_db - level).min(CEILING / peak)
-}
-
-/// Volume of a sound at `distance` metres, as Bevy's spatial audio plays it
-/// with [`WORLD_SCALE`] (one ear, ignoring the small gap between the ears).
-pub fn distance_gain(distance: f32) -> f32 {
-    let d = distance * WORLD_SCALE;
-    (1.0 / (d * d)).min(1.0)
 }
 
 /// Playback volume for a footstep, landing or creak of rules `loudness`.

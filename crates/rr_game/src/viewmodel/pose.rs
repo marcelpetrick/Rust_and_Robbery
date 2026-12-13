@@ -4,9 +4,8 @@
 //! All positions are in the space of the viewmodel camera (metres, -Z ahead,
 //! +Y up). Each weapon's pose is one transform of its root, whose origin is
 //! the hand (see [`super::shapes`]), so a blow turns the whole weapon about
-//! the hand and no part can come loose. The checks [`in_view`] and
-//! [`screen_point`] use the viewmodel camera's own field of view, which
-//! does not change with the world camera's.
+//! the hand and no part can come loose. The viewmodel camera has its own
+//! field of view, which does not change with the world camera's.
 
 use super::shapes::{ARROW_HALF, BRACE};
 use bevy::prelude::*;
@@ -19,8 +18,6 @@ pub const VIEW_FOV_DEGREES: f32 = 60.0;
 pub const VIEW_NEAR: f32 = 0.01;
 /// Far plane of the viewmodel camera: nothing in hand is further away.
 pub const VIEW_FAR: f32 = 10.0;
-/// Width over height of the picture (1600 x 900).
-pub const VIEW_ASPECT: f32 = 16.0 / 9.0;
 /// Where the bow grip sits: left of centre, at arm's length.
 pub const BOW_REST: Vec3 = Vec3::new(-0.13, -0.06, -0.62);
 /// Where the blackjack's handle sits: low on the right.
@@ -128,20 +125,6 @@ pub fn held_pose(equip: Equip, swing: f32, secs: f32, sway: f32) -> Transform {
 /// stands in light.
 pub fn fill_lumens(illumination: f32) -> f32 {
     FILL_FLOOR + FILL_GAIN * illumination.clamp(0.0, 1.0)
-}
-
-/// Where a point lands on the picture: `-1..=1` from the left to the right
-/// edge and from the bottom to the top edge. Points behind the eye give
-/// `None`.
-pub fn screen_point(p: Vec3) -> Option<Vec2> {
-    let depth = -p.z;
-    let half_height = (VIEW_FOV_DEGREES.to_radians() * 0.5).tan() * depth;
-    (depth > 0.0).then(|| Vec2::new(p.x / (half_height * VIEW_ASPECT), p.y / half_height))
-}
-
-/// True when a point is beyond the near plane and inside the picture.
-pub fn in_view(p: Vec3) -> bool {
-    -p.z > VIEW_NEAR && screen_point(p).is_some_and(|s| s.abs().max_element() <= 1.0)
 }
 
 #[cfg(test)]

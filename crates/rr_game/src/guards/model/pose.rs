@@ -312,12 +312,6 @@ pub fn about_waist(rest: Vec3, waist: f32, turn: Quat) -> Vec3 {
     w + turn * (rest - w)
 }
 
-/// Where a point at `rest` goes when the body leans forward by `lean`
-/// about the waist at height `waist`.
-pub fn leaned(rest: Vec3, waist: f32, lean: f32) -> Vec3 {
-    about_waist(rest, waist, Quat::from_rotation_x(-lean))
-}
-
 /// Scale of the chest for a breath (-1 to 1): 1 % wider, 1.2 % taller and
 /// 2 % deeper at a full breath in.
 pub fn chest_scale(breath: f32) -> Vec3 {

@@ -9,9 +9,8 @@
 //! [`LevelLayout`](crate::level::blueprint::LevelLayout) resource with the
 //! spawn point and the extraction zone.
 //!
-//! Characters and items are not spawned here. Instead marker entities
-//! ([`ItemSpawn`], [`GuardSpawn`], [`AnimalSpawn`]) carry their ids at their
-//! start positions, for the systems that spawn them later. Doors are
+//! Characters and items are not spawned here: the systems that spawn them
+//! read the level's layout. Doors are
 //! [`MissionDoor`] entities; closed ones carry a [`Collider`].
 //!
 //! [`SelectedMission`] picks the level at startup; the tutorial stays the
@@ -35,8 +34,7 @@ use crate::textures::GameMaterials;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use look::Look;
-use rr_core::ai::GuardId;
-use rr_core::campaign::layout::{AnimalKind, DoorAccess, GuardRole, ItemRole};
+use rr_core::campaign::layout::DoorAccess;
 use rr_core::campaign::{self, MissionId};
 use scene::{MissionScene, SceneBox, SceneProp};
 use std::collections::HashMap;
@@ -58,41 +56,6 @@ pub struct MissionLevel {
     pub mission: MissionId,
     /// Everything that was spawned.
     pub scene: MissionScene,
-}
-
-/// Where an item lies. Another system spawns the item itself.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ItemSpawn {
-    /// Item id from the layout.
-    pub id: &'static str,
-    /// Display name.
-    pub name: &'static str,
-    /// What the item is for.
-    pub role: ItemRole,
-    /// Value in crowns.
-    pub value: u32,
-}
-
-/// Where a person starts, and the route they follow.
-#[derive(Component, Debug, Clone, PartialEq)]
-pub struct GuardSpawn {
-    /// Guard id from the layout.
-    pub id: GuardId,
-    /// Name.
-    pub name: &'static str,
-    /// What they do.
-    pub role: GuardRole,
-    /// Feet positions visited in order; the first is the start.
-    pub route: Vec<Vec3>,
-}
-
-/// Where an animal starts.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AnimalSpawn {
-    /// Species.
-    pub kind: AnimalKind,
-    /// Name.
-    pub name: &'static str,
 }
 
 /// A door of a mission level, centred on its opening (closed doors: on
@@ -345,42 +308,6 @@ pub fn spawn_mission_level(
         commands.spawn((
             MissionWindow { id: w.id },
             Transform::from_translation(w.opening.center()),
-            MissionGeometry,
-        ));
-    }
-    for item in &scene.items {
-        commands.spawn((
-            ItemSpawn {
-                id: item.id,
-                name: item.name,
-                role: item.role,
-                value: item.value,
-            },
-            Transform::from_translation(convert::to_vec(item.pos)),
-            MissionGeometry,
-        ));
-    }
-    for g in &scene.guards {
-        let route: Vec<Vec3> = g.route.iter().map(|p| convert::to_vec(*p)).collect();
-        let start = route.first().copied().unwrap_or_default();
-        commands.spawn((
-            GuardSpawn {
-                id: g.id,
-                name: g.name,
-                role: g.role,
-                route,
-            },
-            Transform::from_translation(start),
-            MissionGeometry,
-        ));
-    }
-    for a in &scene.animals {
-        commands.spawn((
-            AnimalSpawn {
-                kind: a.kind,
-                name: a.name,
-            },
-            Transform::from_translation(convert::to_vec(a.pos)),
             MissionGeometry,
         ));
     }

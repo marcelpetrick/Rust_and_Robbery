@@ -4,6 +4,12 @@
 use super::*;
 use std::f32::consts::{FRAC_PI_2, PI};
 
+/// Where a point at `rest` goes when the body leans forward by `lean`
+/// about the waist at height `waist`.
+fn leaned(rest: Vec3, waist: f32, lean: f32) -> Vec3 {
+    about_waist(rest, waist, Quat::from_rotation_x(-lean))
+}
+
 fn input() -> PoseInput {
     PoseInput {
         phase: 0.0,

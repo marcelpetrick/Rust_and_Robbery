@@ -18,6 +18,7 @@ use crate::player::motor::{Body, LadderVolume, MoveInput, MoveParams, Stance, st
 use crate::textures::{TexturePlugin, TextureSettings};
 use bevy::math::Mat4;
 use bevy::math::Vec2;
+use rr_core::ai::GuardId;
 use rr_core::campaign::layout::{
     AnimalDef, AnimalId, AnimalKind, DoorAccess, GuardDef, GuardRole, ItemDef, ItemRole, Layout,
     LightDef, Link, Piece, PieceKind, Surface,
@@ -839,9 +840,6 @@ fn the_plugin_spawns_each_mission() {
         assert_eq!(count::<SurfaceZone>(&mut app), s.zones.len());
         assert_eq!(count::<MissionDoor>(&mut app), s.doors.len());
         assert_eq!(count::<MissionWindow>(&mut app), s.windows.len());
-        assert_eq!(count::<ItemSpawn>(&mut app), s.items.len());
-        assert_eq!(count::<GuardSpawn>(&mut app), s.guards.len());
-        assert_eq!(count::<AnimalSpawn>(&mut app), s.animals.len());
         assert_eq!(count::<ExtractionZone>(&mut app), 1);
         assert!(count::<DoorLeaf>(&mut app) > 0);
         let layout = app.world().resource::<LevelLayout>().clone();
@@ -851,22 +849,6 @@ fn the_plugin_spawns_each_mission() {
         assert_eq!(snapshot.ladders.len(), s.ladders.len());
         // Markers sit where the layout says.
         let world = app.world_mut();
-        for (spawn, t) in world.query::<(&GuardSpawn, &Transform)>().iter(world) {
-            assert_eq!(t.translation, spawn.route[0]);
-            assert_ne!(spawn.name, "");
-        }
-        for (item, t) in world.query::<(&ItemSpawn, &Transform)>().iter(world) {
-            let def = s.items.iter().find(|i| i.id == item.id).unwrap();
-            assert_eq!(t.translation, to_v(def.pos));
-            assert_eq!(
-                (item.name, item.role, item.value),
-                (def.name, def.role, def.value)
-            );
-        }
-        for (a, t) in world.query::<(&AnimalSpawn, &Transform)>().iter(world) {
-            let def = s.animals.iter().find(|d| d.name == a.name).unwrap();
-            assert_eq!((t.translation, a.kind), (to_v(def.pos), def.kind));
-        }
         for (zone, t) in world.query::<(&ExtractionZone, &Transform)>().iter(world) {
             assert_eq!(zone.aabb, s.extraction);
             assert_eq!(t.translation, s.extraction.center());
