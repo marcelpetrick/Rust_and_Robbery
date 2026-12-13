@@ -129,7 +129,7 @@ decision D61, once the owner agrees (question Q37); their rows show the release 
 | Branch coverage raised to 99 % step by step | WISH-079 (owner 2026-12-12) | — | Planned; from v0.6.0 |
 | Five real missions with one plot, plus the training yard | WISH-080 (owner 2026-12-12) | — | Story text in v0.6.0; mission 3 in v0.10.0, missions 4 and 5 after v0.10.0 |
 | Saves in the platform data folder; an old `./saves` is still read | WISH-081 (owner 2026-12-12, Q35) | `wip/savedir` | Planned; release v0.6.0 |
-| A run told to quit after 1 or 5 frames ends cleanly (defect F-B3a) | BUG-003 (profiling 2026-12-12) | `wip/quit` | Planned; release v0.6.0 |
+| A run told to quit soon after the start (1, 5 or 30 frames) ends cleanly (defect F-B3a) | BUG-003 (profiling 2026-12-12) | `wip/quit` | Planned; release v0.6.0 |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
 
