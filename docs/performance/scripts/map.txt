@@ -1,0 +1,10 @@
+# Open the map and walk with it open.
+40 press map
+60 hold forward
+500 release forward
+520 hold back
+960 release back
+980 hold forward
+1400 release forward
+1420 hold back
+1880 release back

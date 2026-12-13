@@ -345,3 +345,54 @@ Wall time of a 30-frame run, 9 runs per binary, alternating, median:
 | warehouse | 1.64 s | 1.64 s | 1.64 s | 1.64 s | 1.66 s |
 
 All within 3 % of v0.5.1. Checkpoints 40 and the tip change no start-up code against 35 (save text and tests).
+
+## P5: before the v0.6.0 stream merges (2026-12-13)
+
+Plan v0.6.0, D69. Due by the count: ten commits on `rc/v0.6.0` since the P4 tip `4df7bf9`, all docs or version.
+The measured code is the code of `v0.5.2`; only documents changed. P5 is the baseline for the v0.6.0 batch.
+
+| Item | Value |
+|---|---|
+| Measured commit | `b5f9ff4` on `rc/v0.6.0` (same code as `v0.5.2`) |
+| Binary | release build with line tables, as P4; SHA-256 `826859fd045cb0b6ba1b6fd596e1374791c3763c609082c512052a0c8ab01bfa` |
+| Machine | as P1 to P4; mains power; no other build ran. Review tasks without builds ran beside the `perf` runs and the timing runs |
+| Frame rate | capped (60 FPS); FPS = 1200 / (t1800 − t600), three pairs per view, median |
+| Input scripts | [`map.txt`](performance/scripts/map.txt) (SHA-256 `864e17ec…19cd78`) and [`load.txt`](performance/scripts/load.txt) (`8336ac7e…58c107`), the P4 files, unchanged |
+
+Views: yard, mansion and warehouse as in P1; **kitchen** `--mission mansion --spawn 7.5,0,1.0,180,-15`; **mapview** and
+**loadview** as in P4 (`--mission mansion --spawn 0.25,0,14.3,180 --script <file>`).
+
+### Frame rate (capped)
+
+| View | Median FPS | The three runs |
+|---|---|---|
+| yard | 59.64 | 59.52, 59.67, 59.64 |
+| mansion | 59.70 | 59.64, 59.70, 59.70 |
+| warehouse | 59.67 | 59.70, 59.49, 59.67 |
+| kitchen | 59.52 | 59.52, 59.73, 59.41 |
+| mapview | 59.64 | 59.61, 59.64, 59.67 |
+| loadview | 59.64 | 59.64, 59.70, 59.61 |
+
+Every view holds the cap. The mansion, map and load views read 48.72 to 51.26 FPS in P4; P4 says the machine ran slower
+from about 10:30 that day, and the v0.5.1 binary dropped the same way beside it. P5 shows the same code at the cap, so
+those P4 readings came from the machine, not from the code.
+
+### Where the CPU time goes (steady state, top entries)
+
+The ten hottest entries are the same kinds as in P4 in every view: libc code without symbols called from the driver
+(10.2 to 11.3 %), the task pool queue (`ConcurrentQueue::pop`, 3.0 to 3.7 %), Bevy's executor (`tick_executor`, 2.2
+to 2.9 %), frustum tests (`Frustum::intersects_obb`, 2.2 to 3.1 % in the mission views) and point-light visibility
+(`check_point_light_mesh_visibility`, up to 1.0 %). No function of `rr_game` or `rr_core` is among the ten hottest. No
+hot spot is new.
+
+### Start-up
+
+Wall time of a 30-frame run, nine runs per view, median: yard 1.19 s, mansion 1.42 s, warehouse 1.22 s. A 120-frame
+yard run (t0 for plan v0.6.0 D70): 2.70 s, median of three. These are lower than the P4 table (1.62 to 1.87 s), which
+was measured while the machine ran slower.
+
+### A crash at 30 frames
+
+One of the 27 runs of 30 frames (warehouse) ended with signal 11 (exit 139). This is defect BUG-003 (F-B3a): a run that
+quits soon after the start can crash. Before, only runs of 1 and 5 frames were known to fail. Study S3 of plan v0.6.0
+takes this case in.
