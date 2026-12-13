@@ -15,3 +15,4 @@ A review record is the written result of one independent review of one stream br
 | v0.5.0 | 0.4.0 points against 0.5.0 colliders (B8) | [v0.5.0-b8.md](v0.5.0-b8.md) |
 | v0.5.1 | Sound reaches the audio output (sound) | [v0.5.1-sound.md](v0.5.1-sound.md) |
 | v0.5.1 | Missions start with the best gear (kit) | [v0.5.1-kit.md](v0.5.1-kit.md) |
+| v0.5.2 | Hardening of guards, save, menu, sound and scripts | [v0.5.2-hardening.md](v0.5.2-hardening.md) |

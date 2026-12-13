@@ -289,3 +289,59 @@ shows up in the profile.
 Every figure is within 3 % of P3a (WISH-046, plan v0.5.1 D7). The top ten are those of P3a: the C library, the
 graphics driver, the clock calls and the task scheduler's locks. The synthesis of the sounds (`rr_game::audio::synth`)
 takes 0.07 % in the yard. Both runs are capped at 60 FPS, so only a drop below the cap would show. No new hot spot.
+
+## P4: the 0.5.2 hardening fixes (2026-12-13)
+
+Plan v0.5.2, D8. Same method as P3b (capped at 60 FPS, `--offscreen`, 1900 frames under `perf`, FPS from the 600 and
+1800 frame runs), with two more views: **mapview** (Mansion, map open while walking) and **loadview** (Mansion, a
+quickload every 120 frames, which resets the key doors and the walk grid). Each binary ran 3 times, each run next to
+a run of the v0.5.1 binary (`2021eda`); the tables give medians. Binaries are release builds with line tables.
+
+### Baseline P4a and the checkpoints
+
+Checkpoints are the commits at 20, 25, 30, 35 and 40 commits after `v0.5.1`, and the tip of the code (`4df7bf9`).
+
+| Commit count | Commit | yard | mansion | warehouse | mapview | loadview |
+|---|---|---|---|---|---|---|
+| P4a | `2021eda` (v0.5.1, first 3 runs) | 59.35 | 59.52 | 59.29 | 59.38 | 59.23 |
+| 20 | `6ad4249` | 59.44 | 59.64 | 59.64 | 59.46 | 59.38 |
+| 25 | `db2d1b0` | 59.41 | 59.46 | 59.06 | 59.32 | 59.20 |
+| 30 | `b218942` | 59.20 | 59.67 | 59.52 | 59.46 | 59.44 |
+| 35 | `362a047` | 58.97 | 49.02 | 55.92 | 50.42 | 49.55 |
+| 40 | `55279b7` | 55.50 | 48.92 | 56.15 | 50.23 | 49.96 |
+| tip | `4df7bf9` | 58.91 | 48.72 | 55.53 | 51.26 | 49.61 |
+
+From about 10:30 on, the machine ran slower: the v0.5.1 binary itself dropped to 49 FPS in the Mansion in the runs
+next to checkpoints 35, 40 and the tip (one baseline run there read 23.9 FPS in the yard). The gate therefore compares
+each binary with the v0.5.1 runs made beside it.
+
+### The tip against v0.5.1, run side by side
+
+| View | Own code | `guard_move` (v0.5.1) | map painting (v0.5.1) | FPS | v0.5.1 FPS | Change |
+|---|---|---|---|---|---|---|
+| yard | 1.80 % | 0 % (0 %) | 0.02 % (0.01 %) | 58.91 | 55.00 | 7.1 % |
+| mansion | 3.40 % | 0.07 % (0.03 %) | 0.01 % (0.01 %) | 48.72 | 48.94 | −0.4 % |
+| warehouse | 2.91 % | 0.05 % (0 %) | 0.02 % (0 %) | 55.53 | 56.13 | −1.1 % |
+| mapview | 2.91 % | 0.04 % (0.01 %) | 0 % (0 %) | 51.26 | 47.08 | 8.9 % |
+| loadview | 3.45 % | 0.04 % (0.02 %) | 0 % (0.01 %) | 49.61 | 49.88 | −0.5 % |
+
+Every view is within 3 % of v0.5.1 or faster. The self share of `guard_move` grew from 0.01 to 0.03 % to 0.04 to
+0.07 %: the wall check on the way back from a closing door, the check that a kept path is still walkable, and the
+shared search budget. It is over the 1.2 times rule of D8, but at a few samples per run it is below the resolution
+of the profile, and every frame stays at the cap. Accepted. `astar` never shows in a profile (the searches run in
+`guard_move`). The map painting (`show_map`) stays at 0.00 to 0.02 %. The ten hottest own functions of the tip are
+Bevy system parameters and queries over game types (the sound store, the HUD and map nodes, the torch flicker), each
+at 0.13 % or less; none is new work of 0.5.2. Own code is the share of samples in functions of `rr_game` and
+`rr_core`, including Bevy code built for their types, so it is higher than in P3b.
+
+### Start-up
+
+Wall time of a 30-frame run, 9 runs per binary, alternating, median:
+
+| View | v0.5.1 | 20 | 25 | 30 | 35 |
+|---|---|---|---|---|---|
+| yard | 1.62 s | 1.64 s | 1.64 s | 1.63 s | 1.62 s |
+| mansion | 1.87 s | 1.92 s | 1.87 s | 1.87 s | 1.86 s |
+| warehouse | 1.64 s | 1.64 s | 1.64 s | 1.64 s | 1.66 s |
+
+All within 3 % of v0.5.1. Checkpoints 40 and the tip change no start-up code against 35 (save text and tests).

@@ -10,7 +10,7 @@ This page states what the coverage and mutation gates measure and what they leav
 | Branch coverage | 94% now, target 99% | cargo-llvm-cov `--branch` | `./localPipeline.sh coverage` |
 | Mutation score | 80% (informational) | cargo-mutants | `./localPipeline.sh mutants` (on request, not a default stage) |
 
-Branch floor: the merged gameplay slice measured 92.41% branches (99.45% lines) on 2026-12-10. With the end-to-end work (WISH-017) it measured 92.52% branches (2263 of 2446) and 99.70% lines on 2026-12-11. With the cats and dogs (WISH-006 to WISH-008) it measured 93.03% branches (2454 of 2638) and 99.72% lines (31896 of 31986) on 2026-12-11; the new `animals` module and the animal sound recipes are at 100% of lines and branches.
+Branch floor: the merged gameplay slice measured 92.41% branches (99.45% lines) on 2026-12-10. With the end-to-end work (WISH-017) it measured 92.52% branches (2263 of 2446) and 99.70% lines on 2026-12-11. With the cats and dogs (WISH-006 to WISH-008) it measured 93.03% branches (2454 of 2638) and 99.72% lines (31896 of 31986) on 2026-12-11; the new `animals` module and the animal sound recipes are at 100% of lines and branches. The 0.5.2 hardening fixes measured 94.31% branches (2950 of 3128) and 99.76% lines (38076 of 38167) at `4df7bf9` on 2026-12-13, so the floor was raised to 94%.
 The gate is a ratchet: it fails below 94% and is raised with every slice until it reaches 99%.
 Mutation testing is postponed (owner decision 2026-12-11): CI runs it only when started by hand, and the README has no mutation badge until it runs regularly. When it runs, it reports a score but does not fail CI (owner decision 2026-12-10, see
 [owner wishes](decisions/0002-owner-wishes.md)).
