@@ -845,6 +845,14 @@ impl Plugin for InteractPlugin {
             .add_systems(
                 FixedUpdate,
                 (swing_doors, carry_body).after(crate::player::simulate_player),
+            )
+            // A door that moves in a fixed tick blocks the walk grid before
+            // the guards move in the same tick (D11).
+            .add_systems(
+                FixedUpdate,
+                crate::level::sync_static_world
+                    .after(swing_doors)
+                    .before(crate::guards::GuardUpdate),
             );
     }
 }

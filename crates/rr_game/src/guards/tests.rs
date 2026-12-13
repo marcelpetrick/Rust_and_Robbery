@@ -5,6 +5,7 @@ use crate::text::tests::assert_font_safe;
 use bevy::time::TimeUpdateStrategy;
 use rr_core::light::{AabbOccluders, NoOcclusion};
 use rr_core::stealth::NoiseKind;
+use std::collections::VecDeque;
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::time::Duration;
 
@@ -98,6 +99,199 @@ fn paths_are_followed_in_order() {
     assert!(p.abs_diff_eq(Vec3::new(1.0, 0.0, 2.0), 1e-6));
     assert_eq!(path, Vec::<Vec3>::new());
     assert_eq!(follow_path(p, &mut path, 1.0), p);
+}
+
+#[test]
+fn walks_are_planned_again_on_the_timer_only_while_the_goal_is_in_reach() {
+    use crate::collision::Aabb;
+    let yard = Aabb {
+        min: Vec3::ZERO,
+        max: Vec3::new(6.0, 3.0, 6.0),
+    };
+    let feet = Vec3::new(1.0, 0.0, 1.0);
+    let goal = Vec3::new(5.0, 0.0, 1.0);
+    assert_eq!(plan_walk(None, feet, goal), (vec![goal], REPATH_SECONDS));
+    let open = build_nav(yard, &[]);
+    assert_eq!(
+        plan_walk(Some(&open), feet, goal),
+        (vec![goal], REPATH_SECONDS)
+    );
+    // A wall from north to south: the goal is out of reach.
+    let cut = build_nav(
+        yard,
+        &[Aabb {
+            min: Vec3::new(3.0, 0.0, 0.0),
+            max: Vec3::new(3.4, 3.0, 6.0),
+        }],
+    );
+    let (path, repath) = plan_walk(Some(&cut), feet, goal);
+    assert_eq!(repath, f32::INFINITY);
+    assert!(path.last().unwrap().x < 3.0, "{path:?}");
+    // No walkable cell: he stands still.
+    let solid = build_nav(yard, &[yard]);
+    assert_eq!(
+        plan_walk(Some(&solid), feet, goal),
+        (Vec::new(), f32::INFINITY)
+    );
+}
+
+#[test]
+fn a_guard_never_walks_through_a_wall_to_a_goal_he_cannot_reach() {
+    use crate::collision::Aabb;
+    // A 12 m by 6 m yard, cut in two by a closed room (x 6..9) that spans
+    // it from north to south: the room and the yard east of it are cut off.
+    let wall = |min: Vec3, max: Vec3| Aabb { min, max };
+    let room = [
+        wall(Vec3::new(6.0, 0.0, 0.0), Vec3::new(9.0, 2.5, 0.2)),
+        wall(Vec3::new(6.0, 0.0, 5.8), Vec3::new(9.0, 2.5, 6.0)),
+        wall(Vec3::new(6.0, 0.0, 0.0), Vec3::new(6.2, 2.5, 6.0)),
+        wall(Vec3::new(8.8, 0.0, 0.0), Vec3::new(9.0, 2.5, 6.0)),
+    ];
+    let yard = wall(Vec3::ZERO, Vec3::new(12.0, 3.0, 6.0));
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+            1.0 / 60.0,
+        )))
+        .insert_resource(Nav(build_nav(yard, &room)))
+        .add_systems(Update, guard_move);
+    let start = Vec3::new(2.0, 0.0, 3.0);
+    let inside = Vec3::new(7.5, 0.0, 3.0);
+    let g = app
+        .world_mut()
+        .spawn((
+            GuardBrain(brain_at(start, Vec3::X)),
+            GuardInfo {
+                name: "Ruprecht".to_string(),
+                voice: VoiceId::Sergeant,
+                body: model::OTTOKAR,
+                peg: None,
+            },
+            GuardIntent {
+                goal: Some(inside),
+                speed: 1.5,
+                face: None,
+            },
+            GuardWalk::default(),
+            Transform::from_translation(start),
+        ))
+        .id();
+    let mut east = start.x;
+    for _ in 0..600 {
+        app.update();
+        east = east.max(feet(&app, g).x);
+    }
+    // He walks up to the room's west wall and stops there.
+    assert!(
+        east < 6.0 - NAV_RADIUS + 0.01,
+        "went into the wall: x = {east}"
+    );
+    assert!(feet(&app, g).x > 5.0, "stopped short: {}", feet(&app, g));
+    // A goal out of reach is not searched for again on the timer.
+    let planned = app.world().get::<GuardWalk>(g).unwrap();
+    assert_eq!(planned.repath, f32::INFINITY);
+    assert_eq!(planned.planned_for, Some(inside));
+    // A door opens in the west wall: the grid changes and he walks in.
+    let opened = [
+        room[0],
+        room[1],
+        wall(Vec3::new(6.0, 0.0, 0.0), Vec3::new(6.2, 2.5, 2.2)),
+        wall(Vec3::new(6.0, 0.0, 3.8), Vec3::new(6.2, 2.5, 6.0)),
+        room[3],
+    ];
+    app.world_mut().resource_mut::<Nav>().0 = build_nav(yard, &opened);
+    for _ in 0..600 {
+        app.update();
+    }
+    let now = feet(&app, g);
+    assert!(now.distance(inside) < 0.3, "still outside: {now}");
+}
+
+#[test]
+fn a_guard_waiting_to_replan_drops_the_old_path_as_soon_as_a_door_closes() {
+    use crate::collision::Aabb;
+
+    let bounds = Aabb {
+        min: Vec3::ZERO,
+        max: Vec3::new(6.0, 3.0, 6.0),
+    };
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            20,
+        )))
+        .insert_resource(Nav(build_nav(bounds, &[])))
+        .add_systems(Update, guard_move);
+    let start = Vec3::new(1.0, 0.0, 3.0);
+    let goal = Vec3::new(5.0, 0.0, 3.0);
+    let guards = ["Ruprecht", "Ottokar"].map(|name| {
+        app.world_mut()
+            .spawn((
+                GuardBrain(brain_at(start, Vec3::X)),
+                GuardInfo {
+                    name: name.to_owned(),
+                    voice: VoiceId::Sergeant,
+                    body: model::OTTOKAR,
+                    peg: None,
+                },
+                GuardIntent {
+                    goal: Some(goal),
+                    speed: 0.0,
+                    face: None,
+                },
+                GuardWalk::default(),
+                Transform::from_translation(start),
+            ))
+            .id()
+    });
+    crate::testing::run(&mut app, 4);
+    for guard in guards {
+        assert_eq!(
+            app.world().get::<GuardWalk>(guard).unwrap().path,
+            vec![goal]
+        );
+        app.world_mut().get_mut::<GuardIntent>(guard).unwrap().speed = 250.0;
+    }
+    let door = Aabb {
+        min: Vec3::new(3.0, 0.0, 0.0),
+        max: Vec3::new(3.25, 3.0, 6.0),
+    };
+    app.world_mut().resource_mut::<Nav>().0.rebuild(&[door]);
+    app.update();
+    let waiting: Vec<_> = guards
+        .into_iter()
+        .filter(|&guard| {
+            app.world()
+                .get::<GuardWalk>(guard)
+                .unwrap()
+                .planned_for
+                .is_none()
+        })
+        .collect();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(
+        feet(&app, waiting[0]),
+        start,
+        "a waiting guard followed a stale path"
+    );
+    assert_eq!(
+        app.world().get::<GuardWalk>(waiting[0]).unwrap().path,
+        [] as [Vec3; 0]
+    );
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<GuardWalk>(waiting[0])
+            .unwrap()
+            .planned_for,
+        Some(goal)
+    );
+    for guard in guards {
+        assert!(
+            feet(&app, guard).x < door.min.x,
+            "a guard passed the closed door"
+        );
+    }
 }
 
 #[test]
@@ -533,4 +727,806 @@ fn a_paused_world_stands_still_and_resumes() {
         }
     }
     assert!(caught, "state {:?}", brain(&app, g).state);
+}
+
+#[derive(Resource, Default)]
+struct DoorPlanning {
+    goals: Vec<(Entity, Vec3)>,
+    ticks: Vec<(bool, crate::nav::search_probe::Work)>,
+}
+
+fn prepare_door_tick(study: Res<DoorPlanning>, mut guards: Query<&mut GuardIntent>) {
+    for &(entity, goal) in &study.goals {
+        let mut intent = guards.get_mut(entity).unwrap();
+        intent.goal = Some(goal);
+        intent.speed = 0.0;
+    }
+    crate::nav::search_probe::SEARCH.set(Some(crate::nav::search_probe::Work::default()));
+}
+
+fn measure_door_tick(nav: Res<Nav>, mut study: ResMut<DoorPlanning>) {
+    let work = crate::nav::search_probe::SEARCH.take().unwrap();
+    study.ticks.push((nav.is_changed(), work));
+}
+
+/// Finds a free cell outside the guard's connected region. Cardinal flood
+/// fill is enough: a legal diagonal has both side cells free.
+fn disconnected_goal(grid: &NavGrid, feet: Vec3) -> Option<Vec3> {
+    use std::collections::{HashSet, VecDeque};
+    let start = grid.nearest_walkable(feet)?;
+    let mut reached = HashSet::from([start]);
+    let mut visit = VecDeque::from([start]);
+    while let Some((x, z)) = visit.pop_front() {
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            if let (Some(x), Some(z)) = (x.checked_add_signed(dx), z.checked_add_signed(dz))
+                && grid.is_walkable((x, z))
+                && reached.insert((x, z))
+            {
+                visit.push_back((x, z));
+            }
+        }
+    }
+    (0..grid.height())
+        .flat_map(|z| (0..grid.width()).map(move |x| (x, z)))
+        .find(|&cell| grid.is_walkable(cell) && !reached.contains(&cell))
+        .map(|cell| grid.center_of(cell))
+}
+
+fn pin_door_study_goals(app: &mut App, guard_count: usize) {
+    let world = app.world_mut();
+    let mut guards: Vec<_> = world
+        .query::<(Entity, &GuardBrain, &Transform)>()
+        .iter(world)
+        .map(|(entity, brain, transform)| {
+            let feet = brain
+                .0
+                .patrol
+                .first()
+                .copied()
+                .map_or(transform.translation, crate::bridge::vec3);
+            let goal = brain
+                .0
+                .patrol
+                .last()
+                .copied()
+                .map_or(transform.translation, crate::bridge::vec3);
+            (brain.0.id, entity, feet, goal)
+        })
+        .collect();
+    assert_eq!(guards.len(), guard_count);
+    guards.sort_unstable_by_key(|&(id, ..)| id);
+    for &(_, entity, feet, _) in &guards {
+        world.get_mut::<Transform>(entity).unwrap().translation = feet;
+    }
+    let grid = &world.resource::<Nav>().0;
+    let (stranded, unreachable) = guards
+        .iter()
+        .find_map(|&(_, entity, feet, _)| Some((entity, disconnected_goal(grid, feet)?)))
+        .expect("a guard on the closed grid has a disconnected goal");
+    let goals = guards
+        .into_iter()
+        .map(|(_, entity, _, patrol)| {
+            (
+                entity,
+                if entity == stranded {
+                    unreachable
+                } else {
+                    patrol
+                },
+            )
+        })
+        .collect();
+    world.resource_mut::<DoorPlanning>().goals = goals;
+}
+
+fn sample_door_move(app: &mut App, label: &str, guards: usize) -> usize {
+    app.world_mut().resource_mut::<DoorPlanning>().ticks.clear();
+    // Includes the grid change and the rest of the yard door's visible swing.
+    crate::testing::run(app, 24);
+    let ticks = &app.world().resource::<DoorPlanning>().ticks;
+    let changes: Vec<_> = ticks
+        .iter()
+        .enumerate()
+        .filter(|(_, (changed, _))| *changed)
+        .collect();
+    assert_eq!(changes.len(), 1, "{label}: grid change frames");
+    let first = changes[0].0;
+    let planning = first..first + guards;
+    let plans: Vec<_> = ticks[planning.clone()]
+        .iter()
+        .map(|(_, work)| *work)
+        .collect();
+    eprintln!("S3 {label}: {plans:?}");
+    // Only guards whose path runs into a changed cell, or whose goal is out
+    // of reach, plan again, starting on the changed frame. The others keep
+    // their paths and plan on their own timers: at most one search a frame.
+    assert_eq!(plans[0].runs, 1, "{label}: nobody planned on the change");
+    for (tick, (_, work)) in ticks.iter().enumerate() {
+        assert!(work.runs <= 1, "{label}: A* runs in tick {tick}: {work:?}");
+        // One update is one rendered frame here: its whole budget.
+        assert!(work.expanded <= PLAN_BUDGET, "{label}: tick {tick}");
+        assert!(work.started <= PLAN_STARTS, "{label}: tick {tick}");
+    }
+    for work in &plans {
+        if work.unreachable > 0 {
+            assert!(
+                work.expanded <= 1024,
+                "{label}: unreachable search expanded {work:?}"
+            );
+        }
+    }
+    plans.iter().map(|work| work.unreachable).sum()
+}
+
+#[test]
+fn door_events_measure_guard_plans_on_the_changed_frame() {
+    use crate::interact::{Door, YardState};
+    use bevy::ecs::schedule::SingleThreadedExecutor;
+    use rr_core::campaign::MissionId;
+
+    for (mission, key, guards) in [
+        (MissionId::Tutorial, None, 1),
+        (MissionId::Mansion, Some("service_gate_key"), 6),
+        (MissionId::Warehouse, Some("loading_door_key"), 5),
+    ] {
+        let mut app = crate::testing::game_app();
+        crate::flow::start_mission(app.world_mut(), mission);
+        crate::testing::run(&mut app, 2);
+        app.init_resource::<DoorPlanning>()
+            .edit_schedule(FixedUpdate, |schedule| {
+                schedule.set_executor(SingleThreadedExecutor::new());
+            })
+            .add_systems(
+                FixedUpdate,
+                prepare_door_tick.after(guard_think).before(guard_move),
+            )
+            .add_systems(FixedUpdate, measure_door_tick.after(guard_move));
+        pin_door_study_goals(&mut app, guards);
+        crate::testing::run(&mut app, 8);
+
+        if let Some(key) = key {
+            app.world_mut()
+                .resource_mut::<YardState>()
+                .collected
+                .insert(key.to_owned());
+            sample_door_move(&mut app, &format!("{mission:?} unlock"), guards);
+            app.world_mut()
+                .resource_mut::<YardState>()
+                .collected
+                .remove(key);
+            crate::flow::reset_key_doors(app.world_mut(), &std::collections::BTreeSet::new());
+        } else {
+            let door = app
+                .world_mut()
+                .query_filtered::<Entity, With<Door>>()
+                .single(app.world())
+                .unwrap();
+            app.world_mut().get_mut::<Door>(door).unwrap().open = true;
+            sample_door_move(&mut app, "Tutorial open", guards);
+            app.world_mut().get_mut::<Door>(door).unwrap().open = false;
+        }
+        let unreachable = sample_door_move(&mut app, &format!("{mission:?} close"), guards);
+        assert!(unreachable > 0, "{mission:?}: no unreachable goal");
+    }
+}
+
+#[test]
+fn one_long_frame_spends_only_one_planning_slot() {
+    use bevy::ecs::schedule::SingleThreadedExecutor;
+    use rr_core::campaign::MissionId;
+
+    let mut app = crate::testing::game_app();
+    crate::flow::start_mission(app.world_mut(), MissionId::Mansion);
+    crate::testing::run(&mut app, 2);
+    app.init_resource::<DoorPlanning>()
+        .edit_schedule(FixedUpdate, |schedule| {
+            schedule.set_executor(SingleThreadedExecutor::new());
+        })
+        .add_systems(
+            FixedUpdate,
+            prepare_door_tick.after(guard_think).before(guard_move),
+        )
+        .add_systems(FixedUpdate, measure_door_tick.after(guard_move));
+    pin_door_study_goals(&mut app, 6);
+    crate::testing::run(&mut app, 8);
+    let world = app.world_mut();
+    world.resource_mut::<DoorPlanning>().ticks.clear();
+    world.resource_mut::<Nav>().set_changed();
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        100,
+    )));
+    app.update();
+    let ticks = &app.world().resource::<DoorPlanning>().ticks;
+    assert!(ticks.len() > 1, "the frame ran several fixed ticks");
+    assert_eq!(ticks.iter().map(|(_, work)| work.runs).sum::<usize>(), 1);
+}
+
+/// Pins one guard's goal and speed after he thinks and records his feet
+/// after every move.
+#[derive(Resource)]
+struct Pin {
+    guard: Entity,
+    goal: Vec3,
+    speed: f32,
+    steps: Vec<Vec3>,
+}
+
+fn pin_intent(pin: Res<Pin>, mut intents: Query<&mut GuardIntent>) {
+    let mut intent = intents.get_mut(pin.guard).unwrap();
+    intent.goal = Some(pin.goal);
+    intent.speed = pin.speed;
+    intent.face = None;
+}
+
+fn record_feet(mut pin: ResMut<Pin>, guards: Query<&Transform>) {
+    let feet = guards.get(pin.guard).unwrap().translation;
+    pin.steps.push(feet);
+}
+
+/// The yard with its door open and Gerald `out` metres in front of the
+/// doorway, his goal 1.5 m behind it. Returns the app, the door, the
+/// doorway's middle and the unit normal that points to Gerald's side.
+fn at_the_open_yard_door(out: f32) -> (App, Entity, Vec3, Vec3) {
+    use crate::interact::Door;
+    use rr_core::campaign::MissionId;
+
+    let mut app = crate::testing::game_app();
+    crate::flow::start_mission(app.world_mut(), MissionId::Tutorial);
+    crate::testing::run(&mut app, 2);
+    let (door, spec) = app
+        .world_mut()
+        .query::<(Entity, &Door)>()
+        .iter(app.world())
+        .map(|(e, d)| (e, d.spec.clone()))
+        .next()
+        .unwrap();
+    app.world_mut().get_mut::<Door>(door).unwrap().open = true;
+    crate::testing::run(&mut app, 120);
+    assert_eq!(app.world().get::<Door>(door).unwrap().t, 1.0);
+    let middle = spec.center(0.0).with_y(0.0);
+    let grid = &app.world().resource::<Nav>().0;
+    // The leaf lies along x when closed: the doorway's normal is z.
+    let normal = [Vec3::Z, Vec3::NEG_Z]
+        .into_iter()
+        .find(|n| grid.walkable_at(middle + *n * out) && grid.walkable_at(middle - *n * 1.5))
+        .expect("free ground on both sides of the doorway");
+    let guard = app
+        .world_mut()
+        .query_filtered::<Entity, With<GuardBrain>>()
+        .single(app.world())
+        .unwrap();
+    let start = middle + normal * out;
+    app.world_mut()
+        .get_mut::<Transform>(guard)
+        .unwrap()
+        .translation = start;
+    *app.world_mut().get_mut::<GuardWalk>(guard).unwrap() = GuardWalk::default();
+    app.insert_resource(Pin {
+        guard,
+        goal: middle - normal * 1.5,
+        speed: 0.0,
+        steps: Vec::new(),
+    })
+    .add_systems(
+        FixedUpdate,
+        (
+            pin_intent.after(guard_think).before(guard_move),
+            record_feet.after(guard_move),
+        ),
+    );
+    crate::testing::run(&mut app, 3);
+    assert!(
+        !app.world().get::<GuardWalk>(guard).unwrap().path.is_empty(),
+        "a path through the open doorway"
+    );
+    (app, door, middle, normal)
+}
+
+#[test]
+fn a_door_closing_in_a_fixed_tick_stops_the_guard_in_the_same_frame() {
+    use crate::interact::Door;
+    let (mut app, door, middle, normal) = at_the_open_yard_door(1.0);
+    app.world_mut().resource_mut::<Pin>().speed = 6.0;
+    app.world_mut().resource_mut::<Pin>().steps.clear();
+    app.world_mut().get_mut::<Door>(door).unwrap().open = false;
+    // One rendered frame of twelve fixed ticks: at 6 m/s he would walk
+    // 1.2 m, through the doorway, on the path planned while it was open.
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        200,
+    )));
+    app.update();
+    let steps = &app.world().resource::<Pin>().steps;
+    assert!(
+        steps.len() >= 10,
+        "fixed ticks in the frame: {}",
+        steps.len()
+    );
+    for (tick, feet) in steps.iter().enumerate() {
+        let side = (*feet - middle).dot(normal);
+        assert!(side > 0.3, "tick {tick}: into the closed door, {side} m");
+    }
+}
+
+/// Lets Gerald walk from 1.2 m in front of the open yard door towards his
+/// goal behind it until his feet are `shut_at` metres or less in front of
+/// the doorway's middle, then shuts the door and runs 30 frames. Returns
+/// where he stood when it shut and where he stood after each fixed tick,
+/// both in metres in front of the doorway (negative: behind it).
+fn shut_the_yard_door_at(shut_at: f32) -> (f32, Vec<f32>) {
+    use crate::interact::Door;
+    let (mut app, door, middle, normal) = at_the_open_yard_door(1.2);
+    let side = move |feet: Vec3| (feet - middle).dot(normal);
+    let guard = app.world().resource::<Pin>().guard;
+    app.world_mut().resource_mut::<Pin>().speed = 1.5;
+    let mut frames = 0;
+    while side(feet(&app, guard)) > shut_at {
+        app.update();
+        frames += 1;
+        assert!(frames < 120, "he never reached the doorway");
+    }
+    let shut = side(feet(&app, guard));
+    app.world_mut().resource_mut::<Pin>().steps.clear();
+    app.world_mut().get_mut::<Door>(door).unwrap().open = false;
+    run(&mut app, 30);
+    let steps = app
+        .world()
+        .resource::<Pin>()
+        .steps
+        .iter()
+        .map(|f| side(*f))
+        .collect();
+    (shut, steps)
+}
+
+#[test]
+fn a_guard_in_a_closing_doorway_steps_back_on_his_own_side() {
+    // In the doorway, still in front of the leaf, the door shuts on him.
+    let (shut_at, steps) = shut_the_yard_door_at(0.15);
+    assert!(shut_at > 0.035, "already past the leaf: {shut_at} m");
+    for (tick, side) in steps.iter().enumerate() {
+        assert!(
+            *side >= shut_at - 1e-3,
+            "tick {tick}: a step through the closed door, {side} m"
+        );
+    }
+    let last = *steps.last().unwrap();
+    assert!(last > 0.3, "not back on his own side: {last} m");
+}
+
+#[test]
+fn a_door_shutting_behind_a_guard_who_passed_the_leaf_leaves_him_on_his_side() {
+    // He has passed the leaf (0.035 m thick on each side) when it shuts.
+    let (shut_at, steps) = shut_the_yard_door_at(-0.15);
+    assert!(shut_at < -0.035, "not past the leaf yet: {shut_at} m");
+    for (tick, side) in steps.iter().enumerate() {
+        assert!(
+            *side <= shut_at + 1e-3,
+            "tick {tick}: back through the closed door, {side} m"
+        );
+    }
+    let last = *steps.last().unwrap();
+    assert!(last < -0.3, "still in the closed doorway: {last} m");
+}
+
+#[test]
+fn without_a_grid_he_walks_straight_and_on_a_solid_grid_he_stands() {
+    use crate::collision::Aabb;
+    let yard = Aabb {
+        min: Vec3::ZERO,
+        max: Vec3::new(6.0, 3.0, 6.0),
+    };
+    let start = Vec3::new(1.0, 0.0, 3.0);
+    let goal = Vec3::new(5.0, 0.0, 3.0);
+    for (nav, path, repath) in [
+        (None, vec![goal], REPATH_SECONDS),
+        (Some(build_nav(yard, &[yard])), Vec::new(), f32::INFINITY),
+    ] {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                20,
+            )))
+            .add_systems(Update, guard_move);
+        if let Some(nav) = nav {
+            app.insert_resource(Nav(nav));
+        }
+        let g = app
+            .world_mut()
+            .spawn((
+                GuardBrain(brain_at(start, Vec3::X)),
+                GuardInfo {
+                    name: "Ruprecht".to_string(),
+                    voice: VoiceId::Sergeant,
+                    body: model::OTTOKAR,
+                    peg: None,
+                },
+                GuardIntent {
+                    goal: Some(goal),
+                    speed: 0.0,
+                    face: None,
+                },
+                GuardWalk::default(),
+                Transform::from_translation(start),
+            ))
+            .id();
+        run(&mut app, 2);
+        let walk = app.world().get::<GuardWalk>(g).unwrap();
+        assert_eq!((walk.path.clone(), walk.repath), (path, repath));
+        assert_eq!(walk.planned_for, Some(goal));
+    }
+}
+
+#[test]
+fn the_way_back_retraces_the_trail_to_free_ground() {
+    use crate::collision::Aabb;
+    let yard = Aabb {
+        min: Vec3::ZERO,
+        max: Vec3::new(6.0, 3.0, 2.0),
+    };
+    let door = Aabb {
+        min: Vec3::new(3.0, 0.0, 0.0),
+        max: Vec3::new(3.1, 3.0, 2.0),
+    };
+    let open = build_nav(yard, &[]);
+    let shut = build_nav(yard, &[door]);
+    let p = |x: f32| Vec3::new(x, 0.0, 1.0);
+    let mut trail = VecDeque::new();
+    // Blocked ground and points too near the last one are not kept.
+    extend_trail(&shut, &mut trail, p(3.0));
+    assert!(trail.is_empty());
+    for x in [1.0, 1.05, 2.0, 2.5, 3.0] {
+        extend_trail(&open, &mut trail, p(x));
+    }
+    assert_eq!(trail, [p(1.0), p(2.0), p(2.5), p(3.0)]);
+    // Free feet or no trail: nothing to retrace.
+    let boxes = [door];
+    assert_eq!(way_back(&shut, &boxes, &trail, p(1.0)), None);
+    assert_eq!(way_back(&shut, &boxes, &VecDeque::new(), p(3.05)), None);
+    // In the closed doorway: back along the trail to its newest free point
+    // (2.5 lies in the door's band, widened by the guard's radius).
+    assert!(!shut.walkable_at(p(2.5)));
+    assert_eq!(
+        way_back(&shut, &boxes, &trail, p(3.05)),
+        Some(vec![p(3.0), p(2.5), p(2.0)])
+    );
+    // No free point left on the trail: he stands.
+    let walled = build_nav(yard, &[yard]);
+    assert_eq!(way_back(&walled, &boxes, &trail, p(3.05)), Some(Vec::new()));
+    // Past the leaf when it shut: the trail lies behind the door, so he
+    // steps on to the nearest free cell on his own side instead.
+    let mut passed = trail.clone();
+    passed.push_back(p(3.2));
+    let beyond = Vec3::new(3.25, 0.0, 1.125);
+    assert_eq!(
+        way_back(&shut, &boxes, &passed, beyond),
+        Some(vec![Vec3::new(3.625, 0.0, 1.125)])
+    );
+    assert_eq!(step_off(&walled, &boxes, beyond), None);
+    assert_eq!(step_off(&shut, &boxes, p(-1.0)), None, "outside the grid");
+    // The trail keeps its newest points only.
+    let mut long = VecDeque::new();
+    for i in 0..TRAIL_POINTS + 3 {
+        extend_trail(&open, &mut long, p(0.3 + 0.2 * i as f32));
+    }
+    assert_eq!(long.len(), TRAIL_POINTS);
+    assert_eq!(long.front(), Some(&p(0.3 + 0.2 * 3.0)));
+}
+
+#[test]
+fn walls_count_only_where_they_block_a_guard() {
+    use crate::collision::Aabb;
+    let across = |y0: f32, y1: f32| Aabb {
+        min: Vec3::new(3.0, y0, 0.0),
+        max: Vec3::new(3.1, y1, 2.0),
+    };
+    let (a, b) = (Vec3::new(1.0, 0.0, 1.0), Vec3::new(5.0, 0.0, 1.0));
+    assert!(wall_between(&[across(0.0, 2.0)], a, b));
+    assert!(!wall_between(
+        &[across(0.0, 2.0)],
+        a,
+        Vec3::new(2.0, 0.0, 1.0)
+    ));
+    // A rug below the knees and a beam over the head do not block.
+    assert!(!wall_between(&[across(0.0, 0.2), across(2.0, 2.5)], a, b));
+    // Feet inside the leaf: he may leave it on either side.
+    assert!(!wall_between(
+        &[across(0.0, 2.0)],
+        Vec3::new(3.05, 0.0, 1.0),
+        a
+    ));
+    let yard = Aabb {
+        min: Vec3::ZERO,
+        max: Vec3::new(6.0, 3.0, 2.0),
+    };
+    let shut = build_nav(yard, &[across(0.0, 2.0)]);
+    assert!(path_clear(&shut, a, &[]));
+    assert!(path_clear(
+        &shut,
+        a,
+        &[Vec3::new(2.0, 0.0, 1.0), Vec3::new(2.0, 0.0, 0.5)]
+    ));
+    assert!(!path_clear(&shut, a, &[Vec3::new(2.0, 0.0, 1.0), b]));
+    assert!(!path_clear(&shut, a, &[b]));
+}
+
+/// A 30 m square cut into a winding corridor by walls every 1.5 m, each
+/// open at alternate ends: a reachable route that needs more cells than one
+/// frame's budget.
+fn winding_yard() -> NavGrid {
+    use crate::collision::Aabb;
+    let yard = Aabb {
+        min: Vec3::ZERO,
+        max: Vec3::new(30.0, 3.0, 30.0),
+    };
+    let walls: Vec<Aabb> = (1..20)
+        .map(|i| {
+            let z = 1.5 * i as f32;
+            let (x0, x1) = if i % 2 == 0 { (2.0, 30.0) } else { (0.0, 28.0) };
+            Aabb {
+                min: Vec3::new(x0, 0.0, z - 0.05),
+                max: Vec3::new(x1, 3.0, z + 0.05),
+            }
+        })
+        .collect();
+    build_nav(yard, &walls)
+}
+
+#[derive(Resource, Default)]
+struct FrameWork(Vec<crate::nav::search_probe::Work>);
+
+fn open_probe() {
+    crate::nav::search_probe::SEARCH.set(Some(crate::nav::search_probe::Work::default()));
+}
+
+fn close_probe(mut frames: ResMut<FrameWork>) {
+    frames
+        .0
+        .push(crate::nav::search_probe::SEARCH.take().unwrap());
+}
+
+#[test]
+fn new_and_resumed_searches_share_one_budget_and_a_deferred_route_finishes_within_k_frames() {
+    let grid = winding_yard();
+    let from = Vec3::new(1.0, 0.0, 0.7);
+    let goal = Vec3::new(29.0, 0.0, 29.3);
+    open_probe();
+    let alone = grid.find_path_toward(from, goal).unwrap();
+    let cells = crate::nav::search_probe::SEARCH.take().unwrap().expanded;
+    assert!(alone.1, "the goal is in reach");
+    assert!(cells > PLAN_BUDGET, "one search needs {cells} cells");
+    // Two guards want the same route; K frames give the budget for both.
+    let k = (2 * cells).div_ceil(PLAN_BUDGET);
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+            1.0 / 60.0,
+        )))
+        .insert_resource(Nav(grid))
+        .init_resource::<FrameWork>()
+        .edit_schedule(Update, |schedule| {
+            schedule.set_executor(bevy::ecs::schedule::SingleThreadedExecutor::new());
+        })
+        .add_systems(Update, (open_probe, guard_move, close_probe).chain());
+    let guards: Vec<Entity> = (0..2)
+        .map(|i| {
+            let mut brain = brain_at(from, Vec3::X);
+            brain.id = GuardId(i);
+            app.world_mut()
+                .spawn((
+                    GuardBrain(brain),
+                    GuardInfo {
+                        name: "Ruprecht".to_string(),
+                        voice: VoiceId::Sergeant,
+                        body: model::OTTOKAR,
+                        peg: None,
+                    },
+                    GuardIntent {
+                        goal: Some(goal),
+                        speed: 0.0,
+                        face: None,
+                    },
+                    GuardWalk::default(),
+                    Transform::from_translation(from),
+                ))
+                .id()
+        })
+        .collect();
+    let planned = |app: &App, g: Entity| app.world().get::<GuardWalk>(g).unwrap().planned_for;
+    // The first update has no time step: nothing moves or plans.
+    app.update();
+    let idle = app.world_mut().resource_mut::<FrameWork>().0.remove(0);
+    assert_eq!(idle, crate::nav::search_probe::Work::default());
+    let mut done_at = [None, None];
+    for frame in 1..=k + 2 {
+        app.update();
+        for (i, g) in guards.iter().enumerate() {
+            if done_at[i].is_none() && planned(&app, *g).is_some() {
+                done_at[i] = Some(frame);
+            }
+        }
+    }
+    eprintln!("S3 deferred route: {cells} cells, K = {k}, done in frames {done_at:?}");
+    let work = &app.world().resource::<FrameWork>().0;
+    for (frame, w) in work.iter().enumerate() {
+        assert!(w.expanded <= PLAN_BUDGET, "frame {frame}: {w:?}");
+        assert!(w.started <= PLAN_STARTS, "frame {frame}: {w:?}");
+    }
+    // Every frame until both are done spends the whole budget, the new
+    // search taking what the resumed one left.
+    let busy: usize = work.iter().map(|w| w.expanded).sum();
+    assert_eq!(busy, 2 * cells);
+    let shared = work
+        .iter()
+        .position(|w| w.runs == 1 && w.started == 1)
+        .expect("a frame that finishes one search and starts the other");
+    assert_eq!(work[shared].expanded, PLAN_BUDGET);
+    assert!(
+        done_at[0].unwrap() <= cells.div_ceil(PLAN_BUDGET),
+        "{done_at:?}"
+    );
+    assert!(done_at[1].unwrap() <= k, "{done_at:?}, K = {k}");
+    for g in guards {
+        assert_eq!(app.world().get::<GuardWalk>(g).unwrap().path, alone.0);
+    }
+}
+
+/// A bare world that runs `guard_move` every 20 ms on `grid`.
+fn walking_app(grid: NavGrid) -> App {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            20,
+        )))
+        .insert_resource(Nav(grid))
+        .add_systems(Update, guard_move);
+    app
+}
+
+/// A guard with brain id `id` at `start` who wants to walk to `goal`.
+fn walker(app: &mut App, id: u32, start: Vec3, goal: Vec3, speed: f32) -> Entity {
+    let mut brain = brain_at(start, Vec3::X);
+    brain.id = GuardId(id);
+    app.world_mut()
+        .spawn((
+            GuardBrain(brain),
+            GuardInfo {
+                name: "Ruprecht".to_string(),
+                voice: VoiceId::Sergeant,
+                body: model::OTTOKAR,
+                peg: None,
+            },
+            GuardIntent {
+                goal: Some(goal),
+                speed,
+                face: None,
+            },
+            GuardWalk::default(),
+            Transform::from_translation(start),
+        ))
+        .id()
+}
+
+#[test]
+fn a_quickload_drops_the_search_a_guard_had_open() {
+    let grid = winding_yard();
+    let from = Vec3::new(1.0, 0.0, 0.7);
+    let goal = Vec3::new(29.0, 0.0, 29.3);
+    let mut app = walking_app(grid.clone());
+    let g = walker(&mut app, 0, from, goal, 0.0);
+    // No time step yet; then a search that needs more than one frame.
+    run(&mut app, 2);
+    let walk = app.world().get::<GuardWalk>(g).unwrap();
+    assert_eq!((walk.planned_for, walk.path.len()), (None, 0));
+    // A quickload puts him two corridors further on with a fresh walk,
+    // as the save code does.
+    let loaded = Vec3::new(1.0, 0.0, 3.7);
+    app.world_mut()
+        .entity_mut(g)
+        .insert((GuardWalk::default(), Transform::from_translation(loaded)));
+    run(&mut app, 4);
+    let walk = app.world().get::<GuardWalk>(g).unwrap();
+    assert_eq!(walk.planned_for, Some(goal));
+    assert_eq!(
+        walk.path,
+        grid.find_path_toward(loaded, goal).unwrap().0,
+        "a path planned from where he stood before the load"
+    );
+}
+
+#[test]
+fn a_search_is_dropped_when_the_goal_moves_more_than_half_a_metre() {
+    let grid = winding_yard();
+    let from = Vec3::new(1.0, 0.0, 0.7);
+    let goal = Vec3::new(29.0, 0.0, 29.3);
+    for (moved, planned) in [(0.4, goal), (1.0, goal - Vec3::X)] {
+        let mut planner = Planner::default();
+        planner.tick(1, false);
+        assert!(
+            planner
+                .plan(&grid, Entity::PLACEHOLDER, from, goal)
+                .is_none()
+        );
+        let now = goal - Vec3::X * moved;
+        let mut frame = 1;
+        let ((path, _), for_goal) = loop {
+            frame += 1;
+            planner.tick(frame, false);
+            if let Some(done) = planner.plan(&grid, Entity::PLACEHOLDER, from, now) {
+                break done;
+            }
+            assert!(frame < 6, "no plan after {frame} frames");
+        };
+        assert_eq!(for_goal, planned, "goal moved {moved} m");
+        assert_eq!(path.last(), Some(&planned), "goal moved {moved} m");
+    }
+}
+
+#[test]
+fn a_door_off_his_path_leaves_a_guard_walking_and_one_on_it_makes_him_plan_again() {
+    use crate::collision::Aabb;
+    let yard = Aabb {
+        min: Vec3::ZERO,
+        max: Vec3::new(12.0, 3.0, 6.0),
+    };
+    let mut app = walking_app(build_nav(yard, &[]));
+    let guards = [(0, 2.0), (1, 4.0)].map(|(id, z)| {
+        walker(
+            &mut app,
+            id,
+            Vec3::new(1.0, 0.0, z),
+            Vec3::new(11.0, 0.0, z),
+            1.5,
+        )
+    });
+    run(&mut app, 3);
+    let walks = |app: &App| guards.map(|g| app.world().get::<GuardWalk>(g).unwrap().clone());
+    let steps = |app: &App| guards.map(|g| feet(app, g));
+    for walk in walks(&app) {
+        assert_eq!(walk.path.len(), 1, "{walk:?}");
+    }
+    // A door far from both paths changes the grid.
+    let far = Aabb {
+        min: Vec3::new(5.0, 0.0, 5.6),
+        max: Vec3::new(6.0, 3.0, 6.0),
+    };
+    assert!(app.world_mut().resource_mut::<Nav>().0.rebuild(&[far]));
+    let (before, paths) = (steps(&app), walks(&app).map(|w| w.path));
+    app.update();
+    for (i, walk) in walks(&app).iter().enumerate() {
+        assert_eq!(walk.path, paths[i], "guard {i} lost his path");
+        assert!(
+            steps(&app)[i].x > before[i].x + 0.02,
+            "guard {i} paused: {} to {}",
+            before[i],
+            steps(&app)[i]
+        );
+    }
+    // A door across both paths: both plan again, one after the other.
+    let across = Aabb {
+        min: Vec3::new(7.0, 0.0, 1.0),
+        max: Vec3::new(7.2, 3.0, 5.0),
+    };
+    assert!(
+        app.world_mut()
+            .resource_mut::<Nav>()
+            .0
+            .rebuild(&[far, across])
+    );
+    let before = steps(&app);
+    app.update();
+    let waiting: Vec<usize> = (0..2)
+        .filter(|&i| walks(&app)[i].planned_for.is_none())
+        .collect();
+    assert_eq!(waiting.len(), 1, "{:?}", walks(&app));
+    assert_eq!(steps(&app)[waiting[0]], before[waiting[0]]);
+    app.update();
+    let grid = &app.world().resource::<Nav>().0;
+    for (i, walk) in walks(&app).iter().enumerate() {
+        assert!(walk.planned_for.is_some(), "guard {i}: {walk:?}");
+        let mut from = steps(&app)[i];
+        for &point in &walk.path {
+            assert!(grid.line_walkable(from, point), "guard {i}: {walk:?}");
+            from = point;
+        }
+    }
 }

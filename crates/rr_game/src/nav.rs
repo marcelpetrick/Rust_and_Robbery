@@ -16,6 +16,33 @@ use bevy::math::{Vec2, Vec3};
 
 use crate::collision::Aabb;
 
+#[cfg(test)]
+pub(crate) mod search_probe {
+    use std::{cell::Cell, time::Duration};
+
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    pub(crate) struct Work {
+        pub started: usize,
+        pub runs: usize,
+        pub expanded: usize,
+        pub unreachable: usize,
+        pub planning_time: Duration,
+    }
+
+    thread_local! {
+        pub(crate) static SEARCH: Cell<Option<Work>> = const { Cell::new(None) };
+    }
+
+    pub(crate) fn record(update: impl FnOnce(&mut Work)) {
+        SEARCH.with(|search| {
+            if let Some(mut work) = search.get() {
+                update(&mut work);
+                search.set(Some(work));
+            }
+        });
+    }
+}
+
 /// A cell index (column along x, row along z).
 pub type Cell = (usize, usize);
 
@@ -30,6 +57,9 @@ const DIRECTIONS: [(isize, isize); 8] = [
     (-1, 1),
     (-1, -1),
 ];
+
+/// A guard searches at most this many cells for a disconnected goal.
+pub const UNREACHABLE_EXPANSIONS: usize = 1_024;
 
 /// Converts a small count to `f32`.
 #[allow(
@@ -110,6 +140,8 @@ pub struct NavGrid {
     high_y: f32,
     /// Blocked flags, row by row.
     blocked: Vec<bool>,
+    /// Connected region for each free cell, indexed like `blocked`.
+    regions: Vec<usize>,
 }
 
 impl NavGrid {
@@ -139,8 +171,10 @@ impl NavGrid {
             low_y,
             high_y,
             blocked: vec![false; width * height],
+            regions: vec![0; width * height],
         };
         grid.rebuild(boxes);
+        grid.label_regions();
         grid
     }
 
@@ -185,8 +219,10 @@ impl NavGrid {
     }
 
     /// Recomputes every blocked flag from `boxes` with the original build
-    /// parameters (used when a door opens or closes).
-    pub fn rebuild(&mut self, boxes: &[Aabb]) {
+    /// parameters (used when a door opens or closes). Returns whether any
+    /// cell changed.
+    pub fn rebuild(&mut self, boxes: &[Aabb]) -> bool {
+        let before = self.blocked.clone();
         let (low, high, radius) = (self.low_y, self.high_y, self.radius);
         let solid: Vec<&Aabb> = boxes
             .iter()
@@ -204,6 +240,44 @@ impl NavGrid {
                         && b.min.z - radius < z1
                         && b.max.z + radius > z0
                 });
+            }
+        }
+        let changed = before != self.blocked;
+        if changed {
+            self.label_regions();
+        }
+        changed
+    }
+
+    /// True when the cell under `p` is inside the grid and walkable.
+    pub fn walkable_at(&self, p: Vec3) -> bool {
+        self.cell_of(p).is_some_and(|c| self.is_walkable(c))
+    }
+
+    /// Labels connected free cells. Legal diagonal steps have both side
+    /// cells free, so cardinal connectivity answers the same question.
+    fn label_regions(&mut self) {
+        let width = self.width;
+        self.regions.fill(0);
+        let mut visit = Vec::new();
+        for start in 0..self.blocked.len() {
+            if self.blocked[start] || self.regions[start] != 0 {
+                continue;
+            }
+            let region = start + 1;
+            self.regions[start] = region;
+            visit.push(start);
+            while let Some(index) = visit.pop() {
+                let cell = (index % width, index / width);
+                for (dx, dz) in DIRECTIONS.into_iter().take(4) {
+                    if let Some((x, z)) = self.step(cell, dx, dz) {
+                        let next = z * width + x;
+                        if self.regions[next] == 0 {
+                            self.regions[next] = region;
+                            visit.push(next);
+                        }
+                    }
+                }
             }
         }
     }
@@ -262,20 +336,124 @@ impl NavGrid {
     pub fn find_path(&self, from: Vec3, to: Vec3) -> Option<Vec<Vec3>> {
         let (start, origin) = self.snap(from)?;
         let (goal, target) = self.snap(to)?;
-        let cells = self.astar(start, goal)?;
-        let mut points = vec![origin];
-        points.extend(
-            cells
-                .iter()
-                .skip(1)
-                .take(cells.len().saturating_sub(2))
-                .map(|&c| self.center_of(c)),
-        );
-        if cells.len() > 1 {
-            points.push(target);
+        let (cells, reached) = self.astar(start, goal, usize::MAX);
+        reached.then(|| self.smooth(&cells, origin, target))
+    }
+
+    /// Starts the search of [`NavGrid::find_path_toward`] without expanding
+    /// a cell; [`NavGrid::advance`] runs it and [`NavGrid::search_result`]
+    /// reads it. A goal outside the walker's connected part of the grid is
+    /// searched for at most [`UNREACHABLE_EXPANSIONS`] cells. Returns
+    /// `None` only when the grid has no walkable cell.
+    pub fn start_search(&self, from: Vec3, to: Vec3) -> Option<PathSearch> {
+        let (start, origin) = self.snap(from)?;
+        let (goal, target) = self.snap(to)?;
+        let region = |(x, z)| self.regions[z * self.width + x];
+        let limit = if region(start) == region(goal) {
+            usize::MAX
         } else {
-            return Some(vec![target]);
+            UNREACHABLE_EXPANSIONS
+        };
+        Some(self.begin(start, goal, limit, (origin, target)))
+    }
+
+    /// Expands at most `budget` more cells of `search`; returns how many
+    /// it expanded. A finished search expands none.
+    pub fn advance(&self, search: &mut PathSearch, budget: usize) -> usize {
+        let width = self.width;
+        let flat = |c: Cell| c.1 * width + c.0;
+        let goal = search.goal;
+        let mut used = 0;
+        while !search.done && used < budget {
+            let Some(Node { index, f }) = search.open.pop() else {
+                search.done = true;
+                break;
+            };
+            let cell = (index % width, index / width);
+            let left = octile(cell, goal);
+            // A cheaper route pushed a replacement for this heap entry.
+            if f > search.cost[index] + left {
+                continue;
+            }
+            if (left, search.cost[index]) < (search.nearest.0, search.nearest.1) {
+                search.nearest = (left, search.cost[index], index);
+            }
+            if cell == goal {
+                search.done = true;
+                break;
+            }
+            used += 1;
+            search.expanded += 1;
+            if search.expanded == search.limit {
+                search.done = true;
+            }
+            for (dx, dz) in DIRECTIONS {
+                let Some(next) = self.step(cell, dx, dz) else {
+                    continue;
+                };
+                let diagonal = dx != 0 && dz != 0;
+                if diagonal
+                    && (self.step(cell, dx, 0).is_none() || self.step(cell, 0, dz).is_none())
+                {
+                    continue;
+                }
+                let total = search.cost[index] + if diagonal { SQRT_2 } else { 1.0 };
+                let n = flat(next);
+                if total < search.cost[n] {
+                    search.cost[n] = total;
+                    search.parent[n] = Some(index);
+                    search.open.push(Node {
+                        f: total + octile(next, goal),
+                        index: n,
+                    });
+                }
+            }
         }
+        #[cfg(test)]
+        search_probe::record(|work| work.expanded += used);
+        used
+    }
+
+    /// The path of a finished search, as [`NavGrid::find_path_toward`]
+    /// gives it; `None` while the search still has cells to expand.
+    pub fn search_result(&self, search: &PathSearch) -> Option<(Vec<Vec3>, bool)> {
+        if !search.done {
+            return None;
+        }
+        let (cells, reached) = self.cells_of(search);
+        let (origin, target) = search.ends;
+        let end = if reached {
+            target
+        } else if cells.len() == 1 {
+            origin
+        } else {
+            self.center_of(cells[cells.len() - 1])
+        };
+        Some((self.smooth(&cells, origin, end), reached))
+    }
+
+    /// Like [`NavGrid::find_path`], but when the goal cannot be reached the
+    /// path ends at the centre of the best cell found within the search limit
+    /// (by octile distance), or at the start when none is nearer.
+    /// A walker so never leaves the walkable part of the grid it stands in.
+    /// The flag tells whether the path reaches the goal. Returns `None` only
+    /// when the grid has no walkable cell.
+    pub fn find_path_toward(&self, from: Vec3, to: Vec3) -> Option<(Vec<Vec3>, bool)> {
+        let mut search = self.start_search(from, to)?;
+        self.advance(&mut search, usize::MAX);
+        self.search_result(&search)
+    }
+
+    /// The smoothed waypoints along `cells`: from `origin` (not included)
+    /// through the inner cell centres to `end`, with every waypoint dropped
+    /// that a straight walkable line can skip.
+    fn smooth(&self, cells: &[Cell], origin: Vec3, end: Vec3) -> Vec<Vec3> {
+        if cells.len() < 2 {
+            return vec![end];
+        }
+        let mut points = vec![origin];
+        points.extend(cells[1..cells.len() - 1].iter().map(|&c| self.center_of(c)));
+        points.push(end);
         let last = points.len() - 1;
         let mut path = Vec::new();
         let mut anchor = 0;
@@ -287,7 +465,7 @@ impl NavGrid {
             path.push(points[reach]);
             anchor = reach;
         }
-        Some(path)
+        path
     }
 
     /// Nearest walkable cell to `p` and the point to use there: `p` itself
@@ -308,50 +486,87 @@ impl NavGrid {
         self.is_walkable(next).then_some(next)
     }
 
-    /// A* over cells; returns the cells from `start` to `goal` inclusive.
-    fn astar(&self, start: Cell, goal: Cell) -> Option<Vec<Cell>> {
-        let width = self.width;
-        let flat = |c: Cell| c.1 * width + c.0;
+    /// A* over cells. Returns the cells from `start` to `goal` inclusive and
+    /// `true`; when `goal` cannot be reached, the cells from `start` to the
+    /// reached cell nearest to `goal` within `limit` expansions (by octile
+    /// distance, the cheaper one on a tie) and `false`.
+    fn astar(&self, start: Cell, goal: Cell, limit: usize) -> (Vec<Cell>, bool) {
+        let ends = (self.center_of(start), self.center_of(goal));
+        let mut search = self.begin(start, goal, limit, ends);
+        self.advance(&mut search, usize::MAX);
+        self.cells_of(&search)
+    }
+
+    /// A search from `start` to `goal` that may expand `limit` cells.
+    fn begin(&self, start: Cell, goal: Cell, limit: usize, ends: (Vec3, Vec3)) -> PathSearch {
+        let flat = start.1 * self.width + start.0;
         let mut cost = vec![f32::INFINITY; self.blocked.len()];
-        let mut parent: Vec<Option<usize>> = vec![None; self.blocked.len()];
-        let mut open = BinaryHeap::new();
-        cost[flat(start)] = 0.0;
-        open.push(Node {
-            f: octile(start, goal),
-            index: flat(start),
-        });
-        while let Some(Node { index, .. }) = open.pop() {
-            let cell = (index % width, index / width);
-            if cell == goal {
-                let mut cells: Vec<Cell> = std::iter::successors(Some(index), |&i| parent[i])
-                    .map(|i| (i % width, i / width))
-                    .collect();
-                cells.reverse();
-                return Some(cells);
-            }
-            for (dx, dz) in DIRECTIONS {
-                let Some(next) = self.step(cell, dx, dz) else {
-                    continue;
-                };
-                let diagonal = dx != 0 && dz != 0;
-                if diagonal
-                    && (self.step(cell, dx, 0).is_none() || self.step(cell, 0, dz).is_none())
-                {
-                    continue;
-                }
-                let total = cost[index] + if diagonal { SQRT_2 } else { 1.0 };
-                let n = flat(next);
-                if total < cost[n] {
-                    cost[n] = total;
-                    parent[n] = Some(index);
-                    open.push(Node {
-                        f: total + octile(next, goal),
-                        index: n,
-                    });
-                }
-            }
+        cost[flat] = 0.0;
+        #[cfg(test)]
+        search_probe::record(|work| work.started += 1);
+        PathSearch {
+            goal,
+            ends,
+            limit,
+            expanded: 0,
+            cost,
+            parent: vec![None; self.blocked.len()],
+            open: BinaryHeap::from([Node {
+                f: octile(start, goal),
+                index: flat,
+            }]),
+            nearest: (octile(start, goal), 0.0, flat),
+            done: limit == 0,
         }
-        None
+    }
+
+    /// The cells from the start to the goal, or to the reached cell nearest
+    /// to it, and whether the goal was reached.
+    fn cells_of(&self, search: &PathSearch) -> (Vec<Cell>, bool) {
+        let width = self.width;
+        let end = search.nearest.2;
+        let reached = end == search.goal.1 * width + search.goal.0;
+        #[cfg(test)]
+        search_probe::record(|work| {
+            work.runs += 1;
+            work.unreachable += usize::from(!reached);
+        });
+        let mut cells: Vec<Cell> = std::iter::successors(Some(end), |&i| search.parent[i])
+            .map(|i| (i % width, i / width))
+            .collect();
+        cells.reverse();
+        (cells, reached)
+    }
+}
+
+/// An A* search that can stop after any number of expanded cells and go on
+/// later on the same grid ([`NavGrid::start_search`]).
+#[derive(Debug, Clone)]
+pub struct PathSearch {
+    /// The goal cell.
+    goal: Cell,
+    /// The snapped start and goal points.
+    ends: (Vec3, Vec3),
+    /// Cells the search may expand in all.
+    limit: usize,
+    /// Cells expanded so far.
+    expanded: usize,
+    /// Cost so far per cell.
+    cost: Vec<f32>,
+    /// The cell each cell was reached from.
+    parent: Vec<Option<usize>>,
+    /// Open cells.
+    open: BinaryHeap<Node>,
+    /// Octile distance left, cost and index of the cell nearest the goal.
+    nearest: (f32, f32, usize),
+    /// No cell is left to expand.
+    done: bool,
+}
+
+impl PathSearch {
+    /// Cells expanded so far.
+    pub fn expanded(&self) -> usize {
+        self.expanded
     }
 }
 
@@ -383,6 +598,12 @@ mod tests {
             0.3,
             1.8,
         )
+    }
+
+    /// The A* cells from `a` to `b`, or `None` when `b` cannot be reached.
+    fn route(grid: &NavGrid, a: Cell, b: Cell) -> Option<Vec<Cell>> {
+        let (cells, reached) = grid.astar(a, b, usize::MAX);
+        reached.then_some(cells)
     }
 
     fn at(x: f32, z: f32) -> Vec3 {
@@ -592,6 +813,106 @@ mod tests {
     }
 
     #[test]
+    fn find_path_toward_an_unreachable_goal_ends_at_the_nearest_reachable_cell() {
+        // A closed room in the east: its inside cannot be reached.
+        let grid = grid_from(&["....###", "....#.#", "....###"]);
+        let from = at(0.5, 1.5);
+        let inside = at(5.5, 1.5);
+        assert_eq!(grid.find_path(from, inside), None);
+        assert_eq!(
+            grid.find_path_toward(from, inside),
+            Some((vec![at(3.5, 1.5)], false))
+        );
+        // A reachable goal gives the same path as `find_path`.
+        let open = at(3.5, 0.5);
+        assert_eq!(
+            grid.find_path_toward(from, open).map(|(p, _)| p),
+            grid.find_path(from, open)
+        );
+        assert_eq!(grid.find_path_toward(from, open), Some((vec![open], true)));
+        // Already as near as it gets: the walker stays where it stands.
+        let corner = at(3.2, 1.4);
+        assert_eq!(
+            grid.find_path_toward(corner, inside),
+            Some((vec![corner], false))
+        );
+        // No walkable cell at all: no path.
+        let solid = grid_from(&["#"]);
+        assert_eq!(solid.find_path_toward(from, inside), None);
+    }
+
+    #[test]
+    fn a_search_resumed_in_slices_finds_the_same_path() {
+        let grid = grid_from(&[
+            "......#...",
+            ".####.#.#.",
+            ".#....#.#.",
+            ".#.####.#.",
+            "...#.....#",
+        ]);
+        let from = at(0.5, 0.5);
+        for goal in [at(9.5, 0.5), at(4.5, 4.5), at(7.5, 0.5)] {
+            let whole = grid.find_path_toward(from, goal);
+            for slice in [1, 3, 7] {
+                let mut search = grid.start_search(from, goal).unwrap();
+                let mut used = 0;
+                let mut slices = 0;
+                let found = loop {
+                    if let Some(found) = grid.search_result(&search) {
+                        break found;
+                    }
+                    let step = grid.advance(&mut search, slice);
+                    assert!(step <= slice);
+                    used += step;
+                    slices += 1;
+                };
+                assert_eq!(Some(found), whole, "goal {goal}, slice {slice}");
+                assert_eq!(used, search.expanded());
+                assert!(slices >= used.div_ceil(slice));
+                // A finished search expands nothing more.
+                assert_eq!(grid.advance(&mut search, slice), 0);
+            }
+        }
+        // A grid without a walkable cell has no search.
+        assert!(grid_from(&["#"]).start_search(from, from).is_none());
+    }
+
+    #[test]
+    fn rebuild_tells_whether_a_cell_changed() {
+        let mut grid = grid_from(&["....", "...."]);
+        assert!(grid.walkable_at(at(1.5, 0.5)));
+        assert!(!grid.walkable_at(at(9.5, 0.5)), "outside the grid");
+        let door = [wall_box(Vec3::new(1.0, 0.0, 0.0), Vec3::new(2.0, 2.0, 2.0))];
+        assert!(grid.rebuild(&door));
+        assert!(!grid.walkable_at(at(1.5, 0.5)));
+        assert!(!grid.rebuild(&door), "the same boxes change nothing");
+        // The regions follow: the two halves are cut apart.
+        assert!(!grid.find_path_toward(at(0.5, 0.5), at(3.5, 0.5)).unwrap().1);
+        assert!(grid.rebuild(&[]));
+        assert!(grid.find_path_toward(at(0.5, 0.5), at(3.5, 0.5)).unwrap().1);
+    }
+
+    #[test]
+    fn a_search_for_a_disconnected_goal_expands_at_most_1024_cells() {
+        let grid = grid_from(&[&format!("{}#.", ".".repeat(1_200))]);
+        let from = at(0.5, 0.5);
+        let reachable = at(1_199.5, 0.5);
+        let disconnected = at(1_201.5, 0.5);
+        for (goal, end, reached, expanded) in [
+            (reachable, reachable, true, 1_199),
+            (disconnected, at(1_023.5, 0.5), false, 1_024),
+        ] {
+            search_probe::SEARCH.set(Some(search_probe::Work::default()));
+            let result = grid.find_path_toward(from, goal);
+            let work = search_probe::SEARCH.take().unwrap();
+            assert_eq!(work.expanded, expanded, "goal {goal}");
+            assert_eq!(work.runs, 1);
+            assert_eq!(work.unreachable, usize::from(!reached));
+            assert_eq!(result, Some((vec![end], reached)));
+        }
+    }
+
+    #[test]
     fn find_path_goes_around_a_wall() {
         let grid = grid_from(&["...#...", "...#...", "...#...", "...#...", "......."]);
         let from = at(0.5, 0.5);
@@ -611,27 +932,27 @@ mod tests {
     #[test]
     fn astar_does_not_cut_a_corner_between_two_walls() {
         let grid = grid_from(&[".#", "#."]);
-        assert_eq!(grid.astar((0, 0), (1, 1)), None);
+        assert_eq!(route(&grid, (0, 0), (1, 1)), None);
         assert_eq!(grid.find_path(at(0.5, 0.5), at(1.5, 1.5)), None);
         let grid = grid_from(&["#.", ".#"]);
-        assert_eq!(grid.astar((1, 0), (0, 1)), None);
+        assert_eq!(route(&grid, (1, 0), (0, 1)), None);
     }
 
     #[test]
     fn astar_does_not_cut_a_corner_past_one_wall() {
         let blocked_below = grid_from(&["..", "#."]);
         assert_eq!(
-            blocked_below.astar((0, 0), (1, 1)),
+            route(&blocked_below, (0, 0), (1, 1)),
             Some(vec![(0, 0), (1, 0), (1, 1)])
         );
         let blocked_right = grid_from(&["#.", ".."]);
         assert_eq!(
-            blocked_right.astar((1, 0), (0, 1)),
+            route(&blocked_right, (1, 0), (0, 1)),
             Some(vec![(1, 0), (1, 1), (0, 1)])
         );
         let free_right = grid_from(&[".#", ".."]);
         assert_eq!(
-            free_right.astar((0, 0), (1, 1)),
+            route(&free_right, (0, 0), (1, 1)),
             Some(vec![(0, 0), (0, 1), (1, 1)])
         );
     }
@@ -640,14 +961,14 @@ mod tests {
     fn astar_takes_diagonals_on_open_ground() {
         let grid = grid_from(&["...", "...", "..."]);
         assert_eq!(
-            grid.astar((0, 0), (2, 2)),
+            route(&grid, (0, 0), (2, 2)),
             Some(vec![(0, 0), (1, 1), (2, 2)])
         );
         assert_eq!(
-            grid.astar((2, 0), (0, 0)),
+            route(&grid, (2, 0), (0, 0)),
             Some(vec![(2, 0), (1, 0), (0, 0)])
         );
-        assert_eq!(grid.astar((1, 1), (1, 1)), Some(vec![(1, 1)]));
+        assert_eq!(route(&grid, (1, 1), (1, 1)), Some(vec![(1, 1)]));
     }
 
     #[test]
@@ -655,7 +976,7 @@ mod tests {
         // Only the top row is open; the diagonals next to the block are cut off.
         let grid = grid_from(&["....", ".##.", "####"]);
         assert_eq!(
-            grid.astar((0, 1), (3, 1)),
+            route(&grid, (0, 1), (3, 1)),
             Some(vec![(0, 1), (0, 0), (1, 0), (2, 0), (3, 0), (3, 1)])
         );
     }
