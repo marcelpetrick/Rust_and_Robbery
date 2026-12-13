@@ -100,14 +100,10 @@ mod tests {
 
     #[test]
     fn every_menu_string_has_glyphs() {
-        let core: Vec<String> = rr_core::menu::static_text()
-            .into_iter()
-            .map(str::to_string)
-            .chain(std::iter::once(
-                rr_core::menu::text::NUMBER_GLYPHS.to_string(),
-            ))
-            .collect();
-        assert_eq!(missing(BODY_FONT, &core), Vec::<char>::new());
+        // The core's own list of what the menu can show, against the font.
+        let coverage = font_coverage(BODY_FONT);
+        let has = |c: char| coverage.binary_search(&u32::from(c)).is_ok();
+        assert_eq!(rr_core::menu::missing_glyphs(has), Vec::<char>::new());
         let game = super::super::all_menu_text(&crate::input::InputBindings::default());
         assert_eq!(missing(BODY_FONT, &game), Vec::<char>::new());
         let titles = super::super::all_titles();
