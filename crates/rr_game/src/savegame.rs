@@ -448,11 +448,11 @@ pub fn no_quicksave_note(bindings: &crate::input::InputBindings) -> String {
 }
 
 /// Why a quicksave was refused. A save that would not load back says so in
-/// plain words, and that the old file stays; other reasons keep their text.
+/// plain words, and that nothing was written; other reasons keep their text.
 pub fn save_refusal(e: &SaveError) -> String {
     match e {
         SaveError::Invalid(why) if why == NO_ROUND_TRIP => {
-            format!("{NO_ROUND_TRIP}. Your last save is kept.")
+            format!("{NO_ROUND_TRIP}. Nothing was written.")
         }
         other => other.to_string(),
     }

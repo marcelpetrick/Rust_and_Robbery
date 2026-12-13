@@ -493,7 +493,7 @@ If the game cannot use a save file, it refuses it and tells you why:
 
 The version is checked first. A save with an unknown or newer version is refused before anything else is read.
 
-A quicksave is loaded back in memory before it is written. If it would not load back as the same game, the game does not write it and shows `Could not save: the save would not load back. Your last save is kept.` Your last quicksave stays on disk; load it with **F9**. You can see the refusal worked when the message shows and F9 still brings back your earlier save.
+A quicksave is loaded back in memory before it is written. If it would not load back as the same game, the game does not write it and shows `Could not save: the save would not load back. Nothing was written.` A quicksave you made before stays on disk as it was; load it with **F9**. You can see the refusal worked when the message shows and F9 brings back that earlier save, not the moment of the refused one. If you had no quicksave yet, F9 still says `No quicksave yet`.
 
 ## 11. Tutorial walkthrough
 

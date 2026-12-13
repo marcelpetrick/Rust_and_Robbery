@@ -454,7 +454,7 @@ fn a_save_that_would_not_load_keeps_the_old_quicksave() {
     run(&mut app, 1);
     assert_eq!(
         app.world().resource::<crate::hud::Notice>().text,
-        "Could not save: the save would not load back. Your last save is kept."
+        "Could not save: the save would not load back. Nothing was written."
     );
     assert!(
         fs::read(&file).unwrap() == good,
@@ -467,7 +467,7 @@ fn a_save_that_would_not_load_keeps_the_old_quicksave() {
 fn other_save_refusals_keep_their_reason() {
     assert_eq!(
         save_refusal(&SaveError::Invalid(NO_ROUND_TRIP.to_string())),
-        "the save would not load back. Your last save is kept."
+        "the save would not load back. Nothing was written."
     );
     assert_eq!(
         save_refusal(&SaveError::UnsupportedVersion {
