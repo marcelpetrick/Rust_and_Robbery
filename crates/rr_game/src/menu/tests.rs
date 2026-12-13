@@ -216,6 +216,34 @@ fn the_backdrop_shows_which_build_runs() {
 }
 
 #[test]
+fn a_click_on_a_disabled_row_does_nothing() {
+    // No quicksave: Continue is greyed out and New Game is highlighted.
+    let mut menu = rr_core::menu::MainMenu::new(&Profile::new(), false);
+    assert_eq!(menu.selected_entry(), MenuEntry::NewGame);
+    // Esc on the main page moves the highlight to Quit.
+    menu.apply(MenuInput::Back);
+    assert_eq!(menu.selected_entry(), MenuEntry::Quit);
+    assert_eq!(click_inputs(&mut menu, RowAction::Pick(0)), vec![]);
+    assert_eq!(menu.selected_entry(), MenuEntry::Quit);
+    // A click on the row that is already highlighted takes it.
+    let quit = view::selected_row(&menu).expect("a list");
+    assert_eq!(
+        click_inputs(&mut menu, RowAction::Pick(quit)),
+        vec![MenuInput::Confirm]
+    );
+    // The drawn Continue row takes no clicks at all; the others do.
+    let mut app = menu_app(Profile::new());
+    let r = rows(&mut app);
+    let disabled = |app: &App, e: Entity| {
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(e)
+            .is_some()
+    };
+    assert!(disabled(&app, r[0].0));
+    assert!(!disabled(&app, r[1].0));
+}
+
+#[test]
 fn the_mouse_hovers_and_clicks_rows() {
     let mut profile = Profile::new();
     profile.completed.push(MissionId::Tutorial);

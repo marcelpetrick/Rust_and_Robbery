@@ -593,7 +593,7 @@ pub fn spawn_row(
 ) {
     let fonts = style.fonts;
     let strength = if row.enabled { 0.95 } else { 0.38 };
-    p.spawn((
+    let mut button = p.spawn((
         Node {
             flex_direction: FlexDirection::Column,
             padding: UiRect::vertical(px(2)),
@@ -605,8 +605,12 @@ pub fn spawn_row(
             action: row.action,
         },
         bevy::ui_widgets::Button,
-    ))
-    .with_children(|r| {
+    ));
+    if !row.enabled {
+        // The button widget sends no click for a disabled row.
+        button.insert(bevy::ui::InteractionDisabled);
+    }
+    button.with_children(|r| {
         r.spawn(Node {
             align_items: AlignItems::Center,
             column_gap: px(10),
@@ -901,12 +905,19 @@ pub fn on_row_over(
     }
 }
 
-/// The menu inputs of a click: select the row, then take it.
+/// The menu inputs of a click: select the row, then take it. A click on a
+/// row that cannot be selected gives no input.
 pub fn click_inputs(menu: &mut rr_core::menu::MainMenu, action: RowAction) -> Vec<MenuInput> {
     match action {
+        // A disabled row keeps the highlight elsewhere: the click is lost
+        // rather than taking the highlighted row.
         RowAction::Pick(i) => {
             select_row(menu, i);
-            vec![MenuInput::Confirm]
+            if view::selected_row(menu) == Some(i) {
+                vec![MenuInput::Confirm]
+            } else {
+                Vec::new()
+            }
         }
         RowAction::Back => vec![MenuInput::Back],
     }
