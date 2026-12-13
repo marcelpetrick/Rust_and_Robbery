@@ -35,6 +35,15 @@ Do these steps on a machine with a graphics card, once the release is published.
    and the one-line summary from [the changelog](../CHANGELOG.md).
 7. Check the page: `npx --no-install markdownlint-cli2 --no-globs docs/gallery.md` reports 0 errors.
 
+## v0.5.2 - published 2026-12-13
+
+[Release v0.5.2](https://github.com/marcelpetrick/Rust_and_Robbery/releases/tag/v0.5.2)
+
+What changed: fixes only. Guards no longer walk through walls, a quicksave is checked before it is written,
+and menus, aiming while leaning and the map behave. The yard looks as in v0.5.1.
+
+![Practice yard in v0.5.2: the brazier with live flames before the lit gate, a tree and dark bushes along the left wall, and Benedikt's first line](gallery/v0.5.2-yard.png)
+
 ## v0.5.1 - published 2026-12-13
 
 [Release v0.5.1](https://github.com/marcelpetrick/Rust_and_Robbery/releases/tag/v0.5.1)
