@@ -434,8 +434,8 @@ pub fn spawn_hud(mut commands: Commands) {
 /// Writes `value` into a text widget if it differs, folded to the font.
 pub fn set_text(text: &mut Text, value: &str) {
     let safe = hud_safe(value);
-    if text.0 != safe {
-        text.0 = safe;
+    if text.0 != *safe {
+        text.0 = safe.into_owned();
     }
 }
 

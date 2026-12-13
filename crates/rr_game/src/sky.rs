@@ -404,9 +404,14 @@ pub fn twinkle_stars(
 ) {
     let t = time.elapsed_secs();
     for (group, handle) in &groups {
-        if let Some(mut material) = materials.get_mut(&handle.0) {
-            let k = twinkle(t, group.group);
-            material.base_color = LinearRgba::rgb(k, k, k).into();
+        let k = twinkle(t, group.group);
+        let colour = LinearRgba::rgb(k, k, k).into();
+        // Only a real change is written: a written material is sent to the
+        // graphics card again.
+        if let Some(mut material) = materials.get_mut(&handle.0)
+            && material.base_color != colour
+        {
+            material.base_color = colour;
         }
     }
 }

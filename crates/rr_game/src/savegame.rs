@@ -114,7 +114,7 @@ impl std::fmt::Display for LoadError {
 /// the menu fonts also cover). The reason is logged as well.
 pub fn refusal_reason(e: &LoadError) -> String {
     warn!("save refused: {e}");
-    crate::text::hud_safe(&e.to_string())
+    crate::text::hud_safe(&e.to_string()).into_owned()
 }
 
 /// Writes `text` to `dir/name` through a temporary file and a rename.

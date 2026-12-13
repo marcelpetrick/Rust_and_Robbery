@@ -12,6 +12,8 @@
 //! pair of regional indicators (a flag). This covers the text the game
 //! produces without pulling in a full segmentation table.
 
+use std::borrow::Cow;
+
 /// True when `c` is in the HUD font (printable ASCII, U+0020..=U+007E).
 pub fn font_has(c: char) -> bool {
     (' '..='~').contains(&c)
@@ -97,8 +99,12 @@ pub fn fold_char(c: char) -> Option<&'static str> {
     Some(s)
 }
 
-/// Text rewritten so every character is in the HUD font.
-pub fn hud_safe(text: &str) -> String {
+/// Text rewritten so every character is in the HUD font. Plain text, the
+/// usual case, is passed through without a copy.
+pub fn hud_safe(text: &str) -> Cow<'_, str> {
+    if text.chars().all(|c| font_has(c) || c == '\n') {
+        return Cow::Borrowed(text);
+    }
     let mut out = String::with_capacity(text.len());
     for g in graphemes(text) {
         let mut chars = g.chars();
@@ -114,7 +120,7 @@ pub fn hud_safe(text: &str) -> String {
             out.push('?');
         }
     }
-    out
+    Cow::Owned(out)
 }
 
 /// Number of visible characters, for layout decisions.
@@ -234,6 +240,21 @@ pub(crate) mod tests {
         assert_eq!(visible_len("🇩🇪 ok"), 4);
         assert_eq!(hud_safe("\u{0301}x"), "?x");
         assert_eq!(hud_safe(""), "");
+        // Line breaks survive the rewrite too.
+        assert_eq!(hud_safe("Köln\nBonn"), "Koln\nBonn");
+    }
+
+    #[test]
+    fn hud_text_copies_only_strings_that_need_rewriting() {
+        let inputs = ["Loot: 5 crowns\nF: Take", "Health 100/100", "Köln"];
+        let outputs = ["Loot: 5 crowns\nF: Take", "Health 100/100", "Koln"];
+        let copied = std::array::from_fn(|i| {
+            let input = inputs[i];
+            let output = hud_safe(input);
+            assert_eq!(output, outputs[i]);
+            !std::ptr::eq(output.as_ptr(), input.as_ptr())
+        });
+        assert_eq!(copied, [false, false, true], "HUD string copies");
     }
 
     #[test]

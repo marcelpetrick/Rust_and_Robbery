@@ -162,28 +162,65 @@ pub fn map_walls(boxes: &[Aabb]) -> Vec<Aabb> {
 
 /// RGBA pixels of the map image, row by row from the north edge.
 pub fn map_pixels(map: &ExploredMap, walls: &[Aabb]) -> Vec<u8> {
+    let mut out = vec![0; map.width * map.height * PIXELS_PER_CELL * PIXELS_PER_CELL * 4];
+    for row in 0..map.height {
+        for col in 0..map.width {
+            paint_cell(&mut out, map, walls, col, row);
+        }
+    }
+    out
+}
+
+/// Paints the block of cell `col`, `row` into the map image `out` (as
+/// made by [`map_pixels`]).
+pub fn paint_cell(out: &mut [u8], map: &ExploredMap, walls: &[Aabb], col: usize, row: usize) {
     let w = map.width * PIXELS_PER_CELL;
-    let h = map.height * PIXELS_PER_CELL;
-    let mut out = Vec::with_capacity(w * h * 4);
     let px = MAP_CELL / PIXELS_PER_CELL as f32;
-    for y in 0..h {
-        for x in 0..w {
+    let seen = map.is_seen(col, row);
+    let shade = if seen { 1.0 } else { UNEXPLORED_SHADE };
+    // Only the walls over this cell can ink it.
+    let lo = map.origin + Vec2::new(col as f32, row as f32) * MAP_CELL;
+    let hi = lo + Vec2::splat(MAP_CELL);
+    let near: Vec<&Aabb> = walls
+        .iter()
+        .filter(|b| b.min.x <= hi.x && b.max.x >= lo.x && b.min.z <= hi.y && b.max.z >= lo.y)
+        .collect();
+    for y in row * PIXELS_PER_CELL..(row + 1) * PIXELS_PER_CELL {
+        for x in col * PIXELS_PER_CELL..(col + 1) * PIXELS_PER_CELL {
             let world = map.origin + Vec2::new(x as f32 + 0.5, y as f32 + 0.5) * px;
             let grain = value_noise(x as f32 * 0.21, y as f32 * 0.21, 4096, 7);
-            let (col, row) = (x / PIXELS_PER_CELL, y / PIXELS_PER_CELL);
-            let seen = map.is_seen(col, row);
-            let shade = if seen { 1.0 } else { UNEXPLORED_SHADE };
             let mut rgb = PAPER.map(|c| (f32::from(c) * (0.92 + 0.1 * grain) * shade) as u8);
-            let solid = walls.iter().any(|b| {
+            let solid = near.iter().any(|b| {
                 world.x >= b.min.x && world.x <= b.max.x && world.y >= b.min.z && world.y <= b.max.z
             });
             if seen && solid {
                 rgb = INK;
             }
-            out.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+            let i = (y * w + x) * 4;
+            out[i..i + 4].copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
         }
     }
-    out
+}
+
+/// Brings the map image from `before` (what it shows) up to `map`: the
+/// cells explored (or forgotten, after a load) since then are painted.
+/// Returns how many cells were painted.
+pub fn repaint_changes(
+    out: &mut [u8],
+    before: &ExploredMap,
+    map: &ExploredMap,
+    walls: &[Aabb],
+) -> usize {
+    let mut painted = 0;
+    for row in 0..map.height {
+        for col in 0..map.width {
+            if map.is_seen(col, row) != before.is_seen(col, row) {
+                paint_cell(out, map, walls, col, row);
+                painted += 1;
+            }
+        }
+    }
+    painted
 }
 
 /// Size of the map picture for a map of `cols` by `rows` cells: the map's
@@ -311,6 +348,8 @@ pub fn show_map(
     mut images: ResMut<Assets<Image>>,
     mut overlay: Query<&mut Node, (With<MapOverlay>, Without<PlayerMark>)>,
     mut mark: Query<&mut Node, (With<PlayerMark>, Without<MapOverlay>)>,
+    mut painted: Local<ExploredMap>,
+    mut painted_walls: Local<Vec<Aabb>>,
 ) {
     let toggled = cmds
         .read()
@@ -337,10 +376,25 @@ pub fn show_map(
     if !shown.0 {
         return;
     }
-    if (toggled || map.is_changed())
-        && let Some(mut img) = images.get_mut(&image.0)
-    {
-        img.data = Some(map_pixels(&map, &map_walls(&world.collision.boxes)));
+    let repaint = toggled || map.is_changed() || image.is_changed();
+    if repaint || world.is_changed() {
+        let walls = map_walls(&world.collision.boxes);
+        let walls_changed = walls != *painted_walls;
+        if (repaint || walls_changed)
+            && let Some(mut img) = images.get_mut(&image.0)
+        {
+            // A moved door can change already explored pixels. With the
+            // same walls, only the cells explored or forgotten are painted.
+            let data = img.data.get_or_insert_default();
+            let whole = map.width * map.height * PIXELS_PER_CELL * PIXELS_PER_CELL * 4;
+            if toggled || image.is_changed() || walls_changed || data.len() != whole {
+                *data = map_pixels(&map, &walls);
+            } else {
+                repaint_changes(data, &painted, &map, &walls);
+            }
+            painted.clone_from(&map);
+            *painted_walls = walls;
+        }
     }
     let f = map.fraction_of(state.position());
     for mut n in &mut mark {
@@ -518,6 +572,121 @@ mod tests {
         assert!(!app.world().resource::<MapShown>().0);
     }
 
+    #[test]
+    fn newly_explored_cells_are_painted_without_repainting_the_rest() {
+        let mut app = game_app();
+        place(
+            &mut app,
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(0.0, 1.0, -5.0),
+        );
+        command(&mut app, GameCommand::ToggleMap);
+        run(&mut app, 2);
+        let handle = app.world().resource::<MapImage>().0.clone();
+        let image = |app: &App| {
+            app.world()
+                .resource::<Assets<Image>>()
+                .get(&handle)
+                .unwrap()
+                .data
+                .clone()
+                .unwrap()
+        };
+        // Mark the first pixel, far from the player and never explored.
+        let m = app.world().resource::<ExploredMap>().clone();
+        assert!(!m.is_seen(0, 0));
+        let mut images = app.world_mut().resource_mut::<Assets<Image>>();
+        images.get_mut(&handle).unwrap().data.as_mut().unwrap()[0] = 1;
+        // Walk on: new cells are explored and painted while the map is open.
+        place(
+            &mut app,
+            Vec3::new(4.0, 0.0, 0.0),
+            Vec3::new(4.0, 1.0, -5.0),
+        );
+        run(&mut app, 2);
+        let m = app.world().resource::<ExploredMap>().clone();
+        let walls = map_walls(&app.world().resource::<StaticWorld>().collision.boxes);
+        let mut want = map_pixels(&m, &walls);
+        let got = image(&app);
+        assert_eq!(got[0], 1, "the untouched block was painted again");
+        want[0] = 1;
+        assert!(got == want, "the explored cells are painted");
+        // Opening the map again paints it whole.
+        command(&mut app, GameCommand::ToggleMap);
+        run(&mut app, 1);
+        command(&mut app, GameCommand::ToggleMap);
+        run(&mut app, 1);
+        assert!(image(&app) == map_pixels(&m, &walls));
+        // So does an image without pixels when something new is explored.
+        let mut images = app.world_mut().resource_mut::<Assets<Image>>();
+        images.get_mut(&handle).unwrap().data = None;
+        place(
+            &mut app,
+            Vec3::new(-4.0, 0.0, 0.0),
+            Vec3::new(-4.0, 1.0, -5.0),
+        );
+        run(&mut app, 2);
+        let m = app.world().resource::<ExploredMap>().clone();
+        assert!(image(&app) == map_pixels(&m, &walls));
+    }
+
+    #[test]
+    fn a_load_that_forgets_cells_paints_them_unexplored_again() {
+        let mut before = ExploredMap::new(area());
+        before.reveal(Vec3::ZERO, 1.0);
+        let mut out = map_pixels(&before, &[]);
+        let after = ExploredMap::new(area());
+        repaint_changes(&mut out, &before, &after, &[]);
+        assert!(out == map_pixels(&after, &[]));
+    }
+
+    #[test]
+    fn exploring_after_a_door_moves_refreshes_its_outline() {
+        use crate::interact::Door;
+        let mut app = game_app();
+        let (door, hinge) = app
+            .world_mut()
+            .query::<(Entity, &Door)>()
+            .iter(app.world())
+            .map(|(door, data)| (door, data.spec.hinge))
+            .next()
+            .unwrap();
+        place(&mut app, hinge + Vec3::X, hinge + Vec3::NEG_Z);
+        command(&mut app, GameCommand::ToggleMap);
+        run(&mut app, 2);
+        let wanted = |app: &App| {
+            let world = app.world();
+            let walls = map_walls(&world.resource::<StaticWorld>().collision.boxes);
+            map_pixels(world.resource::<ExploredMap>(), &walls)
+        };
+        let assert_outline = |app: &App| {
+            let world = app.world();
+            let handle = &world.resource::<MapImage>().0;
+            let shown = world
+                .resource::<Assets<Image>>()
+                .get(handle)
+                .unwrap()
+                .data
+                .as_deref();
+            assert!(
+                shown == Some(wanted(app).as_slice()),
+                "the open map kept the old door outline"
+            );
+        };
+        let closed = wanted(&app);
+        app.world_mut().get_mut::<Door>(door).unwrap().open = true;
+        run(&mut app, 4);
+        assert!(closed != wanted(&app), "the explored outline changes");
+        assert_outline(&app);
+        assert!(
+            app.world_mut()
+                .resource_mut::<ExploredMap>()
+                .reveal(-hinge, MAP_CELL)
+        );
+        run(&mut app, 2);
+        assert_outline(&app);
+    }
+
     /// The map's columns and rows, and the drawn picture's size inside its
     /// frame's border.
     fn drawn_map(app: &mut App) -> (Vec2, Vec2) {
@@ -569,6 +738,88 @@ mod tests {
             assert!(drawn.x <= 640.0 && drawn.y <= 480.0, "{drawn}");
             let fills = (drawn - MAP_AREA).abs().min_element();
             assert!(fills < 1e-3, "{drawn}");
+        }
+    }
+
+    /// The map painter of 0.5.1: every pixel of the image, each tested
+    /// against every wall. Kept as the reference for the picture and the
+    /// time.
+    fn whole_map_painter_of_0_5_1(map: &ExploredMap, walls: &[Aabb]) -> Vec<u8> {
+        let w = map.width * PIXELS_PER_CELL;
+        let h = map.height * PIXELS_PER_CELL;
+        let mut out = Vec::with_capacity(w * h * 4);
+        let px = MAP_CELL / PIXELS_PER_CELL as f32;
+        for y in 0..h {
+            for x in 0..w {
+                let world = map.origin + Vec2::new(x as f32 + 0.5, y as f32 + 0.5) * px;
+                let grain = value_noise(x as f32 * 0.21, y as f32 * 0.21, 4096, 7);
+                let (col, row) = (x / PIXELS_PER_CELL, y / PIXELS_PER_CELL);
+                let seen = map.is_seen(col, row);
+                let shade = if seen { 1.0 } else { UNEXPLORED_SHADE };
+                let mut rgb = PAPER.map(|c| (f32::from(c) * (0.92 + 0.1 * grain) * shade) as u8);
+                let solid = walls.iter().any(|b| {
+                    world.x >= b.min.x
+                        && world.x <= b.max.x
+                        && world.y >= b.min.z
+                        && world.y <= b.max.z
+                });
+                if seen && solid {
+                    rgb = INK;
+                }
+                out.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+            }
+        }
+        out
+    }
+
+    /// Mean real time of `rounds` runs of `paint`.
+    fn mean_time(rounds: u32, mut paint: impl FnMut()) -> std::time::Duration {
+        let start = std::time::Instant::now();
+        for _ in 0..rounds {
+            paint();
+        }
+        start.elapsed() / rounds
+    }
+
+    #[test]
+    fn walking_on_with_the_map_open_paints_the_new_cells_only() {
+        use crate::player::PlayerState;
+        use rr_core::campaign::MissionId;
+        let mut app = game_app();
+        for mission in MissionId::ALL {
+            crate::flow::start_mission(app.world_mut(), mission);
+            run(&mut app, 2);
+            let before = app.world().resource::<ExploredMap>().clone();
+            let walls = map_walls(&app.world().resource::<StaticWorld>().collision.boxes);
+            // One metre on: a thin crescent of cells comes into view.
+            let feet = app.world().resource::<PlayerState>().position();
+            let mut after = before.clone();
+            assert!(after.reveal(feet + Vec3::X, REVEAL_RADIUS), "{mission:?}");
+            let new = after.count() - before.count();
+            let whole = after.width() * after.height();
+            let mut image = map_pixels(&before, &walls);
+            assert_eq!(repaint_changes(&mut image, &before, &after, &walls), new);
+            // The same picture as a whole repaint, and as 0.5.1 painted it.
+            let want = whole_map_painter_of_0_5_1(&after, &walls);
+            assert!(image == want, "{mission:?}: the repaint differs");
+            assert!(
+                map_pixels(&after, &walls) == want,
+                "{mission:?}: the paint differs"
+            );
+            let old = mean_time(3, || {
+                std::hint::black_box(whole_map_painter_of_0_5_1(&after, &walls));
+            });
+            let full = mean_time(3, || {
+                std::hint::black_box(map_pixels(&after, &walls));
+            });
+            let repaint = mean_time(3, || {
+                std::hint::black_box(repaint_changes(&mut image, &before, &after, &walls));
+            });
+            eprintln!(
+                "C13 {mission:?}: {whole} cells, {new} new; per explored step 0.5.1 \
+                 painted {whole} cells in {old:?}, now {new} cells in {repaint:?}; \
+                 opening the map paints {whole} cells in {full:?} (was {old:?})"
+            );
         }
     }
 }
