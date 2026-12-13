@@ -122,8 +122,9 @@ jobs:
   mutants:
     name: Mutation score (informational)
     runs-on: ubuntu-24.04
+    # It only uploads artifacts; only the badges job writes to the repository.
     permissions:
-      contents: write
+      contents: read
     timeout-minutes: 300
     # Owner decision 2026-12-10: mutation testing does not block for now.
     continue-on-error: true
