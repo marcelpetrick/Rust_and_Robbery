@@ -427,6 +427,27 @@ fn a_knock_out_is_heard_once_as_the_body_falls() {
 }
 
 #[test]
+fn stamina_comes_back_with_any_item_in_hand() {
+    let mut app = game_app();
+    let mut inv = quiver();
+    inv.sword = true;
+    inv.selected = Some(Equip::Sword);
+    arm(&mut app, inv);
+    app.world_mut().resource_mut::<PlayerHealth>().0.stamina = 0.0;
+    run(&mut app, 60);
+    let stamina = app.world().resource::<PlayerHealth>().0.stamina;
+    assert!(
+        stamina > 0.0,
+        "still {stamina} after a second with the sword"
+    );
+    // In the pause menu time stands, and so does stamina.
+    *app.world_mut().resource_mut::<crate::player::Overlay>() = crate::player::Overlay::Pause;
+    app.world_mut().resource_mut::<PlayerHealth>().0.stamina = 0.0;
+    run(&mut app, 60);
+    assert_eq!(app.world().resource::<PlayerHealth>().0.stamina, 0.0);
+}
+
+#[test]
 fn slots_need_the_item_and_food_needs_food() {
     let mut app = game_app();
     command(&mut app, GameCommand::SelectSlot(3));

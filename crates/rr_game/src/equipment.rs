@@ -221,6 +221,8 @@ pub fn use_bow(
 ) {
     if inventory.0.selected != Some(Equip::Bow) || paused.is_paused() || !phase.is_playing() {
         hands.bow.cancel();
+        // Stamina comes back with any item in hand (in a menu time stands).
+        health.0.regen_stamina(time.delta_secs());
         return;
     }
     let has_arrow = inventory.0.arrows[inventory.0.arrow_kind.index()] > 0;
