@@ -13,10 +13,10 @@ use crate::falls::{Impact, SHOULDER_DROP_SPEED};
 use crate::guards::{Carried, GuardBrain, GuardInfo};
 use crate::input::{Action, InputBindings};
 use crate::level::blueprint::{DoorSpec, LevelLayout, LightKind};
-use crate::level::{Collider, GameLight, LevelBlueprint};
+use crate::level::{Collider, GameLight, LevelBlueprint, StaticWorld};
 use crate::models::{ModelLibrary, PropKind, attach_model};
 use crate::player::motor::{forward_from_yaw, right_from_yaw};
-use crate::player::{GameCommand, PlayerState, SpeedFactor};
+use crate::player::{GameCommand, PlayerState, SpeedFactor, aim_eye};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::Noise;
 use crate::textures::{GameMaterials, Mat};
@@ -624,6 +624,7 @@ pub fn pick_with_priority(
 #[allow(clippy::type_complexity, clippy::too_many_arguments)] // Read-only views of six kinds of things.
 pub fn update_focus(
     state: Res<PlayerState>,
+    world: Res<StaticWorld>,
     carrying: Query<(), With<Carried>>,
     pickups: Query<(Entity, &Transform, &Pickup)>,
     lights: Query<(Entity, &Transform, &GameLight)>,
@@ -640,7 +641,7 @@ pub fn update_focus(
         };
         return;
     }
-    let eye = state.position() + Vec3::Y * state.eye_height;
+    let eye = aim_eye(&state, &world.collision);
     let forward = view_forward(state.yaw, state.pitch);
     let mut all = candidates(&pickups, &lights, &doors, &bodies);
     all.extend(chest_candidates(&chests));

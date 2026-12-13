@@ -4,7 +4,7 @@ use crate::input::VirtualInput;
 use crate::interact::YardState;
 use crate::level::GameLight;
 use crate::level::blueprint::LevelLayout;
-use crate::testing::{command, game_app, place, run};
+use crate::testing::{command, game_app, lean_right, place, run};
 use crate::text::tests::assert_font_safe;
 use rr_core::ai::AwarenessState;
 use rr_core::health::Health;
@@ -140,6 +140,68 @@ fn a_drawn_arrow_hits_the_straw_target() {
         .filter(|a| a.stuck)
         .count();
     assert_eq!(stuck, 1);
+}
+
+#[test]
+fn a_leaning_player_shoots_from_the_leaned_eye() {
+    let mut app = game_app();
+    let target = app.world().resource::<LevelLayout>().targets[0];
+    place(&mut app, Vec3::new(target.x, 0.0, -6.0), target);
+    arm(&mut app, quiver());
+    command(&mut app, GameCommand::SelectSlot(3));
+    run(&mut app, 2);
+    let lean = lean_right(&mut app);
+    app.world_mut()
+        .resource_mut::<VirtualInput>()
+        .set(Action::Primary, true);
+    run(&mut app, 50);
+    app.world_mut()
+        .resource_mut::<VirtualInput>()
+        .set(Action::Primary, false);
+    run(&mut app, 1);
+    let arrow = app
+        .world_mut()
+        .query_filtered::<&Transform, With<crate::arrows::Arrow>>()
+        .single(app.world())
+        .unwrap()
+        .translation;
+    // The arrow flies along the crosshair, not 0.35 m beside it.
+    let beside = (arrow - lean.eye).dot(lean.right);
+    assert!(beside.abs() < 0.05, "{beside} m beside the crosshair");
+}
+
+#[test]
+fn a_leaning_player_strikes_from_the_leaned_eye() {
+    let mut app = game_app();
+    let dummy = app.world().resource::<LevelLayout>().dummy;
+    let mut inv = quiver();
+    inv.blackjack = true;
+    inv.selected = Some(Equip::Blackjack);
+    arm(&mut app, inv);
+    place(
+        &mut app,
+        dummy + Vec3::new(0.0, 0.0, 3.0),
+        dummy + Vec3::Y * 1.2,
+    );
+    let lean = lean_right(&mut app);
+    // The dummy stands at the right edge of the leaned blow's reach, where
+    // a blow from the upright eye would miss it.
+    let chest = lean.eye + lean.forward + lean.right * 1.15;
+    assert!(in_reach(lean.eye, lean.forward, chest));
+    assert!(!in_reach(lean.upright, lean.forward, chest));
+    app.world_mut()
+        .query_filtered::<&mut Transform, With<Dummy>>()
+        .single_mut(app.world_mut())
+        .unwrap()
+        .translation = chest - Vec3::Y * 1.2;
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 2);
+    let d = *app
+        .world_mut()
+        .query::<&Dummy>()
+        .single(app.world())
+        .unwrap();
+    assert!(d.wobble > 0.0, "the blow missed: {d:?}");
 }
 
 #[test]

@@ -13,7 +13,8 @@ use crate::bridge::v3;
 use crate::guards::{Carried, GuardBrain, GuardInfo};
 use crate::input::{Action, ActionState};
 use crate::interact::{Dummy, Mission, Notify, PlayerInventory, view_forward};
-use crate::player::{GameCommand, Overlay, Phase, PlayerState};
+use crate::level::StaticWorld;
+use crate::player::{GameCommand, Overlay, Phase, PlayerState, aim_eye};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::Noise;
 use crate::vitals::PlayerHealth;
@@ -213,6 +214,7 @@ pub fn use_bow(
     paused: Res<Overlay>,
     phase: Res<Phase>,
     state: Res<PlayerState>,
+    world: Res<StaticWorld>,
     mut inventory: ResMut<PlayerInventory>,
     mut health: ResMut<PlayerHealth>,
     mut hands: ResMut<Hands>,
@@ -249,7 +251,7 @@ pub fn use_bow(
     };
     ensure_arrow(&mut inventory.0);
     let forward = view_forward(state.yaw, state.pitch);
-    let eye = state.position() + Vec3::Y * state.eye_height;
+    let eye = aim_eye(&state, &world.collision);
     let sway = shot.sway * health.0.aim_sway_multiplier();
     let dir = arrow_direction(forward, sway, &mut rng.0);
     let vel = dir * (MIN_ARROW_SPEED + DRAW_SPEED_GAIN * shot.power);
@@ -273,6 +275,7 @@ pub fn melee(
     time: Res<Time>,
     mut cmds: MessageReader<GameCommand>,
     state: Res<PlayerState>,
+    world: Res<StaticWorld>,
     inventory: Res<PlayerInventory>,
     mut hands: ResMut<Hands>,
     mut guards: Query<(&mut GuardBrain, &GuardInfo, &Transform), Without<Carried>>,
@@ -291,7 +294,7 @@ pub fn melee(
         return;
     }
     hands.swing = SWING_TIME;
-    let eye = state.position() + Vec3::Y * state.eye_height;
+    let eye = aim_eye(&state, &world.collision);
     let forward = view_forward(state.yaw, state.pitch);
     let me = state.position();
     if weapon == Equip::Sword {

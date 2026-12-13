@@ -502,6 +502,12 @@ pub fn camera_transform(state: &PlayerState, world: &CollisionWorld, alpha: f32)
     Transform::from_translation(eye + right * offset).with_rotation(rotation)
 }
 
+/// The eye the player aims, strikes and reaches from: the camera at the
+/// current fixed step, with eye height and lean (see [`camera_transform`]).
+pub fn aim_eye(state: &PlayerState, world: &CollisionWorld) -> Vec3 {
+    camera_transform(state, world, 1.0).translation
+}
+
 /// Moves the player camera.
 pub fn follow_camera(
     fixed: Res<Time<Fixed>>,

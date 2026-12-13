@@ -178,6 +178,33 @@ fn picking_up_the_spoon_completes_its_objective() {
 }
 
 #[test]
+fn a_leaning_player_reaches_from_the_leaned_eye() {
+    let mut app = game_app();
+    let at = spot(&app, "lucky_spoon");
+    place(&mut app, at + Vec3::new(0.0, -0.7, 3.0), at);
+    let lean = crate::testing::lean_right(&mut app);
+    // The spoon lies on the leaned view ray, 0.35 m beside the upright one.
+    let spoon = lean.eye + lean.forward * 1.5;
+    let sphere = [Candidate {
+        entity: Entity::PLACEHOLDER,
+        center: spoon,
+        radius: 0.3,
+    }];
+    assert_eq!(pick_focus(lean.eye, lean.forward, &sphere), Some(0));
+    assert_eq!(pick_focus(lean.upright, lean.forward, &sphere), None);
+    let (e, mut t) = app
+        .world_mut()
+        .query::<(Entity, &mut Transform, &Pickup)>()
+        .iter_mut(app.world_mut())
+        .find(|(_, _, p)| p.id == "lucky_spoon")
+        .map(|(e, t, _)| (e, t))
+        .unwrap();
+    t.translation = spoon;
+    run(&mut app, 1);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(e));
+}
+
+#[test]
 fn pinching_a_candle_puts_it_out_and_lowers_visibility() {
     let mut app = game_app();
     // The practice candle on the rampart.
