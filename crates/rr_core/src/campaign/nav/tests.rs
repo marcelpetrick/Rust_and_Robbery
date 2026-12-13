@@ -388,9 +388,13 @@ fn one_way_out_means_no_way_back() {
     let r = check_route(&barn, &g, &barn.routes[0]);
     assert!(r.target);
     assert!(!r.extraction);
+    // Ulf, who patrols up to the loft, cannot get back down either.
     assert_eq!(
         problems(&barn),
-        one("extraction from gem", Problem::Unreachable)
+        vec![
+            ("extraction from gem".to_owned(), Problem::Unreachable),
+            ("guard Ulf patrol".to_owned(), Problem::Unreachable),
+        ]
     );
 }
 
@@ -598,6 +602,30 @@ fn unreachable_items_exit_and_patrols() {
             ("guard Ulf patrol".to_owned(), Problem::Unreachable),
         ]
     );
+}
+
+#[test]
+fn a_patrol_must_get_back_to_its_first_point() {
+    // The gate lets people east only: a patrol from west to east cannot
+    // walk its closing leg home.
+    let mut barn = barn();
+    barn.pieces[4].kind = PieceKind::Door(DoorAccess::Link);
+    barn.links
+        .push(Link::one_way("gate", [3.75, 0.0, 2.25], [4.75, 0.0, 2.25]));
+    barn.guards[0].route = vec![p(1.25, 0.0, 4.25), p(7.25, 0.0, 4.25)];
+    let patrol = ("guard Ulf patrol".to_owned(), Problem::Unreachable);
+    assert!(problems(&barn).contains(&patrol), "{:?}", problems(&barn));
+    // Once is enough, whichever leg fails.
+    barn.guards[0].route.reverse();
+    let found = problems(&barn);
+    assert_eq!(
+        found.iter().filter(|p| **p == patrol).count(),
+        1,
+        "{found:?}"
+    );
+    // A single point has no leg to walk.
+    barn.guards[0].route.truncate(1);
+    assert!(!problems(&barn).contains(&patrol));
 }
 
 #[test]

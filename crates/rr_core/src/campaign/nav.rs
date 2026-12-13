@@ -606,16 +606,19 @@ pub fn check_layout(layout: &Layout) -> Vec<Issue> {
         }
     }
     for g in &layout.guards {
-        for pair in g.route.windows(2) {
-            let (Some(a), Some(b)) = (grid.node_at(pair[0]), grid.node_at(pair[1])) else {
-                continue;
+        // Routes loop: the leg from the last point back to the first counts.
+        let closing = (g.route.len() > 1).then(|| (g.route[g.route.len() - 1], g.route[0]));
+        let mut legs = g.route.windows(2).map(|w| (w[0], w[1])).chain(closing);
+        let stuck = legs.any(|(from, to)| {
+            let (Some(a), Some(b)) = (grid.node_at(from), grid.node_at(to)) else {
+                return false;
             };
-            if !grid
+            !grid
                 .flood(&layout.links, &[a], Links::All, &all_keys)
                 .contains(b)
-            {
-                out.add(format!("guard {} patrol", g.name), Problem::Unreachable);
-            }
+        });
+        if stuck {
+            out.add(format!("guard {} patrol", g.name), Problem::Unreachable);
         }
     }
     out.0
