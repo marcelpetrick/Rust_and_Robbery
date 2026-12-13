@@ -229,9 +229,10 @@ stage_shell() {
 }
 
 stage_python() {
-    log "python: Ruff lint and Black format check"
+    log "python: Ruff lint, Black format check and the script tests"
     uvx "ruff@${RUFF_VERSION}" check scripts
     uvx "black@${BLACK_VERSION}" --check scripts
+    python3 -I -B -m unittest discover -s scripts/tests -p "test_*.py"
 }
 
 stage_yaml() {

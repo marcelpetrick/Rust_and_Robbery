@@ -17,12 +17,17 @@ GROUPS = [
     ("feat", "Features"),
     ("fix", "Bug fixes"),
     ("perf", "Performance"),
+    ("refactor", "Refactoring"),
+    ("style", "Style"),
+    ("revert", "Reverts"),
     ("test", "Tests"),
     ("docs", "Documentation"),
     ("build", "Build"),
     ("ci", "CI"),
     ("chore", "Chores"),
 ]
+# Subjects of another type, or not in the Conventional Commits form.
+OTHER = "Other changes"
 SUBJECT = re.compile(r"^(?P<type>[a-z]+)(\((?P<scope>[^)]+)\))?!?: (?P<text>.+)$")
 VERSION_TAG = re.compile(r"^v\d+\.\d+\.\d+$")
 
@@ -40,17 +45,19 @@ def previous_tag(tag):
 
 
 def notes(tag, subjects):
-    groups = {name: [] for _, name in GROUPS}
+    names = [name for _, name in GROUPS] + [OTHER]
+    groups = {name: [] for name in names}
     kinds = dict(GROUPS)
     for subject in subjects:
         m = SUBJECT.match(subject)
         if not m or m["type"] not in kinds:
+            groups[OTHER].append(f"- {subject}")
             continue
         text = m["text"][:1].upper() + m["text"][1:]
         scope = f"**{m['scope']}:** " if m["scope"] else ""
         groups[kinds[m["type"]]].append(f"- {scope}{text}")
     out = [f"## {tag.removeprefix('v')}", ""]
-    for _, name in GROUPS:
+    for name in names:
         if groups[name]:
             out += [f"### {name}", "", *groups[name], ""]
     return "\n".join(out).rstrip() + "\n"
