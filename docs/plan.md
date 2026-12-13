@@ -80,53 +80,56 @@ decision D61, once the owner agrees (question Q37); their rows show the release 
 | Slice | Requirements | Branch | State |
 |---|---|---|---|
 | Photo-scanned CC0 textures (ambientCG) | WISH-029 (owner 2026-12-11) | `wip/textures` | In work; release v0.6.0 |
-| Sword and blackjack swings, refined bow, draw sound, arrows on 4, 5, 6, glowing fire arrow | WISH-034, WISH-035 (owner 2026-12-12) | `wip/weapons` | In work; release v0.6.0 |
+| Five more CC0 texture sets: wool, linen, iron, chainmail, rope | WISH-038 (owner 2026-12-11) | `wip/textures2` | Planned; release v0.6.0 |
+| Sword and blackjack swings, refined bow, draw sound, arrows on 4, 5, 6, glowing fire arrow | WISH-034, WISH-035 (owner 2026-12-12) | `wip/weapons` | In work; release v0.7.0 |
 | Graphics presets: ambient occlusion, anti-aliasing, soft shadows, grading, torch flicker | WISH-033 | `wip/graphics` | In work; release v0.6.0 |
-| Sound v2: natural steps, hits, owls, night ambience, spatial reverb | WISH-032 | `wip/sound2` | Plan written, red team next; release v0.8.0 |
+| Sound v2: natural steps, hits, owls, night ambience, spatial reverb | WISH-032 | `wip/sound2` | Plan written, red team next; release v0.9.0 |
 | Particles, audio engine, physics, CI hardening | WISH-031 | — | Planned; release v0.8.0 |
-| Storyline: apprentice to heir, the illegitimate son of the last mansion's owner | WISH-039 (owner 2026-12-12) | — | Planned; release v0.8.0 |
-| Five missions (three new levels), retry any mission | WISH-040 (owner 2026-12-12) | — | Planned; release v0.8.0 |
-| Level layouts with foliage, nooks and shadowy places; the spooky dark house with many guards | WISH-041 (owner 2026-12-12) | — | Planned; release v0.8.0 |
-| Servants who may help for an apple | WISH-042 (owner 2026-12-12) | — | Planned; release v0.8.0 |
-| 100 % line and branch coverage gate | WISH-043 (owner 2026-12-12) | `wip/quality` | Planned; release v0.7.0 |
-| End-to-end journeys for every new feature | WISH-044 (owner 2026-12-12) | `wip/quality` | Planned; release v0.7.0 |
-| More Rust checks: unused dependencies, spelling, stricter lints | WISH-045 (owner 2026-12-12) | `wip/quality` | Planned; release v0.7.0 |
-| More detailed figures, houses and props while High stays at 60 FPS or more | WISH-047 (owner 2026-12-12) | — | Planned; release v0.8.0 |
-| Water: a creek, spring or well | WISH-048 (owner 2026-12-12) | — | Planned; release v0.8.0 |
-| Breakable glass: glasses, bottles, window panes | WISH-049 (owner 2026-12-12) | — | Planned; release v0.8.0 |
-| Fire arrows set straw alight; the fire dies down | WISH-050 (owner 2026-12-12) | — | Planned; release v0.8.0 |
-| Moon drifts slowly, nicer moon and sky, moonlight shadows follow | WISH-051 (owner 2026-12-12) | `wip/graphics` | Planned for v0.6.0 |
-| Night ambience: owls, crickets, wind, birds | WISH-052 (owner 2026-12-12) | `wip/sound2` (night part) | Planned for v0.6.0 |
-| Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | Planned for v0.6.0 |
-| Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/weapons` | Planned for v0.6.0 |
+| Storyline: apprentice to heir, the illegitimate son of the last mansion's owner | WISH-039 (owner 2026-12-12) | — | Planned; release after v0.10.0 |
+| Five missions (three new levels), retry any mission | WISH-040 (owner 2026-12-12) | — | Planned; release after v0.10.0 |
+| Level layouts with foliage, nooks and shadowy places; the spooky dark house with many guards | WISH-041 (owner 2026-12-12) | — | Planned; release after v0.10.0 |
+| Servants who may help for an apple | WISH-042 (owner 2026-12-12) | — | Planned; release after v0.10.0 |
+| 100 % line and branch coverage gate | WISH-043 (owner 2026-12-12) | `wip/quality` | Planned; release after v0.10.0 |
+| End-to-end journeys for every new feature | WISH-044 (owner 2026-12-12) | `wip/quality` | Planned; release after v0.10.0 |
+| More Rust checks: unused dependencies, spelling, stricter lints | WISH-045 (owner 2026-12-12) | `wip/quality` | Planned; release after v0.10.0 |
+| More detailed figures, houses and props while High stays at 60 FPS or more | WISH-047 (owner 2026-12-12) | — | Planned; release after v0.10.0; until then every profiling run reports the floor of 60 FPS on High |
+| Water: a creek, spring or well | WISH-048 (owner 2026-12-12) | — | Planned; release after v0.10.0 |
+| Breakable glass: glasses, bottles, window panes | WISH-049 (owner 2026-12-12) | — | Planned; release after v0.10.0 |
+| Fire arrows set straw alight; the fire dies down | WISH-050 (owner 2026-12-12) | — | Planned; release after v0.10.0 |
+| Moon drifts slowly, nicer moon and sky, moonlight shadows follow | WISH-051 (owner 2026-12-12) | — | Planned; release v0.9.0 |
+| Night ambience: owls, crickets, wind, birds | WISH-052 (owner 2026-12-12) | `wip/sound2` (night part) | Planned; release v0.9.0 |
+| Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | Planned; release v0.7.0 |
+| Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/weapons` | Planned; release v0.7.0 |
 | Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.5.0 (`d884a30` on `rc/v0.5.1`); each release adds its row |
-| Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1, P2, P3, P3a and P3b recorded in `docs/performance.md`; next runs after each merge; bigger fixes in release v0.7.0 |
+| Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1, P2, P3, P3a, P3b and P4 recorded in `docs/performance.md`; next runs after each merge; hot-spot fixes come in the release whose run finds them |
 | Sound plays again: the synthesized sounds reach the audio player (0.4.0 and 0.5.0 were silent) | WISH-021 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`bd76fe5`); the release build is heard (S4 at `502d7e1`); listening review open; release v0.5.1 |
 | Missions start with the best gear; the yard keeps its bow lesson | WISH-056 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`e723cbf`), reviewed; release v0.5.1 |
-| No body overlap; guards strike from arm's length | WISH-057 (owner 2026-12-12) | `wip/reach` | Planned for v0.6.0; first build committed on `wip/reach`, not reviewed (Q21) |
-| First-person gloved hands | WISH-058 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Weapon sway while walking, turning and breathing | WISH-059 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| HUD in parchment and ink | WISH-060 (owner 2026-12-12) | — | Planned; release v0.6.0 or v0.7.0 |
-| Town horizon: rooftops, a church tower, lit windows | WISH-061 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Own pickup sound for each kind of loot | WISH-062 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Wall carpets in the mansion and the warehouse office | WISH-063 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Weathered, lived-in houses | WISH-064 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Medieval houses with nooks and crannies | WISH-065 (owner 2026-12-12) | — | Planned; mansion in release v0.6.0, yard and warehouse in v0.7.0 |
-| Fallen guards lie where they fell, in varied falls | WISH-066 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Weapon swings that connect | WISH-067 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Combat system rethought, realistic guard attacks | WISH-068 (owner 2026-12-12) | — | Planned; plan and studies in v0.6.0, the rest may follow in v0.7.0 |
-| Lock picking as a small game | WISH-069 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Main menu on a parchment town map in book letters | WISH-070 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Harp music in the main menu | WISH-071 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Arrows wound; only a head shot kills an unaware guard | WISH-072 (owner 2026-12-12) | — | Planned; release v0.6.0 (combat redesign) |
-| Shot arrows stay and can be picked up | WISH-073 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| A textured dog | WISH-074 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Every item has its own model; a key is a key | WISH-075 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| A satchel to open; the player chooses what to eat | WISH-076 (owner 2026-12-12) | — | Planned; release v0.6.0 |
-| Natural outdoor ground: slopes, bumps and hollows | WISH-077 (owner 2026-12-12) | — | Planned; study in v0.6.0, build in v0.7.0 |
-| Darker nights: more fog and torches, light only where flames glow | WISH-078 (owner 2026-12-12) | — | Planned; release v0.6.0 |
+| No body overlap; guards strike from arm's length | WISH-057 (owner 2026-12-12) | `wip/reach` | Planned; release v0.7.0; first build committed on `wip/reach`, not reviewed (Q21) |
+| First-person gloved hands | WISH-058 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| Weapon sway while walking, turning and breathing | WISH-059 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| HUD in parchment and ink | WISH-060 (owner 2026-12-12) | — | Planned; release v0.9.0 |
+| Town horizon: rooftops, a church tower, lit windows | WISH-061 (owner 2026-12-12) | — | Planned; release v0.9.0 |
+| Own pickup sound for each kind of loot | WISH-062 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| Wall carpets in the mansion and the warehouse office | WISH-063 (owner 2026-12-12) | — | Planned; release v0.10.0 |
+| Weathered, lived-in houses | WISH-064 (owner 2026-12-12) | — | Planned; release v0.10.0 |
+| Medieval houses with nooks and crannies | WISH-065 (owner 2026-12-12) | — | Planned; release v0.10.0 |
+| Fallen guards lie where they fell, in varied falls | WISH-066 (owner 2026-12-12) | — | Planned; release v0.7.0 |
+| Weapon swings that connect | WISH-067 (owner 2026-12-12) | — | Planned; release v0.7.0 |
+| Combat system rethought, realistic guard attacks | WISH-068 (owner 2026-12-12) | — | Planned; release v0.7.0 |
+| Lock picking as a small game | WISH-069 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| Main menu on a parchment town map in book letters | WISH-070 (owner 2026-12-12) | — | Planned; release v0.9.0 |
+| Harp music in the main menu | WISH-071 (owner 2026-12-12) | — | Planned; release v0.9.0 |
+| Arrows wound; only a head shot kills an unaware guard | WISH-072 (owner 2026-12-12) | — | Planned; release v0.7.0 (combat redesign) |
+| Shot arrows stay and can be picked up | WISH-073 (owner 2026-12-12) | — | Planned; release v0.7.0 |
+| A textured dog | WISH-074 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| Every item has its own model; a key is a key | WISH-075 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| A satchel to open; the player chooses what to eat | WISH-076 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| Natural outdoor ground: slopes, bumps and hollows | WISH-077 (owner 2026-12-12) | — | Planned; release after v0.10.0 |
+| Darker nights: more fog and torches, light only where flames glow | WISH-078 (owner 2026-12-12) | — | Planned; release v0.9.0 |
 | Branch coverage raised to 99 % step by step | WISH-079 (owner 2026-12-12) | — | Planned; from v0.6.0 |
-| Five real missions with one plot, plus the training yard | WISH-080 (owner 2026-12-12) | — | Story study running; one new mission per release, v0.6.0 to v0.8.0 |
+| Five real missions with one plot, plus the training yard | WISH-080 (owner 2026-12-12) | — | Story text in v0.6.0; mission 3 in v0.10.0, missions 4 and 5 after v0.10.0 |
+| Saves in the platform data folder; an old `./saves` is still read | WISH-081 (owner 2026-12-12, Q35) | `wip/savedir` | Planned; release v0.6.0 |
+| A run told to quit after 1 or 5 frames ends cleanly (defect F-B3a) | BUG-003 (profiling 2026-12-12) | `wip/quit` | Planned; release v0.6.0 |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
 
