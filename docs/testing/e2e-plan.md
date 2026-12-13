@@ -181,7 +181,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 
 - Entry point: `rust_and_robbery --headless --mission tutorial --script <file>` with a save folder that holds a cut-off `quicksave-tutorial.json` (one quicksave file per mission); then `--menu main` with the same folder.
 - Steps: press F9 in the level; choose Continue in the menu.
-- Expected: Benedikt says "That save file smells of fish." and the game keeps running; in the menu the same message shows on the card and the menu stays up; the file is not changed; both runs exit with code 0.
+- Benedikt says "That save file smells of fish." A notice gives the reason and the game keeps running. The menu card shows the same line with the reason in parentheses and the menu stays open. The file stays unchanged and both runs exit with code 0.
 - Failure paths: a save of another version gives the version message (rules test only).
 - Evidence today: `e2e_saves.rs`: `a_damaged_quicksave_is_reported_and_kept`; `savegame::tests::reading_tells_missing_damaged_and_unreadable_apart` in `rr_game` and the `rr_core::save` tests.
 

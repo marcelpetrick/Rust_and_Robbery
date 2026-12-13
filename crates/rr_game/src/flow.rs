@@ -28,7 +28,8 @@ use crate::map::ExploredMap;
 use crate::mission_level::{DoorLeaf, MissionDoor, MissionLevel, SelectedMission, select_level};
 use crate::player::{MoveIntent, Overlay, Phase, PlayerState, SpeedFactor};
 use crate::savegame::{
-    FISHY, LEGACY_QUICKSAVE, LoadError, SaveDir, apply, quicksave_name, read_save, write_atomic,
+    FISHY, LEGACY_QUICKSAVE, LoadError, SaveDir, apply, quicksave_name, read_save, refusal_reason,
+    write_atomic,
 };
 use crate::tutorial::{LessonTracker, ObjectivesShown, Tutorial};
 use crate::vitals::{DeathCause, IdleRecovery, PlayerHealth};
@@ -364,8 +365,9 @@ fn handle(world: &mut World, request: FlowRequest) {
             Err(LoadError::Missing) => {
                 world.insert_resource(MenuNotice(Some("No quicksave yet.".to_string())));
             }
-            Err(LoadError::Io(_) | LoadError::Bad(_)) => {
-                world.insert_resource(MenuNotice(Some(FISHY.to_string())));
+            Err(e) => {
+                let reason = refusal_reason(&e);
+                world.insert_resource(MenuNotice(Some(format!("{FISHY} ({reason})"))));
             }
         },
         FlowRequest::SetFreeChoice(on) => {

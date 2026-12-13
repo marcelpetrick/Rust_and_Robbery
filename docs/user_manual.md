@@ -489,6 +489,7 @@ If the game cannot use a save file, it refuses it and tells you why:
 | `save file is damaged: ...` | The file is not valid JSON. It was cut short or edited. | Load an older save. |
 | `save file content is invalid: ...` | The JSON is fine but fields are wrong or missing. | Load an older save. Do not hand-edit saves. |
 | `save file version N is not supported (expected 4)` | The save comes from a newer game version, or its version number is unknown. | Use the game version that wrote it. |
+| `save file could not be read: ...` | The system refused to read the file, for example because of its permissions. | Check that the save folder can be read. |
 
 The version is checked first. A save with an unknown or newer version is refused before anything else is read.
 

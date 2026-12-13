@@ -2,6 +2,7 @@
 use super::*;
 use crate::level::blueprint::LevelLayout;
 use crate::testing::{command, game_app, place, run};
+use crate::text::tests::assert_font_safe;
 use rr_core::ai::{AwarenessState, GuardId};
 use rr_core::campaign::MissionId;
 use rr_core::inventory::{ArrowKind, Equip};
@@ -12,6 +13,27 @@ fn temp_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rr-save-test-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     dir
+}
+
+#[test]
+fn load_errors_name_their_reason_in_plain_letters() {
+    assert_eq!(LoadError::Missing.to_string(), "there is no save file");
+    assert_eq!(
+        LoadError::Io("Zugriff verweigert".to_string()).to_string(),
+        "save file could not be read: Zugriff verweigert"
+    );
+    assert_eq!(
+        LoadError::Bad(SaveError::UnsupportedVersion {
+            found: 9,
+            expected: 4
+        })
+        .to_string(),
+        "save file version 9 is not supported (expected 4)"
+    );
+    // An operating system's message may not be plain ASCII.
+    let reason = refusal_reason(&LoadError::Io("Accès refusé 🐟".to_string()));
+    assert_eq!(reason, "save file could not be read: Acces refuse ?");
+    assert_font_safe(&reason);
 }
 
 #[test]
@@ -335,11 +357,29 @@ fn a_fishy_save_is_refused_without_a_crash() {
         app.world().resource::<Subtitles>().bark_text().as_deref(),
         Some("Benedikt: That save file smells of fish.")
     );
+    // The note says why, in the words of the manual.
+    assert_eq!(
+        app.world().resource::<crate::hud::Notice>().text,
+        "save file is damaged: expected value at line 1 column 1"
+    );
     let now = app.world().resource::<PlayerState>().position();
     assert!(
         now.distance(before.position()) < 0.01,
         "{now} vs {}",
         before.position()
+    );
+    // A save from a newer build names its version.
+    write_atomic(
+        &dir,
+        &quicksave_name(MissionId::Tutorial),
+        r#"{"version": 99}"#,
+    )
+    .unwrap();
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 1);
+    assert_eq!(
+        app.world().resource::<crate::hud::Notice>().text,
+        "save file version 99 is not supported (expected 4)"
     );
     fs::remove_dir_all(&dir).unwrap();
 }

@@ -77,6 +77,7 @@ fn a_damaged_quicksave_is_reported_and_kept() {
         &[
             "| phase playing |",
             "| bark \"Benedikt: That save file smells of fish.\" |",
+            "| notice \"save file is damaged: EOF while parsing a string at line 1 column 35\" |",
         ],
     );
     // In the menu: Continue says so and stays in the menu.
@@ -94,7 +95,7 @@ fn a_damaged_quicksave_is_reported_and_kept() {
         run.reports()[0],
         &[
             "| screen main menu |",
-            "| menu notice \"That save file smells of fish.\"",
+            "| menu notice \"That save file smells of fish. (save file is damaged: EOF while parsing a string at line 1 column 35)\" |",
         ],
     );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), damaged);

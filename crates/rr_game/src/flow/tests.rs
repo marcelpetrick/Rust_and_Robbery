@@ -633,16 +633,19 @@ fn continue_without_a_good_save_stays_in_the_menu() {
     request(&mut app, FlowRequest::Continue);
     assert_eq!(
         app.world().resource::<MenuNotice>().0.as_deref(),
-        Some(FISHY)
+        Some(
+            "That save file smells of fish. (save file is damaged: expected ident at line 1 column 2)"
+        )
     );
     // A save that cannot be read at all (here: a folder) is fishy too.
     app.insert_resource(MenuNotice::default());
     std::fs::remove_file(d.join(LEGACY_QUICKSAVE)).unwrap();
     std::fs::create_dir_all(d.join(LEGACY_QUICKSAVE)).unwrap();
     request(&mut app, FlowRequest::Continue);
-    assert_eq!(
-        app.world().resource::<MenuNotice>().0.as_deref(),
-        Some(FISHY)
+    let notice = app.world().resource::<MenuNotice>().0.clone().unwrap();
+    assert!(
+        notice.starts_with("That save file smells of fish. (save file could not be read: "),
+        "{notice}"
     );
 }
 

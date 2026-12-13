@@ -100,6 +100,23 @@ pub enum LoadError {
     Bad(SaveError),
 }
 
+impl std::fmt::Display for LoadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing => f.write_str("there is no save file"),
+            Self::Io(e) => write!(f, "save file could not be read: {e}"),
+            Self::Bad(e) => e.fmt(f),
+        }
+    }
+}
+
+/// Why a save is refused, as the player reads it (in the HUD font, which
+/// the menu fonts also cover). The reason is logged as well.
+pub fn refusal_reason(e: &LoadError) -> String {
+    warn!("save refused: {e}");
+    crate::text::hud_safe(&e.to_string())
+}
+
 /// Writes `text` to `dir/name` through a temporary file and a rename.
 ///
 /// # Errors
@@ -458,10 +475,11 @@ pub fn perform_save_ops(world: &mut World) {
                 let note = no_quicksave_note(world.resource::<crate::input::InputBindings>());
                 world.write_message(Notify(note));
             }
-            Err(LoadError::Io(_) | LoadError::Bad(_)) => {
+            Err(e) => {
                 world
                     .resource_mut::<Subtitles>()
                     .bark(SubtitleLine::mentor(FISHY, 4.0));
+                world.write_message(Notify(refusal_reason(&e)));
             }
         }
     }
