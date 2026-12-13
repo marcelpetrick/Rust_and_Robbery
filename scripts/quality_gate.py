@@ -51,14 +51,14 @@ def coverage(args: argparse.Namespace) -> int:
     totals = data["data"][0]["totals"]
     lines = totals["lines"]
     branches = totals.get("branches", {"count": 0, "covered": 0})
-    line_ratio = (
-        Fraction(lines["covered"], lines["count"]) if lines["count"] else Fraction(1)
-    )
-    branch_ratio = (
-        Fraction(branches["covered"], branches["count"])
-        if branches["count"]
-        else Fraction(1)
-    )
+    # No data is a broken measurement (for example lost branch
+    # instrumentation), not full coverage.
+    for name, counts in (("line", lines), ("branch", branches)):
+        if not counts["count"]:
+            print(f"coverage gate: FAILED (no {name} data)")
+            return 1
+    line_ratio = Fraction(lines["covered"], lines["count"])
+    branch_ratio = Fraction(branches["covered"], branches["count"])
     line_min = Fraction(args.line_min)
     branch_min = Fraction(args.branch_min)
     print(
