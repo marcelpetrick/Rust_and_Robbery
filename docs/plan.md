@@ -13,10 +13,13 @@ flowchart LR
     r2 --> r3[v0.3.0 health, version line]:::done
     r3 --> r4[v0.4.0 journal, animals, free choice, About]:::done
     r4 --> r5[v0.5.0 guards, foliage, profiling]:::done
-    r5 --> r51[v0.5.1 sound heard, best gear]:::active
-    r51 --> r6[v0.6.0 combat, items, satchel, menu, mission 3]:::next
-    r6 --> r7[v0.7.0 natural ground, mission 4]:::next
-    r7 --> r8[v0.8.0 mission 5, kitchen view]:::next
+    r5 --> r51[v0.5.1 sound heard, best gear]:::done
+    r51 --> r52[v0.5.2 hardening fixes]:::done
+    r52 --> r6[v0.6.0 the look: presets, scanned textures]:::active
+    r6 --> r7[v0.7.0 the fight: weapons, reach, combat]:::next
+    r7 --> r8[v0.8.0 the satchel: items, hands]:::next
+    r8 --> r9[v0.9.0 the night: dark, moon, menu map]:::next
+    r9 --> r10[v0.10.0 the houses, mission 3]:::next
 
     classDef done fill:#555D43,stroke:#4D392C,color:#F3EBDD
     classDef active fill:#CF9751,stroke:#4D392C,color:#1E1A16
@@ -64,12 +67,15 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 | Guards pass 2: body shape, idle life, peg legs with limp and "tock" steps | WISH-024, WISH-030 | `crates/rr_game/src/guards/model`, `crates/rr_core/src/ai/peg.rs`, [review](reviews/v0.5.0-guards2.md); release v0.5.0 |
 | Release v0.4.0 (journal, animals, free choice of jobs, About page) | — | Tag `v0.4.0` |
 | Release v0.5.0 (prop and guard models, foliage, peg legs, gallery, profiling) | — | Tag `v0.5.0` |
+| Release v0.5.1 (sound heard again, missions start with the best gear) | WISH-021, WISH-056 | Tag `v0.5.1` |
+| Release v0.5.2 (guards stay out of walls, checked quicksaves, menu and map fixes) | — | Tag `v0.5.2` |
 
 ## In progress
 
-State on 2026-12-12 23:29 Berlin: v0.5.0 is released. The patch v0.5.1 (sound, starting gear) is merged on
-`rc/v0.5.1` and waits for its bump (`plans/v0.5.1.md`); arm's length (WISH-057) moved to v0.6.0 (Q21). v0.6.0 follows in
-`plans/v0.6.0.md`.
+State on 2026-12-13 21:20 Berlin: v0.5.2 is released. v0.6.0 ("the look") is planned on `rc/v0.6.0`
+(`plans/v0.6.0.md`): the graphics presets, the scanned textures and five more texture sets, a clean quit after a few
+frames, the platform save folder and one step of branch coverage. The other wishes below move to later releases by its
+decision D61, once the owner agrees (question Q37); their rows show the release in that plan.
 
 | Slice | Requirements | Branch | State |
 |---|---|---|---|
@@ -130,10 +136,9 @@ no healing while the world is paused.
 
 ## Next
 
-1. Release 0.5.1 by [plan v0.5.1](../plans/v0.5.1.md): the sound is heard again, the missions start with the best
-   gear; the maintenance cycle (exact pins, latest dependencies, Dependabot alerts, docs, README and badges, C4 views).
-2. Revise [plan v0.6.0](../plans/v0.6.0.md) with WISH-051 to WISH-080, red-team it, run its studies (combat, lock
-   picking, menu map, harp, satchel, ground, story), then build its streams.
+1. Release 0.6.0 by [plan v0.6.0](../plans/v0.6.0.md): red team, studies, the three graphics streams, then the small
+   streams and the coverage step.
+2. Plan v0.7.0 ("the fight"): weapons, reach and the combat design with its studies.
 3. Mutation testing only when the owner says "now we do mutation testing".
 
 ## Open questions
