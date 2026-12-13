@@ -22,6 +22,10 @@ pub const MAP_CELL: f32 = 1.0;
 pub const REVEAL_RADIUS: f32 = 4.5;
 /// Pixels per map cell in the painted image.
 pub const PIXELS_PER_CELL: usize = 8;
+/// The largest map picture on screen, in pixels.
+pub const MAP_AREA: Vec2 = Vec2::new(640.0, 480.0);
+/// Width of the brass frame around the map picture, in pixels.
+pub const MAP_BORDER: f32 = 3.0;
 /// Parchment colour.
 pub const PAPER: [u8; 3] = [214, 196, 158];
 /// Ink colour for walls and solid things.
@@ -182,6 +186,22 @@ pub fn map_pixels(map: &ExploredMap, walls: &[Aabb]) -> Vec<u8> {
     out
 }
 
+/// Size of the map picture for a map of `cols` by `rows` cells: the map's
+/// shape, as large as fits in [`MAP_AREA`]. The picture fills its frame, so
+/// a mark placed in percent of the frame sits on the drawn map.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "maps are a few hundred cells across"
+)]
+pub fn map_picture_size(cols: usize, rows: usize) -> Vec2 {
+    let (cols, rows) = (cols.max(1) as f32, rows.max(1) as f32);
+    if cols * MAP_AREA.y <= rows * MAP_AREA.x {
+        Vec2::new(MAP_AREA.y * cols / rows, MAP_AREA.y)
+    } else {
+        Vec2::new(MAP_AREA.x, MAP_AREA.x * rows / cols)
+    }
+}
+
 /// Map shown.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MapShown(pub bool);
@@ -217,6 +237,7 @@ pub fn setup_map(
         RenderAssetUsages::default(),
     );
     let handle = images.add(image);
+    let picture = map_picture_size(map.width(), map.height());
     commands.insert_resource(map);
     commands.insert_resource(MapImage(handle.clone()));
     commands
@@ -245,9 +266,9 @@ pub fn setup_map(
             o.spawn((
                 ImageNode::new(handle),
                 Node {
-                    width: px(640),
-                    height: px(480),
-                    border: UiRect::all(px(3)),
+                    width: px(picture.x + 2.0 * MAP_BORDER),
+                    height: px(picture.y + 2.0 * MAP_BORDER),
+                    border: UiRect::all(px(MAP_BORDER)),
                     ..default()
                 },
                 BorderColor::all(BRASS),
@@ -495,5 +516,59 @@ mod tests {
         command(&mut app, GameCommand::ToggleMap);
         run(&mut app, 1);
         assert!(!app.world().resource::<MapShown>().0);
+    }
+
+    /// The map's columns and rows, and the drawn picture's size inside its
+    /// frame's border.
+    fn drawn_map(app: &mut App) -> (Vec2, Vec2) {
+        let m = app.world().resource::<ExploredMap>().clone();
+        let handle = app.world().resource::<MapImage>().0.clone();
+        let frames: Vec<Node> = app
+            .world_mut()
+            .query::<(&Node, &ImageNode)>()
+            .iter(app.world())
+            .filter(|(_, i)| i.image == handle)
+            .map(|(n, _)| n.clone())
+            .collect();
+        assert_eq!(frames.len(), 1);
+        // A size not in pixels reads as NaN and fails the checks.
+        let px = |v: Val| if let Val::Px(p) = v { p } else { f32::NAN };
+        let (w, h, b) = (
+            px(frames[0].width),
+            px(frames[0].height),
+            px(frames[0].border.left),
+        );
+        let cells = Vec2::new(m.width() as f32, m.height() as f32);
+        (cells, Vec2::new(w, h) - 2.0 * b)
+    }
+
+    #[test]
+    fn the_map_picture_fills_the_area_in_one_direction() {
+        assert_eq!(map_picture_size(8, 4), Vec2::new(640.0, 320.0));
+        assert_eq!(map_picture_size(4, 3), Vec2::new(640.0, 480.0));
+        assert_eq!(map_picture_size(40, 40), Vec2::new(480.0, 480.0));
+        assert_eq!(map_picture_size(30, 60), Vec2::new(240.0, 480.0));
+    }
+
+    #[test]
+    fn the_map_frame_has_the_shape_of_the_map() {
+        use rr_core::campaign::MissionId;
+        let mut app = game_app();
+        for mission in [
+            MissionId::Mansion,
+            MissionId::Warehouse,
+            MissionId::Tutorial,
+        ] {
+            crate::flow::start_mission(app.world_mut(), mission);
+            run(&mut app, 1);
+            let (cells, drawn) = drawn_map(&mut app);
+            // The picture fills the frame: the player's mark, placed in
+            // percent of the frame, sits on the drawn map.
+            let (want, got) = (cells.x / cells.y, drawn.x / drawn.y);
+            assert!((want - got).abs() < 1e-4, "{mission:?}: {cells} in {drawn}");
+            assert!(drawn.x <= 640.0 && drawn.y <= 480.0, "{drawn}");
+            let fills = (drawn - MAP_AREA).abs().min_element();
+            assert!(fills < 1e-3, "{drawn}");
+        }
     }
 }
