@@ -357,7 +357,8 @@ The measured code is the code of `v0.5.2`; only documents changed. P5 is the bas
 | Binary | release build with line tables, as P4; SHA-256 `826859fd045cb0b6ba1b6fd596e1374791c3763c609082c512052a0c8ab01bfa` |
 | Machine | as P1 to P4; mains power; no other build ran. Review tasks without builds ran beside the `perf` runs and the timing runs |
 | Frame rate | capped (60 FPS); FPS = 1200 / (t1800 − t600), three pairs per view, median |
-| Input scripts | [`map.txt`](performance/scripts/map.txt) (SHA-256 `864e17ec…19cd78`) and [`load.txt`](performance/scripts/load.txt) (`8336ac7e…58c107`), the P4 files, unchanged |
+| Input scripts | [`map.txt`](performance/scripts/map.txt) (SHA-256 `864e17eca727a65bd33870ae16faea3d95d8f5d91b37dc6d803aa19b7419cd78`) and [`load.txt`](performance/scripts/load.txt) (`8336ac7ee7f40b539401a4eabd1f47833acd983a451d54118ba1aa17d658c107`), the P4 files, unchanged |
+| Profile | `perf record -e cycles:u -F 499 --call-graph dwarf --user-callchains`, 1900 frames per view; report `--no-children --time 30%-100% --sort dso,sym` |
 
 Views: yard, mansion and warehouse as in P1; **kitchen** `--mission mansion --spawn 7.5,0,1.0,180,-15`; **mapview** and
 **loadview** as in P4 (`--mission mansion --spawn 0.25,0,14.3,180 --script <file>`).
