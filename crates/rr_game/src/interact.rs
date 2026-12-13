@@ -676,6 +676,28 @@ pub fn show_prompt(
     }
 }
 
+/// How far in front of the feet a carried body is put down, in metres.
+pub const DROP_REACH: f32 = 0.7;
+/// Room kept between a body put down and the wall in front of it.
+pub const DROP_CLEARANCE: f32 = 0.15;
+/// Height above the feet of the line a body is put down along: above
+/// floors and doorsteps, through walls and door leaves.
+const DROP_HEIGHT: f32 = 0.4;
+
+/// Where a carried body is put down: [`DROP_REACH`] in front of the feet,
+/// or short of the first wall or closed door in the way, never behind it.
+pub fn drop_point(boxes: &[Aabb], feet: Vec3, forward: Vec3) -> Vec3 {
+    let reach = DROP_REACH + DROP_CLEARANCE;
+    let from = feet + Vec3::Y * DROP_HEIGHT;
+    let to = from + forward * reach;
+    let free = boxes
+        .iter()
+        .filter_map(|b| crate::arrows::segment_aabb(from, to, b))
+        .fold(1.0, f32::min)
+        * reach;
+    feet + forward * (free - DROP_CLEARANCE).clamp(0.0, DROP_REACH)
+}
+
 /// Acts on the focus when the interact key is pressed.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)] // One system, many things to use.
 pub fn interact(
@@ -697,7 +719,11 @@ pub fn interact(
     mut notify: MessageWriter<Notify>,
     mut noise: MessageWriter<Noise>,
     mut sfx: MessageWriter<Sfx>,
-    (mut impacts, people): (MessageWriter<Impact>, Query<(), With<GuardBrain>>),
+    (mut impacts, people, world): (
+        MessageWriter<Impact>,
+        Query<(), With<GuardBrain>>,
+        Res<StaticWorld>,
+    ),
 ) {
     let pressed = cmds.read().filter(|c| **c == GameCommand::Interact).count() > 0;
     if !pressed {
@@ -705,8 +731,7 @@ pub fn interact(
     }
     let feet = state.position();
     if let Ok((body, mut t)) = carried.single_mut() {
-        let forward = forward_from_yaw(state.yaw);
-        t.translation = feet + forward * 0.7;
+        t.translation = drop_point(&world.collision.boxes, feet, forward_from_yaw(state.yaw));
         commands.entity(body).remove::<Carried>();
         speed.0 = 1.0;
         impacts.write(Impact::body(

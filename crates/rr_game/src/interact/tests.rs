@@ -398,6 +398,66 @@ fn an_unconscious_guard_can_be_carried_and_dropped() {
 }
 
 #[test]
+fn bodies_are_put_down_short_of_walls() {
+    let feet = Vec3::new(1.0, 0.0, 2.0);
+    let north = Vec3::NEG_Z;
+    // Nothing in the way: the full reach.
+    assert_eq!(drop_point(&[], feet, north), feet + north * DROP_REACH);
+    // A door leaf 0.4 m ahead: short of it by the clearance.
+    let leaf = Aabb {
+        min: Vec3::new(0.0, 0.0, 1.5),
+        max: Vec3::new(2.0, 2.2, 1.6),
+    };
+    let at = drop_point(&[leaf], feet, north);
+    assert!(at.abs_diff_eq(feet + north * 0.25, 1e-5), "{at}");
+    // Against the leaf: at the feet, never behind it.
+    let close = Vec3::new(1.0, 0.0, 1.65);
+    assert_eq!(drop_point(&[leaf], close, north), close);
+    // A low doorstep under the line does not stop it.
+    let step = Aabb {
+        min: Vec3::new(0.0, 0.0, 1.5),
+        max: Vec3::new(2.0, 0.2, 1.6),
+    };
+    assert_eq!(drop_point(&[step], feet, north), feet + north * DROP_REACH);
+}
+
+#[test]
+fn a_body_put_down_against_a_closed_door_stays_on_this_side() {
+    let mut app = game_app();
+    let door = app.world().resource::<LevelBlueprint>().0.doors[0].clone();
+    let shut = door.center(0.0);
+    // Inside the shed, the chest against the closed door, facing it.
+    let inside = (Vec3::new(-16.4, 0.0, -10.4) - shut)
+        .with_y(0.0)
+        .normalize();
+    let feet = (shut + inside * 0.45).with_y(0.0);
+    place(&mut app, feet, shut);
+    let g = app
+        .world_mut()
+        .query_filtered::<Entity, With<GuardBrain>>()
+        .single(app.world())
+        .unwrap();
+    assert!(rr_core::ai::knock_out(
+        &mut app.world_mut().get_mut::<GuardBrain>(g).unwrap().0
+    ));
+    app.world_mut().entity_mut(g).insert(Carried);
+    run(&mut app, 2);
+    let feet = app.world().resource::<PlayerState>().position();
+    assert!(
+        (feet - shut).with_y(0.0).dot(inside) < 0.6,
+        "at the door: {feet}"
+    );
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    assert!(app.world().get::<Carried>(g).is_none());
+    let body = app.world().get::<Transform>(g).unwrap().translation;
+    assert!(
+        (body - shut).with_y(0.0).dot(inside) > 0.1,
+        "the body went through the door: {body}, door at {shut}"
+    );
+}
+
+#[test]
 fn the_dummy_wobbles_then_settles_and_lies_when_down() {
     let mut app = game_app();
     let d = app
