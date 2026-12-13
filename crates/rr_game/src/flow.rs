@@ -269,14 +269,16 @@ pub fn open_start_screen(
 pub fn start_mission(world: &mut World, id: MissionId) {
     world.insert_resource(SelectedMission(id));
     clear_level(world);
-    // Pickups put back by a quickload, flying arrows and meat thrown for
-    // the dogs are not part of the build; they go too.
+    // Pickups put back by a quickload, flying arrows, meat thrown for the
+    // dogs and smoke from a candle just put out are not part of the build;
+    // they go too.
     let loose: Vec<Entity> = world
         .query_filtered::<Entity, Or<(
             With<Pickup>,
             With<Arrow>,
             With<crate::animals::Meat>,
             With<crate::animals::ThrownMeat>,
+            With<crate::models::flame::Smoke>,
         )>>()
         .iter(world)
         .collect();
@@ -288,6 +290,8 @@ pub fn start_mission(world: &mut World, id: MissionId) {
     world.insert_resource(LevelBlueprint::default());
     world.insert_resource(YardState::default());
     world.insert_resource(ExploredMap::default());
+    world.insert_resource(crate::map::MapShown::default());
+    world.insert_resource(crate::hud::Notice::default());
     world.insert_resource(PlayerInventory::default());
     world.insert_resource(PlayerHealth::default());
     world.insert_resource(IdleRecovery::default());

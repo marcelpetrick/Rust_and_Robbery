@@ -221,6 +221,39 @@ fn count<C: Component>(app: &mut App) -> usize {
 }
 
 #[test]
+fn a_new_mission_leaves_the_old_map_notice_and_smoke_behind() {
+    use crate::models::flame::{Smoke, SmokePuff};
+    let mut app = game_app();
+    app.world_mut().resource_mut::<crate::map::MapShown>().0 = true;
+    *app.world_mut().resource_mut::<crate::hud::Notice>() = crate::hud::Notice {
+        text: "Quicksaved.".to_string(),
+        left: 2.0,
+    };
+    let wisp = app
+        .world_mut()
+        .spawn((
+            Smoke {
+                age: 0.0,
+                material: Handle::default(),
+            },
+            Transform::default(),
+        ))
+        .id();
+    app.world_mut()
+        .spawn((SmokePuff { index: 0 }, ChildOf(wisp)));
+    start_mission(app.world_mut(), MissionId::Mansion);
+    assert!(!app.world().resource::<crate::map::MapShown>().0);
+    assert_eq!(
+        *app.world().resource::<crate::hud::Notice>(),
+        crate::hud::Notice::default()
+    );
+    assert_eq!(
+        (count::<Smoke>(&mut app), count::<SmokePuff>(&mut app)),
+        (0, 0)
+    );
+}
+
+#[test]
 fn starting_a_mission_swaps_the_level_and_its_rules() {
     let mut app = game_app();
     let yard_lights = count::<GameLight>(&mut app);
