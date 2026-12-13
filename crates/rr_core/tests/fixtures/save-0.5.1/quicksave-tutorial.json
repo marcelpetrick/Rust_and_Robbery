@@ -1,0 +1,266 @@
+{
+  "version": 4,
+  "mission_id": "tutorial",
+  "player": {
+    "pos": {
+      "x": -16.4,
+      "y": 0.0009999964,
+      "z": -9.296
+    },
+    "yaw": 3.1415927,
+    "pitch": 0.0,
+    "health": {
+      "hp": 100.0,
+      "max": 100.0,
+      "injury": "Healthy",
+      "stamina": 1.0,
+      "last_cause": null
+    },
+    "inventory": {
+      "bow": false,
+      "blackjack": true,
+      "sword": true,
+      "arrows": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "food": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "loot": [],
+      "keys": [],
+      "quest_items": [],
+      "meat": 0,
+      "selected": null,
+      "arrow_kind": "Broadhead"
+    },
+    "stance": "Standing"
+  },
+  "guards": [
+    {
+      "id": 1,
+      "pos": {
+        "x": 11.158382,
+        "y": 1.7173334,
+        "z": -9.080087
+      },
+      "facing": {
+        "x": -0.9990558,
+        "y": 0.0,
+        "z": -0.043446064
+      },
+      "state": "Routine",
+      "suspicion": 0.0,
+      "last_known": null,
+      "patrol": [
+        {
+          "x": 13.0,
+          "y": 0.0,
+          "z": -9.0
+        },
+        {
+          "x": 1.5,
+          "y": 0.0,
+          "z": -9.5
+        }
+      ],
+      "patrol_index": 1,
+      "wait_timer": 0.0,
+      "state_timer": 3.3333309,
+      "search_points": [],
+      "search_index": 0,
+      "poison_timer": null,
+      "wounds": 0,
+      "known_bodies": [],
+      "pending_bark": null,
+      "pending_shout": false,
+      "params": {
+        "view_distance": 12.0,
+        "fov_deg": 100.0,
+        "hearing_threshold": 0.12,
+        "suspicion_rise": 1.2,
+        "suspicion_decay": 0.08,
+        "reaction_delay": 0.6,
+        "search_duration": 25.0,
+        "alert_call_radius": 15.0,
+        "walk_speed": 1.4,
+        "run_speed": 3.8,
+        "patrol_wait": 2.0
+      },
+      "rng": {
+        "state": 7240221
+      }
+    }
+  ],
+  "animals": [
+    {
+      "id": 1,
+      "name": "Grimalkin",
+      "pos": {
+        "x": 14.133078,
+        "y": 0.0,
+        "z": 7.3475776
+      },
+      "facing": {
+        "x": -0.30842072,
+        "y": 0.0,
+        "z": -0.95125
+      },
+      "home": {
+        "x": 14.75,
+        "y": 0.0,
+        "z": 9.25
+      },
+      "state": {
+        "Cat": "Strolling"
+      },
+      "agitation": 0.0,
+      "target": {
+        "x": 13.569718,
+        "y": 0.0,
+        "z": 5.610313
+      },
+      "state_timer": 3.3333309,
+      "wait_timer": 0.0,
+      "still_timer": 0.0,
+      "last_known": null,
+      "ignored_meat": [],
+      "known_bodies": [],
+      "rng": {
+        "state": 15755400384432075839
+      }
+    }
+  ],
+  "lights": [
+    [
+      1,
+      true
+    ],
+    [
+      2,
+      true
+    ],
+    [
+      3,
+      true
+    ],
+    [
+      4,
+      true
+    ],
+    [
+      5,
+      true
+    ],
+    [
+      6,
+      true
+    ],
+    [
+      7,
+      true
+    ],
+    [
+      8,
+      true
+    ],
+    [
+      9,
+      true
+    ],
+    [
+      10,
+      true
+    ],
+    [
+      11,
+      true
+    ],
+    [
+      12,
+      true
+    ],
+    [
+      13,
+      true
+    ]
+  ],
+  "collected": [],
+  "mission": {
+    "objectives": [
+      {
+        "id": "spoon",
+        "text": "Take Benedikt's lucky spoon",
+        "optional": false,
+        "done": false
+      },
+      {
+        "id": "leave",
+        "text": "Leave through the gate unseen, once every lesson is done",
+        "optional": false,
+        "done": false
+      },
+      {
+        "id": "goblet",
+        "text": "Find the silver goblet on the crates",
+        "optional": true,
+        "done": false
+      },
+      {
+        "id": "purse",
+        "text": "Pocket the coin purse on the rampart",
+        "optional": true,
+        "done": false
+      }
+    ],
+    "loot_target": 5,
+    "loot_collected": 0,
+    "alarms_raised": 0,
+    "knockouts": 0,
+    "kills": 0,
+    "elapsed": 3.3333309
+  },
+  "tutorial": {
+    "step_index": 0
+  },
+  "time": 3.3333309,
+  "world": {
+    "open_doors": [],
+    "targets_hit": [],
+    "doused_by_player": false,
+    "dummy_down": false,
+    "lesson_spoiled": false,
+    "carried": null,
+    "explored_map": "f700000000ff00000000ff00000000ff00000000ff00000000ff00000000ff00000000ff00000000f700000000e30000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "chests": [
+      {
+        "id": "shed_chest",
+        "state": "Closed",
+        "contents": [
+          {
+            "Food": "Bread"
+          },
+          {
+            "Loot": {
+              "name": "Benedikt's Rainy-Day Coins",
+              "value": 8
+            }
+          }
+        ],
+        "creak": 1.0,
+        "picked": false
+      }
+    ],
+    "meat": [],
+    "encounters": {
+      "met_cat": false,
+      "met_dog": false
+    }
+  }
+}

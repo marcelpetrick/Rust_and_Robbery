@@ -141,6 +141,29 @@ pub struct SaveGame {
     pub world: WorldState,
 }
 
+/// Why a save with a number that is not finite (or too large) is refused.
+pub const NOT_FINITE: &str = "a number is not finite or too large";
+
+/// Why a save that would not load back as itself is not written. A number
+/// that is not finite is the one known cause: JSON writes it as `null`.
+pub const NO_ROUND_TRIP: &str = "the save would not load back";
+
+/// True when every number in `value` stays finite as an `f32`, the
+/// game's floats. A larger one would load as infinity; no integer field
+/// of a save is that large either.
+fn fits_f32(value: &Value) -> bool {
+    match value {
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "the cast is the check: serde reads an f32 the same way"
+        )]
+        Value::Number(n) => (n.as_f64().unwrap_or(f64::INFINITY) as f32).is_finite(),
+        Value::Array(items) => items.iter().all(fits_f32),
+        Value::Object(fields) => fields.values().all(fits_f32),
+        _ => true,
+    }
+}
+
 /// Why a save could not be loaded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SaveError {
@@ -279,12 +302,26 @@ impl SaveGame {
         self
     }
 
-    /// Serialises to pretty-printed UTF-8 JSON.
+    /// Serialises to pretty-printed UTF-8 JSON, and checks that the text
+    /// loads back as this very save.
+    ///
+    /// # Errors
+    /// [`SaveError::UnsupportedVersion`] for a save of another version, and
+    /// [`SaveError::Invalid`] with [`NO_ROUND_TRIP`] when it would not load
+    /// back as this very save: for example a number that is not finite is
+    /// written as `null`, which is refused on load or, in an optional field,
+    /// read back as nothing. Every number this writes fits an `f32`, so
+    /// [`NOT_FINITE`] is left to [`SaveGame::from_json`].
     ///
     /// # Panics
     /// Never in practice: every field is plain data with string map keys.
-    pub fn to_json(&self) -> String {
-        serde_json::to_string_pretty(self).expect("save data is always serialisable")
+    pub fn to_json(&self) -> Result<String, SaveError> {
+        let text = serde_json::to_string_pretty(self).expect("save data is always serialisable");
+        match Self::from_json(&text) {
+            Ok(back) if back == *self => Ok(text),
+            Err(e @ SaveError::UnsupportedVersion { .. }) => Err(e),
+            _ => Err(SaveError::Invalid(NO_ROUND_TRIP.to_string())),
+        }
     }
 
     /// Parses a save, checking the version before the content and
@@ -298,6 +335,15 @@ impl SaveGame {
     pub fn from_json(text: &str) -> Result<Self, SaveError> {
         let mut value: Value = serde_json::from_str(text)?;
         let probe = VersionProbe::deserialize(&value)?;
+        if !(1..=SAVE_VERSION).contains(&probe.version) {
+            return Err(SaveError::UnsupportedVersion {
+                found: probe.version,
+                expected: SAVE_VERSION,
+            });
+        }
+        if !fits_f32(&value) {
+            return Err(SaveError::Invalid(NOT_FINITE.to_string()));
+        }
         match probe.version {
             1 => {
                 migrate_v1(&mut value)?;
@@ -309,13 +355,7 @@ impl SaveGame {
                 migrate_v3(&mut value)?;
             }
             3 => migrate_v3(&mut value)?,
-            SAVE_VERSION => {}
-            found => {
-                return Err(SaveError::UnsupportedVersion {
-                    found,
-                    expected: SAVE_VERSION,
-                });
-            }
+            _ => {}
         }
         Ok(serde_json::from_value(value)?)
     }
@@ -324,6 +364,32 @@ impl SaveGame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn published_v0_5_1_quicksaves_round_trip() {
+        let fixtures = [
+            (
+                MissionId::Tutorial,
+                include_str!("../tests/fixtures/save-0.5.1/quicksave-tutorial.json"),
+            ),
+            (
+                MissionId::Mansion,
+                include_str!("../tests/fixtures/save-0.5.1/quicksave-mansion.json"),
+            ),
+            (
+                MissionId::Warehouse,
+                include_str!("../tests/fixtures/save-0.5.1/quicksave-warehouse.json"),
+            ),
+        ];
+        for (mission, json) in fixtures {
+            let save = SaveGame::from_json(json)
+                .unwrap_or_else(|error| panic!("0.5.1 {mission:?} quicksave: {error}"));
+            assert_eq!(save.mission_id, mission);
+            assert_eq!(save.version, 4);
+            assert_eq!(SaveGame::from_json(&save.to_json().unwrap()), Ok(save));
+        }
+    }
+
     use crate::ai::{AwarenessState, GuardId, hit_by_arrow};
     use crate::animal::{AnimalId, AnimalKind, AnimalState, CatState, DogState};
     use crate::chest::{ChestState, OpenStyle};
@@ -463,7 +529,8 @@ mod tests {
 
     /// The sample as a version 1 file: no mission id, world as flags.
     fn v1_value(flags: &[&str]) -> serde_json::Value {
-        let mut value: serde_json::Value = serde_json::from_str(&sample().to_json()).unwrap();
+        let mut value: serde_json::Value =
+            serde_json::from_str(&sample().to_json().unwrap()).unwrap();
         let obj = value.as_object_mut().unwrap();
         obj.insert("version".to_owned(), 1.into());
         obj.remove("mission_id");
@@ -474,10 +541,80 @@ mod tests {
     }
 
     #[test]
+    fn numbers_that_are_not_finite_are_not_saved() {
+        // Each would be written as `null`: refused on load, or (in an
+        // optional field) silently read back as nothing.
+        let refused = Err(SaveError::Invalid(NO_ROUND_TRIP.to_string()));
+        let mut lost = sample();
+        lost.guards[0].pos.x = f32::NAN;
+        assert_eq!(lost.to_json(), refused);
+        let mut hidden = sample();
+        hidden.guards[0].poison_timer = Some(f32::INFINITY);
+        assert_eq!(hidden.to_json(), refused);
+        let mut late = sample();
+        late.time = f32::NEG_INFINITY;
+        assert_eq!(late.to_json(), refused);
+        assert!(sample().to_json().is_ok());
+    }
+
+    #[test]
+    fn a_save_that_would_not_load_back_says_so() {
+        // An older version is written as it is but loads back migrated.
+        let mut old = sample();
+        old.version = 3;
+        assert_eq!(
+            old.to_json(),
+            Err(SaveError::Invalid(
+                "the save would not load back".to_string()
+            ))
+        );
+        // A number too large for the game is named only when it is read.
+        let mut value: Value = serde_json::from_str(&sample().to_json().unwrap()).unwrap();
+        value["time"] = serde_json::json!(1e39);
+        assert_eq!(
+            SaveGame::from_json(&value.to_string()),
+            Err(SaveError::Invalid(
+                "a number is not finite or too large".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn a_number_too_large_for_the_game_is_refused_on_load() {
+        // `1e39` would load as infinity and then be saved as `null`.
+        for big in [1e39, -1e39] {
+            let mut value: Value = serde_json::from_str(&sample().to_json().unwrap()).unwrap();
+            value["time"] = serde_json::json!(big);
+            assert_eq!(
+                SaveGame::from_json(&value.to_string()),
+                Err(SaveError::Invalid(NOT_FINITE.to_string()))
+            );
+        }
+        // The largest finite numbers still load.
+        let mut value: Value = serde_json::from_str(&sample().to_json().unwrap()).unwrap();
+        value["time"] = serde_json::json!(f32::MAX);
+        assert_eq!(
+            SaveGame::from_json(&value.to_string()).unwrap().time,
+            f32::MAX
+        );
+    }
+
+    #[test]
+    fn an_unknown_save_version_is_reported_before_an_oversize_number() {
+        assert_eq!(
+            SaveGame::from_json(r#"{"version":5,"time":1e39}"#),
+            Err(SaveError::UnsupportedVersion {
+                found: 5,
+                expected: 4
+            })
+        );
+    }
+
+    #[test]
     fn round_trip_preserves_everything() {
         let save = sample();
         assert_eq!(save.version, SAVE_VERSION);
-        let json = save.to_json();
+        let json = save.to_json().unwrap();
         assert!(json.contains("💍"));
         let back = SaveGame::from_json(&json).unwrap();
         assert_eq!(back, save);
@@ -487,7 +624,7 @@ mod tests {
     fn world_state_round_trips_and_starts_empty() {
         let save = sample();
         assert_eq!(save.mission_id, MissionId::Mansion);
-        let back = SaveGame::from_json(&save.to_json()).unwrap();
+        let back = SaveGame::from_json(&save.to_json().unwrap()).unwrap();
         assert_eq!(back.world, world());
         assert_eq!(back.mission_id, MissionId::Mansion);
         let fresh = SaveGame::new(
@@ -551,7 +688,8 @@ mod tests {
 
     #[test]
     fn version_2_files_get_an_empty_chest_list() {
-        let mut value: serde_json::Value = serde_json::from_str(&sample().to_json()).unwrap();
+        let mut value: serde_json::Value =
+            serde_json::from_str(&sample().to_json().unwrap()).unwrap();
         value["version"] = 2.into();
         for field in ["chests", "meat", "encounters"] {
             value["world"].as_object_mut().unwrap().remove(field);
@@ -568,7 +706,8 @@ mod tests {
         );
         // A version 2 file whose world is missing or not an object.
         for world in [None, Some(serde_json::json!(["door:shed"]))] {
-            let mut value: serde_json::Value = serde_json::from_str(&sample().to_json()).unwrap();
+            let mut value: serde_json::Value =
+                serde_json::from_str(&sample().to_json().unwrap()).unwrap();
             value["version"] = 2.into();
             match world {
                 Some(w) => value["world"] = w,
@@ -587,7 +726,8 @@ mod tests {
 
     #[test]
     fn version_3_files_start_without_animals_meat_or_encounters() {
-        let mut value: serde_json::Value = serde_json::from_str(&sample().to_json()).unwrap();
+        let mut value: serde_json::Value =
+            serde_json::from_str(&sample().to_json().unwrap()).unwrap();
         value["version"] = 3.into();
         value["world"].as_object_mut().unwrap().remove("meat");
         value["world"].as_object_mut().unwrap().remove("encounters");
@@ -604,7 +744,8 @@ mod tests {
         );
         // A version 3 file whose world is missing or not an object.
         for world in [None, Some(serde_json::json!(42))] {
-            let mut value: serde_json::Value = serde_json::from_str(&sample().to_json()).unwrap();
+            let mut value: serde_json::Value =
+                serde_json::from_str(&sample().to_json().unwrap()).unwrap();
             value["version"] = 3.into();
             match world {
                 Some(w) => value["world"] = w,
@@ -623,7 +764,7 @@ mod tests {
 
     #[test]
     fn animals_meat_and_encounters_round_trip() {
-        let back = SaveGame::from_json(&sample().to_json()).unwrap();
+        let back = SaveGame::from_json(&sample().to_json().unwrap()).unwrap();
         assert_eq!(back.animals, animals());
         assert_eq!(back.animals[0].name, "Herzogin Schnurr 🐈");
         assert_eq!(back.animals[0].state, AnimalState::Cat(CatState::Hissing));
@@ -638,7 +779,8 @@ mod tests {
             (Some("world"), "meat"),
             (Some("world"), "encounters"),
         ] {
-            let mut value: serde_json::Value = serde_json::from_str(&sample().to_json()).unwrap();
+            let mut value: serde_json::Value =
+                serde_json::from_str(&sample().to_json().unwrap()).unwrap();
             let holder = match path {
                 Some(p) => &mut value[p],
                 None => &mut value,
@@ -654,7 +796,7 @@ mod tests {
 
     #[test]
     fn chests_round_trip_in_the_world() {
-        let back = SaveGame::from_json(&sample().to_json()).unwrap();
+        let back = SaveGame::from_json(&sample().to_json().unwrap()).unwrap();
         assert_eq!(back.world.chests, chests());
         assert!((back.world.chests[0].state.lid() - 0.5).abs() < 1e-6);
     }
@@ -690,17 +832,20 @@ mod tests {
 
     #[test]
     fn corrupt_world_state_is_invalid() {
-        let mut value: serde_json::Value = serde_json::from_str(&sample().to_json()).unwrap();
+        let mut value: serde_json::Value =
+            serde_json::from_str(&sample().to_json().unwrap()).unwrap();
         value["world"]["targets_hit"] = serde_json::json!(["two"]);
         assert!(matches!(
             SaveGame::from_json(&value.to_string()),
             Err(SaveError::Invalid(_))
         ));
-        let mut value: serde_json::Value = serde_json::from_str(&sample().to_json()).unwrap();
+        let mut value: serde_json::Value =
+            serde_json::from_str(&sample().to_json().unwrap()).unwrap();
         value.as_object_mut().unwrap().remove("world");
         let err = SaveGame::from_json(&value.to_string()).unwrap_err();
         assert!(err.to_string().contains("missing field `world`"), "{err}");
-        let mut value: serde_json::Value = serde_json::from_str(&sample().to_json()).unwrap();
+        let mut value: serde_json::Value =
+            serde_json::from_str(&sample().to_json().unwrap()).unwrap();
         value["mission_id"] = serde_json::Value::String("castle".to_owned());
         assert!(matches!(
             SaveGame::from_json(&value.to_string()),
@@ -710,7 +855,7 @@ mod tests {
 
     #[test]
     fn malformed_json_is_rejected() {
-        let json = sample().to_json();
+        let json = sample().to_json().unwrap();
         // Cut by characters, not bytes: the save contains multi-byte text.
         let truncated: String = json.chars().take(json.chars().count() / 2).collect();
         assert!(matches!(
@@ -737,15 +882,26 @@ mod tests {
                 expected: 4
             }
         );
-        let mut save = sample();
-        save.version = 0;
+        // A number beyond f32 does not hide the wrong version.
         assert_eq!(
-            SaveGame::from_json(&save.to_json()),
+            SaveGame::from_json(r#"{"version":5,"time":1e39}"#),
             Err(SaveError::UnsupportedVersion {
-                found: 0,
+                found: 5,
                 expected: 4
             })
         );
+        let mut save = sample();
+        save.version = 0;
+        let version_0 = SaveError::UnsupportedVersion {
+            found: 0,
+            expected: 4,
+        };
+        assert_eq!(
+            SaveGame::from_json(&serde_json::to_string(&save).unwrap()),
+            Err(version_0.clone())
+        );
+        // Such a save is not written either.
+        assert_eq!(save.to_json(), Err(version_0));
     }
 
     #[test]
@@ -763,7 +919,8 @@ mod tests {
             assert!(matches!(err, SaveError::Invalid(_)));
             assert!(err.to_string().contains("missing field"), "{err}");
         }
-        let mut value: serde_json::Value = serde_json::from_str(&sample().to_json()).unwrap();
+        let mut value: serde_json::Value =
+            serde_json::from_str(&sample().to_json().unwrap()).unwrap();
         value["player"]["health"]["hp"] = serde_json::Value::String("lots".to_owned());
         assert!(matches!(
             SaveGame::from_json(&value.to_string()),

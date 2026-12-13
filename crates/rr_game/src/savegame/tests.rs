@@ -167,6 +167,45 @@ fn gerald(app: &mut App) -> Entity {
 }
 
 #[test]
+fn every_mission_quicksaves_after_some_play() {
+    // Each save is loaded back before it is written; a real game must
+    // pass that check in every level.
+    let (mut app, dir) = save_app("every_mission");
+    for mission in MissionId::ALL {
+        crate::flow::start_mission(app.world_mut(), mission);
+        run(&mut app, 120);
+        command(&mut app, GameCommand::QuickSave);
+        run(&mut app, 1);
+        assert_eq!(
+            app.world().resource::<crate::hud::Notice>().text,
+            "Quicksaved.",
+            "{mission:?}"
+        );
+        assert!(dir.join(quicksave_name(mission)).is_file(), "{mission:?}");
+        // The save loads back: the player returns to where he saved.
+        let saved = app.world().resource::<PlayerState>().position();
+        let away = saved + Vec3::new(1.5, 0.0, -2.0);
+        place(&mut app, away, away + Vec3::NEG_Z);
+        run(&mut app, 1);
+        let moved = app.world().resource::<PlayerState>().position();
+        assert!(moved.distance(saved) > 2.0, "{mission:?}: moved to {moved}");
+        command(&mut app, GameCommand::QuickLoad);
+        run(&mut app, 1);
+        assert_eq!(
+            app.world().resource::<crate::hud::Notice>().text,
+            "Quickloaded.",
+            "{mission:?}"
+        );
+        let back = app.world().resource::<PlayerState>().position();
+        assert!(
+            back.distance(saved) < 1e-3,
+            "{mission:?}: saved at {saved}, back at {back}"
+        );
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn quicksave_and_quickload_restore_the_world() {
     let (mut app, dir) = save_app("roundtrip");
     run(&mut app, 30);
@@ -341,6 +380,38 @@ fn a_carried_body_is_saved_on_the_shoulder() {
 }
 
 #[test]
+fn a_save_that_would_not_load_keeps_the_old_quicksave() {
+    let (mut app, dir) = save_app("not_finite");
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    let file = dir.join(quicksave_name(MissionId::Tutorial));
+    let good = fs::read(&file).unwrap();
+    // A guard somewhere no number can say.
+    let g = app
+        .world_mut()
+        .query_filtered::<Entity, With<GuardBrain>>()
+        .iter(app.world())
+        .next()
+        .unwrap();
+    app.world_mut()
+        .get_mut::<GuardBrain>(g)
+        .unwrap()
+        .0
+        .wait_timer = f32::NAN;
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    assert_eq!(
+        app.world().resource::<crate::hud::Notice>().text,
+        "Could not save: save file content is invalid: the save would not load back"
+    );
+    assert!(
+        fs::read(&file).unwrap() == good,
+        "the old quicksave is kept"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_fishy_save_is_refused_without_a_crash() {
     let (mut app, dir) = save_app("fishy");
     command(&mut app, GameCommand::QuickLoad);
@@ -419,7 +490,7 @@ fn a_save_from_another_mission_is_refused() {
     save.mission_id = MissionId::Warehouse;
     save.player.health.hp = 7.0;
     save.player.pos = rr_core::math::V3::new(40.0, 0.0, 40.0);
-    write_atomic(&dir, &name, &save.to_json()).unwrap();
+    write_atomic(&dir, &name, &save.to_json().unwrap()).unwrap();
     let before = *app.world().resource::<PlayerState>();
     command(&mut app, GameCommand::QuickLoad);
     run(&mut app, 1);

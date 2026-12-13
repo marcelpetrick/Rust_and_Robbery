@@ -453,8 +453,13 @@ pub fn perform_save_ops(world: &mut World) {
     let dir = world.resource::<SaveDir>().0.clone();
     let mission = world.resource::<SelectedMission>().0;
     if ops.save && world.resource::<Phase>().is_playing() {
-        let text = capture(world).to_json();
-        let note = match write_atomic(&dir, &quicksave_name(mission), &text) {
+        // A save that would not load back is not written: the old one stays.
+        let note = match capture(world)
+            .to_json()
+            .map_err(|e| e.to_string())
+            .and_then(|text| {
+                write_atomic(&dir, &quicksave_name(mission), &text).map_err(|e| e.to_string())
+            }) {
             Ok(_) => "Quicksaved.".to_string(),
             Err(e) => format!("Could not save: {e}"),
         };
