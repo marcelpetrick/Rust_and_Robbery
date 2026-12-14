@@ -348,7 +348,8 @@ All within 3 % of v0.5.1. Checkpoints 40 and the tip change no start-up code aga
 
 ## P5: before the v0.6.0 stream merges (2026-12-13)
 
-Plan v0.6.0, D69. Due by the count: ten commits on `rc/v0.6.0` since the P4 tip `4df7bf9`, all docs or version.
+Plan v0.6.0, D69. Due by the count: six counted commits (command 1 of plan v0.6.0 section 4c) since the P4 tip
+`4df7bf9`, all docs or version.
 The measured code is the code of `v0.5.2`; only documents changed. P5 is the baseline for the v0.6.0 batch.
 
 | Item | Value |
@@ -414,5 +415,5 @@ plan v0.6.0 section 4c with `LAST_MEASURED=b5f9ff4` on `3a61dbb` prints `equal`.
 
 ## P5c: code unchanged since P5 (2026-12-14)
 
-Plan v0.6.0 D69 and question Q38: 6 counted commits since P5b (plan revisions and decision notes). Command 2 of plan
+Plan v0.6.0 D69 and question Q38: 5 counted commits since P5b (plan revisions and decision notes). Command 2 of plan
 v0.6.0 section 4c with `LAST_MEASURED=b5f9ff4` on `b8d8a06` prints `equal`. No new measurement.
