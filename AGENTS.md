@@ -126,6 +126,13 @@ These notes add project facts to the rules above. They were recorded on 2026-12-
 - Story (owner, 2026-12-12): the campaign has five real missions plus the training yard, tied by one plot. Each new
   mission gets a plot review in a fresh context ("does the plot fit?") before it is built.
 - Sub-agents work in their own worktree and never commit. The coordinator commits, reviews and merges.
+- One sub-agent at a time (owner, 2026-12-14): run only one sub-agent and one compilation at a time; queue the rest.
+- Sound checks (owner, 2026-12-14): run sound or speech checks, including the WISH-021 check of release step 5, only
+  when the owner says so, because the owner must unmute first. Every other run of the game on the owner's machine sends
+  its sound to a null sink: `pactl load-module module-null-sink sink_name=rr_silent` once, then
+  `PULSE_SINK=rr_silent PIPEWIRE_NODE=rr_silent` on each run (plan v0.6.0 D74). Check with `pactl list sink-inputs`.
+- Temporary files (owner, 2026-12-14): clean up scratch files, downloads and study builds between steps, not only at
+  the end of a batch. Keep unmerged work and the data a later step needs.
 - Third-party art (owner exception, 2026-12-11, "the game shall be impressive"): CC0 photo-scanned textures from
   ambientCG are allowed next to the generated ones. Each file is listed with its source in
   `crates/rr_game/assets/textures/SOURCES.md`. Audio stays self-rendered or CC0.
