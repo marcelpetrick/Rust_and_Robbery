@@ -433,3 +433,33 @@ v0.6.0 section 4c with `LAST_MEASURED=b5f9ff4` on `ab03c92` prints `equal`. No n
 
 Plan v0.6.0 D69 and question Q38: 5 counted commits since P5e (plan revisions). Command 2 of plan v0.6.0 section 4c with
 `LAST_MEASURED=b5f9ff4` on `87544a4` prints `equal`. No new measurement.
+
+## Baselines for v0.6.0 (study S4, 2026-12-14)
+
+Plan v0.6.0 D64 and study S4. The patches in `docs/performance/patches/` copy the `--uncapped` code of `6b74c54` into
+the `v0.3.0` and `v0.5.2` trees: no wait between frames and the per-frame GPU wait (`add_gpu_wait`) in every run that
+is not headless.
+
+| Build | Binary SHA-256 | Size (bytes) |
+| --- | --- | --- |
+| `v0.3.0` patched (`d72c38c-dirty`) | `e83b66ac54e0cc3e2f246119f8aec8c1ec722a1dec290df122fdc226d90e28c2` | — |
+| `v0.5.2` patched (`695feb5-dirty`) | `88c0350fabfe44d8725b74ce0dfc2e8129a20fcf81408cd57a1bdf2454ed49ae` | 119,287,880 |
+| `v0.5.2` release, unpatched | `f6ebfef81d146ed4740bb5908f037ca3a5f4f1b017312c7633f859ad5bebc7c6` | 119,258,840 |
+
+Cap-gone proof: yard view (`--spawn 0,0,-6,180,5`), `--offscreen`, one run each of `--frames 600` and `--frames 1800`,
+FPS = 1200 / (t1800 − t600), sound to the silent sink (D74). The graphics row is the S1 copy `aa4493a`.
+
+| Build | t600 (s) | t1800 (s) | FPS |
+| --- | --- | --- | --- |
+| `v0.3.0` patched | 18.87 | 58.08 | 30.6 |
+| `v0.5.2` patched | 19.85 | 56.43 | 32.8 |
+| `v0.5.2` unpatched (capped) | 11.08 | 33.27 | 54.1 |
+| graphics `aa4493a` capped | 11.88 | 36.81 | 48.1 |
+| graphics `aa4493a` `--uncapped` | 19.35 | 59.61 | 29.8 |
+
+Reading: the cap is gone in every uncapped build (no figure sits at 60), but the uncapped figures are lower than the
+capped ones. The per-frame GPU wait makes the CPU wait for the GPU in every frame, so the two no longer overlap. The
+uncapped figure is therefore the throughput of one frame after the other, not the fastest the game can run. All
+uncapped builds use the same code, so comparisons between them (B2, B3) stay like for like. The capped figures of today
+(48 to 54 FPS) are below P5's 59.6 FPS on the same machine, so baseline and candidate are measured back to back in one
+session (plan v0.6.0 section 7a). Follow-up for v0.7.0: a measuring mode that keeps the overlap.
