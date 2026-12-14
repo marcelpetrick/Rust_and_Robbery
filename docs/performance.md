@@ -2,8 +2,8 @@
 
 # Performance records
 
-This page keeps one section per profiling run (WISH-046). A run follows each stream merge into the release branch,
-and at the latest every five commits (rule in `AGENTS.md`, plan decision D60 in `plans/v0.5.0.md`).
+This page keeps one section per profiling run (WISH-046). A run follows each stream merge that changes rendering, and at the latest every five commits (the rule of the
+current plan says which merges) (rule in `AGENTS.md`, plan decision D60 in `plans/v0.5.0.md`).
 
 How to read a section:
 
