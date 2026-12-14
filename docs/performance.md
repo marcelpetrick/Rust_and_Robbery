@@ -417,3 +417,8 @@ plan v0.6.0 section 4c with `LAST_MEASURED=b5f9ff4` on `3a61dbb` prints `equal`.
 
 Plan v0.6.0 D69 and question Q38: 5 counted commits since P5b (plan revisions and decision notes). Command 2 of plan
 v0.6.0 section 4c with `LAST_MEASURED=b5f9ff4` on `b8d8a06` prints `equal`. No new measurement.
+
+## P5d: code unchanged since P5 (2026-12-14)
+
+Plan v0.6.0 D69 and question Q38: 5 counted commits since P5c (plan revisions). Command 2 of plan v0.6.0 section 4c
+with `LAST_MEASURED=b5f9ff4` on `5b4038b` prints `equal`. No new measurement.
