@@ -404,7 +404,7 @@ D69).
 
 ## P5a: code unchanged since P5 (2026-12-13)
 
-Plan v0.6.0 D69 and question Q38: six commits since P5 (plan revisions, decisions, story, records). `git diff -U0
+Plan v0.6.0 D69 and question Q38: six counted commits since P5 (plan revisions, decisions and the story; run records are not counted). `git diff -U0
 b5f9ff4 1fe3542 -- crates Cargo.toml Cargo.lock rust-toolchain.toml` prints nothing, so the game code is the code P5
 measured. No new measurement.
 
