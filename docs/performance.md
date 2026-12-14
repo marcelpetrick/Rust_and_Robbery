@@ -425,5 +425,5 @@ with `LAST_MEASURED=b5f9ff4` on `5b4038b` prints `equal`. No new measurement.
 
 ## P5e: code unchanged since P5 (2026-12-14)
 
-Plan v0.6.0 D69 and question Q38: 6 counted commits since P5d (plan revisions and the swing study). Command 2 of plan
+Plan v0.6.0 D69 and question Q38: 5 counted commits since P5d (plan revisions and the swing study). Command 2 of plan
 v0.6.0 section 4c with `LAST_MEASURED=b5f9ff4` on `ab03c92` prints `equal`. No new measurement.
