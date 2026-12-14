@@ -72,7 +72,7 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-13 21:20 Berlin: v0.5.2 is released. v0.6.0 ("the look") is planned on `rc/v0.6.0`
+State on 2026-12-14 09:15 Berlin: v0.5.2 is released. v0.6.0 ("the look") is planned on `rc/v0.6.0`
 (`plans/v0.6.0.md`): the graphics presets, the scanned textures and five more texture sets, a clean quit after a few
 frames, the platform save folder and one step of branch coverage. The other wishes below move to later releases by its
 decision D61, once the owner agrees (question Q37); their rows show the release in that plan.
@@ -100,7 +100,7 @@ decision D61, once the owner agrees (question Q37); their rows show the release 
 | Night ambience: owls, crickets, wind, birds | WISH-052 (owner 2026-12-12) | `wip/sound2` (night part) | Planned; release v0.9.0 |
 | Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | Planned; release v0.7.0 |
 | Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/weapons` | Planned; release v0.7.0 |
-| Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.5.0 (`d884a30` on `rc/v0.5.1`); each release adds its row |
+| Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.5.2 (`d9d3b89` on `rc/v0.6.0`); each release adds its row |
 | Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1, P2, P3, P3a, P3b and P4 recorded in `docs/performance.md`; next runs after each merge; hot-spot fixes come in the release whose run finds them |
 | Sound plays again: the synthesized sounds reach the audio player (0.4.0 and 0.5.0 were silent) | WISH-021 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`bd76fe5`); the release build is heard (S4 at `502d7e1`); listening review open; release v0.5.1 |
 | Missions start with the best gear; the yard keeps its bow lesson | WISH-056 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`e723cbf`), reviewed; release v0.5.1 |
@@ -126,7 +126,7 @@ decision D61, once the owner agrees (question Q37); their rows show the release 
 | A satchel to open; the player chooses what to eat | WISH-076 (owner 2026-12-12) | — | Planned; release v0.8.0 |
 | Natural outdoor ground: slopes, bumps and hollows | WISH-077 (owner 2026-12-12) | — | Planned; release after v0.10.0 |
 | Darker nights: more fog and torches, light only where flames glow | WISH-078 (owner 2026-12-12) | — | Planned; release v0.9.0 |
-| Branch coverage raised to 99 % step by step | WISH-079 (owner 2026-12-12) | — | Planned; from v0.6.0 |
+| Branch coverage raised to 99 % step by step | WISH-079 (owner 2026-12-12) | `wip/cov` | Planned; from v0.6.0 |
 | Five real missions with one plot, plus the training yard | WISH-080 (owner 2026-12-12) | — | Story text in v0.6.0; mission 3 in v0.10.0, missions 4 and 5 after v0.10.0 |
 | Saves in the platform data folder; an old `./saves` is still read | WISH-081 (owner 2026-12-12, Q35) | `wip/savedir` | Planned; release v0.6.0 |
 | A run told to quit soon after the start (1, 5 or 30 frames) ends cleanly (defect F-B3a) | BUG-003 (profiling 2026-12-12) | `wip/quit` | Planned; release v0.6.0 |
