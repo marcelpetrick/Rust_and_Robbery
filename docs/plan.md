@@ -101,7 +101,7 @@ decision D61, once the owner agrees (question Q37); their rows show the release 
 | Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | Planned; release v0.7.0 |
 | Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/weapons` | Planned; release v0.7.0 |
 | Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.5.2 (`d9d3b89` on `rc/v0.6.0`); each release adds its row |
-| Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1, P2, P3, P3a, P3b and P4 recorded in `docs/performance.md`; next runs after each merge; hot-spot fixes come in the release whose run finds them |
+| Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1 to P5 and the one-line records P5a to P5e in `docs/performance.md`; next runs after each merge; hot-spot fixes come in the release whose run finds them |
 | Sound plays again: the synthesized sounds reach the audio player (0.4.0 and 0.5.0 were silent) | WISH-021 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`bd76fe5`); the release build is heard (S4 at `502d7e1`); listening review open; release v0.5.1 |
 | Missions start with the best gear; the yard keeps its bow lesson | WISH-056 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`e723cbf`), reviewed; release v0.5.1 |
 | No body overlap; guards strike from arm's length | WISH-057 (owner 2026-12-12) | `wip/reach` | Planned; release v0.7.0; first build committed on `wip/reach`, not reviewed (Q21) |
