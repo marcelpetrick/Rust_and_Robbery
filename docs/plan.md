@@ -72,10 +72,13 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-14 09:15 Berlin: v0.5.2 is released. v0.6.0 ("the look") is planned on `rc/v0.6.0`
-(`plans/v0.6.0.md`): the graphics presets, the scanned textures and five more texture sets, a clean quit after a few
-frames, the platform save folder and one step of branch coverage. The other wishes below move to later releases by its
-decision D61, once the owner agrees (question Q37); their rows show the release in that plan.
+State on 2026-12-14 11:55 Berlin (work paused by the owner): v0.5.2 is released. v0.6.0 ("the look") is planned on
+`rc/v0.6.0` (`plans/v0.6.0.md`, revision 28, ready after 26 red-team passes): the graphics presets, the scanned textures
+and five more texture sets, a clean quit after a few frames, the platform save folder and one step of branch coverage.
+Studies S0, S1 (without the software renderer), S2, S3 (code reading), S4 and S6 are done; S5, the S3 crash-rate runs
+and the software-renderer runs (question Q41) are open. Then the streams follow in the order of D63. The swing study for
+v0.7.0 is in [melee swings](design/melee-swings.md). The other wishes below move to later releases by decision D61
+(question Q37); their rows show the release in that plan.
 
 | Slice | Requirements | Branch | State |
 |---|---|---|---|
