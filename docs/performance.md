@@ -411,3 +411,8 @@ measured. No new measurement.
 
 Plan v0.6.0 D69 and question Q38: five counted commits since P5a (plan revisions and the WISH-046 note). Command 2 of
 plan v0.6.0 section 4c with `LAST_MEASURED=b5f9ff4` on `3a61dbb` prints `equal`. No new measurement.
+
+## P5c: code unchanged since P5 (2026-12-14)
+
+Plan v0.6.0 D69 and question Q38: 6 counted commits since P5b (plan revisions and decision notes). Command 2 of plan
+v0.6.0 section 4c with `LAST_MEASURED=b5f9ff4` on `b8d8a06` prints `equal`. No new measurement.
