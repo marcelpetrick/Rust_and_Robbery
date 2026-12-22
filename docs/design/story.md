@@ -11,8 +11,8 @@ This page contains spoilers for the whole campaign, the ending included.
   WISH-042 (servants and apples), WISH-080 (five real jobs, one plot, a plot review first). Rules: PRD-002 (no magic),
   PRD-003 (fixed order behind the free-choice setting), PRD-007 (no reward or penalty for kills). See
   [the owner's wishes](../decisions/0002-owner-wishes.md) and [the vision](../vision.md).
-- Status: text only. The yard and jobs 1 and 2 are built. Jobs 3 to 5 are planned (plan v0.6.0, D61 and D68). Release
-  v0.6.0 changes no game text.
+- Status: text only. The yard and jobs 1 and 2 are built. Jobs 3 to 5 are planned (plan v0.7.0-look, D61 and D68). Release
+  v0.7.0 changes no game text.
 - The built jobs: [Mission design](missions.md) holds their texts, layouts and routes. Where this page and the code
   differ for a built job, the code is right.
 - Words used on this page:
@@ -29,9 +29,9 @@ This page contains spoilers for the whole campaign, the ending included.
 | Yard | Old Benedikt's Practice Yard | `tutorial` | Old Benedikt | Built | v0.1.0 |
 | 1 | The Merchant's Mansion | `mansion` | Mother Wrenna | Built | v0.2.0 |
 | 2 | The Guild Warehouse | `warehouse` | Mother Wrenna | Built | v0.2.0 |
-| 3 | The Charter House | `archive` | Mother Wrenna | Planned | v0.10.0 |
-| 4 | The Lantern Feast | `feast` | Mother Wrenna | Planned | after v0.10.0 |
-| 5 | The Vigil at Krähenfeld House | `vigil` | Old Benedikt | Planned | after v0.10.0 |
+| 3 | The Charter House | `archive` | Mother Wrenna | Planned | v0.11.0 |
+| 4 | The Lantern Feast | `feast` | Mother Wrenna | Planned | after v0.11.0 |
+| 5 | The Vigil at Krähenfeld House | `vigil` | Old Benedikt | Planned | after v0.11.0 |
 
 The titles and ids of jobs 3 to 5 are working names. The release of each new mechanic is in the row of its wish in
 [the owner's wishes](../decisions/0002-owner-wishes.md).
@@ -213,7 +213,7 @@ fate (PRD-007).
 
 Jobs 1 and 2 also build the reputation that gets the apprentice booked in job 4.
 
-## 8. Job 3: The Charter House (planned, v0.10.0)
+## 8. Job 3: The Charter House (planned, v0.11.0)
 
 - **Client:** Mother Wrenna, for "the gentleman in green gloves".
 - **Target:** the Krähenfeld Casket (silver, 150 crowns) in the Ark of Wills, an iron cage in the charter room. Second
@@ -272,7 +272,7 @@ Debrief, partial:
 Check: both job 3 debriefs contain "family crow", "My closet cannot", "L. K." and "a year and a day". The Foundling Book
 objective contains "Benedikt asked".
 
-## 9. Job 4: The Lantern Feast (planned, after v0.10.0)
+## 9. Job 4: The Lantern Feast (planned, after v0.11.0)
 
 - **Client:** Mother Wrenna, for herself. Ludolf paid the archive job on time, but in clipped coin, and has booked her
   thief for the night after his uncle dies.
@@ -335,7 +335,7 @@ sentences, "third bell", "in my room at my uncle's", "A later will beats an earl
 supper", "blame a guest", "keeps to his plan" and "old age". The partial debrief does not contain "purse is too light".
 The guest list objective contains "Wrenna".
 
-## 10. Job 5: The Vigil at Krähenfeld House (planned, after v0.10.0)
+## 10. Job 5: The Vigil at Krähenfeld House (planned, after v0.11.0)
 
 - **Client:** Old Benedikt. The mentor who hid the secret is in the room when it comes out.
 - **Targets:** Eberhard's true will (150 crowns) in the iron closet off his study, and Ludolf's forged will (0 crowns)

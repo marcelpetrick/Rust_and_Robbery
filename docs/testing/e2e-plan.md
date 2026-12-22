@@ -33,7 +33,7 @@ How to see that the run is complete: the last line printed is `==== PIPELINE PAS
 2. Run the tutorial headless: `target/release/rust_and_robbery --headless --autoplay --save-dir target/e2e-saves`. Done when the last line starts with `autoplay: mission complete | mission tutorial` and `echo $?` prints 0.
 3. Run a mission the same way: add `--mission mansion` or `--mission warehouse`.
 4. Run one end-to-end test file: `cargo test -p rr_game --release --features e2e --test e2e_menu`. Done when the summary says `test result: ok`.
-5. Run the rendered smoke runs on a machine with a GPU: `scripts/e2e_render.sh target/release/rust_and_robbery`. Done when the last line is `e2e_render: all pictures passed`. To refresh the pictures for the documentation, give `docs/media` as the second argument and review the files before you commit them.
+5. Run the rendered smoke runs on a machine with a GPU: `scripts/e2e_render.sh target/release/rust_and_robbery`. Done when the last line is `e2e_render: all pictures passed`. These pictures are checks only: they do not replace the documentation pictures in `docs/screenshots/`, which have other names and poses. To refresh those, use the commands of the screenshot table in [the manual](../user_manual.md#screenshots), section 16.
 
 ### Input scripts
 
@@ -99,7 +99,7 @@ The automated checks per journey:
 | E2E-010 | `e2e_tutorial.rs`: `the_scripted_player_completes_the_tutorial` (`quickload ok`); in-process `gameplay.rs`: `quicksave_and_quickload_round_trip_the_world` |
 | E2E-011 | `e2e_saves.rs`: `quit_ends_the_game_only_from_the_pause_menu` |
 | E2E-012 | in-process `gameplay.rs`: `walking_reveals_the_map` |
-| E2E-013 | `e2e_journal.rs`: `j_opens_the_journal_over_the_stopped_game_and_j_or_esc_close_it`, `the_journal_ticks_lessons_off_as_the_scripted_player_learns_them`, `the_journal_can_open_at_start_over_any_mission` (`--menu journal`); in-process `journal.rs`: `tutorial_lessons_tick_off_in_the_journal`, `taking_the_reliquary_ticks_the_target_in_the_mansion`; `scripts/e2e_render.sh`: screenshot `journal.png` (pending a render on a machine with a GPU; not verified yet) |
+| E2E-013 | `e2e_journal.rs`: `j_opens_the_journal_over_the_stopped_game_and_j_or_esc_close_it`, `the_journal_ticks_lessons_off_as_the_scripted_player_learns_them`, `the_journal_can_open_at_start_over_any_mission` (`--menu journal`); in-process `journal.rs`: `tutorial_lessons_tick_off_in_the_journal`, `taking_the_reliquary_ticks_the_target_in_the_mansion`; `scripts/e2e_render.sh`: screenshot `journal.png`, checked by `scripts/check_png.py` in the CI `e2e` job (CI log not checked here); the documentation picture `docs/screenshots/journal.png` was rendered again from the 0.5.2 release build with the manual's `--menu journal` command and matched the committed picture ([media record of v0.5.2](../reviews/v0.5.2-media.md), RMSE 0.16 %) |
 | E2E-014 to E2E-016 | `scripts/e2e_render.sh`: screenshots `sword.png`, `blackjack.png`, `bow.png` (weapon in hand, posed) |
 | E2E-020 | `e2e_cli.rs`: `bad_arguments_exit_with_code_2_and_the_usage_line`, `a_frame_limited_headless_run_exits_cleanly` |
 | E2E-021 | `scripts/e2e_render.sh` with `scripts/check_png.py` (nine pictures and three recorded frames); the checker's own `--self-test` |
@@ -262,7 +262,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 ### E2E-022 The game says which build runs
 
 - Entry point: the binary with `--version`, with `-V`, and a normal headless run (`--headless --frames 30`).
-- Expected: `--version` and `-V` exit with 0 and print one line in the form `Rust & Robbery <version> (<commit>, debug)`, with nothing on standard error. The commit in the line is the one `git rev-parse --short HEAD` reports for the checkout, or `unknown` without git. A normal run prints the same line first.
+- Expected: `--version` and `-V` exit with 0 and print one line in the form `Rust & Robbery <version> (<commit>, <profile>)`, with nothing on standard error. The profile is `release` in the `e2e` stage, which builds with `--release`, and `debug` in a plain `cargo test` build; the test checks it. The commit in the line is the one `git rev-parse --short HEAD` reports for the checkout, or `unknown` without git. A normal run prints the same line first.
 - Failure paths: a bad command line prints no version line (E2E-020); an unknown flag such as `-v` is refused (`cli::tests`).
 - Evidence today: `e2e_cli.rs`: `the_version_flag_prints_the_build_and_exits`, `a_frame_limited_headless_run_exits_cleanly`.
 

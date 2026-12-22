@@ -10,8 +10,10 @@
 # main menu, its Controls and About pages and the open journal, plus one picture through a
 # real window and three frames of a short --record run. Then checks that each PNG has the render size and is
 # not blank (scripts/check_png.py).
-# The output folder defaults to target/reports/render. To refresh the
-# pictures in the documentation, pass docs/media and review the result.
+# The output folder defaults to target/reports/render. These pictures are
+# checks only. The documentation pictures in docs/screenshots have other
+# names and poses; the screenshot table in docs/user_manual.md (section 16)
+# gives their commands.
 #
 # Needs a GPU (a software renderer such as Mesa lavapipe is fine). Without
 # a display it runs under xvfb-run. Each run is limited to 600 seconds,
