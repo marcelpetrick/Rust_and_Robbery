@@ -221,12 +221,14 @@ Each one is an owner wish in [the wish list](docs/decisions/0002-owner-wishes.md
 - Lock picking as a small game, with pins that click and scrape (WISH-069).
 - A satchel you open to choose what to eat and when (WISH-076).
 - Fallen guards that lie where they fell, in different poses (WISH-066).
-- Weapon swings that connect, and a rethought combat system (WISH-067; WISH-068 runs into v0.7.0).
-- A main menu on a drawn town map, and harp music in the menu (WISH-070, WISH-071).
+- Weapon swings that connect, and a rethought combat system (WISH-067; WISH-068 runs into v0.8.0).
+- Harp music made in code: a calm tune in the main menu (WISH-071, planned for the next release, v0.6.0).
+- A main menu on a drawn town map (WISH-070).
 - Slopes, bumps and hollows outside (WISH-077).
 - A textured dog, and a look of its own for every key and mission item (WISH-074, WISH-075).
 
-The newest plan file under [`plans/`](plans/) lists the next steps.
+[Plan v0.6.0 "the harp"](plans/v0.6.0-harp.md) lists the next steps, and [the project plan](docs/plan.md) lists every
+planned release.
 
 ## Documentation
 
