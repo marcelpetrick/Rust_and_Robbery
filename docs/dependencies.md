@@ -49,4 +49,8 @@ Test-only crates (`[dev-dependencies]`, never part of the shipped game):
 
 ## Deferred updates
 
-See [maintenance deferrals](maintenance-deferrals.md) (DEF-001: `ttf-parser` advisory).
+See [maintenance deferrals](maintenance-deferrals.md):
+
+- DEF-002, open: `rodio` stays at 0.22.2 (latest stable 0.23.0), because Bevy 0.20.1 builds 0.22.2 and the sink tests
+  need Bevy's own `rodio` types. It moves with the next Bevy release.
+- DEF-001, closed on 2026-12-12: the `ttf-parser` advisory. The window title-bar font stack is no longer built.

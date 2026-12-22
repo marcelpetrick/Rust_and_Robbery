@@ -32,7 +32,12 @@ Evidence for DEC-SND-009 (automated, run by `cargo test` in `localPipeline.sh`, 
 
 ## Open items
 
-- No emitter exists yet for dropped items, thrown meat or chest lids, because the game has no item dropping, meat throwing or openable chest yet. Arrows already sound and make noise where they stick. The rule (`impact_loudness`), the message (`Impact` with `ImpactKind::Item` and `ImpactKind::Meat`) and the sounds (`Drop`, `MeatSlap`, `ChestLid`) are ready for them.
-- A blackjack knockout sends its own body-drop noise from `equipment.rs` and the collapse watcher sends another. Guards hear the louder one, so the result is the same. Removing the first is a one-line follow-up in `equipment.rs`.
+- No emitter exists yet for dropped items, because the game has no item dropping. The rule (`impact_loudness`), the message (`Impact` with `ImpactKind::Item`) and the sound (`Drop`) are ready for it. The `ChestLid` sound is in the bank, but no code asks for it: chests play their own creaks (`ChestCreakFast`, `ChestCreakSlow`).
 - The menu has no volume slider. When one is added, scale the UI bus (`mix::Bus::Ui`) and the effects separately.
 - If CC0 packs are handed over later, choose takes per floor, add one provenance row per file (source URL, license, SHA-256) and replace the synthesized takes in the bank.
+
+## Resolved items
+
+- Thrown meat has its emitter: `animals` writes an `Impact` with `ImpactKind::Meat` where the meat lands (`706ee43`, v0.4.0), so it plays `MeatSlap` and makes a `Thrown` noise.
+- Openable chests have their sounds since v0.2.0 (`8edc079`): a creak for a fast or slow lid, the lock rattle and the coins, and the `ChestLid` noise of a yanked lid for the guards.
+- A blackjack knockout is heard once: `equipment.rs` no longer sends its own body-drop noise; only the collapse watcher in `falls` does (`7d921da`, v0.5.2).

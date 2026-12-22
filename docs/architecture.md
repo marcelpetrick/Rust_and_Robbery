@@ -4,7 +4,7 @@ This page describes how Rust & Robbery is built. It uses the C4 model:
 context first, then containers, then one component view per crate.
 Each diagram is an editable Mermaid block. The pipeline renders every block (`./localPipeline.sh mermaid`).
 
-**Checked against:** the source tree at commit `ab19cb2` on `rc/v0.5.1`, the content of release 0.5.1 (the version number is raised in the release commit), with `Cargo.toml` and `Cargo.lock` of that commit and the Bevy 0.20.1 sources.
+**Checked against:** the source tree at commit `ab19cb2` on `rc/v0.5.1`, the content of release 0.5.1 (the version number is raised in the release commit), with `Cargo.toml` and `Cargo.lock` of that commit and the Bevy 0.20.1 sources. The table "Every import of `rr_game`" and views 4f and 4.1a were checked again against `2ca8a33` on 2026-12-22 (0.5.2 code); `scripts/tests/test_docs.py` (`test_architecture_import_table_matches_code`) compares that table with the imports outside tests on every run.
 Every component node is a module in that tree. In the diagrams of views 3 and 4 (3a to 3e, 4a to 4h), every arrow is a `use` import or a call in that tree, unless the arrow is dotted and its label says otherwise. A label "uses A, B and more of" names items that the module imports; "and more" means that it imports further items. View 4.1 (4.1a to 4.1d) states its own arrow rule.
 **Update rule:** when a module is added, removed or renamed, update the component view of its crate in the same commit (WISH-011).
 
@@ -588,7 +588,6 @@ flowchart TB
     interact -->|uses segment_aabb of| arrows
     interact -->|uses Noise of| stealth
     chests -->|uses Noise of| stealth
-    equipment -->|uses Noise of| stealth
     arrows -->|uses Noise and StealthUpdate of| stealth
     viewmodel -->|uses PlayerExposure of| stealth
     classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
@@ -686,7 +685,7 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `savegame` | Flow | Quicksave (F5), quickload (F9) and restart: one `rr_core` `SaveGame` per mission (`quicksave-<mission>.json`), written atomically through a temporary file; reads the old `quicksave.json` too. | animals, arrows, audio, bridge, chests, equipment, falls, flow, guards, hud, input, interact, journal, level, map, mission_level, player, screens, text, textures, tutorial, vitals | ai, animal, campaign, chest, light, save, stealth |
 | `about` | Flow | The About page (WISH-028): what the game is built with, and opening the project page in the system browser (`xdg-open`, `open` on macOS, `cmd /C start` on Windows), in a normal windowed run only. | — | — |
 | `level` | World | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights; the plants of every level and the `FoliageCover` of each bush and loose hedge. `sync_static_world` copies the collision boxes into the `StaticWorld` in `PreUpdate`; `interact` runs it again in each fixed tick after `swing_doors` and before `GuardUpdate`, so guards plan around a door that moved in the same tick (0.5.2). | bridge, collision, mist, models, player, textures | campaign, foliage |
-| `mission_level` | World | Mission levels built from the `rr_core::campaign` layouts: conversion, dressing, look and scene. | collision, level, mist, models, player, textures | ai, campaign, light, math |
+| `mission_level` | World | Mission levels built from the `rr_core::campaign` layouts: conversion, dressing, look and scene. | collision, level, mist, models, player, textures | campaign, light, math |
 | `models` | World | Procedural models: mesh building blocks, props, pickups, furniture, fixtures, foliage and flames. | bridge, interact, level, stealth, textures | foliage, inventory, rng |
 | `textures` | World | Procedural textures (`noise`, `patterns`, `craft`) and the material set. | — | — |
 | `sky` | World | The night sky: a dark dome, a seeded star field and the moon. | level, player, textures | rng |
@@ -700,7 +699,7 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `stealth` | Player | The stealth bridge: rebuilds the `rr_core` light field each tick, turns steps, board creaks, landings and rustles into `Noise`, and scales the player's visibility by the `FoliageCover` the feet are in. | bridge, level, player | foliage, light, stealth |
 | `interact` | Player | The interact key: loot, food, the bow and quiver, candles, doors and unconscious bodies; holds the player's inventory, which starts as the tutorial kit. | arrows, bridge, chests, collision, falls, guards, hud, input, level, models, player, sfx, stealth, textures | campaign, chest, inventory, mission, stealth |
 | `chests` | Player | Spawns the treasure chests of the level, turns F into chest presses, moves the lid, sends the `Noise` of a yanked lid and asks for creak, rattle and coin sounds. | bridge, hud, input, interact, level, mission_level, models, player, sfx, stealth, textures | campaign, chest, inventory |
-| `equipment` | Player | Equipment in hand: slots and arrows, the bow's draw and release, blackjack and sword blows, and eating. | arrows, bridge, guards, hud, input, interact, level, player, sfx, stealth, viewmodel, vitals | ai, bow, health, inventory, rng, stealth |
+| `equipment` | Player | Equipment in hand: slots and arrows, the bow's draw and release, blackjack and sword blows, and eating. | arrows, bridge, guards, hud, input, interact, level, player, sfx, viewmodel, vitals | ai, bow, health, inventory, rng |
 | `arrows` | Player | Arrows in flight: gravity, a swept segment against the level, guards and targets, and what each arrow kind does on impact. | bridge, collision, guards, interact, level, player, sfx, stealth | ai, inventory, stealth |
 | `viewmodel` | Player | First-person models of the bow, blackjack and sword, their poses, and arrow meshes. | arrows, cli, equipment, interact, level, models, player, stealth, textures | inventory |
 | `guards` | Guards and animals | Guards: bodies (`guards::model`), senses, the `rr_core::ai` brain, walking, catching and the alarm horn. Paths come from `nav::PathSearch`, one planning turn per tick in the order of the requests, and a guard rebuilds the walk grid only when the walkable cells change (0.5.2). | arrows, bridge, collision, hud, level, mission_level, models, nav, player, sfx, stealth, textures, vitals | ai, campaign, health, light, math, stealth |
@@ -731,7 +730,6 @@ flowchart TB
     steps{{FootstepMessage and LandedMessage}}
     stealth[stealth bridge<br/>steps, creaks, landings, rustles]
     interact[interact<br/>loot, doors, bodies]
-    equipment[equipment<br/>bow, blows]
     arrows[arrows<br/>arrows in flight]
     chests[chests<br/>lids, lock rattle, coins]
     falls[falls<br/>Impact, collapse watcher]
@@ -745,7 +743,6 @@ flowchart TB
     steps -->|read by| stealth
     stealth -->|writes| noise
     interact -->|writes| noise
-    equipment -->|writes| noise
     arrows -->|writes| noise
     chests -->|writes for a yanked lid| noise
     falls -->|writes| noise
@@ -760,7 +757,7 @@ flowchart TB
     classDef message fill:#CF9751,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef rule fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
-    class player,interact,equipment,arrows,guards module
+    class player,interact,arrows,guards module
     class steps,noise message
     class stealth,chests,falls,animals support
     class rules,chestrules rule

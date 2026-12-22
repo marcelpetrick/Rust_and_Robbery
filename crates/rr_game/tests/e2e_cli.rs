@@ -122,6 +122,13 @@ fn the_version_flag_prints_the_build_and_exits() {
         line.starts_with(&format!("Rust & Robbery {} (", env!("CARGO_PKG_VERSION"))),
         "{line}"
     );
+    // The profile in the line is the one the binary was built with.
+    let profile = if cfg!(debug_assertions) {
+        ", debug)"
+    } else {
+        ", release)"
+    };
+    assert!(line.ends_with(profile), "{line}");
     // The commit is the one git reports for this checkout, when git is here.
     let head = std::process::Command::new("git")
         .args(["rev-parse", "--short", "HEAD"])
