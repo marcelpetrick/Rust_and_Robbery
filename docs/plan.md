@@ -81,8 +81,8 @@ cycle with four review rounds (WISH-079). The target of 08:00 Berlin was missed 
 decision H10). The recorded sound check (WISH-021) waits for the owner (Q42). Every later planned release moved up by one
 number on 2026-12-22 (note in [decision record 0002](decisions/0002-owner-wishes.md)).
 
-v0.7.0 ("the look", planned as v0.6.0 until 2026-12-22) keeps its plan on `rc/v0.6.0`
-([plan v0.7.0 "the look"](../plans/v0.7.0-look.md), revision 29, ready after 26 red-team passes): the graphics presets,
+v0.7.0 ("the look", planned as v0.6.0 until 2026-12-22) is in work on `rc/v0.7.0`
+([plan v0.7.0 "the look"](../plans/v0.7.0-look.md), revision 30, resumed on 2026-12-23): the graphics presets,
 the scanned textures and five more texture sets, the platform save folder and one step
 of branch coverage. Studies S0, S1 (without the software renderer), S2, S3 (code reading), S4 and S6 are done; S5, the S3
 crash-rate runs and the software-renderer runs (now possible, Q41) are open. Then the streams follow in the order of D63.
@@ -117,7 +117,8 @@ quality plan, not "the look".
 | Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/weapons` | Planned; release v0.8.0 |
 | Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.6.1; each release adds its row |
 | Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1 to P6 and the one-line records P5a to P5f in `docs/performance.md` (P6 on a busy machine: old against new only); next runs after each merge; hot-spot fixes come in the release whose run finds them |
-| README pictures show gameplay, not menus | WISH-082 (owner 2026-12-14) | `rc/v0.6.0` (C13) | Planned; release v0.7.0 |
+| README pictures show gameplay, not menus | WISH-082 (owner 2026-12-14) | `rc/v0.7.0` (C13) | Planned; release v0.7.0 |
+| The new look tuned until it is beautiful | WISH-083 (owner 2026-12-23) | `wip/look` | Picture review in work; release v0.7.0 |
 | Sound plays again: the synthesized sounds reach the audio player (0.4.0 and 0.5.0 were silent) | WISH-021 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`bd76fe5`); the release build is heard (S4 at `502d7e1`); listening review open; release v0.5.1 |
 | Missions start with the best gear; the yard keeps its bow lesson | WISH-056 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`e723cbf`), reviewed; release v0.5.1 |
 | No body overlap; guards strike from arm's length | WISH-057 (owner 2026-12-12) | `wip/reach` | Planned; release v0.8.0; first build committed on `wip/reach`, not reviewed (Q21) |
