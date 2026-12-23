@@ -1,0 +1,162 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Tests of the pipeline and workflow settings that the scripts rely on."""
+
+import json
+import os
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def read(rel):
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+
+class CoverageExclusions(unittest.TestCase):
+    def test_the_fixed_regex_matches_exactly_the_documented_files(self):
+        script = read("localPipeline.sh")
+        m = re.search(r"^readonly COVERAGE_EXCLUDE='([^']+)'$", script, re.MULTILINE)
+        self.assertIsNotNone(m, "COVERAGE_EXCLUDE must be a fixed, single-quoted value")
+        regex = re.compile(m[1])
+        table = read("docs/coverage.md").split("## Exclusions", 1)[1]
+        documented = set(re.findall(r"^\| `(crates/[^`]+)` \|", table, re.MULTILINE))
+        matched = {
+            p.relative_to(ROOT).as_posix()
+            for p in ROOT.glob("crates/*/src/**/*.rs")
+            if regex.search(p.relative_to(ROOT).as_posix())
+        }
+        self.assertEqual(matched, documented)
+        self.assertNotIn("${COVERAGE_EXCLUDE", script)
+
+
+class Actionlint(unittest.TestCase):
+    def test_the_download_is_checked_against_a_pinned_sha256(self):
+        script = read("localPipeline.sh")
+        self.assertRegex(script, r'ACTIONLINT_SHA256="[0-9a-f]{64}"')
+        self.assertIn("sha256sum -c", script)
+        self.assertNotRegex(script, r"curl[^\n]*\|\s*tar")
+
+
+class LockedTools(unittest.TestCase):
+    def test_no_tool_is_resolved_at_run_time(self):
+        for rel in [
+            "localPipeline.sh",
+            *(p.relative_to(ROOT).as_posix() for p in ROOT.glob("scripts/*.sh")),
+        ]:
+            text = read(rel)
+            self.assertNotRegex(text, r"\bnpx\b", rel)
+            self.assertNotRegex(text, r"\buvx\b", rel)
+
+    def test_node_tools_are_pinned_and_locked(self):
+        manifest = json.loads(read("tools/node/package.json"))
+        lock = json.loads(read("tools/node/package-lock.json"))
+        pins = manifest["devDependencies"]
+        for name, version in pins.items():
+            self.assertRegex(version, r"^\d+\.\d+\.\d+$", name)
+            self.assertEqual(
+                lock["packages"][f"node_modules/{name}"]["version"], version
+            )
+        self.assertEqual(lock["packages"][""]["devDependencies"], pins)
+        for path, entry in lock["packages"].items():
+            if path:
+                self.assertTrue(entry.get("integrity", "").startswith("sha512-"), path)
+
+    def test_python_tools_are_pinned_with_hashes(self):
+        wanted = dict(
+            re.findall(
+                r"^([A-Za-z0-9_.-]+)==(\S+)$",
+                read("tools/python/requirements.in"),
+                re.MULTILINE,
+            )
+        )
+        self.assertEqual(set(wanted), {"ruff", "black", "yamllint"})
+        locked = read("tools/python/requirements.txt")
+        for name, version in wanted.items():
+            self.assertRegex(locked, rf"(?m)^{name}=={re.escape(version)} \\$")
+        for block in re.split(r"\n(?=[A-Za-z0-9])", locked.split("\n", 1)[1]):
+            if "==" in block:
+                self.assertIn("--hash=sha256:", block)
+
+    def test_the_dependency_page_names_the_locked_versions(self):
+        page = read("docs/dependencies.md")
+        manifest = json.loads(read("tools/node/package.json"))["devDependencies"]
+        python = dict(
+            re.findall(
+                r"^(\w+)==(\S+)$", read("tools/python/requirements.in"), re.MULTILINE
+            )
+        )
+        for name, version in {**manifest, **python}.items():
+            short = name.rsplit("/", 1)[-1]
+            self.assertRegex(
+                page, rf"(?i)\| \[?{re.escape(short)}.*\| {re.escape(version)} \|", name
+            )
+
+    def test_ci_tool_caches_follow_the_lock_files(self):
+        ci = read(".github/workflows/ci.yml")
+        keys = re.findall(r"key: tools-.*", ci)
+        self.assertTrue(keys)
+        for key in keys:
+            self.assertIn("'tools/**'", key)
+
+
+class Workflows(unittest.TestCase):
+    def test_ci_does_not_run_twice_for_a_tag(self):
+        self.assertRegex(
+            read(".github/workflows/ci.yml"), r'push:\n    branches: \["\*\*"\]'
+        )
+
+    def test_release_and_rehearsal_share_their_steps(self):
+        ci = read(".github/workflows/ci.yml")
+        release = read(".github/workflows/release.yml")
+        for text in (ci, release):
+            self.assertIn("scripts/release_build.sh", text)
+            self.assertIn("scripts/release_assets.sh", text)
+            self.assertNotIn("cargo cyclonedx", text)
+            self.assertNotIn("sha256sum", text)
+        self.assertIn("refs/heads/rc/", ci)
+
+    def test_ci_requires_rendered_frames(self):
+        ci = read(".github/workflows/ci.yml")
+        e2e = ci.split("  e2e:", 1)[1].split("\n  windows:", 1)[0]
+        self.assertIn('RR_E2E_RENDER: "1"', e2e)
+        self.assertIn("if-no-files-found: error", e2e)
+
+
+class RenderSwitch(unittest.TestCase):
+    """RR_E2E_RENDER: unset renders when it can, 0 never, 1 always or fails."""
+
+    def e2e(self, value):
+        with tempfile.TemporaryDirectory() as tmp:
+            # A PATH with only the tools the script needs before the stage
+            # starts: no cargo, no xvfb-run.
+            for tool in ("dirname", "mkdir"):
+                os.symlink(f"/usr/bin/{tool}", Path(tmp) / tool)
+            env = {"PATH": tmp, "RR_E2E_RENDER": value, "HOME": tmp}
+            done = subprocess.run(
+                ["/usr/bin/bash", str(ROOT / "localPipeline.sh"), "e2e"],
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            return done.returncode, done.stdout + done.stderr
+
+    def test_required_rendering_fails_without_a_display(self):
+        code, out = self.e2e("1")
+        self.assertEqual(code, 1)
+        self.assertIn("e2e: RR_E2E_RENDER=1 needs a display or xvfb-run", out)
+        self.assertNotIn("cargo", out)
+
+    def test_an_unknown_value_fails(self):
+        code, out = self.e2e("yes")
+        self.assertEqual(code, 1)
+        self.assertIn("e2e: RR_E2E_RENDER must be unset, 0 or 1 (got yes)", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

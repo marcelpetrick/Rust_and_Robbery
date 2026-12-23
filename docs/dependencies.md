@@ -3,8 +3,10 @@
 This page records every direct dependency and pinned tool, why it is used, and any held-back update.
 Versions were checked against their registries on 2026-12-10.
 On 2026-12-12 they were checked again: Python tools on PyPI, npm tools on the npm registry, and the GitHub Actions,
-Rust, Node.js and the Rust crates and cargo tools by their latest GitHub release. The crates.io check of 2026-12-12 is
-not done yet, so the crate versions still rest on the crates.io check of 2026-12-10.
+Rust, Node.js and the Rust crates and cargo tools by their latest GitHub release.
+On 2026-12-22 every direct crate, cargo tool, Python tool, npm tool, GitHub Action, uv, Node.js and Rust itself was checked
+against its own registry. Every direct crate except `rodio` (DEF-002) was at its latest stable release already; Ruff,
+markdownlint-cli2, uv, Node.js and compatible transitive crates in `Cargo.lock` were updated.
 
 ## Rust crates
 
@@ -36,16 +38,36 @@ Test-only crates (`[dev-dependencies]`, never part of the shipped game):
 | cargo-deny | 0.22.3 | deny | License, source and advisory policy (`deny.toml`). |
 | cargo-cyclonedx | 0.5.10 | release | CycloneDX SBOM. |
 | `scripts/release_notes.py` | in repo | release | Changelog from Conventional Commits. Replaces git-cliff, whose git library cannot read this SHA-256 repository. |
-| actionlint | 1.7.12 | actions | Workflow lint. |
-| yamllint | 1.38.0 | yaml | YAML lint (run through `uvx`). |
-| Ruff | 0.17.7 | python | Python lint of `scripts/*.py` (run through `uvx`). Latest stable on PyPI on 2026-12-11. |
-| Black | 26.12.0 | python | Python format check of `scripts/*.py` (run through `uvx`). Latest stable on PyPI on 2026-12-11. |
-| markdownlint-cli2 | 0.24.2 | markdown | Markdown lint (run through `npx`). |
-| uv | 0.13.15 in CI | python, yaml | Runs Ruff, Black and yamllint (`uvx`). CI pins it in `setup-uv`; locally it is a prerequisite. |
-| Node.js | 26.15.0 (LTS) in CI | markdown, mermaid | Runs markdownlint-cli2 and mermaid-cli (`npx`). CI pins it in `setup-node`; locally it is a prerequisite. |
-| mermaid-cli | 12.2.0 | mermaid | Renders every diagram. |
+| actionlint | 1.7.12 | actions | Workflow lint. The download must match the SHA-256 in `localPipeline.sh`, taken from the checksums file of the same release. |
+| `scripts/third_party_licenses.py` | in repo | release | Writes the licence notices of every linked crate for one target. Uses only the Python standard library and `cargo metadata`. |
+| yamllint | 1.38.0 | yaml | YAML lint. Locked in `tools/python/`. |
+| Ruff | 0.17.8 | python | Python lint of `scripts/`. Locked in `tools/python/`. Latest stable on PyPI on 2026-12-22. |
+| Black | 26.12.0 | python | Python format check of `scripts/`. Locked in `tools/python/`. Latest stable on PyPI on 2026-12-22. |
+| markdownlint-cli2 | 0.25.0 | markdown | Markdown lint. Locked in `tools/node/`. |
+| uv | 0.14.0 in CI | python, yaml | Installs Ruff, Black and yamllint from the hashed lock. CI pins it in `setup-uv`; locally it is a prerequisite. |
+| Node.js | 26.15.1 (LTS) in CI | markdown, mermaid | Runs markdownlint-cli2 and mermaid-cli; its `npm ci` installs them from the lock. CI pins it in `setup-node`; locally it is a prerequisite. |
+| mermaid-cli | 12.2.0 | mermaid | Renders every diagram. Locked in `tools/node/`. |
+| puppeteer | 25.19.0 | mermaid | Apache-2.0. The browser driver that mermaid-cli needs as a peer package. It downloads the browser build that belongs to this version. Locked in `tools/node/`. |
 | shellcheck | system package | shell | Shell lint. |
 | perf | system package (7.3.4) | none (profiling runs by hand, `docs/performance.md`) | Linux profiler (GPL-2.0), a tool only: never linked or shipped. Records use `perf report --stdio`. |
+
+## Lock files
+
+`Cargo.lock` pins the crates. The Node.js and Python tools have their own lock files, so the same commit always gets the same tools:
+
+| Folder | You edit | Lock file | Installed by the `tools` stage into |
+|---|---|---|---|
+| `tools/node/` | `package.json` | `package-lock.json` | `target/tools/node`, with `npm ci --ignore-scripts` |
+| `tools/python/` | `requirements.in` | `requirements.txt` | `target/tools/python`, with `uv pip sync --require-hashes` |
+
+Install scripts of npm packages stay off. The `tools` stage starts one of them by name: the browser download of `puppeteer`. The browser goes into `target/tools/puppeteer`.
+
+Update a tool:
+
+1. Change its exact version in `package.json` or `requirements.in`, and in the table above.
+2. Renew the Node.js lock: `npm install --prefix tools/node --package-lock-only --ignore-scripts`.
+3. Renew the Python lock: `uv pip compile tools/python/requirements.in --generate-hashes --upgrade --custom-compile-command "see docs/dependencies.md" --output-file tools/python/requirements.txt`.
+4. Run `./localPipeline.sh tools python yaml markdown mermaid`. Done when the last line is `PIPELINE PASSED`.
 
 ## Deferred updates
 
