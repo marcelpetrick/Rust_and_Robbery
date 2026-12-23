@@ -801,6 +801,49 @@ fn gables_face_outwards() {
     }
 }
 
+#[test]
+fn a_nearly_flat_roof_still_has_a_tangent_along_its_length() {
+    // So low that Y x n all but vanishes on the two roof planes.
+    let d = gable_data(3.0, 2.0, 0.01, true, Vec3::ZERO, 1.0);
+    // The two gable ends come first (three corners each), then the roof.
+    for i in 6..14 {
+        assert!(Vec3::from_array(d.normals[i]).y.abs() > 0.99, "corner {i}");
+        assert_eq!(d.tangents[i], [1.0, 0.0, 0.0, 1.0], "corner {i}");
+    }
+    assert!(d.tangents.iter().flatten().all(|t| t.is_finite()));
+}
+
+#[test]
+fn the_themed_missions_name_their_main_building() {
+    assert_eq!(Theme::Mansion.building(), Some(dress::MANSION_HOUSE));
+    assert_eq!(Theme::Warehouse.building(), Some(dress::WAREHOUSE_HALL));
+}
+
+#[test]
+fn a_narrow_half_timbered_wall_gets_a_brace_for_its_upper_window() {
+    let dressed = |len: f32| {
+        let part = aabb(v(0.0, 0.0, 0.0), v(len, 6.0, 0.4));
+        let face = Face::of(&part, true, 1.0);
+        let mut b = scene::Builder::default();
+        dress::facade(&mut b, Facade::HalfTimber, &face, &part, 3.0, 6.0);
+        let panes = b
+            .boxes
+            .iter()
+            .filter(|x| matches!(x.look, Some(Look::WindowLit | Look::WindowDark)))
+            .count();
+        let braces = b
+            .boxes
+            .iter()
+            .filter(|x| x.rotation != Quat::IDENTITY)
+            .count();
+        (panes, braces)
+    };
+    // 1.6 m: a window on the ground floor and one above.
+    assert_eq!(dressed(1.6), (2, 0));
+    // 1.0 m is too narrow for the upper window: a brace takes its place.
+    assert_eq!(dressed(1.0), (1, 1));
+}
+
 fn headless(mission: MissionId) -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))

@@ -447,6 +447,40 @@ fn bookcases_are_full_of_books() {
 }
 
 #[test]
+fn a_shelf_too_low_for_jars_and_piles_holds_only_standing_books() {
+    let shelf = |room: f32| {
+        let mut m = Model::default();
+        for s in 0..40 {
+            shelf_of_books(&mut m, 0.0, 1.0, s as f32, room, 0.2, 0.3, s);
+        }
+        m
+    };
+    // A book lying flat turns its rounded spine up and down: its spine
+    // normals lean far along Y, a standing or leaning one's hardly.
+    let lying_spines = |m: &Model| {
+        m.pieces
+            .iter()
+            .flat_map(|(_, d)| d.normals.iter())
+            .filter(|n| n[2] > 0.5 && n[1].abs() > 0.3)
+            .count()
+    };
+    // With room to spare, some shelves carry a jar or a goblet and a pile.
+    let tall = shelf(0.35);
+    assert!(tall.pieces.iter().any(|(mat, _)| !COVERS.contains(mat)));
+    assert!(lying_spines(&tall) > 0);
+    // Under 16 cm there is room for neither.
+    let low = shelf(0.15);
+    assert!(low.pieces.iter().all(|(mat, _)| COVERS.contains(mat)));
+    assert_eq!(lying_spines(&low), 0);
+    for (_, d) in &low.pieces {
+        for q in &d.positions {
+            let above = q[1] - (q[1] + 1e-4).floor();
+            assert!(above < 0.15, "{q:?}");
+        }
+    }
+}
+
+#[test]
 fn shelves_mix_standing_leaning_and_piled_books() {
     let mut m = Model::default();
     for s in 0..40 {

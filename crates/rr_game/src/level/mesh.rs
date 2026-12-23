@@ -36,6 +36,10 @@ const FACES: [(Vec3, Vec3, Vec3); 6] = [
     (Vec3::NEG_Y, Vec3::X, Vec3::NEG_Z),
 ];
 
+/// Corner order of a face's two triangles, outwards for every face of
+/// [`FACES`].
+const OUTWARD: [u32; 6] = [0, 2, 1, 0, 3, 2];
+
 /// Builds a box centred on the local origin with world-scaled UVs.
 ///
 /// `origin` is the box centre in world space; it offsets the UVs so that
@@ -61,13 +65,10 @@ pub fn box_data(half: Vec3, origin: Vec3, tile: f32) -> MeshData {
                 .push([world.dot(u_dir) / tile, world.dot(v_dir) / tile]);
             data.tangents.push([u_dir.x, u_dir.y, u_dir.z, w]);
         }
-        let ccw = u_dir.cross(v_dir).dot(n) > 0.0;
-        let tri: [u32; 6] = if ccw {
-            [0, 1, 2, 0, 2, 3]
-        } else {
-            [0, 2, 1, 0, 3, 2]
-        };
-        data.indices.extend(tri.iter().map(|i| base + i));
+        // On every face of FACES, cross(U, V) points into the box, so the
+        // corners above run clockwise seen from outside and this order
+        // turns the triangles outwards.
+        data.indices.extend(OUTWARD.iter().map(|i| base + i));
     }
     data
 }
@@ -110,6 +111,14 @@ mod tests {
             assert!((p[0].abs() - 1.0).abs() < 1e-6);
             assert!((p[1].abs() - 2.0).abs() < 1e-6);
             assert!((p[2].abs() - 3.0).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn every_face_has_u_cross_v_pointing_inwards() {
+        // The one triangle order of `box_data` relies on this.
+        for (n, u_dir, v_dir) in FACES {
+            assert!(u_dir.cross(v_dir).abs_diff_eq(-n, 1e-6), "{n}");
         }
     }
 

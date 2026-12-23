@@ -465,6 +465,16 @@ mod tests {
     }
 
     #[test]
+    fn cells_past_the_last_row_or_column_are_never_seen() {
+        let mut m = ExploredMap::new(area());
+        assert!(m.reveal(Vec3::ZERO, 100.0));
+        assert_eq!(m.count(), 32);
+        assert!(m.is_seen(7, 3));
+        assert!(!m.is_seen(0, 4));
+        assert!(!m.is_seen(8, 0));
+    }
+
+    #[test]
     fn explored_cells_survive_encoding() {
         let mut m = ExploredMap::new(area());
         m.reveal(Vec3::new(1.0, 0.0, 0.5), 1.2);
@@ -655,6 +665,75 @@ mod tests {
         run(&mut app, 2);
         let m = app.world().resource::<ExploredMap>().clone();
         assert!(image(&app) == map_pixels(&m, &walls));
+    }
+
+    fn overlay_display(app: &mut App) -> Display {
+        app.world_mut()
+            .query_filtered::<&Node, With<MapOverlay>>()
+            .single(app.world())
+            .unwrap()
+            .display
+    }
+
+    fn map_data(app: &App) -> Option<Vec<u8>> {
+        let handle = &app.world().resource::<MapImage>().0;
+        app.world()
+            .resource::<Assets<Image>>()
+            .get(handle)
+            .and_then(|i| i.data.clone())
+    }
+
+    #[test]
+    fn without_an_explored_map_nothing_is_explored_or_shown() {
+        let mut app = game_app();
+        app.world_mut().remove_resource::<ExploredMap>();
+        place(&mut app, Vec3::ZERO, Vec3::new(0.0, 1.0, -5.0));
+        command(&mut app, GameCommand::ToggleMap);
+        run(&mut app, 2);
+        assert!(!app.world().contains_resource::<ExploredMap>());
+        // The key is taken, but there is no map to open.
+        assert!(app.world().resource::<MapShown>().0);
+        assert_eq!(overlay_display(&mut app), Display::None);
+    }
+
+    #[test]
+    fn a_map_whose_picture_is_gone_still_opens_and_marks_the_player() {
+        let mut app = game_app();
+        let handle = app.world().resource::<MapImage>().0.clone();
+        app.world_mut()
+            .resource_mut::<Assets<Image>>()
+            .remove(&handle);
+        place(&mut app, Vec3::ZERO, Vec3::new(0.0, 1.0, -5.0));
+        command(&mut app, GameCommand::ToggleMap);
+        run(&mut app, 2);
+        assert_eq!(overlay_display(&mut app), Display::Flex);
+        assert_eq!(map_data(&app), None);
+        let mark = app
+            .world_mut()
+            .query_filtered::<&Node, With<PlayerMark>>()
+            .single(app.world())
+            .unwrap()
+            .clone();
+        assert_eq!((mark.left, mark.top), (percent(50.0), percent(50.0)));
+    }
+
+    #[test]
+    fn a_new_map_picture_is_painted_whole() {
+        let mut app = game_app();
+        place(&mut app, Vec3::ZERO, Vec3::new(0.0, 1.0, -5.0));
+        command(&mut app, GameCommand::ToggleMap);
+        run(&mut app, 2);
+        let handle = app.world().resource::<MapImage>().0.clone();
+        let mut images = app.world_mut().resource_mut::<Assets<Image>>();
+        images.get_mut(&handle).unwrap().data.as_mut().unwrap()[0] = 1;
+        // The same cells and walls, but the picture is new (a load, say).
+        app.world_mut().resource_mut::<MapImage>().set_changed();
+        run(&mut app, 1);
+        let m = app.world().resource::<ExploredMap>().clone();
+        let walls = map_walls(&app.world().resource::<StaticWorld>().collision.boxes);
+        let want = map_pixels(&m, &walls);
+        let got = map_data(&app).unwrap();
+        assert!(got == want, "the new picture was painted whole");
     }
 
     #[test]

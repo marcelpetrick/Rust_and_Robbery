@@ -496,3 +496,21 @@ fn a_screen_change_alone_redraws_the_pause_card() {
     assert_eq!(after.len(), 8);
     assert_ne!(before, after);
 }
+
+#[test]
+fn a_pause_card_left_with_a_moved_highlight_starts_fresh() {
+    let mut app = seen_app();
+    run(&mut app, 1);
+    tap(&mut app, Action::Pause);
+    key(&mut app, KeyCode::KeyS);
+    key(&mut app, KeyCode::KeyS);
+    assert_eq!(app.world().resource::<PauseMenu>().selected, 2);
+    // The card closes some other way than Resume (here: the overlay goes).
+    *app.world_mut().resource_mut::<Overlay>() = Overlay::None;
+    run(&mut app, 1);
+    assert_eq!(*app.world().resource::<PauseMenu>(), PauseMenu::default());
+    // Opened again, the highlight is back on the first entry.
+    tap(&mut app, Action::Pause);
+    assert!(app.world().resource::<Overlay>().is_paused());
+    assert_eq!(app.world().resource::<PauseMenu>().selected, 0);
+}
