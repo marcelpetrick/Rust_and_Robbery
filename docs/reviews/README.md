@@ -1,6 +1,6 @@
 # Review records
 
-A review record is the written result of one independent review of one stream branch, and of the fix pass that followed it. AGENTS.md asks for a review of every atomic commit, with the reviewed commit SHA, the findings, the evidence, and how each finding was resolved outside the reviewed commit. Each file here covers one stream of one release and is named `v<version>-<stream>.md`. It names the reviewed branch and head SHA, the date, the scope, the checks with their results, and what was not verified. Its findings table has the columns `#`, severity (HIGH, MEDIUM, LOW or not rated), category (Code or Architecture), a one-sentence summary, the resolution, and the fix commit that resolved the finding. Every HIGH and MEDIUM finding is fixed in the stream branch before it merges. Short SHAs in the tables are the first seven characters of the full SHA-256 object ID; `git show <sha>` shows each one.
+A review record is the written result of one independent review of one stream branch, and of the fix pass that followed it. AGENTS.md asks for a review of every atomic commit, with the reviewed commit SHA, the findings, the evidence, and how each finding was resolved outside the reviewed commit. Each file here covers one stream of one release, or the review rounds over a whole release, and is named `v<version>-<stream>.md`. It names the reviewed branch and head SHA, the date, the scope, the checks with their results, and what was not verified. Its findings table has the columns `#`, severity (HIGH, MEDIUM, LOW or not rated), category (Code or Architecture), a one-sentence summary, the resolution, and the fix commit that resolved the finding. Every HIGH and MEDIUM finding is fixed in the stream branch before it merges. Short SHAs in the tables are the first seven characters of the full SHA-256 object ID; `git show <sha>` shows each one.
 
 | Release | Stream | Record |
 | --- | --- | --- |
@@ -17,3 +17,4 @@ A review record is the written result of one independent review of one stream br
 | v0.5.1 | Missions start with the best gear (kit) | [v0.5.1-kit.md](v0.5.1-kit.md) |
 | v0.5.2 | Hardening of guards, save, menu, sound and scripts | [v0.5.2-hardening.md](v0.5.2-hardening.md) |
 | v0.5.2 | Screenshots and clips of the release | [v0.5.2-media.md](v0.5.2-media.md) |
+| v0.6.0 | Review rounds over the release and the harp branch | [v0.6.0-review-rounds.md](v0.6.0-review-rounds.md) |
