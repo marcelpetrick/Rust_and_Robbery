@@ -463,3 +463,104 @@ uncapped figure is therefore the throughput of one frame after the other, not th
 uncapped builds use the same code, so comparisons between them (B2, B3) stay like for like. The capped figures of today
 (48 to 54 FPS) are below P5's 59.6 FPS on the same machine, so baseline and candidate are measured back to back in one
 session (plan v0.6.0 section 7a). Follow-up for v0.7.0: a measuring mode that keeps the overlap.
+
+## P6: before the 0.6.0 bump (2026-12-23)
+
+Plan v0.6.0 "the harp", step 5 (WISH-046). The new build is the harp candidate; the old build is the P5 binary. Both ran
+in turns on a busy machine, so only old against new counts.
+
+| Item | Value |
+|---|---|
+| Measured commit | `3ed23ce` on `rc/harp`; `--version` prints "0.5.2 (3ed23ce, release)", because the number is raised in the release commit. After it, only `44644d4` changed game code: one notice line in `equipment.rs` (a braced guard struck from behind) |
+| New binary | release build with debug info, as P5; SHA-256 `d98c5af0718dddf0b2b7ad2496875cf24f22d5310f3110138174d6d1ec09738e` |
+| Old binary | the P5 binary (`b5f9ff4`, same code as `v0.5.2`), SHA-256 in P5 |
+| Machine | as P1 to P5, but busy: test runs of another project ran the whole time (load average 15 to 60). GPU at 85 to 86 °C and 607 MHz while the game ran. NVIDIA driver 620.85.02 since 2026-12-18 (P5: 620.70.06) |
+| Frame rate | capped (60 FPS), as P5. `--uncapped` comes with v0.7.0, so P6 is not the first uncapped run that P5 expected |
+| Views, scripts | as P5 |
+| Profile | new build only; `perf` as P5, 1200 frames per view including the loading; report options as P5 |
+
+**How to read P6.** No reading reaches the cap (P5: 59.5 to 59.7 FPS in every view). The machine set the pace: one
+build in one view ranged from 37.0 to 54.4 FPS within one series (yard, old build, series B). So no figure of P6 compares with the absolute numbers
+of P5, and the WISH-047 floor and the 3 % rule of WISH-046 cannot be judged from P6. Only pairs of old and new, run
+back to back, count.
+
+### Frame rate: old against new, in turns
+
+Series B: FPS = 900 / (t1200 − t300). Series C: FPS = 600 / (t900 − t300). Each row is one pair.
+
+| Series | View | Old | New | New − old |
+|---|---|---|---|---|
+| B | kitchen | 32.0 | 35.1 | +3.1 |
+| B | yard | 37.0 | 37.3 | +0.3 |
+| B | kitchen | 33.3 | 35.6 | +2.3 |
+| B | yard | 53.6 | 56.5 | +2.9 |
+| B | kitchen | 34.1 | 36.2 | +2.1 |
+| B | yard | 54.4 | 44.2 | −10.2 |
+| C | yard | 25.5 | 34.4 | +8.9 |
+| C | mansion | 32.9 | 31.0 | −1.9 |
+| C | warehouse | 51.2 | 42.4 | −8.8 |
+| C | yard | 34.5 | 29.4 | −5.1 |
+| C | mansion | 34.4 | 29.2 | −5.2 |
+
+Series C was stopped after one more old warehouse run (35.6 FPS, no partner). Medians per view and series: kitchen
+(B) old 33.3, new 35.6; yard (B) old 53.6, new 44.2.
+
+What the pairs show: 11 pairs, the new build ahead in 6 and behind in 5, differences from −10.2 to +8.9 FPS, median
++0.3 FPS. The spread of one build in one view (yard, old: 37.0 to 54.4 in series B alone) is far larger than that median. The pairs
+show no difference between the builds. They do not rule one out either: with 11 pairs and this spread, a change of a
+few FPS either way would go unseen. The kitchen pairs all favour the new build (+2.1 to +3.1), but three pairs are too
+few to count.
+
+Series A ran the new build alone, FPS = 1200 / (t1800 − t600) as in P5: yard 57.3 and 36.2, mansion 44.2 and 55.3,
+warehouse 35.1 and 42.0, kitchen 33.7 and 34.8, mapview 35.0 and 45.8, loadview 37.1 (the second round was stopped).
+Without the old build beside them, these figures are not compared.
+
+### Start-up: old against new, in turns
+
+Wall time of a 120-frame run, five pairs per view (series C):
+
+| View | Old, median | New, median | New − old, per pair (s) |
+|---|---|---|---|
+| yard | 4.49 s | 4.89 s | −0.04, +0.74, +0.95, −0.08, +0.12 |
+| mansion | 4.73 s | 5.09 s | +0.25, −0.51, −0.32, −0.29, +0.36 |
+| warehouse | 4.30 s | 4.23 s | +0.25, −0.13, +0.12, +0.01, +0.17 |
+
+The new build is slower in 9 of 15 pairs, and the runs of one build spread by up to 2.4 s (mansion, old: 4.19 to
+6.63 s). No difference is shown. Whether the harp, which renders on its own thread at the start (study H-S1), costs a
+busy machine time at the start stays open. The 30-frame times are not usable: 28 of the 30 runs crashed (below), and
+the two clean runs (new build, mansion, 2.89 s and 2.63 s) have no old partner. None of these times compares with P5.
+
+### Where the CPU time goes (new build, steady state)
+
+The hottest entries are the kinds known since P1: `clock_gettime` (vDSO) 6.5 % (yard), 14.6 % (mansion), 12.6 %
+(warehouse) and 9.2 % (kitchen); `pthread_rwlock_unlock` and `_wrlock` 5.9 to 11.6 %; libc code without symbols (largest
+entry 5.7 to 9.7 %); Bevy's executor (`tick_executor`, 1.2 to 1.7 %) and task queue (`ConcurrentQueue::pop`, 1.1 to 1.6 %, not in the kitchen's list); frustum
+tests (`Frustum::intersects_obb`, 1.0 to 1.7 % in the mission views); NVIDIA driver code (1.1 to 2.1 % in the mission
+views). P1 to P3 put `clock_gettime` and the lock calls on the driver thread at 5.7 to 7.7 % and 7.0 to 9.4 %. In the
+mansion and the warehouse `clock_gettime` now takes about twice that share. P6 cannot say why: there is no profile of
+the old build under the same load, and the report names no callers. A driver thread that waits for a GPU held at
+607 MHz, or the new driver, could explain it (not verified). It is not game code.
+
+Game code (`rr_game` and `rr_core`) takes 2.21 % (yard), 2.40 % (mansion), 2.45 % (warehouse) and 2.11 % (kitchen).
+No game function is among the twelve hottest entries of any view. The largest are `rr_core::light::Aabb::blocks_segment`
+(the light ray test, 0.19 to 0.31 % in the mission views) and `rr_game::audio::synth::sing` (the mumbled voice of a
+spoken line, 0.17 % in the yard). P1 measured 0.8 to 1.3 % for game code. P6 counts every symbol that names a game type,
+which includes Bevy code built for game types, over a window that includes the loading, and it has no profile of the old
+build; so the higher share is not explained. No new hot spot in game code.
+
+The harp: no harp function (`synth::harp_tune`, `synth::harp_job_loop`, module `harp`) is among the game entries the
+report lists. The harp renders once, at the start, on its own thread (H-S1). Its share is not measured.
+
+### The crash at 30 frames (BUG-003)
+
+28 of the 30 runs of 30 frames ended with signal 11 (exit 139): old build 15 of 15, new build 13 of 15 (P5: 1 of 27).
+Later the same command gave the new build exit 0 and the old one exit 139. Every run of 120 frames or more whose exit
+code was recorded (series A and C) ended with 0; series B did not record exit codes. A core dump of a crashed old run
+shows one Bevy task-pool thread inside `create_compute_pipeline` in the NVIDIA driver library (`libnvidia-glcore`) and
+another inside `create_render_pipeline`. This supports what study S3 of plan v0.7.0-look suspects: pipelines still
+compile when the game quits. The busy machine probably makes the crash more frequent, because the pipelines take longer
+to build (not verified). The defect is not new in 0.6.0: the 0.5.2 build crashed in every run. The fix stays planned
+for v0.7.0 (`wip/quit`, D66).
+
+Follow-up (plan v0.6.0 "the harp"): repeat P6 on a quiet machine, with old and new in turns and a profile of both
+builds.
