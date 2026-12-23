@@ -66,7 +66,9 @@ class TestItems(unittest.TestCase):
             quality_gate.test_items("#![cfg(test)]\nfn x() {}\n"), (set(), [], True)
         )
         src = "// SPDX-License-Identifier: GPL-3.0-or-later\n#![allow(dead_code)]\n#![cfg(test)]\n"
-        self.assertEqual(quality_gate.test_items(src + "fn x() {}\n"), (set(), [], True))
+        self.assertEqual(
+            quality_gate.test_items(src + "fn x() {}\n"), (set(), [], True)
+        )
 
     def test_inner_attribute_in_a_module_marks_only_that_module(self):
         src = (
