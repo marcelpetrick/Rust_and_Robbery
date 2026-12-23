@@ -244,6 +244,18 @@ fn presses_last_one_frame_and_holds_until_released() {
 }
 
 #[test]
+fn a_stopped_script_runs_no_more_steps() {
+    let mut app = scripted("2 report\n5 report\n5 hold forward");
+    run(&mut app, 3);
+    assert_eq!(app.world().resource::<ScriptRun>().next, 1);
+    app.world_mut().resource_mut::<ScriptRun>().stopped = true;
+    run(&mut app, 4);
+    let script = app.world().resource::<ScriptRun>();
+    assert_eq!((script.next, script.reports.len()), (1, 1));
+    assert!(app.world().resource::<VirtualInput>().held.is_empty());
+}
+
+#[test]
 fn exit_ends_the_run_successfully() {
     let mut app = scripted("1 exit");
     run(&mut app, 3);

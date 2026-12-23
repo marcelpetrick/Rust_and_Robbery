@@ -4,7 +4,7 @@ This page describes how Rust & Robbery is built. It uses the C4 model:
 context first, then containers, then one component view per crate.
 Each diagram is an editable Mermaid block. The pipeline renders every block (`./localPipeline.sh mermaid`).
 
-**Checked against:** the source tree at commit `ab19cb2` on `rc/v0.5.1`, the content of release 0.5.1 (the version number is raised in the release commit), with `Cargo.toml` and `Cargo.lock` of that commit and the Bevy 0.20.1 sources. The table "Every import of `rr_game`" and views 4f and 4.1a were checked again against `2ca8a33` on 2026-12-22 (0.5.2 code); `scripts/tests/test_docs.py` (`test_architecture_import_table_matches_code`) compares that table with the imports outside tests on every run. The harp parts ("How the harp plays" in section 2, the `cli`, `bootstrap` and `audio` rows of view 4, views 4h and 4.1) were checked against the merge of `wip/harp` into `rc/harp` on 2026-12-23.
+**Checked against:** the source tree at commit `ab19cb2` on `rc/v0.5.1`, the content of release 0.5.1 (the version number is raised in the release commit), with `Cargo.toml` and `Cargo.lock` of that commit and the Bevy 0.20.1 sources. The table "Every import of `rr_game`" and views 4f and 4.1a were checked again against `2ca8a33` on 2026-12-22 (0.5.2 code); `scripts/tests/test_docs.py` (`test_architecture_import_table_matches_code`) compares that table with the imports outside tests on every run. The harp parts ("How the harp plays" in section 2, the `cli`, `bootstrap` and `audio` rows of view 4, views 4h and 4.1) were checked against the merge of `wip/harp` into `rc/harp` on 2026-12-23. The quit wait parts (view 4a, the `cli` and `bootstrap` rows of view 4) were checked against `wip/quit` on top of `d9f4a40` on 2026-12-23.
 Every component node is a module in that tree. In the diagrams of views 3 and 4 (3a to 3e, 4a to 4h), every arrow is a `use` import or a call in that tree, unless the arrow is dotted and its label says otherwise. A label "uses A, B and more of" names items that the module imports; "and more" means that it imports further items. View 4.1 (4.1a to 4.1d) states its own arrow rule.
 **Update rule:** when a module is added, removed or renamed, update the component view of its crate in the same commit (WISH-011).
 
@@ -367,9 +367,9 @@ flowchart TB
 flowchart TB
     main([main.rs<br/>binary entry point])
     buildrs([build.rs<br/>build script])
-    cli[cli<br/>options, capture plan]
+    cli[cli<br/>options, capture plan, quit wait rule]
     version[version<br/>which build runs]
-    boot[bootstrap<br/>engine plugins, camera, screenshots]
+    boot[bootstrap<br/>engine plugins, camera, screenshots, quit wait]
     lib[GamePlugin in lib.rs<br/>adds the 28 gameplay plugins]
     autoplay[autoplay<br/>scripted player and routes]
     script[script<br/>timed input for end-to-end runs]
@@ -381,8 +381,9 @@ flowchart TB
     main -->|builds and runs the app with| boot
     buildrs -.->|embeds at build time the commit, dirty flag and profile into| version
     boot -->|logs the version line of| version
-    boot -->|turns options into capture actions with| cli
+    boot -->|turns options into capture actions and decides the quit wait with| cli
     boot -->|adds the default engine plugins, camera and screenshots of| bevy
+    boot -->|reads the waiting shader pipelines of the render world of| bevy
     boot -->|adds after the engine plugins| lib
     boot -->|adds for autoplay runs the plugin of| autoplay
     boot -->|adds for script runs the plugin of| script
@@ -681,8 +682,8 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `main.rs` | Start-up | Parses the command line, prints usage on a bad argument (exit code 2), prints the version line first (and stops there for `--version`), prepares the `--record` folder, runs the app. | bootstrap, cli, version | — |
 | `build.rs` | Start-up | The build script: records the short commit id, whether the sources it builds from had uncommitted changes (`build/tree.rs`) and the build profile, or `unknown` without git (WISH-025). | — | — |
 | `version` | Start-up | The version line, for example `Rust & Robbery 0.2.0 (7edf218, release)`, for the terminal, the log, the menu corner and the credits (WISH-025). | — | — |
-| `cli` | Start-up | The command-line flags (`--screenshot`, `--frames`, `--spawn`, `--offscreen`, `--save-dir`, `--headless`, `--autoplay`, `--mission`, `--equip`, `--pose`, `--menu`, `--open-chests`, `--script`, `--record`, `--record-every`, `--no-music`, `--version`), the frame-by-frame capture decision and which frames a recorded run saves. | script | campaign, inventory |
-| `bootstrap` | Start-up | The thin GPU layer: Bevy's default plugins (with Bevy's audio plugin) for a window or an offscreen target, or the headless engine; camera, fog, bloom, screenshot driver; adds `GamePlugin` after the engine plugins, and the autoplay and script plugins when asked. Excluded from coverage (see `docs/coverage.md`). | about, audio, autoplay, chests, cli, debug_overlay, flow, guards, level, mission_level, player, savegame, script, version, viewmodel | — |
+| `cli` | Start-up | The command-line flags (`--screenshot`, `--frames`, `--spawn`, `--offscreen`, `--save-dir`, `--headless`, `--autoplay`, `--mission`, `--equip`, `--pose`, `--menu`, `--open-chests`, `--script`, `--record`, `--record-every`, `--no-music`, `--version`), the frame-by-frame capture decision, which frames a recorded run saves, and the exit wait rule of BUG-003 (`quit_wait_step`, its stderr line, the exit code a held quit keeps, its cap and which pictures hold it, `picture_pending`). | script | campaign, inventory |
+| `bootstrap` | Start-up | The thin GPU layer: Bevy's default plugins (with Bevy's audio plugin) for a window or an offscreen target, or the headless engine; camera, fog, bloom, screenshot driver; adds `GamePlugin` after the engine plugins, and the autoplay and script plugins when asked. It holds every quit (the frame limit, a screenshot taken, the bot's verdict, a script `exit`, the menu's Quit, a closed window) until a render-world system reports that no shader pipeline is waiting and every requested picture is saved (BUG-003), at most 600 frames (60 when a player quits a windowed game); a picture that can no longer arrive does not hold the quit; on the first held frame it lets go of every scripted key and stops the script and the bot, and Bevy's exit check for a closed window runs no more; with no window left it wakes the window loop for each held frame; a headless app quits at once. Excluded from coverage (see `docs/coverage.md`). | about, audio, autoplay, chests, cli, debug_overlay, flow, guards, input, level, mission_level, player, savegame, script, version, viewmodel | — |
 | `GamePlugin` in `lib.rs` | Start-up | Adds the 28 gameplay plugins, from input to the menu. `add_headless_engine` gives tests and `--headless` runs the engine parts without window, renderer or audio output. | input, textures, level, sky, mist, models, mission_level, player, vitals, stealth, guards, falls, animals, interact, chests, equipment, arrows, viewmodel, tutorial, journal, map, screens, savegame, audio, debug_overlay, hud, flow, menu (their plugins) | — |
 | `script` | Start-up | Input scripts for end-to-end runs (`--script`): parses timed commands and plays them through the action layer and the menu keys; prints state reports. | flow, hud, input, journal, menu, mission_level, player | campaign, menu |
 | `autoplay` | Start-up | The scripted player (`--autoplay`): the tutorial lessons and the mission routes (`autoplay::routes`), played through the action layer. | arrows, bridge, flow, guards, hud, input, interact, level, mission_level, nav, player, script, tutorial | campaign, inventory, mission |

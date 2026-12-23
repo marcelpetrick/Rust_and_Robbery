@@ -37,9 +37,20 @@
 //!   build profile) and exit with 0 without starting the game.
 //! - `--record <dir>`: save every rendered frame (or every `n`-th with
 //!   `--record-every <n>`) as `frame-NNNNNN.png` in the folder, numbered
-//!   by the app frame. Meant for clips of an autoplay run.
+//!   by the app frame (1 on the first frame). Meant for clips of an
+//!   autoplay run.
+//!
+//! A run that is told to quit (the end of `--frames`, a screenshot taken,
+//! the bot's verdict, the menu's Quit, a closed window) quits only when the
+//! renderer has built every shader pipeline it started and every picture
+//! the run asked for is on disk (BUG-003, [`quit_wait_step`]), or when the
+//! cap of [`LaunchOptions::quit_wait_cap`] is reached. The frames it runs
+//! while it waits are not counted and not recorded; it prints how many
+//! there were to stderr. A run without a renderer (`--headless`) quits at
+//! once.
 
 use crate::script::{Script, Step, parse_script};
+use bevy::app::AppExit;
 use bevy::math::Vec3;
 use rr_core::campaign::MissionId;
 use rr_core::inventory::Equip;
@@ -174,14 +185,27 @@ impl LaunchOptions {
         !(self.is_automated() || self.offscreen)
     }
 
-    /// Where to save frame `frame` of a recorded run, or `None` when the
-    /// run does not record that frame.
+    /// Where to save app frame `frame` of a recorded run, or `None` when
+    /// the run does not record that frame. A run with `--frames N` counts
+    /// the frames 1 to N; frame N is its last frame and is recorded like
+    /// the others. The frames it runs after N while it waits to quit are
+    /// not recorded (BUG-003).
     pub fn record_path(&self, frame: u32) -> Option<PathBuf> {
         let dir = self.record.as_ref()?;
         let every = self.record_every.unwrap_or(1);
-        frame
-            .is_multiple_of(every)
-            .then(|| dir.join(format!("frame-{frame:06}.png")))
+        let drawn = self.frames.is_none_or(|n| frame <= n);
+        (drawn && frame.is_multiple_of(every)).then(|| dir.join(format!("frame-{frame:06}.png")))
+    }
+
+    /// Uncounted frames the exit wait may run: [`QUIT_WAIT_CAP`] for an
+    /// automated or offscreen run, [`PLAYER_QUIT_WAIT_CAP`] when a player
+    /// quits a normal windowed run.
+    pub fn quit_wait_cap(&self) -> u32 {
+        if self.is_automated() || self.offscreen {
+            QUIT_WAIT_CAP
+        } else {
+            PLAYER_QUIT_WAIT_CAP
+        }
     }
 
     /// Folder for quicksaves: `--save-dir`, else `saves` in the working
@@ -446,7 +470,8 @@ pub fn cut_short_line(frame: u32) -> String {
     format!("autoplay: FAILED | stopped by --frames after {frame} frames")
 }
 
-/// Decides the capture action for `frame` (counted from 0).
+/// Decides the capture action for app frame `frame` (the frame count, 1
+/// on the first frame, so `--frames N` ends on frame N).
 ///
 /// With `--autoplay` the run waits for the scripted player: a failure fails
 /// the run, success takes the screenshot (if asked for) and exits. A frame
@@ -487,12 +512,184 @@ pub fn capture_action(
     }
 }
 
+/// Uncounted frames an automated run (or one without a window) waits at
+/// most before it quits: ten seconds at 60 frames per second (BUG-003).
+pub const QUIT_WAIT_CAP: u32 = 600;
+
+/// Uncounted frames a player's quit waits at most: about one second at 60
+/// frames per second, so the game never seems to hang on Quit.
+pub const PLAYER_QUIT_WAIT_CAP: u32 = 60;
+
+/// Whether a picture asked for on app frame `asked` still holds the exit
+/// on frame `frame` (BUG-003). `at_window` says the picture is of a window,
+/// `window_left` that the app still has one. A picture that can no longer
+/// arrive does not hold it: one older than [`SCREENSHOT_TIMEOUT`] (the run
+/// has given up on it), or one of a window when none is left (Bevy skips it).
+pub fn picture_pending(asked: u32, frame: u32, at_window: bool, window_left: bool) -> bool {
+    (window_left || !at_window) && frame < asked.saturating_add(SCREENSHOT_TIMEOUT)
+}
+
+/// What the render world saw last: the frame it drew and how many shader
+/// pipelines were still waiting to be built after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PipelineReading {
+    /// The frame count the render world drew (the main world's count).
+    pub render_frame: u32,
+    /// Pipelines still queued or compiling.
+    pub waiting: usize,
+}
+
+impl PipelineReading {
+    /// The value before the render world has drawn a frame.
+    pub const START: Self = Self {
+        render_frame: 0,
+        waiting: usize::MAX,
+    };
+}
+
+impl Default for PipelineReading {
+    fn default() -> Self {
+        Self::START
+    }
+}
+
+/// How far the wait before the exit got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct QuitWait {
+    /// The frame count on which the run was told to quit (the last counted frame).
+    pub last_counted: u32,
+    /// Uncounted frames run since then.
+    pub waited: u32,
+    /// The render frame of the last reading that counted.
+    pub last_render_frame_seen: Option<u32>,
+    /// Readings in a row that showed no waiting pipeline.
+    pub zeros_in_a_row: u32,
+}
+
+impl QuitWait {
+    /// The wait of a run told to quit on frame count `frame`.
+    pub fn new(frame: u32) -> Self {
+        Self {
+            last_counted: frame,
+            ..Self::default()
+        }
+    }
+}
+
+/// The stderr line of the exit wait, printed once when it ends. A run
+/// without a renderer does not wait and prints nothing.
+pub fn quit_wait_line(
+    has_renderer: bool,
+    step: QuitStep,
+    wait: QuitWait,
+    reading: PipelineReading,
+    pending_pictures: usize,
+    took: std::time::Duration,
+) -> Option<String> {
+    if !has_renderer {
+        return None;
+    }
+    let tail = format!(
+        "{} uncounted frames, {:.2} s",
+        wait.waited,
+        took.as_secs_f64()
+    );
+    match step {
+        QuitStep::Continue => None,
+        QuitStep::Exit => Some(format!("quit wait: {tail}")),
+        QuitStep::CapReached => {
+            let pipelines = if reading == PipelineReading::START {
+                "no reading from the renderer".to_string()
+            } else {
+                format!("{} pipelines waiting", reading.waiting)
+            };
+            Some(format!(
+                "quit wait: cap reached, {pipelines}, {pending_pictures} pictures pending, {tail}"
+            ))
+        }
+    }
+}
+
+/// The exit code a held quit ends with: the first error asked for wins
+/// over success, so a failed run cannot end with 0.
+pub fn merge_exit(held: Option<AppExit>, new: AppExit) -> AppExit {
+    match held {
+        Some(first) if first.is_error() => first,
+        _ => new,
+    }
+}
+
+/// What the exit wait does on a frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuitStep {
+    /// Run one more uncounted frame.
+    Continue,
+    /// Quit now: nothing is left to wait for.
+    Exit,
+    /// Quit now although something is still pending: the cap was reached.
+    CapReached,
+}
+
+/// Decides whether a run that was told to quit may end on this frame
+/// (BUG-003). Without a renderer it ends at once. With one it ends when two
+/// readings from different render frames at or after the last counted
+/// frame showed no waiting pipeline and no picture is pending; a reading
+/// seen again counts once. After `cap` uncounted frames it ends anyway.
+pub fn quit_wait_step(
+    has_renderer: bool,
+    wait: QuitWait,
+    reading: PipelineReading,
+    pending_pictures: usize,
+    cap: u32,
+) -> (QuitWait, QuitStep) {
+    if !has_renderer {
+        return (wait, QuitStep::Exit);
+    }
+    let mut next = wait;
+    let counts = reading.render_frame >= wait.last_counted
+        && wait.last_render_frame_seen != Some(reading.render_frame);
+    if counts {
+        next.last_render_frame_seen = Some(reading.render_frame);
+        next.zeros_in_a_row = if reading.waiting == 0 {
+            wait.zeros_in_a_row + 1
+        } else {
+            0
+        };
+    }
+    if next.zeros_in_a_row >= 2 && pending_pictures == 0 {
+        return (next, QuitStep::Exit);
+    }
+    if wait.waited >= cap {
+        return (next, QuitStep::CapReached);
+    }
+    next.waited += 1;
+    (next, QuitStep::Continue)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn args(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn a_picture_counts_as_pending_until_it_can_no_longer_arrive() {
+        // Of an image: until the screenshot timeout has passed.
+        assert!(picture_pending(10, 10, false, false));
+        assert!(picture_pending(
+            10,
+            10 + SCREENSHOT_TIMEOUT - 1,
+            false,
+            false
+        ));
+        assert!(!picture_pending(10, 10 + SCREENSHOT_TIMEOUT, false, false));
+        assert!(!picture_pending(u32::MAX, u32::MAX, false, false));
+        // Of a window: the same while one is left, never once none is.
+        assert!(picture_pending(10, 11, true, true));
+        assert!(!picture_pending(10, 10 + SCREENSHOT_TIMEOUT, true, true));
+        assert!(!picture_pending(10, 11, true, false));
     }
 
     #[test]
@@ -1118,5 +1315,269 @@ mod tests {
             parse(args(&["--record"])),
             Err("--record needs a value".to_string())
         );
+    }
+    /// A reading of render frame `frame` with `waiting` pipelines.
+    fn seen(frame: u32, waiting: usize) -> PipelineReading {
+        PipelineReading {
+            render_frame: frame,
+            waiting,
+        }
+    }
+
+    /// Runs the wait of a run told to quit on frame 30 over `readings`,
+    /// one per frame, with no picture pending; returns every step.
+    fn steps(readings: &[PipelineReading]) -> Vec<QuitStep> {
+        let mut wait = QuitWait::new(30);
+        readings
+            .iter()
+            .map(|r| {
+                let (next, step) = quit_wait_step(true, wait, *r, 0, QUIT_WAIT_CAP);
+                wait = next;
+                step
+            })
+            .collect()
+    }
+
+    #[test]
+    fn without_a_renderer_the_run_quits_at_once() {
+        let wait = QuitWait::new(30);
+        assert_eq!(
+            quit_wait_step(false, wait, PipelineReading::START, 3, QUIT_WAIT_CAP),
+            (wait, QuitStep::Exit)
+        );
+    }
+
+    #[test]
+    fn the_start_value_is_no_reading() {
+        assert_eq!(PipelineReading::default(), seen(0, usize::MAX));
+        let (wait, step) = quit_wait_step(
+            true,
+            QuitWait::new(1),
+            PipelineReading::START,
+            0,
+            QUIT_WAIT_CAP,
+        );
+        assert_eq!(step, QuitStep::Continue);
+        assert_eq!(wait.zeros_in_a_row, 0);
+        assert_eq!(wait.waited, 1);
+    }
+
+    #[test]
+    fn one_zero_is_not_enough_two_from_two_frames_are() {
+        assert_eq!(
+            steps(&[seen(30, 0), seen(31, 0)]),
+            vec![QuitStep::Continue, QuitStep::Exit]
+        );
+        // Render frames may be skipped between readings.
+        assert_eq!(
+            steps(&[seen(31, 0), seen(33, 0)]),
+            vec![QuitStep::Continue, QuitStep::Exit]
+        );
+    }
+
+    #[test]
+    fn the_same_reading_seen_twice_counts_once() {
+        assert_eq!(
+            steps(&[seen(30, 0), seen(30, 0), seen(30, 0), seen(31, 0)]),
+            vec![
+                QuitStep::Continue,
+                QuitStep::Continue,
+                QuitStep::Continue,
+                QuitStep::Exit
+            ]
+        );
+    }
+
+    #[test]
+    fn readings_from_before_the_last_counted_frame_do_not_count() {
+        assert_eq!(
+            steps(&[seen(28, 0), seen(29, 0), seen(30, 0), seen(31, 0)]),
+            vec![
+                QuitStep::Continue,
+                QuitStep::Continue,
+                QuitStep::Continue,
+                QuitStep::Exit
+            ]
+        );
+    }
+
+    #[test]
+    fn a_waiting_pipeline_starts_the_count_again() {
+        assert_eq!(
+            steps(&[seen(30, 0), seen(31, 2), seen(32, 0), seen(33, 0)]),
+            vec![
+                QuitStep::Continue,
+                QuitStep::Continue,
+                QuitStep::Continue,
+                QuitStep::Exit
+            ]
+        );
+    }
+
+    #[test]
+    fn a_pending_picture_holds_the_exit() {
+        let ready = QuitWait {
+            last_counted: 30,
+            waited: 2,
+            last_render_frame_seen: Some(31),
+            zeros_in_a_row: 2,
+        };
+        let (wait, step) = quit_wait_step(true, ready, seen(31, 0), 1, QUIT_WAIT_CAP);
+        assert_eq!(step, QuitStep::Continue);
+        assert_eq!(wait.waited, 3);
+        assert_eq!(wait.zeros_in_a_row, 2);
+        assert_eq!(
+            quit_wait_step(true, wait, seen(32, 0), 0, QUIT_WAIT_CAP),
+            (
+                QuitWait {
+                    waited: 3,
+                    last_render_frame_seen: Some(32),
+                    zeros_in_a_row: 3,
+                    ..ready
+                },
+                QuitStep::Exit
+            )
+        );
+    }
+
+    #[test]
+    fn the_cap_ends_the_wait() {
+        let long = QuitWait {
+            waited: QUIT_WAIT_CAP - 1,
+            ..QuitWait::new(30)
+        };
+        let (wait, step) = quit_wait_step(true, long, seen(40, 1), 0, QUIT_WAIT_CAP);
+        assert_eq!((wait.waited, step), (QUIT_WAIT_CAP, QuitStep::Continue));
+        let (last, step) = quit_wait_step(true, wait, seen(41, 1), 0, QUIT_WAIT_CAP);
+        assert_eq!((last.waited, step), (QUIT_WAIT_CAP, QuitStep::CapReached));
+        // A pending picture alone also runs into the cap.
+        let ready = QuitWait {
+            zeros_in_a_row: 2,
+            last_render_frame_seen: Some(41),
+            ..wait
+        };
+        assert_eq!(
+            quit_wait_step(true, ready, seen(41, 0), 1, QUIT_WAIT_CAP).1,
+            QuitStep::CapReached
+        );
+        // Everything done on the cap frame: the run quits cleanly.
+        assert_eq!(
+            quit_wait_step(true, ready, seen(41, 0), 0, QUIT_WAIT_CAP).1,
+            QuitStep::Exit
+        );
+        // The player's shorter cap.
+        let player = QuitWait {
+            waited: PLAYER_QUIT_WAIT_CAP,
+            ..QuitWait::new(30)
+        };
+        assert_eq!(
+            quit_wait_step(true, player, seen(31, 1), 0, PLAYER_QUIT_WAIT_CAP).1,
+            QuitStep::CapReached
+        );
+        assert_eq!(
+            quit_wait_step(true, player, seen(31, 1), 0, QUIT_WAIT_CAP).1,
+            QuitStep::Continue
+        );
+    }
+    #[test]
+    fn a_frame_limited_run_records_only_its_own_frames() {
+        // --frames 150 counts the frames 1 to 150; 150 is its last frame.
+        let o = parse(args(&[
+            "--offscreen",
+            "--frames",
+            "150",
+            "--record",
+            "r",
+            "--record-every",
+            "30",
+        ]))
+        .unwrap();
+        assert_eq!(
+            o.record_path(120),
+            Some(PathBuf::from("r/frame-000120.png"))
+        );
+        assert_eq!(o.record_path(149), None);
+        assert_eq!(
+            o.record_path(150),
+            Some(PathBuf::from("r/frame-000150.png"))
+        );
+        assert_eq!(o.record_path(180), None);
+        let every = parse(args(&["--frames", "5", "--record", "r"])).unwrap();
+        assert_eq!(
+            every.record_path(5),
+            Some(PathBuf::from("r/frame-000005.png"))
+        );
+        assert_eq!(every.record_path(6), None);
+    }
+
+    #[test]
+    fn the_wait_prints_one_line_when_it_ends() {
+        let took = std::time::Duration::from_millis(1234);
+        let wait = QuitWait {
+            waited: 42,
+            ..QuitWait::new(30)
+        };
+        assert_eq!(
+            quit_wait_line(true, QuitStep::Exit, wait, seen(71, 0), 0, took),
+            Some("quit wait: 42 uncounted frames, 1.23 s".to_string())
+        );
+        assert_eq!(
+            quit_wait_line(true, QuitStep::CapReached, wait, seen(71, 3), 1, took),
+            Some(
+                "quit wait: cap reached, 3 pipelines waiting, 1 pictures pending, 42 uncounted frames, 1.23 s"
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            quit_wait_line(
+                true,
+                QuitStep::CapReached,
+                wait,
+                PipelineReading::START,
+                0,
+                took
+            ),
+            Some(
+                "quit wait: cap reached, no reading from the renderer, 0 pictures pending, 42 uncounted frames, 1.23 s"
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            quit_wait_line(true, QuitStep::Continue, wait, seen(71, 0), 0, took),
+            None
+        );
+        assert_eq!(
+            quit_wait_line(false, QuitStep::Exit, wait, seen(71, 0), 0, took),
+            None
+        );
+    }
+
+    #[test]
+    fn a_held_quit_keeps_the_first_error() {
+        let failed = AppExit::error();
+        let other = AppExit::from_code(7);
+        assert_eq!(merge_exit(None, AppExit::Success), AppExit::Success);
+        assert_eq!(merge_exit(None, failed.clone()), failed);
+        assert_eq!(merge_exit(Some(AppExit::Success), failed.clone()), failed);
+        assert_eq!(merge_exit(Some(failed.clone()), AppExit::Success), failed);
+        assert_eq!(merge_exit(Some(failed.clone()), other), failed);
+        assert_eq!(
+            merge_exit(Some(AppExit::Success), AppExit::Success),
+            AppExit::Success
+        );
+    }
+
+    #[test]
+    fn a_player_quit_waits_less_than_an_automated_run() {
+        let player = LaunchOptions::default();
+        assert_eq!(player.quit_wait_cap(), 60);
+        assert_eq!(QUIT_WAIT_CAP, 600);
+        for automated in [
+            parse(args(&["--frames", "30"])).unwrap(),
+            parse(args(&["--offscreen"])).unwrap(),
+            parse(args(&["--headless", "--frames", "1"])).unwrap(),
+        ] {
+            assert_eq!(automated.quit_wait_cap(), QUIT_WAIT_CAP, "{automated:?}");
+        }
     }
 }

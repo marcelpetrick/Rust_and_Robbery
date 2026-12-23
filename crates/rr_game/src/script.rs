@@ -299,6 +299,8 @@ pub struct ScriptRun {
     pub release: Vec<Action>,
     /// Lines printed by `report`, in order.
     pub reports: Vec<String>,
+    /// The run was told to quit: no more steps (BUG-003).
+    pub stopped: bool,
 }
 
 /// Collects the report of this frame.
@@ -328,6 +330,9 @@ pub fn report(world: &World, frame: u32) -> Report {
 pub fn run_script(world: &mut World) {
     let frame = world.resource::<FrameCount>().0;
     world.resource_scope(|world, mut run: Mut<ScriptRun>| {
+        if run.stopped {
+            return;
+        }
         for action in std::mem::take(&mut run.release) {
             world.resource_mut::<VirtualInput>().set(action, false);
         }

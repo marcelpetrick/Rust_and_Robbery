@@ -84,6 +84,9 @@ fn a_frame_limited_headless_run_exits_cleanly() {
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     // WISH-025: the version line comes first, before anything else.
     assert_eq!(run.stdout, format!("{}\n", current()));
+    // BUG-003: without a render world the run quits at once; it never
+    // waits for pipelines, so it prints no line of the exit wait.
+    assert!(!run.stderr.contains("quit wait"), "{}", run.stderr);
     let _ = std::fs::remove_dir_all(dir);
 }
 
