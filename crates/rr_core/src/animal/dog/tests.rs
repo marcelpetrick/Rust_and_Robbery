@@ -2,6 +2,7 @@
 //! Dog rule tests.
 
 use super::*;
+use crate::ai::MAX_KNOWN_BODIES;
 use crate::animal::tests::{perception, quiet};
 use crate::animal::{AnimalId, AnimalOutput, roam_point, tick};
 use crate::math::tests::{close, close_v};
@@ -802,6 +803,22 @@ fn a_moved_body_does_not_swallow_a_new_one_beside_it() {
     assert_eq!(d.last_known, Some(beside));
     assert_eq!(d.state, AnimalState::Dog(DogState::Barking));
     assert_eq!(out.noise, Some(bark_at(V3::ZERO)));
+}
+
+#[test]
+fn a_body_put_down_before_the_dog_is_the_same_body() {
+    // From the shoulder to the floor: 0.95 m down and 0.8 m on, 1.24 m in a
+    // straight line but within a metre across the floor.
+    let mut d = dog_in(DogState::Patrolling, 0.0);
+    d.target = Some(V3::ZERO);
+    d.known_bodies = vec![V3::new(3.0, 1.2, 3.0)];
+    let p = AnimalPerception {
+        bodies: vec![V3::new(3.8, 0.25, 3.0)],
+        ..quiet()
+    };
+    assert_eq!(tick(&mut d, &p, 0.0), AnimalOutput::default());
+    assert_eq!(d.state, AnimalState::Dog(DogState::Patrolling));
+    assert_eq!(d.known_bodies, vec![V3::new(3.8, 0.25, 3.0)]);
 }
 
 #[test]

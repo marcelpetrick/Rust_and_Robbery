@@ -708,6 +708,135 @@ fn a_body_carried_across_a_guards_view_is_one_alarm_and_a_chase() {
 }
 
 #[test]
+fn a_guard_follows_a_known_body_he_sees_move() {
+    let from = V3::new(0.0, 0.25, -4.0);
+    let to = V3::new(2.0, 1.2, -4.0);
+    let other = V3::new(-6.0, 0.25, -4.0);
+    let watcher = || {
+        let mut g = brain_at(Vec3::Y * 1.6, Vec3::NEG_Z);
+        g.known_bodies = vec![other, from];
+        g
+    };
+    // Seen where it lay, or where it is now: the entry moves along.
+    let mut g = watcher();
+    follow_moved_body(&mut g, from, to, &NoOcclusion);
+    assert_eq!(g.known_bodies, vec![other, to]);
+    let behind = V3::new(0.0, 1.2, 4.0);
+    let mut g = watcher();
+    follow_moved_body(&mut g, from, behind, &NoOcclusion);
+    assert_eq!(g.known_bodies, vec![other, behind]);
+    let mut g = watcher();
+    g.facing = V3::new(0.0, 0.0, 1.0);
+    follow_moved_body(&mut g, from, behind, &NoOcclusion);
+    assert_eq!(g.known_bodies, vec![other, behind]);
+    // Behind a wall at both ends: he saw nothing move.
+    let mut g = watcher();
+    let screen = wall(Vec3::new(-3.0, 0.0, -2.5), Vec3::new(3.0, 3.0, -2.0));
+    follow_moved_body(&mut g, from, to, &screen);
+    assert_eq!(g.known_bodies, vec![other, from]);
+    // A body he does not know stays news; his memory stays as it is.
+    let mut g = watcher();
+    let stranger = V3::new(0.0, 0.25, -9.0);
+    follow_moved_body(&mut g, stranger, to, &NoOcclusion);
+    assert_eq!(g.known_bodies, vec![other, from]);
+    // A guard knocked out sees nothing.
+    let mut g = watcher();
+    assert!(rr_core::ai::knock_out(&mut g));
+    follow_moved_body(&mut g, from, to, &NoOcclusion);
+    assert_eq!(g.known_bodies, vec![other, from]);
+}
+
+#[test]
+fn guards_see_a_body_low_on_the_floor_and_high_on_the_shoulder() {
+    let at = Vec3::new(1.0, 2.0, 3.0);
+    assert_eq!(lying_body_point(at), V3::new(1.0, 2.25, 3.0));
+    assert_eq!(carried_body_point(at), V3::new(1.0, 3.2, 3.0));
+}
+
+/// Gerald watches the player lift a body 1.5 m away, more than the match
+/// radius, carry it for half a second and put it down, then looks away.
+/// Gerald has eyes for the body only. Returns his alarms, his memory of bodies and where the
+/// body lies at the end.
+fn watch_a_body_lifted(knows_it: bool) -> (usize, Vec<V3>, Vec3) {
+    let mut app = crate::testing::game_app();
+    app.init_resource::<AlarmCount>()
+        .add_systems(Update, count_alarm_events);
+    let g = gerald_entity(&mut app);
+    let gf = feet(&app, g);
+    let ahead = vec3(brain(&app, g).facing).with_y(0.0).normalize();
+    let side = Vec3::new(-ahead.z, 0.0, ahead.x);
+    let lying = gf + ahead * 4.0;
+    let info = app.world().get::<GuardInfo>(g).unwrap().clone();
+    let mut knocked = Guard::new(GuardId(77), v3(lying), Vec::new(), 1);
+    assert!(rr_core::ai::knock_out(&mut knocked));
+    let body = app
+        .world_mut()
+        .spawn((
+            GuardBrain(knocked),
+            info,
+            GuardIntent::default(),
+            Transform::from_translation(lying),
+        ))
+        .id();
+    let view = brain(&app, g).params.view_distance;
+    {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+        b.0.patrol = vec![v3(gf)];
+        b.0.params.suspicion_rise = 0.0;
+        b.0.params.hearing_threshold = f32::MAX;
+        if knows_it {
+            b.0.known_bodies = vec![lying_body_point(lying)];
+        } else {
+            // He looks away until the body is on the shoulder.
+            b.0.params.view_distance = 0.0;
+        }
+    }
+    crate::testing::place(&mut app, lying + side * 1.5, lying);
+    run(&mut app, 2);
+    crate::testing::command(&mut app, crate::player::GameCommand::Interact);
+    run(&mut app, 1);
+    assert!(app.world().get::<Carried>(body).is_some());
+    app.world_mut()
+        .get_mut::<GuardBrain>(g)
+        .unwrap()
+        .0
+        .params
+        .view_distance = view;
+    run(&mut app, 29);
+    assert!(app.world().get::<Carried>(body).is_some());
+    crate::testing::command(&mut app, crate::player::GameCommand::Interact);
+    run(&mut app, 1);
+    assert!(app.world().get::<Carried>(body).is_none());
+    // He saw it put down, then looks away: only that sight moves his memory.
+    app.world_mut()
+        .get_mut::<GuardBrain>(g)
+        .unwrap()
+        .0
+        .params
+        .view_distance = 0.0;
+    run(&mut app, 29);
+    (
+        app.world().resource::<AlarmCount>().0,
+        brain(&app, g).known_bodies,
+        feet(&app, body),
+    )
+}
+
+#[test]
+fn a_guard_who_knows_a_body_sees_it_lifted_and_put_down_without_an_alarm() {
+    let (alarms, known, lies) = watch_a_body_lifted(true);
+    assert_eq!(alarms, 0);
+    assert_eq!(known, vec![lying_body_point(lies)]);
+}
+
+#[test]
+fn a_guard_who_does_not_know_a_body_sees_it_lifted_and_raises_the_alarm_once() {
+    let (alarms, known, lies) = watch_a_body_lifted(false);
+    assert_eq!(alarms, 1);
+    assert_eq!(known, vec![lying_body_point(lies)]);
+}
+
+#[test]
 fn a_noise_opens_a_sleepers_eyes_and_he_raises_the_alarm() {
     let mut app = guard_app();
     let g = gerald_entity(&mut app);

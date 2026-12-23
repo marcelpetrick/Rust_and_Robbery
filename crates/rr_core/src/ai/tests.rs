@@ -809,6 +809,94 @@ fn the_list_of_known_bodies_keeps_the_newest_only() {
 }
 
 #[test]
+fn a_body_put_down_in_view_is_the_same_body() {
+    // From the shoulder (feet + 1.2 m) to the floor 0.7 m ahead (+ 0.25 m):
+    // 1.18 m in a straight line, 0.7 m across the floor.
+    let mut g = guard();
+    g.known_bodies = vec![V3::new(0.0, 1.2, -5.0)];
+    let p = Perception {
+        bodies_seen: vec![V3::new(0.7, 0.25, -5.0)],
+        ..Perception::default()
+    };
+    let out = tick(&mut g, &p, DT);
+    assert!(!out.shout_alert);
+    assert_eq!(out.bark, None);
+    assert_eq!(g.state, AwarenessState::Routine);
+    assert_eq!(g.known_bodies, vec![V3::new(0.7, 0.25, -5.0)]);
+}
+
+#[test]
+fn the_order_of_bodies_in_view_does_not_matter() {
+    // The known body moved 0.9 m on, a second one lies 0.5 m past it.
+    let carried = V3::new(3.9, 0.0, 3.0);
+    let beside = V3::new(4.4, 0.0, 3.0);
+    for bodies_seen in [vec![carried, beside], vec![beside, carried]] {
+        let mut g = guard();
+        g.known_bodies = vec![V3::new(3.0, 0.0, 3.0)];
+        let p = Perception {
+            bodies_seen: bodies_seen.clone(),
+            ..Perception::default()
+        };
+        let out = tick(&mut g, &p, DT);
+        assert!(out.shout_alert, "{bodies_seen:?}");
+        assert_eq!(g.last_known, Some(beside), "{bodies_seen:?}");
+        assert_eq!(g.known_bodies, vec![carried, beside], "{bodies_seen:?}");
+    }
+}
+
+#[test]
+fn the_same_body_is_within_a_metre_across_and_one_storey_up_or_down() {
+    let k = V3::new(1.0, 2.0, 3.0);
+    let across = |d: f32| k + V3::new(0.6 * d, 0.0, 0.8 * d);
+    assert!(same_body(k, k));
+    assert!(same_body(k, across(BODY_MATCH_RADIUS)));
+    assert!(!same_body(k, across(BODY_MATCH_RADIUS + 0.01)));
+    for dy in [-BODY_MATCH_HEIGHT, BODY_MATCH_HEIGHT] {
+        assert!(same_body(k, k + V3::new(0.0, dy, 0.0)), "{dy}");
+        assert!(!same_body(k, k + V3::new(0.0, dy * 1.01, 0.0)), "{dy}");
+    }
+    // Both limits at once: 1.8 m apart in a straight line, still one body.
+    let corner = across(BODY_MATCH_RADIUS) + V3::new(0.0, BODY_MATCH_HEIGHT, 0.0);
+    assert!(same_body(k, corner));
+}
+
+#[test]
+fn a_known_body_moves_to_where_it_was_taken() {
+    let a = V3::new(0.0, 0.25, -4.0);
+    let b = V3::new(5.0, 0.25, -4.0);
+    let mut known = vec![a, b];
+    // Lifted at arm's length: 1.8 m across, more than the match radius.
+    let lifted = V3::new(1.8, 1.2, -4.0);
+    move_known_body(&mut known, V3::new(0.1, 0.25, -4.0), lifted);
+    assert_eq!(known, vec![lifted, b]);
+    // From a spot near no known body: nothing moves.
+    move_known_body(&mut known, V3::new(0.0, 0.25, 4.0), a);
+    assert_eq!(known, vec![lifted, b]);
+    // Two known bodies within reach of the spot: the nearer one moves.
+    let mut known = vec![a, a + V3::new(0.8, 0.0, 0.0)];
+    move_known_body(&mut known, a + V3::new(0.5, 0.0, 0.0), lifted);
+    assert_eq!(known, vec![a, lifted]);
+}
+
+#[test]
+fn a_body_one_storey_up_or_down_is_another_body() {
+    // Straight above or below a known body, one storey away: a new body.
+    for dy in [-3.0, 3.0] {
+        let mut g = guard();
+        let known = V3::new(2.0, 0.25, -4.0);
+        g.known_bodies = vec![known];
+        let above = known + V3::new(0.0, dy, 0.0);
+        let p = Perception {
+            bodies_seen: vec![above],
+            ..Perception::default()
+        };
+        let out = tick(&mut g, &p, DT);
+        assert!(out.shout_alert, "{dy}");
+        assert_eq!(g.known_bodies, vec![known, above], "{dy}");
+    }
+}
+
+#[test]
 fn ally_call_brings_nearby_guards_only() {
     let mut g = guard();
     let p = Perception {

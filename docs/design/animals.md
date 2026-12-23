@@ -207,7 +207,7 @@ Older saves without the record load with both flags false.
 | A meal that never ends (the game never finishes the piece) | After 12 s the dog is Friendly anyway and ignores that piece. |
 | Cat cornered (cannot reach home) | After 8 s of fleeing it stops and turns Wary. |
 | Cat bumped while rubbing legs | Annoyance +0.5: it turns Wary at once. |
-| Dog sees a body | Each body (matched within `ai::BODY_MATCH_RADIUS`) counts once: suspicion jumps to at least 0.7 and the dog barks at the body, even when Friendly. A known body is not news. A known body that moves in view (the player carries it) stays the same body, because the dog's memory of it moves along; it does not set off a new bark every metre. The dog remembers at most 32 bodies (`dog::MAX_KNOWN_BODIES`) and forgets the oldest first. |
+| Dog sees a body | Each body counts once (`ai::remember_bodies`, shared with the guards: a body seen within `ai::BODY_MATCH_RADIUS` across the floor and `ai::BODY_MATCH_HEIGHT` up or down of a known one is that body): suspicion jumps to at least 0.7 and the dog barks at the body, even when Friendly. A known body is not news. A known body that moves in view (the player carries it) stays the same body, because the dog's memory of it moves along; it does not set off a new bark every metre. The dog remembers at most 32 bodies (`ai::MAX_KNOWN_BODIES`) and forgets the oldest first. |
 | Chasing dog loses the player | Drops to Barking; it never chases on sound alone. |
 | Player beyond the leash | The dog stops at 12 m from its post and barks from there. |
 | Negative or zero `dt` | Counts as zero; nothing advances. |

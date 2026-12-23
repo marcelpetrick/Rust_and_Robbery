@@ -10,7 +10,9 @@
 use crate::chests::{ChestItem, TreasureChest, chest_label, item_label};
 use crate::collision::Aabb;
 use crate::falls::{Impact, SHOULDER_DROP_SPEED};
-use crate::guards::{Carried, GuardBrain, GuardInfo};
+use crate::guards::{
+    Carried, GuardBrain, GuardInfo, carried_body_point, follow_moved_body, lying_body_point,
+};
 use crate::input::{Action, InputBindings};
 use crate::level::blueprint::{DoorSpec, LevelLayout, LightKind};
 use crate::level::{Collider, GameLight, LevelBlueprint, StaticWorld};
@@ -18,13 +20,14 @@ use crate::models::{ModelLibrary, PropKind, attach_model};
 use crate::player::motor::{forward_from_yaw, right_from_yaw};
 use crate::player::{GameCommand, PlayerState, SpeedFactor, aim_eye, simulate_player};
 use crate::sfx::{Sfx, SoundId};
-use crate::stealth::Noise;
+use crate::stealth::{Noise, Occluders};
 use crate::textures::{GameMaterials, Mat};
 use crate::vitals::PlayerHealth;
 use bevy::prelude::*;
 use rr_core::campaign::MissionId;
 use rr_core::campaign::layout::ItemRole;
 use rr_core::inventory::{ArrowKind, FoodKind, Inventory, ItemKind, KeyId};
+use rr_core::math::V3;
 use rr_core::mission::MissionState;
 use rr_core::stealth::{NoiseEvent, NoiseKind};
 use std::collections::BTreeSet;
@@ -752,10 +755,11 @@ pub fn interact(
     mut notify: MessageWriter<Notify>,
     mut noise: MessageWriter<Noise>,
     mut sfx: MessageWriter<Sfx>,
-    (mut impacts, people, world): (
+    (mut impacts, mut people, world, occ): (
         MessageWriter<Impact>,
-        Query<(), With<GuardBrain>>,
+        Query<(&mut GuardBrain, &Transform), Without<Carried>>,
         Res<StaticWorld>,
+        Res<Occluders>,
     ),
 ) {
     let pressed = cmds.read().filter(|c| **c == GameCommand::Interact).count() > 0;
@@ -765,6 +769,8 @@ pub fn interact(
     let feet = state.position();
     if let Ok((body, mut t)) = carried.single_mut() {
         t.translation = drop_point(&world.collision.boxes, feet, forward_from_yaw(state.yaw));
+        let to = lying_body_point(t.translation);
+        watch_body_move(&mut people, carried_body_point(feet), to, &occ);
         commands.entity(body).remove::<Carried>();
         impacts.write(Impact::body(
             t.translation,
@@ -820,10 +826,25 @@ pub fn interact(
         return;
     }
     // Chests answer the same press in their own system.
-    if !carried.is_empty() || !people.contains(target) {
+    let Some((_, t)) = people.get(target).ok().filter(|_| carried.is_empty()) else {
         return;
-    }
+    };
+    let from = lying_body_point(t.translation);
+    watch_body_move(&mut people, from, carried_body_point(feet), &occ);
     commands.entity(target).insert(Carried);
+}
+
+/// Every guard who watched a body move from `from` to `to` keeps it as the
+/// same body ([`follow_moved_body`]).
+fn watch_body_move(
+    people: &mut Query<(&mut GuardBrain, &Transform), Without<Carried>>,
+    from: V3,
+    to: V3,
+    occ: &Occluders,
+) {
+    for (mut brain, _) in people {
+        follow_moved_body(&mut brain.0, from, to, &occ.0);
+    }
 }
 
 /// Swings doors and moves their collision box at the ends of the swing.

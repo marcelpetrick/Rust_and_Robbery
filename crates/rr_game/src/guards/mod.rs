@@ -231,6 +231,27 @@ pub fn can_see(guard: &Guard, to: V3, occ: &dyn Occlusion) -> bool {
     dot >= cos_half && !occ.blocked(guard.pos, to)
 }
 
+/// Where guards see a body that lies with its feet at `at`.
+pub fn lying_body_point(at: Vec3) -> V3 {
+    v3(at + Vec3::Y * 0.25)
+}
+
+/// Where guards see a body on the shoulder of a player standing at `feet`.
+pub fn carried_body_point(feet: Vec3) -> V3 {
+    v3(feet + Vec3::Y * 1.2)
+}
+
+/// A conscious guard who knows the body at `from` and sees it there or at
+/// `to` watched it move: his memory of it moves to `to`, so a body lifted
+/// or put down in front of him is no news. A body he does not know stays
+/// news, and so does a body moved where he could not see it.
+pub fn follow_moved_body(guard: &mut Guard, from: V3, to: V3, occ: &dyn Occlusion) {
+    let watched = can_see(guard, from, occ) || can_see(guard, to, occ);
+    if watched && !guard.state.is_incapacitated() {
+        rr_core::ai::move_known_body(&mut guard.known_bodies, from, to);
+    }
+}
+
 /// What one guard senses this tick.
 #[allow(clippy::too_many_arguments)] // Each argument is a separate sense.
 pub fn perceive(
@@ -534,12 +555,12 @@ pub fn guard_think(
     let bodies: Vec<V3> = guards
         .iter()
         .filter(|(_, b, ..)| b.0.state.is_incapacitated())
-        .map(|(_, _, _, _, t)| v3(t.translation + Vec3::Y * 0.25))
+        .map(|(_, _, _, _, t)| lying_body_point(t.translation))
         .chain(
             carried
                 .iter()
                 .filter(|b| b.0.state.is_incapacitated())
-                .map(|_| v3(feet + Vec3::Y * 1.2)),
+                .map(|_| carried_body_point(feet)),
         )
         .collect();
     let previous_calls = std::mem::take(&mut calls.0);

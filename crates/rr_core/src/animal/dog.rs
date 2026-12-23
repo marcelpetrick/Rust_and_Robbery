@@ -19,7 +19,7 @@ use super::{
     EAT_REACH, MEAT_CHEW_TIME, MEAT_MATCH_RADIUS, at_height, emote, enter, flat_distance, loudest,
     roam_point, same_floor, same_piece, smell_strength, sound,
 };
-use crate::ai::BODY_MATCH_RADIUS;
+use crate::ai::remember_bodies;
 use crate::math::{V3, clamp01};
 use crate::stealth::NoiseKind;
 
@@ -74,8 +74,6 @@ pub const SEEK_MAX: f32 = 15.0;
 pub const MAX_EAT_TIME: f32 = 2.0 * MEAT_CHEW_TIME;
 /// Seconds a fed dog stays friendly.
 pub const FRIENDLY_TIME: f32 = 45.0;
-/// Most bodies a dog remembers; the oldest is forgotten first.
-pub const MAX_KNOWN_BODIES: usize = 32;
 
 /// What a dog is doing. The first five form the suspicion ladder, in order.
 #[derive(
@@ -382,35 +380,11 @@ fn friendly(a: &mut Animal) -> AnimalOutput {
     AnimalOutput::default()
 }
 
-/// Remembers every body in view, at most [`MAX_KNOWN_BODIES`], and raises
-/// suspicion to at least [`BARK_AT`] for the first new one. A known body
-/// that moves while the dog watches (somebody carries it) takes its entry
-/// along, so it stays the same body. True when there was a new body.
+/// Remembers every body in view ([`remember_bodies`]) and raises suspicion
+/// to at least [`BARK_AT`] for the first new one. True when there was a new
+/// body.
 fn notice_body(a: &mut Animal, p: &AnimalPerception) -> bool {
-    // Matched against where the bodies lay before this look, so an entry
-    // that just moved cannot swallow a new body next to it.
-    let before = a.known_bodies.clone();
-    let mut new = None;
-    for &body in &p.bodies {
-        let known = before
-            .iter()
-            .enumerate()
-            .min_by(|(_, x), (_, y)| x.distance(body).total_cmp(&y.distance(body)))
-            .filter(|(_, k)| k.distance(body) <= BODY_MATCH_RADIUS);
-        let Some((i, k)) = known else {
-            a.known_bodies.push(body);
-            new = new.or(Some(body));
-            continue;
-        };
-        // A body carried past one on the floor does not take its place.
-        let distance = k.distance(body);
-        if p.bodies.iter().all(|b| k.distance(*b) >= distance) {
-            a.known_bodies[i] = body;
-        }
-    }
-    let excess = a.known_bodies.len().saturating_sub(MAX_KNOWN_BODIES);
-    a.known_bodies.drain(..excess);
-    let Some(body) = new else {
+    let Some(body) = remember_bodies(&mut a.known_bodies, &p.bodies) else {
         return false;
     };
     a.agitation = a.agitation.max(BARK_AT);
