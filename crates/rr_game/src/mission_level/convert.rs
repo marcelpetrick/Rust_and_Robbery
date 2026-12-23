@@ -197,6 +197,11 @@ pub fn top_below(boxes: &[Aabb], p: Vec3) -> Option<f32> {
 /// holds `p.y`, with the closest point on it and the direction from it
 /// towards `p`.
 pub fn nearest_side(boxes: &[Aabb], p: Vec3, reach: f32) -> Option<(Vec3, Vec3)> {
+    nearest_box(boxes, p, reach).map(|(_, c, n)| (c, n))
+}
+
+/// As [`nearest_side`], with the box itself.
+fn nearest_box(boxes: &[Aabb], p: Vec3, reach: f32) -> Option<(&Aabb, Vec3, Vec3)> {
     boxes
         .iter()
         .filter(|b| b.min.y < p.y && p.y < b.max.y)
@@ -208,16 +213,16 @@ pub fn nearest_side(boxes: &[Aabb], p: Vec3, reach: f32) -> Option<(Vec3, Vec3)>
             );
             let d = p - c;
             let dist = d.length();
-            (dist > EPS && dist <= reach).then_some((dist, c, d))
+            (dist > EPS && dist <= reach).then_some((dist, b, c, d))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, c, d)| {
+        .map(|(_, b, c, d)| {
             let n = if d.x.abs() >= d.z.abs() {
                 v(d.x.signum(), 0.0, 0.0)
             } else {
                 v(0.0, 0.0, d.z.signum())
             };
-            (c, n)
+            (b, c, n)
         })
 }
 
@@ -1500,14 +1505,16 @@ fn candle_mount(b: &mut Builder, colliders: &[Aabb], flame: Vec3) {
 
 /// A fire this close (m) to the side of a solid piece burns inside it.
 const HEARTH_MOUTH: f32 = 0.2;
-/// How far (m) behind the mouth of a hearth its fire burns.
+/// How far (m) behind the mouth of a hearth its fire burns, at most: in a
+/// thinner piece it burns in the middle.
 const HEARTH_DEPTH: f32 = 0.5;
 
 /// A fire inside the hearth at whose mouth the light stands, or a brazier
 /// on three legs. Returns where the flame shows.
-fn brazier_mount(b: &mut Builder, colliders: &[Aabb], light: Vec3) -> Vec3 {
-    if let Some((mouth, out)) = nearest_side(colliders, light, HEARTH_MOUTH) {
-        let flame = mouth - out * HEARTH_DEPTH;
+pub(super) fn brazier_mount(b: &mut Builder, colliders: &[Aabb], light: Vec3) -> Vec3 {
+    if let Some((piece, mouth, out)) = nearest_box(colliders, light, HEARTH_MOUTH) {
+        let middle = (piece.max - piece.min).dot(out.abs()) / 2.0;
+        let flame = mouth - out * middle.min(HEARTH_DEPTH);
         b.post(flame - v(0.0, 0.32, 0.0), 0.36, 0.06, Look::Ember);
         for (dx, dz) in [(-0.2, 0.0), (0.2, 0.05)] {
             b.rod(

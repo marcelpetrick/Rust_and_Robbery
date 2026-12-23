@@ -12,7 +12,7 @@ hand-written section of this file is put above them.
 
 - **audio:** A harp plays in the main menu and the briefing. Its strings are plucked in code, and the tune is an
   original one in D Dorian that loops without a cut. In a job the harp comes back quietly, now and then, in short
-  phrases with long silences between them. It fades out within 1.5 s when a job starts or when a guard or a dog
+  phrases with long silences between them. It falls silent within 2 s when a job starts or when a guard or a dog
   notices something, and it comes back after 20 s of calm. Guards never hear it. Start the game with `--no-music`
   to play without it.
 

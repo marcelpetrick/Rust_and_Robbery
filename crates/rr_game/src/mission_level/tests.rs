@@ -2,7 +2,7 @@
 //! Tests of the mission levels: the scene data, the player walking through
 //! it, and the spawner in a headless app.
 
-use super::convert::{Chute, Ctx, leaf_yaw, open_leaf, rope_yaw};
+use super::convert::{Chute, Ctx, brazier_mount, leaf_yaw, open_leaf, rope_yaw};
 use super::convert::{
     Face, build_scene, ends, light_kind, nearest_side, rests_on, runs, stair_direction, step_count,
     surface_kind, top_below,
@@ -1331,6 +1331,24 @@ fn the_kitchen_fire_burns_in_its_hearth_and_a_free_brazier_on_its_legs() {
     assert_eq!(braziers(&warehouse), 1);
     let free = warehouse.lights.iter().find(|l| l.id == 4).unwrap();
     assert_eq!(flame(&warehouse, 4), free.position);
+}
+
+#[test]
+fn a_fire_by_a_thin_wall_burns_inside_the_wall() {
+    // A light 0.1 m in front of a wall whose face lies at z = 1.0.
+    let flame = |depth: f32| {
+        let wall = aabb(v(-1.0, 0.0, 1.0 - depth), v(1.0, 2.0, 1.0));
+        let mut b = scene::Builder::default();
+        let flame = brazier_mount(&mut b, &[wall], v(0.25, 1.0, 1.1));
+        assert!(wall.contains(flame), "{depth} m: {flame}");
+        flame
+    };
+    // A 0.3 m wall: the middle of the wall, 0.15 m behind its face.
+    let thin = flame(0.3);
+    assert!(thin.abs_diff_eq(v(0.25, 1.0, 0.85), 1e-5), "{thin}");
+    // A 3 m block: half a metre behind its face, as deep as a hearth.
+    let deep = flame(3.0);
+    assert!(deep.abs_diff_eq(v(0.25, 1.0, 0.5), 1e-5), "{deep}");
 }
 
 #[test]

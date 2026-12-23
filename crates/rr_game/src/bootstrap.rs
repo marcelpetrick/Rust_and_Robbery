@@ -281,3 +281,25 @@ fn drive_capture(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::parse;
+    use std::ffi::OsString;
+
+    /// The switch the built headless app starts with for `args`.
+    fn switch_for(args: &[&str]) -> MusicSwitch {
+        let options = parse(args.iter().map(OsString::from)).expect("valid options");
+        *build_app(options).world().resource::<MusicSwitch>()
+    }
+
+    #[test]
+    fn the_harp_plays_unless_the_command_line_says_no_music() {
+        assert_eq!(switch_for(&["--headless"]), MusicSwitch(true));
+        assert_eq!(
+            switch_for(&["--headless", "--no-music"]),
+            MusicSwitch(false)
+        );
+    }
+}

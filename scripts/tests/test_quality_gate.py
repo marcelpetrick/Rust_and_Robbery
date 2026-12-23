@@ -33,10 +33,15 @@ def lcov(path, lines, branches):
     return "\n".join(out + ["end_of_record"]) + "\n"
 
 
-def run_gate(source, lines, branches, totals=None, uncovered=False):
-    """Exit code, output and uncovered report of the gate on one source file."""
+def run_gate(source, lines, branches, totals=None, uncovered=False, link=False):
+    """Exit code, output and uncovered report of the gate on one source file.
+    With link, the gate sees the checkout through a symbolic link."""
     with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
+        root = Path(tmp) / "real"
+        root.mkdir()
+        if link:
+            (Path(tmp) / "link").symlink_to(root, target_is_directory=True)
+            root = Path(tmp) / "link"
         src = root / "crates" / "a" / "src"
         src.mkdir(parents=True)
         (src / "lib.rs").write_text(source, encoding="utf-8")
@@ -108,6 +113,16 @@ class CoverageGate(unittest.TestCase):
         )
         self.assertEqual(code, 1)
         self.assertIn("all code (lcov):         line 5/6 = 83.3333%", out)
+        self.assertIn("production code (lcov):  line 1/2 = 50.0000%", out)
+        self.assertIn("production code (lcov):  branch 1/2 = 50.0000%", out)
+        self.assertIn("crates/a/src/lib.rs: lines 2; branches 2 (1 of 2)", listing)
+
+    def test_test_code_is_not_counted_in_a_checkout_behind_a_link(self):
+        source = "fn a() {}\nfn b() {}\n#[cfg(test)]\nmod tests {\n    fn t() {}\n}\n"
+        lines = {1: 1, 2: 0, 3: 1, 4: 1, 5: 1, 6: 1}
+        _, out, listing = run_gate(
+            source, lines, [(2, 0), (2, 1), (5, 3)], uncovered=True, link=True
+        )
         self.assertIn("production code (lcov):  line 1/2 = 50.0000%", out)
         self.assertIn("production code (lcov):  branch 1/2 = 50.0000%", out)
         self.assertIn("crates/a/src/lib.rs: lines 2; branches 2 (1 of 2)", listing)

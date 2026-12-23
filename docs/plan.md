@@ -77,9 +77,9 @@ State on 2026-12-23 (Berlin): v0.5.2 is the latest published release. v0.6.0 ("t
 [plan v0.6.0 "the harp"](../plans/v0.6.0-harp.md): medieval harp music made in code (WISH-071, brought forward by the
 owner on 2026-12-22) and the maintenance cycle with three review rounds (WISH-079). The target of a public release before
 2026-12-23 08:00 Berlin was missed. The harp was merged at 09:10 the same day, so the release stays 0.6.0 and is
-published as soon as the pipeline is green (plan decision H10). Status at 2026-12-23 11:45: review rounds 1 to 3 done,
-no HIGH or MEDIUM open; profile run P6 recorded; the version is raised to 0.6.0 in the release commit. The full
-pipeline, the pictures, the push, green CI, the tag and the publication come next. Every later planned release moved up by one
+published as soon as the pipeline is green (plan decision H10). Status at 2026-12-23 12:40: review rounds 1 to 4 done,
+no HIGH or MEDIUM open; profile run P6 recorded; the version is raised to 0.6.0 and the pictures are taken. The full
+pipeline, the push, green CI, the tag and the publication come next. Every later planned release moved up by one
 number on 2026-12-22 (note in [decision record 0002](decisions/0002-owner-wishes.md)).
 
 v0.7.0 ("the look", planned as v0.6.0 until 2026-12-22) keeps its plan on `rc/v0.6.0`
@@ -155,9 +155,9 @@ no healing while the world is paused.
 
 ## Next
 
-1. Publish 0.6.0 ("the harp") by [plan v0.6.0 "the harp"](../plans/v0.6.0-harp.md): review rounds 1 to 3
-   are done with no HIGH or MEDIUM open, profile run P6 is recorded and the version is raised to 0.6.0. The full
-   pipeline, the pictures, green CI and the tag come next. The target of 2026-12-23 08:00 Berlin was missed (plan decision H10).
+1. Publish 0.6.0 ("the harp") by [plan v0.6.0 "the harp"](../plans/v0.6.0-harp.md): review rounds 1 to 4
+   are done with no HIGH or MEDIUM open, profile run P6 is recorded, the version is raised to 0.6.0 and the pictures are
+   taken. The full pipeline, green CI and the tag come next. The target of 2026-12-23 08:00 Berlin was missed (plan decision H10).
 2. Release 0.7.0 ("the look") by [plan v0.7.0 "the look"](../plans/v0.7.0-look.md): the open studies, the three graphics
    streams, then the small streams and the coverage step.
 3. Plan v0.8.0 ("the fight"): weapons, reach and the combat design with its studies.

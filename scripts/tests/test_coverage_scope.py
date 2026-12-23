@@ -65,6 +65,25 @@ class TestItems(unittest.TestCase):
         self.assertEqual(
             quality_gate.test_items("#![cfg(test)]\nfn x() {}\n"), (set(), [], True)
         )
+        src = "// SPDX-License-Identifier: GPL-3.0-or-later\n#![allow(dead_code)]\n#![cfg(test)]\n"
+        self.assertEqual(
+            quality_gate.test_items(src + "fn x() {}\n"), (set(), [], True)
+        )
+
+    def test_inner_attribute_in_a_module_marks_only_that_module(self):
+        src = (
+            "pub fn live() { if a { b() } }\n"
+            "#[allow(dead_code)]\npub(crate) mod helpers {\n"
+            "    #![cfg(test)]\n    fn h() {}\n    fn g() {}\n    mod deep;\n}\n"
+            "fn after() {}\n"
+        )
+        self.assertEqual(
+            quality_gate.test_items(src), ({2, 3, 4, 5, 6, 7, 8}, ["deep"], False)
+        )
+
+    def test_inner_attribute_in_the_first_module_of_a_file(self):
+        src = "mod helpers { #![cfg(test)] fn h() {} }\nfn live() {}\n"
+        self.assertEqual(quality_gate.test_items(src), ({1}, [], False))
 
     def test_unclosed_item_is_an_error(self):
         with self.assertRaises(ValueError):
@@ -84,6 +103,7 @@ class Scope(unittest.TestCase):
             }
             for name, text in files.items():
                 (src / name).write_text(text, encoding="utf-8")
+            src = src.resolve()
             whole, partial = quality_gate.test_scope(Path(tmp))
             self.assertEqual(whole, {src / "testing.rs", src / "testing" / "helper.rs"})
             self.assertEqual(partial, {src / "lib.rs": {1, 2, 4, 5, 6}})
