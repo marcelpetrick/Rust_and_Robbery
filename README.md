@@ -192,7 +192,7 @@ Useful command-line options:
 | `--no-music` | Play without the harp music. |
 | `--generated-textures` | Use only the generated textures instead of the photo-scanned ones (for comparison screenshots). |
 | `--quality <low\|medium\|high\|ultra>` | Graphics preset (default `high`); see the [user manual](docs/user_manual.md#graphics-quality). |
-| `--uncapped` | For timed `--offscreen` runs: no 60 FPS cap and a wait for the GPU after each frame. The `render:` line at the end gives the frame rate. |
+| `--uncapped` | For timed `--offscreen` runs: no 60 FPS cap and a wait for the GPU after each frame. The `render:` line at the end gives the frame rate. In a window it changes nothing. |
 | `--version`, `-V` | Print which build this is and quit. |
 
 ## Test
