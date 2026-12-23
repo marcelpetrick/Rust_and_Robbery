@@ -724,7 +724,7 @@ fn a_braced_guard_shrugs_off_the_blackjack_from_behind() {
     assert_eq!(app.world().resource::<Mission>().0.knockouts, 0);
     assert_eq!(
         told(&app),
-        vec!["Never the front. He saw that coming.".to_string()]
+        vec!["He was braced for it. Bad timing, good neck.".to_string()]
     );
 }
 

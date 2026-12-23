@@ -313,7 +313,14 @@ pub fn melee(
                 sfx.write(Sfx::at(SoundId::BlackjackThud, body));
                 notify.write(Notify(format!("{} has a lovely nap.", info.name)));
             } else {
-                notify.write(Notify("Never the front. He saw that coming.".to_string()));
+                // From behind, only a braced guard refuses: alerted and
+                // facing where he last saw trouble (`knock_out`).
+                let refusal = if behind {
+                    "He was braced for it. Bad timing, good neck."
+                } else {
+                    "Never the front. He saw that coming."
+                };
+                notify.write(Notify(refusal.to_string()));
                 // A clumsy bonk startles like a splash: the guard turns to look.
                 rr_core::ai::hit_by_arrow(&mut brain.0, ArrowKind::Water, v3(me));
             }
