@@ -23,7 +23,11 @@ The `e2e` stage does three things:
 
 1. It runs the end-to-end tests `crates/rr_game/tests/e2e_*.rs` against the release binary: `cargo test -p rr_game --release --locked --features e2e --test 'e2e_*'`. The tests sit behind the cargo feature `e2e`, so a plain `cargo test` (the per-commit `test` stage) skips them.
 2. It checks the blank-frame checker on made-up pictures: `python3 -I scripts/check_png.py --self-test`.
-3. When a display or `xvfb-run` is available, it runs the rendered smoke runs: `scripts/e2e_render.sh target/release/rust_and_robbery target/reports/render`. Otherwise it prints a line that starts with `e2e: SKIP`. On a machine with `xvfb-run` but no GPU at all, set `RR_E2E_RENDER=0` to skip them on purpose.
+3. It runs the rendered smoke runs (`scripts/e2e_render.sh target/release/rust_and_robbery target/reports/render`) as the switch `RR_E2E_RENDER` says. The stage reads it before the long build:
+   - Unset: it renders when a display or `xvfb-run` is available. Otherwise it prints a line that starts with `e2e: SKIP`.
+   - `RR_E2E_RENDER=0`: it never renders and prints the `e2e: SKIP` line. Use it on a machine with `xvfb-run` but no GPU at all.
+   - `RR_E2E_RENDER=1`: it must render. Without a display and without `xvfb-run`, the stage fails with `e2e: RR_E2E_RENDER=1 needs a display or xvfb-run`. CI sets `RR_E2E_RENDER=1`, so a CI run never skips the rendered runs.
+   - Any other value: the stage fails with `e2e: RR_E2E_RENDER must be unset, 0 or 1`.
 
 How to see that the run is complete: the last line printed is `==== PIPELINE PASSED ====` and the exit code is 0. In CI, the screenshots are uploaded as the artifact `e2e-render`.
 

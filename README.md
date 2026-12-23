@@ -212,6 +212,8 @@ See the [end-to-end plan](docs/testing/e2e-plan.md).
 When a display or `xvfb-run` is available, it also renders screenshots and checks that none is blank.
 That part needs a GPU; on a machine without a display it also needs `xvfb-run` and a Vulkan driver such as Mesa lavapipe.
 Without either it prints a line starting with `e2e: SKIP`; `RR_E2E_RENDER=0` skips it on purpose.
+CI sets `RR_E2E_RENDER=1`: then the stage fails without a display or `xvfb-run` instead of skipping.
+Any other value of `RR_E2E_RENDER` stops the stage.
 
 ## Coming next
 
@@ -228,6 +230,8 @@ Each one is an owner wish in [the wish list](docs/decisions/0002-owner-wishes.md
 - Slopes, bumps and hollows outside (WISH-077).
 - A textured dog, and a look of its own for every key and mission item (WISH-074, WISH-075).
 
+Release 0.6.0 "the harp" missed its target of 2026-12-23 08:00 Berlin. It comes out as soon as the reviews and the pipeline
+are green.
 [Plan v0.6.0 "the harp"](plans/v0.6.0-harp.md) lists the next steps, and [the project plan](docs/plan.md) lists every
 planned release.
 
