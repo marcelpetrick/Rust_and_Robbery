@@ -429,7 +429,7 @@ fn hold_quit(
     hold.wait = wait;
     let took = hold.started.map_or(Duration::ZERO, |t| t.elapsed());
     if let Some(line) = quit_wait_line(has_renderer, step, wait, reading, pending, took) {
-        eprintln!("{line}");
+        crate::cli::stderr_line(&line);
     }
     if step != QuitStep::Continue {
         hold.released = true;

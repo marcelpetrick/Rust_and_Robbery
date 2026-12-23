@@ -157,6 +157,11 @@ pub fn has_saves(dir: &Path) -> bool {
         .any(|name| dir.join(name).is_file())
 }
 
+/// Why the save folder is not the platform folder when no data folder
+/// variable is usable.
+const NO_DATA_FOLDER: &str =
+    "no data folder is set: APPDATA on Windows, XDG_DATA_HOME or HOME elsewhere";
+
 /// Chooses the save folder (WISH-081): (1) `save_dir` (`--save-dir`);
 /// (2) `local_dir` when it is a folder (`is_dir`) and the platform folder
 /// holds no save (`has_saves`), so an old `saves` folder is still used and
@@ -183,6 +188,7 @@ pub fn save_root(
         );
     }
     let local = is_dir(local_dir);
+    let unset = platform.is_none();
     if let Some(path) = platform
         && (!local || has_saves(&path))
     {
@@ -197,16 +203,21 @@ pub fn save_root(
         return root(path, SaveRule::Platform, why);
     }
     if local {
+        let why = if unset {
+            NO_DATA_FOLDER
+        } else {
+            "the platform data folder holds no save"
+        };
         root(
             local_dir.to_path_buf(),
             SaveRule::Local,
-            "the old folder in the working folder; the platform data folder holds no save".into(),
+            format!("the old folder in the working folder; {why}"),
         )
     } else {
         root(
             local_dir.to_path_buf(),
             SaveRule::Default,
-            "no data folder is set: APPDATA on Windows, XDG_DATA_HOME or HOME elsewhere".into(),
+            NO_DATA_FOLDER.into(),
         )
     }
 }
@@ -295,13 +306,14 @@ impl SaveRootState {
 /// The folder to write a save into. At the first write it makes the
 /// platform folder ([`prepare_save_root`]); when that fails, `dir` moves to
 /// the local folder for good and the reason goes to stderr (a headless run
-/// has no log output).
+/// has no log output) with [`crate::cli::stderr_line`], which ignores a
+/// closed stderr.
 pub fn save_dir_for_write(state: &mut SaveRootState, dir: &mut SaveDir) -> PathBuf {
     if !state.prepared {
         state.prepared = true;
         let (path, reason) = prepare_save_root(&state.root, &state.local_dir);
         if let Some(reason) = reason {
-            eprintln!("rust_and_robbery: {reason}");
+            crate::cli::stderr_line(&format!("rust_and_robbery: {reason}"));
             dir.0 = path;
         }
     }

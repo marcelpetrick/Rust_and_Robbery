@@ -4,14 +4,15 @@
 //! runs with the right code. E2E-025 (WISH-081): without `--save-dir` the
 //! saves go to the platform data folder, an old `saves` folder in the
 //! working folder is still used, and a platform folder that cannot be made
-//! falls back to `saves` with the reason on stderr. Every run gets its own
-//! home and data folder (`run_game`).
+//! falls back to `saves` with the reason on stderr, and a closed stderr
+//! does not stop the game. Every run gets its own home and data folder
+//! (`run_game`).
 
 mod e2e_support;
 
 use e2e_support::{
     Run, assert_report, data_env, fresh_dir, platform_saves, position, run_game, run_game_in,
-    script, seed_profile,
+    run_game_with_closed_stderr, script, seed_profile,
 };
 use rr_core::campaign::MissionId;
 use rr_game::cli::USAGE;
@@ -291,4 +292,41 @@ fn a_platform_folder_that_cannot_be_made_falls_back_to_saves() {
     for dir in [home, cwd] {
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+/// E2E-025 (WISH-081): a closed standard error does not stop the game. The
+/// reading end of the pipe is closed before the game starts, so the note
+/// about the save folder at start-up and the reason of a platform folder
+/// that cannot be made both fail to print; the runs still end with 0 and
+/// the save still lands in `saves`.
+#[test]
+fn a_closed_stderr_does_not_stop_the_game() {
+    let dir = fresh_dir("closed_stderr");
+    let saves = dir.join("given ü 🗝").to_string_lossy().into_owned();
+    let home = dir.join("home");
+    let env = data_env(&home, &home.join("data"));
+    let run = run_game_with_closed_stderr(
+        &["--headless", "--frames", "30", "--save-dir", &saves],
+        None,
+        &env,
+    );
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert_eq!(run.stdout, format!("{}\n", current()));
+    assert_eq!(run.stderr, "");
+    // The platform folder cannot be made: the reason cannot be printed.
+    let file = dir.join("a file");
+    std::fs::write(&file, "in the way").expect("the blocking file");
+    let cwd = dir.join("cwd");
+    std::fs::create_dir_all(&cwd).expect("the working folder");
+    let input = script(&cwd, QUICKSAVE);
+    let input = input.to_string_lossy().into_owned();
+    let run = run_game_with_closed_stderr(
+        &["--headless", "--mission", "tutorial", "--script", &input],
+        Some(&cwd),
+        &data_env(&home, &file.join("data")),
+    );
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert_report(run.reports()[0], &["| notice \"Quicksaved.\" |"]);
+    assert!(cwd.join("saves").join("quicksave-tutorial.json").is_file());
+    let _ = std::fs::remove_dir_all(dir);
 }

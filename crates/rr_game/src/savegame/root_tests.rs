@@ -228,17 +228,28 @@ fn the_save_dir_option_wins_over_every_other_folder() {
 #[test]
 fn an_old_saves_folder_is_used_while_the_platform_folder_holds_no_save() {
     let local = Path::new("alte Spielstände 🗝");
-    let expected = format!(
-        "save folder {} (the old folder in the working folder; the platform data folder holds no save)",
-        local.display()
+    // An empty platform folder counts as no platform folder.
+    let root = save_root(None, Some(below("/data")), local, |p| p == local, |_| false);
+    assert_eq!(root.path, local);
+    assert_eq!(root.rule, SaveRule::Local);
+    assert_eq!(
+        root.note,
+        format!(
+            "save folder {} (the old folder in the working folder; the platform data folder holds no save)",
+            local.display()
+        )
     );
-    // An empty or missing platform folder counts as no platform folder.
-    for platform in [Some(below("/data")), None] {
-        let root = save_root(None, platform, local, |p| p == local, |_| false);
-        assert_eq!(root.path, local);
-        assert_eq!(root.rule, SaveRule::Local);
-        assert_eq!(root.note, expected);
-    }
+    // No data folder is set: the note says so, not that a folder is empty.
+    let root = save_root(None, None, local, |p| p == local, never);
+    assert_eq!(root.path, local);
+    assert_eq!(root.rule, SaveRule::Local);
+    assert_eq!(
+        root.note,
+        format!(
+            "save folder {} (the old folder in the working folder; no data folder is set: APPDATA on Windows, XDG_DATA_HOME or HOME elsewhere)",
+            local.display()
+        )
+    );
 }
 
 #[test]

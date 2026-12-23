@@ -58,6 +58,7 @@ use bevy::math::Vec3;
 use rr_core::campaign::MissionId;
 use rr_core::inventory::Equip;
 use std::ffi::OsString;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// One-line usage summary printed after a command-line error.
@@ -677,6 +678,19 @@ pub fn quit_wait_step(
     }
     next.waited += 1;
     (next, QuitStep::Continue)
+}
+
+/// Writes `line` and a line break to `out`. A write that fails, for
+/// example into a pipe whose reader is gone, is ignored: a message must
+/// never stop the game.
+pub fn write_line(mut out: impl Write, line: &str) {
+    let _ = writeln!(out, "{line}");
+}
+
+/// Writes `line` to stderr with [`write_line`]. `eprintln!` would panic on
+/// a closed stderr and end the game with exit code 101.
+pub fn stderr_line(line: &str) {
+    write_line(std::io::stderr().lock(), line);
 }
 
 #[cfg(test)]
@@ -1617,5 +1631,31 @@ mod tests {
         ] {
             assert_eq!(automated.quit_wait_cap(), QUIT_WAIT_CAP, "{automated:?}");
         }
+    }
+
+    /// A writer whose every write fails as a closed pipe does.
+    struct ClosedPipe;
+
+    impl Write for ClosedPipe {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+    }
+
+    #[test]
+    fn a_line_is_written_whole_and_a_failed_write_is_ignored() {
+        let mut out = Vec::new();
+        write_line(&mut out, "Spielstand ü 🗝 gespeichert");
+        assert_eq!(out, "Spielstand ü 🗝 gespeichert\n".as_bytes());
+        // A closed pipe: no panic, nothing to report.
+        let mut closed = ClosedPipe;
+        assert!(writeln!(closed, "x").is_err());
+        assert!(closed.flush().is_err());
+        write_line(closed, "rust_and_robbery: lost");
+        stderr_line("rust_and_robbery: a line of the unit tests on stderr");
     }
 }
