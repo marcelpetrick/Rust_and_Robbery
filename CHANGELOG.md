@@ -22,9 +22,8 @@ Planned as 0.6.0 "the harp". Not released yet.
   alarm with every metre you walked and never chased you. A sleeping guard woken by a noise now sees as far as
   any guard. A guard's cry of pain after a hit is no longer lost when another guard calls out right after it.
 - **dogs:** A dog barks at a body it finds, even a friendly dog and even when you are far away. Before, it only
-  growled and then ignored the body for good. A dog no longer barks again and again at a body you carry past it. A
-  dog that gives up on meat it cannot reach no longer ignores a nearer piece you threw just before: each piece gets
-  its own 15 seconds.
+  growled and then ignored the body for good. A dog that gives up on meat it cannot reach no longer ignores a
+  nearer piece you threw just before: each piece gets its own 15 seconds.
 - **player:** Wounds slow you down as the manual says: severely wounded, you move at 60 % of your normal speed.
   Before, only carrying a body slowed you.
 - **levels:** The mansion's kitchen fire now lights the kitchen for the guards too, not only on screen. The
