@@ -657,7 +657,12 @@ mod tests {
         assert!((reading_time("Ow!") - 2.0).abs() < f32::EPSILON);
         let long = "Come out! I promise to only arrest you a little!";
         assert!((reading_time(long) - (1.2 + 48.0 * 0.055)).abs() < 1e-4);
-        assert!((reading_time("ééééé") - reading_time("eeeee")).abs() < f32::EPSILON);
+        // Long enough to clear the two second floor, so counting bytes or
+        // code points instead of visible characters would show.
+        for letter in ["e", "é", "e\u{0301}", "帳", "👩\u{200D}👧"] {
+            let seconds = reading_time(&letter.repeat(40));
+            assert!((seconds - 3.4).abs() < 1e-4, "{letter}: {seconds}");
+        }
     }
 
     #[test]

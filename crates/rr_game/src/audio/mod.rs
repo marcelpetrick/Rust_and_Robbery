@@ -165,6 +165,14 @@ pub fn takes(sfx: synth::Sfx) -> usize {
     }
 }
 
+/// Every clip the bank synthesizes at start-up: each effect with the seed
+/// of each of its takes.
+pub fn bank_recipes() -> impl Iterator<Item = (synth::Sfx, u32)> {
+    synth::Sfx::ALL
+        .iter()
+        .flat_map(|&sfx| (0..takes(sfx)).map(move |take| (sfx, take_seed(take))))
+}
+
 /// Synthesis seed of take `take`.
 pub fn take_seed(take: usize) -> u32 {
     BANK_SEED.wrapping_add(take as u32 * TAKE_STRIDE)
@@ -322,19 +330,14 @@ pub struct Cue {
 /// Synthesizes the bank.
 pub fn build_bank(mut commands: Commands, mut sounds: ResMut<Assets<SynthSound>>) {
     let mut bank = SoundBank::default();
-    for &sfx in synth::Sfx::ALL {
-        let target = mix::bus_of(sfx).target_db();
-        let clips = (0..takes(sfx))
-            .map(|take| {
-                let sound = SynthSound::from_pcm(&synth(sfx, take_seed(take)));
-                Clip {
-                    gain: mix::gain_to(&sound.samples, target),
-                    seconds: sound.seconds(),
-                    handle: sounds.add(sound),
-                }
-            })
-            .collect();
-        bank.clips.insert(sfx, clips);
+    for (sfx, seed) in bank_recipes() {
+        let sound = SynthSound::from_pcm(&synth(sfx, seed));
+        let clip = Clip {
+            gain: mix::gain_to(&sound.samples, mix::bus_of(sfx).target_db()),
+            seconds: sound.seconds(),
+            handle: sounds.add(sound),
+        };
+        bank.clips.entry(sfx).or_default().push(clip);
     }
     commands.insert_resource(bank);
 }

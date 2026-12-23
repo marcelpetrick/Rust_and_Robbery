@@ -2414,24 +2414,24 @@ mod tests {
 
     /// Sines in one yardstick loop.
     const YARDSTICK_LEN: usize = 2_000_000;
-    /// Allowed synthesis time per effect, in yardsticks: 150 for the 60
-    /// effects measured. The whole run measured about 14 yardsticks in a
-    /// debug build and 33 under coverage instrumentation.
-    const SYNTH_RATIO_PER_EFFECT: f32 = 2.5;
+    /// Allowed synthesis time per clip, in yardsticks: 736 for the 184
+    /// clips of the bank. The whole run measured about 16 yardsticks in a
+    /// debug build, 14 in a release build and 226 to 486 under coverage
+    /// instrumentation next to the rest of the suite.
+    const SYNTH_RATIO_PER_CLIP: f32 = 4.0;
 
-    /// Highest allowed synthesis time for `effects` effects, in yardsticks.
-    /// It grows with the effect count, so new sounds do not push a healthy
-    /// run over the limit.
-    fn synthesis_limit(effects: usize) -> f32 {
-        SYNTH_RATIO_PER_EFFECT * effects as f32
+    /// Highest allowed synthesis time for `clips` clips, in yardsticks.
+    /// It grows with the clip count, so new sounds or takes do not push a
+    /// healthy run over the limit.
+    fn synthesis_limit(clips: usize) -> f32 {
+        SYNTH_RATIO_PER_CLIP * clips as f32
     }
 
     #[test]
-    fn synthesis_limit_grows_with_the_effect_count() {
+    fn synthesis_limit_grows_with_the_clip_count() {
         assert_eq!(synthesis_limit(0), 0.0);
-        assert_eq!(synthesis_limit(1), 2.5);
-        assert_eq!(synthesis_limit(60), 150.0);
-        assert_eq!(synthesis_limit(66), 165.0);
+        assert_eq!(synthesis_limit(1), 4.0);
+        assert_eq!(synthesis_limit(184), 736.0);
     }
 
     /// Attempts before a slow synthesis fails the test.
@@ -2450,9 +2450,26 @@ mod tests {
     }
 
     #[test]
+    fn the_startup_check_synthesizes_every_take_of_the_bank() {
+        let bank: usize = Sfx::ALL.iter().map(|s| crate::audio::takes(*s)).sum();
+        let recipes: Vec<(Sfx, u32)> = crate::audio::bank_recipes().collect();
+        assert_eq!(recipes.len(), bank);
+        let steps: Vec<u32> = recipes
+            .iter()
+            .filter(|(sfx, _)| *sfx == Sfx::Footstep(Floor::Wood))
+            .map(|(_, seed)| *seed)
+            .collect();
+        assert_eq!(
+            steps,
+            (0..6).map(crate::audio::take_seed).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
     fn startup_synthesis_is_fast() {
-        // Every effect once plus twenty voice lines. In an optimised build
-        // this takes about 0.25 s. A wall-clock limit fails when the suite
+        // Every take of every effect, as the bank makes them at start-up,
+        // plus twenty voice lines. In an optimised build this takes about
+        // 0.9 s. A wall-clock limit fails when the suite
         // runs many tests in parallel or under coverage, so the time is
         // compared with a yardstick loop measured right before and after.
         // The limit catches a gross slowdown such as an accidentally
@@ -2460,15 +2477,15 @@ mod tests {
         // A load spike from other tests can still hit the synthesis but
         // not the yardstick, so the best of a few attempts counts: a real
         // slowdown fails every attempt, a passing spike only one.
-        let limit = synthesis_limit(Sfx::ALL.len());
+        let limit = synthesis_limit(crate::audio::bank_recipes().count());
         let mut best = f32::INFINITY;
         let mut seen = Vec::new();
         for _ in 0..SYNTH_ATTEMPTS {
             let before = yardstick(YARDSTICK_LEN);
             let started = std::time::Instant::now();
             let mut total = 0;
-            for &sfx in Sfx::ALL {
-                total += synth(sfx, 0).samples.len();
+            for (sfx, seed) in crate::audio::bank_recipes() {
+                total += synth(sfx, seed).samples.len();
             }
             for i in 0..20 {
                 let text =
