@@ -23,6 +23,15 @@ them and the fonts are not sold on their own.
 | `crates/rr_game/assets/fonts/UnifrakturMaguntia-Book.ttf` | UnifrakturMaguntia, by j. 'mach' wust and Peter Wiegel | Titles | OFL-1.1 | `crates/rr_game/assets/fonts/UnifrakturMaguntia-OFL.txt` | `d64afc0547059dd2e4a78da48bda0aba0a9901be58c7f8c201a8b2b6b4492cc8` |
 | `crates/rr_game/assets/fonts/IMFellEnglish-Regular.ttf` | IM Fell English, by Igino Marini | Body text | OFL-1.1 | `crates/rr_game/assets/fonts/IMFellEnglish-OFL.txt` | `fe9705bbde51af802719246d4608d08d37bde956ab99d9a590da996a5221a24c` |
 
+## Licence notices in the release archives
+
+The program links open-source Rust crates. Their notices travel with it: `scripts/release_build.sh` writes
+`licenses/THIRD-PARTY.md` into each archive with `scripts/third_party_licenses.py`. The file lists every crate linked for
+that target, with its licence and its licence texts. A crate without a licence file gets the standard text from
+`tools/licenses/`; if there is none, the build stops.
+
+Check an archive: `tar -tzf dist/<archive>.tar.gz` lists `licenses/THIRD-PARTY.md` and the two font licences.
+
 ## Reference material (not shipped)
 
 | File | Origin | Use |

@@ -1,3 +1,9 @@
 /target
+# Made by scripts/release_build.sh and scripts/release_assets.sh.
+/dist
+/RELEASE_NOTES.md
+/crates/*/*.cdx.json
+__pycache__/
+node_modules/
 *.zip
 /saves
