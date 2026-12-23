@@ -479,6 +479,10 @@ fn other_save_refusals_keep_their_reason() {
         }),
         "save file version 3 is not supported (expected 4)"
     );
+    assert_eq!(
+        save_refusal(&SaveError::Invalid("no player".to_string())),
+        "save file content is invalid: no player"
+    );
 }
 
 #[test]

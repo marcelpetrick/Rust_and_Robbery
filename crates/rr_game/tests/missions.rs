@@ -18,8 +18,10 @@ use rr_game::player::{Phase, PlayerCamera, PlayerState};
 use rr_game::savegame::SaveDir;
 use std::time::Duration;
 
-fn mission_app(id: MissionId) -> (App, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("rr_mission_{id}_{}", std::process::id()));
+/// Each test passes its own `name`, because the tests of this file run as
+/// threads of one process and must not share a save folder.
+fn mission_app(name: &str, id: MissionId) -> (App, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("rr_mission_{name}_{id}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut app = App::new();
     rr_game::add_headless_engine(&mut app)
@@ -53,7 +55,7 @@ fn tap(app: &mut App, action: Action) {
 #[test]
 fn both_missions_start_and_run_with_every_plugin() {
     for id in [MissionId::Mansion, MissionId::Warehouse] {
-        let (mut app, dir) = mission_app(id);
+        let (mut app, dir) = mission_app("start", id);
         run(&mut app, 2);
         let layout = app.world().resource::<LevelLayout>().clone();
         let expected = rr_core::campaign::layout(id).unwrap();
@@ -114,7 +116,7 @@ fn both_missions_start_and_run_with_every_plugin() {
 fn a_job_launched_directly_puts_the_bow_in_hand_on_3() {
     // WISH-056: `--mission` skips the menu, and the gear is there anyway.
     for id in [MissionId::Mansion, MissionId::Warehouse] {
-        let (mut app, dir) = mission_app(id);
+        let (mut app, dir) = mission_app("bow", id);
         run(&mut app, 2);
         assert_eq!(
             app.world().resource::<PlayerInventory>().0.selected,

@@ -220,7 +220,8 @@ pub struct SceneLight {
     pub id: u32,
     /// Kind, for colour, brightness and flame size.
     pub kind: LightKind,
-    /// Flame centre.
+    /// Where the light shines from: the flame centre, or the mouth of a
+    /// hearth whose fire burns deeper (see `Builder::light_with_flame`).
     pub position: Vec3,
     /// Gameplay reach in metres.
     pub radius: f32,
