@@ -42,7 +42,7 @@ ACTIONLINT_SHA256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a
 readonly COVERAGE_EXCLUDE='rr_game/src/(main|bootstrap)\.rs$'
 
 LINE_MIN="99"
-BRANCH_MIN="94" # ratchet floor, see docs/coverage.md; target 99
+BRANCH_MIN="99" # floor reached in the WISH-079 step, see docs/coverage.md
 MUTATION_MIN="80"
 
 TOOLS_DIR="$ROOT/target/tools"

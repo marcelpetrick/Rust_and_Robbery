@@ -4,7 +4,7 @@
 
 Usage:
   quality_gate.py coverage <llvm-cov.json> --lcov <llvm-cov.lcov> --root <repo>
-                  --line-min 99 --branch-min 94 [--badge-dir DIR] [--uncovered FILE]
+                  --line-min 99 --branch-min 99 [--badge-dir DIR] [--uncovered FILE]
   quality_gate.py mutants <outcomes.json> --min 80 [--badge-dir DIR]
 
 The coverage gate counts production code only. cargo-llvm-cov leaves out
