@@ -593,7 +593,7 @@ flowchart TB
     chests -->|uses interact, Focus, PlayerInventory and more of| interact
     interact -->|uses ChestItem, TreasureChest, chest_label and item_label of| chests
     interact -->|uses segment_aabb of| arrows
-    interact -->|uses Noise of| stealth
+    interact -->|uses Noise and Occluders of| stealth
     chests -->|uses Noise of| stealth
     arrows -->|uses Noise and StealthUpdate of| stealth
     viewmodel -->|uses PlayerExposure of| stealth
@@ -706,7 +706,7 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `player` | Player | Mouse look, walking, crouching, jumping, mantling, ladders, pause and cursor capture; `player::motor` holds the movement rules. Sends `FootstepMessage` and `LandedMessage`. | collision, flow, input, level, screens | — |
 | `vitals` | Player | Player health: fall damage, damage from guards, eating and death, with `rr_core::health`. | player | health |
 | `stealth` | Player | The stealth bridge: rebuilds the `rr_core` light field each tick, turns steps, board creaks, landings and rustles into `Noise`, and scales the player's visibility by the `FoliageCover` the feet are in. | bridge, level, player | foliage, light, stealth |
-| `interact` | Player | The interact key: loot, food, the bow and quiver, candles, doors and unconscious bodies; holds the player's inventory, which starts as the tutorial kit and is the one place that says which keys the player has (doors and chests ask it; a save from before that gets its keys from the collected items). Sets the `SpeedFactor` of the player from injury and a carried body. | arrows, bridge, chests, collision, falls, guards, hud, input, level, models, player, sfx, stealth, textures, vitals | campaign, chest, inventory, mission, stealth |
+| `interact` | Player | The interact key: loot, food, the bow and quiver, candles, doors and unconscious bodies; holds the player's inventory, which starts as the tutorial kit and is the one place that says which keys the player has (doors and chests ask it; a save from before that gets its keys from the collected items). Sets the `SpeedFactor` of the player from injury and a carried body. Tells the guards who watch a body lifted or put down where it went, so they keep it as the same body. | arrows, bridge, chests, collision, falls, guards, hud, input, level, models, player, sfx, stealth, textures, vitals | campaign, chest, inventory, math, mission, stealth |
 | `chests` | Player | Spawns the treasure chests of the level, turns F into chest presses, moves the lid, sends the `Noise` of a yanked lid and asks for creak, rattle and coin sounds. | bridge, hud, input, interact, level, mission_level, models, player, sfx, stealth, textures | campaign, chest, inventory |
 | `equipment` | Player | Equipment in hand: slots and arrows, the bow's draw and release, blackjack and sword blows, and eating. | arrows, bridge, guards, hud, input, interact, level, player, sfx, viewmodel, vitals | ai, bow, health, inventory, rng |
 | `arrows` | Player | Arrows in flight: gravity, a swept segment against the level, guards and targets, and what each arrow kind does on impact. | bridge, collision, guards, interact, level, player, sfx, stealth | ai, inventory, stealth |

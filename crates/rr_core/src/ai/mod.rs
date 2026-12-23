@@ -61,9 +61,14 @@ pub const POISON_DELAY: f32 = 5.0;
 /// An alert guard resists the blackjack when facing this much towards the threat
 /// (cosine of the angle).
 pub const KNOCKOUT_FACING_DOT: f32 = 0.3;
-/// Bodies closer than this to a known body are the same body.
+/// A body seen within this flat (x, z) distance of a known body, on the
+/// same storey ([`BODY_MATCH_HEIGHT`]), is the same body.
 pub const BODY_MATCH_RADIUS: f32 = 1.0;
-/// Most bodies a guard remembers; the oldest is forgotten first.
+/// Largest height difference (m) between a body seen and a known one that
+/// still counts as the same body: less than one storey. A body on the
+/// shoulder and the same body put down differ by 0.95 m.
+pub const BODY_MATCH_HEIGHT: f32 = 1.5;
+/// Most bodies a guard or a dog remembers; the oldest is forgotten first.
 pub const MAX_KNOWN_BODIES: usize = 32;
 /// Wounds that kill a guard who saw the attack coming.
 pub const LETHAL_WOUNDS: u8 = 2;
@@ -394,30 +399,59 @@ fn nearest_call(g: &Guard, p: &Perception) -> Option<V3> {
         .min_by(|a, b| a.distance(g.pos).total_cmp(&b.distance(g.pos)))
 }
 
-/// Remembers every body in view and returns the first new one. A known body
-/// that moves while the guard watches (somebody carries it) takes its entry
-/// in the list along, so it stays the same body.
+/// Remembers every body in view and returns the first new one.
 fn notice_bodies(g: &mut Guard, p: &Perception) -> Option<V3> {
+    remember_bodies(&mut g.known_bodies, &p.bodies_seen)
+}
+
+/// True when a body seen at `seen` can be the known body at `known`.
+pub fn same_body(known: V3, seen: V3) -> bool {
+    flat_distance(known, seen) <= BODY_MATCH_RADIUS && (known.y - seen.y).abs() <= BODY_MATCH_HEIGHT
+}
+
+/// Index of the known body nearest to `seen` that can be the same body.
+fn matching_body(known: &[V3], seen: V3) -> Option<usize> {
+    known
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| same_body(**k, seen))
+        .min_by(|(_, a), (_, b)| a.distance(seen).total_cmp(&b.distance(seen)))
+        .map(|(i, _)| i)
+}
+
+/// Moves the known body that `from` matches, if there is one, to `to`: for a
+/// body somebody watched being moved further than [`BODY_MATCH_RADIUS`] at
+/// once, for example lifted at arm's length.
+pub fn move_known_body(known: &mut [V3], from: V3, to: V3) {
+    if let Some(i) = matching_body(known, from) {
+        known[i] = to;
+    }
+}
+
+/// Adds the bodies in view (`seen`) to the memory `known` of a guard or a
+/// dog, at most [`MAX_KNOWN_BODIES`], and returns the first new one.
+///
+/// Each body is matched against the memory as it was before this look, so
+/// the order of `seen` does not matter. A known body that moves while
+/// somebody watches (the player carries it) takes its entry along, so it
+/// stays the same body.
+pub fn remember_bodies(known: &mut Vec<V3>, seen: &[V3]) -> Option<V3> {
+    let before = known.clone();
     let mut new = None;
-    for &body in &p.bodies_seen {
-        let known = g
-            .known_bodies
-            .iter_mut()
-            .min_by(|a, b| a.distance(body).total_cmp(&b.distance(body)))
-            .filter(|k| k.distance(body) <= BODY_MATCH_RADIUS);
-        let Some(known) = known else {
-            g.known_bodies.push(body);
+    for &body in seen {
+        let Some(i) = matching_body(&before, body) else {
+            known.push(body);
             new = new.or(Some(body));
             continue;
         };
         // A body carried past one on the floor does not take its place.
-        let distance = known.distance(body);
-        if p.bodies_seen.iter().all(|b| known.distance(*b) >= distance) {
-            *known = body;
+        let distance = before[i].distance(body);
+        if seen.iter().all(|b| before[i].distance(*b) >= distance) {
+            known[i] = body;
         }
     }
-    let excess = g.known_bodies.len().saturating_sub(MAX_KNOWN_BODIES);
-    g.known_bodies.drain(..excess);
+    let excess = known.len().saturating_sub(MAX_KNOWN_BODIES);
+    known.drain(..excess);
     new
 }
 
