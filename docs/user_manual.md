@@ -377,7 +377,7 @@ Your hands start empty. Press a number key to take a tool in hand.
 
 | Slot | Tool | Use | Description |
 |---|---|---|---|
-| 1 | Blackjack | Strike from behind. The guard takes a nap. An alerted guard who faces you sees it coming. | "A leather sap full of sand. For people who need a nap and don't know it yet." |
+| 1 | Blackjack | Strike from behind. The guard takes a nap. An alerted guard who faces where he last saw trouble sees it coming. | "A leather sap full of sand. For people who need a nap and don't know it yet." |
 | 2 | Sword | Melee attack. Kills an unaware guard; an alert guard falls at the second blow. Fighting several guards is a bad idea. | "A sword. Fine for duels, terrible for a career in quiet burglary." |
 | 3 | Bow | Hold the primary button to draw, release to shoot, right mouse button to cancel. | "A yew bow. Points arrows at problems. Occasionally at the right ones." |
 
