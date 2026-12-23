@@ -124,7 +124,8 @@ fn footstep_noise_reaches_the_guard() {
     assert_eq!(brain(&app, g).last_known, None);
     sprint_behind(&mut app);
     let heard = app.world().resource::<Heard>().0.clone();
-    assert!(heard.len() >= 3, "footsteps: {heard:?}");
+    // Two running steps in this second; being put there makes no noise.
+    assert_eq!(heard.len(), 2, "footsteps: {heard:?}");
     let player = app.world().resource::<PlayerState>().position();
     assert!(heard.iter().all(|p| p.x > 16.0 && p.x < 16.8), "{heard:?}");
     let b = brain(&app, g);

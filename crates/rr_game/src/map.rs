@@ -49,6 +49,8 @@ pub enum MapDecodeError {
     Length,
     /// A character that is not a hex digit.
     Digit,
+    /// An explored cell beyond the end of this map.
+    Padding,
 }
 
 fn to_index(v: f32) -> usize {
@@ -144,10 +146,19 @@ impl ExploredMap {
             .chars()
             .map(|c| c.to_digit(16).ok_or(MapDecodeError::Digit))
             .collect::<Result<_, _>>()?;
+        let bit = |i: usize| digits[i / 4] & (1 << (i % 4)) != 0;
+        if (self.seen.len()..digits.len() * 4).any(bit) {
+            return Err(MapDecodeError::Padding);
+        }
         for (i, s) in self.seen.iter_mut().enumerate() {
-            *s = digits[i / 4] & (1 << (i % 4)) != 0;
+            *s = bit(i);
         }
         Ok(())
+    }
+
+    /// Makes every cell unexplored again.
+    pub fn forget(&mut self) {
+        self.seen.fill(false);
     }
 }
 
@@ -471,6 +482,22 @@ mod tests {
             max: Vec3::ZERO,
         });
         assert_eq!((tiny.width(), tiny.height()), (1, 1));
+    }
+
+    #[test]
+    fn explored_cells_beyond_the_map_are_refused() {
+        // Five cells take two digits; the second has three spare bits.
+        let mut m = ExploredMap::new(Aabb {
+            min: Vec3::ZERO,
+            max: Vec3::new(5.0, 3.0, 1.0),
+        });
+        assert_eq!((m.width(), m.height()), (5, 1));
+        assert_eq!(m.decode("91"), Ok(()));
+        assert_eq!(m.count(), 3);
+        for text in ["0f", "02", "08"] {
+            assert_eq!(m.decode(text), Err(MapDecodeError::Padding), "{text}");
+        }
+        assert_eq!(m.encode(), "91", "unchanged after errors");
     }
 
     #[test]

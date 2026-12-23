@@ -341,6 +341,8 @@ You can check it: stand still in a dark spot near a stone floor and listen. A to
 - A guard sees up to 18 m, in a cone of 110° to the front. Nothing behind.
 - An alarm call carries about 15 m. Guards further away keep their calm.
 - A guard who finds a knocked-out or dead colleague becomes Alerted at once. "Man down! Well, man lying down. Same thing."
+- A guard who sees you carry a body raises the alarm once. Then the guard runs after you, even while you keep walking with the body.
+- A sleeping guard sees only 1 m. A noise that the guard notices wakes the guard, who then sees as far as every other guard.
 
 ### How to recover
 
@@ -414,6 +416,7 @@ Injuries slow you down:
 | 30 to 54 | Wounded | 80% | ×1.4 | 70% |
 | below 30 | Severely wounded | 60% | ×1.9 | 45% |
 
+- A body on your shoulder slows you to 60% as well. Both count: severely wounded and carrying a body, you move at 36% of your normal speed. Put the body down to be faster.
 - Stand still to recover: 1 health every 2 seconds. Standing or crouched both count. Any step, a jump, a climb or a hit starts the count again. Nothing heals while the game is paused. Watch the health on the status line rise.
 - Food does not cure a severe wound. You stay severely wounded until the mission ends.
 - Falling hurts when you land faster than 7 m/s. Roughly: do not jump off roofs.
@@ -479,7 +482,9 @@ Press **Tab** to see the lessons (in the tutorial) and the tasks at a glance in 
 1. Press **F5** to quicksave.
 2. Press **F9** to load the quicksave.
 
-A save holds your position and view, your health, your inventory and stance, every guard, which lights are on, which items you took, every treasure chest (open, shut, locked and what is still inside), every cat and dog with its mood, the meat on the floor, which animal notes you have seen, the mission state, the tutorial progress and the time. A load never makes an animal hiss or bark by itself.
+A save holds your position and view, your health, your inventory and stance, every guard, which lights are on, which items you took, every treasure chest (open, shut, locked and what is still inside), every cat and dog with its mood, the meat on the floor, which animal notes you have seen, the mission state, the tutorial progress and the time. A load never makes an animal hiss or bark by itself. It makes no landing sound when you saved on the ground; when you saved in the air, you fall and land as usual. A treasure chest that you saved in the first moment of holding the key is shut after the load.
+
+If the explored map in a save does not fit the level, the game starts with an unexplored map. Everything else in the save loads.
 
 The save file is plain JSON text with a version number (version 4). Saves of versions 1, 2 and 3 from older game versions are converted when they load. A version 3 save has no animals in it: the animals start where the level puts them.
 If the game cannot use a save file, it refuses it and tells you why:
