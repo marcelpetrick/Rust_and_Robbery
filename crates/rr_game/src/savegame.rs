@@ -25,7 +25,7 @@ use crate::guards::{
 use crate::hud::{SubtitleLine, Subtitles};
 use crate::interact::{
     CARRY_SPEED, Door, DoorLeaf, Dummy, Mission, Notify, Pickup, PlayerInventory, YardState,
-    spawn_pickups,
+    spawn_pickups, with_taken_keys,
 };
 use crate::level::blueprint::LevelLayout;
 use crate::level::{Collider, GameLight};
@@ -274,7 +274,8 @@ pub fn apply(world: &mut World, save: &SaveGame) {
     world.resource_mut::<PlayerHealth>().0 = p.health.clone();
     // The idle regeneration count is not saved; it restarts (WISH-023).
     world.insert_resource(IdleRecovery::default());
-    world.resource_mut::<PlayerInventory>().0 = p.inventory.clone();
+    let collected: BTreeSet<String> = save.collected.iter().cloned().collect();
+    world.resource_mut::<PlayerInventory>().0 = with_taken_keys(p.inventory.clone(), &collected);
     let carried_id = save.world.carried.map(|g| g.0);
     let guard_entities: Vec<(Entity, u32)> = world
         .query::<(Entity, &GuardBrain)>()
@@ -312,7 +313,6 @@ pub fn apply(world: &mut World, save: &SaveGame) {
             light.lit = *lit;
         }
     }
-    let collected: BTreeSet<String> = save.collected.iter().cloned().collect();
     let pickups: Vec<Entity> = world
         .query_filtered::<Entity, With<Pickup>>()
         .iter(world)
@@ -377,7 +377,7 @@ pub fn apply(world: &mut World, save: &SaveGame) {
             ..Dummy::default()
         };
     }
-    crate::flow::reset_key_doors(world, &collected);
+    crate::flow::reset_key_doors(world);
     crate::animals::restore(
         world,
         &save.animals,

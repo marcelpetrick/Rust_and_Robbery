@@ -140,7 +140,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 - Entry point: `rust_and_robbery --headless --menu main --script <file>` with a prepared profile in the save folder that has free choice of jobs off (`"free_choice": false`).
 - Steps: open Missions; with nothing completed try the mansion; with the tutorial completed try the mansion and the warehouse.
 - Expected: the next mission opens its briefing; a locked row starts nothing and the main menu screen stays up.
-- Failure paths: a profile that repeats a mission or lists missions out of campaign order is refused (`ProfileError::OutOfOrder`): rules test only.
+- Failure paths: a profile that repeats a mission or lists missions out of campaign order is refused (`ProfileError::OutOfOrder`), and so is one with a repeated best run or a best run for a job never completed (`ProfileError::BadBestRuns`): rules test only.
 - Evidence today: `e2e_menu.rs`: `with_free_choice_off_the_job_board_starts_only_unlocked_jobs`; rules in `rr_core`: `menu::tests::mission_rows_follow_campaign_order_and_lock_rules`, `menu::tests::missions_page_wraps_and_starts_playable_jobs_only`, `campaign::profile::tests::completed_missions_must_be_distinct_and_in_campaign_order`. The locked reason on screen is not checked by a binary run.
 
 ### E2E-005 Main menu Quit and New game confirmation

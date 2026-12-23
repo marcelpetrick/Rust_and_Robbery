@@ -860,9 +860,10 @@ fn sample_door_move(app: &mut App, label: &str, guards: usize) -> usize {
 
 #[test]
 fn door_events_measure_guard_plans_on_the_changed_frame() {
-    use crate::interact::{Door, YardState};
+    use crate::interact::{Door, PlayerInventory};
     use bevy::ecs::schedule::SingleThreadedExecutor;
     use rr_core::campaign::MissionId;
+    use rr_core::inventory::{ItemKind, KeyId};
 
     for (mission, key, guards) in [
         (MissionId::Tutorial, None, 1),
@@ -885,16 +886,19 @@ fn door_events_measure_guard_plans_on_the_changed_frame() {
         crate::testing::run(&mut app, 8);
 
         if let Some(key) = key {
+            let key = ItemKind::Key(KeyId(key.to_owned()));
             app.world_mut()
-                .resource_mut::<YardState>()
-                .collected
-                .insert(key.to_owned());
+                .resource_mut::<PlayerInventory>()
+                .0
+                .add(key.clone())
+                .unwrap();
             sample_door_move(&mut app, &format!("{mission:?} unlock"), guards);
             app.world_mut()
-                .resource_mut::<YardState>()
-                .collected
-                .remove(key);
-            crate::flow::reset_key_doors(app.world_mut(), &std::collections::BTreeSet::new());
+                .resource_mut::<PlayerInventory>()
+                .0
+                .remove(&key)
+                .unwrap();
+            crate::flow::reset_key_doors(app.world_mut());
         } else {
             let door = app
                 .world_mut()

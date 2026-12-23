@@ -970,27 +970,34 @@ pub fn drive_menu(
     }
     for input in inputs {
         let page = state.page();
-        let request = match *screen {
-            Screen::MainMenu => match state.apply(input) {
-                MenuCommand::None => None,
-                MenuCommand::Continue => Some(FlowRequest::Continue),
-                MenuCommand::StartMission(id) => Some(FlowRequest::Brief(id)),
-                MenuCommand::NewGame => Some(FlowRequest::NewGame),
-                MenuCommand::SetFreeChoice(on) => Some(FlowRequest::SetFreeChoice(on)),
-                MenuCommand::Quit => {
-                    exit.write(AppExit::Success);
-                    None
-                }
-                MenuCommand::OpenProjectPage => {
-                    let url = rr_core::menu::text::PROJECT_URL;
-                    if let Err(err) = opener.open(url, &failed) {
-                        warn!("could not open {url}: {err}");
-                        state.note_link_failed();
+        let (request, stays) = match *screen {
+            Screen::MainMenu => {
+                let command = state.apply(input);
+                let request = match command {
+                    MenuCommand::None => None,
+                    MenuCommand::Continue => Some(FlowRequest::Continue),
+                    MenuCommand::StartMission(id) => Some(FlowRequest::Brief(id)),
+                    MenuCommand::NewGame => Some(FlowRequest::NewGame),
+                    MenuCommand::SetFreeChoice(on) => Some(FlowRequest::SetFreeChoice(on)),
+                    MenuCommand::Quit => {
+                        exit.write(AppExit::Success);
+                        None
                     }
-                    None
-                }
-            },
-            Screen::Briefing(id) => briefing_request(id, input),
+                    MenuCommand::OpenProjectPage => {
+                        let url = rr_core::menu::text::PROJECT_URL;
+                        if let Err(err) = opener.open(url, &failed) {
+                            warn!("could not open {url}: {err}");
+                            state.note_link_failed();
+                        }
+                        None
+                    }
+                };
+                (request, command.keeps_menu_open())
+            }
+            Screen::Briefing(id) => {
+                let request = briefing_request(id, input);
+                (request, request.is_none())
+            }
             Screen::Game => break,
         };
         let turned = state.page() != page || matches!(request, Some(FlowRequest::Brief(_)));
@@ -1000,6 +1007,8 @@ pub fn drive_menu(
         }
         if let Some(request) = request {
             flow.write(request);
+        }
+        if !stays {
             break;
         }
     }

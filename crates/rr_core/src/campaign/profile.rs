@@ -123,6 +123,8 @@ pub enum ProfileError {
     },
     /// The completed missions repeat or leave the campaign order.
     OutOfOrder,
+    /// The best runs repeat a mission or name one that is not completed.
+    BadBestRuns,
 }
 
 impl fmt::Display for ProfileError {
@@ -135,6 +137,9 @@ impl fmt::Display for ProfileError {
                 "profile version {found} is not supported (expected {expected})"
             ),
             Self::OutOfOrder => f.write_str("profile lists completed missions out of order"),
+            Self::BadBestRuns => {
+                f.write_str("profile lists a best run twice or for a mission never completed")
+            }
         }
     }
 }
@@ -249,14 +254,16 @@ impl Profile {
     }
 
     /// Parses a profile, checking the version before the content and the
-    /// mission order after it.
+    /// mission order and the best runs after it.
     ///
     /// # Errors
     /// [`ProfileError::Malformed`] for broken JSON,
     /// [`ProfileError::UnsupportedVersion`] for another version,
-    /// [`ProfileError::Invalid`] for missing or mistyped fields, and
+    /// [`ProfileError::Invalid`] for missing or mistyped fields,
     /// [`ProfileError::OutOfOrder`] when the completed list repeats or
-    /// reorders missions. Gaps are allowed (free choice of jobs).
+    /// reorders missions (gaps are allowed: free choice of jobs), and
+    /// [`ProfileError::BadBestRuns`] when a best run is repeated or
+    /// belongs to a mission that is not completed.
     pub fn from_json(text: &str) -> Result<Self, ProfileError> {
         let probe: VersionProbe = serde_json::from_str(text)?;
         if probe.version != PROFILE_VERSION {
@@ -266,12 +273,22 @@ impl Profile {
             });
         }
         let profile: Self = serde_json::from_str(text)?;
-        let in_order = profile.completed.windows(2).all(|w| w[0] < w[1]);
-        if in_order {
-            Ok(profile)
-        } else {
-            Err(ProfileError::OutOfOrder)
+        if !profile.completed.windows(2).all(|w| w[0] < w[1]) {
+            return Err(ProfileError::OutOfOrder);
         }
+        if !profile.best_runs_are_sound() {
+            return Err(ProfileError::BadBestRuns);
+        }
+        Ok(profile)
+    }
+
+    /// True when every best run belongs to a completed mission and no
+    /// mission has two.
+    fn best_runs_are_sound(&self) -> bool {
+        self.best.iter().enumerate().all(|(i, run)| {
+            self.is_completed(run.mission)
+                && self.best[..i].iter().all(|b| b.mission != run.mission)
+        })
     }
 }
 
@@ -571,6 +588,36 @@ mod tests {
     }
 
     #[test]
+    fn best_runs_must_be_distinct_and_completed() {
+        let load = |completed: &str, best: &[&str]| {
+            let runs: Vec<String> = best
+                .iter()
+                .map(|m| format!(r#"{{"mission": "{m}", "loot": 9, "seconds": 60}}"#))
+                .collect();
+            Profile::from_json(&format!(
+                r#"{{"version": 1, "completed": [{completed}], "money": 3, "best": [{}]}}"#,
+                runs.join(", ")
+            ))
+        };
+        let both = r#""tutorial", "mansion""#;
+        assert_eq!(
+            load(both, &["tutorial", "tutorial"]),
+            Err(ProfileError::BadBestRuns),
+            "repeated"
+        );
+        assert_eq!(
+            load(both, &["tutorial", "warehouse"]),
+            Err(ProfileError::BadBestRuns),
+            "never done"
+        );
+        // Their order is free (they are listed as they were first set), and
+        // a completed job may have none (profiles from before best runs).
+        let ok = load(both, &["mansion", "tutorial"]).unwrap();
+        assert_eq!(ok.best.len(), 2);
+        assert_eq!(load(both, &["mansion"]).unwrap().best.len(), 1);
+    }
+
+    #[test]
     fn a_0_3_0_profile_loads_with_free_choice_on() {
         // Written by v0.3.0, which knew nothing of free choice.
         let old = r#"{
@@ -764,6 +811,10 @@ mod tests {
         assert_eq!(
             ProfileError::OutOfOrder.to_string(),
             "profile lists completed missions out of order"
+        );
+        assert_eq!(
+            ProfileError::BadBestRuns.to_string(),
+            "profile lists a best run twice or for a mission never completed"
         );
         assert_eq!(
             CompletionError::Unfinished(MissionId::Mansion).to_string(),
