@@ -37,9 +37,9 @@ jobs:
       - name: Tag matches the version
         shell: bash
         run: |
-          version="$(grep -m1 -E '^version = ' Cargo.toml | cut -d'"' -f2)"
-          if [[ "v$version" != "$GITHUB_REF_NAME" ]]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
+          label="$(scripts/release_label.sh)"
+          if [[ "$label" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match $label from Cargo.toml"
             exit 1
           fi
       - name: Install system packages
@@ -51,28 +51,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libasound2-dev libwayland-dev libxkbcommon-dev
       - uses: Swatinem/rust-cache@v2.9.3
-      - name: Build
-        run: cargo build -p rr_game --release --locked --target ${{ matrix.target }}
-      - name: Package
+      # The same script runs in the rehearsal job of ci.yml on main and rc/*.
+      - name: Build and package
         shell: bash
-        run: |
-          name="rust_and_robbery-${GITHUB_REF_NAME}-${{ matrix.target }}"
-          mkdir -p "dist/$name"
-          cp LICENSE README.md "dist/$name/"
-          # The two fonts are built into the binary; their OFL licences travel with it.
-          mkdir -p "dist/$name/licenses"
-          cp crates/rr_game/assets/fonts/*-OFL.txt "dist/$name/licenses/"
-          if [[ "${{ runner.os }}" == "Windows" ]]; then
-            cp "target/${{ matrix.target }}/release/rust_and_robbery.exe" "dist/$name/"
-            (cd dist && 7z a "$name.zip" "$name" >/dev/null)
-          else
-            cp "target/${{ matrix.target }}/release/rust_and_robbery" "dist/$name/"
-            tar -C dist -czf "dist/$name.tar.gz" "$name"
-          fi
+        run: scripts/release_build.sh "$GITHUB_REF_NAME" "${{ matrix.target }}"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: dist-${{ matrix.target }}
           path: dist/*.${{ matrix.archive }}
+          if-no-files-found: error
 
   publish:
     name: Publish release
@@ -89,26 +76,9 @@ jobs:
           pattern: dist-*
           path: dist
           merge-multiple: true
-      - name: Software bill of materials (CycloneDX), one per target
-        run: |
-          cargo install --locked cargo-cyclonedx --version 0.5.10
-          for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
-            cargo cyclonedx --format json --spec-version 1.5 \
-              --target "$target" --target-in-filename
-            cp "crates/rr_game/rr_game_${target}.cdx.json" \
-              "dist/rust_and_robbery-${GITHUB_REF_NAME}-${target}-sbom.cdx.json"
-          done
-      - name: Changelog since the previous release
-        # git-cliff cannot read SHA-256 repositories, so a stdlib script
-        # groups the Conventional Commits since the previous version tag.
-        run: |
-          python3 -I scripts/release_notes.py "$GITHUB_REF_NAME" RELEASE_NOTES.md
-          cp RELEASE_NOTES.md "dist/rust_and_robbery-${GITHUB_REF_NAME}-CHANGELOG.md"
-      - name: Checksums
-        run: |
-          cd dist
-          sha256sum -- * > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+      # The same script runs in the rehearsal job of ci.yml on main and rc/*.
+      - name: SBOM, changelog and checksums
+        run: scripts/release_assets.sh "$GITHUB_REF_NAME" "$GITHUB_REF_NAME"
       - name: Create release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

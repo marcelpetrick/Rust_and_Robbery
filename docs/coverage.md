@@ -21,7 +21,22 @@ Unviable mutants (they do not compile) are left out of both numbers.
 
 ## Scope
 
-All production code in `crates/rr_core` and `crates/rr_game` is measured. Tests are not.
+All production code in `crates/rr_core` and `crates/rr_game` is measured. Test code is not:
+
+- cargo-llvm-cov leaves out `tests/` folders and files named `tests.rs` or `*_tests.rs`.
+- `scripts/quality_gate.py` drops the lines of every item marked `#[cfg(test)]` in `crates/*/src`, and files that are compiled only for tests (`crates/rr_game/src/testing.rs`).
+
+The gate and the badges use these production figures. The stage also prints the totals with inline test code, which the gate used up to 0.5.2.
+It writes the uncovered production lines and branches of each file to `target/reports/uncovered.txt`.
+
+Measured on 2026-12-23, after the scope change:
+
+| Scope | Lines | Branches |
+|---|---|---|
+| Totals of cargo-llvm-cov, the gate up to 0.5.2 | 99.76% (38076 of 38167) | 94.31% (2950 of 3128) |
+| Production code from the lcov report, the gate now | 99.72% (27021 of 27096) | 97.08% (2730 of 2812) |
+
+The floors did not change.
 
 ## Exclusions
 

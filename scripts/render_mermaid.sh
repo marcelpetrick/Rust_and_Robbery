@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# render_mermaid.sh <mermaid-cli-version> <output-dir>
+# render_mermaid.sh <mmdc> <output-dir>
+# <mmdc> is the mermaid-cli program installed from tools/node (tools stage).
 # Extracts every ```mermaid block from first-party Markdown and renders it to SVG.
 # Fails if any diagram does not render. Done: prints "mermaid: N diagrams rendered".
 set -euo pipefail
 
-version="$1"
+mmdc="$1"
 out="$2"
 mkdir -p "$out"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -25,7 +26,7 @@ done < <(find "$root" -name '*.md' -not -path '*/target/*' -not -path '*/.git/*'
 
 for mmd in "$out"/*.mmd; do
     [[ -e "$mmd" ]] || continue
-    npx --yes "@mermaid-js/mermaid-cli@${version}" -q -p "$cfg" -i "$mmd" -o "${mmd%.mmd}.svg"
+    "$mmdc" -q -p "$cfg" -i "$mmd" -o "${mmd%.mmd}.svg"
     if grep -q "Syntax error" "${mmd%.mmd}.svg"; then
         echo "mermaid: render error in $mmd" >&2
         exit 1
