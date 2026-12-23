@@ -10,10 +10,11 @@ Usage:
 The coverage gate counts production code only. cargo-llvm-cov leaves out
 files named tests.rs or *_tests.rs, but it counts inline test code. This
 script drops, from the lcov report, every line of an item marked
-#[cfg(test)] in crates/*/src and every file that is only compiled for
-tests (a #[cfg(test)] mod declared out of line, its child modules, or a
-file starting with #![cfg(test)]). It prints the old totals next to the
-production figures.
+#[cfg(test)] in crates/*/src, every line of a module whose body holds
+#![cfg(test)], and every file that is only compiled for tests (a
+#[cfg(test)] mod declared out of line, its child modules, or a file with
+#![cfg(test)] at file level, before its first item). It prints the old
+totals next to the production figures.
 
 Ratios are compared without rounding. Exit code 0 means the gate passed.
 Badge files are shields.io "endpoint" JSON documents.
@@ -113,15 +114,60 @@ def item_end(code: str, start: int) -> int:
     raise ValueError(f"#[cfg(test)] item at index {start} has no end")
 
 
+def enclosing_block(code: str, at: int) -> int | None:
+    """Index of the bracket that opens the block holding index at, or None
+    at file level."""
+    depth = 0
+    for k in range(at - 1, -1, -1):
+        ch = code[k]
+        if ch in ")]}":
+            depth += 1
+        elif ch in "([{":
+            if depth == 0:
+                return k
+            depth -= 1
+    return None
+
+
+def item_start(code: str, brace: int) -> int:
+    """Index of the first character of the item (with its outer attributes)
+    whose body opens at brace."""
+    depth = 0
+    k = brace - 1
+    while k >= 0:
+        ch = code[k]
+        if ch in ")]":
+            depth += 1
+        elif ch in "([":
+            depth -= 1
+        elif depth == 0 and ch in ";{}":
+            break
+        k -= 1
+    k += 1
+    while code[k].isspace():
+        k += 1
+    return k
+
+
 def test_items(text: str) -> tuple[set[int], list[str], bool]:
-    """Lines of #[cfg(test)] items, names of out-of-line test modules, and
-    whether the whole file is test code (#![cfg(test)])."""
+    """Lines of #[cfg(test)] items and of modules that hold #![cfg(test)],
+    names of out-of-line test modules, and whether the whole file is test
+    code (#![cfg(test)] at file level)."""
     code = blank(text)
-    if INNER_TEST_ATTR.search(code):
-        return set(), [], True
     breaks = [k for k, ch in enumerate(code) if ch == "\n"]
     lines: set[int] = set()
     mods: list[str] = []
+    for m in INNER_TEST_ATTR.finditer(code):
+        brace = enclosing_block(code, m.start())
+        if brace is None:
+            return set(), [], True
+        # The module that holds the attribute, as if it were marked with an
+        # outer #[cfg(test)]: from its first attribute to its closing "}".
+        end = item_end(code, brace)
+        first = bisect_right(breaks, item_start(code, brace)) + 1
+        last = bisect_right(breaks, end) + 1
+        lines.update(range(first, last + 1))
+        mods += ANY_MOD_DECL.findall(code, brace, end)
     for m in TEST_ATTR.finditer(code):
         end = item_end(code, m.end())
         first = bisect_right(breaks, m.start()) + 1
@@ -146,7 +192,10 @@ def child_file(parent: Path, name: str) -> Path:
 
 
 def test_scope(root: Path) -> tuple[set[Path], dict[Path, set[int]]]:
-    """Test-only files and the test lines of the other files in crates/*/src."""
+    """Test-only files and the test lines of the other files in crates/*/src.
+    The paths are resolved, so a checkout behind a symbolic link matches the
+    resolved paths of the lcov report."""
+    root = root.resolve()
     whole: set[Path] = set()
     partial: dict[Path, set[int]] = {}
     queue: list[Path] = []
