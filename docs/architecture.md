@@ -4,7 +4,7 @@ This page describes how Rust & Robbery is built. It uses the C4 model:
 context first, then containers, then one component view per crate.
 Each diagram is an editable Mermaid block. The pipeline renders every block (`./localPipeline.sh mermaid`).
 
-**Checked against:** the source tree at commit `ab19cb2` on `rc/v0.5.1`, the content of release 0.5.1 (the version number is raised in the release commit), with `Cargo.toml` and `Cargo.lock` of that commit and the Bevy 0.20.1 sources. The table "Every import of `rr_game`" and views 4f and 4.1a were checked again against `2ca8a33` on 2026-12-22 (0.5.2 code); `scripts/tests/test_docs.py` (`test_architecture_import_table_matches_code`) compares that table with the imports outside tests on every run.
+**Checked against:** the source tree at commit `ab19cb2` on `rc/v0.5.1`, the content of release 0.5.1 (the version number is raised in the release commit), with `Cargo.toml` and `Cargo.lock` of that commit and the Bevy 0.20.1 sources. The table "Every import of `rr_game`" and views 4f and 4.1a were checked again against `2ca8a33` on 2026-12-22 (0.5.2 code); `scripts/tests/test_docs.py` (`test_architecture_import_table_matches_code`) compares that table with the imports outside tests on every run. The harp parts ("How the harp plays" in section 2, the `cli`, `bootstrap` and `audio` rows of view 4, views 4h and 4.1) were checked against the merge of `wip/harp` into `rc/harp` on 2026-12-23.
 Every component node is a module in that tree. In the diagrams of views 3 and 4 (3a to 3e, 4a to 4h), every arrow is a `use` import or a call in that tree, unless the arrow is dotted and its label says otherwise. A label "uses A, B and more of" names items that the module imports; "and more" means that it imports further items. View 4.1 (4.1a to 4.1d) states its own arrow rule.
 **Update rule:** when a module is added, removed or renamed, update the component view of its crate in the same commit (WISH-011).
 
@@ -113,6 +113,13 @@ Bevy's playback systems for this sound type (`bevy_audio-0.20.1/src/lib.rs`). Ea
 `SynthSound`, and Bevy plays it through rodio and cpal to the sound device. If Bevy's audio plugin is added after the
 game's plugin, `finish` stops the start with the message "add Bevy's audio plugin before the game's AudioPlugin".
 A `--headless` run has no Bevy audio plugin: the game keeps only the sound store, and nothing is heard.
+
+**How the harp plays (0.6.0, WISH-071).** `audio::music` renders two loops on a thread of its own, so the start does not
+wait for them: the whole tune for the menu and the briefing, and quiet phrases with long silences for a job. Each frame it
+reads `flow::Screen` and the moods of guards and dogs, moves the level of each loop towards its target in real time
+(1.5 s for a full fade; one frame moves a fade by at most 0.1 s, so a slow frame does not cut the music) and sets the
+volume of the playing sink. That volume is the level of the loop times Bevy's `GlobalVolume`, so the harp follows the
+game's global volume like every other sound. The option `--no-music` turns all of this off.
 
 ## 3. Components of `rr_core`
 
@@ -634,7 +641,7 @@ flowchart TB
 
 ### 4h Sound requests
 
-**View level:** C4 level 3, components. **Scope:** `audio` and `sfx` of the group "Sound", the groups "Player and items" and "Guards, animals and falls" as boxes, and Bevy.
+**View level:** C4 level 3, components. **Scope:** `audio` and `sfx` of the group "Sound", the groups "Player and items" and "Guards, animals and falls" as boxes, `flow` and Bevy.
 **Purpose:** show that gameplay only sends requests, and that only `audio` turns them into sound. [Section 4.1](#41-sound-and-noise-path) shows each message.
 
 ```mermaid
@@ -642,19 +649,21 @@ flowchart TB
     g_play[Player and items<br/>input, player, vitals, stealth, interact,<br/>chests, equipment, arrows, viewmodel]
     g_npc[Guards, animals and falls<br/>guards, animals, falls]
     sfx[sfx<br/>Sfx requests]
-    audio[audio<br/>synthesized sound]
+    audio[audio<br/>synthesized sound and music]
+    flow[flow<br/>screens]
     bevy[[Bevy 0.20.1 engine]]
 
     g_play -->|sends Sfx requests through| sfx
     g_npc -->|sends Sfx requests through| sfx
     audio -->|reads steps, landings and door swings of| g_play
-    audio -->|reads impacts and guard walks of| g_npc
+    audio -->|reads impacts, guard walks and the moods of guards and dogs of| g_npc
+    audio -->|reads Screen of| flow
     audio -->|registers SynthSound with add_audio_source and plays AudioPlayer entities through| bevy
     audio -->|uses Sfx and SoundId of| sfx
     classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
     classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef engine fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
-    class g_play,g_npc,audio module
+    class g_play,g_npc,audio,flow module
     class sfx support
     class bevy engine
     linkStyle default stroke:#77736B,stroke-width:2px
@@ -672,8 +681,8 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `main.rs` | Start-up | Parses the command line, prints usage on a bad argument (exit code 2), prints the version line first (and stops there for `--version`), prepares the `--record` folder, runs the app. | bootstrap, cli, version | — |
 | `build.rs` | Start-up | The build script: records the short commit id, whether the tree had uncommitted changes and the build profile, or `unknown` without git (WISH-025). | — | — |
 | `version` | Start-up | The version line, for example `Rust & Robbery 0.2.0 (7edf218, release)`, for the terminal, the log, the menu corner and the credits (WISH-025). | — | — |
-| `cli` | Start-up | The command-line flags (`--screenshot`, `--frames`, `--spawn`, `--offscreen`, `--save-dir`, `--headless`, `--autoplay`, `--mission`, `--equip`, `--pose`, `--menu`, `--open-chests`, `--script`, `--record`, `--record-every`, `--version`), the frame-by-frame capture decision and which frames a recorded run saves. | script | campaign, inventory |
-| `bootstrap` | Start-up | The thin GPU layer: Bevy's default plugins (with Bevy's audio plugin) for a window or an offscreen target, or the headless engine; camera, fog, bloom, screenshot driver; adds `GamePlugin` after the engine plugins, and the autoplay and script plugins when asked. Excluded from coverage (see `docs/coverage.md`). | about, autoplay, chests, cli, debug_overlay, flow, guards, level, mission_level, player, savegame, script, version, viewmodel | — |
+| `cli` | Start-up | The command-line flags (`--screenshot`, `--frames`, `--spawn`, `--offscreen`, `--save-dir`, `--headless`, `--autoplay`, `--mission`, `--equip`, `--pose`, `--menu`, `--open-chests`, `--script`, `--record`, `--record-every`, `--no-music`, `--version`), the frame-by-frame capture decision and which frames a recorded run saves. | script | campaign, inventory |
+| `bootstrap` | Start-up | The thin GPU layer: Bevy's default plugins (with Bevy's audio plugin) for a window or an offscreen target, or the headless engine; camera, fog, bloom, screenshot driver; adds `GamePlugin` after the engine plugins, and the autoplay and script plugins when asked. Excluded from coverage (see `docs/coverage.md`). | about, audio, autoplay, chests, cli, debug_overlay, flow, guards, level, mission_level, player, savegame, script, version, viewmodel | — |
 | `GamePlugin` in `lib.rs` | Start-up | Adds the 28 gameplay plugins, from input to the menu. `add_headless_engine` gives tests and `--headless` runs the engine parts without window, renderer or audio output. | input, textures, level, sky, mist, models, mission_level, player, vitals, stealth, guards, falls, animals, interact, chests, equipment, arrows, viewmodel, tutorial, journal, map, screens, savegame, audio, debug_overlay, hud, flow, menu (their plugins) | — |
 | `script` | Start-up | Input scripts for end-to-end runs (`--script`): parses timed commands and plays them through the action layer and the menu keys; prints state reports. | flow, hud, input, journal, menu, mission_level, player | campaign, menu |
 | `autoplay` | Start-up | The scripted player (`--autoplay`): the tutorial lessons and the mission routes (`autoplay::routes`), played through the action layer. | arrows, bridge, flow, guards, hud, input, interact, level, mission_level, nav, player, script, tutorial | campaign, inventory, mission |
@@ -705,7 +714,7 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `guards` | Guards and animals | Guards: bodies (`guards::model`), senses, the `rr_core::ai` brain, walking, catching and the alarm horn. Paths come from `nav::PathSearch`, one planning turn per tick in the order of the requests, and a guard rebuilds the walk grid only when the walkable cells change (0.5.2). | arrows, bridge, collision, hud, level, mission_level, models, nav, player, sfx, stealth, textures, vitals | ai, campaign, health, light, math, stealth |
 | `animals` | Guards and animals | Cats and dogs: spawns the animals of the level from `rr_core::campaign::animals`, builds each tick's perception, runs the `rr_core::animal` brain, walks the animals on the guards' nav grid, sends hiss, scream, growl and bark as `Noise`, throws meat on G, shows the first-encounter notes. `animals::model` builds the bodies. See [the animal design](design/animals.md#9-in-the-game). | bridge, collision, falls, guards, hud, input, interact, level, mission_level, models, player, sfx, stealth, textures | animal, campaign, inventory, journal, light, math, stealth |
 | `falls` | Guards and animals | The `Impact` message for anything that falls, its `Noise` for guards, and the watcher that turns a guard going down into an impact. | bridge, guards, level, stealth | stealth |
-| `audio` | Sound | Synthesized sound: see [section 4.1](#41-sound-and-noise-path). | bridge, falls, guards, hud, interact, level, menu, player, sfx, stealth | rng, stealth |
+| `audio` | Sound | Synthesized sound and the harp music: see [section 4.1](#41-sound-and-noise-path). | animals, bridge, falls, flow, guards, hud, interact, level, menu, player, sfx, stealth | ai, animal, rng, stealth |
 | `sfx` | Sound | The `Sfx` request message and the `SoundId` list, so gameplay rules are tested without audio. | — | — |
 | `hud` | Display | FPS label, crosshair, light gem, subtitles and the stance, health and equipment line. Sends `LineStarted` when a subtitle line starts. | player, stealth, text, vitals | health |
 | `map` | Display | The parchment map on M, revealed as the player explores. | collision, hud, level, player, textures | — |
@@ -819,6 +828,8 @@ flowchart TB
     audio[audio<br/>cues, bank, mix, variety]
     guards[guards<br/>hear Noise, walk cycle, alarm horn]
     interact[interact<br/>loot, doors, bodies]
+    animals[animals<br/>cats and dogs]
+    flow[flow<br/>screens]
     stealth[stealth bridge<br/>steps, creaks, landings, rustles]
     rules[[rr_core::stealth<br/>loudness, creak roll, impact loudness]]
 
@@ -828,7 +839,9 @@ flowchart TB
     line -->|read by, mumbled in the voice of the speaker| audio
     menu -->|writes| menusound
     menusound -->|read by| audio
-    audio -.->|reads the walk phase and stride of| guards
+    audio -.->|reads the walk phase, stride and mood of| guards
+    audio -.->|reads the mood of dogs, for the music, of| animals
+    audio -.->|reads Screen, for the music, of| flow
     audio -.->|reads the door swings of| interact
     audio -.->|takes step volume from the noise functions of| stealth
     audio -.->|takes footstep loudness from| rules
@@ -836,7 +849,7 @@ flowchart TB
     classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef message fill:#CF9751,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef rule fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
-    class player,audio,guards,interact module
+    class player,audio,guards,interact,animals,flow module
     class hud,menu,stealth support
     class steps,line,menusound message
     class rules rule
@@ -883,9 +896,10 @@ flowchart TB
 | `stealth` | Turns steps, board creaks, landings and steps through foliage into `Noise`. The creak roll comes from the step position, so audio and noise agree. Scales the player's visibility by the `FoliageCover` (spawned by `level`) the feet are in. |
 | `audio` | Builds the sound bank at start-up. Each frame it turns effect requests, menu sounds, the player's and the guards' steps, board creaks, landings, impacts and door slams into cues; plays one take per cue as an `AudioPlayer` of a `SynthSound`, with pitch and level variation, spatial with a world scale of 0.3 (`mix::WORLD_SCALE`); mumbles each new subtitle line in its speaker's voice. `expire_sounds` removes, in real time, each one-shot sound without a sink once its time is up, also while a menu pauses the game (0.5.2). Registers `SynthSound` with Bevy's `add_audio_source` when Bevy's audio plugin is present, and stops the start if that plugin comes after it. |
 | `audio::source` | `SynthSound`: synthesized mono PCM in memory as a Bevy audio asset. Its `Decodable` implementation hands the samples to rodio as they are, so no file decoder is needed. |
-| `audio::mix` | Bus levels for steps, effects, voices and menu sounds (gated RMS, not LUFS), peak ceiling, distance gain, loudness-to-volume curves. |
+| `audio::mix` | Bus levels for steps, effects, voices and menu sounds (gated RMS, not LUFS), the two harp levels (`MUSIC_DB`, `JOB_MUSIC_DB`), peak ceiling, distance gain, loudness-to-volume curves. |
+| `audio::music` | The harp (WISH-071): renders its two loops on a thread of its own, starts and ends them with the screen, fades them out while a guard or a dog is alarmed (at most 0.1 s of fade per frame), and sets their volume under Bevy's `GlobalVolume`. It sends no `Noise`. `MusicLevel` holds the levels, so tests read them without a sound device. |
 | `audio::variety` | Take picking without repeats, pitch and level jitter. |
-| `audio::synth` | All recipes. `synth/steps.rs` holds the eight floor models, dropped things, board creak, peg-leg tock, meat slap and chest lid; `synth/chest.rs` the fast and slow lid creak and the lock rattle; `synth/menu.rs` the tavern menu sounds; `synth/leaves.rs` the leaf rustle; `synth/animals.rs` the hiss, scream, meow, purr, bark, growl, chew and whine, three takes each on the Effects bus. |
+| `audio::synth` | All recipes. `synth/steps.rs` holds the eight floor models, dropped things, board creak, peg-leg tock, meat slap and chest lid; `synth/chest.rs` the fast and slow lid creak and the lock rattle; `synth/menu.rs` the tavern menu sounds; `synth/leaves.rs` the leaf rustle; `synth/animals.rs` the hiss, scream, meow, purr, bark, growl, chew and whine, three takes each on the Effects bus; `synth/tune.rs` the score of the harp tune and `synth/harp.rs` the harp that plays it into a seamless loop. |
 | `animals` (sound side) | Each animal emote becomes an `Sfx` at the animal and a caption subtitle; hiss, scream, growl and bark also become a `Noise` that guards hear in the same fixed tick. |
 | Bevy audio, rodio and cpal | `add_audio_source` adds the asset store and the playback systems for `SynthSound` (`bevy_audio-0.20.1/src/lib.rs`). Bevy plays each `AudioPlayer` through rodio; rodio uses cpal to reach the sound device. |
 

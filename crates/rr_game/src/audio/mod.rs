@@ -12,13 +12,15 @@
 //! what happened into [`Cue`]s (effect requests, the player's and the
 //! guards' footsteps, creaking boards, landings, falling things and doors
 //! slamming shut), then plays every cue, spatial at its position. A new
-//! subtitle line is mumbled in its speaker's voice. Without an audio device
+//! subtitle line is mumbled in its speaker's voice. [`music`] plays the harp
+//! in the menu and, quietly, in a job. Without an audio device
 //! (headless runs) the same entities are spawned and simply never heard.
 //! With a device, Bevy removes a one-shot sound when its sink has played
 //! it; each one also carries a [`SoundLife`] timer that removes it later,
 //! once its clip and a tail are over, for runs without a device.
 
 pub mod mix;
+pub mod music;
 pub mod source;
 pub mod synth;
 pub mod variety;
@@ -628,6 +630,7 @@ impl Plugin for AudioPlugin {
             .add_message::<LandedMessage>()
             .add_message::<LineStarted>()
             .add_message::<MenuSound>()
+            .add_plugins(music::MusicPlugin)
             .add_systems(Startup, build_bank)
             .add_systems(
                 PostUpdate,

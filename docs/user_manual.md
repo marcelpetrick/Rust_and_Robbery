@@ -260,6 +260,17 @@ Sound gets weaker with distance. At 4 m a guard hears half of it. A wall in betw
 
 You hear the guards too. Their boots are louder than your soft shoes, and you hear each step on stone from about 15 m away. Put a carried body down on a rug or on grass when you can.
 
+### The harp
+
+A harp plays in the main menu and at the briefing. It fades out within 2 seconds when a job starts.
+In a job it plays now and then: a few quiet bars, then a long silence. It is much quieter than a guard's steps nearby.
+
+- The harp stops while a guard or a dog has noticed something. It comes back after 20 seconds of calm. The time in a pause does not count.
+- Guards never hear the harp.
+- To play without music, start the game with `--no-music`: run `./rust_and_robbery --no-music`. The menu is then silent until you move the highlight.
+
+### Peg legs
+
 A guard with a peg leg sounds different. On wood, stone and cobbles every other step is a wooden "tock": a quick tock and step, then a longer pause. On other floors you hear a normal step. See [Peg-legged guards](#peg-legged-guards).
 
 ## 7. Guards and their moods
@@ -698,6 +709,8 @@ Versions 0.4.0 and 0.5.0 played no sound at all; 0.5.1 fixes it.
 1. Check that the system volume is up and the right output device is selected.
 2. Start the game after the headphones or speakers are connected.
 3. On Linux, the game needs ALSA. With PipeWire or PulseAudio, check that the ALSA bridge is installed.
+
+If you hear steps and doors but no harp, check that you did not start the game with `--no-music`.
 
 ### The mouse is stuck, or does not turn the view
 
