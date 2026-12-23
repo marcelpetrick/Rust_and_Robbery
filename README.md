@@ -230,8 +230,7 @@ Each one is an owner wish in [the wish list](docs/decisions/0002-owner-wishes.md
 - Slopes, bumps and hollows outside (WISH-077).
 - A textured dog, and a look of its own for every key and mission item (WISH-074, WISH-075).
 
-Release 0.6.0 "the harp" missed its target of 2026-12-23 08:00 Berlin. It comes out as soon as the reviews and the pipeline
-are green.
+Version 0.6.0 "the harp" is dated 2026-12-23; it missed its target of 08:00 Berlin that day.
 [Plan v0.6.0 "the harp"](plans/v0.6.0-harp.md) lists the next steps, and [the project plan](docs/plan.md) lists every
 planned release.
 

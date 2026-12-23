@@ -6,7 +6,7 @@ hand-written section of this file is put above them.
 
 ## Unreleased
 
-Planned as 0.6.0 "the harp". Not released yet.
+## 0.6.0 - 2026-12-23
 
 ### Features
 
@@ -70,6 +70,8 @@ Planned as 0.6.0 "the harp". Not released yet.
 
 - **audio:** The recorded listening check of the sound output (WISH-021) has not been run for this release. The
   harp is checked by automated tests only.
+- **known issues:** A run told to quit within its first seconds can crash on exit (BUG-003, also in 0.5.2; fix
+  planned for 0.7.0). The frame rate was compared with 0.5.2 on a busy machine only.
 
 ## 0.5.2 - 2026-12-13
 
