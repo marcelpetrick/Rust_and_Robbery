@@ -15,7 +15,7 @@ import unicodedata
 from pathlib import Path
 
 LINK = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
-SKIP_DIRS = {"target", ".git", "node_modules"}
+SKIP_DIRS = {"target", "dist", ".git", "node_modules"}
 
 
 def slug(heading: str) -> str:
@@ -25,9 +25,13 @@ def slug(heading: str) -> str:
     return text.replace(" ", "-")
 
 
+FENCE = re.compile(r"```.*?```", flags=re.DOTALL)
+
+
 def anchors(md: Path) -> set[str]:
+    """Anchors of the headings of md; a "#" line in a code block is no heading."""
     found = set()
-    for line in md.read_text(encoding="utf-8").splitlines():
+    for line in FENCE.sub("", md.read_text(encoding="utf-8")).splitlines():
         if line.startswith("#"):
             found.add(slug(line.lstrip("#")))
     return found
@@ -39,7 +43,7 @@ def main(root: Path) -> int:
         if any(part in SKIP_DIRS for part in md.relative_to(root).parts):
             continue
         text = md.read_text(encoding="utf-8")
-        text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+        text = FENCE.sub("", text)
         for target in LINK.findall(text):
             if target.startswith(("http://", "https://", "mailto:")):
                 continue
