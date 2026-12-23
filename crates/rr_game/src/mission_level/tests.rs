@@ -694,7 +694,6 @@ fn odd_layouts_fall_back_gracefully() {
     let s = build_scene(Theme::Plain, &odd_layout());
     // No moon light; a pole for the torch, a stand for the candle.
     assert_eq!(s.lights.len(), 2);
-    assert!(s.lights.iter().all(|l| !l.shadows));
     // Stairs without a link climb north; the hatch without a wall gets no
     // tunnel; the tree without a link has no bough.
     assert!(s.ladders.len() >= 3);
@@ -984,8 +983,6 @@ fn themes_pick_their_styles() {
     assert_eq!(Theme::Plain.floor_look(Surface::Lead), Look::Lead);
     assert_eq!(Theme::Plain.stair_look("main_stair"), Look::OakDark);
     assert_eq!(Theme::Plain.stair_surface("cellar_stair"), Surface::Wood);
-    assert!(Theme::Mansion.shadowed(6) && !Theme::Mansion.shadowed(7));
-    assert!(Theme::Warehouse.shadowed(4) && !Theme::Plain.shadowed(1));
     assert_eq!(Facade::HalfTimber.look(), Look::Plaster);
     assert_eq!(Facade::Planked.look(), Look::OakDark);
     assert!(Facade::HalfTimber.panelled() && !Facade::Planked.panelled());
@@ -1086,6 +1083,13 @@ fn the_plugin_spawns_each_mission() {
         assert_eq!(count::<GameLight>(&mut app), s.lights.len());
         assert_eq!(count::<Flame>(&mut app), s.lights.len());
         assert_eq!(count::<PointLight>(&mut app), s.lights.len());
+        let world = app.world_mut();
+        let shadowed = world
+            .query::<&PointLight>()
+            .iter(world)
+            .filter(|p| p.shadow_maps_enabled)
+            .count();
+        assert_eq!(shadowed, 0, "the graphics preset picks the shadowed lamps");
         assert_eq!(count::<Ladder>(&mut app), s.ladders.len());
         assert_eq!(count::<SurfaceZone>(&mut app), s.zones.len());
         assert_eq!(count::<MissionDoor>(&mut app), s.doors.len());

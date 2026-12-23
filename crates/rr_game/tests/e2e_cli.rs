@@ -30,7 +30,8 @@ fn bad_arguments_exit_with_code_2_and_the_usage_line() {
         ),
         (
             vec!["--headless", "--screenshot", "a.png"],
-            "--headless cannot render: drop --screenshot, --offscreen and --record".to_string(),
+            "--headless cannot render: drop --screenshot, --offscreen, --record and --quality"
+                .to_string(),
         ),
         (vec!["--fly"], "unknown argument \"--fly\"".to_string()),
         (

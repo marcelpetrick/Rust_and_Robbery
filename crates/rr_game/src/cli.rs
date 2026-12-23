@@ -39,6 +39,15 @@
 //!   `--record-every <n>`) as `frame-NNNNNN.png` in the folder, numbered
 //!   by the app frame (1 on the first frame). Meant for clips of an
 //!   autoplay run.
+//! - `--quality <low|medium|high|ultra>`: the graphics preset (default
+//!   `high`); see [`crate::graphics`] for what each one turns on. Not
+//!   with `--headless`, which draws nothing.
+//! - `--uncapped`: for timed `--offscreen` runs. Lifts the cap of 60
+//!   frames per second and waits for the GPU to finish each frame, so the
+//!   run is as fast as the GPU draws. In a window it changes nothing: the
+//!   window follows the screen's refresh rate, and no frame waits for the
+//!   GPU. The frames of the exit wait (below) keep a pace of 60 per second,
+//!   so the wait's cap still lasts about ten seconds.
 //!
 //! A run that is told to quit (the end of `--frames`, a screenshot taken,
 //! the bot's verdict, the menu's Quit, a closed window) quits only when the
@@ -49,6 +58,7 @@
 //! there were to stderr. A run without a renderer (`--headless`) quits at
 //! once.
 
+use crate::graphics::GraphicsQuality;
 use crate::script::{Script, Step, parse_script};
 use bevy::app::AppExit;
 use bevy::math::Vec3;
@@ -56,13 +66,15 @@ use rr_core::campaign::MissionId;
 use rr_core::inventory::Equip;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// One-line usage summary printed after a command-line error.
 pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] \
 [--spawn x,y,z,yaw[,pitch]] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
 [--mission tutorial|mansion|warehouse] [--equip bow|sword|blackjack] \
 [--pose rest|swing|draw] [--menu [main|jobs|controls|credits|about|briefing|pause|journal]] \
-[--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] [--no-music] [--version]";
+[--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] [--no-music] \
+[--quality low|medium|high|ultra] [--uncapped] [--version]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
 /// lights have settled.
@@ -70,6 +82,38 @@ pub const SCREENSHOT_FRAME: u32 = 90;
 
 /// Frames to wait for a requested screenshot before giving up.
 pub const SCREENSHOT_TIMEOUT: u32 = 300;
+
+/// Frames left out of the frame rate measurement at the start of a
+/// rendered run, while shaders compile and the scene settles.
+pub const FPS_WARMUP: u32 = 60;
+
+/// The line a rendered automated run prints when it ends: the average
+/// frame rate of the `frames` frames after the warm-up, which took
+/// `seconds`.
+pub fn fps_line(frames: u32, seconds: f64) -> String {
+    if frames == 0 || seconds <= 0.0 {
+        return format!("render: too short to measure ({frames} frames after warm-up)");
+    }
+    let fps = f64::from(frames) / seconds;
+    format!("render: {frames} frames after warm-up in {seconds:.1} s, {fps:.1} FPS")
+}
+
+/// The frame rate clock of a rendered run starts on this frame: the end of
+/// the warm-up.
+pub fn fps_clock_starts(frame: u32) -> bool {
+    frame == FPS_WARMUP
+}
+
+/// The line to print when a run ends on `frame`, where `seconds` is the
+/// time since the clock started ([`fps_clock_starts`]), if it did.
+/// `None` for a headless run, which draws nothing, and for a run that
+/// ended before the warm-up was over.
+pub fn fps_report(headless: bool, frame: u32, seconds: Option<f64>) -> Option<String> {
+    if headless {
+        return None;
+    }
+    seconds.map(|s| fps_line(frame.saturating_sub(FPS_WARMUP), s))
+}
 
 /// A pose to hold the weapon in for a screenshot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,6 +209,34 @@ pub struct LaunchOptions {
     pub no_music: bool,
     /// Print the version line and exit (`--version`, `-V`).
     pub version: bool,
+    /// Graphics preset (`--quality`); `None` means the default.
+    pub quality: Option<GraphicsQuality>,
+    /// Lift the offscreen frame cap and wait for the GPU every frame
+    /// (`--uncapped`), so a timed run measures the GPU. In a window it
+    /// changes nothing.
+    pub uncapped: bool,
+}
+
+/// How a rendered run paces its frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FramePacing {
+    /// Least time between two frames of an offscreen run; `None` lets the
+    /// next frame start at once.
+    pub loop_wait: Option<Duration>,
+    /// Block after each frame's submit until the GPU has drawn it.
+    pub wait_for_gpu: bool,
+}
+
+/// What a held frame of the exit wait does before the next one (BUG-003,
+/// [`LaunchOptions::held_frame_wait`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldFrameWait {
+    /// Sleep this long.
+    Pause(Duration),
+    /// Sleep this long, then wake the window loop.
+    WakeWindowLoop(Duration),
+    /// Go on at once.
+    Nothing,
 }
 
 impl LaunchOptions {
@@ -214,6 +286,48 @@ impl LaunchOptions {
         self.save_dir
             .clone()
             .unwrap_or_else(|| PathBuf::from("saves"))
+    }
+
+    /// The graphics preset to start with: `--quality`, else
+    /// [`GraphicsQuality::High`].
+    pub fn graphics_quality(&self) -> GraphicsQuality {
+        self.quality.unwrap_or_default()
+    }
+
+    /// How the run paces its frames: an offscreen run is capped at 60 per
+    /// second without `--uncapped`; with it, no cap and a wait for the GPU
+    /// after every frame. A window follows the screen's refresh rate, so
+    /// there `--uncapped` changes nothing and nothing waits for the GPU; a
+    /// headless run (never offscreen) has no GPU to wait for.
+    pub fn frame_pacing(&self) -> FramePacing {
+        FramePacing {
+            loop_wait: (!self.uncapped).then(|| Duration::from_secs_f64(1.0 / 60.0)),
+            wait_for_gpu: self.uncapped && self.offscreen,
+        }
+    }
+
+    /// What a held frame of the exit wait (BUG-003) does before the next
+    /// one. `window_loop`: a window loop runs the frames (a windowed run);
+    /// `window_left`: a window is still open.
+    ///
+    /// - An uncapped `--offscreen` run has no frame cap, so it pauses a
+    ///   sixtieth of a second: [`QUIT_WAIT_CAP`] frames still last about
+    ///   ten seconds while shader pipelines compile.
+    /// - A windowed run whose window is gone waits a sixtieth of a second
+    ///   and wakes the window loop, which on Linux waits for a redraw of a
+    ///   window that no longer exists.
+    /// - Every other run does nothing: a capped offscreen run waits a
+    ///   sixtieth anyway, an open window's redraws pace the frames, and a
+    ///   headless run has no held frames.
+    pub fn held_frame_wait(&self, window_loop: bool, window_left: bool) -> HeldFrameWait {
+        let frame = Duration::from_secs_f64(1.0 / 60.0);
+        if self.uncapped && self.offscreen {
+            HeldFrameWait::Pause(frame)
+        } else if window_loop && !window_left {
+            HeldFrameWait::WakeWindowLoop(frame)
+        } else {
+            HeldFrameWait::Nothing
+        }
     }
 
     /// The level to build at startup.
@@ -305,14 +419,25 @@ where
             }
             "--equip" => options.equip = Some(parse_equip(&value()?.to_string_lossy())?),
             "--pose" => options.pose = Some(parse_pose(&value()?.to_string_lossy())?),
+            "--quality" => {
+                let text = value()?.to_string_lossy().into_owned();
+                let quality: GraphicsQuality =
+                    text.parse().map_err(|e| format!("--quality: {e}"))?;
+                options.quality = Some(quality);
+            }
+            "--uncapped" => options.uncapped = true,
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
     if options.headless
-        && (options.offscreen || options.screenshot.is_some() || options.record.is_some())
+        && (options.offscreen
+            || options.screenshot.is_some()
+            || options.record.is_some()
+            || options.quality.is_some())
     {
         return Err(
-            "--headless cannot render: drop --screenshot, --offscreen and --record".to_string(),
+            "--headless cannot render: drop --screenshot, --offscreen, --record and --quality"
+                .to_string(),
         );
     }
     if options.record_every.is_some() && options.record.is_none() {
@@ -832,9 +957,198 @@ mod tests {
     }
 
     #[test]
+    fn parses_the_graphics_quality() {
+        assert_eq!(parse(args(&[])).unwrap().quality, None);
+        for (text, quality) in [
+            ("low", GraphicsQuality::Low),
+            ("medium", GraphicsQuality::Medium),
+            ("high", GraphicsQuality::High),
+            ("ultra", GraphicsQuality::Ultra),
+        ] {
+            let o = parse(args(&["--quality", text, "--frames", "2"])).unwrap();
+            assert_eq!(o.quality, Some(quality));
+            assert_eq!(o.frames, Some(2));
+            assert_eq!(o.graphics_quality(), quality);
+        }
+        assert_eq!(
+            LaunchOptions::default().graphics_quality(),
+            GraphicsQuality::High
+        );
+        assert_eq!(
+            parse(args(&["--quality"])),
+            Err("--quality needs a value".to_string())
+        );
+        assert_eq!(
+            parse(args(&["--quality", "Ultra"])),
+            Err(
+                "--quality: unknown quality \"Ultra\" (expected low, medium, high or ultra)"
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            parse(args(&["--quality", "überhoch 🔥"])),
+            Err(
+                "--quality: unknown quality \"überhoch 🔥\" (expected low, medium, high or ultra)"
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn uncapped_lifts_the_frame_cap_and_waits_for_the_gpu() {
+        let capped = FramePacing {
+            loop_wait: Some(Duration::from_secs_f64(1.0 / 60.0)),
+            wait_for_gpu: false,
+        };
+        // Without the option nothing changes: 60 frames per second at most.
+        assert!(!LaunchOptions::default().uncapped);
+        assert_eq!(LaunchOptions::default().frame_pacing(), capped);
+        let o = parse(args(&["--offscreen", "--frames", "2"])).unwrap();
+        assert!(!o.uncapped);
+        assert_eq!(o.frame_pacing(), capped);
+        // With it: no cap, and every frame waits for the GPU.
+        let o = parse(args(&["--offscreen", "--uncapped", "--frames", "2"])).unwrap();
+        assert!(o.uncapped);
+        assert!(o.offscreen);
+        assert_eq!(o.frames, Some(2));
+        assert_eq!(
+            o.frame_pacing(),
+            FramePacing {
+                loop_wait: None,
+                wait_for_gpu: true,
+            }
+        );
+        // A headless run draws nothing, so there is no GPU to wait for.
+        let o = parse(args(&["--uncapped", "--headless", "--frames", "2"])).unwrap();
+        assert!(o.uncapped);
+        assert_eq!(
+            o.frame_pacing(),
+            FramePacing {
+                loop_wait: None,
+                wait_for_gpu: false,
+            }
+        );
+    }
+
+    #[test]
+    fn uncapped_waits_for_the_gpu_only_in_offscreen_runs() {
+        // A window follows the screen's refresh rate, so `--uncapped`
+        // changes nothing there: no frame cap to lift and no GPU wait.
+        let windowed = parse(args(&["--uncapped", "--frames", "2"])).unwrap();
+        assert!(windowed.uncapped);
+        assert!(!windowed.offscreen);
+        assert!(!windowed.frame_pacing().wait_for_gpu);
+        let offscreen = parse(args(&["--uncapped", "--offscreen", "--frames", "2"])).unwrap();
+        assert!(offscreen.frame_pacing().wait_for_gpu);
+    }
+
+    #[test]
+    fn the_exit_wait_of_an_uncapped_offscreen_run_keeps_sixty_frames_a_second() {
+        // Without a pause, an uncapped run would spin through the 600 frames
+        // of QUIT_WAIT_CAP in well under ten seconds on a fast GPU and quit
+        // while shader pipelines still compile (BUG-003).
+        let sixtieth = Duration::from_secs_f64(1.0 / 60.0);
+        let uncapped = parse(args(&["--offscreen", "--uncapped", "--frames", "1"])).unwrap();
+        assert_eq!(
+            uncapped.held_frame_wait(false, false),
+            HeldFrameWait::Pause(sixtieth)
+        );
+        // The pause comes first, whatever the window loop reports.
+        assert_eq!(
+            uncapped.held_frame_wait(true, false),
+            HeldFrameWait::Pause(sixtieth)
+        );
+        assert_eq!(
+            uncapped.held_frame_wait(true, true),
+            HeldFrameWait::Pause(sixtieth)
+        );
+        // A capped offscreen run already waits a sixtieth between frames.
+        let capped = parse(args(&["--offscreen", "--frames", "1"])).unwrap();
+        assert_eq!(capped.held_frame_wait(false, false), HeldFrameWait::Nothing);
+        // A headless run has no renderer and quits without held frames.
+        let headless = parse(args(&["--headless", "--uncapped", "--frames", "1"])).unwrap();
+        assert_eq!(
+            headless.held_frame_wait(false, false),
+            HeldFrameWait::Nothing
+        );
+    }
+
+    #[test]
+    fn a_held_frame_wakes_the_window_loop_only_when_no_window_is_left() {
+        let sixtieth = Duration::from_secs_f64(1.0 / 60.0);
+        for flags in [&["--frames", "1"][..], &["--frames", "1", "--uncapped"][..]] {
+            let windowed = parse(args(flags)).unwrap();
+            // The window is gone: the loop would wait for a redraw that
+            // never comes, so the held frame waits a frame's time and wakes it.
+            assert_eq!(
+                windowed.held_frame_wait(true, false),
+                HeldFrameWait::WakeWindowLoop(sixtieth),
+                "{flags:?}"
+            );
+            // A window is left: its redraws pace the held frames.
+            assert_eq!(
+                windowed.held_frame_wait(true, true),
+                HeldFrameWait::Nothing,
+                "{flags:?}"
+            );
+            // No window loop to wake.
+            assert_eq!(
+                windowed.held_frame_wait(false, false),
+                HeldFrameWait::Nothing,
+                "{flags:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_fps_clock_starts_after_the_warm_up_and_reports_only_drawn_runs() {
+        assert!(!fps_clock_starts(0));
+        assert!(!fps_clock_starts(FPS_WARMUP - 1));
+        assert!(fps_clock_starts(FPS_WARMUP));
+        assert!(!fps_clock_starts(FPS_WARMUP + 1));
+        // A drawn run that outlived the warm-up reports the frames since.
+        assert_eq!(
+            fps_report(false, 600, Some(20.0)),
+            Some("render: 540 frames after warm-up in 20.0 s, 27.0 FPS".to_string())
+        );
+        // It ended on the very frame the clock started.
+        assert_eq!(
+            fps_report(false, FPS_WARMUP, Some(0.0)),
+            Some("render: too short to measure (0 frames after warm-up)".to_string())
+        );
+        // It ended before the warm-up: the clock never started.
+        assert_eq!(fps_report(false, 30, None), None);
+        // A headless run draws nothing, so it has no frame rate to report.
+        assert_eq!(fps_report(true, 600, Some(20.0)), None);
+        assert_eq!(fps_report(true, 30, None), None);
+    }
+
+    #[test]
+    fn the_fps_line_reports_the_average_after_the_warm_up() {
+        assert_eq!(FPS_WARMUP, 60);
+        assert_eq!(
+            fps_line(540, 20.0),
+            "render: 540 frames after warm-up in 20.0 s, 27.0 FPS"
+        );
+        assert_eq!(
+            fps_line(3, 0.5),
+            "render: 3 frames after warm-up in 0.5 s, 6.0 FPS"
+        );
+        assert_eq!(
+            fps_line(0, 0.0),
+            "render: too short to measure (0 frames after warm-up)"
+        );
+        assert_eq!(
+            fps_line(5, 0.0),
+            "render: too short to measure (5 frames after warm-up)"
+        );
+    }
+
+    #[test]
     fn headless_refuses_render_flags() {
         let message = Err(
-            "--headless cannot render: drop --screenshot, --offscreen and --record".to_string(),
+            "--headless cannot render: drop --screenshot, --offscreen, --record and --quality"
+                .to_string(),
         );
         assert_eq!(parse(args(&["--headless", "--offscreen"])), message);
         assert_eq!(
@@ -842,6 +1156,8 @@ mod tests {
             message
         );
         assert_eq!(parse(args(&["--headless", "--record", "clips"])), message);
+        assert_eq!(parse(args(&["--headless", "--quality", "low"])), message);
+        assert_eq!(parse(args(&["--quality", "ultra", "--headless"])), message);
         assert_eq!(
             parse(args(&["--save-dir"])),
             Err("--save-dir needs a value".to_string())
@@ -869,6 +1185,7 @@ mod tests {
             "--record-every",
             "--equip",
             "--pose",
+            "--quality",
         ] {
             assert_eq!(
                 parse(args(&[flag, "--offscreen"])),
@@ -900,9 +1217,12 @@ mod tests {
             "--record",
             "--record-every",
             "--no-music",
+            "--quality",
+            "--uncapped",
         ] {
             assert!(USAGE.contains(flag), "{flag}");
         }
+        assert!(USAGE.contains("[--quality low|medium|high|ultra] [--uncapped] [--version]"));
         assert!(USAGE.starts_with("usage: rust_and_robbery ["));
         assert!(!USAGE.contains('\n'));
     }
