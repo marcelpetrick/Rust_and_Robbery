@@ -258,6 +258,15 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_letter_joined_to_another_shows_as_one_mark() {
+        // A joiner glues the next character on, so the pair is one visible
+        // character that the font cannot draw.
+        assert_eq!(graphemes("a\u{200D}b"), vec!["a\u{200D}b"]);
+        assert_eq!(hud_safe("x a\u{200D}b y"), "x ? y");
+        assert_eq!(hud_safe("a\u{200D}"), "a");
+    }
+
+    #[test]
     fn grapheme_splitting() {
         assert_eq!(graphemes("ab"), vec!["a", "b"]);
         assert_eq!(graphemes("e\u{0301}x"), vec!["e\u{0301}", "x"]);

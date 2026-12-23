@@ -2,11 +2,11 @@
 //! Tests of the mission levels: the scene data, the player walking through
 //! it, and the spawner in a headless app.
 
+use super::convert::{Chute, Ctx, leaf_yaw, open_leaf, rope_yaw};
 use super::convert::{
     Face, build_scene, ends, light_kind, nearest_side, rests_on, runs, stair_direction, step_count,
     surface_kind, top_below,
 };
-use super::convert::{leaf_yaw, open_leaf, rope_yaw};
 use super::dress::{Facade, Theme, WallStyle};
 use super::scene::{MissionScene, SceneProp, aabb, overlaps, v};
 use super::*;
@@ -709,6 +709,213 @@ fn odd_layouts_fall_back_gracefully() {
         s.layout.spots.iter().map(|(_, p)| *p).collect::<Vec<_>>(),
         vec![v(-8.0, 0.8, -6.0)]
     );
+}
+
+/// A small layout that runs the converter's passes along the other axis and
+/// towards the other side than the missions do.
+fn turned_layout() -> Layout {
+    let floor = |id, s, min, max| Piece::new(id, PieceKind::Floor(s), min, max);
+    let wall = |id, min, max| Piece::new(id, PieceKind::Wall, min, max);
+    let tree = |id, min, max| Piece::new(id, PieceKind::Tree, min, max);
+    let hatch = |id, min, max| Piece::new(id, PieceKind::Hatch, min, max);
+    Layout {
+        name: "Turned Yard",
+        bounds: rr_core::light::Aabb::new(V3::new(-13.0, -4.0, -13.0), V3::new(15.0, 8.0, 12.0)),
+        pieces: vec![
+            floor(
+                "yard",
+                Surface::Earth,
+                [-12.0, -0.2, -12.0],
+                [14.0, 0.0, 12.0],
+            ),
+            floor("loft", Surface::Wood, [-2.0, 2.5, 4.0], [4.0, 3.0, 10.0]),
+            floor(
+                "deck_a",
+                Surface::Wood,
+                [-5.0, 3.5, -5.0],
+                [-2.0, 4.0, -2.0],
+            ),
+            floor("deck_b", Surface::Wood, [-5.0, 3.5, 0.0], [-2.0, 4.0, 2.0]),
+            floor("deck_c", Surface::Wood, [7.0, 3.5, -2.0], [9.0, 4.0, 0.0]),
+            floor("deck_d", Surface::Wood, [3.0, 3.5, -1.0], [6.0, 4.0, 1.0]),
+            wall("house_east", [7.5, -3.2, 6.0], [8.0, 3.0, 11.0]),
+            wall("cellar_wall", [4.0, -3.2, 9.0], [7.5, 3.0, 9.5]),
+            wall("kerb", [12.0, 0.0, 4.0], [12.5, 1.0, 8.0]),
+            hatch("chute", [8.5, -0.2, 7.0], [9.5, 0.0, 8.0]),
+            hatch("drop_e", [-1.0, 2.5, 5.0], [0.0, 3.0, 6.0]),
+            hatch("drop_n", [2.0, 2.5, 7.0], [3.0, 3.0, 8.0]),
+            Piece::new(
+                "steps",
+                PieceKind::Stair,
+                [0.0, 0.0, -8.0],
+                [3.0, 3.0, -7.0],
+            ),
+            tree("elm", [-8.0, 0.0, -4.0], [-7.0, 6.0, -3.0]),
+            tree("ash", [4.0, 0.0, -4.0], [5.0, 6.0, -3.0]),
+            tree("yew", [-8.0, 0.0, 4.0], [-7.0, 6.0, 5.0]),
+            Piece::new(
+                "creeper",
+                PieceKind::Climbable,
+                [12.5, 1.0, 5.0],
+                [13.0, 4.0, 6.0],
+            ),
+            Piece::new(
+                "east_pane",
+                PieceKind::Window,
+                [11.5, 1.0, 0.0],
+                [12.0, 2.0, 1.0],
+            ),
+        ],
+        links: vec![
+            Link::one_way("chute", [10.25, 0.0, 7.5], [6.75, -3.0, 7.5]),
+            Link::both("drop_e", [-0.5, 0.0, 5.5], [1.5, 3.0, 5.5]),
+            Link::both("drop_n", [2.5, 0.0, 7.5], [2.5, 3.0, 5.5]),
+            Link::both("steps", [-0.5, 0.0, -7.5], [3.5, 3.0, -7.5]),
+            Link::both("elm", [-9.5, 0.0, -3.5], [-5.0, 4.0, -3.5]),
+            Link::both("ash", [6.5, 0.0, -3.5], [4.5, 4.0, -1.0]),
+            Link::both("yew", [-7.5, 0.0, 7.0], [-7.5, 4.0, 2.0]),
+        ],
+        ..odd_layout()
+    }
+}
+
+/// True when the scene has a box with these bounds that collides or not.
+fn has_box(s: &MissionScene, expected: Aabb, collide: bool) -> bool {
+    s.boxes.iter().any(|b| {
+        let a = b.aabb();
+        b.collide == collide
+            && a.min.abs_diff_eq(expected.min, 1e-4)
+            && a.max.abs_diff_eq(expected.max, 1e-4)
+    })
+}
+
+/// True when the scene has this climbing volume.
+fn has_ladder(s: &MissionScene, expected: Aabb) -> bool {
+    s.ladders
+        .iter()
+        .any(|l| l.min.abs_diff_eq(expected.min, 1e-4) && l.max.abs_diff_eq(expected.max, 1e-4))
+}
+
+#[test]
+fn a_chute_can_open_towards_the_west() {
+    let layout = turned_layout();
+    let ctx = Ctx::new(&layout);
+    // The cellar wall does not span the hole, so the house wall is the one
+    // the tunnel goes through.
+    assert_eq!(
+        ctx.chutes,
+        vec![(
+            "chute",
+            Chute {
+                interior: aabb(v(8.0, -3.0, 7.0), v(9.5, -0.2, 8.0)),
+                tunnel: aabb(v(7.5, -3.0, 7.0), v(8.0, -1.0, 8.0)),
+                along_x: true,
+                sign: -1.0,
+            }
+        )]
+    );
+    // The shaft is open on the tunnel side and walled on the far side.
+    let s = build_scene(Theme::Plain, &layout);
+    assert!(has_box(
+        &s,
+        aabb(v(9.5, -3.2, 7.0), v(9.8, -0.2, 8.0)),
+        true
+    ));
+    assert!(!has_box(
+        &s,
+        aabb(v(7.7, -3.2, 7.0), v(8.0, -0.2, 8.0)),
+        true
+    ));
+}
+
+#[test]
+fn ropes_hang_on_the_rim_towards_the_high_end() {
+    let s = build_scene(Theme::Plain, &turned_layout());
+    let ropes: Vec<(Vec3, f32)> = models(&s)
+        .into_iter()
+        .filter(|(k, _, _)| matches!(k, PropKind::Rope { .. }))
+        .map(|(_, at, yaw)| (at, yaw))
+        .collect();
+    assert_eq!(
+        ropes,
+        vec![
+            (v(0.0, 3.12, 5.5), rope_yaw(true, 1.0)),
+            (v(2.5, 3.12, 7.0), rope_yaw(false, -1.0)),
+        ]
+    );
+    assert!(has_ladder(&s, aabb(v(-0.65, 0.0, 5.05), v(0.0, 4.0, 5.95))));
+    assert!(has_ladder(&s, aabb(v(2.05, 0.0, 7.0), v(2.95, 4.0, 7.65))));
+    // The glass lids lean open just beyond the far rim.
+    let lid = |at: Vec3| s.boxes.iter().any(|b| b.center.abs_diff_eq(at, 1e-4));
+    assert!(lid(v(-1.2, 3.5, 5.5)), "east rope's lid");
+    assert!(lid(v(2.5, 3.5, 8.2)), "north rope's lid");
+}
+
+#[test]
+fn trees_climb_on_the_low_side_and_reach_out_on_the_high_side() {
+    let s = build_scene(Theme::Plain, &turned_layout());
+    // Climbing sides: west, east and south of the trunk.
+    assert!(has_ladder(
+        &s,
+        aabb(v(-8.65, 0.0, -4.0), v(-8.0, 5.0, -3.0))
+    ));
+    assert!(has_ladder(&s, aabb(v(5.0, 0.0, -4.0), v(5.65, 5.0, -3.0))));
+    assert!(has_ladder(&s, aabb(v(-8.0, 0.0, 5.0), v(-7.0, 5.0, 5.65))));
+    // The elm's bough reaches deck A in line with the trunk, not deck B.
+    assert!(has_box(
+        &s,
+        aabb(v(-7.0, 3.7, -3.9), v(-5.0, 4.0, -3.1)),
+        true
+    ));
+    // The ash's bough runs north to deck D; deck C lies beside its line.
+    assert!(has_box(
+        &s,
+        aabb(v(4.1, 3.7, -3.0), v(4.9, 4.0, -1.0)),
+        true
+    ));
+    // The yew finds no deck and grows a bough of the default length.
+    assert!(has_box(
+        &s,
+        aabb(v(-7.9, 3.7, 2.5), v(-7.1, 4.0, 4.0)),
+        true
+    ));
+}
+
+#[test]
+fn turned_stairs_windows_and_climbables_face_the_right_way() {
+    let s = build_scene(Theme::Warehouse, &turned_layout());
+    // The stair climbs east: its first step at the west end, its top step
+    // at the east end.
+    let n = step_count(3.0, 3.0);
+    let tread = 3.0 / n as f32;
+    assert!(has_box(
+        &s,
+        aabb(v(0.0, 0.0, -8.0), v(tread, 3.0 / n as f32, -7.0)),
+        true
+    ));
+    assert!(has_box(
+        &s,
+        aabb(v(3.0 - tread, 0.0, -8.0), v(3.0, 3.0, -7.0)),
+        true
+    ));
+    let plain = build_scene(Theme::Plain, &turned_layout());
+    let foot = v(-1.0, 0.0, -7.5);
+    let mut w = Walker::new(&plain, foot);
+    let east = forward(yaw_towards(foot, v(3.0, 0.0, -7.5)));
+    assert!(
+        w.hold(east, 8.0, |b| b.grounded && b.position.y > 2.95),
+        "stuck on the east stair: {}",
+        w.body.position
+    );
+    // A window in an east wall of the hall: the sill runs along z and
+    // stands proud of the outer face to the east.
+    assert!(has_box(
+        &s,
+        aabb(v(11.42, 0.94, -0.1), v(12.12, 1.0, 1.1)),
+        false
+    ));
+    // The kerb ends below the creeper, so it is climbed from the south.
+    assert!(has_ladder(&s, aabb(v(12.5, 1.0, 6.0), v(13.0, 5.0, 6.65))));
 }
 
 #[test]
