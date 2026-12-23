@@ -6,6 +6,16 @@ hand-written section of this file is put above them.
 
 ## Unreleased
 
+### Fixes
+
+- **app:** A run told to quit within its first seconds no longer crashes on exit (BUG-003). Every quit now waits
+  until the renderer has built the shader pipelines it started and every picture the run asked for is saved, for
+  at most 600 frames in an automated or offscreen run. When a player quits a windowed game (the menu's Quit or the
+  window's close button), the wait lasts at most 60 frames, about one second, so a quit in the very first seconds
+  can still end before the pipelines are built. A recorded run with `--frames N` now also saves the picture of
+  its last frame N. The run prints a `quit wait:` line with the frames it waited to stderr; `--headless` runs
+  quit at once.
+
 ## 0.6.0 - 2026-12-23
 
 ### Features

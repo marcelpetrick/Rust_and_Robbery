@@ -24,9 +24,13 @@
 
 use crate::GamePlugin;
 use crate::audio::music::MusicSwitch;
+use crate::autoplay::Outcome;
 use crate::autoplay::{Autoplay, AutoplayPlugin};
 use crate::chests::ChestStart;
-use crate::cli::{CaptureAction, CaptureProgress, LaunchOptions, capture_action, cut_short_line};
+use crate::cli::{
+    CaptureAction, CaptureProgress, LaunchOptions, PipelineReading, QuitStep, QuitWait,
+    capture_action, cut_short_line, merge_exit, quit_wait_line, quit_wait_step,
+};
 use crate::debug_overlay::{DebugOverlay, debug_shapes};
 use crate::flow::StartInMenu;
 use crate::guards::GuardBrain;
@@ -36,20 +40,22 @@ use crate::player::{CursorPolicy, PlayerCamera, SpawnOverride};
 use crate::savegame::SaveDir;
 use crate::script::ScriptPlugin;
 use crate::viewmodel::{EXPOSURE_EV100, ViewModelPin, viewmodel_camera};
-use bevy::app::ScheduleRunnerPlugin;
+use bevy::app::{OnAppExitSystems, ScheduleRunnerPlugin};
 use bevy::camera::{Exposure, Hdr, RenderTarget};
 use bevy::core_pipeline::tonemapping::Tonemapping;
-use bevy::diagnostic::{FrameCount, FrameTimeDiagnosticsPlugin};
+use bevy::diagnostic::{FrameCount, FrameTimeDiagnosticsPlugin, update_frame_count};
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
-use bevy::render::render_resource::{TextureFormat, TextureUsages};
+use bevy::render::render_resource::{PipelineCache, TextureFormat, TextureUsages};
 use bevy::render::view::DebandDither;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
+use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::ui::IsDefaultUiCamera;
-use bevy::window::{CursorGrabMode, CursorOptions, ExitCondition, WindowResolution};
-use bevy::winit::WinitPlugin;
-use std::time::Duration;
+use bevy::window::{CursorGrabMode, CursorOptions, ExitCondition, ExitSystems, WindowResolution};
+use bevy::winit::{EventLoopProxyWrapper, WinitPlugin, WinitUserEvent};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// Render size in pixels (window or offscreen image).
 pub const RESOLUTION: (u32, u32) = (1600, 900);
@@ -63,6 +69,39 @@ pub struct CaptureRun {
     pub progress: CaptureProgress,
     /// Offscreen render target, when there is no window.
     pub target: Option<Handle<Image>>,
+    /// The run was told to quit: no more pictures, no second verdict.
+    pub ended: bool,
+}
+
+/// A quit held back until the renderer has nothing left to build and every
+/// requested picture is on disk (BUG-003).
+#[derive(Resource, Debug, Default)]
+struct QuitHold {
+    /// The exit asked for, once one was.
+    exit: Option<AppExit>,
+    /// How far the wait got.
+    wait: QuitWait,
+    /// When the quit was asked for.
+    started: Option<Instant>,
+    /// The exit has been passed on.
+    released: bool,
+}
+
+/// The last pipeline reading of the render world, shared with the main
+/// world (BUG-003). Only an app with a render world has it.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct PipelineShare(pub Arc<Mutex<PipelineReading>>);
+
+impl PipelineShare {
+    /// The reading the render world wrote last.
+    pub fn get(&self) -> PipelineReading {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Stores a new reading.
+    pub fn set(&self, reading: PipelineReading) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = reading;
+    }
 }
 
 /// Builds the full game application.
@@ -102,6 +141,15 @@ pub fn build_app(options: LaunchOptions) -> App {
             ..default()
         }));
     }
+    // BUG-003: the render world reports the pipelines it still builds, so a
+    // quit can wait for them; a headless app has no render world.
+    if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
+        let share = PipelineShare::default();
+        render_app
+            .insert_resource(share.clone())
+            .add_systems(Render, read_pipelines.after(RenderSystems::Render));
+        app.insert_resource(share);
+    }
     app.add_plugins((FrameTimeDiagnosticsPlugin::default(), GamePlugin))
         .insert_resource(CursorPolicy { grab: !automated })
         .insert_resource(SaveDir(options.save_dir()))
@@ -119,7 +167,17 @@ pub fn build_app(options: LaunchOptions) -> App {
         } else {
             crate::about::LinkOpener::Log
         })
-        .add_systems(Last, drive_capture);
+        // The capture sees the count of the frame it runs in (1 on the
+        // first frame), so "--frames N" runs exactly N counted frames.
+        .add_systems(Last, drive_capture.after(update_frame_count))
+        .init_resource::<QuitHold>()
+        .add_systems(
+            Last,
+            hold_quit
+                .after(drive_capture)
+                .after(ExitSystems)
+                .before(OnAppExitSystems),
+        );
     if options.headless {
         app.world_mut().spawn((PlayerCamera, Transform::default()));
     } else {
@@ -140,6 +198,7 @@ pub fn build_app(options: LaunchOptions) -> App {
         options,
         progress: CaptureProgress::default(),
         target: None,
+        ended: false,
     });
     app
 }
@@ -230,13 +289,19 @@ fn follow_autoplay(bot: Res<Autoplay>, mut run: ResMut<CaptureRun>) {
     run.progress.finished = bot.verdict();
 }
 
-/// Takes the screenshot or stops the app when the plan says so.
+/// Takes the screenshot or stops the app when the plan says so. It acts
+/// once: after the run was told to quit, [`hold_quit`] runs the frames
+/// that are not counted.
 fn drive_capture(
     mut commands: Commands,
     frames: Res<FrameCount>,
     mut run: ResMut<CaptureRun>,
     mut exit: MessageWriter<AppExit>,
+    bot: Option<ResMut<Autoplay>>,
 ) {
+    if run.ended {
+        return;
+    }
     if let Some(path) = run.options.record_path(frames.0) {
         let shot = run
             .target
@@ -267,11 +332,18 @@ fn drive_capture(
             );
         }
         CaptureAction::Exit => {
+            run.ended = true;
             exit.write(AppExit::Success);
         }
         CaptureAction::Fail => {
+            run.ended = true;
             if run.options.autoplay && run.progress.finished.is_none() {
                 println!("{}", cut_short_line(frames.0));
+                // The bot stops here, so the frames of the exit wait cannot
+                // print a second verdict.
+                if let Some(mut bot) = bot {
+                    bot.outcome = Some(Outcome::TimedOut);
+                }
             } else if run.options.autoplay && run.progress.finished != Some(true) {
                 error!("the automated run failed");
             } else {
@@ -279,6 +351,68 @@ fn drive_capture(
             }
             exit.write(AppExit::error());
         }
+    }
+}
+
+/// Render world: stores the render frame and the number of pipelines still
+/// waiting after this frame's queue pass, for the main world's exit wait.
+fn read_pipelines(cache: Res<PipelineCache>, frame: Res<FrameCount>, share: Res<PipelineShare>) {
+    share.set(PipelineReading {
+        render_frame: frame.0,
+        waiting: cache.waiting_pipelines().count(),
+    });
+}
+
+/// Holds back every quit (the frame limit, the menu, a closed window, a
+/// script) until [`quit_wait_step`] lets it go, then passes it on with the
+/// first error asked for. Without a render world it passes it on at once.
+/// From the first held frame on, [`drive_capture`] does nothing more.
+#[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
+fn hold_quit(
+    mut messages: ResMut<Messages<AppExit>>,
+    mut hold: ResMut<QuitHold>,
+    frames: Res<FrameCount>,
+    share: Option<Res<PipelineShare>>,
+    pictures: Query<(), With<Screenshot>>,
+    windows: Query<(), With<Window>>,
+    proxy: Option<Res<EventLoopProxyWrapper>>,
+    mut run: ResMut<CaptureRun>,
+) {
+    if hold.released {
+        return;
+    }
+    for asked in messages.drain() {
+        hold.exit = Some(merge_exit(hold.exit.take(), asked));
+    }
+    let Some(exit) = hold.exit.clone() else {
+        return;
+    };
+    if hold.started.is_none() {
+        hold.started = Some(Instant::now());
+        hold.wait = QuitWait::new(frames.0);
+        run.ended = true;
+    }
+    let has_renderer = share.is_some();
+    let reading = share.map_or(PipelineReading::START, |s| s.get());
+    let pending = pictures.iter().count();
+    let cap = run.options.quit_wait_cap();
+    let (wait, step) = quit_wait_step(has_renderer, hold.wait, reading, pending, cap);
+    hold.wait = wait;
+    let took = hold.started.map_or(Duration::ZERO, |t| t.elapsed());
+    if let Some(line) = quit_wait_line(has_renderer, step, wait, reading, pending, took) {
+        eprintln!("{line}");
+    }
+    if step != QuitStep::Continue {
+        hold.released = true;
+        messages.write(exit);
+    } else if let Some(proxy) = proxy
+        && windows.is_empty()
+    {
+        // The window is gone, and on Linux the window loop waits for a
+        // window to redraw: wait one frame's time, then wake the loop for
+        // the next uncounted frame.
+        std::thread::sleep(Duration::from_secs_f64(1.0 / 60.0));
+        let _ = proxy.send_event(WinitUserEvent::WakeUp);
     }
 }
 
@@ -292,6 +426,83 @@ mod tests {
     fn switch_for(args: &[&str]) -> MusicSwitch {
         let options = parse(args.iter().map(OsString::from)).expect("valid options");
         *build_app(options).world().resource::<MusicSwitch>()
+    }
+
+    /// A headless app built from `args` with a fresh save folder.
+    fn headless_app(name: &str, args: &[&str]) -> App {
+        let dir = std::env::temp_dir().join(format!("rr_bootstrap_{name}_{}", std::process::id()));
+        let mut all = vec!["--headless", "--no-music", "--save-dir"];
+        let saves = dir.to_string_lossy().into_owned();
+        all.push(&saves);
+        all.extend_from_slice(args);
+        let options = parse(all.iter().map(OsString::from)).expect("valid options");
+        build_app(options)
+    }
+
+    /// Updates `app` until it asks to exit; returns the number of updates
+    /// and the exit.
+    fn updates_until_exit(app: &mut App) -> (u32, AppExit) {
+        for n in 1..=200 {
+            app.update();
+            if let Some(exit) = app.should_exit() {
+                return (n, exit);
+            }
+        }
+        panic!("the app did not ask to exit within 200 updates");
+    }
+
+    #[test]
+    fn a_frame_limited_run_quits_after_exactly_its_frames() {
+        let mut app = headless_app("frames", &["--frames", "3"]);
+        assert_eq!(updates_until_exit(&mut app), (3, AppExit::Success));
+    }
+
+    #[test]
+    fn a_quit_waits_until_the_renderer_reports_no_waiting_pipeline() {
+        let mut app = headless_app("wait", &["--frames", "3"]);
+        let share = PipelineShare::default();
+        app.insert_resource(share.clone());
+        for _ in 0..3 {
+            app.update();
+        }
+        // Frame 3 is the last counted frame: the quit is held.
+        assert_eq!(app.should_exit(), None);
+        for (frame, waiting) in [(3, 2), (4, 0), (4, 0)] {
+            share.set(PipelineReading {
+                render_frame: frame,
+                waiting,
+            });
+            app.update();
+            assert_eq!(app.should_exit(), None, "render frame {frame}");
+        }
+        share.set(PipelineReading {
+            render_frame: 5,
+            waiting: 0,
+        });
+        app.update();
+        assert_eq!(app.should_exit(), Some(AppExit::Success));
+    }
+
+    #[test]
+    fn a_quit_from_the_game_is_held_too_and_keeps_its_code() {
+        let mut app = headless_app("player", &[]);
+        let share = PipelineShare::default();
+        app.insert_resource(share.clone());
+        app.update();
+        // As the menu's Quit or a closed window would ask.
+        app.world_mut().write_message(AppExit::from_code(3));
+        app.update();
+        assert_eq!(app.should_exit(), None);
+        // The frames of the wait are not counted: no picture, no verdict.
+        assert!(app.world().resource::<CaptureRun>().ended);
+        for frame in [2, 3] {
+            share.set(PipelineReading {
+                render_frame: frame,
+                waiting: 0,
+            });
+            app.update();
+        }
+        assert_eq!(app.should_exit(), Some(AppExit::from_code(3)));
     }
 
     #[test]
