@@ -589,3 +589,36 @@ fn a_board_tab_with_a_note_wraps_inside_its_parchment() {
     };
     assert!(side >= 36.0, "{side} px leaves the text on the torn edge");
 }
+
+#[test]
+fn a_click_takes_the_job_of_a_briefing_opened_from_a_fresh_menu() {
+    let mut app = menu_app(Profile::new());
+    assert_eq!(menu(&app).selected_entry(), MenuEntry::NewGame);
+    key(&mut app, KeyCode::Enter);
+    run(&mut app, 2);
+    assert_eq!(
+        *app.world().resource::<Screen>(),
+        Screen::Briefing(MissionId::Tutorial)
+    );
+    let before = menu(&app);
+    let brief = rows(&mut app);
+    // One row takes the job, the other goes back.
+    assert_eq!(
+        brief.iter().map(|r| r.1.action).collect::<Vec<_>>(),
+        vec![RowAction::Pick(0), RowAction::Back]
+    );
+    app.world_mut()
+        .trigger(bevy::ui_widgets::Activate { entity: brief[0].0 });
+    run(&mut app, 2);
+    assert_eq!(*app.world().resource::<Screen>(), Screen::Game);
+    assert_eq!(
+        app.world().resource::<Heard>().1,
+        vec![
+            FlowRequest::OpenMenu { jobs: false },
+            FlowRequest::NewGame,
+            FlowRequest::Start(MissionId::Tutorial)
+        ]
+    );
+    // The main menu behind the briefing keeps its highlight.
+    assert_eq!(menu(&app), before);
+}

@@ -925,6 +925,15 @@ pub fn click_inputs(menu: &mut rr_core::menu::MainMenu, action: RowAction) -> Ve
     }
 }
 
+/// The menu input of a click in a briefing. Its one job row takes the job;
+/// the main menu behind the briefing keeps its highlight.
+pub fn briefing_input(action: RowAction) -> MenuInput {
+    match action {
+        RowAction::Pick(_) => MenuInput::Confirm,
+        RowAction::Back => MenuInput::Back,
+    }
+}
+
 /// What a briefing does with an input.
 pub fn briefing_request(id: MissionId, input: MenuInput) -> Option<FlowRequest> {
     match input {
@@ -966,7 +975,10 @@ pub fn drive_menu(
         }
     }
     for click in clicks.read().filter(|c| c.0.owner == RowOwner::Menu) {
-        inputs.extend(click_inputs(&mut state, click.0.action));
+        match *screen {
+            Screen::Briefing(_) => inputs.push(briefing_input(click.0.action)),
+            _ => inputs.extend(click_inputs(&mut state, click.0.action)),
+        }
     }
     for input in inputs {
         let page = state.page();

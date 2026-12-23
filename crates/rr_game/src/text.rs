@@ -8,9 +8,10 @@
 //! `?` per visible character, so a missing glyph never shows as a box.
 //!
 //! "Visible character" is a grapheme: a base character followed by any
-//! combining marks, joiners, variation selectors or emoji modifiers, and a
-//! pair of regional indicators (a flag). This covers the text the game
-//! produces without pulling in a full segmentation table.
+//! combining marks, joiners, variation selectors or emoji modifiers, emoji
+//! linked by a joiner, and a pair of regional indicators (a flag). This
+//! covers the text the game produces without pulling in a full segmentation
+//! table.
 
 use std::borrow::Cow;
 
@@ -42,13 +43,48 @@ pub fn is_regional_indicator(c: char) -> bool {
     ('\u{1F1E6}'..='\u{1F1FF}').contains(&c)
 }
 
+/// True for characters that a zero-width joiner can join to an emoji
+/// before it: Unicode's `Extended_Pictographic`, taken by whole blocks, so
+/// some plain symbols and unassigned code points between them count too.
+pub fn is_pictographic(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00A9}'
+            | '\u{00AE}'
+            | '\u{203C}'
+            | '\u{2049}'
+            | '\u{2122}'
+            | '\u{2139}'
+            | '\u{2194}'..='\u{21AA}'
+            | '\u{231A}'..='\u{23FF}'
+            | '\u{24C2}'
+            | '\u{25AA}'..='\u{25FE}'
+            | '\u{2600}'..='\u{27BF}'
+            | '\u{2934}'..='\u{2935}'
+            | '\u{2B05}'..='\u{2B55}'
+            | '\u{3030}'
+            | '\u{303D}'
+            | '\u{3297}'..='\u{3299}'
+            | '\u{1F000}'..='\u{1F1E5}'
+            | '\u{1F200}'..='\u{1F3FA}'
+            | '\u{1F400}'..='\u{1FAFF}'
+            | '\u{1FC00}'..='\u{1FFFD}'
+    )
+}
+
 /// Splits text into visible characters (see the module documentation).
 pub fn graphemes(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let mut joined = false;
+    // The text so far ends in an emoji with nothing but extenders other
+    // than a joiner after it.
+    let mut emoji = false;
+    // The last character is a joiner right after such an emoji.
+    let mut joiner = false;
     let mut flag_open = false;
     for c in text.chars() {
-        let attach = joined || is_extender(c) || (flag_open && is_regional_indicator(c));
+        // Unicode rule GB11: a joiner joins an emoji to an emoji only.
+        let linked = joiner && is_pictographic(c);
+        let attach = linked || is_extender(c) || (flag_open && is_regional_indicator(c));
         match out.last_mut() {
             Some(last) if attach => {
                 last.push(c);
@@ -59,7 +95,8 @@ pub fn graphemes(text: &str) -> Vec<String> {
                 flag_open = is_regional_indicator(c);
             }
         }
-        joined = c == '\u{200D}';
+        joiner = emoji && c == '\u{200D}';
+        emoji = is_pictographic(c) || (emoji && is_extender(c) && !joiner);
     }
     out
 }
@@ -262,11 +299,34 @@ pub(crate) mod tests {
         assert_eq!(graphemes("ab"), vec!["a", "b"]);
         assert_eq!(graphemes("e\u{0301}x"), vec!["e\u{0301}", "x"]);
         assert_eq!(graphemes("🇩🇪🇫"), vec!["🇩🇪", "🇫"]);
+        // A joiner joins an emoji to an emoji and nothing else (GB11).
+        assert_eq!(graphemes("a\u{200D}b"), vec!["a\u{200D}", "b"]);
+        assert_eq!(graphemes("👩\u{200D}b"), vec!["👩\u{200D}", "b"]);
+        assert_eq!(graphemes("a\u{200D}👩"), vec!["a\u{200D}", "👩"]);
+        assert_eq!(graphemes("👩x\u{200D}👧"), vec!["👩", "x\u{200D}", "👧"]);
+        assert_eq!(graphemes("👩\u{200D}\n"), vec!["👩\u{200D}", "\n"]);
+        // Only the one joiner right after the emoji and its extenders.
+        assert_eq!(
+            graphemes("👩\u{200D}\u{200D}👧"),
+            vec!["👩\u{200D}\u{200D}", "👧"]
+        );
+        // The first emoji may carry a skin tone or a variation selector.
+        for joined in ["👩\u{200D}👧", "👍🏽\u{200D}👧", "❤\u{FE0F}\u{200D}🔥"] {
+            assert_eq!(graphemes(joined), vec![joined]);
+        }
+        assert_eq!(hud_safe("é\u{200D}\nb"), "e\nb");
         assert!(is_extender('\u{200D}'));
         assert!(is_extender('\u{E0100}'));
         assert!(!is_extender('a'));
         assert!(is_regional_indicator('🇦'));
         assert!(!is_regional_indicator('A'));
+        assert!(is_pictographic('☕'));
+        assert!(!is_pictographic('帳'));
+        // The edges next to the flag letters and the skin tones.
+        assert!(is_pictographic('\u{1F1E5}'));
+        assert!(!is_pictographic('\u{1F1E6}'));
+        assert!(is_pictographic('\u{1F3FA}'));
+        assert!(!is_pictographic('\u{1F3FB}'));
         assert_eq!(fold_char('q'), None);
     }
 

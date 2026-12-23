@@ -224,7 +224,11 @@ where
     let mut iter = args.into_iter().peekable();
     while let Some(arg) = iter.next() {
         let flag = arg.to_string_lossy().into_owned();
-        let mut value = || iter.next().ok_or_else(|| format!("{flag} needs a value"));
+        // The next word, unless it is a flag itself.
+        let mut value = || {
+            iter.next_if(|next| !next.to_string_lossy().starts_with("--"))
+                .ok_or_else(|| format!("{flag} needs a value"))
+        };
         match flag.as_str() {
             "--screenshot" => options.screenshot = Some(PathBuf::from(value()?)),
             "--frames" => {
@@ -653,6 +657,31 @@ mod tests {
         assert!(silent.no_music);
         assert!(!silent.is_automated(), "it is an option for players");
         assert!(!parse(args(&["--headless"])).unwrap().no_music);
+    }
+
+    #[test]
+    fn a_flag_is_not_taken_as_the_value_of_the_flag_before_it() {
+        for flag in [
+            "--screenshot",
+            "--frames",
+            "--spawn",
+            "--save-dir",
+            "--mission",
+            "--script",
+            "--record",
+            "--record-every",
+            "--equip",
+            "--pose",
+        ] {
+            assert_eq!(
+                parse(args(&[flag, "--offscreen"])),
+                Err(format!("{flag} needs a value"))
+            );
+        }
+        // One dash is fine: a negative position, or a name with a dash.
+        let o = parse(args(&["--spawn", "-1,0,-2.5,90", "--save-dir", "-saves"])).unwrap();
+        assert_eq!(o.spawn.unwrap().0, Vec3::new(-1.0, 0.0, -2.5));
+        assert_eq!(o.save_dir(), PathBuf::from("-saves"));
     }
 
     #[test]
