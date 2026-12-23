@@ -146,6 +146,15 @@ def modules(src):
     return files | {p.name for p in src.iterdir() if p.is_dir()}
 
 
+def missing_rows(table, game_mods):
+    """Modules of rr_game that have no row in the import table."""
+    listed = {row[0].strip("`") for row in rows(table)}
+    return [
+        f"{name} has no row in the import table"
+        for name in sorted(game_mods - {"testing"} - listed)
+    ]
+
+
 def architecture_import_problems(root=ROOT):
     game_src = root / "crates/rr_game/src"
     game_mods = modules(game_src) - {"lib", "main"}
@@ -173,7 +182,7 @@ def architecture_import_problems(root=ROOT):
                     f"{name} {crate}: listed but not used {sorted(listed - actual)}, "
                     f"used but not listed {sorted(actual - listed)}"
                 )
-    return problems
+    return problems + missing_rows(table, game_mods)
 
 
 # Finding 4: a picture the render check passes is not called unverified.
@@ -309,6 +318,111 @@ def v_row_problems(root=ROOT):
     ]
 
 
+# Review round 2, finding 1: no passed deadline is still promised.
+
+
+STAMP = re.compile(r"(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})")
+
+
+def current_plan(root):
+    """The release plan the README names as the list of next steps."""
+    readme = " ".join(read(root, "README.md").split())
+    return re.search(r"\]\((plans/[^)]+\.md)\) lists the next steps", readme).group(1)
+
+
+def plan_status(plan):
+    """The date and time of the plan's status line, as "YYYY-MM-DD HH:MM"."""
+    match = re.search(r"^Status: " + STAMP.pattern, plan, re.MULTILINE)
+    return f"{match.group(1)} {match.group(2)}"
+
+
+def passed_promises(text, now):
+    """Sentences that promise a time before now without saying it was missed."""
+    flat = " ".join(text.split())
+    problems = []
+    for match in re.finditer(r"\bbefore " + STAMP.pattern, flat):
+        when = f"{match.group(1)} {match.group(2)}"
+        start = flat.rfind(". ", 0, match.start()) + 1
+        end = flat.find(". ", match.end())
+        sentence = flat[start : end if end >= 0 else len(flat)]
+        if when < now and "missed" not in sentence.lower():
+            problems.append(f"still promises a release before {when}")
+    return problems
+
+
+def passed_time_box_lines(plan, now):
+    """Time-box lines whose time has passed but that record no outcome."""
+    heading = re.search(
+        r"^## Time box \(Berlin time, (\d{4}-\d{2}-\d{2})\)", plan, re.MULTILINE
+    )
+    if not heading:
+        return []
+    day = heading.group(1)
+    return [
+        f"time box {clock} has passed without an outcome"
+        for clock, rest in re.findall(
+            r"^- (\d{2}:\d{2}): (.*)$", section(plan, heading.group(0)), re.MULTILINE
+        )
+        if f"{day} {clock}" < now
+        and not re.search(r"\b(met|missed)\b", rest, re.IGNORECASE)
+    ]
+
+
+def deadline_problems(root=ROOT):
+    rel = current_plan(root)
+    plan = read(root, rel)
+    now = plan_status(plan)
+    problems = []
+    state = re.search(r"State on (\d{4}-\d{2}-\d{2})", read(root, "docs/plan.md"))
+    measured = re.search(
+        r"Measured on (\d{4}-\d{2}-\d{2})", read(root, "docs/coverage.md")
+    )
+    for where, found in (("docs/plan.md", state), ("docs/coverage.md", measured)):
+        if found and found.group(1) > now[:10]:
+            problems.append(
+                f"{rel} status {now} is older than {where} ({found.group(1)})"
+            )
+    if state and state.group(1) < now[:10]:
+        problems.append(f"docs/plan.md states {state.group(1)}, the plan {now}")
+    problems += [f"{rel}: {p}" for p in passed_time_box_lines(plan, now)]
+    for doc in (rel, "docs/plan.md", "README.md"):
+        problems += [f"{doc}: {p}" for p in passed_promises(read(root, doc), now)]
+    return problems
+
+
+# Review round 2, finding 2: every value of the render switch is documented.
+
+
+def render_switch_problems(root=ROOT):
+    pipeline = read(root, "localPipeline.sh")
+    body = re.search(
+        r"^render_wanted\(\) \{\n(.*?)^\}", pipeline, re.MULTILINE | re.DOTALL
+    )
+    if not re.search(r"^\s*1\)", body.group(1), re.MULTILINE):
+        return []
+    decision = row_of(
+        read(root, "docs/decisions/0004-end-to-end-tests.md"), "DEC-E2E-005"
+    )
+    docs = (
+        ("docs/testing/e2e-plan.md", read(root, "docs/testing/e2e-plan.md")),
+        ("README.md", read(root, "README.md")),
+        ("DEC-E2E-005", decision),
+    )
+    wanted = (
+        ("say that RR_E2E_RENDER=1 fails without a display", r"\b(fails|stops)\b"),
+        ("say that CI sets RR_E2E_RENDER=1", r"\bCI\b"),
+    )
+    return [
+        f"{where} does not {claim}"
+        for where, text in docs
+        for claim, pattern in wanted
+        if not any(
+            "RR_E2E_RENDER=1" in s and re.search(pattern, s)
+            for s in re.split(r"(?<=[.;])\s+", " ".join(text.split()))
+        )
+    ]
+
+
 class DocsAgree(unittest.TestCase):
     def test_trace_recipe_runs_e2e(self):
         self.assertEqual(trace_recipe_problems(), [])
@@ -337,6 +451,12 @@ class DocsAgree(unittest.TestCase):
     def test_v_rows_name_a_test(self):
         self.assertEqual(v_row_problems(), [])
 
+    def test_no_passed_deadline_is_still_promised(self):
+        self.assertEqual(deadline_problems(), [])
+
+    def test_render_switch_values_are_documented(self):
+        self.assertEqual(render_switch_problems(), [])
+
 
 class Helpers(unittest.TestCase):
     def test_test_code_and_comments_are_dropped(self):
@@ -353,6 +473,38 @@ class Helpers(unittest.TestCase):
 
     def test_version_keys_order_two_digit_minors(self):
         self.assertLess(version_key("0.9.0"), version_key("0.10.0"))
+
+    def test_a_module_without_a_row_is_reported(self):
+        table = section(
+            read(ROOT, "docs/architecture.md"), "### Every import of `rr_game`"
+        )
+        without = "\n".join(
+            line for line in table.splitlines() if not line.startswith("| `savegame` |")
+        )
+        mods = {"savegame", "flow", "testing"}
+        self.assertEqual(missing_rows(table, mods), [])
+        self.assertEqual(
+            missing_rows(without, mods), ["savegame has no row in the import table"]
+        )
+
+    def test_a_passed_promise_counts_unless_missed(self):
+        now = "2026-12-23 09:00"
+        self.assertEqual(
+            passed_promises("Public before 2026-12-23\n 08:00 Berlin. Next.", now),
+            ["still promises a release before 2026-12-23 08:00"],
+        )
+        self.assertEqual(
+            passed_promises("Public before 2026-12-23 08:00; missed.", now), []
+        )
+        self.assertEqual(passed_promises("Public before 2026-12-23 10:00.", now), [])
+
+    def test_a_passed_time_box_line_needs_an_outcome(self):
+        plan = "## Time box (Berlin time, 2026-12-23)\n\n- 03:30: merged.\n- 05:00: Missed.\n- 10:00: due.\n"
+        self.assertEqual(
+            passed_time_box_lines(plan, "2026-12-23 09:00"),
+            ["time box 03:30 has passed without an outcome"],
+        )
+        self.assertEqual(passed_time_box_lines("# no box", "2026-12-23 09:00"), [])
 
     def test_a_cell_split_keeps_unicode(self):
         self.assertEqual(cells("| Krähenfeld 🏠 | é |"), ["Krähenfeld 🏠", "é"])

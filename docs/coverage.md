@@ -29,7 +29,7 @@ All production code in `crates/rr_core` and `crates/rr_game` is measured. Test c
 The gate and the badges use these production figures. The stage also prints the totals with inline test code, which the gate used up to 0.5.2.
 It writes the uncovered production lines and branches of each file to `target/reports/uncovered.txt`.
 
-Measured on 2026-12-23, after the scope change:
+Measured on 2026-12-23 at `8d5bc9b`, the commit of the scope change:
 
 | Scope | Lines | Branches |
 |---|---|---|

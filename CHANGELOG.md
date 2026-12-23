@@ -6,6 +6,62 @@ hand-written section of this file is put above them.
 
 ## Unreleased
 
+Planned as 0.6.0 "the harp". Not released yet.
+
+### Features
+
+- **audio:** A harp plays in the main menu and the briefing. Its strings are plucked in code, and the tune is an
+  original one in D Dorian that loops without a cut. In a job the harp comes back quietly, now and then, in short
+  phrases with long silences between them. It fades out within 1.5 s when a job starts or when a guard or a dog
+  notices something, and it comes back after 20 s of calm. Guards never hear it. Start the game with `--no-music`
+  to play without it.
+
+### Fixes
+
+- **guards:** A guard who sees you carry a body raises one alarm and then gives chase. Before, he raised a new
+  alarm with every metre you walked and never chased you. A sleeping guard woken by a noise now sees as far as
+  any guard. A guard's cry of pain after a hit is no longer lost when another guard calls out right after it.
+- **dogs:** A dog barks at a body it finds, even a friendly dog and even when you are far away. Before, it only
+  growled and then ignored the body for good. A dog no longer barks again and again at a body you carry past it. A
+  dog that gives up on meat it cannot reach no longer ignores a nearer piece you threw just before: each piece gets
+  its own 15 seconds.
+- **player:** Wounds slow you down as the manual says: severely wounded, you move at 60 % of your normal speed.
+  Before, only carrying a body slowed you.
+- **levels:** The mansion's kitchen fire now lights the kitchen for the guards too, not only on screen. The
+  walnut-tree route stays dark.
+- **items:** Keys are carried as keys, not as loot worth 0 crowns; the message reads "Took Strongbox Key". Doors
+  and chests open with the keys you carry.
+- **saves:** A level start or a load no longer plays a landing sound or makes a landing noise. A chest lid you held
+  half open when you saved stays shut after a load instead of flying open with a creak. Smoke from a candle you had
+  just put out is gone after a load. A saved map that does not fit the level loads as unexplored instead of keeping
+  what you explored after the save. A damaged quicksave with impossible values is put right on load: health above
+  its maximum or below zero, more stamina than your wound allows, a weapon in hand you do not carry, a chest lid
+  more than open.
+- **menus:** On the job board, a key pressed in the same frame as the free-choice switch is no longer lost. A
+  profile with a repeated best run, or a best run for a job never finished, is refused and kept as
+  `profile.json.bad`, like other damaged profiles.
+- **build:** The coverage gate counts production code only. Before, test code inside the source files counted too.
+- **build:** The check tools for Markdown, Mermaid, Python and YAML are installed from lock files with exact
+  versions and hashes (`tools/node/package-lock.json`, `tools/python/requirements.txt`) instead of `npx` and
+  `uvx`. The locked Rust crates are updated; `rodio` stays at the version Bevy builds (DEF-002).
+- **ci:** CI requires the rendered smoke runs (`RR_E2E_RENDER=1`): it fails when it cannot render instead of
+  skipping them. A version tag no longer starts a CI run of its own; the release workflow runs the full CI first. A
+  release rehearsal packages every target on each push to `main` and `rc/*` branches.
+- **release:** Each archive carries `licenses/THIRD-PARTY.md` with the licence notices of every crate built into
+  the game. The release checks its checksum file and that every target has its archive.
+- **scripts:** The link check skips code blocks, and the PNG filters of the blank-frame check have tests.
+- **docs:** Stale records are corrected, and tests in `scripts/tests/test_docs.py` check them against the code.
+
+### Compatibility
+
+- **saves:** Quicksaves stay at version 4. The published 0.5.1 quicksaves load unchanged (a test checks them). The
+  keys of an older quicksave move into the inventory, and its doors stay as they were.
+
+### Open checks
+
+- **audio:** The recorded listening check of the sound output (WISH-021) has not been run for this release. The
+  harp is checked by automated tests only.
+
 ## 0.5.2 - 2026-12-13
 
 ### Fixes
