@@ -349,6 +349,12 @@ mod tests {
         assert!(turned.contains(V3::new(2.45, 0.0, 3.0)));
         assert!(!turned.contains(V3::new(2.55, 0.0, 3.0)));
         assert!(!turned.contains(V3::new(2.95, 0.0, 3.0)));
+        // An eighth of a turn tells the two directions apart: a positive
+        // yaw takes +X towards -Z, as the renderer turns the model.
+        let hedge = Plant::hedge(4.0, 0.0, 0.0, 0.0, std::f32::consts::FRAC_PI_4);
+        let slanted = hedge.cover().unwrap();
+        assert!(slanted.contains(V3::new(1.0, 0.0, -1.0)));
+        assert!(!slanted.contains(V3::new(1.0, 0.0, 1.0)));
     }
 
     #[test]

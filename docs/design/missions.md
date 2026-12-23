@@ -208,7 +208,7 @@ Walls: the perimeter wall is 3.5 m high and 0.5 m thick on all four sides. The h
 | 2 | Torch | 2.25, 2.5, 21.25 | 7.0 | Front gate, east |
 | 3 | Torch | 2.0, 2.4, 8.25 | 7.0 | Front door |
 | 4 | Torch | 12.25, 2.4, 5.0 | 7.0 | Kitchen door |
-| 5 | Brazier | 9.0, 1.0, 7.0 | 6.0 | Kitchen hearth, banked low |
+| 5 | Brazier | 9.0, 1.0, 6.4 | 6.0 | Kitchen hearth, banked low. The light stands at the mouth of the hearth, because a light inside the solid hearth would light nothing for the guards; the fire you see burns 0.6 m further in. |
 | 6 | Torch | 0.0, 2.4, -7.25 | 7.0 | Hall, north wall |
 | 7 | Candle | 7.5, 4.4, -3.25 | 3.5 | Study desk |
 | 8 | Candle | -7.75, 4.2, -6.75 | 3.5 | Bedroom |

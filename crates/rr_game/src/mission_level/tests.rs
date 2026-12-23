@@ -23,7 +23,7 @@ use rr_core::campaign::layout::{
     AnimalDef, AnimalId, AnimalKind, DoorAccess, GuardDef, GuardRole, ItemDef, ItemRole, Layout,
     LightDef, Link, Piece, PieceKind, Surface,
 };
-use rr_core::light::{LightId, LightKind as CoreLight};
+use rr_core::light::{LightId, LightKind as CoreLight, LightSource};
 use rr_core::math::V3;
 use std::f32::consts::{FRAC_PI_2, PI};
 
@@ -1008,6 +1008,76 @@ fn models(s: &MissionScene) -> Vec<(PropKind, Vec3, f32)> {
             _ => None,
         })
         .collect()
+}
+
+/// Light `id` of a scene as the guards' light field sees it.
+fn gameplay_light(s: &MissionScene, id: u32) -> LightSource {
+    let l = s.lights.iter().find(|l| l.id == id).unwrap();
+    LightSource {
+        id: LightId(id),
+        pos: V3::new(l.position.x, l.position.y, l.position.z),
+        radius: l.radius,
+        intensity: l.intensity,
+        lit: true,
+        kind: CoreLight::Brazier,
+    }
+}
+
+#[test]
+fn the_kitchen_fire_lights_the_kitchen_but_not_the_walnut_tree_route() {
+    let s = scene(MissionId::Mansion);
+    let fire = gameplay_light(&s, 5);
+    let occ = crate::bridge::occluders(&s.colliders());
+    let at = |x, y, z| fire.contribution_at(V3::new(x, y, z), &occ);
+    // 1.4 m in front of the hearth: 1.0 * (1 - (1.4 / 6)^2)^2.
+    assert!((at(9.0, 1.0, 5.0) - 0.894).abs() < 0.001);
+    // The far corner by the servants' stair stays dim.
+    let stair = at(4.25, 1.0, 5.75);
+    assert!(stair < 0.15, "{stair}");
+    // The dark route: lawn, garden, balcony, window and study.
+    for (x, y, z) in [
+        (-19.75, 1.0, 21.0),
+        (-14.5, 1.0, -6.0),
+        (6.25, 1.0, -13.75),
+        (6.25, 4.5, -9.75),
+        (7.25, 4.5, -7.25),
+        (7.0, 4.5, -5.0),
+        (9.5, 4.5, -4.0),
+    ] {
+        assert_eq!(at(x, y, z), 0.0, "{x}, {y}, {z}");
+    }
+}
+
+#[test]
+fn the_kitchen_fire_burns_in_its_hearth_and_a_free_brazier_on_its_legs() {
+    let flame = |s: &MissionScene, id| {
+        s.props
+            .iter()
+            .find_map(|p| match p {
+                SceneProp::Flame {
+                    light_id, center, ..
+                } if *light_id == id => Some(*center),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let braziers = |s: &MissionScene| {
+        models(s)
+            .iter()
+            .filter(|(k, _, _)| matches!(k, PropKind::Brazier { .. }))
+            .count()
+    };
+    let mansion = scene(MissionId::Mansion);
+    assert_eq!(braziers(&mansion), 0);
+    // The light stands at the mouth, the flame half a metre inside.
+    let light = mansion.lights.iter().find(|l| l.id == 5).unwrap().position;
+    assert!(light.abs_diff_eq(v(9.0, 1.0, 6.4), 1e-5), "{light}");
+    let fire = flame(&mansion, 5);
+    assert!(fire.abs_diff_eq(v(9.0, 1.0, 7.0), 1e-5), "{fire}");
+    let warehouse = scene(MissionId::Warehouse);
+    assert_eq!(braziers(&warehouse), 1);
+    let free = warehouse.lights.iter().find(|l| l.id == 4).unwrap();
+    assert_eq!(flame(&warehouse, 4), free.position);
 }
 
 #[test]

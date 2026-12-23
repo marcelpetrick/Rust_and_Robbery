@@ -315,6 +315,28 @@ fn grab_and_zone_nodes() {
 }
 
 #[test]
+fn grab_does_not_reach_through_walls() {
+    let mut barn = barn();
+    let g = NavGrid::new(&barn);
+    let west = g.node_at(p(3.75, 0.0, 5.25)).unwrap();
+    let east = g.node_at(p(4.75, 0.0, 5.25)).unwrap();
+    // The item lies east of the wall "mid", 1.0 m from the west cell.
+    let nodes = g.grab_nodes(p(4.75, 0.9, 5.25));
+    assert!(!nodes.contains(&west), "through the wall");
+    assert!(nodes.contains(&east));
+    // A table is no wall: a hand reaches over it to the item on top.
+    barn.pieces.push(Piece::new(
+        "table",
+        PieceKind::Solid,
+        [2.0, 0.0, 2.0],
+        [3.0, 0.9, 3.0],
+    ));
+    let g = NavGrid::new(&barn);
+    let beside = g.node_at(p(1.75, 0.0, 2.25)).unwrap();
+    assert!(g.grab_nodes(p(2.75, 0.9, 2.25)).contains(&beside));
+}
+
+#[test]
 fn route_report_follows_keys_and_links() {
     let barn = barn();
     let g = NavGrid::new(&barn);
@@ -470,6 +492,10 @@ fn points_out_of_bounds_inside_solids_or_off_the_floor() {
     assert!(found.contains(&("item cup".to_owned(), Problem::OutOfBounds)));
     assert!(found.contains(&("spawn".to_owned(), Problem::NotWalkable)));
     assert!(found.contains(&("light 1".to_owned(), Problem::OutOfBounds)));
+    // A light inside a wall lights nothing.
+    let mut barn = self::barn();
+    barn.lights[0].pos = p(4.25, 1.0, 5.25);
+    assert_eq!(problems(&barn), one("light 1", Problem::InsideSolid));
     let mut barn = self::barn();
     barn.lights[0].pos = p(1.0, 1.0, 7.0);
     barn.items[2].pos = p(7.25, 0.9, 7.0);
