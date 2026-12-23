@@ -1051,6 +1051,45 @@ fn a_dog_barks_at_a_body_it_finds() {
 }
 
 #[test]
+fn a_dog_does_not_see_a_body_on_the_shoulder() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    let g = gerald(&mut app);
+    assert!(rr_core::ai::knock_out(
+        &mut app.world_mut().get_mut::<GuardBrain>(g).unwrap().0
+    ));
+    app.world_mut().entity_mut(g).insert(Carried);
+    run(&mut app, 1);
+    let body = app.world().get::<Transform>(g).unwrap().translation;
+    let dog = spawn_dog(&mut app, 2, Vec3::new(body.x, 0.0, body.z + 3.0));
+    let barks_in = |app: &mut App, ticks: usize| {
+        let mut barks = 0;
+        for _ in 0..ticks {
+            let (noises, _) = step(app);
+            barks += noises
+                .iter()
+                .filter(|n| n.kind == NoiseKind::Animal(AnimalSound::Bark))
+                .count();
+        }
+        barks
+    };
+    let known = |app: &App| {
+        app.world()
+            .get::<AnimalBrain>(dog)
+            .unwrap()
+            .0
+            .known_bodies
+            .len()
+    };
+    assert_eq!(barks_in(&mut app, 30), 0);
+    assert_eq!(known(&app), 0, "a body on the shoulder is not a body");
+    // Put down where it is, the same body is news.
+    app.world_mut().entity_mut(g).remove::<Carried>();
+    assert!(barks_in(&mut app, 30) >= 1);
+    assert_eq!(known(&app), 1);
+}
+
+#[test]
 fn the_note_waits_for_the_mentor_and_shows_once_per_kind() {
     let mut app = game_app();
     run(&mut app, 2);
