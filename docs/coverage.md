@@ -34,9 +34,9 @@ Measured on 2026-12-23 at `8d5bc9b`, the commit of the scope change:
 | Scope | Lines | Branches |
 |---|---|---|
 | Totals of cargo-llvm-cov, the gate up to 0.5.2 | 99.76% (38076 of 38167) | 94.31% (2950 of 3128) |
-| Production code from the lcov report, the gate now | 99.72% (27021 of 27096) | 97.08% (2730 of 2812) |
+| Production code from the lcov report, the gate from 0.6.0 on (at `8d5bc9b`) | 99.72% (27021 of 27096) | 97.08% (2730 of 2812) |
 
-The floors did not change.
+The scope change left the floors at 99% lines and 94% branches. The coverage step of WISH-079 later raised the branch floor to 99%.
 
 ## Exclusions
 

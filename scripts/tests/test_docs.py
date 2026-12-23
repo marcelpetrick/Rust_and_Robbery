@@ -6,6 +6,7 @@ runs in a fresh clone and in a source archive alike.
 """
 
 import re
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -385,7 +386,8 @@ def deadline_problems(root=ROOT):
     if state and state.group(1) < now[:10]:
         problems.append(f"docs/plan.md states {state.group(1)}, the plan {now}")
     problems += [f"{rel}: {p}" for p in passed_time_box_lines(plan, now)]
-    for doc in (rel, "docs/plan.md", "README.md"):
+    wishes = "docs/decisions/0002-owner-wishes.md"
+    for doc in (rel, "docs/plan.md", "README.md", wishes):
         problems += [f"{doc}: {p}" for p in passed_promises(read(root, doc), now)]
     return problems
 
@@ -408,19 +410,73 @@ def render_switch_problems(root=ROOT):
         ("README.md", read(root, "README.md")),
         ("DEC-E2E-005", decision),
     )
+    return [p for where, text in docs for p in switch_text_problems(where, text)]
+
+
+def switch_text_problems(where, text):
+    """What one document leaves out about the value RR_E2E_RENDER=1."""
     wanted = (
         ("say that RR_E2E_RENDER=1 fails without a display", r"\b(fails|stops)\b"),
-        ("say that CI sets RR_E2E_RENDER=1", r"\bCI\b"),
+        ("say that CI sets RR_E2E_RENDER=1", r"\bCI sets\b"),
     )
     return [
         f"{where} does not {claim}"
-        for where, text in docs
         for claim, pattern in wanted
         if not any(
             "RR_E2E_RENDER=1" in s and re.search(pattern, s)
             for s in re.split(r"(?<=[.;])\s+", " ".join(text.split()))
         )
     ]
+
+
+# Review round 3, finding 1: the release steps put the changelog on the page.
+
+
+def changelog_step_problems(changelog, plan):
+    """The plan lacks the edit that puts the hand-written notes on the page."""
+    promised = "is put above" in " ".join(changelog.split())
+    if promised and "gh release edit" not in plan:
+        return ["no step puts the hand-written changelog on the release page"]
+    return []
+
+
+def release_page_problems(root=ROOT):
+    rel = current_plan(root)
+    return [
+        f"{rel}: {p}"
+        for p in changelog_step_problems(read(root, "CHANGELOG.md"), read(root, rel))
+    ]
+
+
+# Review round 3, finding 2: every cited unit test exists.
+
+
+PLACEHOLDER_TEST = "module::tests::name"
+
+
+def cited_tests(text):
+    """The test names cited as `path::tests::name`, without the legend."""
+    return {
+        match.group(2)
+        for match in re.finditer(r"`((?:\w+::)*tests::(\w+))`", text)
+        if match.group(1) != PLACEHOLDER_TEST
+    }
+
+
+def missing_test_names(root=ROOT):
+    defined = set()
+    for source in sorted((root / "crates").rglob("*.rs")):
+        defined |= set(re.findall(r"\bfn\s+(\w+)", source.read_text(encoding="utf-8")))
+    problems = []
+    for doc in sorted(root.rglob("*.md")):
+        parts = doc.relative_to(root).parts
+        if parts[0] in ("target", "node_modules") or parts[0].startswith("."):
+            continue
+        problems += [
+            f"{doc.relative_to(root)} cites a missing test {name}"
+            for name in sorted(cited_tests(doc.read_text(encoding="utf-8")) - defined)
+        ]
+    return problems
 
 
 class DocsAgree(unittest.TestCase):
@@ -456,6 +512,12 @@ class DocsAgree(unittest.TestCase):
 
     def test_render_switch_values_are_documented(self):
         self.assertEqual(render_switch_problems(), [])
+
+    def test_release_steps_put_the_changelog_on_the_page(self):
+        self.assertEqual(release_page_problems(), [])
+
+    def test_cited_test_names_exist(self):
+        self.assertEqual(missing_test_names(), [])
 
 
 class Helpers(unittest.TestCase):
@@ -505,6 +567,50 @@ class Helpers(unittest.TestCase):
             ["time box 03:30 has passed without an outcome"],
         )
         self.assertEqual(passed_time_box_lines("# no box", "2026-12-23 09:00"), [])
+
+    def test_a_render_doc_without_its_ci_sentence_is_reported(self):
+        row = row_of(
+            read(ROOT, "docs/decisions/0004-end-to-end-tests.md"), "DEC-E2E-005"
+        )
+        sentence = "CI sets `RR_E2E_RENDER=1`, so CI never skips them. "
+        self.assertIn(sentence, row)
+        self.assertEqual(switch_text_problems("DEC-E2E-005", row), [])
+        self.assertEqual(
+            switch_text_problems("DEC-E2E-005", row.replace(sentence, "")),
+            ["DEC-E2E-005 does not say that CI sets RR_E2E_RENDER=1"],
+        )
+
+    def test_a_promised_changelog_needs_a_release_edit(self):
+        promise = "the hand-written section\n of this file is put above them."
+        self.assertEqual(
+            changelog_step_problems(promise, "6. Tag."),
+            ["no step puts the hand-written changelog on the release page"],
+        )
+        self.assertEqual(changelog_step_problems(promise, "`gh release edit`"), [])
+        self.assertEqual(changelog_step_problems("Commits only.", "6. Tag."), [])
+
+    def test_cited_tests_skip_the_legend(self):
+        text = (
+            "`module::tests::name` `text::tests::a_mark` "
+            "`rr_core::nav::tests::é` `nav::tests::*` tests::loose"
+        )
+        self.assertEqual(cited_tests(text), {"a_mark", "é"})
+
+    def test_a_missing_cited_test_is_reported(self):
+        cite = "`a::tests::here` `a::tests::gone`\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel, text in (
+                ("crates/a/src/lib.rs", "fn here() {}\n"),
+                ("doc.md", cite),
+                ("target/old.md", cite),
+                (".claude/loop.md", cite),
+            ):
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text(text, encoding="utf-8")
+            self.assertEqual(
+                missing_test_names(root), ["doc.md cites a missing test gone"]
+            )
 
     def test_a_cell_split_keeps_unicode(self):
         self.assertEqual(cells("| Krähenfeld 🏠 | é |"), ["Krähenfeld 🏠", "é"])
