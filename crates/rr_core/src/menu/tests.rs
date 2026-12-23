@@ -308,8 +308,11 @@ fn the_about_text_names_the_makers_the_author_and_the_project_page() {
         "{}",
         text::ABOUT[3]
     );
+    // WISH-029: the page names the CC0 scans next to what the game makes.
     assert!(
-        text::ABOUT.contains(&"Art and sound: made by the game, in code."),
+        text::ABOUT.contains(
+            &"Art and sound: made by the game, in code, plus CC0 textures from ambientCG."
+        ),
         "{:?}",
         text::ABOUT
     );
@@ -733,4 +736,24 @@ fn the_job_board_note_says_what_to_do_and_the_credits_name_gerald() {
             .any(|l| l.starts_with("Gerald, the practice guard"))
     );
     assert!(!text::CREDITS.iter().any(|l| l.contains("Ulf")));
+}
+
+#[test]
+fn the_credits_name_the_scanned_textures_and_claim_no_scratch_made_textures() {
+    // WISH-029: some textures are CC0 scans, so no line may say that every
+    // texture is made from scratch, and one line names where the scans come from.
+    assert!(
+        text::CREDITS
+            .iter()
+            .any(|l| l.contains("CC0 textures from ambientCG")),
+        "{:?}",
+        text::CREDITS
+    );
+    assert!(
+        !text::CREDITS
+            .iter()
+            .any(|l| l.contains("textures") && l.contains("from scratch")),
+        "{:?}",
+        text::CREDITS
+    );
 }
