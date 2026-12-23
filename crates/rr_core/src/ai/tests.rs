@@ -737,6 +737,25 @@ fn ally_call_brings_nearby_guards_only() {
 }
 
 #[test]
+fn a_pending_hurt_line_waits_for_a_free_tick() {
+    let mut g = guard();
+    hit_by_arrow(&mut g, ArrowKind::Water, ahead(12.0));
+    let hurt = g.pending_bark;
+    assert!(is_kind(hurt, Bark::Hurt));
+    // An ally calls in the next tick: that line comes first.
+    let p = Perception {
+        allies_calling: vec![V3::new(3.0, 0.0, 0.0)],
+        ..Perception::default()
+    };
+    let out = tick(&mut g, &p, DT);
+    assert!(is_kind(out.bark, Bark::AllyCall), "{:?}", out.bark);
+    assert_eq!(g.pending_bark, hurt, "the hurt line waits");
+    let out = tick(&mut g, &quiet(), DT);
+    assert_eq!(out.bark, hurt);
+    assert_eq!(g.pending_bark, None);
+}
+
+#[test]
 fn searching_guard_ignores_calls() {
     let mut g = guard_in(AwarenessState::Searching, Some(ahead(8.0)));
     g.search_points = vec![ahead(8.0)];

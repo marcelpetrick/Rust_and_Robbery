@@ -304,7 +304,7 @@ pub fn sees_player(guard: &Guard, perception: &Perception) -> f32 {
 /// Advances the guard by `dt` seconds.
 pub fn tick(guard: &mut Guard, perception: &Perception, dt: f32) -> GuardOutput {
     let mut out = think(guard, perception, dt);
-    out.bark = out.bark.or(guard.pending_bark.take());
+    out.bark = out.bark.or_else(|| guard.pending_bark.take());
     out.shout_alert |= std::mem::take(&mut guard.pending_shout);
     out
 }

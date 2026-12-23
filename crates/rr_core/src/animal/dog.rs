@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     ARRIVE_RADIUS, Animal, AnimalEmote, AnimalOutput, AnimalPerception, AnimalSound, AnimalState,
     EAT_REACH, MEAT_CHEW_TIME, MEAT_MATCH_RADIUS, at_height, emote, enter, flat_distance, loudest,
-    roam_point, same_floor, smell_strength, sound,
+    roam_point, same_floor, same_piece, smell_strength, sound,
 };
 use crate::ai::BODY_MATCH_RADIUS;
 use crate::math::{V3, clamp01};
@@ -74,6 +74,8 @@ pub const SEEK_MAX: f32 = 15.0;
 pub const MAX_EAT_TIME: f32 = 2.0 * MEAT_CHEW_TIME;
 /// Seconds a fed dog stays friendly.
 pub const FRIENDLY_TIME: f32 = 45.0;
+/// Most bodies a dog remembers; the oldest is forgotten first.
+pub const MAX_KNOWN_BODIES: usize = 32;
 
 /// What a dog is doing. The first five form the suspicion ladder, in order.
 #[derive(
@@ -161,7 +163,8 @@ pub(super) fn think(a: &mut Animal, s: DogState, p: &AnimalPerception, dt: f32) 
         enter(a, dog(DogState::Patrolling));
         return AnimalOutput::default();
     }
-    let current = if notice_body(a, p) {
+    let new_body = notice_body(a, p);
+    let current = if new_body {
         // A new body always starts a fresh round of barking.
         DogState::Patrolling
     } else if s == DogState::Friendly {
@@ -170,6 +173,10 @@ pub(super) fn think(a: &mut Animal, s: DogState, p: &AnimalPerception, dt: f32) 
         s
     };
     let senses_player = sense(a, p, dt);
+    if new_body {
+        // The decay of this tick must not take the bark back.
+        a.agitation = a.agitation.max(BARK_AT);
+    }
     let next = ladder(a.agitation, senses_player);
     let escalated = next > current && !is_loud(current);
     if next != current {
@@ -310,6 +317,9 @@ fn seek_meat(a: &mut Animal, s: DogState, meat: V3) -> AnimalOutput {
     if s != DogState::SeekingMeat {
         enter(a, dog(DogState::SeekingMeat));
         a.agitation = 0.0;
+    } else if a.target.is_some_and(|t| !same_piece(t, meat)) {
+        // Another piece took over: it gets its own [`SEEK_MAX`].
+        a.state_timer = 0.0;
     }
     a.target = Some(meat);
     if flat_distance(a.pos, meat) <= EAT_REACH && same_floor(a.pos, meat) {
@@ -372,17 +382,37 @@ fn friendly(a: &mut Animal) -> AnimalOutput {
     AnimalOutput::default()
 }
 
-/// Remembers the first body not seen before and raises suspicion to at least
-/// [`BARK_AT`]. True when there was a new body.
+/// Remembers every body in view, at most [`MAX_KNOWN_BODIES`], and raises
+/// suspicion to at least [`BARK_AT`] for the first new one. A known body
+/// that moves while the dog watches (somebody carries it) takes its entry
+/// along, so it stays the same body. True when there was a new body.
 fn notice_body(a: &mut Animal, p: &AnimalPerception) -> bool {
-    let Some(body) = p.bodies.iter().copied().find(|b| {
-        !a.known_bodies
+    // Matched against where the bodies lay before this look, so an entry
+    // that just moved cannot swallow a new body next to it.
+    let before = a.known_bodies.clone();
+    let mut new = None;
+    for &body in &p.bodies {
+        let known = before
             .iter()
-            .any(|k| k.distance(*b) <= BODY_MATCH_RADIUS)
-    }) else {
+            .enumerate()
+            .min_by(|(_, x), (_, y)| x.distance(body).total_cmp(&y.distance(body)))
+            .filter(|(_, k)| k.distance(body) <= BODY_MATCH_RADIUS);
+        let Some((i, k)) = known else {
+            a.known_bodies.push(body);
+            new = new.or(Some(body));
+            continue;
+        };
+        // A body carried past one on the floor does not take its place.
+        let distance = k.distance(body);
+        if p.bodies.iter().all(|b| k.distance(*b) >= distance) {
+            a.known_bodies[i] = body;
+        }
+    }
+    let excess = a.known_bodies.len().saturating_sub(MAX_KNOWN_BODIES);
+    a.known_bodies.drain(..excess);
+    let Some(body) = new else {
         return false;
     };
-    a.known_bodies.push(body);
     a.agitation = a.agitation.max(BARK_AT);
     a.last_known = Some(body);
     true

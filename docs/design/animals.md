@@ -154,7 +154,7 @@ stateDiagram-v2
     Barking --> SeekingMeat : smells meat
     Chasing --> SeekingMeat : smells meat
     SeekingMeat --> Eating : within 0.6 m, chew emote
-    SeekingMeat --> Patrolling : meat gone, or 15 s without reaching it (whine)
+    SeekingMeat --> Patrolling : meat gone, or 15 s without reaching the piece (whine)
     Eating --> Friendly : piece eaten, or 12 s
     Friendly --> SeekingMeat : smells more meat
     Friendly --> Barking : new body seen
@@ -202,12 +202,12 @@ Older saves without the record load with both flags false.
 
 | Case | Rule |
 |---|---|
-| Meat thrown out of reach (behind a fence, on a shelf) | After 15 s of seeking the dog whines, gives up and ignores that piece (and any piece within 0.5 m of it) for good. Other pieces still work. |
+| Meat thrown out of reach (behind a fence, on a shelf) | After 15 s of seeking a piece the dog whines, gives up and ignores that piece (and any piece within 0.5 m of it) for good. Other pieces still work: when a nearer piece takes over, it gets its own 15 s. |
 | Meat taken away while the dog walks to it | The dog patrols again. |
 | A meal that never ends (the game never finishes the piece) | After 12 s the dog is Friendly anyway and ignores that piece. |
 | Cat cornered (cannot reach home) | After 8 s of fleeing it stops and turns Wary. |
 | Cat bumped while rubbing legs | Annoyance +0.5: it turns Wary at once. |
-| Dog sees a body | Each body (matched within `ai::BODY_MATCH_RADIUS`) counts once: suspicion jumps to at least 0.7 and the dog barks at the body, even when Friendly. A known body is not news. |
+| Dog sees a body | Each body (matched within `ai::BODY_MATCH_RADIUS`) counts once: suspicion jumps to at least 0.7 and the dog barks at the body, even when Friendly. A known body is not news. A known body that moves in view (the player carries it) stays the same body, because the dog's memory of it moves along; it does not set off a new bark every metre. The dog remembers at most 32 bodies (`dog::MAX_KNOWN_BODIES`) and forgets the oldest first. |
 | Chasing dog loses the player | Drops to Barking; it never chases on sound alone. |
 | Player beyond the leash | The dog stops at 12 m from its post and barks from there. |
 | Negative or zero `dt` | Counts as zero; nothing advances. |
