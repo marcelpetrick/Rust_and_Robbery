@@ -8,7 +8,9 @@
 //!   optional pitch (positive looks up), both in degrees.
 //! - `--offscreen`: render into an image instead of a window (for machines
 //!   without a display, such as CI); combine with `--screenshot`.
-//! - `--save-dir <dir>`: folder for quicksaves (default `saves`).
+//! - `--save-dir <dir>`: folder for quicksaves and the profile. Without it
+//!   the game chooses the platform data folder or an old `saves` folder
+//!   (WISH-081, [`crate::savegame::startup_save_root`]).
 //! - `--autoplay`: a scripted player completes the tutorial, quicksaving and
 //!   quickloading once on the way; the run exits with 0 when the mission is
 //!   complete and with 1 on death or timeout. A run that waits in the menus
@@ -49,13 +51,14 @@
 //! there were to stderr. A run without a renderer (`--headless`) quits at
 //! once.
 
+use crate::savegame::{LOCAL_SAVES, SaveRoot, save_root};
 use crate::script::{Script, Step, parse_script};
 use bevy::app::AppExit;
 use bevy::math::Vec3;
 use rr_core::campaign::MissionId;
 use rr_core::inventory::Equip;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// One-line usage summary printed after a command-line error.
 pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] \
@@ -165,6 +168,9 @@ pub struct LaunchOptions {
     pub no_music: bool,
     /// Print the version line and exit (`--version`, `-V`).
     pub version: bool,
+    /// The save folder chosen at start-up (WISH-081); set by the entry
+    /// point, not by a flag.
+    pub save_root: Option<SaveRoot>,
 }
 
 impl LaunchOptions {
@@ -208,12 +214,19 @@ impl LaunchOptions {
         }
     }
 
-    /// Folder for quicksaves: `--save-dir`, else `saves` in the working
-    /// directory.
-    pub fn save_dir(&self) -> PathBuf {
-        self.save_dir
-            .clone()
-            .unwrap_or_else(|| PathBuf::from("saves"))
+    /// The save folder of this launch: the one chosen at start-up, else
+    /// `--save-dir` or `saves` in the working directory, kept as given (an
+    /// app built without the entry point, as in tests).
+    pub fn resolved_save_root(&self) -> SaveRoot {
+        self.save_root.clone().unwrap_or_else(|| {
+            save_root(
+                self.save_dir.as_deref(),
+                None,
+                Path::new(LOCAL_SAVES),
+                |_| false,
+                |_| false,
+            )
+        })
     }
 
     /// The level to build at startup.
@@ -675,6 +688,31 @@ mod tests {
     }
 
     #[test]
+    fn the_save_root_keeps_the_save_dir_option_without_a_start_up_choice() {
+        use crate::savegame::SaveRule;
+        // Built without the entry point: --save-dir as given, not prepared.
+        let o = parse(args(&["--save-dir", "/tmp/spür 🗝"])).unwrap();
+        let root = o.resolved_save_root();
+        assert_eq!(root.path, PathBuf::from("/tmp/spür 🗝"));
+        assert_eq!(root.rule, SaveRule::Option);
+        // No --save-dir: `saves`, as before WISH-081.
+        let root = LaunchOptions::default().resolved_save_root();
+        assert_eq!(root.path, PathBuf::from("saves"));
+        assert_eq!(root.rule, SaveRule::Default);
+        // The choice of the entry point wins.
+        let chosen = SaveRoot {
+            path: PathBuf::from("/data/rust_and_robbery/saves"),
+            rule: SaveRule::Platform,
+            note: "save folder (the platform data folder)".to_string(),
+        };
+        let o = LaunchOptions {
+            save_root: Some(chosen.clone()),
+            ..o
+        };
+        assert_eq!(o.resolved_save_root(), chosen);
+    }
+
+    #[test]
     fn a_picture_counts_as_pending_until_it_can_no_longer_arrive() {
         // Of an image: until the screenshot timeout has passed.
         assert!(picture_pending(10, 10, false, false));
@@ -697,7 +735,7 @@ mod tests {
         let o = parse(args(&[])).unwrap();
         assert_eq!(o, LaunchOptions::default());
         assert!(!o.is_automated());
-        assert_eq!(o.save_dir(), PathBuf::from("saves"));
+        assert_eq!(o.resolved_save_root().path, PathBuf::from("saves"));
         assert_eq!(o.selected_mission(), MissionId::Tutorial);
     }
 
@@ -814,7 +852,7 @@ mod tests {
         assert!(o.offscreen);
         assert!(o.autoplay);
         assert!(!o.headless);
-        assert_eq!(o.save_dir(), PathBuf::from("/tmp/saves ü 🗝"));
+        assert_eq!(o.resolved_save_root().path, PathBuf::from("/tmp/saves ü 🗝"));
         assert_eq!(o.selected_mission(), MissionId::Warehouse);
         assert_eq!(o.screenshot, Some(PathBuf::from("/tmp/shot ö 🗡.png")));
         assert_eq!(o.frames, Some(12));
@@ -878,7 +916,7 @@ mod tests {
         // One dash is fine: a negative position, or a name with a dash.
         let o = parse(args(&["--spawn", "-1,0,-2.5,90", "--save-dir", "-saves"])).unwrap();
         assert_eq!(o.spawn.unwrap().0, Vec3::new(-1.0, 0.0, -2.5));
-        assert_eq!(o.save_dir(), PathBuf::from("-saves"));
+        assert_eq!(o.resolved_save_root().path, PathBuf::from("-saves"));
     }
 
     #[test]

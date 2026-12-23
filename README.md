@@ -178,7 +178,7 @@ Useful command-line options:
 
 | Option | Effect |
 |---|---|
-| `--save-dir <dir>` | Where save files go (default `saves/`). |
+| `--save-dir <dir>` | Where save files go. Without it the game uses the system's data folder, or an old `saves` folder in the working folder ([manual](docs/user_manual.md#where-your-saves-are)). |
 | `--frames <n>` | Quit after `n` frames (smoke test). |
 | `--screenshot <path>` | Save a screenshot and quit. |
 | `--autoplay` | A scripted thief plays the whole tutorial (or the mission named by `--mission`). Exit code 0 means it succeeded. |

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Rust & Robbery entry point: parse the command line and run the game.
+//! Rust & Robbery entry point: parse the command line, choose the save
+//! folder and run the game.
 
 use bevy::app::AppExit;
 use std::io::Write;
@@ -23,5 +24,18 @@ fn main() -> AppExit {
         eprintln!("rust_and_robbery: {message}");
         return AppExit::from_code(2);
     }
-    rr_game::bootstrap::build_app(options).run()
+    // WISH-081: choose the save folder and say which one, on stderr, as
+    // stdout carries the version line and the run's reports.
+    let root = rr_game::savegame::startup_save_root(
+        options.save_dir.as_deref(),
+        std::env::consts::OS,
+        |name: &str| std::env::var_os(name),
+        std::path::Path::new(rr_game::savegame::LOCAL_SAVES),
+    );
+    eprintln!("rust_and_robbery: {}", root.note);
+    rr_game::bootstrap::build_app(rr_game::cli::LaunchOptions {
+        save_root: Some(root),
+        ..options
+    })
+    .run()
 }

@@ -6,6 +6,21 @@ hand-written section of this file is put above them.
 
 ## Unreleased
 
+### Features
+
+- **saves:** Saves and the campaign profile now live in the system's data folder (WISH-081):
+  `%APPDATA%\rust_and_robbery\saves` on Windows, `$XDG_DATA_HOME/rust_and_robbery/saves` or
+  `~/.local/share/rust_and_robbery/saves` on Linux. So the game finds them from any start folder. At start-up the game
+  prints the folder it uses to stderr. `--save-dir` still wins. When the data folder cannot be made, the game saves
+  to `saves` in the working folder and prints why.
+
+### Compatibility
+
+- **saves:** An old `saves` folder in the working folder is still used while the data folder holds no save, so saves
+  of 0.6.1 and older keep loading when you start the game from the same folder. Nothing is copied or moved. When both
+  folders hold saves, the data folder wins. To move old saves, copy the files of `saves` into the data folder and
+  rename the old folder (see "Where your saves are" in the user manual). Quicksaves stay at version 4.
+
 ## 0.6.1 - 2026-12-23
 
 ### Fixes

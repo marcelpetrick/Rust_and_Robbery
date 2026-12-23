@@ -42,7 +42,7 @@ The scope change left the floors at 99% lines and 94% branches. The coverage ste
 
 | File | Why it is excluded | How it is still checked |
 |---|---|---|
-| `crates/rr_game/src/main.rs` | Two-line entry point that only calls the app builder and exits with its code. | The E2E stage runs the built binary. |
+| `crates/rr_game/src/main.rs` | Entry point: it parses the command line, prints the version line, calls `startup_save_root` with the real environment (`std::env::var_os`) and the build's system, prints the note about the save folder to stderr and runs the app. It holds no rule and no branch of its own beyond the early exits; the save folder rule (WISH-081) lives in `savegame.rs` and is unit-tested with the environment passed in. | The E2E stage runs the built binary, E2E-025 without `--save-dir`. |
 | `crates/rr_game/src/bootstrap.rs` | Opens the window, creates the GPU renderer and saves screenshots and recorded frames. These need a real display and GPU, which unit tests do not have. The decisions it acts on (`capture_action`, `record_path`, and for the exit wait of BUG-003 `quit_wait_step`, `quit_wait_line`, `merge_exit`, `quit_wait_cap` and `picture_pending`) and the creation of the `--record` folder (`prepare_record_dir`, called from `main.rs`) live in `cli.rs` and are unit-tested. | The E2E stage runs it headless in every journey, and where a display or `xvfb-run` is available also renders screenshots, a short `--record` run whose frames are checked and short runs that must quit cleanly (`scripts/e2e_render.sh`). Its unit tests run the headless app with a reading of the render world set by hand. |
 
 Add an exclusion only with a row in this table.

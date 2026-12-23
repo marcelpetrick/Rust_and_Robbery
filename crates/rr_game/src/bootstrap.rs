@@ -37,7 +37,7 @@ use crate::input::VirtualInput;
 use crate::level::NIGHT_SKY;
 use crate::mission_level::SelectedMission;
 use crate::player::{CursorPolicy, PlayerCamera, SpawnOverride};
-use crate::savegame::SaveDir;
+use crate::savegame::SaveRootState;
 use crate::script::{ScriptPlugin, ScriptRun};
 use crate::viewmodel::{EXPOSURE_EV100, ViewModelPin, viewmodel_camera};
 use bevy::app::{OnAppExitSystems, ScheduleRunnerPlugin};
@@ -111,6 +111,7 @@ impl PipelineShare {
 /// Builds the full game application.
 pub fn build_app(options: LaunchOptions) -> App {
     let automated = options.is_automated();
+    let saves = SaveRootState::from_root(options.resolved_save_root());
     let mut app = App::new();
     if options.headless {
         crate::add_headless_engine(&mut app);
@@ -156,7 +157,8 @@ pub fn build_app(options: LaunchOptions) -> App {
     }
     app.add_plugins((FrameTimeDiagnosticsPlugin::default(), GamePlugin))
         .insert_resource(CursorPolicy { grab: !automated })
-        .insert_resource(SaveDir(options.save_dir()))
+        .insert_resource(saves.save_dir())
+        .insert_resource(saves)
         .insert_resource(SelectedMission(options.selected_mission()))
         .insert_resource(ViewModelPin::from_options(&options))
         .insert_resource(StartInMenu(options.start_menu()))
