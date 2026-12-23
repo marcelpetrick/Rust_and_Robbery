@@ -303,6 +303,9 @@ pub struct Autoplay {
     pub lesson: Option<usize>,
     /// The mission the plan was built for.
     pub mission: Option<MissionId>,
+    /// The run was told to quit: the bot presses nothing more and gives no
+    /// verdict (BUG-003).
+    pub stopped: bool,
 }
 
 impl Autoplay {
@@ -971,6 +974,9 @@ fn wait_outside(world: &mut World, screen: Screen) {
 
 /// Plays one frame while the level is on screen.
 pub fn drive(world: &mut World) {
+    if world.resource::<Autoplay>().stopped {
+        return;
+    }
     let screen = *world.resource::<Screen>();
     if !screen.is_game() {
         return wait_outside(world, screen);

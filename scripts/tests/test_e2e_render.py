@@ -43,6 +43,7 @@ two) echo "$line" >&2; echo "$line" >&2 ;;
 cap) echo "quit wait: cap reached, 1 pipelines waiting, 0 pictures pending, 600 uncounted frames, 10.00 s" >&2 ;;
 fail) echo "$line" >&2; exit 1 ;;
 slow) sleep 20; echo "$line" >&2 ;;
+tick) sleep 0.5; echo "$line" >&2 ;;
 esac
 """
 
@@ -73,11 +74,14 @@ class QuitBlock(unittest.TestCase):
         cls.tmp.cleanup()
 
     def run_block(self, quit_mode, **env):
+        """Runs the script with the stub. One run per case unless env sets
+        RR_QUIT_RUNS; a setting given as None keeps its default."""
         out = tempfile.mkdtemp(dir=self.tmp.name)
-        full = dict(os.environ)
+        full = {k: v for k, v in os.environ.items() if not k.startswith("RR_QUIT_")}
         # A display, so the script calls the stub directly, not xvfb-run.
         full.update(DISPLAY=":stub", STUB_PNG=str(self.png), STUB_QUIT=quit_mode)
-        full.update({"RR_QUIT_RUNS": "1", **env})
+        settings = {"RR_QUIT_RUNS": "1", **env}
+        full.update({k: v for k, v in settings.items() if v is not None})
         return subprocess.run(
             ["bash", str(SCRIPT), str(self.stub), out],
             capture_output=True,
@@ -136,7 +140,16 @@ class QuitBlock(unittest.TestCase):
         )
 
     def test_a_run_that_exits_with_an_error_fails(self):
-        self.assert_fails(self.run_block("fail"), "quit frames-1, run 1: exit 1")
+        # With the default settings: 5 runs per case, and 120 s per run, more
+        # than the 600-frame cap takes on Mesa.
+        done = self.run_block("fail", RR_QUIT_RUNS=None)
+        self.assertIn("e2e_render: quit frames-1, run 1 of 5\n", done.stdout)
+        self.assert_fails(done, "quit frames-1, run 1: exit 1 after ")
+        self.assertRegex(
+            done.stderr,
+            r"(?m)^e2e_render: quit frames-1, run 1: exit 1 after \d+\.\d s "
+            r"\(124 or 137 means killed after 120 s\)$",
+        )
 
     def test_a_spent_budget_fails_before_the_next_run(self):
         self.assert_fails(
@@ -145,12 +158,25 @@ class QuitBlock(unittest.TestCase):
         )
 
     def test_a_run_is_stopped_when_the_budget_runs_out(self):
-        done = self.run_block("slow", RR_QUIT_BUDGET="2")
+        done = self.run_block("slow", RR_QUIT_BUDGET="1")
         self.assert_fails(
             done,
-            "quit frames-1, run 1: stopped after 2 s, "
-            "when the quit block had spent its budget of 2 s (RR_QUIT_BUDGET)",
+            "quit frames-1, run 1: stopped after 1 s, "
+            "when the quit block had spent its budget of 1 s (RR_QUIT_BUDGET)",
         )
+
+    def test_the_budget_is_for_the_whole_block_not_for_each_case(self):
+        # Each run takes 0.5 s; a budget of 1 s holds two runs. A budget
+        # per case would pass every case.
+        done = self.run_block("tick", RR_QUIT_BUDGET="1")
+        self.assert_fails(
+            done,
+            "the quit block spent its budget of 1 s (RR_QUIT_BUDGET) after 2 runs",
+        )
+        passed = re.findall(
+            r"(?m)^e2e_render: quit (\S+), run 1 of 1: exit 0 ", done.stdout
+        )
+        self.assertEqual(passed, ["frames-1", "frames-5"])
 
     def test_a_setting_that_is_not_a_whole_number_fails(self):
         for name, least, value in (

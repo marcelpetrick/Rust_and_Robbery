@@ -24,7 +24,6 @@
 
 use crate::GamePlugin;
 use crate::audio::music::MusicSwitch;
-use crate::autoplay::Outcome;
 use crate::autoplay::{Autoplay, AutoplayPlugin};
 use crate::chests::ChestStart;
 use crate::cli::{
@@ -306,7 +305,6 @@ fn drive_capture(
     frames: Res<FrameCount>,
     mut run: ResMut<CaptureRun>,
     mut exit: MessageWriter<AppExit>,
-    bot: Option<ResMut<Autoplay>>,
 ) {
     if run.ended {
         return;
@@ -350,11 +348,6 @@ fn drive_capture(
             run.ended = true;
             if run.options.autoplay && run.progress.finished.is_none() {
                 println!("{}", cut_short_line(frames.0));
-                // The bot stops here, so the frames of the exit wait cannot
-                // print a second verdict.
-                if let Some(mut bot) = bot {
-                    bot.outcome = Some(Outcome::TimedOut);
-                }
             } else if run.options.autoplay && run.progress.finished != Some(true) {
                 error!("the automated run failed");
             } else {
@@ -382,8 +375,8 @@ fn read_pipelines(cache: Res<PipelineCache>, frame: Res<FrameCount>, share: Res<
 /// Holds back every quit (the frame limit, the menu, a closed window, a
 /// script) until [`quit_wait_step`] lets it go, then passes it on with the
 /// first error asked for. Without a render world it passes it on at once.
-/// From the first held frame on, [`drive_capture`] and the script do
-/// nothing more, and no scripted key stays down.
+/// From the first held frame on, [`drive_capture`], the script and the
+/// bot do nothing more, and no scripted key stays down.
 #[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 fn hold_quit(
     mut messages: ResMut<Messages<AppExit>>,
@@ -396,6 +389,7 @@ fn hold_quit(
     mut run: ResMut<CaptureRun>,
     mut keys: ResMut<VirtualInput>,
     script: Option<ResMut<ScriptRun>>,
+    bot: Option<ResMut<Autoplay>>,
 ) {
     if hold.released {
         return;
@@ -413,6 +407,9 @@ fn hold_quit(
         keys.release_all();
         if let Some(mut script) = script {
             script.stopped = true;
+        }
+        if let Some(mut bot) = bot {
+            bot.stopped = true;
         }
     }
     let has_renderer = share.is_some();
@@ -578,6 +575,33 @@ mod tests {
         assert!(app.world().resource::<VirtualInput>().held.is_empty());
         nothing_waiting(&share, 3);
         app.update();
+        assert!(app.world().resource::<VirtualInput>().held.is_empty());
+    }
+
+    #[test]
+    fn the_bot_stops_at_any_quit() {
+        let (mut app, _share) = app_with_reading("bot", &["--autoplay"]);
+        // The real bot looks around, then walks to its first goal.
+        let walks = (1..=120).find(|_| {
+            app.update();
+            !app.world().resource::<VirtualInput>().held.is_empty()
+        });
+        assert!(walks.is_some(), "the bot pressed no key in 120 frames");
+        // As Ctrl-C or a closed window would ask.
+        app.world_mut().write_message(AppExit::from_code(130));
+        app.update();
+        let played = app.world().resource::<Autoplay>().frames;
+        app.update();
+        assert!(app.world().resource::<VirtualInput>().held.is_empty());
+        // A death during the wait would end the run with a verdict.
+        app.insert_resource(crate::player::Phase::Dead);
+        app.update();
+        assert_eq!(app.should_exit(), None);
+        let bot = app.world().resource::<Autoplay>();
+        assert_eq!(
+            (bot.frames, bot.outcome, bot.line.as_deref()),
+            (played, None, None)
+        );
         assert!(app.world().resource::<VirtualInput>().held.is_empty());
     }
 

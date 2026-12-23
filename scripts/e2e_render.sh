@@ -20,9 +20,11 @@
 # a display it runs under xvfb-run. Each picture run is limited to 600
 # seconds, because the software renderer is slow. The quit runs have their
 # own limits: RR_QUIT_RUNS runs per case (default 5), RR_QUIT_LIMIT seconds
-# per run (default 60) and RR_QUIT_BUDGET seconds for the whole quit block
-# (default 600). Each quit run prints its seconds, and the block prints its
-# total, so a CI log gives the figures for these settings.
+# per run (default 120) and RR_QUIT_BUDGET seconds for the whole quit block
+# (default 600). A run's limit is longer than its 600-frame exit cap takes
+# on Mesa lavapipe (about 80 s), so a wait that does not end prints its
+# "quit wait: cap reached" line before the kill. Each quit run prints its
+# seconds, and the block prints its total, so a CI log gives the figures.
 # Done: the last line is "e2e_render: all pictures passed" and the exit
 # code is 0. The logs of the quit runs are kept in <output folder>/quit.
 
@@ -49,7 +51,7 @@ whole_number() {
 
 # The quit block's settings, checked before the first run.
 QUIT_RUNS="${RR_QUIT_RUNS:-5}"
-QUIT_LIMIT="${RR_QUIT_LIMIT:-60}"
+QUIT_LIMIT="${RR_QUIT_LIMIT:-120}"
 QUIT_BUDGET="${RR_QUIT_BUDGET:-600}"
 whole_number RR_QUIT_RUNS "$QUIT_RUNS" 1
 whole_number RR_QUIT_LIMIT "$QUIT_LIMIT" 1
