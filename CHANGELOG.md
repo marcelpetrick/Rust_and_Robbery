@@ -20,7 +20,8 @@ Planned as 0.6.0 "the harp". Not released yet.
 
 - **guards:** A guard who sees you carry a body raises one alarm and then gives chase. Before, he raised a new
   alarm with every metre you walked and never chased you. A sleeping guard woken by a noise now sees as far as
-  any guard. A guard's cry of pain after a hit is no longer lost when another guard calls out right after it.
+  any guard. A guard's cry of pain after a hit is no longer lost when another guard calls out right after it. An
+  alerted guard who shrugs off the blackjack from behind no longer gets the line "Never the front".
 - **dogs:** A dog barks at a body it finds, even a friendly dog and even when you are far away. Before, it only
   growled and then ignored the body for good. A dog that gives up on meat it cannot reach no longer ignores a
   nearer piece you threw just before: each piece gets its own 15 seconds.
@@ -31,7 +32,7 @@ Planned as 0.6.0 "the harp". Not released yet.
 - **items:** Keys are carried as keys, not as loot worth 0 crowns; the message reads "Took Strongbox Key". Doors
   and chests open with the keys you carry. Things behind a wall or a closed door no longer show a prompt and can
   no longer be taken through it. A thing you have no room for stays where it lies and no longer counts as taken; a
-  full quiver now says so.
+  full quiver now says so. Taking a single arrow reads "Took 1 arrow".
 - **saves:** A level start or a load no longer plays a landing sound or makes a landing noise. A chest lid you held
   half open when you saved stays shut after a load instead of flying open with a creak. Smoke from a candle you had
   just put out is gone after a load. A saved map that does not fit the level loads as unexplored instead of keeping
@@ -53,7 +54,8 @@ Planned as 0.6.0 "the harp". Not released yet.
   `uvx`. The locked Rust crates are updated; `rodio` stays at the version Bevy builds (DEF-002).
 - **ci:** CI requires the rendered smoke runs (`RR_E2E_RENDER=1`): it fails when it cannot render instead of
   skipping them. A version tag no longer starts a CI run of its own; the release workflow runs the full CI first. A
-  release rehearsal packages every target on each push to `main` and `rc/*` branches.
+  release rehearsal packages every target on each push to `main` and `rc/*` branches. The tools stage checks that
+  the browser for the diagram check is really there and installs it again when a CI cache lost it.
 - **release:** Each archive carries `licenses/THIRD-PARTY.md` with the licence notices of every crate built into
   the game. The release checks its checksum file and that every target has its archive.
 - **scripts:** The link check skips code blocks, and the PNG filters of the blank-frame check have tests.
