@@ -188,9 +188,18 @@ fn meat_scent_uses_range_and_walls_above_the_floor() {
         meat_scent(V3::ZERO, V3::new(5.0, 0.0, 0.0), &NoOcclusion),
         0.5,
     );
+    // Meat on another floor (a metre or more up or down) has no scent.
     close(
-        meat_scent(V3::ZERO, V3::new(0.0, 3.0, 5.0), &NoOcclusion),
+        meat_scent(V3::ZERO, V3::new(0.0, 0.99, 5.0), &NoOcclusion),
         0.5,
+    );
+    close(
+        meat_scent(V3::ZERO, V3::new(0.0, 1.0, 5.0), &NoOcclusion),
+        0.0,
+    );
+    close(
+        meat_scent(V3::ZERO, V3::new(0.0, -3.0, 5.0), &NoOcclusion),
+        0.0,
     );
     let wall = AabbOccluders(vec![Aabb::new(
         V3::new(2.0, 0.0, -5.0),
@@ -207,6 +216,18 @@ fn meat_scent_uses_range_and_walls_above_the_floor() {
         meat_scent(V3::ZERO, V3::new(10.0, 0.0, 0.0), &NoOcclusion),
         0.0,
     );
+}
+
+#[test]
+fn same_floor_and_same_piece_mean_less_than_a_metre_up_or_down() {
+    close(FLOOR_GAP, 1.0);
+    assert!(same_floor(V3::ZERO, V3::new(9.0, 0.99, 0.0)));
+    assert!(same_floor(V3::ZERO, V3::new(0.0, -0.99, 9.0)));
+    assert!(!same_floor(V3::ZERO, V3::new(0.0, 1.0, 0.0)));
+    assert!(!same_floor(V3::ZERO, V3::new(0.0, -1.0, 0.0)));
+    assert!(same_piece(V3::ZERO, V3::new(0.5, 0.99, 0.0)));
+    assert!(!same_piece(V3::ZERO, V3::new(0.51, 0.0, 0.0)));
+    assert!(!same_piece(V3::ZERO, V3::new(0.0, 1.0, 0.0)));
 }
 
 #[test]
@@ -234,6 +255,10 @@ fn chew_meat_finds_the_piece_and_removes_it_when_gone() {
     assert!(!chew_meat(&mut pieces, V3::new(1.4, 0.7, 0.0), 2.0));
     close(pieces[1].remaining, 4.0);
     close(pieces[0].remaining, 6.0);
+    // A dog a floor above or below the piece does not chew it.
+    assert!(!chew_meat(&mut pieces, V3::new(1.0, 1.0, 0.0), 2.0));
+    assert!(!chew_meat(&mut pieces, V3::new(1.0, -1.0, 0.0), 2.0));
+    close(pieces[1].remaining, 4.0);
     // Nothing within reach of this spot.
     assert!(!chew_meat(&mut pieces, V3::new(3.0, 0.0, 0.0), 2.0));
     assert_eq!(pieces.len(), 2);
@@ -268,6 +293,8 @@ fn explanations_teach_the_mechanic() {
     assert!(CAT_EXPLANATION.contains("Stand still"));
     assert!(CAT_EXPLANATION.contains("run past it"));
     assert!(DOG_EXPLANATION.contains("meat"));
+    // The only first-time word on meat names the throw key.
+    assert!(DOG_EXPLANATION.contains("throw some with {throw_meat}"));
     assert!(DOG_EXPLANATION.contains("smells you even in the dark"));
     for text in [CAT_EXPLANATION, DOG_EXPLANATION] {
         // One or two sentences.

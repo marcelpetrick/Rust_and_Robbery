@@ -304,6 +304,8 @@ mod tests {
             (MissionId::Warehouse, vec!["office"]),
         ] {
             let l = layout(mission).unwrap();
+            // A chest without a room here would be left out of the check.
+            assert_eq!(chests(mission).len(), rooms.len(), "{mission}");
             for (def, room) in chests(mission).iter().zip(rooms) {
                 let floor = l.piece(room).unwrap();
                 assert!(matches!(floor.kind, PieceKind::Floor(_)), "{room}");

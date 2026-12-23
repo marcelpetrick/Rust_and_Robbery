@@ -1,9 +1,235 @@
 # Changelog
 
 All notable changes are listed here. The format follows Conventional Commits.
-Release notes on GitHub are generated from the commits by `scripts/release_notes.py`.
+The release job writes the GitHub release notes from the commits with `scripts/release_notes.py`; from 0.5.0 on, the
+hand-written section of this file is put above them.
 
 ## Unreleased
+
+### Features
+
+- **textures:** Walls, trims, plaster, wood, paving, ground, straw, leather and the guards' quilted cloth wear CC0
+  photo-scanned textures from ambientCG, with colour, normal and roughness maps (WISH-029). The scans are built into
+  the program and decoded once at start-up; each one is listed in `crates/rr_game/assets/textures/SOURCES.md`. Start
+  the game with `--generated-textures` to see the textures it paints in code instead. A scan that cannot be decoded
+  falls back to the painted texture with a warning.
+
+## 0.6.1 - 2026-12-23
+
+### Fixes
+
+- **app:** Quitting the game in its first seconds no longer crashes it (BUG-003). A quit now waits until the graphics
+  card has finished the work it started: about one second right after the start, and hardly noticeable later. For a
+  player the wait is limited to 60 frames, about one second. On a slow machine, a quit in the very first
+  moments can still end too early. An automated run (`--frames`, `--offscreen`, `--script`, `--autoplay`) waits at most
+  600 frames and prints a `quit wait:` line to stderr with the frames it waited; a `--headless` run quits at once.
+- **app:** A recorded run (`--record`) with `--frames N` also saves the picture of its last frame N. Before, that
+  picture was lost.
+
+### Compatibility
+
+- **saves:** Quicksaves and profiles of 0.6.0 load unchanged.
+
+### Open checks
+
+- **audio:** The recorded listening check of the sound output (WISH-021) has not been run, as in 0.6.0. No sound code
+  changed.
+- **known issues:** While the window is minimised or hidden, a quit can wait until the window is shown again.
+
+## 0.6.0 - 2026-12-23
+
+### Features
+
+- **audio:** A harp plays in the main menu and the briefing. Its strings are plucked in code, and the tune is an
+  original one in D Dorian that loops without a cut. In a job the harp comes back quietly, now and then, in short
+  phrases with long silences between them. It falls silent within 2 s when a job starts or when a guard or a dog
+  notices something, and it comes back after 20 s of calm. Guards never hear it. Start the game with `--no-music`
+  to play without it.
+
+### Fixes
+
+- **guards:** A guard who sees you carry a body raises one alarm and then gives chase. Before, he raised a new
+  alarm with every metre you walked and never chased you. A sleeping guard woken by a noise now sees as far as
+  any guard. A guard's cry of pain after a hit is no longer lost when another guard calls out right after it. An
+  alerted guard who shrugs off the blackjack from behind no longer gets the line "Never the front".
+- **dogs:** A dog barks at a body it finds, even a friendly dog and even when you are far away. Before, it only
+  growled and then ignored the body for good. A dog that gives up on meat it cannot reach no longer ignores a
+  nearer piece you threw just before: each piece gets its own 15 seconds.
+- **player:** Wounds slow you down as the manual says: severely wounded, you move at 60 % of your normal speed.
+  Before, only carrying a body slowed you.
+- **levels:** The mansion's kitchen fire now lights the kitchen for the guards too, not only on screen. The
+  walnut-tree route stays dark.
+- **items:** Keys are carried as keys, not as loot worth 0 crowns; the message reads "Took Strongbox Key". Doors
+  and chests open with the keys you carry. Things behind a wall or a closed door no longer show a prompt and can
+  no longer be taken through it. A thing you have no room for stays where it lies and no longer counts as taken; a
+  full quiver now says so. Taking a single arrow reads "Took 1 arrow".
+- **saves:** A level start or a load no longer plays a landing sound or makes a landing noise, so a guard near the start no
+  longer hears you arrive. A chest lid you held
+  half open when you saved stays shut after a load instead of flying open with a creak. Smoke from a candle you had
+  just put out is gone after a load. A saved map that does not fit the level loads as unexplored instead of keeping
+  what you explored after the save. A damaged quicksave with impossible values is put right on load: health above
+  its maximum or below zero, more stamina than your wound allows, a weapon in hand you do not carry, a chest lid
+  more than open.
+- **menus:** A mouse click on "Take the job" in a briefing now always starts the job, also on a fresh profile. On
+  the job board, a key pressed in the same frame as the free-choice switch is no longer lost. A
+  profile with a repeated best run, or a best run for a job never finished, is refused and kept as
+  `profile.json.bad`, like other damaged profiles.
+- **cli:** An option whose value is missing now says so instead of taking the next option as its value.
+- **text:** A zero-width joiner joins only emoji, so text around it is counted and wrapped correctly.
+- **build:** The coverage gate counts production code only. Before, test code inside the source files counted too.
+  The floor for branch coverage rises from 94 % to 99 %.
+- **build:** The `-dirty` mark of the build label counts only changes to the sources (`crates/`, `Cargo.toml`,
+  `Cargo.lock`).
+- **build:** The check tools for Markdown, Mermaid, Python and YAML are installed from lock files with exact
+  versions and hashes (`tools/node/package-lock.json`, `tools/python/requirements.txt`) instead of `npx` and
+  `uvx`. The locked Rust crates are updated; `rodio` stays at the version Bevy builds (DEF-002)
+  and `puppeteer` at the version `mermaid-cli` accepts (DEF-003). A `katex` version with a known advisory is gone from
+  the Markdown check.
+- **ci:** CI requires the rendered smoke runs (`RR_E2E_RENDER=1`): it fails when it cannot render instead of
+  skipping them. A version tag no longer starts a CI run of its own; the release workflow runs the full CI first. A
+  release rehearsal packages every target on each push to `main` and `rc/*` branches. The tools stage checks that
+  the browser for the diagram check is really there and installs it again when a CI cache lost it.
+- **release:** Each archive carries `licenses/THIRD-PARTY.md` with the licence notices of every crate built into
+  the game. The release checks its checksum file and that every target has its archive.
+- **scripts:** The link check skips code blocks, and the PNG filters of the blank-frame check have tests.
+- **docs:** Stale records are corrected, and tests in `scripts/tests/test_docs.py` check them against the code.
+
+### Compatibility
+
+- **saves:** Quicksaves stay at version 4. The published 0.5.1 quicksaves load unchanged (a test checks them). The
+  keys of an older quicksave move into the inventory, and its doors stay as they were.
+
+### Open checks
+
+- **audio:** The recorded listening check of the sound output (WISH-021) has not been run for this release. The
+  harp is checked by automated tests only.
+- **known issues:** A run told to quit within its first seconds can crash on exit (BUG-003, also in 0.5.2; fix
+  planned for 0.7.0). The frame rate was compared with 0.5.2 on a busy machine only.
+
+## 0.5.2 - 2026-12-13
+
+### Fixes
+
+- **guards:** A guard who cannot reach where he wants to go no longer walks through walls. He walks to
+  the nearest spot he can reach and plans again when a door opens or closes. A door that shuts behind a
+  guard no longer lets him step back through it.
+- **saves:** A quicksave is checked before it is written. If it would not load back, the game says
+  "Could not save: the save would not load back. Nothing was written." and the old quicksave stays. A
+  save file with a number that is too large is refused on load, and a refused save names its reason.
+- **menus:** A click on a greyed-out row does nothing, a resting mouse no longer moves the highlight, and
+  the keys of the main menu no longer act on the Controls page.
+- **player:** Arrows, sword and blackjack aim from the leaned view when you lean.
+- **items:** A knock-out is heard once, a body is put down on your side of a door, and stamina comes
+  back whatever you hold (before, only with the bow in hand).
+- **map:** The map frame has the shape of the map, the map paints only changed cells, and an old map notice
+  or smoke no longer stays on screen after a mission ends.
+- **audio:** Finished sounds are removed also when no sound device is present.
+- **campaign:** The patrol checks cover the last leg back to the first point, and a patrol step read from
+  a save at the largest index wraps to the first point instead of overflowing.
+- **build:** The quality gate fails without coverage data, the release notes list every commit type, the
+  mutation job has read-only access, and the branch coverage floor is 94 %.
+
+### Compatibility
+
+- **saves:** Quicksaves stay at version 4. Quicksaves of 0.5.1 load in 0.5.2, and 0.5.1 loads the
+  quicksaves of 0.5.2 (checked with the published 0.5.1 build).
+
+## 0.5.1 - 2026-12-13
+
+### Fixes
+
+- **audio:** The game plays sound again. Versions 0.4.0 and 0.5.0 played no sound at all: the synthesized
+  sounds were stored but never handed to the audio player. Sounds in the world now start where they happen.
+- **campaign:** The Mansion and the Warehouse start with the best gear: the bow, the sword, the blackjack
+  and 20 broadhead, 20 water and 20 blunt arrows. The practice yard keeps its bow lesson.
+- **release:** The archives carry the licences of the two built-in fonts. Each target gets its own
+  software bill of materials, the changelog is attached as a file, and the release stops when the tag
+  does not match the version.
+- **build:** `serde` and `serde_json` are pinned exactly; eight locked crates are updated.
+- **docs:** A new README with live badges. The architecture views are checked against the code and split
+  into readable diagrams. The manual lists the mouse wheel (arrow type), F3 and Q, and gives the real
+  hearing ranges of a cat's scream and a dog's bark.
+
+### Compatibility
+
+- **saves:** Quicksaves stay at version 4: 0.5.0 quicksaves load in 0.5.1. A 0.5.0 mission quicksave
+  keeps the gear it was saved with; restarting the mission gives the new kit.
+
+## 0.5.0 - 2026-12-12
+
+### Compatibility
+
+- **saves:** Quicksaves stay at version 4: 0.4.0 quicksaves load in 0.5.0. A check places the player and
+  every guard at each 0.4.0 start and route point, and none of them starts inside a new tree,
+  hedge or piece of furniture. A quicksave made somewhere else in a level is not covered by that check.
+
+### Features
+
+- **game:** New prop models: braziers with live flames, torches on iron brackets, barrels, crates,
+  tables, benches, bookcases and desks, with bevelled edges and smooth shading.
+- **game:** Fixtures: four-poster beds with canopies and blankets, straw pallets, ladders, plank doors,
+  knotted climbing ropes, kitchen pots and hanging pans, shelves and archery butts.
+- **game:** Trees and bushes: oaks, birches and pines, bushes, clipped and loose hedges in all three
+  levels. Crouch in a bush to hide; walking through leaves rustles, and guards hear it.
+- **game:** Guards with shaped bodies, faces, fitted hair, draped clothes and hands. A bored guard
+  breathes, shifts its weight and glances about. Some guards walk on a wooden peg leg: slower, with
+  a limp and a wooden tock on every other step on hard floors.
+- **docs:** A release gallery shows the practice yard in every release, and a performance page records
+  a CPU profile after each merge.
+
+### Fixes
+
+- **game:** The desk plinth no longer flickers against its pedestal.
+- **game:** The yard torches sit in brackets that reach the wall.
+- **game:** Ring-shaped tubes (brazier rims, candle rings, the purse cord, the blackjack strap) close
+  without a seam or a twist.
+- **game:** A bored guard's idle glance fades out when the guard turns alert, instead of stopping at once.
+- **game:** Each kitchen pot has its own look.
+
+## 0.4.0 - 2026-12-12
+
+### Compatibility
+
+- **saves:** Quicksaves are now version 4 and store cats, dogs and meat. Version 0.3.0 and older
+  cannot load them. Older quicksaves still load.
+- **profile:** With free choice of jobs you can finish jobs out of order. Version 0.3.0 cannot read
+  such a profile: it starts a new one without a word and overwrites the file at its next save, so
+  going back to 0.3.0 loses money and progress. Copy `profile.json` before you go back. From 0.4.0
+  on, an unreadable profile is first kept as `profile.json.bad`.
+- **controls:** J now opens the journal; the lessons and tasks at a glance stay on Tab.
+- **linux:** On Wayland the title bar of the window no longer shows the game's name.
+
+### Features
+
+- **game:** A journal on J: the current task with a hint, the lessons or tasks done so far and the
+  loot, on a parchment card over the paused game.
+- **game:** Cats and dogs live in the levels. An annoyed cat hisses, then screams and runs, and
+  nearby guards come to look. A dog growls, then barks. Throw it meat with G and it forgets you for
+  a while. A note explains each animal the first time you meet it, with your real keys.
+- **game:** Free choice of jobs: take any job in any order. Switch it off on the job board to play
+  the campaign in order. A job you finish always counts and pays, whatever the setting.
+- **game:** The tutorial teaches eleven numbered lessons. A lesson done early is ticked at once;
+  sneaking past Gerald and the last lesson count only in their turn. The hint line, the objectives
+  panel, the journal and the briefing all count them the same way.
+- **game:** The briefings, lesson hints, journal lines and job board texts are rewritten: clear about
+  what to do, and still the voice of a cheerful thief. The practice guard is Gerald everywhere.
+- **game:** An About page in the main menu: who made the game, how to reach the author, the project
+  page, the license, the Rust version and each direct dependency with its version and license.
+
+### Fixes
+
+- **game:** A restart or load chosen in the pause menu happens in the same frame, so the next choice
+  is not lost.
+- **game:** The crouch hints say "hold", because crouch is held by default.
+- **game:** The controls page names slot 1 the blackjack and slot 2 the sword, as the game does.
+
+### Build
+
+- **coverage:** The branch coverage floor rises from 92 % to 93 % (measured 93.24 %).
+
+- **deps:** Only the Bevy parts the game uses are built. The title-bar font stack (ttf-parser) is
+  gone, and with it a security advisory.
+- **ci:** The runners no longer install libudev and drop a flaky package source before updating.
 
 ## 0.3.0 - 2026-12-11
 

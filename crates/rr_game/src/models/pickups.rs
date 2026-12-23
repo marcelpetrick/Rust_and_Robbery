@@ -104,12 +104,13 @@ pub fn pickup_prop(kind: &PickupKind, id: &str) -> PropKind {
         (_, "silver_goblet") => PropKind::Goblet { seed },
         (_, "lucky_spoon") => PropKind::Spoon { seed },
         (_, "coin_purse") => PropKind::CoinPurse { seed },
-        (PickupKind::Loot { .. }, _) => PropKind::Jar { seed },
+        (PickupKind::Loot { .. } | PickupKind::Key { .. }, _) => PropKind::Jar { seed },
         (PickupKind::Food(FoodKind::Apple), _) => PropKind::Apple { seed },
         (PickupKind::Food(FoodKind::Cheese), _) => PropKind::Cheese { seed },
         (PickupKind::Food(_), _) => PropKind::Bread { seed },
         (PickupKind::Bow, _) => PropKind::Bow { seed },
         (PickupKind::Quiver, _) => PropKind::Quiver { seed },
+        (PickupKind::Meat, _) => PropKind::Meat,
     }
 }
 

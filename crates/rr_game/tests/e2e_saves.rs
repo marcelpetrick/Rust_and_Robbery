@@ -77,6 +77,7 @@ fn a_damaged_quicksave_is_reported_and_kept() {
         &[
             "| phase playing |",
             "| bark \"Benedikt: That save file smells of fish.\" |",
+            "| notice \"save file is damaged: EOF while parsing a string at line 1 column 35\" |",
         ],
     );
     // In the menu: Continue says so and stays in the menu.
@@ -94,7 +95,7 @@ fn a_damaged_quicksave_is_reported_and_kept() {
         run.reports()[0],
         &[
             "| screen main menu |",
-            "| menu notice \"That save file smells of fish.\"",
+            "| menu notice \"That save file smells of fish. (save file is damaged: EOF while parsing a string at line 1 column 35)\" |",
         ],
     );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), damaged);
@@ -116,7 +117,10 @@ fn a_deadly_fall_shows_the_death_screen_until_restart() {
     assert_report(reports[0], &["| phase dead |"]);
     assert_report(
         reports[1],
-        &["| phase dead |", "| notice \"No quicksave yet.\" |"],
+        &[
+            "| phase dead |",
+            "| notice \"No quicksave yet. Press F5 to make one, ideally before the fall.\" |",
+        ],
     );
     assert_report(reports[2], &["| phase playing |"]);
     assert!(position(reports[2])[1] > 30.0, "{}", reports[2]);

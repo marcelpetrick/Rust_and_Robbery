@@ -49,6 +49,42 @@ pub fn place(app: &mut App, feet: Vec3, target: Vec3) {
     s.pitch = (d.y / d.xz().length()).atan();
 }
 
+/// The player's eyes while leaning.
+#[derive(Debug, Clone, Copy)]
+pub struct Leaned {
+    /// The camera, leaned out.
+    pub eye: Vec3,
+    /// Where the camera would be upright.
+    pub upright: Vec3,
+    /// View direction.
+    pub forward: Vec3,
+    /// The view's right.
+    pub right: Vec3,
+}
+
+/// Holds the lean-right key until the view has leaned all the way out.
+pub fn lean_right(app: &mut App) -> Leaned {
+    use crate::input::{Action, VirtualInput};
+    app.world_mut()
+        .resource_mut::<VirtualInput>()
+        .set(Action::LeanRight, true);
+    run(app, 40);
+    let state = *app.world().resource::<PlayerState>();
+    let world = app.world().resource::<crate::level::StaticWorld>();
+    let right = crate::player::motor::right_from_yaw(state.yaw);
+    let leaned = Leaned {
+        eye: crate::player::camera_transform(&state, &world.collision, 1.0).translation,
+        upright: state.position() + Vec3::Y * state.eye_height,
+        forward: crate::interact::view_forward(state.yaw, state.pitch),
+        right,
+    };
+    assert!(
+        (leaned.eye - leaned.upright).dot(right) > 0.3,
+        "the view leans: {leaned:?}"
+    );
+    leaned
+}
+
 /// Presses a keyboard key for one update (the menus read raw keys).
 pub fn key(app: &mut App, code: KeyCode) {
     let mut keys = app

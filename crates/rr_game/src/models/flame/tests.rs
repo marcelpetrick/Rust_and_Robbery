@@ -9,12 +9,22 @@ fn every_kind_has_tongues_sized_to_its_fire() {
     let candle = tongues(LightKind::Candle);
     let torch = tongues(LightKind::Torch);
     let brazier = tongues(LightKind::Brazier);
-    assert_eq!((candle.len(), torch.len(), brazier.len()), (1, 3, 5));
+    assert_eq!((candle.len(), torch.len(), brazier.len()), (1, 3, 7));
     assert!((candle[0].2 - 0.062).abs() < 1e-6);
     assert!(candle[0].2 < torch[0].2 && torch[0].2 < brazier[0].2);
-    assert_eq!(brazier[0].0, Vec3::new(0.0, -0.24, 0.0));
-    assert!((brazier[1].0.xz().length() - 0.17).abs() < 1e-5);
+    assert_eq!(brazier[0].0, Vec3::new(0.0, -0.25, 0.0));
+    assert!((brazier[1].0.xz().length() - 0.19).abs() < 1e-5);
+    assert!((brazier[2].0.xz().length() - 0.23).abs() < 1e-5);
     assert!((brazier[1].1 - 0.2).abs() < 1e-6);
+    // The ring of tongues stays inside the rim, below the main fire and
+    // uneven, so the fire reads as a bed of flames.
+    for (offset, w, h) in &brazier[1..] {
+        assert!(offset.xz().length() + w * 0.5 < 0.4, "{offset} {w}");
+        assert!(*h < brazier[0].2 && offset.y < brazier[0].0.y);
+    }
+    let mut heights: Vec<i32> = brazier.iter().map(|t| (t.2 * 1000.0) as i32).collect();
+    heights.dedup();
+    assert_eq!(heights.len(), 7);
     assert_eq!(
         (
             spark_count(LightKind::Candle),

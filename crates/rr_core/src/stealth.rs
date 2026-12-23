@@ -167,6 +167,8 @@ pub enum NoiseKind {
     Creak,
     /// A chest lid yanked open.
     ChestLid,
+    /// Leaves rustling around someone moving through a bush.
+    Rustle,
 }
 
 impl NoiseKind {
@@ -183,6 +185,7 @@ impl NoiseKind {
             Self::Animal(sound) => sound.loudness(),
             Self::Creak => BOARD_CREAK_LOUDNESS,
             Self::ChestLid => crate::chest::CREAK_LOUDNESS,
+            Self::Rustle => crate::foliage::RUSTLE_LOUDNESS,
         }
     }
 }
@@ -596,6 +599,7 @@ mod tests {
         close(NoiseKind::Animal(AnimalSound::Bark).default_loudness(), 1.5);
         close(NoiseKind::Creak.default_loudness(), BOARD_CREAK_LOUDNESS);
         close(NoiseKind::ChestLid.default_loudness(), 1.0);
+        close(NoiseKind::Rustle.default_loudness(), 0.375);
         close(NoiseKind::Footstep(Surface::Straw).default_loudness(), 0.3);
         close(NoiseKind::Footstep(Surface::Earth).default_loudness(), 0.22);
         let e = NoiseEvent::new(NoiseKind::Door, V3::new(1.0, 0.0, 2.0));

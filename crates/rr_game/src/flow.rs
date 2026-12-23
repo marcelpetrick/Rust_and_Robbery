@@ -3,7 +3,7 @@
 //! moves between the main menu, a briefing, a mission and the debrief.
 //!
 //! [`Screen`] says what the player looks at. Menus and briefings keep
-//! [`Paused`] set, so no gameplay input reaches the world, and game time
+//! the game paused ([`Overlay::Pause`]), so no gameplay input reaches the world, and game time
 //! (`Time<Virtual>`) and the fixed-step world stop while the game is
 //! paused or a menu is up (see [`crate::player::world_running`]).
 //! Everything that changes the screen is a [`FlowRequest`]; [`apply_flow`]
@@ -26,27 +26,33 @@ use crate::interact::{Mission, Pickup, PlayerInventory, YardState, tutorial_miss
 use crate::level::{Collider, LevelBlueprint, LevelBuild, SpawnLevel, build_level, clear_level};
 use crate::map::ExploredMap;
 use crate::mission_level::{DoorLeaf, MissionDoor, MissionLevel, SelectedMission, select_level};
-use crate::player::{MoveIntent, Paused, Phase, PlayerState, SpeedFactor};
+use crate::player::{MoveIntent, Overlay, Phase, PlayerState};
 use crate::savegame::{
-    FISHY, LEGACY_QUICKSAVE, LoadError, SaveDir, apply, quicksave_name, read_save, write_atomic,
+    FISHY, LEGACY_QUICKSAVE, LoadError, SaveDir, apply, quicksave_name, read_save, refusal_reason,
+    write_atomic,
 };
 use crate::tutorial::{LessonTracker, ObjectivesShown, Tutorial};
 use crate::vitals::{DeathCause, IdleRecovery, PlayerHealth};
 use bevy::prelude::*;
 use rr_core::campaign::layout::DoorAccess;
-use rr_core::campaign::{MissionId, Outcome, Profile, mission_def, new_mission_state, outcome};
+use rr_core::campaign::{
+    MissionId, Outcome, Profile, mission_def, new_mission_state, outcome, starting_inventory,
+};
+use rr_core::inventory::KeyId;
 use rr_core::menu::{MainMenu, MenuEntry, MenuInput};
 use rr_core::mission::{MissionState, TutorialProgress, TutorialStep};
-use std::collections::BTreeSet;
 use std::path::Path;
 
 /// File name of the campaign profile in the save folder.
 pub const PROFILE_FILE: &str = "profile.json";
 
+/// Where an unreadable profile is kept before a new one replaces it.
+pub const BAD_PROFILE_FILE: &str = "profile.json.bad";
+
 /// What the player looks at.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Screen {
-    /// The main menu with its pages (job board, controls, credits).
+    /// The main menu with its pages (job board, controls, credits, About).
     MainMenu,
     /// The briefing of a mission, before it starts.
     Briefing(MissionId),
@@ -116,8 +122,11 @@ pub enum FlowRequest {
     Continue,
     /// Forget the profile and the quicksave, then brief the tutorial.
     NewGame,
-    /// Open a read-only page of the main menu (controls or credits).
+    /// Open a page of the main menu (controls, credits or About).
     OpenPage(MenuEntry),
+    /// Store the free choice of jobs setting in the profile (WISH-036).
+    /// The menu already shows the new state.
+    SetFreeChoice(bool),
 }
 
 /// The mission state a run starts with.
@@ -135,16 +144,26 @@ pub fn tutorial_for(id: MissionId) -> TutorialProgress {
         MissionId::Tutorial => TutorialProgress::new(),
         _ => TutorialProgress {
             step_index: TutorialStep::ALL.len(),
+            early: 0,
         },
     }
 }
 
-/// The profile in `dir`; a new one when there is none or it is damaged.
+/// The profile in `dir`; a new one when there is none or it cannot be
+/// read. The next save overwrites an unreadable profile, so it is first
+/// copied to [`BAD_PROFILE_FILE`], byte for byte (MENU-A9).
 pub fn load_profile(dir: &Path) -> Profile {
-    std::fs::read_to_string(dir.join(PROFILE_FILE))
-        .ok()
-        .and_then(|text| Profile::from_json(&text).ok())
-        .unwrap_or_default()
+    let path = dir.join(PROFILE_FILE);
+    match std::fs::read_to_string(&path).map(|text| Profile::from_json(&text)) {
+        Ok(Ok(profile)) => profile,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Profile::new(),
+        _ => {
+            // Best effort: a profile that cannot even be copied is lost
+            // either way, and the game must still start.
+            let _ = std::fs::copy(&path, dir.join(BAD_PROFILE_FILE));
+            Profile::new()
+        }
+    }
 }
 
 /// Writes the profile to `dir`.
@@ -193,49 +212,76 @@ pub fn menu_for(profile: &Profile, quicksave: bool, open: Option<MenuEntry>) -> 
     menu
 }
 
-/// Sets the mission and tutorial state for the level being built.
+/// Sets the mission state, the tutorial state and the starting gear
+/// (WISH-056) for the level being built. It runs before the restart
+/// snapshot, so a restart gives the gear back; a loaded save is applied
+/// after the build, so its inventory wins.
 pub fn prepare_run(
     selected: Res<SelectedMission>,
     mut mission: ResMut<Mission>,
     mut tutorial: ResMut<Tutorial>,
+    mut inventory: ResMut<PlayerInventory>,
 ) {
     mission.0 = mission_state_for(selected.0);
     tutorial.0 = tutorial_for(selected.0);
+    inventory.0 = starting_inventory(selected.0);
 }
 
-/// The request that opens a start screen (`None` for the pause menu,
-/// which is not a menu screen).
+/// The request that opens a start screen (`None` for the pause menu and
+/// the journal, which show over the level).
 pub fn start_request(start: MenuStart, profile: &Profile) -> Option<FlowRequest> {
     match start {
         MenuStart::Main => Some(FlowRequest::OpenMenu { jobs: false }),
         MenuStart::Jobs => Some(FlowRequest::OpenMenu { jobs: true }),
         MenuStart::Controls => Some(FlowRequest::OpenPage(MenuEntry::Controls)),
         MenuStart::Credits => Some(FlowRequest::OpenPage(MenuEntry::Credits)),
+        MenuStart::About => Some(FlowRequest::OpenPage(MenuEntry::About)),
         MenuStart::Briefing => Some(FlowRequest::Brief(
             profile.next_mission().unwrap_or(MissionId::Tutorial),
         )),
-        MenuStart::Pause => None,
+        MenuStart::Pause | MenuStart::Journal => None,
     }
 }
 
 /// Loads the profile when the game starts and opens the menu screen the
-/// launch asks for (or the pause menu over the level).
+/// launch asks for (or the pause menu or the journal over the level).
 pub fn open_start_screen(
     dir: Res<SaveDir>,
     start: Res<StartInMenu>,
     mut profile: ResMut<CurrentProfile>,
-    mut paused: ResMut<Paused>,
+    mut overlay: ResMut<Overlay>,
     mut requests: MessageWriter<FlowRequest>,
 ) {
     profile.0 = load_profile(&dir.0);
     let Some(page) = start.0 else {
         return;
     };
-    match start_request(page, &profile.0) {
-        Some(request) => {
-            requests.write(request);
-        }
-        None => paused.0 = true,
+    if let Some(request) = start_request(page, &profile.0) {
+        requests.write(request);
+    } else if page == MenuStart::Journal {
+        *overlay = Overlay::Journal;
+    } else {
+        *overlay = Overlay::Pause;
+    }
+}
+
+/// Removes the loose things that are not part of a level build: pickups
+/// (a quickload puts them back), arrows, meat on the floor or in the air
+/// and smoke from a candle just put out. A mission start and a load both
+/// clear them here.
+pub fn clear_loose(world: &mut World) {
+    let loose: Vec<Entity> = world
+        .query_filtered::<Entity, Or<(
+            With<Pickup>,
+            With<Arrow>,
+            With<crate::animals::Meat>,
+            With<crate::animals::ThrownMeat>,
+            With<crate::models::flame::Smoke>,
+        )>>()
+        .iter(world)
+        .collect();
+    for e in loose {
+        world.despawn(e);
     }
 }
 
@@ -243,32 +289,27 @@ pub fn open_start_screen(
 pub fn start_mission(world: &mut World, id: MissionId) {
     world.insert_resource(SelectedMission(id));
     clear_level(world);
-    // Pickups put back by a quickload and flying arrows are not part of
-    // the build; they go too.
-    let loose: Vec<Entity> = world
-        .query_filtered::<Entity, Or<(With<Pickup>, With<Arrow>)>>()
-        .iter(world)
-        .collect();
-    for e in loose {
-        world.despawn(e);
-    }
+    clear_loose(world);
     world.remove_resource::<Nav>();
     world.remove_resource::<MissionLevel>();
     world.insert_resource(LevelBlueprint::default());
     world.insert_resource(YardState::default());
     world.insert_resource(ExploredMap::default());
+    world.insert_resource(crate::map::MapShown::default());
+    world.insert_resource(crate::hud::Notice::default());
     world.insert_resource(PlayerInventory::default());
     world.insert_resource(PlayerHealth::default());
     world.insert_resource(IdleRecovery::default());
     world.insert_resource(DeathCause::default());
     world.insert_resource(Hands::default());
     world.insert_resource(crate::chests::HeldChest::default());
-    world.insert_resource(SpeedFactor::default());
     world.insert_resource(CatchCooldown::default());
     world.insert_resource(AlarmCalls::default());
     world.insert_resource(MoveIntent::default());
     world.insert_resource(LessonTracker::default());
     world.insert_resource(ObjectivesShown::default());
+    world.insert_resource(crate::journal::JournalSeen::default());
+    world.insert_resource(crate::journal::JournalNote::default());
     world.insert_resource(Subtitles::default());
     world.insert_resource(Debrief::default());
     world.insert_resource(Phase::Playing);
@@ -288,7 +329,12 @@ pub fn apply_flow(world: &mut World) {
 
 fn show(world: &mut World, screen: Screen) {
     world.insert_resource(screen);
-    world.resource_mut::<Paused>().0 = !screen.is_game();
+    // A menu screen holds the game; the level starts without a card.
+    *world.resource_mut::<Overlay>() = if screen.is_game() {
+        Overlay::None
+    } else {
+        Overlay::Pause
+    };
 }
 
 fn open_menu(world: &mut World, dir: &Path, open: Option<MenuEntry>) {
@@ -327,12 +373,23 @@ fn handle(world: &mut World, request: FlowRequest) {
             Err(LoadError::Missing) => {
                 world.insert_resource(MenuNotice(Some("No quicksave yet.".to_string())));
             }
-            Err(LoadError::Io(_) | LoadError::Bad(_)) => {
-                world.insert_resource(MenuNotice(Some(FISHY.to_string())));
+            Err(e) => {
+                let reason = refusal_reason(&e);
+                world.insert_resource(MenuNotice(Some(format!("{FISHY} ({reason})"))));
             }
         },
+        FlowRequest::SetFreeChoice(on) => {
+            let mut profile = world.resource_mut::<CurrentProfile>();
+            profile.0.free_choice = on;
+            let failed = save_profile(&dir, &profile.0).err();
+            world.insert_resource(MenuNotice(failed.map(|e| format!("Could not save: {e}"))));
+        }
         FlowRequest::NewGame => {
-            let fresh = Profile::new();
+            // A new career keeps the player's settings.
+            let fresh = Profile {
+                free_choice: world.resource::<CurrentProfile>().0.free_choice,
+                ..Profile::new()
+            };
             let failed = save_profile(&dir, &fresh).err();
             let notice = failed.map(|e| format!("Could not save: {e}"));
             world.insert_resource(MenuNotice(notice));
@@ -340,6 +397,7 @@ fn handle(world: &mut World, request: FlowRequest) {
                 let _ = std::fs::remove_file(dir.join(name));
             }
             world.insert_resource(CurrentProfile(fresh));
+            world.insert_resource(crate::animals::Encounters::default());
             show(world, Screen::Briefing(MissionId::Tutorial));
         }
     }
@@ -379,7 +437,7 @@ pub fn leave_mission(
 /// out of sight and stops blocking.
 pub fn unlock_doors(
     mut commands: Commands,
-    yard: Res<YardState>,
+    inventory: Res<PlayerInventory>,
     doors: Query<(Entity, &MissionDoor), With<Collider>>,
     leaves: Query<(Entity, &DoorLeaf)>,
     mut notify: MessageWriter<Notify>,
@@ -388,12 +446,12 @@ pub fn unlock_doors(
         let DoorAccess::Key(key) = door.access else {
             continue;
         };
-        if !yard.collected.contains(key) {
+        if !inventory.0.has_key(&KeyId(key.to_string())) {
             continue;
         }
         commands.entity(e).remove::<Collider>();
-        // Inserted, not changed: a leaf has no Visibility until rendering
-        // asks for one.
+        // Inserted, not changed: Hidden overwrites the Visibility the leaf
+        // root was spawned with.
         for (part, _) in leaves.iter().filter(|(_, l)| l.door == door.id) {
             commands.entity(part).insert(Visibility::Hidden);
         }
@@ -401,11 +459,12 @@ pub fn unlock_doors(
     }
 }
 
-/// Puts every locked door back as the collected items say, after a
-/// restart or a load: the door blocks and shows its leaves while its key
-/// still lies in the level, and stands open once the key is taken. Doors
+/// Puts every locked door back as the player's keys say, after a restart
+/// or a load: the door blocks and shows its leaves while the player has no
+/// key for it, and stands open once the key is taken. Doors
 /// that start open and the tutorial yard have nothing to reset.
-pub fn reset_key_doors(world: &mut World, collected: &BTreeSet<String>) {
+pub fn reset_key_doors(world: &mut World) {
+    let inventory = world.resource::<PlayerInventory>().0.clone();
     let Some(level) = world.get_resource::<MissionLevel>() else {
         return;
     };
@@ -415,7 +474,7 @@ pub fn reset_key_doors(world: &mut World, collected: &BTreeSet<String>) {
         .iter()
         .filter_map(|d| match d.access {
             DoorAccess::Key(key) => d.blocker.map(|b| {
-                let locked = !collected.contains(key);
+                let locked = !inventory.has_key(&KeyId(key.to_string()));
                 let collider = Collider {
                     half_extents: (b.max - b.min) * 0.5,
                 };
@@ -453,8 +512,9 @@ pub fn reset_key_doors(world: &mut World, collected: &BTreeSet<String>) {
 }
 
 /// Records a finished mission in the profile once its summary opens and
-/// forgets the debrief when play goes on (restart or load). A profile
-/// that cannot be written is reported on the HUD.
+/// forgets the debrief when play goes on (restart or load). A finished job
+/// always counts, whatever the free choice setting is now (WISH-036). A
+/// profile that cannot be written is reported on the HUD.
 pub fn record_debrief(
     phase: Res<Phase>,
     selected: Res<SelectedMission>,

@@ -12,7 +12,7 @@ use crate::level::mesh::MeshData;
 use crate::models::Model;
 use crate::models::geom::{
     compute_tangents, ellipsoid, extrude, lathe, lathe_warped, merged, rounded_box, transformed,
-    tube,
+    tube, tube_loop,
 };
 use crate::textures::Mat;
 use crate::textures::patterns::smoothstep;
@@ -326,7 +326,7 @@ pub fn blackjack() -> Model {
             Vec3::new(0.0, -0.118 + 0.05 * a.sin(), 0.015 + 0.03 * a.cos())
         })
         .collect();
-    let strap = tube(&strap_line, |_| 0.0032, 6, false);
+    let strap = tube_loop(&strap_line, |_| 0.0032, 6);
     m.add(
         Mat::Leather,
         &transformed(&strap, Mat4::from_scale(Vec3::new(2.0, 1.0, 1.0))),

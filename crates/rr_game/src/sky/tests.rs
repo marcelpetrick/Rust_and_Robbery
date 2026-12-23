@@ -445,6 +445,33 @@ fn star_groups_twinkle_over_time() {
 }
 
 #[test]
+fn stars_stand_still_while_time_does() {
+    #[derive(Resource, Default)]
+    struct Modified(usize);
+    let mut app = headless();
+    app.init_resource::<Modified>().add_systems(
+        Last,
+        |mut events: MessageReader<AssetEvent<StandardMaterial>>, mut m: ResMut<Modified>| {
+            m.0 += events
+                .read()
+                .filter(|e| matches!(e, AssetEvent::Modified { .. }))
+                .count();
+        },
+    );
+    app.update();
+    app.update();
+    app.world_mut().resource_mut::<Time<Virtual>>().pause();
+    app.update();
+    app.world_mut().resource_mut::<Modified>().0 = 0;
+    for _ in 0..5 {
+        app.update();
+    }
+    // Paused (in a menu): no material is touched, so none is sent to the
+    // graphics card again.
+    assert_eq!(app.world().resource::<Modified>().0, 0);
+}
+
+#[test]
 fn twinkle_skips_a_group_without_material() {
     let mut app = headless();
     app.update();

@@ -13,16 +13,15 @@ use crate::bridge::v3;
 use crate::guards::{Carried, GuardBrain, GuardInfo};
 use crate::input::{Action, ActionState};
 use crate::interact::{Dummy, Mission, Notify, PlayerInventory, view_forward};
-use crate::player::{GameCommand, Paused, Phase, PlayerState};
+use crate::level::StaticWorld;
+use crate::player::{GameCommand, Overlay, Phase, PlayerState, aim_eye};
 use crate::sfx::{Sfx, SoundId};
-use crate::stealth::Noise;
 use crate::vitals::PlayerHealth;
 use bevy::prelude::*;
 use rr_core::ai::{HitOutcome, hit_by_sword, knock_out};
 use rr_core::bow::BowState;
 use rr_core::inventory::{ArrowKind, Equip, FoodKind, Inventory, ItemKind};
 use rr_core::rng::SplitMix64;
-use rr_core::stealth::{NoiseEvent, NoiseKind};
 
 /// Reach of a blackjack or sword blow in metres.
 pub const MELEE_REACH: f32 = 1.9;
@@ -77,8 +76,18 @@ pub fn arrow_name(kind: ArrowKind) -> &'static str {
     }
 }
 
-/// Status line part for what is in hand.
+/// Status line part for what is in hand, and the meat carried for dogs.
 pub fn equipment_text(inv: &Inventory) -> String {
+    let hand = hand_text(inv);
+    if inv.meat == 0 {
+        hand
+    } else {
+        format!("{hand} | Meat x{}", inv.meat)
+    }
+}
+
+/// Status line part for what is in hand.
+pub fn hand_text(inv: &Inventory) -> String {
     match inv.selected {
         None => "Hands empty".to_string(),
         Some(Equip::Blackjack) => "Blackjack".to_string(),
@@ -200,17 +209,20 @@ pub fn use_bow(
     mut commands: Commands,
     time: Res<Time>,
     actions: Res<ActionState>,
-    paused: Res<Paused>,
+    paused: Res<Overlay>,
     phase: Res<Phase>,
     state: Res<PlayerState>,
+    world: Res<StaticWorld>,
     mut inventory: ResMut<PlayerInventory>,
     mut health: ResMut<PlayerHealth>,
     mut hands: ResMut<Hands>,
     mut rng: ResMut<AimRng>,
     mut sfx: MessageWriter<Sfx>,
 ) {
-    if inventory.0.selected != Some(Equip::Bow) || paused.0 || !phase.is_playing() {
+    if inventory.0.selected != Some(Equip::Bow) || paused.is_paused() || !phase.is_playing() {
         hands.bow.cancel();
+        // Stamina comes back with any item in hand (in a menu time stands).
+        health.0.regen_stamina(time.delta_secs());
         return;
     }
     let has_arrow = inventory.0.arrows[inventory.0.arrow_kind.index()] > 0;
@@ -239,7 +251,7 @@ pub fn use_bow(
     };
     ensure_arrow(&mut inventory.0);
     let forward = view_forward(state.yaw, state.pitch);
-    let eye = state.position() + Vec3::Y * state.eye_height;
+    let eye = aim_eye(&state, &world.collision);
     let sway = shot.sway * health.0.aim_sway_multiplier();
     let dir = arrow_direction(forward, sway, &mut rng.0);
     let vel = dir * (MIN_ARROW_SPEED + DRAW_SPEED_GAIN * shot.power);
@@ -263,13 +275,13 @@ pub fn melee(
     time: Res<Time>,
     mut cmds: MessageReader<GameCommand>,
     state: Res<PlayerState>,
+    world: Res<StaticWorld>,
     inventory: Res<PlayerInventory>,
     mut hands: ResMut<Hands>,
     mut guards: Query<(&mut GuardBrain, &GuardInfo, &Transform), Without<Carried>>,
     mut dummies: Query<(&mut Dummy, &Transform), Without<GuardBrain>>,
     mut mission: ResMut<Mission>,
     mut notify: MessageWriter<Notify>,
-    mut noise: MessageWriter<Noise>,
     mut sfx: MessageWriter<Sfx>,
 ) {
     hands.swing = (hands.swing - time.delta_secs()).max(0.0);
@@ -281,7 +293,7 @@ pub fn melee(
         return;
     }
     hands.swing = SWING_TIME;
-    let eye = state.position() + Vec3::Y * state.eye_height;
+    let eye = aim_eye(&state, &world.collision);
     let forward = view_forward(state.yaw, state.pitch);
     let me = state.position();
     if weapon == Equip::Sword {
@@ -296,14 +308,19 @@ pub fn melee(
             let behind = is_behind(t.translation, crate::bridge::vec3(brain.0.facing), me);
             if behind && knock_out(&mut brain.0) {
                 mission.0.record_knockout();
+                // The fall itself is heard: `falls::watch_collapses` sends
+                // the body's impact, as loud as the floor makes it.
                 sfx.write(Sfx::at(SoundId::BlackjackThud, body));
-                noise.write(Noise(NoiseEvent::new(
-                    NoiseKind::BodyDrop,
-                    v3(t.translation),
-                )));
                 notify.write(Notify(format!("{} has a lovely nap.", info.name)));
             } else {
-                notify.write(Notify("Never the front. He saw that coming.".to_string()));
+                // From behind, only a braced guard refuses: alerted and
+                // facing where he last saw trouble (`knock_out`).
+                let refusal = if behind {
+                    "He was braced for it. Bad timing, good neck."
+                } else {
+                    "Never the front. He saw that coming."
+                };
+                notify.write(Notify(refusal.to_string()));
                 // A clumsy bonk startles like a splash: the guard turns to look.
                 rr_core::ai::hit_by_arrow(&mut brain.0, ArrowKind::Water, v3(me));
             }

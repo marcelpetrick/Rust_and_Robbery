@@ -5,14 +5,14 @@
 //! player, every guard with its memory, the lights, collected items,
 //! mission and tutorial, plus the world state: the doors, the straw targets
 //! hit, the dummy, a carried body, the sneaking attempt, the explored
-//! map and every treasure chest. Each mission has its own quicksave file; an old shared file is
+//! map, every treasure chest, the cats and dogs with their moods, the meat
+//! on the floor and the animals already met. Each mission has its own quicksave file; an old shared file is
 //! still read when a mission has none yet. The file is written next to a
 //! temporary copy and then renamed over the old one, so a crash during the
 //! write never leaves a half-written save. A damaged save, or one from
 //! another mission, is refused with a line from Benedikt and the game goes
 //! on. Restart loads a snapshot taken when the yard was first built.
 
-use crate::arrows::Arrow;
 use crate::audio::{DoorSwings, GuardPhases};
 use crate::bridge::{v3, vec3};
 use crate::chests::{HeldChest, TreasureChest, restored, starting_chests};
@@ -23,15 +23,15 @@ use crate::guards::{
 };
 use crate::hud::{SubtitleLine, Subtitles};
 use crate::interact::{
-    CARRY_SPEED, Door, DoorLeaf, Dummy, Mission, Notify, Pickup, PlayerInventory, YardState,
-    spawn_pickups,
+    Door, DoorLeaf, Dummy, Mission, Notify, PlayerInventory, YardState, spawn_pickups,
+    with_taken_keys,
 };
 use crate::level::blueprint::LevelLayout;
 use crate::level::{Collider, GameLight};
 use crate::map::ExploredMap;
 use crate::mission_level::SelectedMission;
 use crate::player::motor::{Body, Stance};
-use crate::player::{GameCommand, MoveIntent, MoveTuning, Paused, Phase, PlayerState, SpeedFactor};
+use crate::player::{GameCommand, MoveIntent, MoveTuning, Overlay, Phase, PlayerState};
 use crate::screens::RestartRequest;
 use crate::textures::GameMaterials;
 use crate::tutorial::{LessonTracker, Tutorial};
@@ -41,7 +41,7 @@ use rr_core::ai::GuardId;
 use rr_core::campaign::{MissionId, chests};
 use rr_core::chest::Chest;
 use rr_core::light::LightId;
-use rr_core::save::{PlayerSave, SaveError, SaveGame, WorldState};
+use rr_core::save::{NO_ROUND_TRIP, PlayerSave, SaveError, SaveGame, WorldState};
 use rr_core::stealth;
 use std::collections::BTreeSet;
 use std::fs;
@@ -97,6 +97,23 @@ pub enum LoadError {
     Bad(SaveError),
 }
 
+impl std::fmt::Display for LoadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing => f.write_str("there is no save file"),
+            Self::Io(e) => write!(f, "save file could not be read: {e}"),
+            Self::Bad(e) => e.fmt(f),
+        }
+    }
+}
+
+/// Why a save is refused, as the player reads it (in the HUD font, which
+/// the menu fonts also cover). The reason is logged as well.
+pub fn refusal_reason(e: &LoadError) -> String {
+    warn!("save refused: {e}");
+    crate::text::hud_safe(&e.to_string()).into_owned()
+}
+
 /// Writes `text` to `dir/name` through a temporary file and a rename.
 ///
 /// # Errors
@@ -147,6 +164,8 @@ pub fn yard_world(
         carried: carried.map(GuardId),
         explored_map: Some(map),
         chests: Vec::new(),
+        meat: Vec::new(),
+        encounters: rr_core::animal::FirstEncounters::default(),
     }
 }
 
@@ -209,6 +228,9 @@ pub fn capture(world: &mut World) -> SaveGame {
         world.resource::<ExploredMap>().encode(),
     );
     changes.chests = boxes;
+    changes.meat = crate::animals::capture_meat(world);
+    changes.encounters = world.resource::<crate::animals::Encounters>().0;
+    let animals = crate::animals::capture_animals(world);
     SaveGame::new(
         world.resource::<SelectedMission>().0,
         player,
@@ -220,6 +242,7 @@ pub fn capture(world: &mut World) -> SaveGame {
         mission.elapsed,
     )
     .with_world(changes)
+    .with_animals(animals)
 }
 
 /// Puts the whole game into the saved state.
@@ -248,7 +271,8 @@ pub fn apply(world: &mut World, save: &SaveGame) {
     world.resource_mut::<PlayerHealth>().0 = p.health.clone();
     // The idle regeneration count is not saved; it restarts (WISH-023).
     world.insert_resource(IdleRecovery::default());
-    world.resource_mut::<PlayerInventory>().0 = p.inventory.clone();
+    let collected: BTreeSet<String> = save.collected.iter().cloned().collect();
+    world.resource_mut::<PlayerInventory>().0 = with_taken_keys(p.inventory.clone(), &collected);
     let carried_id = save.world.carried.map(|g| g.0);
     let guard_entities: Vec<(Entity, u32)> = world
         .query::<(Entity, &GuardBrain)>()
@@ -259,7 +283,7 @@ pub fn apply(world: &mut World, save: &SaveGame) {
         let Some(brain) = save.guards.iter().find(|g| g.id.0 == id) else {
             continue;
         };
-        let look = world.get::<GuardInfo>(e).map(|i| i.look);
+        let look = world.get::<GuardInfo>(e).map(|i| i.body);
         let eye = look.as_ref().map_or(1.6, model::eye_height);
         let feet = Vec3::new(brain.pos.x, brain.pos.y - eye, brain.pos.z);
         let yaw = crate::guards::yaw_towards(vec3(brain.facing));
@@ -276,31 +300,12 @@ pub fn apply(world: &mut World, save: &SaveGame) {
             entity.remove::<Carried>();
         }
     }
-    world.resource_mut::<SpeedFactor>().0 = if carried_id.is_some() {
-        CARRY_SPEED
-    } else {
-        1.0
-    };
     for mut light in world.query::<&mut GameLight>().iter_mut(world) {
         if let Some((_, lit)) = save.lights.iter().find(|(id, _)| id.0 == light.id) {
             light.lit = *lit;
         }
     }
-    let collected: BTreeSet<String> = save.collected.iter().cloned().collect();
-    let pickups: Vec<Entity> = world
-        .query_filtered::<Entity, With<Pickup>>()
-        .iter(world)
-        .collect();
-    for e in pickups {
-        world.despawn(e);
-    }
-    let arrows: Vec<Entity> = world
-        .query_filtered::<Entity, With<Arrow>>()
-        .iter(world)
-        .collect();
-    for e in arrows {
-        world.despawn(e);
-    }
+    crate::flow::clear_loose(world);
     let layout = world.resource::<LevelLayout>().clone();
     world.resource_scope(|world, palette: Mut<GameMaterials>| {
         world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
@@ -351,7 +356,13 @@ pub fn apply(world: &mut World, save: &SaveGame) {
             ..Dummy::default()
         };
     }
-    crate::flow::reset_key_doors(world, &collected);
+    crate::flow::reset_key_doors(world);
+    crate::animals::restore(
+        world,
+        &save.animals,
+        &save.world.meat,
+        save.world.encounters,
+    );
     *world.resource_mut::<YardState>() = YardState {
         collected,
         targets_hit: save.world.targets_hit.clone(),
@@ -359,16 +370,21 @@ pub fn apply(world: &mut World, save: &SaveGame) {
     };
     world.resource_mut::<Mission>().0 = save.mission.clone();
     world.resource_mut::<Tutorial>().0 = save.tutorial;
+    // A loaded game is not news for the journal.
+    world.insert_resource(crate::journal::JournalSeen::default());
     *world.resource_mut::<LessonTracker>() = LessonTracker {
         spoiled: save.world.lesson_spoiled,
         ..LessonTracker::default()
     };
     if let Some(map) = &save.world.explored_map {
         let mut explored = world.resource_mut::<ExploredMap>();
-        let _ = explored.decode(map);
+        if let Err(e) = explored.decode(map) {
+            warn!("the saved map does not fit this level, it starts unexplored: {e:?}");
+            explored.forget();
+        }
     }
     *world.resource_mut::<Phase>() = Phase::Playing;
-    world.resource_mut::<Paused>().0 = false;
+    *world.resource_mut::<Overlay>() = Overlay::None;
     world.resource_mut::<DeathCause>().0 = None;
     *world.resource_mut::<Hands>() = Hands::default();
     world.resource_mut::<CatchCooldown>().0 = 0.0;
@@ -404,14 +420,39 @@ pub fn take_snapshot(world: &mut World) {
     world.insert_resource(InitialSnapshot(save));
 }
 
+/// The note when a quickload finds no quicksave: what happened and which
+/// key makes one.
+pub fn no_quicksave_note(bindings: &crate::input::InputBindings) -> String {
+    format!(
+        "No quicksave yet. Press {} to make one, ideally before the fall.",
+        bindings.label(crate::input::Action::QuickSave)
+    )
+}
+
+/// Why a quicksave was refused. A save that would not load back says so in
+/// plain words, and that nothing was written; other reasons keep their text.
+pub fn save_refusal(e: &SaveError) -> String {
+    match e {
+        SaveError::Invalid(why) if why == NO_ROUND_TRIP => {
+            format!("{NO_ROUND_TRIP}. Nothing was written.")
+        }
+        other => other.to_string(),
+    }
+}
+
 /// Performs pending saves, loads and restarts.
 pub fn perform_save_ops(world: &mut World) {
     let ops = std::mem::take(&mut *world.resource_mut::<PendingSaveOps>());
     let dir = world.resource::<SaveDir>().0.clone();
     let mission = world.resource::<SelectedMission>().0;
     if ops.save && world.resource::<Phase>().is_playing() {
-        let text = capture(world).to_json();
-        let note = match write_atomic(&dir, &quicksave_name(mission), &text) {
+        // A save that would not load back is not written: the old one stays.
+        let note = match capture(world)
+            .to_json()
+            .map_err(|e| save_refusal(&e))
+            .and_then(|text| {
+                write_atomic(&dir, &quicksave_name(mission), &text).map_err(|e| e.to_string())
+            }) {
             Ok(_) => "Quicksaved.".to_string(),
             Err(e) => format!("Could not save: {e}"),
         };
@@ -429,12 +470,14 @@ pub fn perform_save_ops(world: &mut World) {
                 world.write_message(Notify("Quickloaded.".to_string()));
             }
             Err(LoadError::Missing) => {
-                world.write_message(Notify("No quicksave yet.".to_string()));
+                let note = no_quicksave_note(world.resource::<crate::input::InputBindings>());
+                world.write_message(Notify(note));
             }
-            Err(LoadError::Io(_) | LoadError::Bad(_)) => {
+            Err(e) => {
                 world
                     .resource_mut::<Subtitles>()
                     .bark(SubtitleLine::mentor(FISHY, 4.0));
+                world.write_message(Notify(refusal_reason(&e)));
             }
         }
     }
@@ -454,7 +497,16 @@ impl Plugin for SavePlugin {
         app.init_resource::<SaveDir>()
             .init_resource::<PendingSaveOps>()
             .add_systems(crate::level::LevelBuilt, take_snapshot)
-            .add_systems(Update, (queue_save_ops, perform_save_ops).chain());
+            // After the screens' choices, so a restart or a load picked in the
+            // pause menu is done in the same frame and cannot swallow the
+            // next choice.
+            .add_systems(
+                Update,
+                (queue_save_ops, perform_save_ops)
+                    .chain()
+                    .after(crate::screens::pause_choices)
+                    .after(crate::screens::end_input),
+            );
     }
 }
 

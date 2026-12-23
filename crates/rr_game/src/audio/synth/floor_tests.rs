@@ -6,7 +6,7 @@ use super::*;
 use std::collections::HashSet;
 
 /// Root mean square of a buffer.
-fn rms(samples: &[f32]) -> f32 {
+pub(super) fn rms(samples: &[f32]) -> f32 {
     (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt()
 }
 
@@ -51,7 +51,7 @@ fn bin_hz(k: usize) -> f32 {
 }
 
 /// Spectral centroid in hertz: where the energy sits on average.
-fn centroid(samples: &[f32]) -> f32 {
+pub(super) fn centroid(samples: &[f32]) -> f32 {
     let s = spectrum(samples);
     let total: f32 = s.iter().sum();
     s.iter()
@@ -62,7 +62,7 @@ fn centroid(samples: &[f32]) -> f32 {
 }
 
 /// Share of the energy below `hz`.
-fn share_below(samples: &[f32], hz: f32) -> f32 {
+pub(super) fn share_below(samples: &[f32], hz: f32) -> f32 {
     let s = spectrum(samples);
     let total: f32 = s.iter().sum();
     s.iter()
@@ -82,14 +82,14 @@ fn step_centroid(floor: Floor) -> f32 {
 }
 
 /// Envelope: absolute value smoothed over about 1.5 ms.
-fn envelope(samples: &[f32]) -> Vec<f32> {
+pub(super) fn envelope(samples: &[f32]) -> Vec<f32> {
     let mut lp = OnePole::new(100.0);
     samples.iter().map(|s| lp.low(s.abs())).collect()
 }
 
 /// Times (s) of envelope peaks above `share` of the loudest, at least
 /// `gap` seconds apart.
-fn onsets(samples: &[f32], share: f32, gap: f32) -> Vec<f32> {
+pub(super) fn onsets(samples: &[f32], share: f32, gap: f32) -> Vec<f32> {
     let env = envelope(samples);
     let top = env.iter().copied().fold(0.0, f32::max);
     let mut found: Vec<f32> = Vec::new();
@@ -220,6 +220,16 @@ fn every_floor_sound_is_clean() {
         Sfx::ChestCreakFast,
         Sfx::ChestCreakSlow,
         Sfx::LockRattle,
+        Sfx::CatHiss,
+        Sfx::CatScream,
+        Sfx::CatMeow,
+        Sfx::CatPurr,
+        Sfx::DogBark,
+        Sfx::DogGrowl,
+        Sfx::DogChew,
+        Sfx::DogWhine,
+        Sfx::Rustle,
+        Sfx::PegTock,
     ];
     for sfx in floors.chain(extra) {
         for seed in 0..3 {
@@ -233,6 +243,67 @@ fn every_floor_sound_is_clean() {
             assert!(s[last] == 0.0 && s[last - 1].abs() < 0.01, "{sfx:?} end");
         }
     }
+}
+
+#[test]
+fn a_peg_goes_tock_once_short_and_woody() {
+    // The bank keeps three takes of the tock.
+    for seed in 0..3 {
+        let tock = synth(Sfx::PegTock, seed).samples;
+        let wood = synth(Sfx::Footstep(Floor::Wood), seed).samples;
+        let stone = synth(Sfx::Footstep(Floor::Stone), seed).samples;
+        // One hit, no heel and toe: a peg lands all at once.
+        let hits = onsets(&tock, 0.4, 0.04);
+        assert_eq!(hits.len(), 1, "seed {seed}: {hits:?}");
+        assert!(hits[0] < 0.01, "seed {seed}: {hits:?}");
+        // Short: nearly all of it is over within 60 ms.
+        let total: f32 = tock.iter().map(|x| x * x).sum();
+        let early: f32 = tock[..secs(0.06)].iter().map(|x| x * x).sum();
+        assert!(early > 0.9 * total, "seed {seed}: {}", early / total);
+        // The hollow ring of the turned wood sits between the low thud of a
+        // booted step on boards and the bright clack of stone.
+        let c = centroid(&tock);
+        assert!((700.0..1500.0).contains(&c), "seed {seed}: {c}");
+        assert!(
+            c > centroid(&wood) && c < centroid(&stone),
+            "seed {seed}: {c}"
+        );
+        assert!(share_below(&tock, 300.0) < 0.5 * share_below(&wood, 300.0));
+        // Its loudest band is the ring of the peg near 820 Hz.
+        let s = spectrum(&tock);
+        let loudest = (0..s.len()).max_by(|a, b| s[*a].total_cmp(&s[*b])).unwrap();
+        assert!((700.0..950.0).contains(&bin_hz(loudest)), "seed {seed}");
+    }
+    // The takes differ a little in pitch.
+    let a = centroid(&synth(Sfx::PegTock, 0).samples);
+    let b = centroid(&synth(Sfx::PegTock, 1).samples);
+    assert!((a - b).abs() > 5.0 && (a - b).abs() < 150.0, "{a} {b}");
+}
+
+#[test]
+fn leaves_rustle_bright_crackly_and_short() {
+    let grass = step_centroid(Floor::Grass);
+    let mut takes = Vec::new();
+    for seed in 0..4 {
+        let s = synth(Sfx::Rustle, seed).samples;
+        // Half a second: long enough to hear, short enough for every step.
+        assert_eq!(s.len(), secs(super::leaves::LEAVES_LEN), "seed {seed}");
+        // Leaves are bright: the energy sits high, above a grass step, and
+        // almost none of it is a low thump.
+        let c = centroid(&s);
+        assert!((2_000.0..6_000.0).contains(&c), "seed {seed}: centroid {c}");
+        assert!(c > grass, "seed {seed}: {c} vs grass {grass}");
+        assert!(share_below(&s, 300.0) < 0.05, "seed {seed}: too boomy");
+        // Many small crackles, not one hit.
+        let hits = onsets(&s, 0.2, 0.01).len();
+        assert!(hits >= 6, "seed {seed}: {hits} crackles");
+        // The middle of the push is busier than its ends.
+        let middle = rms(&s[secs(0.15)..secs(0.35)]);
+        let tail = rms(&s[secs(0.42)..]);
+        assert!(middle > 2.0 * tail, "seed {seed}: {middle} vs {tail}");
+        takes.push(s);
+    }
+    assert_ne!(takes[0], takes[1]);
 }
 
 /// Minimal sanity check of the analysis itself.

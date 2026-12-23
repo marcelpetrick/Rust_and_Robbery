@@ -120,6 +120,15 @@ pub fn seed_profile(dir: &Path, completed: &[MissionId]) {
     std::fs::write(dir.join("profile.json"), profile.to_json()).expect("profile written");
 }
 
+/// Writes a profile with these missions completed and free choice of jobs
+/// switched off (the campaign order, PRD-003) into `dir`.
+pub fn seed_strict_profile(dir: &Path, completed: &[MissionId]) {
+    let mut profile = Profile::new();
+    profile.completed.extend_from_slice(completed);
+    profile.free_choice = false;
+    std::fs::write(dir.join("profile.json"), profile.to_json()).expect("profile written");
+}
+
 /// The profile the game wrote into `dir`.
 pub fn profile(dir: &Path) -> Profile {
     let text = std::fs::read_to_string(dir.join("profile.json")).expect("profile.json exists");

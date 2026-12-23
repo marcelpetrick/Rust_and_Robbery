@@ -17,9 +17,9 @@ use serde::{Deserialize, Serialize};
 use super::{
     ARRIVE_RADIUS, Animal, AnimalEmote, AnimalOutput, AnimalPerception, AnimalSound, AnimalState,
     EAT_REACH, MEAT_CHEW_TIME, MEAT_MATCH_RADIUS, at_height, emote, enter, flat_distance, loudest,
-    roam_point, smell_strength, sound,
+    roam_point, same_floor, same_piece, smell_strength, sound,
 };
-use crate::ai::BODY_MATCH_RADIUS;
+use crate::ai::remember_bodies;
 use crate::math::{V3, clamp01};
 use crate::stealth::NoiseKind;
 
@@ -161,7 +161,8 @@ pub(super) fn think(a: &mut Animal, s: DogState, p: &AnimalPerception, dt: f32) 
         enter(a, dog(DogState::Patrolling));
         return AnimalOutput::default();
     }
-    let current = if notice_body(a, p) {
+    let new_body = notice_body(a, p);
+    let current = if new_body {
         // A new body always starts a fresh round of barking.
         DogState::Patrolling
     } else if s == DogState::Friendly {
@@ -170,6 +171,10 @@ pub(super) fn think(a: &mut Animal, s: DogState, p: &AnimalPerception, dt: f32) 
         s
     };
     let senses_player = sense(a, p, dt);
+    if new_body {
+        // The decay of this tick must not take the bark back.
+        a.agitation = a.agitation.max(BARK_AT);
+    }
     let next = ladder(a.agitation, senses_player);
     let escalated = next > current && !is_loud(current);
     if next != current {
@@ -310,9 +315,12 @@ fn seek_meat(a: &mut Animal, s: DogState, meat: V3) -> AnimalOutput {
     if s != DogState::SeekingMeat {
         enter(a, dog(DogState::SeekingMeat));
         a.agitation = 0.0;
+    } else if a.target.is_some_and(|t| !same_piece(t, meat)) {
+        // Another piece took over: it gets its own [`SEEK_MAX`].
+        a.state_timer = 0.0;
     }
     a.target = Some(meat);
-    if flat_distance(a.pos, meat) <= EAT_REACH {
+    if flat_distance(a.pos, meat) <= EAT_REACH && same_floor(a.pos, meat) {
         enter(a, dog(DogState::Eating));
         a.target = Some(meat);
         return AnimalOutput {
@@ -372,17 +380,13 @@ fn friendly(a: &mut Animal) -> AnimalOutput {
     AnimalOutput::default()
 }
 
-/// Remembers the first body not seen before and raises suspicion to at least
-/// [`BARK_AT`]. True when there was a new body.
+/// Remembers every body in view ([`remember_bodies`]) and raises suspicion
+/// to at least [`BARK_AT`] for the first new one. True when there was a new
+/// body.
 fn notice_body(a: &mut Animal, p: &AnimalPerception) -> bool {
-    let Some(body) = p.bodies.iter().copied().find(|b| {
-        !a.known_bodies
-            .iter()
-            .any(|k| k.distance(*b) <= BODY_MATCH_RADIUS)
-    }) else {
+    let Some(body) = remember_bodies(&mut a.known_bodies, &p.bodies) else {
         return false;
     };
-    a.known_bodies.push(body);
     a.agitation = a.agitation.max(BARK_AT);
     a.last_known = Some(body);
     true

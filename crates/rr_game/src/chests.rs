@@ -13,7 +13,7 @@
 use crate::bridge;
 use crate::hud::Notify;
 use crate::input::{Action, ActionState};
-use crate::interact::{Focus, Mission, PlayerInventory, YardState};
+use crate::interact::{Focus, Mission, PlayerInventory};
 use crate::level::{Collider, LevelBuild, SpawnLevel};
 use crate::mission_level::SelectedMission;
 use crate::models::furniture::{chest_parts, seed_at};
@@ -251,14 +251,20 @@ pub fn content_pose(lo: Vec3, hi: Vec3, x: f32, slot: f32, floor: f32, ceiling: 
 }
 
 /// The chest `current` as a save left it: its saved state, else its state
-/// at the start of the level, else unchanged.
+/// at the start of the level, else unchanged. A lid saved before it was
+/// settled how it opens is shut: nobody holds the key after a load, and it
+/// must not fly open by itself.
 pub fn restored(current: &Chest, saved: &[Chest], defaults: &[Chest]) -> Chest {
-    saved
+    let mut chest = saved
         .iter()
         .chain(defaults)
         .find(|c| c.id == current.id)
         .unwrap_or(current)
-        .clone()
+        .clone();
+    if matches!(chest.state, ChestState::Opening { style: None, .. }) {
+        chest.state = ChestState::Closed;
+    }
+    chest
 }
 
 /// These chests in their starting state.
@@ -427,7 +433,6 @@ pub fn use_chests(
     focus: Res<Focus>,
     mut chests: Query<(&mut TreasureChest, &Transform)>,
     items: Query<&ChestItem>,
-    yard: Res<YardState>,
     mut inventory: ResMut<PlayerInventory>,
     mut mission: ResMut<Mission>,
     mut held: ResMut<HeldChest>,
@@ -448,7 +453,8 @@ pub fn use_chests(
     let press = if let Some(i) = index {
         take_press(tc.chest.take(i, &mut inventory.0))
     } else {
-        let has_key = |k: &KeyId| yard.collected.contains(&k.0);
+        let carried = inventory.0.clone();
+        let has_key = |k: &KeyId| carried.has_key(k);
         Some(tc.chest.press(&has_key, &mut inventory.0))
     };
     match press {

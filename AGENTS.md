@@ -74,27 +74,64 @@ These notes add project facts to the rules above. They were recorded on 2026-12-
 
 - The repository uses SHA-256 object IDs. Use the `git` command line. Tools built on libgit2, such as git-cliff,
   cannot open the repository. Release notes come from `scripts/release_notes.py`, badges from `scripts/publish_badges.sh`.
-- Coverage gates: line coverage at least 99%; branch coverage is a ratchet that starts at 92% and rises toward 99%.
+- Coverage gates: line coverage at least 99%; branch coverage is a ratchet that started at 92%, stood at 93% from 0.4.0 and at 94% from 0.5.2, and stands at 99% since 0.6.0. It never falls.
 - Mutation testing is postponed by the owner. Do not run it until the owner says "now we do mutation testing".
   CI runs the mutation job only when it is started by hand.
 - Run the slow end-to-end suite once per batch of commits and in CI, not after every commit.
 - Record every owner wish in `docs/decisions/0002-owner-wishes.md` and keep `docs/plan.md` current.
 - Rebuild before you run the game (`cargo run`). An old binary in `target/` can show fixed bugs.
 - Keep work branches in separate Git worktrees next to the repository (`../RR_wt_<name>`) and merge them in batches.
-- Order of work for a release (recorded 2026-12-11):
+- Order of work for a release (recorded 2026-12-11; step 3 added by the owner on 2026-12-12):
   1. Write a plan file in the integration branch (`plans/v<version>.md`): verdict, why, environment as checked,
-     decisions table, open questions, the commits, a checklist (do, expected, check, abort), rollback, risks, follow-ups.
-     Keep its status line current with date and time.
+     decisions table, open questions, studies, the commits, a checklist (do, expected, check, abort), rollback, risks,
+     follow-ups. Keep its status line current with date and time.
   2. Red-team the plan in a fresh context. Fix every real hole and repeat until no HIGH or MEDIUM finding is left.
-  3. Implement each stream on its own branch, test first. Review each branch in a fresh context with a risk-based
+  3. Run studies: small prototypes, measurements or code reading that answer the plan's open questions and risky
+     assumptions; record question, method, result and decision in the plan. Implement only after the studies
+     (owner, 2026-12-12).
+  4. Implement each stream on its own branch, test first. Review each branch in a fresh context with a risk-based
      branch review and a code review. Fix every HIGH and MEDIUM finding in the branch before it merges.
-  4. Merge the streams into one integration branch, run `./localPipeline.sh` once for the batch, refresh screenshots.
-  5. The last commit bumps the version and the changelog. Fast-forward `main`, wait for green CI, then tag.
+  5. Merge the streams into one integration branch, run `./localPipeline.sh` once for the batch, refresh screenshots.
+     Before the bump, check that the release build is heard (WISH-021): record the default sink monitor
+     (`parec --device=@DEFAULT_MONITOR@`) for 10 s without the game, then during an offscreen autoplay run of the
+     release build. Done when the first recording reads RMS 0 and the second RMS > 0. This check is manual, because CI
+     runners have no sound device.
+  6. The last commit bumps the version and the changelog. Fast-forward `main`, wait for green CI, then tag.
+- Open owner questions go into `questions.md` in the main checkout with a proposed answer; the owner edits an answer
+  to change it (owner, 2026-12-12).
+- Performance (owner, 2026-12-12, WISH-046): after every five commits on the integration branch, run a profiling
+  run (CPU profile and frame times of each level, start-up time) and record it in `docs/performance.md`. Fix hot spots
+  with a test or benchmark that shows the gain.
 - Clean up after each batch: remove merged worktrees, their `target/` folders and temporary files. Keep unmerged work.
   Also clean up between steps when a stream has merged or a scratch file is no longer needed.
+- Release cadence (owner, 2026-12-12): make an intermediate public release after about every tenth commit on the
+  integration branch, once it is green. A release with new features bumps MINOR, a release with fixes only bumps PATCH.
+- Version numbers (owner, 2026-12-12): never raise MAJOR (for example to 1.0.0); only the owner does that. The
+  coordinator changes only MINOR and PATCH.
+- Each public release (owner, 2026-12-12) refreshes the README, the manual, the screenshots and the GIF clips, and
+  adds its row to the gallery (`docs/gallery.md`, WISH-055).
+- Work loop (owner, 2026-12-12): plan ahead with ideas that make the game nicer, implement them, review, and repeat.
+  New ideas go into the next plan file and, once the owner agrees, into `docs/decisions/0002-owner-wishes.md`.
 - Release in steps (owner, 2026-12-11): publish a public GitHub release as soon as a batch of streams is merged and
   green, so people can follow the progress. The newest plan file under `plans/` lists the next steps.
-- Subagents work in their own worktree and never commit. The coordinator commits, reviews and merges.
+- Branches (owner, 2026-12-12): once a release tag is set, delete the branches whose work it contains, local and on
+  GitHub. Keep branches with unreleased work and the `badges` branch that holds the badge data.
+- Security (owner, 2026-12-12): Dependabot alerts are on for the repository. Check them before each release, next to
+  `cargo audit` and `cargo deny`, and record any alert that cannot be fixed in `docs/maintenance-deferrals.md`.
+- Maintenance (owner, 2026-12-12): each release also runs the maintenance cycle: exact pins and the latest stable
+  dependencies, Dependabot, docs and C4 views checked against the code, README and badges, root folder tidy,
+  cleanup. Mutation testing stays out until the owner says so.
+- Badges (owner, 2026-12-12): the README carries many badges, each kept current by CI or read live from the
+  repository (no badge with a value typed by hand).
+- Story (owner, 2026-12-12): the campaign has five real missions plus the training yard, tied by one plot. Each new
+  mission gets a plot review in a fresh context ("does the plot fit?") before it is built.
+- Sub-agents work in their own worktree and never commit. The coordinator commits, reviews and merges.
+- Sound checks (owner, 2026-12-14): run sound or speech checks, including the WISH-021 check of release step 5, only
+  when the owner says so, because the owner must unmute first. Every other run of the game on the owner's machine sends
+  its sound to a null sink: `pactl load-module module-null-sink sink_name=rr_silent` once, then
+  `PULSE_SINK=rr_silent PIPEWIRE_NODE=rr_silent` on each run (`plans/v0.7.0-look.md`, D74). Check with `pactl list sink-inputs`.
+- Temporary files (owner, 2026-12-14): clean up scratch files, downloads and study builds between steps, not only at
+  the end of a batch. Keep unmerged work and the data a later step needs.
 - Third-party art (owner exception, 2026-12-11, "the game shall be impressive"): CC0 photo-scanned textures from
   ambientCG are allowed next to the generated ones. Each file is listed with its source in
   `crates/rr_game/assets/textures/SOURCES.md`. Audio stays self-rendered or CC0.

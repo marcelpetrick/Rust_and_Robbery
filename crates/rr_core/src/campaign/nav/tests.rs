@@ -16,6 +16,7 @@
 
 use super::*;
 use crate::ai::GuardId;
+use crate::animal::AnimalId;
 use crate::campaign::layout::{
     AnimalDef, AnimalKind, GuardDef, GuardRole, ItemDef, LightDef, Piece, RouteDef, Surface, aabb,
     p,
@@ -84,6 +85,7 @@ fn barn() -> Layout {
             route: vec![p(1.25, 0.0, 4.25), p(8.25, 3.0, 0.75)],
         }],
         animals: vec![AnimalDef {
+            id: AnimalId(1),
             kind: AnimalKind::Cat,
             name: "Mog",
             pos: p(2.25, 0.0, 2.25),
@@ -313,6 +315,28 @@ fn grab_and_zone_nodes() {
 }
 
 #[test]
+fn grab_does_not_reach_through_walls() {
+    let mut barn = barn();
+    let g = NavGrid::new(&barn);
+    let west = g.node_at(p(3.75, 0.0, 5.25)).unwrap();
+    let east = g.node_at(p(4.75, 0.0, 5.25)).unwrap();
+    // The item lies east of the wall "mid", 1.0 m from the west cell.
+    let nodes = g.grab_nodes(p(4.75, 0.9, 5.25));
+    assert!(!nodes.contains(&west), "through the wall");
+    assert!(nodes.contains(&east));
+    // A table is no wall: a hand reaches over it to the item on top.
+    barn.pieces.push(Piece::new(
+        "table",
+        PieceKind::Solid,
+        [2.0, 0.0, 2.0],
+        [3.0, 0.9, 3.0],
+    ));
+    let g = NavGrid::new(&barn);
+    let beside = g.node_at(p(1.75, 0.0, 2.25)).unwrap();
+    assert!(g.grab_nodes(p(2.75, 0.9, 2.25)).contains(&beside));
+}
+
+#[test]
 fn route_report_follows_keys_and_links() {
     let barn = barn();
     let g = NavGrid::new(&barn);
@@ -386,9 +410,13 @@ fn one_way_out_means_no_way_back() {
     let r = check_route(&barn, &g, &barn.routes[0]);
     assert!(r.target);
     assert!(!r.extraction);
+    // Ulf, who patrols up to the loft, cannot get back down either.
     assert_eq!(
         problems(&barn),
-        one("extraction from gem", Problem::Unreachable)
+        vec![
+            ("extraction from gem".to_owned(), Problem::Unreachable),
+            ("guard Ulf patrol".to_owned(), Problem::Unreachable),
+        ]
     );
 }
 
@@ -422,6 +450,7 @@ fn duplicate_ids_are_reported() {
     barn.items.push(barn.items[2]);
     barn.lights.push(barn.lights[0]);
     barn.guards.push(barn.guards[0].clone());
+    barn.animals.push(barn.animals[0]);
     barn.routes.push(barn.routes[0].clone());
     let found = problems(&barn);
     for subject in [
@@ -430,6 +459,7 @@ fn duplicate_ids_are_reported() {
         "item cup",
         "light 1",
         "guard 1",
+        "animal 1",
         "route r",
     ] {
         assert!(
@@ -437,7 +467,7 @@ fn duplicate_ids_are_reported() {
             "{subject}: {found:?}"
         );
     }
-    assert_eq!(found.len(), 6, "{found:?}");
+    assert_eq!(found.len(), 7, "{found:?}");
 }
 
 #[test]
@@ -462,6 +492,10 @@ fn points_out_of_bounds_inside_solids_or_off_the_floor() {
     assert!(found.contains(&("item cup".to_owned(), Problem::OutOfBounds)));
     assert!(found.contains(&("spawn".to_owned(), Problem::NotWalkable)));
     assert!(found.contains(&("light 1".to_owned(), Problem::OutOfBounds)));
+    // A light inside a wall lights nothing.
+    let mut barn = self::barn();
+    barn.lights[0].pos = p(4.25, 1.0, 5.25);
+    assert_eq!(problems(&barn), one("light 1", Problem::InsideSolid));
     let mut barn = self::barn();
     barn.lights[0].pos = p(1.0, 1.0, 7.0);
     barn.items[2].pos = p(7.25, 0.9, 7.0);
@@ -594,6 +628,30 @@ fn unreachable_items_exit_and_patrols() {
             ("guard Ulf patrol".to_owned(), Problem::Unreachable),
         ]
     );
+}
+
+#[test]
+fn a_patrol_must_get_back_to_its_first_point() {
+    // The gate lets people east only: a patrol from west to east cannot
+    // walk its closing leg home.
+    let mut barn = barn();
+    barn.pieces[4].kind = PieceKind::Door(DoorAccess::Link);
+    barn.links
+        .push(Link::one_way("gate", [3.75, 0.0, 2.25], [4.75, 0.0, 2.25]));
+    barn.guards[0].route = vec![p(1.25, 0.0, 4.25), p(7.25, 0.0, 4.25)];
+    let patrol = ("guard Ulf patrol".to_owned(), Problem::Unreachable);
+    assert!(problems(&barn).contains(&patrol), "{:?}", problems(&barn));
+    // Once is enough, whichever leg fails.
+    barn.guards[0].route.reverse();
+    let found = problems(&barn);
+    assert_eq!(
+        found.iter().filter(|p| **p == patrol).count(),
+        1,
+        "{found:?}"
+    );
+    // A single point has no leg to walk.
+    barn.guards[0].route.truncate(1);
+    assert!(!problems(&barn).contains(&patrol));
 }
 
 #[test]

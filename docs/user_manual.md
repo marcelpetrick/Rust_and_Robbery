@@ -17,7 +17,7 @@ Each step is short. Each step tells you what you see when it is done.
 - [6. Sound and surfaces](#6-sound-and-surfaces)
 - [7. Guards and their moods](#7-guards-and-their-moods)
 - [8. Tools](#8-tools)
-- [9. Map](#9-map)
+- [9. Map and journal](#9-map-and-journal)
 - [10. Saving and loading](#10-saving-and-loading)
 - [11. Tutorial walkthrough](#11-tutorial-walkthrough)
 - [12. Missions](#12-missions)
@@ -38,6 +38,11 @@ You are a thief. You do not fight your way in. You sneak in, take the loot and l
 
 The game starts with a tutorial: **Old Benedikt's Practice Yard**.
 Old Benedikt is your mentor, and teaches by doing, and by complaining.
+
+The places are furnished like real ones. Outside there are oaks, birches, pines, bushes and hedges. Inside there are
+four-poster beds and straw pallets, shelves with pots, hanging pans, braziers with live flames, torches in iron
+brackets, barrels, crates, plank doors, ladders and knotted ropes. All of them are part of the game: you hide in bushes,
+climb ladders and take cover behind crates.
 
 ## 2. Install and first start
 
@@ -74,6 +79,21 @@ Each release has archives for Linux and Windows, a checksum file and a parts lis
 
    ![The pause card](screenshots/pause-card.png)
 
+### Who made the game: the About page
+
+1. In the main menu, press **S** or the Down arrow until **About** is underlined. It is the row above **Quit**.
+2. Press **Enter**. The About page opens. It shows the version line, the makers (Garlic Buddies),
+   the author Marcel Petrick and the mail address `mail@marcelpetrick.it`,
+   the project page `https://github.com/marcelpetrick/Rust_and_Robbery`, the license (GPL-3.0-or-later),
+   the fonts, where art and sound come from, and the Rust version and libraries the game is built with.
+3. Press **Enter** on **Open the project page**. Your web browser opens the project page.
+   If no browser can start, or the browser program reports an error, the page says "Could not open the browser. The address is shown above."
+   Type the address from the page into a browser yourself.
+4. Press **Esc**, or click **Back**, to return to the main menu.
+
+Runs with `--headless`, `--offscreen`, `--frames`, `--screenshot`, `--script` or `--autoplay` never start a browser.
+They print the address on standard output instead, after `link: not opened in this run:`.
+
 ## 3. Controls
 
 These are the default bindings. Several keys can do the same thing.
@@ -92,16 +112,23 @@ These are the default bindings. Several keys can do the same thing.
 | Lean right (hold) | E |
 | Interact: pick up, use a door, climb a ladder, pinch out a candle, open a chest (tap: fast and loud, hold: slow and quiet) | F |
 | Primary weapon action (hold to draw the bow, release to shoot) | Left mouse button |
-| Secondary action | Right mouse button |
-| Cancel a drawn bow | R |
+| Ease a drawn bow without shooting | Right mouse button |
 | Equipment slot 1: blackjack | 1 |
 | Equipment slot 2: sword | 2 |
 | Equipment slot 3: bow | 3 |
+| Next arrow type | Mouse wheel down |
+| Previous arrow type | Mouse wheel up |
+| Eat something from the satchel | H |
+| Throw a piece of meat for a dog | G |
 | Map | M |
-| Inventory and objectives | Tab or J |
+| Lessons and tasks at a glance (the game goes on) | Tab |
+| Journal: the task, a hint and what is done (the game stops) | J |
 | Quicksave | F5 |
 | Quickload | F9 |
+| Restart after a fall (on the death screen) | R |
 | Pause and free the mouse | Esc |
+| Quit the game (in the pause menu only; while you play, Q leans left) | Q |
+| Guard debug overlay: view cones and each guard's state | F3 |
 
 Look options, as shipped:
 
@@ -119,17 +146,20 @@ The screen stays almost empty. Everything on it has a job.
 | Centre | A small pale dot | Where you aim and what you interact with. |
 | Bottom centre | A round gem in a brass ring | The **light gem**. How lit you are. See [Light and shadow](#5-light-and-shadow). |
 | Above the gem | A dark panel with text | **Subtitles.** Spoken lines, written as `Speaker: text`. One line at a time. |
-| Bottom left | `Standing, still · Health: unhurt` | Your stance, how you move, and your health. |
+| Bottom left | `Standing, still \| Health 100/100 (unhurt) \| Hands empty` | Your stance, how you move, your health, and what is in your hand: `Hands empty`, `Blackjack`, `Sword`, or the bow with the arrow type and count, for example `Bow: Water x20`. Meat you carry for dogs comes last, for example `\| Meat x1`. |
 | Middle | The parchment pause card | The game is paused. Choose **Resume** or press **Esc** to play on. |
+| Middle | The parchment journal card | The journal is open and the game is paused. Press **J** or **Esc** to play on. See [Map and journal](#9-map-and-journal). |
+| Top centre | `Journal updated (J)` | The journal has news: a lesson or a task is ticked off. Press **J** to read it. |
 
 The status line changes as you move. Examples:
 
-- `Crouching, sneaking · Health: unhurt` — you are low and slow. Good.
-- `Standing, running · Health: unhurt` — you are loud. Less good.
-- `Crouching, still (no headroom) · Health: unhurt` — something is above your head. You cannot stand up here.
+- `Crouching, sneaking | Health 100/100 (unhurt) | Blackjack` — you are low and slow. Good.
+- `Standing, running | Health 100/100 (unhurt) | Sword` — you are loud. Less good.
+- `Crouching, still (no headroom) | Health 100/100 (unhurt) | Hands empty` — something is above your head. You cannot stand up here.
+- `Standing, still | Health 70/100 (bruised) | Bow: Broadhead x20` — you took a hit. The words are unhurt, bruised, wounded and badly hurt.
 
 **Prompts.** Each tutorial step has a short hint that names your real key.
-For example, the sprint hint is "Hold {key} while moving to sprint.", with your sprint key in place of `{key}`.
+For example, the sprint hint is "Hold {key} while you walk to sprint. Fast, but loud.", with your sprint key in place of `{key}`.
 If you change a binding, the hint shows the new key.
 
 ## 5. Light and shadow
@@ -153,6 +183,27 @@ Your visibility is the light on you, multiplied by your stance, your movement an
 | Stance | Standing (×1.0) | Crouched (×0.6) |
 | Movement | Running (×1.35), walking (×1.0) | Standing still (×0.75) |
 | Light on you | Next to a torch or brazier | Out of every light's reach |
+| Foliage | Out in the open (×1.0) | Inside a bush or loose hedge: standing (×0.6), crouched (×0.25) |
+
+### Hiding in bushes
+
+Bushes grow in the practice yard, in the Fuchs garden and on the Salt Quay; the Fuchs garden also has a loose hedge.
+Clipped hedges are walls. Shaggy bushes and loose hedges let you in.
+A clipped hedge is a dark box with flat sides and straight edges, like the ones along the Fuchs garden walls.
+A loose hedge is lighter, ragged, and has notches in its top you can see through.
+
+1. Walk into a bush until your feet are inside its leaves.
+2. Hold **C** to crouch.
+3. Stand still. Your light gem turns greyer: a crouched thief in a bush is a quarter as visible as one in the open.
+   Standing up in a bush still hides part of you (×0.6), but your head and the bush look equally suspicious.
+4. Wait until the guard walks on. Then crouch-walk out on the far side.
+
+Guards can still see into a bush. They are not blind, only short of evidence.
+Leaves rustle when you move through them (see [section 6](#6-sound-and-surfaces)). Standing still in a bush is silent.
+
+Trees are not bushes. A trunk blocks you and a guard's view like a pillar, so you can hide behind one.
+The leaves high up block nothing. Nobody has ever escaped a guard by climbing into a crown of leaves, except in
+songs, and the songs are wrong.
 
 ### Lights in the world
 
@@ -203,10 +254,24 @@ Other sounds guards can hear:
 | Anything else that falls | Louder when it is heavier, falls faster or hits a harder floor |
 | A shout | 2.0 |
 | You landing from a jump | Louder the faster you land |
+| You moving through a bush or loose hedge | 0.375 a step, like a crouched step on gravel; 0.675 when running |
 
 Sound gets weaker with distance. At 4 m a guard hears half of it. A wall in between leaves about a third.
 
 You hear the guards too. Their boots are louder than your soft shoes, and you hear each step on stone from about 15 m away. Put a carried body down on a rug or on grass when you can.
+
+### The harp
+
+A harp plays in the main menu and at the briefing. It fades out within 2 seconds when a job starts.
+In a job it plays now and then: a few quiet bars, then a long silence. It is much quieter than a guard's steps nearby.
+
+- The harp stops while a guard or a dog has noticed something. It comes back after 20 seconds of calm. The time in a pause does not count.
+- Guards never hear the harp.
+- To play without music, start the game with `--no-music`: run `./rust_and_robbery --no-music`. The menu is then silent until you move the highlight.
+
+### Peg legs
+
+A guard with a peg leg sounds different. On wood, stone and cobbles every other step is a wooden "tock": a quick tock and step, then a longer pause. On other floors you hear a normal step. See [Peg-legged guards](#peg-legged-guards).
 
 ## 7. Guards and their moods
 
@@ -260,6 +325,26 @@ flowchart LR
 | Searching | Checks where you were last seen, then a few spots nearby. | "Where'd they go? Where does anyone go?" |
 | Guarded | Stays watchful for a while, then goes back to work. | "Must've been the wind. The wind that wears boots." |
 
+### How guards look
+
+Every guard has a face, fitted hair, a shaped body and clothes that hang from it. Watch how a guard moves: it tells you
+the mood.
+
+- **Bored.** A guard on routine breathes, shifts the weight from foot to foot and now and then glances to the side.
+  A guard who only glances now and then is calm. A guard who sweeps the head from side to side is watchful.
+- **Alert.** The glancing stops. The head turns to the noise or to you.
+- **Knocked out, or carried by you.** No idle life at all.
+
+### Peg-legged guards
+
+Some guards in the missions walk on a wooden peg leg. About one guard in four has one, and every mission has at least one who walks a route. Gerald in the practice yard has two good legs.
+
+- **Slower.** A peg-legged guard walks and runs 15 % slower than the others. Your head start lasts longer.
+- **Limp.** The guard hurries over the peg and rests longer on the good leg.
+- **Tock.** On wood, stone and cobbles you hear a wooden "tock" on every other step. You know who is coming before you see them.
+
+You can check it: stand still in a dark spot near a stone floor and listen. A tock, a step, a pause: that is the peg leg.
+
 ### How suspicion works
 
 - Suspicion grows while a guard sees or hears you. It shrinks only while the guard notices nothing.
@@ -267,6 +352,8 @@ flowchart LR
 - A guard sees up to 18 m, in a cone of 110° to the front. Nothing behind.
 - An alarm call carries about 15 m. Guards further away keep their calm.
 - A guard who finds a knocked-out or dead colleague becomes Alerted at once. "Man down! Well, man lying down. Same thing."
+- A guard who sees you carry a body raises the alarm once. Then the guard runs after you, even while you keep walking with the body.
+- A sleeping guard sees only 1 m. A noise that the guard notices wakes the guard, who then sees as far as every other guard.
 
 ### How to recover
 
@@ -281,13 +368,18 @@ flowchart LR
 
 ## 8. Tools
 
-You carry three pieces of equipment, one per number key.
+There are three pieces of equipment, one per number key.
+
+- **In the practice yard** you start with the blackjack and the sword. The bow and a quiver lie in the yard, because the yard teaches the bow.
+- **On every job** you start with all three and a full quiver: 20 broadhead, 20 water and 20 blunt arrows. There are no fire or poison arrows, no food and no meat at the start.
+
+Your hands start empty. Press a number key to take a tool in hand.
 
 | Slot | Tool | Use | Description |
 |---|---|---|---|
-| 1 | Blackjack | Strike from behind. The guard takes a nap. An alerted guard who faces you sees it coming. | "A leather sap full of sand. For people who need a nap and don't know it yet." |
+| 1 | Blackjack | Strike from behind. The guard takes a nap. An alerted guard who faces where he last saw trouble sees it coming. | "A leather sap full of sand. For people who need a nap and don't know it yet." |
 | 2 | Sword | Melee attack. Kills an unaware guard; an alert guard falls at the second blow. Fighting several guards is a bad idea. | "A sword. Fine for duels, terrible for a career in quiet burglary." |
-| 3 | Bow | Hold the primary button to draw, release to shoot, R to cancel. | "A yew bow. Points arrows at problems. Occasionally at the right ones." |
+| 3 | Bow | Hold the primary button to draw, release to shoot, right mouse button to cancel. | "A yew bow. Points arrows at problems. Occasionally at the right ones." |
 
 ![The sword in hand](screenshots/sword.png)
 
@@ -297,14 +389,14 @@ You carry three pieces of equipment, one per number key.
 2. Hold the **left mouse button**. The string draws. Full draw takes 0.6 seconds.
 3. Aim at the target.
 4. Release the button. The arrow flies.
-5. To stop without shooting, press **R**.
+5. To stop without shooting, press the **right mouse button**. The string eases back.
 
 Hold a full draw for more than 3 seconds and your arms tire. The aim starts to sway, and it gets worse every second.
 Release too early (less than a fifth of a draw) and the arrow just drops at your feet.
 
 ### Arrows
 
-The quiver holds up to 20 arrows of each kind. Arrows you shoot are gone.
+The quiver holds up to 20 arrows of each kind. Arrows you shoot are gone. A job starts with 20 broadhead, 20 water and 20 blunt arrows; the yard starts with none.
 
 | Arrow | What it does | Description |
 |---|---|---|
@@ -335,6 +427,7 @@ Injuries slow you down:
 | 30 to 54 | Wounded | 80% | ×1.4 | 70% |
 | below 30 | Severely wounded | 60% | ×1.9 | 45% |
 
+- A body on your shoulder slows you to 60% as well. Both count: severely wounded and carrying a body, you move at 36% of your normal speed. Put the body down to be faster.
 - Stand still to recover: 1 health every 2 seconds. Standing or crouched both count. Any step, a jump, a climb or a hit starts the count again. Nothing heals while the game is paused. Watch the health on the status line rise.
 - Food does not cure a severe wound. You stay severely wounded until the mission ends.
 - Falling hurts when you land faster than 7 m/s. Roughly: do not jump off roofs.
@@ -344,9 +437,11 @@ Injuries slow you down:
 ### Loot, keys and mission items
 
 - **Loot** has a value in crowns. Missions ask for a loot total.
-- **Keys** open locked doors. "Opens a door. Which door? That's the fun part."
+- **Keys** open locked doors and chests. "Opens a door. Which door? That's the fun part."
 - **Mission items** are what the job is about. "Important. Do not sell, lose, or eat."
 - The prompt names the thing and its value, for example `F: Take Benedikt's lucky spoon - 5 crowns`. The item you look at glints softly. Valuable loot twinkles now and then, but only where light falls on it.
+- Your hand does not go through walls. When a wall or a closed door stands between your eyes and a thing, you see no prompt. Open the door or walk around the wall.
+- When you have no room for a thing, it stays where it is. The notice tells you why, for example `No room: you cannot carry more than 3`. Use up some of what you carry, then press F again.
 
 ### Treasure chests
 
@@ -367,60 +462,85 @@ You can see it worked: the lid is up and the notice line names what you took. De
 
 ![Fuchs's strongbox in the study, open, with the ring and the purse](screenshots/chest-strongbox.png)
 
-## 9. Map
+## 9. Map and journal
+
+### Map
 
 1. Press **M**. The map opens.
 2. Press **M** again. The map closes.
 
-Press **Tab** or **J** to open the inventory and the objectives. Press it again to close them.
+### Journal
+
+The journal tells you what to do now, how to do it, and what you have already done.
+
+1. Press **J**. The journal opens on a parchment card over the game.
+   The game stops behind it: guards, arrows and the mission clock all wait.
+2. Read the card:
+   - **Now**: the task to do now. In the tutorial this is the current lesson.
+   - **Hint**: how to do it. The hint names your own keys. If you change a key, the hint shows the new one.
+   - **Lessons** (tutorial only), **The job** (the required tasks) and **Extra credit** (the optional tasks).
+   - **Loot**: the crowns you carry and the crowns the job asks for.
+   - A quill tick marks a finished entry. A pointing hand (☞) marks the task to do now. A dot marks an entry that is still open.
+3. Press **J** or **Esc**. The card closes and the game goes on.
+
+You can also open the journal from the pause menu: choose **Journal**.
+
+When a lesson or a task is ticked off, `Journal updated (J)` shows near the top of the screen for three seconds.
+It has its own line, so the notice about what you picked up stays readable.
+
+Press **Tab** to see the lessons (in the tutorial) and the tasks at a glance in a small panel. The game goes on while it shows. Press **Tab** again to hide it.
 
 ## 10. Saving and loading
 
 1. Press **F5** to quicksave.
 2. Press **F9** to load the quicksave.
 
-A save holds your position and view, your health, your inventory and stance, every guard, which lights are on, which items you took, every treasure chest (open, shut, locked and what is still inside), the mission state, the tutorial progress and the time.
+A save holds your position and view, your health, your inventory and stance, every guard, which lights are on, which items you took, every treasure chest (open, shut, locked and what is still inside), every cat and dog with its mood, the meat on the floor, which animal notes you have seen, the mission state, the tutorial progress and the time. A load never makes an animal hiss or bark by itself. It makes no landing sound when you saved on the ground; when you saved in the air, you fall and land as usual. A treasure chest that you saved in the first moment of holding the key is shut after the load.
 
-The save file is plain JSON text with a version number (version 3). Saves of versions 1 and 2 from older game versions are converted when they load.
+If the explored map in a save does not fit the level, the game starts with an unexplored map. Everything else in the save loads.
+
+The save file is plain JSON text with a version number (version 4). Saves of versions 1, 2 and 3 from older game versions are converted when they load. A version 3 save has no animals in it: the animals start where the level puts them.
 If the game cannot use a save file, it refuses it and tells you why:
 
 | Message | Meaning | What to do |
 |---|---|---|
 | `save file is damaged: ...` | The file is not valid JSON. It was cut short or edited. | Load an older save. |
 | `save file content is invalid: ...` | The JSON is fine but fields are wrong or missing. | Load an older save. Do not hand-edit saves. |
-| `save file version N is not supported (expected 3)` | The save comes from a newer game version, or its version number is unknown. | Use the game version that wrote it. |
+| `save file version N is not supported (expected 4)` | The save comes from a newer game version, or its version number is unknown. | Use the game version that wrote it. |
+| `save file could not be read: ...` | The system refused to read the file, for example because of its permissions. | Check that the save folder can be read. |
+
+Some impossible values in an edited or damaged file are put right instead: health above its maximum or below zero, stamina above what your injury allows, a weapon in hand that you do not carry, and a chest lid that is more than open. You can see it worked when the game loads and shows normal values.
 
 The version is checked first. A save with an unknown or newer version is refused before anything else is read.
 
+A quicksave is loaded back in memory before it is written. If it would not load back as the same game, the game does not write it and shows `Could not save: the save would not load back. Nothing was written.` A quicksave you made before stays on disk as it was; load it with **F9**. You can see the refusal worked when the message shows and F9 brings back that earlier save, not the moment of the refused one. If you had no quicksave yet, F9 still says `No quicksave yet. Press F5 to make one, ideally before the fall.`
+
 ## 11. Tutorial walkthrough
 
-The tutorial has 11 steps. Each step starts with a line from Old Benedikt and ends when you do the thing.
-The keys below are the defaults.
+Old Benedikt's practice yard has 11 lessons. **They go in order.** The line at the top of the screen always shows the next lesson with its number and the keys for it, for example "Lesson 4 of 11: Jump onto the crates. Press Space to jump onto the crates." When you finish a lesson, the line moves on to the next one, and a short note says "Journal updated (J)".
 
-1. **Look and move.** "Right, apprentice. Look about. Walk about. Try not to trip over your own ambitions."
-   Move with W, A, S, D and look with the mouse. Done when you have moved.
-2. **Sprint.** "Now run. Running is for emergencies, cowards and the late. You are all three."
-   Hold Shift while moving. Done when you have sprinted.
-3. **Crouch under.** "Crouch. Lower. No, lower. Think like a disappointed cat."
-   Hold Ctrl or C and pass under the low beam. Done when you are through.
-4. **Jump.** "Over the crate. Jump it. Don't scale it like a toddler conquering a sofa."
-   Face the crate and press Space. Against a ledge, Space hauls you up. Done when you have jumped onto it.
-5. **Climb the ladder.** "Up the ladder. The rungs are the flat bits. Hands and feet, ideally both."
-   Face the ladder and press F. Done when you have climbed it.
-6. **Douse a light.** "See that candle? It's a snitch. Put it out and the shadows start liking you."
-   Stand by the candle and press F. Done when the flame is out.
-7. **Sneak past the guard.** "That's Ulf. Ulf is a guard today. Ulf takes it very seriously. Get past him unseen."
-   Stay in the dark, crouch, move slowly. Done when you are past Ulf without being seen.
-8. **Take the bow.** "Take the bow. Pointy end away from you. That's lesson one."
-   Press F at the bow. Done when it is in your inventory.
-9. **Shoot a target.** "Draw, hold, loose. Hold too long and your arms will file a complaint."
-   Press 3, hold the left mouse button, release. Done when you hit a straw target.
-10. **Blackjack.** "The blackjack. One tap behind the ear and the dummy has a lovely nap. Never the front."
-    Press 1, walk behind the straw dummy, click. Done when the dummy is knocked out.
-11. **Grab the loot and leave.** "Grab the purse and slip out. A good thief leaves nothing behind but confusion."
-    Press F at the purse, then leave through the gate. Done when the tutorial is complete.
+How to see where you are:
 
-The tutorial has two objectives: lift the practice purse and leave the yard. Completing it unlocks the first mission.
+- Press **Tab** for the numbered list of lessons and the yard's tasks. The game goes on while it shows. A tick (`[x]`) marks a lesson that is done, `[>]` the lesson to do now.
+- Press **J** for the journal. It stops the game and shows the lesson to do now with a hint, all lessons and the tasks.
+
+Did a lesson early by accident, for example took the bow while still learning to walk? It is ticked at once, and the line names the first lesson that is still open. Two lessons count only in their turn: sneaking past Gerald (7) and the last one (11).
+
+The keys below are the defaults. The game always shows your own keys.
+
+1. **Look around and walk.** Walk with W, A, S, D and look around with the mouse. A few steps will do.
+2. **Sprint.** Hold Shift while you walk.
+3. **Crouch through the tunnel.** Hold Ctrl to crouch, then walk under the low beam into the tunnel.
+4. **Jump onto the crates.** Press Space next to the crates.
+5. **Climb the ladder to the rampart.** Walk into the ladder with W and keep walking.
+6. **Pinch out the candle.** Stand next to the candle and press F. Watch your light gem go dim.
+7. **Sneak past Gerald.** Go down the ladder and get behind the archery butts without being seen. Hold Ctrl to crouch and keep to the dark. If Gerald notices you, Benedikt tells you to climb back to the rampart and try again.
+8. **Take the bow.** Walk to the bow and press F.
+9. **Hit two straw targets.** Press 3 for the bow, hold the left mouse button to draw, let go to shoot.
+10. **Blackjack the dummy from behind.** Press 1 for the blackjack, walk up behind the dummy and click.
+11. **Take the lucky spoon and leave by the gate unseen.** The spoon lies in the yard near the gate. Press F to take it, then walk out through the gate while no guard is after you.
+
+The tutorial's tasks match the last lesson: take Benedikt's lucky spoon, and leave through the gate unseen once every lesson is done. The silver goblet on the crates and the coin purse on the rampart are extra credit.
 
 ## 12. Missions
 
@@ -428,9 +548,13 @@ Pick a job on the job board: **Missions** in the main menu. Read the briefing an
 
 ![The job board](screenshots/job-board.png)
 
-Missions are played in a fixed order. Each one unlocks when the one before it is complete.
+**Free choice of jobs** is on at the start. Then you can take any job in any order, even the warehouse on day one. The row under the notices shows the setting: "Free choice of jobs: on". To switch it, select the row and press **Enter**. The game saves the setting at once, and **New game** keeps it.
 
-Purpose of the diagram: show the mission order and what unlocks each mission.
+The setting only decides which jobs the board lets you start. A job you have finished always counts: it pays, it is ticked off and its best run is kept, even if you switched free choice off while that job was still in a quicksave.
+
+With free choice off, the missions go in the story order below. Each one unlocks when the one before it is complete. A sealed notice says what to finish first.
+
+Purpose of the diagram: show the story order of the missions and what unlocks each one while free choice is off.
 
 ```mermaid
 flowchart LR
@@ -438,7 +562,7 @@ flowchart LR
     man[Mission 1<br/>The Merchant's Mansion]
     war[Mission 2<br/>The Guild Warehouse]
     done([Campaign so far complete])
-    tut -->|purse lifted, yard left| man
+    tut -->|spoon taken, gate left unseen| man
     man -->|reliquary delivered| war
     war -->|seal delivered| done
     classDef mission fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
@@ -450,10 +574,19 @@ flowchart LR
 
 Both jobs come from **Mother Wrenna**, a fence behind a turnip stall. She calls everyone "dear", owns a lot of cats and judges hats harshly.
 
+### What you start with
+
+You start each job with the bow, the sword, the blackjack and a full quiver: 20 broadhead, 20 water and 20 blunt arrows. Nothing carries over from an earlier job.
+
+1. Press **3**. The bow is in your hands.
+2. You know it worked when the status line shows "Bow: Broadhead x20".
+
+A restart gives the starting gear back. A quickload gives you what you carried when you saved.
+
 ### How a mission is scored
 
 - **Success:** every required objective is done and the loot target is met.
-- **Partial success:** every required objective is done, but the loot is short. The next mission still unlocks. Mother Wrenna grumbles.
+- **Partial success:** every required objective is done, but the loot is short. The mission still counts as done, so the next one unlocks. Mother Wrenna grumbles.
 - **Reward:** loot value, plus 50 crowns per optional objective, plus 100 crowns for all required objectives.
 - Knockouts, kills and alarms do not change the pay.
 - A replayed mission pays nothing. Money cannot be farmed.
@@ -488,29 +621,59 @@ Loot target: 250 crowns. Climb the drainpipe to a skylight, or borrow the loadin
 
 The full designs, with maps and routes, are in [Mission design](design/missions.md). It contains spoilers.
 
+The plot of the yard and all five jobs, built and planned, is in [Story](design/story.md). It spoils the ending.
+
 ## 13. Animals
 
-**Coming in v0.2.0.** The behaviour below is the agreed design (WISH-006 to WISH-008 in [the owner wishes](decisions/0002-owner-wishes.md)).
+Cats and dogs live in the levels. They do not call the guards. They make noise, and the guards hear it like any other noise.
 
-- **Cats** stroll around. Move fast or close and a cat gets annoyed. An annoyed cat hisses and screams, and guards hear the scream like any other noise.
-- To calm a cat, wait near it. A calm cat sometimes rubs on your legs. Accept this. It is an honour.
-- **Dogs** get suspicious when they smell, see or hear you. A suspicious dog may bark, and guards hear the bark.
-- **Meat** calms dogs. Throw or drop a piece and the dog is distracted and calmer.
-- The first time you meet each kind of animal, a short explanation appears. It appears once per kind and is kept in your save.
+| Level | Animals |
+|---|---|
+| Tutorial yard | Grimalkin, Benedikt's cat. She roams the yard and has never been caught. |
+| The Merchant's Mansion | Duchess the cat and Brutus the dog, both in the garden. The Gardener's Ham Hock lies on the garden bench. |
+| The Guild Warehouse | Anchor, Ewald's dog, by the hut on the quay. The Ship's Salt Beef lies on the quay near the start. |
 
-The planned levels name their animals: the cats Duchess, Pepper, Admiral and Bilge, and the dogs Brutus and Anchor. Brutus is "large, loud, bribable with meat."
+### Cats
+
+- A cat strolls, naps and grooms near its home spot.
+- Run near a cat, walk right past it, bump into it or make a sudden noise, and it gets annoyed. First it watches you and meows. Then it hisses. A hiss is quiet: only a guard within about 6 m hears it.
+- Annoy it further and it screams and runs home. A scream is loud: a guard within about 15 m hears it, and a guard within about 11 m comes to look. A wall in between shortens both ranges.
+- To calm a cat, stand still or crouch near it. Waiting calms it four times faster than walking away.
+- A calm cat may walk up and rub your legs. The subtitle under the cat's name says `*rubs against your legs*` and you hear a purr. Do not move. It is an honour.
+
+### Dogs
+
+- A dog patrols near its post. It smells you, even in the dark, within about 8 m, and less well through a wall. It sees you within 12 m when you are in front of it and in the light. It also hears noise.
+- A suspicious dog sniffs, then growls (quiet), then barks. A guard within about 13 m hears a bark, and a guard within about 10 m comes to look. The dog barks again every 2 seconds, and each bark makes the guards more suspicious. A dog that keeps you in its senses chases you, barking. It never bites, and it never leaves its post by more than 12 m.
+- A dog that finds a knocked-out guard barks at once.
+
+### Meat
+
+1. Pick up a piece of meat with **F**, like any other item. The status line shows `Meat x1`. You can carry 3 pieces.
+2. Face where the dog will find it and press **G**. You toss the meat about 3 m ahead. Next to a wall it drops short of the wall. With no meat, G only tells you so.
+3. The dog smells meat within about 10 m. It forgets you, runs to the meat and eats it for about 6 seconds.
+4. Done when the subtitle shows the dog chewing. After the meal the dog stays friendly for 45 seconds and ignores you.
+
+A piece the dog cannot reach (on a shelf, behind a fence) is not wasted on purpose: after 15 seconds the dog whines and gives up on that piece. Toss another piece closer to the dog: it turns to the nearer one and gives it a fresh 15 seconds.
+
+### First meeting
+
+The first time you see a cat, and the first time you see a dog, Benedikt explains it. Each note shows once while the game runs, in every level. It is kept in your quicksave too: after you load a save made after the note, you do not see it again. A new game shows the notes again. If you quit and start the game again without loading a quicksave, a note can show once more.
 
 ## 14. Tips
 
 - **Read the gem before you move, not after.** If it glows amber, you are already a story the guards will tell.
 - **Crouch on stone and wood.** Walk on carpet and grass. Never run on gravel.
 - **Stand still in the dark.** Standing still makes you less visible and silent.
+- **Crouch in a bush, then stay put.** Leaves hide you; leaves you push through tell on you.
 - **Put out lights you need to pass.** A dark corridor is a safe corridor.
 - **Listen to the barks.** A guard who says "Probably rats" is Suspicious. Wait, and the guard calms down.
 - **Noise draws a guard; it cannot convict you.** A blunt arrow against a far wall moves a guard out of your way.
 - **Save before a risky move.** F5 is cheaper than a bandage.
 - **Do not draw the bow early.** Your arms tire after 3 seconds at full draw.
 - **The sword is a last resort.** One or two hits can end you as well as them.
+- **Feed the dog before it smells you.** Meat thrown early buys 45 quiet seconds. Meat thrown at a barking dog still works, but the guards are already on their way.
+- **Never run past a cat.** Walk wide, or stand still and let it get bored of you.
 
 ## 15. Troubleshooting
 
@@ -525,27 +688,32 @@ The game draws with the graphics card through Vulkan (Linux) or Direct3D 12 / Vu
 4. On a machine without a display, the game cannot open a window. For a screenshot only, use `--offscreen`.
 
 If the game prints `rust_and_robbery: unknown argument ...`, a command-line option is misspelled. The next line shows the correct usage.
+If it prints `... needs a value`, for example `--screenshot needs a value`, the value after that option is missing. A value cannot start with `--`. For a file with such a name, write `./` in front of it.
 
 ### Which build is running?
 
 An old copy of the game can look just like a new one. Check which build you started.
 
 1. In a terminal, run `./rust_and_robbery --version` (Windows: `rust_and_robbery.exe --version`).
-   You see one line, for example `Rust & Robbery 0.2.0 (7edf218, release)`, and the game does not start.
+   You see one line in the form `Rust & Robbery <version> (<commit>, release)`, and the game does not start.
 2. Read the line.
-   - `0.2.0` is the game version.
-   - `7edf218` is the commit (the saved state of the source code) the program was built from.
-     `-dirty` after it means the source had unsaved changes. `unknown` means it was built without git.
+   - `<version>` is the game version, for example `0.6.1`.
+   - `<commit>` is the short ID of the commit (the saved state of the source code) the program was built from, seven characters such as `a1b2c3d`.
+     `-dirty` after it means the source code had changes that were not committed. Changes to other files, such as the documentation, do not count. `unknown` means it was built without git.
    - `release` is the fast build that releases use. `debug` is a slower build for developers.
 3. Compare the version and commit with the [latest release](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest). If they differ, you run an older build.
 
-The same line is the first line the game prints on every start. It is also in the bottom-right corner of the main menu and at the end of the Credits page.
+The same line is the first line the game prints on every start. It is also in the bottom-right corner of the main menu, at the end of the Credits page and at the top of the About page.
 
 ### No sound
+
+Versions 0.4.0 and 0.5.0 played no sound at all; 0.5.1 fixes it.
 
 1. Check that the system volume is up and the right output device is selected.
 2. Start the game after the headphones or speakers are connected.
 3. On Linux, the game needs ALSA. With PipeWire or PulseAudio, check that the ALSA bridge is installed.
+
+If you hear steps and doors but no harp, check that you did not start the game with `--no-music`.
 
 ### The mouse is stuck, or does not turn the view
 
@@ -565,7 +733,7 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
 
 1. Build the release binary: `cargo build --release -p rr_game`. Done when it prints `Finished`.
 2. Pick a camera position: feet position `x,y,z` in metres, a turn (yaw) in degrees and, if you like, a pitch in degrees.
-3. Run one command per picture. Each uses a fresh save folder, so only the tutorial is open:
+3. Run one command per picture. Each uses a fresh save folder, so free choice is on and no job is done yet:
 
    | Picture | Options after `./target/release/rust_and_robbery --offscreen --save-dir /tmp/rr-shots --screenshot docs/screenshots/<name>.png` |
    |---|---|
@@ -573,6 +741,9 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
    | `main-menu.png` | `--menu main` |
    | `job-board.png` | `--menu jobs` |
    | `pause-card.png` | `--menu pause` |
+   | `about.png` | `--menu about` |
+   | `controls.png` (not in the manual yet) | `--menu controls` |
+   | `journal.png` | `--menu journal` |
    | `sword.png` | `--spawn 0,0,-6,180,5 --equip sword --pose rest` |
    | `moon-sky.png` | `--spawn 0,0,6,45,15` |
    | `mansion.png` | `--mission mansion --spawn -5,0,20,10,8` |
@@ -582,6 +753,9 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
 
 4. `--offscreen` draws without a window; leave it out to watch. A display or a GPU is still needed.
 5. Done: each PNG exists and the game has exited with code 0. Look at every picture before you commit it.
+6. To compare with the generated textures, add `--generated-textures` to the same command and give the picture another
+   name. The walls, floors, wood, ground, straw, leather and cloth then wear the textures the game paints in code
+   instead of the CC0 photo scans from ambientCG. Done when the two pictures differ only in their surfaces.
 
 ### Clips
 
@@ -607,9 +781,7 @@ Done: the stage lists the four files, each under 3 MB, and prints `PIPELINE PASS
 Run these after every change to this manual. Each one prints no error when it passes.
 
 ```sh
-npx --yes markdownlint-cli2@0.24.2 docs/user_manual.md
-python3 -I scripts/check_links.py .
-./localPipeline.sh markdown mermaid
+./localPipeline.sh tools markdown mermaid
 ```
 
 - `markdownlint-cli2` checks the Markdown style. Done: it reports 0 errors.

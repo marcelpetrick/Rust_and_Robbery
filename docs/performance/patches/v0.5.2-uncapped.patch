@@ -1,0 +1,72 @@
+Measurement-only patch for v0.5.2 (plans/v0.5.0.md D12, plans/v0.6.0.md D64): no 60 FPS offscreen cap, GPU wait after each frame. Apply with git apply in a detached checkout of v0.5.2; never commit it to a branch.
+diff --git a/crates/rr_game/src/bootstrap.rs b/crates/rr_game/src/bootstrap.rs
+index ab650af..6377abc 100644
+--- a/crates/rr_game/src/bootstrap.rs
++++ b/crates/rr_game/src/bootstrap.rs
+@@ -35,7 +35,7 @@ use crate::player::{CursorPolicy, PlayerCamera, SpawnOverride};
+ use crate::savegame::SaveDir;
+ use crate::script::ScriptPlugin;
+ use crate::viewmodel::{EXPOSURE_EV100, ViewModelPin, viewmodel_camera};
+-use bevy::app::ScheduleRunnerPlugin;
++use bevy::app::{RunMode, ScheduleRunnerPlugin};
+ use bevy::camera::{Exposure, Hdr, RenderTarget};
+ use bevy::core_pipeline::tonemapping::Tonemapping;
+ use bevy::diagnostic::{FrameCount, FrameTimeDiagnosticsPlugin};
+@@ -48,7 +48,6 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_dis
+ use bevy::ui::IsDefaultUiCamera;
+ use bevy::window::{CursorGrabMode, CursorOptions, ExitCondition, WindowResolution};
+ use bevy::winit::WinitPlugin;
+-use std::time::Duration;
+ 
+ /// Render size in pixels (window or offscreen image).
+ pub const RESOLUTION: (u32, u32) = (1600, 900);
+@@ -80,7 +79,9 @@ pub fn build_app(options: LaunchOptions) -> App {
+                     close_when_requested: false,
+                 })
+                 .disable::<WinitPlugin>(),
+-            ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(1.0 / 60.0)),
++            ScheduleRunnerPlugin {
++                run_mode: RunMode::Loop { wait: None },
++            },
+         ));
+     } else {
+         app.add_plugins(DefaultPlugins.set(WindowPlugin {
+@@ -101,6 +102,9 @@ pub fn build_app(options: LaunchOptions) -> App {
+             ..default()
+         }));
+     }
++    if !options.headless {
++        add_gpu_wait(&mut app);
++    }
+     app.add_plugins((FrameTimeDiagnosticsPlugin::default(), GamePlugin))
+         .insert_resource(CursorPolicy { grab: !automated })
+         .insert_resource(SaveDir(options.save_dir()))
+@@ -142,6 +146,28 @@ pub fn build_app(options: LaunchOptions) -> App {
+     app
+ }
+ 
++/// Measurement-only build: every frame waits for the GPU, as with
++/// `--uncapped`. Right after the frame's submit, the render thread blocks
++/// until the GPU has finished all submitted work.
++///
++/// # Panics
++///
++/// When there is no render app (no GPU adapter).
++fn add_gpu_wait(app: &mut App) {
++    fn wait_for_gpu(device: Res<bevy::render::renderer::RenderDevice>) {
++        let wait = bevy::render::render_resource::PollType::wait_indefinitely();
++        if let Err(error) = device.poll(wait) {
++            error!("waiting for the GPU failed: {error}");
++        }
++    }
++    app.get_sub_app_mut(bevy::render::RenderApp)
++        .expect("the GPU wait needs the renderer, but there is no render app")
++        .add_systems(
++            bevy::render::Render,
++            wait_for_gpu.after(bevy::render::renderer::render_system),
++        );
++}
++
+ /// Spawns the first-person camera with night-time exposure and fog, and
+ /// the viewmodel camera that draws the weapon in hand, tonemaps the frame
+ /// and draws the HUD.

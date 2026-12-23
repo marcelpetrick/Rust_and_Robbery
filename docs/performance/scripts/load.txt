@@ -1,0 +1,17 @@
+# Quicksave once, then quickload every 120 frames (each load resets the key doors).
+30 press quicksave
+150 press quickload
+270 press quickload
+390 press quickload
+510 press quickload
+630 press quickload
+750 press quickload
+870 press quickload
+990 press quickload
+1110 press quickload
+1230 press quickload
+1350 press quickload
+1470 press quickload
+1590 press quickload
+1710 press quickload
+1830 press quickload

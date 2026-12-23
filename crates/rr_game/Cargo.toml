@@ -37,12 +37,22 @@ required-features = ["e2e"]
 name = "e2e_saves"
 required-features = ["e2e"]
 
+[[test]]
+name = "e2e_journal"
+required-features = ["e2e"]
+
 [dependencies]
 rr_core.workspace = true
 bevy.workspace = true
 winit.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+# Test only: real audio sinks made without a sound device (D16). Bevy's
+# audio already builds this exact version; no feature is needed for the
+# sink constructors.
+[dev-dependencies]
+rodio = { version = "=0.22.2", default-features = false }
 
 [lints]
 workspace = true

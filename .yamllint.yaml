@@ -2,6 +2,7 @@
 extends: default
 ignore: |
   target/
+  dist/
   node_modules/
 rules:
   line-length:

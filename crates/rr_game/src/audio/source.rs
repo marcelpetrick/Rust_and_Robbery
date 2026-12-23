@@ -41,6 +41,20 @@ impl SynthSound {
             samples: Arc::from(pcm.samples.as_slice()),
         }
     }
+
+    /// Length in seconds at normal speed.
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "clips are far shorter than 2^24 samples, the exact f32 integer limit"
+    )]
+    pub fn seconds(&self) -> f32 {
+        let rate = if self.sample_rate == 0 {
+            SAMPLE_RATE
+        } else {
+            self.sample_rate
+        };
+        self.samples.len() as f32 / rate as f32
+    }
 }
 
 /// Streams the samples of one [`SynthSound`] to the audio output.
@@ -118,6 +132,14 @@ mod tests {
         let sound = sound(8_000, &[0.25, -0.5, 1.0]);
         assert_eq!(sound.sample_rate, 8_000);
         assert_eq!(&*sound.samples, &[0.25, -0.5, 1.0]);
+    }
+
+    #[test]
+    fn seconds_count_samples_at_the_rate_or_the_default_rate() {
+        assert!((sound(4, &[0.0; 6]).seconds() - 1.5).abs() < 1e-6);
+        let one_second = vec![0.0; SAMPLE_RATE as usize];
+        assert!((sound(0, &one_second).seconds() - 1.0).abs() < 1e-6);
+        assert_eq!(sound(8_000, &[]).seconds(), 0.0);
     }
 
     #[test]

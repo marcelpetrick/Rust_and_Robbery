@@ -187,6 +187,13 @@ impl Chest {
         self
     }
 
+    /// Puts the lid of a damaged save file back between shut and open.
+    pub(crate) fn repair(&mut self) {
+        if let ChestState::Opening { progress, .. } = &mut self.state {
+            *progress = progress.clamp(0.0, 1.0);
+        }
+    }
+
     /// The interact key went down on this chest. `has_key` tells whether
     /// the player holds a key; taken items go into `inventory`.
     pub fn press(&mut self, has_key: &dyn Fn(&KeyId) -> bool, inventory: &mut Inventory) -> Press {

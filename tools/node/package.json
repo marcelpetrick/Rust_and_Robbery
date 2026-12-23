@@ -1,0 +1,17 @@
+{
+  "name": "rr-pipeline-tools",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Node.js tools of localPipeline.sh (markdown and mermaid stages). Exact versions; package-lock.json pins the whole tree.",
+  "license": "GPL-3.0-or-later",
+  "devDependencies": {
+    "@mermaid-js/mermaid-cli": "12.2.0",
+    "markdownlint-cli2": "0.25.0",
+    "puppeteer": "25.19.0"
+  },
+  "overrides": {
+    "micromark-extension-math": {
+      "katex": "0.18.10"
+    }
+  }
+}

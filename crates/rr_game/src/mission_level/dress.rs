@@ -13,10 +13,14 @@ use super::look::Look;
 use super::scene::{Builder, EPS, SceneProp, aabb, subtract_all, v};
 use crate::collision::Aabb;
 use crate::models::PropKind;
+use crate::models::fixtures::{Fabric, shelf_tops};
 use crate::models::furniture::{fit, lengthwise, seed_at};
 use bevy::math::{Quat, Vec3};
 use rr_core::campaign::MissionId;
 use rr_core::campaign::layout::{Piece, Surface};
+
+/// Longest clipped hedge model in a row of hedge along a wall (metres).
+pub const HEDGE_SEGMENT: f32 = 5.0;
 
 /// Footprint of the merchant's house.
 pub const MANSION_HOUSE: Aabb = Aabb {
@@ -670,49 +674,24 @@ fn hearth(b: &mut Builder, bx: &Aabb) {
 }
 
 /// A four-poster bed with its head on the low-Z side (`head_min`) or the
-/// high-Z side.
+/// high-Z side: the bed model, its blanket and its canopy.
 fn bed(b: &mut Builder, bx: &Aabb, head_min: bool) {
     b.blocker(bx.min, bx.max);
-    let top = bx.max.y;
-    let (head, foot) = if head_min {
-        (bx.min.z, bx.max.z)
-    } else {
-        (bx.max.z, bx.min.z)
-    };
-    let dir = (foot - head).signum();
-    b.deco(bx.min, v(bx.max.x, top - 0.25, bx.max.z), Look::OakDark);
-    b.deco(
-        v(bx.min.x + 0.05, top - 0.25, bx.min.z + 0.05),
-        v(bx.max.x - 0.05, top - 0.06, bx.max.z - 0.05),
-        Look::Linen,
-    );
-    let fold = head + dir * (bx.max.z - bx.min.z) * 0.3;
-    b.deco(
-        v(bx.min.x + 0.02, top - 0.12, fold.min(foot)),
-        v(bx.max.x - 0.02, top, fold.max(foot)),
-        Look::Blanket,
-    );
-    b.ball(
-        v(bx.center().x, top - 0.02, head + dir * 0.35),
-        0.3,
-        v(2.0, 0.45, 1.0),
-        Look::Linen,
-    );
-    for x in [bx.min.x + 0.05, bx.max.x - 0.05] {
-        for z in [bx.min.z + 0.05, bx.max.z - 0.05] {
-            b.post(v(x, bx.min.y, z), 0.05, 2.1, Look::OakDark);
-        }
+    let foot = if head_min { Vec3::Z } else { Vec3::NEG_Z };
+    let (size, origin, yaw) = fit(bx.min, bx.max, foot);
+    let seed = seed_at(bx.min);
+    b.model(PropKind::Bed { size, seed }, origin, yaw);
+    for (fabric, look) in [
+        (Fabric::Blanket { size, seed }, Look::Blanket),
+        (Fabric::Canopy { size }, Look::Carpet),
+    ] {
+        b.props.push(SceneProp::Fabric {
+            fabric,
+            at: origin,
+            yaw,
+            look,
+        });
     }
-    b.deco(
-        v(bx.min.x, head - 0.03, bx.min.z.min(head)),
-        v(bx.max.x, top + 0.9, head + 0.03),
-        Look::OakDark,
-    );
-    b.deco(
-        v(bx.min.x - 0.05, bx.min.y + 2.0, bx.min.z - 0.05),
-        v(bx.max.x + 0.05, bx.min.y + 2.12, bx.max.z + 0.05),
-        Look::Carpet,
-    );
 }
 
 /// A chair facing `towards` (a horizontal unit axis).
@@ -930,7 +909,7 @@ fn ground_floor_beams(b: &mut Builder, ctx: &Ctx) {
     }
 }
 
-/// Paths, hedges, flower beds and small trees.
+/// Paths, hedges and flower beds.
 fn garden(b: &mut Builder) {
     use crate::level::blueprint::SurfaceKind;
     for (lo, hi, lift) in [
@@ -945,24 +924,14 @@ fn garden(b: &mut Builder) {
             hi + v(0.0, 0.45, 0.0),
         );
     }
-    // Hedges along the north and west walls.
+    // Clipped hedges along the north and west walls: solid, backed by the
+    // wall, and drawn as dark boxes so nobody takes them for cover.
     for (lo, hi) in [
         (v(-24.9, 0.0, -24.95), v(24.9, 1.3, -24.25)),
         (v(-24.95, 0.0, -24.25), v(-24.25, 1.3, -9.0)),
     ] {
-        b.solid(lo, hi, Look::Foliage);
-        let size = hi - lo;
-        let along_x = size.x > size.z;
-        let n = ((if along_x { size.x } else { size.z }) / 1.2) as usize;
-        for i in 0..n {
-            let t = (i as f32 + 0.5) / n as f32;
-            let c = if along_x {
-                v(lo.x + size.x * t, hi.y, f32::midpoint(lo.z, hi.z))
-            } else {
-                v(f32::midpoint(lo.x, hi.x), hi.y, lo.z + size.z * t)
-            };
-            b.ball(c, 0.5, v(1.0, 0.45, 1.0), Look::Foliage);
-        }
+        b.blocker(lo, hi);
+        hedge_row(b, lo, hi);
     }
     // Flower beds along the north front, clear of the garden doors.
     for (x0, x1) in [(-11.6, -8.4), (-5.6, -0.6), (0.6, 3.6)] {
@@ -979,18 +948,7 @@ fn garden(b: &mut Builder) {
             x += 0.45;
         }
     }
-    // Small fruit trees.
-    for (x, z) in [(-19.0, -11.5), (17.0, -11.5), (-19.5, 4.0)] {
-        b.blocker(v(x - 0.2, 0.0, z - 0.2), v(x + 0.2, 2.4, z + 0.2));
-        b.post(v(x, 0.0, z), 0.17, 2.6, Look::Bark);
-        for (dx, dy, dz, r) in [
-            (0.0, 3.2, 0.0, 1.4),
-            (0.8, 2.8, 0.4, 0.9),
-            (-0.7, 2.9, -0.5, 1.0),
-        ] {
-            b.ball(v(x + dx, dy, z + dz), r, v(1.0, 0.8, 1.0), Look::Foliage);
-        }
-    }
+    // The fruit trees and the bushes are plants (rr_core::campaign::plants).
     // Planters with bay trees beside the front door, and its step.
     for x in [-2.8, 2.8] {
         b.solid(
@@ -1006,6 +964,38 @@ fn garden(b: &mut Builder) {
     for (i, y) in [0.2, 0.2, 0.2, 0.55, 0.55, 0.9].into_iter().enumerate() {
         let x = 24.2 + 0.3 * (i % 3) as f32 + if y > 0.5 { 0.15 } else { 0.0 };
         b.rod(v(x, y, 0.1), v(x, y, 3.9), 0.17, Look::OakDark);
+    }
+}
+
+/// Clipped hedge models filling the box `lo..hi` along its long side, in
+/// segments of at most [`HEDGE_SEGMENT`] metres.
+fn hedge_row(b: &mut Builder, lo: Vec3, hi: Vec3) {
+    let size = hi - lo;
+    let along_x = size.x > size.z;
+    let (length, depth) = if along_x {
+        (size.x, size.z)
+    } else {
+        (size.z, size.x)
+    };
+    let n = (length / HEDGE_SEGMENT).ceil();
+    let piece = length / n;
+    for i in 0..n as usize {
+        let t = (i as f32 + 0.5) * piece;
+        let (at, yaw) = if along_x {
+            (v(lo.x + t, lo.y, f32::midpoint(lo.z, hi.z)), 0.0)
+        } else {
+            (
+                v(f32::midpoint(lo.x, hi.x), lo.y, lo.z + t),
+                std::f32::consts::FRAC_PI_2,
+            )
+        };
+        b.model(
+            PropKind::ClippedHedge {
+                size: v(piece, size.y, depth),
+            },
+            at,
+            yaw,
+        );
     }
 }
 
@@ -1117,26 +1107,32 @@ fn rooms(b: &mut Builder) {
     bookcase(b, &aabb(v(11.0, 0.0, -7.0), v(11.5, 2.0, -1.2)));
     chest(b, &aabb(v(4.0, 0.0, -7.4), v(5.0, 0.6, -6.8)));
     chair(b, v(9.0, 0.0, -3.65), Vec3::NEG_Z);
-    // Kitchen: a shelf of pots and herbs drying over the table.
-    b.blocker(v(11.1, 0.0, 4.6), v(11.5, 1.9, 6.4));
-    for y in [0.0, 0.6, 1.2, 1.85] {
-        b.deco(v(11.1, y, 4.6), v(11.5, y + 0.05, 6.4), Look::OakDark);
-    }
-    for (i, y) in [0.05, 0.65, 1.25].into_iter().enumerate() {
-        let mut z = 4.85;
-        while z < 6.3 {
-            let look = if (i + (z * 2.0) as usize).is_multiple_of(2) {
-                Look::Iron
-            } else {
-                Look::Terracotta
-            };
-            b.ball(v(11.3, y + 0.15, z), 0.15, v(1.0, 0.9, 1.0), look);
-            z += 0.42;
+    // Kitchen: a rack of pots and pans hanging over the table.
+    let (lo, hi) = (v(11.1, 0.0, 4.6), v(11.5, 1.9, 6.4));
+    b.blocker(lo, hi);
+    let (size, origin, yaw) = fit(lo, hi, Vec3::NEG_X);
+    b.model(
+        PropKind::Shelf {
+            size,
+            boards: 4,
+            seed: 3,
+        },
+        origin,
+        yaw,
+    );
+    for (i, top) in shelf_tops(size.y, 4).into_iter().take(3).enumerate() {
+        for (k, z) in [4.85, 5.27, 5.69, 6.11].into_iter().enumerate() {
+            let seed = (i * 4 + k) as u32;
+            b.model(PropKind::Pot { seed }, v(11.3, top, z), seed as f32 * 1.3);
         }
     }
-    for x in [6.4, 7.2, 8.0, 8.8] {
-        b.rod(v(x, 3.0, 3.75), v(x, 2.6, 3.75), 0.008, Look::Canvas);
-        b.ball(v(x, 2.5, 3.75), 0.12, v(0.8, 1.4, 0.8), Look::Foliage);
+    for (i, x) in [6.4, 7.2, 8.0, 8.8].into_iter().enumerate() {
+        b.rod(v(x, 3.0, 3.75), v(x, 2.62, 3.75), 0.006, Look::Iron);
+        b.model(
+            PropKind::Pan { seed: i as u32 },
+            v(x, 2.62, 3.75),
+            -std::f32::consts::FRAC_PI_2,
+        );
     }
     // Bedroom: chest, wardrobe.
     chest(b, &aabb(v(-9.6, 3.5, -2.95), v(-8.4, 4.05, -2.5)));
