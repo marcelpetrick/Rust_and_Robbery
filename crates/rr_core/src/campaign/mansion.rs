@@ -217,7 +217,9 @@ fn links() -> Vec<Link> {
 
 fn lights() -> Vec<LightDef> {
     use LightKind::{Brazier, Candle, Torch};
-    let mut hearth = light(5, Brazier, [9.0, 1.0, 7.0]);
+    // At the mouth of the hearth: inside its solid box the fire would light
+    // nothing for the guards.
+    let mut hearth = light(5, Brazier, [9.0, 1.0, 6.4]);
     hearth.radius = 6.0;
     vec![
         light(1, Torch, [-2.25, 2.5, 21.25]),

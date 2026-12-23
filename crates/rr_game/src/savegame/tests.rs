@@ -9,7 +9,7 @@ use crate::testing::{command, game_app, place, run};
 use crate::text::tests::assert_font_safe;
 use rr_core::ai::{AwarenessState, GuardId};
 use rr_core::campaign::MissionId;
-use rr_core::inventory::{ArrowKind, Equip};
+use rr_core::inventory::{ArrowKind, Equip, ItemKind, KeyId};
 use rr_core::save::WorldState;
 
 /// A fresh, empty directory under the system temp dir for one test.
@@ -665,6 +665,42 @@ fn loading_keeps_what_the_save_does_not_mention() {
         app.world().get::<Transform>(stray).unwrap().translation,
         Vec3::new(1.0, 2.0, 3.0)
     );
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn keys_of_an_old_save_move_into_the_inventory() {
+    // Up to 0.5.2 a taken key was only in the collected list, and in the
+    // inventory it was loot worth nothing.
+    let (mut app, dir) = save_app("old-keys");
+    run(&mut app, 2);
+    let mut save = capture(app.world_mut());
+    let old_key = ItemKind::Loot {
+        name: "Strongbox Key".to_owned(),
+        value: 0,
+    };
+    let letters = ItemKind::Loot {
+        name: "Embarrassing Love Letters".to_owned(),
+        value: 0,
+    };
+    save.player.inventory.add(old_key.clone()).unwrap();
+    save.player.inventory.add(letters.clone()).unwrap();
+    save.collected = vec!["love_letters".to_owned(), "strongbox_key".to_owned()];
+    let key = KeyId("strongbox_key".to_owned());
+    apply(app.world_mut(), &save);
+    let inv = app.world().resource::<PlayerInventory>().0.clone();
+    assert_eq!(inv.keys, vec![key.clone()]);
+    assert_eq!(inv.count(&old_key), 0);
+    assert_eq!(inv.count(&letters), 1);
+    // Saved and loaded again, nothing changes any more.
+    let again = capture(app.world_mut());
+    assert_eq!(again.player.inventory, inv);
+    apply(app.world_mut(), &again);
+    assert_eq!(app.world().resource::<PlayerInventory>().0, inv);
+    // Without the key in the collected list there is no key.
+    save.collected.pop();
+    apply(app.world_mut(), &save);
+    assert!(!app.world().resource::<PlayerInventory>().0.has_key(&key));
     fs::remove_dir_all(&dir).ok();
 }
 

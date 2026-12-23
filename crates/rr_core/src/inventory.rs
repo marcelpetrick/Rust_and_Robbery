@@ -263,6 +263,12 @@ impl Inventory {
         }
     }
 
+    /// Empties the hand when a damaged save file put equipment in it that
+    /// is not carried.
+    pub(crate) fn repair(&mut self) {
+        self.selected = self.selected.filter(|e| self.owns(*e));
+    }
+
     fn equip_flag(&mut self, equip: Equip) -> &mut bool {
         match equip {
             Equip::Blackjack => &mut self.blackjack,

@@ -547,6 +547,21 @@ fn lights_have_ids_and_radii() {
     assert!((brazier.radius - 9.0).abs() < 1e-6);
 }
 
+#[test]
+fn no_mission_light_sits_inside_a_blocking_piece() {
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let l = real_layout(id);
+        for light in &l.lights {
+            let solid = l
+                .pieces
+                .iter()
+                .find(|b| b.kind.blocks() && b.contains(light.pos))
+                .map(|b| b.id);
+            assert_eq!(solid, None, "{id}: light {}", light.id.0);
+        }
+    }
+}
+
 /// Route id, expected keys in pickup order, expected loot in reach.
 type Expect = (&'static str, &'static [&'static str], u32);
 

@@ -325,7 +325,8 @@ impl SaveGame {
     }
 
     /// Parses a save, checking the version before the content and
-    /// migrating version 1, 2 and 3 files.
+    /// migrating version 1, 2 and 3 files. Health, equipment in hand and
+    /// chest lids outside their limits are repaired.
     ///
     /// # Errors
     /// [`SaveError::Malformed`] for broken JSON, [`SaveError::UnsupportedVersion`]
@@ -357,7 +358,20 @@ impl SaveGame {
             3 => migrate_v3(&mut value)?,
             _ => {}
         }
-        Ok(serde_json::from_value(value)?)
+        let mut save: Self = serde_json::from_value(value)?;
+        save.repair();
+        Ok(save)
+    }
+
+    /// Brings values that only a hand-edited or damaged file can hold back
+    /// to what the rules allow: health, the equipment in hand and the lids
+    /// of the chests. A save the game wrote stays as it is.
+    fn repair(&mut self) {
+        self.player.health.repair();
+        self.player.inventory.repair();
+        for chest in &mut self.world.chests {
+            chest.repair();
+        }
     }
 }
 
@@ -386,6 +400,9 @@ mod tests {
                 .unwrap_or_else(|error| panic!("0.5.1 {mission:?} quicksave: {error}"));
             assert_eq!(save.mission_id, mission);
             assert_eq!(save.version, 4);
+            // Good values load as they were written: nothing is repaired.
+            let written: SaveGame = serde_json::from_str(json).unwrap();
+            assert_eq!(save, written, "{mission:?}");
             assert_eq!(SaveGame::from_json(&save.to_json().unwrap()), Ok(save));
         }
     }
@@ -393,7 +410,7 @@ mod tests {
     use crate::ai::{AwarenessState, GuardId, hit_by_arrow};
     use crate::animal::{AnimalId, AnimalKind, AnimalState, CatState, DogState};
     use crate::chest::{ChestState, OpenStyle};
-    use crate::health::DamageCause;
+    use crate::health::{DamageCause, InjuryLevel};
     use crate::inventory::{ArrowKind, FoodKind, ItemKind};
     use crate::mission::{Objective, TutorialEvent};
     use std::collections::BTreeSet;
@@ -926,6 +943,76 @@ mod tests {
             SaveGame::from_json(&value.to_string()),
             Err(SaveError::Invalid(_))
         ));
+    }
+
+    /// The sample save after `edit` changed its JSON by hand, loaded.
+    fn loaded_after(edit: impl Fn(&mut serde_json::Value)) -> SaveGame {
+        let mut value = serde_json::to_value(sample()).unwrap();
+        edit(&mut value);
+        SaveGame::from_json(&value.to_string()).unwrap()
+    }
+
+    #[test]
+    fn a_damaged_inventory_drops_unowned_equipment_in_hand() {
+        let save = loaded_after(|v| {
+            v["player"]["inventory"]["bow"] = false.into();
+        });
+        assert_eq!(save.player.inventory.selected, None);
+        assert_eq!(
+            save.player.inventory.arrows,
+            sample().player.inventory.arrows
+        );
+        assert_eq!(loaded_after(|_| {}), sample(), "a good save is unchanged");
+    }
+
+    #[test]
+    fn damaged_health_is_brought_back_into_its_limits() {
+        let health = |hp: f32, max: f32, stamina: f32| {
+            loaded_after(|v| {
+                let h = &mut v["player"]["health"];
+                h["hp"] = hp.into();
+                h["max"] = max.into();
+                h["stamina"] = stamina.into();
+            })
+            .player
+            .health
+        };
+        // The sample is bruised: its stamina cap is 0.9.
+        assert_eq!(sample().player.health.injury, InjuryLevel::Bruised);
+        for (hp, max, stamina, want) in [
+            (150.0, 100.0, 0.5, (100.0, 100.0, 0.5)),
+            (-5.0, 100.0, 7.0, (0.0, 100.0, 0.9)),
+            (5.0, 0.0, -1.0, (5.0, 100.0, 0.0)),
+            (5.0, -3.0, 0.9, (5.0, 100.0, 0.9)),
+            (40.0, 50.0, 0.0, (40.0, 50.0, 0.0)),
+        ] {
+            let h = health(hp, max, stamina);
+            assert_eq!((h.hp, h.max, h.stamina), want, "{hp} of {max}, {stamina}");
+        }
+    }
+
+    #[test]
+    fn a_damaged_chest_lid_stays_between_shut_and_open() {
+        for (progress, want) in [(-2.0, 0.0), (0.25, 0.25), (7.5, 1.0)] {
+            let mut damaged = sample();
+            damaged.world.chests = vec![Chest {
+                state: ChestState::Opening {
+                    progress,
+                    style: Some(OpenStyle::Slow),
+                },
+                ..Chest::new("lid", Vec::new(), 1.0)
+            }];
+            let text = serde_json::to_string(&damaged).unwrap();
+            let save = SaveGame::from_json(&text).unwrap();
+            assert_eq!(
+                save.world.chests[0].state,
+                ChestState::Opening {
+                    progress: want,
+                    style: Some(OpenStyle::Slow)
+                },
+                "{progress}"
+            );
+        }
     }
 
     #[test]

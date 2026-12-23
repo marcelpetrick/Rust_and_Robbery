@@ -79,6 +79,21 @@ fn meat_for_the_dogs_is_taken_as_meat_up_to_a_full_satchel() {
 }
 
 #[test]
+fn taking_the_strongbox_key_puts_it_in_the_inventory() {
+    let id = KeyId("strongbox_key".to_string());
+    let key = pickup_for("strongbox_key").unwrap();
+    let mut inv = Inventory::new();
+    assert!(!inv.has_key(&id));
+    assert_eq!(take(&mut inv, &key), "Took Strongbox Key");
+    assert!(inv.has_key(&id));
+    assert_eq!(inv.keys, vec![id.clone()]);
+    assert_eq!(inv.loot, Vec::new(), "a key is no loot");
+    // A key is carried once, however often it is taken.
+    take(&mut inv, &key);
+    assert_eq!(inv.keys, vec![id]);
+}
+
+#[test]
 fn rays_hit_spheres_in_front_only() {
     let d = ray_sphere(Vec3::ZERO, Vec3::NEG_Z, Vec3::new(0.0, 0.0, -2.0), 0.5).unwrap();
     assert!((d - 1.5).abs() < 1e-6);

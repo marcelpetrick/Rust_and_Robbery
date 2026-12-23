@@ -8,6 +8,7 @@ use crate::savegame::SaveDir;
 use crate::testing::{game_app, key, run, temp_save_dir};
 use bevy::ecs::system::RunSystemOnce;
 use rr_core::campaign::layout::DoorAccess;
+use rr_core::inventory::{ItemKind, KeyId};
 use rr_core::menu::{MenuEntry, MenuPage};
 
 #[test]
@@ -45,6 +46,12 @@ fn an_unreadable_profile_is_kept_as_a_backup_before_it_is_replaced() {
     std::fs::write(dir.join(PROFILE_FILE), newer).unwrap();
     assert_eq!(load_profile(&dir), Profile::new());
     assert_eq!(std::fs::read_to_string(&bad).unwrap(), newer);
+    // So is one with a best run for a job never done.
+    let stray = r#"{"version": 1, "completed": [], "money": 7,
+        "best": [{"mission": "mansion", "loot": 9, "seconds": 60}]}"#;
+    std::fs::write(dir.join(PROFILE_FILE), stray).unwrap();
+    assert_eq!(load_profile(&dir), Profile::new());
+    assert_eq!(std::fs::read_to_string(&bad).unwrap(), stray);
     // Text that is not UTF-8 is kept as it is.
     let bytes = [b'{', 0xFF, 0xFE, b'}'];
     std::fs::write(dir.join(PROFILE_FILE), bytes).unwrap();
@@ -474,6 +481,11 @@ fn take_key(app: &mut App, key: &str) {
         .resource_mut::<YardState>()
         .collected
         .insert(key.to_string());
+    let _ = app
+        .world_mut()
+        .resource_mut::<PlayerInventory>()
+        .0
+        .add(ItemKind::Key(KeyId(key.to_string())));
     run(app, 1);
 }
 
@@ -550,6 +562,53 @@ fn restart_and_quickload_lock_a_door_again_until_its_key_is_taken() {
     app.world_mut()
         .write_message(crate::player::GameCommand::QuickLoad);
     run(&mut app, 2);
+    assert!(!door_locked(&mut app, door, id, first));
+}
+
+#[test]
+fn a_key_picked_up_in_the_level_opens_its_doors() {
+    let mut app = game_app();
+    request(&mut app, FlowRequest::Start(MissionId::Mansion));
+    run(&mut app, 2);
+    let study: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<(Entity, &MissionDoor), With<Collider>>()
+        .iter(app.world())
+        .filter(|(_, d)| d.access == DoorAccess::Key("study_key"))
+        .map(|(e, _)| e)
+        .collect();
+    assert_eq!(study.len(), 2, "the study and the linen door");
+    let key = app
+        .world()
+        .resource::<LevelLayout>()
+        .spot("study_key")
+        .unwrap();
+    crate::testing::place(&mut app, Vec3::new(key.x, 0.0, key.z + 1.2), key);
+    run(&mut app, 2);
+    crate::testing::command(&mut app, crate::player::GameCommand::Interact);
+    run(&mut app, 2);
+    let inventory = app.world().resource::<PlayerInventory>().0.clone();
+    assert_eq!(inventory.keys, vec![KeyId("study_key".to_string())]);
+    for door in study {
+        assert!(app.world().get::<Collider>(door).is_none());
+    }
+}
+
+#[test]
+fn an_old_save_with_a_taken_key_keeps_its_door_open() {
+    // Up to 0.5.2 only the collected list knew of a taken key.
+    let mut app = game_app();
+    request(&mut app, FlowRequest::Start(MissionId::Mansion));
+    let (door, id, key_id) = locked_door(&mut app);
+    let first = *app.world().get::<Collider>(door).unwrap();
+    let mut save = crate::savegame::capture(app.world_mut());
+    apply(app.world_mut(), &save);
+    run(&mut app, 1);
+    assert!(door_locked(&mut app, door, id, first));
+    save.collected.push(key_id.to_string());
+    assert_eq!(save.player.inventory.keys, Vec::new());
+    apply(app.world_mut(), &save);
+    run(&mut app, 1);
     assert!(!door_locked(&mut app, door, id, first));
 }
 

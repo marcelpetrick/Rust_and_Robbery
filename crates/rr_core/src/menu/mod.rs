@@ -117,9 +117,8 @@ pub enum MenuInput {
     Back,
 }
 
-/// What the game should do after an input. The menu stays open after
-/// [`MenuCommand::None`] and [`MenuCommand::OpenProjectPage`]; after any
-/// other command the game leaves the menu.
+/// What the game should do after an input. The menu stays open or closes
+/// as [`MenuCommand::keeps_menu_open`] says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MenuCommand {
     /// Nothing; redraw the menu.
@@ -138,6 +137,19 @@ pub enum MenuCommand {
     /// on the About page. When that fails the game calls
     /// [`MainMenu::note_link_failed`].
     OpenProjectPage,
+}
+
+impl MenuCommand {
+    /// True when the menu stays open after this command: nothing happened,
+    /// the project page opens beside it, or the job board shows the new
+    /// free choice setting. After any other command the game leaves the
+    /// menu.
+    pub fn keeps_menu_open(self) -> bool {
+        matches!(
+            self,
+            Self::None | Self::OpenProjectPage | Self::SetFreeChoice(_)
+        )
+    }
 }
 
 /// The answer selected on the new-game confirmation.

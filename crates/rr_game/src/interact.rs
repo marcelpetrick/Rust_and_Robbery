@@ -24,7 +24,7 @@ use crate::vitals::PlayerHealth;
 use bevy::prelude::*;
 use rr_core::campaign::MissionId;
 use rr_core::campaign::layout::ItemRole;
-use rr_core::inventory::{ArrowKind, FoodKind, Inventory, ItemKind};
+use rr_core::inventory::{ArrowKind, FoodKind, Inventory, ItemKind, KeyId};
 use rr_core::mission::MissionState;
 use rr_core::stealth::{NoiseEvent, NoiseKind};
 use std::collections::BTreeSet;
@@ -54,6 +54,13 @@ pub enum PickupKind {
         /// Value in coins.
         value: u32,
     },
+    /// A key for doors and chests.
+    Key {
+        /// Item id, the one a lock asks for.
+        id: KeyId,
+        /// Shown name.
+        name: String,
+    },
     /// One portion of food.
     Food(FoodKind),
     /// The bow.
@@ -68,7 +75,7 @@ impl PickupKind {
     /// The prompt verb and name.
     pub fn label(&self) -> String {
         match self {
-            Self::Loot { name, value: 0 } => format!("Take {name}"),
+            Self::Loot { name, value: 0 } | Self::Key { name, .. } => format!("Take {name}"),
             Self::Loot { name, value } => format!("Take {name} - {value} crowns"),
             Self::Food(FoodKind::Apple) => "Take the apple".to_string(),
             Self::Food(FoodKind::Bread) => "Take the bread".to_string(),
@@ -99,8 +106,8 @@ pub fn pickup_for(id: &str) -> Option<PickupKind> {
 }
 
 /// An item of a campaign mission as a pickup: meat for the dogs is meat,
-/// everything else is taken as loot worth its value (keys and documents
-/// are worth nothing).
+/// a key is a key, everything else is taken as loot worth its value
+/// (documents are worth nothing).
 pub fn mission_pickup(id: &str) -> Option<PickupKind> {
     MissionId::ALL
         .into_iter()
@@ -108,6 +115,10 @@ pub fn mission_pickup(id: &str) -> Option<PickupKind> {
         .find_map(|l| l.item(id).copied())
         .map(|item| match item.role {
             ItemRole::Bait => PickupKind::Meat,
+            ItemRole::Key => PickupKind::Key {
+                id: KeyId(item.id.to_string()),
+                name: item.name.to_string(),
+            },
             _ => PickupKind::Loot {
                 name: item.name.to_string(),
                 value: item.value,
@@ -141,6 +152,11 @@ pub fn take(inventory: &mut Inventory, kind: &PickupKind) -> String {
             });
             format!("Took {name} ({value} crowns)")
         }
+        PickupKind::Key { id, name } => {
+            // Refused only when it is carried already, which is as good.
+            let _ = inventory.add(ItemKind::Key(id.clone()));
+            format!("Took {name}")
+        }
         PickupKind::Food(f) => match inventory.add(ItemKind::Food(*f)) {
             Ok(()) => "Food for later".to_string(),
             Err(e) => format!("No room: {e}"),
@@ -161,6 +177,22 @@ pub fn take(inventory: &mut Inventory, kind: &PickupKind) -> String {
             Err(e) => format!("No room: {e}"),
         },
     }
+}
+
+/// `inventory` with a key for every key among the `collected` items. The
+/// inventory says which keys the player has, but saves up to 0.5.2 only
+/// kept a taken key in the collected list, and as loot worth nothing.
+pub fn with_taken_keys(mut inventory: Inventory, collected: &BTreeSet<String>) -> Inventory {
+    for item in collected {
+        let Some(PickupKind::Key { id, name }) = pickup_for(item) else {
+            continue;
+        };
+        if inventory.add(ItemKind::Key(id)).is_ok() {
+            // Not there in an edited save, which is fine.
+            let _ = inventory.remove(&ItemKind::Loot { name, value: 0 });
+        }
+    }
+    inventory
 }
 
 /// Distance along a ray to where it first enters a sphere, if it does.
@@ -276,7 +308,8 @@ impl Default for Mission {
 /// One-off changes to the yard.
 #[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
 pub struct YardState {
-    /// Spot ids already taken.
+    /// Spot ids already taken, so they do not come back after a load.
+    /// Which keys the player has is up to the inventory.
     pub collected: BTreeSet<String>,
     /// Straw targets hit at least once.
     pub targets_hit: BTreeSet<usize>,
@@ -322,7 +355,7 @@ fn pickup_bundle(
             tint(materials, 0.66, 0.6, 0.48, 0.85),
             Vec3::new(0.0, 0.006, 0.0),
         ),
-        (PickupKind::Loot { .. }, _) => (
+        (PickupKind::Loot { .. } | PickupKind::Key { .. }, _) => (
             meshes.add(Sphere::new(0.07)),
             palette.get(Mat::Linen),
             Vec3::new(0.0, 0.06, 0.0),
@@ -747,10 +780,13 @@ pub fn interact(
         notify.write(Notify(take(&mut inventory.0, &p.kind)));
         if let PickupKind::Loot { value, .. } = p.kind {
             mission.0.add_loot(value);
-            sfx.write(Sfx::at(SoundId::CoinJingle, t.translation));
-        } else {
-            sfx.write(Sfx::at(SoundId::Pickup, t.translation));
         }
+        // Keys jingle like coins.
+        let sound = match p.kind {
+            PickupKind::Loot { .. } | PickupKind::Key { .. } => SoundId::CoinJingle,
+            _ => SoundId::Pickup,
+        };
+        sfx.write(Sfx::at(sound, t.translation));
         if let Some(objective) = objective_for(&p.id) {
             mission.0.complete(objective);
         }

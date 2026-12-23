@@ -55,10 +55,14 @@ fn names_give_stable_and_different_seeds() {
         name_seed("a"),
         (0xCBF2_9CE4_8422_2325_u64 ^ 0x61).wrapping_mul(0x0100_0000_01B3)
     );
-    assert_eq!(name_seed("Dörte"), name_seed("Dörte"));
+    // Bytes, not characters: "ö" is the two bytes C3 B6, so two rounds.
+    assert_eq!(
+        name_seed("ö"),
+        ((0xCBF2_9CE4_8422_2325_u64 ^ 0xC3).wrapping_mul(0x0100_0000_01B3) ^ 0xB6)
+            .wrapping_mul(0x0100_0000_01B3)
+    );
     let seeds: std::collections::HashSet<u64> = NAMES.iter().map(|n| name_seed(n)).collect();
     assert_eq!(seeds.len(), NAMES.len());
-    // Bytes, not characters: an umlaut counts as two.
     assert_ne!(name_seed("Dörte"), name_seed("Dorte"));
 }
 

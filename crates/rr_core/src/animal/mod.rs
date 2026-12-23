@@ -149,7 +149,8 @@ pub struct Animal {
     pub last_known: Option<V3>,
     /// Dog: meat it could not reach and has given up on.
     pub ignored_meat: Vec<V3>,
-    /// Dog: bodies it has already barked about.
+    /// Dog: where it last saw the bodies it has already barked about, at
+    /// most [`dog::MAX_KNOWN_BODIES`], the newest last.
     pub known_bodies: Vec<V3>,
     /// Seeded generator for wandering, moods and subtitles.
     pub rng: SplitMix64,
