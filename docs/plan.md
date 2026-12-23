@@ -73,13 +73,10 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-23 (Berlin): v0.5.2 is the latest published release. v0.6.0 ("the harp") is prepared by
-[plan v0.6.0 "the harp"](../plans/v0.6.0-harp.md): medieval harp music made in code (WISH-071, brought forward by the
-owner on 2026-12-22) and the maintenance cycle with three review rounds (WISH-079). The target of a public release before
-2026-12-23 08:00 Berlin was missed. The harp was merged at 09:10 the same day, so the release stays 0.6.0 and is
-published as soon as the pipeline is green (plan decision H10). Status at 2026-12-23 12:40: review rounds 1 to 4 done,
-no HIGH or MEDIUM open; profile run P6 recorded; the version is raised to 0.6.0 and the pictures are taken. The full
-pipeline, the push, green CI, the tag and the publication come next. Every later planned release moved up by one
+State on 2026-12-23 15:35 (Berlin): v0.6.0 ("the harp") is the latest published release, by
+[plan v0.6.0 "the harp"](../plans/v0.6.0-harp.md): medieval harp music made in code (WISH-071) and the maintenance
+cycle with four review rounds (WISH-079). The target of 08:00 Berlin was missed by about seven and a half hours (plan
+decision H10). The recorded sound check (WISH-021) waits for the owner (Q42). Every later planned release moved up by one
 number on 2026-12-22 (note in [decision record 0002](decisions/0002-owner-wishes.md)).
 
 v0.7.0 ("the look", planned as v0.6.0 until 2026-12-22) keeps its plan on `rc/v0.6.0`
@@ -93,8 +90,8 @@ quality plan, not "the look".
 
 | Slice | Requirements | Branch | State |
 |---|---|---|---|
-| Harp music made in code in the main menu and, quietly, in a job | WISH-071 (owner 2026-12-12; brought forward 2026-12-22) | `wip/harp` | Merged into `rc/harp` (`3d7beda`); version 0.6.0 prepared, publication next |
-| Maintenance cycle: dependencies, security, documents, badges; three review rounds | WISH-079 (owner 2026-12-12) | `wip/docs1` and the review branches | Review round 1 fixes merged (`5de214f`, `c446537`, `c0cbf2d`, `1146c67`); review round 2 fixes merged (`1e0cd6c`); review rounds 1 to 3 done, no HIGH or MEDIUM open ([record](reviews/v0.6.0-review-rounds.md)); profile run P6 recorded; version 0.6.0 prepared; full pipeline and publication next |
+| Harp music made in code in the main menu and, quietly, in a job | WISH-071 (owner 2026-12-12; brought forward 2026-12-22) | `wip/harp` | Merged into `rc/harp` (`3d7beda`); published in v0.6.0 |
+| Maintenance cycle: dependencies, security, documents, badges; three review rounds | WISH-079 (owner 2026-12-12) | `wip/docs1` and the review branches | Review round 1 fixes merged (`5de214f`, `c446537`, `c0cbf2d`, `1146c67`); review round 2 fixes merged (`1e0cd6c`); review rounds 1 to 3 done, no HIGH or MEDIUM open ([record](reviews/v0.6.0-review-rounds.md)); review round 4 done; profile run P6 recorded; published in v0.6.0; the mutation gate waits for the owner |
 | Photo-scanned CC0 textures (ambientCG) | WISH-029 (owner 2026-12-11) | `wip/textures` | In work; release v0.7.0 |
 | Five more CC0 texture sets: wool, linen, iron, chainmail, rope | WISH-038 (owner 2026-12-11) | `wip/textures2` | Planned; release v0.7.0 |
 | Sword and blackjack swings, refined bow, draw sound, arrows on 4, 5, 6, glowing fire arrow | WISH-034, WISH-035 (owner 2026-12-12; swings with hands 2026-12-14, Q40) | `wip/weapons` | In work; release v0.8.0. Swing study done ([melee swings](design/melee-swings.md)); its fixes X1 to X9 are the first v0.8.0 stream |
@@ -116,7 +113,7 @@ quality plan, not "the look".
 | Night ambience: owls, crickets, wind, birds | WISH-052 (owner 2026-12-12) | `wip/sound2` (night part) | Planned; release v0.10.0 |
 | Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | Planned; release v0.8.0 |
 | Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/weapons` | Planned; release v0.8.0 |
-| Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.5.2 (`d9d3b89` on `rc/v0.6.0`); each release adds its row |
+| Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.6.0; each release adds its row |
 | Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1 to P6 and the one-line records P5a to P5f in `docs/performance.md` (P6 on a busy machine: old against new only); next runs after each merge; hot-spot fixes come in the release whose run finds them |
 | README pictures show gameplay, not menus | WISH-082 (owner 2026-12-14) | `rc/v0.6.0` (C13) | Planned; release v0.7.0 |
 | Sound plays again: the synthesized sounds reach the audio player (0.4.0 and 0.5.0 were silent) | WISH-021 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`bd76fe5`); the release build is heard (S4 at `502d7e1`); listening review open; release v0.5.1 |
@@ -155,9 +152,7 @@ no healing while the world is paused.
 
 ## Next
 
-1. Publish 0.6.0 ("the harp") by [plan v0.6.0 "the harp"](../plans/v0.6.0-harp.md): review rounds 1 to 4
-   are done with no HIGH or MEDIUM open, profile run P6 is recorded, the version is raised to 0.6.0 and the pictures are
-   taken. The full pipeline, green CI and the tag come next. The target of 2026-12-23 08:00 Berlin was missed (plan decision H10).
+1. Fix the crash of a run that quits soon after the start (BUG-003) and publish it with the next release.
 2. Release 0.7.0 ("the look") by [plan v0.7.0 "the look"](../plans/v0.7.0-look.md): the open studies, the three graphics
    streams, then the small streams and the coverage step.
 3. Plan v0.8.0 ("the fight"): weapons, reach and the combat design with its studies.
