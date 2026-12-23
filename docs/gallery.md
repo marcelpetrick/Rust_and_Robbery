@@ -35,6 +35,14 @@ Do these steps on a machine with a graphics card, once the release is published.
    and the one-line summary from [the changelog](../CHANGELOG.md).
 7. Check the page: `./localPipeline.sh tools markdown` ends with `PIPELINE PASSED`.
 
+## v0.6.1 - published 2026-12-23
+
+[Release v0.6.1](https://github.com/marcelpetrick/Rust_and_Robbery/releases/tag/v0.6.1)
+
+What changed: one fix. Quitting the game in its first seconds no longer crashes it. The yard looks as in v0.6.0.
+
+![Practice yard in v0.6.1: the brazier with live flames before the lit gate, a tree and dark bushes along the left wall, and Benedikt's first line](gallery/v0.6.1-yard.png)
+
 ## v0.6.0 - published 2026-12-23
 
 [Release v0.6.0](https://github.com/marcelpetrick/Rust_and_Robbery/releases/tag/v0.6.0)
