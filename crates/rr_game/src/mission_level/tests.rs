@@ -1296,6 +1296,9 @@ fn the_kitchen_fire_lights_the_kitchen_but_not_the_walnut_tree_route() {
     ] {
         assert_eq!(at(x, y, z), 0.0, "{x}, {y}, {z}");
     }
+    // The maid's room above: 4.2 m from the fire, so in its reach (0.25 in
+    // the open), but the floor slab between them keeps it dark.
+    assert_eq!(at(9.0, 4.5, 4.0), 0.0);
 }
 
 #[test]

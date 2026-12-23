@@ -175,6 +175,11 @@ fn overlap_checks_the_player_box() {
     assert!(!player_overlaps(Vec3::new(1.4, 0.0, 0.5), &b));
     assert!(!player_overlaps(Vec3::new(0.5, 2.1, 0.5), &b));
     assert!(!player_overlaps(Vec3::new(0.5, 0.0, -0.4), &b));
+    // Clear on the other three sides: west of it, a floor below it (a
+    // door upstairs) and south of it.
+    assert!(!player_overlaps(Vec3::new(-0.4, 0.0, 0.5), &b));
+    assert!(!player_overlaps(Vec3::new(0.5, -1.8, 0.5), &b));
+    assert!(!player_overlaps(Vec3::new(0.5, 0.0, 1.4), &b));
 }
 
 fn spot(app: &App, id: &str) -> Vec3 {
@@ -318,6 +323,54 @@ fn the_shed_door_opens_and_its_collider_moves() {
         nav.find_path(Vec3::new(-16.4, 0.0, -10.4), Vec3::new(-16.4, 0.0, -7.5))
             .is_some()
     );
+}
+
+#[test]
+fn opening_one_door_leaves_the_other_leaves_alone() {
+    let mut app = game_app();
+    let door = app.world().resource::<LevelBlueprint>().0.doors[0].clone();
+    // A second door's leaf somewhere else in the level.
+    let still = Transform::from_xyz(3.0, 0.0, 4.0).with_rotation(Quat::from_rotation_y(0.3));
+    let other = app
+        .world_mut()
+        .spawn((DoorLeaf("other_door".to_string()), still))
+        .id();
+    place(&mut app, Vec3::new(-16.4, 0.0, -10.4), door.center(0.0));
+    run(&mut app, 2);
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 60);
+    let world = app.world_mut();
+    let leaves: Vec<(String, Transform)> = world
+        .query::<(&DoorLeaf, &Transform)>()
+        .iter(world)
+        .map(|(l, t)| (l.0.clone(), *t))
+        .collect();
+    let shed = leaves.iter().find(|(id, _)| *id == door.id).unwrap().1;
+    assert!(shed.rotation.abs_diff_eq(door.rotation(1.0), 1e-4));
+    assert_eq!(*app.world().get::<Transform>(other).unwrap(), still);
+}
+
+#[test]
+fn pressing_use_on_nothing_does_nothing() {
+    let mut app = listening_app();
+    let spawn = app.world().resource::<LevelLayout>().spawn;
+    // At the start, looking straight up.
+    place(&mut app, spawn, spawn + Vec3::new(0.0, 50.0, 0.1));
+    run(&mut app, 2);
+    assert_eq!(*app.world().resource::<Focus>(), Focus::default());
+    let inventory = app.world().resource::<PlayerInventory>().clone();
+    let collected = app.world().resource::<YardState>().collected.clone();
+    app.world_mut().resource_mut::<Notices>().0.clear();
+    app.world_mut().resource_mut::<Heard>().0.clear();
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Notices>().0, Vec::<String>::new());
+    assert_eq!(app.world().resource::<Heard>().0, Vec::<SoundId>::new());
+    assert_eq!(*app.world().resource::<PlayerInventory>(), inventory);
+    assert_eq!(app.world().resource::<YardState>().collected, collected);
+    let world = app.world_mut();
+    assert_eq!(world.query::<&Carried>().iter(world).count(), 0);
+    assert!(world.query::<&Door>().iter(world).all(|d| !d.open));
 }
 
 /// World bounds of every mesh hung from the yard door's leaf.
