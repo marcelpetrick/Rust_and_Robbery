@@ -31,6 +31,7 @@ Crates that a Bevy feature brings in (not named in `Cargo.toml`, pinned by `Carg
 | zune-core | 0.5.4 | MIT OR Apache-2.0 OR Zlib | Shared types of `zune-jpeg`, brought in with it. Allowed by `deny.toml`. |
 
 `Cargo.toml` names the exact version of each crate, and a unit test checks that it matches `Cargo.lock` and this page.
+A second unit test checks that each row of the table of crates a Bevy feature brings in gives the version `Cargo.lock` pins.
 `Cargo.lock` is committed. Every build uses `--locked`, so the exact resolved versions of all crates are pinned.
 
 ## Toolchain and tools

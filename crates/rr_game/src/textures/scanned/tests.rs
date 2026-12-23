@@ -46,6 +46,36 @@ fn every_scan_is_embedded_as_jpeg_files() {
 }
 
 #[test]
+fn every_scan_embeds_its_own_files() {
+    // Byte lengths of the colour, normal and roughness files in
+    // assets/textures, so a scan that names another scan's files fails.
+    let lengths = [
+        (Scan::Limestone, [226_852, 390_363, 43_711]),
+        (Scan::StoneTrim, [199_795, 387_587, 45_178]),
+        (Scan::Plaster, [216_295, 479_627, 56_855]),
+        (Scan::Oak, [199_401, 97_161, 28_328]),
+        (Scan::OakDark, [215_463, 172_138, 37_271]),
+        (Scan::Cobble, [245_740, 449_773, 54_015]),
+        (Scan::Ground, [645_000, 1_132_616, 49_532]),
+        (Scan::Straw, [254_175, 742_575, 37_057]),
+        (Scan::Leather, [28_088, 502_888, 67_225]),
+        (Scan::Quilt, [188_501, 505_793, 52_763]),
+    ];
+    let listed: Vec<Scan> = lengths.iter().map(|(s, _)| *s).collect();
+    assert_eq!(listed, Scan::ALL.to_vec());
+    let mut total = 0;
+    for (scan, [color, normal, rough]) in lengths {
+        let files = scan.files();
+        assert_eq!(files.color.len(), color, "{scan:?} colour map");
+        assert_eq!(files.normal.len(), normal, "{scan:?} normal map");
+        assert_eq!(files.rough.len(), rough, "{scan:?} roughness map");
+        total += color + normal + rough;
+    }
+    // The figure that docs/decisions/0002-owner-wishes.md gives.
+    assert_eq!(total, 7_751_766);
+}
+
+#[test]
 fn every_map_decodes_at_its_size() {
     for scan in Scan::ALL {
         let files = scan.files();

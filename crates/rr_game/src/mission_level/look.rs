@@ -368,16 +368,20 @@ mod tests {
                 (k, surface)
             })
             .collect();
+        // Each scan has its own three handles, so a look that picks the
+        // wrong scan fails.
+        let scan_images = |i: usize| {
+            let base = 10 + 3 * i as u128;
+            SurfaceImages {
+                albedo: handle(base),
+                normal: handle(base + 1),
+                orm: handle(base + 2),
+            }
+        };
         let scans: HashMap<_, _> = Scan::ALL
             .into_iter()
-            .map(|s| {
-                let surface = SurfaceImages {
-                    albedo: handle(10),
-                    normal: handle(11),
-                    orm: handle(12),
-                };
-                (s, surface)
-            })
+            .enumerate()
+            .map(|(i, s)| (s, scan_images(i)))
             .collect();
         let none = HashMap::<Scan, SurfaceImages>::new();
         for look in Look::ALL {
@@ -387,8 +391,15 @@ mod tests {
                 without.base_color_texture,
                 look.material(&images).base_color_texture
             );
-            if let Some((_, tint, size)) = look.scan_finish() {
-                assert_eq!(with.base_color_texture, Some(handle(10)), "{look:?}");
+            if let Some((scan, tint, size)) = look.scan_finish() {
+                let own = &scans[&scan];
+                assert_eq!(
+                    with.base_color_texture,
+                    Some(own.albedo.clone()),
+                    "{look:?}"
+                );
+                assert_eq!(with.normal_map_texture, Some(own.normal.clone()));
+                assert_eq!(with.metallic_roughness_texture, Some(own.orm.clone()));
                 assert_eq!(with.base_color, tint);
                 assert!(with.metallic.abs() < 1e-6);
                 let scale = look.tile() / size;

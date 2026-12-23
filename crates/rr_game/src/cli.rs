@@ -1150,7 +1150,9 @@ mod tests {
         ] {
             assert!(USAGE.contains(flag), "{flag}");
         }
-        assert!(USAGE.contains("[--quality low|medium|high|ultra] [--uncapped] [--version]"));
+        assert!(USAGE.contains(
+            "[--quality low|medium|high|ultra] [--uncapped] [--generated-textures] [--version]"
+        ));
         assert!(USAGE.starts_with("usage: rust_and_robbery ["));
         assert!(!USAGE.contains('\n'));
     }
