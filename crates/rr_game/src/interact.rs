@@ -2,10 +2,11 @@
 //! Using things with the interact key: loot, food, the bow and quiver,
 //! candles, the shed door and unconscious bodies.
 //!
-//! Each frame the thing under the crosshair within reach becomes the
-//! focus, and the HUD shows a prompt with the bound key. Pressing the key
-//! acts on the focus. [`YardState`] records the one-off changes to the yard
-//! (door, targets hit, dummy, dousing) that the tutorial and saves need.
+//! Each frame the thing under the crosshair, within reach and not behind a
+//! wall or a closed door, becomes the focus, and the HUD shows a prompt
+//! with the bound key. Pressing the key acts on the focus. [`YardState`]
+//! records the one-off changes to the yard (door, targets hit, dummy,
+//! dousing) that the tutorial and saves need.
 
 use crate::chests::{ChestItem, TreasureChest, chest_label, item_label};
 use crate::collision::Aabb;
@@ -32,6 +33,8 @@ use std::collections::BTreeSet;
 pub const MEAT_TAKEN: &str = "Meat for the dog. Not for you. Probably not for anyone.";
 /// Farthest reach of a hand in metres.
 pub const REACH: f32 = 2.3;
+/// How far a thing's own box may differ from its collider: rounding only.
+const OWN_BOX_SLACK: f32 = 1e-3;
 /// Walking speed while carrying a body.
 pub const CARRY_SPEED: f32 = 0.6;
 /// Door swing speed (fraction of the full swing per second).
@@ -130,7 +133,11 @@ pub fn tutorial_mission() -> MissionState {
 }
 
 /// Adds a pickup to the inventory. Returns what to tell the player.
-pub fn take(inventory: &mut Inventory, kind: &PickupKind) -> String {
+///
+/// # Errors
+/// When nothing of it fits, why not, in words for the player. The pickup
+/// then stays where it is.
+pub fn take(inventory: &mut Inventory, kind: &PickupKind) -> Result<String, String> {
     match kind {
         PickupKind::Loot { name, value } => {
             // Loot always fits; the pocket has no bottom.
@@ -138,26 +145,30 @@ pub fn take(inventory: &mut Inventory, kind: &PickupKind) -> String {
                 name: name.clone(),
                 value: *value,
             });
-            format!("Took {name} ({value} crowns)")
+            Ok(format!("Took {name} ({value} crowns)"))
         }
         PickupKind::Food(f) => match inventory.add(ItemKind::Food(*f)) {
-            Ok(()) => "Food for later".to_string(),
-            Err(e) => format!("No room: {e}"),
+            Ok(()) => Ok("Food for later".to_string()),
+            Err(e) => Err(format!("No room: {e}")),
         },
         PickupKind::Bow => match inventory.add(ItemKind::Bow) {
-            Ok(()) => "Took the bow".to_string(),
-            Err(e) => format!("No: {e}"),
+            Ok(()) => Ok("Took the bow".to_string()),
+            Err(e) => Err(format!("No: {e}")),
         },
         PickupKind::Quiver => {
             let added: u32 = QUIVER
                 .iter()
                 .map(|(k, n)| inventory.add_arrows(*k, *n))
                 .sum();
-            format!("Took {added} arrows")
+            if added == 0 {
+                Err("No room: your quiver is full".to_string())
+            } else {
+                Ok(format!("Took {added} arrows"))
+            }
         }
         PickupKind::Meat => match inventory.add(ItemKind::Meat) {
-            Ok(()) => MEAT_TAKEN.to_string(),
-            Err(e) => format!("No room: {e}"),
+            Ok(()) => Ok(MEAT_TAKEN.to_string()),
+            Err(e) => Err(format!("No room: {e}")),
         },
     }
 }
@@ -186,16 +197,46 @@ pub struct Candidate {
     pub center: Vec3,
     /// Radius of its grab sphere.
     pub radius: f32,
+    /// The solid box of the thing itself, which never hides it.
+    pub own: Option<Aabb>,
 }
 
-/// Index of the nearest candidate hit by the view ray within reach.
-pub fn pick_focus(eye: Vec3, forward: Vec3, candidates: &[Candidate]) -> Option<usize> {
+/// True when a wall, a closed door or another solid box stands between the
+/// eye and a thing. The hand goes straight to the thing or over an edge just
+/// in front of it, so that a crouching player gets things off a shelf: the
+/// thing is hidden when the lines to its centre and to the top of its grab
+/// sphere are both blocked. A box around the centre does not count: a chest
+/// does not hide what lies in it.
+pub fn is_hidden(eye: Vec3, thing: &Candidate, boxes: &[Aabb]) -> bool {
+    let own = |b: &Aabb| {
+        thing.own.is_some_and(|o| {
+            b.min.abs_diff_eq(o.min, OWN_BOX_SLACK) && b.max.abs_diff_eq(o.max, OWN_BOX_SLACK)
+        })
+    };
+    let top = thing.center + Vec3::Y * thing.radius;
+    [thing.center, top].into_iter().all(|to| {
+        boxes.iter().any(|b| {
+            crate::arrows::segment_aabb(eye, to, b).is_some()
+                && !b.contains(thing.center)
+                && !own(b)
+        })
+    })
+}
+
+/// Index of the nearest candidate hit by the view ray within reach that no
+/// solid box hides.
+pub fn pick_focus(
+    eye: Vec3,
+    forward: Vec3,
+    candidates: &[Candidate],
+    boxes: &[Aabb],
+) -> Option<usize> {
     candidates
         .iter()
         .enumerate()
         .filter_map(|(i, c)| {
             ray_sphere(eye, forward, c.center, c.radius)
-                .filter(|d| *d <= REACH)
+                .filter(|d| *d <= REACH && !is_hidden(eye, c, boxes))
                 .map(|d| (i, d))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -500,6 +541,7 @@ fn candidates(
                 entity: e,
                 center: t.translation,
                 radius: 0.3,
+                own: None,
             },
             p.kind.label(),
         ));
@@ -511,6 +553,7 @@ fn candidates(
                     entity: e,
                     center: t.translation,
                     radius: 0.3,
+                    own: None,
                 },
                 "Pinch out the candle".to_string(),
             ));
@@ -523,6 +566,8 @@ fn candidates(
                 entity: e,
                 center: d.spec.center(d.t),
                 radius: 0.7,
+                // The collider waits at the end of the swing.
+                own: Some(d.spec.bounds(if d.open { 1.0 } else { 0.0 })),
             },
             format!("{verb} the door"),
         ));
@@ -534,6 +579,7 @@ fn candidates(
                     entity: e,
                     center: t.translation + Vec3::Y * 0.3,
                     radius: 0.6,
+                    own: None,
                 },
                 format!("Pick up {}", info.name),
             ));
@@ -570,6 +616,7 @@ pub fn chest_candidates(
                         entity: e,
                         center: t.translation,
                         radius: (c.size.x * 0.5).min(0.6),
+                        own: None,
                     },
                     label,
                 )
@@ -597,6 +644,7 @@ pub fn chest_item_candidates(
                                 entity: e,
                                 center: t.transform_point(i.centre),
                                 radius: i.radius,
+                                own: None,
                             },
                             format!("Take {}", item_label(thing)),
                         )
@@ -613,10 +661,11 @@ pub fn pick_with_priority(
     forward: Vec3,
     first: &[(Candidate, String)],
     rest: &[(Candidate, String)],
+    boxes: &[Aabb],
 ) -> Option<(Entity, String)> {
     [first, rest].into_iter().find_map(|list| {
         let spheres: Vec<Candidate> = list.iter().map(|(c, _)| c.clone()).collect();
-        pick_focus(eye, forward, &spheres).map(|i| (list[i].0.entity, list[i].1.clone()))
+        pick_focus(eye, forward, &spheres, boxes).map(|i| (list[i].0.entity, list[i].1.clone()))
     })
 }
 
@@ -646,7 +695,7 @@ pub fn update_focus(
     let mut all = candidates(&pickups, &lights, &doors, &bodies);
     all.extend(chest_candidates(&chests));
     let inside = chest_item_candidates(&chests, &chest_items);
-    let next = pick_with_priority(eye, forward, &inside, &all);
+    let next = pick_with_priority(eye, forward, &inside, &all, &world.collision.boxes);
     let new = Focus {
         entity: next.as_ref().map(|n| n.0),
         label: next.map(|n| n.1),
@@ -745,7 +794,13 @@ pub fn interact(
         return;
     };
     if let Ok((e, t, p)) = pickups.get(target) {
-        notify.write(Notify(take(&mut inventory.0, &p.kind)));
+        match take(&mut inventory.0, &p.kind) {
+            Ok(line) => notify.write(Notify(line)),
+            Err(refusal) => {
+                notify.write(Notify(refusal));
+                return;
+            }
+        };
         if let PickupKind::Loot { value, .. } = p.kind {
             mission.0.add_loot(value);
             sfx.write(Sfx::at(SoundId::CoinJingle, t.translation));

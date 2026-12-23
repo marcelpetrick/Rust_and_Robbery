@@ -426,6 +426,8 @@ Injuries slow you down:
 - **Keys** open locked doors. "Opens a door. Which door? That's the fun part."
 - **Mission items** are what the job is about. "Important. Do not sell, lose, or eat."
 - The prompt names the thing and its value, for example `F: Take Benedikt's lucky spoon - 5 crowns`. The item you look at glints softly. Valuable loot twinkles now and then, but only where light falls on it.
+- Your hand does not go through walls. When a wall or a closed door stands between your eyes and a thing, you see no prompt. Open the door or walk around the wall.
+- When you have no room for a thing, it stays where it is. The notice tells you why, for example `No room: you cannot carry more than 3`. Use up some of what you carry, then press F again.
 
 ### Treasure chests
 
@@ -668,6 +670,7 @@ The game draws with the graphics card through Vulkan (Linux) or Direct3D 12 / Vu
 4. On a machine without a display, the game cannot open a window. For a screenshot only, use `--offscreen`.
 
 If the game prints `rust_and_robbery: unknown argument ...`, a command-line option is misspelled. The next line shows the correct usage.
+If it prints `... needs a value`, for example `--screenshot needs a value`, the value after that option is missing. A value cannot start with `--`. For a file with such a name, write `./` in front of it.
 
 ### Which build is running?
 
@@ -678,7 +681,7 @@ An old copy of the game can look just like a new one. Check which build you star
 2. Read the line.
    - `<version>` is the game version, for example `0.5.1`.
    - `<commit>` is the short ID of the commit (the saved state of the source code) the program was built from, seven characters such as `a1b2c3d`.
-     `-dirty` after it means the source had unsaved changes. `unknown` means it was built without git.
+     `-dirty` after it means the source code had changes that were not committed. Changes to other files, such as the documentation, do not count. `unknown` means it was built without git.
    - `release` is the fast build that releases use. `debug` is a slower build for developers.
 3. Compare the version and commit with the [latest release](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest). If they differ, you run an older build.
 

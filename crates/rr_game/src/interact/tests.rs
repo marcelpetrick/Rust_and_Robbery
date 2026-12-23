@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use crate::collision::{CollisionWorld, SKIN};
 use crate::guards::GuardBrain;
 use crate::level::StaticWorld;
 use crate::level::blueprint::practice_yard;
+use crate::player::motor::{MoveParams, Stance};
 use crate::stealth::PlayerExposure;
 use crate::testing::{command, game_app, place, run};
 use crate::text::tests::assert_font_safe;
@@ -40,22 +42,41 @@ fn spots_map_to_pickups_and_objectives() {
 #[test]
 fn taking_fills_the_inventory() {
     let mut inv = Inventory::new();
-    assert_eq!(take(&mut inv, &PickupKind::Quiver), "Took 10 arrows");
+    assert_eq!(
+        take(&mut inv, &PickupKind::Quiver).unwrap(),
+        "Took 10 arrows"
+    );
     assert_eq!(inv.arrows[ArrowKind::Broadhead.index()], 4);
     assert_eq!(inv.arrows[ArrowKind::Water.index()], 3);
     assert_eq!(inv.arrows[ArrowKind::Blunt.index()], 3);
-    assert_eq!(take(&mut inv, &PickupKind::Bow), "Took the bow");
+    assert_eq!(take(&mut inv, &PickupKind::Bow).unwrap(), "Took the bow");
     assert!(inv.bow);
-    assert!(take(&mut inv, &PickupKind::Bow).starts_with("No: "));
     assert_eq!(
-        take(&mut inv, &PickupKind::Food(FoodKind::Apple)),
+        take(&mut inv, &PickupKind::Bow),
+        Err("No: you already have one".to_string())
+    );
+    assert_eq!(
+        take(&mut inv, &PickupKind::Food(FoodKind::Apple)).unwrap(),
         "Food for later"
     );
     inv.food[FoodKind::Apple.index()] = 5;
-    assert!(take(&mut inv, &PickupKind::Food(FoodKind::Apple)).starts_with("No room: "));
+    assert_eq!(
+        take(&mut inv, &PickupKind::Food(FoodKind::Apple)),
+        Err("No room: you cannot carry more than 5".to_string())
+    );
+    // One free place in the quiver is enough to take it.
+    inv.arrows = [20, 19, 20, 20, 20];
+    assert_eq!(
+        take(&mut inv, &PickupKind::Quiver).unwrap(),
+        "Took 1 arrows"
+    );
+    assert_eq!(
+        take(&mut inv, &PickupKind::Quiver),
+        Err("No room: your quiver is full".to_string())
+    );
     let spoon = pickup_for("lucky_spoon").unwrap();
     assert_eq!(
-        take(&mut inv, &spoon),
+        take(&mut inv, &spoon).unwrap(),
         "Took Benedikt's lucky spoon (5 crowns)"
     );
     assert_eq!(inv.loot_total(), 5);
@@ -69,11 +90,13 @@ fn meat_for_the_dogs_is_taken_as_meat_up_to_a_full_satchel() {
     assert_eq!(PickupKind::Meat.label(), "Take the meat");
     let mut inv = Inventory::new();
     for n in 1..=rr_core::inventory::MEAT_STACK_LIMIT {
-        assert_eq!(take(&mut inv, &PickupKind::Meat), MEAT_TAKEN);
+        assert_eq!(take(&mut inv, &PickupKind::Meat).unwrap(), MEAT_TAKEN);
         assert_eq!(inv.meat, n);
     }
-    let full = take(&mut inv, &PickupKind::Meat);
-    assert!(full.starts_with("No room: "), "{full}");
+    assert_eq!(
+        take(&mut inv, &PickupKind::Meat),
+        Err("No room: you cannot carry more than 3".to_string())
+    );
     assert_eq!(inv.meat, 3);
 }
 
@@ -100,21 +123,24 @@ fn rays_hit_spheres_in_front_only() {
             entity: e,
             center: Vec3::new(0.0, 0.0, -2.0),
             radius: 0.3,
+            own: None,
         },
         Candidate {
             entity: f,
             center: Vec3::new(0.0, 0.0, -1.0),
             radius: 0.3,
+            own: None,
         },
         Candidate {
             entity: f,
             center: Vec3::new(0.0, 0.0, -9.0),
             radius: 0.3,
+            own: None,
         },
     ];
-    assert_eq!(pick_focus(Vec3::ZERO, Vec3::NEG_Z, &list), Some(1));
+    assert_eq!(pick_focus(Vec3::ZERO, Vec3::NEG_Z, &list, &[]), Some(1));
     assert_eq!(
-        pick_focus(Vec3::ZERO, Vec3::NEG_Z, &list[2..]),
+        pick_focus(Vec3::ZERO, Vec3::NEG_Z, &list[2..], &[]),
         None,
         "out of reach"
     );
@@ -181,7 +207,7 @@ fn picking_up_the_spoon_completes_its_objective() {
 fn a_leaning_player_reaches_from_the_leaned_eye() {
     let mut app = game_app();
     let at = spot(&app, "lucky_spoon");
-    place(&mut app, at + Vec3::new(0.0, -0.7, 3.0), at);
+    place(&mut app, at + Vec3::new(0.0, -0.7, 2.2), at);
     let lean = crate::testing::lean_right(&mut app);
     // The spoon lies on the leaned view ray, 0.35 m beside the upright one.
     let spoon = lean.eye + lean.forward * 1.5;
@@ -189,9 +215,10 @@ fn a_leaning_player_reaches_from_the_leaned_eye() {
         entity: Entity::PLACEHOLDER,
         center: spoon,
         radius: 0.3,
+        own: None,
     }];
-    assert_eq!(pick_focus(lean.eye, lean.forward, &sphere), Some(0));
-    assert_eq!(pick_focus(lean.upright, lean.forward, &sphere), None);
+    assert_eq!(pick_focus(lean.eye, lean.forward, &sphere, &[]), Some(0));
+    assert_eq!(pick_focus(lean.upright, lean.forward, &sphere, &[]), None);
     let (e, mut t) = app
         .world_mut()
         .query::<(Entity, &mut Transform, &Pickup)>()
@@ -476,4 +503,315 @@ fn the_dummy_wobbles_then_settles_and_lies_when_down() {
     run(&mut app, 1);
     let r = app.world().get::<Transform>(d).unwrap().rotation;
     assert!(r.abs_diff_eq(Quat::from_rotation_x(-1.35), 1e-6));
+}
+
+/// Puts a pickup into the world at `at`.
+fn lay(app: &mut App, id: &str, kind: PickupKind, at: Vec3) -> Entity {
+    app.world_mut()
+        .spawn((
+            Transform::from_translation(at),
+            Pickup {
+                id: id.to_string(),
+                kind,
+            },
+        ))
+        .id()
+}
+
+/// Notices on the HUD line so far.
+#[derive(Resource, Default)]
+struct Notices(Vec<String>);
+
+/// Sounds so far.
+#[derive(Resource, Default)]
+struct Heard(Vec<SoundId>);
+
+/// A game that writes down its notices and sounds.
+fn listening_app() -> App {
+    let mut app = game_app();
+    app.init_resource::<Notices>()
+        .init_resource::<Heard>()
+        .add_systems(
+            PostUpdate,
+            |mut n: MessageReader<Notify>,
+             mut s: MessageReader<Sfx>,
+             mut notices: ResMut<Notices>,
+             mut heard: ResMut<Heard>| {
+                notices.0.extend(n.read().map(|n| n.0.clone()));
+                heard.0.extend(s.read().map(|s| s.sound));
+            },
+        );
+    app
+}
+
+#[test]
+fn a_refused_pickup_stays_where_it_is() {
+    let mut app = listening_app();
+    // Each thing with an inventory that has no room for it, and the line.
+    let cases = [
+        (PickupKind::Meat, "No room: you cannot carry more than 3"),
+        (
+            PickupKind::Food(FoodKind::Bread),
+            "No room: you cannot carry more than 5",
+        ),
+        (PickupKind::Bow, "No: you already have one"),
+        (PickupKind::Quiver, "No room: your quiver is full"),
+    ];
+    let feet = Vec3::new(18.4, 4.0, -5.6);
+    for (kind, refusal) in cases {
+        let mut full = Inventory::new();
+        full.meat = 3;
+        full.food = [5; 4];
+        full.bow = true;
+        full.arrows = [20; 5];
+        app.world_mut().resource_mut::<PlayerInventory>().0 = full.clone();
+        let at = feet + Vec3::new(0.0, 0.5, 1.0);
+        let thing = lay(&mut app, "lucky_spoon", kind.clone(), at);
+        place(&mut app, feet, at);
+        run(&mut app, 2);
+        assert_eq!(app.world().resource::<Focus>().entity, Some(thing));
+        app.world_mut().resource_mut::<Notices>().0.clear();
+        app.world_mut().resource_mut::<Heard>().0.clear();
+        command(&mut app, GameCommand::Interact);
+        run(&mut app, 2);
+        assert_eq!(app.world().resource::<Notices>().0, [refusal], "{kind:?}");
+        assert!(!app.world().resource::<Heard>().0.contains(&SoundId::Pickup));
+        assert!(app.world().get::<Pickup>(thing).is_some(), "{kind:?}");
+        assert_eq!(app.world().resource::<PlayerInventory>().0, full);
+        let yard = app.world().resource::<YardState>();
+        assert!(!yard.collected.contains("lucky_spoon"), "{kind:?}");
+        let mission = &app.world().resource::<Mission>().0;
+        assert!(!mission.objective("spoon").unwrap().done, "{kind:?}");
+        // With room again the same press takes it.
+        app.world_mut().resource_mut::<PlayerInventory>().0 = Inventory::new();
+        command(&mut app, GameCommand::Interact);
+        run(&mut app, 2);
+        assert!(app.world().get::<Pickup>(thing).is_none(), "{kind:?}");
+        assert!(app.world().resource::<Heard>().0.contains(&SoundId::Pickup));
+        assert_ne!(
+            app.world().resource::<PlayerInventory>().0,
+            Inventory::new()
+        );
+        // The next round starts with the spoon in the yard again.
+        *app.world_mut().resource_mut::<YardState>() = YardState::default();
+        *app.world_mut().resource_mut::<Mission>() = Mission::default();
+    }
+}
+
+#[test]
+fn a_wall_between_the_eye_and_the_loot_hides_the_prompt() {
+    let mut app = game_app();
+    let feet = Vec3::new(18.4, 4.0, -5.6);
+    // The loot lies right behind the leaf: part of its grab sphere sticks
+    // out on the player's side.
+    let at = feet + Vec3::new(0.0, 1.0, 1.2);
+    let loot = lay(&mut app, "bread", PickupKind::Food(FoodKind::Bread), at);
+    place(&mut app, feet, at);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(loot));
+    let leaf = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(feet + Vec3::new(0.0, 1.05, 1.0)),
+            Collider {
+                half_extents: Vec3::new(0.5, 1.05, 0.035),
+            },
+        ))
+        .id();
+    run(&mut app, 2);
+    assert_eq!(*app.world().resource::<Focus>(), Focus::default());
+    app.world_mut().despawn(leaf);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(loot));
+}
+
+#[test]
+fn only_a_box_between_the_eye_and_the_thing_hides_it() {
+    let block = |z: f32| Aabb::from_center(Vec3::new(0.0, 0.0, z), Vec3::new(0.5, 0.5, 0.05));
+    let thing = |own| Candidate {
+        entity: Entity::PLACEHOLDER,
+        center: Vec3::new(0.0, 0.0, -2.0),
+        radius: 0.3,
+        own,
+    };
+    let free = thing(None);
+    let hidden = |thing: &Candidate, boxes: &[Aabb]| is_hidden(Vec3::ZERO, thing, boxes);
+    assert!(!hidden(&free, &[]));
+    assert!(hidden(&free, &[block(-1.0)]));
+    // Behind the thing, behind the eye, and around the thing.
+    assert!(!hidden(&free, &[block(-2.2), block(1.0), block(-2.0)]));
+    // Its own box never hides it; another box still does.
+    let door = thing(Some(block(-1.0)));
+    assert!(!hidden(&door, &[block(-1.0)]));
+    assert!(hidden(&door, &[block(-1.0), block(-1.5)]));
+    // A box with only one corner in common is not its own.
+    let mut longer = block(-1.0);
+    longer.max.x += 1.0;
+    assert!(hidden(&door, &[longer]));
+    // From below, a shelf board hides the centre but not the way over its
+    // edge; a second board above the thing closes that way too.
+    let below = Vec3::new(0.0, -0.4, -1.0);
+    let board = |y: f32| Aabb::from_center(Vec3::new(0.0, y, -2.0), Vec3::new(0.5, 0.02, 0.2));
+    assert!(!is_hidden(below, &free, &[board(-0.08)]));
+    let mut deep = board(-0.08);
+    deep.max.z += 0.5;
+    assert!(is_hidden(below, &free, &[deep]));
+    // The nearer thing is behind a post, so the free one farther off is in
+    // focus.
+    let at = |x: f32, z: f32| Candidate {
+        center: Vec3::new(x, 0.0, z),
+        ..thing(None)
+    };
+    let list = [at(-0.2, -1.0), at(0.2, -2.0)];
+    let post = Aabb::from_center(Vec3::new(-0.1, 0.0, -0.5), Vec3::new(0.05, 1.0, 0.05));
+    let look = |boxes: &[Aabb]| pick_focus(Vec3::ZERO, Vec3::NEG_Z, &list, boxes);
+    assert_eq!(look(&[]), Some(0));
+    assert_eq!(look(&[post]), Some(1));
+}
+
+#[test]
+fn a_closing_door_is_not_hidden_by_its_own_collider() {
+    let mut app = game_app();
+    let door = app.world().resource::<LevelBlueprint>().0.doors[0].clone();
+    place(&mut app, Vec3::new(-16.4, 0.0, -10.4), door.center(0.0));
+    run(&mut app, 2);
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 60);
+    // Shut it again. Its collider is in the doorway at once, the leaf is
+    // still outside.
+    let feet = Vec3::new(-16.4, 0.0, -10.4);
+    place(&mut app, feet, door.center(1.0));
+    app.world_mut()
+        .query::<&mut Door>()
+        .single_mut(app.world_mut())
+        .unwrap()
+        .open = false;
+    run(&mut app, 3);
+    let now = app
+        .world_mut()
+        .query::<&Door>()
+        .single(app.world())
+        .unwrap()
+        .t;
+    assert!(now > 0.5 && now < 1.0, "{now}");
+    let boxes = app
+        .world()
+        .resource::<StaticWorld>()
+        .collision
+        .boxes
+        .clone();
+    assert!(
+        boxes
+            .iter()
+            .any(|b| b.min.abs_diff_eq(door.bounds(0.0).min, 1e-3))
+    );
+    let things = usable_things(&mut app);
+    let (leaf, _) = things.iter().find(|(_, l)| l == "Open the door").unwrap();
+    let eye = feet + Vec3::Y * 1.62;
+    assert!(!is_hidden(eye, leaf, &boxes));
+    let without = Candidate {
+        own: None,
+        ..leaf.clone()
+    };
+    assert!(is_hidden(eye, &without, &boxes));
+}
+
+/// A thing of a shipped level that the interact key can use.
+type Usable = (Candidate, String);
+
+/// Everything usable right now, as the game lists it for the focus.
+fn usable_things(app: &mut App) -> Vec<Usable> {
+    use bevy::ecs::system::RunSystemOnce;
+    app.world_mut()
+        .run_system_once(
+            |pickups: Query<(Entity, &Transform, &Pickup)>,
+             lights: Query<(Entity, &Transform, &GameLight)>,
+             doors: Query<(Entity, &Door)>,
+             bodies: Query<(Entity, &Transform, &GuardBrain, &GuardInfo), Without<Carried>>,
+             chests: Query<(Entity, &Transform, &TreasureChest)>,
+             items: Query<(Entity, &GlobalTransform, &ChestItem)>| {
+                let mut all = candidates(&pickups, &lights, &doors, &bodies);
+                all.extend(chest_candidates(&chests));
+                all.extend(chest_item_candidates(&chests, &items));
+                all
+            },
+        )
+        .unwrap()
+}
+
+/// Places near `thing` where the player has room in this stance, as the eye
+/// looking at it from there. The player stands no higher than the thing,
+/// so the top of a wall or a cupboard above it does not count.
+fn eyes_near(world: &CollisionWorld, thing: Vec3, stance: Stance) -> Vec<Vec3> {
+    let params = MoveParams::default();
+    let mut eyes = Vec::new();
+    for (i, j) in (-11..=11).flat_map(|i| (-11..=11).map(move |j| (i, j))) {
+        let at = thing + Vec3::new(i as f32, 0.0, j as f32) * 0.2;
+        let floors = world
+            .boxes
+            .iter()
+            .filter(|b| b.contains_xz(at) && b.max.y <= thing.y)
+            .map(|b| b.max.y);
+        for floor in floors {
+            let feet = at.with_y(floor + SKIN);
+            let eye = feet + Vec3::Y * params.eye_height(stance);
+            if eye.distance(thing) < REACH && !world.overlaps(feet, params.capsule(stance)) {
+                eyes.push(eye);
+            }
+        }
+    }
+    eyes
+}
+
+/// How many things are usable, and those that get no prompt from anywhere
+/// near them while the player stands, or while the player crouches.
+fn out_of_use(app: &mut App) -> (usize, Vec<String>) {
+    let things = usable_things(app);
+    let world = app.world().resource::<StaticWorld>().collision.clone();
+    let mut lost = Vec::new();
+    for (c, label) in &things {
+        for stance in [Stance::Standing, Stance::Crouching] {
+            let free = eyes_near(&world, c.center, stance).into_iter().any(|eye| {
+                let forward = (c.center - eye).normalize();
+                pick_focus(eye, forward, std::slice::from_ref(c), &world.boxes) == Some(0)
+            });
+            if !free {
+                lost.push(format!("{label} at {}, {stance:?}", c.center));
+            }
+        }
+    }
+    (things.len(), lost)
+}
+
+#[test]
+fn everything_usable_in_the_shipped_levels_has_a_free_line_to_the_eye() {
+    // Usable things with every chest and door shut, and with all of them open.
+    let counts = [[14, 16], [26, 30], [22, 24]];
+    for (mission, counts) in MissionId::ALL.into_iter().zip(counts) {
+        for (open, count) in [false, true].into_iter().zip(counts) {
+            let mut app = game_app();
+            app.insert_resource(crate::chests::ChestStart { open });
+            crate::flow::start_mission(app.world_mut(), mission);
+            run(&mut app, 2);
+            for mut door in app
+                .world_mut()
+                .query::<&mut Door>()
+                .iter_mut(app.world_mut())
+            {
+                door.open = open;
+            }
+            run(&mut app, 60);
+            // Every guard lies where he stands on duty.
+            for mut guard in app
+                .world_mut()
+                .query::<&mut GuardBrain>()
+                .iter_mut(app.world_mut())
+            {
+                assert!(rr_core::ai::knock_out(&mut guard.0));
+            }
+            let (things, lost) = out_of_use(&mut app);
+            assert_eq!(lost, Vec::<String>::new(), "{mission:?}, open: {open}");
+            assert_eq!(things, count, "{mission:?}, open: {open}");
+        }
+    }
 }
