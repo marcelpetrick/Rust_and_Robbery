@@ -122,7 +122,7 @@ v0.7.0 is in [melee swings](design/melee-swings.md). The other wishes below move
 | Combat system rethought, realistic guard attacks | WISH-068 (owner 2026-12-12) | — | Planned; release v0.7.0 |
 | Lock picking as a small game | WISH-069 (owner 2026-12-12) | — | Planned; release v0.8.0 |
 | Main menu on a parchment town map in book letters | WISH-070 (owner 2026-12-12) | — | Planned; release v0.9.0 |
-| Harp music in the main menu | WISH-071 (owner 2026-12-12) | — | Planned; release v0.9.0 |
+| Harp music in the menu and, quietly, in a job | WISH-071 (owner 2026-12-12; brought forward 2026-12-22) | `wip/harp` | In review; release v0.6.0 |
 | Arrows wound; only a head shot kills an unaware guard | WISH-072 (owner 2026-12-12) | — | Planned; release v0.7.0 (combat redesign) |
 | Shot arrows stay and can be picked up | WISH-073 (owner 2026-12-12) | — | Planned; release v0.7.0 |
 | A textured dog | WISH-074 (owner 2026-12-12) | — | Planned; release v0.8.0 |

@@ -23,6 +23,7 @@
 //! HUD over everything. Both cameras get the offscreen image as target.
 
 use crate::GamePlugin;
+use crate::audio::music::MusicSwitch;
 use crate::autoplay::{Autoplay, AutoplayPlugin};
 use crate::chests::ChestStart;
 use crate::cli::{CaptureAction, CaptureProgress, LaunchOptions, capture_action, cut_short_line};
@@ -110,6 +111,7 @@ pub fn build_app(options: LaunchOptions) -> App {
         .insert_resource(ChestStart {
             open: options.open_chests,
         })
+        .insert_resource(MusicSwitch(!options.no_music))
         .add_systems(Startup, crate::version::log_version)
         // WISH-028: only a normal windowed run starts the browser.
         .insert_resource(if options.opens_links() {

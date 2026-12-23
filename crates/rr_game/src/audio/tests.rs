@@ -201,7 +201,8 @@ fn synthesized_sounds_reach_the_audio_output() {
     let needed = post_update_systems(&mut reference);
     drop(reference);
     let mut game = engine_with_audio();
-    game.add_plugins(AudioPlugin);
+    game.insert_resource(music::MusicSwitch(false))
+        .add_plugins(AudioPlugin);
     game.finish();
     let scheduled = post_update_systems(&mut game);
     assert_eq!(needed.difference(&scheduled).count(), 0);
@@ -248,9 +249,11 @@ fn a_spatial_sound_starts_where_its_cue_is() {
     assert_eq!(placed, vec![at]);
 }
 
+/// The sound effects without the harp, so a test counts only its own sounds.
 fn audio_app() -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .insert_resource(music::MusicSwitch(false))
         .add_plugins(AudioPlugin);
     app.finish();
     app.update();
@@ -1076,6 +1079,7 @@ fn first_words_keep_whole_words_and_letters() {
 fn the_plugin_reuses_an_existing_sound_store() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .insert_resource(music::MusicSwitch(false))
         .init_asset::<SynthSound>();
     let early = app
         .world_mut()

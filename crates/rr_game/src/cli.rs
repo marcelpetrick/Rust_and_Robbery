@@ -32,6 +32,7 @@
 //!   screenshots of the contents).
 //! - `--script <file>`: play the timed input script in the file (see
 //!   [`crate::script`]); combine with `--menu main` to start in the menu.
+//! - `--no-music`: play without the harp (see [`crate::audio::music`]).
 //! - `--version` or `-V`: print which build this is (version, commit,
 //!   build profile) and exit with 0 without starting the game.
 //! - `--record <dir>`: save every rendered frame (or every `n`-th with
@@ -50,7 +51,7 @@ pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames
 [--spawn x,y,z,yaw[,pitch]] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
 [--mission tutorial|mansion|warehouse] [--equip bow|sword|blackjack] \
 [--pose rest|swing|draw] [--menu [main|jobs|controls|credits|about|briefing|pause|journal]] \
-[--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] [--version]";
+[--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] [--no-music] [--version]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
 /// lights have settled.
@@ -149,6 +150,8 @@ pub struct LaunchOptions {
     pub record: Option<PathBuf>,
     /// Save every n-th frame only (`--record-every`).
     pub record_every: Option<u32>,
+    /// Play without the harp (`--no-music`).
+    pub no_music: bool,
     /// Print the version line and exit (`--version`, `-V`).
     pub version: bool,
 }
@@ -240,6 +243,7 @@ where
             "--version" | "-V" => options.version = true,
             "--headless" => options.headless = true,
             "--open-chests" => options.open_chests = true,
+            "--no-music" => options.no_music = true,
             "--menu" => {
                 let page = match iter.peek().map(|a| a.to_string_lossy().into_owned()) {
                     Some(next) if !next.starts_with("--") => {
@@ -644,6 +648,14 @@ mod tests {
     }
 
     #[test]
+    fn no_music_turns_the_harp_off() {
+        let silent = parse(args(&["--no-music"])).unwrap();
+        assert!(silent.no_music);
+        assert!(!silent.is_automated(), "it is an option for players");
+        assert!(!parse(args(&["--headless"])).unwrap().no_music);
+    }
+
+    #[test]
     fn usage_names_every_flag() {
         for flag in [
             "--screenshot",
@@ -661,6 +673,7 @@ mod tests {
             "--script",
             "--record",
             "--record-every",
+            "--no-music",
         ] {
             assert!(USAGE.contains(flag), "{flag}");
         }

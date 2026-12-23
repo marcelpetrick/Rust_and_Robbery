@@ -10,6 +10,7 @@ The only files the game bundles are two fonts under the SIL Open Font License 1.
 | Textures (stone, plaster, oak, cobbles, grass, straw, iron) | `crates/rr_game/src/textures/` (`mod.rs`, `noise.rs`, `patterns.rs`, `craft.rs`) | Seeded value noise and fractal noise, painted with the vision palette | Fixed seeds in source | GPL-3.0-or-later |
 | Level geometry, props, characters, weapons | `crates/rr_game/src/` (level and model modules) | Boxes, cylinders and custom meshes built in code | Layout constants in source | GPL-3.0-or-later |
 | Sound effects and mumble voices | `crates/rr_game/src/audio/` (`synth`, `synth/steps.rs` for footsteps, drops and creaks, `synth/leaves.rs` for the leaf rustle) | Synthesized mono PCM in memory: filtered noise, decaying modes, stick-slip creaks, formant voices | Fixed seeds in source | GPL-3.0-or-later |
+| Harp music (WISH-071) | `crates/rr_game/src/audio/synth/tune.rs` (the tune), `synth/harp.rs` (the instrument), `audio/music.rs` (when it plays) | An original tune in D Dorian, written for this game; no old tune, edition or recording is used. Plucked strings (Karplus-Strong loops), a wooden sound box and a small room, rendered to mono PCM in memory | Score and fixed seeds in source | GPL-3.0-or-later |
 | Mentor and guard dialogue text | `crates/rr_core/src/` | Written for this game | — | GPL-3.0-or-later |
 
 ## Bundled fonts
