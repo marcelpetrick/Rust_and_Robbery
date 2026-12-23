@@ -33,7 +33,8 @@ hand-written section of this file is put above them.
   and chests open with the keys you carry. Things behind a wall or a closed door no longer show a prompt and can
   no longer be taken through it. A thing you have no room for stays where it lies and no longer counts as taken; a
   full quiver now says so. Taking a single arrow reads "Took 1 arrow".
-- **saves:** A level start or a load no longer plays a landing sound or makes a landing noise. A chest lid you held
+- **saves:** A level start or a load no longer plays a landing sound or makes a landing noise, so a guard near the start no
+  longer hears you arrive. A chest lid you held
   half open when you saved stays shut after a load instead of flying open with a creak. Smoke from a candle you had
   just put out is gone after a load. A saved map that does not fit the level loads as unexplored instead of keeping
   what you explored after the save. A damaged quicksave with impossible values is put right on load: health above
