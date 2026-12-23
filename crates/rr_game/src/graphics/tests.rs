@@ -551,6 +551,144 @@ fn without_a_rendering_camera_the_lamps_keep_their_shadows() {
     assert_eq!(casting(&mut app), vec![1]);
 }
 
+/// A rendering player camera at `z` on the lamps' height (2 m), so a
+/// lamp's distance is plain `|z - lamp z|`.
+fn eye_at(app: &mut App, z: f32) -> Entity {
+    app.world_mut()
+        .spawn((
+            Camera3d::default(),
+            PlayerCamera,
+            Transform::from_xyz(0.0, 2.0, z),
+        ))
+        .id()
+}
+
+/// Moves the camera `eye` along the lamps' line to `z`.
+fn move_eye(app: &mut App, eye: Entity, z: f32) {
+    let mut at = app.world_mut().get_mut::<Transform>(eye).unwrap();
+    at.translation.z = z;
+}
+
+/// Lights or puts out the lamp whose rendered light is `rendered`.
+fn set_lit(app: &mut App, rendered: Entity, lit: bool) {
+    let lamp = app.world().get::<ChildOf>(rendered).unwrap().parent();
+    app.world_mut().get_mut::<GameLight>(lamp).unwrap().lit = lit;
+}
+
+#[test]
+fn a_lamp_that_goes_out_hands_its_shadow_on_and_takes_it_back() {
+    let mut app = headless(GraphicsQuality::High);
+    eye_at(&mut app, 0.0);
+    let nearest = lamp(&mut app, 1, LightKind::Torch, 2.0, true);
+    for (id, z) in [(2, 4.0), (3, 6.0), (4, 9.0)] {
+        lamp(&mut app, id, LightKind::Torch, z, true);
+    }
+    app.update();
+    assert_eq!(casting(&mut app), vec![1, 2, 3]);
+    // Lamp 1 goes out: its shadow map goes, and the next lamp gets one.
+    set_lit(&mut app, nearest, false);
+    app.update();
+    assert_eq!(casting(&mut app), vec![2, 3, 4]);
+    let light = app.world().get::<PointLight>(nearest).unwrap();
+    assert!(!light.shadow_maps_enabled);
+    assert!(!light.contact_shadows_enabled);
+    // Lit again, it is 7 m nearer than lamp 4 (8 m with lamp 4's bonus of
+    // 1 m), so it takes its slot back.
+    set_lit(&mut app, nearest, true);
+    app.update();
+    assert_eq!(casting(&mut app), vec![1, 2, 3]);
+    assert!(
+        app.world()
+            .get::<PointLight>(nearest)
+            .unwrap()
+            .shadow_maps_enabled
+    );
+}
+
+#[test]
+fn the_metre_of_stickiness_decides_between_two_lamps() {
+    let mut app = headless(GraphicsQuality::High);
+    let eye = eye_at(&mut app, 0.0);
+    lamp(&mut app, 1, LightKind::Torch, 2.0, true);
+    lamp(&mut app, 2, LightKind::Torch, 3.0, true);
+    lamp(&mut app, 3, LightKind::Torch, 6.0, true);
+    lamp(&mut app, 4, LightKind::Brazier, -6.5, true);
+    app.update();
+    // Lamp 3 at 6 m, lamp 4 at 6.5 m: lamp 3 casts.
+    assert_eq!(casting(&mut app), vec![1, 2, 3]);
+    // Step back 0.4 m: lamp 4 (6.1 m) is now 0.3 m nearer than lamp 3
+    // (6.4 m). Less than the margin, so lamp 3 keeps its shadow; without
+    // the margin lamp 4 would take it.
+    move_eye(&mut app, eye, -0.4);
+    app.update();
+    assert_eq!(casting(&mut app), vec![1, 2, 3]);
+    // Step back to -1 m: lamp 4 (5.5 m) is 1.5 m nearer than lamp 3 (7 m),
+    // more than the margin, so lamp 4 takes the slot.
+    move_eye(&mut app, eye, -1.0);
+    app.update();
+    assert_eq!(casting(&mut app), vec![1, 2, 4]);
+}
+
+#[test]
+fn a_loaded_save_decides_which_lamps_cast() {
+    use crate::player::GameCommand;
+    use crate::testing::{command, game_app, run};
+    let mut app = game_app();
+    // The stand-in camera renders nothing; make it a rendering camera.
+    let world = app.world_mut();
+    let eye = world
+        .query_filtered::<Entity, With<PlayerCamera>>()
+        .single(world)
+        .unwrap();
+    world.entity_mut(eye).insert(Camera3d::default());
+    run(&mut app, 2);
+    let start = casting(&mut app);
+    assert_eq!(start.len(), 3, "the yard's three nearest lamps cast");
+    // The caster nearest the eye goes out; the save remembers it out.
+    let world = app.world_mut();
+    let at = world.get::<Transform>(eye).unwrap().translation;
+    let (out, rendered) = world
+        .query::<(&GameLight, &Transform, &Children)>()
+        .iter(world)
+        .filter(|(g, ..)| start.contains(&g.id))
+        .min_by(|a, b| {
+            let near = |t: &Transform| t.translation.distance(at);
+            near(a.1).total_cmp(&near(b.1))
+        })
+        .map(|(g, _, children)| (g.id, children[0]))
+        .unwrap();
+    set_lit(&mut app, rendered, false);
+    run(&mut app, 1);
+    let without = casting(&mut app);
+    assert_eq!(without.len(), 3);
+    assert!(!without.contains(&out), "{without:?}");
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    // Lit again before the load: the nearest lamp takes its slot back.
+    set_lit(&mut app, rendered, true);
+    run(&mut app, 1);
+    assert_eq!(casting(&mut app), start);
+    // The load puts it out again: it loses its shadow, and the same lamps
+    // cast as when it went out the first time.
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 2);
+    let world = app.world_mut();
+    let lamp = world.get::<ChildOf>(rendered).unwrap().parent();
+    assert!(
+        !world.get::<GameLight>(lamp).unwrap().lit,
+        "the save put it out"
+    );
+    assert!(
+        !app.world()
+            .get::<PointLight>(rendered)
+            .unwrap()
+            .shadow_maps_enabled
+    );
+    assert_eq!(casting(&mut app), without);
+    let saves = app.world().resource::<crate::savegame::SaveDir>().0.clone();
+    std::fs::remove_dir_all(saves).unwrap();
+}
+
 /// The workspace manifest, read as `about::tests` reads it.
 const WORKSPACE_TOML: &str = include_str!("../../../../Cargo.toml");
 

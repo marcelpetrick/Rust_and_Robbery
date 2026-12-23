@@ -16,9 +16,15 @@ hand-written section of this file is put above them.
   shadows, six torch shadows and sharper, larger moon shadow maps. Torches and braziers flicker at 6 to 10 Hz and
   their light moves with the flame; guards and the light gem still read the steady light. The preset is a
   command-line option only: no menu changes it, and it is not saved.
-- **graphics:** If the game runs slowly, start it with `--quality medium` or `--quality low` to get speed back.
+- **graphics:** What each lower preset leaves out. `high` leaves out the temporal anti-aliasing, the sharpening, the
+  contact shadows, the mist jitter and the larger moon shadow map with its fourth cascade of `ultra`; it has medium
+  instead of high ambient occlusion and three torch shadows instead of six. `medium` leaves out the ambient occlusion
+  and SMAA (it smooths edges with 4x MSAA) and has two torch shadows. `low` leaves out the torch shadows, the vignette
+  and MSAA (it smooths edges with FXAA) and has a smaller moon shadow map with two cascades. How many frames per second
+  each preset gives is not measured yet; the figures will be in
+  [the graphics design, section 7](docs/design/graphics.md#7-results).
 - **app:** `--uncapped` is for timed `--offscreen` runs: it lifts the cap of 60 frames per second and waits for the
-  graphics card after each frame. A rendered automated run prints a `render:` line with its frame rate after the first
+  graphics card after each frame. In a window it changes nothing. A rendered automated run prints a `render:` line with its frame rate after the first
   60 frames. The frames a run waits before it quits (BUG-003) keep 60 per second and are not in that line.
 
 ## 0.6.1 - 2026-12-23

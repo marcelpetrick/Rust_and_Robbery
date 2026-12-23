@@ -97,8 +97,18 @@ They print the address on standard output instead, after `link: not opened in th
 ### Graphics quality
 
 The game has four graphics presets: `low`, `medium`, `high` (the default) and `ultra`.
-Finer presets add soft corner shadows, smoother edges, more shadow-casting torches and sharper moon shadows, and cost
-more frames per second. What each preset turns on: [the graphics design](design/graphics.md#2-the-presets).
+Each lower preset leaves out effects:
+
+- `high` leaves out the temporal smoothing, the sharpening, the contact shadows and the larger moon shadow map of
+  `ultra`. Its corner shadows (ambient occlusion) use fewer samples, and it has three shadow-casting torches instead
+  of six.
+- `medium` leaves out the corner shadows (ambient occlusion). It smooths edges with 4x MSAA and has two
+  shadow-casting torches.
+- `low` leaves out the torch shadows and the vignette. It smooths edges with FXAA and has a smaller moon shadow map.
+
+How many frames per second each preset gives is not measured yet. The measured figures will be in
+[the graphics design, section 7](design/graphics.md#7-results). On your machine the FPS counter shows it.
+What each preset turns on: [the graphics design](design/graphics.md#2-the-presets).
 
 1. Start the game from a terminal with the preset, for example `./rust_and_robbery --quality ultra`
    (Windows: `rust_and_robbery.exe --quality ultra`).
