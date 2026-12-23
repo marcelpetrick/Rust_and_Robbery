@@ -604,7 +604,7 @@ class Helpers(unittest.TestCase):
                 ("crates/a/src/lib.rs", "fn here() {}\n"),
                 ("doc.md", cite),
                 ("target/old.md", cite),
-                (".claude/loop.md", cite),
+                (".hidden/notes.md", cite),
             ):
                 (root / rel).parent.mkdir(parents=True, exist_ok=True)
                 (root / rel).write_text(text, encoding="utf-8")
