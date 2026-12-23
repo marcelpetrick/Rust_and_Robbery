@@ -16,7 +16,8 @@ flowchart LR
     r5 --> r51[v0.5.1 sound heard, best gear]:::done
     r51 --> r52[v0.5.2 hardening fixes]:::done
     r52 --> rh[v0.6.0 the harp: harp music, maintenance]:::done
-    rh --> r6[v0.7.0 the look: presets, scanned textures]:::active
+    rh --> r61[v0.6.1 a clean quit]:::done
+    r61 --> r6[v0.7.0 the look: presets, scanned textures]:::active
     r6 --> r7[v0.8.0 the fight: weapons, reach, combat]:::next
     r7 --> r8[v0.9.0 the satchel: items, hands]:::next
     r8 --> r9[v0.10.0 the night: dark, moon, menu map]:::next
@@ -142,7 +143,7 @@ quality plan, not "the look".
 | Branch coverage raised to 99 % step by step | WISH-079 (owner 2026-12-12) | `wip/cov` | In progress: the gate rose from 94 % to 99 % on 2026-12-23 (2868 of 2880 production branches, 99.58 %); done when CI is green on `main` |
 | Five real missions with one plot, plus the training yard | WISH-080 (owner 2026-12-12) | — | Story text in v0.7.0; mission 3 in v0.11.0, missions 4 and 5 after v0.11.0 |
 | Saves in the platform data folder; an old `./saves` is still read | WISH-081 (owner 2026-12-12, Q35) | `wip/savedir` | Planned; release v0.7.0 |
-| A run told to quit soon after the start (1, 5 or 30 frames) ends cleanly (defect F-B3a) | BUG-003 (profiling 2026-12-12) | `wip/quit` | Fixed (changelog, Unreleased); GPU and Mesa checks done; release v0.6.1 |
+| A run told to quit soon after the start (1, 5 or 30 frames) ends cleanly (defect F-B3a) | BUG-003 (profiling 2026-12-12) | `wip/quit` | Fixed (changelog, 0.6.1); GPU and Mesa checks done; release v0.6.1 |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
 
@@ -152,7 +153,8 @@ no healing while the world is paused.
 
 ## Next
 
-1. Fix the crash of a run that quits soon after the start (BUG-003) and publish it with the next release.
+1. Publish 0.6.1, the clean quit (BUG-003), by [plan v0.6.1](../plans/v0.6.1.md): built, reviewed twice and measured; the
+   version is raised.
 2. Release 0.7.0 ("the look") by [plan v0.7.0 "the look"](../plans/v0.7.0-look.md): the open studies, the three graphics
    streams, then the small streams and the coverage step.
 3. Plan v0.8.0 ("the fight"): weapons, reach and the combat design with its studies.

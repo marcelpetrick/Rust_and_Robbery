@@ -6,15 +6,27 @@ hand-written section of this file is put above them.
 
 ## Unreleased
 
+## 0.6.1 - 2026-12-23
+
 ### Fixes
 
-- **app:** A run told to quit within its first seconds no longer crashes on exit (BUG-003). Every quit now waits
-  until the renderer has built the shader pipelines it started and has saved every picture that can still arrive, for
-  at most 600 frames in an automated or offscreen run. When a player quits a windowed game (the menu's Quit or the
-  window's close button), the wait lasts at most 60 frames, about one second, so a quit in the very first seconds
-  can still end before the pipelines are built. A recorded run with `--frames N` now also saves the picture of
-  its last frame N. The run prints a `quit wait:` line with the frames it waited to stderr; `--headless` runs
-  quit at once.
+- **app:** Quitting the game in its first seconds no longer crashes it (BUG-003). A quit now waits until the graphics
+  card has finished the work it started: about one second right after the start, and hardly noticeable later. For a
+  player the wait is limited to 60 frames, about one second. On a slow machine, a quit in the very first
+  moments can still end too early. An automated run (`--frames`, `--offscreen`, `--script`, `--autoplay`) waits at most
+  600 frames and prints a `quit wait:` line to stderr with the frames it waited; a `--headless` run quits at once.
+- **app:** A recorded run (`--record`) with `--frames N` also saves the picture of its last frame N. Before, that
+  picture was lost.
+
+### Compatibility
+
+- **saves:** Quicksaves and profiles of 0.6.0 load unchanged.
+
+### Open checks
+
+- **audio:** The recorded listening check of the sound output (WISH-021) has not been run, as in 0.6.0. No sound code
+  changed.
+- **known issues:** While the window is minimised or hidden, a quit can wait until the window is shown again.
 
 ## 0.6.0 - 2026-12-23
 
