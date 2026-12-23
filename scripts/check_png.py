@@ -162,12 +162,39 @@ def verdict(path: Path, size: tuple[int, int] | None) -> str | None:
     return None
 
 
-def encode(width: int, height: int, pixels: bytes, channels: int = 3) -> bytes:
-    """A minimal PNG (filter 0 rows), for the self-test."""
+def filter_row(kind: int, row: bytes, prior: bytes, bpp: int) -> bytes:
+    """Apply PNG filter kind (0 to 4) to one row, for the self-test.
+
+    Written from the PNG specification apart from unfilter() and paeth(),
+    so a mistake in the decoder cannot cancel out in a round trip.
+    """
+    out = bytearray()
+    for i, x in enumerate(row):
+        a = row[i - bpp] if i >= bpp else 0
+        b = prior[i]
+        c = prior[i - bpp] if i >= bpp else 0
+        if kind == 4:
+            p = a + b - c
+            distances = (abs(p - a), abs(p - b), abs(p - c))
+            # Ties go to a, then b (PNG specification, section 9.4).
+            predictor = (a, b, c)[distances.index(min(distances))]
+        else:
+            predictor = (0, a, b, (a + b) // 2)[kind]
+        out.append((x - predictor) & 0xFF)
+    return bytes(out)
+
+
+def encode(
+    width: int, height: int, pixels: bytes, channels: int = 3, kind: int = 0
+) -> bytes:
+    """A minimal PNG with every row stored with filter kind, for the self-test."""
     colour = {1: 0, 3: 2, 4: 6}[channels]
     stride = width * channels
+    rows = [pixels[y * stride : (y + 1) * stride] for y in range(height)]
     raw = b"".join(
-        b"\x00" + pixels[y * stride : (y + 1) * stride] for y in range(height)
+        bytes([kind])
+        + filter_row(kind, row, rows[y - 1] if y else bytes(stride), channels)
+        for y, row in enumerate(rows)
     )
 
     def chunk(kind: bytes, body: bytes) -> bytes:
@@ -235,6 +262,13 @@ def self_test() -> int:
         got = verdict(Path(tmp) / "absent.png", None)
         print(f"{'ok  ' if got == 'missing' else 'FAIL'} absent.png: {got}")
         failures += got != "missing"
+        # Real screenshots use every row filter (adaptive filtering).
+        for kind in (1, 2, 3, 4):
+            path = Path(tmp) / f"filter{kind}.png"
+            path.write_bytes(encode(w, h, noise, 3, kind))
+            ok = decode(path) == decode(sized)
+            print(f"{'ok  ' if ok else 'FAIL'} filter {kind}: same pixels as filter 0")
+            failures += not ok
     return 1 if failures else 0
 
 

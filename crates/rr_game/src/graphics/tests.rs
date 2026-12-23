@@ -550,3 +550,59 @@ fn without_a_rendering_camera_the_lamps_keep_their_shadows() {
     app.update();
     assert_eq!(casting(&mut app), vec![1]);
 }
+
+/// The workspace manifest, read as `about::tests` reads it.
+const WORKSPACE_TOML: &str = include_str!("../../../../Cargo.toml");
+
+/// The features of the `bevy` entry in `[workspace.dependencies]`.
+fn bevy_features(toml: &str) -> Vec<String> {
+    let entry = toml
+        .split("\nbevy = {")
+        .nth(1)
+        .expect("a bevy entry in the workspace manifest");
+    let list = entry
+        .split("features = [")
+        .nth(1)
+        .and_then(|rest| rest.split(']').next())
+        .expect("a feature list in the bevy entry");
+    list.split(',')
+        .map(|f| f.trim().trim_matches('"').to_string())
+        .filter(|f| !f.is_empty())
+        .collect()
+}
+
+/// The presets that turn SMAA on although `features` bring no SMAA lookup
+/// tables. Bevy 0.20.1 then binds 1 × 1 placeholder tables
+/// (`bevy_anti_alias` `smaa/mod.rs`), and SMAA smooths nothing. The tables
+/// come with `smaa_luts`, which `3d_api` turns on (D72).
+fn smaa_without_tables(features: &[String]) -> Vec<GraphicsQuality> {
+    let tables = features.iter().any(|f| f == "smaa_luts" || f == "3d_api");
+    GraphicsQuality::ALL
+        .into_iter()
+        .filter(|q| !tables && settings(*q).smaa)
+        .collect()
+}
+
+#[test]
+fn smaa_presets_need_the_real_lookup_tables() {
+    let features = bevy_features(WORKSPACE_TOML);
+    assert!(
+        features.iter().any(|f| f == "bevy_anti_alias"),
+        "{features:?}"
+    );
+    assert_eq!(smaa_without_tables(&features), Vec::new());
+    // The break it catches: the feature list loses `3d_api` (D72).
+    let dropped: Vec<String> = features
+        .iter()
+        .filter(|f| *f != "3d_api" && *f != "smaa_luts")
+        .cloned()
+        .collect();
+    assert_eq!(
+        smaa_without_tables(&dropped),
+        vec![GraphicsQuality::High, GraphicsQuality::Ultra]
+    );
+    // `smaa_luts` alone also brings the tables.
+    let mut luts = dropped;
+    luts.push("smaa_luts".to_string());
+    assert_eq!(smaa_without_tables(&luts), Vec::new());
+}

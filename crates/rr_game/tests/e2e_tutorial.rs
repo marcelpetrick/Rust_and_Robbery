@@ -19,16 +19,20 @@ fn the_scripted_player_completes_the_tutorial() {
         "{last}"
     );
     assert!(last.ends_with("| alarms 0 | quickload ok"), "{last}");
-    // One log line per lesson, in order, with rising frame numbers.
+    // One log line per lesson, in order. A lesson done early is jumped
+    // over and logged in the same frame as the next one, so frame numbers
+    // never fall but may repeat.
     let lessons: Vec<&str> = run
         .stdout
         .lines()
         .filter(|l| l.contains(" | lesson "))
         .collect();
     assert_eq!(lessons.len(), 11, "{}", run.stdout);
-    assert!(lessons[0].ends_with("| lesson 0 \"Look and move\""));
+    assert!(lessons[0].ends_with("| lesson 0 \"Look around and walk\""));
     assert!(lessons[6].ends_with("| lesson 6 \"Sneak past Gerald\""));
-    assert!(lessons[10].ends_with("| lesson 10 \"Take the spoon and leave unseen\""));
+    assert!(
+        lessons[10].ends_with("| lesson 10 \"Take the lucky spoon and leave by the gate unseen\"")
+    );
     let frames: Vec<u32> = lessons
         .iter()
         .map(|l| {
@@ -38,7 +42,8 @@ fn the_scripted_player_completes_the_tutorial() {
                 .unwrap_or_else(|| panic!("no frame in {l:?}"))
         })
         .collect();
-    assert!(frames.windows(2).all(|w| w[0] < w[1]), "{frames:?}");
+    assert!(frames.windows(2).all(|w| w[0] <= w[1]), "{frames:?}");
+    assert!(frames[0] < frames[10], "{frames:?}");
     // The quicksave and the profile are on disk.
     assert!(dir.join("quicksave-tutorial.json").is_file());
     let p = profile(&dir);

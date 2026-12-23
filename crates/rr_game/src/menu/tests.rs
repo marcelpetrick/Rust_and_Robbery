@@ -129,7 +129,11 @@ fn every_input_has_its_menu_sound() {
 
 #[test]
 fn the_tavern_menu_is_drawn_and_driven_by_keys() {
-    let mut app = menu_app(Profile::new());
+    // Free choice off, so the board has a sealed job to refuse.
+    let mut app = menu_app(Profile {
+        free_choice: false,
+        ..Profile::new()
+    });
     assert_eq!(root_display(&mut app), Display::Flex);
     let art = app.world().resource::<MenuArt>().clone();
     assert!(
@@ -138,7 +142,7 @@ fn the_tavern_menu_is_drawn_and_driven_by_keys() {
             .get(&art.table)
             .is_some()
     );
-    assert_eq!(rows(&mut app).len(), 6);
+    assert_eq!(rows(&mut app).len(), 7);
     assert_eq!(
         app.world_mut()
             .query::<&Underline>()
@@ -159,13 +163,14 @@ fn the_tavern_menu_is_drawn_and_driven_by_keys() {
         .unwrap()
         .width;
     assert_eq!(width, percent(100));
-    // Missions: the job board with three notices and a back tab.
+    // Missions: the job board with three notices, the free choice tab
+    // and a back tab.
     key(&mut app, KeyCode::KeyS);
     key(&mut app, KeyCode::Enter);
     assert_eq!(menu(&app).page(), MenuPage::Missions);
     assert!(app.world().resource::<CandleFlare>().0 > 0.0);
     run(&mut app, 1);
-    assert_eq!(rows(&mut app).len(), 4);
+    assert_eq!(rows(&mut app).len(), 5);
     // A sealed job cannot be taken.
     key(&mut app, KeyCode::ArrowDown);
     key(&mut app, KeyCode::Enter);
@@ -208,6 +213,85 @@ fn the_backdrop_shows_which_build_runs() {
     assert_eq!((node.right, node.bottom), (px(18), px(12)));
     // It belongs to the backdrop, so it hides while the level is up.
     assert!(app.world().get::<MenuRoot>(parent).is_some());
+}
+
+#[test]
+fn a_click_on_a_disabled_row_does_nothing() {
+    // No quicksave: Continue is greyed out and New Game is highlighted.
+    let mut menu = rr_core::menu::MainMenu::new(&Profile::new(), false);
+    assert_eq!(menu.selected_entry(), MenuEntry::NewGame);
+    // Esc on the main page moves the highlight to Quit.
+    menu.apply(MenuInput::Back);
+    assert_eq!(menu.selected_entry(), MenuEntry::Quit);
+    assert_eq!(click_inputs(&mut menu, RowAction::Pick(0)), vec![]);
+    assert_eq!(menu.selected_entry(), MenuEntry::Quit);
+    // A click on the row that is already highlighted takes it.
+    let quit = view::selected_row(&menu).expect("a list");
+    assert_eq!(
+        click_inputs(&mut menu, RowAction::Pick(quit)),
+        vec![MenuInput::Confirm]
+    );
+    // The drawn Continue row takes no clicks at all; the others do.
+    let mut app = menu_app(Profile::new());
+    let r = rows(&mut app);
+    let disabled = |app: &App, e: Entity| {
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(e)
+            .is_some()
+    };
+    assert!(disabled(&app, r[0].0));
+    assert!(!disabled(&app, r[1].0));
+}
+
+#[test]
+fn only_a_moving_mouse_moves_the_highlight() {
+    use bevy::camera::NormalizedRenderTarget;
+    use bevy::picking::backend::HitData;
+    use bevy::picking::events::{Pointer, PointerMove, PointerOver};
+    use bevy::picking::pointer::{Location, PointerId};
+    let mut profile = Profile::new();
+    profile.completed.push(MissionId::Tutorial);
+    let mut app = menu_app(profile);
+    // Pointer events bubble with a query that includes `Window`; a
+    // headless app has no window plugin to register it.
+    app.world_mut().register_component::<Window>();
+    let caption = |app: &App, row: Entity| {
+        let line = app.world().get::<Children>(row).unwrap()[0];
+        app.world().get::<Children>(line).unwrap()[1]
+    };
+    let pointer = Pointer::new(
+        PointerId::Mouse,
+        Location {
+            target: NormalizedRenderTarget::None {
+                width: 1600,
+                height: 900,
+            },
+            position: Vec2::new(800.0, 450.0),
+        },
+    );
+    let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
+    let start = menu(&app).selected_entry();
+    // A row drawn anew under a resting mouse gets `PointerOver` again; that
+    // alone must not take the highlight back from the keys.
+    let r = rows(&mut app);
+    let over = caption(&app, r[3].0);
+    app.world_mut().trigger(PointerOver {
+        entity: over,
+        pointer: pointer.clone(),
+        hit: hit.clone(),
+    });
+    run(&mut app, 1);
+    assert_eq!(menu(&app).selected_entry(), start);
+    // Moving the mouse over the row does.
+    let moved = caption(&app, r[3].0);
+    app.world_mut().trigger(PointerMove {
+        entity: moved,
+        pointer,
+        hit,
+        delta: Vec2::new(3.0, 1.0),
+    });
+    run(&mut app, 1);
+    assert_eq!(menu(&app).selected_entry(), MenuEntry::Controls);
 }
 
 #[test]
@@ -262,7 +346,7 @@ fn the_mouse_hovers_and_clicks_rows() {
     assert_eq!(*app.world().resource::<Screen>(), Screen::MainMenu);
     assert_eq!(menu(&app).page(), MenuPage::Missions);
     // Take the job from the briefing: the mansion is built and played.
-    assert_eq!(menu(&app).selected_mission(), MissionId::Mansion);
+    assert_eq!(menu(&app).selected_mission(), Some(MissionId::Mansion));
     key(&mut app, KeyCode::Enter);
     run(&mut app, 1);
     key(&mut app, KeyCode::Space);
@@ -287,7 +371,7 @@ fn the_mouse_hovers_and_clicks_rows() {
 }
 
 #[test]
-fn pointer_over_a_row_reports_it() {
+fn a_pointer_moving_over_a_row_reports_it() {
     use bevy::camera::NormalizedRenderTarget;
     use bevy::picking::backend::HitData;
     use bevy::picking::pointer::{Location, PointerId};
@@ -305,19 +389,118 @@ fn pointer_over_a_row_reports_it() {
         },
     );
     let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
-    app.world_mut().trigger(PointerOver {
-        entity: r[5].0,
+    app.world_mut().trigger(PointerMove {
+        entity: r[6].0,
         pointer: pointer.clone(),
         hit: hit.clone(),
+        delta: Vec2::X,
     });
     let other = app.world_mut().spawn_empty().id();
-    app.world_mut().trigger(PointerOver {
+    app.world_mut().trigger(PointerMove {
         entity: other,
         pointer,
         hit,
+        delta: Vec2::X,
     });
     run(&mut app, 1);
     assert_eq!(menu(&app).selected_entry(), MenuEntry::Quit);
+}
+
+#[test]
+fn the_about_page_is_reached_by_keys_and_opens_the_project_page() {
+    // WISH-028: four steps down from New game, Enter opens the page.
+    let mut app = menu_app(Profile::new());
+    assert_eq!(*app.world().resource::<LinkOpener>(), LinkOpener::Log);
+    for _ in 0..4 {
+        key(&mut app, KeyCode::ArrowDown);
+    }
+    assert_eq!(menu(&app).selected_entry(), MenuEntry::About);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::About);
+    run(&mut app, 1);
+    assert_eq!(rows(&mut app).len(), 2);
+    // The log opener opens nothing and succeeds: no note.
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::About);
+    assert_eq!(menu(&app).about_note(), None);
+    // A browser that cannot start leaves a note on the page, not a crash.
+    app.insert_resource(LinkOpener::Command {
+        program: "rr-no-such-browser-program",
+        args: &[],
+    });
+    key(&mut app, KeyCode::Space);
+    assert_eq!(
+        menu(&app).about_note(),
+        Some(rr_core::menu::text::OPEN_FAILED)
+    );
+    run(&mut app, 1);
+    let shown: Vec<String> = app
+        .world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .map(|t| t.0.clone())
+        .collect();
+    assert!(
+        shown.iter().any(|t| t == rr_core::menu::text::OPEN_FAILED),
+        "{shown:?}"
+    );
+    // Esc goes back to the main page, on the About entry.
+    key(&mut app, KeyCode::Escape);
+    assert_eq!(menu(&app).page(), MenuPage::Main);
+    assert_eq!(menu(&app).selected_entry(), MenuEntry::About);
+    assert_eq!(*app.world().resource::<Screen>(), Screen::MainMenu);
+    let heard = &app.world().resource::<Heard>().0;
+    assert_eq!(
+        heard[4..],
+        [
+            MenuSound::Page,
+            MenuSound::Confirm,
+            MenuSound::Confirm,
+            MenuSound::Back
+        ]
+    );
+    // Opening the project page never leaves the menu: the only request
+    // is the one that opened the menu at startup.
+    assert_eq!(
+        app.world().resource::<Heard>().1,
+        vec![FlowRequest::OpenMenu { jobs: false }]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_browser_program_that_fails_later_shows_the_note() {
+    // WISH-028: the program starts, then ends with an error (xdg-open with
+    // no browser set up). The waiting thread reports it and the page shows
+    // the note a few frames later.
+    let mut app = menu_app(Profile::new());
+    app.insert_resource(LinkOpener::Command {
+        program: "sh",
+        args: &["-c", "exit 3"],
+    });
+    for _ in 0..4 {
+        key(&mut app, KeyCode::ArrowDown);
+    }
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::About);
+    key(&mut app, KeyCode::Enter);
+    let start = std::time::Instant::now();
+    while menu(&app).about_note().is_none() {
+        assert!(start.elapsed().as_secs() < 10, "the note never came");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        run(&mut app, 1);
+    }
+    assert_eq!(
+        menu(&app).about_note(),
+        Some(rr_core::menu::text::OPEN_FAILED)
+    );
+    // The failure was taken: leaving and coming back shows no note.
+    key(&mut app, KeyCode::Escape);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::About);
+    run(&mut app, 1);
+    assert_eq!(menu(&app).about_note(), None);
+    assert!(!app.world().resource::<LinkFailed>().take());
 }
 
 #[test]
@@ -339,4 +522,103 @@ fn continue_in_the_menu_asks_the_flow() {
     // No real save is on disk, so the menu stays with a notice.
     assert_eq!(*app.world().resource::<Screen>(), Screen::MainMenu);
     assert!(app.world().resource::<MenuNotice>().0.is_some());
+}
+
+#[test]
+fn inputs_after_a_command_count_only_while_the_menu_stays_open() {
+    let mut app = menu_app(Profile::new());
+    let send = |app: &mut App, inputs: &[MenuInput]| {
+        for input in inputs {
+            app.world_mut().write_message(MenuNav(*input));
+        }
+        run(app, 1);
+    };
+    send(&mut app, &[MenuInput::Down, MenuInput::Confirm]);
+    send(&mut app, &[MenuInput::Up]);
+    assert_eq!(menu(&app).page(), MenuPage::Missions);
+    assert!(menu(&app).free_choice_selected());
+    // The switch keeps the board open, so the next input in the same frame
+    // still moves the highlight.
+    send(&mut app, &[MenuInput::Confirm, MenuInput::Down]);
+    assert!(!menu(&app).free_choice());
+    assert_eq!(menu(&app).selected_mission(), Some(MissionId::Tutorial));
+    // Starting a job leaves the menu: the input after it goes nowhere.
+    send(&mut app, &[MenuInput::Confirm, MenuInput::Down]);
+    assert_eq!(menu(&app).selected_mission(), Some(MissionId::Tutorial));
+    assert_eq!(
+        app.world().resource::<Heard>().1.last(),
+        Some(&FlowRequest::Brief(MissionId::Tutorial))
+    );
+    // So does the choice on the briefing.
+    assert_eq!(
+        *app.world().resource::<Screen>(),
+        Screen::Briefing(MissionId::Tutorial)
+    );
+    send(&mut app, &[MenuInput::Back, MenuInput::Confirm]);
+    assert_eq!(*app.world().resource::<Screen>(), Screen::MainMenu);
+    assert_eq!(menu(&app).page(), MenuPage::Missions);
+}
+
+#[test]
+fn a_board_tab_with_a_note_wraps_inside_its_parchment() {
+    // The free choice note is long: its tab gets a fixed width and wide
+    // padding so the text wraps inside the torn edge of the strip.
+    let mut app = menu_app(Profile::new());
+    key(&mut app, KeyCode::KeyS);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(menu(&app).page(), MenuPage::Missions);
+    let view = crate::menu::view::menu_view(&menu(&app), &InputBindings::default(), None);
+    let index = view
+        .rows
+        .iter()
+        .position(|r| r.label == rr_core::menu::text::FREE_CHOICE_ON)
+        .expect("free choice row");
+    let button = rows(&mut app)
+        .into_iter()
+        .find(|(_, r)| r.index == index)
+        .map(|(e, _)| e)
+        .expect("free choice button");
+    let tab = app.world().get::<ChildOf>(button).unwrap().parent();
+    let node = app.world().get::<Node>(tab).unwrap();
+    let Val::Px(width) = node.width else {
+        panic!("the tab needs a fixed width, got {:?}", node.width);
+    };
+    assert!(width <= 1020.0, "{width} is wider than the board");
+    let Val::Px(side) = node.padding.left else {
+        panic!("{:?}", node.padding.left)
+    };
+    assert!(side >= 36.0, "{side} px leaves the text on the torn edge");
+}
+
+#[test]
+fn a_click_takes_the_job_of_a_briefing_opened_from_a_fresh_menu() {
+    let mut app = menu_app(Profile::new());
+    assert_eq!(menu(&app).selected_entry(), MenuEntry::NewGame);
+    key(&mut app, KeyCode::Enter);
+    run(&mut app, 2);
+    assert_eq!(
+        *app.world().resource::<Screen>(),
+        Screen::Briefing(MissionId::Tutorial)
+    );
+    let before = menu(&app);
+    let brief = rows(&mut app);
+    // One row takes the job, the other goes back.
+    assert_eq!(
+        brief.iter().map(|r| r.1.action).collect::<Vec<_>>(),
+        vec![RowAction::Pick(0), RowAction::Back]
+    );
+    app.world_mut()
+        .trigger(bevy::ui_widgets::Activate { entity: brief[0].0 });
+    run(&mut app, 2);
+    assert_eq!(*app.world().resource::<Screen>(), Screen::Game);
+    assert_eq!(
+        app.world().resource::<Heard>().1,
+        vec![
+            FlowRequest::OpenMenu { jobs: false },
+            FlowRequest::NewGame,
+            FlowRequest::Start(MissionId::Tutorial)
+        ]
+    );
+    // The main menu behind the briefing keeps its highlight.
+    assert_eq!(menu(&app), before);
 }

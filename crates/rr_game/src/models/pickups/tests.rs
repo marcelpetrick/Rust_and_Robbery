@@ -54,6 +54,7 @@ fn every_pickup_has_a_fitting_prop() {
         pickup_prop(&PickupKind::Quiver, "quiver"),
         PropKind::Quiver { seed: s("quiver") }
     );
+    assert_eq!(pickup_prop(&PickupKind::Meat, "ham_hock"), PropKind::Meat);
     // Seeds are stable and depend on every character, Unicode included.
     assert_eq!(id_seed(""), 17);
     assert_eq!(id_seed("a"), 17 * 31 + 97);
@@ -301,4 +302,41 @@ fn the_shared_glint_light_changes_only_while_a_glint_shows() {
         .advance_by(std::time::Duration::from_millis(300));
     schedule.run(app.world_mut());
     assert_ne!(emissive(&app), first);
+}
+
+#[test]
+fn a_glint_shows_even_when_its_shared_light_is_gone() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    let world = app.world_mut();
+    let goblet = world
+        .query::<(Entity, &Pickup)>()
+        .iter(world)
+        .find(|(_, p)| p.id == "silver_goblet")
+        .unwrap()
+        .0;
+    let look = app.world().resource::<GlintLook>().0.clone();
+    app.world_mut()
+        .resource_mut::<Assets<StandardMaterial>>()
+        .remove(&look);
+    app.world_mut().resource_mut::<Focus>().entity = Some(goblet);
+    let mut schedule = Schedule::default();
+    schedule.add_systems(show_glint);
+    schedule.run(app.world_mut());
+    let world = app.world_mut();
+    let (vis, t) = world
+        .query::<(&Glint, &Visibility, &Transform)>()
+        .iter(world)
+        .find(|(g, ..)| g.pickup == goblet)
+        .map(|(_, v, t)| (*v, *t))
+        .unwrap();
+    assert_eq!(vis, Visibility::Inherited);
+    let now = app.world().resource::<Time>().elapsed_secs();
+    assert_eq!(t.scale, Vec3::splat(glint_size(now)));
+    assert!(
+        app.world()
+            .resource::<Assets<StandardMaterial>>()
+            .get(&look)
+            .is_none()
+    );
 }

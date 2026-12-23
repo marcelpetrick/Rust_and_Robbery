@@ -1,0 +1,459 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
+# Open questions
+
+Each question has a proposed answer marked **GO**. To change one, edit its "Answer" line (for example write
+**NO** or **LATER**, or your own words). The answers are read when the next plan is made and are then recorded in
+`docs/decisions/0002-owner-wishes.md`.
+
+## Waiting for the owner: ask again later (owner, 2026-12-23)
+
+- [Q42](#q42-sound-check-2026-12-22): may the sound check record the game's sound output?
+- [Q44](#q44-a-chest-saved-in-the-first-moment-of-holding-the-key-2026-12-23): does a half-open chest lid stay shut after a load?
+- [Q45](#q45-do-you-like-the-harp-2026-12-23): do you like the harp?
+
+## Q1. First-person gloved hands
+
+You see your own hands in leather gloves: they hold the bow, draw the string, grip the sword, pinch candles and
+open chests.
+
+- Answer: **GO** (owner, 2026-12-12)
+- Target: v0.6.0, together with the bow-draw fix and the weapon review.
+
+## Q2. Weapon sway
+
+The bow and the sword move a little as you walk, turn and breathe, instead of being fixed to the screen. Small, and
+calmer when you crouch or stand still.
+
+- Answer: **GO** (proposed)
+- Target: v0.6.0, with the weapon work.
+
+## Q3. HUD restyle
+
+The status line, the light gem and the hints get a parchment-and-ink look that matches the menus, instead of plain
+text on the picture.
+
+- Answer: **GO** (proposed)
+- Target: v0.6.0 or v0.7.0, whichever has room.
+
+## Q4. Town horizon
+
+Rooftops, a church tower and a few lit windows beyond the walls, so the levels do not end at a black sky. Far away,
+cheap to draw, no new collisions.
+
+- Answer: **GO** (proposed)
+- Target: v0.6.0, with the moon and sky work.
+
+## Q5. Loot sounds
+
+Each kind of loot gets its own pickup sound: coins clink, a ring tinkles, bread is soft. Self-rendered, as all sounds.
+
+- Answer: **GO** (proposed)
+- Target: v0.6.0, with the night ambience.
+
+## Q6. Gerald and the peg leg
+
+The tutorial guard Gerald always has two good legs today; peg legs appear only in the missions.
+
+- Answer: **GO for "Gerald keeps both legs"** (proposed). The tutorial stays predictable, and the manual already says
+  so.
+
+## Q7. Carpets on the walls
+
+Wall carpets (tapestries) hang in the houses: woven patterns in faded colours, on a rod, a little uneven at the hem.
+Mostly in the mansion's rooms and halls, a few in the warehouse office.
+
+- Answer: **GO** (owner, 2026-12-12: "add carpets to the wall")
+- Target: v0.6.0.
+
+## Q8. Houses that look lived-in, not clean
+
+Walls, plaster and timber get dirt and wear: soot above torches and fireplaces, damp stains near the ground, chipped
+plaster, moss on outer stone, worn paths on floors, a few cracks and patched spots. Textures stay CC0 or self-made.
+
+- Answer: **GO** (owner, 2026-12-12: "make the houses less looking clean")
+- Target: v0.6.0, with the texture work.
+
+## Q9. Medieval houses with nooks and crannies
+
+Today the levels are built from plain boxes: straight walls, flat rooms, square openings. The buildings get a real
+medieval shape and more places to hide:
+
+- **Outside:** half-timbered upper floors that overhang the street, steep uneven roofs with dormers and chimneys,
+  crooked lines, stone ground floors, shutters, wooden stairs on the outside, lean-to sheds.
+- **Inside:** alcoves and wall niches, deep window bays with seats, exposed beams, low doorways, a cellar under stairs,
+  corners behind chimneys, a gallery or a crawlspace under the roof.
+- **Play:** every nook is a dark place to hide or a second way round, not only decoration. Guards' routes and the
+  light still have to work; the autoplay routes and the 0.5.0 save points must still pass.
+
+- Answer: **GO** (owner, 2026-12-12: "medieval houses", "more nooks and crannies")
+- Target: v0.6.0 starts with the mansion (the largest level); the yard and the warehouse follow in v0.7.0 if v0.6.0
+  gets too big. The plan says which.
+
+## Q10. Fallen guards lie where they fell, in different ways
+
+A guard who is knocked out or killed stays on the ground until you move him. The fall differs: forward onto the face,
+sideways, crumpling to the knees first, slumping against a wall or a table when one is near. It depends on the hit's
+direction and the guard's pose, with a little chance in it, so two falls rarely look the same. The body lies on the
+real floor (no floating, no sinking), and carrying and dropping it still works.
+
+- Answer: **GO** (owner, 2026-12-12: "dead guards shall lay around, different fall style, not always fall to the back")
+- Target: v0.6.0, with the guard work.
+
+## Q11. Start the missions with the best gear
+
+The training yard starts without the bow; you find it there in lesson 8. Every other job starts with the best gear:
+the bow with a full quiver of every arrow kind, the sword, the blackjack and some meat for the dogs. A study checks the
+balance, the briefings and the tests first.
+
+- Answer: **GO** (owner, 2026-12-12: "only for training mission without bow, else I want to start with best gear")
+- Study result: every job starts with the same kit (blackjack and sword); the bow and quiver exist only as pickups in
+  the yard, so the missions can never have a bow.
+- Decision (proposed, **GO**): the Mansion and the Warehouse start with the bow, the sword and the blackjack, and 20
+  broadhead, 20 water and 20 blunt arrows. Fire and poison arrows stay at 0 until they work (fire arrows: v0.6.0). No
+  food or meat at the start. The yard stays as it is.
+- Target: patch 0.5.1, with the sound fix.
+
+## Q12. No sound
+
+The game plays no sound on the owner's Linux machine. 0.4.0 is silent too, so the fault is older. A study finds the root
+cause; the fix ships as patch 0.5.1 as soon as it is tested.
+
+- Answer: **GO** (owner, 2026-12-12: "I could not hear any sound, check if they are implemented")
+
+## Q13. Weapon swings that connect, and guards at arm's length
+
+- **Swings:** the sword and the blackjack swing in a real arc: wind-up, swing through, follow-through and back, with
+  the gloved hands of Q1. A hit lands when the blade or club meets the guard in the swing, with a hit sound and a short
+  flinch or fall of the guard, not as an invisible check.
+- **No overlap:** the guards' bodies and yours never pass into each other. A guard stops at arm's length and attacks
+  from there; you can't walk into a guard either.
+
+- Answer: **GO** (owner, 2026-12-12: "make the weapon animations better, they have to swing and hit the guard; guards
+  and my body do not overlap, guards attack from arm's length away")
+- Target: v0.6.0, with the weapon work (the weapon review's fixes F1 to F13) and the hands of Q1. The no-overlap part
+  may be a fix in 0.5.1 if the study shows it is small and safe.
+
+## Q14. Rethink the whole combat system
+
+A review of all combat, then a new design: the player's sword, blackjack and bow; the guards' attacks; damage, health,
+blocking, knockouts; sounds; what guards do when they see a fight. Guards get realistic attack animations: a readable
+wind-up, a swing or thrust, a recovery, so you can see a blow coming and step back or block. The game stays a stealth
+game: fighting is possible but costly and loud.
+
+- Answer: **GO** (owner, 2026-12-12: "review and rethink the whole combat system", "give them realistic attack
+  animations")
+- Target: plan and studies for v0.6.0; the implementation may span v0.6.0 and v0.7.0. The plan says which.
+
+## Q15. Picking locks: a small game
+
+Locked chests and doors can be picked. Each lock has 3 to 5 pins. You work the pick along the pins and lift each one
+until it sets with a click you hear and see. Pushing too hard drops a pin and makes a scrape that a nearby guard can
+hear; a broken pick costs time. The world keeps running while you pick, so you watch your back. Harder locks (the
+mansion strongbox) have more pins and less room for error. A key still opens its lock at once. All sounds are
+self-rendered; the lock view is drawn in the parchment style of the menus.
+
+- Answer: **GO** (owner, 2026-12-12: "how to open locked boxes? maybe a mini game? think about it and implement")
+- Target: v0.6.0, after a design study (controls, difficulty per lock, noise, saves, tests).
+
+## Q16. 0.5.1: which pictures to retake
+
+Keep the pictures and clips of 0.5.0, except the four with the version line (main menu, About, job board, controls) and
+any picture or clip the fixes change.
+
+- Answer: **GO** (proposed)
+
+## Q17. 0.5.1: fallback for "you can't walk into guards"
+
+The arm's-length work lands as two commits: guards keep their distance (guard side), then you can't walk into a guard
+(player side). If only the player side breaks the scripted tutorial run, 0.5.1 ships the guard side alone and the player
+side moves to v0.6.0. If the guard side fails (for example a patrol stalls), all of it moves to v0.6.0 and 0.5.1 ships
+the sound and the starting gear alone; if then the whole tip passes every check, you are asked before anything is
+dropped.
+
+- Answer: **GO** (proposed)
+
+## Q18. Priority of the two fixes
+
+Starting gear (WISH-056) and arm's length (WISH-057) are recorded as "Must", because they fix faults you reported.
+
+- Answer: **GO** (proposed)
+
+## Q19. 0.5.1: the starting kit is smaller than "best gear" (Q11)
+
+Q11 said a full quiver of every arrow kind and some meat. The 0.5.1 kit leaves out fire and poison arrows (they do
+nothing yet; fire arrows come in v0.6.0) and meat and food (a full stack makes a level's own meat pickup vanish, a fault
+that is fixed first). They are added when they work.
+
+- Answer: **GO** (proposed)
+
+## Q20. Say on the 0.4.0 and 0.5.0 release pages that they play no sound
+
+Add one "Known issue" line to the published v0.4.0 page (v0.5.0 already has it): "plays no sound; fixed in 0.5.1".
+Editing a release page publishes text.
+
+- Answer: **GO** (proposed)
+
+## Q21. Arm's length moves to v0.6.0
+
+The arm's-length work grew beyond "small and safe" (Q13's condition for 0.5.1). It brings new guard rules (a guard that
+is blocked feels it and walks on, guards step round you, a new wall check) and leaves open points: a crouched player one
+step below a guard can no longer be caught, a guard waits in a narrow passage until you move, a player landing on a
+guard from high up stays inside it. So 0.5.1 ships the sound and the starting gear only; the arm's-length work moves to
+v0.6.0, where the open points are fixed and it is part of the combat redesign (Q14). The code is kept on its branch.
+
+- Answer: **GO** (coordinator's decision under Q13; you can revert it)
+
+## Q22. Main menu: a parchment map in book letters (v0.6.0)
+
+You asked (2026-12-12): make the main menu more appealing: a real map rendered on parchment, medieval, not so clean,
+with the pretty book letters (the blackletter font UnifrakturMaguntia the title already uses). Proposal: the menu shows a drawn map of the town and its three jobs (yard, mansion,
+warehouse) on aged, stained, torn-edged parchment, generated by the game (no outside art); headings and menu entries
+use the book-letter font with a coloured first letter; the controls stay as they are. This is a new feature, so it
+comes in v0.6.0 (MINOR), not in the 0.5.1 fix release. Recorded as WISH-070.
+
+- Answer: **GO** (proposed; you can revert it)
+
+## Q23. Harp music in the main menu (v0.6.0)
+
+You asked (2026-12-12): some harp music in the main menu. Proposal: a calm harp tune, synthesized by the game itself
+(plucked strings, no recordings, so the audio rule "self-rendered or CC0" holds), looped without a hard cut, on the
+music bus with its own volume, fading out when a job starts. Comes with Q22 in v0.6.0. Recorded as WISH-071.
+
+- Answer: **GO** (you said "ok?" and the proposal follows it; you can revert it)
+
+## Q24. One arrow kills a guard (v0.6.0, combat redesign)
+
+You asked (2026-12-12): why do the guards die from one arrow? Today this is a rule, not a bug: a broadhead or fire
+arrow kills a guard who has not noticed you (`rr_core` `ai/mod.rs:747`); an alert guard survives one hit. With a full
+quiver this makes the bow too strong. Proposal: only a head shot kills an unaware guard; a body shot wounds (the guard
+staggers, shouts and then hunts you, and a wounded guard is slower); an alert guard needs two or three body hits; a
+guard who is hit reacts in the direction of the arrow. This changes agreed behaviour, so it comes with the combat
+redesign (Q14) in v0.6.0. Recorded as WISH-072.
+
+- Answer: **GO** (proposed; you can revert it)
+
+## Q25. Shot arrows stay and can be picked up (v0.6.0)
+
+You asked (2026-12-12): arrows shall stick where they hit, so you can pick them up later. Today a broadhead sticks
+but is cleared after a few seconds, and blunt arrows drop and vanish (`rr_game` `arrows.rs`). Proposal: an arrow that
+hits wood, earth, a target or a guard stays stuck there; an arrow that hits stone or metal drops to the ground; you
+pick each one up with the use key and it returns to the quiver; about one in four breaks when it hits stone and cannot
+be picked up; water, fire and poison arrows are used up; the stuck arrows are kept in the quicksave; at most 60 lie in a
+mission, the oldest goes first. Recorded as WISH-073.
+
+- Answer: **GO** (proposed; you can revert it)
+
+## Q26. A textured dog (v0.6.0)
+
+You asked (2026-12-12): make the dog textured, not just polygons. Proposal: the dog gets a fur texture (colour, short
+fur strands, a lighter belly, dark nose and paws) and a smoother body with more polygons at the head and legs, made
+like the guards' textures (generated by the game, or CC0 from ambientCG and listed in `SOURCES.md`); the same look in
+the yard, the mansion and the warehouse; the frame time stays within the budget. Recorded as WISH-074.
+
+- Answer: **GO** (proposed; you can revert it)
+
+## Q27. Every item has its own look; a key is a key (v0.6.0)
+
+You asked (2026-12-12): why are keys shown as a silvery flask? A key is a key, so design more in-game items. Why: every
+mission item without its own model falls back to the same jar (`rr_game` `models/pickups.rs:107`); only the goblet,
+the spoon and the purse have models. Proposal: an iron key with a ring bow and bit for each key, and its own model for
+each mission item (candlestick, signet ring, ledger, letter with seal, jewel box, pouch of spice, dagger, map case);
+the jar stays only for jars; a test fails when a mission item has no model of its own; the satchel screen (Q28) shows
+each item's drawing. Recorded as WISH-075.
+
+- Answer: **GO** (proposed; you can revert it)
+
+## Q28. A satchel you open, and you decide what to eat (v0.6.0)
+
+You asked (2026-12-12): how can I eat an apple or bread, do I have an inventory? Be creative, so I decide when I eat.
+Today `H` eats from the satchel and the game picks the food; there is no screen. Proposal: `Tab` opens the satchel, a
+leather bag drawn on parchment: food, keys, loot (with its value), arrows and tools in pockets, each with its drawing
+and its one-line joke. You pick an item with the mouse or the keys and eat it with `E` (or drop it). The world keeps
+running while the satchel is open, so it is a risk near guards. Eating takes a moment, the hands show it (gloved hands,
+WISH-058), and a crunch is a small noise; an apple heals 5 and bread 10 as now; you cannot eat at full health. `H`
+stays as a quick "eat the smallest food that is enough". The satchel has a weight limit: heavy loot makes you slower
+and louder. Recorded as WISH-076.
+
+- Answer: **GO** (proposed; you can revert it)
+
+## Q29. Natural ground: bumpy and sloped (v0.6.0, may continue in v0.7.0)
+
+You asked (2026-12-12): make the terrain not flat, bumpy and sloped, more natural. Proposal: the outdoor ground becomes
+a height field with gentle slopes (up to about 15°), small bumps and hollows, puddles in the low places, ruts along the
+roads and a raised bank along walls; the floors inside houses stay level; houses, props and lights stand on the ground
+where it is (no floating, no sinking); the player, the guards and the dog walk on it, and slopes slow them a little;
+guards still reach every patrol point (a test walks every route); sight lines can be blocked by a rise. Because the
+change touches movement, guard paths and every placed object, a study comes first and the work may continue into
+v0.7.0. Recorded as WISH-077.
+
+- Answer: **GO** (proposed; you can revert it)
+
+## Q30. Darker nights: more fog, more torches, light only where flames glow (v0.6.0)
+
+You asked (2026-12-12): more fog, more torches, only light where the candles or torches glow. Proposal: the moon and
+sky light drop to a faint blue so that open ground away from flames is dark (the light gem near its lowest); thicker
+ground fog that drifts and glows around each flame; more wall torches and braziers along the routes, each a real light
+that casts shadows and flickers; every flame can be doused (water arrow) or pinched (candles), so you make your own
+dark paths; guards carry lanterns on some routes. A test checks the light level at points away from all flames stays
+below the "hidden" threshold, and near a torch above "seen". The frame time stays within the budget: more shadowed
+lights cost time, so the profiling run checks it. Recorded as WISH-078.
+
+- Answer: **GO** (proposed; you can revert it)
+
+## Q31. The maintenance cycle: branch coverage to 99 % (planned)
+
+You asked (2026-12-12) for the full repository maintenance cycle, without mutation testing. 0.5.1 does the quick parts
+(dependencies, Dependabot, docs, README and badges, root folder, release, cleanup). The cycle's gate of 99 % branch
+coverage is far above the project's ratchet (93 %, now 94.07 %: about 150 more branches must be tested). Proposal: a
+coverage stream in v0.6.0 raises it step by step, and the CI gate rises with each step until it reaches 99 %. Recorded
+as WISH-079. No mutation badge until you say "now we do mutation testing".
+
+- Answer: **GO** (proposed; you can revert it)
+
+## Q32. Five real missions with a plot, plus the training yard (v0.6.0 to v0.8.0)
+
+You asked (2026-12-12): develop more missions with plot, so there are five real missions plus the training one, and
+review them: does the plot fit? Proposal: a story study now writes the campaign: one plot across five jobs (the
+Mansion and the Warehouse stay as jobs 1 and 2, three new jobs follow), each with its client, target, twist, new
+mechanic and level sketch, the cast that already exists (Mother Wrenna, Old Benedikt, Gerald) and the game's tone; a
+fresh review checks that the plot fits the jobs already in the game and holds together. Then each new mission is
+planned, red-teamed and built as its own stream, about one per release (v0.6.0 to v0.8.0), each with an autoplay
+journey test like the two missions now. Recorded as WISH-080.
+
+- Answer: **GO** (proposed; you can revert it)
+
+## Q33. Neutral wording in docs/vision.md
+
+The review found passages in `docs/vision.md` (your vision document) that describe how the project is made instead of
+the game. Proposal: reword them neutrally ("the project shows what a small, test-first team can build"; "contributors
+may prototype") and drop section 18. Done in 0.5.1, recorded in 0002.
+
+- Answer: **GO** (proposed; you can revert it)
+
+## Q34. The concept art pictures and their origin note
+
+The four concept-art pictures in `docs/concept-art/` carry origin data inside the files (the image tool's name), and
+`docs/provenance.md` says honestly how they were made. Proposal: keep both as they are, because removing an honest
+origin note would hide where the pictures come from; the pictures are only reference art and are not in the game.
+Alternative: remove the four pictures and their note from the repository.
+
+- Answer: **keep them** (proposed; you can change it to "remove them")
+
+## How the work is done (owner, 2026-12-12)
+
+Plans first, then a revision of the plans (red team), then studies (small prototypes and measurements that answer the
+open questions of the plan), and only then the implementation.
+
+## Note
+
+Adding Q2 to Q5 makes v0.6.0 bigger. If it gets too big, the plan moves the latest items to v0.7.0 and says so.
+
+## Q35. Where the game keeps its saves
+
+The game writes saves to `./saves` next to where it is started. A review (game #11) proposes the platform data folder:
+Windows `%APPDATA%`, Linux `$XDG_DATA_HOME` or `~/.local/share`, under `rust_and_robbery/saves`. When only `./saves`
+exists, the game reads it, so no save is lost. `--save-dir` stays. This changes documented behaviour.
+
+- Answer: **GO for v0.6.0, not in 0.5.2** (proposed)
+
+## Q36. The text when a save is refused
+
+When a quicksave would not load back, the game shows "Could not save: save file content is invalid: the save would
+not load back". "Content is invalid" sounds like a broken file on disk, but nothing was written and the old save
+stays. Proposed text: "Could not save: the save would not load back. Nothing was written." (A review found that "Your last save
+is kept" is wrong when the first quicksave of a mission is refused: there is no earlier save.)
+
+- Answer: **GO for 0.5.2** (proposed; a text change with a test, no change to the save format)
+
+## Q37. Split v0.6.0 into smaller releases
+
+The v0.6.0 plan had four old streams and thirty new wishes: far more than the ten commits of your release cadence.
+The old streams also started at v0.2.0 and v0.3.0 and now clash with the 0.5.2 code. Proposal (`plans/v0.6.0.md`, D61):
+v0.6.0 "the look" (graphics presets, scanned textures, five more texture sets, clean quit, platform save folder, branch
+coverage 95 %); v0.7.0 "the fight" (weapons, arm's length, combat redesign, arrows that wound and stay); v0.8.0 "the
+satchel" (item models, satchel, gloved hands, sway, loot sounds, textured dog); v0.9.0 "the night" (darker nights,
+moon, night sounds, horizon, menu map, harp, HUD); v0.10.0 "the houses" (carpets, weathered medieval houses, mission 3);
+then natural ground, missions 4 and 5 and the quality work. Each release raises branch coverage by at least one point.
+This moves mission 3 from v0.6.0 to v0.10.0 (WISH-080 promised one new mission per release from v0.6.0, WISH-040 five
+missions by v0.8.0), and WISH-061, WISH-064, WISH-077 and WISH-078 out of v0.6.0. v0.6.0 is still large: about 60 commits on the release branch (recounted 2026-12-14, 41 so far; the many plan revisions and run records count too), about 72
+when each stream commit counts and the merges do not. Leaving the save folder out would save only about 3, so the proposal keeps it. Also moved: lock picking (WISH-069) to v0.8.0, sound v2
+(WISH-032) to v0.9.0, and the story parts, richer figures, water, glass and burning straw (WISH-039 to WISH-042,
+WISH-047 to WISH-050) to after v0.10.0.
+
+- Answer: **GO** (proposed; you can revert it)
+
+## Q38. Profiling runs when the code did not change; the release tail
+
+Your rule: a profiling run after every five commits. In v0.6.0 many commits change only documents (plan revisions,
+records, the story). Proposal: when a run is due but the game code is the same as at the last run (no change under `crates/` or the toolchain file, and only version
+lines in the Cargo files), the record says in one line
+"code unchanged since Pn" with both commit IDs, instead of a new 20-minute measurement. A version bump alone counts as unchanged
+(only the `version =` lines differ), so the release commits (bump, media) need no new run, as in 0.5.2. Any change to the code still gets a full run.
+
+- Answer: **GO** (proposed; you can revert it)
+
+## Q39. The release tail: tag on the media commit, gallery row after the tag
+
+Your rules say "the last commit bumps the version" and "each public release adds its gallery row". In 0.5.2 the tag went
+on the media commit after the bump, so the screenshots show the released version, and the gallery row came after the
+tag, because it is taken from the published build. Proposal: keep doing both: bump, then media, tag on the media
+commit; the gallery row is the first commit of the next release branch.
+
+- Answer: **GO** (proposed; you can revert it)
+
+## Q40: real sword and club swings with visible hands (2026-12-14)
+
+Owner: "can you render real swings with the sword or with the club, so that we can see the hand animations also flying.
+make a thought process. check how other games animate this. do research, then review and fix this for our game. it
+shall look neat and nice."
+
+The swing code exists on the old branch `wip/weapons` (sword cuts and thrust, blackjack strike, from v0.3.0) and is part
+of v0.7.0 "the fight" (WISH-034, WISH-053, WISH-067; the gloved hands of WISH-058 stay in v0.8.0 by D61, except the hands on the weapon grips, which X1 brings forward).
+
+Proposed answer (**GO**): now, while v0.6.0 runs, render the current swings of `wip/weapons` frame by frame (stills and a
+short clip each) and write a swing study under `docs/design/`: research on how other games animate first-person melee
+(wind-up, fast strike at about 60-70 % of the arc, follow-through, return; hands always on the grip; the arc readable on
+screen), a review of our swings against it, and the fix list. The fixes are built test-first as the first stream of
+v0.7.0, right after the v0.6.0 release, with a clip review before merge. v0.6.0 stays as planned.
+
+- Answer: **GO**
+
+## Q41: install the Mesa software renderer for the CI-like runs (2026-12-14)
+
+The v0.6.0 studies S1 and S3 need Mesa's software Vulkan driver (lavapipe), the renderer the CI runners use. It is not
+installed here (`pacman -Q vulkan-swrast`: not found). Installing it needs your password.
+
+Proposed answer (**GO**): you run `! sudo pacman -S --needed vulkan-swrast` once. Done when
+`ls /usr/share/vulkan/icd.d/lvp_icd.x86_64.json` shows the file. Until then the GPU parts run, and the Mesa parts wait.
+If you prefer not to install it, the Mesa figures come from the first CI run of the quit branch instead (D66 allows
+this: "the first CI run of the quit branch shows the real times").
+
+- Answer: **GO**, done by the owner on 2026-12-14 (`vulkan-swrast` 1:26.2.7-1 installed; `lvp_icd.json` present).
+
+## Q42. Sound check (2026-12-22)
+
+May the sound check (WISH-021) record the silent output `rr_silent`, so that nothing plays on your speakers? Or do you
+want to unmute and have the normal output recorded? Without an answer it is not run. 0.6.0 and 0.6.1 shipped with the
+automated audio tests only, and their release notes say that this check is open.
+
+- Answer: **LATER** (owner, 2026-12-23; only you can give the go for sound checks). Proposed: **GO** for `rr_silent`.
+
+## Q43. Release numbers move up by one (2026-12-22)
+
+Tonight's release has a new feature (harp music), so it takes 0.6.0. "The look" becomes 0.7.0 and every later planned release moves up by one.
+
+- Answer: **GO** (proposed; you can revert it)
+
+## Q44. A chest saved in the first moment of holding the key (2026-12-23)
+
+Until now such a lid flew open loudly after a quickload, as docs/design/chests.md said. The fix keeps it closed: nobody holds the key after a load.
+
+- Answer: **LATER** (owner, 2026-12-23). Proposed: **GO**; shipped this way in 0.6.0, you can revert it.
+
+## Q45. Do you like the harp? (2026-12-23)
+
+0.6.0 plays a harp in the menu and, quietly, in a job (WISH-071). Start the game and listen in the main menu. Is the
+tune right, and is it loud enough? `--no-music` turns it off.
+
+- Answer: **LATER** (owner, 2026-12-23). Proposed: **GO**, keep it as it is.

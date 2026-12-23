@@ -3,7 +3,9 @@
 name: CI
 
 "on":
+  # Branches only: a version tag runs CI once, inside the release workflow.
   push:
+    branches: ["**"]
   pull_request:
   workflow_call:
   workflow_dispatch:
@@ -26,19 +28,23 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - name: Install system packages
         run: |
+          # A broken third-party source on the runner must not stop the build.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev \
+            libasound2-dev libwayland-dev libxkbcommon-dev \
             libxkbcommon-x11-0 xvfb mesa-vulkan-drivers shellcheck
       - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.14.0"
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: "24"
+          node-version: "26.15.1"
       - uses: Swatinem/rust-cache@v2.9.3
       - uses: actions/cache@v6.1.0
         with:
           path: target/tools
-          key: tools-${{ runner.os }}-${{ hashFiles('localPipeline.sh') }}
+          key: tools-${{ runner.os }}-${{ hashFiles('localPipeline.sh', 'tools/**') }}
       - name: Run pipeline
         run: >-
           ./localPipeline.sh tools fmt clippy test doc build
@@ -55,12 +61,18 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - name: Install system packages
         run: |
+          # A broken third-party source on the runner must not stop the build.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev \
+            libasound2-dev libwayland-dev libxkbcommon-dev \
             libxkbcommon-x11-0 xvfb mesa-vulkan-drivers
       - uses: Swatinem/rust-cache@v2.9.3
       - name: End-to-end journeys and rendered smoke runs
+        # Rendering is required here: without xvfb the stage fails instead
+        # of skipping the rendered runs.
+        env:
+          RR_E2E_RENDER: "1"
         run: ./localPipeline.sh e2e
       - name: Upload rendered screenshots
         if: always()
@@ -68,7 +80,7 @@ jobs:
         with:
           name: e2e-render
           path: target/reports/render/
-          if-no-files-found: ignore
+          if-no-files-found: error
 
   windows:
     name: Build and test (Windows)
@@ -88,18 +100,22 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - name: Install system packages
         run: |
+          # A broken third-party source on the runner must not stop the build.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev shellcheck
+            libasound2-dev libwayland-dev libxkbcommon-dev shellcheck
       - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.14.0"
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: "24"
+          node-version: "26.15.1"
       - uses: Swatinem/rust-cache@v2.9.3
       - uses: actions/cache@v6.1.0
         with:
           path: target/tools
-          key: tools-${{ runner.os }}-${{ hashFiles('localPipeline.sh') }}
+          key: tools-${{ runner.os }}-${{ hashFiles('localPipeline.sh', 'tools/**') }}
       - name: Coverage gate
         run: ./localPipeline.sh tools coverage
       - uses: actions/upload-artifact@v7.0.2
@@ -112,8 +128,9 @@ jobs:
   mutants:
     name: Mutation score (informational)
     runs-on: ubuntu-24.04
+    # It only uploads artifacts; only the badges job writes to the repository.
     permissions:
-      contents: write
+      contents: read
     timeout-minutes: 300
     # Owner decision 2026-12-10: mutation testing does not block for now.
     continue-on-error: true
@@ -124,18 +141,22 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - name: Install system packages
         run: |
+          # A broken third-party source on the runner must not stop the build.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev shellcheck
+            libasound2-dev libwayland-dev libxkbcommon-dev shellcheck
       - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.14.0"
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: "24"
+          node-version: "26.15.1"
       - uses: Swatinem/rust-cache@v2.9.3
       - uses: actions/cache@v6.1.0
         with:
           path: target/tools
-          key: tools-${{ runner.os }}-${{ hashFiles('localPipeline.sh') }}
+          key: tools-${{ runner.os }}-${{ hashFiles('localPipeline.sh', 'tools/**') }}
       - name: Mutation gate
         run: ./localPipeline.sh tools mutants
       - uses: actions/upload-artifact@v7.0.2
@@ -146,6 +167,70 @@ jobs:
             target/reports/badges/
             target/reports/mutants.out/
           if-no-files-found: ignore
+
+  rehearsal:
+    name: Release rehearsal ${{ matrix.target }}
+    # Runs the packaging of the release workflow on main and rc/* branches,
+    # so a step that fails shows up before a tag uses up a version number.
+    # Only the tag check and the GitHub release itself are left out. When
+    # the release workflow reuses this file for a tag, this job is skipped.
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/rc/'))
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-24.04
+            archive: tar.gz
+          - target: x86_64-pc-windows-msvc
+            os: windows-2025
+            archive: zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install system packages
+        if: runner.os == 'Linux'
+        run: |
+          # A broken third-party source on the runner must not stop the build.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libwayland-dev libxkbcommon-dev
+      - uses: Swatinem/rust-cache@v2.9.3
+      - name: Build and package
+        shell: bash
+        run: scripts/release_build.sh "$(scripts/release_label.sh)-rehearsal" "${{ matrix.target }}"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: rehearsal-dist-${{ matrix.target }}
+          path: dist/*.${{ matrix.archive }}
+          if-no-files-found: error
+          retention-days: 7
+
+  rehearsal-assets:
+    name: Release rehearsal assets
+    needs: rehearsal
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # The changelog needs the history and the version tags.
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: rehearsal-dist-*
+          path: dist
+          merge-multiple: true
+      - name: SBOM, changelog and checksums
+        run: scripts/release_assets.sh "$(scripts/release_label.sh)-rehearsal" HEAD
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-rehearsal
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
 
   badges:
     name: Publish coverage badges

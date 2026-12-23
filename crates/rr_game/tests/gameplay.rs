@@ -16,7 +16,7 @@ use rr_game::level::GameLight;
 use rr_game::level::blueprint::LevelLayout;
 use rr_game::map::{ExploredMap, MapShown};
 use rr_game::player::motor::Body;
-use rr_game::player::{GameCommand, Paused, PlayerCamera, PlayerState};
+use rr_game::player::{GameCommand, Overlay, PlayerCamera, PlayerState};
 use rr_game::savegame::SaveDir;
 use rr_game::stealth::{Noise, PlayerExposure};
 use rr_game::vitals::{IdleRecovery, PlayerHealth};
@@ -124,7 +124,8 @@ fn footstep_noise_reaches_the_guard() {
     assert_eq!(brain(&app, g).last_known, None);
     sprint_behind(&mut app);
     let heard = app.world().resource::<Heard>().0.clone();
-    assert!(heard.len() >= 3, "footsteps: {heard:?}");
+    // Two running steps in this second; being put there makes no noise.
+    assert_eq!(heard.len(), 2, "footsteps: {heard:?}");
     let player = app.world().resource::<PlayerState>().position();
     assert!(heard.iter().all(|p| p.x > 16.0 && p.x < 16.8), "{heard:?}");
     let b = brain(&app, g);
@@ -389,10 +390,10 @@ fn standing_still_heals_but_walking_and_pausing_do_not() {
     assert!((hp(&app) - 55.0).abs() < 1e-3, "idle: {}", hp(&app));
 
     hurt_to(&mut app, 50.0);
-    app.world_mut().resource_mut::<Paused>().0 = true;
+    *app.world_mut().resource_mut::<Overlay>() = Overlay::Pause;
     run(&mut app, 600);
     assert!((hp(&app) - 50.0).abs() < 1e-3, "paused: {}", hp(&app));
-    app.world_mut().resource_mut::<Paused>().0 = false;
+    *app.world_mut().resource_mut::<Overlay>() = Overlay::None;
     run(&mut app, 130);
     assert!((hp(&app) - 51.0).abs() < 1e-3, "resumed: {}", hp(&app));
     hurt_to(&mut app, 50.0);

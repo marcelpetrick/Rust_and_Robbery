@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use crate::arrows::Arrow;
+use crate::guards::{Nav, build_nav, guard_move, guard_think};
+use crate::interact::{CARRY_SPEED, Pickup};
 use crate::level::blueprint::LevelLayout;
+use crate::player::SpeedFactor;
 use crate::testing::{command, game_app, place, run};
+use crate::text::tests::assert_font_safe;
 use rr_core::ai::{AwarenessState, GuardId};
 use rr_core::campaign::MissionId;
-use rr_core::inventory::{ArrowKind, Equip};
+use rr_core::inventory::{ArrowKind, Equip, ItemKind, KeyId};
 use rr_core::save::WorldState;
 
 /// A fresh, empty directory under the system temp dir for one test.
@@ -12,6 +17,27 @@ fn temp_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rr-save-test-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     dir
+}
+
+#[test]
+fn load_errors_name_their_reason_in_plain_letters() {
+    assert_eq!(LoadError::Missing.to_string(), "there is no save file");
+    assert_eq!(
+        LoadError::Io("Zugriff verweigert".to_string()).to_string(),
+        "save file could not be read: Zugriff verweigert"
+    );
+    assert_eq!(
+        LoadError::Bad(SaveError::UnsupportedVersion {
+            found: 9,
+            expected: 4
+        })
+        .to_string(),
+        "save file version 9 is not supported (expected 4)"
+    );
+    // An operating system's message may not be plain ASCII.
+    let reason = refusal_reason(&LoadError::Io("Accès refusé 🐟".to_string()));
+    assert_eq!(reason, "save file could not be read: Acces refuse ?");
+    assert_font_safe(&reason);
 }
 
 #[test]
@@ -109,6 +135,8 @@ fn the_world_state_lists_every_change() {
             carried: Some(GuardId(1)),
             explored_map: Some("a0".to_string()),
             chests: Vec::new(),
+            meat: Vec::new(),
+            encounters: rr_core::animal::FirstEncounters::default(),
         }
     );
     let quiet = yard_world(
@@ -135,11 +163,80 @@ fn save_app(name: &str) -> (App, PathBuf) {
     (app, dir)
 }
 
+/// A 60 m square cut into a winding corridor by walls every 1.5 m, each
+/// open at alternate ends: a route that needs more cells than several
+/// frames' planning budget.
+fn winding_yard() -> crate::nav::NavGrid {
+    use crate::collision::Aabb;
+    let yard = Aabb {
+        min: Vec3::ZERO,
+        max: Vec3::new(60.0, 3.0, 60.0),
+    };
+    let walls: Vec<Aabb> = (1..40)
+        .map(|i| {
+            let z = 1.5 * i as f32;
+            let (x0, x1) = if i % 2 == 0 { (2.0, 60.0) } else { (0.0, 58.0) };
+            Aabb {
+                min: Vec3::new(x0, 0.0, z - 0.05),
+                max: Vec3::new(x1, 3.0, z + 0.05),
+            }
+        })
+        .collect();
+    build_nav(yard, &walls)
+}
+
+/// A guard whose walking goal stays put whatever he thinks.
+#[derive(Resource)]
+struct PinnedGoal(Entity, Vec3);
+
+fn pin_goal(pin: Res<PinnedGoal>, mut intents: Query<&mut GuardIntent>) {
+    intents.get_mut(pin.0).unwrap().goal = Some(pin.1);
+}
+
 fn gerald(app: &mut App) -> Entity {
     app.world_mut()
         .query_filtered::<Entity, With<GuardBrain>>()
         .single(app.world())
         .unwrap()
+}
+
+#[test]
+fn every_mission_quicksaves_after_some_play() {
+    // Each save is loaded back before it is written; a real game must
+    // pass that check in every level.
+    let (mut app, dir) = save_app("every_mission");
+    for mission in MissionId::ALL {
+        crate::flow::start_mission(app.world_mut(), mission);
+        run(&mut app, 120);
+        command(&mut app, GameCommand::QuickSave);
+        run(&mut app, 1);
+        assert_eq!(
+            app.world().resource::<crate::hud::Notice>().text,
+            "Quicksaved.",
+            "{mission:?}"
+        );
+        assert!(dir.join(quicksave_name(mission)).is_file(), "{mission:?}");
+        // The save loads back: the player returns to where he saved.
+        let saved = app.world().resource::<PlayerState>().position();
+        let away = saved + Vec3::new(1.5, 0.0, -2.0);
+        place(&mut app, away, away + Vec3::NEG_Z);
+        run(&mut app, 1);
+        let moved = app.world().resource::<PlayerState>().position();
+        assert!(moved.distance(saved) > 2.0, "{mission:?}: moved to {moved}");
+        command(&mut app, GameCommand::QuickLoad);
+        run(&mut app, 1);
+        assert_eq!(
+            app.world().resource::<crate::hud::Notice>().text,
+            "Quickloaded.",
+            "{mission:?}"
+        );
+        let back = app.world().resource::<PlayerState>().position();
+        assert!(
+            back.distance(saved) < 1e-3,
+            "{mission:?}: saved at {saved}, back at {back}"
+        );
+    }
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -230,8 +327,29 @@ fn quicksave_and_quickload_restore_the_world() {
             .open
     );
 
+    // An open path search and a trail from before the load (R4B-6):
+    // Gerald stands at the start of a winding yard whose route needs more
+    // cells than the next frames may expand, his goal pinned to its far end.
+    // One frame first, so the restart's level no longer rebuilds the grid.
+    run(&mut app, 1);
+    app.insert_resource(Nav(winding_yard()));
+    app.world_mut().get_mut::<Transform>(g).unwrap().translation = Vec3::new(1.0, 0.0, 0.7);
+    app.insert_resource(PinnedGoal(g, Vec3::new(59.0, 0.0, 59.3)))
+        .add_systems(FixedUpdate, pin_goal.after(guard_think).before(guard_move));
+    run(&mut app, 1);
+    {
+        let mut walk = app.world_mut().get_mut::<GuardWalk>(g).unwrap();
+        assert!(walk.searching, "the planner holds his search before F9");
+        assert!(walk.path.is_empty(), "he waits while it runs");
+        walk.trail.push_back(Vec3::new(9.0, 0.0, 9.0));
+    }
+
     command(&mut app, GameCommand::QuickLoad);
     run(&mut app, 1);
+    for walk in app.world_mut().query::<&GuardWalk>().iter(app.world()) {
+        assert!(!walk.searching, "a load drops the open path search");
+        assert!(walk.trail.is_empty(), "a load forgets the old trail");
+    }
     let state = *app.world().resource::<PlayerState>();
     assert!(state.position().distance(here) < 0.05);
     let inv = app.world().resource::<PlayerInventory>().0.clone();
@@ -300,13 +418,13 @@ fn a_carried_body_is_saved_on_the_shoulder() {
         assert!(rr_core::ai::knock_out(&mut brain.0));
     }
     app.world_mut().entity_mut(g).insert(Carried);
-    app.world_mut().resource_mut::<SpeedFactor>().0 = CARRY_SPEED;
     command(&mut app, GameCommand::QuickSave);
     run(&mut app, 1);
     app.world_mut().entity_mut(g).remove::<Carried>();
-    app.world_mut().resource_mut::<SpeedFactor>().0 = 1.0;
-    command(&mut app, GameCommand::QuickLoad);
     run(&mut app, 1);
+    assert!((app.world().resource::<SpeedFactor>().0 - 1.0).abs() < f32::EPSILON);
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 2);
     assert!(app.world().get::<Carried>(g).is_some());
     assert!((app.world().resource::<SpeedFactor>().0 - CARRY_SPEED).abs() < f32::EPSILON);
     assert_eq!(
@@ -317,13 +435,64 @@ fn a_carried_body_is_saved_on_the_shoulder() {
 }
 
 #[test]
+fn a_save_that_would_not_load_keeps_the_old_quicksave() {
+    let (mut app, dir) = save_app("not_finite");
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    let file = dir.join(quicksave_name(MissionId::Tutorial));
+    let good = fs::read(&file).unwrap();
+    // A guard somewhere no number can say.
+    let g = app
+        .world_mut()
+        .query_filtered::<Entity, With<GuardBrain>>()
+        .iter(app.world())
+        .next()
+        .unwrap();
+    app.world_mut()
+        .get_mut::<GuardBrain>(g)
+        .unwrap()
+        .0
+        .wait_timer = f32::NAN;
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    assert_eq!(
+        app.world().resource::<crate::hud::Notice>().text,
+        "Could not save: the save would not load back. Nothing was written."
+    );
+    assert!(
+        fs::read(&file).unwrap() == good,
+        "the old quicksave is kept"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn other_save_refusals_keep_their_reason() {
+    assert_eq!(
+        save_refusal(&SaveError::Invalid(NO_ROUND_TRIP.to_string())),
+        "the save would not load back. Nothing was written."
+    );
+    assert_eq!(
+        save_refusal(&SaveError::UnsupportedVersion {
+            found: 3,
+            expected: 4
+        }),
+        "save file version 3 is not supported (expected 4)"
+    );
+    assert_eq!(
+        save_refusal(&SaveError::Invalid("no player".to_string())),
+        "save file content is invalid: no player"
+    );
+}
+
+#[test]
 fn a_fishy_save_is_refused_without_a_crash() {
     let (mut app, dir) = save_app("fishy");
     command(&mut app, GameCommand::QuickLoad);
     run(&mut app, 1);
     assert_eq!(
         app.world().resource::<crate::hud::Notice>().text,
-        "No quicksave yet."
+        "No quicksave yet. Press F5 to make one, ideally before the fall."
     );
     write_atomic(&dir, &quicksave_name(MissionId::Tutorial), "🐟 not json").unwrap();
     let before = *app.world().resource::<PlayerState>();
@@ -333,11 +502,29 @@ fn a_fishy_save_is_refused_without_a_crash() {
         app.world().resource::<Subtitles>().bark_text().as_deref(),
         Some("Benedikt: That save file smells of fish.")
     );
+    // The note says why, in the words of the manual.
+    assert_eq!(
+        app.world().resource::<crate::hud::Notice>().text,
+        "save file is damaged: expected value at line 1 column 1"
+    );
     let now = app.world().resource::<PlayerState>().position();
     assert!(
         now.distance(before.position()) < 0.01,
         "{now} vs {}",
         before.position()
+    );
+    // A save from a newer build names its version.
+    write_atomic(
+        &dir,
+        &quicksave_name(MissionId::Tutorial),
+        r#"{"version": 99}"#,
+    )
+    .unwrap();
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 1);
+    assert_eq!(
+        app.world().resource::<crate::hud::Notice>().text,
+        "save file version 99 is not supported (expected 4)"
     );
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -377,7 +564,7 @@ fn a_save_from_another_mission_is_refused() {
     save.mission_id = MissionId::Warehouse;
     save.player.health.hp = 7.0;
     save.player.pos = rr_core::math::V3::new(40.0, 0.0, 40.0);
-    write_atomic(&dir, &name, &save.to_json()).unwrap();
+    write_atomic(&dir, &name, &save.to_json().unwrap()).unwrap();
     let before = *app.world().resource::<PlayerState>();
     command(&mut app, GameCommand::QuickLoad);
     run(&mut app, 1);
@@ -482,6 +669,42 @@ fn loading_keeps_what_the_save_does_not_mention() {
         app.world().get::<Transform>(stray).unwrap().translation,
         Vec3::new(1.0, 2.0, 3.0)
     );
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn keys_of_an_old_save_move_into_the_inventory() {
+    // Up to 0.5.2 a taken key was only in the collected list, and in the
+    // inventory it was loot worth nothing.
+    let (mut app, dir) = save_app("old-keys");
+    run(&mut app, 2);
+    let mut save = capture(app.world_mut());
+    let old_key = ItemKind::Loot {
+        name: "Strongbox Key".to_owned(),
+        value: 0,
+    };
+    let letters = ItemKind::Loot {
+        name: "Embarrassing Love Letters".to_owned(),
+        value: 0,
+    };
+    save.player.inventory.add(old_key.clone()).unwrap();
+    save.player.inventory.add(letters.clone()).unwrap();
+    save.collected = vec!["love_letters".to_owned(), "strongbox_key".to_owned()];
+    let key = KeyId("strongbox_key".to_owned());
+    apply(app.world_mut(), &save);
+    let inv = app.world().resource::<PlayerInventory>().0.clone();
+    assert_eq!(inv.keys, vec![key.clone()]);
+    assert_eq!(inv.count(&old_key), 0);
+    assert_eq!(inv.count(&letters), 1);
+    // Saved and loaded again, nothing changes any more.
+    let again = capture(app.world_mut());
+    assert_eq!(again.player.inventory, inv);
+    apply(app.world_mut(), &again);
+    assert_eq!(app.world().resource::<PlayerInventory>().0, inv);
+    // Without the key in the collected list there is no key.
+    save.collected.pop();
+    apply(app.world_mut(), &save);
+    assert!(!app.world().resource::<PlayerInventory>().0.has_key(&key));
     fs::remove_dir_all(&dir).ok();
 }
 
@@ -604,4 +827,83 @@ fn loading_a_closed_door_makes_no_slam() {
         .clone();
     assert!(!door.open);
     fs::remove_dir_all(&dir).ok();
+}
+
+/// Runs `frames` updates and returns how often the player landed.
+fn landings_after(app: &mut App, frames: usize) -> usize {
+    let mut count = 0;
+    for _ in 0..frames {
+        run(app, 1);
+        count += app
+            .world_mut()
+            .resource_mut::<Messages<crate::player::LandedMessage>>()
+            .drain()
+            .count();
+    }
+    count
+}
+
+#[test]
+fn a_mission_start_and_a_quickload_make_no_landing() {
+    let (mut app, dir) = save_app("no_landing");
+    for mission in MissionId::ALL {
+        crate::flow::start_mission(app.world_mut(), mission);
+        assert_eq!(landings_after(&mut app, 5), 0, "start of {mission:?}");
+        assert!(app.world().resource::<PlayerState>().grounded());
+        command(&mut app, GameCommand::QuickSave);
+        run(&mut app, 1);
+        command(&mut app, GameCommand::QuickLoad);
+        assert_eq!(landings_after(&mut app, 5), 0, "load in {mission:?}");
+        assert!(app.world().resource::<PlayerState>().grounded());
+    }
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_load_in_mid_air_still_lands_once() {
+    let mut app = game_app();
+    let mut save = capture(app.world_mut());
+    save.player.pos = rr_core::math::V3::new(10.0, 1.5, 8.0);
+    apply(app.world_mut(), &save);
+    assert_eq!(landings_after(&mut app, 5), 0, "still falling");
+    assert!(!app.world().resource::<PlayerState>().grounded());
+    assert_eq!(landings_after(&mut app, 60), 1);
+    assert!(app.world().resource::<PlayerState>().grounded());
+}
+
+#[test]
+fn smoke_and_flying_arrows_do_not_outlive_a_load() {
+    let mut app = game_app();
+    let save = capture(app.world_mut());
+    let smoke = crate::models::flame::Smoke {
+        age: 0.0,
+        material: Handle::default(),
+    };
+    app.world_mut().spawn((smoke, Transform::default()));
+    let arrow = Arrow {
+        vel: Vec3::X,
+        kind: ArrowKind::Water,
+        stuck: false,
+        age: 0.0,
+    };
+    app.world_mut().spawn((arrow, Transform::default()));
+    let world = app.world_mut();
+    let pickups = world.query::<&Pickup>().iter(world).count();
+    assert!(pickups > 0);
+    apply(world, &save);
+    let mut smoke = world.query::<&crate::models::flame::Smoke>();
+    assert_eq!(smoke.iter(world).count(), 0);
+    assert_eq!(world.query::<&Arrow>().iter(world).count(), 0);
+    assert_eq!(world.query::<&Pickup>().iter(world).count(), pickups);
+}
+
+#[test]
+fn a_map_that_does_not_fit_loads_unexplored() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    let mut save = capture(app.world_mut());
+    assert!(app.world().resource::<ExploredMap>().count() > 0);
+    save.world.explored_map = Some("f".to_string());
+    apply(app.world_mut(), &save);
+    assert_eq!(app.world().resource::<ExploredMap>().count(), 0);
 }

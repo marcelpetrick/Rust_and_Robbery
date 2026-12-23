@@ -106,6 +106,8 @@ pub struct Subtitles {
     queue: VecDeque<SubtitleLine>,
     current: Option<(SubtitleLine, f32)>,
     bark: Option<(SubtitleLine, f32)>,
+    /// The bark on screen is an animal's caption, which any line may replace.
+    caption_showing: bool,
     started: Vec<SubtitleLine>,
 }
 
@@ -126,6 +128,18 @@ impl Subtitles {
         self.started.push(line.clone());
         let s = line.seconds;
         self.bark = Some((line, s));
+        self.caption_showing = false;
+    }
+
+    /// Shows an animal's caption in the bark line, unless a guard's line is
+    /// still showing there: a purr never hides "Who's there?". A caption
+    /// that does not show is dropped, not queued.
+    pub fn caption(&mut self, line: SubtitleLine) {
+        if self.bark.is_some() && !self.caption_showing {
+            return;
+        }
+        self.bark(line);
+        self.caption_showing = true;
     }
 
     /// Advances time; shows the next mentor line when the current one expires.
@@ -420,8 +434,8 @@ pub fn spawn_hud(mut commands: Commands) {
 /// Writes `value` into a text widget if it differs, folded to the font.
 pub fn set_text(text: &mut Text, value: &str) {
     let safe = hud_safe(value);
-    if text.0 != safe {
-        text.0 = safe;
+    if text.0 != *safe {
+        text.0 = safe.into_owned();
     }
 }
 
@@ -611,11 +625,44 @@ mod tests {
     }
 
     #[test]
+    fn animal_captions_never_cover_a_guard_line() {
+        let guard = || SubtitleLine::new("Gerald", "Who's there?", 1.0, VoiceId::Trainee);
+        let purr = |n: &str| SubtitleLine::new(n, "*purrs*", 1.0, VoiceId::Caption);
+        let mut s = Subtitles::default();
+        // Nothing showing: the caption shows and starts.
+        s.caption(purr("Grimalkin"));
+        assert_eq!(s.bark_text().as_deref(), Some("Grimalkin: *purrs*"));
+        // A caption replaces a caption.
+        s.caption(purr("Duchess"));
+        assert_eq!(s.bark_text().as_deref(), Some("Duchess: *purrs*"));
+        // A guard line replaces a caption.
+        s.bark(guard());
+        assert_eq!(s.bark_text().as_deref(), Some("Gerald: Who's there?"));
+        assert_eq!(s.take_started().len(), 3);
+        // A caption does not replace a guard line still showing, and is
+        // not spoken either.
+        s.caption(purr("Grimalkin"));
+        assert_eq!(s.bark_text().as_deref(), Some("Gerald: Who's there?"));
+        assert_eq!(s.take_started(), Vec::new());
+        // Once the guard line is gone, the caption shows again.
+        s.tick(1.1);
+        assert_eq!(s.bark_text(), None);
+        s.caption(purr("Grimalkin"));
+        assert_eq!(s.bark_text().as_deref(), Some("Grimalkin: *purrs*"));
+        assert_eq!(s.take_started(), vec![purr("Grimalkin")]);
+    }
+
+    #[test]
     fn reading_time_grows_with_visible_length() {
         assert!((reading_time("Ow!") - 2.0).abs() < f32::EPSILON);
         let long = "Come out! I promise to only arrest you a little!";
         assert!((reading_time(long) - (1.2 + 48.0 * 0.055)).abs() < 1e-4);
-        assert!((reading_time("ééééé") - reading_time("eeeee")).abs() < f32::EPSILON);
+        // Long enough to clear the two second floor, so counting bytes or
+        // code points instead of visible characters would show.
+        for letter in ["e", "é", "e\u{0301}", "帳", "👩\u{200D}👧"] {
+            let seconds = reading_time(&letter.repeat(40));
+            assert!((seconds - 3.4).abs() < 1e-4, "{letter}: {seconds}");
+        }
     }
 
     #[test]

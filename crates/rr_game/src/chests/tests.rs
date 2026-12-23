@@ -443,9 +443,10 @@ fn a_locked_chest_rattles_until_its_key_is_found() {
     assert_eq!(notice(&app), LOCKED_LINE);
     assert!(matches!(chest_of(&app, e).state, ChestState::Locked { .. }));
     app.world_mut()
-        .resource_mut::<YardState>()
-        .collected
-        .insert("practice_key".to_owned());
+        .resource_mut::<PlayerInventory>()
+        .0
+        .add(ItemKind::Key(KeyId("practice_key".to_owned())))
+        .unwrap();
     command(&mut app, GameCommand::Interact);
     run(&mut app, 2);
     assert_eq!(notice(&app), UNLOCKED_LINE);
@@ -779,6 +780,47 @@ fn chests_survive_quicksave_quickload_and_restart() {
     assert_eq!(c.state, ChestState::Closed);
     assert_eq!(c.contents, vec![bread(), coins()]);
     assert_eq!(app.world().resource::<HeldChest>().0, None);
+}
+
+#[test]
+fn a_lid_saved_while_the_key_was_down_loads_shut_and_silent() {
+    let mut app = game_app();
+    let e = shed_chest(&mut app);
+    face_chest(&mut app);
+    run(&mut app, 2);
+    app.world_mut()
+        .resource_mut::<VirtualInput>()
+        .set(Action::Interact, true);
+    run(&mut app, 2);
+    assert!(matches!(
+        chest_of(&app, e).state,
+        ChestState::Opening { style: None, .. }
+    ));
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    app.world_mut()
+        .resource_mut::<VirtualInput>()
+        .set(Action::Interact, false);
+    lid_noises(&mut app, 100);
+    assert_eq!(chest_of(&app, e).state, ChestState::Open);
+    command(&mut app, GameCommand::QuickLoad);
+    assert_eq!(lid_noises(&mut app, 3), Vec::new());
+    assert_eq!(chest_of(&app, e).state, ChestState::Closed);
+}
+
+#[test]
+fn a_lid_already_on_its_way_goes_on_after_a_load() {
+    for style in [OpenStyle::Fast, OpenStyle::Slow] {
+        let moving = Chest {
+            state: ChestState::Opening {
+                progress: 0.5,
+                style: Some(style),
+            },
+            ..Chest::new("c", vec![bread()], 1.0)
+        };
+        let here = Chest::new("c", Vec::new(), 1.0);
+        assert_eq!(restored(&here, std::slice::from_ref(&moving), &[]), moving);
+    }
 }
 
 #[test]

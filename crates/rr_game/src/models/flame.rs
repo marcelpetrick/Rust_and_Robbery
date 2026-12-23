@@ -22,6 +22,7 @@ use crate::textures::patterns::{smoothstep, to_byte};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use std::collections::HashMap;
+use std::f32::consts::FRAC_PI_2;
 
 /// Seconds a doused wick keeps smoking.
 pub const SMOKE_SECONDS: f32 = 4.0;
@@ -29,6 +30,9 @@ pub const SMOKE_SECONDS: f32 = 4.0;
 pub const SMOKE_PUFFS: usize = 6;
 /// Edge length of the generated flame, spark and smoke images.
 pub const SPRITE_SIZE: u32 = 64;
+/// Brightness of the flame sprite: enough to bloom, low enough that the
+/// overlapping tongues of a brazier stay orange instead of burning white.
+pub const FIRE_GLOW: f32 = 1.3;
 
 /// What a flame looks like: its light kind and the light's flicker seed.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,24 +117,28 @@ pub struct FlameAssets {
 }
 
 /// The tongues of a flame kind: offset from the flame centre, width and
-/// height.
+/// height. A torch burns as one tall tongue with two smaller ones leaning
+/// off the head; a brazier as a broad central fire ringed by six lower
+/// tongues of uneven size, so it reads as a bed of flames, not spikes.
 pub fn tongues(kind: LightKind) -> Vec<(Vec3, f32, f32)> {
     match kind {
         LightKind::Candle => vec![(Vec3::new(0.0, -0.026, 0.0), 0.024, 0.062)],
         LightKind::Torch => vec![
-            (Vec3::new(0.0, -0.11, 0.0), 0.15, 0.32),
-            (Vec3::new(0.035, -0.1, 0.02), 0.1, 0.22),
-            (Vec3::new(-0.03, -0.1, -0.025), 0.1, 0.2),
+            (Vec3::new(0.0, -0.12, 0.0), 0.16, 0.34),
+            (Vec3::new(0.035, -0.11, 0.02), 0.11, 0.22),
+            (Vec3::new(-0.03, -0.11, -0.025), 0.1, 0.19),
         ],
-        LightKind::Brazier => (0..5)
-            .map(|k| {
-                let a = k as f32 / 5.0 * std::f32::consts::TAU;
-                let r = if k == 0 { 0.0 } else { 0.17 };
-                let offset = Vec3::new(r * a.cos(), -0.24, r * a.sin());
-                let (w, h) = if k == 0 { (0.3, 0.5) } else { (0.2, 0.34) };
-                (offset, w, h)
-            })
-            .collect(),
+        LightKind::Brazier => {
+            let mut out = vec![(Vec3::new(0.0, -0.25, 0.0), 0.3, 0.52)];
+            out.extend((0..6).map(|k| {
+                let a = k as f32 / 6.0 * std::f32::consts::TAU + 0.3;
+                let r = 0.19 + 0.04 * (k % 2) as f32;
+                let size = [1.0, 0.7, 0.85, 0.6, 0.95, 0.75][k];
+                let offset = Vec3::new(r * a.cos(), -0.27, r * a.sin());
+                (offset, 0.2 * (0.8 + 0.2 * size), 0.36 * size)
+            }));
+            out
+        }
     }
 }
 
@@ -184,32 +192,49 @@ pub fn puff_transform(index: usize, age: f32) -> Transform {
     Transform::from_xyz(sway, 0.33 * life, sway * 0.5).with_scale(Vec3::splat(size))
 }
 
-/// RGBA of the flame sprite at texture coordinate `(u, v)` (`v` down):
-/// a teardrop, white-hot at the root, orange in the body, dull red at the
-/// tip, with a hint of blue right at the bottom.
-pub fn flame_texel(u: f32, v: f32) -> [f32; 4] {
-    let side = (u - 0.5).abs();
-    let height = 1.0 - v;
-    let radius = if height < 0.25 {
-        0.42 * (height / 0.25).max(0.0).sqrt()
+/// Coverage of one lobe of fire at `x` across (0 on the axis) and
+/// `height` up the sprite: a teardrop centred on `centre`, `width` wide at
+/// its fullest, from `base` to `top`, with a round bottom and a long,
+/// tapering tip that fades out. Returns (coverage, distance from the
+/// axis in widths).
+fn lobe(x: f32, height: f32, centre: f32, width: f32, (base, top): (f32, f32)) -> (f32, f32) {
+    let t = ((height - base) / (top - base)).clamp(0.0, 1.0);
+    let radius = if t < 0.3 {
+        width * (t / 0.3 * FRAC_PI_2).sin().sqrt()
     } else {
-        0.42 * ((1.0 - height) / 0.75).max(0.0).powf(1.3)
+        width * ((1.0 - t) / 0.7).powf(1.3)
     };
-    let dist = side / radius.max(1e-4);
-    let body = 1.0 - smoothstep(0.45, 1.0, dist);
-    let alpha = body * smoothstep(0.0, 0.06, height) * (1.0 - smoothstep(0.9, 1.0, height));
-    let core = (1.0 - smoothstep(0.0, 0.55, dist)) * (1.0 - smoothstep(0.15, 0.55, height));
-    let hot = [1.0, 0.93, 0.75];
-    let orange = [1.0, 0.58, 0.2];
-    let tip = [0.8, 0.26, 0.08];
-    let up = smoothstep(0.35, 0.95, height);
+    let dist = (x - centre).abs() / radius.max(1e-4);
+    let ends = smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.85, 1.0, t));
+    ((1.0 - smoothstep(0.25, 1.0, dist)) * ends, dist)
+}
+
+/// RGBA of the flame sprite at texture coordinate `(u, v)` (`v` down): a
+/// round-bottomed teardrop with two smaller tongues licking up beside its
+/// tip. Pale yellow at the root, deep orange in the body and dull red at
+/// the tips, with a hint of blue right at the bottom; the upper part
+/// thins out, so the tips fade instead of ending in hard points.
+pub fn flame_texel(u: f32, v: f32) -> [f32; 4] {
+    let x = u - 0.5;
+    let height = 1.0 - v;
+    let (body, dist) = lobe(x, height, 0.0, 0.3, (0.02, 0.94));
+    let (left, _) = lobe(x, height, -0.1 - 0.05 * height, 0.12, (0.3, 0.88));
+    let (right, _) = lobe(x, height, 0.1 + 0.02 * height, 0.1, (0.36, 0.8));
+    let shape = body.max(left * 0.85).max(right * 0.8);
+    let thin = 1.0 - 0.5 * smoothstep(0.4, 1.0, height);
+    let alpha = shape * thin;
+    let core = (1.0 - smoothstep(0.0, 0.55, dist)) * (1.0 - smoothstep(0.1, 0.42, height));
+    let hot = [1.0, 0.82, 0.52];
+    let orange = [1.0, 0.45, 0.11];
+    let tip = [0.7, 0.17, 0.04];
+    let up = smoothstep(0.28, 0.85, height);
     let mut rgb = [0.0; 3];
     for k in 0..3 {
         let warm = orange[k] + (tip[k] - orange[k]) * up;
         rgb[k] = warm + (hot[k] - warm) * core;
     }
-    let blue = (1.0 - smoothstep(0.0, 0.12, height)) * (1.0 - smoothstep(0.0, 0.6, dist));
-    rgb[2] += 0.35 * blue;
+    let blue = (1.0 - smoothstep(0.02, 0.14, height)) * (1.0 - smoothstep(0.0, 0.6, dist));
+    rgb[2] += 0.55 * blue;
     [rgb[0], rgb[1], rgb[2].min(1.0), alpha.clamp(0.0, 1.0)]
 }
 
@@ -292,7 +317,7 @@ pub fn build_flame_assets(
     commands.insert_resource(FlameAssets {
         tongue: meshes.add(to_mesh(crossed_cards(1.0, 1.0, 3))),
         card: meshes.add(to_mesh(card(1.0, 1.0))),
-        fire: materials.add(glow_material(fire, 2.4)),
+        fire: materials.add(glow_material(fire, FIRE_GLOW)),
         spark: materials.add(glow_material(dot, 3.0)),
         smoke_image: smoke,
     });

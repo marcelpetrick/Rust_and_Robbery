@@ -1,0 +1,21 @@
+# Review records
+
+A review record is the written result of one independent review of one stream branch, and of the fix pass that followed it. AGENTS.md asks for a review of every atomic commit, with the reviewed commit SHA, the findings, the evidence, and how each finding was resolved outside the reviewed commit. Each file here covers one stream of one release, or the review rounds over a whole release, and is named `v<version>-<stream>.md`. It names the reviewed branch and head SHA, the date, the scope, the checks with their results, and what was not verified. Its findings table has the columns `#`, severity (HIGH, MEDIUM, LOW or not rated), category (Code or Architecture), a one-sentence summary, the resolution, and the fix commit that resolved the finding. Every HIGH and MEDIUM finding is fixed in the stream branch before it merges. Short SHAs in the tables are the first seven characters of the full SHA-256 object ID; `git show <sha>` shows each one.
+
+| Release | Stream | Record |
+| --- | --- | --- |
+| v0.4.0 | Journal on J | [v0.4.0-journal.md](v0.4.0-journal.md) |
+| v0.4.0 | Cats, dogs and meat | [v0.4.0-animals.md](v0.4.0-animals.md) |
+| v0.4.0 | About page | [v0.4.0-about.md](v0.4.0-about.md) |
+| v0.4.0 | Free choice of jobs, numbered tutorial and one voice (story) | [v0.4.0-story.md](v0.4.0-story.md) |
+| v0.5.0 | Prop models (models2) | [v0.5.0-models2.md](v0.5.0-models2.md) |
+| v0.5.0 | Trees, bushes and hedges | [v0.5.0-foliage.md](v0.5.0-foliage.md) |
+| v0.5.0 | Fixtures (models2-fixtures) | [v0.5.0-models2-fixtures.md](v0.5.0-models2-fixtures.md) |
+| v0.5.0 | Guard bodies and peg legs (guards2) | [v0.5.0-guards2.md](v0.5.0-guards2.md) |
+| v0.5.0 | 0.4.0 points against 0.5.0 colliders (B8) | [v0.5.0-b8.md](v0.5.0-b8.md) |
+| v0.5.1 | Sound reaches the audio output (sound) | [v0.5.1-sound.md](v0.5.1-sound.md) |
+| v0.5.1 | Missions start with the best gear (kit) | [v0.5.1-kit.md](v0.5.1-kit.md) |
+| v0.5.2 | Hardening of guards, save, menu, sound and scripts | [v0.5.2-hardening.md](v0.5.2-hardening.md) |
+| v0.5.2 | Screenshots and clips of the release | [v0.5.2-media.md](v0.5.2-media.md) |
+| v0.6.0 | Review rounds over the release and the harp branch | [v0.6.0-review-rounds.md](v0.6.0-review-rounds.md) |
+| v0.6.1 | A quit soon after the start ends cleanly (BUG-003) | [v0.6.1-quit.md](v0.6.1-quit.md) |

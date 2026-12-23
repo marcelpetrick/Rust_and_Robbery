@@ -10,6 +10,7 @@
 //! pursuit and search steer from remembered positions only.
 
 mod bark;
+pub mod peg;
 
 use std::f32::consts::TAU;
 
@@ -60,8 +61,15 @@ pub const POISON_DELAY: f32 = 5.0;
 /// An alert guard resists the blackjack when facing this much towards the threat
 /// (cosine of the angle).
 pub const KNOCKOUT_FACING_DOT: f32 = 0.3;
-/// Bodies closer than this to a known body are the same body.
+/// A body seen within this flat (x, z) distance of a known body, on the
+/// same storey ([`BODY_MATCH_HEIGHT`]), is the same body.
 pub const BODY_MATCH_RADIUS: f32 = 1.0;
+/// Largest height difference (m) between a body seen and a known one that
+/// still counts as the same body: less than one storey. A body on the
+/// shoulder and the same body put down differ by 0.95 m.
+pub const BODY_MATCH_HEIGHT: f32 = 1.5;
+/// Most bodies a guard or a dog remembers; the oldest is forgotten first.
+pub const MAX_KNOWN_BODIES: usize = 32;
 /// Wounds that kill a guard who saw the attack coming.
 pub const LETHAL_WOUNDS: u8 = 2;
 
@@ -184,7 +192,8 @@ pub struct Guard {
     pub poison_timer: Option<f32>,
     /// Wounds taken while alert.
     pub wounds: u8,
-    /// Bodies this guard has already reacted to.
+    /// Where this guard last saw the bodies he has already reacted to, at
+    /// most [`MAX_KNOWN_BODIES`], the newest last.
     pub known_bodies: Vec<V3>,
     /// Voice line to say on the next tick (after being hit).
     pub pending_bark: Option<Bark>,
@@ -303,7 +312,7 @@ pub fn sees_player(guard: &Guard, perception: &Perception) -> f32 {
 /// Advances the guard by `dt` seconds.
 pub fn tick(guard: &mut Guard, perception: &Perception, dt: f32) -> GuardOutput {
     let mut out = think(guard, perception, dt);
-    out.bark = out.bark.or(guard.pending_bark.take());
+    out.bark = out.bark.or_else(|| guard.pending_bark.take());
     out.shout_alert |= std::mem::take(&mut guard.pending_shout);
     out
 }
@@ -316,8 +325,10 @@ fn think(g: &mut Guard, p: &Perception, dt: f32) -> GuardOutput {
     let sight = sees_player(g, p);
     let heard = loudest_heard(g, p);
     let call = nearest_call(g, p);
-    if let Some(body) = notice_body(g, p)
-        && g.state != AwarenessState::Pursuit
+    // A guard who is already raising the alarm or giving chase only
+    // remembers the body: a second alarm would hold up the chase.
+    if let Some(body) = notice_bodies(g, p)
+        && !matches!(g.state, AwarenessState::Alerted | AwarenessState::Pursuit)
     {
         return found_body(g, body);
     }
@@ -388,14 +399,60 @@ fn nearest_call(g: &Guard, p: &Perception) -> Option<V3> {
         .min_by(|a, b| a.distance(g.pos).total_cmp(&b.distance(g.pos)))
 }
 
-fn notice_body(g: &mut Guard, p: &Perception) -> Option<V3> {
-    let body = p.bodies_seen.iter().copied().find(|b| {
-        !g.known_bodies
-            .iter()
-            .any(|k| k.distance(*b) <= BODY_MATCH_RADIUS)
-    })?;
-    g.known_bodies.push(body);
-    Some(body)
+/// Remembers every body in view and returns the first new one.
+fn notice_bodies(g: &mut Guard, p: &Perception) -> Option<V3> {
+    remember_bodies(&mut g.known_bodies, &p.bodies_seen)
+}
+
+/// True when a body seen at `seen` can be the known body at `known`.
+pub fn same_body(known: V3, seen: V3) -> bool {
+    flat_distance(known, seen) <= BODY_MATCH_RADIUS && (known.y - seen.y).abs() <= BODY_MATCH_HEIGHT
+}
+
+/// Index of the known body nearest to `seen` that can be the same body.
+fn matching_body(known: &[V3], seen: V3) -> Option<usize> {
+    known
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| same_body(**k, seen))
+        .min_by(|(_, a), (_, b)| a.distance(seen).total_cmp(&b.distance(seen)))
+        .map(|(i, _)| i)
+}
+
+/// Moves the known body that `from` matches, if there is one, to `to`: for a
+/// body somebody watched being moved further than [`BODY_MATCH_RADIUS`] at
+/// once, for example lifted at arm's length.
+pub fn move_known_body(known: &mut [V3], from: V3, to: V3) {
+    if let Some(i) = matching_body(known, from) {
+        known[i] = to;
+    }
+}
+
+/// Adds the bodies in view (`seen`) to the memory `known` of a guard or a
+/// dog, at most [`MAX_KNOWN_BODIES`], and returns the first new one.
+///
+/// Each body is matched against the memory as it was before this look, so
+/// the order of `seen` does not matter. A known body that moves while
+/// somebody watches (the player carries it) takes its entry along, so it
+/// stays the same body.
+pub fn remember_bodies(known: &mut Vec<V3>, seen: &[V3]) -> Option<V3> {
+    let before = known.clone();
+    let mut new = None;
+    for &body in seen {
+        let Some(i) = matching_body(&before, body) else {
+            known.push(body);
+            new = new.or(Some(body));
+            continue;
+        };
+        // A body carried past one on the floor does not take its place.
+        let distance = before[i].distance(body);
+        if seen.iter().all(|b| before[i].distance(*b) >= distance) {
+            known[i] = body;
+        }
+    }
+    let excess = known.len().saturating_sub(MAX_KNOWN_BODIES);
+    known.drain(..excess);
+    new
 }
 
 fn found_body(g: &mut Guard, body: V3) -> GuardOutput {
@@ -492,7 +549,8 @@ fn patrol(g: &mut Guard, dt: f32) -> GuardOutput {
     }
     g.wait_timer += dt;
     if g.wait_timer >= g.params.patrol_wait {
-        g.patrol_index = (g.patrol_index + 1) % g.patrol.len();
+        // The index may come from a save: wrap it before stepping on.
+        g.patrol_index = (g.patrol_index % g.patrol.len() + 1) % g.patrol.len();
         g.wait_timer = 0.0;
     }
     GuardOutput::default()

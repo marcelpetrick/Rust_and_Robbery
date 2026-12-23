@@ -11,11 +11,19 @@
 //! inputs give the same samples. A seed varies the small details, so ten
 //! footsteps in a row do not sound like one footstep ten times.
 
+#[cfg(test)]
+mod animal_tests;
+mod animals;
 mod chest;
 #[cfg(test)]
 mod floor_tests;
+mod harp;
+#[cfg(test)]
+mod harp_tests;
+mod leaves;
 mod menu;
 mod steps;
+mod tune;
 
 use std::f32::consts::{PI, TAU};
 
@@ -44,6 +52,33 @@ impl Pcm {
     /// Largest absolute sample value, 0 for an empty buffer.
     pub fn peak(&self) -> f32 {
         peak_of(&self.samples)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Harp music (WISH-071)
+// ---------------------------------------------------------------------------
+
+/// Seed of the harp's plucks (pluck points and breath).
+pub const HARP_SEED: u32 = 0x0B0A_7071;
+
+/// The harp tune of the menu and the briefing: one loop of about 76 s whose
+/// end runs into its start without a seam.
+pub fn harp_tune() -> Pcm {
+    let (notes, len) = tune::tune();
+    Pcm {
+        sample_rate: SAMPLE_RATE,
+        samples: harp::play(&notes, len, HARP_SEED),
+    }
+}
+
+/// The harp of a job: three quiet phrases of the tune, each after a long
+/// silence, in one loop of about 123 s that starts with silence.
+pub fn harp_job_loop() -> Pcm {
+    let (notes, len) = tune::job_tune();
+    Pcm {
+        sample_rate: SAMPLE_RATE,
+        samples: harp::play(&notes, len, HARP_SEED.wrapping_add(1)),
     }
 }
 
@@ -619,6 +654,26 @@ pub enum Sfx {
     ChestCreakSlow,
     /// A padlock and hasp rattled without the key.
     LockRattle,
+    /// An angry cat: a spit and a long breathy hiss, about 0.8 s.
+    CatHiss,
+    /// A cat's yowl: a wavering, harsh swoop up and down, about 1.2 s.
+    CatScream,
+    /// A short questioning meow, about 0.5 s.
+    CatMeow,
+    /// A low purr: soft breathy pulses 25 times a second, about 1.4 s.
+    CatPurr,
+    /// A big dog's two sharp barks, about 0.5 s.
+    DogBark,
+    /// A low, rough, rumbling growl, about 1.2 s.
+    DogGrowl,
+    /// Wet chewing and a crunch, about 1 s.
+    DogChew,
+    /// A high, nasal, falling whine, about 0.8 s.
+    DogWhine,
+    /// Leaves rustling around someone moving through a bush.
+    Rustle,
+    /// A wooden peg leg with an iron tip on a hard floor: a dry "tock".
+    PegTock,
 }
 
 impl Sfx {
@@ -676,6 +731,16 @@ impl Sfx {
         Sfx::ChestCreakFast,
         Sfx::ChestCreakSlow,
         Sfx::LockRattle,
+        Sfx::CatHiss,
+        Sfx::CatScream,
+        Sfx::CatMeow,
+        Sfx::CatPurr,
+        Sfx::DogBark,
+        Sfx::DogGrowl,
+        Sfx::DogChew,
+        Sfx::DogWhine,
+        Sfx::Rustle,
+        Sfx::PegTock,
     ];
 }
 
@@ -693,6 +758,16 @@ pub fn synth(sfx: Sfx, seed: u32) -> Pcm {
         Sfx::ChestCreakFast => (chest::creak_fast(rng), 0.8),
         Sfx::ChestCreakSlow => (chest::creak_slow(rng), 0.25),
         Sfx::LockRattle => (chest::lock_rattle(rng), 0.6),
+        Sfx::CatHiss => (animals::cat_hiss(rng), 0.55),
+        Sfx::CatScream => (animals::cat_scream(rng), 0.85),
+        Sfx::CatMeow => (animals::cat_meow(rng), 0.6),
+        Sfx::CatPurr => (animals::cat_purr(rng), 0.4),
+        Sfx::DogBark => (animals::dog_bark(rng), 0.8),
+        Sfx::DogGrowl => (animals::dog_growl(rng), 0.6),
+        Sfx::DogChew => (animals::dog_chew(rng), 0.5),
+        Sfx::DogWhine => (animals::dog_whine(rng), 0.5),
+        Sfx::Rustle => (leaves::leaf_rustle(rng), 0.5),
+        Sfx::PegTock => (steps::peg_tock(rng), 0.5),
         Sfx::BowCreak => (bow_creak(rng), 0.5),
         Sfx::BowRelease => (bow_release(rng), 0.7),
         Sfx::ArrowImpactWood => (arrow_wood(rng), 0.75),
@@ -1892,8 +1967,8 @@ mod tests {
 
     #[test]
     fn sfx_all_lists_every_effect_once() {
-        assert_eq!(Sfx::ALL.len(), 52);
-        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 52);
+        assert_eq!(Sfx::ALL.len(), 62);
+        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 62);
         assert_eq!(Floor::ALL.iter().collect::<HashSet<_>>().len(), 8);
         for floor in Floor::ALL {
             assert!(Sfx::ALL.contains(&Sfx::Footstep(floor)));
@@ -1912,6 +1987,12 @@ mod tests {
             Sfx::ChestLid,
             Sfx::ChestCreakFast,
             Sfx::LockRattle,
+            Sfx::CatHiss,
+            Sfx::CatScream,
+            Sfx::CatPurr,
+            Sfx::DogGrowl,
+            Sfx::DogChew,
+            Sfx::DogWhine,
         ];
         for &sfx in Sfx::ALL {
             let pcm = synth(sfx, 1);
@@ -2032,6 +2113,15 @@ mod tests {
             (Sfx::ChestCreakFast, 16_538),
             (Sfx::ChestCreakSlow, 44_100),
             (Sfx::LockRattle, 12_128),
+            (Sfx::CatHiss, 17_640),
+            (Sfx::CatScream, 26_460),
+            (Sfx::CatMeow, 11_025),
+            (Sfx::CatPurr, 30_870),
+            (Sfx::DogBark, 11_025),
+            (Sfx::DogGrowl, 26_460),
+            (Sfx::DogChew, 22_050),
+            (Sfx::DogWhine, 17_640),
+            (Sfx::PegTock, 4_851),
         ];
         for (sfx, len) in expected {
             assert_eq!(synth(sfx, 9).samples.len(), len, "{sfx:?}");
@@ -2355,9 +2445,26 @@ mod tests {
 
     /// Sines in one yardstick loop.
     const YARDSTICK_LEN: usize = 2_000_000;
-    /// Highest allowed synthesis time, in yardsticks. Measured: about 14
-    /// in a debug build and 33 under coverage instrumentation.
-    const MAX_SYNTH_RATIO: f32 = 150.0;
+    /// Allowed synthesis time per clip, in yardsticks: 736 for the 184
+    /// clips of the bank. The whole run measured about 16 yardsticks in a
+    /// debug build, 14 in a release build and 226 to 486 under coverage
+    /// instrumentation next to the rest of the suite.
+    const SYNTH_RATIO_PER_CLIP: f32 = 4.0;
+
+    /// Highest allowed synthesis time for `clips` clips, in yardsticks.
+    /// It grows with the clip count, so new sounds or takes do not push a
+    /// healthy run over the limit.
+    fn synthesis_limit(clips: usize) -> f32 {
+        SYNTH_RATIO_PER_CLIP * clips as f32
+    }
+
+    #[test]
+    fn synthesis_limit_grows_with_the_clip_count() {
+        assert_eq!(synthesis_limit(0), 0.0);
+        assert_eq!(synthesis_limit(1), 4.0);
+        assert_eq!(synthesis_limit(184), 736.0);
+    }
+
     /// Attempts before a slow synthesis fails the test.
     const SYNTH_ATTEMPTS: usize = 4;
 
@@ -2374,9 +2481,26 @@ mod tests {
     }
 
     #[test]
+    fn the_startup_check_synthesizes_every_take_of_the_bank() {
+        let bank: usize = Sfx::ALL.iter().map(|s| crate::audio::takes(*s)).sum();
+        let recipes: Vec<(Sfx, u32)> = crate::audio::bank_recipes().collect();
+        assert_eq!(recipes.len(), bank);
+        let steps: Vec<u32> = recipes
+            .iter()
+            .filter(|(sfx, _)| *sfx == Sfx::Footstep(Floor::Wood))
+            .map(|(_, seed)| *seed)
+            .collect();
+        assert_eq!(
+            steps,
+            (0..6).map(crate::audio::take_seed).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
     fn startup_synthesis_is_fast() {
-        // Every effect once plus twenty voice lines. In an optimised build
-        // this takes about 0.25 s. A wall-clock limit fails when the suite
+        // Every take of every effect, as the bank makes them at start-up,
+        // plus twenty voice lines. In an optimised build this takes about
+        // 0.9 s. A wall-clock limit fails when the suite
         // runs many tests in parallel or under coverage, so the time is
         // compared with a yardstick loop measured right before and after.
         // The limit catches a gross slowdown such as an accidentally
@@ -2384,14 +2508,15 @@ mod tests {
         // A load spike from other tests can still hit the synthesis but
         // not the yardstick, so the best of a few attempts counts: a real
         // slowdown fails every attempt, a passing spike only one.
+        let limit = synthesis_limit(crate::audio::bank_recipes().count());
         let mut best = f32::INFINITY;
         let mut seen = Vec::new();
         for _ in 0..SYNTH_ATTEMPTS {
             let before = yardstick(YARDSTICK_LEN);
             let started = std::time::Instant::now();
             let mut total = 0;
-            for &sfx in Sfx::ALL {
-                total += synth(sfx, 0).samples.len();
+            for (sfx, seed) in crate::audio::bank_recipes() {
+                total += synth(sfx, seed).samples.len();
             }
             for i in 0..20 {
                 let text =
@@ -2404,11 +2529,14 @@ mod tests {
             let ratio = elapsed.as_secs_f32() / yard.as_secs_f32();
             seen.push(format!("{elapsed:?} = {ratio:.0} yardsticks"));
             best = best.min(ratio);
-            if best < MAX_SYNTH_RATIO {
+            if best < limit {
                 break;
             }
         }
-        assert!(best < MAX_SYNTH_RATIO, "every attempt was slow: {seen:?}");
+        assert!(
+            best < limit,
+            "every attempt was slower than {limit:.0} yardsticks: {seen:?}"
+        );
     }
 
     #[test]
@@ -2503,6 +2631,16 @@ mod tests {
             (Sfx::ChestCreakFast, 0.08922, 0.10370),
             (Sfx::ChestCreakSlow, 0.01712, 0.01887),
             (Sfx::LockRattle, 0.04890, 0.11774),
+            (Sfx::CatHiss, 0.06900, 0.48356),
+            (Sfx::CatScream, 0.26522, 0.08632),
+            (Sfx::CatMeow, 0.24621, 0.05333),
+            (Sfx::CatPurr, 0.06533, 0.13294),
+            (Sfx::DogBark, 0.16000, 0.03519),
+            (Sfx::DogGrowl, 0.12479, 0.02109),
+            (Sfx::DogChew, 0.07047, 0.09270),
+            (Sfx::DogWhine, 0.12183, 0.09751),
+            (Sfx::Rustle, 0.08208, 0.27193),
+            (Sfx::PegTock, 0.05315, 0.07586),
         ];
         assert_eq!(expected.len(), Sfx::ALL.len());
         for (sfx, want_rms, want_zcr) in expected {

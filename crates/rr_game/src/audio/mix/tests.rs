@@ -29,6 +29,7 @@ fn buses_have_their_levels() {
     for sfx in [Sfx::MenuKnock, Sfx::MenuPage, Sfx::MenuCoin, Sfx::MenuBack] {
         assert_eq!(bus_of(sfx), Bus::Ui);
     }
+    assert_eq!(bus_of(Sfx::Rustle), Bus::Effects);
 }
 
 #[test]

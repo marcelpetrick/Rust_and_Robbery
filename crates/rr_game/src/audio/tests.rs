@@ -4,8 +4,10 @@ use crate::collision::Aabb;
 use crate::hud::SubtitleLine;
 use crate::level::blueprint::{DoorSpec, ZoneSpec};
 use crate::player::motor::Motion;
+use bevy::audio::AddAudioSource;
 use mix::{STEPS_DB, db, distance_gain, level_db, step_volume};
 use rr_core::stealth::{BOARD_CREAK_CHANCE, step_roll};
+use std::any::TypeId;
 use std::collections::HashSet;
 use variety::{LEVEL_RANGE, SPEED_RANGE};
 
@@ -42,6 +44,14 @@ fn mappings_cover_every_case() {
     assert_eq!(recipe(SoundId::ChestCreakFast), synth::Sfx::ChestCreakFast);
     assert_eq!(recipe(SoundId::ChestCreakSlow), synth::Sfx::ChestCreakSlow);
     assert_eq!(recipe(SoundId::LockRattle), synth::Sfx::LockRattle);
+    assert_eq!(recipe(SoundId::CatHiss), synth::Sfx::CatHiss);
+    assert_eq!(recipe(SoundId::CatScream), synth::Sfx::CatScream);
+    assert_eq!(recipe(SoundId::CatMeow), synth::Sfx::CatMeow);
+    assert_eq!(recipe(SoundId::CatPurr), synth::Sfx::CatPurr);
+    assert_eq!(recipe(SoundId::DogBark), synth::Sfx::DogBark);
+    assert_eq!(recipe(SoundId::DogGrowl), synth::Sfx::DogGrowl);
+    assert_eq!(recipe(SoundId::DogChew), synth::Sfx::DogChew);
+    assert_eq!(recipe(SoundId::DogWhine), synth::Sfx::DogWhine);
     assert_eq!(arrow_recipe(Floor::Wood), synth::Sfx::ArrowImpactWood);
     for f in [Floor::Stone, Floor::Cobble, Floor::Gravel] {
         assert_eq!(arrow_recipe(f), synth::Sfx::ArrowImpactStone);
@@ -66,6 +76,9 @@ fn mappings_cover_every_case() {
     assert_eq!(takes(synth::Sfx::Landing(Floor::Wood)), 3);
     assert_eq!(takes(synth::Sfx::Drop(Floor::Wood)), 3);
     assert_eq!(takes(synth::Sfx::DoorThud), 2);
+    assert_eq!(takes(synth::Sfx::PegTock), 3);
+    assert_eq!(mix::bus_of(synth::Sfx::PegTock), mix::Bus::Steps);
+    assert_eq!(takes(synth::Sfx::Rustle), 3);
     assert_eq!(take_seed(0), BANK_SEED);
     assert_eq!(take_seed(2), BANK_SEED + 2 * TAKE_STRIDE);
     assert_eq!(voice_of(VoiceId::Caption), None);
@@ -75,11 +88,34 @@ fn mappings_cover_every_case() {
 }
 
 #[test]
+fn every_animal_sound_has_three_takes_on_the_effects_bus() {
+    let animals = [
+        synth::Sfx::CatHiss,
+        synth::Sfx::CatScream,
+        synth::Sfx::CatMeow,
+        synth::Sfx::CatPurr,
+        synth::Sfx::DogBark,
+        synth::Sfx::DogGrowl,
+        synth::Sfx::DogChew,
+        synth::Sfx::DogWhine,
+    ];
+    for sfx in animals {
+        assert_eq!(takes(sfx), 3, "{sfx:?}");
+        assert_eq!(mix::bus_of(sfx), mix::Bus::Effects, "{sfx:?}");
+    }
+}
+
+#[test]
 fn feet_come_down_twice_per_walk_cycle() {
-    assert!(foot_down(PI - 0.05, PI + 0.05));
-    assert!(foot_down(2.0 * PI - 0.05, 0.05));
+    // At the heel strikes: pi / 2 (the left foot) and 3 pi / 2 (the right).
+    let (left, right) = (0.5 * PI, 1.5 * PI);
+    assert!(foot_down(left - 0.05, left + 0.05));
+    assert!(foot_down(right - 0.05, right + 0.05));
+    // Not as the legs pass each other at 0 and pi, nor in between.
+    assert!(!foot_down(2.0 * PI - 0.05, 0.05));
+    assert!(!foot_down(PI - 0.05, PI + 0.05));
     assert!(!foot_down(0.5, 0.6));
-    assert!(!foot_down(PI + 0.1, PI + 0.3));
+    assert!(!foot_down(right + 0.1, right + 0.3));
     assert!(!foot_down(1.0, 1.0));
 }
 
@@ -105,10 +141,121 @@ fn a_guard_walking_ten_metres_away_is_still_heard() {
     assert!(grass < at(10.0));
 }
 
+/// Every check that starts Bevy's audio output runs here, on one thread.
+/// The audio library keeps one device list for the whole program, made on
+/// the thread that first opens it; on Windows that list stops working when
+/// its thread ends, and a later test thread crashed the Windows runner.
+#[test]
+fn checks_that_open_the_audio_device() {
+    synthesized_sounds_reach_the_audio_output();
+    expect_panic(
+        the_game_plugin_before_bevys_audio_stops_the_start,
+        "add Bevy's audio plugin before the game's",
+    );
+    #[cfg(debug_assertions)]
+    expect_panic(
+        a_store_made_before_the_plugin_is_refused_when_sound_is_played,
+        "a sound store made before the game's AudioPlugin",
+    );
+}
+
+/// Runs `check` and asserts that it stops with a panic naming `expected`.
+fn expect_panic(check: fn(), expected: &str) {
+    let err = std::panic::catch_unwind(check).expect_err("the check should stop the start");
+    let message = err
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| err.downcast_ref::<&str>().copied())
+        .unwrap_or_default();
+    assert!(message.contains(expected), "{message}");
+}
+
+/// The engine with Bevy's own audio output, as a windowed or offscreen run
+/// has it.
+fn engine_with_audio() -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin::default(),
+        bevy::audio::AudioPlugin::default(),
+    ));
+    app
+}
+
+/// Every system type in `PostUpdate` after one frame.
+fn post_update_systems(app: &mut App) -> HashSet<TypeId> {
+    app.update();
+    app.get_schedule(PostUpdate)
+        .unwrap()
+        .systems()
+        .unwrap()
+        .map(|(_, s)| s.system_type())
+        .collect()
+}
+
+fn synthesized_sounds_reach_the_audio_output() {
+    // Bevy plays an `AudioPlayer<T>` only when `T` is registered as an
+    // audio source; otherwise every cue is spawned and never heard.
+    let mut reference = engine_with_audio();
+    reference.add_audio_source::<SynthSound>();
+    let needed = post_update_systems(&mut reference);
+    drop(reference);
+    let mut game = engine_with_audio();
+    game.insert_resource(music::MusicSwitch(false))
+        .add_plugins(AudioPlugin);
+    game.finish();
+    let scheduled = post_update_systems(&mut game);
+    assert_eq!(needed.difference(&scheduled).count(), 0);
+    let bank: usize = synth::Sfx::ALL.iter().map(|s| takes(*s)).sum();
+    assert_eq!(game.world().resource::<Assets<SynthSound>>().len(), bank);
+}
+
+fn the_game_plugin_before_bevys_audio_stops_the_start() {
+    // In this order the sounds would be stored but never played.
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .add_plugins(AudioPlugin)
+        .add_plugins(bevy::audio::AudioPlugin::default());
+    app.finish();
+}
+
+#[cfg(debug_assertions)]
+fn a_store_made_before_the_plugin_is_refused_when_sound_is_played() {
+    // Registering the audio source replaces the store and its sounds.
+    let mut app = engine_with_audio();
+    app.init_asset::<SynthSound>();
+    app.add_plugins(AudioPlugin);
+}
+
+#[test]
+fn a_spatial_sound_starts_where_its_cue_is() {
+    // Bevy's audio reads the world position; until the transforms are
+    // updated it would otherwise sit at the world origin.
+    let mut app = audio_app();
+    let at = Vec3::new(3.0, 1.5, -7.25);
+    app.world_mut().write_message(Cue {
+        sfx: synth::Sfx::DoorThud,
+        at: Some(at),
+        volume: 1.0,
+    });
+    app.update();
+    let mut q = app
+        .world_mut()
+        .query_filtered::<&GlobalTransform, With<AudioPlayer<SynthSound>>>();
+    let placed: Vec<Vec3> = q
+        .iter(app.world())
+        .map(GlobalTransform::translation)
+        .collect();
+    assert_eq!(placed, vec![at]);
+}
+
+/// The sound effects without the harp, so a test counts only its own sounds.
 fn audio_app() -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .insert_resource(music::MusicSwitch(false))
         .add_plugins(AudioPlugin);
+    app.finish();
     app.update();
     app
 }
@@ -336,6 +483,40 @@ fn creaky_boards_add_a_creak_and_body_and_meat_sound_their_part() {
 }
 
 #[test]
+fn steps_through_a_bush_rustle_the_leaves() {
+    use crate::level::FoliageCover;
+    use crate::player::motor::Motion;
+    use rr_core::foliage::{BushSize, Plant};
+    let mut app = audio_app();
+    let cover = Plant::bush(BushSize::Small, 0.0, 0.0, 0.0).cover().unwrap();
+    app.world_mut().spawn(FoliageCover(cover));
+    let inside = FootstepMessage {
+        position: Vec3::new(0.2, 0.0, 0.1),
+        surface: SurfaceKind::Grass,
+        motion: Motion::Walking,
+    };
+    app.world_mut().write_message(inside);
+    app.update();
+    let sent = cues(&mut app);
+    let sfx: Vec<synth::Sfx> = sent.iter().map(|c| c.sfx).collect();
+    assert_eq!(
+        sfx,
+        vec![synth::Sfx::Footstep(Floor::Grass), synth::Sfx::Rustle]
+    );
+    let rustle = sent[1];
+    assert_eq!(rustle.at, Some(inside.position));
+    assert!((rustle.volume - step_volume(rr_core::foliage::RUSTLE_LOUDNESS)).abs() < 1e-6);
+    let outside = FootstepMessage {
+        position: Vec3::new(3.0, 0.0, 0.0),
+        ..inside
+    };
+    app.world_mut().write_message(outside);
+    app.update();
+    let sfx: Vec<synth::Sfx> = cues(&mut app).iter().map(|c| c.sfx).collect();
+    assert_eq!(sfx, vec![synth::Sfx::Footstep(Floor::Grass)]);
+}
+
+#[test]
 fn crouching_makes_the_players_steps_quieter() {
     let mut app = audio_app();
     let step = step_at(SurfaceKind::Stone, false);
@@ -402,16 +583,16 @@ fn walking_guards_step_on_every_footfall_but_carried_ones_do_not() {
     };
     let g = app
         .world_mut()
-        .spawn((Transform::from_translation(at), walk(3.0, 1.0)))
+        .spawn((Transform::from_translation(at), walk(4.6, 1.0)))
         .id();
     let carried = app
         .world_mut()
-        .spawn((Transform::default(), walk(3.0, 1.0), Carried))
+        .spawn((Transform::default(), walk(4.6, 1.0), Carried))
         .id();
     app.update();
     assert_eq!(cues(&mut app).len(), 0, "first sight is no footfall");
     for e in [g, carried] {
-        app.world_mut().get_mut::<GuardWalk>(e).unwrap().phase = 3.3;
+        app.world_mut().get_mut::<GuardWalk>(e).unwrap().phase = 4.8;
     }
     app.update();
     assert_eq!(
@@ -435,6 +616,136 @@ fn walking_guards_step_on_every_footfall_but_carried_ones_do_not() {
 }
 
 #[test]
+fn a_peg_goes_tock_on_hard_floors_and_steps_on_soft_ones() {
+    for floor in Floor::ALL {
+        let hard = matches!(floor, Floor::Wood | Floor::Stone | Floor::Cobble);
+        assert_eq!(tocks_on(floor), hard, "{floor:?}");
+    }
+    let stone = SurfaceKind::Stone;
+    let tock = (synth::Sfx::PegTock, peg_tock_volume(stone));
+    let step = (synth::Sfx::Footstep(Floor::Stone), guard_step_volume(stone));
+    assert_eq!(guard_footfall(stone, Side::Right, Some(Side::Right)), tock);
+    assert_eq!(guard_footfall(stone, Side::Left, Some(Side::Right)), step);
+    assert_eq!(guard_footfall(stone, Side::Left, None), step);
+    let grass = SurfaceKind::Grass;
+    assert_eq!(
+        guard_footfall(grass, Side::Left, Some(Side::Left)),
+        (synth::Sfx::Footstep(Floor::Grass), guard_step_volume(grass))
+    );
+    // Iron on stone is louder than a boot; both follow the floor.
+    assert!((peg_tock_volume(stone) - step_volume(0.6 * PEG_TOCK)).abs() < 1e-6);
+    assert!(peg_tock_volume(stone) > guard_step_volume(stone));
+    assert!(peg_tock_volume(SurfaceKind::Wood) < peg_tock_volume(stone));
+}
+
+#[test]
+fn a_peg_legged_guard_tocks_on_every_other_footfall() {
+    let mut app = audio_app();
+    app.insert_resource(world_with(SurfaceKind::Stone));
+    let info = GuardInfo {
+        name: "Pegleg".to_string(),
+        voice: crate::hud::VoiceId::Sergeant,
+        body: crate::guards::model::OTTOKAR,
+        peg: Some(rr_core::ai::peg::PegSide::Right),
+    };
+    let walk = |phase| GuardWalk {
+        phase,
+        stride: 1.0,
+        ..default()
+    };
+    let g = app
+        .world_mut()
+        .spawn((Transform::default(), walk(4.6), info))
+        .id();
+    app.update();
+    let mut heard = Vec::new();
+    // At 3 pi / 2 the right foot (the peg) lands, at pi / 2 the left.
+    for phase in [4.8, 1.4, 1.7, 4.6, 4.8] {
+        app.world_mut().get_mut::<GuardWalk>(g).unwrap().phase = phase;
+        app.update();
+        heard.extend(cues(&mut app).into_iter().map(|c| c.sfx));
+    }
+    assert_eq!(
+        heard,
+        [
+            synth::Sfx::PegTock,
+            synth::Sfx::Footstep(Floor::Stone),
+            synth::Sfx::PegTock
+        ]
+    );
+}
+
+/// Footfalls of a guard walking on stone for `seconds` at 60 frames per
+/// second: when each came, and what it sounded like. The walk cycle moves
+/// as in `guard_move`, and a footfall is cued as in `cue_guard_steps`.
+fn footfalls(peg: Option<Side>, seconds: f32) -> Vec<(f32, synth::Sfx)> {
+    let dt = 1.0 / 60.0;
+    let speed = 1.4;
+    let mut phase = 0.3;
+    let mut heard = Vec::new();
+    for frame in 1..=(seconds / dt) as usize {
+        let before = phase;
+        phase = crate::guards::model::advance_phase(phase, speed, dt, peg);
+        if foot_down(before, phase) {
+            let (sfx, _) = guard_footfall(SurfaceKind::Stone, planted(phase), peg);
+            heard.push((frame as f32 * dt, sfx));
+        }
+    }
+    heard
+}
+
+/// The gaps after a tock and after a step, averaged over a walk.
+fn gaps_after(heard: &[(f32, synth::Sfx)]) -> (f32, f32) {
+    let mut after_tock = Vec::new();
+    let mut after_step = Vec::new();
+    for pair in heard.windows(2) {
+        let gap = pair[1].0 - pair[0].0;
+        if pair[0].1 == synth::Sfx::PegTock {
+            after_tock.push(gap);
+        } else {
+            after_step.push(gap);
+        }
+    }
+    let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+    (mean(&after_tock), mean(&after_step))
+}
+
+#[test]
+fn a_peg_leg_is_heard_as_a_quick_tock_step_and_a_long_wait() {
+    // The peg is hurried over, so its tock is followed closely by the good
+    // foot's step, and the good leg is lingered on until the next tock.
+    let step = synth::Sfx::Footstep(Floor::Stone);
+    for peg in Side::BOTH {
+        let heard = footfalls(Some(peg), 20.0);
+        assert!(heard.len() > 20, "{peg:?}: {}", heard.len());
+        for pair in heard.windows(2) {
+            assert_ne!(pair[0].1, pair[1].1, "{peg:?}: tock and step take turns");
+        }
+        let (after_tock, after_step) = gaps_after(&heard);
+        // In walk-cycle time the peg carries for 4 atan(sqrt((1 - L) / (1 + L)))
+        // of the 2 pi; the good leg the rest (about 2.21 against 4.07).
+        let l = crate::guards::model::LIMP;
+        let on_peg = 4.0 * ((1.0 - l) / (1.0 + l)).sqrt().atan();
+        let want = (std::f32::consts::TAU - on_peg) / on_peg;
+        let ratio = after_step / after_tock;
+        assert!(
+            (ratio - want).abs() < 0.05,
+            "{peg:?}: {after_tock} {after_step} {ratio} {want}"
+        );
+        assert!(ratio > 1.8, "{peg:?}: {ratio}");
+    }
+    // Two good legs: even steps, and no tock.
+    let even = footfalls(None, 20.0);
+    assert!(even.iter().all(|(_, sfx)| *sfx == step));
+    let gaps: Vec<f32> = even.windows(2).map(|p| p[1].0 - p[0].0).collect();
+    let (lo, hi) = (
+        gaps.iter().copied().fold(f32::INFINITY, f32::min),
+        gaps.iter().copied().fold(0.0, f32::max),
+    );
+    assert!(hi - lo < 0.02, "{lo} {hi}");
+}
+
+#[test]
 fn a_guard_outside_any_level_walks_on_earth() {
     let mut app = audio_app();
     let g = app
@@ -442,14 +753,14 @@ fn a_guard_outside_any_level_walks_on_earth() {
         .spawn((
             Transform::default(),
             GuardWalk {
-                phase: 6.2,
+                phase: 4.6,
                 stride: 0.8,
                 ..default()
             },
         ))
         .id();
     app.update();
-    app.world_mut().get_mut::<GuardWalk>(g).unwrap().phase = 0.1;
+    app.world_mut().get_mut::<GuardWalk>(g).unwrap().phase = 4.8;
     app.update();
     assert_eq!(cues(&mut app)[0].sfx, synth::Sfx::Footstep(Floor::Earth));
 }
@@ -554,9 +865,221 @@ fn voices_play_at_the_voice_level_and_captions_stay_silent() {
 }
 
 #[test]
+fn one_shot_sounds_end_without_a_sound_device() {
+    // Headless: no Bevy audio, so no sink ever despawns a finished sound.
+    let mut app = audio_app();
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(50),
+    ));
+    app.world_mut().write_message(Cue {
+        sfx: synth::Sfx::MenuKnock,
+        at: None,
+        volume: 1.0,
+    });
+    app.world_mut()
+        .write_message(LineStarted(SubtitleLine::mentor("Hello, apprentice!", 2.0)));
+    app.update();
+    let bank: usize = synth::Sfx::ALL.iter().map(|s| takes(*s)).sum();
+    let store = |app: &App| app.world().resource::<Assets<SynthSound>>().len();
+    assert_eq!(store(&app), bank + 1, "the spoken line is stored");
+    let played = players(&mut app);
+    assert_eq!(played.len(), 2);
+    let longest = played
+        .iter()
+        .map(|(_, h, s)| {
+            let sound = app.world().resource::<Assets<SynthSound>>().get(h).unwrap();
+            sound.samples.len() as f32 / sound.sample_rate as f32 / s.speed
+        })
+        .fold(0.0, f32::max);
+    // The copied handles would keep the spoken line alive.
+    drop(played);
+    assert!(longest > 0.5, "{longest}");
+    // Still there while the longer one plays.
+    let frames = |seconds: f32| (seconds / 0.05) as usize;
+    run_frames(&mut app, frames(longest * 0.9));
+    assert_eq!(players(&mut app).len(), 1);
+    // Gone, with the spoken line's samples, soon after the end (the timer
+    // starts after the first updates).
+    let start = usize::from(SOUND_START_UPDATES);
+    run_frames(
+        &mut app,
+        frames(longest * 0.1 + SOUND_TAIL_SECONDS) + 4 + start,
+    );
+    assert_eq!(players(&mut app).len(), 0);
+    assert_eq!(store(&app), bank, "the spoken line is freed");
+    assert_eq!(
+        *app.world().resource::<SoundLog>(),
+        SoundLog {
+            timer_removed: 2,
+            spoken: 1
+        }
+    );
+}
+
+fn run_frames(app: &mut App, frames: usize) {
+    for _ in 0..frames {
+        app.update();
+    }
+}
+
+#[test]
+fn a_long_frame_after_the_spawn_does_not_cut_a_sound() {
+    // A sound spawned at the end of one frame starts playing on a device
+    // only in the next frame's PostUpdate. Long frames before that (a
+    // level being built) must not count as time it has played.
+    let mut app = audio_app();
+    let step = |app: &mut App, millis: u64| {
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(millis),
+        ));
+        app.update();
+    };
+    app.world_mut().write_message(Cue {
+        sfx: synth::Sfx::MenuKnock,
+        at: None,
+        volume: 1.0,
+    });
+    step(&mut app, 10);
+    let played = players(&mut app);
+    assert_eq!(played.len(), 1);
+    let (_, handle, settings) = &played[0];
+    let sound = app
+        .world()
+        .resource::<Assets<SynthSound>>()
+        .get(handle)
+        .unwrap();
+    let length = sound.seconds() / settings.speed;
+    assert!(length < 1.0, "a short sound: {length}");
+    // Two long frames: the one before the sink starts and
+    // the one in which it starts.
+    step(&mut app, 1_300);
+    assert_eq!(
+        app.world().resource::<Time<Real>>().delta(),
+        std::time::Duration::from_millis(1_300)
+    );
+    assert_eq!(players(&mut app).len(), 1, "cut on the first long frame");
+    step(&mut app, 1_300);
+    assert_eq!(players(&mut app).len(), 1, "cut before it could play");
+    // Then it lives its length and the tail, counted from there.
+    let frames = ((length + SOUND_TAIL_SECONDS) / 0.01).floor() as usize;
+    for _ in 0..frames {
+        step(&mut app, 10);
+    }
+    assert_eq!(players(&mut app).len(), 1, "cut before its end and tail");
+    assert_eq!(app.world().resource::<SoundLog>().timer_removed, 0);
+    for _ in 0..3 {
+        step(&mut app, 10);
+    }
+    assert_eq!(players(&mut app).len(), 0, "kept after its end and tail");
+    assert_eq!(app.world().resource::<SoundLog>().timer_removed, 1);
+}
+
+/// One long update of `millis` real milliseconds.
+fn long_update(app: &mut App, millis: u64) {
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(millis),
+    ));
+    app.update();
+}
+
+/// Plays `sfx` (spatial when `at` is given), gives the new sound a real
+/// sink made without a device, and returns it with its timer.
+fn cue_with_a_sink(app: &mut App, sfx: synth::Sfx, at: Option<Vec3>) -> (Entity, SoundLife) {
+    app.world_mut().write_message(Cue {
+        sfx,
+        at,
+        volume: 1.0,
+    });
+    app.update();
+    let [(entity, _, settings)] = players(app).try_into().unwrap();
+    assert_eq!(settings.spatial, at.is_some());
+    let mut sound = app.world_mut().entity_mut(entity);
+    if at.is_some() {
+        let (mixer, _output) = rodio::mixer::mixer(
+            std::num::NonZero::new(2).unwrap(),
+            std::num::NonZero::new(44_100).unwrap(),
+        );
+        let player = rodio::SpatialPlayer::connect_new(
+            &mixer,
+            [0.0, 0.0, 0.0],
+            [-0.1, 0.0, 0.0],
+            [0.1, 0.0, 0.0],
+        );
+        sound.insert(SpatialAudioSink::new(player));
+    } else {
+        sound.insert(AudioSink::new(rodio::Player::new().0));
+    }
+    let life = *app.world().get::<SoundLife>(entity).unwrap();
+    (entity, life)
+}
+
+/// Runs long updates well past the timer's limit and checks that the
+/// sound with a sink is still there, untouched by the timer.
+fn outlives_the_timer(app: &mut App, entity: Entity, life: SoundLife, name: &str) {
+    assert!(life.seconds < 1.3, "the update outlasts the clip and tail");
+    for _ in 0..usize::from(SOUND_START_UPDATES) + 2 {
+        long_update(app, 1_300);
+        assert!(app.world().resource::<Time<Real>>().delta_secs() >= 1.3);
+    }
+    assert_eq!(
+        app.world().get::<Name>(entity).map(Name::as_str),
+        Some(name),
+        "the timer cut a sound with a sink"
+    );
+    assert_eq!(app.world().get::<SoundLife>(entity), Some(&life));
+    assert_eq!(app.world().resource::<SoundLog>().timer_removed, 0);
+}
+
+#[test]
+fn the_timer_leaves_a_plain_sound_with_a_sink_to_bevy() {
+    let mut app = audio_app();
+    let (entity, life) = cue_with_a_sink(&mut app, synth::Sfx::MenuKnock, None);
+    outlives_the_timer(&mut app, entity, life, "MenuKnock");
+}
+
+#[test]
+fn the_timer_leaves_a_spatial_sound_with_a_sink_to_bevy() {
+    let mut app = audio_app();
+    let at = Some(Vec3::new(2.0, 1.0, -3.0));
+    let (entity, life) = cue_with_a_sink(&mut app, synth::Sfx::DoorThud, at);
+    outlives_the_timer(&mut app, entity, life, "DoorThud");
+}
+
+#[test]
+fn a_spoken_line_is_counted_and_named_by_its_first_words() {
+    let mut app = audio_app();
+    app.world_mut()
+        .write_message(LineStarted(SubtitleLine::mentor(
+            "Gently, apprentice: a lock is a question, not a quarrel.",
+            2.0,
+        )));
+    app.update();
+    assert_eq!(app.world().resource::<SoundLog>().spoken, 1);
+    let mut names = app.world_mut().query::<&Name>();
+    let names: Vec<String> = names.iter(app.world()).map(ToString::to_string).collect();
+    assert_eq!(names.len(), 1);
+    assert!(
+        names[0].ends_with(": Gently, apprentice: a lock is a"),
+        "{names:?}"
+    );
+}
+
+#[test]
+fn first_words_keep_whole_words_and_letters() {
+    assert_eq!(
+        first_words("  Grüß   Gott,\tmein Herr  ", 6),
+        "Grüß Gott, mein Herr"
+    );
+    assert_eq!(first_words("Ça va? 🙂 oui, très bien.", 3), "Ça va? 🙂");
+    assert_eq!(first_words("", 6), "");
+    assert_eq!(first_words("one two", 0), "");
+}
+
+#[test]
 fn the_plugin_reuses_an_existing_sound_store() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .insert_resource(music::MusicSwitch(false))
         .init_asset::<SynthSound>();
     let early = app
         .world_mut()

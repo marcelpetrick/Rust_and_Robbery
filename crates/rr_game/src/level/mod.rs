@@ -17,10 +17,13 @@
 //! the game can swap levels without restarting.
 
 pub mod blueprint;
+#[cfg(test)]
+mod compat_tests;
 pub mod mesh;
 
 use crate::collision::{Aabb, CollisionWorld};
 use crate::models::flame::FlameLook;
+use crate::models::foliage::prop_kind;
 use crate::models::{ModelLibrary, spawn_prop as spawn_model};
 use crate::player::motor::LadderVolume;
 use crate::textures::noise::value_noise;
@@ -33,6 +36,7 @@ use bevy::light::{
 };
 use bevy::prelude::*;
 use blueprint::{Blueprint, LightKind, Prop, SurfaceKind, ZoneSpec};
+use rr_core::foliage::{Cover, Plant};
 use std::collections::HashSet;
 
 /// A static axis-aligned collision box centred on the entity's translation.
@@ -63,6 +67,12 @@ pub struct GameLight {
     /// Burning; an extinguished light gives no light.
     pub lit: bool,
 }
+
+/// A bush or loose hedge the player can hide in (see
+/// [`rr_core::foliage`]). Spawned with the plant; read by `stealth` and
+/// `audio`.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct FoliageCover(pub Cover);
 
 /// A floor area with a footstep surface.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -246,6 +256,17 @@ pub fn spawn_level(
     for prop in &bp.props {
         spawn_prop(&mut commands, bp, &palette, &mut meshes, &mut library, prop);
     }
+    for plant in &bp.plants {
+        spawn_plant(&mut commands, &palette, &mut meshes, &mut library, plant);
+    }
+    for trunk in bp.trunks() {
+        commands.spawn((
+            Transform::from_translation(trunk.center()),
+            Collider {
+                half_extents: (trunk.max - trunk.min) * 0.5,
+            },
+        ));
+    }
     for spec in &bp.lights {
         commands.spawn(game_light(
             GameLight {
@@ -274,6 +295,30 @@ pub fn spawn_level(
     }
     spawn_moonlight(&mut commands);
     commands.insert_resource(bp.layout.clone());
+}
+
+/// Spawns the model of a tree, bush or loose hedge; bushes and hedges carry
+/// their [`FoliageCover`]. Trunk colliders come from [`Blueprint::trunks`].
+fn spawn_plant(
+    commands: &mut Commands,
+    palette: &GameMaterials,
+    meshes: &mut Assets<Mesh>,
+    library: &mut ModelLibrary,
+    plant: &Plant,
+) {
+    let root = spawn_model(
+        commands,
+        library,
+        meshes,
+        palette,
+        prop_kind(plant),
+        crate::bridge::vec3(plant.pos),
+        plant.yaw,
+        (),
+    );
+    if let Some(cover) = plant.cover() {
+        commands.entity(root).insert(FoliageCover(cover));
+    }
 }
 
 fn spawn_prop(
@@ -649,6 +694,21 @@ mod tests {
         assert_eq!(flames, bp.lights.len());
         let colliders = world.query::<&Collider>().iter(world).count();
         assert_eq!(colliders, bp.colliders().len());
+        let covers: Vec<FoliageCover> = world
+            .query::<&FoliageCover>()
+            .iter(world)
+            .copied()
+            .collect();
+        let expected: Vec<FoliageCover> = bp
+            .plants
+            .iter()
+            .filter_map(Plant::cover)
+            .map(FoliageCover)
+            .collect();
+        assert_eq!(covers.len(), 5);
+        for c in &expected {
+            assert!(covers.contains(c), "{c:?} was not spawned");
+        }
         let snapshot = world.resource::<StaticWorld>();
         assert_eq!(snapshot.collision.boxes.len(), bp.colliders().len());
         assert_eq!(snapshot.ladders.len(), 1);
@@ -744,8 +804,17 @@ mod tests {
             .iter(world)
             .count();
         assert_eq!(untagged_lights, 0);
+        // Bushes and trunk colliders are level entities too.
+        let untagged_covers = world
+            .query_filtered::<&FoliageCover, Without<LevelEntity>>()
+            .iter(world)
+            .count();
+        assert_eq!(untagged_covers, 0);
+        assert_eq!(world.query::<&FoliageCover>().iter(world).count(), 5);
         clear_level(world);
         assert_eq!(world.query::<&GameLight>().iter(world).count(), 0);
+        assert_eq!(world.query::<&FoliageCover>().iter(world).count(), 0);
+        assert_eq!(world.query::<&Collider>().iter(world).count(), 0);
         assert_eq!(world.query::<&LevelEntity>().iter(world).count(), 0);
         assert!(world.get_entity(keep).is_ok());
         // Resources live on: the layout of the cleared level is still there.
@@ -753,6 +822,49 @@ mod tests {
         build_level(world);
         assert_eq!(world.resource::<Built>().0, 2);
         assert_eq!(world.query::<&GameLight>().iter(world).count(), lights);
+    }
+
+    #[test]
+    fn a_ball_that_is_no_flame_is_drawn_as_a_ball() {
+        let mut app = headless();
+        let mut bp = blueprint::practice_yard();
+        let center = Vec3::new(1.5, 0.4, 2.5);
+        let scale = Vec3::new(1.0, 0.6, 1.0);
+        bp.props.push(blueprint::Prop::Ball {
+            center,
+            radius: 0.4,
+            scale,
+            mat: crate::textures::Mat::StoneTrim,
+        });
+        let lights = bp.lights.len();
+        app.insert_resource(LevelBlueprint(bp));
+        app.update();
+        let world = app.world_mut();
+        assert_eq!(world.query::<&Flame>().iter(world).count(), lights);
+        let balls = world
+            .query_filtered::<&Transform, With<Mesh3d>>()
+            .iter(world)
+            .filter(|t| t.translation == center && t.scale == scale)
+            .count();
+        assert_eq!(balls, 1);
+    }
+
+    #[test]
+    fn a_ladder_that_changes_size_is_snapshotted_again() {
+        let mut app = headless();
+        app.update();
+        app.world_mut()
+            .resource_mut::<StaticWorld>()
+            .ladders
+            .clear();
+        let mut q = app.world_mut().query::<(&mut Ladder, &Transform)>();
+        let (mut ladder, t) = q.iter_mut(app.world_mut()).next().unwrap();
+        ladder.half_extents.y += 1.0;
+        let wanted = Aabb::from_center(t.translation, ladder.half_extents);
+        app.update();
+        let ladders = &app.world().resource::<StaticWorld>().ladders;
+        assert_eq!(ladders.len(), 1);
+        assert_eq!(ladders[0].bounds, wanted);
     }
 
     #[test]

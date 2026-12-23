@@ -8,13 +8,20 @@ Update this page whenever a slice is merged.
 
 ```mermaid
 flowchart LR
-    m0[M0 Workspace and pipeline]:::done --> m1[M1 Walkable tutorial yard]:::done
-    m1 --> m2[M2 Stealth, guards, bow, saves]:::done
-    m2 --> r1[Release v0.1.0 tutorial]:::done
-    r1 --> m4[M4 Menu, missions, art, chests, sound, sky]:::done
-    m4 --> r2[Release v0.2.0 first missions]:::done
-    r2 --> m5[M5 Journal, animals, health, models, version]:::active
-    m5 --> r3[Release v0.3.0]:::next
+    m0[M0 Workspace and pipeline]:::done --> r1[v0.1.0 tutorial]:::done
+    r1 --> r2[v0.2.0 first missions]:::done
+    r2 --> r3[v0.3.0 health, version line]:::done
+    r3 --> r4[v0.4.0 journal, animals, free choice, About]:::done
+    r4 --> r5[v0.5.0 guards, foliage, profiling]:::done
+    r5 --> r51[v0.5.1 sound heard, best gear]:::done
+    r51 --> r52[v0.5.2 hardening fixes]:::done
+    r52 --> rh[v0.6.0 the harp: harp music, maintenance]:::done
+    rh --> r61[v0.6.1 a clean quit]:::done
+    r61 --> r6[v0.7.0 the look: presets, scanned textures]:::active
+    r6 --> r7[v0.8.0 the fight: weapons, reach, combat]:::next
+    r7 --> r8[v0.9.0 the satchel: items, hands]:::next
+    r8 --> r9[v0.10.0 the night: dark, moon, menu map]:::next
+    r9 --> r10[v0.11.0 the houses, mission 3]:::next
 
     classDef done fill:#555D43,stroke:#4D392C,color:#F3EBDD
     classDef active fill:#CF9751,stroke:#4D392C,color:#1E1A16
@@ -51,24 +58,95 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 | Mutation testing postponed, manual CI job only (owner decision 2026-12-11) | WISH-010 | `.github/workflows/ci.yml`, decision record 0002 |
 | Health regenerates while standing still | WISH-023 | `crates/rr_core/src/health.rs`, `crates/rr_game/src/vitals.rs` |
 | Version line at startup, `--version`, menu corner and credits | WISH-025 | `crates/rr_game/build.rs`, `crates/rr_game/src/version.rs`, `e2e_cli.rs` |
+| Release v0.3.0 (health regeneration, version line, tavern menu sounds) | WISH-023, WISH-025, WISH-004 | Tag `v0.3.0` |
+| Journal on J | WISH-015 | `crates/rr_core/src/journal`, `crates/rr_game/src/journal`, [review](reviews/v0.4.0-journal.md); release v0.4.0 |
+| Cats and dogs in the levels, meat, first-encounter notes | WISH-006..008 | `crates/rr_core/src/animal`, `crates/rr_game/src/animals`, [review](reviews/v0.4.0-animals.md); release v0.4.0 |
+| About page: Garlic Buddies, author, mail, project page, libraries | WISH-028 | `crates/rr_game/src/about`, [review](reviews/v0.4.0-about.md); release v0.4.0 |
+| Free choice of jobs; clear numbered tutorial; one quirky, explanatory voice for all texts | WISH-036, WISH-037 | [review](reviews/v0.4.0-story.md); release v0.4.0 |
+| Lean dependencies: unused Bevy features dropped, ttf-parser gone (part of WISH-031) | WISH-031 | `Cargo.toml`, `docs/dependencies.md`; release v0.4.0 |
+| More natural prop and fixture models | WISH-024 | `crates/rr_game/src/models`, reviews [models2](reviews/v0.5.0-models2.md) and [fixtures](reviews/v0.5.0-models2-fixtures.md); release v0.5.0 |
+| Trees and bushes to hide in, with rustle noise | WISH-027 | `crates/rr_core/src/foliage.rs`, `crates/rr_game/src/models/foliage`, [review](reviews/v0.5.0-foliage.md); release v0.5.0 |
+| Guards pass 2: body shape, idle life, peg legs with limp and "tock" steps | WISH-024, WISH-030 | `crates/rr_game/src/guards/model`, `crates/rr_core/src/ai/peg.rs`, [review](reviews/v0.5.0-guards2.md); release v0.5.0 |
+| Release v0.4.0 (journal, animals, free choice of jobs, About page) | — | Tag `v0.4.0` |
+| Release v0.5.0 (prop and guard models, foliage, peg legs, gallery, profiling) | — | Tag `v0.5.0` |
+| Release v0.5.1 (sound heard again, missions start with the best gear) | WISH-021, WISH-056 | Tag `v0.5.1` |
+| Release v0.5.2 (guards stay out of walls, checked quicksaves, menu and map fixes) | — | Tag `v0.5.2` |
 
 ## In progress
 
-State on 2026-12-11 21:20 Berlin: releases go out in steps (owner: "make public releases", "so people can see progress").
-The release plan with decisions, checklist and status is `plans/v0.3.0.md` on branch `rc/v0.3.0`.
+State on 2026-12-23 18:30 (Berlin): v0.6.1 is the latest published release ([plan v0.6.1](../plans/v0.6.1.md)): a quit in
+the first seconds no longer crashes the game (BUG-003). Before it, on the same day, came v0.6.0 ("the harp"), by
+[plan v0.6.0 "the harp"](../plans/v0.6.0-harp.md): medieval harp music made in code (WISH-071) and the maintenance
+cycle with four review rounds (WISH-079). The target of 08:00 Berlin was missed by about seven and a half hours (plan
+decision H10). The recorded sound check (WISH-021) waits for the owner (Q42). Every later planned release moved up by one
+number on 2026-12-22 (note in [decision record 0002](decisions/0002-owner-wishes.md)).
+
+v0.7.0 ("the look", planned as v0.6.0 until 2026-12-22) keeps its plan on `rc/v0.6.0`
+([plan v0.7.0 "the look"](../plans/v0.7.0-look.md), revision 29, ready after 26 red-team passes): the graphics presets,
+the scanned textures and five more texture sets, the platform save folder and one step
+of branch coverage. Studies S0, S1 (without the software renderer), S2, S3 (code reading), S4 and S6 are done; S5, the S3
+crash-rate runs and the software-renderer runs (now possible, Q41) are open. Then the streams follow in the order of D63.
+The swing study for v0.8.0 ("the fight") is in [melee swings](design/melee-swings.md). The other wishes below move to
+later releases by decision D61 of that plan (question Q37); their rows show the release. `plans/v0.7.0.md` is an older
+quality plan, not "the look".
 
 | Slice | Requirements | Branch | State |
 |---|---|---|---|
-| Chest polish: contents on a quilt, menu tavern sounds, yard smoke shot | WISH-019, WISH-016 | `rc/v0.3.0` | Merged into the release branch |
-| Idle health regeneration: 1 health every 2 s while standing still | WISH-023 (owner 2026-12-11) | `rc/v0.3.0` | Merged into the release branch |
-| Version line at startup, `--version`, menu corner and credits | WISH-025 | `rc/v0.3.0` | Merged, reviewed; release v0.3.0 |
-| Journal on J | WISH-015 | `wip/journal` | Done in its branch, in review; release v0.4.0 |
-| Cats and dogs in the levels, meat, first-encounter notes | WISH-006..008 | `wip/animals` | Done in its branch, in review; release v0.4.0 |
-| About page: Garlic Buddies, author, mail, project page, libraries | WISH-028 (owner 2026-12-11) | `wip/about` | In work; release v0.4.0 |
-| More natural guard and prop models | WISH-024 (owner 2026-12-11) | `wip/models2`, `wip/models2-guards`, `wip/models2-fixtures` | Props and fixtures done, guards in work; release v0.5.0 |
-| Trees and bushes to hide in, with rustle noise | WISH-027 (owner 2026-12-11) | `wip/foliage` | In work; release v0.5.0 |
-| Photo-scanned CC0 textures (ambientCG) | WISH-029 (owner 2026-12-11) | `wip/textures` | In work; release v0.5.0 |
-| Some guards with a wooden peg leg, limp and "tock" steps | WISH-030 (owner 2026-12-11) | after `wip/models2-guards` | Queued; release v0.5.0 |
+| Harp music made in code in the main menu and, quietly, in a job | WISH-071 (owner 2026-12-12; brought forward 2026-12-22) | `wip/harp` | Merged into `rc/harp` (`3d7beda`); published in v0.6.0 |
+| Maintenance cycle: dependencies, security, documents, badges; three review rounds | WISH-079 (owner 2026-12-12) | `wip/docs1` and the review branches | Review round 1 fixes merged (`5de214f`, `c446537`, `c0cbf2d`, `1146c67`); review round 2 fixes merged (`1e0cd6c`); review rounds 1 to 3 done, no HIGH or MEDIUM open ([record](reviews/v0.6.0-review-rounds.md)); review round 4 done; profile run P6 recorded; published in v0.6.0; the mutation gate waits for the owner |
+| Photo-scanned CC0 textures (ambientCG) | WISH-029 (owner 2026-12-11) | `wip/textures` | In work; release v0.7.0 |
+| Five more CC0 texture sets: wool, linen, iron, chainmail, rope | WISH-038 (owner 2026-12-11) | `wip/textures2` | Planned; release v0.7.0 |
+| Sword and blackjack swings, refined bow, draw sound, arrows on 4, 5, 6, glowing fire arrow | WISH-034, WISH-035 (owner 2026-12-12; swings with hands 2026-12-14, Q40) | `wip/weapons` | In work; release v0.8.0. Swing study done ([melee swings](design/melee-swings.md)); its fixes X1 to X9 are the first v0.8.0 stream |
+| Graphics presets: ambient occlusion, anti-aliasing, soft shadows, grading, torch flicker | WISH-033 | `wip/graphics` | In work; release v0.7.0 |
+| Sound v2: natural steps, hits, owls, night ambience, spatial reverb | WISH-032 | `wip/sound2` | Plan written, red team next; release v0.10.0 |
+| Particles, audio engine, physics, CI hardening | WISH-031 | — | Planned; release v0.9.0 |
+| Storyline: apprentice to heir, the illegitimate son of the last mansion's owner | WISH-039 (owner 2026-12-12) | — | Planned; release after v0.11.0 |
+| Five missions (three new levels), retry any mission | WISH-040 (owner 2026-12-12) | — | Planned; release after v0.11.0 |
+| Level layouts with foliage, nooks and shadowy places; the spooky dark house with many guards | WISH-041 (owner 2026-12-12) | — | Planned; release after v0.11.0 |
+| Servants who may help for an apple | WISH-042 (owner 2026-12-12) | — | Planned; release after v0.11.0 |
+| 100 % line and branch coverage gate | WISH-043 (owner 2026-12-12) | `wip/quality` | Planned; release after v0.11.0 |
+| End-to-end journeys for every new feature | WISH-044 (owner 2026-12-12) | `wip/quality` | Planned; release after v0.11.0 |
+| More Rust checks: unused dependencies, spelling, stricter lints | WISH-045 (owner 2026-12-12) | `wip/quality` | Planned; release after v0.11.0 |
+| More detailed figures, houses and props while High stays at 60 FPS or more | WISH-047 (owner 2026-12-12) | — | Planned; release after v0.11.0; until then every profiling run reports the floor of 60 FPS on High |
+| Water: a creek, spring or well | WISH-048 (owner 2026-12-12) | — | Planned; release after v0.11.0 |
+| Breakable glass: glasses, bottles, window panes | WISH-049 (owner 2026-12-12) | — | Planned; release after v0.11.0 |
+| Fire arrows set straw alight; the fire dies down | WISH-050 (owner 2026-12-12) | — | Planned; release after v0.11.0 |
+| Moon drifts slowly, nicer moon and sky, moonlight shadows follow | WISH-051 (owner 2026-12-12) | — | Planned; release v0.10.0 |
+| Night ambience: owls, crickets, wind, birds | WISH-052 (owner 2026-12-12) | `wip/sound2` (night part) | Planned; release v0.10.0 |
+| Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | Planned; release v0.8.0 |
+| Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/weapons` | Planned; release v0.8.0 |
+| Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.6.1; each release adds its row |
+| Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1 to P6 and the one-line records P5a to P5f in `docs/performance.md` (P6 on a busy machine: old against new only); next runs after each merge; hot-spot fixes come in the release whose run finds them |
+| README pictures show gameplay, not menus | WISH-082 (owner 2026-12-14) | `rc/v0.6.0` (C13) | Planned; release v0.7.0 |
+| Sound plays again: the synthesized sounds reach the audio player (0.4.0 and 0.5.0 were silent) | WISH-021 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`bd76fe5`); the release build is heard (S4 at `502d7e1`); listening review open; release v0.5.1 |
+| Missions start with the best gear; the yard keeps its bow lesson | WISH-056 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`e723cbf`), reviewed; release v0.5.1 |
+| No body overlap; guards strike from arm's length | WISH-057 (owner 2026-12-12) | `wip/reach` | Planned; release v0.8.0; first build committed on `wip/reach`, not reviewed (Q21) |
+| First-person gloved hands | WISH-058 (owner 2026-12-12) | — | Planned; release v0.9.0 |
+| Weapon sway while walking, turning and breathing | WISH-059 (owner 2026-12-12) | — | Planned; release v0.9.0 |
+| HUD in parchment and ink | WISH-060 (owner 2026-12-12) | — | Planned; release v0.10.0 |
+| Town horizon: rooftops, a church tower, lit windows | WISH-061 (owner 2026-12-12) | — | Planned; release v0.10.0 |
+| Own pickup sound for each kind of loot | WISH-062 (owner 2026-12-12) | — | Planned; release v0.9.0 |
+| Wall carpets in the mansion and the warehouse office | WISH-063 (owner 2026-12-12) | — | Planned; release v0.11.0 |
+| Weathered, lived-in houses | WISH-064 (owner 2026-12-12) | — | Planned; release v0.11.0 |
+| Medieval houses with nooks and crannies | WISH-065 (owner 2026-12-12) | — | Planned; release v0.11.0 |
+| Fallen guards lie where they fell, in varied falls | WISH-066 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| Weapon swings that connect | WISH-067 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| Combat system rethought, realistic guard attacks | WISH-068 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| Lock picking as a small game | WISH-069 (owner 2026-12-12) | — | Planned; release v0.9.0 |
+| Main menu on a parchment town map in book letters | WISH-070 (owner 2026-12-12) | — | Planned; release v0.10.0 |
+| Arrows wound; only a head shot kills an unaware guard | WISH-072 (owner 2026-12-12) | — | Planned; release v0.8.0 (combat redesign) |
+| Shot arrows stay and can be picked up | WISH-073 (owner 2026-12-12) | — | Planned; release v0.8.0 |
+| A textured dog | WISH-074 (owner 2026-12-12) | — | Planned; release v0.9.0 |
+| Every item has its own model; a key is a key | WISH-075 (owner 2026-12-12) | — | Planned; release v0.9.0 |
+| A satchel to open; the player chooses what to eat | WISH-076 (owner 2026-12-12) | — | Planned; release v0.9.0 |
+| Natural outdoor ground: slopes, bumps and hollows | WISH-077 (owner 2026-12-12) | — | Planned; release after v0.11.0 |
+| Darker nights: more fog and torches, light only where flames glow | WISH-078 (owner 2026-12-12) | — | Planned; release v0.10.0 |
+| Branch coverage raised to 99 % step by step | WISH-079 (owner 2026-12-12) | `wip/cov` | In progress: the gate rose from 94 % to 99 % on 2026-12-23 (2868 of 2880 production branches, 99.58 %); done when CI is green on `main` |
+| Five real missions with one plot, plus the training yard | WISH-080 (owner 2026-12-12) | — | Story text in v0.7.0; mission 3 in v0.11.0, missions 4 and 5 after v0.11.0 |
+| Saves in the platform data folder; an old `./saves` is still read | WISH-081 (owner 2026-12-12, Q35) | `wip/savedir` | Planned; release v0.7.0 |
+| A run told to quit soon after the start (1, 5 or 30 frames) ends cleanly (defect F-B3a) | BUG-003 (profiling 2026-12-12) | `wip/quit` | Fixed (changelog, 0.6.1); GPU and Mesa checks done; release v0.6.1 |
+
+Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
 
 The WISH-023 to WISH-025 rows are added to [decision record 0002](decisions/0002-owner-wishes.md) by their branches.
 Assumptions for WISH-023: idle means no movement input in any stance; moving or taking damage restarts the 2 s timer;
@@ -76,13 +154,12 @@ no healing while the world is paused.
 
 ## Next
 
-1. Finish each branch: commit, review the branch, fix findings, run its checks.
-2. Merge the branches into one integration branch, run `./localPipeline.sh` once for the batch, check screenshots.
-3. Merge to `main`, green CI, bump to 0.3.0 with a changelog, tag `v0.3.0`.
-4. Afterwards: branch coverage ratchet towards 99%; guards on upper floors use their own walk grid;
-   the signet ring and gold tooth get their own models.
-5. Mutation testing only when the owner says "now we do mutation testing".
+1. Release 0.7.0 ("the look") by [plan v0.7.0 "the look"](../plans/v0.7.0-look.md): the open studies, the three graphics
+   streams, then the small streams and the coverage step.
+2. Plan v0.8.0 ("the fight"): weapons, reach and the combat design with its studies.
+3. Mutation testing only when the owner says "now we do mutation testing".
 
 ## Open questions
 
-None at the moment. New owner inputs go into [decision record 0002](decisions/0002-owner-wishes.md) first.
+Q42 (sound check), Q44 (chest lid after a load) and Q45 (the harp) in [the question list](../questions.md) wait for the
+owner. New owner inputs go into [decision record 0002](decisions/0002-owner-wishes.md) first.

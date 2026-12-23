@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
-use crate::light::Aabb;
+use crate::light::{Aabb, AabbOccluders, Occlusion};
 use crate::math::V3;
 
 use super::layout::{DoorAccess, ItemRole, Layout, Link, Piece, PieceKind, RouteDef};
@@ -24,6 +24,8 @@ pub const BODY_LOW: f32 = 0.4;
 pub const BODY_HIGH: f32 = 1.7;
 /// How far (horizontally) a person reaches to take an item.
 pub const GRAB_REACH: f32 = 1.2;
+/// Eye height over the floor of a person who reaches for an item (m).
+pub const GRAB_EYE: f32 = 1.6;
 /// Items up to this height over the floor can be taken.
 pub const GRAB_HEIGHT: f32 = 2.0;
 /// Link ends must lie within this horizontal distance of the link's piece.
@@ -71,6 +73,8 @@ pub struct NavGrid {
     nz: usize,
     floors: Vec<f32>,
     cells: Vec<Cell>,
+    /// The boxes of the blocking pieces, walls without their doorways cut.
+    solids: AabbOccluders,
 }
 
 impl NavGrid {
@@ -99,6 +103,7 @@ impl NavGrid {
                 }
             }
         }
+        let blocking = layout.pieces.iter().filter(|p| p.kind.blocks());
         Self {
             min_x,
             min_z,
@@ -106,6 +111,7 @@ impl NavGrid {
             nz,
             floors,
             cells,
+            solids: AabbOccluders(blocking.map(|p| Aabb::new(p.min, p.max)).collect()),
         }
     }
 
@@ -154,7 +160,9 @@ impl NavGrid {
         (self.cells[node] == Cell::Open).then_some(node)
     }
 
-    /// Free floor nodes from which a person can take an item at `p`.
+    /// Free floor nodes from which a person can take an item at `p`: within
+    /// reach, and with no blocking piece between the eyes and the item. A
+    /// wall counts as a whole here, so nobody reaches through a doorway.
     pub fn grab_nodes(&self, p: V3) -> Vec<usize> {
         let mut out = Vec::new();
         let Some((ci, ck)) = self.column(p.x, p.z) else {
@@ -173,7 +181,10 @@ impl NavGrid {
                 for i in ci.saturating_sub(r)..=(ci + r).min(self.nx - 1) {
                     let n = self.node(f, i, k);
                     let c = self.center(n);
-                    if self.cells[n] == Cell::Open && (c.x - p.x).hypot(c.z - p.z) <= GRAB_REACH {
+                    if self.cells[n] == Cell::Open
+                        && (c.x - p.x).hypot(c.z - p.z) <= GRAB_REACH
+                        && !self.solids.blocked(c + V3::new(0.0, GRAB_EYE, 0.0), p)
+                    {
                         out.push(n);
                     }
                 }
@@ -479,7 +490,7 @@ fn door_sides(
 /// Checks a layout for defects. An empty list means it is consistent.
 ///
 /// Checked: unique ids; every point inside the bounds; feet positions on
-/// free floor and items not inside solid pieces; links attached to a
+/// free floor; items and lights not inside solid pieces; links attached to a
 /// linkable piece; doors between two different floor pieces; keys and links
 /// for every locked or linked door; exactly one target; and every item, the
 /// extraction zone from the spawn and the extraction zone from the target
@@ -497,6 +508,8 @@ pub fn check_layout(layout: &Layout) -> Vec<Issue> {
     out.duplicates("light", &light_ids);
     let guard_ids: Vec<u32> = layout.guards.iter().map(|g| g.id.0).collect();
     out.duplicates("guard", &guard_ids);
+    let animal_ids: Vec<u32> = layout.animals.iter().map(|a| a.id.0).collect();
+    out.duplicates("animal", &animal_ids);
     let route_ids: Vec<&str> = layout.routes.iter().map(|r| r.id).collect();
     out.duplicates("route", &route_ids);
 
@@ -535,8 +548,11 @@ pub fn check_layout(layout: &Layout) -> Vec<Issue> {
         }
     }
     for light in &layout.lights {
+        let what = format!("light {}", light.id.0);
         if !inside(&layout.bounds, light.pos) {
-            out.add(format!("light {}", light.id.0), Problem::OutOfBounds);
+            out.add(what, Problem::OutOfBounds);
+        } else if solid(light.pos) {
+            out.add(what, Problem::InsideSolid);
         }
     }
 
@@ -604,16 +620,19 @@ pub fn check_layout(layout: &Layout) -> Vec<Issue> {
         }
     }
     for g in &layout.guards {
-        for pair in g.route.windows(2) {
-            let (Some(a), Some(b)) = (grid.node_at(pair[0]), grid.node_at(pair[1])) else {
-                continue;
+        // Routes loop: the leg from the last point back to the first counts.
+        let closing = (g.route.len() > 1).then(|| (g.route[g.route.len() - 1], g.route[0]));
+        let mut legs = g.route.windows(2).map(|w| (w[0], w[1])).chain(closing);
+        let stuck = legs.any(|(from, to)| {
+            let (Some(a), Some(b)) = (grid.node_at(from), grid.node_at(to)) else {
+                return false;
             };
-            if !grid
+            !grid
                 .flood(&layout.links, &[a], Links::All, &all_keys)
                 .contains(b)
-            {
-                out.add(format!("guard {} patrol", g.name), Problem::Unreachable);
-            }
+        });
+        if stuck {
+            out.add(format!("guard {} patrol", g.name), Problem::Unreachable);
         }
     }
     out.0

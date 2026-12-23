@@ -10,6 +10,7 @@ use super::look::Look;
 use crate::collision::Aabb;
 use crate::level::blueprint::{LevelLayout, LightKind, SurfaceKind, ZoneSpec};
 use crate::models::PropKind;
+use crate::models::fixtures::Fabric;
 use bevy::math::{Quat, Vec3};
 use rr_core::campaign::layout::{AnimalDef, DoorAccess, GuardDef, ItemDef};
 
@@ -184,6 +185,17 @@ pub enum SceneProp {
         /// Turn about +Y in radians.
         yaw: f32,
     },
+    /// Cloth coloured by a level look, placed like a model.
+    Fabric {
+        /// Which piece of cloth.
+        fabric: Fabric,
+        /// Origin of the cloth.
+        at: Vec3,
+        /// Turn about +Y in radians.
+        yaw: f32,
+        /// Surface.
+        look: Look,
+    },
     /// A gable: a triangular prism with its base on `base`.
     Gable {
         /// Centre of the base rectangle.
@@ -208,12 +220,24 @@ pub struct SceneLight {
     pub id: u32,
     /// Kind, for colour, brightness and flame size.
     pub kind: LightKind,
-    /// Flame centre.
+    /// Where the light shines from: the flame centre, or the mouth of a
+    /// hearth whose fire burns deeper (see `Builder::light_with_flame`).
     pub position: Vec3,
     /// Gameplay reach in metres.
     pub radius: f32,
     /// Relative gameplay brightness.
     pub intensity: f32,
+}
+
+/// A door leaf model standing at `at`, turned by `yaw` about +Y.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SceneLeaf {
+    /// The leaf model.
+    pub kind: PropKind,
+    /// Origin of the model: the middle of the leaf's foot.
+    pub at: Vec3,
+    /// Turn about +Y in radians.
+    pub yaw: f32,
 }
 
 /// A door of the level.
@@ -229,8 +253,8 @@ pub struct SceneDoor {
     pub opening: Aabb,
     /// Collision box of the closed leaves; `None` when open.
     pub blocker: Option<Aabb>,
-    /// Visible parts: leaves, bands, handles.
-    pub parts: Vec<SceneBox>,
+    /// Visible leaves (none for an archway).
+    pub leaves: Vec<SceneLeaf>,
 }
 
 /// A window of the level.
@@ -272,7 +296,10 @@ pub struct MissionScene {
 }
 
 impl MissionScene {
-    /// Every collision box: colliding boxes plus closed door leaves.
+    /// Every collision box of the scenery: colliding boxes plus closed
+    /// door leaves, without plants. Tree trunks collide too, but they come
+    /// from `rr_core::campaign::plants` through `Blueprint::trunks`, so the
+    /// full collision set of a mission is this list plus those trunks.
     pub fn colliders(&self) -> Vec<Aabb> {
         self.boxes
             .iter()
@@ -400,16 +427,23 @@ impl Builder {
 
     /// A light with its flame.
     pub fn light(&mut self, light: SceneLight) {
+        self.light_with_flame(light, light.position);
+    }
+
+    /// A light whose flame shows at `flame`: a fire deep in a hearth
+    /// lights the room from the hearth's mouth.
+    pub fn light_with_flame(&mut self, light: SceneLight, flame: Vec3) {
         self.props.push(SceneProp::Flame {
             light_id: light.id,
             kind: light.kind,
-            center: light.position,
+            center: flame,
             radius: light.kind.flame_size(),
         });
         self.lights.push(light);
     }
 
-    /// Every colliding box so far, door leaves included.
+    /// Every colliding box so far, door leaves included, without plants
+    /// (see [`MissionScene::colliders`]).
     pub fn colliders(&self) -> Vec<Aabb> {
         self.boxes
             .iter()

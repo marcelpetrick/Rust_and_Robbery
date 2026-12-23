@@ -26,25 +26,33 @@ CARGO_LLVM_COV_VERSION="0.9.4"
 CARGO_MUTANTS_VERSION="27.1.0"
 CARGO_AUDIT_VERSION="0.23.0"
 CARGO_DENY_VERSION="0.22.3"
-MARKDOWNLINT_CLI2_VERSION="0.24.2"
-YAMLLINT_VERSION="1.38.0"
 ACTIONLINT_VERSION="1.7.12"
-MERMAID_CLI_VERSION="12.2.0"
-RUFF_VERSION="0.17.7"
-BLACK_VERSION="26.12.0"
+# From actionlint_1.7.12_checksums.txt of the same GitHub release.
+ACTIONLINT_SHA256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+# The Node.js tools (markdownlint-cli2, mermaid-cli, puppeteer) are locked in
+# tools/node/package-lock.json, the Python tools (Ruff, Black, yamllint) with
+# hashes in tools/python/requirements.txt. The tools stage installs exactly
+# those trees under target/tools.
 # Branch coverage needs the unstable `-Z coverage-options=branch` flag. The
 # coverage stage alone enables it on the pinned stable compiler with
 # RUSTC_BOOTSTRAP=1 (see docs/dependencies.md). Shipped builds never use it.
 
-# Files excluded from coverage, each justified in docs/coverage.md.
-COVERAGE_EXCLUDE="${COVERAGE_EXCLUDE:-rr_game/src/(main|bootstrap)\\.rs$}"
+# Files excluded from coverage, each justified in docs/coverage.md. A fixed
+# value: a wider exclusion needs a row in that table and a commit here.
+readonly COVERAGE_EXCLUDE='rr_game/src/(main|bootstrap)\.rs$'
 
 LINE_MIN="99"
-BRANCH_MIN="92" # ratchet floor, see docs/coverage.md; target 99
+BRANCH_MIN="99" # floor reached in the WISH-079 step, see docs/coverage.md
 MUTATION_MIN="80"
 
 TOOLS_DIR="$ROOT/target/tools"
 export PATH="$TOOLS_DIR/bin:$PATH"
+NODE_DIR="$TOOLS_DIR/node"
+PYTHON_DIR="$TOOLS_DIR/python"
+# Download caches and the browser of mermaid-cli stay under target/tools.
+export UV_CACHE_DIR="${UV_CACHE_DIR:-$TOOLS_DIR/uv-cache}"
+export npm_config_cache="${npm_config_cache:-$TOOLS_DIR/npm-cache}"
+export PUPPETEER_CACHE_DIR="$TOOLS_DIR/puppeteer"
 REPORTS="$ROOT/target/reports"
 mkdir -p "$REPORTS"
 
@@ -53,7 +61,9 @@ log() { printf '\n==== %s ====\n' "$*"; }
 need_cargo_tool() {
     # need_cargo_tool <crate> <binary> <version>
     local crate="$1" bin="$2" version="$3"
-    if "$bin" --version 2>/dev/null | grep -q -- "$version"; then
+    # A here-string, not a pipe: grep -q may close the pipe early, and
+    # pipefail would then report the writer's SIGPIPE as a missing tool.
+    if grep -q -- "$version" <<<"$("$bin" --version 2>/dev/null)"; then
         return 0
     fi
     cargo install --locked --root "$TOOLS_DIR" "$crate" --version "$version"
@@ -67,15 +77,74 @@ stage_tools() {
     need_cargo_tool cargo-mutants cargo-mutants "$CARGO_MUTANTS_VERSION"
     need_cargo_tool cargo-audit cargo-audit "$CARGO_AUDIT_VERSION"
     need_cargo_tool cargo-deny cargo-deny "$CARGO_DENY_VERSION"
-    if ! actionlint -version 2>/dev/null | grep -q "$ACTIONLINT_VERSION"; then
-        mkdir -p "$TOOLS_DIR/bin"
-        local url="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
-        curl -fsSL "$url" | tar -xz -C "$TOOLS_DIR/bin" actionlint
+    if ! grep -q -- "$ACTIONLINT_VERSION" <<<"$(actionlint -version 2>/dev/null)"; then
+        install_actionlint
     fi
     command -v shellcheck >/dev/null || { echo "shellcheck is required (apt install shellcheck)"; exit 1; }
-    command -v uvx >/dev/null || { echo "uv is required (https://docs.astral.sh/uv/)"; exit 1; }
-    command -v npx >/dev/null || { echo "Node.js with npx is required"; exit 1; }
+    command -v uv >/dev/null || { echo "uv is required (https://docs.astral.sh/uv/)"; exit 1; }
+    command -v npm >/dev/null || { echo "Node.js with npm is required"; exit 1; }
+    install_node_tools
+    install_python_tools
     cargo fetch --locked
+}
+
+# Downloads actionlint and unpacks it only when its SHA-256 matches the pin.
+install_actionlint() {
+    local name="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+    local work="$TOOLS_DIR/download"
+    rm -rf "$work"
+    mkdir -p "$work" "$TOOLS_DIR/bin"
+    curl -fsSL -o "$work/$name" \
+        "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$name"
+    printf '%s  %s\n' "$ACTIONLINT_SHA256" "$name" >"$work/SHA256SUMS"
+    (cd "$work" && sha256sum -c SHA256SUMS) || { echo "tools: actionlint checksum mismatch"; return 1; }
+    tar -xzf "$work/$name" -C "$TOOLS_DIR/bin" actionlint
+    rm -rf "$work"
+}
+
+# True when the browser of puppeteer can be started, not only its folder.
+browser_ready() {
+    local shell
+    for shell in "$PUPPETEER_CACHE_DIR"/chrome-headless-shell/*/*/chrome-headless-shell; do
+        if [ -x "$shell" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Installs the locked Node.js tree. Install scripts stay off; the one that
+# is needed, the browser download of puppeteer for mermaid-cli, runs by name.
+install_node_tools() {
+    local lock="$ROOT/tools/node/package-lock.json"
+    if cmp -s "$lock" "$NODE_DIR/.installed-lock" && browser_ready; then
+        return 0
+    fi
+    # The browser folder goes too: a trimmed CI cache leaves it without the
+    # program, and the installer refuses to fill such a folder.
+    rm -rf "$NODE_DIR" "$PUPPETEER_CACHE_DIR"
+    mkdir -p "$NODE_DIR"
+    cp "$ROOT/tools/node/package.json" "$lock" "$NODE_DIR/"
+    npm ci --prefix "$NODE_DIR" --ignore-scripts --no-audit --no-fund
+    (cd "$NODE_DIR/node_modules/puppeteer" && node install.mjs)
+    # The installer ends with 0 also when the download failed.
+    if ! browser_ready; then
+        echo "tools: the browser of puppeteer is missing in $PUPPETEER_CACHE_DIR" >&2
+        return 1
+    fi
+    cp "$lock" "$NODE_DIR/.installed-lock"
+}
+
+# Installs the hashed Python lock into a virtual environment.
+install_python_tools() {
+    local lock="$ROOT/tools/python/requirements.txt"
+    if cmp -s "$lock" "$PYTHON_DIR/.installed-lock"; then
+        return 0
+    fi
+    rm -rf "$PYTHON_DIR"
+    uv venv --quiet "$PYTHON_DIR"
+    uv pip sync --quiet --python "$PYTHON_DIR/bin/python" --require-hashes "$lock"
+    cp "$lock" "$PYTHON_DIR/.installed-lock"
 }
 
 stage_fmt() {
@@ -104,21 +173,37 @@ stage_build() {
     cargo build --workspace --release --locked
 }
 
-# True when frames can be drawn here: a display or xvfb-run, and not
-# switched off with RR_E2E_RENDER=0 (for machines without any GPU).
+# True when frames can be drawn here: a display or xvfb-run.
 can_render() {
-    [[ "${RR_E2E_RENDER:-1}" != "0" ]] &&
-        { [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]] || command -v xvfb-run >/dev/null; }
+    [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]] || command -v xvfb-run >/dev/null
+}
+
+# Whether the e2e stage draws frames. RR_E2E_RENDER unset: when it can.
+# RR_E2E_RENDER=0: never (machines without any GPU). RR_E2E_RENDER=1: always,
+# and the stage fails when it cannot (CI sets this).
+render_wanted() {
+    case "${RR_E2E_RENDER:-}" in
+    0) return 1 ;;
+    1) can_render || { echo "e2e: RR_E2E_RENDER=1 needs a display or xvfb-run" >&2; exit 1; } ;;
+    "") can_render ;;
+    *)
+        echo "e2e: RR_E2E_RENDER must be unset, 0 or 1 (got ${RR_E2E_RENDER})" >&2
+        exit 1
+        ;;
+    esac
 }
 
 stage_e2e() {
     log "e2e: end-to-end journeys through the built game"
+    # Decided first, so a run that must render fails before the long build.
+    local render=0
+    if render_wanted; then render=1; fi
     # The journeys (crates/rr_game/tests/e2e_*.rs, plan in
     # docs/testing/e2e-plan.md) start the release binary headless. They sit
     # behind the e2e feature so the per-commit test stage skips them.
     cargo test -p rr_game --release --locked --features e2e --test 'e2e_*'
     python3 -I "$ROOT/scripts/check_png.py" --self-test
-    if can_render; then
+    if ((render)); then
         log "e2e: rendered smoke runs (screenshots checked for blank frames)"
         "$ROOT/scripts/e2e_render.sh" "$ROOT/target/release/rust_and_robbery" "$REPORTS/render"
     else
@@ -209,9 +294,16 @@ stage_coverage() {
     RUSTC_BOOTSTRAP=1 cargo llvm-cov --workspace --branch --locked \
         --ignore-filename-regex "$COVERAGE_EXCLUDE" \
         --json --output-path "$REPORTS/coverage.json"
+    RUSTC_BOOTSTRAP=1 cargo llvm-cov report --branch \
+        --ignore-filename-regex "$COVERAGE_EXCLUDE" \
+        --lcov --output-path "$REPORTS/coverage.lcov"
     RUSTC_BOOTSTRAP=1 cargo llvm-cov report --branch --summary-only \
         --ignore-filename-regex "$COVERAGE_EXCLUDE"
+    # The gate and the badges use production code only: it drops the
+    # #[cfg(test)] items and test-only files (docs/coverage.md, Scope).
     python3 -I "$ROOT/scripts/quality_gate.py" coverage "$REPORTS/coverage.json" \
+        --lcov "$REPORTS/coverage.lcov" --root "$ROOT" \
+        --uncovered "$REPORTS/uncovered.txt" \
         --line-min "$LINE_MIN" --branch-min "$BRANCH_MIN" --badge-dir "$REPORTS/badges"
 }
 
@@ -229,14 +321,15 @@ stage_shell() {
 }
 
 stage_python() {
-    log "python: Ruff lint and Black format check"
-    uvx "ruff@${RUFF_VERSION}" check scripts
-    uvx "black@${BLACK_VERSION}" --check scripts
+    log "python: Ruff lint, Black format check and the script tests"
+    "$PYTHON_DIR/bin/ruff" check scripts
+    "$PYTHON_DIR/bin/black" --check scripts
+    python3 -I -B -m unittest discover -s scripts/tests -p "test_*.py"
 }
 
 stage_yaml() {
     log "yaml: yamllint"
-    uvx "yamllint==${YAMLLINT_VERSION}" --strict .
+    "$PYTHON_DIR/bin/yamllint" --strict .
 }
 
 stage_actions() {
@@ -246,19 +339,19 @@ stage_actions() {
 
 stage_markdown() {
     log "markdown: markdownlint-cli2 and local links"
-    npx --yes "markdownlint-cli2@${MARKDOWNLINT_CLI2_VERSION}"
+    "$NODE_DIR/node_modules/.bin/markdownlint-cli2"
     python3 -I "$ROOT/scripts/check_links.py" "$ROOT"
 }
 
 stage_mermaid() {
     log "mermaid: render every diagram"
-    "$ROOT/scripts/render_mermaid.sh" "$MERMAID_CLI_VERSION" "$REPORTS/mermaid"
+    "$ROOT/scripts/render_mermaid.sh" "$NODE_DIR/node_modules/.bin/mmdc" "$REPORTS/mermaid"
 }
 
 stage_audit() {
     log "audit: RustSec advisories"
     # Narrow exceptions are listed with reasons in docs/maintenance-deferrals.md.
-    cargo audit --deny warnings --ignore RUSTSEC-2026-0192
+    cargo audit --deny warnings
 }
 
 stage_deny() {

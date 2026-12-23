@@ -18,12 +18,13 @@ pub mod art;
 pub mod fonts;
 pub mod view;
 
+use crate::about::{LinkFailed, LinkOpener};
 use crate::flow::{FlowRequest, MenuNotice, MenuState, Screen};
 use crate::input::{InputBindings, ReadInput};
 use crate::textures::TextureSettings;
 use bevy::app::AppExit;
 use bevy::input::ButtonInput;
-use bevy::picking::events::PointerOver;
+use bevy::picking::events::PointerMove;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use fonts::{MenuFonts, load_fonts};
@@ -64,6 +65,8 @@ pub struct MenuArt {
     pub board: Handle<Image>,
     /// The selection marker.
     pub dagger: Handle<Image>,
+    /// The tick of a finished journal entry.
+    pub tick: Handle<Image>,
 }
 
 /// Picture size for a nominal size `n`: full size for real textures,
@@ -105,6 +108,7 @@ pub fn paint_art(
         glow: add(s(256), s(256), art::glow(s(256))),
         board: add(gw, gh, art::board(gw, gh)),
         dagger: add(dw, dh, art::dagger(dw, dh)),
+        tick: add(s(48), s(48), art::tick(s(48))),
     });
 }
 
@@ -233,6 +237,7 @@ pub fn all_menu_text(bindings: &InputBindings) -> Vec<String> {
         view::BACK,
         view::TAKE_JOB,
         view::BRIEF_BY,
+        crate::about::ABOUT_KEYS,
         "DONE",
     ]
     .into_iter()
@@ -243,12 +248,14 @@ pub fn all_menu_text(bindings: &InputBindings) -> Vec<String> {
         out.push(keys);
     }
     for id in MissionId::ALL {
-        let v = briefing_view(id);
+        let v = briefing_view(id, bindings);
         out.extend(v.body);
         out.push(v.title);
     }
     out.extend(crate::screens::all_pause_text(bindings));
+    out.extend(crate::journal::all_journal_text(bindings));
     out.push(crate::version::current());
+    out.push(crate::about::this_build_line());
     out
 }
 
@@ -259,6 +266,7 @@ pub fn all_titles() -> Vec<String> {
         rr_core::menu::text::MISSIONS_TITLE,
         rr_core::menu::text::CONTROLS,
         rr_core::menu::text::CREDITS_LABEL,
+        rr_core::menu::text::ABOUT_LABEL,
         rr_core::menu::text::CONFIRM_TITLE,
         crate::screens::PAUSE_TITLE,
     ]
@@ -401,7 +409,7 @@ pub fn screen_view(
 ) -> Option<ScreenView> {
     match screen {
         Screen::MainMenu => Some(menu_view(&menu.0, bindings, notice.0.as_deref())),
-        Screen::Briefing(id) => Some(briefing_view(id)),
+        Screen::Briefing(id) => Some(briefing_view(id, bindings)),
         Screen::Game => None,
     }
 }
@@ -457,7 +465,9 @@ pub struct Style<'a> {
 pub fn spawn_view(p: &mut ChildSpawnerCommands, view: &ScreenView, style: &Style) {
     match view.layout {
         Layout::Card => spawn_card(p, view, style, 600.0, 800.0),
-        Layout::Briefing => spawn_card(p, view, style, 900.0, 840.0),
+        // The About card is as wide as the briefing, so the project address
+        // fits on one line.
+        Layout::Briefing | Layout::About => spawn_card(p, view, style, 900.0, 840.0),
         Layout::Board => spawn_board(p, view, style),
     }
 }
@@ -583,7 +593,7 @@ pub fn spawn_row(
 ) {
     let fonts = style.fonts;
     let strength = if row.enabled { 0.95 } else { 0.38 };
-    p.spawn((
+    let mut button = p.spawn((
         Node {
             flex_direction: FlexDirection::Column,
             padding: UiRect::vertical(px(2)),
@@ -595,8 +605,12 @@ pub fn spawn_row(
             action: row.action,
         },
         bevy::ui_widgets::Button,
-    ))
-    .with_children(|r| {
+    ));
+    if !row.enabled {
+        // The button widget sends no click for a disabled row.
+        button.insert(bevy::ui::InteractionDisabled);
+    }
+    button.with_children(|r| {
         r.spawn(Node {
             align_items: AlignItems::Center,
             column_gap: px(10),
@@ -695,6 +709,7 @@ pub fn spawn_board(p: &mut ChildSpawnerCommands, view: &ScreenView, style: &Styl
         });
         b.spawn(Node {
             margin: UiRect::top(px(10)),
+            column_gap: px(20),
             ..default()
         })
         .with_children(|back| {
@@ -704,10 +719,18 @@ pub fn spawn_board(p: &mut ChildSpawnerCommands, view: &ScreenView, style: &Styl
                 .enumerate()
                 .filter(|(_, r)| r.stamp == Stamp::None)
             {
+                // A tab with a note gets a fixed width, so its text wraps
+                // inside the torn edge of the strip instead of running off it.
+                let (width, side) = if row.detail.is_some() {
+                    (px(560), px(44))
+                } else {
+                    (Val::Auto, px(26))
+                };
                 back.spawn((
                     sheet(&style.art.notice),
                     Node {
-                        padding: UiRect::axes(px(26), px(8)),
+                        width,
+                        padding: UiRect::axes(side, px(8)),
                         ..default()
                     },
                 ))
@@ -871,25 +894,43 @@ pub fn on_row_click(
     }
 }
 
-/// Turns the mouse moving onto a row into a message.
-pub fn on_row_over(
-    over: On<PointerOver>,
+/// Turns the mouse moving over a row into a message. Only real motion
+/// counts: a row drawn anew under a resting mouse gets `PointerOver` again,
+/// and that must not take the highlight back from the keys.
+pub fn on_row_move(
+    moved: On<PointerMove>,
     rows: Query<&RowButton>,
     mut out: MessageWriter<RowHovered>,
 ) {
-    if let Ok(row) = rows.get(over.entity) {
+    if let Ok(row) = rows.get(moved.entity) {
         out.write(RowHovered(*row));
     }
 }
 
-/// The menu inputs of a click: select the row, then take it.
+/// The menu inputs of a click: select the row, then take it. A click on a
+/// row that cannot be selected gives no input.
 pub fn click_inputs(menu: &mut rr_core::menu::MainMenu, action: RowAction) -> Vec<MenuInput> {
     match action {
+        // A disabled row keeps the highlight elsewhere: the click is lost
+        // rather than taking the highlighted row.
         RowAction::Pick(i) => {
             select_row(menu, i);
-            vec![MenuInput::Confirm]
+            if view::selected_row(menu) == Some(i) {
+                vec![MenuInput::Confirm]
+            } else {
+                Vec::new()
+            }
         }
         RowAction::Back => vec![MenuInput::Back],
+    }
+}
+
+/// The menu input of a click in a briefing. Its one job row takes the job;
+/// the main menu behind the briefing keeps its highlight.
+pub fn briefing_input(action: RowAction) -> MenuInput {
+    match action {
+        RowAction::Pick(_) => MenuInput::Confirm,
+        RowAction::Back => MenuInput::Back,
     }
 }
 
@@ -914,8 +955,17 @@ pub fn drive_menu(
     mut exit: MessageWriter<AppExit>,
     mut sound: MessageWriter<MenuSound>,
     mut flare: ResMut<CandleFlare>,
+    opener: Res<LinkOpener>,
+    failed: Res<LinkFailed>,
 ) {
     let mut state = menu.0.clone();
+    // A browser program that ended with an error; the menu shows the note
+    // only on the About page and clears it when the page is left.
+    if failed.take() {
+        let url = rr_core::menu::text::PROJECT_URL;
+        warn!("the browser program for {url} ended with an error");
+        state.note_link_failed();
+    }
     let mut inputs: Vec<MenuInput> = nav.read().map(|n| n.0).collect();
     for hover in hovers.read().filter(|h| h.0.owner == RowOwner::Menu) {
         if let (Screen::MainMenu, RowAction::Pick(i)) = (*screen, hover.0.action)
@@ -925,22 +975,41 @@ pub fn drive_menu(
         }
     }
     for click in clicks.read().filter(|c| c.0.owner == RowOwner::Menu) {
-        inputs.extend(click_inputs(&mut state, click.0.action));
+        match *screen {
+            Screen::Briefing(_) => inputs.push(briefing_input(click.0.action)),
+            _ => inputs.extend(click_inputs(&mut state, click.0.action)),
+        }
     }
     for input in inputs {
         let page = state.page();
-        let request = match *screen {
-            Screen::MainMenu => match state.apply(input) {
-                MenuCommand::None => None,
-                MenuCommand::Continue => Some(FlowRequest::Continue),
-                MenuCommand::StartMission(id) => Some(FlowRequest::Brief(id)),
-                MenuCommand::NewGame => Some(FlowRequest::NewGame),
-                MenuCommand::Quit => {
-                    exit.write(AppExit::Success);
-                    None
-                }
-            },
-            Screen::Briefing(id) => briefing_request(id, input),
+        let (request, stays) = match *screen {
+            Screen::MainMenu => {
+                let command = state.apply(input);
+                let request = match command {
+                    MenuCommand::None => None,
+                    MenuCommand::Continue => Some(FlowRequest::Continue),
+                    MenuCommand::StartMission(id) => Some(FlowRequest::Brief(id)),
+                    MenuCommand::NewGame => Some(FlowRequest::NewGame),
+                    MenuCommand::SetFreeChoice(on) => Some(FlowRequest::SetFreeChoice(on)),
+                    MenuCommand::Quit => {
+                        exit.write(AppExit::Success);
+                        None
+                    }
+                    MenuCommand::OpenProjectPage => {
+                        let url = rr_core::menu::text::PROJECT_URL;
+                        if let Err(err) = opener.open(url, &failed) {
+                            warn!("could not open {url}: {err}");
+                            state.note_link_failed();
+                        }
+                        None
+                    }
+                };
+                (request, command.keeps_menu_open())
+            }
+            Screen::Briefing(id) => {
+                let request = briefing_request(id, input);
+                (request, request.is_none())
+            }
             Screen::Game => break,
         };
         let turned = state.page() != page || matches!(request, Some(FlowRequest::Brief(_)));
@@ -950,6 +1019,8 @@ pub fn drive_menu(
         }
         if let Some(request) = request {
             flow.write(request);
+        }
+        if !stays {
             break;
         }
     }
@@ -966,13 +1037,15 @@ impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CandleFlare>()
             .init_resource::<MenuFonts>()
+            .init_resource::<LinkOpener>()
+            .init_resource::<LinkFailed>()
             .add_message::<MenuNav>()
             .add_message::<RowClicked>()
             .add_message::<RowHovered>()
             .add_message::<MenuSound>()
             .add_message::<AppExit>()
             .add_observer(on_row_click)
-            .add_observer(on_row_over)
+            .add_observer(on_row_move)
             .add_systems(Startup, (load_fonts, paint_art, spawn_menu_root).chain())
             .add_systems(PreUpdate, read_menu_keys.after(ReadInput))
             .add_systems(

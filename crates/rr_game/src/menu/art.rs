@@ -385,6 +385,18 @@ pub fn dagger(width: u32, height: u32) -> Vec<u8> {
     })
 }
 
+/// A quill tick for finished journal entries: a short stroke down and a
+/// long one up, in ink, on a transparent square.
+pub fn tick(size: u32) -> Vec<u8> {
+    paint(size, size, |uv| {
+        let short = segment(uv, Vec2::new(0.16, 0.52), Vec2::new(0.4, 0.8));
+        let long = segment(uv, Vec2::new(0.4, 0.8), Vec2::new(0.86, 0.16));
+        // The long stroke thins towards its end, as a quill does.
+        let width = 0.09 - 0.04 * ((0.8 - uv.y) / 0.64).clamp(0.0, 1.0);
+        alpha(INK, inside(short.min(long) - width, 0.03))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -545,5 +557,19 @@ mod tests {
         assert_eq!(px(&d, 64, 63, 2)[3], 0, "past the tip");
         let hilt = px(&d, 64, 10, 12);
         assert!(hilt[3] == 255 && hilt[0] > hilt[2], "{hilt:?}");
+    }
+
+    #[test]
+    fn the_tick_is_two_ink_strokes() {
+        let t = tick(40);
+        assert_eq!(px(&t, 40, 0, 0)[3], 0, "corner");
+        assert_eq!(px(&t, 40, 36, 36)[3], 0, "under the long stroke");
+        // The joint of the strokes, and a point on each stroke.
+        let joint = px(&t, 40, 16, 31);
+        assert_eq!(joint[3], 255, "{joint:?}");
+        assert!(joint[0] < 60, "dark ink {joint:?}");
+        assert!(joint[0] > joint[2], "brown ink {joint:?}");
+        assert_eq!(px(&t, 40, 9, 24)[3], 255, "short stroke");
+        assert_eq!(px(&t, 40, 28, 15)[3], 255, "long stroke");
     }
 }

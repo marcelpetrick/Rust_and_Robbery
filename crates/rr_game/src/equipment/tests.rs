@@ -4,10 +4,12 @@ use crate::input::VirtualInput;
 use crate::interact::YardState;
 use crate::level::GameLight;
 use crate::level::blueprint::LevelLayout;
-use crate::testing::{command, game_app, place, run};
+use crate::stealth::Noise;
+use crate::testing::{command, game_app, lean_right, place, run};
 use crate::text::tests::assert_font_safe;
 use rr_core::ai::AwarenessState;
 use rr_core::health::Health;
+use rr_core::stealth::{NoiseEvent, NoiseKind};
 
 fn quiver() -> Inventory {
     let mut inv = Inventory::new();
@@ -140,6 +142,68 @@ fn a_drawn_arrow_hits_the_straw_target() {
         .filter(|a| a.stuck)
         .count();
     assert_eq!(stuck, 1);
+}
+
+#[test]
+fn a_leaning_player_shoots_from_the_leaned_eye() {
+    let mut app = game_app();
+    let target = app.world().resource::<LevelLayout>().targets[0];
+    place(&mut app, Vec3::new(target.x, 0.0, -6.0), target);
+    arm(&mut app, quiver());
+    command(&mut app, GameCommand::SelectSlot(3));
+    run(&mut app, 2);
+    let lean = lean_right(&mut app);
+    app.world_mut()
+        .resource_mut::<VirtualInput>()
+        .set(Action::Primary, true);
+    run(&mut app, 50);
+    app.world_mut()
+        .resource_mut::<VirtualInput>()
+        .set(Action::Primary, false);
+    run(&mut app, 1);
+    let arrow = app
+        .world_mut()
+        .query_filtered::<&Transform, With<crate::arrows::Arrow>>()
+        .single(app.world())
+        .unwrap()
+        .translation;
+    // The arrow flies along the crosshair, not 0.35 m beside it.
+    let beside = (arrow - lean.eye).dot(lean.right);
+    assert!(beside.abs() < 0.05, "{beside} m beside the crosshair");
+}
+
+#[test]
+fn a_leaning_player_strikes_from_the_leaned_eye() {
+    let mut app = game_app();
+    let dummy = app.world().resource::<LevelLayout>().dummy;
+    let mut inv = quiver();
+    inv.blackjack = true;
+    inv.selected = Some(Equip::Blackjack);
+    arm(&mut app, inv);
+    place(
+        &mut app,
+        dummy + Vec3::new(0.0, 0.0, 3.0),
+        dummy + Vec3::Y * 1.2,
+    );
+    let lean = lean_right(&mut app);
+    // The dummy stands at the right edge of the leaned blow's reach, where
+    // a blow from the upright eye would miss it.
+    let chest = lean.eye + lean.forward + lean.right * 1.15;
+    assert!(in_reach(lean.eye, lean.forward, chest));
+    assert!(!in_reach(lean.upright, lean.forward, chest));
+    app.world_mut()
+        .query_filtered::<&mut Transform, With<Dummy>>()
+        .single_mut(app.world_mut())
+        .unwrap()
+        .translation = chest - Vec3::Y * 1.2;
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 2);
+    let d = *app
+        .world_mut()
+        .query::<&Dummy>()
+        .single(app.world())
+        .unwrap();
+    assert!(d.wobble > 0.0, "the blow missed: {d:?}");
 }
 
 #[test]
@@ -321,6 +385,69 @@ fn the_sword_cuts_straw_and_the_blackjack_naps_a_guard_from_behind() {
 }
 
 #[test]
+fn a_knock_out_is_heard_once_as_the_body_falls() {
+    #[derive(Resource, Default)]
+    struct Heard(Vec<NoiseEvent>);
+    let mut app = game_app();
+    app.init_resource::<Heard>().add_systems(
+        Last,
+        |mut n: MessageReader<Noise>, mut h: ResMut<Heard>| {
+            h.0.extend(n.read().map(|n| n.0));
+        },
+    );
+    let mut inv = quiver();
+    inv.blackjack = true;
+    inv.selected = Some(Equip::Blackjack);
+    arm(&mut app, inv);
+    let (g, at) = app
+        .world_mut()
+        .query::<(Entity, &crate::guards::GuardBrain, &Transform)>()
+        .iter(app.world())
+        .map(|(e, _, t)| (e, t.translation))
+        .next()
+        .unwrap();
+    place(&mut app, at + Vec3::new(1.2, 0.0, 0.0), at + Vec3::Y * 1.2);
+    run(&mut app, 1);
+    app.world_mut().resource_mut::<Heard>().0.clear();
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 5);
+    let brain = &app.world().get::<crate::guards::GuardBrain>(g).unwrap().0;
+    assert_eq!(brain.state, AwarenessState::Unconscious);
+    // One body noise, from the fall, as loud as the floor makes it.
+    let bodies: Vec<NoiseEvent> = app
+        .world()
+        .resource::<Heard>()
+        .0
+        .iter()
+        .filter(|n| n.kind == NoiseKind::BodyDrop)
+        .copied()
+        .collect();
+    assert_eq!(bodies.len(), 1, "{bodies:?}");
+    assert!(bodies[0].loudness < 0.9, "{bodies:?}");
+}
+
+#[test]
+fn stamina_comes_back_with_any_item_in_hand() {
+    let mut app = game_app();
+    let mut inv = quiver();
+    inv.sword = true;
+    inv.selected = Some(Equip::Sword);
+    arm(&mut app, inv);
+    app.world_mut().resource_mut::<PlayerHealth>().0.stamina = 0.0;
+    run(&mut app, 60);
+    let stamina = app.world().resource::<PlayerHealth>().0.stamina;
+    assert!(
+        stamina > 0.0,
+        "still {stamina} after a second with the sword"
+    );
+    // In the pause menu time stands, and so does stamina.
+    *app.world_mut().resource_mut::<crate::player::Overlay>() = crate::player::Overlay::Pause;
+    app.world_mut().resource_mut::<PlayerHealth>().0.stamina = 0.0;
+    run(&mut app, 60);
+    assert_eq!(app.world().resource::<PlayerHealth>().0.stamina, 0.0);
+}
+
+#[test]
 fn slots_need_the_item_and_food_needs_food() {
     let mut app = game_app();
     command(&mut app, GameCommand::SelectSlot(3));
@@ -349,4 +476,296 @@ fn slots_need_the_item_and_food_needs_food() {
         app.world().resource::<PlayerInventory>().0.food[FoodKind::Apple.index()],
         0
     );
+}
+
+/// Every status message, in order.
+#[derive(Resource, Default)]
+struct Told(Vec<String>);
+
+fn telling_app() -> App {
+    let mut app = game_app();
+    app.init_resource::<Told>().add_systems(
+        Last,
+        |mut n: MessageReader<Notify>, mut t: ResMut<Told>| {
+            t.0.extend(n.read().map(|n| n.0.clone()));
+        },
+    );
+    app
+}
+
+fn told(app: &App) -> Vec<String> {
+    app.world().resource::<Told>().0.clone()
+}
+
+fn hold_primary(app: &mut App, on: bool) {
+    app.world_mut()
+        .resource_mut::<VirtualInput>()
+        .set(Action::Primary, on);
+}
+
+fn arrows_in_flight(app: &mut App) -> usize {
+    app.world_mut()
+        .query::<&crate::arrows::Arrow>()
+        .iter(app.world())
+        .count()
+}
+
+fn gerald(app: &mut App) -> (Entity, Vec3) {
+    app.world_mut()
+        .query::<(Entity, &crate::guards::GuardBrain, &Transform)>()
+        .iter(app.world())
+        .map(|(e, _, t)| (e, t.translation))
+        .next()
+        .unwrap()
+}
+
+fn brain(app: &App, g: Entity) -> rr_core::ai::Guard {
+    app.world()
+        .get::<crate::guards::GuardBrain>(g)
+        .unwrap()
+        .0
+        .clone()
+}
+
+fn select(app: &mut App, e: Equip) {
+    app.world_mut().resource_mut::<PlayerInventory>().0.selected = Some(e);
+}
+
+fn melee_kit(selected: Equip) -> Inventory {
+    let mut inv = quiver();
+    inv.blackjack = true;
+    inv.sword = true;
+    inv.selected = Some(selected);
+    inv
+}
+
+#[test]
+fn the_bow_eases_off_when_the_mission_ends() {
+    let mut app = game_app();
+    let mut inv = quiver();
+    inv.selected = Some(Equip::Bow);
+    arm(&mut app, inv);
+    hold_primary(&mut app, true);
+    run(&mut app, 20);
+    assert_ne!(app.world().resource::<Hands>().bow, BowState::Idle);
+    *app.world_mut().resource_mut::<Phase>() = Phase::Complete;
+    app.world_mut().resource_mut::<PlayerHealth>().0.stamina = 0.0;
+    run(&mut app, 1);
+    assert_eq!(app.world().resource::<Hands>().bow, BowState::Idle);
+    assert!(app.world().resource::<PlayerHealth>().0.stamina > 0.0);
+}
+
+#[test]
+fn pausing_eases_the_drawn_bow() {
+    let mut app = game_app();
+    let mut inv = quiver();
+    inv.selected = Some(Equip::Bow);
+    arm(&mut app, inv);
+    hold_primary(&mut app, true);
+    run(&mut app, 20);
+    assert_ne!(app.world().resource::<Hands>().bow, BowState::Idle);
+    *app.world_mut().resource_mut::<crate::player::Overlay>() = crate::player::Overlay::Pause;
+    run(&mut app, 1);
+    assert_eq!(app.world().resource::<Hands>().bow, BowState::Idle);
+    // Letting go in the menu looses nothing.
+    hold_primary(&mut app, false);
+    run(&mut app, 2);
+    assert_eq!(arrows_in_flight(&mut app), 0);
+}
+
+#[test]
+fn an_empty_quiver_draws_nothing() {
+    let mut app = game_app();
+    let mut inv = quiver();
+    inv.arrows = [0; 5];
+    inv.selected = Some(Equip::Bow);
+    arm(&mut app, inv);
+    hold_primary(&mut app, true);
+    run(&mut app, 20);
+    assert_eq!(app.world().resource::<Hands>().bow, BowState::Idle);
+    hold_primary(&mut app, false);
+    run(&mut app, 2);
+    assert_eq!(arrows_in_flight(&mut app), 0);
+}
+
+#[test]
+fn holding_a_full_draw_tires_the_arm() {
+    let mut app = game_app();
+    let mut inv = quiver();
+    inv.selected = Some(Equip::Bow);
+    arm(&mut app, inv);
+    let full = app.world().resource::<PlayerHealth>().0.stamina;
+    hold_primary(&mut app, true);
+    // Drawn and held, but not yet past the onset of fatigue: no cost.
+    run(&mut app, 120);
+    assert_eq!(app.world().resource::<Hands>().bow.fatigue(), 0.0);
+    assert_eq!(app.world().resource::<PlayerHealth>().0.stamina, full);
+    run(&mut app, 180);
+    let fatigue = app.world().resource::<Hands>().bow.fatigue();
+    assert!(fatigue > 0.5, "{fatigue}");
+    let spent = full - app.world().resource::<PlayerHealth>().0.stamina;
+    let expected = rr_core::bow::HOLD_STAMINA_DRAIN * fatigue;
+    assert!(
+        (spent - expected).abs() < 0.002,
+        "{spent} against {expected}"
+    );
+}
+
+#[test]
+fn a_bow_emptied_while_drawn_shoots_nothing() {
+    let mut app = game_app();
+    let mut inv = quiver();
+    inv.selected = Some(Equip::Bow);
+    arm(&mut app, inv);
+    hold_primary(&mut app, true);
+    run(&mut app, 50);
+    assert!(app.world().resource::<Hands>().bow.is_fully_drawn());
+    // The quiver is emptied under the drawn string (a load, say).
+    app.world_mut().resource_mut::<PlayerInventory>().0.arrows = [0; 5];
+    hold_primary(&mut app, false);
+    run(&mut app, 2);
+    assert_eq!(arrows_in_flight(&mut app), 0);
+    assert_eq!(app.world().resource::<Hands>().bow, BowState::Idle);
+}
+
+#[test]
+fn a_second_blow_waits_for_the_swing() {
+    let mut app = game_app();
+    let dummy = app.world().resource::<LevelLayout>().dummy;
+    arm(&mut app, melee_kit(Equip::Sword));
+    place(
+        &mut app,
+        dummy + Vec3::new(0.0, 0.0, 1.2),
+        dummy + Vec3::Y * 1.2,
+    );
+    let cuts = |app: &mut App| {
+        app.world_mut()
+            .query::<&Dummy>()
+            .single(app.world())
+            .unwrap()
+            .cuts
+    };
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 1);
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 1);
+    assert_eq!(cuts(&mut app), 1);
+    run(&mut app, 40);
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 1);
+    assert_eq!(cuts(&mut app), 2);
+}
+
+#[test]
+fn a_tipped_dummy_takes_no_more_blows() {
+    let mut app = telling_app();
+    let dummy = app.world().resource::<LevelLayout>().dummy;
+    arm(&mut app, melee_kit(Equip::Blackjack));
+    place(
+        &mut app,
+        dummy + Vec3::new(0.0, 0.0, -1.2),
+        dummy + Vec3::Y * 1.2,
+    );
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 2);
+    select(&mut app, Equip::Sword);
+    run(&mut app, 40);
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 2);
+    let d = *app
+        .world_mut()
+        .query::<&Dummy>()
+        .single(app.world())
+        .unwrap();
+    assert!(d.down);
+    assert_eq!(d.cuts, 0);
+    assert_eq!(told(&app), vec!["The dummy has a lovely nap.".to_string()]);
+}
+
+#[test]
+fn the_blackjack_from_the_front_only_startles_a_guard() {
+    let mut app = telling_app();
+    arm(&mut app, melee_kit(Equip::Blackjack));
+    // Gerald faces west on his patrol: west of him is his front.
+    let (g, at) = gerald(&mut app);
+    place(&mut app, at - Vec3::new(1.2, 0.0, 0.0), at + Vec3::Y * 1.2);
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 1);
+    // The blow lands from where the player stands after the step.
+    let me = app.world().resource::<PlayerState>().position();
+    let b = brain(&app, g);
+    assert!(!b.state.is_incapacitated(), "{:?}", b.state);
+    assert_eq!(b.last_known, Some(v3(me)));
+    assert_eq!(app.world().resource::<Mission>().0.knockouts, 0);
+    assert_eq!(
+        told(&app),
+        vec!["Never the front. He saw that coming.".to_string()]
+    );
+}
+
+#[test]
+fn a_braced_guard_shrugs_off_the_blackjack_from_behind() {
+    let mut app = telling_app();
+    arm(&mut app, melee_kit(Equip::Blackjack));
+    let (g, at) = gerald(&mut app);
+    // Alerted and staring west at where he last saw trouble.
+    {
+        let mut b = app
+            .world_mut()
+            .get_mut::<crate::guards::GuardBrain>(g)
+            .unwrap();
+        b.0.state = AwarenessState::Alerted;
+        b.0.last_known = Some(b.0.pos + rr_core::math::V3::new(-6.0, 0.0, 0.0));
+    }
+    place(&mut app, at + Vec3::new(1.2, 0.0, 0.0), at + Vec3::Y * 1.2);
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 1);
+    assert!(!brain(&app, g).state.is_incapacitated());
+    assert_eq!(app.world().resource::<Mission>().0.knockouts, 0);
+    assert_eq!(
+        told(&app),
+        vec!["He was braced for it. Bad timing, good neck.".to_string()]
+    );
+}
+
+#[test]
+fn the_blow_passes_over_a_guard_already_down() {
+    let mut app = telling_app();
+    arm(&mut app, melee_kit(Equip::Blackjack));
+    let (g, at) = gerald(&mut app);
+    place(&mut app, at + Vec3::new(1.2, 0.0, 0.0), at + Vec3::Y * 1.2);
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 40);
+    assert_eq!(brain(&app, g).state, AwarenessState::Unconscious);
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 2);
+    assert_eq!(brain(&app, g).state, AwarenessState::Unconscious);
+    assert_eq!(app.world().resource::<Mission>().0.knockouts, 1);
+    assert_eq!(told(&app), vec!["Gerald has a lovely nap.".to_string()]);
+}
+
+#[test]
+fn the_sword_wounds_an_alert_guard_and_kills_him_with_the_second_blow() {
+    let mut app = game_app();
+    arm(&mut app, melee_kit(Equip::Sword));
+    let (g, at) = gerald(&mut app);
+    app.world_mut()
+        .get_mut::<crate::guards::GuardBrain>(g)
+        .unwrap()
+        .0
+        .state = AwarenessState::Alerted;
+    place(&mut app, at + Vec3::new(1.2, 0.0, 0.0), at + Vec3::Y * 1.2);
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 1);
+    let b = brain(&app, g);
+    assert_eq!(b.wounds, 1);
+    assert!(!b.state.is_incapacitated(), "{:?}", b.state);
+    assert_eq!(app.world().resource::<Mission>().0.kills, 0);
+    run(&mut app, 40);
+    let at = gerald(&mut app).1;
+    place(&mut app, at + Vec3::new(1.2, 0.0, 0.0), at + Vec3::Y * 1.2);
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 1);
+    assert_eq!(brain(&app, g).state, AwarenessState::Dead);
+    assert_eq!(app.world().resource::<Mission>().0.kills, 1);
 }

@@ -177,12 +177,23 @@ impl Health {
     /// Restores up to `amount` hit points, never above max, and returns the
     /// hit points restored. Lifts the injury, except a severe wound.
     fn heal(&mut self, amount: f32) -> f32 {
-        let healed = amount.min(self.max - self.hp);
+        let healed = amount.min(self.max - self.hp).max(0.0);
         self.hp += healed;
         if self.injury != InjuryLevel::SeverelyWounded {
             self.injury = InjuryLevel::from_fraction(self.fraction());
         }
         healed
+    }
+
+    /// Puts every number of a damaged save file back into its limits. Good
+    /// values stay as they are; a maximum of zero or less becomes
+    /// [`DEFAULT_MAX_HP`].
+    pub(crate) fn repair(&mut self) {
+        if self.max <= 0.0 {
+            self.max = DEFAULT_MAX_HP;
+        }
+        self.hp = self.hp.clamp(0.0, self.max);
+        self.stamina = self.stamina.clamp(0.0, self.injury.stamina_cap());
     }
 
     /// True when hit points reached zero.
@@ -515,6 +526,19 @@ mod tests {
         close(h.hp, 100.0);
         close(r.tick(&mut h, 20.0, true, false), 0.0);
         close(h.hp, 100.0);
+    }
+
+    #[test]
+    fn idle_never_lowers_hp_above_max() {
+        // Only a damaged file can hold more than the maximum.
+        let mut h = Health {
+            hp: 150.0,
+            ..Health::default()
+        };
+        close(IdleRegen::default().tick(&mut h, 0.1, true, false), 0.0);
+        close(h.hp, 150.0);
+        close(h.eat(FoodKind::Cheese), 0.0);
+        close(h.hp, 150.0);
     }
 
     #[test]

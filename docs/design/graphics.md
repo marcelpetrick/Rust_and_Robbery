@@ -129,6 +129,11 @@ frames. A window is still held to the screen's refresh rate, so always measure w
 than this option (the `v0.3.0` baseline, for example) get a measurement-only patch with the same code. The patch
 is never committed.
 
+Since 0.6.1 a run that is told to quit first waits until the shader pipelines are built and its last picture is
+saved (BUG-003). With `--uncapped` the frames of that wait keep a pace of 60 per second, so its cap of 600 frames
+still lasts about ten seconds. Once the shaders are built the wait takes a few frames, so it is in `t1` and `t2`
+alike and cancels out in `t2 - t1`. It is not in the `render:` line of step 10, which is printed before the wait.
+
 Conditions for every timed run:
 
 - A release build: `cargo build --release -p rr_game --locked`. Done when the command ends without an error.

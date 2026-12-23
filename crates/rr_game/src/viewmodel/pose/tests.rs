@@ -6,6 +6,23 @@ use crate::viewmodel::shapes::{
     self, BLADE_LENGTH, GUARD_Y, HEAD_LENGTH, LIMB_TIP, SAP_END, SHAFT_FRONT, SWORD_POINT, vertices,
 };
 
+/// Width over height of the picture the checks assume (1600 x 900).
+const VIEW_ASPECT: f32 = 16.0 / 9.0;
+
+/// Where a point lands on the picture: `-1..=1` from the left to the right
+/// edge and from the bottom to the top edge. Points behind the eye give
+/// `None`.
+fn screen_point(p: Vec3) -> Option<Vec2> {
+    let depth = -p.z;
+    let half_height = (VIEW_FOV_DEGREES.to_radians() * 0.5).tan() * depth;
+    (depth > 0.0).then(|| Vec2::new(p.x / (half_height * VIEW_ASPECT), p.y / half_height))
+}
+
+/// True when a point is beyond the near plane and inside the picture.
+fn in_view(p: Vec3) -> bool {
+    -p.z > VIEW_NEAR && screen_point(p).is_some_and(|s| s.abs().max_element() <= 1.0)
+}
+
 /// Every eye-to-weapon distance stays well beyond the near plane.
 const CLEARANCE: f32 = 0.15;
 

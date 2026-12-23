@@ -279,6 +279,34 @@ fn tubes_follow_their_path_and_close_with_caps() {
 }
 
 #[test]
+fn loops_close_round_without_a_seam() {
+    let path = circle(1.0, 0.5, 12);
+    let n = path.len();
+    let ring = 9;
+    let d = tube_loop(&path, |t| 0.1 + 0.05 * (t * TAU).sin(), 8);
+    assert_well_formed(&d);
+    assert_outward(&d);
+    // Same rings and triangles as an open tube, but the ends are welded.
+    assert_eq!(d.positions.len(), n * ring);
+    assert_eq!(d.indices.len(), (n - 1) * 8 * 6);
+    assert!(is_watertight(&d));
+    assert!(!is_watertight(&tube(&path, |_| 0.1, 8, false)));
+    let last = (n - 1) * ring;
+    assert_eq!(d.positions[..ring], d.positions[last..]);
+    assert_eq!(d.normals[..ring], d.normals[last..]);
+    // The texture still runs once round: the last ring keeps v = 1.
+    assert!(d.uvs[..ring].iter().all(|uv| uv[1] == 0.0));
+    assert!(d.uvs[last..].iter().all(|uv| (uv[1] - 1.0).abs() < 1e-6));
+    // The seam ring stands square to the path through it.
+    let t = (path[1] - path[n - 2]).normalize();
+    for q in &d.positions[..ring] {
+        let off = Vec3::from_array(*q) - path[0];
+        assert!(off.dot(t).abs() < 1e-6, "{off}");
+        assert!((off.length() - 0.1).abs() < 1e-6, "{off}");
+    }
+}
+
+#[test]
 fn bezier_runs_from_start_to_end() {
     let pts = bezier(Vec3::ZERO, Vec3::Y, Vec3::X, 4);
     assert_eq!(pts.len(), 5);
@@ -401,4 +429,267 @@ fn append_and_merge_shift_indices() {
     let m = merged([&a, &a]);
     assert_eq!(m.positions.len(), 8);
     assert_eq!(&m.indices[6..], &[4, 5, 6, 4, 6, 7]);
+}
+
+fn extent(d: &MeshData) -> (Vec3, Vec3) {
+    d.positions.iter().fold(
+        (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+        |(lo, hi), p| (lo.min(v3(*p)), hi.max(v3(*p))),
+    )
+}
+
+#[test]
+fn boards_are_closed_planks_with_smooth_chamfers() {
+    let half = Vec3::new(0.5, 0.03, 0.1);
+    let d = board(half, 0.01, 1.0);
+    assert_well_formed(&d);
+    assert_outward(&d);
+    assert!(is_watertight(&d));
+    assert_eq!((d.positions.len(), d.indices.len() / 3), (48, 28));
+    let (lo, hi) = extent(&d);
+    assert!(
+        lo.abs_diff_eq(-half, 1e-6) && hi.abs_diff_eq(half, 1e-6),
+        "{lo} {hi}"
+    );
+    // The long edges are cut back by the bevel; nothing sits on the old
+    // corner line.
+    let at = |y: f32, z: f32| {
+        d.positions
+            .iter()
+            .filter(|p| (p[1] - y).abs() < 1e-6 && (p[2] - z).abs() < 1e-6)
+            .count()
+    };
+    assert_eq!(at(0.03, 0.1), 0);
+    assert_eq!(at(0.02, 0.1), 6, "two side quads and two caps meet there");
+    assert_eq!(at(0.03, 0.09), 6);
+    // Every normal is the normal of a face: chamfers borrow both of theirs.
+    for n in &d.normals {
+        assert!(v3(*n).abs().max_element() > 0.999, "{n:?}");
+    }
+    let leaning = d
+        .indices
+        .chunks(3)
+        .filter(|t| {
+            let n = |k: usize| v3(d.normals[t[k] as usize]);
+            n(0) != n(1) || n(1) != n(2)
+        })
+        .count();
+    assert_eq!(leaning, 8, "four chamfers of two triangles");
+    // U runs along X in metres over the tile, and so does the tangent on
+    // the long sides; V stays within the half extents.
+    let fine = board(half, 0.01, 0.5);
+    for ((p, uv), (n, t)) in fine
+        .positions
+        .iter()
+        .zip(&fine.uvs)
+        .zip(fine.normals.iter().zip(&fine.tangents))
+    {
+        if n[0].abs() < 0.5 {
+            assert!((uv[0] - p[0] / 0.5).abs() < 1e-6);
+            assert!(t[0].abs() > 0.999, "{t:?}");
+        }
+        assert!(uv[1].abs() <= 0.1 / 0.5 + 1e-6, "{uv:?}");
+    }
+    // The bevel is clamped to the thin side and never vanishes.
+    let deep = board(half, 1.0, 1.0);
+    assert!(
+        deep.positions
+            .iter()
+            .any(|p| (p[1] - (0.03 - 0.0135)).abs() < 1e-6)
+    );
+    let none = board(half, 0.0, 1.0);
+    assert!(is_watertight(&none));
+    // A foil thinner than the smallest bevel still gets a valid chamfer.
+    let foil = board(Vec3::new(0.05, 0.0001, 0.02), 0.01, 1.0);
+    assert_well_formed(&foil);
+    assert!(
+        foil.positions
+            .iter()
+            .any(|p| (p[1] - 0.000_055).abs() < 1e-7)
+    );
+    assert!(
+        none.positions
+            .iter()
+            .any(|p| (p[1] - (0.03 - 1e-4)).abs() < 1e-7)
+    );
+}
+
+#[test]
+fn studs_are_open_frustums_with_a_flat_top() {
+    let s = stud(0.01, 0.004, 6);
+    assert_well_formed(&s);
+    assert_outward(&s);
+    assert_eq!(s.indices.len() / 3, 3 * 6 - 2);
+    let (lo, hi) = extent(&s);
+    assert!(lo.y.abs() < 1e-7 && (hi.y - 0.004).abs() < 1e-7);
+    assert!((hi.x - 0.01).abs() < 1e-6 && (lo.x + 0.01).abs() < 1e-3);
+    for (p, n) in s.positions.iter().zip(&s.normals) {
+        let r = p[0].hypot(p[2]);
+        if p[1] < 1e-6 {
+            assert!((r - 0.01).abs() < 1e-6);
+        } else {
+            assert!((r - 0.005).abs() < 1e-6, "the top is half as wide");
+        }
+        // Sides lean out and up; the top faces straight up.
+        assert!(n[1] > 0.0, "{n:?}");
+    }
+    assert_eq!(
+        stud(0.01, 0.004, 1).indices.len() / 3,
+        7,
+        "at least three sides"
+    );
+}
+
+#[test]
+fn circles_close_round_the_axis() {
+    let c = circle(2.0, 1.0, 8);
+    assert_eq!(c.len(), 9);
+    assert!(c[0].abs_diff_eq(Vec3::new(2.0, 1.0, 0.0), 1e-6));
+    assert!(c[8].abs_diff_eq(c[0], 1e-5));
+    assert!(c[2].abs_diff_eq(Vec3::new(0.0, 1.0, 2.0), 1e-5));
+    assert!(
+        c.iter()
+            .all(|p| (p.x.hypot(p.z) - 2.0).abs() < 1e-5 && (p.y - 1.0).abs() < 1e-7)
+    );
+    assert_eq!(circle(1.0, 0.0, 1).len(), 4);
+}
+
+#[test]
+fn faceted_meshes_shade_flat_and_drop_slivers() {
+    let ball = lathe(&sphere_profile(3), 5);
+    let flat = faceted(&ball);
+    assert_well_formed(&flat);
+    assert_outward(&flat);
+    assert!(is_watertight(&flat));
+    // The two pole rings lose their five empty triangles each.
+    assert_eq!(ball.indices.len() / 3, 30);
+    assert_eq!(flat.indices.len() / 3, 20);
+    assert_eq!(flat.positions.len(), 60);
+    for tri in flat.indices.chunks(3) {
+        let n = |k: usize| v3(flat.normals[tri[k] as usize]);
+        assert_eq!(n(0), n(1));
+        assert_eq!(n(1), n(2));
+    }
+}
+
+#[test]
+fn creased_smoothing_rounds_arcs_and_keeps_corners() {
+    // An extruded half disc: the arc should shade round, the flat bottom
+    // and the caps stay flat.
+    let mut outline = vec![Vec2::new(-1.0, 0.0), Vec2::new(1.0, 0.0)];
+    outline.extend((1..12).map(|k| {
+        let a = std::f32::consts::PI * k as f32 / 12.0;
+        Vec2::new(a.cos(), a.sin())
+    }));
+    let mut d = extrude(&outline, 2.0, 1.0);
+    smooth_normals_creased(&mut d, 0.6);
+    assert_well_formed(&d);
+    assert_outward(&d);
+    for (p, n) in d.positions.iter().zip(&d.normals) {
+        let (p, n) = (v3(*p), v3(*n));
+        if n.z.abs() > 0.999 {
+            // A cap vertex keeps the cap's normal.
+            assert!((p.z.abs() - 1.0).abs() < 1e-6);
+        } else if p.y.abs() < 1e-6 && n.y < -0.999 {
+            // The flat bottom stays flat, even at its corners.
+        } else {
+            // On the arc the normal points away from the axis.
+            let radial = Vec3::new(p.x, p.y, 0.0).normalize();
+            assert!(n.dot(radial) > 0.97, "{p} {n}");
+        }
+    }
+    // A wide crease angle melts the corners too; a lonely vertex keeps
+    // whatever it had.
+    let mut melted = rounded_box(Vec3::ONE, 0.0, 1, 1.0);
+    smooth_normals_creased(&mut melted, 2.0);
+    assert!(
+        melted
+            .normals
+            .iter()
+            .any(|n| v3(*n).abs().max_element() < 0.99)
+    );
+    let mut lonely = card(1.0, 1.0);
+    lonely.positions.push([9.0, 9.0, 9.0]);
+    lonely.normals.push([1.0, 0.0, 0.0]);
+    lonely.uvs.push([0.0, 0.0]);
+    smooth_normals_creased(&mut lonely, 0.5);
+    assert_eq!(lonely.normals[4], [1.0, 0.0, 0.0]);
+    assert_eq!(lonely.normals[0], [0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn a_tilted_loop_closes_without_a_twist() {
+    // A ring in the XY plane, starting at 45 degrees. Carried round
+    // without a twist, every ring keeps its first corner at the same
+    // angle to the plane, so the welded last ring meets the one before it
+    // without a turn.
+    let steps = 24;
+    let path: Vec<Vec3> = (0..=steps)
+        .map(|k| {
+            let a = FRAC_PI_4 + k as f32 / steps as f32 * TAU;
+            Vec3::new(0.05 * a.cos(), 0.05 * a.sin(), 0.0)
+        })
+        .collect();
+    let sides = 6;
+    let ring = sides as usize + 1;
+    let m = tube_loop(&path, |_| 0.003, sides);
+    let tilt = |r: usize| {
+        (Vec3::from(m.positions[r * ring]) - path[r])
+            .normalize()
+            .dot(Vec3::Z)
+    };
+    let first = tilt(0);
+    for r in 0..=steps as usize {
+        assert!(
+            (tilt(r) - first).abs() < 1e-3,
+            "ring {r}: {} against {first}",
+            tilt(r)
+        );
+    }
+}
+
+#[test]
+fn a_bent_loop_spreads_its_twist() {
+    // This loop leaves its plane, so carrying the ring round comes back
+    // turned (about 14 degrees). Spread along the length, the turn shows as
+    // the same small extra roll per metre on every segment.
+    let steps = 32;
+    let path: Vec<Vec3> = (0..=steps)
+        .map(|k| {
+            let a = k as f32 / steps as f32 * TAU;
+            Vec3::new(
+                0.05 * a.cos(),
+                0.02 * (2.0 * a).sin() + 0.03 * a.cos(),
+                0.05 * a.sin(),
+            )
+        })
+        .collect();
+    let sides = 8;
+    let ring = sides as usize + 1;
+    let m = tube_loop(&path, |_| 0.003, sides);
+    let corner = |r: usize, j: usize| (Vec3::from(m.positions[r * ring + j]) - path[r]).normalize();
+    // The tangent comes from the mesh: corner 2 is a quarter turn on.
+    let frame = |r: usize| {
+        let a = corner(r, 0);
+        (a, a.cross(corner(r, 2)).normalize())
+    };
+    let roll: Vec<f32> = (0..steps as usize)
+        .map(|r| {
+            let (a0, t0) = frame(r);
+            let (a1, t1) = frame(r + 1);
+            (Quat::from_rotation_arc(t0, t1) * a0).angle_between(a1)
+        })
+        .collect();
+    let per_metre: Vec<f32> = roll
+        .iter()
+        .enumerate()
+        .map(|(r, d)| d / path[r].distance(path[r + 1]))
+        .collect();
+    assert!(roll[0] > 0.005, "the loop must twist: {roll:?}");
+    for p in &per_metre {
+        assert!(
+            (p - per_metre[0]).abs() < 0.05 * per_metre[0],
+            "{per_metre:?}"
+        );
+    }
 }

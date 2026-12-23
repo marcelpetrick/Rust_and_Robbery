@@ -85,6 +85,9 @@ fn a_frame_limited_headless_run_exits_cleanly() {
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     // WISH-025: the version line comes first, before anything else.
     assert_eq!(run.stdout, format!("{}\n", current()));
+    // BUG-003: without a render world the run quits at once; it never
+    // waits for pipelines, so it prints no line of the exit wait.
+    assert!(!run.stderr.contains("quit wait"), "{}", run.stderr);
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -123,6 +126,13 @@ fn the_version_flag_prints_the_build_and_exits() {
         line.starts_with(&format!("Rust & Robbery {} (", env!("CARGO_PKG_VERSION"))),
         "{line}"
     );
+    // The profile in the line is the one the binary was built with.
+    let profile = if cfg!(debug_assertions) {
+        ", debug)"
+    } else {
+        ", release)"
+    };
+    assert!(line.ends_with(profile), "{line}");
     // The commit is the one git reports for this checkout, when git is here.
     let head = std::process::Command::new("git")
         .args(["rev-parse", "--short", "HEAD"])
