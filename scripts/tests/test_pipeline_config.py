@@ -126,6 +126,71 @@ class Workflows(unittest.TestCase):
         self.assertIn("if-no-files-found: error", e2e)
 
 
+class NodeToolInstall(unittest.TestCase):
+    """install_node_tools with a fake npm and node: only the browser counts."""
+
+    def install(self, node_script, before=""):
+        text = read("localPipeline.sh")
+        functions = "".join(
+            match.group(0)
+            for name in ("browser_ready", "install_node_tools")
+            if (match := re.search(rf"(?ms)^{name}\(\) \{{\n.*?^\}}\n", text))
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            shell = f"""
+                set -euo pipefail
+                ROOT={ROOT} NODE_DIR={tmp}/node PUPPETEER_CACHE_DIR={tmp}/browsers
+                shell_dir=$PUPPETEER_CACHE_DIR/chrome-headless-shell/linux-1/chrome-headless-shell-linux64
+                npm() {{ mkdir -p "$NODE_DIR/node_modules/puppeteer"; }}
+                put_browser() {{
+                    mkdir -p "$shell_dir"
+                    echo >"$shell_dir/chrome-headless-shell"
+                    chmod +x "$shell_dir/chrome-headless-shell"
+                }}
+                node() {{ {node_script}; }}
+                {functions}
+                {before}
+                install_node_tools
+                echo installed
+                install_node_tools
+                [ ! -x "$shell_dir/chrome-headless-shell" ] || echo browser
+            """
+            return subprocess.run(
+                ["bash", "-c", shell],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+
+    def test_an_emptied_browser_folder_is_cleared_and_filled_again(self):
+        # What a trimmed CI cache leaves: the folder without the program. The
+        # real installer refuses such a folder.
+        done = self.install(
+            'echo download; [ -d "$PUPPETEER_CACHE_DIR" ] || put_browser',
+            before='mkdir -p "$shell_dir"',
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.split(), ["download", "installed", "browser"])
+
+    def test_a_marked_install_without_its_browser_is_done_again(self):
+        done = self.install(
+            "echo download; put_browser",
+            before='mkdir -p "$NODE_DIR"; '
+            'cp "$ROOT/tools/node/package-lock.json" "$NODE_DIR/.installed-lock"',
+        )
+        self.assertEqual(
+            done.stdout.split(), ["download", "installed", "browser"], done.stderr
+        )
+
+    def test_a_failed_download_stops_the_stage(self):
+        # The installer of puppeteer ends with 0 also when it fails.
+        done = self.install("true")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertNotIn("installed", done.stdout)
+        self.assertIn("browser of puppeteer is missing", done.stderr)
+
+
 class RenderSwitch(unittest.TestCase):
     """RR_E2E_RENDER: unset renders when it can, 0 never, 1 always or fails."""
 

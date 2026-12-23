@@ -102,18 +102,36 @@ install_actionlint() {
     rm -rf "$work"
 }
 
+# True when the browser of puppeteer can be started, not only its folder.
+browser_ready() {
+    local shell
+    for shell in "$PUPPETEER_CACHE_DIR"/chrome-headless-shell/*/*/chrome-headless-shell; do
+        if [ -x "$shell" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
 # Installs the locked Node.js tree. Install scripts stay off; the one that
 # is needed, the browser download of puppeteer for mermaid-cli, runs by name.
 install_node_tools() {
     local lock="$ROOT/tools/node/package-lock.json"
-    if cmp -s "$lock" "$NODE_DIR/.installed-lock"; then
+    if cmp -s "$lock" "$NODE_DIR/.installed-lock" && browser_ready; then
         return 0
     fi
-    rm -rf "$NODE_DIR"
+    # The browser folder goes too: a trimmed CI cache leaves it without the
+    # program, and the installer refuses to fill such a folder.
+    rm -rf "$NODE_DIR" "$PUPPETEER_CACHE_DIR"
     mkdir -p "$NODE_DIR"
     cp "$ROOT/tools/node/package.json" "$lock" "$NODE_DIR/"
     npm ci --prefix "$NODE_DIR" --ignore-scripts --no-audit --no-fund
     (cd "$NODE_DIR/node_modules/puppeteer" && node install.mjs)
+    # The installer ends with 0 also when the download failed.
+    if ! browser_ready; then
+        echo "tools: the browser of puppeteer is missing in $PUPPETEER_CACHE_DIR" >&2
+        return 1
+    fi
     cp "$lock" "$NODE_DIR/.installed-lock"
 }
 
