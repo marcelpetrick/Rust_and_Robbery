@@ -525,6 +525,41 @@ fn continue_in_the_menu_asks_the_flow() {
 }
 
 #[test]
+fn inputs_after_a_command_count_only_while_the_menu_stays_open() {
+    let mut app = menu_app(Profile::new());
+    let send = |app: &mut App, inputs: &[MenuInput]| {
+        for input in inputs {
+            app.world_mut().write_message(MenuNav(*input));
+        }
+        run(app, 1);
+    };
+    send(&mut app, &[MenuInput::Down, MenuInput::Confirm]);
+    send(&mut app, &[MenuInput::Up]);
+    assert_eq!(menu(&app).page(), MenuPage::Missions);
+    assert!(menu(&app).free_choice_selected());
+    // The switch keeps the board open, so the next input in the same frame
+    // still moves the highlight.
+    send(&mut app, &[MenuInput::Confirm, MenuInput::Down]);
+    assert!(!menu(&app).free_choice());
+    assert_eq!(menu(&app).selected_mission(), Some(MissionId::Tutorial));
+    // Starting a job leaves the menu: the input after it goes nowhere.
+    send(&mut app, &[MenuInput::Confirm, MenuInput::Down]);
+    assert_eq!(menu(&app).selected_mission(), Some(MissionId::Tutorial));
+    assert_eq!(
+        app.world().resource::<Heard>().1.last(),
+        Some(&FlowRequest::Brief(MissionId::Tutorial))
+    );
+    // So does the choice on the briefing.
+    assert_eq!(
+        *app.world().resource::<Screen>(),
+        Screen::Briefing(MissionId::Tutorial)
+    );
+    send(&mut app, &[MenuInput::Back, MenuInput::Confirm]);
+    assert_eq!(*app.world().resource::<Screen>(), Screen::MainMenu);
+    assert_eq!(menu(&app).page(), MenuPage::Missions);
+}
+
+#[test]
 fn a_board_tab_with_a_note_wraps_inside_its_parchment() {
     // The free choice note is long: its tab gets a fixed width and wide
     // padding so the text wraps inside the torn edge of the strip.

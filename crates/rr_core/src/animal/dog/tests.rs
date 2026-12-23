@@ -583,6 +583,36 @@ fn meat_out_of_reach_is_given_up_with_a_whine() {
 }
 
 #[test]
+fn a_nearer_piece_gets_its_own_seek_time() {
+    let far = V3::new(0.0, 0.0, 8.0);
+    let near = V3::new(0.0, 0.0, 3.0);
+    let mut d = dog_in(DogState::SeekingMeat, 0.0);
+    d.target = Some(far);
+    d.state_timer = 14.75;
+    // The new piece takes over just as the time for the old one runs out.
+    let out = tick(&mut d, &with_meat(vec![far, near]), 0.25);
+    assert_eq!(d.state, AnimalState::Dog(DogState::SeekingMeat));
+    assert_eq!(out.desired_move, Some(near));
+    assert_eq!(d.target, Some(near));
+    assert_eq!(d.ignored_meat, Vec::<V3>::new());
+    close(d.state_timer, 0.0);
+    // The new piece has the full time, and only that.
+    tick(&mut d, &with_meat(vec![far, near]), 14.75);
+    assert_eq!(d.state, AnimalState::Dog(DogState::SeekingMeat));
+    tick(&mut d, &with_meat(vec![far, near]), 0.25);
+    assert_eq!(d.state, AnimalState::Dog(DogState::Patrolling));
+    assert_eq!(d.ignored_meat, vec![near]);
+    // The same piece, nudged a little, keeps its clock.
+    let mut d = dog_in(DogState::SeekingMeat, 0.0);
+    d.target = Some(far);
+    d.state_timer = 14.75;
+    let nudged = far + V3::new(0.0, 0.0, 0.4);
+    tick(&mut d, &with_meat(vec![nudged]), 0.25);
+    assert_eq!(d.state, AnimalState::Dog(DogState::Patrolling));
+    assert_eq!(d.ignored_meat, vec![nudged]);
+}
+
+#[test]
 fn meat_that_vanishes_while_seeking_ends_the_hunt() {
     let mut d = dog_in(DogState::SeekingMeat, 0.0);
     d.target = Some(V3::new(3.0, 0.0, 0.0));
@@ -670,7 +700,9 @@ fn a_new_body_sets_off_barking_even_when_friendly() {
             ..quiet()
         };
         let bark = next_emote(&d, AnimalEmote::Bark);
-        let out = tick(&mut d, &p, 0.0);
+        // A real step: the decay of a tick without a clue must not take the
+        // bark back.
+        let out = tick(&mut d, &p, 1.0 / 64.0);
         assert_eq!(d.state, AnimalState::Dog(DogState::Barking), "{state:?}");
         close(d.agitation, BARK_AT);
         assert_eq!(d.known_bodies, vec![body]);
@@ -698,7 +730,8 @@ fn a_known_body_is_not_news() {
     };
     assert_eq!(tick(&mut d, &p, 0.0), AnimalOutput::default());
     assert_eq!(d.state, AnimalState::Dog(DogState::Patrolling));
-    assert_eq!(d.known_bodies, vec![V3::new(3.0, 0.0, 3.0)]);
+    // The entry follows the body to where it lies now.
+    assert_eq!(d.known_bodies, vec![V3::new(3.0, 0.0, 4.0)]);
     // A second body farther away is new; very high suspicion stays.
     let mut d = dog_in(DogState::Barking, 0.9);
     d.known_bodies = vec![V3::new(3.0, 0.0, 3.0)];
@@ -710,9 +743,89 @@ fn a_known_body_is_not_news() {
     close(d.agitation, 0.9);
     assert_eq!(
         d.known_bodies,
-        vec![V3::new(3.0, 0.0, 3.0), V3::new(3.0, 0.0, 4.01)]
+        vec![V3::new(3.0, 0.0, 3.5), V3::new(3.0, 0.0, 4.01)]
     );
     assert_eq!(out.noise, Some(bark_at(V3::ZERO)));
+}
+
+#[test]
+fn a_carried_body_stays_one_body() {
+    // Somebody carries a body past the dog, 0.9 m a tick, further each
+    // tick than the match radius from where the dog first saw it.
+    let mut d = dog_in(DogState::Patrolling, 0.0);
+    let at = |k: f32| V3::new(3.0 + 0.9 * k, 0.0, 3.0);
+    tick(
+        &mut d,
+        &AnimalPerception {
+            bodies: vec![at(0.0)],
+            ..quiet()
+        },
+        0.25,
+    );
+    assert_eq!(d.state, AnimalState::Dog(DogState::Barking));
+    for k in 1..=5 {
+        let p = AnimalPerception {
+            bodies: vec![at(k as f32)],
+            ..quiet()
+        };
+        tick(&mut d, &p, 0.25);
+    }
+    assert_eq!(d.known_bodies, vec![at(5.0)]);
+    assert_eq!(d.last_known, Some(at(0.0)), "no new body");
+    close(d.agitation, BARK_AT - 5.0 * 0.25 * DECAY);
+    // Carried past a body on the floor, it does not take that one's place.
+    let floor = V3::new(3.0, 0.0, 6.0);
+    let mut d = dog_in(DogState::Patrolling, 0.0);
+    d.known_bodies = vec![floor];
+    let p = AnimalPerception {
+        bodies: vec![floor, V3::new(3.0, 0.0, 6.6)],
+        ..quiet()
+    };
+    tick(&mut d, &p, 0.25);
+    assert_eq!(d.known_bodies, vec![floor], "carried right past it");
+}
+
+#[test]
+fn a_moved_body_does_not_swallow_a_new_one_beside_it() {
+    // The known body is carried 0.9 m on while a second body lies 0.5 m
+    // past it. The second one was never seen: it is new, and the dog barks.
+    let mut d = dog_in(DogState::Patrolling, 0.0);
+    d.known_bodies = vec![V3::new(3.0, 0.0, 3.0)];
+    let carried = V3::new(3.9, 0.0, 3.0);
+    let beside = V3::new(4.4, 0.0, 3.0);
+    let p = AnimalPerception {
+        bodies: vec![carried, beside],
+        ..quiet()
+    };
+    let out = tick(&mut d, &p, 0.25);
+    assert_eq!(d.known_bodies, vec![carried, beside]);
+    assert_eq!(d.last_known, Some(beside));
+    assert_eq!(d.state, AnimalState::Dog(DogState::Barking));
+    assert_eq!(out.noise, Some(bark_at(V3::ZERO)));
+}
+
+#[test]
+fn a_dog_remembers_only_the_newest_bodies() {
+    let mut d = dog_in(DogState::Patrolling, 0.0);
+    let body = |i: usize| V3::new(2.0 * i as f32, 0.0, 30.0);
+    for i in 0..MAX_KNOWN_BODIES + 8 {
+        let p = AnimalPerception {
+            bodies: vec![body(i)],
+            ..quiet()
+        };
+        tick(&mut d, &p, 0.25);
+    }
+    let newest: Vec<V3> = (8..MAX_KNOWN_BODIES + 8).map(body).collect();
+    assert_eq!(d.known_bodies, newest);
+    // Two new bodies at once are both remembered.
+    let mut d = dog_in(DogState::Patrolling, 0.0);
+    let p = AnimalPerception {
+        bodies: vec![body(1), body(2)],
+        ..quiet()
+    };
+    tick(&mut d, &p, 0.25);
+    assert_eq!(d.known_bodies, vec![body(1), body(2)]);
+    assert_eq!(d.last_known, Some(body(1)));
 }
 
 #[test]

@@ -17,9 +17,13 @@ mod animals;
 mod chest;
 #[cfg(test)]
 mod floor_tests;
+mod harp;
+#[cfg(test)]
+mod harp_tests;
 mod leaves;
 mod menu;
 mod steps;
+mod tune;
 
 use std::f32::consts::{PI, TAU};
 
@@ -48,6 +52,33 @@ impl Pcm {
     /// Largest absolute sample value, 0 for an empty buffer.
     pub fn peak(&self) -> f32 {
         peak_of(&self.samples)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Harp music (WISH-071)
+// ---------------------------------------------------------------------------
+
+/// Seed of the harp's plucks (pluck points and breath).
+pub const HARP_SEED: u32 = 0x0B0A_7071;
+
+/// The harp tune of the menu and the briefing: one loop of about 76 s whose
+/// end runs into its start without a seam.
+pub fn harp_tune() -> Pcm {
+    let (notes, len) = tune::tune();
+    Pcm {
+        sample_rate: SAMPLE_RATE,
+        samples: harp::play(&notes, len, HARP_SEED),
+    }
+}
+
+/// The harp of a job: three quiet phrases of the tune, each after a long
+/// silence, in one loop of about 123 s that starts with silence.
+pub fn harp_job_loop() -> Pcm {
+    let (notes, len) = tune::job_tune();
+    Pcm {
+        sample_rate: SAMPLE_RATE,
+        samples: harp::play(&notes, len, HARP_SEED.wrapping_add(1)),
     }
 }
 

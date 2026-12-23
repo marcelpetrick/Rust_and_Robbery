@@ -424,6 +424,26 @@ fn the_free_choice_row_toggles_the_setting_and_the_locks() {
 }
 
 #[test]
+fn free_choice_keeps_the_menu_open() {
+    for stays in [
+        MenuCommand::None,
+        MenuCommand::OpenProjectPage,
+        MenuCommand::SetFreeChoice(true),
+        MenuCommand::SetFreeChoice(false),
+    ] {
+        assert!(stays.keeps_menu_open(), "{stays:?}");
+    }
+    for leaves in [
+        MenuCommand::Continue,
+        MenuCommand::StartMission(MissionId::Mansion),
+        MenuCommand::NewGame,
+        MenuCommand::Quit,
+    ] {
+        assert!(!leaves.keeps_menu_open(), "{leaves:?}");
+    }
+}
+
+#[test]
 fn switching_free_choice_keeps_completed_jobs_and_their_best_runs() {
     // The menu keeps only the setting; the rows it rebuilds still show the
     // completed jobs, their best runs and the campaign locks.

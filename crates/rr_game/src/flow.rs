@@ -38,9 +38,9 @@ use rr_core::campaign::layout::DoorAccess;
 use rr_core::campaign::{
     MissionId, Outcome, Profile, mission_def, new_mission_state, outcome, starting_inventory,
 };
+use rr_core::inventory::KeyId;
 use rr_core::menu::{MainMenu, MenuEntry, MenuInput};
 use rr_core::mission::{MissionState, TutorialProgress, TutorialStep};
-use std::collections::BTreeSet;
 use std::path::Path;
 
 /// File name of the campaign profile in the save folder.
@@ -437,7 +437,7 @@ pub fn leave_mission(
 /// out of sight and stops blocking.
 pub fn unlock_doors(
     mut commands: Commands,
-    yard: Res<YardState>,
+    inventory: Res<PlayerInventory>,
     doors: Query<(Entity, &MissionDoor), With<Collider>>,
     leaves: Query<(Entity, &DoorLeaf)>,
     mut notify: MessageWriter<Notify>,
@@ -446,7 +446,7 @@ pub fn unlock_doors(
         let DoorAccess::Key(key) = door.access else {
             continue;
         };
-        if !yard.collected.contains(key) {
+        if !inventory.0.has_key(&KeyId(key.to_string())) {
             continue;
         }
         commands.entity(e).remove::<Collider>();
@@ -459,11 +459,12 @@ pub fn unlock_doors(
     }
 }
 
-/// Puts every locked door back as the collected items say, after a
-/// restart or a load: the door blocks and shows its leaves while its key
-/// still lies in the level, and stands open once the key is taken. Doors
+/// Puts every locked door back as the player's keys say, after a restart
+/// or a load: the door blocks and shows its leaves while the player has no
+/// key for it, and stands open once the key is taken. Doors
 /// that start open and the tutorial yard have nothing to reset.
-pub fn reset_key_doors(world: &mut World, collected: &BTreeSet<String>) {
+pub fn reset_key_doors(world: &mut World) {
+    let inventory = world.resource::<PlayerInventory>().0.clone();
     let Some(level) = world.get_resource::<MissionLevel>() else {
         return;
     };
@@ -473,7 +474,7 @@ pub fn reset_key_doors(world: &mut World, collected: &BTreeSet<String>) {
         .iter()
         .filter_map(|d| match d.access {
             DoorAccess::Key(key) => d.blocker.map(|b| {
-                let locked = !collected.contains(key);
+                let locked = !inventory.has_key(&KeyId(key.to_string()));
                 let collider = Collider {
                     half_extents: (b.max - b.min) * 0.5,
                 };

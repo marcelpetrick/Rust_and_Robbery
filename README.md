@@ -87,6 +87,7 @@ Missions pay for loot and tasks. They pay nothing for knockouts or kills.
 
 Every texture, model and sound is made by the game's own code. No texture, model or sound file is downloaded.
 You hear your steps change with the floor, boards creak, leaves rustle, chests creak, cats hiss and dogs bark.
+A harp plays in the menu, and now and then, quietly, in a job (WISH-071, new in v0.6.0). Start with `--no-music` to turn it off.
 Versions 0.4.0 and 0.5.0 played no sound by mistake; 0.5.1 fixes that.
 
 ## Pictures and clips
@@ -186,6 +187,7 @@ Useful command-line options:
 | `--menu [main\|jobs\|controls\|credits\|about\|briefing\|pause\|journal]` | Open a menu screen even in an automated run. |
 | `--script <file>` | Play timed input from a file (see the [end-to-end plan](docs/testing/e2e-plan.md#input-scripts)). |
 | `--record <dir>`, `--record-every <n>` | Save every (n-th) rendered frame as a PNG, for clips. |
+| `--no-music` | Play without the harp music. |
 | `--version`, `-V` | Print which build this is and quit. |
 
 ## Test
@@ -222,7 +224,6 @@ Each one is an owner wish in [the wish list](docs/decisions/0002-owner-wishes.md
 - A satchel you open to choose what to eat and when (WISH-076).
 - Fallen guards that lie where they fell, in different poses (WISH-066).
 - Weapon swings that connect, and a rethought combat system (WISH-067; WISH-068 runs into v0.8.0).
-- Harp music made in code: a calm tune in the main menu (WISH-071, planned for the next release, v0.6.0).
 - A main menu on a drawn town map (WISH-070).
 - Slopes, bumps and hollows outside (WISH-077).
 - A textured dog, and a look of its own for every key and mission item (WISH-074, WISH-075).

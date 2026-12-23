@@ -21,6 +21,12 @@ pub const VOICE_DB: f32 = -21.0;
 /// Target level of the menu sounds: a little under the effects, so a
 /// knock on the table never startles.
 pub const UI_DB: f32 = -19.0;
+/// Target level of the harp in the menu and the briefing (WISH-071): under
+/// every other sound.
+pub const MUSIC_DB: f32 = -26.0;
+/// Target level of the harp in a job: at least 3 dB under a guard's step on
+/// stone 8 m away, so the music never hides one.
+pub const JOB_MUSIC_DB: f32 = MUSIC_DB - 16.0;
 /// No clip may peak above this (about -1 dBFS).
 pub const CEILING: f32 = 0.89;
 /// Blocks quieter than the loudest block by more than this are ignored.

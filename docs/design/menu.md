@@ -72,7 +72,7 @@ Rules:
 6. On "Start over?", the selection starts on No. Up and Down switch between Yes and No. Back is the same as No.
 7. On About, Up and Down do nothing. Confirm returns OpenProjectPage and the page stays open. Back returns to the main page.
 8. The game opens the project page on OpenProjectPage. When the browser program cannot start, or starts and then ends with an error, it calls `note_link_failed` and the page shows "Could not open the browser. The address is shown above." until the player leaves the page.
-9. After any command except None, OpenProjectPage and SetFreeChoice, the game leaves the menu. On SetFreeChoice the game saves the setting and the job board stays open (section 3).
+9. After any command except None, OpenProjectPage and SetFreeChoice, the game leaves the menu (`MenuCommand::keeps_menu_open` holds this rule, and the game asks it). While the menu stays open, a further input in the same frame still counts; after a command that leaves the menu it is dropped. On SetFreeChoice the game saves the setting and the job board stays open (section 3).
 
 ## 3. Mission list
 
@@ -88,7 +88,7 @@ The setting only decides which jobs the job board lets the player start. A finis
 | Playable | Free choice is on, or the mission is the next one after the last completed mission. The tutorial is always playable. | "Not done yet. The job is waiting." |
 | Locked | Free choice is off and the mission before it is not completed. | A short reason, for example "Wrenna does not hire strangers. Finish the practice yard first." |
 
-The profile keeps the completed list in campaign order without repeats. With free choice it may have gaps, for example only the warehouse. A file with repeats or a wrong order is refused (`ProfileError::OutOfOrder`).
+The profile keeps the completed list in campaign order without repeats. With free choice it may have gaps, for example only the warehouse. A file with repeats or a wrong order is refused (`ProfileError::OutOfOrder`). A file is also refused when its best runs repeat a mission or name a mission that is not completed (`ProfileError::BadBestRuns`). A refused file is kept as a backup (MENU-A9).
 
 The list opens on the next mission to play, or on the last mission when the campaign is done.
 

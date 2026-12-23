@@ -443,9 +443,10 @@ fn a_locked_chest_rattles_until_its_key_is_found() {
     assert_eq!(notice(&app), LOCKED_LINE);
     assert!(matches!(chest_of(&app, e).state, ChestState::Locked { .. }));
     app.world_mut()
-        .resource_mut::<YardState>()
-        .collected
-        .insert("practice_key".to_owned());
+        .resource_mut::<PlayerInventory>()
+        .0
+        .add(ItemKind::Key(KeyId("practice_key".to_owned())))
+        .unwrap();
     command(&mut app, GameCommand::Interact);
     run(&mut app, 2);
     assert_eq!(notice(&app), UNLOCKED_LINE);

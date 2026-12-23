@@ -90,7 +90,7 @@ quality plan, not "the look".
 
 | Slice | Requirements | Branch | State |
 |---|---|---|---|
-| Harp music made in code in the main menu; quietly in a job if the plan's checks pass | WISH-071 (owner 2026-12-12; brought forward 2026-12-22) | own branch (plan step 3) | Planned; release v0.6.0 |
+| Harp music made in code in the main menu and, quietly, in a job | WISH-071 (owner 2026-12-12; brought forward 2026-12-22) | `wip/harp` | In review; release v0.6.0 |
 | Maintenance cycle: dependencies, security, documents, badges; three review rounds | WISH-079 (owner 2026-12-12) | `wip/docs1` and the review branches | In work; release v0.6.0 |
 | Photo-scanned CC0 textures (ambientCG) | WISH-029 (owner 2026-12-11) | `wip/textures` | In work; release v0.7.0 |
 | Five more CC0 texture sets: wool, linen, iron, chainmail, rope | WISH-038 (owner 2026-12-11) | `wip/textures2` | Planned; release v0.7.0 |

@@ -428,10 +428,16 @@ impl Builder {
 
     /// A light with its flame.
     pub fn light(&mut self, light: SceneLight) {
+        self.light_with_flame(light, light.position);
+    }
+
+    /// A light whose flame shows at `flame`: a fire deep in a hearth
+    /// lights the room from the hearth's mouth.
+    pub fn light_with_flame(&mut self, light: SceneLight, flame: Vec3) {
         self.props.push(SceneProp::Flame {
             light_id: light.id,
             kind: light.kind,
-            center: light.position,
+            center: flame,
             radius: light.kind.flame_size(),
         });
         self.lights.push(light);

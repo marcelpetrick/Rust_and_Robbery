@@ -260,6 +260,17 @@ Sound gets weaker with distance. At 4 m a guard hears half of it. A wall in betw
 
 You hear the guards too. Their boots are louder than your soft shoes, and you hear each step on stone from about 15 m away. Put a carried body down on a rug or on grass when you can.
 
+### The harp
+
+A harp plays in the main menu and at the briefing. It fades out within 2 seconds when a job starts.
+In a job it plays now and then: a few quiet bars, then a long silence. It is much quieter than a guard's steps nearby.
+
+- The harp stops while a guard or a dog has noticed something. It comes back after 20 seconds of calm. The time in a pause does not count.
+- Guards never hear the harp.
+- To play without music, start the game with `--no-music`: run `./rust_and_robbery --no-music`. The menu is then silent until you move the highlight.
+
+### Peg legs
+
 A guard with a peg leg sounds different. On wood, stone and cobbles every other step is a wooden "tock": a quick tock and step, then a longer pause. On other floors you hear a normal step. See [Peg-legged guards](#peg-legged-guards).
 
 ## 7. Guards and their moods
@@ -426,7 +437,7 @@ Injuries slow you down:
 ### Loot, keys and mission items
 
 - **Loot** has a value in crowns. Missions ask for a loot total.
-- **Keys** open locked doors. "Opens a door. Which door? That's the fun part."
+- **Keys** open locked doors and chests. "Opens a door. Which door? That's the fun part."
 - **Mission items** are what the job is about. "Important. Do not sell, lose, or eat."
 - The prompt names the thing and its value, for example `F: Take Benedikt's lucky spoon - 5 crowns`. The item you look at glints softly. Valuable loot twinkles now and then, but only where light falls on it.
 
@@ -495,6 +506,8 @@ If the game cannot use a save file, it refuses it and tells you why:
 | `save file content is invalid: ...` | The JSON is fine but fields are wrong or missing. | Load an older save. Do not hand-edit saves. |
 | `save file version N is not supported (expected 4)` | The save comes from a newer game version, or its version number is unknown. | Use the game version that wrote it. |
 | `save file could not be read: ...` | The system refused to read the file, for example because of its permissions. | Check that the save folder can be read. |
+
+Some impossible values in an edited or damaged file are put right instead: health above its maximum or below zero, stamina above what your injury allows, a weapon in hand that you do not carry, and a chest lid that is more than open. You can see it worked when the game loads and shows normal values.
 
 The version is checked first. A save with an unknown or newer version is refused before anything else is read.
 
@@ -639,7 +652,7 @@ Cats and dogs live in the levels. They do not call the guards. They make noise, 
 3. The dog smells meat within about 10 m. It forgets you, runs to the meat and eats it for about 6 seconds.
 4. Done when the subtitle shows the dog chewing. After the meal the dog stays friendly for 45 seconds and ignores you.
 
-A piece the dog cannot reach (on a shelf, behind a fence) is not wasted on purpose: after 15 seconds the dog whines and gives up on that piece.
+A piece the dog cannot reach (on a shelf, behind a fence) is not wasted on purpose: after 15 seconds the dog whines and gives up on that piece. Toss another piece closer to the dog: it turns to the nearer one and gives it a fresh 15 seconds.
 
 ### First meeting
 
@@ -696,6 +709,8 @@ Versions 0.4.0 and 0.5.0 played no sound at all; 0.5.1 fixes it.
 1. Check that the system volume is up and the right output device is selected.
 2. Start the game after the headphones or speakers are connected.
 3. On Linux, the game needs ALSA. With PipeWire or PulseAudio, check that the ALSA bridge is installed.
+
+If you hear steps and doors but no harp, check that you did not start the game with `--no-music`.
 
 ### The mouse is stuck, or does not turn the view
 

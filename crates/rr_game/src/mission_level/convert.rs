@@ -1420,19 +1420,21 @@ fn lights(b: &mut Builder, theme: Theme, layout: &Layout) {
         };
         let p = to_vec(l.pos);
         let colliders = b.colliders();
+        let mut flame = p;
         match kind {
             LightKind::Torch => torch_mount(b, &colliders, p),
             LightKind::Candle => candle_mount(b, &colliders, p),
-            LightKind::Brazier => brazier_mount(b, &colliders, p),
+            LightKind::Brazier => flame = brazier_mount(b, &colliders, p),
         }
-        b.light(SceneLight {
+        let light = SceneLight {
             id: l.id.0,
             kind,
             position: p,
             radius: l.radius,
             intensity: l.kind.default_intensity(),
             shadows: theme.shadowed(l.id.0),
-        });
+        };
+        b.light_with_flame(light, flame);
     }
 }
 
@@ -1496,9 +1498,16 @@ fn candle_mount(b: &mut Builder, colliders: &[Aabb], flame: Vec3) {
     );
 }
 
-/// A fire inside a hearth, or a brazier on three legs.
-fn brazier_mount(b: &mut Builder, colliders: &[Aabb], flame: Vec3) {
-    if colliders.iter().any(|c| c.contains(flame)) {
+/// A fire this close (m) to the side of a solid piece burns inside it.
+const HEARTH_MOUTH: f32 = 0.2;
+/// How far (m) behind the mouth of a hearth its fire burns.
+const HEARTH_DEPTH: f32 = 0.5;
+
+/// A fire inside the hearth at whose mouth the light stands, or a brazier
+/// on three legs. Returns where the flame shows.
+fn brazier_mount(b: &mut Builder, colliders: &[Aabb], light: Vec3) -> Vec3 {
+    if let Some((mouth, out)) = nearest_side(colliders, light, HEARTH_MOUTH) {
+        let flame = mouth - out * HEARTH_DEPTH;
         b.post(flame - v(0.0, 0.32, 0.0), 0.36, 0.06, Look::Ember);
         for (dx, dz) in [(-0.2, 0.0), (0.2, 0.05)] {
             b.rod(
@@ -1508,8 +1517,9 @@ fn brazier_mount(b: &mut Builder, colliders: &[Aabb], flame: Vec3) {
                 Look::OakDark,
             );
         }
-        return;
+        return flame;
     }
+    let flame = light;
     let floor = top_below(colliders, flame).unwrap_or(flame.y - 1.0);
     let bowl = flame.y - 0.2;
     b.model(
@@ -1524,6 +1534,7 @@ fn brazier_mount(b: &mut Builder, colliders: &[Aabb], flame: Vec3) {
         v(flame.x - 0.42, floor, flame.z - 0.42),
         v(flame.x + 0.42, bowl + 0.1, flame.z + 0.42),
     );
+    flame
 }
 
 /// True when something's top lies at `p`.
