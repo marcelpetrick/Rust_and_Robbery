@@ -203,7 +203,7 @@ It stops at the first failure. When everything passes, the last line is `PIPELIN
 
 Run one stage only, for example the unit and integration tests: `./localPipeline.sh test`.
 
-Extra prerequisites for the full pipeline: `shellcheck`, [uv](https://docs.astral.sh/uv/) and Node.js with `npx`.
+Extra prerequisites for the full pipeline: `shellcheck`, [uv](https://docs.astral.sh/uv/) and Node.js with `npm`.
 The E2E stage (`./localPipeline.sh e2e`) runs the end-to-end journeys in the built game, headless
 (no window, no GPU): the tutorial, both missions, the main menu, saves and command-line errors.
 See the [end-to-end plan](docs/testing/e2e-plan.md).

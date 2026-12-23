@@ -755,9 +755,7 @@ Done: the stage lists the four files, each under 3 MB, and prints `PIPELINE PASS
 Run these after every change to this manual. Each one prints no error when it passes.
 
 ```sh
-npx --yes markdownlint-cli2@0.24.2 docs/user_manual.md
-python3 -I scripts/check_links.py .
-./localPipeline.sh markdown mermaid
+./localPipeline.sh tools markdown mermaid
 ```
 
 - `markdownlint-cli2` checks the Markdown style. Done: it reports 0 errors.

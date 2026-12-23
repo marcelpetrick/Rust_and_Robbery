@@ -33,7 +33,7 @@ Do these steps on a machine with a graphics card, once the release is published.
    `magick yard.png -colors 224 PNG8:docs/gallery/v0.5.1-yard.png`. Keep it under 600 KB.
 6. Add a section at the top of the list below. Take the date from `gh release list`
    and the one-line summary from [the changelog](../CHANGELOG.md).
-7. Check the page: `npx --no-install markdownlint-cli2 --no-globs docs/gallery.md` reports 0 errors.
+7. Check the page: `./localPipeline.sh tools markdown` ends with `PIPELINE PASSED`.
 
 ## v0.5.2 - published 2026-12-13
 
