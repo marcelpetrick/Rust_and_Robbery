@@ -21,7 +21,9 @@ use super::{Clip, mix};
 use crate::animals::AnimalBrain;
 use crate::flow::Screen;
 use crate::guards::GuardBrain;
-use bevy::audio::{AudioPlayer, AudioSink, AudioSinkPlayback, PlaybackSettings, Volume};
+use bevy::audio::{
+    AudioPlayer, AudioSink, AudioSinkPlayback, GlobalVolume, PlaybackSettings, Volume,
+};
 use bevy::prelude::*;
 use rr_core::ai::AwarenessState;
 use rr_core::animal::AnimalState;
@@ -32,6 +34,9 @@ use std::sync::OnceLock;
 pub const FADE_SECS: f32 = 1.5;
 /// Seconds of game time without any alarm before the harp comes back.
 pub const CALM_SECS: f32 = 20.0;
+/// Most seconds one frame may move a fade, so a slow frame (a job that
+/// takes half a second to load) does not cut the music.
+pub const MAX_FADE_STEP_SECS: f32 = 0.1;
 
 /// Whether the harp plays at all; `--no-music` sets it to false.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,8 +124,14 @@ impl Default for MusicSource {
     }
 }
 
+/// Present once [`start_rendering`] has asked for the score, so a check
+/// can see that `--no-music` never starts the rendering.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MusicRendering;
+
 /// Renders the score on its own thread, unless it is there already.
-pub fn start_rendering(source: Res<MusicSource>) {
+pub fn start_rendering(mut commands: Commands, source: Res<MusicSource>) {
+    commands.insert_resource(MusicRendering);
     let score = source.0;
     let thread = std::thread::Builder::new().name("harp".to_string());
     let started = thread.spawn(move || {
@@ -257,20 +268,23 @@ pub fn aim_music(
     }
 }
 
-/// Moves the levels to their targets, in real time.
+/// Moves the levels to their targets, in real time, at most
+/// [`MAX_FADE_STEP_SECS`] per frame.
 pub fn fade_music(time: Res<Time<Real>>, mut level: ResMut<MusicLevel>) {
-    let dt = time.delta_secs();
+    let dt = time.delta_secs().min(MAX_FADE_STEP_SECS);
     for fade in &mut level.fades {
         fade.run(dt);
     }
 }
 
 /// Starts the loop of this screen, removes the other one once it is silent
-/// and sets the volume of both. A loop starts at its beginning, from
-/// silence, so every job opens with the same long quiet.
+/// and sets the volume of both, under the game's [`GlobalVolume`]. A loop
+/// starts at its beginning, from silence, so every job opens with the same
+/// long quiet.
 pub fn play_music(
     mut commands: Commands,
     bank: Res<MusicBank>,
+    global: Res<GlobalVolume>,
     mut level: ResMut<MusicLevel>,
     mut playing: Query<(Entity, &Music, Option<&mut AudioSink>)>,
 ) {
@@ -281,7 +295,7 @@ pub fn play_music(
         let found = playing.iter_mut().find(|(_, m, _)| **m == music);
         if let Some((entity, _, sink)) = found {
             if let Some(mut sink) = sink {
-                sink.set_volume(Volume::Linear(clip.gain * now));
+                sink.set_volume(Volume::Linear(clip.gain * now) * global.volume);
             }
             if !belongs && now <= 0.0 {
                 commands.entity(entity).despawn();
@@ -305,6 +319,7 @@ pub struct MusicPlugin;
 impl Plugin for MusicPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<MusicSwitch>()
+            .init_resource::<GlobalVolume>()
             .init_resource::<MusicSource>()
             .init_resource::<MusicLevel>()
             .add_systems(Startup, start_rendering.run_if(music_is_on))

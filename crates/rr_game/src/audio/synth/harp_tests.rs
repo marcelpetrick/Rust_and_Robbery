@@ -3,8 +3,8 @@
 //! every string, the seamless loop, the level range and the job phrases.
 
 use super::harp::{
-    HarpString, PEAK, add_wrapped, circular, hz_of, play, pluck_note, pluck_shape, ring_len,
-    ring_secs,
+    HarpString, PEAK, add_wrapped, circular, hz_of, next_pluck, play, pluck_note, pluck_shape,
+    ring_len, ring_secs,
 };
 use super::tune::{
     BAR_EIGHTHS, BAR_SECS, EIGHTH_SECS, FORM, Figure, LEAD_SECS, Note, REST, STRENGTH_JITTER,
@@ -286,11 +286,24 @@ fn a_string_is_damped_when_it_is_plucked_again() {
         midi: 38,
         strength: 0.6,
     };
-    assert_eq!(ring_len(&note, None), secs(7.0));
-    assert_eq!(ring_len(&note, Some(2.0)), secs(1.04));
-    assert_eq!(ring_len(&note, Some(20.0)), secs(7.0));
+    assert_eq!(ring_len(&note, 2.0), secs(1.04));
+    assert_eq!(ring_len(&note, 20.0), secs(7.0));
     let short = pluck_note(&mut Rng::new(1), 300.0, 1.0, 1);
     assert_eq!(short, vec![0.0]);
+}
+
+#[test]
+fn the_last_pluck_of_a_string_is_damped_by_its_first_in_the_next_round() {
+    let note = |at, midi| Note {
+        at,
+        midi,
+        strength: 0.6,
+    };
+    let notes = [note(1.0, 38), note(2.0, 50), note(9.0, 38)];
+    assert_eq!(next_pluck(&notes, 0, 10.0), 9.0);
+    assert_eq!(next_pluck(&notes, 2, 10.0), 11.0);
+    // A string plucked once a round rings until it comes round again.
+    assert_eq!(next_pluck(&notes, 1, 10.0), 12.0);
 }
 
 #[test]
@@ -357,15 +370,48 @@ fn the_tune_is_bounded_and_the_same_every_time() {
     assert_eq!(play(&notes, len, HARP_SEED), pcm.samples);
 }
 
+/// The step from the last sample of a loop to its first, and the largest
+/// step between neighbours within 10 ms on either side of it.
+fn join_and_near(s: &[f32]) -> (f32, f32) {
+    let n = s.len();
+    let w = secs(0.010);
+    let step = |p: &[f32]| (p[1] - p[0]).abs();
+    let near = s[n - 1 - w..]
+        .windows(2)
+        .chain(s[..=w].windows(2))
+        .map(step)
+        .fold(0.0, f32::max);
+    ((s[0] - s[n - 1]).abs(), near)
+}
+
+/// Whether a loop joins with no larger step than those around the join.
+fn joins_smoothly(s: &[f32]) -> bool {
+    let (join, near) = join_and_near(s);
+    join <= near
+}
+
+#[test]
+fn the_join_check_finds_a_cut() {
+    // A quiet tone of exactly 100 periods, with a loud rattle in the middle,
+    // loops without a seam ...
+    let mut s: Vec<f32> = (0..44_100)
+        .map(|i| 0.1 * (std::f32::consts::TAU * i as f32 / 441.0).cos())
+        .collect();
+    for (i, x) in s[20_000..22_000].iter_mut().enumerate() {
+        *x = if i % 2 == 0 { 0.3 } else { -0.3 };
+    }
+    assert!(joins_smoothly(&s));
+    // ... until its last 100 samples are cut off.
+    s.truncate(44_000);
+    assert!(!joins_smoothly(&s));
+}
+
 #[test]
 fn the_loop_joins_without_a_click() {
     let s = &menu().samples;
-    let n = s.len();
-    let mut steps: Vec<f32> = s.windows(2).map(|w| (w[1] - w[0]).abs()).collect();
-    steps.sort_by(f32::total_cmp);
-    let p999 = steps[steps.len() * 999 / 1000];
-    let join = (s[0] - s[n - 1]).abs();
-    assert!(join <= p999, "join step {join} against {p999}");
+    let (join, near) = join_and_near(s);
+    eprintln!("join step {join}, largest step within 10 ms {near}");
+    assert!(join <= near, "join step {join} against {near} within 10 ms");
     // The last notes ring on into the start of the loop.
     let lead = rms(&s[..secs(LEAD_SECS) - secs(TIMING_JITTER)]);
     assert!(lead > 0.01, "{lead}");

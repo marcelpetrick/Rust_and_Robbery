@@ -7,7 +7,7 @@
 //! high partials; a first-order all-pass adds the fraction of a sample that
 //! a whole-sample delay line cannot hold, so every note is in tune
 //! ([`HarpString::tuned`]). A string plucked again is damped first, as a
-//! harper's hand does.
+//! harper's hand does, also when the loop comes round to its first pluck.
 //!
 //! The notes are added into a buffer exactly one loop long; a note that
 //! rings past the end wraps round into the start. The sound box (three
@@ -198,21 +198,27 @@ pub(super) fn pluck_note(rng: &mut Rng, hz: f32, strength: f32, len: usize) -> V
 }
 
 /// Samples a note rings: until it has died away, or until the same string
-/// is plucked again (then it is damped).
-pub(super) fn ring_len(note: &Note, again: Option<f32>) -> usize {
+/// is plucked again at `again` seconds (then it is damped).
+pub(super) fn ring_len(note: &Note, again: f32) -> usize {
     let ring = ring_secs(hz_of(note.midi));
-    let until = again.map_or(ring, |t| (t - note.at + DAMP_SECS).min(ring));
-    secs(until).max(1)
+    secs((again - note.at + DAMP_SECS).min(ring)).max(1)
 }
 
-/// When the string of `notes[index]` is plucked next, if it is.
-fn next_pluck(notes: &[Note], index: usize) -> Option<f32> {
+/// When the string of `notes[index]` is plucked next in a loop of `len`
+/// seconds: later in this round, or else at its first pluck in the next
+/// round, so the last note of a round is damped as the loop starts again.
+pub(super) fn next_pluck(notes: &[Note], index: usize, len: f32) -> f32 {
     let note = notes[index];
-    notes
+    let wait = |n: &Note| {
+        let gap = (n.at - note.at).rem_euclid(len);
+        if gap > 0.0 { gap } else { len }
+    };
+    let soonest = notes
         .iter()
-        .filter(|n| n.midi == note.midi && n.at > note.at)
-        .map(|n| n.at)
-        .reduce(f32::min)
+        .filter(|n| n.midi == note.midi)
+        .map(wait)
+        .fold(len, f32::min);
+    note.at + soonest
 }
 
 /// Adds `src` into the circle `out` from sample `start` on, wrapping
@@ -317,8 +323,8 @@ pub(super) fn play(notes: &[Note], len: f32, seed: u32) -> Vec<f32> {
     let mut rng = Rng::new(seed);
     let mut out = vec![0.0; secs(len)];
     for (i, note) in notes.iter().enumerate() {
-        let len = ring_len(note, next_pluck(notes, i));
-        let sound = pluck_note(&mut rng, hz_of(note.midi), note.strength, len);
+        let rings = ring_len(note, next_pluck(notes, i, len));
+        let sound = pluck_note(&mut rng, hz_of(note.midi), note.strength, rings);
         add_wrapped(&mut out, (note.at * SR).round() as isize, &sound);
     }
     circular(&mut out, sound_box());

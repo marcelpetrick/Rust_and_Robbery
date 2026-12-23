@@ -85,6 +85,7 @@ fn the_tune_plays_in_the_menu_and_the_briefing() {
     for screen in [Screen::MainMenu, Screen::Briefing(MissionId::Tutorial)] {
         let mut app = app(screen);
         pass(&mut app, 200);
+        assert!(app.world().contains_resource::<MusicRendering>());
         assert_eq!(playing(&mut app), [Music::Tune], "{screen:?}");
         assert!(level(&app).fade(Music::Tune).now < 0.5, "it fades in");
         pass(&mut app, 2_000);
@@ -116,6 +117,43 @@ fn a_job_start_silences_the_tune_within_two_seconds() {
     pass(&mut app, 2_000);
     assert_eq!(level(&app).fade(Music::Tune).now, 1.0);
     assert_eq!(playing(&mut app), [Music::Tune]);
+}
+
+#[test]
+fn one_slow_frame_does_not_cut_the_tune() {
+    let mut app = app(Screen::MainMenu);
+    pass(&mut app, 3_000);
+    app.insert_resource(Screen::Game);
+    // A job start that takes two seconds, in one frame.
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(2)));
+    app.update();
+    let after = level(&app).fade(Music::Tune).now;
+    assert!((after - (1.0 - 0.1 / FADE_SECS)).abs() < 1e-6, "{after}");
+    // Normal frames then fade it out in the time that is left.
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        STEP_MS,
+    )));
+    pass(&mut app, 1_400);
+    assert!(level(&app).fade(Music::Tune).now > 0.0);
+    pass(&mut app, 100);
+    assert_eq!(level(&app).fade(Music::Tune), Fade::default());
+}
+
+#[test]
+fn a_job_that_loads_for_half_a_second_still_silences_the_tune_within_two_seconds() {
+    let mut app = app(Screen::MainMenu);
+    pass(&mut app, 3_000);
+    app.insert_resource(Screen::Game);
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        500,
+    )));
+    app.update();
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        STEP_MS,
+    )));
+    pass(&mut app, 1_500);
+    assert_eq!(level(&app).fade(Music::Tune), Fade::default());
+    assert_eq!(playing(&mut app), [Music::Phrases]);
 }
 
 #[test]
@@ -249,6 +287,13 @@ fn a_sink_follows_the_level() {
     let gain = app.world().resource::<MusicBank>().clip(Music::Tune).gain;
     pass(&mut app, 2_000);
     assert!((volume(&app) - gain).abs() < 1e-6);
+    // The game's global volume applies to the music too.
+    app.insert_resource(GlobalVolume::new(Volume::Linear(0.5)));
+    pass(&mut app, 100);
+    assert!((volume(&app) - gain * 0.5).abs() < 1e-6, "{}", volume(&app));
+    app.insert_resource(GlobalVolume::default());
+    pass(&mut app, 100);
+    assert!((volume(&app) - gain).abs() < 1e-6);
     app.insert_resource(Screen::Game);
     pass(&mut app, 800);
     let fading = volume(&app);
@@ -257,11 +302,21 @@ fn a_sink_follows_the_level() {
 
 #[test]
 fn the_music_makes_no_noise_and_no_cue() {
-    let mut app = app(Screen::Game);
-    pass(&mut app, 3_000);
-    assert_eq!(level(&app).fade(Music::Phrases).now, 1.0);
-    assert!(app.world().resource::<Messages<Noise>>().is_empty());
-    assert!(app.world().resource::<Messages<Cue>>().is_empty());
+    for (screen, music) in [
+        (Screen::MainMenu, Music::Tune),
+        (Screen::Game, Music::Phrases),
+    ] {
+        let mut app = app(screen);
+        // Messages live for two updates only, so look after every one.
+        for frame in 0..30 {
+            app.update();
+            let world = app.world();
+            let silent = world.resource::<Messages<Noise>>().is_empty()
+                && world.resource::<Messages<Cue>>().is_empty();
+            assert!(silent, "{screen:?}, frame {frame}");
+        }
+        assert_eq!(level(&app).fade(music).now, 1.0, "{screen:?}");
+    }
 }
 
 #[test]
@@ -269,12 +324,14 @@ fn switched_off_nothing_is_rendered_and_nothing_plays() {
     let source: &'static OnceLock<Score> = Box::leak(Box::default());
     let mut app = app_with(Screen::MainMenu, source, false);
     pass(&mut app, 3_000);
+    assert!(!app.world().contains_resource::<MusicRendering>());
     assert!(source.get().is_none());
     assert_eq!(playing(&mut app), []);
     assert_eq!(level(&app), MusicLevel::default());
     // Even a finished score is left alone.
     let mut app = app_with(Screen::MainMenu, tones(), false);
     pass(&mut app, 3_000);
+    assert!(!app.world().contains_resource::<MusicRendering>());
     assert!(!app.world().contains_resource::<MusicBank>());
     assert_eq!(playing(&mut app), []);
     assert!(
