@@ -60,6 +60,8 @@ Test-only crates (`[dev-dependencies]`, never part of the shipped game):
 | `tools/node/` | `package.json` | `package-lock.json` | `target/tools/node`, with `npm ci --ignore-scripts` |
 | `tools/python/` | `requirements.in` | `requirements.txt` | `target/tools/python`, with `uv pip sync --require-hashes` |
 
+`package.json` has one entry under `overrides`: `katex` 0.18.10 for `micromark-extension-math`, which asks for 0.16. Versions up to 0.18.1 have the advisory GHSA-238p-pmpm-9mq7. A test checks the lock file. Remove the entry when `micromark-extension-math` asks for a fixed version.
+
 Install scripts of npm packages stay off. The `tools` stage starts one of them by name: the browser download of `puppeteer`. The browser goes into `target/tools/puppeteer`.
 
 Update a tool:
@@ -75,4 +77,5 @@ See [maintenance deferrals](maintenance-deferrals.md):
 
 - DEF-002, open: `rodio` stays at 0.22.2 (latest stable 0.23.0), because Bevy 0.20.1 builds 0.22.2 and the sink tests
   need Bevy's own `rodio` types. It moves with the next Bevy release.
+- DEF-003, open: `puppeteer` stays at 25.19.0 (latest stable 26.3.0), because `mermaid-cli` 12.2.0 accepts only version 25.
 - DEF-001, closed on 2026-12-12: the `ttf-parser` advisory. The window title-bar font stack is no longer built.

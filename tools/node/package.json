@@ -8,5 +8,10 @@
     "@mermaid-js/mermaid-cli": "12.2.0",
     "markdownlint-cli2": "0.25.0",
     "puppeteer": "25.19.0"
+  },
+  "overrides": {
+    "micromark-extension-math": {
+      "katex": "0.18.10"
+    }
   }
 }

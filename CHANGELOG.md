@@ -52,7 +52,9 @@ hand-written section of this file is put above them.
   `Cargo.lock`).
 - **build:** The check tools for Markdown, Mermaid, Python and YAML are installed from lock files with exact
   versions and hashes (`tools/node/package-lock.json`, `tools/python/requirements.txt`) instead of `npx` and
-  `uvx`. The locked Rust crates are updated; `rodio` stays at the version Bevy builds (DEF-002).
+  `uvx`. The locked Rust crates are updated; `rodio` stays at the version Bevy builds (DEF-002)
+  and `puppeteer` at the version `mermaid-cli` accepts (DEF-003). A `katex` version with a known advisory is gone from
+  the Markdown check.
 - **ci:** CI requires the rendered smoke runs (`RR_E2E_RENDER=1`): it fails when it cannot render instead of
   skipping them. A version tag no longer starts a CI run of its own; the release workflow runs the full CI first. A
   release rehearsal packages every target on each push to `main` and `rc/*` branches. The tools stage checks that

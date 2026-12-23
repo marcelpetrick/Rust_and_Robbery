@@ -103,6 +103,23 @@ class LockedTools(unittest.TestCase):
             self.assertIn("'tools/**'", key)
 
 
+class LockedAdvisories(unittest.TestCase):
+    def test_no_katex_with_a_known_advisory(self):
+        # GHSA-238p-pmpm-9mq7: fixed after 0.18.1.
+        lock = json.loads(read("tools/node/package-lock.json"))
+        locked = {
+            path: entry["version"]
+            for path, entry in lock["packages"].items()
+            if path.endswith("node_modules/katex")
+        }
+        self.assertTrue(locked)
+        for path, version in locked.items():
+            with self.subTest(path=path):
+                self.assertGreater(
+                    tuple(int(part) for part in version.split(".")), (0, 18, 1)
+                )
+
+
 class Workflows(unittest.TestCase):
     def test_ci_does_not_run_twice_for_a_tag(self):
         self.assertRegex(
