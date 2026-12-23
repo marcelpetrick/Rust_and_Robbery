@@ -29,16 +29,17 @@ use crate::autoplay::{Autoplay, AutoplayPlugin};
 use crate::chests::ChestStart;
 use crate::cli::{
     CaptureAction, CaptureProgress, LaunchOptions, PipelineReading, QuitStep, QuitWait,
-    capture_action, cut_short_line, merge_exit, quit_wait_line, quit_wait_step,
+    capture_action, cut_short_line, merge_exit, picture_pending, quit_wait_line, quit_wait_step,
 };
 use crate::debug_overlay::{DebugOverlay, debug_shapes};
 use crate::flow::StartInMenu;
 use crate::guards::GuardBrain;
+use crate::input::VirtualInput;
 use crate::level::NIGHT_SKY;
 use crate::mission_level::SelectedMission;
 use crate::player::{CursorPolicy, PlayerCamera, SpawnOverride};
 use crate::savegame::SaveDir;
-use crate::script::ScriptPlugin;
+use crate::script::{ScriptPlugin, ScriptRun};
 use crate::viewmodel::{EXPOSURE_EV100, ViewModelPin, viewmodel_camera};
 use bevy::app::{OnAppExitSystems, ScheduleRunnerPlugin};
 use bevy::camera::{Exposure, Hdr, RenderTarget};
@@ -72,6 +73,10 @@ pub struct CaptureRun {
     /// The run was told to quit: no more pictures, no second verdict.
     pub ended: bool,
 }
+
+/// The app frame on which a picture was asked for (BUG-003).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PictureAsked(pub u32);
 
 /// A quit held back until the renderer has nothing left to build and every
 /// requested picture is on disk (BUG-003).
@@ -177,7 +182,11 @@ pub fn build_app(options: LaunchOptions) -> App {
                 .after(drive_capture)
                 .after(ExitSystems)
                 .before(OnAppExitSystems),
-        );
+        )
+        // Once the run has ended, a closed window has asked for the exit:
+        // Bevy's check would ask again, and log "No windows are open,
+        // exiting", on every held frame.
+        .configure_sets(Last, ExitSystems.run_if(run_goes_on));
     if options.headless {
         app.world_mut().spawn((PlayerCamera, Transform::default()));
     } else {
@@ -307,7 +316,9 @@ fn drive_capture(
             .target
             .clone()
             .map_or_else(Screenshot::primary_window, Screenshot::image);
-        commands.spawn(shot).observe(save_to_disk(path));
+        commands
+            .spawn((shot, PictureAsked(frames.0)))
+            .observe(save_to_disk(path));
     }
     match capture_action(&run.options, run.progress, frames.0) {
         CaptureAction::Continue => {}
@@ -320,7 +331,7 @@ fn drive_capture(
                 .target
                 .clone()
                 .map_or_else(Screenshot::primary_window, Screenshot::image);
-            commands.spawn(shot).observe(
+            commands.spawn((shot, PictureAsked(frames.0))).observe(
                 move |captured: On<ScreenshotCaptured>, mut run: ResMut<CaptureRun>| {
                     // Saving is synchronous on native targets; it only logs
                     // errors, so check the file. If it is missing the run
@@ -354,6 +365,11 @@ fn drive_capture(
     }
 }
 
+/// True until the run was told to quit.
+fn run_goes_on(run: Res<CaptureRun>) -> bool {
+    !run.ended
+}
+
 /// Render world: stores the render frame and the number of pipelines still
 /// waiting after this frame's queue pass, for the main world's exit wait.
 fn read_pipelines(cache: Res<PipelineCache>, frame: Res<FrameCount>, share: Res<PipelineShare>) {
@@ -366,17 +382,20 @@ fn read_pipelines(cache: Res<PipelineCache>, frame: Res<FrameCount>, share: Res<
 /// Holds back every quit (the frame limit, the menu, a closed window, a
 /// script) until [`quit_wait_step`] lets it go, then passes it on with the
 /// first error asked for. Without a render world it passes it on at once.
-/// From the first held frame on, [`drive_capture`] does nothing more.
+/// From the first held frame on, [`drive_capture`] and the script do
+/// nothing more, and no scripted key stays down.
 #[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 fn hold_quit(
     mut messages: ResMut<Messages<AppExit>>,
     mut hold: ResMut<QuitHold>,
     frames: Res<FrameCount>,
     share: Option<Res<PipelineShare>>,
-    pictures: Query<(), With<Screenshot>>,
+    pictures: Query<(&Screenshot, &PictureAsked)>,
     windows: Query<(), With<Window>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut run: ResMut<CaptureRun>,
+    mut keys: ResMut<VirtualInput>,
+    script: Option<ResMut<ScriptRun>>,
 ) {
     if hold.released {
         return;
@@ -391,10 +410,21 @@ fn hold_quit(
         hold.started = Some(Instant::now());
         hold.wait = QuitWait::new(frames.0);
         run.ended = true;
+        keys.release_all();
+        if let Some(mut script) = script {
+            script.stopped = true;
+        }
     }
     let has_renderer = share.is_some();
     let reading = share.map_or(PipelineReading::START, |s| s.get());
-    let pending = pictures.iter().count();
+    let window_left = !windows.is_empty();
+    let pending = pictures
+        .iter()
+        .filter(|(shot, asked)| {
+            let at_window = matches!(shot.0, RenderTarget::Window(_));
+            picture_pending(asked.0, frames.0, at_window, window_left)
+        })
+        .count();
     let cap = run.options.quit_wait_cap();
     let (wait, step) = quit_wait_step(has_renderer, hold.wait, reading, pending, cap);
     hold.wait = wait;
@@ -406,11 +436,15 @@ fn hold_quit(
         hold.released = true;
         messages.write(exit);
     } else if let Some(proxy) = proxy
-        && windows.is_empty()
+        && !window_left
     {
         // The window is gone, and on Linux the window loop waits for a
         // window to redraw: wait one frame's time, then wake the loop for
-        // the next uncounted frame.
+        // the next uncounted frame. A window that is left but gets no
+        // redraw (minimised or hidden) stalls the held frames as it stalls
+        // the game: while a window exists, winit runs an update only after
+        // a redraw (bevy_winit state.rs, `ran_update_since_last_redraw`),
+        // and a wake-up does not pass that check, so it would not help.
         std::thread::sleep(Duration::from_secs_f64(1.0 / 60.0));
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
     }
@@ -420,6 +454,8 @@ fn hold_quit(
 mod tests {
     use super::*;
     use crate::cli::parse;
+    use crate::input::{Action, VirtualInput};
+    use crate::script::ScriptRun;
     use std::ffi::OsString;
 
     /// The switch the built headless app starts with for `args`.
@@ -503,6 +539,109 @@ mod tests {
             app.update();
         }
         assert_eq!(app.should_exit(), Some(AppExit::from_code(3)));
+    }
+
+    /// Sets the render world's reading to "nothing waiting" on `frame`.
+    fn nothing_waiting(share: &PipelineShare, frame: u32) {
+        share.set(PipelineReading {
+            render_frame: frame,
+            waiting: 0,
+        });
+    }
+
+    /// A headless app from `args` with a render world's reading set by hand.
+    fn app_with_reading(name: &str, args: &[&str]) -> (App, PipelineShare) {
+        let mut app = headless_app(name, args);
+        let share = PipelineShare::default();
+        app.insert_resource(share.clone());
+        (app, share)
+    }
+
+    #[test]
+    fn a_run_cut_short_lets_go_of_every_key() {
+        let (mut app, share) = app_with_reading("keys", &["--autoplay", "--frames", "3"]);
+        // As the bot would: walk on every frame until the run ends.
+        app.add_systems(
+            Last,
+            (|mut keys: ResMut<VirtualInput>, run: Res<CaptureRun>| {
+                if !run.ended {
+                    keys.set(Action::Forward, true);
+                }
+            })
+            .before(drive_capture),
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        // Frame 3 cut the bot short: the quit is held, and no key stays down.
+        assert_eq!(app.should_exit(), None);
+        assert!(app.world().resource::<VirtualInput>().held.is_empty());
+        nothing_waiting(&share, 3);
+        app.update();
+        assert!(app.world().resource::<VirtualInput>().held.is_empty());
+    }
+
+    #[test]
+    fn a_script_stops_at_the_quit() {
+        let dir = std::env::temp_dir().join(format!("rr_bootstrap_script_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp folder");
+        let path = dir.join("quit.txt");
+        std::fs::write(&path, "2 hold forward\n2 exit\n3 report\n3 hold back\n").expect("script");
+        let (mut app, _share) = app_with_reading("script", &["--script", &path.to_string_lossy()]);
+        for _ in 0..4 {
+            app.update();
+        }
+        assert_eq!(app.should_exit(), None);
+        let script = app.world().resource::<ScriptRun>();
+        assert_eq!((script.next, script.reports.len()), (2, 0));
+        assert!(app.world().resource::<VirtualInput>().held.is_empty());
+    }
+
+    #[test]
+    fn a_picture_that_cannot_arrive_does_not_hold_the_exit() {
+        for (at_window, exits) in [(false, None), (true, Some(AppExit::Success))] {
+            let (mut app, share) = app_with_reading("picture", &["--frames", "2"]);
+            app.update();
+            app.update();
+            // A picture asked for on the last frame: of an image it can
+            // still arrive; of a window it cannot, as this app has none.
+            let shot = if at_window {
+                Screenshot::primary_window()
+            } else {
+                Screenshot::image(Handle::default())
+            };
+            app.world_mut().spawn((shot, PictureAsked(2)));
+            for frame in [2, 3] {
+                nothing_waiting(&share, frame);
+                app.update();
+            }
+            assert_eq!(app.should_exit(), exits, "of a window: {at_window}");
+        }
+    }
+
+    #[derive(Resource, Default)]
+    struct ExitsAsked(usize);
+
+    fn count_exits(messages: Res<Messages<AppExit>>, mut asked: ResMut<ExitsAsked>) {
+        asked.0 += messages.len();
+    }
+
+    #[test]
+    fn a_closed_window_asks_for_the_exit_once() {
+        let (mut app, _share) = app_with_reading("closed", &[]);
+        // As a windowed run whose window was closed: no window is left.
+        app.init_resource::<ExitsAsked>().add_systems(
+            Last,
+            (
+                bevy::window::exit_on_all_closed.in_set(ExitSystems),
+                count_exits.after(ExitSystems).before(hold_quit),
+            ),
+        );
+        for _ in 0..4 {
+            app.update();
+        }
+        assert_eq!(app.should_exit(), None);
+        assert_eq!(app.world().resource::<ExitsAsked>().0, 1);
     }
 
     #[test]

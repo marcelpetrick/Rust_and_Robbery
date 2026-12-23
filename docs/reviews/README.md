@@ -18,3 +18,4 @@ A review record is the written result of one independent review of one stream br
 | v0.5.2 | Hardening of guards, save, menu, sound and scripts | [v0.5.2-hardening.md](v0.5.2-hardening.md) |
 | v0.5.2 | Screenshots and clips of the release | [v0.5.2-media.md](v0.5.2-media.md) |
 | v0.6.0 | Review rounds over the release and the harp branch | [v0.6.0-review-rounds.md](v0.6.0-review-rounds.md) |
+| v0.7.0 | A quit soon after the start ends cleanly (BUG-003) | [v0.6.1-quit.md](v0.6.1-quit.md) |

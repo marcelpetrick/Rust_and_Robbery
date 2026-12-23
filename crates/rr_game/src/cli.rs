@@ -520,6 +520,15 @@ pub const QUIT_WAIT_CAP: u32 = 600;
 /// frames per second, so the game never seems to hang on Quit.
 pub const PLAYER_QUIT_WAIT_CAP: u32 = 60;
 
+/// Whether a picture asked for on app frame `asked` still holds the exit
+/// on frame `frame` (BUG-003). `at_window` says the picture is of a window,
+/// `window_left` that the app still has one. A picture that can no longer
+/// arrive does not hold it: one older than [`SCREENSHOT_TIMEOUT`] (the run
+/// has given up on it), or one of a window when none is left (Bevy skips it).
+pub fn picture_pending(asked: u32, frame: u32, at_window: bool, window_left: bool) -> bool {
+    (window_left || !at_window) && frame < asked.saturating_add(SCREENSHOT_TIMEOUT)
+}
+
 /// What the render world saw last: the frame it drew and how many shader
 /// pipelines were still waiting to be built after it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -663,6 +672,24 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn a_picture_counts_as_pending_until_it_can_no_longer_arrive() {
+        // Of an image: until the screenshot timeout has passed.
+        assert!(picture_pending(10, 10, false, false));
+        assert!(picture_pending(
+            10,
+            10 + SCREENSHOT_TIMEOUT - 1,
+            false,
+            false
+        ));
+        assert!(!picture_pending(10, 10 + SCREENSHOT_TIMEOUT, false, false));
+        assert!(!picture_pending(u32::MAX, u32::MAX, false, false));
+        // Of a window: the same while one is left, never once none is.
+        assert!(picture_pending(10, 11, true, true));
+        assert!(!picture_pending(10, 10 + SCREENSHOT_TIMEOUT, true, true));
+        assert!(!picture_pending(10, 11, true, false));
     }
 
     #[test]
