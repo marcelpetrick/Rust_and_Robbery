@@ -5,10 +5,12 @@
 #
 # Usage: scripts/e2e_render.sh <game binary> [<output folder>]
 #
-# Draws real frames and saves one screenshot each of: the tutorial yard,
-# every weapon in hand (bow drawn, sword and blackjack mid-swing), the
-# main menu, its Controls and About pages and the open journal, plus one picture through a
-# real window and four frames of a short --record run. Then checks that each PNG has the render size and is
+# Draws real frames and saves one screenshot each of: the tutorial yard
+# (with the default graphics preset, high, and once with each other preset:
+# low, medium and ultra), every weapon in hand (bow drawn, sword and
+# blackjack mid-swing), the main menu, its Controls and About pages and the
+# open journal, plus one picture through a real window and four frames of a
+# short --record run. Then checks that each PNG has the render size and is
 # not blank (scripts/check_png.py). Also checks that runs told to quit
 # within their first frames end cleanly (BUG-003).
 # The output folder defaults to target/reports/render. These pictures are
@@ -73,6 +75,10 @@ shoot() {
 # The middle of the yard, looking at the lit gate past the brazier.
 YARD=(--spawn "0,0,-6,180,5")
 shoot yard --offscreen "${YARD[@]}"
+# The same view with each other graphics preset (WISH-033).
+for quality in low medium ultra; do
+    shoot "yard-$quality" --offscreen "${YARD[@]}" --quality "$quality"
+done
 shoot bow --offscreen "${YARD[@]}" --equip bow --pose draw
 shoot sword --offscreen "${YARD[@]}" --equip sword --pose swing
 shoot blackjack --offscreen "${YARD[@]}" --equip blackjack --pose swing
@@ -177,7 +183,7 @@ quit_case script-exit --script "$SAVES/quit-on-frame-2.txt"
 echo "e2e_render: quit block: $QUIT_DONE runs in $(seconds $(($(microseconds) - QUIT_START))) s (budget $QUIT_BUDGET s)"
 
 python3 -I "$HERE/check_png.py" --width 1600 --height 900 \
-    "$OUT"/{yard,bow,sword,blackjack,menu,controls,about,journal}.png
+    "$OUT"/{yard,yard-low,yard-medium,yard-ultra,bow,sword,blackjack,menu,controls,about,journal}.png
 python3 -I "$HERE/check_png.py" --width 1600 --height 900 \
     "$OUT"/record/frame-{000060,000090,000120,000150}.png
 # A window's size depends on the display's scale factor; only check content.

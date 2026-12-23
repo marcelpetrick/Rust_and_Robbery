@@ -355,13 +355,13 @@ flowchart TB
 
 ## 4. Components of `rr_game`
 
-**View level:** C4 level 3, components. **Scope:** crate `rr_game`: the binary entry point, its build script and all 39 modules, in seven groups: start-up and automated runs (4a); flow, menus and saves (4c); world (4d); player and items (4e, 4f); guards, animals and falls (4g); sound (4h and [4.1](#41-sound-and-noise-path)); on-screen display (4e).
+**View level:** C4 level 3, components. **Scope:** crate `rr_game`: the binary entry point, its build script and all 40 modules, in seven groups: start-up and automated runs (4a); flow, menus and saves (4c); world (4d); player and items (4e, 4f); guards, animals and falls (4g); sound (4h and [4.1](#41-sound-and-noise-path)); on-screen display (4e).
 **Purpose:** show how the binary starts the app and which plugin reads which other module.
 **How to read:** the view is drawn as eight diagrams, so that each one stays readable. 4a shows the start-up path. 4b shows the six plugin groups that `GamePlugin` registers, each as one box that names its modules, and the main links between them. 4h uses the same group boxes. An arrow to or from a group box stands for imports of at least one module in that group. 4c to 4g show the modules inside the groups and the imports between them; each diagram says which imports it draws. Together the diagrams draw the start-up path, the plugin registration, the calls into `rr_core` and Bevy that this page explains, the main links between groups and the imports inside the groups. The table after the diagrams lists every import of every module, so a missing arrow does not mean that there is no import.
 
 ### 4a Start-up and automated runs
 
-**View level:** C4 level 3, components. **Scope:** `main.rs`, `build.rs` and the group "Start-up and automated runs": `cli`, `version`, `bootstrap`, `GamePlugin` in `lib.rs`, `script` and `autoplay`; with `input` and Bevy, which they call.
+**View level:** C4 level 3, components. **Scope:** `main.rs`, `build.rs` and the group "Start-up and automated runs": `cli`, `version`, `bootstrap`, `GamePlugin` in `lib.rs`, `script` and `autoplay`; with `input`, `graphics` and Bevy, which they call.
 **Purpose:** show how the binary starts the app, and how scripted and automated runs press keys.
 
 ```mermaid
@@ -371,10 +371,11 @@ flowchart TB
     cli[cli<br/>options, capture plan, quit wait rule]
     version[version<br/>which build runs]
     boot[bootstrap<br/>engine plugins, camera, screenshots, quit wait]
-    lib[GamePlugin in lib.rs<br/>adds the 28 gameplay plugins]
+    lib[GamePlugin in lib.rs<br/>adds the 29 gameplay plugins]
     autoplay[autoplay<br/>scripted player and routes]
     script[script<br/>timed input for end-to-end runs]
     input[input<br/>bindings, action state]
+    graphics[graphics<br/>quality presets]
     bevy[[Bevy 0.20.1 engine]]
 
     main -->|parses arguments with| cli
@@ -385,6 +386,8 @@ flowchart TB
     boot -->|turns options into capture actions and decides the quit wait with| cli
     boot -->|adds the default engine plugins, camera and screenshots of| bevy
     boot -->|reads the waiting shader pipelines of the render world of| bevy
+    boot -->|with --uncapped lifts the frame cap and waits for the GPU after each frame in the render world of| bevy
+    cli -->|parses --quality into GraphicsQuality of| graphics
     boot -->|adds after the engine plugins| lib
     boot -->|adds for autoplay runs the plugin of| autoplay
     boot -->|adds for script runs the plugin of| script
@@ -398,7 +401,7 @@ flowchart TB
     classDef engine fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
     class main,buildrs entry
     class cli,version,autoplay,script,input support
-    class boot,lib module
+    class boot,lib,graphics module
     class bevy engine
     linkStyle default stroke:#77736B,stroke-width:2px
 ```
@@ -410,12 +413,12 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    lib[GamePlugin in lib.rs<br/>adds the 28 gameplay plugins]
+    lib[GamePlugin in lib.rs<br/>adds the 29 gameplay plugins]
     g_flow[Flow, menus and saves<br/>flow, menu, screens, journal,<br/>tutorial, savegame, about]
     g_screen[On-screen display<br/>hud, map, debug_overlay, text]
     g_npc[Guards, animals and falls<br/>guards, animals, falls]
     g_play[Player and items<br/>input, player, vitals, stealth, interact,<br/>chests, equipment, arrows, viewmodel]
-    g_world[World<br/>level, mission_level, models, textures,<br/>sky, mist, collision, nav, bridge]
+    g_world[World<br/>level, mission_level, models, textures,<br/>sky, mist, graphics, collision, nav, bridge]
     g_sound[Sound<br/>audio, sfx]
     core[[rr_core<br/>rules, campaign, save format]]
 
@@ -489,7 +492,7 @@ flowchart TB
 
 ### 4d World
 
-**View level:** C4 level 3, components. **Scope:** the nine modules of the group "World", with `rr_core`. Every import between the nine modules is drawn.
+**View level:** C4 level 3, components. **Scope:** the ten modules of the group "World", with `rr_core`. Every import between the ten modules is drawn.
 **Purpose:** show how the yard and the mission levels are built from models, textures, mist and collision boxes.
 
 ```mermaid
@@ -503,6 +506,7 @@ flowchart TB
     textures[textures<br/>procedural materials]
     collision[collision<br/>boxes, capsule sweeps]
     navg[nav<br/>grid and A* paths]
+    graphics[graphics<br/>quality presets, post-processing, lamp shadows]
     core[[rr_core<br/>rules, campaign, save format]]
 
     mlevel -->|builds mission levels from the campaign layouts of| core
@@ -526,10 +530,11 @@ flowchart TB
     bridge -->|uses LightKind and SurfaceKind of| level
     bridge -->|uses Aabb of| collision
     navg -->|uses Aabb of| collision
+    graphics -->|picks the shadowed lamps among GameLight and sets the moon cascades with Moonlight and moon_cascades of| level
     classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
     classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef rules fill:#555D43,stroke:#2E3324,color:#F3EBDD,stroke-width:2px
-    class mlevel,level module
+    class mlevel,level,graphics module
     class sky,mist,models,bridge,textures,collision,navg support
     class core rules
     linkStyle default stroke:#77736B,stroke-width:2px
@@ -674,7 +679,7 @@ flowchart TB
 ### Every import of `rr_game`
 
 Every arrow of the diagrams 4a to 4h is in the table: the "Uses in `rr_game`" column lists, for each module, the modules of the
-crate it imports (`use crate::…` or a `crate::` path, outside tests and comments). `GamePlugin` registers 28
+crate it imports (`use crate::…` or a `crate::` path, outside tests and comments). `GamePlugin` registers 29
 plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, `script`, `sfx`, `text` and
 `version` add none through it (`bootstrap` adds the autoplay and script plugins itself).
 
@@ -683,9 +688,9 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `main.rs` | Start-up | Parses the command line, prints usage on a bad argument (exit code 2), prints the version line first (and stops there for `--version`), prepares the `--record` folder, runs the app. | bootstrap, cli, version | — |
 | `build.rs` | Start-up | The build script: records the short commit id, whether the sources it builds from had uncommitted changes (`build/tree.rs`) and the build profile, or `unknown` without git (WISH-025). | — | — |
 | `version` | Start-up | The version line, for example `Rust & Robbery 0.2.0 (7edf218, release)`, for the terminal, the log, the menu corner and the credits (WISH-025). | — | — |
-| `cli` | Start-up | The command-line flags (`--screenshot`, `--frames`, `--spawn`, `--offscreen`, `--save-dir`, `--headless`, `--autoplay`, `--mission`, `--equip`, `--pose`, `--menu`, `--open-chests`, `--script`, `--record`, `--record-every`, `--no-music`, `--version`), the frame-by-frame capture decision, which frames a recorded run saves, and the exit wait rule of BUG-003 (`quit_wait_step`, its stderr line, the exit code a held quit keeps, its cap and which pictures hold it, `picture_pending`). | script | campaign, inventory |
-| `bootstrap` | Start-up | The thin GPU layer: Bevy's default plugins (with Bevy's audio plugin) for a window or an offscreen target, or the headless engine; camera, fog, bloom, screenshot driver; adds `GamePlugin` after the engine plugins, and the autoplay and script plugins when asked. It holds every quit (the frame limit, a screenshot taken, the bot's verdict, a script `exit`, the menu's Quit, a closed window) until a render-world system reports that no shader pipeline is waiting and every requested picture is saved (BUG-003), at most 600 frames (60 when a player quits a windowed game); a picture that can no longer arrive does not hold the quit; on the first held frame it lets go of every scripted key and stops the script and the bot, and Bevy's exit check for a closed window runs no more; with no window left it wakes the window loop for each held frame; a headless app quits at once. Excluded from coverage (see `docs/coverage.md`). | about, audio, autoplay, chests, cli, debug_overlay, flow, guards, input, level, mission_level, player, savegame, script, textures, version, viewmodel | — |
-| `GamePlugin` in `lib.rs` | Start-up | Adds the 28 gameplay plugins, from input to the menu. `add_headless_engine` gives tests and `--headless` runs the engine parts without window, renderer or audio output. | input, textures, level, sky, mist, models, mission_level, player, vitals, stealth, guards, falls, animals, interact, chests, equipment, arrows, viewmodel, tutorial, journal, map, screens, savegame, audio, debug_overlay, hud, flow, menu (their plugins) | — |
+| `cli` | Start-up | The command-line flags (`--screenshot`, `--frames`, `--spawn`, `--offscreen`, `--save-dir`, `--headless`, `--autoplay`, `--mission`, `--equip`, `--pose`, `--menu`, `--open-chests`, `--script`, `--record`, `--record-every`, `--no-music`, `--quality`, `--uncapped`, `--generated-textures`, `--version`), the frame-by-frame capture decision, which frames a recorded run saves, how a run paces its frames (the 60 FPS offscreen cap, or none and a wait for the GPU with `--uncapped`), the `render:` frame-rate line, and the exit wait rule of BUG-003 (`quit_wait_step`, its stderr line, the exit code a held quit keeps, its cap and which pictures hold it, `picture_pending`, the pace of the held frames of an uncapped run). | graphics, script | campaign, inventory |
+| `bootstrap` | Start-up | The thin GPU layer: Bevy's default plugins (with Bevy's audio plugin) for a window or an offscreen target, or the headless engine; camera, fog, bloom, screenshot driver; with `--uncapped`, no frame cap and a render-world system that waits for the GPU after each frame; prints the `render:` frame-rate line when an automated rendered run ends; adds `GamePlugin` after the engine plugins, and the autoplay and script plugins when asked. It holds every quit (the frame limit, a screenshot taken, the bot's verdict, a script `exit`, the menu's Quit, a closed window) until a render-world system reports that no shader pipeline is waiting and every requested picture is saved (BUG-003), at most 600 frames (60 when a player quits a windowed game); a picture that can no longer arrive does not hold the quit; on the first held frame it lets go of every scripted key and stops the script and the bot, and Bevy's exit check for a closed window runs no more; with no window left it wakes the window loop for each held frame, and an uncapped offscreen run waits a sixtieth of a second per held frame; a headless app quits at once. Excluded from coverage (see `docs/coverage.md`). | about, audio, autoplay, chests, cli, debug_overlay, flow, guards, input, level, mission_level, player, savegame, script, textures, version, viewmodel | — |
+| `GamePlugin` in `lib.rs` | Start-up | Adds the 29 gameplay plugins, from input to the menu and the graphics presets. `add_headless_engine` gives tests and `--headless` runs the engine parts without window, renderer or audio output. | input, textures, level, sky, mist, models, mission_level, player, vitals, stealth, guards, falls, animals, interact, chests, equipment, arrows, viewmodel, tutorial, journal, map, screens, savegame, audio, debug_overlay, hud, flow, menu, graphics (their plugins) | — |
 | `script` | Start-up | Input scripts for end-to-end runs (`--script`): parses timed commands and plays them through the action layer and the menu keys; prints state reports. | flow, hud, input, journal, menu, mission_level, player | campaign, menu |
 | `autoplay` | Start-up | The scripted player (`--autoplay`): the tutorial lessons and the mission routes (`autoplay::routes`), played through the action layer. | arrows, bridge, flow, guards, hud, input, interact, level, mission_level, nav, player, script, tutorial | campaign, inventory, mission |
 | `flow` | Flow | Which screen is up, the campaign profile (`profile.json` in the save folder) and the moves between menu, briefing, mission and debrief. `prepare_run` starts a run: the mission state, the tutorial and the starting kit from `rr_core::campaign::starting_inventory` (0.5.1, WISH-056). | animals, arrows, chests, cli, collision, equipment, guards, hud, interact, journal, level, map, mission_level, models, player, savegame, tutorial, vitals | campaign, inventory, menu, mission |
@@ -695,12 +700,13 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `tutorial` | Flow | Old Benedikt's lessons in order, their checks, hints with the player's real keys, the objectives panel and mission statistics. | bridge, collision, guards, hud, input, interact, level, player | journal, mission |
 | `savegame` | Flow | Quicksave (F5), quickload (F9) and restart: one `rr_core` `SaveGame` per mission (`quicksave-<mission>.json`), written atomically through a temporary file; reads the old `quicksave.json` too. | animals, audio, bridge, chests, equipment, falls, flow, guards, hud, input, interact, journal, level, map, mission_level, player, screens, text, textures, tutorial, vitals | ai, animal, campaign, chest, light, save, stealth |
 | `about` | Flow | The About page (WISH-028): what the game is built with, and opening the project page in the system browser (`xdg-open`, `open` on macOS, `cmd /C start` on Windows), in a normal windowed run only. | — | — |
-| `level` | World | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights; the plants of every level and the `FoliageCover` of each bush and loose hedge. `sync_static_world` copies the collision boxes into the `StaticWorld` in `PreUpdate`; `interact` runs it again in each fixed tick after `swing_doors` and before `GuardUpdate`, so guards plan around a door that moved in the same tick (0.5.2). | bridge, collision, mist, models, player, textures | campaign, foliage |
+| `level` | World | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights; the flame flicker and the small dance of each flame light (each lamp is a steady `GameLight` entity that the rules read, with the rendered light as its child; only the child flickers and moves); the plants of every level and the `FoliageCover` of each bush and loose hedge. `sync_static_world` copies the collision boxes into the `StaticWorld` in `PreUpdate`; `interact` runs it again in each fixed tick after `swing_doors` and before `GuardUpdate`, so guards plan around a door that moved in the same tick (0.5.2). | bridge, collision, mist, models, player, textures | campaign, foliage |
 | `mission_level` | World | Mission levels built from the `rr_core::campaign` layouts: conversion, dressing, look and scene. | collision, level, mist, models, player, textures | campaign, light, math |
 | `models` | World | Procedural models: mesh building blocks, props, pickups, furniture, fixtures, foliage and flames. | bridge, interact, level, stealth, textures | foliage, inventory, rng |
 | `textures` | World | Procedural textures (`noise`, `patterns`, `craft`), the CC0 photo scans (`scanned`, WISH-029; `TextureSource` picks scans or `--generated-textures`) and the material set. | — | — |
 | `sky` | World | The night sky: a dark dome, a seeded star field and the moon. | level, player, textures | rng |
 | `mist` | World | Low ground mist: each mist patch of the layout becomes one fog volume. | level, player, textures | — |
+| `graphics` | World | The graphics presets (`--quality low/medium/high/ultra`, WISH-033): ambient occlusion, anti-aliasing, shadow filtering and sizes, contact shadows, colour grading and vignette on the right one of the two cameras; the nearest torches and braziers get shadow maps, and only the moon gets the moon settings. See [the graphics design](design/graphics.md). | level, player, viewmodel | — |
 | `collision` | World | Axis-aligned boxes, the player capsule and sweep tests. | — | — |
 | `nav` | World | Grid navigation and A* path finding for walking characters. | collision | — |
 | `bridge` | World | Conversions between engine types and the engine-free types of `rr_core`. | collision, level, player | light, math, stealth |

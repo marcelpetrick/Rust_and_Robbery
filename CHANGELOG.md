@@ -13,6 +13,18 @@ hand-written section of this file is put above them.
   the program and decoded once at start-up; each one is listed in `crates/rr_game/assets/textures/SOURCES.md`. Start
   the game with `--generated-textures` to see the textures it paints in code instead. A scan that cannot be decoded
   falls back to the painted texture with a warning.
+- **graphics:** Four graphics presets, chosen with `--quality low|medium|high|ultra` (default `high`, WISH-033). Every
+  preset has the night colour grade. `low` smooths edges with FXAA and has smaller, harder shadows, no torch shadows
+  and no vignette. `medium` has 4x MSAA, soft moon shadows as in 0.3.0, shadows from the two nearest torches or
+  braziers and a light vignette. `high` has SMAA instead of MSAA, ambient occlusion (soft shadows in corners) and
+  three torch shadows. `ultra` adds temporal anti-aliasing with light sharpening, finer ambient occlusion, contact
+  shadows, six torch shadows and sharper, larger moon shadow maps. Torches and braziers flicker at 6 to 10 Hz and
+  their light moves with the flame; guards and the light gem still read the steady light. The preset is a
+  command-line option only: no menu changes it, and it is not saved.
+- **graphics:** If the game runs slowly, start it with `--quality medium` or `--quality low` to get speed back.
+- **app:** `--uncapped` is for timed `--offscreen` runs: it lifts the cap of 60 frames per second and waits for the
+  graphics card after each frame. A rendered automated run prints a `render:` line with its frame rate after the first
+  60 frames. The frames a run waits before it quits (BUG-003) keep 60 per second and are not in that line.
 
 ## 0.6.1 - 2026-12-23
 

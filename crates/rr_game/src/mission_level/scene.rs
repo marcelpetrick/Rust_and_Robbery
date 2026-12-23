@@ -227,8 +227,6 @@ pub struct SceneLight {
     pub radius: f32,
     /// Relative gameplay brightness.
     pub intensity: f32,
-    /// Casts shadow maps.
-    pub shadows: bool,
 }
 
 /// A door leaf model standing at `at`, turned by `yaw` about +Y.
@@ -522,7 +520,6 @@ mod tests {
             position: Vec3::ONE,
             radius: 3.5,
             intensity: 0.5,
-            shadows: false,
         });
         assert_eq!(b.colliders().len(), 2);
         assert_eq!(b.boxes[0].aabb().min, Vec3::ZERO);

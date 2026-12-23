@@ -494,4 +494,63 @@ mod tests {
             ]
         );
     }
+    /// The flame flicker moves only the rendered light. The rules see every
+    /// light at its steady place, so the player's exposure never depends on
+    /// the frame clock.
+    #[test]
+    fn flame_flicker_never_moves_the_light_the_rules_see() {
+        use crate::level::blueprint::practice_yard;
+        let mut app = crate::testing::game_app();
+        let spec = practice_yard();
+        let steady = |id: u32| spec.lights.iter().find(|l| l.id == id).unwrap().position;
+        // Stand next to the brazier in the middle of the yard.
+        let brazier = spec
+            .lights
+            .iter()
+            .filter(|l| l.kind == LevelLight::Brazier)
+            .min_by(|a, b| a.position.length().total_cmp(&b.position.length()))
+            .unwrap()
+            .position;
+        let feet = Vec3::new(brazier.x + 1.2, 0.0, brazier.z);
+        crate::testing::place(&mut app, feet, brazier);
+        let mut rendered_moved = false;
+        for _ in 0..40 {
+            app.update();
+            let world = app.world_mut();
+            let lights: Vec<GameLight> = world.query::<&GameLight>().iter(world).copied().collect();
+            assert_eq!(lights.len(), spec.lights.len());
+            let expected = light_field(lights.iter().map(|l| (steady(l.id), l)));
+            assert_eq!(world.resource::<LightFieldRes>().0, expected);
+            let mut covers = world.query::<&FoliageCover>();
+            let covers: Vec<_> = covers.iter(world).map(|c| c.0).collect();
+            let state = world.resource::<PlayerState>();
+            let stance = bridge::stance(state.stance());
+            let cover = cover_factor(covers.iter(), bridge::v3(state.position()), stance);
+            assert!(
+                (cover - 1.0).abs() < f32::EPSILON,
+                "the spot by the brazier is open"
+            );
+            let still = exposure_at(
+                &expected,
+                &world.resource::<Occluders>().0,
+                chest(state),
+                stance,
+                bridge::motion_state(state.motion()),
+                cover,
+            );
+            assert_eq!(*world.resource::<PlayerExposure>(), still);
+            let mut rendered = world.query::<(&PointLight, &GlobalTransform)>();
+            for (_, at) in rendered.iter(world) {
+                let nearest = spec
+                    .lights
+                    .iter()
+                    .map(|l| l.position.distance(at.translation()))
+                    .fold(f32::INFINITY, f32::min);
+                rendered_moved |= (1e-4..0.05).contains(&nearest);
+            }
+        }
+        assert!(rendered_moved, "the rendered lights flicker");
+        let exposure = *app.world().resource::<PlayerExposure>();
+        assert!(exposure.illumination > AMBIENT + 0.1, "{exposure:?}");
+    }
 }
