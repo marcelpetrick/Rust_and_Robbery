@@ -1634,3 +1634,131 @@ fn a_door_off_his_path_leaves_a_guard_walking_and_one_on_it_makes_him_plan_again
         }
     }
 }
+
+#[test]
+fn without_a_level_layout_no_grid_is_built() {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut world = World::new();
+    world.insert_resource(StaticWorld::default());
+    world.run_system_once(sync_nav).unwrap();
+    assert!(!world.contains_resource::<Nav>());
+    // With a layout the grid appears.
+    world.insert_resource(practice_yard().layout);
+    world.run_system_once(sync_nav).unwrap();
+    assert!(world.contains_resource::<Nav>());
+}
+
+#[test]
+fn a_frame_without_time_leaves_the_guards_unmoved_by_noise() {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    let before = brain(&app, g);
+    app.world_mut().write_message(Noise(NoiseEvent {
+        pos: before.pos,
+        loudness: 1.8,
+        kind: NoiseKind::Footstep(rr_core::stealth::Surface::Stone),
+    }));
+    app.world_mut().insert_resource(Time::<()>::default());
+    app.world_mut().run_system_once(guard_think).unwrap();
+    assert_eq!(brain(&app, g), before);
+    // The same noise in a frame that has time is heard.
+    let mut t = Time::<()>::default();
+    t.advance_by(Duration::from_secs_f64(1.0 / 60.0));
+    app.world_mut().insert_resource(t);
+    app.world_mut().run_system_once(guard_think).unwrap();
+    assert!(brain(&app, g).suspicion > before.suspicion);
+}
+
+/// Catches made in 120 frames by Gerald, chasing a lit player one metre
+/// away, while the mission is in `phase`.
+fn catches_in(phase: Phase) -> usize {
+    #[derive(Resource, Default)]
+    struct Catches(usize);
+    let mut app = guard_app();
+    app.init_resource::<Catches>().add_systems(
+        Update,
+        |mut events: MessageReader<GuardEvent>, mut n: ResMut<Catches>| {
+            n.0 += events
+                .read()
+                .filter(|e| matches!(e, GuardEvent::Caught(_)))
+                .count();
+        },
+    );
+    let g = gerald_entity(&mut app);
+    let gf = feet(&app, g);
+    let p = gf + Vec3::new(-1.0, 0.0, 0.0);
+    {
+        let mut s = app.world_mut().resource_mut::<PlayerState>();
+        s.body.position = p;
+        s.previous = p;
+    }
+    light_up(&mut app, p);
+    {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+        b.0.patrol = vec![v3(gf)];
+        b.0.state = AwarenessState::Pursuit;
+        b.0.last_known = Some(v3(p + Vec3::Y * 1.6));
+    }
+    app.insert_resource(phase);
+    for _ in 0..120 {
+        app.world_mut().insert_resource(PlayerExposure {
+            illumination: 1.0,
+            visibility: 1.0,
+            level: 4,
+        });
+        run(&mut app, 1);
+    }
+    app.world().resource::<Catches>().0
+}
+
+#[test]
+fn a_player_out_of_play_is_never_caught() {
+    assert!(catches_in(Phase::Playing) > 0);
+    assert_eq!(catches_in(Phase::Dead), 0);
+    assert_eq!(catches_in(Phase::Complete), 0);
+}
+
+#[test]
+fn a_catch_by_a_guard_who_is_gone_hurts_without_a_line() {
+    let mut app = guard_app();
+    run(&mut app, 1);
+    let gone = app.world_mut().spawn_empty().id();
+    app.world_mut().despawn(gone);
+    app.world_mut().write_message(GuardEvent::Caught(gone));
+    run(&mut app, 5);
+    let hp = app.world().resource::<crate::vitals::PlayerHealth>().0.hp;
+    assert!((hp - (100.0 - CATCH_DAMAGE)).abs() < 1e-4, "{hp}");
+    assert_eq!(app.world().resource::<Subtitles>().bark_text(), None);
+    assert_eq!(app.world().resource::<CaughtLineIndex>().0, 0);
+}
+
+#[test]
+fn things_hung_on_a_guard_are_left_where_they_hang() {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    let body = app
+        .world_mut()
+        .query_filtered::<Entity, With<GuardBody>>()
+        .single(app.world())
+        .unwrap();
+    let hung = Transform::from_xyz(0.3, 1.0, 0.2);
+    let on_guard = app.world_mut().spawn((hung, ChildOf(g))).id();
+    let on_body = app.world_mut().spawn((hung, ChildOf(body))).id();
+    // A joint of a body that is not there.
+    let stray = app
+        .world_mut()
+        .spawn((
+            model::rig::GuardJoint {
+                joint: model::body::Joint::Chest,
+                rest: Vec3::Y,
+                body: on_guard,
+            },
+            hung,
+        ))
+        .id();
+    run(&mut app, 30);
+    for e in [on_guard, on_body, stray] {
+        assert_eq!(*app.world().get::<Transform>(e).unwrap(), hung);
+    }
+}

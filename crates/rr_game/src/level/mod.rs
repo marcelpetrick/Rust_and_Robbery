@@ -680,6 +680,49 @@ mod tests {
     }
 
     #[test]
+    fn a_ball_that_is_no_flame_is_drawn_as_a_ball() {
+        let mut app = headless();
+        let mut bp = blueprint::practice_yard();
+        let center = Vec3::new(1.5, 0.4, 2.5);
+        let scale = Vec3::new(1.0, 0.6, 1.0);
+        bp.props.push(blueprint::Prop::Ball {
+            center,
+            radius: 0.4,
+            scale,
+            mat: crate::textures::Mat::StoneTrim,
+        });
+        let lights = bp.lights.len();
+        app.insert_resource(LevelBlueprint(bp));
+        app.update();
+        let world = app.world_mut();
+        assert_eq!(world.query::<&Flame>().iter(world).count(), lights);
+        let balls = world
+            .query_filtered::<&Transform, With<Mesh3d>>()
+            .iter(world)
+            .filter(|t| t.translation == center && t.scale == scale)
+            .count();
+        assert_eq!(balls, 1);
+    }
+
+    #[test]
+    fn a_ladder_that_changes_size_is_snapshotted_again() {
+        let mut app = headless();
+        app.update();
+        app.world_mut()
+            .resource_mut::<StaticWorld>()
+            .ladders
+            .clear();
+        let mut q = app.world_mut().query::<(&mut Ladder, &Transform)>();
+        let (mut ladder, t) = q.iter_mut(app.world_mut()).next().unwrap();
+        ladder.half_extents.y += 1.0;
+        let wanted = Aabb::from_center(t.translation, ladder.half_extents);
+        app.update();
+        let ladders = &app.world().resource::<StaticWorld>().ladders;
+        assert_eq!(ladders.len(), 1);
+        assert_eq!(ladders[0].bounds, wanted);
+    }
+
+    #[test]
     fn zone_change_triggers_a_rebuild() {
         let mut app = headless();
         app.update();

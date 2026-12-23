@@ -546,3 +546,22 @@ fn keeping_low_adds_crouch_except_when_sprinting() {
     let sneak = vec![Action::Forward, Action::Crouch];
     assert_eq!(with_stance(sneak.clone(), true), sneak);
 }
+
+#[test]
+fn a_walk_without_a_grid_heads_straight_for_the_goal() {
+    let to = Vec3::new(5.0, 0.0, 2.0);
+    let task = Task::Go {
+        to,
+        gait: Gait::Sneak,
+    };
+    let v = view();
+    let mut mem = Memory::default();
+    let c = tick(task, &v, &mut mem, None);
+    assert_eq!(mem.path, Some(vec![to]));
+    assert_eq!(c.held, vec![Action::Forward, Action::Crouch]);
+    assert_eq!(c.look, head_for(&v, to));
+    assert!(!c.done);
+    let mut there = view();
+    there.feet = to + Vec3::new(0.1, 0.0, 0.0);
+    assert!(tick(task, &there, &mut mem, None).done);
+}

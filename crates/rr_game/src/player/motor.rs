@@ -786,6 +786,28 @@ mod tests {
     }
 
     #[test]
+    fn a_jump_against_a_low_step_is_not_lost_to_the_step_up() {
+        let step_box = Aabb::from_center(Vec3::new(0.0, 0.15, -2.0), Vec3::new(2.0, 0.15, 1.0));
+        let world = CollisionWorld::new(vec![floor(), step_box]);
+        let p = MoveParams::default();
+        // Two centimetres from the step, walking at it.
+        let mut body = Body::at(Vec3::new(0.0, 0.0, -0.68));
+        settle(&mut body, &world, &MoveInput::default(), 2);
+        assert!(body.grounded);
+        body.velocity = Vec3::new(0.0, 0.0, -3.0);
+        let jump = MoveInput {
+            jump: true,
+            ..forward_input()
+        };
+        let e = step(&mut body, &jump, &world, &[], &p, DT);
+        assert!(e.jumped);
+        assert!(!e.mantled);
+        // Rising from the floor, not set onto the step with the jump gone.
+        assert!(body.velocity.y > 4.0, "{}", body.velocity.y);
+        assert!(body.position.y < 0.2, "{}", body.position.y);
+    }
+
+    #[test]
     fn a_wall_too_tall_to_step_blocks_walking() {
         let wall = Aabb::from_center(Vec3::new(0.0, 1.0, -2.0), Vec3::new(2.0, 1.0, 0.5));
         let world = CollisionWorld::new(vec![floor(), wall]);

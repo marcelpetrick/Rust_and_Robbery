@@ -139,7 +139,7 @@ quality plan, not "the look".
 | A satchel to open; the player chooses what to eat | WISH-076 (owner 2026-12-12) | — | Planned; release v0.9.0 |
 | Natural outdoor ground: slopes, bumps and hollows | WISH-077 (owner 2026-12-12) | — | Planned; release after v0.11.0 |
 | Darker nights: more fog and torches, light only where flames glow | WISH-078 (owner 2026-12-12) | — | Planned; release v0.10.0 |
-| Branch coverage raised to 99 % step by step | WISH-079 (owner 2026-12-12) | `wip/cov` | Planned: v0.6.0 runs the maintenance cycle without raising the gate; the next step (94 % to 95 %) comes in v0.7.0 |
+| Branch coverage raised to 99 % step by step | WISH-079 (owner 2026-12-12) | `wip/cov` | In progress: the gate rose from 94 % to 99 % on 2026-12-23 (2868 of 2880 production branches, 99.58 %); done when CI is green on `main` |
 | Five real missions with one plot, plus the training yard | WISH-080 (owner 2026-12-12) | — | Story text in v0.7.0; mission 3 in v0.11.0, missions 4 and 5 after v0.11.0 |
 | Saves in the platform data folder; an old `./saves` is still read | WISH-081 (owner 2026-12-12, Q35) | `wip/savedir` | Planned; release v0.7.0 |
 | A run told to quit soon after the start (1, 5 or 30 frames) ends cleanly (defect F-B3a) | BUG-003 (profiling 2026-12-12) | `wip/quit` | Planned; release v0.7.0 |

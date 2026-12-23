@@ -295,6 +295,16 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn joined_letters_stay_letters_and_joined_emoji_show_as_one_mark() {
+        // A joiner between letters joins nothing and is not drawn.
+        assert_eq!(hud_safe("x a\u{200D}b y"), "x ab y");
+        assert_eq!(hud_safe("a\u{200D}"), "a");
+        // Joined emoji are one mark, also when the font has the first one.
+        assert_eq!(graphemes("©\u{200D}👧"), vec!["©\u{200D}👧"]);
+        assert_eq!(hud_safe("x ©\u{200D}👧 y"), "x ? y");
+    }
+
+    #[test]
     fn grapheme_splitting() {
         assert_eq!(graphemes("ab"), vec!["a", "b"]);
         assert_eq!(graphemes("e\u{0301}x"), vec!["e\u{0301}", "x"]);

@@ -288,6 +288,191 @@ impl Plugin for ArrowsPlugin {
 mod tests {
     use super::*;
     use crate::level::blueprint::LightKind;
+    use crate::testing::{game_app, run};
+    use rr_core::ai::AwarenessState;
+
+    /// Every noise heard, for the loudness of an impact.
+    #[derive(Resource, Default)]
+    struct Heard(Vec<NoiseEvent>);
+
+    fn listening_app() -> App {
+        let mut app = game_app();
+        app.init_resource::<Heard>().add_systems(
+            Last,
+            |mut n: MessageReader<Noise>, mut h: ResMut<Heard>| {
+                h.0.extend(n.read().map(|n| n.0));
+            },
+        );
+        app
+    }
+
+    fn loose(app: &mut App, kind: ArrowKind, at: Vec3, vel: Vec3) -> Entity {
+        app.world_mut()
+            .spawn((
+                Arrow {
+                    vel,
+                    kind,
+                    stuck: false,
+                    age: 0.0,
+                },
+                Transform::from_translation(at),
+            ))
+            .id()
+    }
+
+    fn gerald(app: &mut App) -> (Entity, Vec3) {
+        app.world_mut()
+            .query::<(Entity, &GuardBrain, &Transform)>()
+            .iter(app.world())
+            .map(|(e, _, t)| (e, t.translation))
+            .next()
+            .unwrap()
+    }
+
+    /// Looses an arrow of `kind` from 0.6 m east of Gerald's chest
+    /// straight at him and lets it land.
+    fn shoot_gerald(app: &mut App, kind: ArrowKind) -> (Entity, Entity) {
+        let (g, at) = gerald(app);
+        let chest = at + Vec3::Y * 1.15;
+        let arrow = loose(app, kind, chest + Vec3::X * 0.6, Vec3::NEG_X * 30.0);
+        run(app, 4);
+        (g, arrow)
+    }
+
+    fn state(app: &App, g: Entity) -> AwarenessState {
+        app.world().get::<GuardBrain>(g).unwrap().0.state
+    }
+
+    #[test]
+    fn a_broadhead_kills_an_unaware_guard_and_goes_down_with_him() {
+        let mut app = game_app();
+        let (g, arrow) = shoot_gerald(&mut app, ArrowKind::Broadhead);
+        assert_eq!(state(&app, g), AwarenessState::Dead);
+        let m = &app.world().resource::<Mission>().0;
+        assert_eq!((m.kills, m.knockouts), (1, 0));
+        // An arrow in a body is not left stuck in the air.
+        assert!(app.world().get_entity(arrow).is_err());
+    }
+
+    #[test]
+    fn a_blunt_arrow_knocks_out_an_unaware_guard_with_a_loud_thud() {
+        let mut app = listening_app();
+        let (g, arrow) = shoot_gerald(&mut app, ArrowKind::Blunt);
+        assert_eq!(state(&app, g), AwarenessState::Unconscious);
+        let m = &app.world().resource::<Mission>().0;
+        assert_eq!((m.kills, m.knockouts), (0, 1));
+        assert!(app.world().get_entity(arrow).is_err());
+        let thuds: Vec<f32> = app
+            .world()
+            .resource::<Heard>()
+            .0
+            .iter()
+            .filter(|n| n.kind == NoiseKind::ArrowImpact)
+            .map(|n| n.loudness)
+            .collect();
+        assert_eq!(thuds, vec![BLUNT_LOUDNESS]);
+    }
+
+    #[test]
+    fn a_water_arrow_only_startles_a_guard() {
+        let mut app = game_app();
+        let (g, arrow) = shoot_gerald(&mut app, ArrowKind::Water);
+        assert_eq!(state(&app, g), AwarenessState::Investigating);
+        let m = &app.world().resource::<Mission>().0;
+        assert_eq!((m.kills, m.knockouts), (0, 0));
+        assert!(app.world().get_entity(arrow).is_err());
+    }
+
+    #[test]
+    fn a_broadhead_in_the_dummy_wobbles_it_and_is_gone() {
+        let mut app = game_app();
+        let dummy = app
+            .world_mut()
+            .query_filtered::<(Entity, &Transform), With<Dummy>>()
+            .single(app.world())
+            .map(|(e, t)| (e, t.translation))
+            .unwrap();
+        let chest = dummy.1 + Vec3::Y * 1.2;
+        let arrow = loose(
+            &mut app,
+            ArrowKind::Broadhead,
+            chest + Vec3::X * 0.6,
+            Vec3::NEG_X * 30.0,
+        );
+        run(&mut app, 4);
+        let d = *app.world().get::<Dummy>(dummy.0).unwrap();
+        assert!(d.wobble > 0.5 && d.wobble <= 0.6, "{d:?}");
+        assert!(!d.down);
+        assert!(app.world().get_entity(arrow).is_err());
+        let m = &app.world().resource::<Mission>().0;
+        assert_eq!((m.kills, m.knockouts), (0, 0));
+    }
+
+    #[test]
+    fn stuck_arrows_are_cleared_after_their_lifetime() {
+        let mut app = game_app();
+        let mut stuck = |age: f32| {
+            app.world_mut()
+                .spawn((
+                    Arrow {
+                        vel: Vec3::ZERO,
+                        kind: ArrowKind::Broadhead,
+                        stuck: true,
+                        age,
+                    },
+                    Transform::from_xyz(0.0, 1.0, 0.0),
+                ))
+                .id()
+        };
+        let old = stuck(STUCK_LIFETIME - 0.01);
+        let fresh = stuck(0.0);
+        run(&mut app, 4);
+        assert!(app.world().get_entity(old).is_err());
+        let age = app.world().get::<Arrow>(fresh).unwrap().age;
+        assert!(age > 0.0 && age < 0.1, "{age}");
+    }
+
+    #[test]
+    fn an_arrow_that_falls_out_of_the_world_is_dropped() {
+        let mut app = game_app();
+        // Far beyond the level, where nothing stops it.
+        let lost = loose(
+            &mut app,
+            ArrowKind::Broadhead,
+            Vec3::new(900.0, -4.99, 900.0),
+            Vec3::NEG_Y,
+        );
+        let high = loose(
+            &mut app,
+            ArrowKind::Broadhead,
+            Vec3::new(900.0, 50.0, 900.0),
+            Vec3::NEG_Y,
+        );
+        run(&mut app, 4);
+        assert!(app.world().get_entity(lost).is_err());
+        let still = app.world().get::<Transform>(high).unwrap().translation;
+        assert!(still.y < 50.0 && still.y > 49.0, "{still}");
+    }
+
+    #[test]
+    fn a_frame_without_time_leaves_arrows_alone() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut app = game_app();
+        let arrow = loose(
+            &mut app,
+            ArrowKind::Broadhead,
+            Vec3::new(900.0, 2.0, 900.0),
+            Vec3::X * 30.0,
+        );
+        app.world_mut().insert_resource(Time::<()>::default());
+        app.world_mut().run_system_once(fly_arrows).unwrap();
+        let a = *app.world().get::<Arrow>(arrow).unwrap();
+        let t = *app.world().get::<Transform>(arrow).unwrap();
+        assert_eq!(a.age, 0.0);
+        assert_eq!(a.vel, Vec3::X * 30.0);
+        // Not even turned along its flight.
+        assert_eq!(t.rotation, Quat::IDENTITY);
+    }
 
     fn unit_box() -> Aabb {
         Aabb {

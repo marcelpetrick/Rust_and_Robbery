@@ -463,3 +463,47 @@ fn the_last_lesson_and_the_required_objectives_match_the_level_data() {
     };
     assert_eq!(lessons_done(&last, &at_gate), [TutorialStep::LAST]);
 }
+
+#[test]
+fn only_gerald_moves_to_the_gate_when_the_sneaking_is_done() {
+    let mut app = game_app();
+    app.world_mut().resource_mut::<Tutorial>().0.step_index = 6;
+    let g = app
+        .world_mut()
+        .query_filtered::<Entity, With<GuardBrain>>()
+        .single(app.world())
+        .unwrap();
+    let mut brain = app.world().get::<GuardBrain>(g).unwrap().clone();
+    let mut info = app.world().get::<GuardInfo>(g).unwrap().clone();
+    let post = vec![rr_core::math::V3::new(1.0, 1.6, 2.0)];
+    brain.0.patrol.clone_from(&post);
+    info.name = "Edwin".to_string();
+    let edwin = app.world_mut().spawn((brain, info)).id();
+    place(
+        &mut app,
+        Vec3::new(15.5, 0.0, -12.5),
+        Vec3::new(15.5, 1.0, -14.0),
+    );
+    run(&mut app, 2);
+    assert_eq!(step(&app), Some(TutorialStep::PickUpBow));
+    let gate = app.world().resource::<LevelLayout>().gate_patrol.clone();
+    let gate: Vec<_> = gate.iter().map(|p| v3(*p)).collect();
+    assert_eq!(app.world().get::<GuardBrain>(g).unwrap().0.patrol, gate);
+    assert_eq!(app.world().get::<GuardBrain>(edwin).unwrap().0.patrol, post);
+}
+
+#[test]
+fn only_alarms_count_as_alarms() {
+    let mut app = game_app();
+    let g = app
+        .world_mut()
+        .query_filtered::<Entity, With<GuardBrain>>()
+        .single(app.world())
+        .unwrap();
+    app.world_mut().write_message(GuardEvent::Caught(g));
+    run(&mut app, 1);
+    assert_eq!(app.world().resource::<Mission>().0.alarms_raised, 0);
+    app.world_mut().write_message(GuardEvent::Alarm(g));
+    run(&mut app, 1);
+    assert_eq!(app.world().resource::<Mission>().0.alarms_raised, 1);
+}

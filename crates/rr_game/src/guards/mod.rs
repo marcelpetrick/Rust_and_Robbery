@@ -566,6 +566,8 @@ pub fn guard_think(
             events.write(GuardEvent::Alarm(entity));
             sfx.write(Sfx::at(SoundId::AlertHorn, transform.translation));
         }
+        // Only a seen player is caught, and a player out of play has no
+        // visibility above, so no catch happens outside play.
         if out.caught_player && phase.is_playing() {
             events.write(GuardEvent::Caught(entity));
         }
