@@ -279,8 +279,8 @@ pub fn fade_music(time: Res<Time<Real>>, mut level: ResMut<MusicLevel>) {
 
 /// Starts the loop of this screen, removes the other one once it is silent
 /// and sets the volume of both, under the game's [`GlobalVolume`]. A loop
-/// starts at its beginning, from silence, so every job opens with the same
-/// long quiet.
+/// starts at its beginning, from silence, so every job started from the menu
+/// opens with the same long quiet; a restart or a load keeps its loop running.
 pub fn play_music(
     mut commands: Commands,
     bank: Res<MusicBank>,

@@ -67,10 +67,7 @@ fn taking_fills_the_inventory() {
     );
     // One free place in the quiver is enough to take it.
     inv.arrows = [20, 19, 20, 20, 20];
-    assert_eq!(
-        take(&mut inv, &PickupKind::Quiver).unwrap(),
-        "Took 1 arrows"
-    );
+    assert_eq!(take(&mut inv, &PickupKind::Quiver).unwrap(), "Took 1 arrow");
     assert_eq!(
         take(&mut inv, &PickupKind::Quiver),
         Err("No room: your quiver is full".to_string())

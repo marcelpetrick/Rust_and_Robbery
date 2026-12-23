@@ -180,7 +180,8 @@ pub fn take(inventory: &mut Inventory, kind: &PickupKind) -> Result<String, Stri
             if added == 0 {
                 Err("No room: your quiver is full".to_string())
             } else {
-                Ok(format!("Took {added} arrows"))
+                let s = if added == 1 { "" } else { "s" };
+                Ok(format!("Took {added} arrow{s}"))
             }
         }
         PickupKind::Meat => match inventory.add(ItemKind::Meat) {
