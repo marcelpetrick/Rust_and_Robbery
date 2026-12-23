@@ -177,7 +177,7 @@ pub fn candle_stand(height: f32) -> Model {
         ],
         24,
     );
-    m.add(Mat::Iron, &foot);
+    m.add_fitted(Mat::Iron, &foot);
     // The rod swells into a knop at a third and at two thirds of its run.
     let (y0, y1) = (0.058, height - 0.026);
     let span = y1 - y0;
@@ -193,7 +193,7 @@ pub fn candle_stand(height: f32) -> Model {
         rod.push(p(r, y0 + span * at));
     }
     rod.extend([p(0.01, y1 - 0.01), p(0.016, y1), p(0.0, y1)]);
-    m.add(Mat::Iron, &lathe(&rod, 12));
+    m.add_fitted(Mat::Iron, &lathe(&rod, 12));
     let pan = lathe(
         &[
             p(0.0, height - 0.03),
@@ -207,7 +207,7 @@ pub fn candle_stand(height: f32) -> Model {
         ],
         24,
     );
-    m.add(Mat::Iron, &pan);
+    m.add_fitted(Mat::Iron, &pan);
     m
 }
 
@@ -254,7 +254,7 @@ pub fn torch(seed: u32) -> Model {
         ],
         16,
     );
-    m.add(Mat::Iron, &socket);
+    m.add_fitted(Mat::Iron, &socket);
     let mut outline = vec![p(0.0, -0.15)];
     outline.extend((0..=10).map(|k| {
         let y = -0.15 + 0.15 * k as f32 / 10.0;
@@ -275,7 +275,7 @@ pub fn torch(seed: u32) -> Model {
         ],
         16,
     );
-    m.add(Mat::Iron, &collar);
+    m.add_fitted(Mat::Iron, &collar);
     // A pitch-soaked rag wound round the head: a sleeve whose radius steps
     // out along a spiral, so each turn overlaps the one below.
     let rag_profile: Vec<Vec2> = (0..=6)
@@ -654,7 +654,7 @@ pub fn coin_purse(seed: u32) -> Model {
             Vec3::new(0.0205 * a.cos(), neck + 0.002, 0.0205 * a.sin())
         })
         .collect();
-    m.add(Mat::Cloth, &tube_loop(&ring, |_| 0.0022, 5));
+    m.add(Mat::Cord, &tube_loop(&ring, |_| 0.0022, 5));
     for side in [-1.0_f32, 1.0] {
         let start = Vec3::new(0.02, neck + 0.002, side * 0.003);
         let end = Vec3::new(0.05, 0.01 + 0.02 * rnd(seed, 3), side * 0.02);
@@ -664,7 +664,7 @@ pub fn coin_purse(seed: u32) -> Model {
             5,
             true,
         );
-        m.add(Mat::Cloth, &string);
+        m.add(Mat::Cord, &string);
     }
     m
 }
@@ -788,7 +788,7 @@ pub fn bow(seed: u32) -> Model {
     );
     m.add(Mat::Leather, &tube(&grip, |_| 0.0185, 8, true));
     m.add(
-        Mat::Cloth,
+        Mat::Cord,
         &tube(
             &[Vec3::new(-half, 0.018, 0.0), Vec3::new(half, 0.018, 0.0)],
             |_| 0.0015,

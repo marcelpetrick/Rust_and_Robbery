@@ -41,7 +41,7 @@ pub fn belt_kit(o: &mut Outfit, look: &Look, bx: f32, front: f32) {
     } else {
         iron()
     };
-    o.add(
+    o.add_fitted(
         fitting,
         &pebble(v(0.028, 0.024, 0.006), v(0.0, 0.98, -front - 0.004), 3, 6),
     );
@@ -92,7 +92,7 @@ fn sword(o: &mut Outfit, bx: f32, fitting: Paint) {
         &strand(&[mouth + up * 0.02, pommel], |_| 0.014, 6, 1.0),
     );
     let across = up.cross(Vec3::X).normalize();
-    o.add(
+    o.add_fitted(
         iron(),
         &strand(
             &[mouth - across * 0.09, mouth + across * 0.09],
@@ -101,7 +101,7 @@ fn sword(o: &mut Outfit, bx: f32, fitting: Paint) {
             1.0,
         ),
     );
-    o.add(fitting, &pebble(Vec3::splat(0.022), pommel, 3, 6));
+    o.add_fitted(fitting, &pebble(Vec3::splat(0.022), pommel, 3, 6));
 }
 
 /// Hat, helmet, hood or nothing, by the look.
@@ -251,7 +251,7 @@ pub fn pauldron(o: &mut Outfit, side: Side, r: f32) {
         8,
     );
     clamp_height(&mut plate, |_| (-0.035, 1.0));
-    o.add(iron(), &plate);
+    o.add_fitted(iron(), &plate);
 }
 
 /// An iron plate around the forearm, its edges turned.
@@ -477,7 +477,7 @@ pub fn peg_strap(o: &mut Outfit) {
 fn knee_cop(o: &mut Outfit) {
     let mut cop = pebble(v(0.052, 0.058, 0.03), v(0.0, 0.0, -0.045), 3, 8);
     clamp_height(&mut cop, |_| (-0.04, 1.0));
-    o.add(iron(), &cop);
+    o.add_fitted(iron(), &cop);
 }
 
 /// Boots with a turned-down cuff, or shoes and cloth leg wraps, and an

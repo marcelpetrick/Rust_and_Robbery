@@ -18,7 +18,7 @@ use super::dress;
 use super::paint::Paint;
 use super::shape::{
     Bump, Outfit, Oval, Ring, band, blob, bumped, cut_away, drape, loft, oval_at, pleat, quilt,
-    rings, sculpt, smoothstep, wrap,
+    repeats_round, rings, sculpt, smoothstep, wrap,
 };
 use super::{ELBOW, HIP, KNEE, Limb, Look, NECK, SHOULDER, Side, WAIST, scale};
 use crate::level::mesh::MeshData;
@@ -187,14 +187,14 @@ fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
 pub fn paints(look: &Look) -> Paints {
     Paints {
         skin: Paint::dyed(Mat::Wax, look.skin),
-        hair: Paint::dyed(Mat::Wool, look.hair),
+        hair: Paint::dyed(Mat::Felt, look.hair),
         stubble: Paint::dyed(Mat::Wax, mix(look.skin, look.hair, 0.4)),
         hose: Paint::dyed(Mat::Wool, look.hose),
         gambeson: Paint::dyed(Mat::Quilt, look.gambeson),
         tunic: Paint::dyed(Mat::Wool, look.tunic),
         shirt: Paint::dyed(Mat::Cloth, LINEN),
         lips: Paint::dyed(Mat::Wax, mix(look.skin, LIP_TINT, 0.25)),
-        brows: Paint::dyed(Mat::Wool, mix(look.hair, look.skin, 0.15)),
+        brows: Paint::dyed(Mat::Felt, mix(look.hair, look.skin, 0.15)),
     }
 }
 
@@ -220,13 +220,13 @@ pub fn limb(path: &[Vec3], r0: f32, r1: f32, tile: f32) -> MeshData {
 pub fn strand(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, tile: f32) -> MeshData {
     let length: f32 = path.windows(2).map(|w| w[0].distance(w[1])).sum();
     let widest = (0..=8).map(|k| radius(k as f32 / 8.0)).fold(0.0, f32::max);
-    let around = (TAU * widest / tile).round().max(1.0);
+    let around = repeats_round(TAU * widest, tile);
     tiled(geom::tube(path, radius, sides, true), around, length / tile)
 }
 
 /// An ellipsoid with its texture repeating about every `tile` metres.
 pub fn lump(radii: Vec3, centre: Vec3, tile: f32) -> MeshData {
-    let around = (TAU * radii.x.max(radii.z) / tile).round().max(1.0);
+    let around = repeats_round(TAU * radii.x.max(radii.z), tile);
     tiled(blob(radii, centre), around, PI * radii.y / tile)
 }
 
@@ -244,7 +244,7 @@ pub fn turned_fine(profile: &[(f32, f32)], offset: Vec3, tile: f32, segments: u3
         .collect();
     let widest = profile.iter().map(|p| p.0).fold(0.0, f32::max);
     let length: f32 = points.windows(2).map(|w| w[0].distance(w[1])).sum();
-    let around = (TAU * widest / tile).round().max(1.0);
+    let around = repeats_round(TAU * widest, tile);
     let data = tiled(geom::lathe(&points, segments), around, length / tile);
     geom::transformed(&data, Mat4::from_translation(offset))
 }

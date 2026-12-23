@@ -642,7 +642,7 @@ fn peg_legs_stand_on_an_iron_tip_with_a_strapped_cup() {
 fn paints_follow_the_look() {
     let p = paints(&OTTOKAR);
     assert_eq!(p.skin, Paint::dyed(Mat::Wax, OTTOKAR.skin));
-    assert_eq!(p.hair, Paint::dyed(Mat::Wool, OTTOKAR.hair));
+    assert_eq!(p.hair, Paint::dyed(Mat::Felt, OTTOKAR.hair));
     assert_eq!(p.hose, Paint::dyed(Mat::Wool, OTTOKAR.hose));
     assert_eq!(p.gambeson, Paint::dyed(Mat::Quilt, OTTOKAR.gambeson));
     assert_eq!(p.tunic, Paint::dyed(Mat::Wool, OTTOKAR.tunic));
@@ -667,13 +667,14 @@ fn mesh_helpers_tile_their_textures_in_metres() {
     // 2 pi 0.16 / 0.5 = 2.01 repeats around, 2 / 0.5 = 4 along.
     assert!((max_u - 2.0).abs() < 1e-5, "{max_u}");
     assert!((max_v - 4.0).abs() < 1e-5, "{max_v}");
+    // 2 pi 0.1 / 0.1 = 6.28 repeats round, to the half: 6.5.
     let l = lump(Vec3::new(0.1, 0.2, 0.1), Vec3::Y, 0.1);
     assert_well_formed(&l);
     let max_u = l.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
-    assert!((max_u - 6.0).abs() < 1e-5, "{max_u}");
+    assert!((max_u - 6.5).abs() < 1e-5, "{max_u}");
     let tiny = lump(Vec3::splat(0.001), Vec3::ZERO, 1.0);
     let max_u = tiny.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
-    assert!((max_u - 1.0).abs() < 1e-6);
+    assert!((max_u - 0.5).abs() < 1e-6);
     let cup = turned(
         &[(0.0, 0.0), (0.1, 0.0), (0.1, 0.2), (0.0, 0.2)],
         Vec3::X,

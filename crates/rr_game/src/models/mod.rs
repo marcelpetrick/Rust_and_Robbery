@@ -39,6 +39,15 @@ impl Model {
         }
     }
 
+    /// Adds a mesh whose texture coordinates span `0..=1` whatever its
+    /// size (a lathe, tube or ring), after rescaling them to `mat`'s texture
+    /// size (see [`geom::fit_uvs`]), so a scan shows at its real scale.
+    pub fn add_fitted(&mut self, mat: Mat, mesh: &MeshData) {
+        let mut fitted = mesh.clone();
+        geom::fit_uvs(&mut fitted, mat.world_size());
+        self.add(mat, &fitted);
+    }
+
     /// Adds every piece of `other`, merging by material.
     pub fn add_all(&mut self, other: &Self) {
         for (mat, data) in &other.pieces {

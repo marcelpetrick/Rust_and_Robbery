@@ -2,8 +2,8 @@
 //! Photo-scanned textures (CC0, from ambientCG), embedded in the binary.
 //!
 //! The large surfaces of the levels (walls, trims, plaster, planks, paving,
-//! ground, straw, leather and quilting) use scanned colour, normal and
-//! roughness maps. The JPEG files live in `crates/rr_game/assets/textures`
+//! ground, straw, leather and quilting) and the cloth, iron, mail and rope
+//! of guards and props use scanned colour, normal and roughness maps. The JPEG files live in `crates/rr_game/assets/textures`
 //! (sources and license in `SOURCES.md` there) and are compiled into the
 //! game with `include_bytes!`, so the game needs no asset folder at run
 //! time. They are decoded once at startup, in parallel, and get the same
@@ -76,6 +76,16 @@ pub enum Scan {
     Leather,
     /// Woven fabric for quilting.
     Quilt,
+    /// White knitted wool, dyed by its tint.
+    Wool,
+    /// Plain-woven, unbleached linen.
+    Linen,
+    /// Wrought iron with specks of rust.
+    Iron,
+    /// Riveted mail rings.
+    Chainmail,
+    /// Laid hemp rope, its strands slanting across the map.
+    Rope,
 }
 
 /// The three embedded JPEG files of one scan.
@@ -103,7 +113,7 @@ macro_rules! scan_files {
 
 impl Scan {
     /// Every scan, in a stable order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 15] = [
         Self::Limestone,
         Self::StoneTrim,
         Self::Plaster,
@@ -114,6 +124,11 @@ impl Scan {
         Self::Straw,
         Self::Leather,
         Self::Quilt,
+        Self::Wool,
+        Self::Linen,
+        Self::Iron,
+        Self::Chainmail,
+        Self::Rope,
     ];
 
     /// File name stem in `assets/textures`.
@@ -129,6 +144,11 @@ impl Scan {
             Self::Straw => "straw",
             Self::Leather => "leather",
             Self::Quilt => "quilt",
+            Self::Wool => "wool",
+            Self::Linen => "linen",
+            Self::Iron => "iron",
+            Self::Chainmail => "chainmail",
+            Self::Rope => "rope",
         }
     }
 
@@ -145,6 +165,11 @@ impl Scan {
             Self::Straw => scan_files!("straw"),
             Self::Leather => scan_files!("leather"),
             Self::Quilt => scan_files!("quilt"),
+            Self::Wool => scan_files!("wool"),
+            Self::Linen => scan_files!("linen"),
+            Self::Iron => scan_files!("iron"),
+            Self::Chainmail => scan_files!("chainmail"),
+            Self::Rope => scan_files!("rope"),
         }
     }
 
@@ -158,7 +183,13 @@ impl Scan {
             Self::OakDark => 3.2,
             Self::Cobble => 3.6,
             Self::Ground => 2.5,
-            Self::Leather | Self::Quilt => 0.5,
+            Self::Leather | Self::Quilt | Self::Chainmail => 0.5,
+            // Four and eight repeats per metre, the painted tile of wool,
+            // cloth and iron, so seams on half repeats meet (see
+            // `guards::model::shape::repeats_round`).
+            Self::Wool | Self::Iron => 0.25,
+            Self::Linen => 0.125,
+            Self::Rope => 0.37,
         }
     }
 
@@ -173,13 +204,56 @@ impl Scan {
             Self::Limestone => Some(110),
             // Seven blocks across.
             Self::StoneTrim => Some(MAP_SIZE / 7),
-            // Eight planks.
-            Self::Oak => Some(MAP_SIZE / 8),
+            // Eight planks; eight rope strands cross each edge of the map.
+            Self::Oak | Self::Rope => Some(MAP_SIZE / 8),
             // Sixteen planks.
             Self::OakDark => Some(MAP_SIZE / 16),
             // About thirty stones across.
             Self::Cobble => Some(MAP_SIZE / 30),
-            Self::Plaster | Self::Ground | Self::Straw | Self::Leather | Self::Quilt => None,
+            // Sixty-four columns of stitches, or of mail rings.
+            Self::Wool | Self::Chainmail => Some(MAP_SIZE / 64),
+            // About 136 threads.
+            Self::Linen => Some(MAP_SIZE / 136),
+            Self::Plaster
+            | Self::Ground
+            | Self::Straw
+            | Self::Leather
+            | Self::Quilt
+            | Self::Iron => None,
+        }
+    }
+
+    /// How the roughness map turns into the metallic-roughness map. The
+    /// scans ship no metalness map, so iron and mail get a constant
+    /// metalness in the blue channel, and a floor under their roughness.
+    /// Wrought iron is not polished: at 0.6 metal and roughness of at
+    /// least 0.45 (the smoothest spot of the painted iron) it keeps 40 % of
+    /// its diffuse light and spreads its highlight wide, so a torch still
+    /// shows it all over, not only in a pin-point gleam. Worn mail rings are
+    /// a little brighter and smoother: 0.7 metal, roughness at least 0.4.
+    pub fn finish(self) -> Finish {
+        match self {
+            Self::Iron => Finish {
+                metalness: 153,
+                min_roughness: 115,
+            },
+            Self::Chainmail => Finish {
+                metalness: 179,
+                min_roughness: 102,
+            },
+            Self::Limestone
+            | Self::StoneTrim
+            | Self::Plaster
+            | Self::Oak
+            | Self::OakDark
+            | Self::Cobble
+            | Self::Ground
+            | Self::Straw
+            | Self::Leather
+            | Self::Quilt
+            | Self::Wool
+            | Self::Linen
+            | Self::Rope => Finish::DULL,
         }
     }
 
@@ -187,6 +261,31 @@ impl Scan {
     pub fn feature_size(self) -> Option<f32> {
         self.feature_pixels()
             .map(|px| self.world_size() * px as f32 / MAP_SIZE as f32)
+    }
+}
+
+/// How a scan's grey roughness map becomes the metallic-roughness map:
+/// a constant metalness and a floor under the roughness, both in bytes
+/// (`0..=255` for `0..=1`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Finish {
+    /// Metalness written into the blue channel of every pixel.
+    pub metalness: u8,
+    /// Lowest roughness; smoother pixels are raised to it.
+    pub min_roughness: u8,
+}
+
+impl Finish {
+    /// Not metal, roughness as scanned.
+    pub const DULL: Self = Self {
+        metalness: 0,
+        min_roughness: 0,
+    };
+
+    /// The material's metallic factor: Bevy multiplies it with the blue
+    /// channel, so 1 lets the channel rule and 0 keeps a dull surface dull.
+    pub fn metallic_factor(self) -> f32 {
+        if self.metalness > 0 { 1.0 } else { 0.0 }
     }
 }
 
@@ -277,14 +376,15 @@ pub fn shrink(mut map: Decoded, edge: u32) -> Decoded {
 }
 
 /// Turns grey roughness pixels into the metallic-roughness layout the
-/// renderer reads: roughness in green, metalness 0 in blue (red, unused,
-/// is set to 1 and alpha to opaque).
-pub fn roughness_to_orm(grey_rgba: &[u8]) -> Vec<u8> {
+/// renderer reads: roughness in green, raised to the finish's floor, and
+/// the finish's constant metalness in blue (red, unused, is set to 1 and
+/// alpha to opaque).
+pub fn roughness_to_orm(grey_rgba: &[u8], finish: Finish) -> Vec<u8> {
     grey_rgba
         .as_chunks::<4>()
         .0
         .iter()
-        .flat_map(|px| [255, px[1], 0, 255])
+        .flat_map(|px| [255, px[1].max(finish.min_roughness), finish.metalness, 255])
         .collect()
 }
 
@@ -317,14 +417,15 @@ pub struct ScanImages {
 }
 
 /// Decodes one scan, shrinks its maps to the texture setting `max_size`
-/// (see [`scan_edge`]) and builds its images with mips and repeat sampling.
+/// (see [`scan_edge`]) and builds its images with mips and repeat sampling;
+/// `finish` shapes the metallic-roughness map (see [`roughness_to_orm`]).
 /// The mean colour comes from the full-size colour map, so it is the same
 /// at every setting.
 ///
 /// # Errors
 ///
 /// The first decode error, naming the map.
-pub fn load_scan(files: &ScanFiles, max_size: u32) -> Result<ScanImages, String> {
+pub fn load_scan(files: &ScanFiles, finish: Finish, max_size: u32) -> Result<ScanImages, String> {
     let color = decode(files.color).map_err(|e| format!("colour map: {e}"))?;
     let normal = decode(files.normal).map_err(|e| format!("normal map: {e}"))?;
     let rough = decode(files.rough).map_err(|e| format!("roughness map: {e}"))?;
@@ -338,7 +439,7 @@ pub fn load_scan(files: &ScanFiles, max_size: u32) -> Result<ScanImages, String>
         mean,
         albedo: make_image(&color.rgba, color.size, true),
         normal: make_image(&normal.rgba, normal.size, false),
-        orm: make_image(&roughness_to_orm(&rough.rgba), rough.size, false),
+        orm: make_image(&roughness_to_orm(&rough.rgba, finish), rough.size, false),
     })
 }
 
@@ -347,7 +448,7 @@ pub fn load_all(max_size: u32) -> Vec<(Scan, Result<ScanImages, String>)> {
     let pool = ComputeTaskPool::get_or_init(TaskPool::default);
     pool.scope(|scope| {
         for scan in Scan::ALL {
-            scope.spawn(async move { (scan, load_scan(&scan.files(), max_size)) });
+            scope.spawn(async move { (scan, load_scan(&scan.files(), scan.finish(), max_size)) });
         }
     })
 }
@@ -358,12 +459,14 @@ pub fn load_all(max_size: u32) -> Vec<(Scan, Result<ScanImages, String>)> {
 /// coordinates were built for (one unit of UV per `mesh_tile` metres);
 /// `scan_tile` is the world size the scan should cover. The UV transform
 /// rescales the mesh's coordinates, so meshes keep working with both
-/// texture sources. The roughness map rules (factor 1), the surface is not
-/// metal, and scans carry no occlusion map.
+/// texture sources. The roughness map rules (factor 1), `metallic` is the
+/// factor on the map's blue channel (see [`Finish::metallic_factor`]), and
+/// scans carry no occlusion map.
 pub fn scanned_material(
     tint: Color,
     mesh_tile: f32,
     scan_tile: f32,
+    metallic: f32,
     maps: &SurfaceImages,
 ) -> StandardMaterial {
     StandardMaterial {
@@ -373,7 +476,7 @@ pub fn scanned_material(
         metallic_roughness_texture: Some(maps.orm.clone()),
         occlusion_texture: None,
         perceptual_roughness: 1.0,
-        metallic: 0.0,
+        metallic,
         uv_transform: Affine2::from_scale(Vec2::splat(mesh_tile / scan_tile)),
         ..default()
     }

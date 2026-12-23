@@ -124,6 +124,60 @@ pub fn compute_tangents(data: &mut MeshData) {
         .collect();
 }
 
+/// Metres of surface per unit of texture coordinate along U and along V,
+/// each averaged over the triangles weighted by their area. Triangles
+/// whose texture coordinates do not span an area are left out; a mesh
+/// without any gives zero.
+pub fn uv_scale(data: &MeshData) -> Vec2 {
+    let mut sum = Vec2::ZERO;
+    let mut area = 0.0;
+    for tri in data.indices.as_chunks::<3>().0 {
+        let Some((tu, tv, a)) = uv_frame(data, *tri) else {
+            continue;
+        };
+        sum += Vec2::new(tu.length(), tv.length()) * a;
+        area += a;
+    }
+    if area > 0.0 { sum / area } else { Vec2::ZERO }
+}
+
+/// The world directions of +U and +V on one triangle, in metres per unit
+/// (see [`compute_tangents`]), and its area; `None` when the texture
+/// coordinates or the positions span no area.
+pub fn uv_frame(data: &MeshData, tri: [u32; 3]) -> Option<(Vec3, Vec3, f32)> {
+    let [a, b, c] = tri.map(|i| i as usize);
+    let pa = Vec3::from_array(data.positions[a]);
+    let e1 = Vec3::from_array(data.positions[b]) - pa;
+    let e2 = Vec3::from_array(data.positions[c]) - pa;
+    let ua = Vec2::from_array(data.uvs[a]);
+    let d1 = Vec2::from_array(data.uvs[b]) - ua;
+    let d2 = Vec2::from_array(data.uvs[c]) - ua;
+    let det = d1.perp_dot(d2);
+    let area = e1.cross(e2).length() * 0.5;
+    if det.abs() < 1e-12 || area < 1e-12 {
+        return None;
+    }
+    Some((
+        (e1 * d2.y - e2 * d1.y) / det,
+        (e2 * d1.x - e1 * d2.x) / det,
+        area,
+    ))
+}
+
+/// Rescales the texture coordinates so that one unit spans `tile` metres
+/// along U and along V, on average over the mesh (see [`uv_scale`]), and
+/// rebuilds the tangents. For meshes whose builders give coordinates in
+/// `0..=1` (lathes, tubes, rings) whatever their size. Where U runs round
+/// a part, its seam may no longer meet a whole repeat; on the small iron
+/// and cloth parts this is used for, the scans' fine grain hides it.
+pub fn fit_uvs(data: &mut MeshData, tile: f32) {
+    let scale = uv_scale(data);
+    for uv in &mut data.uvs {
+        *uv = [uv[0] * scale.x / tile, uv[1] * scale.y / tile];
+    }
+    compute_tangents(data);
+}
+
 /// Rebuilds smooth normals from the faces, welding vertices that share a
 /// position (so texture seams do not show as creases).
 pub fn smooth_normals(data: &mut MeshData) {

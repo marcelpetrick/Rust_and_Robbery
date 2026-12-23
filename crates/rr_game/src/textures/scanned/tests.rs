@@ -34,6 +34,11 @@ fn every_scan_is_embedded_as_jpeg_files() {
     assert_eq!(Scan::Straw.name(), "straw");
     assert_eq!(Scan::Leather.name(), "leather");
     assert_eq!(Scan::Quilt.name(), "quilt");
+    assert_eq!(Scan::Wool.name(), "wool");
+    assert_eq!(Scan::Linen.name(), "linen");
+    assert_eq!(Scan::Iron.name(), "iron");
+    assert_eq!(Scan::Chainmail.name(), "chainmail");
+    assert_eq!(Scan::Rope.name(), "rope");
     let mut seen = HashSet::new();
     for scan in Scan::ALL {
         let files = scan.files();
@@ -60,6 +65,11 @@ fn every_scan_embeds_its_own_files() {
         (Scan::Straw, [254_175, 742_575, 37_057]),
         (Scan::Leather, [28_088, 502_888, 67_225]),
         (Scan::Quilt, [188_501, 505_793, 52_763]),
+        (Scan::Wool, [232_375, 884_678, 40_925]),
+        (Scan::Linen, [299_396, 1_202_117, 92_900]),
+        (Scan::Iron, [181_258, 104_910, 73_513]),
+        (Scan::Chainmail, [528_256, 1_315_991, 87_059]),
+        (Scan::Rope, [247_707, 452_071, 59_986]),
     ];
     let listed: Vec<Scan> = lengths.iter().map(|(s, _)| *s).collect();
     assert_eq!(listed, Scan::ALL.to_vec());
@@ -71,8 +81,36 @@ fn every_scan_embeds_its_own_files() {
         assert_eq!(files.rough.len(), rough, "{scan:?} roughness map");
         total += color + normal + rough;
     }
-    // The figure that docs/decisions/0002-owner-wishes.md gives.
-    assert_eq!(total, 7_751_766);
+    // The figures that docs/decisions/0002-owner-wishes.md gives: the ten
+    // sets of WISH-029 and the five of WISH-038 (study S2 of plan
+    // v0.7.0-look), each file at most 1,500,000 bytes (D28).
+    assert_eq!(total, 7_751_766 + 5_803_142);
+    assert!(Scan::ALL.iter().all(|s| {
+        let f = s.files();
+        [f.color, f.normal, f.rough]
+            .iter()
+            .all(|b| b.len() <= 1_500_000)
+    }));
+}
+
+#[test]
+fn every_file_in_the_folder_belongs_to_a_scan() {
+    // The texture folder holds the three maps of each scan and SOURCES.md,
+    // nothing else, so a set added without a scan (or the other way round)
+    // fails here.
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/textures");
+    let mut on_disk: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    on_disk.sort();
+    let mut wanted: Vec<String> = Scan::ALL
+        .iter()
+        .flat_map(|s| ["color", "normal", "rough"].map(|m| format!("{}_{m}.jpg", s.name())))
+        .chain(["SOURCES.md".to_string()])
+        .collect();
+    wanted.sort();
+    assert_eq!(on_disk, wanted);
 }
 
 #[test]
@@ -179,7 +217,7 @@ fn the_mean_colour_averages_the_pixels() {
 fn roughness_goes_to_green_and_metalness_is_zero() {
     let grey = [10, 10, 10, 255, 200, 200, 200, 255];
     assert_eq!(
-        roughness_to_orm(&grey),
+        roughness_to_orm(&grey, Finish::DULL),
         vec![255, 10, 0, 255, 255, 200, 0, 255]
     );
     let maps = images_of(Scan::Cobble);
@@ -252,7 +290,7 @@ fn broken_files_fail_with_the_name_of_the_map() {
         ),
     ];
     for (files, prefix) in cases {
-        let err = load_scan(&files, TextureSettings::FULL_SIZE).unwrap_err();
+        let err = load_scan(&files, Finish::DULL, TextureSettings::FULL_SIZE).unwrap_err();
         assert!(err.starts_with(prefix), "{err}");
     }
 }
@@ -280,19 +318,31 @@ fn scans_have_believable_real_world_sizes() {
     assert!(near(Scan::OakDark.feature_size(), 0.2, 0.01));
     // Cobbles about 0.12 m.
     assert!(near(Scan::Cobble.feature_size(), 0.12, 0.01));
+    // Knitted stitches about 4 mm wide, linen threads about 1 mm apart,
+    // mail rings on an 8 mm pitch.
+    assert!(near(Scan::Wool.feature_size(), 0.004, 0.0005));
+    assert!(near(Scan::Linen.feature_size(), 0.0009, 0.0002));
+    assert!(near(Scan::Chainmail.feature_size(), 0.008, 0.0005));
+    // One of the three strands of a rope 44 mm thick: a third of its
+    // circumference.
+    let strand = std::f32::consts::TAU * 0.022 / 3.0;
+    assert!(near(Scan::Rope.feature_size(), strand, 0.002));
     for scan in [
         Scan::Plaster,
         Scan::Ground,
         Scan::Straw,
         Scan::Leather,
         Scan::Quilt,
+        Scan::Iron,
     ] {
         assert_eq!(scan.feature_size(), None, "{scan:?}");
     }
     let sizes: Vec<f32> = Scan::ALL.iter().map(|s| s.world_size()).collect();
     assert_eq!(
         sizes,
-        vec![1.5, 1.75, 2.0, 1.6, 3.2, 3.6, 2.5, 1.5, 0.5, 0.5]
+        vec![
+            1.5, 1.75, 2.0, 1.6, 3.2, 3.6, 2.5, 1.5, 0.5, 0.5, 0.25, 0.125, 0.25, 0.5, 0.37
+        ]
     );
 }
 
@@ -311,7 +361,7 @@ fn scanned_materials_use_every_map_at_world_scale() {
         orm: Handle::default(),
     };
     let tint = Color::srgb(0.9, 0.8, 0.7);
-    let m = scanned_material(tint, 2.0, 1.6, &maps);
+    let m = scanned_material(tint, 2.0, 1.6, 0.0, &maps);
     assert_eq!(m.base_color, tint);
     assert_eq!(m.base_color_texture, Some(maps.albedo.clone()));
     assert_eq!(m.normal_map_texture, Some(maps.normal.clone()));
@@ -380,7 +430,7 @@ fn shrinking_halves_with_the_mip_box_filter() {
 
 #[test]
 fn small_settings_shrink_the_maps_but_keep_the_mean_colour() {
-    let small = load_scan(&Scan::Leather.files(), 8).unwrap();
+    let small = load_scan(&Scan::Leather.files(), Scan::Leather.finish(), 8).unwrap();
     assert_eq!(small.albedo.width(), 16);
     assert_eq!(small.normal.width(), 16);
     assert_eq!(small.orm.width(), 8);
@@ -406,4 +456,74 @@ fn small_settings_shrink_the_maps_but_keep_the_mean_colour() {
     );
     let rough = shrink(decode(Scan::Leather.files().rough).unwrap(), 8);
     assert_eq!(&data[..4], &[255, rough.rgba[1], 0, 255]);
+}
+
+#[test]
+fn iron_and_mail_carry_their_metalness_in_the_blue_channel() {
+    // Bevy multiplies the material's metallic factor with the blue channel
+    // (bevy_pbr 0.20.1, pbr_fragment.wesl), so the constant goes there.
+    let iron = Scan::Iron.finish();
+    assert_eq!(
+        iron,
+        Finish {
+            metalness: 153,
+            min_roughness: 115
+        }
+    );
+    let mail = Scan::Chainmail.finish();
+    assert_eq!(
+        mail,
+        Finish {
+            metalness: 179,
+            min_roughness: 102
+        }
+    );
+    assert!((iron.metallic_factor() - 1.0).abs() < f32::EPSILON);
+    assert!((mail.metallic_factor() - 1.0).abs() < f32::EPSILON);
+    assert!(Finish::DULL.metallic_factor().abs() < f32::EPSILON);
+    // Smooth pixels rise to the floor, rough ones stay; blue is the metal.
+    let grey = [40, 40, 40, 255, 200, 200, 200, 255];
+    assert_eq!(
+        roughness_to_orm(&grey, iron),
+        vec![255, 115, 153, 255, 255, 200, 153, 255]
+    );
+    for scan in Scan::ALL {
+        let maps = images_of(scan);
+        let finish = scan.finish();
+        let metal = matches!(scan, Scan::Iron | Scan::Chainmail);
+        assert_eq!(finish == Finish::DULL, !metal, "{scan:?}");
+        let data = maps.orm.data.as_ref().unwrap();
+        let level0 = &data[..(ROUGH_SIZE * ROUGH_SIZE * 4) as usize];
+        assert!(
+            level0
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|px| px[2] == finish.metalness
+                    && px[1] >= finish.min_roughness
+                    && px[0] == 255
+                    && px[3] == 255),
+            "{scan:?}"
+        );
+    }
+    // Scanned roughness below the floor exists, so the floor does work.
+    let rough = decode(Scan::Iron.files().rough).unwrap();
+    assert!(rough.rgba.as_chunks::<4>().0.iter().any(|px| px[1] < 115));
+}
+
+#[test]
+fn the_new_sets_have_their_measured_mean_colours() {
+    // Measured independently on the colour maps with Pillow.
+    let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.01);
+    let means = [
+        (Scan::Wool, [0.943, 0.943, 0.943]),
+        (Scan::Linen, [0.898, 0.873, 0.869]),
+        (Scan::Iron, [0.744, 0.752, 0.752]),
+        (Scan::Chainmail, [0.332, 0.335, 0.344]),
+        (Scan::Rope, [0.476, 0.415, 0.304]),
+    ];
+    for (scan, want) in means {
+        let got = images_of(scan).mean;
+        assert!(near(got, want), "{scan:?}: {got:?}");
+    }
 }

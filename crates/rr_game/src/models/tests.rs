@@ -516,3 +516,167 @@ fn every_prop_keeps_its_triangle_budget() {
         }
     }
 }
+
+/// Area-weighted median of the metres per texture unit along U and along
+/// V over the triangles of `data` (see [`geom::uv_frame`]).
+fn median_uv_scale(data: &crate::level::mesh::MeshData) -> Vec2 {
+    let mut us = Vec::new();
+    let mut vs = Vec::new();
+    for tri in data.indices.as_chunks::<3>().0 {
+        if let Some((tu, tv, area)) = geom::uv_frame(data, *tri) {
+            us.push((tu.length(), area));
+            vs.push((tv.length(), area));
+        }
+    }
+    let median = |mut xs: Vec<(f32, f32)>| {
+        xs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let half = xs.iter().map(|x| x.1).sum::<f32>() * 0.5;
+        let mut run = 0.0;
+        xs.iter()
+            .find(|x| {
+                run += x.1;
+                run >= half
+            })
+            .map_or(0.0, |x| x.0)
+    };
+    Vec2::new(median(us), median(vs))
+}
+
+/// True when a piece wears one of the WISH-038 scans other than rope,
+/// whose laid coordinates have their own test.
+fn wears_a_new_scan(mat: Mat) -> bool {
+    use crate::textures::Scan;
+    matches!(
+        mat.scan(),
+        Some(Scan::Wool | Scan::Linen | Scan::Iron | Scan::Chainmail)
+    )
+}
+
+/// The failures of one drawn piece: no tangent per vertex, or a median
+/// scale outside half to twice the tile its material expects.
+fn scale_problem(label: &str, data: &crate::level::mesh::MeshData, tile: f32) -> Option<String> {
+    let s = median_uv_scale(data);
+    let ok = |x: f32| (0.5 * tile..=2.0 * tile).contains(&x);
+    let tangents = data.tangents.len() == data.positions.len();
+    (!(tangents && ok(s.x) && ok(s.y)))
+        .then(|| format!("{label}: tile {tile}, median {s}, tangents {tangents}"))
+}
+
+#[test]
+fn scanned_cloth_and_iron_show_at_their_real_scale() {
+    // WISH-038: every mesh that wears the wool, linen, iron or mail scan
+    // has a tangent per vertex and texture coordinates of about one unit
+    // per tile of its material, so the scan shows at its real size.
+    use crate::guards::model::body::{Segment, segment};
+    use crate::guards::model::paint::Paint;
+    use crate::guards::model::{GERALD, MILITIA, OTTOKAR, Side, WATCHMAN};
+    let v = Vec3::new;
+    let mut kinds = every_kind();
+    kinds.extend([
+        PropKind::Bed {
+            size: v(2.0, 0.6, 3.0),
+            seed: 0,
+        },
+        PropKind::Bed {
+            size: v(1.4, 0.5, 2.0),
+            seed: 1,
+        },
+        PropKind::StrawPallet {
+            size: v(1.75, 0.3, 1.95),
+            seed: 0,
+        },
+        PropKind::Ladder {
+            height: 4.9,
+            width: 0.56,
+            seed: 0,
+        },
+        PropKind::DoorLeaf {
+            size: v(2.0, 2.4, 0.08),
+            double: true,
+            seed: 0,
+        },
+        PropKind::Shelf {
+            size: v(1.8, 1.9, 0.4),
+            boards: 4,
+            seed: 0,
+        },
+        PropKind::ArcheryButt { seed: 0 },
+    ]);
+    kinds.extend((0..4).map(|seed| PropKind::Pan { seed }));
+    kinds.extend((0..4).map(|seed| PropKind::Pot { seed }));
+    let mut problems = Vec::new();
+    let mut checked = 0;
+    for k in kinds {
+        for (mat, d) in &build(k).pieces {
+            if wears_a_new_scan(*mat) {
+                checked += 1;
+                problems.extend(scale_problem(
+                    &format!("{k:?} {mat:?}"),
+                    d,
+                    mat.world_size(),
+                ));
+            }
+        }
+    }
+    let segments = [
+        Segment::Hips,
+        Segment::Chest,
+        Segment::Head,
+        Segment::UpperArm(Side::Left),
+        Segment::Forearm(Side::Left),
+        Segment::Forearm(Side::Right),
+        Segment::Thigh(Side::Left),
+        Segment::Shin(Side::Left),
+        Segment::Shin(Side::Right),
+    ];
+    for (name, look) in [
+        ("Gerald", GERALD),
+        ("Ottokar", OTTOKAR),
+        ("watchman", WATCHMAN),
+        ("militia", MILITIA),
+    ] {
+        for seg in segments {
+            for (paint, d) in &segment(&look, seg).pieces {
+                let scanned = match paint {
+                    Paint::Plain(m) | Paint::Dyed(m, _) => wears_a_new_scan(*m),
+                    Paint::Mail => true,
+                    Paint::Eye | Paint::Horn => false,
+                };
+                if scanned {
+                    checked += 1;
+                    let label = format!("{name} {seg:?} {paint:?}");
+                    problems.extend(scale_problem(&label, d, paint.tile()));
+                }
+            }
+        }
+    }
+    for (name, model) in [
+        ("sword", crate::viewmodel::shapes::sword()),
+        ("blackjack", crate::viewmodel::shapes::blackjack()),
+        ("bow", crate::viewmodel::shapes::bow()),
+        ("arrow", crate::viewmodel::shapes::arrow_body()),
+    ] {
+        for (mat, d) in &model.pieces {
+            if wears_a_new_scan(*mat) {
+                checked += 1;
+                problems.extend(scale_problem(name, d, mat.world_size()));
+            }
+        }
+    }
+    assert!(checked > 60, "only {checked} pieces checked");
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn fitted_pieces_show_their_material_at_its_size() {
+    let ring = geom::lathe(&[Vec2::new(0.05, 0.0), Vec2::new(0.05, 0.02)], 16);
+    let mut m = Model::default();
+    m.add_fitted(Mat::Iron, &ring);
+    m.add(Mat::Oak, &ring);
+    let iron = geom::uv_scale(&m.pieces[0].1);
+    assert!((iron.x - Mat::Iron.world_size()).abs() < 1e-4, "{iron}");
+    assert!((iron.y - Mat::Iron.world_size()).abs() < 1e-4, "{iron}");
+    // Plain adding keeps the lathe's 0..1 coordinates.
+    let oak = geom::uv_scale(&m.pieces[1].1);
+    assert!((oak.y - 0.02).abs() < 1e-5, "{oak}");
+}

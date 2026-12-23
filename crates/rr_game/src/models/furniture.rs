@@ -12,8 +12,8 @@
 
 use super::Model;
 use super::geom::{
-    bezier, board, compute_tangents, extrude, lathe, rounded_box, smooth_normals_creased, stud,
-    transformed, tube,
+    bezier, board, compute_tangents, extrude, fit_uvs, lathe, rounded_box, smooth_normals_creased,
+    stud, transformed, tube,
 };
 use super::props::{self, rnd};
 use crate::level::mesh::{MeshData, box_data};
@@ -973,7 +973,8 @@ fn crate_side(
     put(Mat::OakDark, transformed(&brace, tilt));
     // A square forged nail near each end of every plank, except where the
     // centre of the nail lies under the brace: it could never be seen.
-    let nail = stud(NAIL, 0.003, 4);
+    let mut nail = stud(NAIL, 0.003, 4);
+    fit_uvs(&mut nail, Mat::Iron.world_size());
     let reach = half - batten - 0.03;
     for (y0, y1) in planks {
         for x in [-reach, reach] {
@@ -1184,12 +1185,12 @@ pub fn barrel(radius: f32, height: f32, seed: u32) -> Model {
     m
 }
 
-/// Book cover colours: dark and brown leather, ochre-red, wool, quilt.
+/// Book cover colours: dark and brown leather, ochre-red, felt, quilt.
 const COVERS: [Mat; 6] = [
     Mat::Leather,
     Mat::LeatherDark,
     Mat::TargetPaint,
-    Mat::Wool,
+    Mat::Felt,
     Mat::Quilt,
     Mat::Leather,
 ];

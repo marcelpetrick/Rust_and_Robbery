@@ -18,7 +18,7 @@ use super::geom::{
 };
 use super::props::rnd;
 use crate::level::mesh::MeshData;
-use crate::textures::Mat;
+use crate::textures::{Mat, Scan};
 use bevy::math::{Mat4, Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -385,14 +385,14 @@ fn panelled(m: &mut Model, half_w: f32, [y0, y1]: [f32; 2], z: f32, depth: f32, 
 /// A plump pillow with these half extents round the origin.
 fn pillow(half: Vec3) -> MeshData {
     let mut d = cushion(half, 0.6, 0.45, [16, 10], |_| 0.0);
-    project(&mut d, Vec3::X, Vec3::Z, Mat::Linen.world_size());
+    project(&mut d, Vec3::X, Vec3::Z, Mat::Bedding.world_size());
     d
 }
 
 /// The mattress of a bed: a box with softly rounded edges.
 fn mattress(half: Vec3) -> MeshData {
     let mut d = rounded_box(half, 0.06, 3, 1.0);
-    project(&mut d, Vec3::X, Vec3::Z, Mat::Linen.world_size());
+    project(&mut d, Vec3::X, Vec3::Z, Mat::Bedding.world_size());
     d
 }
 
@@ -479,13 +479,13 @@ pub fn bed(size: Vec3, seed: u32) -> Model {
         k(40),
     );
     let (half, y) = mattress_box(size);
-    m.add(Mat::Linen, &at(&mattress(half), v(0.0, y, 0.0)));
+    m.add(Mat::Bedding, &at(&mattress(half), v(0.0, y, 0.0)));
     let count = 1 + u32::from(size.x >= 1.5);
     let span = (2.0 * half.x - 0.04) / count as f32;
     let one = pillow(v(span * 0.5 - 0.03, 0.07, 0.19));
     for i in 0..count {
         let x = -half.x + 0.02 + span * (i as f32 + 0.5);
-        m.add(Mat::Linen, &at(&one, v(x, top, -hl + 0.31)));
+        m.add(Mat::Bedding, &at(&one, v(x, top, -hl + 0.31)));
     }
     m
 }
@@ -899,10 +899,24 @@ pub fn rope(length: f32, seed: u32) -> Model {
         let end = (s.min(total - s) / 0.03).clamp(0.3, 1.0);
         ROPE_R * strands * (1.0 + grip + stopper) * end
     });
-    project(&mut d, Vec3::Y, Vec3::X, Mat::Cloth.world_size());
+    laid(&mut d, 1.0, ROPE_LAY);
     let mut m = Model::default();
-    m.add(Mat::Cloth, &d);
+    m.add(Mat::Rope, &d);
     m
+}
+
+/// Lays the rope scan along a rope or cord whose texture coordinates run
+/// once round it (`0..=1`) and `per_v` metres along it per unit: three
+/// strands round the circumference, slanting so that they turn once
+/// round every `lay` metres, like the strands of the mesh. The scan's
+/// strands cross its edges at 45°, eight to a repeat, so three of them
+/// span `3 / 8` of a repeat both ways.
+fn laid(data: &mut MeshData, per_v: f32, lay: f32) {
+    let three = 3.0 * Scan::Rope.world_size() / 8.0 / Mat::Rope.world_size();
+    for uv in &mut data.uvs {
+        *uv = [uv[0] * three, uv[1] * per_v / lay * three];
+    }
+    compute_tangents(data);
 }
 
 // ---------------------------------------------------------- pans, pots --
@@ -1131,7 +1145,12 @@ fn bale(m: &mut Model, foot: Vec3, half: Vec3, tie: f32, seed: u32) {
                     )
             })
             .collect();
-        m.add(Mat::Cloth, &tube(&path, |_| 0.005, 4, false));
+        // Twine 10 mm thick, laid like the rope but twisting in step with
+        // its smaller girth.
+        let length: f32 = path.windows(2).map(|w| w[0].distance(w[1])).sum();
+        let mut twine = tube(&path, |_| 0.005, 4, false);
+        laid(&mut twine, length, ROPE_LAY * 0.005 / ROPE_R);
+        m.add(Mat::Rope, &twine);
     }
 }
 

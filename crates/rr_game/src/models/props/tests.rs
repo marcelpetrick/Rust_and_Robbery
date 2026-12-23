@@ -143,7 +143,7 @@ fn tableware_is_silver_and_shaped() {
 #[test]
 fn purse_spoon_bow_and_quiver() {
     let purse = coin_purse(2);
-    assert!(purse.uses(Mat::Leather) && purse.uses(Mat::Cloth));
+    assert!(purse.uses(Mat::Leather) && purse.uses(Mat::Cord));
     assert!(is_watertight(piece(&purse, Mat::Leather)));
     let s = size(&purse);
     assert!(s.y > 0.1 && s.y < 0.12, "{s}");
@@ -153,7 +153,7 @@ fn purse_spoon_bow_and_quiver() {
     let b = bow(0);
     let s = size(&b);
     assert!(s.x > 1.2 && s.x < 1.4, "{s}");
-    assert!(b.uses(Mat::Leather) && b.uses(Mat::Cloth) && b.uses(Mat::Oak));
+    assert!(b.uses(Mat::Leather) && b.uses(Mat::Cord) && b.uses(Mat::Oak));
     let q = quiver(0);
     let (lo, hi) = q.bounds();
     assert!(hi.x - lo.x > 0.6, "lies along X: {lo} {hi}");

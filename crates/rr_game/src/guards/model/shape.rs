@@ -45,6 +45,18 @@ impl Ring {
     }
 }
 
+/// Texture repeats round a part `girth` metres round, for a texture that
+/// repeats every `tile` metres: the girth over the tile, rounded to a half
+/// repeat and at least one half. The leather and quilt scans repeat twice
+/// per tile and the wool, linen and iron scans four or eight times, so
+/// their seam always meets itself, and a thin limb keeps the cloth's real
+/// scale round it (rounding to whole repeats squeezed a 0.3 m sleeve to a
+/// third). The painted textures repeat once per tile, so on a part that is
+/// not a whole tile round their seam can show.
+pub fn repeats_round(girth: f32, tile: f32) -> f32 {
+    ((girth / tile * 2.0).round() / 2.0).max(0.5)
+}
+
 /// Rings from a table of `[y, x, z, dz]` values for a 1.8 m body, scaled
 /// by `s` and grown by `grow`.
 pub fn rings(table: &[[f32; 4]], s: f32, grow: f32) -> Vec<Ring> {
@@ -58,7 +70,7 @@ pub fn rings(table: &[[f32; 4]], s: f32, grow: f32) -> Vec<Ring> {
 pub fn loft(rings: &[Ring], segments: u32, tile: f32) -> MeshData {
     let segments = segments.max(3);
     let widest = rings.iter().map(|r| PI * (r.x + r.z)).fold(0.0, f32::max);
-    let repeats = (widest / tile).round().max(1.0);
+    let repeats = repeats_round(widest, tile);
     let mut data = MeshData::default();
     let mut along = 0.0;
     for (i, r) in rings.iter().enumerate() {
@@ -277,6 +289,16 @@ impl Outfit {
         }
     }
 
+    /// Adds a mesh whose texture coordinates span `0..=1` whatever its
+    /// size (an ellipsoid or a thin tube), rescaled to the paint's texture
+    /// size first (see [`geom::fit_uvs`]), so a scan shows at its real
+    /// scale on small fittings.
+    pub fn add_fitted(&mut self, paint: Paint, mesh: &MeshData) {
+        let mut fitted = mesh.clone();
+        geom::fit_uvs(&mut fitted, paint.tile());
+        self.add(paint, &fitted);
+    }
+
     /// Adds every piece of `other`.
     pub fn extend(&mut self, other: &Self) {
         for (paint, mesh) in &other.pieces {
@@ -479,7 +501,7 @@ pub fn wrap(rows: &[f32], cols: u32, tile: f32, at: impl Fn(f32, f32) -> Vec3) -
                 .sum::<f32>()
         })
         .fold(0.0, f32::max);
-    let repeats = (widest / tile).round().max(1.0);
+    let repeats = repeats_round(widest, tile);
     let mut uvs = Vec::with_capacity(data.positions.len());
     let mut along = 0.0;
     for i in 0..rows.len() {
@@ -625,21 +647,71 @@ mod tests {
     }
 
     #[test]
+    fn fitted_outfit_pieces_show_their_paint_at_its_size() {
+        let knob = geom::ellipsoid(Vec3::splat(0.02), 4, 8);
+        let mut o = Outfit::default();
+        o.add_fitted(Paint::Mail, &knob);
+        o.add(Paint::Eye, &knob);
+        let mail = geom::uv_scale(&o.pieces[0].1);
+        assert!((mail.x - Paint::Mail.tile()).abs() < 1e-4, "{mail}");
+        assert!((mail.y - Paint::Mail.tile()).abs() < 1e-4, "{mail}");
+        assert_eq!(o.pieces[1].1.uvs, knob.uvs);
+    }
+
+    #[test]
+    fn scanned_guard_cloth_leather_and_iron_meet_at_their_seams() {
+        // WISH-029, WISH-038: round any part, the scan on a guard's
+        // leather, quilt, wool, linen or iron repeats a whole number of
+        // times, so its seam meets itself.
+        for mat in [
+            Mat::Leather,
+            Mat::LeatherDark,
+            Mat::Quilt,
+            Mat::Wool,
+            Mat::Cloth,
+            Mat::Bedding,
+            Mat::Iron,
+        ] {
+            let tile = mat.world_size();
+            let scan = mat.scan().expect("scanned").world_size();
+            for girth in (0..200).map(|i| i as f32 * 0.013) {
+                let n = repeats_round(girth, tile) * tile / scan;
+                assert!((n - n.round()).abs() < 1e-4, "{mat:?} round {girth}: {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn repeats_round_a_part_go_by_half_tiles() {
+        // A 0.3 m sleeve under 1 m tiles: a half, so a 0.25 m scan
+        // repeats twice round it instead of four times squeezed.
+        assert!((repeats_round(0.3, 1.0) - 0.5).abs() < 1e-6);
+        assert!((repeats_round(0.8, 1.0) - 1.0).abs() < 1e-6);
+        assert!((repeats_round(1.0, 1.0) - 1.0).abs() < 1e-6);
+        assert!((repeats_round(1.41, 0.25) - 5.5).abs() < 1e-6);
+        assert!((repeats_round(1.6, 1.0) - 1.5).abs() < 1e-6);
+        // Never below a half.
+        assert!((repeats_round(0.0, 1.0) - 0.5).abs() < 1e-6);
+        assert!((repeats_round(0.01, 1.0) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
     fn loft_texture_wraps_whole_tiles_and_runs_along_the_length() {
         let d = loft(&closed_pill(), 3, 0.25);
-        // Widest ring: PI * (0.3 + 0.15) = 1.41 m, over 0.25 m tiles: 6.
+        // Widest ring: PI * (0.3 + 0.15) = 1.41 m, over 0.25 m tiles: 5.65,
+        // to the half: 5.5.
         let max_u = d.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
-        assert!((max_u - 6.0).abs() < 1e-5, "{max_u}");
+        assert!((max_u - 5.5).abs() < 1e-5, "{max_u}");
         let max_v = d.uvs.iter().map(|uv| uv[1]).fold(0.0, f32::max);
         // Path: 0.15 + hypot(0.075, 1) + hypot(0.075, 1) + 0.15 metres.
         let expect = (0.15 + 2.0 * 0.075f32.hypot(1.0) + 0.15) / 0.25;
         assert!((max_v - expect).abs() < 1e-4, "{max_v} vs {expect}");
-        // A tiny loft still gets one whole repeat; fewer than 3 segments
+        // A tiny loft still gets half a repeat; fewer than 3 segments
         // are raised to 3.
         let tiny = loft(&closed_pill(), 1, 100.0);
         assert_eq!(tiny.positions.len(), 5 * 4);
         let max_u = tiny.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
-        assert!((max_u - 1.0).abs() < 1e-6);
+        assert!((max_u - 0.5).abs() < 1e-6);
         assert_eq!(loft(&[], 8, 1.0).positions.len(), 0);
     }
 
@@ -924,7 +996,8 @@ mod tests {
         assert!(is_watertight(&d));
         assert_eq!(d.positions.len(), 5 * 13);
         assert_eq!(d.indices.len(), 4 * 12 * 6);
-        // The equator: 12 chords of a unit circle over 1 m tiles, 6 repeats.
+        // The equator: 12 chords of a unit circle (6.21 m) over 1 m tiles,
+        // to the half: 6 repeats.
         let max_u = d.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
         assert!((max_u - 6.0).abs() < 1e-5, "{max_u}");
         // Rows 60, 30, 30 and 60 degrees apart.
@@ -932,11 +1005,11 @@ mod tests {
         let expect = 2.0 + 4.0 * (PI / 12.0).sin();
         assert!((max_v - expect).abs() < 1e-4, "{max_v} vs {expect}");
         // Fewer than three columns are raised to three, a thin surface
-        // still gets one whole repeat, and no rows give nothing.
+        // still gets half a repeat, and no rows give nothing.
         let axis = wrap(&rows, 1, 1.0, |_, y| Vec3::new(0.0, y, 0.0));
         assert_eq!(axis.positions.len(), 5 * 4);
         let max_u = axis.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
-        assert!((max_u - 1.0).abs() < 1e-6);
+        assert!((max_u - 0.5).abs() < 1e-6);
         assert_eq!(wrap(&[], 8, 1.0, |_, _| Vec3::ZERO), MeshData::default());
     }
 

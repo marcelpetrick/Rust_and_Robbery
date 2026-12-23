@@ -86,7 +86,7 @@ fn the_sword_is_one_piece_about_the_hand() {
 fn the_blackjack_is_a_small_stitched_leather_sap() {
     let m = blackjack();
     check(&m);
-    assert!(m.uses(Mat::LeatherDark) && m.uses(Mat::Leather) && m.uses(Mat::Cloth));
+    assert!(m.uses(Mat::LeatherDark) && m.uses(Mat::Leather) && m.uses(Mat::Cord));
     assert!(!m.uses(Mat::Oak) && !m.uses(Mat::OakDark), "no wooden club");
     assert!(is_watertight(piece(&m, Mat::LeatherDark)));
     let (lo, hi) = m.bounds();
