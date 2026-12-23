@@ -77,7 +77,7 @@ Each release has archives for Linux and Windows, a checksum file and a parts lis
 5. Move the mouse. The view turns. The game has captured the mouse.
 6. To get the mouse back, press **Esc**. The parchment pause card opens over the stopped game.
 
-   ![The pause card](screenshots/pause-card.png)
+   ![The parchment pause card over the level](screenshots/pause-card.png)
 
 ### Who made the game: the About page
 
@@ -91,12 +91,17 @@ Each release has archives for Linux and Windows, a checksum file and a parts lis
    Type the address from the page into a browser yourself.
 4. Press **Esc**, or click **Back**, to return to the main menu.
 
+![The About page with the makers and the libraries](screenshots/about.png)
+
 Runs with `--headless`, `--offscreen`, `--frames`, `--screenshot`, `--script` or `--autoplay` never start a browser.
 They print the address on standard output instead, after `link: not opened in this run:`.
 
 ## 3. Controls
 
 These are the default bindings. Several keys can do the same thing.
+The main menu entry **Controls** shows the same list in the game.
+
+![The controls page with every key](screenshots/controls.png)
 
 | Action | Default input |
 |---|---|
@@ -483,6 +488,8 @@ The journal tells you what to do now, how to do it, and what you have already do
    - A quill tick marks a finished entry. A pointing hand (☞) marks the task to do now. A dot marks an entry that is still open.
 3. Press **J** or **Esc**. The card closes and the game goes on.
 
+![The journal over the practice yard](screenshots/journal.png)
+
 You can also open the journal from the pause menu: choose **Journal**.
 
 When a lesson or a task is ticked off, `Journal updated (J)` shows near the top of the screen for three seconds.
@@ -546,7 +553,7 @@ The tutorial's tasks match the last lesson: take Benedikt's lucky spoon, and lea
 
 Pick a job on the job board: **Missions** in the main menu. Read the briefing and press **Enter** to start.
 
-![The job board](screenshots/job-board.png)
+![The job board with the three jobs](screenshots/job-board.png)
 
 **Free choice of jobs** is on at the start. Then you can take any job in any order, even the warehouse on day one. The row under the notices shows the setting: "Free choice of jobs: on". To switch it, select the row and press **Enter**. The game saves the setting at once, and **New game** keeps it.
 
@@ -742,7 +749,7 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
    | `job-board.png` | `--menu jobs` |
    | `pause-card.png` | `--menu pause` |
    | `about.png` | `--menu about` |
-   | `controls.png` (not in the manual yet) | `--menu controls` |
+   | `controls.png` | `--menu controls` |
    | `journal.png` | `--menu journal` |
    | `sword.png` | `--spawn 0,0,-6,180,5 --equip sword --pose rest` |
    | `moon-sky.png` | `--spawn 0,0,6,45,15` |
@@ -753,6 +760,38 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
 
 4. `--offscreen` draws without a window; leave it out to watch. A display or a GPU is still needed.
 5. Done: each PNG exists and the game has exited with code 0. Look at every picture before you commit it.
+
+### Gameplay pictures
+
+The README shows eight pictures from real play, named `docs/screenshots/play-*.png`.
+Each one comes from a short scripted run, not from a held pose. Make them on a machine with a GPU:
+
+```sh
+./localPipeline.sh pictures
+```
+
+1. The stage builds the release binary and runs `scripts/play_pictures.sh`.
+2. The script reads `docs/media/scripts/pictures.txt`. Each row names a picture, the frame to keep,
+   a text that the game's report of that frame must show, and the game options (mission, spawn, equipment).
+3. For each row it plays the input script `docs/media/scripts/<name>.txt` with a fresh save folder,
+   records the named frame and copies it to `docs/screenshots/<name>.png`.
+4. Extra game options for every run go in one variable, for example
+   `RR_PICTURE_OPTIONS="--no-music" ./localPipeline.sh pictures`.
+   A later quality option goes there too.
+5. To take only some pictures, run the script itself:
+   `scripts/play_pictures.sh target/release/rust_and_robbery docs/screenshots play-candle play-arrow`.
+
+To change a frame or a spawn, edit its row in `pictures.txt`, nowhere else. Then check the scene without a GPU:
+
+```sh
+cargo test -p rr_game --test media_pictures -- --nocapture
+```
+
+The test plays each scene headless and prints the frames in which its event is on screen (the "window").
+It fails when the frame of a row lies outside its window.
+
+Done: the script prints `play_pictures: 8 pictures taken` and the stage prints `PIPELINE PASSED`.
+Look at every picture before you commit it.
 
 ### Clips
 

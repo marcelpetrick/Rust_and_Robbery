@@ -12,6 +12,7 @@
 #                 shell python yaml actions markdown mermaid audit deny
 # On request only: mutants (informational, owner decision 2026-12-10)
 #                  clips (GIF clips for the docs; needs a GPU and ffmpeg)
+#                  pictures (gameplay pictures for the docs; needs a GPU)
 #
 # The script stops with a nonzero exit code at the first failure.
 # Done: the last line printed is "PIPELINE PASSED".
@@ -246,6 +247,13 @@ stage_clips() {
     ls -l "$ROOT"/docs/media/*.gif
 }
 
+stage_pictures() {
+    log "pictures: gameplay pictures of the scripted scenes into docs/screenshots"
+    cargo build -p rr_game --release --locked
+    # The scenes, frames and spawns are listed in docs/media/scripts/pictures.txt.
+    "$ROOT/scripts/play_pictures.sh" "$ROOT/target/release/rust_and_robbery" "$ROOT/docs/screenshots"
+}
+
 # The app frame on which tutorial lesson $1 began, from the autoplay log.
 lesson_frame() {
     local frame
@@ -360,7 +368,7 @@ stage_deny() {
 }
 
 DEFAULT_STAGES=(tools fmt clippy test doc build e2e coverage shell python yaml actions markdown mermaid audit deny)
-ALL_STAGES=("${DEFAULT_STAGES[@]}" mutants clips)
+ALL_STAGES=("${DEFAULT_STAGES[@]}" mutants clips pictures)
 
 if [[ $# -eq 0 ]]; then
     set -- "${DEFAULT_STAGES[@]}"

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Sneaking in shadow (WISH-082): the scripted player creeps west along the dark
+# edge of the quay while Sigrun walks her lantern along the warehouse front.
+# The row runs with --autoplay, so this script has no steps: the run adds the
+# report of the picture frame.

@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Gameplay pictures of the README (WISH-082), taken by scripts/play_pictures.sh.
+#
+# One row per picture: its name (the PNG is docs/screenshots/<name>.png and
+# the input script <name>.txt in this folder), the picture frame, a text the
+# report line of that frame must show, and the game options. Change a frame
+# or a spawn here; nowhere else. Then run
+#   cargo test -p rr_game --test media_pictures -- --nocapture
+# It checks each scene headless and prints the frames in which its event is
+# on screen ("window"); the frame must stay inside that window. Keep every
+# frame above 90 (cli::SCREENSHOT_FRAME): before it, textures, shadows and
+# lights may not have settled in a rendered run.
+#
+# name          | frame | the report of the frame shows                              | game options
+play-shadow     | 600   | at 9.47,0.00,20.92                                         | --autoplay --mission warehouse
+play-spotted    | 160   | bark "Gustav: There you are! Stop being there!"            | --mission mansion --spawn -9,0,19,275,4
+play-patrol     | 540   | at -8.27,0.00,-14.25                                       | --mission mansion --spawn -8,0,-13.5,20,5
+play-knockout   | 262   | notice "Henrike has a lovely nap."                         | --mission mansion --equip blackjack --spawn -23,0,-20.25,270,-5
+play-arrow      | 151   | at -9.46,0.00,13.96                                        | --equip bow --spawn -9.46,0,13.96,261,16
+play-candle     | 180   | notice "Psst. Out it goes."                                | --spawn 18.69,4,-4.2,339,-30
+play-warehouse  | 400   | at -8.59,0.00,18.45                                        | --mission warehouse --spawn -9,0,20,345,6
+play-kitchen    | 190   | bark "Ottilie: If that's the cat again, I'm telling the cook." | --mission mansion --spawn 11,0,1.2,135,-5

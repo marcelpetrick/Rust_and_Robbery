@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# A guard on patrol with a lantern (WISH-082): the thief crouches in the dark
+# garden and creeps a little closer while Henrike walks her round.
+1 hold crouch
+20 hold forward
+50 release forward
