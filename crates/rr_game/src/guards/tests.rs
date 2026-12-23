@@ -659,6 +659,106 @@ fn being_seen_up_close_leads_to_a_catch_and_damage() {
     assert_eq!(bark, format!("Gerald: {}", CAUGHT_LINES[0]));
 }
 
+/// Counts the alarms raised, as the mission does.
+#[derive(Resource, Default)]
+struct AlarmCount(usize);
+
+fn count_alarm_events(mut events: MessageReader<GuardEvent>, mut count: ResMut<AlarmCount>) {
+    count.0 += events
+        .read()
+        .filter(|e| matches!(e, GuardEvent::Alarm(_)))
+        .count();
+}
+
+#[test]
+fn a_body_carried_across_a_guards_view_is_one_alarm_and_a_chase() {
+    let mut app = guard_app();
+    app.init_resource::<AlarmCount>()
+        .add_systems(Update, count_alarm_events);
+    let g = gerald_entity(&mut app);
+    let gf = feet(&app, g);
+    app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.patrol = vec![v3(gf)];
+    let ahead = vec3(brain(&app, g).facing).with_y(0.0).normalize();
+    let side = Vec3::new(-ahead.z, 0.0, ahead.x);
+    let mut knocked = Guard::new(GuardId(77), v3(gf), Vec::new(), 1);
+    assert!(rr_core::ai::knock_out(&mut knocked));
+    app.world_mut().spawn((GuardBrain(knocked), Carried));
+    let start = gf + ahead * 4.0 - side * 2.0;
+    light_up(&mut app, start + side * 2.0);
+    let mut chased = false;
+    // Three seconds at carry pace (3.0 m/s walking x 0.6).
+    for i in 0..180u16 {
+        let p = start + side * (1.8 * f32::from(i) / 60.0);
+        {
+            let mut s = app.world_mut().resource_mut::<PlayerState>();
+            s.body.position = p;
+            s.previous = p;
+        }
+        app.world_mut().insert_resource(PlayerExposure {
+            illumination: 1.0,
+            visibility: 1.0,
+            level: 4,
+        });
+        run(&mut app, 1);
+        chased |= brain(&app, g).state == AwarenessState::Pursuit;
+    }
+    assert_eq!(app.world().resource::<AlarmCount>().0, 1);
+    assert!(chased, "{:?}", brain(&app, g).state);
+    assert_eq!(brain(&app, g).known_bodies.len(), 1);
+}
+
+#[test]
+fn a_noise_opens_a_sleepers_eyes_and_he_raises_the_alarm() {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    let gf = feet(&app, g);
+    let def = GuardDef {
+        id: GuardId(6),
+        name: "Albrecht Fuchs",
+        role: GuardRole::Sleeper,
+        route: vec![v3(gf)],
+    };
+    let (_, sleeper, _) = mission_guard(&def, 7, None);
+    assert!((sleeper.params.view_distance - SLEEPER_VIEW).abs() < f32::EPSILON);
+    let facing = brain(&app, g).facing;
+    app.world_mut().get_mut::<GuardBrain>(g).unwrap().0 = Guard { facing, ..sleeper };
+    // A thief in full light, three metres in front of his bed.
+    let ahead = vec3(facing).with_y(0.0).normalize();
+    let thief = gf + ahead * 3.0;
+    light_up(&mut app, thief);
+    {
+        let mut s = app.world_mut().resource_mut::<PlayerState>();
+        s.body.position = thief;
+        s.previous = thief;
+    }
+    run(&mut app, 60);
+    let asleep = brain(&app, g);
+    assert_eq!(asleep.state, AwarenessState::Routine, "{asleep:?}");
+    assert!((asleep.params.view_distance - SLEEPER_VIEW).abs() < f32::EPSILON);
+    app.world_mut().write_message(Noise(NoiseEvent {
+        pos: v3(thief),
+        loudness: 1.8,
+        kind: NoiseKind::Door,
+    }));
+    run(&mut app, 2);
+    let awake = brain(&app, g);
+    assert_ne!(awake.state, AwarenessState::Routine);
+    assert!((awake.params.view_distance - 18.0).abs() < f32::EPSILON);
+    run(&mut app, 60);
+    let b = brain(&app, g);
+    assert!(b.state.is_alert(), "{b:?}");
+}
+
+#[test]
+fn waking_changes_a_sleepers_eyes_only() {
+    let mut trainee = brain_at(Vec3::ZERO, Vec3::X);
+    trainee.params = trainee_params();
+    trainee.state = AwarenessState::Investigating;
+    let before = trainee.clone();
+    wake(&mut trainee);
+    assert_eq!(trainee, before, "a trainee keeps his short sight");
+}
+
 #[test]
 fn knocked_out_guards_slump_and_stop_walking() {
     let mut app = guard_app();

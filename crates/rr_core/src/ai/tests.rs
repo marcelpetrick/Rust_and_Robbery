@@ -706,6 +706,109 @@ fn bodies_do_not_interrupt_a_chase() {
 }
 
 #[test]
+fn a_carried_body_is_one_body_and_the_guard_gives_chase() {
+    // The player walks across the guard's view at carry pace (1.8 m/s)
+    // with a body on his shoulder: one alarm, then a chase.
+    let mut g = guard();
+    let dt = 1.0 / 60.0;
+    let mut shouts = 0;
+    let mut chased = false;
+    for i in 0..180u16 {
+        let player = V3::new(-2.0 + 1.8 * dt * f32::from(i), 0.0, -5.0);
+        let p = Perception {
+            bodies_seen: vec![player + V3::new(0.0, -0.4, 0.0)],
+            ..seeing(player, 1.0)
+        };
+        let out = tick(&mut g, &p, dt);
+        shouts += usize::from(out.shout_alert);
+        chased |= g.state == AwarenessState::Pursuit;
+    }
+    assert_eq!(shouts, 1);
+    assert!(chased, "{:?}", g.state);
+    assert_eq!(g.known_bodies.len(), 1);
+    close_v(
+        g.known_bodies[0],
+        V3::new(-2.0 + 1.8 * dt * 179.0, -0.4, -5.0),
+    );
+}
+
+#[test]
+fn a_body_carried_past_a_known_one_leaves_it_in_its_place() {
+    let lying = V3::new(0.0, 0.0, -4.0);
+    for carried_first in [false, true] {
+        let mut g = guard();
+        g.known_bodies.push(lying);
+        let mut shouts = 0;
+        // From beside the known body to three metres away from it.
+        for i in 0..=30u8 {
+            let carried = lying + V3::new(0.1 * f32::from(i), 0.0, 0.0);
+            let mut bodies_seen = vec![lying, carried];
+            if carried_first {
+                bodies_seen.reverse();
+            }
+            let p = Perception {
+                bodies_seen,
+                ..Perception::default()
+            };
+            // Calm again each time: a second alarm would show.
+            g.state = AwarenessState::Routine;
+            shouts += usize::from(tick(&mut g, &p, DT).shout_alert);
+        }
+        assert_eq!(shouts, 1, "carried first: {carried_first}");
+        assert_eq!(g.known_bodies, vec![lying, lying + V3::new(3.0, 0.0, 0.0)]);
+    }
+}
+
+#[test]
+fn an_alerted_guard_remembers_a_new_body_without_a_second_alarm() {
+    let mut g = guard_in(AwarenessState::Alerted, Some(ahead(3.0)));
+    g.state_timer = 0.3;
+    let p = Perception {
+        bodies_seen: vec![V3::new(4.0, 0.0, -4.0)],
+        ..Perception::default()
+    };
+    let out = tick(&mut g, &p, DT);
+    assert_eq!(g.state, AwarenessState::Alerted);
+    assert!(!out.shout_alert);
+    assert_eq!(out.bark, None);
+    close(g.state_timer, 0.4);
+    assert_eq!(g.known_bodies, vec![V3::new(4.0, 0.0, -4.0)]);
+}
+
+#[test]
+fn a_known_body_that_moved_while_out_of_sight_raises_the_alarm_again() {
+    // Seen again far from where it was left: news for a calm guard.
+    let mut g = guard();
+    g.known_bodies.push(V3::new(4.0, 0.0, -4.0));
+    let p = Perception {
+        bodies_seen: vec![V3::new(-4.0, 0.0, -4.0)],
+        ..Perception::default()
+    };
+    let out = tick(&mut g, &p, DT);
+    assert!(out.shout_alert);
+    assert_eq!(g.state, AwarenessState::Alerted);
+    assert_eq!(
+        g.known_bodies,
+        vec![V3::new(4.0, 0.0, -4.0), V3::new(-4.0, 0.0, -4.0)]
+    );
+}
+
+#[test]
+fn the_list_of_known_bodies_keeps_the_newest_only() {
+    let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(3.0)));
+    let far = |i: usize| V3::new(10.0 * i as f32, 0.0, 0.0);
+    g.known_bodies = (0..MAX_KNOWN_BODIES).map(far).collect();
+    let p = Perception {
+        bodies_seen: vec![far(MAX_KNOWN_BODIES)],
+        ..seeing(ahead(3.0), 1.0)
+    };
+    tick(&mut g, &p, DT);
+    assert_eq!(g.known_bodies.len(), MAX_KNOWN_BODIES);
+    assert_eq!(g.known_bodies[0], far(1));
+    assert_eq!(g.known_bodies[MAX_KNOWN_BODIES - 1], far(MAX_KNOWN_BODIES));
+}
+
+#[test]
 fn ally_call_brings_nearby_guards_only() {
     let mut g = guard();
     let p = Perception {
