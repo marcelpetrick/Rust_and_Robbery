@@ -26,7 +26,7 @@ use crate::interact::{Mission, Pickup, PlayerInventory, YardState, tutorial_miss
 use crate::level::{Collider, LevelBlueprint, LevelBuild, SpawnLevel, build_level, clear_level};
 use crate::map::ExploredMap;
 use crate::mission_level::{DoorLeaf, MissionDoor, MissionLevel, SelectedMission, select_level};
-use crate::player::{MoveIntent, Overlay, Phase, PlayerState, SpeedFactor};
+use crate::player::{MoveIntent, Overlay, Phase, PlayerState};
 use crate::savegame::{
     FISHY, LEGACY_QUICKSAVE, LoadError, SaveDir, apply, quicksave_name, read_save, refusal_reason,
     write_atomic,
@@ -265,13 +265,11 @@ pub fn open_start_screen(
     }
 }
 
-/// Clears the old level, resets the run and builds mission `id`.
-pub fn start_mission(world: &mut World, id: MissionId) {
-    world.insert_resource(SelectedMission(id));
-    clear_level(world);
-    // Pickups put back by a quickload, flying arrows, meat thrown for the
-    // dogs and smoke from a candle just put out are not part of the build;
-    // they go too.
+/// Removes the loose things that are not part of a level build: pickups
+/// (a quickload puts them back), arrows, meat on the floor or in the air
+/// and smoke from a candle just put out. A mission start and a load both
+/// clear them here.
+pub fn clear_loose(world: &mut World) {
     let loose: Vec<Entity> = world
         .query_filtered::<Entity, Or<(
             With<Pickup>,
@@ -285,6 +283,13 @@ pub fn start_mission(world: &mut World, id: MissionId) {
     for e in loose {
         world.despawn(e);
     }
+}
+
+/// Clears the old level, resets the run and builds mission `id`.
+pub fn start_mission(world: &mut World, id: MissionId) {
+    world.insert_resource(SelectedMission(id));
+    clear_level(world);
+    clear_loose(world);
     world.remove_resource::<Nav>();
     world.remove_resource::<MissionLevel>();
     world.insert_resource(LevelBlueprint::default());
@@ -298,7 +303,6 @@ pub fn start_mission(world: &mut World, id: MissionId) {
     world.insert_resource(DeathCause::default());
     world.insert_resource(Hands::default());
     world.insert_resource(crate::chests::HeldChest::default());
-    world.insert_resource(SpeedFactor::default());
     world.insert_resource(CatchCooldown::default());
     world.insert_resource(AlarmCalls::default());
     world.insert_resource(MoveIntent::default());

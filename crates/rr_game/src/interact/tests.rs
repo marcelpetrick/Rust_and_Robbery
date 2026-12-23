@@ -6,6 +6,7 @@ use crate::level::blueprint::practice_yard;
 use crate::stealth::PlayerExposure;
 use crate::testing::{command, game_app, place, run};
 use crate::text::tests::assert_font_safe;
+use rr_core::health::DamageCause;
 
 #[test]
 fn spots_map_to_pickups_and_objectives() {
@@ -476,4 +477,46 @@ fn the_dummy_wobbles_then_settles_and_lies_when_down() {
     run(&mut app, 1);
     let r = app.world().get::<Transform>(d).unwrap().rotation;
     assert!(r.abs_diff_eq(Quat::from_rotation_x(-1.35), 1e-6));
+}
+
+/// Walks north for a second over open ground after `damage` and returns
+/// the walking speed in m/s.
+fn walking_speed(damage: f32, carrying: bool) -> f32 {
+    use crate::input::{Action, VirtualInput};
+    let mut app = game_app();
+    app.world_mut()
+        .resource_mut::<PlayerHealth>()
+        .0
+        .damage(damage, DamageCause::Blunt);
+    if carrying {
+        app.world_mut().spawn((Carried, Transform::default()));
+    }
+    let feet = Vec3::new(10.0, 0.0, 8.0);
+    place(&mut app, feet, feet + Vec3::new(0.0, 1.6, -5.0));
+    app.world_mut()
+        .resource_mut::<VirtualInput>()
+        .set(Action::Forward, true);
+    run(&mut app, 60);
+    app.world()
+        .resource::<PlayerState>()
+        .body
+        .horizontal_speed()
+}
+
+#[test]
+fn injuries_and_a_body_on_the_shoulder_slow_the_player() {
+    for (damage, carrying, expected) in [
+        (0.0, false, 3.0),
+        (0.0, true, 1.8),
+        (30.0, false, 2.85),
+        (60.0, false, 2.4),
+        (80.0, false, 1.8),
+        (80.0, true, 1.08),
+    ] {
+        let speed = walking_speed(damage, carrying);
+        assert!(
+            (speed - expected).abs() < 1e-3,
+            "{damage} damage, carrying {carrying}: {speed} m/s, not {expected}"
+        );
+    }
 }

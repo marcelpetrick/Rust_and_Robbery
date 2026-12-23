@@ -392,6 +392,18 @@ pub fn mission_peg_legs(guards: &[GuardDef]) -> Vec<Option<PegSide>> {
     peg_legs(&pairs, MISSION_GUARD_SEED)
 }
 
+/// How far a sleeping guard sees, in metres.
+pub const SLEEPER_VIEW: f32 = 1.0;
+
+/// A sleeper who noticed something opens his eyes: from then on he sees as
+/// far as any guard. Everybody else keeps the eyes he has.
+pub fn wake(guard: &mut Guard) {
+    let asleep = (guard.params.view_distance - SLEEPER_VIEW).abs() < f32::EPSILON;
+    if asleep && guard.state != AwarenessState::Routine {
+        guard.params.view_distance = GuardParams::default().view_distance;
+    }
+}
+
 /// Name, voice, body and brain of a mission guard from the level data.
 /// Guards and patrols wear the sergeant's kit, servants and sleepers the
 /// trainee's; a sleeper sees almost nothing until noise wakes it. `peg`
@@ -411,7 +423,7 @@ pub fn mission_guard(def: &GuardDef, seed: u64, peg: Option<PegSide>) -> (GuardI
     let feet = def.route.first().map_or(Vec3::ZERO, |p| vec3(*p));
     let mut brain = Guard::new(def.id, v3(eye_of(feet, &info)), def.route.clone(), seed);
     if def.role == GuardRole::Sleeper {
-        brain.params.view_distance = 1.0;
+        brain.params.view_distance = SLEEPER_VIEW;
     }
     (info, brain, feet)
 }
@@ -543,6 +555,7 @@ pub fn guard_think(
             &occ.0,
         );
         let out = tick(&mut brain.0, &p, dt);
+        wake(&mut brain.0);
         *intent = intent_from(&out);
         intent.speed = peg_leg_pace(intent.speed, info.peg);
         if let Some(bark) = out.bark {

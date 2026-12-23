@@ -251,14 +251,20 @@ pub fn content_pose(lo: Vec3, hi: Vec3, x: f32, slot: f32, floor: f32, ceiling: 
 }
 
 /// The chest `current` as a save left it: its saved state, else its state
-/// at the start of the level, else unchanged.
+/// at the start of the level, else unchanged. A lid saved before it was
+/// settled how it opens is shut: nobody holds the key after a load, and it
+/// must not fly open by itself.
 pub fn restored(current: &Chest, saved: &[Chest], defaults: &[Chest]) -> Chest {
-    saved
+    let mut chest = saved
         .iter()
         .chain(defaults)
         .find(|c| c.id == current.id)
         .unwrap_or(current)
-        .clone()
+        .clone();
+    if matches!(chest.state, ChestState::Opening { style: None, .. }) {
+        chest.state = ChestState::Closed;
+    }
+    chest
 }
 
 /// These chests in their starting state.

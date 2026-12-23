@@ -94,7 +94,8 @@ impl Phase {
     }
 }
 
-/// Multiplier on every movement speed (injury, carrying a body).
+/// Multiplier on every movement speed (injury, carrying a body), set by
+/// [`crate::interact::set_speed_factor`] before each step.
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct SpeedFactor(pub f32);
 

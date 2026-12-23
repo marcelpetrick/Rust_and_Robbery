@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use crate::arrows::Arrow;
 use crate::guards::{Nav, build_nav, guard_move, guard_think};
+use crate::interact::{CARRY_SPEED, Pickup};
 use crate::level::blueprint::LevelLayout;
+use crate::player::SpeedFactor;
 use crate::testing::{command, game_app, place, run};
 use crate::text::tests::assert_font_safe;
 use rr_core::ai::{AwarenessState, GuardId};
@@ -415,13 +418,13 @@ fn a_carried_body_is_saved_on_the_shoulder() {
         assert!(rr_core::ai::knock_out(&mut brain.0));
     }
     app.world_mut().entity_mut(g).insert(Carried);
-    app.world_mut().resource_mut::<SpeedFactor>().0 = CARRY_SPEED;
     command(&mut app, GameCommand::QuickSave);
     run(&mut app, 1);
     app.world_mut().entity_mut(g).remove::<Carried>();
-    app.world_mut().resource_mut::<SpeedFactor>().0 = 1.0;
-    command(&mut app, GameCommand::QuickLoad);
     run(&mut app, 1);
+    assert!((app.world().resource::<SpeedFactor>().0 - 1.0).abs() < f32::EPSILON);
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 2);
     assert!(app.world().get::<Carried>(g).is_some());
     assert!((app.world().resource::<SpeedFactor>().0 - CARRY_SPEED).abs() < f32::EPSILON);
     assert_eq!(
@@ -784,4 +787,83 @@ fn loading_a_closed_door_makes_no_slam() {
         .clone();
     assert!(!door.open);
     fs::remove_dir_all(&dir).ok();
+}
+
+/// Runs `frames` updates and returns how often the player landed.
+fn landings_after(app: &mut App, frames: usize) -> usize {
+    let mut count = 0;
+    for _ in 0..frames {
+        run(app, 1);
+        count += app
+            .world_mut()
+            .resource_mut::<Messages<crate::player::LandedMessage>>()
+            .drain()
+            .count();
+    }
+    count
+}
+
+#[test]
+fn a_mission_start_and_a_quickload_make_no_landing() {
+    let (mut app, dir) = save_app("no_landing");
+    for mission in MissionId::ALL {
+        crate::flow::start_mission(app.world_mut(), mission);
+        assert_eq!(landings_after(&mut app, 5), 0, "start of {mission:?}");
+        assert!(app.world().resource::<PlayerState>().grounded());
+        command(&mut app, GameCommand::QuickSave);
+        run(&mut app, 1);
+        command(&mut app, GameCommand::QuickLoad);
+        assert_eq!(landings_after(&mut app, 5), 0, "load in {mission:?}");
+        assert!(app.world().resource::<PlayerState>().grounded());
+    }
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_load_in_mid_air_still_lands_once() {
+    let mut app = game_app();
+    let mut save = capture(app.world_mut());
+    save.player.pos = rr_core::math::V3::new(10.0, 1.5, 8.0);
+    apply(app.world_mut(), &save);
+    assert_eq!(landings_after(&mut app, 5), 0, "still falling");
+    assert!(!app.world().resource::<PlayerState>().grounded());
+    assert_eq!(landings_after(&mut app, 60), 1);
+    assert!(app.world().resource::<PlayerState>().grounded());
+}
+
+#[test]
+fn smoke_and_flying_arrows_do_not_outlive_a_load() {
+    let mut app = game_app();
+    let save = capture(app.world_mut());
+    let smoke = crate::models::flame::Smoke {
+        age: 0.0,
+        material: Handle::default(),
+    };
+    app.world_mut().spawn((smoke, Transform::default()));
+    let arrow = Arrow {
+        vel: Vec3::X,
+        kind: ArrowKind::Water,
+        stuck: false,
+        age: 0.0,
+    };
+    app.world_mut().spawn((arrow, Transform::default()));
+    let world = app.world_mut();
+    let pickups = world.query::<&Pickup>().iter(world).count();
+    assert!(pickups > 0);
+    apply(world, &save);
+    let mut smoke = world.query::<&crate::models::flame::Smoke>();
+    assert_eq!(smoke.iter(world).count(), 0);
+    assert_eq!(world.query::<&Arrow>().iter(world).count(), 0);
+    assert_eq!(world.query::<&Pickup>().iter(world).count(), pickups);
+}
+
+#[test]
+fn a_map_that_does_not_fit_loads_unexplored() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    let mut save = capture(app.world_mut());
+    assert!(app.world().resource::<ExploredMap>().count() > 0);
+    save.world.explored_map = Some("f".to_string());
+    apply(app.world_mut(), &save);
+    assert_eq!(app.world().resource::<ExploredMap>().count(), 0);
 }

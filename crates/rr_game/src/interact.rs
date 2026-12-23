@@ -16,10 +16,11 @@ use crate::level::blueprint::{DoorSpec, LevelLayout, LightKind};
 use crate::level::{Collider, GameLight, LevelBlueprint, StaticWorld};
 use crate::models::{ModelLibrary, PropKind, attach_model};
 use crate::player::motor::{forward_from_yaw, right_from_yaw};
-use crate::player::{GameCommand, PlayerState, SpeedFactor, aim_eye};
+use crate::player::{GameCommand, PlayerState, SpeedFactor, aim_eye, simulate_player};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::Noise;
 use crate::textures::{GameMaterials, Mat};
+use crate::vitals::PlayerHealth;
 use bevy::prelude::*;
 use rr_core::campaign::MissionId;
 use rr_core::campaign::layout::ItemRole;
@@ -32,7 +33,7 @@ use std::collections::BTreeSet;
 pub const MEAT_TAKEN: &str = "Meat for the dog. Not for you. Probably not for anyone.";
 /// Farthest reach of a hand in metres.
 pub const REACH: f32 = 2.3;
-/// Walking speed while carrying a body.
+/// Speed factor while carrying a body.
 pub const CARRY_SPEED: f32 = 0.6;
 /// Door swing speed (fraction of the full swing per second).
 pub const DOOR_SPEED: f32 = 1.6;
@@ -715,7 +716,6 @@ pub fn interact(
     mut inventory: ResMut<PlayerInventory>,
     mut mission: ResMut<Mission>,
     mut yard: ResMut<YardState>,
-    mut speed: ResMut<SpeedFactor>,
     mut notify: MessageWriter<Notify>,
     mut noise: MessageWriter<Noise>,
     mut sfx: MessageWriter<Sfx>,
@@ -733,7 +733,6 @@ pub fn interact(
     if let Ok((body, mut t)) = carried.single_mut() {
         t.translation = drop_point(&world.collision.boxes, feet, forward_from_yaw(state.yaw));
         commands.entity(body).remove::<Carried>();
-        speed.0 = 1.0;
         impacts.write(Impact::body(
             t.translation,
             SHOULDER_DROP_SPEED,
@@ -789,7 +788,6 @@ pub fn interact(
         return;
     }
     commands.entity(target).insert(Carried);
-    speed.0 = CARRY_SPEED;
 }
 
 /// Swings doors and moves their collision box at the ends of the swing.
@@ -821,6 +819,17 @@ pub fn swing_doors(
             }
         }
     }
+}
+
+/// Sets the player's speed factor, the only place that does: injuries slow
+/// the player, and so does a body on the shoulder.
+pub fn set_speed_factor(
+    health: Res<PlayerHealth>,
+    carried: Query<(), With<Carried>>,
+    mut speed: ResMut<SpeedFactor>,
+) {
+    let load = if carried.is_empty() { 1.0 } else { CARRY_SPEED };
+    speed.0 = health.0.speed_multiplier() * load;
 }
 
 /// Keeps a carried body on the player's shoulder.
@@ -870,7 +879,10 @@ impl Plugin for InteractPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (swing_doors, carry_body).after(crate::player::simulate_player),
+                (
+                    set_speed_factor.before(simulate_player),
+                    (swing_doors, carry_body).after(simulate_player),
+                ),
             )
             // A door that moves in a fixed tick blocks the walk grid before
             // the guards move in the same tick (D11).

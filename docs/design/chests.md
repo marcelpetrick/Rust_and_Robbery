@@ -95,7 +95,7 @@ warehouse strongbox now lies on the office desk, because the strongbox became th
 Save format version 3 stores every chest of the level in `WorldState::chests`, sorted by id: state, contents, creak
 and whether something was taken since the lid opened. Version 2 files load with an empty list, which means "every
 chest as the level made it". A lid that was moving when the game was saved keeps moving after loading. A lid that was
-still deciding (F held for less than 0.25 s) is treated as let go after loading, so it opens fast and loud.
+still deciding (F held for less than 0.25 s) is shut after loading and makes no noise: press F again to open it.
 
 ## 6. Pickup look (WISH-020)
 
@@ -123,7 +123,7 @@ still deciding (F held for less than 0.25 s) is treated as let go after loading,
 | Hold opens slowly and silently; Gerald stays calm | `chests::tests::holding_the_key_opens_the_lid_in_silence`; `chest::tests::holding_opens_slowly_and_silently` |
 | Locked without and with key | `chests::tests::a_locked_chest_rattles_until_its_key_is_found`; `chest::tests::a_locked_chest_needs_its_key` |
 | Taking items into the inventory | `chests::tests::the_top_item_comes_first_then_all_the_rest`, `looking_at_one_thing_in_the_chest_takes_just_that`, `bread_that_does_not_fit_stays_in_the_chest` |
-| Save and load | `chests::tests::chests_survive_quicksave_quickload_and_restart`; `rr_core` `save::tests::chests_round_trip_in_the_world`, `version_2_files_get_an_empty_chest_list` |
+| Save and load | `chests::tests::chests_survive_quicksave_quickload_and_restart`, `a_lid_saved_while_the_key_was_down_loads_shut_and_silent`, `a_lid_already_on_its_way_goes_on_after_a_load`; `rr_core` `save::tests::chests_round_trip_in_the_world`, `version_2_files_get_an_empty_chest_list` |
 | Level data | `rr_core` `campaign::chests::tests`; `chests::tests::mission_levels_bring_their_own_chests` |
 | Autoplay opens the yard chest | `tests/autoplay_tutorial.rs` |
 | Contents show from a standing view (raised on the quilt, centred, larger) | `chests::tests::the_contents_lie_large_and_centred_on_the_quilt`, `every_content_fits_under_the_closed_lid`, `the_grab_sphere_of_a_thing_in_a_chest_holds_all_of_it`; `models::furniture::tests::a_quilt_raises_the_contents_close_to_the_rim`; screenshots in section 9 |

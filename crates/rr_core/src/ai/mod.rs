@@ -63,6 +63,8 @@ pub const POISON_DELAY: f32 = 5.0;
 pub const KNOCKOUT_FACING_DOT: f32 = 0.3;
 /// Bodies closer than this to a known body are the same body.
 pub const BODY_MATCH_RADIUS: f32 = 1.0;
+/// Most bodies a guard remembers; the oldest is forgotten first.
+pub const MAX_KNOWN_BODIES: usize = 32;
 /// Wounds that kill a guard who saw the attack coming.
 pub const LETHAL_WOUNDS: u8 = 2;
 
@@ -185,7 +187,8 @@ pub struct Guard {
     pub poison_timer: Option<f32>,
     /// Wounds taken while alert.
     pub wounds: u8,
-    /// Bodies this guard has already reacted to.
+    /// Where this guard last saw the bodies he has already reacted to, at
+    /// most [`MAX_KNOWN_BODIES`], the newest last.
     pub known_bodies: Vec<V3>,
     /// Voice line to say on the next tick (after being hit).
     pub pending_bark: Option<Bark>,
@@ -317,8 +320,10 @@ fn think(g: &mut Guard, p: &Perception, dt: f32) -> GuardOutput {
     let sight = sees_player(g, p);
     let heard = loudest_heard(g, p);
     let call = nearest_call(g, p);
-    if let Some(body) = notice_body(g, p)
-        && g.state != AwarenessState::Pursuit
+    // A guard who is already raising the alarm or giving chase only
+    // remembers the body: a second alarm would hold up the chase.
+    if let Some(body) = notice_bodies(g, p)
+        && !matches!(g.state, AwarenessState::Alerted | AwarenessState::Pursuit)
     {
         return found_body(g, body);
     }
@@ -389,14 +394,31 @@ fn nearest_call(g: &Guard, p: &Perception) -> Option<V3> {
         .min_by(|a, b| a.distance(g.pos).total_cmp(&b.distance(g.pos)))
 }
 
-fn notice_body(g: &mut Guard, p: &Perception) -> Option<V3> {
-    let body = p.bodies_seen.iter().copied().find(|b| {
-        !g.known_bodies
-            .iter()
-            .any(|k| k.distance(*b) <= BODY_MATCH_RADIUS)
-    })?;
-    g.known_bodies.push(body);
-    Some(body)
+/// Remembers every body in view and returns the first new one. A known body
+/// that moves while the guard watches (somebody carries it) takes its entry
+/// in the list along, so it stays the same body.
+fn notice_bodies(g: &mut Guard, p: &Perception) -> Option<V3> {
+    let mut new = None;
+    for &body in &p.bodies_seen {
+        let known = g
+            .known_bodies
+            .iter_mut()
+            .min_by(|a, b| a.distance(body).total_cmp(&b.distance(body)))
+            .filter(|k| k.distance(body) <= BODY_MATCH_RADIUS);
+        let Some(known) = known else {
+            g.known_bodies.push(body);
+            new = new.or(Some(body));
+            continue;
+        };
+        // A body carried past one on the floor does not take its place.
+        let distance = known.distance(body);
+        if p.bodies_seen.iter().all(|b| known.distance(*b) >= distance) {
+            *known = body;
+        }
+    }
+    let excess = g.known_bodies.len().saturating_sub(MAX_KNOWN_BODIES);
+    g.known_bodies.drain(..excess);
+    new
 }
 
 fn found_body(g: &mut Guard, body: V3) -> GuardOutput {

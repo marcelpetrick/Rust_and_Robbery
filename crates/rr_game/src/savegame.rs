@@ -13,7 +13,6 @@
 //! another mission, is refused with a line from Benedikt and the game goes
 //! on. Restart loads a snapshot taken when the yard was first built.
 
-use crate::arrows::Arrow;
 use crate::audio::{DoorSwings, GuardPhases};
 use crate::bridge::{v3, vec3};
 use crate::chests::{HeldChest, TreasureChest, restored, starting_chests};
@@ -24,17 +23,14 @@ use crate::guards::{
 };
 use crate::hud::{SubtitleLine, Subtitles};
 use crate::interact::{
-    CARRY_SPEED, Door, DoorLeaf, Dummy, Mission, Notify, Pickup, PlayerInventory, YardState,
-    spawn_pickups,
+    Door, DoorLeaf, Dummy, Mission, Notify, PlayerInventory, YardState, spawn_pickups,
 };
 use crate::level::blueprint::LevelLayout;
 use crate::level::{Collider, GameLight};
 use crate::map::ExploredMap;
 use crate::mission_level::SelectedMission;
 use crate::player::motor::{Body, Stance};
-use crate::player::{
-    GameCommand, MoveIntent, MoveTuning, Overlay, Phase, PlayerState, SpeedFactor,
-};
+use crate::player::{GameCommand, MoveIntent, MoveTuning, Overlay, Phase, PlayerState};
 use crate::screens::RestartRequest;
 use crate::textures::GameMaterials;
 use crate::tutorial::{LessonTracker, Tutorial};
@@ -302,31 +298,13 @@ pub fn apply(world: &mut World, save: &SaveGame) {
             entity.remove::<Carried>();
         }
     }
-    world.resource_mut::<SpeedFactor>().0 = if carried_id.is_some() {
-        CARRY_SPEED
-    } else {
-        1.0
-    };
     for mut light in world.query::<&mut GameLight>().iter_mut(world) {
         if let Some((_, lit)) = save.lights.iter().find(|(id, _)| id.0 == light.id) {
             light.lit = *lit;
         }
     }
     let collected: BTreeSet<String> = save.collected.iter().cloned().collect();
-    let pickups: Vec<Entity> = world
-        .query_filtered::<Entity, With<Pickup>>()
-        .iter(world)
-        .collect();
-    for e in pickups {
-        world.despawn(e);
-    }
-    let arrows: Vec<Entity> = world
-        .query_filtered::<Entity, With<Arrow>>()
-        .iter(world)
-        .collect();
-    for e in arrows {
-        world.despawn(e);
-    }
+    crate::flow::clear_loose(world);
     let layout = world.resource::<LevelLayout>().clone();
     world.resource_scope(|world, palette: Mut<GameMaterials>| {
         world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
@@ -399,7 +377,10 @@ pub fn apply(world: &mut World, save: &SaveGame) {
     };
     if let Some(map) = &save.world.explored_map {
         let mut explored = world.resource_mut::<ExploredMap>();
-        let _ = explored.decode(map);
+        if let Err(e) = explored.decode(map) {
+            warn!("the saved map does not fit this level, it starts unexplored: {e:?}");
+            explored.forget();
+        }
     }
     *world.resource_mut::<Phase>() = Phase::Playing;
     *world.resource_mut::<Overlay>() = Overlay::None;

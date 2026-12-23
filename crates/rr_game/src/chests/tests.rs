@@ -782,6 +782,47 @@ fn chests_survive_quicksave_quickload_and_restart() {
 }
 
 #[test]
+fn a_lid_saved_while_the_key_was_down_loads_shut_and_silent() {
+    let mut app = game_app();
+    let e = shed_chest(&mut app);
+    face_chest(&mut app);
+    run(&mut app, 2);
+    app.world_mut()
+        .resource_mut::<VirtualInput>()
+        .set(Action::Interact, true);
+    run(&mut app, 2);
+    assert!(matches!(
+        chest_of(&app, e).state,
+        ChestState::Opening { style: None, .. }
+    ));
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    app.world_mut()
+        .resource_mut::<VirtualInput>()
+        .set(Action::Interact, false);
+    lid_noises(&mut app, 100);
+    assert_eq!(chest_of(&app, e).state, ChestState::Open);
+    command(&mut app, GameCommand::QuickLoad);
+    assert_eq!(lid_noises(&mut app, 3), Vec::new());
+    assert_eq!(chest_of(&app, e).state, ChestState::Closed);
+}
+
+#[test]
+fn a_lid_already_on_its_way_goes_on_after_a_load() {
+    for style in [OpenStyle::Fast, OpenStyle::Slow] {
+        let moving = Chest {
+            state: ChestState::Opening {
+                progress: 0.5,
+                style: Some(style),
+            },
+            ..Chest::new("c", vec![bread()], 1.0)
+        };
+        let here = Chest::new("c", Vec::new(), 1.0);
+        assert_eq!(restored(&here, std::slice::from_ref(&moving), &[]), moving);
+    }
+}
+
+#[test]
 fn mission_levels_bring_their_own_chests() {
     let mut app = game_app();
     crate::flow::start_mission(app.world_mut(), MissionId::Mansion);

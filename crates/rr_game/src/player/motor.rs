@@ -175,6 +175,9 @@ pub struct Body {
     pub mantle: Option<Mantle>,
     /// What the body did in the last step.
     pub motion: Motion,
+    /// Just put here (a level start or a load): the next step looks whether
+    /// it stands on the ground, which is no landing.
+    pub placed: bool,
 }
 
 impl Body {
@@ -188,6 +191,7 @@ impl Body {
             climbing: false,
             mantle: None,
             motion: Motion::Idle,
+            placed: true,
         }
     }
 
@@ -298,6 +302,11 @@ pub fn step(
     body.stance = stance;
     events.stand_blocked = blocked;
     let capsule = params.capsule(body.stance);
+    if std::mem::take(&mut body.placed) {
+        body.grounded = world
+            .ground_gap(body.position, capsule, SKIN * 4.0)
+            .is_some();
+    }
 
     let forward = forward_from_yaw(input.yaw);
     let right = right_from_yaw(input.yaw);
@@ -544,6 +553,21 @@ mod tests {
             elapsed: 0.0,
         });
         assert_eq!(classify_motion(&b, false), Motion::Mantling);
+    }
+
+    #[test]
+    fn a_body_put_on_the_ground_stands_there_without_landing() {
+        let world = flat_world();
+        let p = MoveParams::default();
+        // On the floor, and a hair above it as saves may round it.
+        for y in [0.0, SKIN, SKIN * 3.0] {
+            let mut body = Body::at(Vec3::new(0.0, y, 0.0));
+            let e = step(&mut body, &MoveInput::default(), &world, &[], &p, DT);
+            assert_eq!(e.landed, None, "{y}");
+            assert!(body.grounded, "{y}");
+            let e = step(&mut body, &MoveInput::default(), &world, &[], &p, DT);
+            assert_eq!(e.landed, None, "{y}, second step");
+        }
     }
 
     #[test]
