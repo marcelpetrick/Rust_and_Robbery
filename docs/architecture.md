@@ -97,7 +97,7 @@ flowchart TB
 
 | Container | Responsibility |
 |---|---|
-| `rr_core` | Light field, visibility and hearing, the guard brain and barks, the animal brain, the bow, inventory, health and injuries, chests, foliage, mission and tutorial state, the menu and journal texts, the save format, and the campaign: mission order, briefings, the starting kit of each mission, profile, level layouts, chests and plants. It has no engine dependency (only `serde` and `serde_json`), so all rules run in plain unit tests. |
+| `rr_core` | Light field, visibility and hearing, the guard brain and barks, the animal brain, the bow, the arc of a melee blow, inventory, health and injuries, chests, foliage, mission and tutorial state, the menu and journal texts, the save format, and the campaign: mission order, briefings, the starting kit of each mission, profile, level layouts, chests and plants. It has no engine dependency (only `serde` and `serde_json`), so all rules run in plain unit tests. |
 | `rr_game` | Window and render setup, command line, procedural textures, meshes and models, the tutorial yard and the mission levels, the first-person controller with box collision, guards and animals, items and chests, synthesized sound, menus, journal, map, HUD, saves and the scripted player. It calls `rr_core` from 28 of its modules (table of view 4). |
 | Bevy | The engine: window (`winit`, X11 and Wayland), renderer, input, UI and the plugin schedule; `bevy_audio` plays sound. Only the Bevy features listed in `Cargo.toml` are built (WISH-031). |
 | rodio and cpal | The audio output under `bevy_audio` (`Cargo.lock`: `bevy_audio` needs `rodio` 0.22.2, which needs `cpal` 0.17.3). `cpal` opens the system's sound device (ALSA on Linux). |
@@ -126,7 +126,7 @@ game's global volume like every other sound. The option `--no-music` turns all o
 
 **View level:** C4 level 3, components. **Scope:** crate `rr_core`: every module except `animal` (see [the animal design](design/animals.md)), and the 9 files of `campaign`. Arrows to and from `animal` are left out.
 **Purpose:** show which rule modules depend on which, and how the campaign data is built from them.
-**How to read:** the view is drawn as five diagrams, 3a to 3e, so that each one stays readable. Each diagram draws only the arrows that its scope line names, and every arrow of the view is drawn exactly once: 64 in all. A module can appear in more than one diagram. The table after the diagrams describes each module.
+**How to read:** the view is drawn as five diagrams, 3a to 3e, so that each one stays readable. Each diagram draws only the arrows that its scope line names, and every arrow of the view is drawn exactly once: 65 in all. A module can appear in more than one diagram. The table after the diagrams describes each module.
 
 ### 3a Rules: light, noise, guards, items and plants
 
@@ -172,6 +172,7 @@ flowchart LR
     stealth[stealth<br/>visibility, noise, hearing]
     ai[ai, ai::bark and ai::peg<br/>guard moods, senses, voice lines, peg legs]
     bow[bow<br/>draw, hold, fatigue]
+    arc[arc<br/>which target a blow hits]
     chest[chest<br/>lid, lock, tap or hold, taking]
     foliage[foliage<br/>trees, bushes, cover, rustle]
     save[save<br/>versioned JSON save format]
@@ -185,6 +186,7 @@ flowchart LR
     stealth -->|uses vectors and clamping from| math
     ai -->|uses vectors and clamping from| math
     bow -->|uses clamping from| math
+    arc -->|measures reach and bearing with vectors from| math
     chest -->|uses positions from| math
     foliage -->|uses vectors from| math
     save -->|stores positions as vectors from| math
@@ -200,7 +202,7 @@ flowchart LR
     classDef state fill:#713C36,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
     classDef store fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
     classDef data fill:#8A7346,stroke:#4D392C,color:#FFFFFF,stroke-width:2px
-    class light,stealth,bow,foliage rule
+    class light,stealth,bow,arc,foliage rule
     class math,rng helper
     class ai,chest state
     class save store
@@ -342,6 +344,7 @@ flowchart TB
 | `stealth` | Visibility from light, stance, motion and clothing; footstep and landing loudness per surface (carpet, grass, earth, straw, wood, stone, gravel); board creaks; loudness of falling things, of a yanked chest lid and of a rustle; perceived loudness with distance and walls. |
 | `ai` | Guard moods from Routine to Guarded, senses, suspicion, patrols, search, alarms, and hits by arrows, sword and blackjack. `ai::bark` picks voice lines. `ai::peg` picks the peg-legged guards of a mission from their names and whether they walk a route, and sets their slower pace. |
 | `bow` | Draw, hold, release, fatigue and sway. |
+| `arc` | Which target a melee blow of the player hits, frame by frame (WISH-067, [combat design](design/combat.md) 4.2): the slash sweeps its arc and hits the first target whose bearing the blade passes, the thrust and the cosh hit the nearest at their contact; reach on the ground with the height band, a free line to the eye or the chest, a dummy only with no guard in the arc. Not yet called by the game (stream K1). |
 | `inventory` | Item kinds, stack limits, the three equipment slots and item descriptions. |
 | `health` | 100 hit points, injury levels, food, falls, stamina and death messages. |
 | `mission` | Objectives, loot total, reward, tutorial steps with mentor lines and hints. |

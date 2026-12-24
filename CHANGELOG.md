@@ -41,6 +41,11 @@ hand-written section of this file is put above them.
 
 ### Documentation
 
+- **combat:** Study S4 of plan v0.8.0 (WISH-067): the rule that decides which target a blow hits is ready in
+  `rr_core::arc`, for stream K1 to call. A slash hits the first target whose bearing the blade passes, a thrust or a
+  cosh the nearest at its contact. It hits the same target at 30, 60 and 144 frames per second, with no extra steps
+  between frames. The game does not use it yet. The tips of the weapons as drawn today reach less far than the design's
+  1.6, 1.75 and 1.5 m, so the blackjack's 1.5 m goes back to the owner.
 - **design:** The combat design is written (`docs/design/combat.md`, WISH-068): swing timing, reach measured on the
   ground, guards at arm's length for 0.8.0; guard attacks with a wind-up, blocking, arrows that wound and difficulty in
   numbers for 0.9.0, each rule with its test. Revision 2 works in the first review of the design
