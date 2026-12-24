@@ -2,6 +2,8 @@
 //! Rust & Robbery entry point: parse the command line, choose the save
 //! folder and run the game.
 
+#![deny(clippy::print_stdout, clippy::print_stderr)]
+
 use bevy::app::AppExit;
 use rr_game::cli::{stderr_line, stdout_line};
 

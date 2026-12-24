@@ -37,10 +37,11 @@ hand-written section of this file is put above them.
   graphics card after each frame. In a window it changes nothing. A rendered automated run prints a `render:` line with its frame rate after the first
   60 frames. The frames a run waits before it quits (BUG-003) keep 60 per second and are not in that line.
 
-### Bug Fixes
+### Fixes
 
 - **app:** A closed output no longer stops the game (WISH-081). When the program that reads its messages is gone, the
-  game ignores the failed write; before, it ended with exit code 101.
+  game ignores the failed write. Before, an automated run (`--autoplay`, `--script`) and a wrong option then ended with
+  exit code 101.
 
 ### Compatibility
 
