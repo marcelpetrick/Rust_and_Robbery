@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # A blackjack knock-out (WISH-082): the thief creeps up behind Henrike along
-# the north wall of the garden and swings until the blow lands, then stops.
+# the north wall of the garden and swings until the blow lands, then steps back to look at
+# the sleeper.
 1 hold crouch
 100 hold forward
 160 press attack
@@ -11,3 +12,5 @@
 235 press attack
 250 press attack
 258 release forward
+264 hold back
+306 release back

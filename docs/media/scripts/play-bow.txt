@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# A drawn bow (WISH-082): the thief kneels in the dark street before the
+# mansion and aims at the gate, where Gustav walks between two torches.
+# The draw starts after frame 100, when the scene has settled.
+1 hold crouch
+130 hold attack

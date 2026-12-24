@@ -5,9 +5,9 @@
 //! played headless with its input script and its game options, exactly as
 //! `scripts/play_pictures.sh` plays it offscreen, and the world is read on
 //! every frame. The event of the scene (a guard who has seen the thief, a
-//! guard knocked out, an arrow in flight, a candle put out, ...) must hold on
-//! the picture frame, and its subject must be in the camera's view: in front,
-//! inside the frame and not behind a wall. The test prints the frames around
+//! guard knocked out and lying down, a bow drawn at a guard, a candle put
+//! out, ...) must hold on the picture frame, and its subject must be in the
+//! camera's view: in front, inside the frame and not behind a wall. The test prints the frames around
 //! the picture frame in which that is true, so a new frame can be picked
 //! inside them.
 
@@ -16,7 +16,8 @@ use rr_core::ai::AwarenessState;
 use rr_core::light::Occlusion;
 use rr_game::arrows::Arrow;
 use rr_game::bridge::v3;
-use rr_game::guards::{GuardBrain, GuardInfo};
+use rr_game::equipment::Hands;
+use rr_game::guards::{GuardBody, GuardBrain, GuardInfo};
 use rr_game::hud::{Notice, Subtitles};
 use rr_game::level::GameLight;
 use rr_game::level::blueprint::LightKind;
@@ -24,6 +25,7 @@ use rr_game::mission_level::SelectedMission;
 use rr_game::player::motor::Stance;
 use rr_game::player::{PlayerCamera, PlayerState};
 use rr_game::stealth::{Occluders, PlayerExposure};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// The camera's vertical field of view (`bootstrap::spawn_camera`).
@@ -34,6 +36,8 @@ const ASPECT: f32 = 16.0 / 9.0;
 const INSIDE: f32 = 0.9;
 /// Frames after the picture frame that are searched for the window.
 const AFTER: u32 = 120;
+/// Slump of a body that lies on the ground (`0` standing, `1` lying).
+const LYING: f32 = 0.99;
 
 /// The folder of the picture list and the input scripts.
 fn scenes() -> PathBuf {
@@ -87,6 +91,7 @@ struct Seen {
     name: String,
     state: AwarenessState,
     lantern: bool,
+    slump: f32,
     feet: Vec3,
     distance: f32,
 }
@@ -101,7 +106,8 @@ struct Shot {
     notice: Option<String>,
     bark: Option<String>,
     guards: Vec<Seen>,
-    flying_arrows: Vec<f32>,
+    bow_drawn: bool,
+    arrows: usize,
     lights: Vec<(LightKind, bool, f32)>,
 }
 
@@ -112,26 +118,30 @@ fn shot(world: &mut World) -> Shot {
         .expect("one player camera");
     let walls = world.resource::<Occluders>().clone();
     let state = *world.resource::<PlayerState>();
-    let chest = |t: &Transform| t.translation + Vec3::Y * 1.2;
-    let guards = world
-        .query::<(&GuardBrain, &GuardInfo, &Transform)>()
+    // The visible body of each guard: it turns over when he goes down, so
+    // its chest is 1.2 m up while he stands and near the ground when he lies.
+    let bodies: HashMap<Entity, (f32, Transform)> = world
+        .query::<(&ChildOf, &GuardBody, &Transform)>()
         .iter(world)
-        .filter_map(|(brain, info, t)| {
-            in_view(&camera, &walls, chest(t)).map(|(_, _, distance)| Seen {
+        .map(|(parent, body, t)| (parent.parent(), (body.slump, *t)))
+        .collect();
+    let guards = world
+        .query::<(Entity, &GuardBrain, &GuardInfo, &Transform)>()
+        .iter(world)
+        .filter_map(|(e, brain, info, t)| {
+            let (slump, body) = *bodies.get(&e).expect("every guard has a visible body");
+            let chest = t.transform_point(body.transform_point(Vec3::Y * 1.2));
+            in_view(&camera, &walls, chest).map(|(_, _, distance)| Seen {
                 name: info.name.clone(),
                 state: brain.0.state,
                 lantern: info.body.lantern,
+                slump,
                 feet: t.translation,
                 distance,
             })
         })
         .collect();
-    let flying_arrows = world
-        .query::<(&Arrow, &Transform)>()
-        .iter(world)
-        .filter(|(a, _)| !a.stuck)
-        .filter_map(|(_, t)| in_view(&camera, &walls, t.translation).map(|(_, _, d)| d))
-        .collect();
+    let arrows = world.query::<&Arrow>().iter(world).count();
     let lights = world
         .query::<(&GameLight, &Transform)>()
         .iter(world)
@@ -150,7 +160,8 @@ fn shot(world: &mut World) -> Shot {
             .map(|n| n.text.clone()),
         bark: world.resource::<Subtitles>().bark_text(),
         guards,
-        flying_arrows,
+        bow_drawn: world.resource::<Hands>().bow.is_fully_drawn(),
+        arrows,
         lights,
     }
 }
@@ -184,18 +195,33 @@ fn event(name: &str, now: &Shot, before: &Shot) -> Result<(), String> {
                     .as_deref()
                     .is_some_and(|b| b.starts_with(&format!("{}:", g.name)))
         }),
-        // A guard with a lantern walks his round, unaware, within 12 m.
+        // Henrike walks her round with her lantern, unaware, within 12 m.
         "play-patrol" => now.guards.iter().any(|g| {
-            g.lantern && g.state == AwarenessState::Routine && g.distance < 12.0 && walking(g)
+            g.name == "Henrike"
+                && g.lantern
+                && g.state == AwarenessState::Routine
+                && g.distance < 12.0
+                && walking(g)
         }),
-        // A guard knocked out right in front, and the line that says so.
+        // Henrike knocked out and lying on the ground close by, and the line
+        // that says so.
         "play-knockout" => now.guards.iter().any(|g| {
-            g.state == AwarenessState::Unconscious
+            g.name == "Henrike"
+                && g.state == AwarenessState::Unconscious
+                && g.slump >= LYING
                 && g.distance < 3.0
-                && now.notice.as_deref() == Some(&format!("{} has a lovely nap.", g.name))
+                && now.notice.as_deref() == Some("Henrike has a lovely nap.")
         }),
-        // An arrow in the air, out of the bow and not yet stuck.
-        "play-arrow" => now.flying_arrows.iter().any(|d| *d > 1.5),
+        // The bow at full draw, no arrow loosed yet, and Gustav in view, who
+        // has not noticed the thief.
+        "play-bow" => {
+            now.bow_drawn
+                && now.arrows == 0
+                && now
+                    .guards
+                    .iter()
+                    .any(|g| g.name == "Gustav" && g.state == AwarenessState::Routine)
+        }
         // A candle just put out, close by, and the line that says so.
         "play-candle" => {
             now.notice.as_deref() == Some("Psst. Out it goes.")
@@ -351,13 +377,129 @@ fn the_list_reader_and_the_window_follow_their_rules() {
         notice: None,
         bark: None,
         guards: Vec::new(),
-        flying_arrows: Vec::new(),
+        bow_drawn: false,
+        arrows: 0,
         lights: Vec::new(),
     };
     assert_eq!(
         event("play-nothing", &empty, &empty),
         Err("no check for the picture play-nothing".to_string())
     );
+    // Both sides of the drawn bow: drawn, no arrow out, Gustav calm in view.
+    let gustav = Seen {
+        name: "Gustav".into(),
+        state: AwarenessState::Routine,
+        lantern: true,
+        slump: 0.0,
+        feet: Vec3::ZERO,
+        distance: 7.0,
+    };
+    let aimed = Shot {
+        bow_drawn: true,
+        guards: vec![gustav.clone()],
+        ..empty.clone()
+    };
+    assert_eq!(event("play-bow", &aimed, &aimed), Ok(()));
+    for (why, shot) in [
+        (
+            "slack bow",
+            Shot {
+                bow_drawn: false,
+                ..aimed.clone()
+            },
+        ),
+        (
+            "an arrow out",
+            Shot {
+                arrows: 1,
+                ..aimed.clone()
+            },
+        ),
+        (
+            "no guard in view",
+            Shot {
+                guards: Vec::new(),
+                ..aimed.clone()
+            },
+        ),
+        (
+            "another guard",
+            Shot {
+                guards: vec![Seen {
+                    name: "Henrike".into(),
+                    ..gustav.clone()
+                }],
+                ..aimed.clone()
+            },
+        ),
+        (
+            "Gustav has seen the thief",
+            Shot {
+                guards: vec![Seen {
+                    state: AwarenessState::Alerted,
+                    ..gustav.clone()
+                }],
+                ..aimed.clone()
+            },
+        ),
+    ] {
+        assert!(event("play-bow", &shot, &shot).is_err(), "{why}");
+    }
+    // Both sides of the knock-out: Henrike down, lying, close, with the notice.
+    let henrike = Seen {
+        name: "Henrike".into(),
+        state: AwarenessState::Unconscious,
+        slump: 1.0,
+        distance: 1.6,
+        ..gustav.clone()
+    };
+    let napping = Shot {
+        notice: Some("Henrike has a lovely nap.".into()),
+        guards: vec![henrike.clone()],
+        ..empty.clone()
+    };
+    assert_eq!(event("play-knockout", &napping, &napping), Ok(()));
+    for (why, guard) in [
+        (
+            "still falling",
+            Seen {
+                slump: 0.9,
+                ..henrike.clone()
+            },
+        ),
+        (
+            "too far",
+            Seen {
+                distance: 3.0,
+                ..henrike.clone()
+            },
+        ),
+        (
+            "awake",
+            Seen {
+                state: AwarenessState::Routine,
+                ..henrike.clone()
+            },
+        ),
+        (
+            "another guard",
+            Seen {
+                name: "Gustav".into(),
+                ..henrike.clone()
+            },
+        ),
+    ] {
+        let shot = Shot {
+            guards: vec![guard],
+            ..napping.clone()
+        };
+        assert!(event("play-knockout", &shot, &shot).is_err(), "{why}");
+    }
+    let quiet = Shot {
+        notice: None,
+        ..napping.clone()
+    };
+    assert!(event("play-knockout", &quiet, &quiet).is_err(), "no notice");
     let camera = Transform::from_xyz(0.0, 1.6, 0.0);
     let walls = Occluders::default();
     let ahead = in_view(&camera, &walls, Vec3::new(0.0, 1.6, -5.0)).expect("straight ahead");

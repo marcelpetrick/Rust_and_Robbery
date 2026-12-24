@@ -92,20 +92,23 @@ Versions 0.4.0 and 0.5.0 played no sound by mistake; 0.5.1 fixes that.
 
 ## Pictures and clips
 
+Pictures from real play: each one is a frame of a short scripted run (see the
+[user manual](docs/user_manual.md#gameplay-pictures)).
+
 | | |
 |---|---|
-| ![The tavern main menu](docs/screenshots/main-menu.png) | ![The job board with the three jobs](docs/screenshots/job-board.png) |
-| Main menu | Job board |
-| ![The practice yard at night, a brazier before the lit gate](docs/screenshots/tutorial-yard.png) | ![The moon and the stars over the practice yard](docs/screenshots/moon-sky.png) |
-| The practice yard | Moon and stars over the yard |
-| ![The sword in hand in the practice yard](docs/screenshots/sword.png) | ![The journal over the practice yard](docs/screenshots/journal.png) |
-| Sword in hand | Journal |
-| ![Benedikt's chest, closed](docs/screenshots/chest-closed.png) | ![Benedikt's chest, open, with bread and coins](docs/screenshots/chest-open.png) |
-| A chest, closed | The same chest, open |
-| ![Fuchs's strongbox in the study, open, with the ring and the purse](docs/screenshots/chest-strongbox.png) | ![The parchment pause card over the level](docs/screenshots/pause-card.png) |
-| The strongbox in the mansion study | Pause card |
-| ![The controls page with every key](docs/screenshots/controls.png) | ![The About page with the makers and the libraries](docs/screenshots/about.png) |
-| Controls page | About page |
+| ![Crouched in the shadow at the guild warehouse while a guard with a lantern walks by](docs/screenshots/play-shadow.png) | ![Gustav spots the thief at the mansion and shouts](docs/screenshots/play-spotted.png) |
+| Sneaking in the shadow | A guard spots you |
+| ![A guard with a lantern on patrol at the mansion](docs/screenshots/play-patrol.png) | ![Henrike knocked out by the blackjack, lying on the ground](docs/screenshots/play-knockout.png) |
+| A guard on patrol | A blackjack knock-out |
+| ![The bow fully drawn in the dark street, aimed at Gustav by the mansion gate](docs/screenshots/play-bow.png) | ![A candle pinched out, its smoke rising](docs/screenshots/play-candle.png) |
+| A drawn bow | A snuffed candle |
+| ![The guild warehouse at night, a torch lit and a guard on watch](docs/screenshots/play-warehouse.png) | ![The mansion kitchen, the hearth burning and the servant Ottilie](docs/screenshots/play-kitchen.png) |
+| The warehouse | The mansion kitchen |
+| ![The tavern main menu](docs/screenshots/main-menu.png) | |
+| Main menu | |
+
+The job board, the journal, the pause card, the controls and the About page are shown in the [user manual](docs/user_manual.md).
 
 Short clips of the scripted tutorial run: [sneaking past Gerald](docs/media/sneak.gif), [the bow](docs/media/bow.gif),
 [a candle put out](docs/media/douse.gif) and [leaving the yard](docs/media/complete.gif).

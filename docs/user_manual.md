@@ -779,7 +779,20 @@ Each one comes from a short scripted run, not from a held pose. Make them on a m
    `RR_PICTURE_OPTIONS="--no-music" ./localPipeline.sh pictures`.
    A later quality option goes there too.
 5. To take only some pictures, run the script itself:
-   `scripts/play_pictures.sh target/release/rust_and_robbery docs/screenshots play-candle play-arrow`.
+   `scripts/play_pictures.sh target/release/rust_and_robbery docs/screenshots play-candle play-bow`.
+
+The eight scenes, in the order of the list:
+
+| Name | Scene |
+|---|---|
+| `play-shadow` | Crouched in the dark at the guild warehouse while Sigrun walks by with her lantern (autoplay run). |
+| `play-spotted` | The thief walks towards the torches at the mansion gate; Gustav spots the thief and shouts. |
+| `play-patrol` | Crouched on the garden path at the mansion while Henrike walks her round with her lantern. |
+| `play-knockout` | A blackjack blow from behind; Henrike lies on the ground, and the thief steps back. |
+| `play-bow` | The bow fully drawn in the dark street, aimed at Gustav, who has not seen the thief. No arrow has left. |
+| `play-candle` | The thief pinches out the candle on the rampart of the practice yard; its smoke rises. |
+| `play-warehouse` | The thief creeps up the quay towards the warehouse front, between its two torches. |
+| `play-kitchen` | The thief creeps into the mansion kitchen; Ottilie, the servant, hears something. |
 
 To change a frame or a spawn, edit its row in `pictures.txt`, nowhere else. Then check the scene without a GPU:
 

@@ -279,7 +279,7 @@ class PictureList(unittest.TestCase):
                 "play-spotted",
                 "play-patrol",
                 "play-knockout",
-                "play-arrow",
+                "play-bow",
                 "play-candle",
                 "play-warehouse",
                 "play-kitchen",

@@ -6,6 +6,11 @@ hand-written section of this file is put above them.
 
 ## Unreleased
 
+### Documentation
+
+- **media:** The README shows eight pictures from real play and only one menu picture (WISH-082). Each comes from a
+  short scripted run, and a headless test checks that its frame shows the scene.
+
 ## 0.6.1 - 2026-12-23
 
 ### Fixes

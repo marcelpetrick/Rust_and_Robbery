@@ -1,7 +1,0 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# An arrow in flight (WISH-082): a short draw from the dark corner of the
-# practice yard, loosed at a lit torch.
-# The draw starts after frame 100, when the scene has settled.
-1 hold crouch
-130 hold attack
-145 release attack
