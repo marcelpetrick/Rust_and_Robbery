@@ -47,7 +47,7 @@ use crate::input::VirtualInput;
 use crate::level::NIGHT_SKY;
 use crate::mission_level::SelectedMission;
 use crate::player::{CursorPolicy, PlayerCamera, SpawnOverride};
-use crate::savegame::SaveDir;
+use crate::savegame::SaveRootState;
 use crate::script::{ScriptPlugin, ScriptRun};
 use crate::textures::TextureSource;
 use crate::viewmodel::{EXPOSURE_EV100, ViewModelPin, viewmodel_camera};
@@ -65,7 +65,6 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::ui::IsDefaultUiCamera;
 use bevy::window::{CursorGrabMode, CursorOptions, ExitCondition, ExitSystems, WindowResolution};
 use bevy::winit::{EventLoopProxyWrapper, WinitPlugin, WinitUserEvent};
-use std::io::Write;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -123,6 +122,7 @@ impl PipelineShare {
 /// Builds the full game application.
 pub fn build_app(options: LaunchOptions) -> App {
     let automated = options.is_automated();
+    let saves = SaveRootState::from_root(options.resolved_save_root());
     let pacing = options.frame_pacing();
     let mut app = App::new();
     if options.headless {
@@ -176,7 +176,8 @@ pub fn build_app(options: LaunchOptions) -> App {
     }
     app.add_plugins((FrameTimeDiagnosticsPlugin::default(), GamePlugin))
         .insert_resource(CursorPolicy { grab: !automated })
-        .insert_resource(SaveDir(options.save_dir()))
+        .insert_resource(saves.save_dir())
+        .insert_resource(saves)
         .insert_resource(SelectedMission(options.selected_mission()))
         .insert_resource(ViewModelPin::from_options(&options))
         .insert_resource(StartInMenu(options.start_menu()))
@@ -396,8 +397,8 @@ fn drive_capture(
         CaptureAction::Exit => {
             let seconds = clock.map(|start| start.elapsed().as_secs_f64());
             if let Some(line) = fps_report(run.options.headless, frames.0, seconds) {
-                // A closed stdout must not stop the exit, so the result is ignored.
-                let _ = writeln!(std::io::stdout().lock(), "{line}");
+                // A closed stdout must not stop the exit (`stdout_line`).
+                crate::cli::stdout_line(&line);
             }
             run.ended = true;
             exit.write(AppExit::Success);
@@ -405,7 +406,7 @@ fn drive_capture(
         CaptureAction::Fail => {
             run.ended = true;
             if run.options.autoplay && run.progress.finished.is_none() {
-                println!("{}", cut_short_line(frames.0));
+                crate::cli::stdout_line(&cut_short_line(frames.0));
             } else if run.options.autoplay && run.progress.finished != Some(true) {
                 error!("the automated run failed");
             } else {
@@ -485,7 +486,7 @@ fn hold_quit(
     hold.wait = wait;
     let took = hold.started.map_or(Duration::ZERO, |t| t.elapsed());
     if let Some(line) = quit_wait_line(has_renderer, step, wait, reading, pending, took) {
-        eprintln!("{line}");
+        crate::cli::stderr_line(&line);
     }
     if step == QuitStep::Continue {
         // The choice is `held_frame_wait` in `cli.rs`. A window that is

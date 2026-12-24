@@ -8,6 +8,11 @@ hand-written section of this file is put above them.
 
 ### Features
 
+- **saves:** Saves and the campaign profile now live in the system's data folder (WISH-081):
+  `%APPDATA%\rust_and_robbery\saves` on Windows, `$XDG_DATA_HOME/rust_and_robbery/saves` or
+  `~/.local/share/rust_and_robbery/saves` on Linux. So the game finds them from any start folder. At start-up the game
+  prints the folder it uses to stderr. `--save-dir` still wins. When the data folder cannot be made, the game saves
+  to `saves` in the working folder and prints why.
 - **textures:** Walls, trims, plaster, wood, paving, ground, straw, leather and the guards' quilted cloth wear CC0
   photo-scanned textures from ambientCG, with colour, normal and roughness maps (WISH-029). The scans are built into
   the program and decoded once at start-up; each one is listed in `crates/rr_game/assets/textures/SOURCES.md`. Start
@@ -41,6 +46,19 @@ hand-written section of this file is put above them.
 - **app:** `--uncapped` is for timed `--offscreen` runs: it lifts the cap of 60 frames per second and waits for the
   graphics card after each frame. In a window it changes nothing. A rendered automated run prints a `render:` line with its frame rate after the first
   60 frames. The frames a run waits before it quits (BUG-003) keep 60 per second and are not in that line.
+
+### Fixes
+
+- **app:** A closed output no longer stops the game (WISH-081). When the program that reads its messages is gone, the
+  game ignores the failed write. Before, an automated run (`--autoplay`, `--script`) and a wrong option then ended with
+  exit code 101.
+
+### Compatibility
+
+- **saves:** An old `saves` folder in the working folder is still used while the data folder holds no save, so saves
+  of 0.6.1 and older keep loading when you start the game from the same folder. Nothing is copied or moved. When both
+  folders hold saves, the data folder wins. To move old saves, copy the files of `saves` into the data folder and
+  rename the old folder (see "Where your saves are" in the user manual). Quicksaves stay at version 4.
 
 ## 0.6.1 - 2026-12-23
 

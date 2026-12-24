@@ -548,6 +548,40 @@ The version is checked first. A save with an unknown or newer version is refused
 
 A quicksave is loaded back in memory before it is written. If it would not load back as the same game, the game does not write it and shows `Could not save: the save would not load back. Nothing was written.` A quicksave you made before stays on disk as it was; load it with **F9**. You can see the refusal worked when the message shows and F9 brings back that earlier save, not the moment of the refused one. If you had no quicksave yet, F9 still says `No quicksave yet. Press F5 to make one, ideally before the fall.`
 
+### Where your saves are
+
+The game keeps your quicksaves and your campaign progress (`profile.json`) in one save folder. Since 0.7.0 this is the
+data folder of your system, so it no longer matters from which folder you start the game:
+
+| System | Save folder |
+|---|---|
+| Windows | `%APPDATA%\rust_and_robbery\saves`, usually `C:\Users\<name>\AppData\Roaming\rust_and_robbery\saves` |
+| Linux and other systems | `$XDG_DATA_HOME/rust_and_robbery/saves`; without `XDG_DATA_HOME`: `~/.local/share/rust_and_robbery/saves` |
+
+The game picks the folder in this order:
+
+1. The folder you give with `--save-dir <folder>`. The game uses it as it is.
+2. A folder named `saves` in the folder you start the game from, while the data folder holds no save. Older versions
+   saved there, so your old saves still load. The game copies and moves nothing.
+3. The data folder of the table. The game makes it at the first save.
+4. `saves` in the folder you start the game from, when your system names no data folder (no `APPDATA` on Windows, no
+   `XDG_DATA_HOME` and no `HOME` elsewhere), or when the data folder cannot be made. In that case the game says why.
+
+When both folders hold saves, the data folder wins and the old `saves` folder is left alone.
+
+To see which folder the game uses, start it from a terminal. Before the game starts, it prints a line such as
+`rust_and_robbery: save folder /home/anna/.local/share/rust_and_robbery/saves (the platform data folder)`.
+In brackets it says why it chose that folder.
+
+**Move old saves.** If you played a version before 0.7.0, your saves are in the `saves` folder next to where you
+started the game. You can keep starting the game from that folder; it still finds them. To move them for good:
+
+1. Quit the game.
+2. Copy every file of the old `saves` folder (`profile.json` and the `quicksave-*.json` files) into the save folder
+   of the table. Make the folder first if it does not exist.
+3. Rename or delete the old `saves` folder, so that it no longer counts (rule 2).
+4. Start the game. Done when the start-up line names the data folder and the main menu offers **Continue**.
+
 ## 11. Tutorial walkthrough
 
 Old Benedikt's practice yard has 11 lessons. **They go in order.** The line at the top of the screen always shows the next lesson with its number and the keys for it, for example "Lesson 4 of 11: Jump onto the crates. Press Space to jump onto the crates." When you finish a lesson, the line moves on to the next one, and a short note says "Journal updated (J)".

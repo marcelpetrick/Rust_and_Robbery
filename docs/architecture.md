@@ -70,7 +70,7 @@ flowchart TB
     end
     bevy[[Bevy 0.20.1 engine<br/>with bevy_audio]]
     audioout[[rodio 0.22 and cpal 0.17<br/>audio output libraries]]
-    saves[(Save folder<br/>saves, or the folder of the save-dir option:<br/>profile.json and one quicksave per mission)]
+    saves[(Save folder<br/>the platform data folder, an old saves folder<br/>or the folder of the save-dir option:<br/>profile.json and one quicksave per mission)]
     os[(Operating system<br/>window, GPU, input, sound device, files)]
 
     player -->|keyboard, mouse, screen, speakers| game
@@ -101,7 +101,7 @@ flowchart TB
 | `rr_game` | Window and render setup, command line, procedural textures, meshes and models, the tutorial yard and the mission levels, the first-person controller with box collision, guards and animals, items and chests, synthesized sound, menus, journal, map, HUD, saves and the scripted player. It calls `rr_core` from 27 of its modules (table of view 4). |
 | Bevy | The engine: window (`winit`, X11 and Wayland), renderer, input, UI and the plugin schedule; `bevy_audio` plays sound. Only the Bevy features listed in `Cargo.toml` are built (WISH-031). |
 | rodio and cpal | The audio output under `bevy_audio` (`Cargo.lock`: `bevy_audio` needs `rodio` 0.22.2, which needs `cpal` 0.17.3). `cpal` opens the system's sound device (ALSA on Linux). |
-| Save folder | `saves` in the working directory, or the folder given with `--save-dir`. `profile.json` holds the campaign profile (`flow`); `quicksave-<mission>.json` holds one `rr_core::save` save of version 4 per mission (`savegame`). Both are written through a temporary file and a rename. A damaged profile is copied to `profile.json.bad`. |
+| Save folder | Chosen at start-up (WISH-081, `savegame::startup_save_root`): the folder given with `--save-dir`; else an existing `saves` folder in the working directory while the platform folder holds no save; else the platform data folder (`%APPDATA%\rust_and_robbery\saves` on Windows, `$XDG_DATA_HOME/rust_and_robbery/saves` or `~/.local/share/rust_and_robbery/saves` elsewhere), made at the first save, with `saves` as the fallback when it cannot be made; else `saves`. The game prints the folder it uses to stderr. `profile.json` holds the campaign profile (`flow`); `quicksave-<mission>.json` holds one `rr_core::save` save of version 4 per mission (`savegame`). Both are written through a temporary file and a rename. A damaged profile is copied to `profile.json.bad`. |
 
 The game ships no asset files to load at run time: meshes, sounds and the generated textures are made in code at
 start-up, and the two menu fonts and the CC0 photo-scanned textures (WISH-029, `crates/rr_game/assets/textures`, decoded
@@ -361,7 +361,7 @@ flowchart TB
 
 ### 4a Start-up and automated runs
 
-**View level:** C4 level 3, components. **Scope:** `main.rs`, `build.rs` and the group "Start-up and automated runs": `cli`, `version`, `bootstrap`, `GamePlugin` in `lib.rs`, `script` and `autoplay`; with `input`, `graphics` and Bevy, which they call.
+**View level:** C4 level 3, components. **Scope:** `main.rs`, `build.rs` and the group "Start-up and automated runs": `cli`, `version`, `bootstrap`, `GamePlugin` in `lib.rs`, `script` and `autoplay`; with `input`, the save folder rule of `savegame`, `graphics` and Bevy, which they call.
 **Purpose:** show how the binary starts the app, and how scripted and automated runs press keys.
 
 ```mermaid
@@ -375,15 +375,20 @@ flowchart TB
     autoplay[autoplay<br/>scripted player and routes]
     script[script<br/>timed input for end-to-end runs]
     input[input<br/>bindings, action state]
+    savegame[savegame<br/>save folder rule]
     graphics[graphics<br/>quality presets]
     bevy[[Bevy 0.20.1 engine]]
 
-    main -->|parses arguments with| cli
+    main -->|parses arguments and writes its stdout and stderr lines with| cli
     main -->|prints the version line of| version
     main -->|builds and runs the app with| boot
+    main -->|chooses the save folder at start-up with| savegame
+    cli -->|carries the save folder chosen at start-up, a SaveRoot of| savegame
+    boot -->|inserts the save folder and its state of| savegame
+    savegame -->|writes the reason of a fallback with stderr_line of| cli
     buildrs -.->|embeds at build time the commit, dirty flag and profile into| version
     boot -->|logs the version line of| version
-    boot -->|turns options into capture actions and decides the quit wait with| cli
+    boot -->|turns options into capture actions, decides the quit wait and writes its line with| cli
     boot -->|adds the default engine plugins, camera and screenshots of| bevy
     boot -->|reads the waiting shader pipelines of the render world of| bevy
     boot -->|with --offscreen --uncapped lifts the frame cap and waits for the GPU after each frame in the render world of| bevy
@@ -395,12 +400,14 @@ flowchart TB
     script -->|plays through the action state of| input
     cli -->|uses Script, Step and parse_script of| script
     autoplay -->|uses screen_name of| script
+    autoplay -->|writes its stdout lines with stdout_line of| cli
+    script -->|writes its reports with stdout_line of| cli
     classDef entry fill:#CF9751,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
     classDef engine fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
     class main,buildrs entry
-    class cli,version,autoplay,script,input support
+    class cli,version,autoplay,script,input,savegame support
     class boot,lib,graphics module
     class bevy engine
     linkStyle default stroke:#77736B,stroke-width:2px
@@ -685,20 +692,20 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 
 | Component | Group | Responsibility | Uses in `rr_game` | Uses in `rr_core` |
 |---|---|---|---|---|
-| `main.rs` | Start-up | Parses the command line, prints usage on a bad argument (exit code 2), prints the version line first (and stops there for `--version`), prepares the `--record` folder, runs the app. | bootstrap, cli, version | — |
+| `main.rs` | Start-up | Parses the command line, prints usage on a bad argument (exit code 2), prints the version line first (and stops there for `--version`), prepares the `--record` folder, chooses the save folder (`savegame::startup_save_root` with the real environment and the build's system, WISH-081) and prints it to stderr, runs the app. Every stdout and stderr line goes through `cli::stdout_line` and `cli::stderr_line`, so a closed stdout or stderr does not stop the game. | bootstrap, cli, savegame, version | — |
 | `build.rs` | Start-up | The build script: records the short commit id, whether the sources it builds from had uncommitted changes (`build/tree.rs`) and the build profile, or `unknown` without git (WISH-025). | — | — |
 | `version` | Start-up | The version line, for example `Rust & Robbery 0.2.0 (7edf218, release)`, for the terminal, the log, the menu corner and the credits (WISH-025). | — | — |
-| `cli` | Start-up | The command-line flags (`--screenshot`, `--frames`, `--spawn`, `--offscreen`, `--save-dir`, `--headless`, `--autoplay`, `--mission`, `--equip`, `--pose`, `--menu`, `--open-chests`, `--script`, `--record`, `--record-every`, `--no-music`, `--quality`, `--uncapped`, `--generated-textures`, `--version`), the frame-by-frame capture decision, which frames a recorded run saves, how a run paces its frames (the 60 FPS offscreen cap, or none and a wait for the GPU with `--offscreen --uncapped`; in a window `--uncapped` changes nothing), the `render:` frame-rate line, and the exit wait rule of BUG-003 (`quit_wait_step`, its stderr line, the exit code a held quit keeps, its cap and which pictures hold it, `picture_pending`, and what a held frame does before the next one, `held_frame_wait`: a pause in an uncapped offscreen run, a wake-up of the window loop when no window is left, or nothing). | graphics, script | campaign, inventory |
-| `bootstrap` | Start-up | The thin GPU layer: Bevy's default plugins (with Bevy's audio plugin) for a window or an offscreen target, or the headless engine; camera, fog, bloom, screenshot driver; with `--offscreen --uncapped`, no frame cap and a render-world system that waits for the GPU after each frame; prints the `render:` frame-rate line when an automated rendered run ends; adds `GamePlugin` after the engine plugins, and the autoplay and script plugins when asked. It holds every quit (the frame limit, a screenshot taken, the bot's verdict, a script `exit`, the menu's Quit, a closed window) until a render-world system reports that no shader pipeline is waiting and every requested picture is saved (BUG-003), at most 600 frames (60 when a player quits a windowed game); a picture that can no longer arrive does not hold the quit; on the first held frame it lets go of every scripted key and stops the script and the bot, and Bevy's exit check for a closed window runs no more; after each held frame it pauses, wakes the window loop or does nothing, as `held_frame_wait` in `cli` decides; a headless app quits at once. Excluded from coverage (see `docs/coverage.md`). | about, audio, autoplay, chests, cli, debug_overlay, flow, guards, input, level, mission_level, player, savegame, script, textures, version, viewmodel | — |
+| `cli` | Start-up | The command-line flags (`--screenshot`, `--frames`, `--spawn`, `--offscreen`, `--save-dir`, `--headless`, `--autoplay`, `--mission`, `--equip`, `--pose`, `--menu`, `--open-chests`, `--script`, `--record`, `--record-every`, `--no-music`, `--quality`, `--uncapped`, `--generated-textures`, `--version`), the frame-by-frame capture decision, which frames a recorded run saves, how a run paces its frames (the 60 FPS offscreen cap, or none and a wait for the GPU with `--offscreen --uncapped`; in a window `--uncapped` changes nothing), the `render:` frame-rate line, and the exit wait rule of BUG-003 (`quit_wait_step`, its stderr line, the exit code a held quit keeps, its cap and which pictures hold it, `picture_pending`, and what a held frame does before the next one, `held_frame_wait`: a pause in an uncapped offscreen run, a wake-up of the window loop when no window is left, or nothing). It carries the save folder chosen at start-up (`save_root`); without one, `resolved_save_root` keeps `--save-dir` or `saves` as given. `write_line` writes one line and ignores a failed write; `stderr_line` and `stdout_line` use it, so a closed stderr or stdout does not end the game with exit code 101 as `eprintln!` or `println!` would. | graphics, savegame, script | campaign, inventory |
+| `bootstrap` | Start-up | The thin GPU layer: Bevy's default plugins (with Bevy's audio plugin) for a window or an offscreen target, or the headless engine; camera, fog, bloom, screenshot driver; with `--offscreen --uncapped`, no frame cap and a render-world system that waits for the GPU after each frame; prints the `render:` frame-rate line when an automated rendered run ends; every line it prints goes through `cli::stdout_line` or `cli::stderr_line`, so a closed stdout or stderr does not stop the game; adds `GamePlugin` after the engine plugins, and the autoplay and script plugins when asked. It holds every quit (the frame limit, a screenshot taken, the bot's verdict, a script `exit`, the menu's Quit, a closed window) until a render-world system reports that no shader pipeline is waiting and every requested picture is saved (BUG-003), at most 600 frames (60 when a player quits a windowed game); a picture that can no longer arrive does not hold the quit; on the first held frame it lets go of every scripted key and stops the script and the bot, and Bevy's exit check for a closed window runs no more; after each held frame it pauses, wakes the window loop or does nothing, as `held_frame_wait` in `cli` decides; a headless app quits at once. Excluded from coverage (see `docs/coverage.md`). | about, audio, autoplay, chests, cli, debug_overlay, flow, guards, input, level, mission_level, player, savegame, script, textures, version, viewmodel | — |
 | `GamePlugin` in `lib.rs` | Start-up | Adds the 29 gameplay plugins, from input to the menu and the graphics presets. `add_headless_engine` gives tests and `--headless` runs the engine parts without window, renderer or audio output. | input, textures, level, sky, mist, models, mission_level, player, vitals, stealth, guards, falls, animals, interact, chests, equipment, arrows, viewmodel, tutorial, journal, map, screens, savegame, audio, debug_overlay, hud, flow, menu, graphics (their plugins) | — |
-| `script` | Start-up | Input scripts for end-to-end runs (`--script`): parses timed commands and plays them through the action layer and the menu keys; prints state reports. | flow, hud, input, journal, menu, mission_level, player | campaign, menu |
-| `autoplay` | Start-up | The scripted player (`--autoplay`): the tutorial lessons and the mission routes (`autoplay::routes`), played through the action layer. | arrows, bridge, flow, guards, hud, input, interact, level, mission_level, nav, player, script, tutorial | campaign, inventory, mission |
+| `script` | Start-up | Input scripts for end-to-end runs (`--script`): parses timed commands and plays them through the action layer and the menu keys; prints state reports with `cli::stdout_line`. | cli, flow, hud, input, journal, menu, mission_level, player | campaign, menu |
+| `autoplay` | Start-up | The scripted player (`--autoplay`): the tutorial lessons and the mission routes (`autoplay::routes`), played through the action layer; its lines go to stdout through `cli::stdout_line`. | arrows, bridge, cli, flow, guards, hud, input, interact, level, mission_level, nav, player, script, tutorial | campaign, inventory, mission |
 | `flow` | Flow | Which screen is up, the campaign profile (`profile.json` in the save folder) and the moves between menu, briefing, mission and debrief. `prepare_run` starts a run: the mission state, the tutorial and the starting kit from `rr_core::campaign::starting_inventory` (0.5.1, WISH-056). | animals, arrows, chests, cli, collision, equipment, guards, hud, interact, journal, level, map, mission_level, models, player, savegame, tutorial, vitals | campaign, inventory, menu, mission |
 | `menu` | Flow | The main menu, the job board and the briefing on screen (`art`, `fonts`, `view`); the two fonts are compiled into the binary from `crates/rr_game/assets/fonts`. Sends `MenuSound` for the tavern menu sounds. | about, flow, input, journal, screens, textures, version | campaign, journal, menu, mission |
 | `screens` | Flow | Full-screen overlays in the level: the pause menu, the death screen and the mission summary with its debrief. | flow, hud, input, interact, menu, player, tutorial, vitals | menu, mission |
 | `journal` | Flow | The journal on J (WISH-015): draws its parchment card while the single `Overlay` state (none, pause menu or journal; in `player`) is the journal, which pauses the game like the pause menu, and shows "Journal updated (J)" when an entry is ticked. | flow, hud, input, interact, menu, mission_level, player, screens, tutorial | campaign, journal, mission |
 | `tutorial` | Flow | Old Benedikt's lessons in order, their checks, hints with the player's real keys, the objectives panel and mission statistics. | bridge, collision, guards, hud, input, interact, level, player | journal, mission |
-| `savegame` | Flow | Quicksave (F5), quickload (F9) and restart: one `rr_core` `SaveGame` per mission (`quicksave-<mission>.json`), written atomically through a temporary file; reads the old `quicksave.json` too. | animals, audio, bridge, chests, equipment, falls, flow, guards, hud, input, interact, journal, level, map, mission_level, player, screens, text, textures, tutorial, vitals | ai, animal, campaign, chest, light, save, stealth |
+| `savegame` | Flow | Quicksave (F5), quickload (F9) and restart: one `rr_core` `SaveGame` per mission (`quicksave-<mission>.json`), written atomically through a temporary file; reads the old `quicksave.json` too. The save folder rule of WISH-081: `platform_dir`, `has_saves`, `save_root` and `startup_save_root` choose the folder; `SaveRootState` and `save_dir_for_write` make the platform folder at the first write of a quicksave or a profile and fall back to `saves` when it cannot be made, with the reason on stderr (`cli::stderr_line`). | animals, audio, bridge, chests, cli, equipment, falls, flow, guards, hud, input, interact, journal, level, map, mission_level, player, screens, text, textures, tutorial, vitals | ai, animal, campaign, chest, light, save, stealth |
 | `about` | Flow | The About page (WISH-028): what the game is built with, and opening the project page in the system browser (`xdg-open`, `open` on macOS, `cmd /C start` on Windows), in a normal windowed run only. | — | — |
 | `level` | World | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights; the flame flicker and the small dance of each flame light (each lamp is a steady `GameLight` entity that the rules read, with the rendered light as its child; only the child flickers and moves); the plants of every level and the `FoliageCover` of each bush and loose hedge. `sync_static_world` copies the collision boxes into the `StaticWorld` in `PreUpdate`; `interact` runs it again in each fixed tick after `swing_doors` and before `GuardUpdate`, so guards plan around a door that moved in the same tick (0.5.2). | bridge, collision, mist, models, player, textures | campaign, foliage |
 | `mission_level` | World | Mission levels built from the `rr_core::campaign` layouts: conversion, dressing, look and scene. | collision, level, mist, models, player, textures | campaign, light, math |

@@ -144,7 +144,7 @@ quality plan, not "the look".
 | Darker nights: more fog and torches, light only where flames glow | WISH-078 (owner 2026-12-12) | — | Planned; release v0.10.0 |
 | Branch coverage raised to 99 % step by step | WISH-079 (owner 2026-12-12) | `wip/cov` | In progress: the gate rose from 94 % to 99 % on 2026-12-23 (2868 of 2880 production branches, 99.58 %); done when CI is green on `main` |
 | Five real missions with one plot, plus the training yard | WISH-080 (owner 2026-12-12) | — | Story text in v0.7.0; mission 3 in v0.11.0, missions 4 and 5 after v0.11.0 |
-| Saves in the platform data folder; an old `./saves` is still read | WISH-081 (owner 2026-12-12, Q35) | `wip/savedir` | Planned; release v0.7.0 |
+| Saves in the platform data folder; an old `./saves` is still read | WISH-081 (owner 2026-12-12, Q35) | `wip/savedir` | In progress: built and tested in `wip/savedir` (D65); the review of `0767ffc` found 1 MEDIUM and 2 LOW, fixed in the branch ([review record](reviews/v0.7.0-savedir.md)); done when it merges (C9) and the Windows CI job is green; release v0.7.0 |
 | A run told to quit soon after the start (1, 5 or 30 frames) ends cleanly (defect F-B3a) | BUG-003 (profiling 2026-12-12) | `wip/quit` | Fixed (changelog, 0.6.1); GPU and Mesa checks done; release v0.6.1 |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
