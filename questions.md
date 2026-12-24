@@ -17,8 +17,9 @@ answers are recorded in `docs/decisions/0002-owner-wishes.md`.
 
 ## New for 0.8.0: please look at these (2026-12-24)
 
-Q56, Q57, Q58 and Q60 come from the review of [plan v0.8.0](plans/v0.8.0.md#5-open-questions). Each proposed **GO**
-holds unless you change it, so the plan and the wish list already follow it. Q59 was withdrawn: your words "update the
+Q56, Q57, Q58 and Q60 come from the review of [plan v0.8.0](plans/v0.8.0.md#5-open-questions), Q61 to Q63 from the
+review of [the combat design](docs/design/combat.md). Each proposed **GO** holds unless you change it, so the plan and the
+wish list already follow it. Q59 was withdrawn: your words "update the
 readme and the photos so the reader can see and enjoy" answer it.
 
 ## Q1. First-person gloved hands
@@ -592,3 +593,35 @@ earlier stays on its branch until then. The cleaned README pictures and the grap
 no study, so they may be merged as soon as they are reviewed; the pictures are then published at once.
 
 - Answer: **GO** (proposed)
+
+## Q61. The blackjack reach and the yard route (2026-12-24)
+
+The new blows land where the weapon meets the body. The blackjack then reaches 1.3 m on the ground ([combat design,
+section 4.2](docs/design/combat.md#42-reach-and-arc-080-k1-s4-confirms-each-number-from-the-tip-within-5-cm)). The
+scripted run through the training yard strikes the straw dummy from 1.0 to 1.6 m away, so some of its blows would miss.
+Choices: move the yard stop 0.3 m closer (0.7 to 1.3 m), or give the blackjack a longer reach than its look.
+The far end of the closer stop meets the 1.3 m exactly; the study of the swept blow (S4) measures the reach from the tip
+within 5 cm, and if it comes out shorter, the stop is also made tighter.
+
+- Answer: **GO** (proposed) for "move the yard stop 0.3 m closer". The blackjack keeps its 1.3 m; it is a sneak tool.
+
+## Q62. Who dies from one sword blow (2026-12-24)
+
+Today a sword blow kills every guard who is not hunting you, even one who is looking straight at you while he
+investigates a noise, or who has just felt a blackjack from the front. That makes a silent cut from the front the fastest
+way in. Proposal for 0.9.0: a sword blow kills at once only a guard who is not hunting you and does not see you at that
+moment; a blade in the back stays deadly. A guard who sees you is wounded, shouts and fights. 0.8.0 keeps today's rule.
+This changes agreed behaviour ([combat design, section 8](docs/design/combat.md#8-damage-wounds-and-knockouts-090-wish-072)).
+
+- Answer: **GO** (proposed)
+
+## Q63. Sprint stays free; a drawn bow slows you (2026-12-24)
+
+Today sprinting costs no stamina; only the bow uses it. The combat design keeps it so: running away is meant to work
+(5.5 m/s against a guard's 3.8 m/s). But today you can also walk backwards at full pace with a drawn bow and shoot a
+guard who walks after you. Proposal for 0.9.0: within 2 m a guard runs after a player who backs off, he follows a step
+while he winds up, and a drawn bow slows you to crouching speed (1.6 m/s), so backing away and shooting no longer wins a
+fight for free ([combat design, section 4.6](docs/design/combat.md#46-moving-with-a-drawn-bow-090)). This changes how
+the bow handles.
+
+- Answer: **GO** (proposed) for both: sprint stays free, and a drawn bow slows you in 0.9.0.

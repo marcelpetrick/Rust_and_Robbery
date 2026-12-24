@@ -10,7 +10,10 @@ hand-written section of this file is put above them.
 
 - **design:** The combat design is written (`docs/design/combat.md`, WISH-068): swing timing, reach measured on the
   ground, guards at arm's length for 0.8.0; guard attacks with a wind-up, blocking, arrows that wound and difficulty in
-  numbers for 0.9.0, each rule with its test. Its review is still open.
+  numbers for 0.9.0, each rule with its test. Revision 2 works in the first review of the design
+  (`docs/reviews/v0.8.0-combat-design.md`): no blow through walls and no safe crate below 1.6 m, a guard notices a
+  hidden player he bumps into, wounds no longer cancel a guard's blow, guards run after a player who backs away and a
+  drawn bow slows you, and blocking runs out of stamina. New owner questions Q61 to Q63 each carry a proposed answer. Its second review is open.
 - **plan:** The plan of 0.8.0 "the fight" is written (`plans/v0.8.0.md`) and revised after its first two reviews: weapons
   that swing and connect, guards who keep arm's length and the bow fix, after a combat design and its review. The fight
   comes in two steps: 0.9.0 "the fight, part 2" brings guard attacks with a wind-up, arrows that wound and stay, and
