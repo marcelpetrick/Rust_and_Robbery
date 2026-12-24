@@ -35,6 +35,15 @@ Do these steps on a machine with a graphics card, once the release is published.
    and the one-line summary from [the changelog](../CHANGELOG.md).
 7. Check the page: `./localPipeline.sh tools markdown` ends with `PIPELINE PASSED`.
 
+## v0.7.0 - published 2026-12-24
+
+[Release v0.7.0](https://github.com/marcelpetrick/Rust_and_Robbery/releases/tag/v0.7.0)
+
+What changed: the look. Walls, paving and ground wear photo-scanned textures, the night is tuned, kerb stones edge the
+paving, and four presets set the graphics quality.
+
+![Practice yard in v0.7.0: the brazier throws warm light on scanned cobbles before the gate, kerb stones edge the paving, and the lawn lies dark](gallery/v0.7.0-yard.png)
+
 ## v0.6.1 - published 2026-12-23
 
 [Release v0.6.1](https://github.com/marcelpetrick/Rust_and_Robbery/releases/tag/v0.6.1)

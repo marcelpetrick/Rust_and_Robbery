@@ -74,9 +74,8 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-24 05:30 (Berlin): v0.7.0 ("the look") is ready for its release by
-[plan v0.7.0 "the look"](../plans/v0.7.0-look.md), revision 31: every stream is merged into `rc/v0.7.0`, the batch
-checks are done and the version is raised. It brings the graphics presets (WISH-033), the photo-scanned textures and
+State on 2026-12-24 08:10 (Berlin): v0.7.0 ("the look") is the latest published release, by
+[plan v0.7.0 "the look"](../plans/v0.7.0-look.md), revision 32. It brings the graphics presets (WISH-033), the photo-scanned textures and
 five more sets (WISH-029, WISH-038), the tuned night look (WISH-083), saves in the platform data folder (WISH-081) and
 gameplay pictures in the README (WISH-082). The frame-rate limits are met by the median of their pairs, measured on a
 busy computer ([graphics design, section 7](design/graphics.md#7-results)). The recorded sound check (WISH-021) waits
@@ -113,7 +112,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Night ambience: owls, crickets, wind, birds | WISH-052 (owner 2026-12-12) | `wip/sound2` (night part) | Planned; release v0.10.0 |
 | Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | Planned; release v0.8.0 |
 | Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/weapons` | Planned; release v0.8.0 |
-| Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.6.1; each release adds its row |
+| Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.7.0; each release adds its row |
 | Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1 to P7 and the one-line records P5a to P5f in `docs/performance.md` (P6 and P7 on a busy machine: builds compared in pairs only); next runs after each merge; hot-spot fixes come in the release whose run finds them |
 | README pictures show gameplay, not menus | WISH-082 (owner 2026-12-14) | `wip/media`, then `rc/v0.7.0` (C13) | Merged: eight scenes with headless checks (a drawn bow replaces the arrow in flight, Q46) and the README table; the pictures come from the release build (C13); release v0.7.0 |
 | The new look tuned until it is beautiful | WISH-083 (owner 2026-12-23) | `wip/look` | Merged; [review record](reviews/v0.7.0-look.md); release v0.7.0 |
@@ -153,11 +152,9 @@ no healing while the world is paused.
 
 ## Next
 
-1. Publish 0.7.0 ("the look") by [plan v0.7.0 "the look"](../plans/v0.7.0-look.md), step 7: push, green CI, fast-forward
-   `main`, tag, and put the changelog on the release page.
-2. Plan v0.8.0 ("the fight"): weapons, reach and the combat design with its studies, and its red-team passes.
-3. Run the recorded sound check (WISH-021) when the owner says so (Q42).
-4. Mutation testing only when the owner says "now we do mutation testing".
+1. Plan v0.8.0 ("the fight"): weapons, reach and the combat design with its studies, and its red-team passes.
+2. Run the recorded sound check (WISH-021) when the owner says so (Q42).
+3. Mutation testing only when the owner says "now we do mutation testing".
 
 ## Open questions
 
