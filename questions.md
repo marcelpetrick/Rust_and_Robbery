@@ -8,24 +8,18 @@ Each question has a proposed answer marked **GO**. To change one, edit its "Answ
 
 ## Waiting for the owner: ask again later (owner, 2026-12-23)
 
-- [Q42](#q42-sound-check-2026-12-22): may the sound check record the game's sound output?
-- [Q44](#q44-a-chest-saved-in-the-first-moment-of-holding-the-key-2026-12-23): does a half-open chest lid stay shut after a load?
-- [Q45](#q45-do-you-like-the-harp-2026-12-23): do you like the harp?
+Nothing waits. The owner answered Q42, Q44 and Q45 on 2026-12-24.
 
 ## New since 0.7.0: please look at these (2026-12-24)
 
-A proposed GO stands until you change it. Q47, Q48 and Q53 wait for your word.
+On 2026-12-24 the owner accepted every proposed answer of Q46 to Q55: "yes, sounds reasonable, get them done". The
+answers are recorded in `docs/decisions/0002-owner-wishes.md`.
 
-- [Q46](#q46-three-readme-pictures-show-something-slightly-different-2026-12-24): are three README pictures fine?
-- [Q47](#q47-a-private-folder-name-in-three-old-commits-2026-12-24): leave a private folder name in the old history?
-- [Q48](#q48-frame-rates-on-a-quiet-computer-2026-12-24): when is the computer quiet for one measuring run?
-- [Q49](#q49-which-graphics-preset-is-the-default-2026-12-24): does `high` stay the default preset?
-- [Q50](#q50-choose-the-graphics-preset-in-the-menu-2026-12-24): shall the menu offer the preset?
-- [Q51](#q51-quitting-while-the-window-is-minimised-2026-12-24): a time limit for quitting while the window is hidden?
-- [Q52](#q52-old-and-new-save-folder-both-hold-saves-2026-12-24): shall the menu tell you about left-over old saves?
-- [Q53](#q53-when-does-mutation-testing-start-2026-12-24): when does mutation testing start?
-- [Q54](#q54-open-points-of-the-story-2026-12-24): eight open points of the story
-- [Q55](#q55-the-next-release-the-fight-2026-12-24): is 0.8.0 "the fight" next?
+## New for 0.8.0: please look at these (2026-12-24)
+
+Q56, Q57, Q58 and Q60 come from the review of [plan v0.8.0](plans/v0.8.0.md#5-open-questions). Each proposed **GO**
+holds unless you change it, so the plan and the wish list already follow it. Q59 was withdrawn: your words "update the
+readme and the photos so the reader can see and enjoy" answer it.
 
 ## Q1. First-person gloved hands
 
@@ -452,7 +446,8 @@ May the sound check (WISH-021) record the silent output `rr_silent`, so that not
 want to unmute and have the normal output recorded? Without an answer it is not run. 0.6.0 and 0.6.1 shipped with the
 automated audio tests only, and their release notes say that this check is open.
 
-- Answer: **LATER** (owner, 2026-12-23; only you can give the go for sound checks). Proposed: **GO** for `rr_silent`.
+- Answer: **GO** (owner, 2026-12-24): the check records the silent output `rr_silent`, so nothing plays on the speakers. It may be
+  recorded now; it does not wait for an unmuted machine. (Before: **LATER**, owner, 2026-12-23.)
 
 ## Q43. Release numbers move up by one (2026-12-22)
 
@@ -464,14 +459,14 @@ Tonight's release has a new feature (harp music), so it takes 0.6.0. "The look" 
 
 Until now such a lid flew open loudly after a quickload, as docs/design/chests.md said. The fix keeps it closed: nobody holds the key after a load.
 
-- Answer: **LATER** (owner, 2026-12-23). Proposed: **GO**; shipped this way in 0.6.0, you can revert it.
+- Answer: **GO** (owner, 2026-12-24): keep it. The lid stays shut after a load, as shipped in 0.6.0.
 
 ## Q45. Do you like the harp? (2026-12-23)
 
 0.6.0 plays a harp in the menu and, quietly, in a job (WISH-071). Start the game and listen in the main menu. Is the
 tune right, and is it loud enough? `--no-music` turns it off.
 
-- Answer: **LATER** (owner, 2026-12-23). Proposed: **GO**, keep it as it is.
+- Answer: **GO** (owner, 2026-12-24): keep the harp as it is.
 
 ## Q46. Three README pictures show something slightly different (2026-12-24)
 
@@ -479,7 +474,7 @@ WISH-082 asked for an arrow in flight. In a still picture it is only a few pixel
 aimed at the guard at the mansion gate instead. The guard on patrol carries a lantern, not a torch. The knock-out shows
 the guard lying on the ground.
 
-- Answer: **GO** (proposed; you can revert it)
+- Answer: **GO** (owner, 2026-12-24): the three pictures are fine as they are.
 
 ## Q47. A private folder name in three old commits (2026-12-24)
 
@@ -487,7 +482,7 @@ Three commits before 0.7.0 name a private folder of the work computer in review 
 files of today no longer have it. Removing it from the history means rewriting public commits and moving the tag
 `v0.7.0`, which breaks existing copies of the repository.
 
-- Answer: **open**. Proposed: **leave it**; the history is not rewritten without your word.
+- Answer: **GO** (owner, 2026-12-24): leave the history. No public commit is rewritten, and the tag `v0.7.0` stays where it is.
 
 ## Q48. Frame rates on a quiet computer (2026-12-24)
 
@@ -495,21 +490,23 @@ The figures of 0.7.0 were measured while other programs kept the computer busy, 
 of two ([graphics design, section 7](docs/design/graphics.md#7-results)). The medians meet every limit, but some single
 pairs do not. A clean run needs the computer for itself for about two hours, with no other builds.
 
-- Answer: **open**; please name a time. Proposed: before 0.8.0.
+- Answer: **GO** (owner, 2026-12-24): one measuring run before 0.8.0, at a time when the computer is quiet (no other builds or
+  runs).
 
 ## Q49. Which graphics preset is the default (2026-12-24)
 
 The game starts with `high`. On the busy test computer that gave 18 to 33 frames per second, `low` 40 to 47. `low` has
 no torch shadows and no soft corner shadows. The goal of 60 at `high` (WISH-047) is not reached yet.
 
-- Answer: **GO** for `high` as the default (proposed; you can revert it), and work on speed after Q48
+- Answer: **GO** (owner, 2026-12-24): `high` stays the default. The work on speed comes after the quiet run of Q48.
 
 ## Q50. Choose the graphics preset in the menu (2026-12-24)
 
 Today the preset is only a start option (`--quality`), and it is not saved. Proposal: a menu entry "Graphics" with the
 four presets, saved with the profile.
 
-- Answer: **GO** for a later release (proposed; you can revert it)
+- Answer: **GO** (owner, 2026-12-24): a menu entry "Graphics" with the four presets, saved with the profile, in a later
+  release; planned for 0.8.0 (WISH-084).
 
 ## Q51. Quitting while the window is minimised (2026-12-24)
 
@@ -517,25 +514,26 @@ Since 0.6.1 a quit waits a moment for the graphics card. While the window is min
 until you show the window again ([review record](docs/reviews/v0.6.1-quit.md), section 4). Proposal: study a time limit
 of about two seconds. It changes agreed behaviour, so it needs your answer.
 
-- Answer: **GO** for 0.8.0 (proposed; you can revert it)
+- Answer: **GO** (owner, 2026-12-24) for 0.8.0: a study of a time limit of about two seconds. The study sets the value.
 
 ## Q52. Old and new save folder both hold saves (2026-12-24)
 
 The game then uses the new data folder and leaves the old `saves` folder alone. Only a line in the terminal says so.
 Proposal: one short notice in the main menu.
 
-- Answer: **GO** for 0.8.0 (proposed; you can revert it)
+- Answer: **GO** (owner, 2026-12-24) for 0.8.0: one short notice in the main menu (WISH-085).
 
 ## Q53. When does mutation testing start? (2026-12-24)
 
 Mutation testing changes the code on purpose to see whether the tests notice. You postponed it. The goal of the
 maintenance cycle, a score of 80 %, is therefore not measured for any release so far.
 
-- Answer: **open**; it starts only when you write "now we do mutation testing". Proposed: after 0.8.0.
+- Answer: **GO** (owner, 2026-12-24): after 0.8.0 is published, not before. It still starts only when you write "now we do
+  mutation testing"; you have not written it yet.
 
 ## Q54. Open points of the story (2026-12-24)
 
-[The story design](docs/design/story.md#17-open-decisions-for-the-owner), section 17, asks for your decision before the
+[The story design](docs/design/story.md#17-the-owners-decisions), section 17, asked for your decision before the
 job that needs it is built. Change single letters if you like only some.
 
 - a) With free choice on, the yard and jobs 1 and 2 stay open in any order; job 3 opens after them, then job 4, then 5.
@@ -547,7 +545,8 @@ job that needs it is built. Change single letters if you like only some.
 - f) Lock picking (WISH-069) also opens doors and cages, not only boxes.
 - g) Eberhard died a natural death; it was no murder.
 - h) An item shows its line of text when you pick it up and in the satchel.
-- Answer: **GO** for a) to h) (proposed; you can revert it)
+- Answer: **GO** (owner, 2026-12-24) for a) to h). Recorded in [the story design](docs/design/story.md#17-the-owners-decisions),
+  section 17.
 
 ## Q55. The next release: the fight (2026-12-24)
 
@@ -555,4 +554,41 @@ Proposal: 0.8.0 brings weapons that swing and connect, guards who keep arm's len
 new combat rules. The plan, its review and the studies come first. The satchel (0.9.0) and the darker nights (0.10.0)
 follow.
 
-- Answer: **GO** (proposed; you can revert it)
+- Answer: **GO** (owner, 2026-12-24). The plan is [plans/v0.8.0.md](plans/v0.8.0.md).
+
+## Q56. The fight in two steps (2026-12-24)
+
+You accepted "the new combat rules" for 0.8.0 (Q55). All of it is about 40 commits, four times your cadence of a release
+after about every tenth commit. Proposal: 0.8.0 brings the swings, the bow fix, guards at arm's length, blows that
+connect, the hands on the weapon grips and the cleaned pictures (about 27 commits). A second step, v0.9.0 "the fight,
+part 2", brings the guard attacks with wind-up, strike, recovery and blocking (WISH-068; its design stays in 0.8.0),
+arrows that wound (WISH-072), varied falls (WISH-066) and arrows that stay (WISH-073). The satchel becomes v0.10.0, the
+night v0.11.0 and the houses v0.12.0, as in Q43. Other choices: everything in 0.8.0, published later; or 0.8.0 after the
+swings and the small items only. With the cut, the check of WISH-067 asks for a flinch or today's fall, because the
+varied falls come in v0.9.0.
+
+- Answer: **GO** (proposed) for the cut, as v0.9.0 "the fight, part 2"
+
+## Q57. Weapons first, other items with the satchel (2026-12-24)
+
+"Splendid items and weapons" (WISH-053): 0.8.0 reviews and fixes the weapons in your hand and the arrows. The pickups
+and tools get their look with their own models (WISH-075) in the satchel release, v0.10.0.
+
+- Answer: **GO** (proposed)
+
+## Q58. Which gloved hands come in 0.8.0 (2026-12-24)
+
+You read "gloved hands" for 0.8.0 (Q55). Proposal: in 0.8.0 the hands hold every weapon: the sword, the blackjack and
+the bow, with the right hand at the arrow's nock. The hands that pinch candles and open chests (WISH-058) come with the
+satchel, v0.10.0.
+
+- Answer: **GO** (proposed)
+
+## Q60. Studies before the fight, pictures before the studies (2026-12-24)
+
+Your rule says "implement only after the studies". Proposal: each fight stream waits for the study that answers its
+questions (the combat design, the port list, the guard distances, the swept blow, the quit limit), and fight work done
+earlier stays on its branch until then. The cleaned README pictures and the graphics menu change no combat rule and need
+no study, so they may be merged as soon as they are reviewed; the pictures are then published at once.
+
+- Answer: **GO** (proposed)

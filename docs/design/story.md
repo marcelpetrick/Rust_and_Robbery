@@ -29,9 +29,9 @@ This page contains spoilers for the whole campaign, the ending included.
 | Yard | Old Benedikt's Practice Yard | `tutorial` | Old Benedikt | Built | v0.1.0 |
 | 1 | The Merchant's Mansion | `mansion` | Mother Wrenna | Built | v0.2.0 |
 | 2 | The Guild Warehouse | `warehouse` | Mother Wrenna | Built | v0.2.0 |
-| 3 | The Charter House | `archive` | Mother Wrenna | Planned | v0.11.0 |
-| 4 | The Lantern Feast | `feast` | Mother Wrenna | Planned | after v0.11.0 |
-| 5 | The Vigil at Krähenfeld House | `vigil` | Old Benedikt | Planned | after v0.11.0 |
+| 3 | The Charter House | `archive` | Mother Wrenna | Planned | v0.12.0 |
+| 4 | The Lantern Feast | `feast` | Mother Wrenna | Planned | after v0.12.0 |
+| 5 | The Vigil at Krähenfeld House | `vigil` | Old Benedikt | Planned | after v0.12.0 |
 
 The titles and ids of jobs 3 to 5 are working names. The release of each new mechanic is in the row of its wish in
 [the owner's wishes](../decisions/0002-owner-wishes.md).
@@ -73,7 +73,7 @@ Today, in the game:
 | Mansion staff | Gustav, Henrike, Konrad, Bruno, Ottilie; Duchess the cat and Brutus the dog. |
 | Harbour Guild staff | Ewald, Sigrun, Lorenz, Matthias, Pieter; Anchor the dog. |
 
-Planned, new in jobs 3 to 5 (the owner may rename them):
+Planned, new in jobs 3 to 5 (names accepted by the owner on 2026-12-24, question Q54 b):
 
 | Who | Role |
 |---|---|
@@ -213,7 +213,7 @@ fate (PRD-007).
 
 Jobs 1 and 2 also build the reputation that gets the apprentice booked in job 4.
 
-## 8. Job 3: The Charter House (planned, v0.11.0)
+## 8. Job 3: The Charter House (planned, v0.12.0)
 
 - **Client:** Mother Wrenna, for "the gentleman in green gloves".
 - **Target:** the Krähenfeld Casket (silver, 150 crowns) in the Ark of Wills, an iron cage in the charter room. Second
@@ -272,7 +272,7 @@ Debrief, partial:
 Check: both job 3 debriefs contain "family crow", "My closet cannot", "L. K." and "a year and a day". The Foundling Book
 objective contains "Benedikt asked".
 
-## 9. Job 4: The Lantern Feast (planned, after v0.11.0)
+## 9. Job 4: The Lantern Feast (planned, after v0.12.0)
 
 - **Client:** Mother Wrenna, for herself. Ludolf paid the archive job on time, but in clipped coin, and has booked her
   thief for the night after his uncle dies.
@@ -335,7 +335,7 @@ sentences, "third bell", "in my room at my uncle's", "A later will beats an earl
 supper", "blame a guest", "keeps to his plan" and "old age". The partial debrief does not contain "purse is too light".
 The guest list objective contains "Wrenna".
 
-## 10. Job 5: The Vigil at Krähenfeld House (planned, after v0.11.0)
+## 10. Job 5: The Vigil at Krähenfeld House (planned, after v0.12.0)
 
 - **Client:** Old Benedikt. The mentor who hid the secret is in the room when it comes out.
 - **Targets:** Eberhard's true will (150 crowns) in the iron closet off his study, and Ludolf's forged will (0 crowns)
@@ -436,7 +436,7 @@ What pays off at the end:
 | "L. K." in the Book of Deposits, and on Fuchs's list (planned text) | Ludolf's debts and his visits to the archive |
 | The tagline | the last line of the job 5 success debrief |
 
-## 12. Order of the jobs (planned, needs the owner's decision)
+## 12. Order of the jobs (planned, decided by the owner)
 
 Free choice of jobs is on by default (WISH-036). With it, a player could read job 5 before job 3. The plan:
 
@@ -444,7 +444,8 @@ Free choice of jobs is on by default (WISH-036). With it, a player could read jo
 - Job 3 opens when the yard and jobs 1 and 2 are done. Job 4 opens after job 3, job 5 after job 4.
 - With free choice off, the fixed order of PRD-003 applies to all six, as today.
 
-This changes the acceptance of WISH-036, so the owner decides it before job 3 is built.
+This changes the acceptance of WISH-036. The owner decided it on 2026-12-24 (question Q54 a). The check of WISH-036
+changes when job 3 is built.
 
 | Job | Line on the job board while it is locked |
 |---|---|
@@ -460,9 +461,8 @@ Planned board and manual lines that change with it:
 - Job board: "Pick a job and press Enter to read the briefing. Your contacts pay on delivery, not on enthusiasm."
 - The user manual will say "Most jobs come from Mother Wrenna" and "the contact grumbles".
 
-If the owner keeps every job open instead, a few briefing sentences change from what the player did to what the contact
-knows. For example, job 5 then says "The known thief is whoever the watch catches tonight." Job 5 also shows the notice
-"Best played last."
+Because job 5 opens only after job 4, its briefing may name what the player did before. It needs no "Best played last"
+notice.
 
 ## 13. Where each fact reaches the player
 
@@ -507,8 +507,8 @@ loot in the level, world items and chest contents.
 | 5 Vigil | 12 | 8 | 2 | 450 | 750 | 60 % | 3 |
 
 - From job 3 on, armed guards rise 5, 6, 8 and the loot share 50, 55, 60 %.
-- Job 2 has one armed guard fewer than job 1 but a tighter share and more height. Whether that counts as harder is open
-  for the owner.
+- Job 2 has one armed guard fewer than job 1 but a tighter share and more height. It counts as harder (owner,
+  2026-12-24, question Q54 d).
 - The guard count rises in job 5 because Ludolf told the watch to expect a thief. The antagonist makes the last job the
   hardest.
 - Jobs 3 to 5 have three required objectives. The campaign test that expects two per mission must take the count per
@@ -561,16 +561,17 @@ A new job is built only after its plot passes a review (WISH-080, owner wish of 
    autoplay journey runs from the briefing to the debrief (WISH-080).
 5. Update this page and [Mission design](missions.md) with the built text. Where they differ, the code is right.
 
-## 17. Open decisions for the owner
+## 17. The owner's decisions
 
-These points are proposals. The owner decides each before the job that needs it is built. They are question Q54 in
-[the question list](../../questions.md).
+The owner accepted each of these points on 2026-12-24 (question Q54 a to h in [the question list](../../questions.md)).
+They are decided, not proposals. They take effect in the game when the job or feature that needs them is built.
 
-- The order of the jobs with free choice on (section 12). It changes WISH-036.
-- The names of the new cast and places: Eberhard and Ludolf Krähenfeld, Anselm Dürr, the Weidenhof.
-- Benedikt as the client of job 5.
-- Whether job 2 counts as harder than job 1 (section 14).
-- That "guards" in WISH-039 means armed people.
-- That the lock picking of WISH-069 also opens doors and cages, not only boxes.
-- The natural death of Eberhard instead of a murder (section 4.5).
-- Showing item lines on pickup and in the satchel. The plot does not depend on it.
+- a) The order of the jobs with free choice on (section 12): the yard and jobs 1 and 2 in any order, then job 3, job 4
+  and job 5. It changes the check of WISH-036 when job 3 is built.
+- b) The names of the new cast and places: Eberhard and Ludolf Krähenfeld, Anselm Dürr, the Weidenhof.
+- c) Old Benedikt is the client of job 5.
+- d) Job 2 counts as harder than job 1 (section 14).
+- e) "Guards" in WISH-039 means armed people.
+- f) The lock picking of WISH-069 also opens doors and cages, not only boxes.
+- g) Eberhard dies a natural death; it is no murder (section 4.5).
+- h) An item shows its item line when you pick it up and in the satchel. The plot does not depend on it.

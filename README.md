@@ -228,19 +228,23 @@ Any other value of `RR_E2E_RENDER` stops the stage.
 These are plans for the next releases. They are **not in the game yet**.
 Each one is an owner wish in [the wish list](docs/decisions/0002-owner-wishes.md).
 
-- Arrows that stick where they hit, so you can pick them up again (WISH-073).
-- One arrow no longer kills every unaware guard: a head shot does, a body shot wounds (WISH-072).
-- Lock picking as a small game, with pins that click and scrape (WISH-069).
-- A satchel you open to choose what to eat and when (WISH-076).
-- Fallen guards that lie where they fell, in different poses (WISH-066).
-- Weapon swings that connect, and a rethought combat system (WISH-067; WISH-068 runs into v0.8.0).
-- A main menu on a drawn town map (WISH-070).
-- Slopes, bumps and hollows outside (WISH-077).
-- A textured dog, and a look of its own for every key and mission item (WISH-074, WISH-075).
+- Weapon swings that connect: the blow lands where the blade or club meets the guard (WISH-067, v0.8.0).
+- Guards who keep arm's length and never walk into you (WISH-057, v0.8.0).
+- Guards who attack with a wind-up you can see coming, in a rethought combat system (WISH-068, v0.9.0).
+- Arrows that stick where they hit, so you can pick them up again (WISH-073, v0.9.0).
+- One arrow no longer kills every unaware guard: a head shot does, a body shot wounds (WISH-072, v0.9.0).
+- Fallen guards that lie where they fell, in different poses (WISH-066, v0.9.0).
+- Lock picking as a small game, with pins that click and scrape (WISH-069, v0.10.0).
+- A satchel you open to choose what to eat and when (WISH-076, v0.10.0).
+- A main menu on a drawn town map (WISH-070, v0.11.0).
+- Slopes, bumps and hollows outside (WISH-077, later).
+- A textured dog, and a look of its own for every key and mission item (WISH-074, WISH-075, v0.10.0).
 
 Version 0.7.0 "the look" brings four graphics presets, photo-scanned textures, a tuned night and saves in the system's
-data folder. [Plan v0.7.0 "the look"](plans/v0.7.0-look.md) lists the next steps, and [the project plan](docs/plan.md)
-lists every planned release. Next comes v0.8.0 "the fight": weapons, reach and combat.
+data folder. [Plan v0.8.0 "the fight"](plans/v0.8.0.md) lists the next steps, and [the project plan](docs/plan.md)
+lists every planned release. Next comes v0.8.0 "the fight": swings that connect, guards at arm's length and the bow
+fix. Then v0.9.0 "the fight, part 2" (guard attacks, arrows that wound and stay), the satchel (v0.10.0), the night
+(v0.11.0) and the houses (v0.12.0).
 
 ## Documentation
 
