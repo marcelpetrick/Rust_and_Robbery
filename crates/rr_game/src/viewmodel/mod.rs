@@ -1,47 +1,65 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! First-person models of the bow, blackjack and sword, and arrow meshes.
 //!
-//! Each weapon is one rigid model whose origin is the hand ([`shapes`]);
-//! its root hangs under the player camera and is posed as a whole
-//! ([`pose`]), so a blow swings blade, guard and grip together. The bow's
-//! string is two thin bars from the limb tips to the nock; the nock and the
-//! nocked arrow move back as the draw power grows, so the string visibly
-//! draws. The bow sways more as fatigue sets in.
+//! Each weapon is one model whose origin is the hand ([`shapes`]); its
+//! root hangs under the player camera and is posed as a whole ([`pose`]),
+//! so a blow swings blade, guard and grip together. Blows follow keyframes
+//! ([`swing`]) on the clock of the blow in hand ([`blow`]); a sword cut
+//! leaves a short fading trail behind the point and kicks the view a
+//! little. The bow's limbs bend with the draw and ring after the shot; the
+//! string is two thin bars from the bent limb tips to the nock, so it
+//! follows the draw. The bow sways more as fatigue sets in and trembles
+//! when held too long. A nocked fire arrow glows ([`fire`]).
 //!
 //! Everything in hand lives on its own render layer and is drawn by the
 //! viewmodel camera ([`camera`]) with a fill lamp that follows the light
 //! on the player. For screenshots, [`ViewModelPin`] puts a weapon in hand
 //! and holds it in one pose for the whole run (`--equip`, `--pose`).
 
+pub mod blow;
 pub mod camera;
+pub mod fire;
 pub mod pose;
 pub mod shapes;
+pub mod swing;
 
 pub use camera::{
     EXPOSURE_EV100, VIEWMODEL_LAYER, ViewModelCamera, fill_light, viewmodel_camera,
     viewmodel_layers,
 };
 pub use pose::{
-    BLACKJACK_REST, BOW_REST, DRAW_LENGTH, SWORD_REST, arrow_seat, bar_between, fill_lumens,
-    held_pose, nock, sway_offset,
+    BLACKJACK_REST, BOW_REST, DRAW_LENGTH, HeldView, SWORD_REST, arrow_seat, bar_between,
+    fill_lumens, held_pose, limb_ring, nock, string_nock, sway_offset,
 };
-pub use shapes::{LIMB_TIP, tip};
+pub use shapes::{LIMB_TIP, bent_tip, tip};
 
+use self::blow::{Blow, COSH_RAISE, SLASH_WIND_UP, Stroke};
+use self::swing::TrailEdge;
 use crate::cli::{LaunchOptions, Pose};
-use crate::equipment::{Hands, SWING_TIME};
+use crate::equipment::Hands;
 use crate::interact::PlayerInventory;
 use crate::level::mesh::to_mesh;
 use crate::level::with_tangents;
 use crate::models::Model;
-use crate::player::PlayerCamera;
+use crate::player::{PlayerCamera, follow_camera};
 use crate::stealth::PlayerExposure;
 use crate::textures::{GameMaterials, Mat};
+use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::light::NotShadowCaster;
+use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use bevy::transform::TransformSystems;
 use rr_core::inventory::{ArrowKind, Equip, Inventory};
 
 /// Radius of the bow string.
 pub const STRING_RADIUS: f32 = 0.0022;
+/// The limbs are rebuilt when their bend changes by more than this.
+pub const BEND_STEP: f32 = 0.002;
+/// Colour of the sword trail (its opacity comes from each edge).
+pub const TRAIL_COLOR: Color = Color::srgb(0.86, 0.89, 0.95);
+/// Opacity of the trail at the blade root, as a share of that at the point.
+pub const TRAIL_ROOT_FADE: f32 = 0.25;
 
 /// One held weapon model: the root that carries the pose.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,9 +72,31 @@ pub struct BowString {
     pub upper: bool,
 }
 
+/// The bending limbs of the bow, with the bend their mesh was built for.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct BowLimbs {
+    /// Bend of the current mesh.
+    pub bend: f32,
+}
+
+/// The horn nock on one limb tip, where the string is tied.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BowHorn {
+    /// On the upper limb (else the lower).
+    pub upper: bool,
+}
+
 /// The nocked arrow on the bow.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NockedArrow;
+
+/// The glow on the nocked arrow, shown for fire arrows only.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NockedFire;
+
+/// The fading ribbon behind the sword's point during a cut.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SwordTrail;
 
 /// The fletching of the nocked arrow, with the material of every arrow
 /// kind (by [`ArrowKind::index`]) so it shows the kind that will fly.
@@ -92,22 +132,114 @@ impl ViewModelPin {
         }
     }
 
-    /// The blow to show (1 to 0): pinned at rest or mid-arc, else `actual`.
-    pub fn swing(&self, actual: f32) -> f32 {
-        match self.pose {
-            None => actual,
-            Some(Pose::Swing) => pose::MID_SWING,
-            Some(Pose::Rest | Pose::Draw) => 0.0,
+    /// The blow to show: none at rest, the end of the wind-up, the moment
+    /// of contact of a cut, thrust or cosh, else `actual`. The sword winds
+    /// up and cuts from the right; any other weapon coshes.
+    pub fn blow(&self, actual: Option<Blow>) -> Option<Blow> {
+        let Some(pose) = self.pose else {
+            return actual;
+        };
+        let cut = if self.equip == Some(Equip::Sword) {
+            Stroke::Slash { from_right: true }
+        } else {
+            Stroke::Cosh
+        };
+        let at = |stroke: Stroke, t: f32| Some(Blow::at(stroke, t));
+        match pose {
+            Pose::Rest | Pose::HalfDraw | Pose::Draw => None,
+            Pose::Windup if cut == Stroke::Cosh => at(cut, COSH_RAISE),
+            Pose::Windup => at(cut, SLASH_WIND_UP),
+            Pose::Swing => at(cut, cut.contact()),
+            Pose::Thrust => {
+                let thrust = Stroke::Thrust { from_right: true };
+                at(thrust, thrust.contact())
+            }
         }
     }
 
-    /// The draw power to show: pinned slack or fully drawn, else `actual`.
+    /// The draw power to show: slack, half or fully drawn, else `actual`.
     pub fn power(&self, actual: f32) -> f32 {
         match self.pose {
             None => actual,
+            Some(Pose::HalfDraw) => 0.5,
             Some(Pose::Draw) => 1.0,
-            Some(Pose::Rest | Pose::Swing) => 0.0,
+            Some(Pose::Rest | Pose::Windup | Pose::Swing | Pose::Thrust) => 0.0,
         }
+    }
+
+    /// `still` while a pose is pinned (a screenshot shows no tremble or
+    /// ringing), else `actual`.
+    pub fn steady(&self, actual: f32, still: f32) -> f32 {
+        if self.pose.is_some() { still } else { actual }
+    }
+
+    /// What the hands are doing, as shown at `secs`.
+    pub fn view(&self, hands: &Hands, secs: f32) -> HeldView {
+        HeldView {
+            blow: self.blow(hands.blow),
+            secs,
+            sway: hands.bow.sway(),
+            power: self.power(hands.bow.draw_power()),
+            shake: self.steady(pose::shake(hands.bow.fatigue()), 0.0),
+            since_release: self.steady(hands.since_release, -1.0),
+        }
+    }
+}
+
+/// How far the limbs bend: with the draw, plus the ring after a shot.
+pub fn bow_bend(view: &HeldView) -> f32 {
+    view.power + limb_ring(view.since_release)
+}
+
+/// The small turn of the view while a blow lands: none without a blow.
+pub fn kick_rotation(blow: Option<&Blow>) -> Quat {
+    blow.map_or(Quat::IDENTITY, |b| {
+        let k = swing::kick(b.stroke, b.t);
+        Quat::from_euler(EulerRot::YXZ, k.y, k.x, 0.0)
+    })
+}
+
+/// The sword trail as a ribbon: one quad between each pair of edges, from
+/// the point to a point down the blade, fading with age and towards the
+/// blade root. Fewer than two edges give an empty mesh.
+pub fn trail_mesh(edges: &[TrailEdge]) -> Mesh {
+    let colour = TRAIL_COLOR.to_linear();
+    let mut positions = Vec::with_capacity(edges.len() * 2);
+    let mut colours = Vec::with_capacity(edges.len() * 2);
+    for e in edges {
+        positions.push(e.tip.to_array());
+        positions.push(e.root.to_array());
+        colours.push(colour.with_alpha(e.alpha).to_f32_array());
+        colours.push(colour.with_alpha(e.alpha * TRAIL_ROOT_FADE).to_f32_array());
+    }
+    let quads = u32::try_from(edges.len().saturating_sub(1)).unwrap_or(0);
+    let indices: Vec<u32> = (0..quads)
+        .flat_map(|k| {
+            let a = 2 * k;
+            [a, a + 1, a + 2, a + 1, a + 3, a + 2]
+        })
+        .collect();
+    let normals = vec![[0.0, 0.0, 1.0]; positions.len()];
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
+    .with_inserted_indices(Indices::U32(indices))
+}
+
+/// The see-through, self-lit material of the sword trail.
+pub fn trail_material() -> StandardMaterial {
+    StandardMaterial {
+        base_color: Color::WHITE,
+        unlit: true,
+        alpha_mode: AlphaMode::Blend,
+        cull_mode: None,
+        double_sided: true,
+        fog_enabled: false,
+        ..default()
     }
 }
 
@@ -213,7 +345,9 @@ fn held_part(
     )
 }
 
-/// Builds the weapon models and the fill lamp under a new player camera.
+/// Builds the weapon models, the sword trail and the fill lamp under a
+/// new player camera.
+#[allow(clippy::too_many_lines)] // One bow of many parts, built in order.
 pub fn spawn_viewmodels(
     mut commands: Commands,
     cameras: Query<Entity, Added<PlayerCamera>>,
@@ -221,21 +355,23 @@ pub fn spawn_viewmodels(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut arrows: ResMut<ArrowAssets>,
+    mut fire: ResMut<fire::FireAssets>,
 ) {
     let Some(palette) = palette else {
         return;
     };
+    let rest = HeldView::default();
     for camera in &cameras {
         let mut roots = Vec::new();
         for (equip, model) in [
-            (Equip::Bow, shapes::bow()),
+            (Equip::Bow, shapes::bow_grip()),
             (Equip::Blackjack, shapes::blackjack()),
             (Equip::Sword, shapes::sword()),
         ] {
             let root = commands
                 .spawn((
                     ViewModel(equip),
-                    held_pose(equip, 0.0, 0.0, 0.0),
+                    held_pose(equip, &rest),
                     Visibility::Hidden,
                     ChildOf(camera),
                 ))
@@ -246,8 +382,28 @@ pub fn spawn_viewmodels(
             roots.push(root);
         }
         let bow = roots[0];
+        commands.spawn((
+            held_part(
+                meshes.add(to_mesh(shapes::bow_limbs(0.0))),
+                palette.get(Mat::Oak),
+                Transform::IDENTITY,
+                bow,
+            ),
+            BowLimbs { bend: 0.0 },
+            NoFrustumCulling,
+        ));
+        let horn = meshes.add(with_tangents(to_mesh(shapes::horn())));
         let bar = meshes.add(with_tangents(Cylinder::new(STRING_RADIUS, 1.0).into()));
         for upper in [true, false] {
+            commands.spawn((
+                held_part(
+                    horn.clone(),
+                    palette.get(Mat::OakDark),
+                    Transform::from_translation(tip(upper)),
+                    bow,
+                ),
+                BowHorn { upper },
+            ));
             commands.spawn((
                 held_part(
                     bar.clone(),
@@ -279,6 +435,29 @@ pub fn spawn_viewmodels(
             ),
             NockedVanes(parts.fletch),
         ));
+        let glow = fire.parts(&mut meshes, &mut materials);
+        let lit = fire::spawn_fire(
+            &mut commands,
+            &glow,
+            nocked,
+            &viewmodel_layers(),
+            fire::nocked_light_layers(),
+        );
+        commands
+            .entity(lit)
+            .insert((NockedFire, Visibility::Hidden));
+        let cut = Stroke::Slash { from_right: true };
+        commands.spawn((
+            held_part(
+                meshes.add(trail_mesh(&swing::trail(cut, cut.contact()))),
+                materials.add(trail_material()),
+                Transform::IDENTITY,
+                camera,
+            ),
+            SwordTrail,
+            NoFrustumCulling,
+            Visibility::Hidden,
+        ));
         commands.spawn((fill_light(), ChildOf(camera)));
     }
 }
@@ -303,7 +482,8 @@ fn set_visible(vis: &mut Mut<Visibility>, shown: bool) {
     }
 }
 
-/// Shows the model in hand, draws the string and swings blows.
+/// Shows the model in hand, swings blows, and seats the nocked arrow of
+/// the selected kind, glowing if it is a fire arrow.
 #[allow(clippy::type_complexity)] // Four kinds of model parts.
 pub fn pose_viewmodels(
     time: Res<Time>,
@@ -311,34 +491,94 @@ pub fn pose_viewmodels(
     hands: Res<Hands>,
     pin: Res<ViewModelPin>,
     mut models: Query<(&ViewModel, &mut Transform, &mut Visibility)>,
-    mut strings: Query<(&BowString, &mut Transform), Without<ViewModel>>,
-    mut arrows: Query<
-        (&mut Transform, &mut Visibility),
-        (With<NockedArrow>, Without<ViewModel>, Without<BowString>),
-    >,
+    mut arrows: Query<(&mut Transform, &mut Visibility), (With<NockedArrow>, Without<ViewModel>)>,
+    mut glow: Query<&mut Visibility, (With<NockedFire>, Without<ViewModel>, Without<NockedArrow>)>,
     mut vanes: Query<(&NockedVanes, &mut MeshMaterial3d<StandardMaterial>)>,
 ) {
     let selected = inventory.0.selected;
-    let power = pin.power(hands.bow.draw_power());
-    let swing = pin.swing((hands.swing / SWING_TIME).clamp(0.0, 1.0));
+    let view = pin.view(&hands, time.elapsed_secs());
     for (model, mut t, mut vis) in &mut models {
         set_visible(&mut vis, selected == Some(model.0));
-        *t = held_pose(model.0, swing, time.elapsed_secs(), hands.bow.sway());
-    }
-    for (s, mut t) in &mut strings {
-        *t = bar_between(tip(s.upper), nock(power));
+        *t = held_pose(model.0, &view);
     }
     let kind = inventory.0.arrow_kind;
     let has_arrow = inventory.0.arrows[kind.index()] > 0;
     for (mut t, mut vis) in &mut arrows {
-        t.translation = arrow_seat(power);
-        set_visible(&mut vis, has_arrow);
+        t.translation = arrow_seat(view.power);
+        set_visible(
+            &mut vis,
+            crate::equipment::arrow_on_string(has_arrow, view.since_release),
+        );
+    }
+    for mut vis in &mut glow {
+        set_visible(&mut vis, kind == ArrowKind::Fire);
     }
     for (all, mut material) in &mut vanes {
         let wanted = &all.0[kind.index()];
         if material.0 != *wanted {
             material.0 = wanted.clone();
         }
+    }
+}
+
+/// Bends the limbs with the draw and the ring after a shot, and ties the
+/// string from the bent tips to the nock.
+#[allow(clippy::type_complexity)] // Three kinds of bow parts.
+pub fn pose_bow(
+    time: Res<Time>,
+    hands: Res<Hands>,
+    pin: Res<ViewModelPin>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut limbs: Query<(&mut BowLimbs, &Mesh3d)>,
+    mut horns: Query<(&BowHorn, &mut Transform), Without<BowString>>,
+    mut strings: Query<(&BowString, &mut Transform), Without<BowHorn>>,
+) {
+    let view = pin.view(&hands, time.elapsed_secs());
+    let bend = bow_bend(&view);
+    let ring = limb_ring(view.since_release);
+    for (mut limb, mesh) in &mut limbs {
+        if (bend - limb.bend).abs() > BEND_STEP
+            && let Some(mut data) = meshes.get_mut(&mesh.0)
+        {
+            *data = to_mesh(shapes::bow_limbs(bend));
+            limb.bend = bend;
+        }
+    }
+    for (h, mut t) in &mut horns {
+        t.translation = bent_tip(h.upper, bend);
+    }
+    for (s, mut t) in &mut strings {
+        *t = bar_between(bent_tip(s.upper, bend), string_nock(view.power, ring));
+    }
+}
+
+/// Lays the fading ribbon behind the sword's point during a cut.
+pub fn draw_trail(
+    inventory: Res<PlayerInventory>,
+    hands: Res<Hands>,
+    pin: Res<ViewModelPin>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut trails: Query<(&Mesh3d, &mut Visibility), With<SwordTrail>>,
+) {
+    let edges = pin
+        .blow(hands.blow)
+        .filter(|_| inventory.0.selected == Some(Equip::Sword))
+        .map_or_else(Vec::new, |b| swing::trail(b.stroke, b.t));
+    let shown = edges.len() >= 2;
+    for (mesh, mut vis) in &mut trails {
+        set_visible(&mut vis, shown);
+        if shown && let Some(mut data) = meshes.get_mut(&mesh.0) {
+            *data = trail_mesh(&edges);
+        }
+    }
+}
+
+/// Kicks the view a little while a blow lands. It only turns what the
+/// camera shows this frame: the aim itself never moves.
+pub fn kick_camera(hands: Res<Hands>, mut cameras: Query<&mut Transform, With<PlayerCamera>>) {
+    let kick = kick_rotation(hands.blow.as_ref());
+    for mut t in &mut cameras {
+        t.rotation *= kick;
     }
 }
 
@@ -353,7 +593,7 @@ pub fn light_viewmodels(
     }
 }
 
-/// Gives new arrows their shaft, head and fletching.
+/// Gives new arrows their shaft, head and fletching; fire arrows burn.
 pub fn dress_arrows(
     mut commands: Commands,
     arrows: Query<(Entity, &crate::arrows::Arrow), With<ArrowLook>>,
@@ -361,6 +601,7 @@ pub fn dress_arrows(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut assets: ResMut<ArrowAssets>,
+    mut fire: ResMut<fire::FireAssets>,
 ) {
     let Some(palette) = palette else {
         return;
@@ -382,6 +623,17 @@ pub fn dress_arrows(
                     Transform::IDENTITY,
                 ));
             });
+        if arrow.kind == ArrowKind::Fire {
+            let glow = fire.parts(&mut meshes, &mut materials);
+            let holder = fire::spawn_fire(
+                &mut commands,
+                &glow,
+                e,
+                &RenderLayers::default(),
+                RenderLayers::default(),
+            );
+            commands.entity(holder).insert(fire::ArrowFire);
+        }
     }
 }
 
@@ -392,6 +644,7 @@ pub struct ViewModelPlugin;
 impl Plugin for ViewModelPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ArrowAssets>()
+            .init_resource::<fire::FireAssets>()
             .init_resource::<ViewModelPin>()
             .add_systems(
                 Update,
@@ -399,10 +652,20 @@ impl Plugin for ViewModelPlugin {
                     apply_pin,
                     spawn_viewmodels,
                     pose_viewmodels,
+                    pose_bow,
+                    draw_trail,
                     light_viewmodels,
                     dress_arrows,
+                    fire::animate_fire,
+                    fire::quench_arrow_fires,
                 )
                     .chain(),
+            )
+            .add_systems(
+                PostUpdate,
+                kick_camera
+                    .after(follow_camera)
+                    .before(TransformSystems::Propagate),
             );
     }
 }

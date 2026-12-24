@@ -4,7 +4,9 @@
 //! Every fixed tick [`StealthPlugin`] rebuilds an `rr_core` [`LightField`]
 //! from the [`GameLight`] entities (plus the moon), keeps solid level boxes as
 //! [`AabbOccluders`], and computes how lit and how visible the player is
-//! ([`PlayerExposure`]). Bushes and loose hedges ([`FoliageCover`]) hide a player
+//! ([`PlayerExposure`]); a burning fire arrow on the string adds the light
+//! the player carries ([`CarriedLight`]), and a fire arrow in flight or
+//! stuck adds its own light while it burns ([`BurningArrows`]). Bushes and loose hedges ([`FoliageCover`]) hide a player
 //! whose feet are inside them. Footsteps and landings become [`Noise`]
 //! messages that guards hear, and so does the rustle of every step through
 //! foliage. Other systems (doors, arrows, the blackjack) send [`Noise`] too.
@@ -17,7 +19,7 @@ use rr_core::foliage::{cover_factor, rustle_loudness};
 use rr_core::light::{AabbOccluders, LightField, LightId, LightKind, LightSource, Occlusion};
 use rr_core::stealth::{
     self, NoiseEvent, NoiseKind, board_creak, exposure_level, footstep_loudness, landing_loudness,
-    player_visibility, step_roll,
+    player_visibility, step_roll, with_carried_light,
 };
 
 /// Light present everywhere, even in the darkest corner.
@@ -30,6 +32,18 @@ pub const MOON_ID: u32 = 0;
 pub const CLOTHING_CONTRAST: f32 = 0.3;
 /// Chest height as a share of eye height; lights and eyes aim here.
 pub const CHEST_SHARE: f32 = 0.7;
+
+/// Light the player carries, in the units of the light field: a fire
+/// arrow on the string. The equipment side writes it each fixed tick
+/// before [`StealthUpdate`], so this module needs no view of the hands.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq)]
+pub struct CarriedLight(pub f32);
+
+/// Burning fire arrows as lights of the field: where each one is and its
+/// light. The arrows write them each fixed tick before [`StealthUpdate`].
+/// They are never `GameLight` entities, so no save holds them.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct BurningArrows(pub Vec<(Vec3, GameLight)>);
 
 /// A sound in the world, for guards to hear.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
@@ -81,7 +95,8 @@ pub fn light_field<'a>(lights: impl IntoIterator<Item = (Vec3, &'a GameLight)>) 
 }
 
 /// Exposure of a player at `chest` in the given stance and motion, with
-/// visibility scaled by the foliage factor `cover` (1 in the open).
+/// visibility scaled by the foliage factor `cover` (1 in the open), and
+/// the light the player carries (`carried`) added to the light around.
 pub fn exposure_at(
     field: &LightField,
     occ: &dyn Occlusion,
@@ -89,8 +104,9 @@ pub fn exposure_at(
     stance: stealth::Stance,
     motion: stealth::MotionState,
     cover: f32,
+    carried: f32,
 ) -> PlayerExposure {
-    let illumination = field.illumination_dyn(bridge::v3(chest), occ);
+    let illumination = with_carried_light(field.illumination_dyn(bridge::v3(chest), occ), carried);
     let visibility = player_visibility(illumination, stance, motion, CLOTHING_CONTRAST) * cover;
     PlayerExposure {
         illumination,
@@ -156,12 +172,18 @@ pub fn sync_occluders(world: Res<StaticWorld>, mut occ: ResMut<Occluders>) {
     }
 }
 
-/// Rebuilds the light field from the light entities.
+/// Rebuilds the light field from the light entities and burning arrows.
 pub fn rebuild_light_field(
     lights: Query<(&Transform, &GameLight)>,
+    burning: Res<BurningArrows>,
     mut field: ResMut<LightFieldRes>,
 ) {
-    field.0 = light_field(lights.iter().map(|(t, l)| (t.translation, l)));
+    field.0 = light_field(
+        lights
+            .iter()
+            .map(|(t, l)| (t.translation, l))
+            .chain(burning.0.iter().map(|(p, l)| (*p, l))),
+    );
 }
 
 /// Computes the player's exposure, hidden by any bush the feet are in.
@@ -170,6 +192,7 @@ pub fn update_exposure(
     field: Res<LightFieldRes>,
     occ: Res<Occluders>,
     covers: Query<&FoliageCover>,
+    carried: Res<CarriedLight>,
     mut exposure: ResMut<PlayerExposure>,
 ) {
     let stance = bridge::stance(state.stance());
@@ -182,6 +205,7 @@ pub fn update_exposure(
         stance,
         bridge::motion_state(state.motion()),
         cover,
+        carried.0,
     );
 }
 
@@ -221,6 +245,8 @@ impl Plugin for StealthPlugin {
         app.init_resource::<LightFieldRes>()
             .init_resource::<Occluders>()
             .init_resource::<PlayerExposure>()
+            .init_resource::<CarriedLight>()
+            .init_resource::<BurningArrows>()
             .add_message::<Noise>()
             .add_systems(
                 FixedUpdate,
@@ -286,8 +312,21 @@ mod tests {
             Stance::Standing,
             MotionState::Walking,
             1.0,
+            0.0,
         );
         assert!((lit.illumination - (AMBIENT + 0.35)).abs() < 1e-5);
+        let fire = rr_core::stealth::FIRE_ARROW_LIGHT;
+        let burning = exposure_at(
+            &f,
+            &NoOcclusion,
+            at,
+            Stance::Standing,
+            MotionState::Walking,
+            1.0,
+            fire,
+        );
+        assert!((burning.illumination - (AMBIENT + 0.35 + fire)).abs() < 1e-5);
+        assert!(burning.visibility > lit.visibility);
         let contrast = 0.7 + 0.6 * CLOTHING_CONTRAST;
         assert!((lit.visibility - lit.illumination * contrast).abs() < 1e-5);
         assert_eq!(lit.level, exposure_level(lit.visibility));
@@ -298,6 +337,7 @@ mod tests {
             Stance::Crouched,
             MotionState::Still,
             1.0,
+            0.0,
         );
         assert!(low.visibility < lit.visibility * 0.5);
         f.extinguish(LightId(1));
@@ -308,6 +348,7 @@ mod tests {
             Stance::Standing,
             MotionState::Walking,
             1.0,
+            0.0,
         );
         assert!((dark.illumination - AMBIENT).abs() < 1e-5);
         assert_eq!(dark.level, 0);
@@ -320,12 +361,12 @@ mod tests {
         f.set_lit(LightId(MOON_ID), false);
         let at = Vec3::new(0.0, 1.0, 0.0);
         let walk = (Stance::Standing, MotionState::Walking);
-        let open = exposure_at(&f, &NoOcclusion, at, walk.0, walk.1, 1.0);
-        let hidden = exposure_at(&f, &NoOcclusion, at, walk.0, walk.1, 0.6);
+        let open = exposure_at(&f, &NoOcclusion, at, walk.0, walk.1, 1.0, 0.0);
+        let hidden = exposure_at(&f, &NoOcclusion, at, walk.0, walk.1, 0.6, 0.0);
         assert!((hidden.visibility - open.visibility * 0.6).abs() < 1e-6);
         assert!((hidden.illumination - open.illumination).abs() < f32::EPSILON);
         assert_eq!(hidden.level, exposure_level(hidden.visibility));
-        let deep = exposure_at(&f, &NoOcclusion, at, walk.0, walk.1, 0.25);
+        let deep = exposure_at(&f, &NoOcclusion, at, walk.0, walk.1, 0.25, 0.0);
         assert!((deep.visibility - open.visibility * 0.25).abs() < 1e-6);
         assert_eq!((open.level, hidden.level, deep.level), (1, 1, 0));
     }
@@ -369,6 +410,7 @@ mod tests {
             .init_resource::<LightFieldRes>()
             .init_resource::<Occluders>()
             .init_resource::<PlayerExposure>()
+            .init_resource::<CarriedLight>()
             .add_message::<FootstepMessage>()
             .add_message::<LandedMessage>()
             .add_message::<Noise>()
@@ -537,6 +579,7 @@ mod tests {
                 stance,
                 bridge::motion_state(state.motion()),
                 cover,
+                0.0,
             );
             assert_eq!(*world.resource::<PlayerExposure>(), still);
             let mut rendered = world.query::<(&PointLight, &GlobalTransform)>();
@@ -552,5 +595,33 @@ mod tests {
         assert!(rendered_moved, "the rendered lights flicker");
         let exposure = *app.world().resource::<PlayerExposure>();
         assert!(exposure.illumination > AMBIENT + 0.1, "{exposure:?}");
+    }
+
+    #[test]
+    fn a_fire_arrow_on_the_string_lights_the_player_in_the_same_tick() {
+        use rr_core::inventory::ArrowKind;
+        let mut app = crate::testing::game_app();
+        crate::testing::run(&mut app, 3);
+        app.world_mut().run_schedule(FixedUpdate);
+        let before = app.world().resource::<PlayerExposure>().illumination;
+        assert_eq!(*app.world().resource::<CarriedLight>(), CarriedLight(0.0));
+        {
+            let mut inv = app
+                .world_mut()
+                .resource_mut::<crate::interact::PlayerInventory>();
+            inv.0.bow = true;
+            inv.0.add_arrows(ArrowKind::Fire, 1);
+            inv.0.select_arrow(ArrowKind::Fire).unwrap();
+        }
+        // One fixed tick: the carried light is written before the exposure
+        // is computed, so the player is lit at once, not a tick later.
+        app.world_mut().run_schedule(FixedUpdate);
+        let fire = rr_core::stealth::FIRE_ARROW_LIGHT;
+        assert_eq!(*app.world().resource::<CarriedLight>(), CarriedLight(fire));
+        let lit = app.world().resource::<PlayerExposure>().illumination;
+        assert!(
+            (lit - (before + fire).min(1.0)).abs() < 1e-5,
+            "{before} -> {lit}"
+        );
     }
 }

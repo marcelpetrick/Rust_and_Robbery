@@ -30,6 +30,30 @@ hand-written section of this file is put above them.
 - **menu:** When the game uses the system's data folder and an old `saves` folder still holds saves, the main menu
   says which folder is used and which one is left alone (WISH-085). It names the old folder with its whole path, so a
   player who starts the game from a launcher can find it. Long folder names are shortened at the front.
+- **audio:** The bow has new sounds (WISH-035): three short creaks of the draw, each higher than the one before, a
+  new shot with the whoosh of the arrow, and the dull slap of a dry fire. The creaks and the slap are softer than the
+  shot (DEC-SND-012).
+- **weapons:** Keys 4 to 8 choose the arrow kind (broadhead, water, fire, blunt, poison) and take the bow in hand
+  (WISH-035). A new arrow goes onto a slack string, so a draw in progress starts over. An empty kind is refused with a
+  short note, and without a bow the choice waits for one. The keys can be rebound on the Controls page, and input
+  scripts name them `broadhead-arrow` to `poison-arrow`.
+- **weapons:** Sword and blackjack blows now land when the weapon is seen to meet the target, not on the key press
+  (WISH-034): a cut lands 0.195 s after a quick click, a cosh 0.23 s after the press. Reach and "from behind" are judged
+  at that moment, from the leaned eye, with today's reach and cone. Sword cuts alternate sides, and holding the attack
+  key for 0.3 s turns the cut into a thrust (contact 0.51 s after the press). A cut leaves a short fading trail and
+  kicks the view a little. Switching weapons, a load or the end of the mission drops a blow; a paused game holds it.
+  A cosh from the front gives the guard time to see it coming: it only startles him, and he hunts the player.
+  `--pose` takes `windup`, `swing` and `thrust` for pictures of each blow.
+- **bow:** The drawn bow comes in towards the cheek, its limbs bend with the draw and ring after the shot, the bow
+  jumps forward out of the hand, and tired arms tremble when it is held too long (WISH-035). The nocked arrow rests on
+  a leather shelf above the grip. A draw creaks three times, higher each time; the groan now marks the arm tiring at
+  full draw. A release with too little draw dry fires: a slap, and the arrow stays on the string. After a shot the
+  next arrow is on the string 0.35 s later, also while the bow is put away, and a new draw waits until it is there.
+  `--pose halfdraw` shows the bow half drawn.
+- **weapons:** A fire arrow burns (WISH-035). On the string it glows and lights the archer a little (0.12, a third of a
+  candle): in the dark a crouched archer with a burning arrow is more than four times as easy to see, and the light gem still
+  reads dark. In flight and for 8 s after it sticks it lights what is around it, up to 2 m for the rules; a water splash
+  puts it out at once.
 - **script:** The `report` line of an input script ends with `| quality <preset> | saves notice <text or none>`.
 
 ### Fixes

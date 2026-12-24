@@ -57,6 +57,11 @@ pub const SHUFFLE_SEED: u64 = 0x5_0FF1E;
 pub const TAKE_STRIDE: u32 = 7_919;
 /// Volume of a requested effect.
 pub const EFFECT_VOLUME: f32 = 0.8;
+/// Volume of the creaks while drawing: close to the ear but soft, under
+/// the shot itself.
+pub const DRAW_VOLUME: f32 = 0.45;
+/// Volume of a dry fire: a soft slap.
+pub const DRY_FIRE_VOLUME: f32 = 0.5;
 /// Volume of a menu sound before its clip's gain; the clip's gain brings it
 /// to the UI bus level.
 pub const MENU_VOLUME: f32 = 1.0;
@@ -91,6 +96,10 @@ pub fn recipe(sound: SoundId) -> synth::Sfx {
     match sound {
         SoundId::BowCreak => synth::Sfx::BowCreak,
         SoundId::BowRelease => synth::Sfx::BowRelease,
+        SoundId::BowDrawLow => synth::Sfx::BowDrawLow,
+        SoundId::BowDrawMid => synth::Sfx::BowDrawMid,
+        SoundId::BowDrawHigh => synth::Sfx::BowDrawHigh,
+        SoundId::BowDryFire => synth::Sfx::BowDryFire,
         SoundId::ArrowImpact => synth::Sfx::ArrowImpactWood,
         SoundId::Hiss => synth::Sfx::Hiss,
         SoundId::DoorCreak => synth::Sfx::DoorCreak,
@@ -146,7 +155,8 @@ pub fn impact_recipe(kind: ImpactKind, floor: Floor) -> synth::Sfx {
 }
 
 /// How many takes of a sound the bank holds. Footsteps come most often, so
-/// they get the most.
+/// they get the most; the bow is heard often while aiming, so its sounds get
+/// three like landings.
 pub fn takes(sfx: synth::Sfx) -> usize {
     match sfx {
         synth::Sfx::Footstep(_) => 6,
@@ -162,7 +172,12 @@ pub fn takes(sfx: synth::Sfx) -> usize {
         | synth::Sfx::DogChew
         | synth::Sfx::DogWhine
         | synth::Sfx::Rustle
-        | synth::Sfx::PegTock => 3,
+        | synth::Sfx::PegTock
+        | synth::Sfx::BowRelease
+        | synth::Sfx::BowDrawLow
+        | synth::Sfx::BowDrawMid
+        | synth::Sfx::BowDrawHigh
+        | synth::Sfx::BowDryFire => 3,
         _ => 2,
     }
 }
@@ -398,6 +413,16 @@ pub fn expire_sounds(
     }
 }
 
+/// Playback volume of a requested effect before its clip's gain: the
+/// draw creaks and the dry fire are softer than the rest.
+pub fn effect_volume(sound: SoundId) -> f32 {
+    match sound {
+        SoundId::BowDrawLow | SoundId::BowDrawMid | SoundId::BowDrawHigh => DRAW_VOLUME,
+        SoundId::BowDryFire => DRY_FIRE_VOLUME,
+        _ => EFFECT_VOLUME,
+    }
+}
+
 /// Effect requests become cues; arrows sound like what they hit.
 pub fn cue_effects(
     world: Option<Res<StaticWorld>>,
@@ -412,7 +437,7 @@ pub fn cue_effects(
         cues.write(Cue {
             sfx,
             at: r.at,
-            volume: EFFECT_VOLUME,
+            volume: effect_volume(r.sound),
         });
     }
 }

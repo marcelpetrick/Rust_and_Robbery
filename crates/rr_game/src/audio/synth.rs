@@ -14,6 +14,7 @@
 #[cfg(test)]
 mod animal_tests;
 mod animals;
+mod bow;
 mod chest;
 #[cfg(test)]
 mod floor_tests;
@@ -596,10 +597,18 @@ pub enum Sfx {
     Footstep(Floor),
     /// Landing after a drop: a heavier step.
     Landing(Floor),
-    /// Bow being drawn: a rising wooden creak of about 1 s.
+    /// Bow held too long at full draw: a groaning wooden creak of about 1 s.
     BowCreak,
-    /// Bow string let go: a thwack and a twang.
+    /// Bow string let go: a thwack, a twang and the whoosh of the arrow.
     BowRelease,
+    /// Start of a draw: a low creak and the string beginning to stretch.
+    BowDrawLow,
+    /// Half-way through a draw: a higher creak and a tighter stretch.
+    BowDrawMid,
+    /// Near full draw: a high, quick creak and a thin whine of the string.
+    BowDrawHigh,
+    /// String let go with too little draw: a dull slap, no whoosh.
+    BowDryFire,
     /// Arrow hitting wood: a thunk and a quivering shaft.
     ArrowImpactWood,
     /// Arrow hitting stone: a clack and a skitter.
@@ -697,6 +706,10 @@ impl Sfx {
         Sfx::Landing(Floor::Gravel),
         Sfx::BowCreak,
         Sfx::BowRelease,
+        Sfx::BowDrawLow,
+        Sfx::BowDrawMid,
+        Sfx::BowDrawHigh,
+        Sfx::BowDryFire,
         Sfx::ArrowImpactWood,
         Sfx::ArrowImpactStone,
         Sfx::ArrowImpactStraw,
@@ -769,7 +782,11 @@ pub fn synth(sfx: Sfx, seed: u32) -> Pcm {
         Sfx::Rustle => (leaves::leaf_rustle(rng), 0.5),
         Sfx::PegTock => (steps::peg_tock(rng), 0.5),
         Sfx::BowCreak => (bow_creak(rng), 0.5),
-        Sfx::BowRelease => (bow_release(rng), 0.7),
+        Sfx::BowRelease => (bow::release(rng), 0.7),
+        Sfx::BowDrawLow => (bow::draw_grain(rng, 0), 0.35),
+        Sfx::BowDrawMid => (bow::draw_grain(rng, 1), 0.35),
+        Sfx::BowDrawHigh => (bow::draw_grain(rng, 2), 0.35),
+        Sfx::BowDryFire => (bow::dry_fire(rng), 0.45),
         Sfx::ArrowImpactWood => (arrow_wood(rng), 0.75),
         Sfx::ArrowImpactStone => (arrow_stone(rng), 0.7),
         Sfx::ArrowImpactStraw => (arrow_straw(rng), 0.55),
@@ -819,22 +836,6 @@ fn bow_creak(rng: &mut Rng) -> Vec<f32> {
         },
     );
     add(&mut out, 0.0, &groan, 0.3);
-    out
-}
-
-/// Bow string let go: a damped low twang, the slap of the string on the arm
-/// guard and the hiss of the arrow leaving.
-fn bow_release(rng: &mut Rng) -> Vec<f32> {
-    let len = 0.45;
-    let hz = 98.0 * rng.range(0.94, 1.06);
-    let mut out = unit_peak(pluck(rng, len, hz, 0.993));
-    for (i, s) in out.iter_mut().enumerate() {
-        *s *= decay(i as f32 / SR, 0.12);
-    }
-    let slap = rumble(rng, len, 260.0, 0.02);
-    add(&mut out, 0.0, &slap, 0.5);
-    let hiss = burst(rng, len, 1600.0, 0.8, 0.05);
-    add(&mut out, 0.0, &hiss, 0.2);
     out
 }
 
@@ -1967,8 +1968,8 @@ mod tests {
 
     #[test]
     fn sfx_all_lists_every_effect_once() {
-        assert_eq!(Sfx::ALL.len(), 62);
-        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 62);
+        assert_eq!(Sfx::ALL.len(), 66);
+        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 66);
         assert_eq!(Floor::ALL.iter().collect::<HashSet<_>>().len(), 8);
         for floor in Floor::ALL {
             assert!(Sfx::ALL.contains(&Sfx::Footstep(floor)));
@@ -2078,7 +2079,11 @@ mod tests {
             (Sfx::Landing(Floor::Carpet), 6_350),
             (Sfx::Landing(Floor::Gravel), 10_584),
             (Sfx::BowCreak, 22_050),
-            (Sfx::BowRelease, 9_923),
+            (Sfx::BowRelease, 11_025),
+            (Sfx::BowDrawLow, 6_615),
+            (Sfx::BowDrawMid, 6_615),
+            (Sfx::BowDrawHigh, 6_615),
+            (Sfx::BowDryFire, 6_615),
             (Sfx::ArrowImpactWood, 9_923),
             (Sfx::ArrowImpactStone, 7_718),
             (Sfx::ArrowImpactStraw, 6_615),
@@ -2169,6 +2174,55 @@ mod tests {
         assert!(brightness(early) > brightness(late) * 1.2);
         assert!(zcr(early) > zcr(late));
         assert!(rms(early) > rms(late) * 2.0);
+    }
+
+    #[test]
+    fn the_draw_creaks_climb_as_the_string_tightens() {
+        // WISH-035: the draw sounds rise with the draw power.
+        let mean = |sfx: Sfx, measure: fn(&[f32]) -> f32| {
+            (0..3).map(|s| measure(&synth(sfx, s).samples)).sum::<f32>() / 3.0
+        };
+        let low = mean(Sfx::BowDrawLow, brightness);
+        let mid = mean(Sfx::BowDrawMid, brightness);
+        let high = mean(Sfx::BowDrawHigh, brightness);
+        assert!(low < mid && mid < high, "{low} {mid} {high}");
+        let (zl, zh) = (mean(Sfx::BowDrawLow, zcr), mean(Sfx::BowDrawHigh, zcr));
+        assert!(zh > zl * 1.3, "{zl} {zh}");
+        for sfx in [Sfx::BowDrawLow, Sfx::BowDrawMid, Sfx::BowDrawHigh] {
+            let pcm = synth(sfx, 5);
+            // Each creak grows over its length: the pulses quicken.
+            let n = pcm.samples.len();
+            let first = &pcm.samples[n / 10..n * 4 / 10];
+            let last = &pcm.samples[n * 5 / 10..n * 8 / 10];
+            assert!(zcr(last) > zcr(first) * 0.9, "{sfx:?}");
+            assert!(pcm.duration_secs() <= 0.31, "{sfx:?} is a short grain");
+        }
+        // A stage past the last is the last.
+        let rng = &mut Rng::new(9);
+        let past = bow::draw_grain(rng, 7);
+        let rng = &mut Rng::new(9);
+        assert_eq!(past, bow::draw_grain(rng, 2));
+    }
+
+    #[test]
+    fn a_shot_whooshes_away_and_a_dry_fire_only_slaps() {
+        for seed in 0..3 {
+            let shot = synth(Sfx::BowRelease, seed).samples;
+            let dry = synth(Sfx::BowDryFire, seed).samples;
+            // The twang carries the low string note in both, before the
+            // whoosh of a shot takes over.
+            assert!(low_zcr(&shot[..secs(0.05)]) < 0.03, "seed {seed}");
+            assert!(low_zcr(&dry[..secs(0.05)]) < 0.03, "seed {seed}");
+            // The whoosh: shortly after the twang the shot is bright and
+            // still loud; the dry fire has already died down.
+            let shot_air = &shot[secs(0.06)..secs(0.14)];
+            let dry_air = &dry[secs(0.06)..secs(0.14)];
+            assert!(brightness(shot_air) > brightness(dry_air), "seed {seed}");
+            let early = rms(&dry[..secs(0.05)]);
+            assert!(rms(dry_air) < early * 0.4, "the slap is short");
+            assert!(rms(shot_air) > rms(&shot[..secs(0.05)]) * 0.3);
+            assert!(dry.len() < shot.len());
+        }
     }
 
     #[test]
@@ -2596,7 +2650,11 @@ mod tests {
             (Sfx::Landing(Floor::Carpet), 0.12996, 0.01764),
             (Sfx::Landing(Floor::Gravel), 0.06840, 0.16610),
             (Sfx::BowCreak, 0.03885, 0.04880),
-            (Sfx::BowRelease, 0.05646, 0.11811),
+            (Sfx::BowRelease, 0.08065, 0.13424),
+            (Sfx::BowDrawLow, 0.06928, 0.10522),
+            (Sfx::BowDrawMid, 0.07274, 0.13938),
+            (Sfx::BowDrawHigh, 0.05163, 0.19017),
+            (Sfx::BowDryFire, 0.04064, 0.09040),
             (Sfx::ArrowImpactWood, 0.07956, 0.01250),
             (Sfx::ArrowImpactStone, 0.03690, 0.30915),
             (Sfx::ArrowImpactStraw, 0.07773, 0.17264),

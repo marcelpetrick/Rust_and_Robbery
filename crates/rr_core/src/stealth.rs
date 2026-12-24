@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::animal::AnimalSound;
+use crate::inventory::ArrowKind;
 use crate::light::Occlusion;
 use crate::math::{V3, clamp01};
 use crate::rng::SplitMix64;
@@ -24,6 +25,9 @@ pub const IMPACT_SCALE: f32 = 0.3;
 pub const MAX_IMPACT_LOUDNESS: f32 = 2.5;
 /// Positions closer than this (m) give the same [`step_roll`].
 pub const STEP_ROLL_GRID: f32 = 0.01;
+/// Light a burning fire arrow on the string throws on the archer, in the
+/// units of the light field: about a third of a candle.
+pub const FIRE_ARROW_LIGHT: f32 = 0.12;
 
 /// Body posture of the player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -228,6 +232,20 @@ pub fn player_visibility(
     )
 }
 
+/// Light the archer carries with an arrow on the string: a fire arrow
+/// burns, every other kind is dark.
+pub fn carried_light(nocked: Option<ArrowKind>) -> f32 {
+    match nocked {
+        Some(ArrowKind::Fire) => FIRE_ARROW_LIGHT,
+        _ => 0.0,
+    }
+}
+
+/// Light at the player with the light they carry added, `0..=1`.
+pub fn with_carried_light(illumination: f32, carried: f32) -> f32 {
+    clamp01(illumination + carried.max(0.0))
+}
+
 /// Coarse exposure level `0..=4` for the HUD light indicator.
 pub fn exposure_level(visibility: f32) -> u8 {
     (clamp01(visibility) * 4.0).round() as u8
@@ -316,6 +334,41 @@ mod tests {
     use super::*;
     use crate::light::{Aabb, AabbOccluders, NoOcclusion};
     use crate::math::tests::close;
+
+    #[test]
+    fn only_a_nocked_fire_arrow_lights_the_archer() {
+        close(carried_light(None), 0.0);
+        close(carried_light(Some(ArrowKind::Fire)), FIRE_ARROW_LIGHT);
+        for kind in [
+            ArrowKind::Broadhead,
+            ArrowKind::Water,
+            ArrowKind::Blunt,
+            ArrowKind::Poison,
+        ] {
+            close(carried_light(Some(kind)), 0.0);
+        }
+        // A small light: about a third of a candle (0.35).
+        close(FIRE_ARROW_LIGHT, 0.12);
+    }
+
+    #[test]
+    fn carried_light_adds_to_the_light_around_but_never_past_full() {
+        close(with_carried_light(0.03, 0.0), 0.03);
+        close(with_carried_light(0.03, FIRE_ARROW_LIGHT), 0.15);
+        close(with_carried_light(0.95, FIRE_ARROW_LIGHT), 1.0);
+        close(with_carried_light(0.4, -1.0), 0.4);
+        // In the dark a crouched, still archer with a burning arrow is
+        // easier to see than without it, and still hard to see.
+        let dark = player_visibility(0.03, Stance::Crouched, MotionState::Still, 0.3);
+        let glowing = player_visibility(
+            with_carried_light(0.03, FIRE_ARROW_LIGHT),
+            Stance::Crouched,
+            MotionState::Still,
+            0.3,
+        );
+        assert!(glowing > dark * 4.0, "{glowing} vs {dark}");
+        assert_eq!(exposure_level(glowing), 0);
+    }
 
     #[test]
     fn stance_and_motion_factors() {

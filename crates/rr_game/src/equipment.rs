@@ -16,16 +16,19 @@ use crate::interact::{Dummy, Mission, Notify, PlayerInventory, view_forward};
 use crate::level::StaticWorld;
 use crate::player::{GameCommand, Overlay, Phase, PlayerState, aim_eye};
 use crate::sfx::{Sfx, SoundId};
+use crate::stealth::{CarriedLight, StealthUpdate};
+use crate::viewmodel::blow::Blow;
 use crate::vitals::PlayerHealth;
 use bevy::prelude::*;
 use rr_core::ai::{HitOutcome, hit_by_sword, knock_out};
 use rr_core::bow::BowState;
-use rr_core::inventory::{ArrowKind, Equip, FoodKind, Inventory, ItemKind};
+use rr_core::inventory::{ArrowKind, Equip, FoodKind, Inventory, InventoryError, ItemKind};
 use rr_core::rng::SplitMix64;
+use rr_core::stealth::carried_light;
 
 /// Reach of a blackjack or sword blow in metres.
 pub const MELEE_REACH: f32 = 1.9;
-/// Seconds between two blows.
+/// Fewest seconds between the starts of two blows.
 pub const SWING_TIME: f32 = 0.55;
 /// Arrow speed at no draw.
 pub const MIN_ARROW_SPEED: f32 = 12.0;
@@ -33,16 +36,40 @@ pub const MIN_ARROW_SPEED: f32 = 12.0;
 pub const DRAW_SPEED_GAIN: f32 = 38.0;
 /// Spread angle in radians per unit of sway.
 pub const SPREAD_PER_SWAY: f32 = 0.08;
+/// Seconds to take the next arrow from the quiver after a release; the
+/// bow does not draw until it is on the string.
+pub const RENOCK: f32 = 0.35;
+
+/// True when an arrow sits on the string: one is left, and the next is
+/// not still being taken from the quiver `since_release` seconds after a
+/// shot (negative: never shot).
+pub fn arrow_on_string(has_arrow: bool, since_release: f32) -> bool {
+    has_arrow && !(0.0..RENOCK).contains(&since_release)
+}
+
+/// The arrow on the string, which shows in hand and, as a fire arrow,
+/// lights the archer: the selected kind while the bow is in hand, an
+/// arrow of that kind is left and none is being taken from the quiver.
+pub fn nocked_shown(inv: &Inventory, since_release: f32) -> Option<ArrowKind> {
+    inv.nocked_arrow()
+        .filter(|_| arrow_on_string(true, since_release))
+}
 
 /// The hands: bow draw and the blow in progress.
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct Hands {
     /// Bow draw state.
     pub bow: BowState,
-    /// Seconds left of the current blow (0 when idle).
+    /// Seconds until the next blow may start (0 when ready).
     pub swing: f32,
     /// The draw was cancelled; the bow stays slack until attack is let go.
     pub held_off: bool,
+    /// The blow in progress; its contact is when the rules act.
+    pub blow: Option<Blow>,
+    /// The next sword cut comes from the right (cuts alternate).
+    pub next_from_right: bool,
+    /// Seconds since the string was last let go (negative: never).
+    pub since_release: f32,
 }
 
 impl Default for Hands {
@@ -51,6 +78,9 @@ impl Default for Hands {
             bow: BowState::Idle,
             swing: 0.0,
             held_off: false,
+            blow: None,
+            next_from_right: true,
+            since_release: -1.0,
         }
     }
 }
@@ -109,6 +139,41 @@ pub fn previous_arrow(inv: &mut Inventory) -> Option<ArrowKind> {
         .find(|k| inv.arrows[k.index()] > 0)?;
     inv.arrow_kind = prev;
     Some(prev)
+}
+
+/// The note after an arrow key: why nothing changed, or that a bow is
+/// still missing. `None` when the arrow went onto the bow.
+pub fn arrow_note(result: &Result<ArrowKind, InventoryError>, has_bow: bool) -> Option<String> {
+    match result {
+        Ok(_) if has_bow => None,
+        Ok(kind) => Some(format!(
+            "{} arrows ready. Now all you need is a bow.",
+            arrow_name(*kind)
+        )),
+        Err(InventoryError::NoArrows(kind)) => Some(format!(
+            "No {} arrows left. The quiver shrugs.",
+            kind.word()
+        )),
+        Err(e) => Some(format!("Not yet: {e}.")),
+    }
+}
+
+/// Draw power at which each creak of the draw sounds, low to high: the
+/// wood and the string complain more the further they are pulled.
+pub const DRAW_GRAINS: [(f32, SoundId); 3] = [
+    (0.0, SoundId::BowDrawLow),
+    (0.4, SoundId::BowDrawMid),
+    (0.75, SoundId::BowDrawHigh),
+];
+
+/// The creak to play when the draw power goes from `before` to `after`:
+/// the highest mark passed, or `None` when no mark was passed.
+pub fn draw_grain(before: f32, after: f32) -> Option<SoundId> {
+    DRAW_GRAINS
+        .iter()
+        .rev()
+        .find(|(mark, _)| before <= *mark && *mark < after)
+        .map(|(_, sound)| *sound)
 }
 
 /// Display name of a food.
@@ -179,6 +244,18 @@ pub fn choose_equipment(
                     notify.write(Notify(format!("Not yet: {e}.")));
                 }
             },
+            GameCommand::SelectArrow(kind) => {
+                let before = (inventory.0.selected, inventory.0.arrow_kind);
+                let result = inventory.0.select_arrow(kind);
+                if (inventory.0.selected, inventory.0.arrow_kind) != before {
+                    // A new arrow goes on the string from slack.
+                    hands.bow.cancel();
+                    hands.held_off = true;
+                }
+                if let Some(note) = arrow_note(&result, inventory.0.bow) {
+                    notify.write(Notify(note));
+                }
+            }
             GameCommand::NextArrow => {
                 let _ = inventory.0.cycle_arrow();
             }
@@ -203,7 +280,8 @@ pub fn choose_equipment(
     }
 }
 
-/// Draws and looses the bow.
+/// Draws and looses the bow. A draw starts only while an arrow is on the
+/// string, so not during the [`RENOCK`] wait after a shot.
 #[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn use_bow(
     mut commands: Commands,
@@ -219,6 +297,10 @@ pub fn use_bow(
     mut rng: ResMut<AimRng>,
     mut sfx: MessageWriter<Sfx>,
 ) {
+    // The next arrow comes out of the quiver even with the bow put away.
+    if hands.since_release >= 0.0 && !paused.is_paused() {
+        hands.since_release += time.delta_secs();
+    }
     if inventory.0.selected != Some(Equip::Bow) || paused.is_paused() || !phase.is_playing() {
         hands.bow.cancel();
         // Stamina comes back with any item in hand (in a menu time stands).
@@ -226,9 +308,12 @@ pub fn use_bow(
         return;
     }
     let has_arrow = inventory.0.arrows[inventory.0.arrow_kind.index()] > 0;
-    let was_idle = hands.bow == BowState::Idle;
+    let (power, fatigue) = (hands.bow.draw_power(), hands.bow.fatigue());
     hands.held_off &= actions.held(Action::Primary);
-    let holding = actions.held(Action::Primary) && has_arrow && !hands.held_off;
+    // A new draw waits until the next arrow is on the string.
+    let holding = actions.held(Action::Primary)
+        && arrow_on_string(has_arrow, hands.since_release)
+        && !hands.held_off;
     let drain = hands
         .bow
         .update(time.delta_secs(), holding, health.0.stamina);
@@ -237,15 +322,22 @@ pub fn use_bow(
     } else if !holding {
         health.0.regen_stamina(time.delta_secs());
     }
-    if was_idle && hands.bow != BowState::Idle {
+    if let Some(grain) = draw_grain(power, hands.bow.draw_power()) {
+        sfx.write(Sfx::ui(grain));
+    }
+    if fatigue <= 0.0 && hands.bow.fatigue() > 0.0 {
         sfx.write(Sfx::ui(SoundId::BowCreak));
     }
     if !actions.just_released(Action::Primary) || hands.bow == BowState::Idle {
         return;
     }
     let Some(shot) = hands.bow.release() else {
+        // Too little draw: the string slaps the empty air and the arrow
+        // stays on the string.
+        sfx.write(Sfx::ui(SoundId::BowDryFire));
         return;
     };
+    hands.since_release = 0.0;
     let Some(kind) = inventory.0.take_arrow() else {
         return;
     };
@@ -269,49 +361,106 @@ pub fn use_bow(
     sfx.write(Sfx::ui(SoundId::BowRelease));
 }
 
-/// Swings the blackjack or sword.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)] // One blow, many targets.
+/// Starts, moves on and lands blackjack and sword blows. A blow starts on
+/// the attack press and acts on guards and dummies only at its contact
+/// moment, when the weapon is seen to meet them; reach and "from behind"
+/// are judged then. Switching weapons, a load or the end of play drops a
+/// blow in progress; a paused game holds it.
+#[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn melee(
     time: Res<Time>,
     mut cmds: MessageReader<GameCommand>,
+    actions: Res<ActionState>,
+    paused: Res<Overlay>,
+    phase: Res<Phase>,
     state: Res<PlayerState>,
     world: Res<StaticWorld>,
     inventory: Res<PlayerInventory>,
     mut hands: ResMut<Hands>,
-    mut guards: Query<(&mut GuardBrain, &GuardInfo, &Transform), Without<Carried>>,
-    mut dummies: Query<(&mut Dummy, &Transform), Without<GuardBrain>>,
-    mut mission: ResMut<Mission>,
-    mut notify: MessageWriter<Notify>,
+    targets: MeleeTargets,
     mut sfx: MessageWriter<Sfx>,
 ) {
+    let pressed = cmds.read().any(|c| *c == GameCommand::Primary);
+    if paused.is_paused() {
+        return;
+    }
+    let selected = inventory.0.selected;
     hands.swing = (hands.swing - time.delta_secs()).max(0.0);
-    let swung = cmds.read().any(|c| *c == GameCommand::Primary);
-    let Some(weapon @ (Equip::Blackjack | Equip::Sword)) = inventory.0.selected else {
+    if let Some(mut blow) = hands.blow {
+        if !phase.is_playing() || selected != Some(blow.stroke.weapon()) {
+            hands.blow = None;
+        } else {
+            let moments = blow.advance(time.delta_secs(), actions.held(Action::Primary));
+            hands.blow = (!blow.done()).then_some(blow);
+            if moments.fast && blow.stroke.weapon() == Equip::Sword {
+                sfx.write(Sfx::ui(SoundId::SwordSwing));
+            }
+            if moments.contact {
+                let eye = aim_eye(&state, &world.collision);
+                land_blow(blow.stroke.weapon(), eye, &state, targets, &mut sfx);
+            }
+        }
+    }
+    let Some(weapon @ (Equip::Blackjack | Equip::Sword)) = selected else {
         return;
     };
-    if !swung || hands.swing > 0.0 {
+    if !pressed || hands.swing > 0.0 || hands.blow.is_some() || !phase.is_playing() {
         return;
     }
     hands.swing = SWING_TIME;
-    let eye = aim_eye(&state, &world.collision);
+    let from_right = hands.next_from_right;
+    if weapon == Equip::Sword {
+        hands.next_from_right = !from_right;
+    }
+    hands.blow = Blow::start(weapon, from_right);
+}
+
+/// Everything a blow can land on, and what it changes.
+#[derive(bevy::ecs::system::SystemParam)]
+// One blow, many targets; system parameters are borrowed world access
+// with nothing worth printing.
+#[allow(clippy::type_complexity, missing_debug_implementations)]
+pub struct MeleeTargets<'w, 's> {
+    guards: Query<
+        'w,
+        's,
+        (
+            &'static mut GuardBrain,
+            &'static GuardInfo,
+            &'static Transform,
+        ),
+        Without<Carried>,
+    >,
+    dummies: Query<'w, 's, (&'static mut Dummy, &'static Transform), Without<GuardBrain>>,
+    mission: ResMut<'w, Mission>,
+    notify: MessageWriter<'w, Notify>,
+}
+
+/// The moment of contact: the first guard in reach takes the blow, else
+/// every straw dummy in reach does. The rules are the same as ever.
+fn land_blow(
+    weapon: Equip,
+    eye: Vec3,
+    state: &PlayerState,
+    mut t: MeleeTargets,
+    sfx: &mut MessageWriter<Sfx>,
+) {
     let forward = view_forward(state.yaw, state.pitch);
     let me = state.position();
-    if weapon == Equip::Sword {
-        sfx.write(Sfx::ui(SoundId::SwordSwing));
-    }
-    for (mut brain, info, t) in &mut guards {
-        let body = t.translation + Vec3::Y * 1.2;
+    for (mut brain, info, at) in &mut t.guards {
+        let body = at.translation + Vec3::Y * 1.2;
         if !in_reach(eye, forward, body) || brain.0.state.is_incapacitated() {
             continue;
         }
         if weapon == Equip::Blackjack {
-            let behind = is_behind(t.translation, crate::bridge::vec3(brain.0.facing), me);
+            let behind = is_behind(at.translation, crate::bridge::vec3(brain.0.facing), me);
             if behind && knock_out(&mut brain.0) {
-                mission.0.record_knockout();
+                t.mission.0.record_knockout();
                 // The fall itself is heard: `falls::watch_collapses` sends
                 // the body's impact, as loud as the floor makes it.
                 sfx.write(Sfx::at(SoundId::BlackjackThud, body));
-                notify.write(Notify(format!("{} has a lovely nap.", info.name)));
+                t.notify
+                    .write(Notify(format!("{} has a lovely nap.", info.name)));
             } else {
                 // From behind, only a braced guard refuses: alerted and
                 // facing where he last saw trouble (`knock_out`).
@@ -320,35 +469,37 @@ pub fn melee(
                 } else {
                     "Never the front. He saw that coming."
                 };
-                notify.write(Notify(refusal.to_string()));
+                t.notify.write(Notify(refusal.to_string()));
                 // A clumsy bonk startles like a splash: the guard turns to look.
                 rr_core::ai::hit_by_arrow(&mut brain.0, ArrowKind::Water, v3(me));
             }
         } else if hit_by_sword(&mut brain.0, v3(me)) == HitOutcome::Killed {
-            mission.0.record_kill();
+            t.mission.0.record_kill();
         }
         return;
     }
-    for (mut dummy, t) in &mut dummies {
-        let body = t.translation + Vec3::Y * 1.2;
+    for (mut dummy, at) in &mut t.dummies {
+        let body = at.translation + Vec3::Y * 1.2;
         if dummy.down || !in_reach(eye, forward, body) {
             continue;
         }
         dummy.wobble = 0.6;
         if weapon == Equip::Sword {
             dummy.cuts += 1;
-            notify.write(Notify(
+            t.notify.write(Notify(
                 "Straw everywhere. The dummy forgives you.".to_string(),
             ));
             continue;
         }
         sfx.write(Sfx::at(SoundId::BlackjackThud, body));
         // The dummy faces south (+Z) like the target range's archers.
-        if is_behind(t.translation, Vec3::Z, me) {
+        if is_behind(at.translation, Vec3::Z, me) {
             dummy.down = true;
-            notify.write(Notify("The dummy has a lovely nap.".to_string()));
+            t.notify
+                .write(Notify("The dummy has a lovely nap.".to_string()));
         } else {
-            notify.write(Notify("Never the front. Go round behind it.".to_string()));
+            t.notify
+                .write(Notify("Never the front. Go round behind it.".to_string()));
         }
     }
 }
@@ -361,6 +512,16 @@ pub fn show_equipment(inventory: Res<PlayerInventory>, mut extra: ResMut<crate::
     }
 }
 
+/// Hands the light of a burning arrow on the string to the stealth rules,
+/// each fixed tick before they compute the player's exposure.
+pub fn carry_light(
+    inventory: Res<PlayerInventory>,
+    hands: Res<Hands>,
+    mut carried: ResMut<CarriedLight>,
+) {
+    carried.0 = carried_light(nocked_shown(&inventory.0, hands.since_release));
+}
+
 /// Equipment use.
 #[derive(Debug, Default)]
 pub struct EquipmentPlugin;
@@ -369,10 +530,12 @@ impl Plugin for EquipmentPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Hands>()
             .init_resource::<AimRng>()
+            .init_resource::<CarriedLight>()
             .add_systems(
                 Update,
                 (choose_equipment, use_bow, melee, show_equipment).chain(),
-            );
+            )
+            .add_systems(FixedUpdate, carry_light.before(StealthUpdate));
     }
 }
 

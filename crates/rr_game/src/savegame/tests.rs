@@ -860,6 +860,40 @@ fn a_mission_start_and_a_quickload_make_no_landing() {
 }
 
 #[test]
+fn a_quickload_drops_a_blow_in_progress() {
+    let (mut app, dir) = save_app("blow");
+    let dummy = app.world().resource::<LevelLayout>().dummy;
+    {
+        let mut inv = app.world_mut().resource_mut::<PlayerInventory>();
+        inv.0.sword = true;
+        inv.0.selected = Some(Equip::Sword);
+    }
+    place(
+        &mut app,
+        dummy + Vec3::new(0.0, 0.0, 1.2),
+        dummy + Vec3::Y * 1.2,
+    );
+    run(&mut app, 1);
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 3);
+    assert!(app.world().resource::<Hands>().blow.is_some());
+    command(&mut app, GameCommand::QuickLoad);
+    // Past the cut's contact (0.195 s after the press).
+    run(&mut app, 22);
+    assert!(app.world().resource::<Hands>().blow.is_none());
+    let cuts = app
+        .world_mut()
+        .query::<&Dummy>()
+        .single(app.world())
+        .unwrap()
+        .cuts;
+    assert_eq!(cuts, 0, "the cut from before the load never lands");
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn a_load_in_mid_air_still_lands_once() {
     let mut app = game_app();
     let mut save = capture(app.world_mut());

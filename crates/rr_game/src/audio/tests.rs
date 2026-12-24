@@ -79,6 +79,35 @@ fn mappings_cover_every_case() {
     assert_eq!(takes(synth::Sfx::PegTock), 3);
     assert_eq!(mix::bus_of(synth::Sfx::PegTock), mix::Bus::Steps);
     assert_eq!(takes(synth::Sfx::Rustle), 3);
+    for bow in [
+        synth::Sfx::BowRelease,
+        synth::Sfx::BowDrawLow,
+        synth::Sfx::BowDrawMid,
+        synth::Sfx::BowDrawHigh,
+        synth::Sfx::BowDryFire,
+    ] {
+        assert_eq!(takes(bow), 3, "{bow:?}");
+    }
+    assert_eq!(takes(synth::Sfx::BowCreak), 2);
+    assert_eq!(recipe(SoundId::BowDrawLow), synth::Sfx::BowDrawLow);
+    assert_eq!(recipe(SoundId::BowDrawMid), synth::Sfx::BowDrawMid);
+    assert_eq!(recipe(SoundId::BowDrawHigh), synth::Sfx::BowDrawHigh);
+    assert_eq!(recipe(SoundId::BowDryFire), synth::Sfx::BowDryFire);
+    assert_eq!(mix::bus_of(synth::Sfx::BowDrawHigh), mix::Bus::Effects);
+    assert_eq!(mix::bus_of(synth::Sfx::BowDryFire), mix::Bus::Effects);
+    for draw in [
+        SoundId::BowDrawLow,
+        SoundId::BowDrawMid,
+        SoundId::BowDrawHigh,
+    ] {
+        assert!(
+            (effect_volume(draw) - DRAW_VOLUME).abs() < f32::EPSILON,
+            "{draw:?}"
+        );
+    }
+    assert!((effect_volume(SoundId::BowDryFire) - DRY_FIRE_VOLUME).abs() < f32::EPSILON);
+    assert!((effect_volume(SoundId::BowRelease) - EFFECT_VOLUME).abs() < f32::EPSILON);
+    const { assert!(DRAW_VOLUME < EFFECT_VOLUME && DRY_FIRE_VOLUME < EFFECT_VOLUME) };
     assert_eq!(take_seed(0), BANK_SEED);
     assert_eq!(take_seed(2), BANK_SEED + 2 * TAKE_STRIDE);
     assert_eq!(voice_of(VoiceId::Caption), None);

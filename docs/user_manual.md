@@ -166,11 +166,16 @@ The main menu entry **Controls** shows the same list in the game.
 | Lean left (hold) | Q |
 | Lean right (hold) | E |
 | Interact: pick up, use a door, climb a ladder, pinch out a candle, open a chest (tap: fast and loud, hold: slow and quiet) | F |
-| Primary weapon action (hold to draw the bow, release to shoot) | Left mouse button |
+| Primary weapon action (click to cut or cosh, hold to thrust with the sword; hold to draw the bow, release to shoot) | Left mouse button |
 | Ease a drawn bow without shooting | Right mouse button |
 | Equipment slot 1: blackjack | 1 |
 | Equipment slot 2: sword | 2 |
 | Equipment slot 3: bow | 3 |
+| Broadhead arrow (also takes the bow in hand) | 4 |
+| Water arrow | 5 |
+| Fire arrow | 6 |
+| Blunt arrow | 7 |
+| Poison arrow | 8 |
 | Next arrow type | Mouse wheel down |
 | Previous arrow type | Mouse wheel up |
 | Eat something from the satchel | H |
@@ -244,7 +249,7 @@ Your visibility is the light on you, multiplied by your stance, your movement an
 |---|---|---|
 | Stance | Standing (×1.0) | Crouched (×0.6) |
 | Movement | Running (×1.35), walking (×1.0) | Standing still (×0.75) |
-| Light on you | Next to a torch or brazier | Out of every light's reach |
+| Light on you | Next to a torch or brazier, or with a fire arrow on the string or burning near you (+0.12) | Out of every light's reach |
 | Foliage | Out in the open (×1.0) | Inside a bush or loose hedge: standing (×0.6), crouched (×0.25) |
 
 ### Hiding in bushes
@@ -430,7 +435,7 @@ You can check it: stand still in a dark spot near a stone floor and listen. A to
 
 ## 8. Tools
 
-There are three pieces of equipment, one per number key.
+There are three pieces of equipment, one per number key. Keys 4 to 8 choose the arrow kind.
 
 - **In the practice yard** you start with the blackjack and the sword. The bow and a quiver lie in the yard, because the yard teaches the bow.
 - **On every job** you start with all three and a full quiver: 20 broadhead, 20 water and 20 blunt arrows. There are no fire or poison arrows, no food and no meat at the start.
@@ -445,16 +450,37 @@ Your hands start empty. Press a number key to take a tool in hand.
 
 ![The sword in hand](screenshots/sword.png)
 
+### The sword and the blackjack
+
+- Click the **left mouse button** to strike. The blow lands a moment after the click, when you see the weapon meet
+  the target: a sword cut about 0.2 seconds after a quick click, the blackjack 0.23 seconds after it. Whether the
+  guard is in reach, and whether you stand behind him, counts at that moment, not at the click.
+- The sword cuts from the right, then from the left, and so on.
+- Hold the button down: the sword waits wound up and cuts when you let go. Hold it for 0.3 seconds and it thrusts
+  with the point instead. A thrust lands about half a second after the press and does what a cut does.
+- The blackjack goes up over your shoulder and comes down. From the front the guard sees it coming while it goes up:
+  the blow only startles him, and he comes looking for you.
+- The next blow can start 0.55 seconds after the last one began, and only when the last one is over. A cut and the
+  blackjack are over by then. A thrust, or a cut you held before you let go, can take longer: a click before it is
+  over is lost.
+- Switch weapons during a blow and the blow is lost. In the pause menu the blow waits.
+
+You know it worked when the straw dummy in the yard wobbles a moment after your click.
+
 ### The bow
 
 1. Press **3**. The bow is in your hands.
-2. Hold the **left mouse button**. The string draws. Full draw takes 0.6 seconds.
+2. Hold the **left mouse button**. The string draws back to your cheek, and the limbs bend and creak. Full draw takes
+   0.6 seconds.
 3. Aim at the target.
-4. Release the button. The arrow flies.
+4. Release the button. The arrow flies with a twang and a whoosh, and the bow jumps in your hand. The next arrow is on
+   the string 0.35 seconds later. Until then the bow does not draw: hold the button and the draw starts when the arrow
+   is on.
 5. To stop without shooting, press the **right mouse button**. The string eases back.
 
-Hold a full draw for more than 3 seconds and your arms tire. The aim starts to sway, and it gets worse every second.
-Release too early (less than a fifth of a draw) and the arrow just drops at your feet.
+Hold a full draw for more than 3 seconds and your arms tire. The bow groans, the aim starts to sway and your hands
+tremble, and it gets worse every second.
+Release too early (less than a fifth of a draw) and the string slaps without a shot. The arrow stays on the string.
 
 ### Arrows
 
@@ -464,9 +490,23 @@ The quiver holds up to 20 arrows of each kind. Arrows you shoot are gone. A job 
 |---|---|---|
 | Broadhead | Lethal. An unaware guard dies. An alert guard survives one hit, not two. | "A broadhead arrow. Solves problems permanently. Mind the mess." |
 | Water | Puts out flames where it lands. Startles a guard it hits. | "Water arrow. Puts out torches, candles and the ambitions of fire." |
-| Fire | Sets designated burnable things alight. Lethal like a broadhead. Very visible. | "Fire arrow. A torch with delusions of flight. Handle with regret." |
+| Fire | Sets designated burnable things alight. Lethal like a broadhead. Burns on the string, in flight and for 8 seconds after it sticks, and its light shows you. | "Fire arrow. A torch with delusions of flight. Handle with regret." |
 | Blunt | Knocks out an unaware guard. Only startles an alert one. Also a distraction. | "Blunt arrow. Says 'excuse me' at ninety paces. Very firmly." |
 | Poison | The guard is alerted at once and dies after 5 seconds. | "Poison arrow. Slow, unkind and frowned upon by everyone." |
+
+To choose a kind, press its number key: **4** broadhead, **5** water, **6** fire, **7** blunt, **8** poison. The key
+also takes the bow in hand. The mouse wheel steps through the kinds you carry. A kind you have none of cannot be chosen;
+a short note says so. Choosing another kind while you draw eases the string first. You know it worked when the bottom
+of the screen shows the bow and the kind, for example `Bow: Water x20`. The Controls page of the menu lists these
+keys too.
+
+A fire arrow on the string burns: its tip glows, embers rise from it and it lights you a little. That light counts
+against you: the light on you rises by 0.12 on a scale of 0 to 1, about a third of a candle. Put the bow away or
+choose another kind to hide again.
+
+A fire arrow you shoot keeps burning in flight and for 8 seconds after it sticks. Its light travels with it and
+lights anyone near it, you too: within 2 m of a burning arrow you are easier to see, by up to 0.12 right beside it.
+A water arrow that lands within 1 m of a burning arrow puts it out at once.
 
 ### Food and health
 
@@ -865,6 +905,13 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
    | `chest-strongbox.png` | `--mission mansion --open-chests --spawn 10.2,3.5,-5.5,0,-28` |
 
 4. `--offscreen` draws without a window; leave it out to watch. A display or a GPU is still needed.
+   `--pose` holds the weapon still at one moment of its movement. `rest`: no movement. `windup`: the end of the
+   wind-up (sword 0.12 s, blackjack 0.16 s into the blow). `swing`: the moment of the hit (sword cut 0.195 s,
+   blackjack 0.23 s). `thrust` (sword only): the hit of a thrust, 0.33 s into the blow, not counting the hold.
+   `halfdraw` (bow only): half drawn. `draw` (bow only): fully drawn. The cut and the thrust also show the trail
+   behind the point. `scripts/e2e_render.sh ./target/release/rust_and_robbery` takes every pose in one go and saves
+   the pictures in `target/reports/render` (`sword`, `sword-windup`, `sword-swing`, `sword-thrust`,
+   `blackjack-windup`, `blackjack-swing`, `bow-halfdraw`, `bow-draw`).
 5. Done: each PNG exists and the game has exited with code 0. Look at every picture before you commit it.
 6. To compare with the generated textures, add `--generated-textures` to the same command and give the picture another
    name. The walls, floors, wood, ground, straw, leather, cloth, iron, mail and rope then wear the textures the
