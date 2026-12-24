@@ -794,6 +794,9 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
 
 4. `--offscreen` draws without a window; leave it out to watch. A display or a GPU is still needed.
 5. Done: each PNG exists and the game has exited with code 0. Look at every picture before you commit it.
+6. To compare with the generated textures, add `--generated-textures` to the same command and give the picture another
+   name. The walls, floors, wood, ground, straw, leather and cloth then wear the textures the game paints in code
+   instead of the CC0 photo scans from ambientCG. Done when the two pictures differ only in their surfaces.
 
 ### Clips
 

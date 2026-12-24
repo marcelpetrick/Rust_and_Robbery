@@ -49,6 +49,7 @@ use crate::mission_level::SelectedMission;
 use crate::player::{CursorPolicy, PlayerCamera, SpawnOverride};
 use crate::savegame::SaveDir;
 use crate::script::{ScriptPlugin, ScriptRun};
+use crate::textures::TextureSource;
 use crate::viewmodel::{EXPOSURE_EV100, ViewModelPin, viewmodel_camera};
 use bevy::app::{OnAppExitSystems, RunMode, ScheduleRunnerPlugin};
 use bevy::camera::{Exposure, Hdr, RenderTarget};
@@ -183,6 +184,7 @@ pub fn build_app(options: LaunchOptions) -> App {
         .insert_resource(ChestStart {
             open: options.open_chests,
         })
+        .insert_resource(TextureSource::from_flag(options.generated_textures))
         .insert_resource(MusicSwitch(!options.no_music))
         .add_systems(Startup, crate::version::log_version)
         // WISH-028: only a normal windowed run starts the browser.

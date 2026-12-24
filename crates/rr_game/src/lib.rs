@@ -95,7 +95,9 @@ impl Plugin for GamePlugin {
 
 /// Engine plugins for a run without window, renderer or audio device:
 /// enough for every gameplay plugin. Textures are kept tiny because nobody
-/// sees them.
+/// sees them: the generated ones are painted at 8 px, and when scans are on,
+/// the photo-scanned ones are still decoded in full but then shrunk to 16 px
+/// (8 px roughness).
 pub fn add_headless_engine(app: &mut App) -> &mut App {
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
         .init_asset::<Image>()

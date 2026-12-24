@@ -201,7 +201,12 @@ fn palette(
 ) -> HashMap<Look, Handle<StandardMaterial>> {
     Look::ALL
         .into_iter()
-        .map(|l| (l, materials.add(l.material(&painted.images))))
+        .map(|l| {
+            (
+                l,
+                materials.add(l.material_with(&painted.images, &painted.scans)),
+            )
+        })
         .collect()
 }
 

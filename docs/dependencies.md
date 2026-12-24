@@ -12,7 +12,7 @@ markdownlint-cli2, uv, Node.js and compatible transitive crates in `Cargo.lock` 
 
 | Crate | Version | License | Why |
 |---|---|---|---|
-| bevy | 0.20.1 | MIT OR Apache-2.0 | Game engine: windowing, rendering, input, audio, ECS. Vision TEC-001. |
+| bevy | 0.20.1 | MIT OR Apache-2.0 | Game engine: windowing, rendering, input, audio, ECS. Vision TEC-001. Feature `jpeg` (WISH-029) decodes the embedded photo-scanned textures; it pulls in `zune-jpeg` and `zune-core` (MIT OR Apache-2.0 OR Zlib). JPEG keeps the repository smaller than PNG. |
 | winit | 0.30.13 | Apache-2.0 | Window system under Bevy. Named directly only to pick its Wayland features without the title-bar font stack (WISH-031, DEF-001). |
 | serde | 1.0.230 | MIT OR Apache-2.0 | Serialization of save games. |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 | JSON save format. |
@@ -23,7 +23,15 @@ Test-only crates (`[dev-dependencies]`, never part of the shipped game):
 |---|---|---|---|
 | rodio | 0.22.2 | MIT OR Apache-2.0 | Real audio sinks without a sound device for the sound-timer tests of `rr_game` (D16 of plan v0.5.2). Bevy's audio already builds this exact version; `default-features = false`, no feature added. |
 
+Crates that a Bevy feature brings in (not named in `Cargo.toml`, pinned by `Cargo.lock`):
+
+| Crate | Version | License | Why |
+|---|---|---|---|
+| zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib | JPEG decoder behind the Bevy feature `jpeg` (WISH-029): decodes the embedded photo-scanned textures. Allowed by `deny.toml`. |
+| zune-core | 0.5.4 | MIT OR Apache-2.0 OR Zlib | Shared types of `zune-jpeg`, brought in with it. Allowed by `deny.toml`. |
+
 `Cargo.toml` names the exact version of each crate, and a unit test checks that it matches `Cargo.lock` and this page.
+A second unit test checks that each row of the table of crates a Bevy feature brings in gives the version `Cargo.lock` pins.
 `Cargo.lock` is committed. Every build uses `--locked`, so the exact resolved versions of all crates are pinned.
 
 ## Toolchain and tools

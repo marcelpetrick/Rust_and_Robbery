@@ -33,6 +33,9 @@
 //! - `--script <file>`: play the timed input script in the file (see
 //!   [`crate::script`]); combine with `--menu main` to start in the menu.
 //! - `--no-music`: play without the harp (see [`crate::audio::music`]).
+//! - `--generated-textures`: dress the level with the generated textures
+//!   only, instead of the photo-scanned ones (for comparison screenshots
+//!   and as a fallback).
 //! - `--version` or `-V`: print which build this is (version, commit,
 //!   build profile) and exit with 0 without starting the game.
 //! - `--record <dir>`: save every rendered frame (or every `n`-th with
@@ -74,7 +77,7 @@ pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames
 [--mission tutorial|mansion|warehouse] [--equip bow|sword|blackjack] \
 [--pose rest|swing|draw] [--menu [main|jobs|controls|credits|about|briefing|pause|journal]] \
 [--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] [--no-music] \
-[--quality low|medium|high|ultra] [--uncapped] [--version]";
+[--quality low|medium|high|ultra] [--uncapped] [--generated-textures] [--version]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
 /// lights have settled.
@@ -209,6 +212,8 @@ pub struct LaunchOptions {
     pub no_music: bool,
     /// Print the version line and exit (`--version`, `-V`).
     pub version: bool,
+    /// Use only the generated textures (`--generated-textures`).
+    pub generated_textures: bool,
     /// Graphics preset (`--quality`); `None` means the default.
     pub quality: Option<GraphicsQuality>,
     /// Lift the offscreen frame cap and wait for the GPU every frame
@@ -386,6 +391,7 @@ where
             "--headless" => options.headless = true,
             "--open-chests" => options.open_chests = true,
             "--no-music" => options.no_music = true,
+            "--generated-textures" => options.generated_textures = true,
             "--menu" => {
                 let page = match iter.peek().map(|a| a.to_string_lossy().into_owned()) {
                     Some(next) if !next.starts_with("--") => {
@@ -1217,12 +1223,15 @@ mod tests {
             "--record",
             "--record-every",
             "--no-music",
+            "--generated-textures",
             "--quality",
             "--uncapped",
         ] {
             assert!(USAGE.contains(flag), "{flag}");
         }
-        assert!(USAGE.contains("[--quality low|medium|high|ultra] [--uncapped] [--version]"));
+        assert!(USAGE.contains(
+            "[--quality low|medium|high|ultra] [--uncapped] [--generated-textures] [--version]"
+        ));
         assert!(USAGE.starts_with("usage: rust_and_robbery ["));
         assert!(!USAGE.contains('\n'));
     }
@@ -1570,6 +1579,15 @@ mod tests {
             "{err}"
         );
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_generated_textures_flag_switches_back() {
+        let o = parse(args(&["--generated-textures", "--frames", "3"])).unwrap();
+        assert!(o.generated_textures);
+        assert_eq!(o.frames, Some(3));
+        assert!(!parse(args(&[])).unwrap().generated_textures);
+        assert!(USAGE.contains("[--generated-textures]"), "{USAGE}");
     }
 
     #[test]

@@ -8,6 +8,11 @@ hand-written section of this file is put above them.
 
 ### Features
 
+- **textures:** Walls, trims, plaster, wood, paving, ground, straw, leather and the guards' quilted cloth wear CC0
+  photo-scanned textures from ambientCG, with colour, normal and roughness maps (WISH-029). The scans are built into
+  the program and decoded once at start-up; each one is listed in `crates/rr_game/assets/textures/SOURCES.md`. Start
+  the game with `--generated-textures` to see the textures it paints in code instead. A scan that cannot be decoded
+  falls back to the painted texture with a warning.
 - **graphics:** Four graphics presets, chosen with `--quality low|medium|high|ultra` (default `high`, WISH-033). Every
   preset has the night colour grade. `low` smooths edges with FXAA and has smaller, harder shadows, no torch shadows
   and no vignette. `medium` has 4x MSAA, soft moon shadows as in 0.3.0, shadows from the two nearest torches or
