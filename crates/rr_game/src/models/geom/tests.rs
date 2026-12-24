@@ -740,3 +740,36 @@ fn uv_scale_measures_metres_per_unit_and_fit_uvs_sets_it() {
     assert!(tv.abs_diff_eq(Vec3::new(0.0, 0.0, 3.0), 1e-6), "{tv}");
     assert!((area - 3.0).abs() < 1e-6);
 }
+
+#[test]
+fn whole_repeats_end_an_axis_on_whole_periods() {
+    let mut d = lathe(&[Vec2::new(0.1, 0.0), Vec2::new(0.1, 0.5)], 8);
+    for uv in &mut d.uvs {
+        *uv = [uv[0] * 1.3, uv[1] * 0.7];
+    }
+    let before = d.clone();
+    // 1.3 is 5.2 quarters: five, so U ends on 1.25; V stays.
+    whole_repeats(&mut d, 0, 0.25);
+    let max = |d: &MeshData, k: usize| d.uvs.iter().map(|uv| uv[k]).fold(0.0, f32::max);
+    assert!((max(&d, 0) - 1.25).abs() < 1e-6, "{}", max(&d, 0));
+    assert!((max(&d, 1) - 0.7).abs() < 1e-6);
+    // Stretching keeps zero where it was and every value in proportion.
+    for (a, b) in before.uvs.iter().zip(&d.uvs) {
+        assert!((b[0] - a[0] * 1.25 / 1.3).abs() < 1e-6, "{a:?} {b:?}");
+    }
+    // V: 0.7 is 1.4 halves, so one half; never below one period.
+    whole_repeats(&mut d, 1, 0.5);
+    assert!((max(&d, 1) - 0.5).abs() < 1e-6, "{}", max(&d, 1));
+    whole_repeats(&mut d, 1, 2.0);
+    assert!((max(&d, 1) - 2.0).abs() < 1e-6, "{}", max(&d, 1));
+    // A flat axis stays flat, and an empty mesh stays empty.
+    let mut flat = d.clone();
+    for uv in &mut flat.uvs {
+        uv[0] = 0.0;
+    }
+    whole_repeats(&mut flat, 0, 0.25);
+    assert!(flat.uvs.iter().all(|uv| uv[0] == 0.0));
+    let mut empty = MeshData::default();
+    whole_repeats(&mut empty, 0, 0.25);
+    assert_eq!(empty, MeshData::default());
+}

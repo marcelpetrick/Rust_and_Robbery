@@ -13,6 +13,14 @@ use crate::models::geom;
 use bevy::math::{Mat4, Vec3};
 use std::f32::consts::{PI, TAU};
 
+#[cfg(test)]
+thread_local! {
+    /// Every mesh given to [`Outfit::add`] on this thread, before it is
+    /// merged, while a test records them.
+    pub(crate) static ADDED: std::cell::RefCell<Option<Vec<(Paint, MeshData)>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 /// One upright elliptical cross-section of a loft.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Ring {
@@ -45,16 +53,33 @@ impl Ring {
     }
 }
 
-/// Texture repeats round a part `girth` metres round, for a texture that
-/// repeats every `tile` metres: the girth over the tile, rounded to a half
-/// repeat and at least one half. The leather and quilt scans repeat twice
-/// per tile and the wool, linen and iron scans four or eight times, so
-/// their seam always meets itself, and a thin limb keeps the cloth's real
-/// scale round it (rounding to whole repeats squeezed a 0.3 m sleeve to a
-/// third). The painted textures repeat once per tile, so on a part that is
-/// not a whole tile round their seam can show.
-pub fn repeats_round(girth: f32, tile: f32) -> f32 {
-    ((girth / tile * 2.0).round() / 2.0).max(0.5)
+/// How a texture lies round a part: one repeat every `size` metres, and a
+/// whole number of `step` repeats round it (see [`repeats_round`]). A bare
+/// size gives whole repeats.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tile {
+    /// Metres of surface per texture repeat.
+    pub size: f32,
+    /// The repeats round a part are a whole number of this many.
+    pub step: f32,
+}
+
+impl From<f32> for Tile {
+    fn from(size: f32) -> Self {
+        Self { size, step: 1.0 }
+    }
+}
+
+/// Texture repeats round a part `girth` metres round: the girth over the
+/// tile's size, rounded to a whole number of its steps and at least one
+/// step. The painted textures meet themselves only after a whole repeat,
+/// so they take whole steps. The scans of leather, quilting, wool, linen
+/// and iron repeat a whole number of times in half a tile, so their paints
+/// take half steps (see `Paint::tile`): their seam still meets, and a thin
+/// limb keeps the cloth near its real scale (whole repeats squeezed a
+/// 0.3 m sleeve to a third).
+pub fn repeats_round(girth: f32, tile: Tile) -> f32 {
+    ((girth / tile.size / tile.step).round() * tile.step).max(tile.step)
 }
 
 /// Rings from a table of `[y, x, z, dz]` values for a 1.8 m body, scaled
@@ -67,7 +92,8 @@ pub fn rings(table: &[[f32; 4]], s: f32, grow: f32) -> Vec<Ring> {
 /// upwards, and a ring with zero radii closes the end. `U` wraps a whole
 /// number of texture repeats around, `V` follows the length; both in units
 /// of `tile` metres. Normals are smooth.
-pub fn loft(rings: &[Ring], segments: u32, tile: f32) -> MeshData {
+pub fn loft(rings: &[Ring], segments: u32, tile: impl Into<Tile>) -> MeshData {
+    let tile = tile.into();
     let segments = segments.max(3);
     let widest = rings.iter().map(|r| PI * (r.x + r.z)).fold(0.0, f32::max);
     let repeats = repeats_round(widest, tile);
@@ -82,7 +108,7 @@ pub fn loft(rings: &[Ring], segments: u32, tile: f32) -> MeshData {
             let u = j as f32 / segments as f32;
             let (sin, cos) = (u * TAU).sin_cos();
             data.positions.push([r.x * cos, r.y, r.dz + r.z * sin]);
-            data.uvs.push([u * repeats, along / tile]);
+            data.uvs.push([u * repeats, along / tile.size]);
         }
     }
     let ring = segments + 1;
@@ -104,7 +130,14 @@ pub fn loft(rings: &[Ring], segments: u32, tile: f32) -> MeshData {
 /// A closed band (belt, collar, cuff) between `low` and `high` with the
 /// given half width, half depth and centre shift; edges are bevelled by
 /// `bevel`.
-pub fn band(low: f32, high: f32, half: [f32; 2], dz: f32, bevel: f32, tile: f32) -> MeshData {
+pub fn band(
+    low: f32,
+    high: f32,
+    half: [f32; 2],
+    dz: f32,
+    bevel: f32,
+    tile: impl Into<Tile>,
+) -> MeshData {
     let [x, z] = half;
     let ring = |y, inset: f32| Ring {
         y,
@@ -136,7 +169,7 @@ pub fn band(low: f32, high: f32, half: [f32; 2], dz: f32, bevel: f32, tile: f32)
 /// down to the hem, `thick` metres thick, closed so its inside never
 /// shows a hole. The hem is rounded: its lowest edge lies halfway through
 /// the thickness. Fewer than two rings give nothing.
-pub fn drape(rings: &[Ring], thick: f32, segments: u32, tile: f32) -> MeshData {
+pub fn drape(rings: &[Ring], thick: f32, segments: u32, tile: impl Into<Tile>) -> MeshData {
     let (Some(&top), Some(&hem)) = (rings.first(), rings.last()) else {
         return MeshData::default();
     };
@@ -178,7 +211,7 @@ pub fn drape(rings: &[Ring], thick: f32, segments: u32, tile: f32) -> MeshData {
 }
 
 /// A hanging shell from `top` down to `hem` (see [`drape`]).
-pub fn shell(top: Ring, hem: Ring, thick: f32, tile: f32) -> MeshData {
+pub fn shell(top: Ring, hem: Ring, thick: f32, tile: impl Into<Tile>) -> MeshData {
     drape(&[top, hem], thick, 24, tile)
 }
 
@@ -283,6 +316,17 @@ pub struct Outfit {
 impl Outfit {
     /// Adds a mesh, merging it into the piece of the same paint.
     pub fn add(&mut self, paint: Paint, mesh: &MeshData) {
+        #[cfg(test)]
+        ADDED.with_borrow_mut(|parts| {
+            if let Some(parts) = parts {
+                parts.push((paint, mesh.clone()));
+            }
+        });
+        self.merge(paint, mesh);
+    }
+
+    /// Merges a mesh into the piece of the same paint.
+    fn merge(&mut self, paint: Paint, mesh: &MeshData) {
         match self.pieces.iter_mut().find(|(p, _)| *p == paint) {
             Some((_, data)) => geom::append(data, mesh),
             None => self.pieces.push((paint, mesh.clone())),
@@ -292,17 +336,20 @@ impl Outfit {
     /// Adds a mesh whose texture coordinates span `0..=1` whatever its
     /// size (an ellipsoid or a thin tube), rescaled to the paint's texture
     /// size first (see [`geom::fit_uvs`]), so a scan shows at its real
-    /// scale on small fittings.
+    /// scale on small fittings. Round the part, U is then stretched to a
+    /// whole number of the paint's seam repeats (see [`Paint::seam`] and
+    /// [`geom::whole_repeats`]), so the texture meets itself.
     pub fn add_fitted(&mut self, paint: Paint, mesh: &MeshData) {
         let mut fitted = mesh.clone();
-        geom::fit_uvs(&mut fitted, paint.tile());
+        geom::fit_uvs(&mut fitted, paint.tile().size);
+        geom::whole_repeats(&mut fitted, 0, paint.seam());
         self.add(paint, &fitted);
     }
 
     /// Adds every piece of `other`.
     pub fn extend(&mut self, other: &Self) {
         for (paint, mesh) in &other.pieces {
-            self.add(*paint, mesh);
+            self.merge(*paint, mesh);
         }
     }
 
@@ -483,7 +530,13 @@ pub fn oval_at(table: &[Oval], y: f32) -> Oval {
 /// x = cos and z = sin like [`loft`]; rows run upwards so the surface
 /// faces out). `U` wraps a whole number of `tile`-metre repeats
 /// around, `V` follows the rows. Normals are smooth.
-pub fn wrap(rows: &[f32], cols: u32, tile: f32, at: impl Fn(f32, f32) -> Vec3) -> MeshData {
+pub fn wrap(
+    rows: &[f32],
+    cols: u32,
+    tile: impl Into<Tile>,
+    at: impl Fn(f32, f32) -> Vec3,
+) -> MeshData {
+    let tile = tile.into();
     let cols = cols.max(3);
     let ring = cols as usize + 1;
     let mut data = MeshData::default();
@@ -512,7 +565,7 @@ pub fn wrap(rows: &[f32], cols: u32, tile: f32, at: impl Fn(f32, f32) -> Vec3) -
                 / ring as f32;
         }
         for j in 0..ring {
-            uvs.push([j as f32 / cols as f32 * repeats, along / tile]);
+            uvs.push([j as f32 / cols as f32 * repeats, along / tile.size]);
         }
     }
     data.uvs = uvs;
@@ -648,70 +701,130 @@ mod tests {
 
     #[test]
     fn fitted_outfit_pieces_show_their_paint_at_its_size() {
+        // A knob 0.126 m round under 0.05 m mail tiles: 2.5 tiles, 15 ring
+        // columns of a sixth, so it keeps its size and meets its seam.
         let knob = geom::ellipsoid(Vec3::splat(0.02), 4, 8);
         let mut o = Outfit::default();
         o.add_fitted(Paint::Mail, &knob);
         o.add(Paint::Eye, &knob);
         let mail = geom::uv_scale(&o.pieces[0].1);
-        assert!((mail.x - Paint::Mail.tile()).abs() < 1e-4, "{mail}");
-        assert!((mail.y - Paint::Mail.tile()).abs() < 1e-4, "{mail}");
+        let fit = geom::uv_scale(&{
+            let mut f = knob.clone();
+            geom::fit_uvs(&mut f, 0.05);
+            f
+        });
+        assert!((fit.y - 0.05).abs() < 1e-4, "{fit}");
+        assert!((mail.y - 0.05).abs() < 1e-4, "{mail}");
+        let round = o.pieces[0].1.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
+        let columns = round / Paint::Mail.seam();
+        assert!((columns - columns.round()).abs() < 1e-3, "{columns}");
+        assert!(
+            (mail.x - fit.x).abs() < 0.5 * Paint::Mail.seam() * fit.x,
+            "{mail} {fit}"
+        );
         assert_eq!(o.pieces[1].1.uvs, knob.uvs);
+        // Brass has no scan: a whole painted repeat round a small pommel.
+        let mut o = Outfit::default();
+        o.add_fitted(Paint::Plain(Mat::Brass), &knob);
+        let round = o.pieces[0].1.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
+        assert!((round - 1.0).abs() < 1e-5, "{round}");
     }
 
     #[test]
-    fn scanned_guard_cloth_leather_and_iron_meet_at_their_seams() {
-        // WISH-029, WISH-038: round any part, the scan on a guard's
-        // leather, quilt, wool, linen or iron repeats a whole number of
-        // times, so its seam meets itself.
-        for mat in [
-            Mat::Leather,
-            Mat::LeatherDark,
-            Mat::Quilt,
-            Mat::Wool,
-            Mat::Cloth,
-            Mat::Bedding,
-            Mat::Iron,
-        ] {
-            let tile = mat.world_size();
-            let scan = mat.scan().expect("scanned").world_size();
+    fn scanned_guard_cloth_leather_iron_and_mail_meet_at_their_seams() {
+        // WISH-029, WISH-038: round any part, a guard's leather, quilt,
+        // wool, linen, iron and mail repeat a whole number of times (mail:
+        // whole ring columns of its scan), and every painted texture a
+        // whole number of tiles, so no seam shows.
+        let paints = [
+            Paint::Plain(Mat::Leather),
+            Paint::Plain(Mat::LeatherDark),
+            Paint::Plain(Mat::Quilt),
+            Paint::Plain(Mat::Wool),
+            Paint::Plain(Mat::Cloth),
+            Paint::Plain(Mat::Bedding),
+            Paint::Plain(Mat::Iron),
+            Paint::Mail,
+            Paint::Plain(Mat::Wax),
+            Paint::Plain(Mat::Felt),
+            Paint::Plain(Mat::Brass),
+            Paint::Eye,
+            Paint::Horn,
+        ];
+        for paint in paints {
+            let tile = paint.tile();
             for girth in (0..200).map(|i| i as f32 * 0.013) {
-                let n = repeats_round(girth, tile) * tile / scan;
-                assert!((n - n.round()).abs() < 1e-4, "{mat:?} round {girth}: {n}");
+                let n = repeats_round(girth, tile) / paint.seam();
+                assert!((n - n.round()).abs() < 1e-3, "{paint:?} round {girth}: {n}");
             }
         }
     }
 
     #[test]
-    fn repeats_round_a_part_go_by_half_tiles() {
-        // A 0.3 m sleeve under 1 m tiles: a half, so a 0.25 m scan
-        // repeats twice round it instead of four times squeezed.
-        assert!((repeats_round(0.3, 1.0) - 0.5).abs() < 1e-6);
-        assert!((repeats_round(0.8, 1.0) - 1.0).abs() < 1e-6);
-        assert!((repeats_round(1.0, 1.0) - 1.0).abs() < 1e-6);
-        assert!((repeats_round(1.41, 0.25) - 5.5).abs() < 1e-6);
-        assert!((repeats_round(1.6, 1.0) - 1.5).abs() < 1e-6);
-        // Never below a half.
-        assert!((repeats_round(0.0, 1.0) - 0.5).abs() < 1e-6);
-        assert!((repeats_round(0.01, 1.0) - 0.5).abs() < 1e-6);
+    fn repeats_round_a_part_go_by_whole_steps() {
+        // A 0.3 m sleeve under 1 m tiles in half steps: a half, so a
+        // 0.25 m scan repeats twice round it instead of four times
+        // squeezed.
+        let half = Tile {
+            size: 1.0,
+            step: 0.5,
+        };
+        assert!((repeats_round(0.3, half) - 0.5).abs() < 1e-6);
+        assert!((repeats_round(0.8, half) - 1.0).abs() < 1e-6);
+        assert!((repeats_round(1.6, half) - 1.5).abs() < 1e-6);
+        let quarter_metre = Tile {
+            size: 0.25,
+            step: 0.5,
+        };
+        assert!((repeats_round(1.41, quarter_metre) - 5.5).abs() < 1e-6);
+        // A bare size gives whole repeats.
+        assert_eq!(
+            Tile::from(0.25),
+            Tile {
+                size: 0.25,
+                step: 1.0
+            }
+        );
+        assert!((repeats_round(0.3, Tile::from(1.0)) - 1.0).abs() < 1e-6);
+        assert!((repeats_round(1.6, Tile::from(1.0)) - 2.0).abs() < 1e-6);
+        assert!((repeats_round(1.41, Tile::from(0.25)) - 6.0).abs() < 1e-6);
+        // Never below one step.
+        assert!((repeats_round(0.0, half) - 0.5).abs() < 1e-6);
+        assert!((repeats_round(0.01, half) - 0.5).abs() < 1e-6);
+        assert!((repeats_round(0.01, Tile::from(1.0)) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn painted_skin_and_hair_wrap_whole_repeats() {
+        // Skin and hair have no scan: their painted texture repeats once
+        // per tile, so a head and a bare forearm wrap whole tiles.
+        let skin = Paint::dyed(Mat::Wax, [0.8, 0.6, 0.5]);
+        let d = loft(&closed_pill(), 8, skin.tile());
+        let max_u = d.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
+        assert!((max_u - 1.0).abs() < 1e-6, "{max_u}");
+        // Wool takes half steps: 1.41 m round is 1.5 tiles, six scans.
+        let wool = Paint::dyed(Mat::Wool, [0.3, 0.2, 0.1]);
+        let d = loft(&closed_pill(), 8, wool.tile());
+        let max_u = d.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
+        assert!((max_u - 1.5).abs() < 1e-6, "{max_u}");
     }
 
     #[test]
     fn loft_texture_wraps_whole_tiles_and_runs_along_the_length() {
         let d = loft(&closed_pill(), 3, 0.25);
-        // Widest ring: PI * (0.3 + 0.15) = 1.41 m, over 0.25 m tiles: 5.65,
-        // to the half: 5.5.
+        // Widest ring: PI * (0.3 + 0.15) = 1.41 m, over 0.25 m tiles: 6.
         let max_u = d.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
-        assert!((max_u - 5.5).abs() < 1e-5, "{max_u}");
+        assert!((max_u - 6.0).abs() < 1e-5, "{max_u}");
         let max_v = d.uvs.iter().map(|uv| uv[1]).fold(0.0, f32::max);
         // Path: 0.15 + hypot(0.075, 1) + hypot(0.075, 1) + 0.15 metres.
         let expect = (0.15 + 2.0 * 0.075f32.hypot(1.0) + 0.15) / 0.25;
         assert!((max_v - expect).abs() < 1e-4, "{max_v} vs {expect}");
-        // A tiny loft still gets half a repeat; fewer than 3 segments
+        // A tiny loft still gets one whole repeat; fewer than 3 segments
         // are raised to 3.
         let tiny = loft(&closed_pill(), 1, 100.0);
         assert_eq!(tiny.positions.len(), 5 * 4);
         let max_u = tiny.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
-        assert!((max_u - 0.5).abs() < 1e-6);
+        assert!((max_u - 1.0).abs() < 1e-6);
         assert_eq!(loft(&[], 8, 1.0).positions.len(), 0);
     }
 
@@ -996,8 +1109,7 @@ mod tests {
         assert!(is_watertight(&d));
         assert_eq!(d.positions.len(), 5 * 13);
         assert_eq!(d.indices.len(), 4 * 12 * 6);
-        // The equator: 12 chords of a unit circle (6.21 m) over 1 m tiles,
-        // to the half: 6 repeats.
+        // The equator: 12 chords of a unit circle over 1 m tiles, 6 repeats.
         let max_u = d.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
         assert!((max_u - 6.0).abs() < 1e-5, "{max_u}");
         // Rows 60, 30, 30 and 60 degrees apart.
@@ -1005,11 +1117,11 @@ mod tests {
         let expect = 2.0 + 4.0 * (PI / 12.0).sin();
         assert!((max_v - expect).abs() < 1e-4, "{max_v} vs {expect}");
         // Fewer than three columns are raised to three, a thin surface
-        // still gets half a repeat, and no rows give nothing.
+        // still gets one whole repeat, and no rows give nothing.
         let axis = wrap(&rows, 1, 1.0, |_, y| Vec3::new(0.0, y, 0.0));
         assert_eq!(axis.positions.len(), 5 * 4);
         let max_u = axis.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
-        assert!((max_u - 0.5).abs() < 1e-6);
+        assert!((max_u - 1.0).abs() < 1e-6);
         assert_eq!(wrap(&[], 8, 1.0, |_, _| Vec3::ZERO), MeshData::default());
     }
 

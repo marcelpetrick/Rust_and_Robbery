@@ -235,6 +235,17 @@ impl Mat {
         self.texture().map_or(1.0, TextureKind::world_size)
     }
 
+    /// One repeat of the material's scan in units of [`Self::world_size`]
+    /// (the scan's world size over the painted tile), or one for a material
+    /// without a scan: a seam that spans a whole number of these meets
+    /// itself in the default look. Wool, iron, linen, leather and quilting
+    /// give a quarter, an eighth or a half, so in their painted look
+    /// (`--generated-textures`) such a seam can show.
+    pub fn scan_repeat(self) -> f32 {
+        self.scan()
+            .map_or(1.0, |scan| scan.world_size() / self.world_size())
+    }
+
     /// Colour multiplied with the texture (sRGB).
     pub fn tint(self) -> Color {
         match self {
@@ -732,6 +743,25 @@ mod tests {
         assert_eq!(Mat::OakDark.scan_tint(), Color::WHITE);
         assert_eq!(Mat::LeatherDark.scan_tint(), Color::srgb(0.3, 0.35, 0.35));
         assert_eq!(Mat::Leather.scan_tint(), Color::WHITE);
+    }
+
+    #[test]
+    fn scan_repeats_are_measured_in_painted_tiles() {
+        // The new scans repeat four or eight times per painted tile (the
+        // bedding's painted plaster tile is 2 m: sixteen), the leather and
+        // quilting twice; without a scan a whole tile.
+        let near = |mat: Mat, want: f32| (mat.scan_repeat() - want).abs() < 1e-6;
+        assert!(near(Mat::Wool, 0.25));
+        assert!(near(Mat::Iron, 0.25));
+        assert!(near(Mat::Cloth, 0.125));
+        assert!(near(Mat::Bedding, 0.0625));
+        assert!(near(Mat::Leather, 0.5));
+        assert!(near(Mat::Quilt, 0.5));
+        assert!(near(Mat::Rope, 0.37));
+        assert!(near(Mat::Oak, 1.6 / 1.5));
+        for mat in [Mat::Wax, Mat::Felt, Mat::Cord, Mat::Brass, Mat::Linen] {
+            assert!(near(mat, 1.0), "{mat:?}");
+        }
     }
 
     #[test]

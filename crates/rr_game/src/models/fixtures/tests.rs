@@ -686,12 +686,26 @@ fn rope_strands_follow_the_lay_of_the_mesh() {
     let length = 2.0 + PI * ROPE_WRAP + 0.07;
     let want = length / ROPE_LAY * three;
     assert!((max(1) - want).abs() < 0.01 * want, "{} {want}", max(1));
-    // The scan's strands cross it at 45°: a strand moves one unit across
-    // per unit along. A mesh strand turns a third round (an eighth of the
-    // scan across) in a third of the lay (an eighth of the scan along).
-    let across = three / 3.0;
-    let along = (ROPE_LAY / 3.0) / ROPE_LAY * three;
-    assert!((across - along).abs() < 1e-6);
+    // The scan's strands cross it at 45°, along lines of equal U - V. The
+    // mesh's strands swell its radius by cos(3 (a - TAU s / ROPE_LAY) +
+    // phase); measured on the plain stretch between the foot's two knots,
+    // that swell follows U - V alone, so the scan's strands lie on the
+    // mesh's.
+    let phase = rnd(1, 1) * TAU;
+    let foot = -2.0;
+    let mut on_stretch = 0;
+    for (p, uv) in d.positions.iter().zip(&d.uvs) {
+        let s = p[1] - foot;
+        if !(0.45..=0.65).contains(&s) || p[0] > 0.0 {
+            continue;
+        }
+        on_stretch += 1;
+        let r = (p[0] + ROPE_WRAP).hypot(p[2]) / ROPE_R;
+        let turns = (uv[0] - uv[1]) * to_scan / three;
+        let want = 1.0 + 0.14 * (3.0 * TAU * turns + phase).cos();
+        assert!((r - want).abs() < 1e-3, "at {s}: {r} vs {want}");
+    }
+    assert!(on_stretch >= 40, "{on_stretch}");
     // Round the rope one mesh unit is about one metre, the rope's tile:
     // the 44 mm rope's 0.138 m girth holds three strands of 46 mm.
     let girth = TAU * ROPE_R;

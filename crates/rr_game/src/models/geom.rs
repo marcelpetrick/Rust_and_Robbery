@@ -168,14 +168,28 @@ pub fn uv_frame(data: &MeshData, tri: [u32; 3]) -> Option<(Vec3, Vec3, f32)> {
 /// along U and along V, on average over the mesh (see [`uv_scale`]), and
 /// rebuilds the tangents. For meshes whose builders give coordinates in
 /// `0..=1` (lathes, tubes, rings) whatever their size. Where U runs round
-/// a part, its seam may no longer meet a whole repeat; on the small iron
-/// and cloth parts this is used for, the scans' fine grain hides it.
+/// a part, its seam then meets only when [`whole_repeats`] follows.
 pub fn fit_uvs(data: &mut MeshData, tile: f32) {
     let scale = uv_scale(data);
     for uv in &mut data.uvs {
         *uv = [uv[0] * scale.x / tile, uv[1] * scale.y / tile];
     }
     compute_tangents(data);
+}
+
+/// Stretches texture axis `axis` (0 for U, 1 for V) so that it ends on a
+/// whole number of `period` units, at least one; the coordinates on it are
+/// taken to start at zero. Where a mesh closes on that axis (round a
+/// lathe, tube or ellipsoid, along a ring), its texture then meets itself
+/// at the seam when it repeats every `period` units. Stretching one axis
+/// keeps the directions of the tangents.
+pub fn whole_repeats(data: &mut MeshData, axis: usize, period: f32) {
+    let span = data.uvs.iter().map(|uv| uv[axis]).fold(0.0, f32::max);
+    let whole = (span / period).round().max(1.0) * period;
+    let k = whole / span.max(f32::EPSILON);
+    for uv in &mut data.uvs {
+        uv[axis] *= k;
+    }
 }
 
 /// Rebuilds smooth normals from the faces, welding vertices that share a

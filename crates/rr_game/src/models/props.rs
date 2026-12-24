@@ -77,7 +77,7 @@ pub fn candle(height: f32, seed: u32) -> Model {
         ],
         20,
     );
-    model.add(metal, &dish);
+    model.add_fitted(metal, &dish);
     if brass {
         // A finger ring on the side of a chamberstick.
         let ring: Vec<Vec3> = (0..=16)
@@ -86,12 +86,12 @@ pub fn candle(height: f32, seed: u32) -> Model {
                 Vec3::new(0.07 + 0.014 * a.cos(), 0.018 + 0.014 * a.sin(), 0.0)
             })
             .collect();
-        model.add(metal, &tube_loop(&ring, |_| 0.0035, 6));
+        model.add_fitted_loop(metal, &tube_loop(&ring, |_| 0.0035, 6));
     } else {
         for k in 0..3 {
             let a = k as f32 / 3.0 * TAU + 0.4;
             let foot = ellipsoid(Vec3::new(0.008, 0.004, 0.008), 4, 6);
-            model.add(
+            model.add_fitted(
                 metal,
                 &moved(&foot, Vec3::new(0.04 * a.cos(), 0.0, 0.04 * a.sin())),
             );
@@ -357,8 +357,8 @@ pub fn brazier(height: f32, seed: u32) -> Model {
         32,
         |a, v| 1.0 + 0.012 * (ring_noise(a + v * 6.0, 7, seed ^ 0xB0) - 0.5),
     );
-    m.add(Mat::Iron, &bowl);
-    m.add(
+    m.add_fitted(Mat::Iron, &bowl);
+    m.add_fitted_loop(
         Mat::Iron,
         &tube_loop(&circle(0.428, height - 0.012, 40), |_| 0.016, 8),
     );
@@ -367,8 +367,8 @@ pub fn brazier(height: f32, seed: u32) -> Model {
     for k in 0..3 {
         let a = k as f32 / 3.0 * TAU + FRAC_PI_2;
         let path = brazier_leg(a, bottom);
-        m.add(Mat::Iron, &tube(&path, |t| 0.026 - 0.007 * t, 8, true));
-        m.add(
+        m.add_fitted(Mat::Iron, &tube(&path, |t| 0.026 - 0.007 * t, 8, true));
+        m.add_fitted(
             Mat::Iron,
             &moved(
                 &ellipsoid(Vec3::new(0.038, 0.03, 0.038), 4, 10),
@@ -380,7 +380,7 @@ pub fn brazier(height: f32, seed: u32) -> Model {
         .into_iter()
         .min_by(|x, y| (x.y - ring_y).abs().total_cmp(&(y.y - ring_y).abs()))
         .map_or(0.0, |q| q.x);
-    m.add(
+    m.add_fitted_loop(
         Mat::Iron,
         &tube_loop(&circle(reach, ring_y, 36), |_| 0.011, 6),
     );

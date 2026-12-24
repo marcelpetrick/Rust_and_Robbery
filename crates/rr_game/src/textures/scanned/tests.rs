@@ -319,10 +319,10 @@ fn scans_have_believable_real_world_sizes() {
     // Cobbles about 0.12 m.
     assert!(near(Scan::Cobble.feature_size(), 0.12, 0.01));
     // Knitted stitches about 4 mm wide, linen threads about 1 mm apart,
-    // mail rings on an 8 mm pitch.
+    // mail rings on an 8.3 mm pitch: six columns to a 0.05 m mail tile.
     assert!(near(Scan::Wool.feature_size(), 0.004, 0.0005));
     assert!(near(Scan::Linen.feature_size(), 0.0009, 0.0002));
-    assert!(near(Scan::Chainmail.feature_size(), 0.008, 0.0005));
+    assert!(near(Scan::Chainmail.feature_size(), 0.05 / 6.0, 1e-6));
     // One of the three strands of a rope 44 mm thick: a third of its
     // circumference.
     let strand = std::f32::consts::TAU * 0.022 / 3.0;
@@ -341,7 +341,21 @@ fn scans_have_believable_real_world_sizes() {
     assert_eq!(
         sizes,
         vec![
-            1.5, 1.75, 2.0, 1.6, 3.2, 3.6, 2.5, 1.5, 0.5, 0.5, 0.25, 0.125, 0.25, 0.5, 0.37
+            1.5,
+            1.75,
+            2.0,
+            1.6,
+            3.2,
+            3.6,
+            2.5,
+            1.5,
+            0.5,
+            0.5,
+            0.25,
+            0.125,
+            0.25,
+            1.6 / 3.0,
+            0.37
         ]
     );
 }

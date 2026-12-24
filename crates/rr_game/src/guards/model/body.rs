@@ -17,8 +17,8 @@ pub use head::beard;
 use super::dress;
 use super::paint::Paint;
 use super::shape::{
-    Bump, Outfit, Oval, Ring, band, blob, bumped, cut_away, drape, loft, oval_at, pleat, quilt,
-    repeats_round, rings, sculpt, smoothstep, wrap,
+    Bump, Outfit, Oval, Ring, Tile, band, blob, bumped, cut_away, drape, loft, oval_at, pleat,
+    quilt, repeats_round, rings, sculpt, smoothstep, wrap,
 };
 use super::{ELBOW, HIP, KNEE, Limb, Look, NECK, SHOULDER, Side, WAIST, scale};
 use crate::level::mesh::MeshData;
@@ -210,34 +210,51 @@ pub fn tiled(mut data: MeshData, ku: f32, kv: f32) -> MeshData {
 
 /// A capped tube along `path` whose radius runs from `r0` to `r1`, its
 /// texture repeating every `tile` metres.
-pub fn limb(path: &[Vec3], r0: f32, r1: f32, tile: f32) -> MeshData {
+pub fn limb(path: &[Vec3], r0: f32, r1: f32, tile: impl Into<Tile>) -> MeshData {
     strand(path, |t| r0 + (r1 - r0) * t, 12, tile)
 }
 
 /// A capped tube of `sides` sides along `path` whose radius is
 /// `radius(t)` (`t` from 0 at the start to 1 at the end), its texture
 /// repeating about every `tile` metres. Straps, brows, a moustache.
-pub fn strand(path: &[Vec3], radius: impl Fn(f32) -> f32, sides: u32, tile: f32) -> MeshData {
+pub fn strand(
+    path: &[Vec3],
+    radius: impl Fn(f32) -> f32,
+    sides: u32,
+    tile: impl Into<Tile>,
+) -> MeshData {
+    let tile = tile.into();
     let length: f32 = path.windows(2).map(|w| w[0].distance(w[1])).sum();
     let widest = (0..=8).map(|k| radius(k as f32 / 8.0)).fold(0.0, f32::max);
     let around = repeats_round(TAU * widest, tile);
-    tiled(geom::tube(path, radius, sides, true), around, length / tile)
+    tiled(
+        geom::tube(path, radius, sides, true),
+        around,
+        length / tile.size,
+    )
 }
 
 /// An ellipsoid with its texture repeating about every `tile` metres.
-pub fn lump(radii: Vec3, centre: Vec3, tile: f32) -> MeshData {
+pub fn lump(radii: Vec3, centre: Vec3, tile: impl Into<Tile>) -> MeshData {
+    let tile = tile.into();
     let around = repeats_round(TAU * radii.x.max(radii.z), tile);
-    tiled(blob(radii, centre), around, PI * radii.y / tile)
+    tiled(blob(radii, centre), around, PI * radii.y / tile.size)
 }
 
 /// A lathe of `profile` (`(radius, height)` pairs) moved by `offset`,
 /// its texture repeating about every `tile` metres.
-pub fn turned(profile: &[(f32, f32)], offset: Vec3, tile: f32) -> MeshData {
+pub fn turned(profile: &[(f32, f32)], offset: Vec3, tile: impl Into<Tile>) -> MeshData {
     turned_fine(profile, offset, tile, 16)
 }
 
 /// [`turned`] with `segments` steps around, for wide round parts.
-pub fn turned_fine(profile: &[(f32, f32)], offset: Vec3, tile: f32, segments: u32) -> MeshData {
+pub fn turned_fine(
+    profile: &[(f32, f32)],
+    offset: Vec3,
+    tile: impl Into<Tile>,
+    segments: u32,
+) -> MeshData {
+    let tile = tile.into();
     let points: Vec<bevy::math::Vec2> = profile
         .iter()
         .map(|&(r, y)| bevy::math::Vec2::new(r, y))
@@ -245,7 +262,7 @@ pub fn turned_fine(profile: &[(f32, f32)], offset: Vec3, tile: f32, segments: u3
     let widest = profile.iter().map(|p| p.0).fold(0.0, f32::max);
     let length: f32 = points.windows(2).map(|w| w[0].distance(w[1])).sum();
     let around = repeats_round(TAU * widest, tile);
-    let data = tiled(geom::lathe(&points, segments), around, length / tile);
+    let data = tiled(geom::lathe(&points, segments), around, length / tile.size);
     geom::transformed(&data, Mat4::from_translation(offset))
 }
 
@@ -278,7 +295,7 @@ pub fn belt_size(look: &Look) -> (f32, f32) {
 
 /// A plain belt between `low` and `high` with the given half width, half
 /// depth and centre shift: square edges and few triangles.
-pub fn belt(low: f32, high: f32, half: [f32; 2], dz: f32, tile: f32) -> MeshData {
+pub fn belt(low: f32, high: f32, half: [f32; 2], dz: f32, tile: impl Into<Tile>) -> MeshData {
     let [x, z] = half;
     let ring = |y, open: bool| Ring {
         y,
@@ -477,7 +494,7 @@ pub fn trunk_point(trunk: &[Oval], angle: f32, y: f32, grow: f32) -> Vec3 {
 
 /// The trunk from the waist up to `top` (closed there), grown by `grow`,
 /// with `cols` columns around. Closed at the bottom too, under the belt.
-pub fn trunk_shell(g: f32, grow: f32, top: f32, cols: u32, tile: f32) -> MeshData {
+pub fn trunk_shell(g: f32, grow: f32, top: f32, cols: u32, tile: impl Into<Tile>) -> MeshData {
     let t = trunk(g);
     let last = t[t.len() - 1].y;
     let mut heights = vec![-1.0];

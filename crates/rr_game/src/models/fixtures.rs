@@ -806,18 +806,18 @@ fn leaf(m: &mut Model, [x0, x1]: [f32; 2], size: Vec3, hinge_low: bool, seed: u3
             10,
             true,
         );
-        m.add(Mat::Iron, &knuckle);
+        m.add_fitted(Mat::Iron, &knuckle);
         for side in [-1.0_f32, 1.0] {
             let z = side * (board * 0.5 + band_t * 0.5);
             m.add(Mat::Iron, &at(&strap, v(f32::midpoint(a, b), y, z)));
-            m.add(Mat::Iron, &at(&end, v(tip, y, z)));
+            m.add_fitted(Mat::Iron, &at(&end, v(tip, y, z)));
             let stud = transformed(
                 &dome(0.011, stud_h),
                 Mat4::from_rotation_x(side * FRAC_PI_2),
             );
             for x in [hinge + inward * 0.07, f32::midpoint(hinge, tip), tip] {
                 let surface = side * (board * 0.5 + band_t);
-                m.add(Mat::Iron, &at(&stud, v(x, y, surface)));
+                m.add_fitted(Mat::Iron, &at(&stud, v(x, y, surface)));
             }
         }
     }
@@ -826,11 +826,11 @@ fn leaf(m: &mut Model, [x0, x1]: [f32; 2], size: Vec3, hinge_low: bool, seed: u3
     let plate = disc(0.04, band_t, 10);
     for side in [-1.0_f32, 1.0] {
         let face = side * board * 0.5;
-        m.add(
+        m.add_fitted(
             Mat::Iron,
             &at(&plate, v(lock, DOOR_RING, face + side * band_t * 0.5)),
         );
-        m.add(
+        m.add_fitted_loop(
             Mat::Iron,
             &at(
                 &ring,
@@ -841,7 +841,7 @@ fn leaf(m: &mut Model, [x0, x1]: [f32; 2], size: Vec3, hinge_low: bool, seed: u3
             &dome(0.012, stud_h),
             Mat4::from_rotation_x(side * FRAC_PI_2),
         );
-        m.add(
+        m.add_fitted(
             Mat::Iron,
             &at(&staple, v(lock, DOOR_RING, face + side * band_t)),
         );
@@ -966,8 +966,8 @@ pub fn pan(seed: u32) -> Model {
     let hole_at = tip + v(0.016, 0.0, 0.0);
     let mut m = Model::default();
     m.add(mat, &body);
-    m.add(mat, &handle);
-    m.add(mat, &at(&hole, hole_at));
+    m.add_fitted(mat, &handle);
+    m.add_fitted_loop(mat, &at(&hole, hole_at));
     let hang = hole_at + v(0.023, 0.0, 0.0);
     m.moved(Mat4::from_rotation_z(FRAC_PI_2) * Mat4::from_translation(-hang))
 }
@@ -1010,7 +1010,7 @@ fn lidded_pot(mat: Mat, r: f32, h: f32) -> Model {
     m.add(mat, &all);
     let lug = transformed(&torus(0.016, 0.005, 8, 4), Mat4::from_rotation_x(FRAC_PI_2));
     for s in [-1.0, 1.0] {
-        m.add(mat, &at(&lug, v(s * (r + 0.008), h * 0.8, 0.0)));
+        m.add_fitted_loop(mat, &at(&lug, v(s * (r + 0.008), h * 0.8, 0.0)));
     }
     m
 }
@@ -1037,7 +1037,7 @@ fn cauldron() -> Model {
             6,
             true,
         );
-        m.add(Mat::Iron, &foot);
+        m.add_fitted(Mat::Iron, &foot);
     }
     let top = profile[profile.len() - 1];
     let bail = bezier(
@@ -1046,7 +1046,7 @@ fn cauldron() -> Model {
         v(top.x, top.y, 0.0),
         10,
     );
-    m.add(Mat::Iron, &tube(&bail, |_| 0.004, 5, true));
+    m.add_fitted(Mat::Iron, &tube(&bail, |_| 0.004, 5, true));
     m
 }
 

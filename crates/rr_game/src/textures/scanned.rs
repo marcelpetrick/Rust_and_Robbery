@@ -183,7 +183,13 @@ impl Scan {
             Self::OakDark => 3.2,
             Self::Cobble => 3.6,
             Self::Ground => 2.5,
-            Self::Leather | Self::Quilt | Self::Chainmail => 0.5,
+            Self::Leather | Self::Quilt => 0.5,
+            // 64 ring columns of 8.3 mm: a 0.05 m mail tile holds six whole
+            // columns, so mail meets itself round a coif or a skirt, which
+            // wrap a whole number of mail tiles (see `Paint::seam` in the
+            // guard models). Meeting holds column by column, not for the
+            // whole scan.
+            Self::Chainmail => 1.6 / 3.0,
             // Four and eight repeats per metre, the painted tile of wool,
             // cloth and iron, so seams on half repeats meet (see
             // `guards::model::shape::repeats_round`).

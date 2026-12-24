@@ -13,7 +13,7 @@
 use super::Model;
 use super::geom::{
     bezier, board, compute_tangents, extrude, fit_uvs, lathe, rounded_box, smooth_normals_creased,
-    stud, transformed, tube,
+    stud, transformed, tube, whole_repeats,
 };
 use super::props::{self, rnd};
 use crate::level::mesh::{MeshData, box_data};
@@ -667,7 +667,7 @@ fn chest_body(s: &ChestShape, seed: u32, padlock: bool) -> Model {
                     Quat::from_rotation_x(sign * FRAC_PI_2),
                     v(x, body * f, z1),
                 );
-                m.add(Mat::Iron, &transformed(&rivet, out));
+                m.add_fitted(Mat::Iron, &transformed(&rivet, out));
             }
         }
     }
@@ -721,7 +721,7 @@ fn chest_body(s: &ChestShape, seed: u32, padlock: bool) -> Model {
             v(sign * wx, y, a),
             3,
         ));
-        m.add(Mat::Iron, &tube(&path, |_| r, 8, true));
+        m.add_fitted(Mat::Iron, &tube(&path, |_| r, 8, true));
         for z in [-a, a] {
             let (x0, x1) = (sign * wx, sign * (wx + 0.006));
             m.add(
@@ -771,7 +771,7 @@ fn chest_padlock(s: &ChestShape) -> Model {
         v(0.012, top, z),
         6,
     );
-    m.add(Mat::Iron, &tube(&shackle, |_| 0.003, 6, true));
+    m.add_fitted(Mat::Iron, &tube(&shackle, |_| 0.003, 6, true));
     m
 }
 
@@ -797,7 +797,7 @@ fn chest_lid(s: &ChestShape, seed: u32) -> Model {
         let mut band = arc(wz, lid_base + rim, lid_top + CHEST_EDGE, 10);
         let inner = arc(wz, lid_base + rim, lid_top, 10);
         band.extend(inner[1..inner.len() - 1].iter().rev());
-        let mut band = extrude(&band, CHEST_STRAP, 0.3);
+        let mut band = extrude(&band, CHEST_STRAP, Mat::Iron.world_size());
         smooth_normals_creased(&mut band, 0.5);
         for x in s.strap_xs {
             m.add(
@@ -870,7 +870,7 @@ fn chest_lid(s: &ChestShape, seed: u32) -> Model {
             v(x - CHEST_STRAP * 0.5, s.body, -wz),
             v(x + CHEST_STRAP * 0.5, s.body, -wz),
         ];
-        m.add(Mat::Iron, &tube(&knuckle, |_| CHEST_EDGE, 8, true));
+        m.add_fitted(Mat::Iron, &tube(&knuckle, |_| CHEST_EDGE, 8, true));
     }
     m
 }
@@ -975,6 +975,7 @@ fn crate_side(
     // centre of the nail lies under the brace: it could never be seen.
     let mut nail = stud(NAIL, 0.003, 4);
     fit_uvs(&mut nail, Mat::Iron.world_size());
+    whole_repeats(&mut nail, 0, Mat::Iron.scan_repeat());
     let reach = half - batten - 0.03;
     for (y0, y1) in planks {
         for x in [-reach, reach] {
@@ -1151,6 +1152,7 @@ pub fn barrel(radius: f32, height: f32, seed: u32) -> Model {
             uv[0] *= around;
             uv[1] *= 0.1;
         }
+        whole_repeats(&mut hoop, 0, Mat::Iron.scan_repeat());
         compute_tangents(&mut hoop);
         m.add(Mat::Iron, &hoop);
     }
