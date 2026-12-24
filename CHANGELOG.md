@@ -8,11 +8,16 @@ hand-written section of this file is put above them.
 
 ### Documentation
 
-- **plan:** The plan of 0.8.0 "the fight" is written (`plans/v0.8.0.md`): weapons that swing and connect, guards who
-  keep arm's length and the bow fix, after a combat design and its review. It proposes to publish the fight in two
-  steps.
+- **plan:** The plan of 0.8.0 "the fight" is written (`plans/v0.8.0.md`) and revised after its first review: weapons
+  that swing and connect, guards who keep arm's length and the bow fix, after a combat design and its review. The fight
+  comes in two steps: 0.9.0 "the fight, part 2" brings guard attacks with a wind-up, arrows that wound and stay, and
+  varied falls. The satchel moves to 0.10.0, the night to 0.11.0 and the houses to 0.12.0. New owner questions Q56 to
+  Q58 and Q60 each carry a proposed answer.
+- **readme:** "Coming next" names the release of each planned item, and the README points to the plan of 0.8.0.
 - **questions:** The owner's answers to questions Q42 to Q55 are recorded. The recorded sound check (WISH-021) may now
   run on a silent output, so nothing plays on the speakers.
+- **reviews:** The sound check of 0.7.0 (WISH-021) is recorded: the silent output reads nothing without the game and
+  carries the game's sound during an autoplay run. The release steps now name that silent output.
 
 ## 0.7.0 - 2026-12-24
 

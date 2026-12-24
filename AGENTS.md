@@ -92,10 +92,10 @@ These notes add project facts to the rules above. They were recorded on 2026-12-
   4. Implement each stream on its own branch, test first. Review each branch in a fresh context with a risk-based
      branch review and a code review. Fix every HIGH and MEDIUM finding in the branch before it merges.
   5. Merge the streams into one integration branch, run `./localPipeline.sh` once for the batch, refresh screenshots.
-     Before the bump, check that the release build is heard (WISH-021): record the default sink monitor
-     (`parec --device=@DEFAULT_MONITOR@`) for 10 s without the game, then during an offscreen autoplay run of the
-     release build. Done when the first recording reads RMS 0 and the second RMS > 0. This check is manual, because CI
-     runners have no sound device.
+     Before the bump, check that the release build is heard (WISH-021): record the monitor of the silent output
+     (`parec --device=rr_silent.monitor`) for 10 s without the game, then during an offscreen autoplay run of the
+     release build whose sound goes to `rr_silent` (owner, Q42, 2026-12-24). Done when the first recording reads RMS 0
+     and the second RMS > 0. This check is manual, because CI runners have no sound device.
   6. The last commit bumps the version and the changelog. Fast-forward `main`, wait for green CI, then tag.
 - Open owner questions go into `questions.md` in the main checkout with a proposed answer; the owner edits an answer
   to change it (owner, 2026-12-12).
@@ -126,9 +126,9 @@ These notes add project facts to the rules above. They were recorded on 2026-12-
 - Story (owner, 2026-12-12): the campaign has five real missions plus the training yard, tied by one plot. Each new
   mission gets a plot review in a fresh context ("does the plot fit?") before it is built.
 - Sub-agents work in their own worktree and never commit. The coordinator commits, reviews and merges.
-- Sound checks (owner, 2026-12-14): run sound or speech checks, including the WISH-021 check of release step 5, only
-  when the owner says so, because the owner must unmute first. Every other run of the game on the owner's machine sends
-  its sound to a null sink: `pactl load-module module-null-sink sink_name=rr_silent` once, then
+- Sound checks (owner, 2026-12-14; Q42, 2026-12-24): the WISH-021 check of release step 5 records `rr_silent` and
+  runs at every release. Any sound or speech check that plays on the speakers runs only when the owner says so, because
+  the owner must unmute first. Every other run of the game on the owner's machine sends its sound to a null sink: `pactl load-module module-null-sink sink_name=rr_silent` once, then
   `PULSE_SINK=rr_silent PIPEWIRE_NODE=rr_silent` on each run (`plans/v0.7.0-look.md`, D74). Check with `pactl list sink-inputs`.
 - Temporary files (owner, 2026-12-14): clean up scratch files, downloads and study builds between steps, not only at
   the end of a batch. Keep unmerged work and the data a later step needs.

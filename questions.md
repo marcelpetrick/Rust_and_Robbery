@@ -12,9 +12,14 @@ Nothing waits. The owner answered Q42, Q44 and Q45 on 2026-12-24.
 
 ## New since 0.7.0: please look at these (2026-12-24)
 
-Nothing waits. On 2026-12-24 the owner accepted every proposed answer of Q46 to Q55: "yes, sounds reasonable, get them
-done". The answers are recorded in `docs/decisions/0002-owner-wishes.md`. The open questions of release 0.8.0 are in
-[its plan](plans/v0.8.0.md#5-open-questions) until they are asked here.
+On 2026-12-24 the owner accepted every proposed answer of Q46 to Q55: "yes, sounds reasonable, get them done". The
+answers are recorded in `docs/decisions/0002-owner-wishes.md`.
+
+## New for 0.8.0: please look at these (2026-12-24)
+
+Q56, Q57, Q58 and Q60 come from the review of [plan v0.8.0](plans/v0.8.0.md#5-open-questions). Each proposed **GO**
+holds unless you change it, so the plan and the wish list already follow it. Q59 was withdrawn: your words "update the
+readme and the photos so the reader can see and enjoy" answer it.
 
 ## Q1. First-person gloved hands
 
@@ -550,3 +555,40 @@ new combat rules. The plan, its review and the studies come first. The satchel (
 follow.
 
 - Answer: **GO** (owner, 2026-12-24). The plan is [plans/v0.8.0.md](plans/v0.8.0.md).
+
+## Q56. The fight in two steps (2026-12-24)
+
+You accepted "the new combat rules" for 0.8.0 (Q55). All of it is about 40 commits, four times your cadence of a release
+after about every tenth commit. Proposal: 0.8.0 brings the swings, the bow fix, guards at arm's length, blows that
+connect, the hands on the weapon grips and the cleaned pictures (about 27 commits). A second step, v0.9.0 "the fight,
+part 2", brings the guard attacks with wind-up, strike, recovery and blocking (WISH-068; its design stays in 0.8.0),
+arrows that wound (WISH-072), varied falls (WISH-066) and arrows that stay (WISH-073). The satchel becomes v0.10.0, the
+night v0.11.0 and the houses v0.12.0, as in Q43. Other choices: everything in 0.8.0, published later; or 0.8.0 after the
+swings and the small items only. With the cut, the check of WISH-067 asks for a flinch or today's fall, because the
+varied falls come in v0.9.0.
+
+- Answer: **GO** (proposed) for the cut, as v0.9.0 "the fight, part 2"
+
+## Q57. Weapons first, other items with the satchel (2026-12-24)
+
+"Splendid items and weapons" (WISH-053): 0.8.0 reviews and fixes the weapons in your hand and the arrows. The pickups
+and tools get their look with their own models (WISH-075) in the satchel release, v0.10.0.
+
+- Answer: **GO** (proposed)
+
+## Q58. Which gloved hands come in 0.8.0 (2026-12-24)
+
+You read "gloved hands" for 0.8.0 (Q55). Proposal: in 0.8.0 the hands hold every weapon: the sword, the blackjack and
+the bow, with the right hand at the arrow's nock. The hands that pinch candles and open chests (WISH-058) come with the
+satchel, v0.10.0.
+
+- Answer: **GO** (proposed)
+
+## Q60. Studies before the fight, pictures before the studies (2026-12-24)
+
+Your rule says "implement only after the studies". Proposal: each fight stream waits for the study that answers its
+questions (the combat design, the port list, the guard distances, the swept blow, the quit limit), and fight work done
+earlier stays on its branch until then. The cleaned README pictures and the graphics menu change no combat rule and need
+no study, so they may be merged as soon as they are reviewed; the pictures are then published at once.
+
+- Answer: **GO** (proposed)
