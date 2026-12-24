@@ -1204,3 +1204,69 @@ fn the_next_arrow_comes_out_while_the_bow_is_put_away_but_not_while_paused() {
     assert!(since(&app) >= RENOCK, "{}", since(&app));
     assert!(arrow_on_string(true, since(&app)), "the next arrow is on");
 }
+
+#[test]
+fn only_a_bow_in_hand_with_an_arrow_on_the_string_has_one_nocked() {
+    let mut inv = Inventory::new();
+    assert_eq!(nocked_shown(&inv, -1.0), None, "no bow");
+    inv.bow = true;
+    inv.add_arrows(ArrowKind::Fire, 1);
+    inv.select_arrow(ArrowKind::Fire).unwrap();
+    assert_eq!(nocked_shown(&inv, -1.0), Some(ArrowKind::Fire));
+    assert_eq!(nocked_shown(&inv, 0.1), None, "taking a new arrow");
+    assert_eq!(nocked_shown(&inv, RENOCK), Some(ArrowKind::Fire));
+    inv.selected = Some(Equip::Sword);
+    assert_eq!(nocked_shown(&inv, -1.0), None, "bow put away");
+}
+
+#[test]
+fn a_loosed_fire_arrows_light_sticks_lights_around_and_burns_down() {
+    let mut app = game_app();
+    let target = app.world().resource::<LevelLayout>().targets[0];
+    place(&mut app, Vec3::new(target.x, 0.0, -6.0), target);
+    let mut inv = quiver();
+    inv.arrows[ArrowKind::Fire.index()] = 1;
+    inv.selected = Some(Equip::Bow);
+    inv.arrow_kind = ArrowKind::Fire;
+    arm(&mut app, inv);
+    shoot(&mut app, 50);
+    let (arrow, at, vel) = app
+        .world_mut()
+        .query::<(Entity, &crate::arrows::Arrow, &Transform)>()
+        .iter(app.world())
+        .map(|(e, a, t)| (e, *a, t.translation))
+        .find(|(_, a, _)| a.stuck)
+        .map(|(e, a, at)| (e, at, a.vel))
+        .unwrap();
+    let id = rr_core::light::LightId(crate::arrows::ARROW_LIGHT_IDS + arrow.index_u32());
+    // Stuck in the target, it still lights the air in front of it: the
+    // face it sits on does not hide it.
+    let field = &app.world().resource::<crate::stealth::LightFieldRes>().0;
+    let occ = &app.world().resource::<crate::stealth::Occluders>().0;
+    let front = at - vel.normalize() * 0.5;
+    let source = field.get(id).unwrap();
+    assert!(source.lit);
+    let shine = source.contribution_at(crate::bridge::v3(front), occ);
+    let reach = 0.5 / crate::arrows::FIRE_ARROW_REACH;
+    let open = rr_core::stealth::FIRE_ARROW_LIGHT * rr_core::light::falloff(reach);
+    assert!((shine - open).abs() < 1e-4, "{shine} vs {open}");
+    let glow = |app: &mut App| {
+        app.world_mut()
+            .query_filtered::<&ChildOf, With<crate::viewmodel::fire::ArrowFire>>()
+            .iter(app.world())
+            .filter(|c| c.parent() == arrow)
+            .count()
+    };
+    assert_eq!(glow(&mut app), 1);
+    // Eight seconds later it has burnt down; the shaft stays.
+    run(&mut app, 8 * 60);
+    assert!(
+        app.world()
+            .resource::<crate::stealth::LightFieldRes>()
+            .0
+            .get(id)
+            .is_none()
+    );
+    assert_eq!(glow(&mut app), 0);
+    assert!(app.world().get_entity(arrow).is_ok());
+}

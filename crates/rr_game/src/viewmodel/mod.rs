@@ -9,7 +9,7 @@
 //! little. The bow's limbs bend with the draw and ring after the shot; the
 //! string is two thin bars from the bent limb tips to the nock, so it
 //! follows the draw. The bow sways more as fatigue sets in and trembles
-//! when held too long.
+//! when held too long. A nocked fire arrow glows ([`fire`]).
 //!
 //! Everything in hand lives on its own render layer and is drawn by the
 //! viewmodel camera ([`camera`]) with a fill lamp that follows the light
@@ -18,6 +18,7 @@
 
 pub mod blow;
 pub mod camera;
+pub mod fire;
 pub mod pose;
 pub mod shapes;
 pub mod swing;
@@ -44,7 +45,7 @@ use crate::player::{PlayerCamera, follow_camera};
 use crate::stealth::PlayerExposure;
 use crate::textures::{GameMaterials, Mat};
 use bevy::asset::RenderAssetUsages;
-use bevy::camera::visibility::NoFrustumCulling;
+use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
@@ -88,6 +89,10 @@ pub struct BowHorn {
 /// The nocked arrow on the bow.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NockedArrow;
+
+/// The glow on the nocked arrow, shown for fire arrows only.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NockedFire;
 
 /// The fading ribbon behind the sword's point during a cut.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -350,6 +355,7 @@ pub fn spawn_viewmodels(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut arrows: ResMut<ArrowAssets>,
+    mut fire: ResMut<fire::FireAssets>,
 ) {
     let Some(palette) = palette else {
         return;
@@ -429,6 +435,17 @@ pub fn spawn_viewmodels(
             ),
             NockedVanes(parts.fletch),
         ));
+        let glow = fire.parts(&mut meshes, &mut materials);
+        let lit = fire::spawn_fire(
+            &mut commands,
+            &glow,
+            nocked,
+            &viewmodel_layers(),
+            fire::nocked_light_layers(),
+        );
+        commands
+            .entity(lit)
+            .insert((NockedFire, Visibility::Hidden));
         let cut = Stroke::Slash { from_right: true };
         commands.spawn((
             held_part(
@@ -466,7 +483,7 @@ fn set_visible(vis: &mut Mut<Visibility>, shown: bool) {
 }
 
 /// Shows the model in hand, swings blows, and seats the nocked arrow of
-/// the selected kind once it is on the string.
+/// the selected kind, glowing if it is a fire arrow.
 #[allow(clippy::type_complexity)] // Four kinds of model parts.
 pub fn pose_viewmodels(
     time: Res<Time>,
@@ -475,6 +492,7 @@ pub fn pose_viewmodels(
     pin: Res<ViewModelPin>,
     mut models: Query<(&ViewModel, &mut Transform, &mut Visibility)>,
     mut arrows: Query<(&mut Transform, &mut Visibility), (With<NockedArrow>, Without<ViewModel>)>,
+    mut glow: Query<&mut Visibility, (With<NockedFire>, Without<ViewModel>, Without<NockedArrow>)>,
     mut vanes: Query<(&NockedVanes, &mut MeshMaterial3d<StandardMaterial>)>,
 ) {
     let selected = inventory.0.selected;
@@ -491,6 +509,9 @@ pub fn pose_viewmodels(
             &mut vis,
             crate::equipment::arrow_on_string(has_arrow, view.since_release),
         );
+    }
+    for mut vis in &mut glow {
+        set_visible(&mut vis, kind == ArrowKind::Fire);
     }
     for (all, mut material) in &mut vanes {
         let wanted = &all.0[kind.index()];
@@ -572,7 +593,7 @@ pub fn light_viewmodels(
     }
 }
 
-/// Gives new arrows their shaft, head and fletching.
+/// Gives new arrows their shaft, head and fletching; fire arrows burn.
 pub fn dress_arrows(
     mut commands: Commands,
     arrows: Query<(Entity, &crate::arrows::Arrow), With<ArrowLook>>,
@@ -580,6 +601,7 @@ pub fn dress_arrows(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut assets: ResMut<ArrowAssets>,
+    mut fire: ResMut<fire::FireAssets>,
 ) {
     let Some(palette) = palette else {
         return;
@@ -601,6 +623,17 @@ pub fn dress_arrows(
                     Transform::IDENTITY,
                 ));
             });
+        if arrow.kind == ArrowKind::Fire {
+            let glow = fire.parts(&mut meshes, &mut materials);
+            let holder = fire::spawn_fire(
+                &mut commands,
+                &glow,
+                e,
+                &RenderLayers::default(),
+                RenderLayers::default(),
+            );
+            commands.entity(holder).insert(fire::ArrowFire);
+        }
     }
 }
 
@@ -611,6 +644,7 @@ pub struct ViewModelPlugin;
 impl Plugin for ViewModelPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ArrowAssets>()
+            .init_resource::<fire::FireAssets>()
             .init_resource::<ViewModelPin>()
             .add_systems(
                 Update,
@@ -622,6 +656,8 @@ impl Plugin for ViewModelPlugin {
                     draw_trail,
                     light_viewmodels,
                     dress_arrows,
+                    fire::animate_fire,
+                    fire::quench_arrow_fires,
                 )
                     .chain(),
             )

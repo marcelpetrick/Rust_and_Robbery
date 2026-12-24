@@ -16,6 +16,7 @@ use crate::interact::{Dummy, Mission, Notify, PlayerInventory, view_forward};
 use crate::level::StaticWorld;
 use crate::player::{GameCommand, Overlay, Phase, PlayerState, aim_eye};
 use crate::sfx::{Sfx, SoundId};
+use crate::stealth::{CarriedLight, StealthUpdate};
 use crate::viewmodel::blow::Blow;
 use crate::vitals::PlayerHealth;
 use bevy::prelude::*;
@@ -23,6 +24,7 @@ use rr_core::ai::{HitOutcome, hit_by_sword, knock_out};
 use rr_core::bow::BowState;
 use rr_core::inventory::{ArrowKind, Equip, FoodKind, Inventory, InventoryError, ItemKind};
 use rr_core::rng::SplitMix64;
+use rr_core::stealth::carried_light;
 
 /// Reach of a blackjack or sword blow in metres.
 pub const MELEE_REACH: f32 = 1.9;
@@ -42,6 +44,14 @@ pub const RENOCK: f32 = 0.35;
 /// shot (negative: never shot).
 pub fn arrow_on_string(has_arrow: bool, since_release: f32) -> bool {
     has_arrow && !(0.0..RENOCK).contains(&since_release)
+}
+
+/// The arrow on the string, which shows in hand and, as a fire arrow,
+/// lights the archer: the selected kind while the bow is in hand, an
+/// arrow of that kind is left and none is being taken from the quiver.
+pub fn nocked_shown(inv: &Inventory, since_release: f32) -> Option<ArrowKind> {
+    inv.nocked_arrow()
+        .filter(|_| arrow_on_string(true, since_release))
 }
 
 /// The hands: bow draw and the blow in progress.
@@ -497,6 +507,16 @@ pub fn show_equipment(inventory: Res<PlayerInventory>, mut extra: ResMut<crate::
     }
 }
 
+/// Hands the light of a burning arrow on the string to the stealth rules,
+/// each fixed tick before they compute the player's exposure.
+pub fn carry_light(
+    inventory: Res<PlayerInventory>,
+    hands: Res<Hands>,
+    mut carried: ResMut<CarriedLight>,
+) {
+    carried.0 = carried_light(nocked_shown(&inventory.0, hands.since_release));
+}
+
 /// Equipment use.
 #[derive(Debug, Default)]
 pub struct EquipmentPlugin;
@@ -505,10 +525,12 @@ impl Plugin for EquipmentPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Hands>()
             .init_resource::<AimRng>()
+            .init_resource::<CarriedLight>()
             .add_systems(
                 Update,
                 (choose_equipment, use_bow, melee, show_equipment).chain(),
-            );
+            )
+            .add_systems(FixedUpdate, carry_light.before(StealthUpdate));
     }
 }
 

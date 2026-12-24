@@ -179,8 +179,13 @@ fn the_selected_model_shows_and_arrows_get_meshes() {
     for (e, kind) in [(a, ArrowKind::Water), (b, ArrowKind::Fire)] {
         assert!(app.world().get::<ArrowLook>(e).is_none());
         let children: Vec<Entity> = app.world().get::<Children>(e).unwrap().to_vec();
-        assert_eq!(children.len(), 4, "shaft, head, nock and vanes");
-        let meshes: Vec<Handle<Mesh>> = children
+        let burning = usize::from(kind == ArrowKind::Fire);
+        assert_eq!(
+            children.len(),
+            4 + burning,
+            "shaft, head, nock, vanes, fire"
+        );
+        let meshes: Vec<Handle<Mesh>> = children[..4]
             .iter()
             .map(|c| app.world().get::<Mesh3d>(*c).unwrap().0.clone())
             .collect();
@@ -196,7 +201,114 @@ fn the_selected_model_shows_and_arrows_get_meshes() {
             app.world().get::<RenderLayers>(children[0]).is_none(),
             "world layer"
         );
+        let lights: Vec<Entity> = descendants(app.world(), e)
+            .into_iter()
+            .filter(|c| app.world().get::<fire::FireLight>(*c).is_some())
+            .collect();
+        assert_eq!(lights.len(), burning, "{kind:?}");
+        for l in lights {
+            let light = app.world().get::<PointLight>(l).unwrap();
+            assert!(!light.shadow_maps_enabled);
+            assert_eq!(
+                app.world().get::<RenderLayers>(l),
+                Some(&RenderLayers::default())
+            );
+        }
     }
+    // The fire flickers and its embers rise with time.
+    let (light, ember) = {
+        let world = app.world_mut();
+        let l = world
+            .query_filtered::<&PointLight, With<fire::FireLight>>()
+            .iter(world)
+            .next()
+            .unwrap()
+            .intensity;
+        let e = world
+            .query::<(&fire::Ember, &Transform)>()
+            .iter(world)
+            .find(|(m, _)| m.0 == 1)
+            .map(|(_, t)| *t)
+            .unwrap();
+        (l, e)
+    };
+    let secs = app.world().resource::<Time>().elapsed_secs();
+    assert!((light - fire::fire_lumens(secs)).abs() < 1e-3);
+    assert_eq!(ember, fire::ember_transform(1, secs));
+}
+
+#[test]
+fn fire_arrows_in_flight_carry_their_glow_until_it_burns_down_or_is_doused() {
+    let mut app = game_app();
+    let spawn = |app: &mut App, stuck: bool, at: Vec3| {
+        app.world_mut()
+            .spawn((
+                crate::arrows::Arrow {
+                    vel: Vec3::ZERO,
+                    kind: ArrowKind::Fire,
+                    stuck,
+                    age: 0.0,
+                },
+                Transform::from_translation(at),
+                ArrowLook,
+            ))
+            .id()
+    };
+    let flying = spawn(&mut app, false, Vec3::new(0.0, 40.0, 0.0));
+    let burnt = spawn(&mut app, true, Vec3::new(2.0, 0.0, 0.0));
+    let doused = spawn(&mut app, true, Vec3::new(4.0, 0.0, 0.0));
+    run(&mut app, 3);
+    let glow = |app: &App, e: Entity| {
+        descendants(app.world(), e)
+            .into_iter()
+            .filter(|c| {
+                app.world().get::<fire::FireLight>(*c).is_some()
+                    || app.world().get::<fire::Ember>(*c).is_some()
+            })
+            .collect::<Vec<Entity>>()
+    };
+    for e in [flying, burnt, doused] {
+        assert_eq!(glow(&app, e).len(), 1 + fire::EMBERS);
+    }
+    // In flight it is the nocked arrow's light, and it moves with the arrow.
+    let lamp = glow(&app, flying)
+        .into_iter()
+        .find(|c| app.world().get::<fire::FireLight>(*c).is_some())
+        .unwrap();
+    let light = *app.world().get::<PointLight>(lamp).unwrap();
+    assert_eq!(light.color, fire::FIRE_COLOR);
+    assert!((light.range - fire::FIRE_RANGE).abs() < f32::EPSILON);
+    assert!(!light.shadow_maps_enabled);
+    let secs = app.world().resource::<Time>().elapsed_secs();
+    assert!((light.intensity - fire::fire_lumens(secs)).abs() < 1e-3);
+    let start = app
+        .world()
+        .get::<GlobalTransform>(lamp)
+        .unwrap()
+        .translation();
+    run(&mut app, 3);
+    let arrow = *app.world().get::<Transform>(flying).unwrap();
+    let now = app
+        .world()
+        .get::<GlobalTransform>(lamp)
+        .unwrap()
+        .translation();
+    let expected = arrow.transform_point(fire::FIRE_TIP + Vec3::Y * fire::LIGHT_LIFT);
+    assert!(now.abs_diff_eq(expected, 1e-4), "{now} vs {expected}");
+    assert!(now.y < start.y - 1e-3, "{start} -> {now}");
+    // A stuck arrow burns down; water puts one out at once.
+    app.world_mut()
+        .get_mut::<crate::arrows::Arrow>(burnt)
+        .unwrap()
+        .age = crate::arrows::FIRE_BURN_AFTER_STICKING;
+    app.world_mut()
+        .entity_mut(doused)
+        .insert(crate::arrows::Doused);
+    run(&mut app, 1);
+    assert_eq!(glow(&app, burnt).len(), 0);
+    assert_eq!(glow(&app, doused).len(), 0);
+    assert_eq!(glow(&app, flying).len(), 1 + fire::EMBERS);
+    assert!(app.world().get_entity(burnt).is_ok(), "the shaft stays");
 }
 
 #[test]
@@ -450,7 +562,9 @@ fn the_nocked_arrow_shows_the_kind_that_will_fly() {
 #[test]
 fn without_a_palette_nothing_is_built() {
     let mut app = App::new();
-    crate::add_headless_engine(&mut app).init_resource::<ArrowAssets>();
+    crate::add_headless_engine(&mut app)
+        .init_resource::<ArrowAssets>()
+        .init_resource::<fire::FireAssets>();
     app.world_mut().spawn((PlayerCamera, Transform::default()));
     let arrow = app
         .world_mut()
@@ -474,6 +588,47 @@ fn without_a_palette_nothing_is_built() {
     assert_eq!(models, 0);
     assert!(app.world().get::<ArrowLook>(arrow).is_some());
     assert!(app.world().resource::<ArrowAssets>().parts.is_none());
+}
+
+fn glow_shown(app: &mut App) -> bool {
+    *app.world_mut()
+        .query_filtered::<&Visibility, With<NockedFire>>()
+        .single(app.world())
+        .unwrap()
+        == Visibility::Inherited
+}
+
+#[test]
+fn a_nocked_fire_arrow_glows_and_lights_the_archer() {
+    let mut app = pinned_app(Equip::Bow, Pose::Rest);
+    run(&mut app, 4);
+    assert!(!glow_shown(&mut app));
+    let before = app.world().resource::<PlayerExposure>().illumination;
+    {
+        let mut inv = app.world_mut().resource_mut::<PlayerInventory>();
+        inv.0.add_arrows(ArrowKind::Fire, 2);
+        inv.0.select_arrow(ArrowKind::Fire).unwrap();
+    }
+    run(&mut app, 4);
+    assert!(glow_shown(&mut app));
+    let lit = app.world().resource::<PlayerExposure>().illumination;
+    let fire = rr_core::stealth::FIRE_ARROW_LIGHT;
+    assert!(
+        (lit - (before + fire).min(1.0)).abs() < 1e-4,
+        "{before} -> {lit}"
+    );
+    let light = app
+        .world_mut()
+        .query_filtered::<(&PointLight, &RenderLayers), With<fire::FireLight>>()
+        .iter(app.world())
+        .map(|(l, r)| (l.shadow_maps_enabled, r.clone()))
+        .next()
+        .unwrap();
+    assert_eq!(light, (false, fire::nocked_light_layers()));
+    app.world_mut().resource_mut::<PlayerInventory>().0.selected = Some(Equip::Sword);
+    run(&mut app, 4);
+    let away = app.world().resource::<PlayerExposure>().illumination;
+    assert!((away - before).abs() < 1e-4, "{away}");
 }
 
 #[test]

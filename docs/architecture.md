@@ -603,7 +603,7 @@ flowchart TB
     equipment -->|uses PlayerInventory, Mission, Dummy and more of| interact
     equipment -->|uses ArrowLook and Blow of| viewmodel
     viewmodel -->|uses Hands and arrow_on_string of| equipment
-    viewmodel -->|uses Arrow of| arrows
+    viewmodel -->|uses Arrow, Doused and arrow_burns of| arrows
     viewmodel -->|uses PlayerInventory of| interact
     arrows -->|uses Dummy, StrawTarget, ray_sphere and more of| interact
     chests -->|uses interact, Focus, PlayerInventory and more of| interact
@@ -611,7 +611,8 @@ flowchart TB
     interact -->|uses segment_aabb of| arrows
     interact -->|uses Noise and Occluders of| stealth
     chests -->|uses Noise of| stealth
-    arrows -->|uses Noise and StealthUpdate of| stealth
+    arrows -->|uses Noise, BurningArrows and StealthUpdate of| stealth
+    equipment -->|uses CarriedLight and StealthUpdate of| stealth
     viewmodel -->|uses PlayerExposure of| stealth
     classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
@@ -722,11 +723,11 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `input` | Player | The 33 actions, their default keys (the arrow kinds on 4 to 8), and the per-frame action state. | — | inventory |
 | `player` | Player | Mouse look, walking, crouching, jumping, mantling, ladders, pause and cursor capture; `player::motor` holds the movement rules. Sends `FootstepMessage` and `LandedMessage`; turns pressed actions into `GameCommand`s, among them the arrow kind to nock. | collision, flow, input, level, screens | inventory |
 | `vitals` | Player | Player health: fall damage, damage from guards, eating and death, with `rr_core::health`. | player | health |
-| `stealth` | Player | The stealth bridge: rebuilds the `rr_core` light field each tick, turns steps, board creaks, landings and rustles into `Noise`, and scales the player's visibility by the `FoliageCover` the feet are in. | bridge, level, player | foliage, light, stealth |
+| `stealth` | Player | The stealth bridge: rebuilds the `rr_core` light field each tick, with the burning fire arrows that `arrows` hands over (`BurningArrows`), adds the light the player carries (`CarriedLight`, written by `equipment`), turns steps, board creaks, landings and rustles into `Noise`, and scales the player's visibility by the `FoliageCover` the feet are in. | bridge, level, player | foliage, light, stealth |
 | `interact` | Player | The interact key: loot, food, the bow and quiver, candles, doors and unconscious bodies; holds the player's inventory, which starts as the tutorial kit and is the one place that says which keys the player has (doors and chests ask it; a save from before that gets its keys from the collected items). Sets the `SpeedFactor` of the player from injury and a carried body. Tells the guards who watch a body lifted or put down where it went, so they keep it as the same body. | arrows, bridge, chests, collision, falls, guards, hud, input, level, models, player, sfx, stealth, textures, vitals | campaign, chest, inventory, math, mission, stealth |
 | `chests` | Player | Spawns the treasure chests of the level, turns F into chest presses, moves the lid, sends the `Noise` of a yanked lid and asks for creak, rattle and coin sounds. | bridge, hud, input, interact, level, mission_level, models, player, sfx, stealth, textures | campaign, chest, inventory |
-| `equipment` | Player | Equipment in hand: slots and arrows, the arrow keys, the bow's draw and release, blackjack and sword blows that act at their moment of contact, and eating. | arrows, bridge, guards, hud, input, interact, level, player, sfx, viewmodel, vitals | ai, bow, health, inventory, rng |
-| `arrows` | Player | Arrows in flight: gravity, a swept segment against the level, guards and targets, and what each arrow kind does on impact. | bridge, collision, guards, interact, level, player, sfx, stealth | ai, inventory, stealth |
+| `equipment` | Player | Equipment in hand: slots and arrows, the arrow keys, the bow's draw and release, blackjack and sword blows that act at their moment of contact, and eating. Hands the light of a fire arrow on the string to `stealth` (`CarriedLight`). | arrows, bridge, guards, hud, input, interact, level, player, sfx, stealth, viewmodel, vitals | ai, bow, health, inventory, rng, stealth |
+| `arrows` | Player | Arrows in flight: gravity, a swept segment against the level, guards and targets, and what each arrow kind does on impact. A fire arrow burns in flight and for 8 s after it sticks, unless a water splash puts it out; while it burns its light goes to `stealth` (`BurningArrows`). | bridge, collision, guards, interact, level, player, sfx, stealth | ai, inventory, stealth |
 | `viewmodel` | Player | First-person models of the bow, blackjack and sword, their poses, and arrow meshes; `viewmodel::blow` times each blow (wind-up, contact, recovery) and `viewmodel::swing` poses it, with the sword's trail and the small kick of the view; the bow's limbs bend with the draw and ring after a shot. | arrows, cli, equipment, interact, level, models, player, stealth, textures | inventory |
 | `guards` | Guards and animals | Guards: bodies (`guards::model`), senses, the `rr_core::ai` brain, walking, catching and the alarm horn. Paths come from `nav::PathSearch`, one planning turn per tick in the order of the requests, and a guard rebuilds the walk grid only when the walkable cells change (0.5.2). | arrows, bridge, collision, hud, level, mission_level, models, nav, player, sfx, stealth, textures, vitals | ai, campaign, health, light, math, stealth |
 | `animals` | Guards and animals | Cats and dogs: spawns the animals of the level from `rr_core::campaign::animals`, builds each tick's perception, runs the `rr_core::animal` brain, walks the animals on the guards' nav grid, sends hiss, scream, growl and bark as `Noise`, throws meat on G, shows the first-encounter notes. `animals::model` builds the bodies. See [the animal design](design/animals.md#9-in-the-game). | bridge, collision, falls, guards, hud, input, interact, level, mission_level, models, player, sfx, stealth, textures | animal, campaign, inventory, journal, light, math, stealth |

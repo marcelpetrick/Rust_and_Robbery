@@ -6,18 +6,25 @@
 //! Water arrows burst and put out flames within [`DOUSE_RADIUS`] of the
 //! splash, both the rendered light and the gameplay light field (which is
 //! rebuilt from the same [`GameLight`] entities).
+//!
+//! A fire arrow burns in flight and for [`FIRE_BURN_AFTER_STICKING`] seconds
+//! after it sticks; a water splash within [`DOUSE_RADIUS`] puts it out at
+//! once ([`Doused`]). While it burns it adds its own light to the light
+//! field ([`arrow_light`], handed over in [`BurningArrows`]), so guards
+//! see a thief standing near it.
 
 use crate::bridge::v3;
 use crate::collision::Aabb;
 use crate::guards::{Carried, GuardBrain};
 use crate::interact::{Dummy, Mission, StrawTarget, YardState};
+use crate::level::blueprint::LightKind;
 use crate::level::{GameLight, StaticWorld};
 use crate::sfx::{Sfx, SoundId};
-use crate::stealth::Noise;
+use crate::stealth::{BurningArrows, Noise};
 use bevy::prelude::*;
 use rr_core::ai::{HitOutcome, hit_by_arrow};
 use rr_core::inventory::ArrowKind;
-use rr_core::stealth::{NoiseEvent, NoiseKind};
+use rr_core::stealth::{FIRE_ARROW_LIGHT, NoiseEvent, NoiseKind};
 
 /// Gravity in m/s².
 pub const GRAVITY: f32 = 9.81;
@@ -29,6 +36,13 @@ pub const TARGET_RADIUS: f32 = 0.5;
 pub const STUCK_LIFETIME: f32 = 60.0;
 /// Loudness of a blunt arrow's impact.
 pub const BLUNT_LOUDNESS: f32 = 1.1;
+/// Seconds a fire arrow keeps burning after it has stuck.
+pub const FIRE_BURN_AFTER_STICKING: f32 = 8.0;
+/// Gameplay reach of a burning arrow's light in metres; like a level light,
+/// its rendered light reaches twice as far.
+pub const FIRE_ARROW_REACH: f32 = 2.0;
+/// First light-field id of a burning arrow; level lights stay far below.
+pub const ARROW_LIGHT_IDS: u32 = 0x4000_0000;
 
 /// An arrow, flying or stuck.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -41,6 +55,32 @@ pub struct Arrow {
     pub stuck: bool,
     /// Seconds since it was loosed.
     pub age: f32,
+}
+
+/// Marks a fire arrow that water has put out.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Doused;
+
+/// Whether an arrow burns: a fire arrow does in flight and for
+/// [`FIRE_BURN_AFTER_STICKING`] seconds after it sticks, unless water has
+/// put it out.
+pub fn arrow_burns(arrow: &Arrow, doused: bool) -> bool {
+    arrow.kind == ArrowKind::Fire
+        && !doused
+        && (!arrow.stuck || arrow.age < FIRE_BURN_AFTER_STICKING)
+}
+
+/// The gameplay light of arrow number `index` while it burns: as bright
+/// as a fire arrow on the string ([`FIRE_ARROW_LIGHT`]), reaching
+/// [`FIRE_ARROW_REACH`].
+pub fn arrow_light(index: u32, arrow: &Arrow, doused: bool) -> Option<GameLight> {
+    arrow_burns(arrow, doused).then_some(GameLight {
+        id: ARROW_LIGHT_IDS + index,
+        kind: LightKind::Candle,
+        radius: FIRE_ARROW_REACH,
+        intensity: FIRE_ARROW_LIGHT,
+        lit: true,
+    })
 }
 
 /// Something an arrow hit.
@@ -157,7 +197,7 @@ pub fn fly_arrows(
     mut commands: Commands,
     time: Res<Time>,
     world: Res<StaticWorld>,
-    mut arrows: Query<(Entity, &mut Arrow, &mut Transform)>,
+    mut arrows: Query<(Entity, &mut Arrow, &mut Transform, Has<Doused>)>,
     mut guards: Query<(Entity, &mut GuardBrain, &Transform), (Without<Arrow>, Without<Carried>)>,
     mut dummies: Query<(Entity, &mut Dummy, &Transform), (Without<Arrow>, Without<GuardBrain>)>,
     targets: Query<&StrawTarget>,
@@ -191,7 +231,8 @@ pub fn fly_arrows(
         }
     }
     let target_list: Vec<StrawTarget> = targets.iter().copied().collect();
-    for (e, mut arrow, mut t) in &mut arrows {
+    let mut splashes: Vec<Vec3> = Vec::new();
+    for (e, mut arrow, mut t, _) in &mut arrows {
         arrow.age += dt;
         if arrow.stuck {
             if arrow.age > STUCK_LIFETIME {
@@ -245,6 +286,7 @@ pub fn fly_arrows(
                     }
                 }
                 sfx.write(Sfx::at(SoundId::Hiss, point));
+                splashes.push(point);
                 commands.entity(e).despawn();
             }
             ArrowKind::Blunt => {
@@ -267,6 +309,30 @@ pub fn fly_arrows(
             }
         }
     }
+    for (e, arrow, t, doused) in &arrows {
+        if arrow_burns(arrow, doused)
+            && splashes
+                .iter()
+                .any(|s| s.distance(t.translation) <= DOUSE_RADIUS)
+        {
+            // The arrow may have hit a guard this tick and be on its way out.
+            commands.entity(e).try_insert(Doused);
+        }
+    }
+}
+
+/// Hands the light of every burning arrow to the light field, where the
+/// arrow is after this tick's flight.
+pub fn publish_arrow_lights(
+    arrows: Query<(Entity, &Transform, &Arrow, Has<Doused>)>,
+    mut burning: ResMut<BurningArrows>,
+) {
+    burning.0 = arrows
+        .iter()
+        .filter_map(|(e, t, a, doused)| {
+            arrow_light(e.index_u32(), a, doused).map(|l| (t.translation, l))
+        })
+        .collect();
 }
 
 /// Arrow flight.
@@ -275,9 +341,10 @@ pub struct ArrowsPlugin;
 
 impl Plugin for ArrowsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.init_resource::<BurningArrows>().add_systems(
             FixedUpdate,
-            fly_arrows
+            (fly_arrows, publish_arrow_lights)
+                .chain()
                 .after(crate::player::simulate_player)
                 .before(crate::stealth::StealthUpdate),
         );
@@ -288,8 +355,11 @@ impl Plugin for ArrowsPlugin {
 mod tests {
     use super::*;
     use crate::level::blueprint::LightKind;
+    use crate::player::PlayerState;
+    use crate::stealth::{LightFieldRes, PlayerExposure};
     use crate::testing::{game_app, run};
     use rr_core::ai::AwarenessState;
+    use rr_core::light::{LightId, falloff};
 
     /// Every noise heard, for the loudness of an impact.
     #[derive(Resource, Default)]
@@ -472,6 +542,150 @@ mod tests {
         assert_eq!(a.vel, Vec3::X * 30.0);
         // Not even turned along its flight.
         assert_eq!(t.rotation, Quat::IDENTITY);
+    }
+
+    fn fire(stuck: bool, age: f32) -> Arrow {
+        Arrow {
+            vel: Vec3::ZERO,
+            kind: ArrowKind::Fire,
+            stuck,
+            age,
+        }
+    }
+
+    fn put(app: &mut App, arrow: Arrow, at: Vec3) -> Entity {
+        app.world_mut()
+            .spawn((arrow, Transform::from_translation(at)))
+            .id()
+    }
+
+    fn lit_arrow_ids(app: &App) -> Vec<u32> {
+        let field = &app.world().resource::<LightFieldRes>().0;
+        let mut ids: Vec<u32> = field
+            .sources
+            .iter()
+            .filter(|s| s.id.0 >= ARROW_LIGHT_IDS && s.lit)
+            .map(|s| s.id.0)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    #[test]
+    fn fire_arrows_burn_in_flight_and_a_while_after_sticking() {
+        assert!(
+            arrow_burns(&fire(false, 30.0), false),
+            "in flight, however long"
+        );
+        assert!(arrow_burns(&fire(true, 0.0), false));
+        assert!(arrow_burns(
+            &fire(true, FIRE_BURN_AFTER_STICKING - 0.01),
+            false
+        ));
+        assert!(!arrow_burns(&fire(true, FIRE_BURN_AFTER_STICKING), false));
+        assert!(!arrow_burns(&fire(false, 0.0), true), "water, at once");
+        assert!(!arrow_burns(&fire(true, 0.0), true));
+        for kind in ArrowKind::ALL {
+            let arrow = Arrow {
+                kind,
+                ..fire(false, 0.0)
+            };
+            assert_eq!(arrow_burns(&arrow, false), kind == ArrowKind::Fire);
+        }
+        assert!((FIRE_BURN_AFTER_STICKING - 8.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_burning_fire_arrows_light_is_the_light_on_the_string() {
+        let light = arrow_light(7, &fire(false, 0.0), false).unwrap();
+        assert_eq!(
+            light,
+            GameLight {
+                id: ARROW_LIGHT_IDS + 7,
+                kind: LightKind::Candle,
+                radius: 2.0,
+                intensity: FIRE_ARROW_LIGHT,
+                lit: true,
+            }
+        );
+        assert_eq!(
+            arrow_light(7, &fire(true, FIRE_BURN_AFTER_STICKING), false),
+            None
+        );
+        assert_eq!(arrow_light(7, &fire(false, 0.0), true), None);
+        let plain = Arrow {
+            kind: ArrowKind::Broadhead,
+            ..fire(false, 0.0)
+        };
+        assert_eq!(arrow_light(7, &plain, false), None);
+    }
+
+    #[test]
+    fn fire_arrows_light_the_field_and_the_thief_until_they_burn_down() {
+        let mut app = game_app();
+        run(&mut app, 3);
+        let before = app.world().resource::<PlayerExposure>().illumination;
+        let feet = app.world().resource::<PlayerState>().position();
+        let flying = put(&mut app, fire(false, 0.0), feet + Vec3::Y * 30.0);
+        let stuck = put(&mut app, fire(true, 0.0), feet + Vec3::X * 0.5);
+        let plain = Arrow {
+            kind: ArrowKind::Broadhead,
+            ..fire(false, 0.0)
+        };
+        put(&mut app, plain, feet + Vec3::new(0.0, 30.0, 3.0));
+        run(&mut app, 3);
+        let id = |e: Entity| ARROW_LIGHT_IDS + e.index_u32();
+        let mut both = vec![id(flying), id(stuck)];
+        both.sort_unstable();
+        assert_eq!(lit_arrow_ids(&app), both, "no light for a plain arrow");
+        // The light moves with the arrow in flight.
+        let field = &app.world().resource::<LightFieldRes>().0;
+        let source = field.get(LightId(id(flying))).unwrap().clone();
+        let at = app.world().get::<Transform>(flying).unwrap().translation;
+        assert_eq!(source.pos, crate::bridge::v3(at));
+        assert!(at.y < feet.y + 30.0, "it falls");
+        assert_eq!(source.kind, rr_core::light::LightKind::Candle);
+        assert!((source.radius - FIRE_ARROW_REACH).abs() < f32::EPSILON);
+        assert!((source.intensity - FIRE_ARROW_LIGHT).abs() < f32::EPSILON);
+        // The arrow stuck in the ground beside the thief lights them, wall
+        // and floor boxes included.
+        let chest = crate::stealth::chest(app.world().resource::<PlayerState>());
+        let reach = chest.distance(feet + Vec3::X * 0.5) / FIRE_ARROW_REACH;
+        let added = FIRE_ARROW_LIGHT * falloff(reach);
+        assert!(added > 0.01, "{added}");
+        let lit = app.world().resource::<PlayerExposure>().illumination;
+        assert!(
+            (lit - (before + added).min(1.0)).abs() < 1e-4,
+            "{before} -> {lit}"
+        );
+        // It burns down after a while; water puts the other out at once.
+        app.world_mut().get_mut::<Arrow>(stuck).unwrap().age = FIRE_BURN_AFTER_STICKING;
+        app.world_mut().entity_mut(flying).insert(Doused);
+        run(&mut app, 3);
+        assert_eq!(lit_arrow_ids(&app), Vec::<u32>::new());
+        let dark = app.world().resource::<PlayerExposure>().illumination;
+        assert!((dark - before).abs() < 1e-4, "{before} -> {dark}");
+    }
+
+    #[test]
+    fn a_water_splash_puts_out_fire_arrows_near_it_only() {
+        let mut app = game_app();
+        let feet = app.world().resource::<PlayerState>().position();
+        let spot = feet + Vec3::X;
+        let near = put(&mut app, fire(true, 0.0), spot + Vec3::Z * 0.5);
+        let far = put(&mut app, fire(true, 0.0), spot + Vec3::Z * 3.0);
+        let water = Arrow {
+            vel: Vec3::Y * -20.0,
+            kind: ArrowKind::Water,
+            stuck: false,
+            age: 0.0,
+        };
+        let splash = put(&mut app, water, spot + Vec3::Y * 0.5);
+        run(&mut app, 6);
+        assert!(app.world().get_entity(splash).is_err(), "it burst");
+        assert!(app.world().get::<Doused>(near).is_some());
+        assert!(app.world().get::<Doused>(far).is_none());
+        assert_eq!(lit_arrow_ids(&app), vec![ARROW_LIGHT_IDS + far.index_u32()]);
     }
 
     fn unit_box() -> Aabb {
