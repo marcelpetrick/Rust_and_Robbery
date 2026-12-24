@@ -284,16 +284,19 @@ make_clip() {
     done
     ((i > 0)) || { echo "clips: no frames for $name ($first..$end)"; return 1; }
     local gif="$ROOT/docs/media/$name.gif"
-    # A busy clip compresses worse: fewer colours until it fits in 3 MB.
-    local colours size=0
-    for colours in 128 96 64 48; do
+    # A busy clip compresses worse: fewer colours, then a narrower picture,
+    # until it fits in 3 MB.
+    local step colours width size=0
+    for step in 128:480 96:480 64:480 64:440 48:440; do
+        colours="${step%:*}"
+        width="${step#*:}"
         ffmpeg -y -loglevel error -framerate 10 -i "$work/%04d.png" \
-            -vf "scale=480:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=$colours:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" \
+            -vf "scale=$width:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=$colours:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" \
             "$gif"
         size="$(stat -c %s "$gif")"
         ((size < 3000000)) && break
     done
-    echo "clips: $name.gif has $i frames, $colours colours, $size bytes"
+    echo "clips: $name.gif has $i frames, $colours colours, $width pixels wide, $size bytes"
     ((size < 3000000)) || { echo "clips: $name.gif is 3 MB or more"; return 1; }
 }
 

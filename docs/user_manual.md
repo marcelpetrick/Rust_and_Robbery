@@ -906,7 +906,8 @@ changes that the scripted player prints, and writes four clips to `docs/media/`:
 - [Putting out a candle](media/douse.gif) (`docs/media/douse.gif`)
 - [Leaving the yard and completing the tutorial](media/complete.gif) (`docs/media/complete.gif`)
 
-A busy clip is saved with fewer colours (down to 48) so that it stays under 3 MB.
+A busy clip is saved with fewer colours (down to 48) and, if that is not enough, 440 instead of 480 pixels wide, so
+that it stays under 3 MB.
 Done: the stage lists the four files, each under 3 MB, and prints `PIPELINE PASSED`.
 
 ### Checks
