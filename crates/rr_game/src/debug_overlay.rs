@@ -4,7 +4,7 @@
 
 use crate::bridge::vec3;
 use crate::guards::{GuardBrain, GuardInfo};
-use crate::hud::{PARCHMENT, set_text};
+use crate::hud::{HudLayer, PARCHMENT, set_text};
 use crate::player::GameCommand;
 use bevy::prelude::*;
 use rr_core::ai::{AwarenessState, Guard};
@@ -74,6 +74,7 @@ pub fn spawn_debug_text(mut commands: Commands) {
             ..default()
         },
         DebugText,
+        HudLayer,
     ));
 }
 

@@ -199,6 +199,13 @@ The status line changes as you move. Examples:
 - `Crouching, still (no headroom) | Health 100/100 (unhurt) | Hands empty` — something is above your head. You cannot stand up here.
 - `Standing, still | Health 70/100 (bruised) | Bow: Broadhead x20` — you took a hit. The words are unhurt, bruised, wounded and badly hurt.
 
+**Pictures without the HUD.** To take clean pictures of the game, start it with `--no-hud`:
+run `./rust_and_robbery --no-hud`. The FPS counter, the dot in the centre, the light gem, the subtitles, the status line,
+the lesson line, the objectives list, notices, prompts and the journal note stay hidden for the whole run. The game rules
+do not change. Menus, the briefing and the pause, journal and map pages still show. You can see it worked when the
+level shows no text at all. `--no-hud` also works with `--screenshot`, `--record` and `--offscreen`, but not with
+`--headless`, which draws nothing.
+
 **Prompts.** Each tutorial step has a short hint that names your real key.
 For example, the sprint hint is "Hold {key} while you walk to sprint. Fast, but loud.", with your sprint key in place of `{key}`.
 If you change a binding, the hint shows the new key.
@@ -859,9 +866,12 @@ Each one comes from a short scripted run, not from a held pose. Make them on a m
 3. For each row it plays the input script `docs/media/scripts/<name>.txt` with a fresh save folder and
    records the named frame in a work folder. When every row has run and every picture has passed the size check,
    it copies the pictures to `docs/screenshots/<name>.png`. If anything fails, `docs/screenshots` stays as it was.
-4. Extra game options for every run go in one variable, for example
-   `RR_PICTURE_OPTIONS="--no-music" ./localPipeline.sh pictures`.
-   `RR_PICTURE_OPTIONS="--quality ultra"` takes them with another preset.
+4. Every run gets the game options `--no-hud --quality ultra`: clean pictures at the best preset. They come after the
+   options of the row. To change them, set one variable; it replaces both, so name every option you want, for example
+   `RR_PICTURE_OPTIONS="--no-hud --quality ultra --no-music" ./localPipeline.sh pictures`.
+   `RR_PICTURE_OPTIONS="--no-hud --quality high"` takes them with another preset, and `RR_PICTURE_OPTIONS=""` takes
+   them with the HUD at the default preset. The rows of `pictures.txt` hold no `--no-hud` or `--quality`: the
+   headless check below plays the same rows, and `--headless` refuses both.
 5. To take only some pictures, run the script itself:
    `scripts/play_pictures.sh target/release/rust_and_robbery docs/screenshots play-candle play-bow`.
 

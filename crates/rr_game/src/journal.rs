@@ -16,7 +16,7 @@
 //! the journal reads the news and clears the note.
 
 use crate::flow::Screen;
-use crate::hud::{PARCHMENT, set_text};
+use crate::hud::{HudLayer, PARCHMENT, set_text};
 use crate::input::{Action, InputBindings};
 use crate::interact::Mission;
 use crate::menu::fonts::MenuFonts;
@@ -192,6 +192,7 @@ pub fn spawn_journal_ui(mut commands: Commands) {
             ..default()
         },
         JournalNoteText,
+        HudLayer,
     ));
 }
 

@@ -212,6 +212,24 @@ class StubRuns(unittest.TestCase):
         self.assertNotEqual(second_args.splitlines()[2], args[2])
         self.assertEqual(second_script.splitlines(), ["5 hold crouch", "7 report"])
 
+    def test_the_pictures_hide_the_overlay_at_ultra_by_default(self):
+        pictures = self.scenes(self.TWO, self.SCRIPTS)
+        done, _, calls = self.run_script(pictures, "play-two")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        args = calls.split("--\n", 1)[0].splitlines()
+        # The row's options first, then the defaults, which win over a row.
+        self.assertEqual(
+            args[-5:], ["--equip", "bow", "--no-hud", "--quality", "ultra"]
+        )
+        # An empty setting drops the defaults: the HUD shows, the preset is
+        # the game's own.
+        done, _, calls = self.run_script(pictures, "play-two", RR_PICTURE_OPTIONS="")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        args = calls.split("--\n", 1)[0].splitlines()
+        self.assertEqual(args[-2:], ["--equip", "bow"])
+        self.assertNotIn("--no-hud", args)
+        self.assertNotIn("--quality", args)
+
     def test_named_rows_run_alone_and_an_unknown_name_fails(self):
         pictures = self.scenes(self.TWO, self.SCRIPTS)
         done, out, calls = self.run_script(pictures, "play-two")

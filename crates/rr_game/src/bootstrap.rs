@@ -43,6 +43,7 @@ use crate::cli::{
 use crate::debug_overlay::{DebugOverlay, debug_shapes};
 use crate::flow::StartInMenu;
 use crate::guards::GuardBrain;
+use crate::hud::HudShown;
 use crate::input::VirtualInput;
 use crate::level::NIGHT_SKY;
 use crate::mission_level::SelectedMission;
@@ -190,6 +191,7 @@ pub fn build_app(options: LaunchOptions) -> App {
         })
         .insert_resource(TextureSource::from_flag(options.generated_textures))
         .insert_resource(MusicSwitch(!options.no_music))
+        .insert_resource(HudShown(!options.no_hud))
         .add_systems(Startup, crate::version::log_version)
         // WISH-028: only a normal windowed run starts the browser.
         .insert_resource(if options.opens_links() {
@@ -944,6 +946,18 @@ mod tests {
         }
         assert_eq!(app.should_exit(), None);
         assert_eq!(app.world().resource::<ExitsAsked>().0, 1);
+    }
+
+    #[test]
+    fn the_hud_shows_unless_the_command_line_says_no_hud() {
+        let shown = |no_hud: bool| {
+            let mut options = parse(["--headless"].map(OsString::from)).expect("valid options");
+            // `--no-hud` is refused with `--headless`, so set it here.
+            options.no_hud = no_hud;
+            *build_app(options).world().resource::<HudShown>()
+        };
+        assert_eq!(shown(false), HudShown(true));
+        assert_eq!(shown(true), HudShown(false));
     }
 
     #[test]

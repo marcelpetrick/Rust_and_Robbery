@@ -23,8 +23,13 @@
 # With names, only those rows run.
 #
 # Settings:
-#   RR_PICTURE_OPTIONS  more game options for every run, split at spaces,
-#                       for example "--quality high"
+#   RR_PICTURE_OPTIONS  game options for every run, split at spaces; they
+#                       come after the row's options, so they win over a
+#                       row. Unset, they are "--no-hud --quality ultra":
+#                       clean pictures at the best preset. Set it to
+#                       replace them, for example "--quality high"; set it
+#                       empty for pictures with the HUD at the game's
+#                       default preset.
 #   RR_PICTURE_LIST     another picture list (tests)
 #
 # The output folder defaults to target/pictures. Needs a GPU, as the clips
@@ -47,7 +52,7 @@ shift $(($# >= 2 ? 2 : 1))
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIST="${RR_PICTURE_LIST:-$HERE/../docs/media/scripts/pictures.txt}"
 SCENES="$(dirname "$LIST")"
-read -r -a EXTRA <<<"${RR_PICTURE_OPTIONS:-}"
+read -r -a EXTRA <<<"${RR_PICTURE_OPTIONS---no-hud --quality ultra}"
 
 bad_list() {
     echo "play_pictures: $LIST: $*" >&2

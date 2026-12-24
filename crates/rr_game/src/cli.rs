@@ -51,6 +51,12 @@
 //! - `--quality <low|medium|high|ultra>`: the graphics preset (default
 //!   `high`); see [`crate::graphics`] for what each one turns on. Not
 //!   with `--headless`, which draws nothing.
+//! - `--no-hud`: hide the overlay of the playing game (FPS counter, status
+//!   line, light gem, crosshair, lesson line, objectives, notices, prompts,
+//!   subtitles, journal note) for clean pictures; see
+//!   [`crate::hud::HudLayer`]. Menus and the pause, journal and map pages
+//!   stay, and so do the rules and the `--script` report. Works in a window
+//!   too. Not with `--headless`, which draws nothing.
 //! - `--uncapped`: for timed `--offscreen` runs. Lifts the cap of 60
 //!   frames per second and waits for the GPU to finish each frame, so the
 //!   run is as fast as the GPU draws. In a window it changes nothing: the
@@ -86,7 +92,7 @@ pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames
 [--mission tutorial|mansion|warehouse] [--equip bow|sword|blackjack] \
 [--pose rest|swing|draw] [--menu [main|jobs|controls|credits|about|briefing|pause|journal]] \
 [--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] [--no-music] \
-[--quality low|medium|high|ultra] [--uncapped] [--generated-textures] [--version]";
+[--quality low|medium|high|ultra] [--no-hud] [--uncapped] [--generated-textures] [--version]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
 /// lights have settled.
@@ -228,6 +234,8 @@ pub struct LaunchOptions {
     pub generated_textures: bool,
     /// Graphics preset (`--quality`); `None` means the default.
     pub quality: Option<GraphicsQuality>,
+    /// Hide the overlay of the playing game (`--no-hud`).
+    pub no_hud: bool,
     /// Lift the offscreen frame cap and wait for the GPU every frame
     /// (`--uncapped`), so a timed run measures the GPU. In a window it
     /// changes nothing.
@@ -450,6 +458,7 @@ where
                     text.parse().map_err(|e| format!("--quality: {e}"))?;
                 options.quality = Some(quality);
             }
+            "--no-hud" => options.no_hud = true,
             "--uncapped" => options.uncapped = true,
             other => return Err(format!("unknown argument {other:?}")),
         }
@@ -458,10 +467,11 @@ where
         && (options.offscreen
             || options.screenshot.is_some()
             || options.record.is_some()
-            || options.quality.is_some())
+            || options.quality.is_some()
+            || options.no_hud)
     {
         return Err(
-            "--headless cannot render: drop --screenshot, --offscreen, --record and --quality"
+            "--headless cannot render: drop --screenshot, --offscreen, --record, --quality and --no-hud"
                 .to_string(),
         );
     }
@@ -1317,7 +1327,7 @@ mod tests {
     #[test]
     fn headless_refuses_render_flags() {
         let message = Err(
-            "--headless cannot render: drop --screenshot, --offscreen, --record and --quality"
+            "--headless cannot render: drop --screenshot, --offscreen, --record, --quality and --no-hud"
                 .to_string(),
         );
         assert_eq!(parse(args(&["--headless", "--offscreen"])), message);
@@ -1328,10 +1338,32 @@ mod tests {
         assert_eq!(parse(args(&["--headless", "--record", "clips"])), message);
         assert_eq!(parse(args(&["--headless", "--quality", "low"])), message);
         assert_eq!(parse(args(&["--quality", "ultra", "--headless"])), message);
+        // A headless run draws nothing, so there is no overlay to hide.
+        assert_eq!(parse(args(&["--headless", "--no-hud"])), message);
+        assert_eq!(parse(args(&["--no-hud", "--headless"])), message);
         assert_eq!(
             parse(args(&["--save-dir"])),
             Err("--save-dir needs a value".to_string())
         );
+    }
+
+    #[test]
+    fn no_hud_hides_the_overlay_in_any_rendered_run() {
+        assert!(!LaunchOptions::default().no_hud);
+        for extra in [
+            &[][..],
+            &["--offscreen", "--screenshot", "bild ü.png"][..],
+            &["--offscreen", "--record", "clips", "--quality", "ultra"][..],
+        ] {
+            let mut all = vec!["--no-hud"];
+            all.extend_from_slice(extra);
+            let o = parse(args(&all)).unwrap();
+            assert!(o.no_hud, "{all:?}");
+        }
+        let window = parse(args(&["--no-hud"])).unwrap();
+        assert!(!window.is_automated(), "it is an option for players too");
+        assert!(window.opens_links());
+        assert!(!parse(args(&["--offscreen"])).unwrap().no_hud);
     }
 
     #[test]
@@ -1389,12 +1421,13 @@ mod tests {
             "--no-music",
             "--generated-textures",
             "--quality",
+            "--no-hud",
             "--uncapped",
         ] {
             assert!(USAGE.contains(flag), "{flag}");
         }
         assert!(USAGE.contains(
-            "[--quality low|medium|high|ultra] [--uncapped] [--generated-textures] [--version]"
+            "[--quality low|medium|high|ultra] [--no-hud] [--uncapped] [--generated-textures] [--version]"
         ));
         assert!(USAGE.starts_with("usage: rust_and_robbery ["));
         assert!(!USAGE.contains('\n'));

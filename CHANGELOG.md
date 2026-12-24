@@ -6,6 +6,15 @@ hand-written section of this file is put above them.
 
 ## Unreleased
 
+### Features
+
+- **cli:** New option `--no-hud` hides the overlay of the playing game for clean pictures (WISH-082): FPS counter,
+  status line, light gem, crosshair, lesson line, objectives list, notices, prompts, subtitles and the journal note. The
+  game rules, the `--script` report, menus and the pause, journal and map pages stay as they are. It works in a window
+  and with `--screenshot`, `--record` and `--offscreen`; `--headless` refuses it, as it refuses `--quality`.
+- **media:** `scripts/play_pictures.sh` takes the README pictures with `--no-hud --quality ultra` unless
+  `RR_PICTURE_OPTIONS` names other options (WISH-082).
+
 ## 0.7.0 - 2026-12-24
 
 The look: four graphics presets, photo-scanned textures and a tuned night.
