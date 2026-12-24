@@ -48,6 +48,7 @@ use bevy::post_process::effect_stack::Vignette;
 use bevy::prelude::*;
 use bevy::render::camera::{MipBias, TemporalJitter};
 use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
+use rr_core::settings::GraphicsPreset;
 use std::str::FromStr;
 
 /// A lamp that casts a shadow map keeps it until another lamp is this
@@ -82,6 +83,27 @@ impl GraphicsQuality {
             Self::Medium => "medium",
             Self::High => "high",
             Self::Ultra => "ultra",
+        }
+    }
+
+    /// The preset of the profile and the menu (WISH-084).
+    pub fn preset(self) -> GraphicsPreset {
+        match self {
+            Self::Low => GraphicsPreset::Low,
+            Self::Medium => GraphicsPreset::Medium,
+            Self::High => GraphicsPreset::High,
+            Self::Ultra => GraphicsPreset::Ultra,
+        }
+    }
+}
+
+impl From<GraphicsPreset> for GraphicsQuality {
+    fn from(preset: GraphicsPreset) -> Self {
+        match preset {
+            GraphicsPreset::Low => Self::Low,
+            GraphicsPreset::Medium => Self::Medium,
+            GraphicsPreset::High => Self::High,
+            GraphicsPreset::Ultra => Self::Ultra,
         }
     }
 }

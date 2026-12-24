@@ -7,12 +7,12 @@ jitter), `rr_game::viewmodel::camera` (the second camera).
 
 ## 1. Choose a preset
 
-1. Start the game with `--quality low`, `--quality medium`, `--quality high` or `--quality ultra`.
-   Without the option the game uses `high`.
+1. In the main menu, open **Graphics** and press Enter on a preset (WISH-084). It applies at once and is saved in
+   the player profile. Without a saved choice the game uses `high`.
 2. Look at the FPS counter in the upper-left corner. If it stays below 30 in the yard, try the next lower preset.
 
-The preset is not saved. There is no settings file yet, and the player profile holds campaign progress only.
-Pass the option on every start. `--headless` draws nothing, so it refuses `--quality` (exit code 2). A wrong name stops the game with
+`--quality low|medium|high|ultra` on the command line wins for that run and is not saved. Why a switch can apply at
+once while the game runs (study of 2026-12-24) is MENU-A13 in [the menu design](menu.md#5-decisions-and-assumptions). `--headless` draws nothing, so it refuses `--quality` (exit code 2). A wrong name stops the game with
 `--quality: unknown quality "…" (expected low, medium, high or ultra)` and the usage line.
 
 ## 2. The presets

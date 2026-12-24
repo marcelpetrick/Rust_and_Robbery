@@ -6,6 +6,16 @@ hand-written section of this file is put above them.
 
 ## Unreleased
 
+### Features
+
+- **menu:** A new main-menu entry **Graphics** lists the four presets with one line each on what they do and marks
+  the one in use (WISH-084). Enter switches at once and saves the choice with the campaign profile, so the next start
+  uses it too. A profile from 0.7.0 loads unchanged with `high`; an unknown value reads as `high` and keeps the
+  career. `--quality` still wins for one run and is not saved. `--menu graphics` opens the page.
+- **menu:** When the game uses the system's data folder and an old `saves` folder still holds saves, the main menu
+  says which folder is used and which one is left alone (WISH-085). Long folder names are shortened at the front.
+- **script:** The `report` line of an input script ends with `| quality <preset> | saves notice <text or none>`.
+
 ## 0.7.0 - 2026-12-24
 
 The look: four graphics presets, photo-scanned textures and a tuned night.

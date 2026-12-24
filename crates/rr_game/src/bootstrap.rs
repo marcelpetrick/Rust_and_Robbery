@@ -41,13 +41,13 @@ use crate::cli::{
     picture_pending, quit_wait_line, quit_wait_step, screenshot_hold_line, screenshot_hold_step,
 };
 use crate::debug_overlay::{DebugOverlay, debug_shapes};
-use crate::flow::StartInMenu;
+use crate::flow::{QualityFromCommandLine, StartInMenu};
 use crate::guards::GuardBrain;
 use crate::input::VirtualInput;
 use crate::level::NIGHT_SKY;
 use crate::mission_level::SelectedMission;
 use crate::player::{CursorPolicy, PlayerCamera, SpawnOverride};
-use crate::savegame::SaveRootState;
+use crate::savegame::{OldSaves, SaveRootState, has_saves, left_alone};
 use crate::script::{ScriptPlugin, ScriptRun};
 use crate::textures::TextureSource;
 use crate::viewmodel::{EXPOSURE_EV100, ViewModelPin, viewmodel_camera};
@@ -126,6 +126,8 @@ impl PipelineShare {
 pub fn build_app(options: LaunchOptions) -> App {
     let automated = options.is_automated();
     let saves = SaveRootState::from_root(options.resolved_save_root());
+    // WISH-085: probed now, before the first write makes any folder.
+    let old_saves = OldSaves(left_alone(&saves.root, &saves.local_dir, has_saves));
     let pacing = options.frame_pacing();
     let mut app = App::new();
     if options.headless {
@@ -181,10 +183,12 @@ pub fn build_app(options: LaunchOptions) -> App {
         .insert_resource(CursorPolicy { grab: !automated })
         .insert_resource(saves.save_dir())
         .insert_resource(saves)
+        .insert_resource(old_saves)
         .insert_resource(SelectedMission(options.selected_mission()))
         .insert_resource(ViewModelPin::from_options(&options))
         .insert_resource(StartInMenu(options.start_menu()))
         .insert_resource(options.graphics_quality())
+        .insert_resource(QualityFromCommandLine(options.quality))
         .insert_resource(ChestStart {
             open: options.open_chests,
         })

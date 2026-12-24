@@ -374,6 +374,38 @@ fn root_at(path: &Path, rule: SaveRule) -> SaveRoot {
 }
 
 #[test]
+fn the_old_folder_is_named_only_when_the_platform_folder_wins_over_its_saves() {
+    // WISH-085: the fact behind the menu notice, beside the unchanged rule.
+    let local = Path::new("alte Spielstände 🗝");
+    let platform = below("/home/zoë/.local/share");
+    for rule in [SaveRule::Option, SaveRule::Local, SaveRule::Default] {
+        assert_eq!(left_alone(&root_at(local, rule), local, never), None);
+    }
+    let root = root_at(&platform, SaveRule::Platform);
+    assert_eq!(
+        left_alone(&root, local, |p| p == local),
+        Some(local.to_path_buf())
+    );
+    assert_eq!(left_alone(&root, local, |p| p != local), None);
+    // It agrees with the line `save_root` prints.
+    for old_has_saves in [false, true] {
+        let chosen = save_root(
+            None,
+            Some(platform.clone()),
+            local,
+            |_| true,
+            |p| p != local || old_has_saves,
+        );
+        let named = chosen.note.contains("is left alone");
+        assert_eq!(named, old_has_saves);
+        assert_eq!(
+            left_alone(&chosen, local, |p| p != local || old_has_saves).is_some(),
+            named
+        );
+    }
+}
+
+#[test]
 fn only_the_platform_folder_is_made_before_the_first_write() {
     let base = fresh();
     let local = base.join("saves");

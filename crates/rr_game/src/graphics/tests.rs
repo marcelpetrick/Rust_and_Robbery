@@ -54,6 +54,23 @@ fn quality_names_parse_back_and_high_is_the_default() {
 }
 
 #[test]
+fn each_quality_is_the_profile_preset_of_the_same_name() {
+    // WISH-084: the profile and the menu name the presets as `--quality`.
+    assert_eq!(
+        GraphicsQuality::ALL.map(GraphicsQuality::preset),
+        rr_core::settings::GraphicsPreset::ALL
+    );
+    for q in GraphicsQuality::ALL {
+        assert_eq!(q.preset().name(), q.name());
+        assert_eq!(GraphicsQuality::from(q.preset()), q);
+    }
+    assert_eq!(
+        GraphicsQuality::default().preset(),
+        rr_core::settings::GraphicsPreset::default()
+    );
+}
+
+#[test]
 fn each_preset_has_its_exact_settings() {
     assert_eq!(
         settings(GraphicsQuality::Low),

@@ -8,8 +8,11 @@ use bevy::input::ButtonInput;
 use bevy::prelude::KeyCode;
 use rr_core::campaign::{MissionId, mission_def};
 use rr_core::journal::{LESSONS, fill_keys};
-use rr_core::menu::{ConfirmChoice, MainMenu, MenuEntry, MenuInput, MenuPage, MissionStatus, text};
+use rr_core::menu::{
+    ConfirmChoice, MainMenu, MenuEntry, MenuInput, MenuPage, MissionStatus, preset_note, text,
+};
 use rr_core::mission::TutorialStep;
+use rr_core::settings::GraphicsPreset;
 
 /// How a screen is laid out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +95,53 @@ pub const BACK: &str = "Back";
 pub const TAKE_JOB: &str = "Take the job";
 /// Who is briefing, before the contact's name.
 pub const BRIEF_BY: &str = "Briefing by";
+
+/// The most visible characters a folder name takes in the old-saves notice
+/// (WISH-085), so it fits the menu card.
+pub const SAVES_PATH_MAX: usize = 40;
+
+/// Marks the start of a shortened folder name.
+const CUT: &str = "...";
+
+/// A folder name the menu font can show, at most `max` visible characters
+/// long: letters the font lacks are replaced as on the HUD
+/// ([`crate::text::hud_safe`]), and a longer name keeps its end behind
+/// "...". Counted and cut by visible character (grapheme).
+pub fn short_path(path: &std::path::Path, max: usize) -> String {
+    let name = path.to_string_lossy();
+    let safe = crate::text::hud_safe(&name);
+    let visible = crate::text::graphemes(&safe);
+    if visible.len() <= max {
+        return safe.into_owned();
+    }
+    let keep = max.saturating_sub(CUT.len());
+    format!("{CUT}{}", visible[visible.len() - keep..].concat())
+}
+
+/// The notice about an old save folder left alone (WISH-085): `used` is
+/// the folder the game saves to, `old` the old one that still holds
+/// saves. `None` without an old folder, or when the saves went back to it
+/// (the platform folder could not be made).
+pub fn saves_notice(used: &std::path::Path, old: Option<&std::path::Path>) -> Option<String> {
+    old.filter(|old| *old != used).map(|old| {
+        format!(
+            "Your saves now live in {}. The old ones in {} are left alone; nobody has touched them.",
+            short_path(used, SAVES_PATH_MAX),
+            short_path(old, SAVES_PATH_MAX)
+        )
+    })
+}
+
+/// Puts the old-saves notice on the main page, after a message and before
+/// the tagline. Other pages stay as they are.
+pub fn add_saves_notice(view: &mut ScreenView, menu: &MainMenu, line: Option<&str>) {
+    if menu.page() == MenuPage::Main
+        && let Some(line) = line
+    {
+        let at = view.body.len() - 1;
+        view.body.insert(at, line.to_string());
+    }
+}
 
 /// Actions on the controls page, in reading order, with their names.
 pub const CONTROL_ACTIONS: [(Action, &str); 26] = [
@@ -218,6 +268,25 @@ pub fn menu_view(menu: &MainMenu, bindings: &InputBindings, notice: Option<&str>
             ));
             view.rows.push(back_row());
         }
+        MenuPage::Graphics => {
+            // WISH-084: one row per preset with what it does, the preset in
+            // use marked, then Back.
+            view.body
+                .extend(menu.graphics_override_note().map(str::to_string));
+            view.rows = GraphicsPreset::ALL
+                .iter()
+                .enumerate()
+                .map(|(i, p)| {
+                    row(
+                        &menu.preset_label(*p),
+                        Some(preset_note(*p).to_string()),
+                        menu.selected_preset() == *p,
+                        RowAction::Pick(i),
+                    )
+                })
+                .collect();
+            view.rows.push(back_row());
+        }
         MenuPage::Controls => {
             view.pairs = control_pairs(bindings);
             view.rows.push(back_row());
@@ -321,6 +390,9 @@ pub fn selected_row(menu: &MainMenu) -> Option<usize> {
                 .position(|m| Some(m.id) == menu.selected_mission())
                 .unwrap_or(menu.missions().len()),
         ),
+        MenuPage::Graphics => GraphicsPreset::ALL
+            .iter()
+            .position(|p| *p == menu.selected_preset()),
         MenuPage::ConfirmNewGame => Some(usize::from(menu.confirm_choice() == ConfirmChoice::No)),
         // Enter always opens the project page; the back row is taken by Esc.
         MenuPage::About => Some(0),
@@ -341,6 +413,7 @@ pub fn select_row(menu: &mut MainMenu, index: usize) -> bool {
     let steps = match menu.page() {
         MenuPage::Main => MenuEntry::ALL.len(),
         MenuPage::Missions => menu.missions().len() + 1,
+        MenuPage::Graphics => GraphicsPreset::ALL.len(),
         _ => 2,
     };
     for _ in 0..steps {
@@ -360,6 +433,109 @@ pub fn select_row(menu: &mut MainMenu, index: usize) -> bool {
 mod tests {
     use super::*;
     use rr_core::campaign::Profile;
+    use std::path::Path;
+
+    #[test]
+    fn a_short_path_is_shown_whole_and_a_long_one_keeps_its_end() {
+        // WISH-085: paths fit the card; the font shows ASCII, so other
+        // letters become one stand-in each (`text::hud_safe`).
+        assert_eq!(short_path(Path::new("saves"), 40), "saves");
+        let long = Path::new("/home/someone/.local/share/rust_and_robbery/saves");
+        assert_eq!(
+            short_path(long, 40),
+            "...e/.local/share/rust_and_robbery/saves"
+        );
+        assert_eq!(crate::text::visible_len(&short_path(long, 40)), 40);
+        assert_eq!(short_path(long, 50), long.to_string_lossy());
+        // Accents fold, other scripts and emoji become one ? per visible
+        // character, also a family joined by joiners and a flag.
+        assert_eq!(
+            short_path(Path::new("/home/zoë/Спасти"), 40),
+            "/home/zoe/??????"
+        );
+        let family = "/д/👨\u{200D}👩\u{200D}👧/🇩🇪/e\u{0301}";
+        assert_eq!(short_path(Path::new(family), 40), "/?/?/?/e");
+        // Cut by visible characters: never inside a joined emoji.
+        let many = format!("/{}", "👨\u{200D}👩\u{200D}👧".repeat(50));
+        let cut = short_path(Path::new(&many), 12);
+        assert_eq!(cut, "...?????????");
+        assert_eq!(crate::text::visible_len(&cut), 12);
+    }
+
+    #[test]
+    fn the_old_saves_notice_names_both_folders_only_while_they_differ() {
+        let used = Path::new("/data/rust_and_robbery/saves");
+        let old = Path::new("saves");
+        let line = saves_notice(used, Some(old));
+        assert_eq!(
+            line.as_deref(),
+            Some(
+                "Your saves now live in /data/rust_and_robbery/saves. The old ones in saves \
+are left alone; nobody has touched them."
+            )
+        );
+        // No old saves, or the saves went back to the old folder after a
+        // fallback: no notice.
+        assert_eq!(saves_notice(used, None), None);
+        assert_eq!(saves_notice(old, Some(old)), None);
+        // On the main page only, after a message and before the tagline.
+        let menu = MainMenu::new(&Profile::new(), false);
+        let mut v = menu_view(&menu, &InputBindings::default(), Some("Hm."));
+        add_saves_notice(&mut v, &menu, line.as_deref());
+        assert_eq!(
+            v.body,
+            vec![
+                "Hm.".to_string(),
+                line.clone().unwrap(),
+                text::TAGLINE.to_string()
+            ]
+        );
+        let mut v = menu_view(&menu, &InputBindings::default(), None);
+        add_saves_notice(&mut v, &menu, None);
+        assert_eq!(v.body, vec![text::TAGLINE.to_string()]);
+        let jobs = crate::flow::menu_for(&Profile::new(), false, Some(MenuEntry::Missions));
+        let mut v = menu_view(&jobs, &InputBindings::default(), None);
+        add_saves_notice(&mut v, &jobs, line.as_deref());
+        assert_eq!(v.body, vec![text::MISSIONS_NOTE.to_string()]);
+    }
+
+    #[test]
+    fn the_graphics_page_shows_four_presets_with_their_lines_and_back() {
+        // WISH-084.
+        let mut menu = crate::flow::menu_for(&Profile::new(), false, Some(MenuEntry::Graphics));
+        let v = menu_view(&menu, &InputBindings::default(), None);
+        assert_eq!(v.layout, Layout::Card);
+        assert_eq!(v.title, text::GRAPHICS);
+        assert_eq!(v.body, vec![text::GRAPHICS_NOTE.to_string()]);
+        let labels: Vec<&str> = v.rows.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(labels, ["Low", "Medium", "High (in use)", "Ultra", "Back"]);
+        assert_eq!(v.rows[0].detail.as_deref(), Some(text::GRAPHICS_LOW_NOTE));
+        assert_eq!(v.rows[3].detail.as_deref(), Some(text::GRAPHICS_ULTRA_NOTE));
+        assert!(v.rows[2].selected);
+        assert_eq!(v.rows.iter().filter(|r| r.selected).count(), 1);
+        assert_eq!(v.rows[3].action, RowAction::Pick(3));
+        assert_eq!(v.rows[4], back_row());
+        assert_eq!(v.footer, LIST_KEYS);
+        // The mouse picks a preset; the highlight follows.
+        assert_eq!(selected_row(&menu), Some(2));
+        assert!(select_row(&mut menu, 0));
+        assert_eq!(selected_row(&menu), Some(0));
+        assert!(!select_row(&mut menu, 0));
+        assert!(select_row(&mut menu, 3));
+        assert_eq!(menu.selected_preset(), GraphicsPreset::Ultra);
+        // A preset from the command line: the note says the saved one returns.
+        menu.use_graphics(GraphicsPreset::Low);
+        let v = menu_view(&menu, &InputBindings::default(), None);
+        assert_eq!(
+            v.body,
+            vec![
+                text::GRAPHICS_NOTE.to_string(),
+                text::GRAPHICS_OVERRIDE.to_string()
+            ]
+        );
+        assert_eq!(v.rows[0].label, "Low (in use)");
+        assert_eq!(v.rows[2].label, "High (saved)");
+    }
 
     fn press(keys: &[KeyCode]) -> Vec<MenuInput> {
         let mut input = ButtonInput::<KeyCode>::default();
@@ -387,7 +563,7 @@ mod tests {
     }
 
     #[test]
-    fn the_main_page_lists_seven_entries_with_continue_disabled() {
+    fn the_main_page_lists_eight_entries_with_continue_disabled() {
         let menu = MainMenu::new(&Profile::new(), false);
         let v = menu_view(&menu, &InputBindings::default(), None);
         assert_eq!(v.layout, Layout::Card);
@@ -397,14 +573,15 @@ mod tests {
         assert_eq!(
             labels,
             [
-                "Continue", "New game", "Missions", "Controls", "Credits", "About", "Quit"
+                "Continue", "New game", "Missions", "Controls", "Graphics", "Credits", "About",
+                "Quit"
             ]
         );
         assert!(!v.rows[0].enabled);
         assert_eq!(v.rows[0].detail.as_deref(), Some(text::CONTINUE_DISABLED));
         assert!(v.rows[1].selected && v.rows[1].enabled);
         assert_eq!(v.rows.iter().filter(|r| r.selected).count(), 1);
-        assert_eq!(v.rows[6].action, RowAction::Pick(6));
+        assert_eq!(v.rows[7].action, RowAction::Pick(7));
         assert_eq!(v.footer, LIST_KEYS);
         let noted = menu_view(&menu, &InputBindings::default(), Some("Hm."));
         assert_eq!(noted.body[0], "Hm.");
@@ -516,7 +693,7 @@ mod tests {
         let mut profile = Profile::new();
         profile.completed.push(MissionId::Tutorial);
         let mut menu = MainMenu::new(&profile, false);
-        for _ in 0..3 {
+        for _ in 0..4 {
             menu.apply(MenuInput::Down);
         }
         menu.apply(MenuInput::Confirm);
@@ -527,7 +704,7 @@ mod tests {
         assert_eq!(v.body.last(), Some(&crate::version::current()));
         assert_eq!(v.rows.len(), 1);
         menu.apply(MenuInput::Back);
-        for _ in 0..3 {
+        for _ in 0..4 {
             menu.apply(MenuInput::Up);
         }
         assert_eq!(menu.selected_entry(), MenuEntry::NewGame);
@@ -651,7 +828,7 @@ behind; 11. Take the lucky spoon and leave by the gate unseen."
         let mut menu = MainMenu::new(&Profile::new(), false);
         assert_eq!(selected_row(&menu), Some(1));
         assert!(!select_row(&mut menu, 1));
-        assert!(select_row(&mut menu, 4));
+        assert!(select_row(&mut menu, 5));
         assert_eq!(menu.selected_entry(), MenuEntry::Credits);
         // Continue is disabled without a quicksave.
         assert!(!select_row(&mut menu, 0));

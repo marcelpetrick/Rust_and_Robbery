@@ -48,7 +48,7 @@ How to see that the run is complete: the last line printed is `==== PIPELINE PAS
 | `press <action>` | Holds the action for one frame. |
 | `hold <action>`, `release <action>` | Holds the action until it is released. |
 | `menu up`, `menu down`, `menu confirm`, `menu back` | Sends one menu key. |
-| `report` | Prints `script: frame … \| screen … \| mission … \| phase … \| paused … \| at x,y,z \| notice … \| bark … \| menu notice … \| journal open or closed \| journal note …`. |
+| `report` | Prints `script: frame … \| screen … \| mission … \| phase … \| paused … \| at x,y,z \| notice … \| bark … \| menu notice … \| journal open or closed \| journal note … \| quality … \| saves notice …`. `quality` is the graphics preset in use (WISH-084); `saves notice` is the main menu's line about old saves, or `none` (WISH-085). |
 | `journal` | Prints the journal of the running mission, one line per entry that starts with `journal:`, with `[x]` done, `[>]` now and `[ ]` open. Works with `--autoplay` too. |
 | `exit` | Ends the run with exit code 0. |
 
@@ -87,6 +87,8 @@ A bad script stops the game before it starts: exit code 2 and a message that nam
 | E2E-023 | The About page opens the project page | WISH-028 | Headless (binary) and rendered | Exists |
 | E2E-024 | Free choice: a fresh profile takes the warehouse from the job board | WISH-036, PRD-003 | Headless (binary) | Exists |
 | E2E-025 | Saves go to the platform data folder; an old `saves` folder is still used | WISH-081 | Headless (binary) | Exists |
+| E2E-026 | The Graphics page switches the preset at once and keeps it | WISH-084 | Headless (binary) | Exists |
+| E2E-027 | The main menu names an old `saves` folder left alone | WISH-085 | Headless (binary) | Exists |
 
 The automated checks per journey:
 
@@ -112,6 +114,8 @@ The automated checks per journey:
 | E2E-023 | `e2e_menu.rs`: `the_about_page_is_reached_by_keys_and_opens_the_project_page`, `the_about_page_opens_from_the_command_line`; `scripts/e2e_render.sh`: `about.png` |
 | E2E-024 | `e2e_menu.rs`: `a_fresh_profile_takes_the_warehouse_from_the_job_board`, `the_free_choice_row_switches_the_setting_and_seals_the_board` |
 | E2E-025 | `e2e_cli.rs`: `without_save_dir_the_platform_folder_keeps_the_save_for_the_next_run`, `an_old_saves_folder_is_used_while_the_platform_folder_is_empty`, `a_platform_folder_that_cannot_be_made_falls_back_to_saves`, `a_closed_stderr_does_not_stop_the_game`, `a_closed_stdout_does_not_stop_the_game` |
+| E2E-026 | `e2e_menu.rs`: `the_graphics_page_switches_the_preset_at_once_and_keeps_it`, `a_damaged_preset_starts_at_high_and_keeps_the_career` |
+| E2E-027 | `e2e_cli.rs`: `the_menu_names_an_old_saves_folder_left_alone` |
 
 ## 5. Journeys
 
@@ -275,7 +279,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 ### E2E-023 The About page opens the project page
 
 - Entry point: the binary with `--headless --menu main --script <file>`, and with `--headless --menu about --script <file>`; rendered: `--offscreen --menu about --screenshot about.png` in `scripts/e2e_render.sh`.
-- Steps: from New game press Down four times (Missions, Controls, Credits, About), Confirm to open the About page, Confirm on "Open the project page", Back to the main page, Back to select Quit, Confirm to quit.
+- Steps: from New game press Down five times (Missions, Controls, Graphics, Credits, About), Confirm to open the About page, Confirm on "Open the project page", Back to the main page, Back to select Quit, Confirm to quit.
   The second run starts on the About page and presses Confirm at once.
 - Expected: standard output has exactly one line `link: not opened in this run: https://github.com/marcelpetrick/Rust_and_Robbery` (a headless run never starts a browser); the report shows the main menu with no menu notice; the run ends through Quit with exit code 0 and no frame limit.
   The rendered About page passes the check of E2E-021.
@@ -297,6 +301,21 @@ Each journey lists its entry point, the steps, the expected result and the failu
 - Expected: exit code 0; `quicksave-tutorial.json` is in `<data>/rust_and_robbery/saves`, and the working folder has no `saves` folder; stderr has the line `rust_and_robbery: save folder <data>/rust_and_robbery/saves (the platform data folder)`. The second run opens on the main menu and resumes the tutorial where the first run saved.
 - Failure paths: a working folder with a filled `saves` folder and an empty platform folder: the save lands in `saves`, the platform folder stays empty, and the stderr line names `saves`. `XDG_DATA_HOME` under a file, so the platform folder cannot be made: the save lands in `saves` of the working folder, and stderr says `rust_and_robbery: cannot create the save folder <path>: <reason>; saves go to saves instead`. A closed stderr (the reading end of the pipe closed before the game starts): a `--frames 30` run and the run whose platform folder cannot be made both end with 0, and the save lands in `saves`. A closed stdout (the same, on standard output): a cut-short `--autoplay --frames 30` run ends with 1 and a script run with 0, neither with the 101 of a panic, and the script's save lands. Every rule and every variable case is a unit test in `savegame::root_tests`.
 - Evidence today: `e2e_cli.rs`: `without_save_dir_the_platform_folder_keeps_the_save_for_the_next_run`, `an_old_saves_folder_is_used_while_the_platform_folder_is_empty`, `a_platform_folder_that_cannot_be_made_falls_back_to_saves`, `a_closed_stderr_does_not_stop_the_game`, `a_closed_stdout_does_not_stop_the_game`. The last two prove the closed outputs. `cli::tests::a_line_is_written_whole_and_a_failed_write_is_ignored` proves the shared writer, and the lints `clippy::print_stdout` and `clippy::print_stderr` keep `println!` and `eprintln!` out of the production code.
+
+### E2E-026 The Graphics page switches the preset
+
+- Entry point: `rust_and_robbery --headless --menu --frames 600 --save-dir <dir> --script <file>` with a fresh save folder.
+- Steps: Down three times from New game to Graphics, Enter, report; Down to ultra, Enter, report; Esc, report; exit. Then a second run with the same save folder reports and exits.
+- Expected: exit code 0; the reports show `quality high` before and `quality ultra` after the choice, the main menu screen throughout and `menu notice none`; `profile.json` holds `"graphics": "ultra"` and no finished job; the second run starts with `quality ultra`.
+- Failure paths: a profile whose `graphics` value is `"überhoch 🔥"` starts with `quality high`, keeps the finished job and the 115 crowns, and no `profile.json.bad` appears. `--quality` winning for one run without being saved is a game test (`flow::tests::a_preset_from_the_command_line_is_shown_in_use_and_never_saved`), because `--headless` refuses `--quality`.
+- Not checked here: the picture of a live switch on a graphics card (MENU-A13 in [the menu design](../design/menu.md)).
+
+### E2E-027 The main menu names an old saves folder left alone
+
+- Entry point: `rust_and_robbery --headless --menu --script <file>` without `--save-dir`, in a fresh working folder, with `HOME` and a data folder whose name holds "ü" and an emoji, and a profile in the platform folder.
+- Steps: report, exit. Then the same with a `saves` folder in the working folder that holds a profile.
+- Expected: exit code 0 both times. The first report shows `saves notice none`. The second shows the line "Your saves now live in <platform folder, cut to 40 visible characters behind ...>. The old ones in saves are left alone; nobody has touched them." The old profile is unchanged.
+- Evidence today: `e2e_cli.rs`: `the_menu_names_an_old_saves_folder_left_alone`; the rule and the shortening are unit tests (MENU-A14).
 
 Every binary run of the e2e tests gets its own fresh `HOME`, `XDG_DATA_HOME` and `APPDATA` (`e2e_support::run_game`), so no run writes into the folders of the person who runs the tests, even without `--save-dir`.
 

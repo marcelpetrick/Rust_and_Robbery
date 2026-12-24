@@ -9,6 +9,7 @@
 pub mod text;
 
 use crate::campaign::{BestRun, MissionId, Profile, mission_def};
+use crate::settings::GraphicsPreset;
 
 /// An entry of the main page, in display order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -21,6 +22,8 @@ pub enum MenuEntry {
     Missions,
     /// Show the key bindings.
     Controls,
+    /// Choose the graphics preset (WISH-084).
+    Graphics,
     /// Show the credits.
     Credits,
     /// Show who made the game and with what.
@@ -31,11 +34,12 @@ pub enum MenuEntry {
 
 impl MenuEntry {
     /// Every entry in display order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Continue,
         Self::NewGame,
         Self::Missions,
         Self::Controls,
+        Self::Graphics,
         Self::Credits,
         Self::About,
         Self::Quit,
@@ -48,6 +52,7 @@ impl MenuEntry {
             Self::NewGame => text::NEW_GAME,
             Self::Missions => text::MISSIONS,
             Self::Controls => text::CONTROLS,
+            Self::Graphics => text::GRAPHICS,
             Self::Credits => text::CREDITS_LABEL,
             Self::About => text::ABOUT_LABEL,
             Self::Quit => text::QUIT,
@@ -69,6 +74,8 @@ pub enum MenuPage {
     Missions,
     /// The read-only key bindings.
     Controls,
+    /// The four graphics presets (WISH-084).
+    Graphics,
     /// The read-only credits.
     Credits,
     /// Who made the game, with a row that opens the project page.
@@ -84,6 +91,7 @@ impl MenuPage {
             Self::Main => text::TITLE,
             Self::Missions => text::MISSIONS_TITLE,
             Self::Controls => text::CONTROLS,
+            Self::Graphics => text::GRAPHICS,
             Self::Credits => text::CREDITS_LABEL,
             Self::About => text::ABOUT_LABEL,
             Self::ConfirmNewGame => text::CONFIRM_TITLE,
@@ -97,6 +105,7 @@ impl MenuPage {
             Self::Main => &[text::TAGLINE],
             Self::Missions => &[text::MISSIONS_NOTE],
             Self::Controls => &[text::CONTROLS_NOTE],
+            Self::Graphics => &[text::GRAPHICS_NOTE],
             Self::Credits => &text::CREDITS,
             Self::About => &text::ABOUT,
             Self::ConfirmNewGame => &[text::CONFIRM_TEXT],
@@ -131,6 +140,9 @@ pub enum MenuCommand {
     NewGame,
     /// Free choice of jobs was switched; store it in the profile.
     SetFreeChoice(bool),
+    /// A graphics preset was chosen: use it now and store it in the
+    /// profile (WISH-084).
+    SetGraphics(GraphicsPreset),
     /// Leave the game.
     Quit,
     /// Open the project page ([`text::PROJECT_URL`]) in the browser and stay
@@ -141,13 +153,13 @@ pub enum MenuCommand {
 
 impl MenuCommand {
     /// True when the menu stays open after this command: nothing happened,
-    /// the project page opens beside it, or the job board shows the new
-    /// free choice setting. After any other command the game leaves the
-    /// menu.
+    /// the project page opens beside it, or the job board or the Graphics
+    /// page shows the new setting. After any other command the game leaves
+    /// the menu.
     pub fn keeps_menu_open(self) -> bool {
         matches!(
             self,
-            Self::None | Self::OpenProjectPage | Self::SetFreeChoice(_)
+            Self::None | Self::OpenProjectPage | Self::SetFreeChoice(_) | Self::SetGraphics(_)
         )
     }
 }
@@ -276,6 +288,31 @@ fn rows_with_free_choice(rows: &[MissionRow], free_choice: bool) -> Vec<MissionR
     mission_rows(&profile)
 }
 
+/// The position of a preset in [`GraphicsPreset::ALL`].
+fn preset_index(preset: GraphicsPreset) -> usize {
+    preset as usize
+}
+
+/// The row label of a preset on the Graphics page.
+pub fn preset_name(preset: GraphicsPreset) -> &'static str {
+    match preset {
+        GraphicsPreset::Low => text::GRAPHICS_LOW,
+        GraphicsPreset::Medium => text::GRAPHICS_MEDIUM,
+        GraphicsPreset::High => text::GRAPHICS_HIGH,
+        GraphicsPreset::Ultra => text::GRAPHICS_ULTRA,
+    }
+}
+
+/// The second line of a preset's row: what it does.
+pub fn preset_note(preset: GraphicsPreset) -> &'static str {
+    match preset {
+        GraphicsPreset::Low => text::GRAPHICS_LOW_NOTE,
+        GraphicsPreset::Medium => text::GRAPHICS_MEDIUM_NOTE,
+        GraphicsPreset::High => text::GRAPHICS_HIGH_NOTE,
+        GraphicsPreset::Ultra => text::GRAPHICS_ULTRA_NOTE,
+    }
+}
+
 /// Whole seconds as minutes and seconds, for example `725` as `"12:05"`.
 /// Minutes are not wrapped into hours.
 pub fn clock(seconds: u32) -> String {
@@ -294,6 +331,14 @@ pub struct MainMenu {
     /// row after the last mission.
     mission: usize,
     choice: ConfirmChoice,
+    /// Highlighted row of the Graphics page, an index of
+    /// [`GraphicsPreset::ALL`].
+    preset: usize,
+    /// The preset on screen now (WISH-084).
+    graphics: GraphicsPreset,
+    /// The preset in the profile; differs from `graphics` only while the
+    /// command line chose another one for this run.
+    graphics_saved: GraphicsPreset,
     missions: Vec<MissionRow>,
     /// Free choice of jobs (WISH-036). The menu keeps only this setting;
     /// the flow stores it in the profile on [`MenuCommand::SetFreeChoice`].
@@ -323,6 +368,9 @@ impl MainMenu {
             },
             mission,
             choice: ConfirmChoice::No,
+            preset: preset_index(profile.graphics),
+            graphics: profile.graphics,
+            graphics_saved: profile.graphics,
             missions,
             free_choice: profile.free_choice,
             can_continue: has_quicksave,
@@ -397,6 +445,47 @@ impl MainMenu {
         }
     }
 
+    /// The preset on screen now.
+    pub fn graphics_in_use(&self) -> GraphicsPreset {
+        self.graphics
+    }
+
+    /// The preset kept in the profile.
+    pub fn graphics_saved(&self) -> GraphicsPreset {
+        self.graphics_saved
+    }
+
+    /// Records the preset this run uses when the command line chose it
+    /// (`--quality`); the saved one stays.
+    pub fn use_graphics(&mut self, preset: GraphicsPreset) {
+        self.graphics = preset;
+        self.preset = preset_index(preset);
+    }
+
+    /// The highlighted preset of the Graphics page.
+    pub fn selected_preset(&self) -> GraphicsPreset {
+        GraphicsPreset::ALL[self.preset]
+    }
+
+    /// The text of a preset's row, with a mark on the preset in use and,
+    /// while the command line chose another one, on the saved preset.
+    pub fn preset_label(&self, preset: GraphicsPreset) -> String {
+        let name = preset_name(preset);
+        if preset == self.graphics {
+            format!("{name} {}", text::GRAPHICS_IN_USE)
+        } else if preset == self.graphics_saved {
+            format!("{name} {}", text::GRAPHICS_SAVED)
+        } else {
+            name.to_owned()
+        }
+    }
+
+    /// The note of the Graphics page while the command line chose another
+    /// preset than the saved one.
+    pub fn graphics_override_note(&self) -> Option<&'static str> {
+        (self.graphics != self.graphics_saved).then_some(text::GRAPHICS_OVERRIDE)
+    }
+
     /// The highlighted answer of the new-game confirmation.
     pub fn confirm_choice(&self) -> ConfirmChoice {
         self.choice
@@ -421,6 +510,7 @@ impl MainMenu {
             MenuPage::Main => self.on_main(input),
             MenuPage::Missions => self.on_missions(input),
             MenuPage::Controls | MenuPage::Credits => self.on_read_only(input),
+            MenuPage::Graphics => self.on_graphics(input),
             MenuPage::About => self.on_about(input),
             MenuPage::ConfirmNewGame => self.on_confirm(input),
         }
@@ -457,6 +547,10 @@ impl MainMenu {
             MenuEntry::NewGame => MenuCommand::NewGame,
             MenuEntry::Missions => self.open(MenuPage::Missions),
             MenuEntry::Controls => self.open(MenuPage::Controls),
+            MenuEntry::Graphics => {
+                self.preset = preset_index(self.graphics);
+                self.open(MenuPage::Graphics)
+            }
             MenuEntry::Credits => self.open(MenuPage::Credits),
             MenuEntry::About => self.open(MenuPage::About),
             MenuEntry::Quit => MenuCommand::Quit,
@@ -496,6 +590,22 @@ impl MainMenu {
                     return MenuCommand::SetFreeChoice(self.free_choice);
                 }
             },
+        }
+        MenuCommand::None
+    }
+
+    fn on_graphics(&mut self, input: MenuInput) -> MenuCommand {
+        let n = GraphicsPreset::ALL.len();
+        match input {
+            MenuInput::Up => self.preset = (self.preset + n - 1) % n,
+            MenuInput::Down => self.preset = (self.preset + 1) % n,
+            MenuInput::Back => self.page = MenuPage::Main,
+            MenuInput::Confirm => {
+                let chosen = self.selected_preset();
+                self.graphics = chosen;
+                self.graphics_saved = chosen;
+                return MenuCommand::SetGraphics(chosen);
+            }
         }
         MenuCommand::None
     }
@@ -543,7 +653,13 @@ pub fn static_text() -> Vec<&'static str> {
         text::FREE_CHOICE_OFF,
         text::FREE_CHOICE_ON_NOTE,
         text::FREE_CHOICE_OFF_NOTE,
+        text::GRAPHICS_NOTE,
+        text::GRAPHICS_IN_USE,
+        text::GRAPHICS_SAVED,
+        text::GRAPHICS_OVERRIDE,
     ];
+    all.extend(GraphicsPreset::ALL.map(preset_name));
+    all.extend(GraphicsPreset::ALL.map(preset_note));
     all.extend(MenuEntry::ALL.map(MenuEntry::label));
     all.extend([ConfirmChoice::Yes, ConfirmChoice::No].map(ConfirmChoice::label));
     all.extend(text::CREDITS);
