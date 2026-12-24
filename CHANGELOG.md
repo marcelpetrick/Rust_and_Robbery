@@ -57,8 +57,6 @@ hand-written section of this file is put above them.
 - **guards:** A guard upstairs plans his path on a grid of his own floor (BUG-005). He no longer walks through his own
   furniture or over the stairwell of the floor below. His wall check counts from his own feet.
 - **levels:** Pieter's first post in the warehouse moves 2 m, out of a corner his desk closes off.
-- **media:** The hall scene (`play-hall`) starts the thief 1 m to the left, out of Bruno's path, so Bruno passes him
-  without bumping into him.
 
 ### Documentation
 

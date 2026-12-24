@@ -18,8 +18,8 @@ answers are recorded in `docs/decisions/0002-owner-wishes.md`.
 ## New for 0.8.0: please look at these (2026-12-24)
 
 Q56, Q57, Q58 and Q60 come from the review of [plan v0.8.0](plans/v0.8.0.md#5-open-questions), Q61 to Q63 from the
-review of [the combat design](docs/design/combat.md). Each proposed **GO** holds unless you change it, so the plan and the
-wish list already follow it. Q59 was withdrawn: your words "update the
+review of [the combat design](docs/design/combat.md), Q64 from the build of the guards' bodies. Each proposed **GO**
+holds unless you change it, so the plan and the wish list already follow it. Q59 was withdrawn: your words "update the
 readme and the photos so the reader can see and enjoy" answer it.
 
 ## Q1. First-person gloved hands
@@ -655,3 +655,17 @@ without being caught; the guard's parry closes that in 0.9.0 ([combat design, se
 
 - Answer: **GO** (proposed) for both: sprint stays free, and a drawn bow slows you in 0.9.0. The archer loop goes to the
   study of the 0.9.0 numbers, which may come back to you with it.
+
+## Q64. Pieter's first post moves 2 m (2026-12-24)
+
+In the warehouse, Pieter walks a round of two posts on the upper floor. His first post lies in a corner that his own
+desk closes off. Until now he reached it only by walking through the desk, because guards upstairs planned their way
+on the grid of the ground floor (BUG-005). Now each guard plans on the grid of his own floor, so he can no longer reach
+that post. Proposal: his first post moves 2 m north, from (10.75, −4.75) to (10.75, −6.75), out of the corner; the
+second post stays. In a test run of 150 s he reached 26 posts and walked 136.5 m (before: 23 posts and 145 m, through
+the desk). This changes a guard route.
+
+A save keeps each guard's round. A quicksave from 0.7.0 therefore still holds the old post, and after such a load
+Pieter may stop near his desk. This is not checked yet.
+
+- Answer: **GO** (proposed)
