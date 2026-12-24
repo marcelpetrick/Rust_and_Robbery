@@ -966,6 +966,18 @@ fn published_v0_7_0_saves_load_in_the_game_and_play_goes_on() {
         // Five seconds of play from the loaded state, in the same level.
         run(&mut app, 300);
         assert_eq!(app.world().resource::<SelectedMission>().0, mission);
+        let later = capture(app.world_mut());
+        assert!(
+            (later.player.pos - saved.player.pos).len() < 0.1,
+            "{mission:?}: the player did not stay on his floor"
+        );
+        assert!(
+            now.guards
+                .iter()
+                .zip(&later.guards)
+                .any(|(a, b)| (a.pos - b.pos).len() > 0.5),
+            "{mission:?}: no guard walked on"
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 }
