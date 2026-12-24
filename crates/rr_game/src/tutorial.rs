@@ -16,7 +16,7 @@
 
 use crate::bridge::v3;
 use crate::guards::{GuardBrain, GuardEvent, GuardInfo};
-use crate::hud::{BRASS, PARCHMENT, SOOT, SubtitleLine, Subtitles};
+use crate::hud::{BRASS, HudLayer, PARCHMENT, SOOT, SubtitleLine, Subtitles};
 use crate::input::InputBindings;
 use crate::interact::{Dummy, Mission, PlayerInventory, YardState};
 use crate::level::blueprint::LevelLayout;
@@ -355,6 +355,7 @@ pub fn spawn_tutorial_ui(mut commands: Commands) {
             ..default()
         },
         HintText,
+        HudLayer,
     ));
     commands.spawn((
         Node {
@@ -369,6 +370,7 @@ pub fn spawn_tutorial_ui(mut commands: Commands) {
         BackgroundColor(SOOT),
         BorderColor::all(BRASS),
         ObjectivesPanel,
+        HudLayer,
         children![(
             Text::new(""),
             TextFont::from_font_size(16.0),

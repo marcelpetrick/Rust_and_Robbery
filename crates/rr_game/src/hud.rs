@@ -13,6 +13,7 @@ use crate::player::motor::{Motion, Stance};
 use crate::stealth::PlayerExposure;
 use crate::text::hud_safe;
 use crate::vitals::PlayerHealth;
+use bevy::camera::visibility::VisibilitySystems;
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
 use rr_core::health::InjuryLevel;
@@ -296,6 +297,39 @@ pub struct NoticeText;
 #[derive(Component, Debug, Clone, Copy)]
 pub struct PromptText;
 
+/// Marks the root node of an overlay of the playing game: the HUD tree
+/// (FPS counter, crosshair, light gem, bark line, subtitles, prompt,
+/// notice, status line), the lesson line, the objectives panel, the
+/// journal note and the debug text. `--no-hud` hides every one of them
+/// (WISH-082). Menus and the pause, end, journal and map pages are not
+/// layers and stay. A new root node of the playing game is either a layer
+/// or one of those pages; a test fails for any other.
+#[derive(Component, Debug, Clone, Copy)]
+#[require(Visibility)]
+pub struct HudLayer;
+
+/// Whether the HUD layers are drawn; `--no-hud` turns them off.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HudShown(pub bool);
+
+impl Default for HudShown {
+    fn default() -> Self {
+        Self(true)
+    }
+}
+
+/// Hides every HUD layer while the HUD is off. It only hides, every
+/// frame, so a layer spawned later is hidden too; the layers' own systems
+/// change `Node::display`, never `Visibility`.
+pub fn hide_hud_layers(shown: Res<HudShown>, mut layers: Query<&mut Visibility, With<HudLayer>>) {
+    if shown.0 {
+        return;
+    }
+    for mut visibility in &mut layers {
+        visibility.set_if_neq(Visibility::Hidden);
+    }
+}
+
 /// Parchment text colour.
 pub const PARCHMENT: Color = Color::srgb(0.88, 0.83, 0.7);
 /// Dark, translucent panel colour.
@@ -315,6 +349,7 @@ pub fn spawn_hud(mut commands: Commands) {
             height: percent(100),
             ..default()
         },
+        HudLayer,
         children![
             (
                 Text::new(format_fps(None)),
@@ -560,6 +595,7 @@ impl Plugin for HudPlugin {
             .init_resource::<PlayerExposure>()
             .init_resource::<Notice>()
             .init_resource::<Prompt>()
+            .init_resource::<HudShown>()
             .add_message::<LineStarted>()
             .add_message::<Notify>()
             .add_systems(Startup, spawn_hud)
@@ -574,7 +610,12 @@ impl Plugin for HudPlugin {
                 ),
             )
             // Notices come from Update systems; show them the same frame.
-            .add_systems(PostUpdate, update_notice);
+            .add_systems(PostUpdate, update_notice)
+            // Before the visibility of the frame is worked out.
+            .add_systems(
+                PostUpdate,
+                hide_hud_layers.before(VisibilitySystems::VisibilityPropagate),
+            );
     }
 }
 
@@ -881,5 +922,105 @@ mod tests {
             .unwrap()
             .0;
         assert_eq!(bg, gem_color(0.8));
+    }
+
+    /// The UI roots of a playing game: whether each is a HUD layer, a page
+    /// that stays, and whether it is hidden.
+    #[derive(Debug, Default, PartialEq, Eq)]
+    struct Roots {
+        layers: usize,
+        pages: usize,
+        hidden_layers: usize,
+        hidden_pages: usize,
+        others: Vec<String>,
+    }
+
+    /// Sorts every UI root (a node without a parent) of `app`. A page is
+    /// a menu or a full-screen page that `--no-hud` leaves alone.
+    fn roots(app: &mut App) -> Roots {
+        use crate::journal::JournalOverlay;
+        use crate::map::MapOverlay;
+        use crate::menu::MenuRoot;
+        use crate::screens::{EndOverlay, PauseOverlay};
+        let world = app.world_mut();
+        let mut query = world.query_filtered::<(
+            Entity,
+            &Visibility,
+            Has<HudLayer>,
+            Has<MenuRoot>,
+            Has<PauseOverlay>,
+            Has<EndOverlay>,
+            Has<JournalOverlay>,
+            Has<MapOverlay>,
+        ), (With<Node>, Without<ChildOf>)>();
+        let mut sorted = Roots::default();
+        for (entity, visibility, layer, menu, pause, end, journal, map) in query.iter(world) {
+            let hidden = *visibility == Visibility::Hidden;
+            if layer {
+                sorted.layers += 1;
+                sorted.hidden_layers += usize::from(hidden);
+            } else if menu || pause || end || journal || map {
+                sorted.pages += 1;
+                sorted.hidden_pages += usize::from(hidden);
+            } else {
+                sorted.others.push(format!("{entity}"));
+            }
+        }
+        sorted
+    }
+
+    /// A playing tutorial level, with the HUD on or off.
+    fn playing(shown: bool) -> App {
+        let mut app = crate::testing::game_app();
+        app.insert_resource(HudShown(shown));
+        crate::testing::run(&mut app, 3);
+        app
+    }
+
+    #[test]
+    fn every_ui_root_is_a_hud_layer_or_a_page() {
+        // The HUD tree, the lesson line, the objectives panel, the journal
+        // note and the debug text are layers; the menu, the pause, end,
+        // journal and map pages stay. A new root must be one or the other.
+        let roots = roots(&mut playing(true));
+        assert_eq!(
+            roots.others,
+            Vec::<String>::new(),
+            "a UI root that is neither"
+        );
+        assert_eq!((roots.layers, roots.pages), (5, 5));
+        assert_eq!((roots.hidden_layers, roots.hidden_pages), (0, 0));
+    }
+
+    #[test]
+    fn no_hud_hides_every_layer_and_no_page() {
+        assert_eq!(HudShown::default(), HudShown(true));
+        let roots = roots(&mut playing(false));
+        assert_eq!(roots.others, Vec::<String>::new());
+        assert_eq!((roots.layers, roots.pages), (5, 5));
+        assert_eq!((roots.hidden_layers, roots.hidden_pages), (5, 0));
+    }
+
+    #[test]
+    fn no_hud_leaves_the_script_report_alone() {
+        let line = |shown: bool| {
+            let mut app = playing(shown);
+            app.world_mut()
+                .write_message(Notify("Psst. Out it goes.".to_string()));
+            app.world_mut()
+                .resource_mut::<Subtitles>()
+                .bark(SubtitleLine::new(
+                    "Gerald",
+                    "Wer da? 👀",
+                    2.0,
+                    VoiceId::Trainee,
+                ));
+            app.update();
+            crate::script::report_line(&crate::script::report(app.world(), 7))
+        };
+        let hidden = line(false);
+        assert!(hidden.contains("notice \"Psst. Out it goes.\""), "{hidden}");
+        assert!(hidden.contains("bark \"Gerald: Wer da? 👀\""), "{hidden}");
+        assert_eq!(hidden, line(true));
     }
 }
