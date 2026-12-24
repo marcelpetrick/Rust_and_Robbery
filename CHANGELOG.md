@@ -58,6 +58,11 @@ hand-written section of this file is put above them.
 
 ### Fixes
 
+- **viewmodel:** The sword at rest hangs lower and further right, its point forward: the point stays below 60 % of the
+  picture height and the blade keeps clear of the crosshair and the middle third (WISH-034, X2). The trail of a cut is
+  a thin, faint streak behind the outer third of the blade instead of a milky sheet to the edge of the screen: it fades
+  to nothing towards the hilt and at its tail, lasts only for the fast part of the blow, and is lit like the blade and
+  only adds light, so it darkens with the blade at night instead of glowing (WISH-034, X3).
 - **app:** A player who quits in the first seconds after a cold start no longer crashes the game (BUG-004). A player's
   quit now waits for the graphics card like every quit: until the shaders it is building are done, at most 600 frames.
   After a cold start the game ended 10 to 13 s after the quit in the study. Before, a player's wait gave up after 60

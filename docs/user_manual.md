@@ -455,7 +455,9 @@ Your hands start empty. Press a number key to take a tool in hand.
 - Click the **left mouse button** to strike. The blow lands a moment after the click, when you see the weapon meet
   the target: a sword cut about 0.2 seconds after a quick click, the blackjack 0.23 seconds after it. Whether the
   guard is in reach, and whether you stand behind him, counts at that moment, not at the click.
-- The sword cuts from the right, then from the left, and so on.
+- At rest the sword hangs low on the right with its point forward, so the middle of the view stays free.
+- The sword cuts from the right, then from the left, and so on. The fast part of a cut leaves a thin, faint streak
+  behind the point.
 - Hold the button down: the sword waits wound up and cuts when you let go. Hold it for 0.3 seconds and it thrusts
   with the point instead. A thrust lands about half a second after the press and does what a cut does.
 - The blackjack goes up over your shoulder and comes down. From the front the guard sees it coming while it goes up:
@@ -908,8 +910,8 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
    `--pose` holds the weapon still at one moment of its movement. `rest`: no movement. `windup`: the end of the
    wind-up (sword 0.12 s, blackjack 0.16 s into the blow). `swing`: the moment of the hit (sword cut 0.195 s,
    blackjack 0.23 s). `thrust` (sword only): the hit of a thrust, 0.33 s into the blow, not counting the hold.
-   `halfdraw` (bow only): half drawn. `draw` (bow only): fully drawn. The cut and the thrust also show the trail
-   behind the point. `scripts/e2e_render.sh ./target/release/rust_and_robbery` takes every pose in one go and saves
+   `halfdraw` (bow only): half drawn. `draw` (bow only): fully drawn. The cut also shows the thin streak behind the
+   point; in a thrust it is hardly seen, because the point moves along the blade. `scripts/e2e_render.sh ./target/release/rust_and_robbery` takes every pose in one go and saves
    the pictures in `target/reports/render` (`sword`, `sword-windup`, `sword-swing`, `sword-thrust`,
    `blackjack-windup`, `blackjack-swing`, `bow-halfdraw`, `bow-draw`).
 5. Done: each PNG exists and the game has exited with code 0. Look at every picture before you commit it.

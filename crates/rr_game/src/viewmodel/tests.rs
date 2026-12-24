@@ -511,16 +511,59 @@ fn the_trail_is_a_ribbon_that_fades_with_age_and_towards_the_hilt() {
     else {
         panic!("colours");
     };
-    assert!((colours[0][3] - edges[0].alpha).abs() < 1e-6);
-    assert!((colours[1][3] - edges[0].alpha * TRAIL_ROOT_FADE).abs() < 1e-6);
+    // Along the point the alpha of each edge; towards the hilt nothing.
+    for (k, e) in edges.iter().enumerate() {
+        assert!((colours[2 * k][3] - e.alpha).abs() < 1e-6);
+        assert_eq!(colours[2 * k + 1][3], 0.0, "the hilt side fades out");
+    }
     assert!(colours[2][3] < colours[0][3], "older edges fade");
+    assert_eq!(colours[2 * n - 2][3], 0.0, "the tail fades out");
     let lone = trail_mesh(&edges[..1]);
     assert_eq!(lone.count_vertices(), 2);
     assert_eq!(lone.indices().map(Indices::len), Some(0));
     assert_eq!(trail_mesh(&[]).count_vertices(), 0);
+}
+
+#[test]
+fn the_trail_is_lit_like_the_blade_and_never_brighter() {
+    // The ribbon takes the fill lamp, the night ambient and the exposure
+    // like the sword, so it darkens with the blade at night. It is matt,
+    // without a highlight, and no lighter than the blade's silver, and it
+    // is added to the picture: it can only add light, at most TRAIL_ALPHA
+    // of what such a surface shows, and never lays a shadow over a lit
+    // wall.
     let m = trail_material();
-    assert!(m.unlit);
-    assert_eq!(m.alpha_mode, AlphaMode::Blend);
+    assert!(!m.unlit);
+    assert_eq!(m.alpha_mode, AlphaMode::Add);
+    assert_eq!(m.metallic, 0.0);
+    assert_eq!(m.reflectance, 0.0);
+    assert_eq!(m.perceptual_roughness, 1.0);
+    assert_eq!(m.emissive, LinearRgba::BLACK);
+    assert!(!m.fog_enabled);
+    // Both faces are drawn with the normal towards the eye: a double
+    // sided material would turn it away on the back face, and the back
+    // face is the one seen in a cut from the left.
+    assert_eq!(m.cull_mode, None);
+    assert!(!m.double_sided);
+    let silver = crate::textures::craft::SILVER;
+    let blade = Color::srgb_u8(
+        ((silver >> 16) & 0xFF) as u8,
+        ((silver >> 8) & 0xFF) as u8,
+        (silver & 0xFF) as u8,
+    )
+    .to_linear();
+    let trail = TRAIL_COLOR.to_linear();
+    assert!(trail.red <= blade.red && trail.green <= blade.green && trail.blue <= blade.blue);
+    let mesh = trail_mesh(&swing::trail(
+        Stroke::Slash { from_right: true },
+        Stroke::Slash { from_right: true }.contact(),
+    ));
+    let Some(bevy::mesh::VertexAttributeValues::Float32x3(normals)) =
+        mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+    else {
+        panic!("normals");
+    };
+    assert!(normals.iter().all(|n| Vec3::from_array(*n) == Vec3::Z));
 }
 
 #[test]

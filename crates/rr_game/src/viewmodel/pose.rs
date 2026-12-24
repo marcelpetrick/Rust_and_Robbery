@@ -24,8 +24,9 @@ pub const VIEW_FAR: f32 = 10.0;
 pub const BOW_REST: Vec3 = Vec3::new(-0.13, -0.06, -0.62);
 /// Where the blackjack's handle sits: low on the right.
 pub const BLACKJACK_REST: Vec3 = Vec3::new(0.24, -0.26, -0.44);
-/// Where the sword's grip sits: low on the right, the blade rising across.
-pub const SWORD_REST: Vec3 = Vec3::new(0.28, -0.3, -0.52);
+/// Where the sword's grip sits: low on the right, the blade reaching
+/// forward and keeping clear of the middle of the view.
+pub const SWORD_REST: Vec3 = Vec3::new(0.4, -0.26, -0.5);
 /// How far the nock moves back at full draw.
 pub const DRAW_LENGTH: f32 = 0.32;
 /// The nocked arrow lies against the left side of the grip.
