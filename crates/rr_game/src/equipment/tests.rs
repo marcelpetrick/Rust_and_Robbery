@@ -1068,3 +1068,139 @@ fn a_paused_game_holds_a_blow() {
     let cut = frames_until(&mut app, 40, |app| dummy_now(app).cuts == 1);
     assert!(cut < 40, "the blow goes on and lands");
 }
+
+#[test]
+fn draw_creaks_follow_the_marks_once_each() {
+    assert_eq!(draw_grain(0.0, 0.03), Some(SoundId::BowDrawLow));
+    assert_eq!(draw_grain(0.03, 0.06), None);
+    assert_eq!(draw_grain(0.38, 0.41), Some(SoundId::BowDrawMid));
+    assert_eq!(draw_grain(0.4, 0.42), Some(SoundId::BowDrawMid));
+    assert_eq!(
+        draw_grain(0.37, 0.4),
+        None,
+        "reaching a mark is not passing it"
+    );
+    assert_eq!(draw_grain(0.74, 0.8), Some(SoundId::BowDrawHigh));
+    assert_eq!(
+        draw_grain(0.0, 1.0),
+        Some(SoundId::BowDrawHigh),
+        "the highest"
+    );
+    assert_eq!(draw_grain(1.0, 1.0), None, "held");
+    assert_eq!(draw_grain(0.5, 0.0), None, "let down");
+}
+
+#[test]
+fn drawing_creaks_up_and_a_weak_release_dry_fires() {
+    let mut app = game_app();
+    let mut inv = quiver();
+    inv.selected = Some(Equip::Bow);
+    arm(&mut app, inv);
+    let arrows = |app: &App| app.world().resource::<PlayerInventory>().0.arrows;
+    let stocked = arrows(&app);
+    let press = |app: &mut App, down: bool| {
+        app.world_mut()
+            .resource_mut::<VirtualInput>()
+            .set(Action::Primary, down);
+    };
+    // A tap: the string slaps without the arrow.
+    press(&mut app, true);
+    let tap = sounds_over(&mut app, 3);
+    press(&mut app, false);
+    let slap = sounds_over(&mut app, 2);
+    assert!(
+        tap.iter().any(|(_, s)| *s == SoundId::BowDrawLow),
+        "{tap:?}"
+    );
+    assert!(
+        slap.iter().any(|(_, s)| *s == SoundId::BowDryFire),
+        "{slap:?}"
+    );
+    assert!(
+        slap.iter().all(|(_, s)| *s != SoundId::BowRelease),
+        "{slap:?}"
+    );
+    assert_eq!(arrows(&app), stocked, "no arrow used");
+    assert!(
+        app.world().resource::<Hands>().since_release < 0.0,
+        "nothing flew"
+    );
+    // A full draw creaks low, mid and high, once each, then looses.
+    press(&mut app, true);
+    let draw: Vec<SoundId> = sounds_over(&mut app, 45)
+        .into_iter()
+        .map(|(_, s)| s)
+        .filter(|s| {
+            matches!(
+                s,
+                SoundId::BowDrawLow | SoundId::BowDrawMid | SoundId::BowDrawHigh
+            )
+        })
+        .collect();
+    assert_eq!(
+        draw,
+        vec![
+            SoundId::BowDrawLow,
+            SoundId::BowDrawMid,
+            SoundId::BowDrawHigh
+        ]
+    );
+    // Held on past the onset of fatigue, the bow groans once.
+    let held = sounds_over(&mut app, 190);
+    let groans = held.iter().filter(|(_, s)| *s == SoundId::BowCreak).count();
+    assert_eq!(groans, 1, "{held:?}");
+    press(&mut app, false);
+    let shot = sounds_over(&mut app, 2);
+    assert!(
+        shot.iter().all(|(_, s)| *s != SoundId::BowDryFire),
+        "{shot:?}"
+    );
+    assert!(arrows(&app)[ArrowKind::Broadhead.index()] < stocked[ArrowKind::Broadhead.index()]);
+    assert!(app.world().resource::<Hands>().since_release >= 0.0);
+}
+
+#[test]
+fn the_string_is_bare_while_the_next_arrow_comes_out() {
+    assert!((RENOCK - 0.35).abs() < f32::EPSILON);
+    assert!(arrow_on_string(true, -1.0), "never shot");
+    assert!(!arrow_on_string(true, 0.0));
+    assert!(!arrow_on_string(true, RENOCK - 0.01));
+    assert!(arrow_on_string(true, RENOCK));
+    assert!(!arrow_on_string(false, 5.0), "the quiver slot is empty");
+}
+
+#[test]
+fn the_next_arrow_comes_out_while_the_bow_is_put_away_but_not_while_paused() {
+    let mut app = game_app();
+    let mut inv = quiver();
+    inv.sword = true;
+    inv.selected = Some(Equip::Bow);
+    arm(&mut app, inv);
+    let since = |app: &App| app.world().resource::<Hands>().since_release;
+    let select = |app: &mut App, equip: Equip| {
+        app.world_mut().resource_mut::<PlayerInventory>().0.selected = Some(equip);
+    };
+    let press = |app: &mut App, down: bool| {
+        app.world_mut()
+            .resource_mut::<VirtualInput>()
+            .set(Action::Primary, down);
+    };
+    press(&mut app, true);
+    run(&mut app, 40);
+    press(&mut app, false);
+    run(&mut app, 1);
+    let shot = since(&app);
+    assert!((0.0..RENOCK).contains(&shot), "just shot: {shot}");
+    // Paused at once: the hand waits too.
+    *app.world_mut().resource_mut::<crate::player::Overlay>() = crate::player::Overlay::Pause;
+    run(&mut app, 30);
+    assert!((since(&app) - shot).abs() < f32::EPSILON, "paused");
+    *app.world_mut().resource_mut::<crate::player::Overlay>() = crate::player::Overlay::None;
+    // The sword at once; half a second later the bow again.
+    select(&mut app, Equip::Sword);
+    run(&mut app, 30);
+    select(&mut app, Equip::Bow);
+    run(&mut app, 1);
+    assert!(since(&app) >= RENOCK, "{}", since(&app));
+    assert!(arrow_on_string(true, since(&app)), "the next arrow is on");
+}

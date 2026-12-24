@@ -9,7 +9,7 @@
 # (with the default graphics preset, high, and once with each other preset:
 # low, medium and ultra), every weapon pose in hand
 # (sword at rest, wound up, cutting and thrusting;
-# blackjack wound up and striking; bow fully drawn), the main
+# blackjack wound up and striking; bow half and fully drawn), the main
 # menu, its Controls, Graphics and About pages and the open journal, plus
 # one picture through a real window and four frames of a
 # short --record run. Fails when a picture run prints "screenshot hold: cap
@@ -99,6 +99,7 @@ WEAPON_SHOTS=(
     "sword-thrust sword thrust"
     "blackjack-windup blackjack windup"
     "blackjack-swing blackjack swing"
+    "bow-halfdraw bow halfdraw"
     "bow-draw bow draw"
 )
 WEAPON_PNGS=()

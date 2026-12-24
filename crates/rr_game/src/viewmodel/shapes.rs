@@ -41,6 +41,15 @@ pub const BRACE: f32 = 0.12;
 pub const RECURVE: f32 = 0.07;
 /// Half the length of the bow grip.
 pub const GRIP_HALF: f32 = 0.07;
+/// How far the limb tips come back towards the archer at full draw.
+pub const FLEX_BACK: f32 = 0.07;
+/// How far the limb tips come in towards the grip at full draw.
+pub const FLEX_IN: f32 = 0.035;
+/// Height of the nocked arrow above the middle of the grip: it rests on
+/// the shelf, where it can be seen, not inside the grip wrap.
+pub const ARROW_RISE: f32 = GRIP_HALF + 0.0125;
+/// Centre of the arrow shelf on the top left of the grip.
+pub const SHELF: Vec3 = Vec3::new(-0.009, GRIP_HALF + 0.004, 0.0);
 /// Distance of an arrow's nock behind its centre.
 pub const ARROW_HALF: f32 = 0.38;
 /// Where the shaft meets the head, in front of the centre.
@@ -346,55 +355,85 @@ pub fn limb_z(s: f32) -> f32 {
     (BRACE + RECURVE) * s * s - RECURVE * smoothstep(0.7, 1.0, s)
 }
 
-/// Position of a limb tip (where the string is tied) relative to the grip.
-pub fn tip(upper: bool) -> Vec3 {
-    let sign = if upper { 1.0 } else { -1.0 };
-    Vec3::new(0.0, sign * LIMB_TIP, BRACE)
+/// A point on a limb at `s` (0 at the grip, 1 at the tip) on the upper
+/// (`sign` 1) or lower (-1) limb, bent by `bend` (0 braced, 1 at full
+/// draw). Bending works most at the tips: they come back towards the
+/// archer by [`FLEX_BACK`] and in towards the grip by [`FLEX_IN`].
+pub fn limb_point(s: f32, sign: f32, bend: f32) -> Vec3 {
+    let flex = bend * s * s;
+    Vec3::new(
+        0.0,
+        sign * (GRIP_HALF + (LIMB_TIP - GRIP_HALF) * s - FLEX_IN * flex),
+        limb_z(s) + FLEX_BACK * flex,
+    )
 }
 
-/// Centre line of the bow from the lower tip through the grip to the upper
-/// tip.
-pub fn bow_line() -> Vec<Vec3> {
-    let limb = |s: f32, sign: f32| {
-        Vec3::new(
-            0.0,
-            sign * (GRIP_HALF + (LIMB_TIP - GRIP_HALF) * s),
-            limb_z(s),
-        )
-    };
+/// Position of a limb tip (where the string is tied) bent by `bend`.
+pub fn bent_tip(upper: bool, bend: f32) -> Vec3 {
+    limb_point(1.0, if upper { 1.0 } else { -1.0 }, bend)
+}
+
+/// Position of a limb tip of the braced bow relative to the grip.
+pub fn tip(upper: bool) -> Vec3 {
+    bent_tip(upper, 0.0)
+}
+
+/// Centre line of the bow bent by `bend`, from the lower tip through the
+/// grip to the upper tip.
+pub fn bent_bow_line(bend: f32) -> Vec<Vec3> {
     let mut line: Vec<Vec3> = (0..=LIMB_STEPS)
         .rev()
-        .map(|i| limb(i as f32 / LIMB_STEPS as f32, -1.0))
+        .map(|i| limb_point(i as f32 / LIMB_STEPS as f32, -1.0, bend))
         .collect();
     line.push(Vec3::ZERO);
-    line.extend((0..=LIMB_STEPS).map(|i| limb(i as f32 / LIMB_STEPS as f32, 1.0)));
+    line.extend((0..=LIMB_STEPS).map(|i| limb_point(i as f32 / LIMB_STEPS as f32, 1.0, bend)));
     line
 }
 
-/// A recurve bow held upright: oak limbs, flat and wide, thick at the grip
-/// and slender at the tips, a leather grip wrap and dark horn nocks.
-pub fn bow() -> Model {
-    let mut m = Model::default();
-    let line = bow_line();
+/// Centre line of the braced bow.
+pub fn bow_line() -> Vec<Vec3> {
+    bent_bow_line(0.0)
+}
+
+/// The oak limbs bent by `bend`: flat and wide, thick at the grip and
+/// slender at the tips. Rebuilt while the string is drawn.
+pub fn bow_limbs(bend: f32) -> MeshData {
     let mut limbs = tube(
-        &line,
+        &bent_bow_line(bend),
         |t| 0.0055 + 0.0105 * (1.0 - (2.0 * t - 1.0).abs()).powf(0.7),
         10,
         true,
     );
     scale_uvs(&mut limbs, 0.1, 0.8);
-    m.add(
-        Mat::Oak,
-        &transformed(&limbs, Mat4::from_scale(Vec3::new(1.45, 1.0, 1.0))),
-    );
+    transformed(&limbs, Mat4::from_scale(Vec3::new(1.45, 1.0, 1.0)))
+}
+
+/// A dark horn nock for a limb tip, centred on the origin.
+pub fn horn() -> MeshData {
+    ellipsoid(Vec3::new(0.0075, 0.016, 0.0075), 6, 10)
+}
+
+/// The parts of the bow that never bend: the leather grip wrap and the
+/// arrow shelf on its top left, where the nocked arrow rests.
+pub fn bow_grip() -> Model {
+    let mut m = Model::default();
     let grip = wrapped_grip(0.02, -GRIP_HALF, GRIP_HALF, 5.0);
     m.add(
         Mat::Leather,
         &transformed(&grip, Mat4::from_scale(Vec3::new(1.4, 1.0, 1.0))),
     );
+    let shelf = rounded_box(Vec3::new(0.011, 0.004, 0.022), 0.003, 2, 0.05);
+    m.add(Mat::LeatherDark, &moved(&shelf, SHELF));
+    m
+}
+
+/// A recurve bow held upright and braced: oak limbs, a leather grip wrap
+/// with an arrow shelf and dark horn nocks.
+pub fn bow() -> Model {
+    let mut m = bow_grip();
+    m.add(Mat::Oak, &bow_limbs(0.0));
     for upper in [true, false] {
-        let horn = ellipsoid(Vec3::new(0.0075, 0.016, 0.0075), 6, 10);
-        m.add(Mat::OakDark, &moved(&horn, tip(upper)));
+        m.add(Mat::OakDark, &moved(&horn(), tip(upper)));
     }
     m
 }

@@ -4,7 +4,7 @@
 use super::*;
 use crate::viewmodel::blow::Stroke;
 use crate::viewmodel::shapes::{
-    self, GUARD_Y, HEAD_LENGTH, LIMB_TIP, SAP_END, SHAFT_FRONT, SWORD_POINT, vertices,
+    self, ARROW_RISE, GUARD_Y, HEAD_LENGTH, LIMB_TIP, SAP_END, SHAFT_FRONT, SWORD_POINT, vertices,
 };
 
 /// Width over height of the picture the checks assume (1600 x 900).
@@ -64,25 +64,38 @@ fn blow_views() -> Vec<(Equip, HeldView)> {
     out
 }
 
-/// The bow drawn to `power`, swaying as hard as it can.
-fn bow_view(power: f32, secs: f32) -> HeldView {
+/// The bow drawn to `power`, swaying and trembling as hard as it can.
+fn bow_view(power: f32, secs: f32, since_release: f32) -> HeldView {
     HeldView {
         blow: None,
         secs,
         sway: 1.0,
         power,
+        shake: 1.0,
+        since_release,
     }
 }
 
 #[test]
 fn the_string_draws_back_with_power() {
-    assert!(nock(0.0).abs_diff_eq(Vec3::new(0.0, 0.0, BRACE), 1e-6));
+    assert!(nock(0.0).abs_diff_eq(Vec3::new(0.0, ARROW_RISE, BRACE), 1e-6));
     assert!(nock(-1.0).abs_diff_eq(nock(0.0), 1e-6));
-    assert!(nock(2.0).abs_diff_eq(Vec3::new(0.0, 0.0, BRACE + DRAW_LENGTH), 1e-6));
+    assert!(nock(2.0).abs_diff_eq(Vec3::new(0.0, ARROW_RISE, BRACE + DRAW_LENGTH), 1e-6));
     assert!(arrow_seat(1.0).abs_diff_eq(
-        Vec3::new(-ARROW_SIDE, 0.0, BRACE + DRAW_LENGTH - shapes::ARROW_HALF),
+        Vec3::new(
+            -ARROW_SIDE,
+            ARROW_RISE,
+            BRACE + DRAW_LENGTH - shapes::ARROW_HALF
+        ),
         1e-6
     ));
+    // The braced string is straight: the nocking point lies on the line
+    // between the tips.
+    let (top, bottom) = (shapes::tip(true), shapes::tip(false));
+    let on_line = bottom.lerp(top, (ARROW_RISE - bottom.y) / (top.y - bottom.y));
+    assert!(on_line.abs_diff_eq(nock(0.0), 1e-6));
+    assert!(string_nock(0.0, 0.0).abs_diff_eq(nock(0.0), 1e-6));
+    assert!(string_nock(0.5, -1.0).abs_diff_eq(nock(0.5) - Vec3::Z * RING_STRING, 1e-6));
     let rest = bar_between(shapes::tip(true), nock(0.0));
     let drawn = bar_between(shapes::tip(true), nock(1.0));
     assert!(drawn.scale.y > rest.scale.y);
@@ -126,7 +139,7 @@ fn nothing_in_hand_comes_near_the_near_plane() {
         let pose = held_pose(equip, &view);
         assert!(nearest(points, pose) > CLEARANCE, "{name} in {view:?}");
     }
-    let bow = vertices(&shapes::bow());
+    let grip = vertices(&shapes::bow_grip());
     let mut arrow = vertices(&shapes::arrow_body());
     arrow.extend(
         shapes::arrow_vanes()
@@ -136,12 +149,26 @@ fn nothing_in_hand_comes_near_the_near_plane() {
     );
     for secs in [0.0, 0.7, 1.9, 3.3] {
         for power in samples() {
-            let pose = bow_pose(&bow_view(power, secs));
-            assert!(nearest(&bow, pose) > CLEARANCE, "bow at {secs} {power}");
-            let seated: Vec<Vec3> = arrow.iter().map(|p| *p + arrow_seat(power)).collect();
-            assert!(nearest(&seated, pose) > CLEARANCE, "arrow at {power}");
-            let string = [shapes::tip(true), shapes::tip(false), nock(power)];
-            assert!(nearest(&string, pose) > CLEARANCE, "string at {power}");
+            for since in [-1.0, 0.0, SNAP_TIME, 0.1] {
+                let pose = bow_pose(&bow_view(power, secs, since));
+                let bend = power + limb_ring(since);
+                let mut bow = grip.clone();
+                bow.extend(
+                    shapes::bow_limbs(bend)
+                        .positions
+                        .iter()
+                        .map(|q| Vec3::from_array(*q)),
+                );
+                assert!(nearest(&bow, pose) > CLEARANCE, "bow at {secs} {power}");
+                let seated: Vec<Vec3> = arrow.iter().map(|p| *p + arrow_seat(power)).collect();
+                assert!(nearest(&seated, pose) > CLEARANCE, "arrow at {power}");
+                let string = [
+                    shapes::bent_tip(true, bend),
+                    shapes::bent_tip(false, bend),
+                    string_nock(power, limb_ring(since)),
+                ];
+                assert!(nearest(&string, pose) > CLEARANCE, "string at {power}");
+            }
         }
     }
 }
@@ -182,7 +209,7 @@ fn weapons_sit_where_the_hand_holds_them() {
     let top = bow.transform_point(Vec3::Y * LIMB_TIP);
     assert!(top.x > bow.translation.x, "the bow is canted inwards");
     for power in samples() {
-        let drawn = bow_pose(&bow_view(power, 1.3));
+        let drawn = bow_pose(&bow_view(power, 1.3, -1.0));
         let head = arrow_seat(power) + Vec3::Z * (SHAFT_FRONT - HEAD_LENGTH);
         assert!(
             in_view(drawn.transform_point(nock(power))),
@@ -193,6 +220,78 @@ fn weapons_sit_where_the_hand_holds_them() {
             "arrow head at {power}"
         );
     }
+}
+
+#[test]
+fn drawing_brings_the_string_back_to_the_cheek() {
+    let slack = bow_pose(&HeldView::default());
+    let full = bow_pose(&HeldView {
+        power: 1.0,
+        ..HeldView::default()
+    });
+    assert_eq!(full.translation, BOW_DRAWN);
+    assert!(
+        full.rotation
+            .abs_diff_eq(Quat::from_rotation_z(DRAWN_CANT), 1e-6)
+    );
+    // The bow comes in towards the middle and lowers a little, so the
+    // arrow comes up to the eye line; the nock ends close to the eye, low
+    // and just left of the middle, like a hand at the cheek.
+    assert!(full.translation.x > slack.translation.x);
+    assert!(full.translation.y < slack.translation.y);
+    let cheek = full.transform_point(nock(1.0));
+    assert!(-cheek.z < 0.3, "{cheek}");
+    assert!(-cheek.z > CLEARANCE, "{cheek}");
+    let s = screen_point(cheek).unwrap();
+    assert!(s.x.abs() < 0.35, "{s}");
+    assert!(s.y < 0.0, "{s}");
+    let rest_nock = slack.transform_point(nock(0.0));
+    assert!(
+        cheek.z > rest_nock.z + 0.25,
+        "the string comes back to the eye"
+    );
+    let rest_seen = screen_point(rest_nock).unwrap();
+    assert!(s.x > rest_seen.x, "the hand moves in towards the middle");
+}
+
+#[test]
+fn tired_arms_tremble_and_a_release_snaps_and_rings() {
+    assert_eq!(shake(0.0), 0.0);
+    assert!((shake(1.5) - 0.5).abs() < 1e-6);
+    assert_eq!(shake(10.0), 1.0);
+    assert_eq!(tremor(0.0).z, 0.0);
+    for i in 0..50 {
+        assert!(tremor(i as f32 * 0.11).length() <= TREMOR * 1.5);
+    }
+    let calm = bow_pose(&HeldView {
+        power: 1.0,
+        secs: 2.0,
+        ..HeldView::default()
+    });
+    let shaking = bow_pose(&HeldView {
+        power: 1.0,
+        secs: 2.0,
+        shake: 1.0,
+        ..HeldView::default()
+    });
+    assert!((shaking.translation - calm.translation).abs_diff_eq(tremor(2.0), 1e-6));
+    // The jump: nothing before a release, furthest at SNAP_TIME, then back.
+    assert_eq!(release_snap(-0.5), 0.0);
+    assert_eq!(release_snap(0.0), 0.0);
+    assert!((release_snap(SNAP_TIME) - SNAP).abs() < 1e-6);
+    assert!(release_snap(0.3) < SNAP * 0.01);
+    let jumped = bow_pose(&HeldView {
+        since_release: SNAP_TIME,
+        ..HeldView::default()
+    });
+    assert!((jumped.translation.z - (BOW_REST.z - SNAP)).abs() < 1e-6);
+    // The ring: nothing before, quick swings that die away.
+    assert_eq!(limb_ring(-0.1), 0.0);
+    assert_eq!(limb_ring(0.0), 0.0);
+    let quarter = 0.25 / RING_HZ;
+    assert!((limb_ring(quarter) - RING_DEPTH * (-quarter / RING_FADE).exp()).abs() < 1e-5);
+    assert!(limb_ring(3.0 * quarter) < 0.0);
+    assert!(limb_ring(0.6).abs() < RING_DEPTH * 0.01);
 }
 
 #[test]
@@ -233,6 +332,8 @@ fn the_fill_lamp_follows_the_light_and_the_bow_sways() {
         secs: 1.0,
         sway: 0.5,
         power: 0.4,
+        shake: 0.2,
+        since_release: 0.05,
     };
     assert_eq!(held_pose(Equip::Bow, &view), bow_pose(&view));
     let mut sword = swing::sword_pose(None);

@@ -127,6 +127,7 @@ fn the_bow_limbs_end_where_the_string_is_tied() {
     let m = bow();
     check(&m);
     assert!(m.uses(Mat::Oak) && m.uses(Mat::Leather) && m.uses(Mat::OakDark));
+    assert!(m.uses(Mat::LeatherDark), "the arrow shelf");
     let (lo, hi) = m.bounds();
     assert!(close(hi.y, LIMB_TIP + 0.016) && close(lo.y, -LIMB_TIP - 0.016));
     // Limbs are flat: wider side to side than front to back at the grip.
@@ -145,6 +146,56 @@ fn the_bow_limbs_end_where_the_string_is_tied() {
         near_grip(0),
         near_grip(2)
     );
+}
+
+#[test]
+fn drawing_bends_the_limbs_most_at_the_tips() {
+    for upper in [true, false] {
+        let sign = if upper { 1.0 } else { -1.0 };
+        let full = bent_tip(upper, 1.0);
+        assert!(full.abs_diff_eq(
+            Vec3::new(0.0, sign * (LIMB_TIP - FLEX_IN), BRACE + FLEX_BACK),
+            1e-6
+        ));
+        assert_eq!(bent_tip(upper, 0.0), tip(upper));
+    }
+    // The grip does not move; the middle of a limb moves a quarter as far
+    // as its tip.
+    assert_eq!(limb_point(0.0, 1.0, 1.0), limb_point(0.0, 1.0, 0.0));
+    let mid = limb_point(0.5, 1.0, 1.0) - limb_point(0.5, 1.0, 0.0);
+    assert!(close(mid.z, FLEX_BACK * 0.25));
+    assert!(close(mid.y, -FLEX_IN * 0.25));
+    let line = bent_bow_line(0.6);
+    assert_eq!(line.len(), 31);
+    assert_eq!(line[0], bent_tip(false, 0.6));
+    assert_eq!(line[15], Vec3::ZERO);
+    assert_eq!(line[30], bent_tip(true, 0.6));
+    let limbs = bow_limbs(1.0);
+    assert_well_formed(&limbs);
+    let top = limbs
+        .positions
+        .iter()
+        .map(|q| q[1])
+        .fold(f32::MIN, f32::max);
+    assert!(top < LIMB_TIP - FLEX_IN + 0.01, "{top}");
+    let horn = horn();
+    assert_well_formed(&horn);
+    // The shelf holds the nocked arrow above the grip wrap.
+    let grip = bow_grip();
+    check(&grip);
+    assert!(grip.uses(Mat::Leather));
+    assert!(grip.uses(Mat::LeatherDark));
+    let shelf_top = piece(&grip, Mat::LeatherDark)
+        .positions
+        .iter()
+        .map(|q| q[1])
+        .fold(f32::MIN, f32::max);
+    assert!(close(shelf_top, SHELF.y + 0.004), "{shelf_top}");
+    assert!(
+        ARROW_RISE - 0.0043 >= shelf_top - 1e-4,
+        "the shaft lies on it"
+    );
+    assert!(ARROW_RISE - 0.0043 < shelf_top + 0.002);
 }
 
 #[test]

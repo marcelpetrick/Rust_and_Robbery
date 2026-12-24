@@ -602,7 +602,7 @@ flowchart TB
     equipment -->|uses Arrow and arrow_rotation of| arrows
     equipment -->|uses PlayerInventory, Mission, Dummy and more of| interact
     equipment -->|uses ArrowLook and Blow of| viewmodel
-    viewmodel -->|uses Hands of| equipment
+    viewmodel -->|uses Hands and arrow_on_string of| equipment
     viewmodel -->|uses Arrow of| arrows
     viewmodel -->|uses PlayerInventory of| interact
     arrows -->|uses Dummy, StrawTarget, ray_sphere and more of| interact
@@ -727,7 +727,7 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `chests` | Player | Spawns the treasure chests of the level, turns F into chest presses, moves the lid, sends the `Noise` of a yanked lid and asks for creak, rattle and coin sounds. | bridge, hud, input, interact, level, mission_level, models, player, sfx, stealth, textures | campaign, chest, inventory |
 | `equipment` | Player | Equipment in hand: slots and arrows, the arrow keys, the bow's draw and release, blackjack and sword blows that act at their moment of contact, and eating. | arrows, bridge, guards, hud, input, interact, level, player, sfx, viewmodel, vitals | ai, bow, health, inventory, rng |
 | `arrows` | Player | Arrows in flight: gravity, a swept segment against the level, guards and targets, and what each arrow kind does on impact. | bridge, collision, guards, interact, level, player, sfx, stealth | ai, inventory, stealth |
-| `viewmodel` | Player | First-person models of the bow, blackjack and sword, their poses, and arrow meshes; `viewmodel::blow` times each blow (wind-up, contact, recovery) and `viewmodel::swing` poses it, with the sword's trail and the small kick of the view. | arrows, cli, equipment, interact, level, models, player, stealth, textures | inventory |
+| `viewmodel` | Player | First-person models of the bow, blackjack and sword, their poses, and arrow meshes; `viewmodel::blow` times each blow (wind-up, contact, recovery) and `viewmodel::swing` poses it, with the sword's trail and the small kick of the view; the bow's limbs bend with the draw and ring after a shot. | arrows, cli, equipment, interact, level, models, player, stealth, textures | inventory |
 | `guards` | Guards and animals | Guards: bodies (`guards::model`), senses, the `rr_core::ai` brain, walking, catching and the alarm horn. Paths come from `nav::PathSearch`, one planning turn per tick in the order of the requests, and a guard rebuilds the walk grid only when the walkable cells change (0.5.2). | arrows, bridge, collision, hud, level, mission_level, models, nav, player, sfx, stealth, textures, vitals | ai, campaign, health, light, math, stealth |
 | `animals` | Guards and animals | Cats and dogs: spawns the animals of the level from `rr_core::campaign::animals`, builds each tick's perception, runs the `rr_core::animal` brain, walks the animals on the guards' nav grid, sends hiss, scream, growl and bark as `Noise`, throws meat on G, shows the first-encounter notes. `animals::model` builds the bodies. See [the animal design](design/animals.md#9-in-the-game). | bridge, collision, falls, guards, hud, input, interact, level, mission_level, models, player, sfx, stealth, textures | animal, campaign, inventory, journal, light, math, stealth |
 | `falls` | Guards and animals | The `Impact` message for anything that falls, its `Noise` for guards, and the watcher that turns a guard going down into an impact. | bridge, guards, level, stealth | stealth |

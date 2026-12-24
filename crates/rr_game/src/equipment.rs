@@ -34,6 +34,15 @@ pub const MIN_ARROW_SPEED: f32 = 12.0;
 pub const DRAW_SPEED_GAIN: f32 = 38.0;
 /// Spread angle in radians per unit of sway.
 pub const SPREAD_PER_SWAY: f32 = 0.08;
+/// Seconds to take the next arrow from the quiver after a release.
+pub const RENOCK: f32 = 0.35;
+
+/// True when an arrow sits on the string: one is left, and the next is
+/// not still being taken from the quiver `since_release` seconds after a
+/// shot (negative: never shot).
+pub fn arrow_on_string(has_arrow: bool, since_release: f32) -> bool {
+    has_arrow && !(0.0..RENOCK).contains(&since_release)
+}
 
 /// The hands: bow draw and the blow in progress.
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
@@ -48,6 +57,8 @@ pub struct Hands {
     pub blow: Option<Blow>,
     /// The next sword cut comes from the right (cuts alternate).
     pub next_from_right: bool,
+    /// Seconds since the string was last let go (negative: never).
+    pub since_release: f32,
 }
 
 impl Default for Hands {
@@ -58,6 +69,7 @@ impl Default for Hands {
             held_off: false,
             blow: None,
             next_from_right: true,
+            since_release: -1.0,
         }
     }
 }
@@ -133,6 +145,24 @@ pub fn arrow_note(result: &Result<ArrowKind, InventoryError>, has_bow: bool) -> 
         )),
         Err(e) => Some(format!("Not yet: {e}.")),
     }
+}
+
+/// Draw power at which each creak of the draw sounds, low to high: the
+/// wood and the string complain more the further they are pulled.
+pub const DRAW_GRAINS: [(f32, SoundId); 3] = [
+    (0.0, SoundId::BowDrawLow),
+    (0.4, SoundId::BowDrawMid),
+    (0.75, SoundId::BowDrawHigh),
+];
+
+/// The creak to play when the draw power goes from `before` to `after`:
+/// the highest mark passed, or `None` when no mark was passed.
+pub fn draw_grain(before: f32, after: f32) -> Option<SoundId> {
+    DRAW_GRAINS
+        .iter()
+        .rev()
+        .find(|(mark, _)| before <= *mark && *mark < after)
+        .map(|(_, sound)| *sound)
 }
 
 /// Display name of a food.
@@ -255,6 +285,10 @@ pub fn use_bow(
     mut rng: ResMut<AimRng>,
     mut sfx: MessageWriter<Sfx>,
 ) {
+    // The next arrow comes out of the quiver even with the bow put away.
+    if hands.since_release >= 0.0 && !paused.is_paused() {
+        hands.since_release += time.delta_secs();
+    }
     if inventory.0.selected != Some(Equip::Bow) || paused.is_paused() || !phase.is_playing() {
         hands.bow.cancel();
         // Stamina comes back with any item in hand (in a menu time stands).
@@ -262,7 +296,7 @@ pub fn use_bow(
         return;
     }
     let has_arrow = inventory.0.arrows[inventory.0.arrow_kind.index()] > 0;
-    let was_idle = hands.bow == BowState::Idle;
+    let (power, fatigue) = (hands.bow.draw_power(), hands.bow.fatigue());
     hands.held_off &= actions.held(Action::Primary);
     let holding = actions.held(Action::Primary) && has_arrow && !hands.held_off;
     let drain = hands
@@ -273,15 +307,22 @@ pub fn use_bow(
     } else if !holding {
         health.0.regen_stamina(time.delta_secs());
     }
-    if was_idle && hands.bow != BowState::Idle {
+    if let Some(grain) = draw_grain(power, hands.bow.draw_power()) {
+        sfx.write(Sfx::ui(grain));
+    }
+    if fatigue <= 0.0 && hands.bow.fatigue() > 0.0 {
         sfx.write(Sfx::ui(SoundId::BowCreak));
     }
     if !actions.just_released(Action::Primary) || hands.bow == BowState::Idle {
         return;
     }
     let Some(shot) = hands.bow.release() else {
+        // Too little draw: the string slaps the empty air and the arrow
+        // stays on the string.
+        sfx.write(Sfx::ui(SoundId::BowDryFire));
         return;
     };
+    hands.since_release = 0.0;
     let Some(kind) = inventory.0.take_arrow() else {
         return;
     };

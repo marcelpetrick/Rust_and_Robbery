@@ -44,6 +44,11 @@ hand-written section of this file is put above them.
   kicks the view a little. Switching weapons, a load or the end of the mission drops a blow; a paused game holds it.
   A cosh from the front gives the guard time to see it coming: it only startles him, and he hunts the player.
   `--pose` takes `windup`, `swing` and `thrust` for pictures of each blow.
+- **bow:** The drawn bow comes in towards the cheek, its limbs bend with the draw and ring after the shot, the bow
+  jumps forward out of the hand, and tired arms tremble when it is held too long (WISH-035). The nocked arrow rests on
+  a leather shelf above the grip. A draw creaks three times, higher each time; the groan now marks the arm tiring at
+  full draw. A release with too little draw dry fires: a slap, and the arrow stays on the string. After a shot the
+  next arrow is on the string 0.35 s later, also while the bow is put away. `--pose halfdraw` shows the bow half drawn.
 - **script:** The `report` line of an input script ends with `| quality <preset> | saves notice <text or none>`.
 
 ### Fixes

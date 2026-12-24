@@ -53,6 +53,7 @@ fn the_pin_follows_the_command_line() {
     let actual = Blow::start(Equip::Sword, false);
     assert_eq!(none.blow(actual), actual);
     assert!((none.power(0.6) - 0.6).abs() < f32::EPSILON);
+    assert!((none.steady(0.3, -1.0) - 0.3).abs() < f32::EPSILON);
     let cut = Stroke::Slash { from_right: true };
     let thrust = Stroke::Thrust { from_right: true };
     let sword = |pose| pin(Equip::Sword, pose).blow(actual);
@@ -73,13 +74,17 @@ fn the_pin_follows_the_command_line() {
         blackjack(Pose::Swing),
         Some(Blow::at(Stroke::Cosh, Stroke::Cosh.contact()))
     );
-    assert_eq!(pin(Equip::Bow, Pose::Draw).blow(actual), None);
+    for pose in [Pose::HalfDraw, Pose::Draw] {
+        assert_eq!(pin(Equip::Bow, pose).blow(actual), None);
+    }
     let power = |pose| pin(Equip::Bow, pose).power(0.7);
     assert!(power(Pose::Rest).abs() < f32::EPSILON);
+    assert!((power(Pose::HalfDraw) - 0.5).abs() < f32::EPSILON);
     assert!((power(Pose::Draw) - 1.0).abs() < f32::EPSILON);
     for pose in [Pose::Windup, Pose::Swing, Pose::Thrust] {
         assert!(pin(Equip::Sword, pose).power(0.7).abs() < f32::EPSILON);
     }
+    assert!((pin(Equip::Bow, Pose::Draw).steady(0.3, -1.0) + 1.0).abs() < f32::EPSILON);
     let options =
         crate::cli::parse(["--equip", "bow", "--pose", "draw"].map(std::ffi::OsString::from))
             .unwrap();
@@ -209,9 +214,13 @@ fn everything_in_hand_is_rigid_and_on_the_viewmodel_layer() {
                 assert!(world.get::<NotShadowCaster>(*e).is_some());
             }
         }
-        // Every mesh hung directly on the root moves with it unchanged.
+        // Every mesh hung directly on the root moves with it unchanged,
+        // except the string and the horns, which follow the bending limbs.
         for e in world.get::<Children>(root).unwrap().to_vec() {
-            if world.get::<Mesh3d>(e).is_some() && world.get::<BowString>(e).is_none() {
+            if world.get::<Mesh3d>(e).is_some()
+                && world.get::<BowString>(e).is_none()
+                && world.get::<BowHorn>(e).is_none()
+            {
                 assert_eq!(world.get::<Transform>(e), Some(&Transform::IDENTITY));
             }
         }
@@ -270,7 +279,24 @@ fn a_pinned_bow_stays_at_full_draw() {
         .collect();
     assert_eq!(strings.len(), 2);
     for (s, t) in strings {
-        assert_eq!(t, bar_between(tip(s.upper), nock(1.0)));
+        assert_eq!(t, bar_between(bent_tip(s.upper, 1.0), nock(1.0)));
+    }
+    let limbs: Vec<f32> = app
+        .world_mut()
+        .query::<&BowLimbs>()
+        .iter(app.world())
+        .map(|l| l.bend)
+        .collect();
+    assert_eq!(limbs, vec![1.0], "the limbs bent once, fully");
+    let horns: Vec<(BowHorn, Vec3)> = app
+        .world_mut()
+        .query::<(&BowHorn, &Transform)>()
+        .iter(app.world())
+        .map(|(h, t)| (*h, t.translation))
+        .collect();
+    assert_eq!(horns.len(), 2);
+    for (h, at) in horns {
+        assert_eq!(at, bent_tip(h.upper, 1.0));
     }
     let (arrow, vis) = app
         .world_mut()
@@ -448,4 +474,34 @@ fn without_a_palette_nothing_is_built() {
     assert_eq!(models, 0);
     assert!(app.world().get::<ArrowLook>(arrow).is_some());
     assert!(app.world().resource::<ArrowAssets>().parts.is_none());
+}
+
+#[test]
+fn the_limbs_ring_after_a_shot_and_settle() {
+    let mut app = pinned_app(Equip::Bow, Pose::Rest);
+    app.world_mut().resource_mut::<ViewModelPin>().pose = None;
+    app.world_mut().resource_mut::<Hands>().since_release = 0.0;
+    run(&mut app, 2);
+    let view = shown_view(&app);
+    assert!(view.since_release > 0.0);
+    let bend = bow_bend(&view);
+    assert!(bend.abs() > BEND_STEP, "ringing: {bend}");
+    let limbs = |app: &mut App| {
+        app.world_mut()
+            .query::<&BowLimbs>()
+            .single(app.world())
+            .unwrap()
+            .bend
+    };
+    assert!((limbs(&mut app) - bend).abs() <= BEND_STEP);
+    let nocked = |app: &mut App| {
+        *app.world_mut()
+            .query_filtered::<&Visibility, With<NockedArrow>>()
+            .single(app.world())
+            .unwrap()
+    };
+    assert_eq!(nocked(&mut app), Visibility::Hidden, "taking a new arrow");
+    run(&mut app, 60);
+    assert!(limbs(&mut app).abs() <= BEND_STEP, "settled");
+    assert_eq!(nocked(&mut app), Visibility::Inherited);
 }
