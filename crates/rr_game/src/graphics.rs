@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Graphics quality presets and the post-processing and lighting stack.
 //!
-//! [`GraphicsQuality`] (`--quality low|medium|high|ultra`, default high)
-//! picks a [`GraphicsSettings`] through the pure [`settings`] table. The
+//! [`GraphicsQuality`] picks a [`GraphicsSettings`] through the pure
+//! [`settings`] table. The preset of a run is `--quality`
+//! (`low|medium|high|ultra`) if given, else the one saved in the profile
+//! from the Graphics page of the main menu, else high (WISH-084). The
 //! systems of [`GraphicsPlugin`] put those settings on the cameras and
 //! lights and keep them there when a level is rebuilt.
 //!

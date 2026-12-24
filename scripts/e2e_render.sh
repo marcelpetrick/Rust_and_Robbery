@@ -8,8 +8,8 @@
 # Draws real frames and saves one screenshot each of: the tutorial yard
 # (with the default graphics preset, high, and once with each other preset:
 # low, medium and ultra), every weapon in hand (bow drawn, sword and
-# blackjack mid-swing), the main menu, its Controls and About pages and the
-# open journal, plus one picture through a real window and four frames of a
+# blackjack mid-swing), the main menu, its Controls, Graphics and About pages
+# and the open journal, plus one picture through a real window and four frames of a
 # short --record run. Fails when a picture run prints "screenshot hold: cap
 # reached" (the picture was taken while shaders were still being built).
 # Then checks that each PNG has the render size and is not blank
@@ -95,6 +95,8 @@ shoot blackjack --offscreen "${YARD[@]}" --equip blackjack --pose swing
 shoot menu --offscreen --menu main
 # The longest page: every action with its key in two columns.
 shoot controls --offscreen --menu controls
+# The Graphics page with the four presets (WISH-084).
+shoot graphics --offscreen --menu graphics
 shoot about --offscreen --menu about
 shoot journal --offscreen --menu journal
 # One picture through a real window, so the windowed path is drawn too.
@@ -196,7 +198,7 @@ quit_case script-exit --script "$SAVES/quit-on-frame-2.txt"
 echo "e2e_render: quit block: $QUIT_DONE runs in $(seconds $(($(microseconds) - QUIT_START))) s (budget $QUIT_BUDGET s)"
 
 python3 -I "$HERE/check_png.py" --width 1600 --height 900 \
-    "$OUT"/{yard,yard-low,yard-medium,yard-ultra,bow,sword,blackjack,menu,controls,about,journal}.png
+    "$OUT"/{yard,yard-low,yard-medium,yard-ultra,bow,sword,blackjack,menu,controls,graphics,about,journal}.png
 python3 -I "$HERE/check_png.py" --width 1600 --height 900 \
     "$OUT"/record/frame-{000060,000090,000120,000150}.png
 # A window's size depends on the display's scale factor; only check content.

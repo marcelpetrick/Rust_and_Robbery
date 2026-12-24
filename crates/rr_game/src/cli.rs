@@ -48,9 +48,11 @@
 //!   `--record-every <n>`) as `frame-NNNNNN.png` in the folder, numbered
 //!   by the app frame (1 on the first frame). Meant for clips of an
 //!   autoplay run.
-//! - `--quality <low|medium|high|ultra>`: the graphics preset (default
-//!   `high`); see [`crate::graphics`] for what each one turns on. Not
-//!   with `--headless`, which draws nothing.
+//! - `--quality <low|medium|high|ultra>`: the graphics preset of this
+//!   run. It wins over the preset saved in the profile and is not saved;
+//!   without it the run uses the saved preset, else `high` (WISH-084). See
+//!   [`crate::graphics`] for what each one turns on. Not with
+//!   `--headless`, which draws nothing.
 //! - `--uncapped`: for timed `--offscreen` runs. Lifts the cap of 60
 //!   frames per second and waits for the GPU to finish each frame, so the
 //!   run is as fast as the GPU draws. In a window it changes nothing: the
@@ -315,8 +317,11 @@ impl LaunchOptions {
         })
     }
 
-    /// The graphics preset to start with: `--quality`, else
-    /// [`GraphicsQuality::High`].
+    /// The graphics preset the app is built with: `--quality`, else
+    /// [`GraphicsQuality::High`]. Without `--quality`, the profile's preset
+    /// replaces it when the profile loads
+    /// ([`crate::flow::open_start_screen`]), so the order is `--quality`,
+    /// then the profile's preset, then `high` (WISH-084).
     pub fn graphics_quality(&self) -> GraphicsQuality {
         self.quality.unwrap_or_default()
     }

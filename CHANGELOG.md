@@ -13,8 +13,21 @@ hand-written section of this file is put above them.
   uses it too. A profile from 0.7.0 loads unchanged with `high`; an unknown value reads as `high` and keeps the
   career. `--quality` still wins for one run and is not saved. `--menu graphics` opens the page.
 - **menu:** When the game uses the system's data folder and an old `saves` folder still holds saves, the main menu
-  says which folder is used and which one is left alone (WISH-085). Long folder names are shortened at the front.
+  says which folder is used and which one is left alone (WISH-085). It names the old folder with its whole path, so a
+  player who starts the game from a launcher can find it. Long folder names are shortened at the front.
 - **script:** The `report` line of an input script ends with `| quality <preset> | saves notice <text or none>`.
+
+### Documentation
+
+- **manual:** Choosing a preset in the menu takes effect at once and shows as soon as a level is on screen; the menu
+  itself looks the same. The manual has a place for a picture of the Graphics page (`docs/screenshots/graphics.png`).
+- **review:** The branch review of the Graphics page and the old-saves notice is recorded in
+  `docs/reviews/v0.8.0-menu.md` (WISH-084, WISH-085).
+
+### Build
+
+- **e2e:** The rendered smoke runs also draw the Graphics page (`graphics.png`, E2E-021). A test of the built app
+  checks that `--quality` wins over the saved preset (E2E-026).
 
 ## 0.7.0 - 2026-12-24
 

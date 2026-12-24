@@ -239,6 +239,20 @@ pub fn left_alone(
 #[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
 pub struct OldSaves(pub Option<PathBuf>);
 
+/// The folder the game was started from, which the relative old folder
+/// `saves` is in; empty when the system cannot say.
+pub fn start_folder() -> PathBuf {
+    std::env::current_dir().unwrap_or_default()
+}
+
+impl OldSaves {
+    /// The old folder of `state` at start-up, probed with [`has_saves`]
+    /// before the first write makes any folder.
+    pub fn at_start(state: &SaveRootState) -> Self {
+        Self(left_alone(&state.root, &state.local_dir, has_saves))
+    }
+}
+
 /// The save folder at start-up: [`save_root`] with the platform folder of
 /// `os` and the real probes [`Path::is_dir`] and [`has_saves`].
 pub fn startup_save_root(

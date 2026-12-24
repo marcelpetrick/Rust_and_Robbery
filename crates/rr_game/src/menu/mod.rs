@@ -21,7 +21,7 @@ pub mod view;
 use crate::about::{LinkFailed, LinkOpener};
 use crate::flow::{FlowRequest, MenuNotice, MenuState, Screen};
 use crate::input::{InputBindings, ReadInput};
-use crate::savegame::{OldSaves, SaveDir};
+use crate::savegame::{OldSaves, SaveDir, start_folder};
 use crate::textures::TextureSettings;
 use bevy::app::AppExit;
 use bevy::input::ButtonInput;
@@ -261,6 +261,7 @@ pub fn all_menu_text(bindings: &InputBindings) -> Vec<String> {
     out.extend(view::saves_notice(
         std::path::Path::new("/data/rust_and_robbery/saves"),
         Some(std::path::Path::new("saves")),
+        std::path::Path::new("/home/player"),
     ));
     out
 }
@@ -444,7 +445,7 @@ pub fn redraw_menu(
     if !(screen.is_changed() || menu.is_changed() || notice.is_changed() || dir.is_changed()) {
         return;
     }
-    let saves = view::saves_notice(&dir.0, old.0.as_deref());
+    let saves = view::saves_notice(&dir.0, old.0.as_deref(), &start_folder());
     let view = screen_view(*screen, &menu, &notice, saves.as_deref(), &bindings);
     let now = time.elapsed_secs();
     for slot in &slots {

@@ -47,7 +47,7 @@ use crate::menu::MenuNav;
 use crate::menu::view::saves_notice;
 use crate::mission_level::SelectedMission;
 use crate::player::{Overlay, Phase, PlayerState};
-use crate::savegame::{OldSaves, SaveDir};
+use crate::savegame::{OldSaves, SaveDir, start_folder};
 use bevy::app::AppExit;
 use bevy::diagnostic::FrameCount;
 use bevy::prelude::*;
@@ -337,6 +337,7 @@ pub fn report(world: &World, frame: u32) -> Report {
         saves_notice: saves_notice(
             &world.resource::<SaveDir>().0,
             world.resource::<OldSaves>().0.as_deref(),
+            &start_folder(),
         ),
     }
 }

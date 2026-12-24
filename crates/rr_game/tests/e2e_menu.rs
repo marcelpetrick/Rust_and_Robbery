@@ -209,18 +209,33 @@ fn the_graphics_page_switches_the_preset_at_once_and_keeps_it() {
 #[test]
 fn a_damaged_preset_starts_at_high_and_keeps_the_career() {
     // E2E-026 failure side: a preset the game does not know reads as high;
-    // the money and the finished job stay, and nothing is set aside.
+    // nothing is set aside. Choosing high on the Graphics page makes the
+    // game write the profile, and that write keeps the money and the
+    // finished job.
     let dir = fresh_dir("menu_graphics_bad");
     let text =
         r#"{"version": 1, "completed": ["tutorial"], "money": 115, "graphics": "überhoch 🔥"}"#;
     std::fs::write(dir.join("profile.json"), text).expect("profile written");
-    let run = from_menu(&dir, "5 report\n6 exit\n", &["--frames", "600"]);
+    let run = from_menu(
+        &dir,
+        "5 report\n6 menu down\n7 menu down\n8 menu down\n9 menu confirm\n10 menu confirm\n\
+11 report\n12 exit\n",
+        &["--frames", "600"],
+    );
     assert_eq!(run.code, Some(0), "{}", run.stdout);
     assert_report(
         run.reports()[0],
         &["| screen main menu |", "| quality high |"],
     );
+    assert_report(
+        run.reports()[1],
+        &["| menu notice none |", "| quality high |"],
+    );
+    // The game wrote the file: the damaged value is gone.
+    let written = std::fs::read_to_string(dir.join("profile.json")).expect("profile read");
+    assert!(!written.contains("überhoch"), "{written}");
     let kept = profile(&dir);
+    assert_eq!(kept.graphics, GraphicsPreset::High);
     assert_eq!(kept.completed, vec![MissionId::Tutorial]);
     assert_eq!(kept.money, 115);
     assert!(!dir.join("profile.json.bad").exists());

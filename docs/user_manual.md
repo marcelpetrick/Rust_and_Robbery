@@ -119,8 +119,12 @@ To choose a preset in the game:
 1. In the main menu, press **S** or the Down arrow until **Graphics** is underlined. It is the row below **Controls**.
 2. Press **Enter**. The Graphics page lists the four presets, each with one line on what it does. The preset in use
    says "(in use)".
-3. Press **S** or **W** to pick a preset and press **Enter**, or click the preset. The picture changes at once, and
-   "(in use)" moves to that preset.
+
+   ![The Graphics page with the four presets](screenshots/graphics.png)
+
+3. Press **S** or **W** to pick a preset and press **Enter**, or click the preset. The game uses the new preset at
+   once, and "(in use)" moves to that preset. The menu itself looks the same; you see the new preset as soon as a
+   level is on screen.
 4. Look at the FPS counter in the upper-left corner when you play. If the number stays below 30, choose the next lower
    preset.
 5. Press **Esc**, or click **Back**, to return to the main menu.
@@ -588,8 +592,10 @@ The game picks the folder in this order:
    `XDG_DATA_HOME` and no `HOME` elsewhere), or when the data folder cannot be made. In that case the game says why.
 
 When both folders hold saves, the data folder wins and the old `saves` folder is left alone. The main menu then says
-so in one line: which folder the game uses and which one it leaves alone. A long folder name is shortened at the
-front ("..."). The line goes away when the old folder holds no saves any more (see **Move old saves** below).
+so in one line: which folder the game uses and which one it leaves alone. It names the old folder with its whole path,
+for example `/home/anna/saves`, so you can find it also when you start the game from a launcher. A long folder name
+is shortened at the front ("..."). The line goes away when the old folder holds no saves any more (see **Move old
+saves** below).
 
 To see which folder the game uses, start it from a terminal. Before the game starts, it prints a line such as
 `rust_and_robbery: save folder /home/anna/.local/share/rust_and_robbery/saves (the platform data folder)`.
@@ -841,6 +847,7 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
    | `pause-card.png` | `--menu pause` |
    | `about.png` | `--menu about` |
    | `controls.png` | `--menu controls` |
+   | `graphics.png` | `--menu graphics` |
    | `journal.png` | `--menu journal` |
    | `sword.png` | `--spawn 0,0,-6,180,5 --equip sword --pose rest` |
    | `moon-sky.png` | `--spawn 0,0,6,45,15` |

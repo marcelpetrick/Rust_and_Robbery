@@ -120,14 +120,21 @@ pub fn short_path(path: &std::path::Path, max: usize) -> String {
 
 /// The notice about an old save folder left alone (WISH-085): `used` is
 /// the folder the game saves to, `old` the old one that still holds
-/// saves. `None` without an old folder, or when the saves went back to it
-/// (the platform folder could not be made).
-pub fn saves_notice(used: &std::path::Path, old: Option<&std::path::Path>) -> Option<String> {
+/// saves, as the save rule names it (`saves`, relative to `start`, the
+/// folder the game was started from). The notice names the old folder
+/// from `start` on, so a player who started the game from a launcher can
+/// find it. `None` without an old folder, or when the saves went back to
+/// it (the platform folder could not be made).
+pub fn saves_notice(
+    used: &std::path::Path,
+    old: Option<&std::path::Path>,
+    start: &std::path::Path,
+) -> Option<String> {
     old.filter(|old| *old != used).map(|old| {
         format!(
             "Your saves now live in {}. The old ones in {} are left alone; nobody has touched them.",
             short_path(used, SAVES_PATH_MAX),
-            short_path(old, SAVES_PATH_MAX)
+            short_path(&start.join(old), SAVES_PATH_MAX)
         )
     })
 }
@@ -466,18 +473,30 @@ mod tests {
     fn the_old_saves_notice_names_both_folders_only_while_they_differ() {
         let used = Path::new("/data/rust_and_robbery/saves");
         let old = Path::new("saves");
-        let line = saves_notice(used, Some(old));
+        // The old folder is named from the start folder on, so a player
+        // who started from a launcher can find it (shown as the HUD shows
+        // letters the font lacks).
+        let start = Path::new("/home/zoë/Spiele");
+        let sep = std::path::MAIN_SEPARATOR;
+        let line = saves_notice(used, Some(old), start);
         assert_eq!(
-            line.as_deref(),
-            Some(
-                "Your saves now live in /data/rust_and_robbery/saves. The old ones in saves \
-are left alone; nobody has touched them."
-            )
+            line,
+            Some(format!(
+                "Your saves now live in /data/rust_and_robbery/saves. The old ones in \
+/home/zoe/Spiele{sep}saves are left alone; nobody has touched them."
+            ))
+        );
+        // An old folder given whole is named as it is.
+        let whole = Path::new("/srv/alt/saves");
+        assert!(
+            saves_notice(used, Some(whole), start)
+                .unwrap()
+                .contains("The old ones in /srv/alt/saves are")
         );
         // No old saves, or the saves went back to the old folder after a
         // fallback: no notice.
-        assert_eq!(saves_notice(used, None), None);
-        assert_eq!(saves_notice(old, Some(old)), None);
+        assert_eq!(saves_notice(used, None, start), None);
+        assert_eq!(saves_notice(old, Some(old), start), None);
         // On the main page only, after a message and before the tagline.
         let menu = MainMenu::new(&Profile::new(), false);
         let mut v = menu_view(&menu, &InputBindings::default(), Some("Hm."));

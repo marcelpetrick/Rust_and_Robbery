@@ -21,7 +21,7 @@
 //! main texture, draws the weapon in hand on top with depth cleared,
 //! tonemaps the whole frame once, and, as the default UI camera, draws the
 //! HUD over everything. Both cameras get the offscreen image as target.
-//! The graphics preset (`--quality`) is handed to
+//! The graphics preset (`--quality`, else the profile's) is handed to
 //! [`crate::graphics::GraphicsPlugin`], which puts the post-processing on
 //! both cameras.
 //!
@@ -47,7 +47,7 @@ use crate::input::VirtualInput;
 use crate::level::NIGHT_SKY;
 use crate::mission_level::SelectedMission;
 use crate::player::{CursorPolicy, PlayerCamera, SpawnOverride};
-use crate::savegame::{OldSaves, SaveRootState, has_saves, left_alone};
+use crate::savegame::{OldSaves, SaveRootState};
 use crate::script::{ScriptPlugin, ScriptRun};
 use crate::textures::TextureSource;
 use crate::viewmodel::{EXPOSURE_EV100, ViewModelPin, viewmodel_camera};
@@ -127,7 +127,7 @@ pub fn build_app(options: LaunchOptions) -> App {
     let automated = options.is_automated();
     let saves = SaveRootState::from_root(options.resolved_save_root());
     // WISH-085: probed now, before the first write makes any folder.
-    let old_saves = OldSaves(left_alone(&saves.root, &saves.local_dir, has_saves));
+    let old_saves = OldSaves::at_start(&saves);
     let pacing = options.frame_pacing();
     let mut app = App::new();
     if options.headless {
@@ -795,6 +795,43 @@ mod tests {
                 app.update();
                 assert_eq!(app.should_exit(), Some(AppExit::Success), "{case}");
             }
+        }
+    }
+
+    #[test]
+    fn the_command_line_preset_wins_over_the_saved_one_and_without_it_the_saved_one_is_used() {
+        // WISH-084: `--quality` wins for the run; without it the profile's
+        // preset is used. The saved preset always differs from the named one.
+        use crate::graphics::GraphicsQuality;
+        use rr_core::campaign::Profile;
+        for (i, quality) in GraphicsQuality::ALL.into_iter().enumerate() {
+            let saved = GraphicsQuality::ALL[(i + 1) % GraphicsQuality::ALL.len()];
+            let dir = std::env::temp_dir().join(format!(
+                "rr_bootstrap_saved_quality_{}_{}",
+                quality.name(),
+                std::process::id()
+            ));
+            std::fs::create_dir_all(&dir).expect("save folder");
+            let profile = Profile {
+                graphics: saved.preset(),
+                ..Profile::new()
+            };
+            crate::flow::save_profile(&dir, &profile).expect("profile saved");
+            let folder = dir.to_string_lossy().into_owned();
+            for named in [Some(quality), None] {
+                let args = ["--headless", "--no-music", "--save-dir", &folder];
+                let mut options = parse(args.iter().map(OsString::from)).expect("valid options");
+                // `--quality` is refused with `--headless`, so set it here.
+                options.quality = named;
+                let mut app = build_app(options);
+                app.update();
+                app.update();
+                let used = *app.world().resource::<GraphicsQuality>();
+                assert_eq!(used, named.unwrap_or(saved), "{quality:?}, named {named:?}");
+            }
+            // The run did not save the named preset.
+            assert_eq!(crate::flow::load_profile(&dir).graphics, saved.preset());
+            let _ = std::fs::remove_dir_all(dir);
         }
     }
 

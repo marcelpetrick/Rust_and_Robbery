@@ -406,6 +406,41 @@ fn the_old_folder_is_named_only_when_the_platform_folder_wins_over_its_saves() {
 }
 
 #[test]
+fn the_start_folder_is_the_working_folder() {
+    assert_eq!(start_folder(), std::env::current_dir().unwrap());
+    assert!(start_folder().is_absolute());
+}
+
+#[test]
+fn at_start_the_old_folder_is_named_only_while_it_holds_saves_and_the_platform_rule_wins() {
+    // WISH-085: the real probe, read once before the first write.
+    let local = fresh();
+    let platform = fresh().join("rust_and_robbery").join("saves");
+    let state = |rule| SaveRootState {
+        root: root_at(&platform, rule),
+        local_dir: local.clone(),
+        prepared: false,
+    };
+    // An empty old folder: nothing to name.
+    assert_eq!(
+        OldSaves::at_start(&state(SaveRule::Platform)),
+        OldSaves(None)
+    );
+    fs::write(local.join(PROFILE_FILE), "{}").unwrap();
+    assert_eq!(
+        OldSaves::at_start(&state(SaveRule::Platform)),
+        OldSaves(Some(local.clone()))
+    );
+    // Any other rule already uses the old folder or a chosen one.
+    for rule in [SaveRule::Option, SaveRule::Local, SaveRule::Default] {
+        assert_eq!(OldSaves::at_start(&state(rule)), OldSaves(None), "{rule:?}");
+    }
+    // Probing made no folder.
+    assert!(!platform.exists());
+    let _ = fs::remove_dir_all(local);
+}
+
+#[test]
 fn only_the_platform_folder_is_made_before_the_first_write() {
     let base = fresh();
     let local = base.join("saves");

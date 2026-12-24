@@ -297,8 +297,14 @@ fn the_menu_names_an_old_saves_folder_left_alone() {
     assert_eq!(run.code, Some(0), "{}", run.stdout);
     let used = rr_game::menu::view::short_path(&platform, rr_game::menu::view::SAVES_PATH_MAX);
     assert!(used.starts_with("..."), "a long folder is cut: {used}");
+    // The old folder is named from the working folder on (as the game
+    // reads it, links resolved), so a start from a launcher can find it.
+    let start = cwd.canonicalize().expect("the working folder");
+    let old_shown =
+        rr_game::menu::view::short_path(&start.join("saves"), rr_game::menu::view::SAVES_PATH_MAX);
+    assert!(old_shown.ends_with("saves") && old_shown.len() > "saves".len());
     let notice = format!(
-        "Your saves now live in {used}. The old ones in saves are left alone; nobody has touched them."
+        "Your saves now live in {used}. The old ones in {old_shown} are left alone; nobody has touched them."
     );
     // The report quotes the notice as Rust does, so a Windows path shows
     // each backslash twice.
