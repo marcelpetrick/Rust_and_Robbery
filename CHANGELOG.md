@@ -8,6 +8,9 @@ hand-written section of this file is put above them.
 
 ### Documentation
 
+- **design:** The combat design is written (`docs/design/combat.md`, WISH-068): swing timing, reach measured on the
+  ground, guards at arm's length for 0.8.0; guard attacks with a wind-up, blocking, arrows that wound and difficulty in
+  numbers for 0.9.0, each rule with its test. Its review is still open.
 - **plan:** The plan of 0.8.0 "the fight" is written (`plans/v0.8.0.md`) and revised after its first two reviews: weapons
   that swing and connect, guards who keep arm's length and the bow fix, after a combat design and its review. The fight
   comes in two steps: 0.9.0 "the fight, part 2" brings guard attacks with a wind-up, arrows that wound and stay, and
