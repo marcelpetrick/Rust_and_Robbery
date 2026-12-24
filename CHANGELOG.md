@@ -38,9 +38,6 @@ hand-written section of this file is put above them.
   quit now waits for the graphics card like every quit: until the shaders it is building are done, at most 600 frames.
   After a cold start the game ended 10 to 13 s after the quit in the study. Before, a player's wait gave up after 60
   frames, and 0.7.0 crashed (exit 139) in 6 of 7 such quits, 11 to 14 s after the quit.
-
-### Fixes
-
 - **guards:** Guards have bodies (WISH-057, guard side). A guard keeps 0.6 m, centre to centre, from the thief and from
   other guards and steps round them. A pursuing guard stops 1.0 m off and strikes from arm's length: 1.25 m on level
   ground, 1.6 m when the feet are 0.3 m to 1.6 m apart in height, and never at more than 1.6 m apart in height (it was
@@ -48,6 +45,10 @@ hand-written section of this file is put above them.
   another body holds counts as arrived within 1.1 m, or after 3 s of waiting. In a passage too narrow to step round, a
   hunting guard has right of way over a calm one; otherwise the higher number gives way, backs off and waits at most
   3 s. A guard saved inside the thief stands 0.6 m away when the game loads.
+- **guards:** A pursuing guard raises his right arm once the thief is within 2 m and strikes only with the arm up,
+  0.2 s later (WISH-057). On the blow the arm is stretched out ahead at the contact and follows through for 0.3 s, then
+  rises again. A load starts every arm down, so a guard next to a thief who has just loaded strikes 0.2 s after the
+  load, not at once.
 - **guards:** A guard upstairs plans his path on a grid of his own floor (BUG-005). He no longer walks through his own
   furniture or over the stairwell of the floor below. His wall check counts from his own feet.
 - **levels:** Pieter's first post in the warehouse moves 2 m, out of a corner his desk closes off.

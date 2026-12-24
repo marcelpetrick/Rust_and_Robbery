@@ -63,6 +63,15 @@ pub const GUARD_CAPSULE: Capsule = Capsule {
 /// Seconds a guard keeps feeling the player after the last step that the
 /// player's body cut short.
 pub const BUMP_MEMORY: f32 = 1.0;
+/// A pursuing guard raises his weapon arm while the player is this close
+/// on the ground, in metres.
+pub const ARM_RAISE_DISTANCE: f32 = 2.0;
+/// Seconds a guard takes to raise his weapon arm. He strikes only with
+/// the arm up.
+pub const ARM_RAISE_TIME: f32 = 0.2;
+/// Seconds the arm follows through after a blow lands, from the contact
+/// pose back down to rest.
+pub const FOLLOW_THROUGH: f32 = 0.3;
 /// Damage when a guard catches the player.
 pub const CATCH_DAMAGE: f32 = 34.0;
 /// Seconds between two catches.
@@ -160,6 +169,12 @@ pub struct GuardWalk {
     /// He has stood where the game put him (a spawn or a load) and was
     /// moved out of the player's body if he stood in it.
     pub placed: bool,
+    /// Seconds his weapon arm has been rising, up to [`ARM_RAISE_TIME`]
+    /// (raised). A load starts it at 0.
+    pub arm: f32,
+    /// Seconds of follow-through left after his last blow landed (see
+    /// [`FOLLOW_THROUGH`]).
+    pub blow: f32,
 }
 
 /// A guard giving way to another in a narrow passage: he walks back along
@@ -642,7 +657,7 @@ pub fn guard_think(
             &mut GuardBrain,
             &GuardInfo,
             &mut GuardIntent,
-            &GuardWalk,
+            &mut GuardWalk,
             &Transform,
         ),
         Without<Carried>,
@@ -678,7 +693,7 @@ pub fn guard_think(
         )
         .collect();
     let previous_calls = std::mem::take(&mut calls.0);
-    for (entity, mut brain, info, mut intent, walk, transform) in &mut guards {
+    for (entity, mut brain, info, mut intent, mut walk, transform) in &mut guards {
         let mut p = perceive(
             &brain.0,
             player_eye,
@@ -704,21 +719,57 @@ pub fn guard_think(
             events.write(GuardEvent::Alarm(entity));
             sfx.write(Sfx::at(SoundId::AlertHorn, transform.translation));
         }
+        let near = brain.0.state == AwarenessState::Pursuit
+            && (feet - transform.translation).xz().length() <= ARM_RAISE_DISTANCE;
+        let raised = raise_arm(&mut walk, near, dt);
         // Only a seen player is caught, and a player out of play has no
-        // visibility above, so no catch happens outside play.
-        if out.caught_player && phase.is_playing() {
+        // visibility above, so no catch happens outside play. He strikes
+        // only with his arm up.
+        if out.caught_player && phase.is_playing() && raised {
             events.write(GuardEvent::Caught(entity));
         }
     }
 }
 
-/// Turns catches into damage and a line, with a cooldown.
+/// Rounding steps of `f32` timers are far below this many seconds.
+const TIMER_ROUNDING: f32 = 1.0e-4;
+
+/// A timer of `t` seconds after `dt` more seconds, counted down to 0. A
+/// remainder below a rounding step counts as 0, so eighteen steps of
+/// 1/60 s use up 0.3 s.
+fn count_down(t: f32, dt: f32) -> f32 {
+    let left = t - dt;
+    if left > TIMER_ROUNDING { left } else { 0.0 }
+}
+
+/// Moves a guard's weapon arm on by `dt` seconds: it rises while he is
+/// `near` the player in pursuit and no blow follows through, otherwise
+/// it sinks. True when it is fully raised, so that he may strike.
+pub fn raise_arm(walk: &mut GuardWalk, near: bool, dt: f32) -> bool {
+    walk.blow = count_down(walk.blow, dt);
+    walk.arm = if near && walk.blow <= 0.0 {
+        let up = walk.arm + dt;
+        if up > ARM_RAISE_TIME - TIMER_ROUNDING {
+            ARM_RAISE_TIME
+        } else {
+            up
+        }
+    } else {
+        count_down(walk.arm, dt)
+    };
+    walk.arm >= ARM_RAISE_TIME
+}
+
+/// Turns catches into damage and a line, with a cooldown. The arm of the
+/// guard whose blow lands shows the contact and follows through.
+#[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn resolve_catches(
     time: Res<Time>,
     mut events: MessageReader<GuardEvent>,
     mut cooldown: ResMut<CatchCooldown>,
     mut index: ResMut<CaughtLineIndex>,
     guards: Query<&GuardInfo>,
+    mut walks: Query<&mut GuardWalk>,
     mut subtitles: ResMut<Subtitles>,
     mut damage: MessageWriter<DamagePlayer>,
 ) {
@@ -735,6 +786,10 @@ pub fn resolve_catches(
             amount: CATCH_DAMAGE,
             cause: DamageCause::Blade,
         });
+        if let Ok(mut walk) = walks.get_mut(guard) {
+            walk.arm = 0.0;
+            walk.blow = FOLLOW_THROUGH;
+        }
         if let Ok(info) = guards.get(guard) {
             let line = CAUGHT_LINES[index.0 % CAUGHT_LINES.len()];
             index.0 += 1;

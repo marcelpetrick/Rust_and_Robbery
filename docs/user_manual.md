@@ -383,7 +383,7 @@ flowchart LR
 | Suspicious | Stops and looks around. | "Probably rats. Big rats. Rats with boots." |
 | Investigating | Walks to where the noise or glimpse was. | "Whoever's there, I'm armed. Mostly with opinions." |
 | Alerted | Raises the alarm. Nearby guards hear the call. | "Intruder! Everyone panic in an orderly fashion!" |
-| Pursuit | Runs at you, stops about 1 m away and strikes from arm's length: 1.25 m on level ground, 1.6 m when you stand a step above or below him. | "There you are! Stop being there!" |
+| Pursuit | Runs at you, stops about 1 m away and strikes from arm's length: 1.25 m on level ground, 1.6 m when you stand a step above or below him. Within 2 m he raises his arm first; the blow comes 0.2 s later at the earliest. | "There you are! Stop being there!" |
 | Searching | Checks where you were last seen, then a few spots nearby. | "Where'd they go? Where does anyone go?" |
 | Guarded | Stays watchful for a while, then goes back to work. | "Must've been the wind. The wind that wears boots." |
 

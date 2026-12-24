@@ -2981,3 +2981,174 @@ fn a_step_that_two_guards_cut_keeps_clear_of_both_and_names_the_first() {
         );
     }
 }
+
+// ---- the raised arm and the blow at arm's length (WISH-057, R1) -------------
+
+/// Where Gerald's weapon arm (the right one) points from the shoulder, in
+/// the frame of his body: -Z is ahead, +Y is up.
+fn weapon_arm_points(app: &mut App) -> Vec3 {
+    let world = app.world_mut();
+    let (_, t) = world
+        .query::<(&LimbPivot, &Transform)>()
+        .iter(world)
+        .find(|(p, _)| p.limb == Limb::RightArm)
+        .expect("Gerald has a right arm");
+    t.rotation * Vec3::NEG_Y
+}
+
+/// Gerald pursuing a lit player who stands `gap` metres west of him on
+/// level ground.
+fn chase_from(gap: f32) -> (App, Entity) {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    let gf = feet(&app, g);
+    let p = gf + Vec3::new(-gap, 0.0, 0.0);
+    place_player(&mut app, p);
+    light_up(&mut app, p);
+    {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+        b.0.patrol = vec![v3(gf)];
+        b.0.state = AwarenessState::Pursuit;
+        b.0.suspicion = 1.0;
+        b.0.last_known = Some(v3(p));
+    }
+    (app, g)
+}
+
+#[test]
+fn a_pursuing_guard_raises_his_arm_within_two_metres() {
+    let (mut app, g) = chase_from(3.0);
+    let mut near = None;
+    let mut up = None;
+    let mut hurt = None;
+    for frame in 1..=240_usize {
+        run(&mut app, 1);
+        let arm = weapon_arm_points(&mut app);
+        if near.is_none() {
+            assert!(arm.y < -0.7, "the arm hangs while he is far: {arm}");
+        }
+        if near.is_none() && ground_gap(&app, g) <= ARM_RAISE_DISTANCE {
+            near = Some(frame);
+        }
+        if up.is_none() && arm.y > 0.5 {
+            up = Some(frame);
+        }
+        if health(&app) < 100.0 {
+            hurt = Some(frame);
+            break;
+        }
+    }
+    let near = near.expect("he came within 2 m");
+    let up = up.expect("he raised his arm above his shoulder");
+    let hurt = hurt.expect("he struck");
+    // 0.2 s is 12 frames; he notices the gap on the frame after his step,
+    // and the damage reaches the health one step after the blow. Running
+    // at 3.8 m/s he needs 0.197 s from 2.0 m to 1.25 m, so the arm holds
+    // his blow back by a frame at most.
+    assert!(up > near && up <= near + 13, "near {near}, up {up}");
+    assert!(
+        (near + 13..=near + 15).contains(&hurt),
+        "near {near}, hurt {hurt}"
+    );
+}
+
+#[test]
+fn the_guard_arm_shows_contact_on_the_catch_frame() {
+    let (mut app, g) = chase_from(1.0);
+    let blow = |app: &App| app.world().get::<GuardWalk>(g).unwrap().blow;
+    let mut before = None;
+    let mut caught = None;
+    for frame in 1..=120_usize {
+        let arm = weapon_arm_points(&mut app);
+        run(&mut app, 1);
+        if blow(&app) > 0.0 {
+            before = Some(arm);
+            caught = Some(frame);
+            break;
+        }
+    }
+    // Without the arm he would strike on the first step; the arm takes
+    // 0.2 s, 12 steps.
+    assert_eq!(caught, Some(12), "the arm takes 0.2 s");
+    let before = before.unwrap();
+    assert!(before.y > 0.5, "raised the frame before: {before}");
+    // On the catch frame the arm is stretched out ahead at chest height.
+    let contact = weapon_arm_points(&mut app);
+    assert!(contact.z < -0.9 && contact.y.abs() < 0.35, "{contact}");
+    assert_eq!(blow(&app), FOLLOW_THROUGH);
+    // The damage reaches the health on the next step.
+    assert!((health(&app) - 100.0).abs() < 1e-4);
+    run(&mut app, 1);
+    assert!((health(&app) - (100.0 - CATCH_DAMAGE)).abs() < 1e-4);
+    // It follows through for 0.3 s, down to rest, before it rises again.
+    run(&mut app, 8);
+    let half = weapon_arm_points(&mut app);
+    assert!(half.y < contact.y - 0.2 && half.z < -0.3, "{half}");
+    run(&mut app, 9);
+    let rest = weapon_arm_points(&mut app);
+    assert!(rest.y < -0.9, "back at rest after 0.3 s: {rest}");
+    run(&mut app, 12);
+    assert!(weapon_arm_points(&mut app).y > 0.5, "raised again");
+}
+
+#[test]
+fn a_guard_strikes_at_1_25_m_standing_and_crouched_but_not_at_1_4_m() {
+    // Gerald pursues but cannot take a step, so the gap stays as set.
+    let struck = |gap: f32, crouched: bool| {
+        let (mut app, g) = chase_from(gap);
+        app.world_mut()
+            .get_mut::<GuardBrain>(g)
+            .unwrap()
+            .0
+            .params
+            .run_speed = 0.0;
+        if crouched {
+            app.world_mut()
+                .resource_mut::<crate::input::VirtualInput>()
+                .set(crate::input::Action::Crouch, true);
+        }
+        run(&mut app, 60);
+        let gap_now = ground_gap(&app, g);
+        assert!((gap_now - gap).abs() < 1e-4, "{gap} became {gap_now}");
+        let crouching = app.world().resource::<PlayerState>().stance()
+            == crate::player::motor::Stance::Crouching;
+        assert_eq!(crouching, crouched);
+        assert_eq!(brain(&app, g).state, AwarenessState::Pursuit, "{gap}");
+        health(&app) < 100.0
+    };
+    for crouched in [false, true] {
+        assert!(struck(1.25, crouched), "1.25 m, crouched {crouched}");
+        assert!(!struck(1.4, crouched), "1.4 m, crouched {crouched}");
+        assert!(!struck(1.6, crouched), "1.6 m, crouched {crouched}");
+    }
+}
+
+#[test]
+fn a_bumped_hidden_player_is_struck_0_2_s_after_the_pursuit_begins() {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    let a = feet(&app, g);
+    let b = a + Vec3::new(-4.0, 0.0, 0.0);
+    numb_patrol_between(&mut app, g, b, a);
+    place_player(&mut app, a + Vec3::new(-2.0, 0.0, 0.0));
+    let (seen, bumped, hurt) = watch_states(&mut app, g, 60 * 4);
+    let bumped = bumped.expect("he walked into the player");
+    let pursuit = seen
+        .iter()
+        .find(|(s, _)| *s == AwarenessState::Pursuit)
+        .map(|(_, t)| *t)
+        .expect("he pursues");
+    let hurt = hurt.expect("he struck");
+    // Design: pursuit 1.43 s after the bump, the arm 0.2 s, the blow at
+    // 1.63 s; each within two frames.
+    let frame = 1.0 / 60.0;
+    assert!(
+        (hurt - pursuit - ARM_RAISE_TIME).abs() <= frame + 1e-4,
+        "pursuit {pursuit}, hurt {hurt}"
+    );
+    assert!(
+        (hurt - bumped - 1.63).abs() <= 2.0 * frame + 1e-4,
+        "{} s after the bump",
+        hurt - bumped
+    );
+}
