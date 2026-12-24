@@ -7,10 +7,11 @@
 //! the hand and no part can come loose. The viewmodel camera has its own
 //! field of view, which does not change with the world camera's.
 
+use super::blow::Blow;
 use super::shapes::{ARROW_HALF, BRACE};
+use super::swing;
 use bevy::prelude::*;
 use rr_core::inventory::Equip;
-use std::f32::consts::PI;
 
 /// Vertical field of view of the viewmodel camera in degrees.
 pub const VIEW_FOV_DEGREES: f32 = 60.0;
@@ -30,8 +31,6 @@ pub const DRAW_LENGTH: f32 = 0.32;
 pub const ARROW_SIDE: f32 = 0.014;
 /// The bow leans its top towards the middle of the view (radians).
 pub const BOW_CANT: f32 = -0.28;
-/// Swing value that pins a blow at the middle of its arc.
-pub const MID_SWING: f32 = 0.5;
 /// Light of the fill lamp in complete darkness (lumens).
 pub const FILL_FLOOR: f32 = 3.0;
 /// Extra fill light per unit of light on the player (lumens).
@@ -59,65 +58,39 @@ pub fn bar_between(a: Vec3, b: Vec3) -> Transform {
     }
 }
 
-/// How far into its arc a blow is: `t` runs from 1 (start) to 0 (done);
-/// the weapon is out furthest at the middle and back at rest at both ends.
-pub fn swing_curve(t: f32) -> f32 {
-    (t.clamp(0.0, 1.0) * PI).sin()
-}
-
-/// The sword at rest leans its blade forward and across to the left.
-pub fn sword_rest_rotation() -> Quat {
-    Quat::from_rotation_x(-0.6) * Quat::from_rotation_z(0.35)
-}
-
-/// The sword during a blow (`t` from 1 to 0): a diagonal cut from the
-/// upper right down to the lower left, the hand pushing forward.
-pub fn sword_pose(t: f32) -> Transform {
-    let k = swing_curve(t);
-    Transform {
-        translation: SWORD_REST + Vec3::new(-0.12, 0.05, -0.14) * k,
-        rotation: Quat::from_rotation_y(0.6 * k)
-            * Quat::from_rotation_x(-1.3 * k)
-            * sword_rest_rotation(),
-        scale: Vec3::ONE,
-    }
-}
-
-/// The blackjack at rest points up and forward, leaning slightly inwards.
-pub fn blackjack_rest_rotation() -> Quat {
-    Quat::from_rotation_x(-0.85) * Quat::from_rotation_z(0.3)
-}
-
-/// The blackjack during a blow (`t` from 1 to 0): a short chop forward
-/// and down onto the back of a head.
-pub fn blackjack_pose(t: f32) -> Transform {
-    let k = swing_curve(t);
-    Transform {
-        translation: BLACKJACK_REST + Vec3::new(-0.06, 0.08, -0.12) * k,
-        rotation: Quat::from_rotation_x(-k) * blackjack_rest_rotation(),
-        scale: Vec3::ONE,
-    }
-}
-
 /// Sway offset of the bow at time `secs` for a sway amount.
 pub fn sway_offset(secs: f32, sway: f32) -> Vec3 {
     Vec3::new((secs * 1.7).sin(), (secs * 2.3).cos(), 0.0) * sway * 0.04
 }
 
+/// What the hands are doing, for posing the weapon in them.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct HeldView {
+    /// The blow in progress, if any.
+    pub blow: Option<Blow>,
+    /// Seconds since start, for slow movements.
+    pub secs: f32,
+    /// Aim sway of the bow.
+    pub sway: f32,
+    /// Draw power `0..=1`.
+    pub power: f32,
+}
+
 /// The bow, canted, swaying more as fatigue sets in.
-pub fn bow_pose(secs: f32, sway: f32) -> Transform {
-    Transform::from_translation(BOW_REST + sway_offset(secs, sway))
+pub fn bow_pose(view: &HeldView) -> Transform {
+    Transform::from_translation(BOW_REST + sway_offset(view.secs, view.sway))
         .with_rotation(Quat::from_rotation_z(BOW_CANT))
 }
 
-/// Pose of a weapon's root: `swing` is the blow in progress (1 to 0),
-/// `secs` and `sway` move the bow.
-pub fn held_pose(equip: Equip, swing: f32, secs: f32, sway: f32) -> Transform {
-    match equip {
-        Equip::Bow => bow_pose(secs, sway),
-        Equip::Blackjack => blackjack_pose(swing),
-        Equip::Sword => sword_pose(swing),
-    }
+/// Pose of a weapon's root for what the hands are doing.
+pub fn held_pose(equip: Equip, view: &HeldView) -> Transform {
+    let mut pose = match equip {
+        Equip::Bow => return bow_pose(view),
+        Equip::Blackjack => swing::blackjack_pose(view.blow.as_ref()),
+        Equip::Sword => swing::sword_pose(view.blow.as_ref()),
+    };
+    pose.translation += swing::idle_sway(view.secs);
+    pose
 }
 
 /// Brightness of the fill lamp for the light on the player (`0..=1`): a
@@ -127,5 +100,6 @@ pub fn fill_lumens(illumination: f32) -> f32 {
     FILL_FLOOR + FILL_GAIN * illumination.clamp(0.0, 1.0)
 }
 
+// The view checks of the tests are shared with the blow tests in `swing`.
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

@@ -37,6 +37,13 @@ hand-written section of this file is put above them.
   (WISH-035). A new arrow goes onto a slack string, so a draw in progress starts over. An empty kind is refused with a
   short note, and without a bow the choice waits for one. The keys can be rebound on the Controls page, and input
   scripts name them `broadhead-arrow` to `poison-arrow`.
+- **weapons:** Sword and blackjack blows now land when the weapon is seen to meet the target, not on the key press
+  (WISH-034): a cut lands 0.195 s after a quick click, a cosh 0.23 s after the press. Reach and "from behind" are judged
+  at that moment, from the leaned eye, with today's reach and cone. Sword cuts alternate sides, and holding the attack
+  key for 0.3 s turns the cut into a thrust (contact 0.51 s after the press). A cut leaves a short fading trail and
+  kicks the view a little. Switching weapons, a load or the end of the mission drops a blow; a paused game holds it.
+  A cosh from the front gives the guard time to see it coming: it only startles him, and he hunts the player.
+  `--pose` takes `windup`, `swing` and `thrust` for pictures of each blow.
 - **script:** The `report` line of an input script ends with `| quality <preset> | saves notice <text or none>`.
 
 ### Fixes

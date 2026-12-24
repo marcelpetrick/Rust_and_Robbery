@@ -2,7 +2,6 @@
 //! Tests of the weapons in hand: spawning, pinning, posing and arrows.
 
 use super::*;
-use crate::equipment::SWING_TIME;
 use crate::testing::{game_app, run};
 use bevy::camera::visibility::RenderLayers;
 use bevy::ecs::system::RunSystemOnce;
@@ -40,32 +39,53 @@ fn pinned_app(equip: Equip, pose: Pose) -> App {
     app
 }
 
+fn pin(equip: Equip, pose: Pose) -> ViewModelPin {
+    ViewModelPin {
+        equip: Some(equip),
+        pose: Some(pose),
+        granted: false,
+    }
+}
+
 #[test]
 fn the_pin_follows_the_command_line() {
     let none = ViewModelPin::default();
-    assert!((none.swing(0.3) - 0.3).abs() < f32::EPSILON);
+    let actual = Blow::start(Equip::Sword, false);
+    assert_eq!(none.blow(actual), actual);
     assert!((none.power(0.6) - 0.6).abs() < f32::EPSILON);
-    let pin = |pose| ViewModelPin {
-        equip: Some(Equip::Sword),
-        pose: Some(pose),
-        granted: false,
-    };
-    assert!((pin(Pose::Swing).swing(0.0) - 0.5).abs() < f32::EPSILON);
-    assert!(pin(Pose::Swing).power(0.7).abs() < f32::EPSILON);
-    assert!(pin(Pose::Rest).swing(0.4).abs() < f32::EPSILON);
-    assert!(pin(Pose::Rest).power(0.4).abs() < f32::EPSILON);
-    assert!(pin(Pose::Draw).swing(0.4).abs() < f32::EPSILON);
-    assert!((pin(Pose::Draw).power(0.0) - 1.0).abs() < f32::EPSILON);
+    let cut = Stroke::Slash { from_right: true };
+    let thrust = Stroke::Thrust { from_right: true };
+    let sword = |pose| pin(Equip::Sword, pose).blow(actual);
+    let blackjack = |pose| pin(Equip::Blackjack, pose).blow(None);
+    assert_eq!(sword(Pose::Rest), None);
+    assert_eq!(sword(Pose::Windup), Some(Blow::at(cut, SLASH_WIND_UP)));
+    assert_eq!(sword(Pose::Swing), Some(Blow::at(cut, cut.contact())));
+    assert_eq!(
+        sword(Pose::Thrust),
+        Some(Blow::at(thrust, thrust.contact()))
+    );
+    assert_eq!(blackjack(Pose::Rest), None);
+    assert_eq!(
+        blackjack(Pose::Windup),
+        Some(Blow::at(Stroke::Cosh, COSH_RAISE))
+    );
+    assert_eq!(
+        blackjack(Pose::Swing),
+        Some(Blow::at(Stroke::Cosh, Stroke::Cosh.contact()))
+    );
+    assert_eq!(pin(Equip::Bow, Pose::Draw).blow(actual), None);
+    let power = |pose| pin(Equip::Bow, pose).power(0.7);
+    assert!(power(Pose::Rest).abs() < f32::EPSILON);
+    assert!((power(Pose::Draw) - 1.0).abs() < f32::EPSILON);
+    for pose in [Pose::Windup, Pose::Swing, Pose::Thrust] {
+        assert!(pin(Equip::Sword, pose).power(0.7).abs() < f32::EPSILON);
+    }
     let options =
         crate::cli::parse(["--equip", "bow", "--pose", "draw"].map(std::ffi::OsString::from))
             .unwrap();
     assert_eq!(
         ViewModelPin::from_options(&options),
-        ViewModelPin {
-            equip: Some(Equip::Bow),
-            pose: Some(Pose::Draw),
-            granted: false,
-        }
+        pin(Equip::Bow, Pose::Draw)
     );
     assert_eq!(
         ViewModelPin::from_options(&LaunchOptions::default()),
@@ -261,28 +281,122 @@ fn a_pinned_bow_stays_at_full_draw() {
     assert_eq!(*vis, Visibility::Inherited);
 }
 
+fn shown_view(app: &App) -> HeldView {
+    let world = app.world();
+    world.resource::<ViewModelPin>().view(
+        world.resource::<Hands>(),
+        world.resource::<Time>().elapsed_secs(),
+    )
+}
+
+fn trail_shown(app: &mut App) -> bool {
+    *app.world_mut()
+        .query_filtered::<&Visibility, With<SwordTrail>>()
+        .single(app.world())
+        .unwrap()
+        == Visibility::Inherited
+}
+
 #[test]
-fn a_pinned_blow_stays_in_the_middle_of_its_arc() {
-    for equip in [Equip::Sword, Equip::Blackjack] {
-        let mut app = pinned_app(equip, Pose::Swing);
+fn a_pinned_blow_holds_its_pose_and_the_cut_shows_its_trail() {
+    for (equip, pose, trail) in [
+        (Equip::Sword, Pose::Swing, true),
+        (Equip::Sword, Pose::Thrust, true),
+        (Equip::Sword, Pose::Windup, false),
+        (Equip::Blackjack, Pose::Swing, false),
+        (Equip::Blackjack, Pose::Windup, false),
+    ] {
+        let mut app = pinned_app(equip, pose);
         run(&mut app, 40);
         let root = root_of(&mut app, equip);
         let t = *app.world().get::<Transform>(root).unwrap();
-        assert_eq!(t, held_pose(equip, pose::MID_SWING, 0.0, 0.0));
+        let view = shown_view(&app);
+        assert_eq!(view.blow, pin(equip, pose).blow(None), "{equip:?} {pose:?}");
+        assert_eq!(t, held_pose(equip, &view), "{equip:?} {pose:?}");
         assert_eq!(
             app.world().get::<Visibility>(root),
             Some(&Visibility::Inherited)
         );
-        assert!(app.world().resource::<Hands>().swing <= SWING_TIME);
+        assert_eq!(trail_shown(&mut app), trail, "{equip:?} {pose:?}");
     }
     let mut app = pinned_app(Equip::Sword, Pose::Rest);
-    app.world_mut().resource_mut::<Hands>().swing = SWING_TIME * 0.5;
+    app.world_mut().resource_mut::<Hands>().blow = Blow::start(Equip::Sword, true);
     run(&mut app, 1);
     let root = root_of(&mut app, Equip::Sword);
+    let rest = HeldView {
+        secs: app.world().resource::<Time>().elapsed_secs(),
+        ..HeldView::default()
+    };
     assert_eq!(
         app.world().get::<Transform>(root),
-        Some(&held_pose(Equip::Sword, 0.0, 0.0, 0.0))
+        Some(&held_pose(Equip::Sword, &rest))
     );
+    assert!(!trail_shown(&mut app));
+}
+
+#[test]
+fn the_trail_is_a_ribbon_that_fades_with_age_and_towards_the_hilt() {
+    let cut = Stroke::Slash { from_right: false };
+    let edges = swing::trail(cut, cut.contact());
+    let mesh = trail_mesh(&edges);
+    let n = edges.len();
+    assert_eq!(mesh.count_vertices(), 2 * n);
+    let Some(Indices::U32(indices)) = mesh.indices() else {
+        panic!("u32 indices");
+    };
+    assert_eq!(indices.len(), 6 * (n - 1));
+    assert_eq!(&indices[..6], &[0, 1, 2, 1, 3, 2]);
+    assert!(indices.iter().all(|i| (*i as usize) < 2 * n));
+    let Some(bevy::mesh::VertexAttributeValues::Float32x4(colours)) =
+        mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+    else {
+        panic!("colours");
+    };
+    assert!((colours[0][3] - edges[0].alpha).abs() < 1e-6);
+    assert!((colours[1][3] - edges[0].alpha * TRAIL_ROOT_FADE).abs() < 1e-6);
+    assert!(colours[2][3] < colours[0][3], "older edges fade");
+    let lone = trail_mesh(&edges[..1]);
+    assert_eq!(lone.count_vertices(), 2);
+    assert_eq!(lone.indices().map(Indices::len), Some(0));
+    assert_eq!(trail_mesh(&[]).count_vertices(), 0);
+    let m = trail_material();
+    assert!(m.unlit);
+    assert_eq!(m.alpha_mode, AlphaMode::Blend);
+}
+
+#[test]
+fn a_cut_swings_the_sword_lays_a_trail_and_kicks_the_view() {
+    let mut app = pinned_app(Equip::Sword, Pose::Rest);
+    app.world_mut().resource_mut::<ViewModelPin>().pose = None;
+    let blow = Blow::at(Stroke::Slash { from_right: true }, 0.2);
+    app.world_mut().resource_mut::<Hands>().blow = Some(blow);
+    *app.world_mut().resource_mut::<crate::player::Overlay>() = crate::player::Overlay::Pause;
+    run(&mut app, 1);
+    assert!(trail_shown(&mut app));
+    let root = root_of(&mut app, Equip::Sword);
+    let view = shown_view(&app);
+    assert_eq!(view.blow, Some(blow));
+    assert_eq!(
+        app.world().get::<Transform>(root),
+        Some(&held_pose(Equip::Sword, &view))
+    );
+    let camera = app
+        .world_mut()
+        .query_filtered::<&Transform, With<PlayerCamera>>()
+        .single(app.world())
+        .unwrap()
+        .rotation;
+    let state = *app.world().resource::<crate::player::PlayerState>();
+    let world = app.world().resource::<crate::level::StaticWorld>();
+    let plain = crate::player::camera_transform(&state, &world.collision, 0.0).rotation;
+    let kicked = plain * kick_rotation(Some(&blow));
+    assert!(camera.angle_between(kicked) < 1e-3, "{camera:?} {kicked:?}");
+    assert!(camera.angle_between(plain) > 0.005, "the view kicks");
+    assert_eq!(kick_rotation(None), Quat::IDENTITY);
+    // A cut with the sword out of hand leaves no trail.
+    app.world_mut().resource_mut::<PlayerInventory>().0.selected = Some(Equip::Blackjack);
+    run(&mut app, 1);
+    assert!(!trail_shown(&mut app));
 }
 
 #[test]

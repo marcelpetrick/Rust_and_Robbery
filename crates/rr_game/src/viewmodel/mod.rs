@@ -1,47 +1,61 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! First-person models of the bow, blackjack and sword, and arrow meshes.
 //!
-//! Each weapon is one rigid model whose origin is the hand ([`shapes`]);
-//! its root hangs under the player camera and is posed as a whole
-//! ([`pose`]), so a blow swings blade, guard and grip together. The bow's
-//! string is two thin bars from the limb tips to the nock; the nock and the
-//! nocked arrow move back as the draw power grows, so the string visibly
-//! draws. The bow sways more as fatigue sets in.
+//! Each weapon is one model whose origin is the hand ([`shapes`]); its
+//! root hangs under the player camera and is posed as a whole ([`pose`]),
+//! so a blow swings blade, guard and grip together. Blows follow keyframes
+//! ([`swing`]) on the clock of the blow in hand ([`blow`]); a sword cut
+//! leaves a short fading trail behind the point and kicks the view a
+//! little. The bow's string is two thin bars from the limb tips to the
+//! nock; the nock and the nocked arrow move back as the draw power grows,
+//! so the string visibly draws. The bow sways more as fatigue sets in.
 //!
 //! Everything in hand lives on its own render layer and is drawn by the
 //! viewmodel camera ([`camera`]) with a fill lamp that follows the light
 //! on the player. For screenshots, [`ViewModelPin`] puts a weapon in hand
 //! and holds it in one pose for the whole run (`--equip`, `--pose`).
 
+pub mod blow;
 pub mod camera;
 pub mod pose;
 pub mod shapes;
+pub mod swing;
 
 pub use camera::{
     EXPOSURE_EV100, VIEWMODEL_LAYER, ViewModelCamera, fill_light, viewmodel_camera,
     viewmodel_layers,
 };
 pub use pose::{
-    BLACKJACK_REST, BOW_REST, DRAW_LENGTH, SWORD_REST, arrow_seat, bar_between, fill_lumens,
-    held_pose, nock, sway_offset,
+    BLACKJACK_REST, BOW_REST, DRAW_LENGTH, HeldView, SWORD_REST, arrow_seat, bar_between,
+    fill_lumens, held_pose, nock, sway_offset,
 };
 pub use shapes::{LIMB_TIP, tip};
 
+use self::blow::{Blow, COSH_RAISE, SLASH_WIND_UP, Stroke};
+use self::swing::TrailEdge;
 use crate::cli::{LaunchOptions, Pose};
-use crate::equipment::{Hands, SWING_TIME};
+use crate::equipment::Hands;
 use crate::interact::PlayerInventory;
 use crate::level::mesh::to_mesh;
 use crate::level::with_tangents;
 use crate::models::Model;
-use crate::player::PlayerCamera;
+use crate::player::{PlayerCamera, follow_camera};
 use crate::stealth::PlayerExposure;
 use crate::textures::{GameMaterials, Mat};
+use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
+use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use bevy::transform::TransformSystems;
 use rr_core::inventory::{ArrowKind, Equip, Inventory};
 
 /// Radius of the bow string.
 pub const STRING_RADIUS: f32 = 0.0022;
+/// Colour of the sword trail (its opacity comes from each edge).
+pub const TRAIL_COLOR: Color = Color::srgb(0.86, 0.89, 0.95);
+/// Opacity of the trail at the blade root, as a share of that at the point.
+pub const TRAIL_ROOT_FADE: f32 = 0.25;
 
 /// One held weapon model: the root that carries the pose.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +71,10 @@ pub struct BowString {
 /// The nocked arrow on the bow.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NockedArrow;
+
+/// The fading ribbon behind the sword's point during a cut.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SwordTrail;
 
 /// The fletching of the nocked arrow, with the material of every arrow
 /// kind (by [`ArrowKind::index`]) so it shows the kind that will fly.
@@ -92,12 +110,28 @@ impl ViewModelPin {
         }
     }
 
-    /// The blow to show (1 to 0): pinned at rest or mid-arc, else `actual`.
-    pub fn swing(&self, actual: f32) -> f32 {
-        match self.pose {
-            None => actual,
-            Some(Pose::Swing) => pose::MID_SWING,
-            Some(Pose::Rest | Pose::Draw) => 0.0,
+    /// The blow to show: none at rest, the end of the wind-up, the moment
+    /// of contact of a cut, thrust or cosh, else `actual`. The sword winds
+    /// up and cuts from the right; any other weapon coshes.
+    pub fn blow(&self, actual: Option<Blow>) -> Option<Blow> {
+        let Some(pose) = self.pose else {
+            return actual;
+        };
+        let cut = if self.equip == Some(Equip::Sword) {
+            Stroke::Slash { from_right: true }
+        } else {
+            Stroke::Cosh
+        };
+        let at = |stroke: Stroke, t: f32| Some(Blow::at(stroke, t));
+        match pose {
+            Pose::Rest | Pose::Draw => None,
+            Pose::Windup if cut == Stroke::Cosh => at(cut, COSH_RAISE),
+            Pose::Windup => at(cut, SLASH_WIND_UP),
+            Pose::Swing => at(cut, cut.contact()),
+            Pose::Thrust => {
+                let thrust = Stroke::Thrust { from_right: true };
+                at(thrust, thrust.contact())
+            }
         }
     }
 
@@ -106,8 +140,70 @@ impl ViewModelPin {
         match self.pose {
             None => actual,
             Some(Pose::Draw) => 1.0,
-            Some(Pose::Rest | Pose::Swing) => 0.0,
+            Some(Pose::Rest | Pose::Windup | Pose::Swing | Pose::Thrust) => 0.0,
         }
+    }
+
+    /// What the hands are doing, as shown at `secs`.
+    pub fn view(&self, hands: &Hands, secs: f32) -> HeldView {
+        HeldView {
+            blow: self.blow(hands.blow),
+            secs,
+            sway: hands.bow.sway(),
+            power: self.power(hands.bow.draw_power()),
+        }
+    }
+}
+
+/// The small turn of the view while a blow lands: none without a blow.
+pub fn kick_rotation(blow: Option<&Blow>) -> Quat {
+    blow.map_or(Quat::IDENTITY, |b| {
+        let k = swing::kick(b.stroke, b.t);
+        Quat::from_euler(EulerRot::YXZ, k.y, k.x, 0.0)
+    })
+}
+
+/// The sword trail as a ribbon: one quad between each pair of edges, from
+/// the point to a point down the blade, fading with age and towards the
+/// blade root. Fewer than two edges give an empty mesh.
+pub fn trail_mesh(edges: &[TrailEdge]) -> Mesh {
+    let colour = TRAIL_COLOR.to_linear();
+    let mut positions = Vec::with_capacity(edges.len() * 2);
+    let mut colours = Vec::with_capacity(edges.len() * 2);
+    for e in edges {
+        positions.push(e.tip.to_array());
+        positions.push(e.root.to_array());
+        colours.push(colour.with_alpha(e.alpha).to_f32_array());
+        colours.push(colour.with_alpha(e.alpha * TRAIL_ROOT_FADE).to_f32_array());
+    }
+    let quads = u32::try_from(edges.len().saturating_sub(1)).unwrap_or(0);
+    let indices: Vec<u32> = (0..quads)
+        .flat_map(|k| {
+            let a = 2 * k;
+            [a, a + 1, a + 2, a + 1, a + 3, a + 2]
+        })
+        .collect();
+    let normals = vec![[0.0, 0.0, 1.0]; positions.len()];
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
+    .with_inserted_indices(Indices::U32(indices))
+}
+
+/// The see-through, self-lit material of the sword trail.
+pub fn trail_material() -> StandardMaterial {
+    StandardMaterial {
+        base_color: Color::WHITE,
+        unlit: true,
+        alpha_mode: AlphaMode::Blend,
+        cull_mode: None,
+        double_sided: true,
+        fog_enabled: false,
+        ..default()
     }
 }
 
@@ -213,7 +309,8 @@ fn held_part(
     )
 }
 
-/// Builds the weapon models and the fill lamp under a new player camera.
+/// Builds the weapon models, the sword trail and the fill lamp under a
+/// new player camera.
 pub fn spawn_viewmodels(
     mut commands: Commands,
     cameras: Query<Entity, Added<PlayerCamera>>,
@@ -225,6 +322,7 @@ pub fn spawn_viewmodels(
     let Some(palette) = palette else {
         return;
     };
+    let rest = HeldView::default();
     for camera in &cameras {
         let mut roots = Vec::new();
         for (equip, model) in [
@@ -235,7 +333,7 @@ pub fn spawn_viewmodels(
             let root = commands
                 .spawn((
                     ViewModel(equip),
-                    held_pose(equip, 0.0, 0.0, 0.0),
+                    held_pose(equip, &rest),
                     Visibility::Hidden,
                     ChildOf(camera),
                 ))
@@ -279,6 +377,18 @@ pub fn spawn_viewmodels(
             ),
             NockedVanes(parts.fletch),
         ));
+        let cut = Stroke::Slash { from_right: true };
+        commands.spawn((
+            held_part(
+                meshes.add(trail_mesh(&swing::trail(cut, cut.contact()))),
+                materials.add(trail_material()),
+                Transform::IDENTITY,
+                camera,
+            ),
+            SwordTrail,
+            NoFrustumCulling,
+            Visibility::Hidden,
+        ));
         commands.spawn((fill_light(), ChildOf(camera)));
     }
 }
@@ -303,7 +413,8 @@ fn set_visible(vis: &mut Mut<Visibility>, shown: bool) {
     }
 }
 
-/// Shows the model in hand, draws the string and swings blows.
+/// Shows the model in hand, draws the string, swings blows, and seats
+/// the nocked arrow of the selected kind.
 #[allow(clippy::type_complexity)] // Four kinds of model parts.
 pub fn pose_viewmodels(
     time: Res<Time>,
@@ -319,19 +430,18 @@ pub fn pose_viewmodels(
     mut vanes: Query<(&NockedVanes, &mut MeshMaterial3d<StandardMaterial>)>,
 ) {
     let selected = inventory.0.selected;
-    let power = pin.power(hands.bow.draw_power());
-    let swing = pin.swing((hands.swing / SWING_TIME).clamp(0.0, 1.0));
+    let view = pin.view(&hands, time.elapsed_secs());
     for (model, mut t, mut vis) in &mut models {
         set_visible(&mut vis, selected == Some(model.0));
-        *t = held_pose(model.0, swing, time.elapsed_secs(), hands.bow.sway());
+        *t = held_pose(model.0, &view);
     }
     for (s, mut t) in &mut strings {
-        *t = bar_between(tip(s.upper), nock(power));
+        *t = bar_between(tip(s.upper), nock(view.power));
     }
     let kind = inventory.0.arrow_kind;
     let has_arrow = inventory.0.arrows[kind.index()] > 0;
     for (mut t, mut vis) in &mut arrows {
-        t.translation = arrow_seat(power);
+        t.translation = arrow_seat(view.power);
         set_visible(&mut vis, has_arrow);
     }
     for (all, mut material) in &mut vanes {
@@ -339,6 +449,36 @@ pub fn pose_viewmodels(
         if material.0 != *wanted {
             material.0 = wanted.clone();
         }
+    }
+}
+
+/// Lays the fading ribbon behind the sword's point during a cut.
+pub fn draw_trail(
+    inventory: Res<PlayerInventory>,
+    hands: Res<Hands>,
+    pin: Res<ViewModelPin>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut trails: Query<(&Mesh3d, &mut Visibility), With<SwordTrail>>,
+) {
+    let edges = pin
+        .blow(hands.blow)
+        .filter(|_| inventory.0.selected == Some(Equip::Sword))
+        .map_or_else(Vec::new, |b| swing::trail(b.stroke, b.t));
+    let shown = edges.len() >= 2;
+    for (mesh, mut vis) in &mut trails {
+        set_visible(&mut vis, shown);
+        if shown && let Some(mut data) = meshes.get_mut(&mesh.0) {
+            *data = trail_mesh(&edges);
+        }
+    }
+}
+
+/// Kicks the view a little while a blow lands. It only turns what the
+/// camera shows this frame: the aim itself never moves.
+pub fn kick_camera(hands: Res<Hands>, mut cameras: Query<&mut Transform, With<PlayerCamera>>) {
+    let kick = kick_rotation(hands.blow.as_ref());
+    for mut t in &mut cameras {
+        t.rotation *= kick;
     }
 }
 
@@ -399,10 +539,17 @@ impl Plugin for ViewModelPlugin {
                     apply_pin,
                     spawn_viewmodels,
                     pose_viewmodels,
+                    draw_trail,
                     light_viewmodels,
                     dress_arrows,
                 )
                     .chain(),
+            )
+            .add_systems(
+                PostUpdate,
+                kick_camera
+                    .after(follow_camera)
+                    .before(TransformSystems::Propagate),
             );
     }
 }

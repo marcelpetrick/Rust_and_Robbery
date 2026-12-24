@@ -7,9 +7,11 @@
 #
 # Draws real frames and saves one screenshot each of: the tutorial yard
 # (with the default graphics preset, high, and once with each other preset:
-# low, medium and ultra), every weapon in hand (bow drawn, sword and
-# blackjack mid-swing), the main menu, its Controls, Graphics and About pages
-# and the open journal, plus one picture through a real window and four frames of a
+# low, medium and ultra), every weapon pose in hand
+# (sword at rest, wound up, cutting and thrusting;
+# blackjack wound up and striking; bow fully drawn), the main
+# menu, its Controls, Graphics and About pages and the open journal, plus
+# one picture through a real window and four frames of a
 # short --record run. Fails when a picture run prints "screenshot hold: cap
 # reached" (the picture was taken while shaders were still being built).
 # Then checks that each PNG has the render size and is not blank
@@ -89,9 +91,22 @@ shoot yard --offscreen "${YARD[@]}"
 for quality in low medium ultra; do
     shoot "yard-$quality" --offscreen "${YARD[@]}" --quality "$quality"
 done
-shoot bow --offscreen "${YARD[@]}" --equip bow --pose draw
-shoot sword --offscreen "${YARD[@]}" --equip sword --pose swing
-shoot blackjack --offscreen "${YARD[@]}" --equip blackjack --pose swing
+# Each weapon pose: picture name, weapon, pose.
+WEAPON_SHOTS=(
+    "sword sword rest"
+    "sword-windup sword windup"
+    "sword-swing sword swing"
+    "sword-thrust sword thrust"
+    "blackjack-windup blackjack windup"
+    "blackjack-swing blackjack swing"
+    "bow-draw bow draw"
+)
+WEAPON_PNGS=()
+for shot in "${WEAPON_SHOTS[@]}"; do
+    read -r name weapon pose <<<"$shot"
+    shoot "$name" --offscreen "${YARD[@]}" --equip "$weapon" --pose "$pose"
+    WEAPON_PNGS+=("$OUT/$name.png")
+done
 shoot menu --offscreen --menu main
 # The longest page: every action with its key in two columns.
 shoot controls --offscreen --menu controls
@@ -198,7 +213,7 @@ quit_case script-exit --script "$SAVES/quit-on-frame-2.txt"
 echo "e2e_render: quit block: $QUIT_DONE runs in $(seconds $(($(microseconds) - QUIT_START))) s (budget $QUIT_BUDGET s)"
 
 python3 -I "$HERE/check_png.py" --width 1600 --height 900 \
-    "$OUT"/{yard,yard-low,yard-medium,yard-ultra,bow,sword,blackjack,menu,controls,graphics,about,journal}.png
+    "$OUT"/{yard,yard-low,yard-medium,yard-ultra,menu,controls,graphics,about,journal}.png "${WEAPON_PNGS[@]}"
 python3 -I "$HERE/check_png.py" --width 1600 --height 900 \
     "$OUT"/record/frame-{000060,000090,000120,000150}.png
 # A window's size depends on the display's scale factor; only check content.

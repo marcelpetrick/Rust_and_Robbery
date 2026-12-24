@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Poses of the sword and the blackjack during a blow, as pure functions of
+//! the blow's time, and the fading trail behind the sword's point.
+//!
+//! A pose is a [`Key`]: where the hand is and how the weapon is turned
+//! (yaw, pitch, tilt and a roll about the blade). Between keys every
+//! number is blended, so a blow is continuous. The phases come from
+//! [`super::blow`]:
+//!
+//! - **Slash**: rest to the wind-up on one side (eased in and out), then one
+//!   curve through the contact key to the follow-through on the other side.
+//!   The curve is eased so it is fastest at contact, half-way through the
+//!   arc; the wrist rolls the edge round on the way. Then back to rest.
+//! - **Thrust**: the same wind-up, a short pull back, a lunge that ends
+//!   with the point furthest out (the contact), and back to rest.
+//! - **Cosh**: raise the blackjack high, strike down with growing speed to
+//!   the contact, bounce a little, and back to rest.
+//!
+//! Every blow starts and ends exactly at the rest pose. All positions are
+//! in viewmodel camera space (see [`super::pose`]).
+
+use super::blow::{
+    Blow, COSH_BOUNCE, COSH_RAISE, COSH_RECOVER, COSH_STRIKE, SLASH_ARC, SLASH_RECOVER,
+    SLASH_WIND_UP, Stroke, THRUST_LUNGE, THRUST_PULL, THRUST_RECOVER,
+};
+use super::pose::{BLACKJACK_REST, SWORD_REST};
+use super::shapes::SWORD_POINT;
+use bevy::prelude::*;
+
+/// Samples along the sword's trail.
+pub const TRAIL_SAMPLES: usize = 8;
+/// Seconds between two trail samples.
+pub const TRAIL_STEP: f32 = 0.012;
+/// Opacity of the newest edge of the trail.
+pub const TRAIL_ALPHA: f32 = 0.35;
+/// Where the trail starts along the blade, as a height above the hand.
+pub const TRAIL_ROOT: f32 = 0.5;
+/// Camera kick at contact, in radians (pitch down, yaw with the cut).
+pub const KICK: f32 = 0.012;
+/// Seconds for the camera kick to fade to a third.
+pub const KICK_FADE: f32 = 0.06;
+/// Idle sway of a weapon at rest, in metres.
+pub const IDLE_SWAY: f32 = 0.004;
+
+/// One pose of a weapon about the hand.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Key {
+    /// The hand.
+    pub pos: Vec3,
+    /// Turn about the vertical axis.
+    pub yaw: f32,
+    /// Tip forward (negative) or back.
+    pub pitch: f32,
+    /// Lean sideways: positive leans the tip left.
+    pub tilt: f32,
+    /// Roll about the blade.
+    pub roll: f32,
+}
+
+impl Key {
+    /// A pose without yaw or roll.
+    pub const fn new(pos: Vec3, pitch: f32, tilt: f32) -> Self {
+        Self {
+            pos,
+            yaw: 0.0,
+            pitch,
+            tilt,
+            roll: 0.0,
+        }
+    }
+
+    /// The same pose turned by `yaw` and rolled by `roll`.
+    #[must_use]
+    pub const fn turned(self, yaw: f32, roll: f32) -> Self {
+        Self { yaw, roll, ..self }
+    }
+
+    /// The rotation of this pose.
+    pub fn rotation(&self) -> Quat {
+        Quat::from_rotation_y(self.yaw)
+            * Quat::from_rotation_x(self.pitch)
+            * Quat::from_rotation_z(self.tilt)
+            * Quat::from_rotation_y(self.roll)
+    }
+
+    /// The transform of this pose.
+    pub fn transform(&self) -> Transform {
+        Transform::from_translation(self.pos).with_rotation(self.rotation())
+    }
+
+    /// Blend of the poses with weights.
+    fn weighted(parts: &[(Self, f32)]) -> Self {
+        parts.iter().fold(
+            Self {
+                pos: Vec3::ZERO,
+                yaw: 0.0,
+                pitch: 0.0,
+                tilt: 0.0,
+                roll: 0.0,
+            },
+            |acc, (k, w)| Self {
+                pos: acc.pos + k.pos * *w,
+                yaw: acc.yaw + k.yaw * w,
+                pitch: acc.pitch + k.pitch * w,
+                tilt: acc.tilt + k.tilt * w,
+                roll: acc.roll + k.roll * w,
+            },
+        )
+    }
+}
+
+/// Straight blend from `a` (`s = 0`) to `b` (`s = 1`).
+pub fn mix(a: Key, b: Key, s: f32) -> Key {
+    Key::weighted(&[(a, 1.0 - s), (b, s)])
+}
+
+/// A curve from `a` to `c` that passes through `b` at `s = 0.5` with
+/// its speed unbroken there.
+pub fn through(from: Key, mid: Key, to: Key, s: f32) -> Key {
+    let ctrl = Key::weighted(&[(mid, 2.0), (from, -0.5), (to, -0.5)]);
+    let rest = 1.0 - s;
+    Key::weighted(&[(from, rest * rest), (ctrl, 2.0 * s * rest), (to, s * s)])
+}
+
+/// Eased progress through a phase `t` seconds into `len`: slow, fast in
+/// the middle, slow.
+fn ease(t: f32, len: f32) -> f32 {
+    let u = (t / len).clamp(0.0, 1.0);
+    u * u * (3.0 - 2.0 * u)
+}
+
+/// The sword at rest: the blade leans forward and across to the left.
+pub const SWORD_KEY: Key = Key::new(SWORD_REST, -0.6, 0.35);
+/// Wind-up of a cut from the right: the hand high on the right, the blade
+/// cocked over to the right with the edge rolled round.
+pub const WIND_RIGHT: Key = Key::new(Vec3::new(0.3, -0.2, -0.5), -0.62, -0.5).turned(0.15, 0.5);
+/// Wind-up of a cut from the left: the hand crossed over to the left.
+pub const WIND_LEFT: Key = Key::new(Vec3::new(-0.06, -0.22, -0.5), -0.62, 0.75).turned(-0.15, -0.5);
+/// Contact: the blade level and straight ahead, the point in the middle.
+pub const CONTACT: Key = Key::new(Vec3::new(0.0, -0.2, -0.6), -1.35, 0.0);
+/// Follow-through of a cut from the right: low on the left.
+pub const FOLLOW_LEFT: Key =
+    Key::new(Vec3::new(-0.1, -0.27, -0.52), -1.15, 1.1).turned(-0.15, -0.5);
+/// Follow-through of a cut from the left: low on the right.
+pub const FOLLOW_RIGHT: Key = Key::new(Vec3::new(0.3, -0.3, -0.54), -1.2, -0.95).turned(0.15, 0.5);
+/// Before the lunge: the hand drawn back, the point already forward.
+pub const THRUST_READY: Key = Key::new(Vec3::new(0.22, -0.24, -0.36), -1.45, 0.12);
+/// End of the lunge: the arm out, the point furthest forward.
+pub const THRUST_OUT: Key = Key::new(Vec3::new(0.1, -0.2, -0.66), -1.5, 0.12);
+
+/// The blackjack at rest: up and forward, leaning slightly inwards.
+pub const BLACKJACK_KEY: Key = Key::new(BLACKJACK_REST, -0.85, 0.3);
+/// The blackjack raised high, the sap tipped back.
+pub const COSH_UP: Key = Key::new(Vec3::new(0.22, -0.1, -0.42), 0.35, 0.2).turned(0.1, 0.0);
+/// The blackjack at the end of its strike: down and forward.
+pub const COSH_HIT: Key = Key::new(Vec3::new(0.1, -0.24, -0.54), -1.5, 0.1);
+/// The top of the bounce after the strike.
+pub const COSH_BOUNCE_KEY: Key = Key::new(Vec3::new(0.12, -0.2, -0.52), -1.2, 0.12);
+
+/// The wind-up and follow-through keys of a cut from one side.
+fn sides(from_right: bool) -> (Key, Key) {
+    if from_right {
+        (WIND_RIGHT, FOLLOW_LEFT)
+    } else {
+        (WIND_LEFT, FOLLOW_RIGHT)
+    }
+}
+
+/// The sword's pose `t` seconds into a stroke.
+pub fn sword_key(stroke: Stroke, t: f32) -> Key {
+    let (from_right, thrust) = match stroke {
+        Stroke::Slash { from_right } => (from_right, false),
+        Stroke::Thrust { from_right } => (from_right, true),
+        Stroke::Cosh => return SWORD_KEY,
+    };
+    let (wind, follow) = sides(from_right);
+    if t < SLASH_WIND_UP {
+        return mix(SWORD_KEY, wind, ease(t, SLASH_WIND_UP));
+    }
+    let t = t - SLASH_WIND_UP;
+    if !thrust {
+        if t < SLASH_ARC {
+            return through(wind, CONTACT, follow, ease(t, SLASH_ARC));
+        }
+        return mix(follow, SWORD_KEY, ease(t - SLASH_ARC, SLASH_RECOVER));
+    }
+    if t < THRUST_PULL {
+        return mix(wind, THRUST_READY, ease(t, THRUST_PULL));
+    }
+    let t = t - THRUST_PULL;
+    if t < THRUST_LUNGE {
+        // Accelerating all the way: the point is fastest and furthest out
+        // at the end of the lunge.
+        let u = t / THRUST_LUNGE;
+        return mix(THRUST_READY, THRUST_OUT, u * u);
+    }
+    mix(
+        THRUST_OUT,
+        SWORD_KEY,
+        ease(t - THRUST_LUNGE, THRUST_RECOVER),
+    )
+}
+
+/// The blackjack's pose `t` seconds into a cosh.
+pub fn blackjack_key(t: f32) -> Key {
+    if t < COSH_RAISE {
+        return mix(BLACKJACK_KEY, COSH_UP, ease(t, COSH_RAISE));
+    }
+    let t = t - COSH_RAISE;
+    if t < COSH_STRIKE {
+        // Speeding up until it lands.
+        let u = t / COSH_STRIKE;
+        return mix(COSH_UP, COSH_HIT, u * u);
+    }
+    let t = t - COSH_STRIKE;
+    if t < COSH_BOUNCE {
+        let u = t / COSH_BOUNCE;
+        return mix(
+            COSH_HIT,
+            COSH_BOUNCE_KEY,
+            (u * std::f32::consts::FRAC_PI_2).sin(),
+        );
+    }
+    mix(
+        COSH_BOUNCE_KEY,
+        BLACKJACK_KEY,
+        ease(t - COSH_BOUNCE, COSH_RECOVER),
+    )
+}
+
+/// Pose of the sword during `blow`, or at rest without one.
+pub fn sword_pose(blow: Option<&Blow>) -> Transform {
+    blow.map_or(SWORD_KEY, |b| sword_key(b.stroke, b.t))
+        .transform()
+}
+
+/// Pose of the blackjack during `blow`, or at rest without one.
+pub fn blackjack_pose(blow: Option<&Blow>) -> Transform {
+    blow.map_or(BLACKJACK_KEY, |b| blackjack_key(b.t))
+        .transform()
+}
+
+/// A slow breathing sway of a weapon at rest, in metres.
+pub fn idle_sway(secs: f32) -> Vec3 {
+    Vec3::new((secs * 1.3).sin(), (secs * 2.1).sin() * 0.7, 0.0) * IDLE_SWAY
+}
+
+/// Camera kick of a blow `t` seconds in: nothing before contact, then a
+/// small nod (pitch, yaw) that fades. The yaw follows the cut.
+pub fn kick(stroke: Stroke, t: f32) -> Vec2 {
+    let since = t - stroke.contact();
+    if since < 0.0 {
+        return Vec2::ZERO;
+    }
+    let side = match stroke {
+        Stroke::Slash { from_right: true } => 1.0,
+        Stroke::Slash { from_right: false } => -1.0,
+        Stroke::Thrust { .. } | Stroke::Cosh => 0.0,
+    };
+    Vec2::new(-1.0, 0.5 * side) * KICK * (-since / KICK_FADE).exp()
+}
+
+/// One edge of the trail: the blade point and a point down the blade, and
+/// how opaque the trail is there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TrailEdge {
+    /// The sword's point.
+    pub tip: Vec3,
+    /// A point down the blade.
+    pub root: Vec3,
+    /// Opacity, `0..=1`.
+    pub alpha: f32,
+}
+
+/// The trail behind the sword's point at blow time `t`: the blade at the
+/// last few moments of the fast part, newest first, fading with age. Empty
+/// outside the fast part.
+pub fn trail(stroke: Stroke, t: f32) -> Vec<TrailEdge> {
+    let (start, end) = (
+        stroke.fast_start(),
+        stroke.fast_start() + stroke.fast_length(),
+    );
+    if stroke == Stroke::Cosh || t <= start || t >= end + TRAIL_STEP * TRAIL_SAMPLES as f32 {
+        return Vec::new();
+    }
+    (0..TRAIL_SAMPLES)
+        .map(|k| (k, t - TRAIL_STEP * k as f32))
+        .filter(|(_, at)| (start..=end).contains(at))
+        .map(|(k, at)| {
+            let pose = sword_key(stroke, at).transform();
+            TrailEdge {
+                tip: pose.transform_point(Vec3::Y * SWORD_POINT),
+                root: pose.transform_point(Vec3::Y * TRAIL_ROOT),
+                alpha: TRAIL_ALPHA * (1.0 - k as f32 / TRAIL_SAMPLES as f32),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;
