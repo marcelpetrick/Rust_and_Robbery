@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The mansion kitchen (WISH-082): the thief crouches by the pantry door;
+# The mansion kitchen (WISH-082): the thief stands by the pantry door;
 # Ottilie, the servant, crosses the kitchen in front of the burning hearth
-# and has not noticed the thief.
-1 hold crouch
+# and has not noticed the thief. No steps: the run adds the report.

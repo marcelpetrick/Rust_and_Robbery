@@ -19,7 +19,7 @@
 
 **Sneak into a medieval town at night. Take the loot. Leave unseen. Try not to laugh at the guards.**
 
-![The Merchant's Mansion at night: lit windows in a half-timbered house, torches at the door, and a guard on his round in the court](docs/screenshots/play-mansion.png)
+![The court of the Merchant's Mansion at night: lit windows in a half-timbered house, and Gustav with his lantern under the gate torches](docs/screenshots/play-mansion.png)
 
 Rust & Robbery is a free first-person stealth game for Linux and Windows.
 You are a thief. You do not fight your way in. You stay in the dark, listen, and slip past.
@@ -29,7 +29,7 @@ You are a thief. You do not fight your way in. You stay in the dark, listen, and
 ## A night in pictures
 
 Every picture on this page is a frame of the running game at `--quality ultra`, with the on-screen texts hidden
-(`--no-hud`). Nothing is painted over. The [user manual](docs/user_manual.md#gameplay-pictures) says how to take them yourself.
+(`--no-hud`, new after 0.7.0). Nothing is painted over. The [user manual](docs/user_manual.md#gameplay-pictures) says how to take them yourself.
 
 **The front door is the hard way in.** Bruno walks the hall between two torches. The stairs creak. The carpet does not.
 
@@ -37,10 +37,10 @@ Every picture on this page is a frame of the running game at `--quality ultra`, 
 
 | | |
 |---|---|
-| ![The mansion kitchen: a pot hangs over the burning hearth, its light runs over the table and the stone floor](docs/screenshots/play-kitchen.png) | ![The warehouse hall: a brazier burns in the middle and its light runs along the floor boards towards you](docs/screenshots/play-brazier.png) |
-| The kitchen. Ottilie, the cook, shouts first and asks later. | The guild warehouse. One fire, and a lot of dark around it. |
-| ![The harbour quay under the moon: mist over the water, lit windows at the far end](docs/screenshots/play-quay.png) | ![Gustav at the mansion gate between two torches, his lantern in his hand](docs/screenshots/play-gate.png) |
-| The quay. The mist hides you. The dog still smells you. | Gustav at the gate. Anything distracts him, including weather. |
+| ![The mansion kitchen: Ottilie reaches for the pot over the burning hearth and throws a huge shadow on the stairs](docs/screenshots/play-kitchen.png) | ![The warehouse hall: Lorenz walks by with his lantern, behind him the light of one brazier runs along the floor boards](docs/screenshots/play-brazier.png) |
+| The kitchen. Ottilie, the cook, shouts first and asks later. | The guild warehouse. One fire, one Lorenz, and a lot of dark. |
+| ![The harbour quay under the moon: old Ewald stands by the torch of his hut, a lantern moves far behind him](docs/screenshots/play-quay.png) | ![Gustav at the mansion gate between two torches, his lantern in his hand](docs/screenshots/play-gate.png) |
+| The harbour quay. Old Ewald is on watch. More or less. | Gustav at the gate. Anything distracts him, including weather. |
 
 ### And what you do there
 
@@ -207,7 +207,7 @@ Useful command-line options:
 | `--no-music` | Play without the harp music. |
 | `--generated-textures` | Use only the generated textures instead of the photo-scanned ones (for comparison screenshots). |
 | `--quality <low\|medium\|high\|ultra>` | Graphics preset (default `high`); see the [user manual](docs/user_manual.md#graphics-quality). |
-| `--no-hud` | Hide the overlay of the playing game for clean pictures: FPS counter, status line, light gem, crosshair, lesson line, notices, prompts, subtitles and the journal note. Menus and the pause, journal and map pages stay. Works in a window too. Not with `--headless`. |
+| `--no-hud` | New after 0.7.0. Hide the overlay of the playing game for clean pictures: FPS counter, status line, light gem, crosshair, lesson line, notices, prompts, subtitles and the journal note. Menus and the pause, journal and map pages stay. Works in a window too. Not with `--headless`. |
 | `--uncapped` | For timed `--offscreen` runs: no 60 FPS cap and a wait for the GPU after each frame. The `render:` line at the end gives the frame rate. In a window it changes nothing. Not with `--screenshot`. |
 | `--version`, `-V` | Print which build this is and quit. |
 
