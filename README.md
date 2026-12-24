@@ -19,12 +19,51 @@
 
 **Sneak into a medieval town at night. Take the loot. Leave unseen. Try not to laugh at the guards.**
 
+![The Merchant's Mansion at night: lit windows in a half-timbered house, torches at the door, and a guard on his round in the court](docs/screenshots/play-mansion.png)
+
 Rust & Robbery is a free first-person stealth game for Linux and Windows.
 You are a thief. You do not fight your way in. You stay in the dark, listen, and slip past.
 
-![Night at the Merchant's Mansion: a lit half-timbered house under the moon, and a guard who has just spotted you](docs/screenshots/mansion.png)
-
 **[Download the latest release](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest)** for Linux or Windows. No install, no account. Unpack it and play.
+
+## A night in pictures
+
+Every picture on this page is a frame of the running game at `--quality ultra`, with the on-screen texts hidden
+(`--no-hud`). Nothing is painted over. The [user manual](docs/user_manual.md#gameplay-pictures) says how to take them yourself.
+
+**The front door is the hard way in.** Bruno walks the hall between two torches. The stairs creak. The carpet does not.
+
+![The mansion hall: a stair climbs to a gallery, two torches light the far wall, and a guard with his back to you walks away](docs/screenshots/play-hall.png)
+
+| | |
+|---|---|
+| ![The mansion kitchen: a pot hangs over the burning hearth, its light runs over the table and the stone floor](docs/screenshots/play-kitchen.png) | ![The warehouse hall: a brazier burns in the middle and its light runs along the floor boards towards you](docs/screenshots/play-brazier.png) |
+| The kitchen. Ottilie, the cook, shouts first and asks later. | The guild warehouse. One fire, and a lot of dark around it. |
+| ![The harbour quay under the moon: mist over the water, lit windows at the far end](docs/screenshots/play-quay.png) | ![Gustav at the mansion gate between two torches, his lantern in his hand](docs/screenshots/play-gate.png) |
+| The quay. The mist hides you. The dog still smells you. | Gustav at the gate. Anything distracts him, including weather. |
+
+### And what you do there
+
+| | |
+|---|---|
+| ![Crouched in the shadow at the guild warehouse while a guard with a lantern walks by](docs/screenshots/play-shadow.png) | ![Gustav runs at the thief with his lantern](docs/screenshots/play-spotted.png) |
+| Stay in the shadow... | ...or this happens. |
+| ![Henrike knocked out by the blackjack, lying on the grass beside her lantern](docs/screenshots/play-knockout.png) | ![The bow fully drawn in the dark street, aimed at the mansion gate](docs/screenshots/play-bow.png) |
+| A blackjack makes a quiet evening. | Water arrows put out torches. Blunt ones make guards curious. |
+| ![A candle pinched out on the rampart, its smoke rising](docs/screenshots/play-candle.png) | ![The tavern main menu: a table, a candle and the list of jobs](docs/screenshots/main-menu.png) |
+| Pinch out a candle. The dark is yours again. | It all starts at a tavern table. |
+
+## The game in motion
+
+| | |
+|---|---|
+| ![Bruno walks right past the thief in the mansion hall, his lantern swinging, and notices nothing](docs/media/pass.gif) | ![The thief creeps up behind Henrike and knocks her out with the blackjack](docs/media/knockout.gif) |
+| Hold your breath. He is not paid to look left. | Good night, Henrike. |
+| ![The thief draws the bow and hits a straw target](docs/media/bow.gif) | ![The thief pinches out a candle and the rampart goes dark](docs/media/douse.gif) |
+| The bow. Your arms get tired. | One candle less |
+
+The [release gallery](docs/gallery.md) shows how the look grew from release to release.
+The [user manual](docs/user_manual.md) shows the job board, the journal and the other pages.
 
 ## Why you will like it
 
@@ -39,8 +78,6 @@ You are a thief. You do not fight your way in. You stay in the dark, listen, and
   *"Crouch. Lower. No, lower. Think like a disappointed cat."*
   Mother Wrenna, the fence who hires you, on the first job:
   *"Do not ask what is inside the box. I did, and the answer was a toe."*
-
-![The scripted thief sneaks past Gerald in the practice yard](docs/media/sneak.gif)
 
 ## What you can do
 
@@ -91,31 +128,6 @@ leather, cloth, iron, mail and rope wear CC0 photo scans from ambientCG, built i
 You hear your steps change with the floor, boards creak, leaves rustle, chests creak, cats hiss and dogs bark.
 A harp plays in the menu, and now and then, quietly, in a job (WISH-071, new in v0.6.0). Start with `--no-music` to turn it off.
 Versions 0.4.0 and 0.5.0 played no sound by mistake; 0.5.1 fixes that.
-
-## Pictures and clips
-
-Pictures from real play: each one is a frame of a short scripted run (see the
-[user manual](docs/user_manual.md#gameplay-pictures)).
-
-| | |
-|---|---|
-| ![Crouched in the shadow at the guild warehouse while a guard with a lantern walks by](docs/screenshots/play-shadow.png) | ![Gustav spots the thief at the mansion and shouts](docs/screenshots/play-spotted.png) |
-| Sneaking in the shadow | A guard spots you |
-| ![A guard with a lantern on patrol at the mansion](docs/screenshots/play-patrol.png) | ![Henrike knocked out by the blackjack, lying on the ground](docs/screenshots/play-knockout.png) |
-| A guard on patrol | A blackjack knock-out |
-| ![The bow fully drawn in the dark street, aimed at Gustav by the mansion gate](docs/screenshots/play-bow.png) | ![A candle pinched out, its smoke rising](docs/screenshots/play-candle.png) |
-| A drawn bow | A snuffed candle |
-| ![The guild warehouse at night, a torch lit and a guard on watch](docs/screenshots/play-warehouse.png) | ![The mansion kitchen, the hearth burning and the servant Ottilie](docs/screenshots/play-kitchen.png) |
-| The warehouse | The mansion kitchen |
-| ![The tavern main menu](docs/screenshots/main-menu.png) | |
-| Main menu | |
-
-The job board, the journal, the pause card, the controls and the About page are shown in the [user manual](docs/user_manual.md).
-
-Short clips of the scripted tutorial run: [sneaking past Gerald](docs/media/sneak.gif), [the bow](docs/media/bow.gif),
-[a candle put out](docs/media/douse.gif) and [leaving the yard](docs/media/complete.gif).
-
-See how the game looked at each release in the [release gallery](docs/gallery.md).
 
 ## Install
 

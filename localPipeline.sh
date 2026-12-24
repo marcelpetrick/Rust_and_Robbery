@@ -227,8 +227,11 @@ stage_clips() {
     if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
         runner=(xvfb-run -a -s "-screen 0 1600x900x24")
     fi
+    # Clean clips at the best preset; RR_CLIP_OPTIONS replaces both options.
+    local -a options
+    read -r -a options <<<"${RR_CLIP_OPTIONS---no-hud --quality ultra}"
     timeout 3600 "${runner[@]}" "$bin" --offscreen --autoplay --save-dir "$work/saves" \
-        --record "$frames" --record-every 6 | tee "$work/autoplay.log"
+        --record "$frames" --record-every 6 "${options[@]}" | tee "$work/autoplay.log"
     # Plain assignments, so a missing lesson line stops the stage here.
     local douse sneak bow aim dummy complete last
     douse="$(lesson_frame 5)"
@@ -243,6 +246,8 @@ stage_clips() {
     make_clip sneak "$sneak" "$bow" start
     make_clip bow "$aim" "$dummy" start
     make_clip complete "$complete" "$last" end
+    scene_clip pass play-hall 198 560
+    scene_clip knockout play-knockout 102 420
     rm -rf "$frames"
     ls -l "$ROOT"/docs/media/*.gif
 }
@@ -260,6 +265,26 @@ lesson_frame() {
     frame="$(sed -n "s/^autoplay: frame \([0-9]*\) | lesson $1 .*/\1/p" "$ROOT/target/clips/autoplay.log")"
     [[ -n "$frame" ]] || { echo "clips: no start frame for lesson $1" >&2; return 1; }
     echo "$frame"
+}
+
+# scene_clip <clip> <picture> <first frame> <end frame>: a clip of one scene
+# of the picture list (docs/media/scripts/pictures.txt). It uses the names
+# runner, bin, work, frames and options of stage_clips.
+scene_clip() {
+    local name="$1" picture="$2" first="$3" end="$4"
+    local scenes="$ROOT/docs/media/scripts" row
+    row="$(sed -n "s/^$picture  *|.*|\([^|]*\)$/\1/p" "$scenes/pictures.txt")"
+    [[ -n "$row" ]] || { echo "clips: no row $picture in pictures.txt" >&2; return 1; }
+    local -a scene
+    read -r -a scene <<<"$row"
+    rm -rf "$frames"
+    mkdir -p "$frames"
+    # A script with only comments is refused, so every run also reports once.
+    { cat "$scenes/$picture.txt"; echo "$end report"; } >"$work/$name.txt"
+    timeout 900 "${runner[@]}" "$bin" --offscreen --save-dir "$work/saves-$name" \
+        --script "$work/$name.txt" --frames "$end" "${scene[@]}" \
+        --record "$frames" --record-every 6 "${options[@]}"
+    make_clip "$name" "$first" "$end" start
 }
 
 # make_clip <name> <first frame> <end frame> <start|end>: at most 10 s of

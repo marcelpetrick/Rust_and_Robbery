@@ -909,17 +909,23 @@ Short GIF clips come from the scripted autoplay run. Make them on a machine with
 ./localPipeline.sh clips
 ```
 
+The run gets `--no-hud --quality ultra`. Set `RR_CLIP_OPTIONS` to replace both, for example to an empty value for clips
+with the HUD.
+
 The stage records every 6th frame of one rendered autoplay run, cuts the run at the lesson
-changes that the scripted player prints, and writes four clips to `docs/media/`:
+changes that the scripted player prints, and writes four clips to `docs/media/`. Two more clips play a scene of the
+picture list:
 
 - [Sneaking past Gerald](media/sneak.gif) (`docs/media/sneak.gif`)
 - [Drawing and shooting the bow](media/bow.gif) (`docs/media/bow.gif`)
 - [Putting out a candle](media/douse.gif) (`docs/media/douse.gif`)
 - [Leaving the yard and completing the tutorial](media/complete.gif) (`docs/media/complete.gif`)
+- [Bruno walks past the thief in the mansion hall](media/pass.gif) (`docs/media/pass.gif`, scene `play-hall`)
+- [A knock-out from behind](media/knockout.gif) (`docs/media/knockout.gif`, scene `play-knockout`)
 
 A busy clip is made smaller until it is under 3 MB: first 96 and 64 instead of 128 colours at 480 pixels wide, then 64
 and 48 colours at 440 pixels wide.
-Done: the stage lists the four files, each under 3 MB, and prints `PIPELINE PASSED`.
+Done: the stage lists the six files, each under 3 MB, and prints `PIPELINE PASSED`.
 
 ### Checks
 
