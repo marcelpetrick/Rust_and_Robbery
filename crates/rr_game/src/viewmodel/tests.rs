@@ -312,6 +312,27 @@ fn fire_arrows_in_flight_carry_their_glow_until_it_burns_down_or_is_doused() {
 }
 
 #[test]
+fn the_string_and_the_horns_carry_tangents() {
+    let mut app = game_app();
+    run(&mut app, 1);
+    let handles: Vec<Handle<Mesh>> = app
+        .world_mut()
+        .query_filtered::<&Mesh3d, Or<(With<BowString>, With<BowHorn>)>>()
+        .iter(app.world())
+        .map(|m| m.0.clone())
+        .collect();
+    assert_eq!(handles.len(), 4, "two string halves and two horns");
+    let meshes = app.world().resource::<Assets<Mesh>>();
+    for handle in &handles {
+        let mesh = meshes.get(handle).unwrap();
+        assert!(
+            mesh.attribute(Mesh::ATTRIBUTE_TANGENT).is_some(),
+            "a lit mesh in hand needs tangents"
+        );
+    }
+}
+
+#[test]
 fn everything_in_hand_is_rigid_and_on_the_viewmodel_layer() {
     let mut app = game_app();
     run(&mut app, 1);
