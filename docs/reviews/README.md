@@ -26,3 +26,4 @@ A review record is the written result of one independent review of one stream br
 | v0.7.0 | Tuning of the look (WISH-083) | [v0.7.0-look.md](v0.7.0-look.md) |
 | v0.7.0 | Gameplay pictures in the README (WISH-082) | [v0.7.0-media.md](v0.7.0-media.md) |
 | v0.7.0 | The release candidate: merges and interplay | [v0.7.0-release.md](v0.7.0-release.md) |
+| v0.8.0 | Study of a quit while the window is minimised (Q51), and one quit wait for a player too (BUG-004) | [v0.8.0-quit.md](v0.8.0-quit.md) |

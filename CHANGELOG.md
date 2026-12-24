@@ -21,8 +21,17 @@ hand-written section of this file is put above them.
   Ottilie crosses before the hearth without noticing the thief. Each scene has a headless check. A listed picture now
   counts wherever it stands in the README, not only in a table.
 
+### Fixes
+
+- **app:** A player who quits in the first seconds after a cold start no longer crashes the game (BUG-004). A player's
+  quit now waits for the graphics card like every quit: until the shaders it is building are done, at most 600 frames.
+  After a cold start the game ended 10 to 13 s after the quit in the study. Before, a player's wait gave up after 60
+  frames, and 0.7.0 crashed (exit 139) in 6 of 7 such quits, 11 to 14 s after the quit.
+
 ### Documentation
 
+- **reviews:** The study of Q51 is recorded: a quit in a minimised window ends within about 1 s on KDE, so no time limit
+  is built; a limit of 2 s made the game crash during a cold start.
 - **plan:** The plan of 0.8.0 "the fight" is written (`plans/v0.8.0.md`) and revised after its first two reviews: weapons
   that swing and connect, guards who keep arm's length and the bow fix, after a combat design and its review. The fight
   comes in two steps: 0.9.0 "the fight, part 2" brings guard attacks with a wind-up, arrows that wound and stay, and
