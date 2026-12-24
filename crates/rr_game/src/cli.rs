@@ -51,10 +51,11 @@
 //!   with `--headless`, which draws nothing.
 //! - `--uncapped`: for timed `--offscreen` runs. Lifts the cap of 60
 //!   frames per second and waits for the GPU to finish each frame, so the
-//!   run is as fast as the GPU draws. A window still follows the screen's
-//!   refresh rate. The frames of the exit wait (below) keep a pace of 60
-//!   per second, so the wait's cap still lasts about ten seconds. Not
-//!   with `--screenshot`, whose wait for the shaders would run uncapped.
+//!   run is as fast as the GPU draws. In a window it changes nothing: the
+//!   window follows the screen's refresh rate, and no frame waits for the
+//!   GPU. The frames of the exit wait (below) keep a pace of 60 per second,
+//!   so the wait's cap still lasts about ten seconds. Not with
+//!   `--screenshot`, whose wait for the shaders would run uncapped.
 //!
 //! A run that is told to quit (the end of `--frames`, a screenshot taken,
 //! the bot's verdict, the menu's Quit, a closed window) quits only when the
@@ -221,7 +222,8 @@ pub struct LaunchOptions {
     /// Graphics preset (`--quality`); `None` means the default.
     pub quality: Option<GraphicsQuality>,
     /// Lift the offscreen frame cap and wait for the GPU every frame
-    /// (`--uncapped`), so a timed run measures the GPU.
+    /// (`--uncapped`), so a timed run measures the GPU. In a window it
+    /// changes nothing.
     pub uncapped: bool,
 }
 
@@ -233,6 +235,18 @@ pub struct FramePacing {
     pub loop_wait: Option<Duration>,
     /// Block after each frame's submit until the GPU has drawn it.
     pub wait_for_gpu: bool,
+}
+
+/// What a held frame of the exit wait does before the next one (BUG-003,
+/// [`LaunchOptions::held_frame_wait`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldFrameWait {
+    /// Sleep this long.
+    Pause(Duration),
+    /// Sleep this long, then wake the window loop.
+    WakeWindowLoop(Duration),
+    /// Go on at once.
+    Nothing,
 }
 
 impl LaunchOptions {
@@ -290,25 +304,40 @@ impl LaunchOptions {
         self.quality.unwrap_or_default()
     }
 
-    /// How the run paces its frames: capped at 60 per second without
-    /// `--uncapped`; with it, no cap and a wait for the GPU after every
-    /// frame (a headless run has no GPU to wait for).
+    /// How the run paces its frames: an offscreen run is capped at 60 per
+    /// second without `--uncapped`; with it, no cap and a wait for the GPU
+    /// after every frame. A window follows the screen's refresh rate, so
+    /// there `--uncapped` changes nothing and nothing waits for the GPU; a
+    /// headless run (never offscreen) has no GPU to wait for.
     pub fn frame_pacing(&self) -> FramePacing {
         FramePacing {
             loop_wait: (!self.uncapped).then(|| Duration::from_secs_f64(1.0 / 60.0)),
-            wait_for_gpu: self.uncapped && !self.headless,
+            wait_for_gpu: self.uncapped && self.offscreen,
         }
     }
 
-    /// The pause after each held frame of the exit wait (BUG-003): a
-    /// sixtieth of a second for an uncapped `--offscreen` run, whose frames
-    /// have no cap, so that [`QUIT_WAIT_CAP`] frames still last about ten
-    /// seconds while shader pipelines compile. `None` for every other run:
-    /// a capped offscreen run waits that long anyway, a window follows the
-    /// screen's refresh rate, and a headless run has no held frames.
-    pub fn held_frame_pause(&self) -> Option<Duration> {
-        (self.uncapped && self.offscreen && !self.headless)
-            .then(|| Duration::from_secs_f64(1.0 / 60.0))
+    /// What a held frame of the exit wait (BUG-003) does before the next
+    /// one. `window_loop`: a window loop runs the frames (a windowed run);
+    /// `window_left`: a window is still open.
+    ///
+    /// - An uncapped `--offscreen` run has no frame cap, so it pauses a
+    ///   sixtieth of a second: [`QUIT_WAIT_CAP`] frames still last about
+    ///   ten seconds while shader pipelines compile.
+    /// - A windowed run whose window is gone waits a sixtieth of a second
+    ///   and wakes the window loop, which on Linux waits for a redraw of a
+    ///   window that no longer exists.
+    /// - Every other run does nothing: a capped offscreen run waits a
+    ///   sixtieth anyway, an open window's redraws pace the frames, and a
+    ///   headless run has no held frames.
+    pub fn held_frame_wait(&self, window_loop: bool, window_left: bool) -> HeldFrameWait {
+        let frame = Duration::from_secs_f64(1.0 / 60.0);
+        if self.uncapped && self.offscreen {
+            HeldFrameWait::Pause(frame)
+        } else if window_loop && !window_left {
+            HeldFrameWait::WakeWindowLoop(frame)
+        } else {
+            HeldFrameWait::Nothing
+        }
     }
 
     /// The level to build at startup.
@@ -1114,23 +1143,73 @@ mod tests {
     }
 
     #[test]
+    fn uncapped_waits_for_the_gpu_only_in_offscreen_runs() {
+        // A window follows the screen's refresh rate, so `--uncapped`
+        // changes nothing there: no frame cap to lift and no GPU wait.
+        let windowed = parse(args(&["--uncapped", "--frames", "2"])).unwrap();
+        assert!(windowed.uncapped);
+        assert!(!windowed.offscreen);
+        assert!(!windowed.frame_pacing().wait_for_gpu);
+        let offscreen = parse(args(&["--uncapped", "--offscreen", "--frames", "2"])).unwrap();
+        assert!(offscreen.frame_pacing().wait_for_gpu);
+    }
+
+    #[test]
     fn the_exit_wait_of_an_uncapped_offscreen_run_keeps_sixty_frames_a_second() {
         // Without a pause, an uncapped run would spin through the 600 frames
         // of QUIT_WAIT_CAP in well under ten seconds on a fast GPU and quit
         // while shader pipelines still compile (BUG-003).
-        let sixtieth = Some(Duration::from_secs_f64(1.0 / 60.0));
+        let sixtieth = Duration::from_secs_f64(1.0 / 60.0);
         let uncapped = parse(args(&["--offscreen", "--uncapped", "--frames", "1"])).unwrap();
-        assert_eq!(uncapped.held_frame_pause(), sixtieth);
+        assert_eq!(
+            uncapped.held_frame_wait(false, false),
+            HeldFrameWait::Pause(sixtieth)
+        );
+        // The pause comes first, whatever the window loop reports.
+        assert_eq!(
+            uncapped.held_frame_wait(true, false),
+            HeldFrameWait::Pause(sixtieth)
+        );
+        assert_eq!(
+            uncapped.held_frame_wait(true, true),
+            HeldFrameWait::Pause(sixtieth)
+        );
         // A capped offscreen run already waits a sixtieth between frames.
         let capped = parse(args(&["--offscreen", "--frames", "1"])).unwrap();
-        assert_eq!(capped.held_frame_pause(), None);
-        // A window follows the screen's refresh rate; bootstrap paces a run
-        // whose window is gone on its own.
-        let windowed = parse(args(&["--uncapped", "--frames", "1"])).unwrap();
-        assert_eq!(windowed.held_frame_pause(), None);
+        assert_eq!(capped.held_frame_wait(false, false), HeldFrameWait::Nothing);
         // A headless run has no renderer and quits without held frames.
         let headless = parse(args(&["--headless", "--uncapped", "--frames", "1"])).unwrap();
-        assert_eq!(headless.held_frame_pause(), None);
+        assert_eq!(
+            headless.held_frame_wait(false, false),
+            HeldFrameWait::Nothing
+        );
+    }
+
+    #[test]
+    fn a_held_frame_wakes_the_window_loop_only_when_no_window_is_left() {
+        let sixtieth = Duration::from_secs_f64(1.0 / 60.0);
+        for flags in [&["--frames", "1"][..], &["--frames", "1", "--uncapped"][..]] {
+            let windowed = parse(args(flags)).unwrap();
+            // The window is gone: the loop would wait for a redraw that
+            // never comes, so the held frame waits a frame's time and wakes it.
+            assert_eq!(
+                windowed.held_frame_wait(true, false),
+                HeldFrameWait::WakeWindowLoop(sixtieth),
+                "{flags:?}"
+            );
+            // A window is left: its redraws pace the held frames.
+            assert_eq!(
+                windowed.held_frame_wait(true, true),
+                HeldFrameWait::Nothing,
+                "{flags:?}"
+            );
+            // No window loop to wake.
+            assert_eq!(
+                windowed.held_frame_wait(false, false),
+                HeldFrameWait::Nothing,
+                "{flags:?}"
+            );
+        }
     }
 
     #[test]

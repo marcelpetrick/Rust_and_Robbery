@@ -88,11 +88,21 @@ pub enum Mat {
     LeavesLight,
     /// Dark, blue-green pine needles.
     Needles,
+    /// Felted wool: the painted wool without the knitted scan, for hair,
+    /// eyebrows and cloth-bound books.
+    Felt,
+    /// Linen bed sheets, mattresses and pillows.
+    Bedding,
+    /// Thin cord and thread (purse strings, bowstrings, stitches): the
+    /// painted cloth, too fine for the woven scan.
+    Cord,
+    /// Laid hemp rope and the twine that lashes straw bales.
+    Rope,
 }
 
 impl Mat {
     /// Every material, in a stable order.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 34] = [
         Self::Limestone,
         Self::StoneTrim,
         Self::Plaster,
@@ -123,13 +133,17 @@ impl Mat {
         Self::LeavesDark,
         Self::LeavesLight,
         Self::Needles,
+        Self::Felt,
+        Self::Bedding,
+        Self::Cord,
+        Self::Rope,
     ];
 
     /// The painted texture this material uses, if any.
     pub fn texture(self) -> Option<TextureKind> {
         match self {
             Self::Limestone | Self::StoneTrim => Some(TextureKind::Limestone),
-            Self::Plaster | Self::Linen | Self::TargetPaint | Self::BirchBark => {
+            Self::Plaster | Self::Linen | Self::TargetPaint | Self::BirchBark | Self::Bedding => {
                 Some(TextureKind::Plaster)
             }
             Self::Oak | Self::OakDark | Self::Bark => Some(TextureKind::Oak),
@@ -145,8 +159,8 @@ impl Mat {
             Self::Brass => Some(TextureKind::Brass),
             Self::Leather | Self::LeatherDark => Some(TextureKind::Leather),
             Self::Quilt => Some(TextureKind::Quilt),
-            Self::Wool => Some(TextureKind::Wool),
-            Self::Cloth => Some(TextureKind::Cloth),
+            Self::Wool | Self::Felt => Some(TextureKind::Wool),
+            Self::Cloth | Self::Cord | Self::Rope => Some(TextureKind::Cloth),
             Self::Flame | Self::Ember | Self::Apple => None,
         }
     }
@@ -164,8 +178,16 @@ impl Mat {
             Self::Straw => Some(Scan::Straw),
             Self::Leather | Self::LeatherDark => Some(Scan::Leather),
             Self::Quilt => Some(Scan::Quilt),
-            Self::Iron
-            | Self::Linen
+            Self::Wool => Some(Scan::Wool),
+            Self::Cloth | Self::Bedding => Some(Scan::Linen),
+            Self::Iron => Some(Scan::Iron),
+            Self::Rope => Some(Scan::Rope),
+            // Target faces, sacks and loot bundles keep the painted linen;
+            // felt (hair, book covers) and thin cord would show a weave or
+            // knit they do not have.
+            Self::Linen
+            | Self::Felt
+            | Self::Cord
             | Self::TargetPaint
             | Self::Flame
             | Self::Ember
@@ -173,8 +195,6 @@ impl Mat {
             | Self::Crust
             | Self::Silver
             | Self::Brass
-            | Self::Wool
-            | Self::Cloth
             | Self::Apple
             | Self::Cheese
             // The plants keep their painted look (plan v0.7.0-look D45a).
@@ -191,6 +211,12 @@ impl Mat {
     /// their own darker scans, so they need no darkening tint; the grey
     /// quilting fabric is warmed to the linen of the vision palette, and
     /// the oiled leather darkens the brown leather scan to nearly black.
+    /// The white wool and linen scans land on the painted colour of the
+    /// undyed cloth they replace (dyed cloth aims at its own colour, see
+    /// `Paint::material_in` in the guard models). The iron scan is bright
+    /// raw metal: its tint darkens it to a dull grey of about 0.5, lighter
+    /// than the painted iron (about 0.26), so that iron still catches torch
+    /// light at night. Rope keeps the scan's own hemp brown.
     pub fn scan_tint(self) -> Color {
         match self {
             Self::Quilt => Color::srgb(1.0, 0.93, 0.8),
@@ -202,6 +228,10 @@ impl Mat {
             // The plaster scan (albedo 0.51) outshone the torch pools:
             // darkened to about 0.33 (WISH-083).
             Self::Plaster => Color::srgb(0.86, 0.82, 0.74),
+            Self::Wool => Color::srgb(0.37, 0.33, 0.29),
+            Self::Cloth => Color::srgb(0.71, 0.67, 0.57),
+            Self::Bedding => Color::srgb(0.67, 0.65, 0.54),
+            Self::Iron => Color::srgb(0.67, 0.67, 0.67),
             _ => Color::WHITE,
         }
     }
@@ -211,12 +241,23 @@ impl Mat {
         self.texture().map_or(1.0, TextureKind::world_size)
     }
 
+    /// One repeat of the material's scan in units of [`Self::world_size`]
+    /// (the scan's world size over the painted tile), or one for a material
+    /// without a scan: a seam that spans a whole number of these meets
+    /// itself in the default look. Wool, iron, linen, leather and quilting
+    /// give a quarter, an eighth or a half, so in their painted look
+    /// (`--generated-textures`) such a seam can show.
+    pub fn scan_repeat(self) -> f32 {
+        self.scan()
+            .map_or(1.0, |scan| scan.world_size() / self.world_size())
+    }
+
     /// Colour multiplied with the texture (sRGB).
     pub fn tint(self) -> Color {
         match self {
             Self::StoneTrim => Color::srgb(0.78, 0.76, 0.74),
             Self::OakDark => Color::srgb(0.72, 0.7, 0.68),
-            Self::Linen => Color::srgb(1.0, 0.98, 0.92),
+            Self::Linen | Self::Bedding => Color::srgb(1.0, 0.98, 0.92),
             Self::TargetPaint => Color::srgb(0.75, 0.33, 0.24),
             Self::LeatherDark => Color::srgb(0.42, 0.4, 0.4),
             Self::Apple => Color::srgb(0.5, 0.17, 0.1),
@@ -242,7 +283,10 @@ impl Mat {
             | Self::Leather
             | Self::Quilt
             | Self::Wool
-            | Self::Cloth => Color::WHITE,
+            | Self::Cloth
+            | Self::Felt
+            | Self::Cord
+            | Self::Rope => Color::WHITE,
         }
     }
 
@@ -320,9 +364,13 @@ impl GameMaterials {
     /// transform keeps meshes built for [`Mat::world_size`] working.
     pub fn material(&self, mat: Mat) -> StandardMaterial {
         match mat.scan().and_then(|s| self.scans.get(&s).map(|m| (s, m))) {
-            Some((scan, maps)) => {
-                scanned_material(mat.scan_tint(), mat.world_size(), scan.world_size(), maps)
-            }
+            Some((scan, maps)) => scanned_material(
+                mat.scan_tint(),
+                mat.world_size(),
+                scan.world_size(),
+                scan.finish().metallic_factor(),
+                maps,
+            ),
             None => material_for(mat, &self.images),
         }
     }
@@ -724,6 +772,11 @@ mod tests {
             (Mat::Leather, Scan::Leather),
             (Mat::LeatherDark, Scan::Leather),
             (Mat::Quilt, Scan::Quilt),
+            (Mat::Wool, Scan::Wool),
+            (Mat::Cloth, Scan::Linen),
+            (Mat::Bedding, Scan::Linen),
+            (Mat::Iron, Scan::Iron),
+            (Mat::Rope, Scan::Rope),
         ];
         // Every other material, the plants included (D45a), has no scan.
         for mat in Mat::ALL {
@@ -737,6 +790,102 @@ mod tests {
         assert_eq!(Mat::OakDark.scan_tint(), Color::WHITE);
         assert_eq!(Mat::LeatherDark.scan_tint(), Color::srgb(0.3, 0.35, 0.35));
         assert_eq!(Mat::Leather.scan_tint(), Color::WHITE);
+    }
+
+    #[test]
+    fn scan_repeats_are_measured_in_painted_tiles() {
+        // The new scans repeat four or eight times per painted tile (the
+        // bedding's painted plaster tile is 2 m: sixteen), the leather and
+        // quilting twice; without a scan a whole tile.
+        let near = |mat: Mat, want: f32| (mat.scan_repeat() - want).abs() < 1e-6;
+        assert!(near(Mat::Wool, 0.25));
+        assert!(near(Mat::Iron, 0.25));
+        assert!(near(Mat::Cloth, 0.125));
+        assert!(near(Mat::Bedding, 0.0625));
+        assert!(near(Mat::Leather, 0.5));
+        assert!(near(Mat::Quilt, 0.5));
+        assert!(near(Mat::Rope, 0.37));
+        assert!(near(Mat::Oak, 1.6 / 1.5));
+        for mat in [Mat::Wax, Mat::Felt, Mat::Cord, Mat::Brass, Mat::Linen] {
+            assert!(near(mat, 1.0), "{mat:?}");
+        }
+    }
+
+    #[test]
+    fn split_materials_paint_exactly_like_the_ones_they_split_from() {
+        // Hair, bedding, cord and rope were drawn with wool, linen and
+        // cloth before the WISH-038 scans; with the generated textures they
+        // still are, to the byte.
+        let images: HashMap<_, _> = TextureKind::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(i, k)| {
+                let h = |n: u128| Handle::Uuid(bevy::asset::uuid::Uuid::from_u128(n), default());
+                let base = 3 * i as u128;
+                (
+                    k,
+                    SurfaceImages {
+                        albedo: h(base),
+                        normal: h(base + 1),
+                        orm: h(base + 2),
+                    },
+                )
+            })
+            .collect();
+        for (new, old) in [
+            (Mat::Felt, Mat::Wool),
+            (Mat::Bedding, Mat::Linen),
+            (Mat::Cord, Mat::Cloth),
+            (Mat::Rope, Mat::Cloth),
+        ] {
+            assert_eq!(new.texture(), old.texture(), "{new:?}");
+            assert_eq!(new.tint(), old.tint(), "{new:?}");
+            assert_eq!(
+                format!("{:?}", material_for(new, &images)),
+                format!("{:?}", material_for(old, &images)),
+                "{new:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn iron_and_cloth_scans_have_their_own_tints() {
+        assert_eq!(Mat::Wool.scan_tint(), Color::srgb(0.37, 0.33, 0.29));
+        assert_eq!(Mat::Cloth.scan_tint(), Color::srgb(0.71, 0.67, 0.57));
+        assert_eq!(Mat::Bedding.scan_tint(), Color::srgb(0.67, 0.65, 0.54));
+        assert_eq!(Mat::Iron.scan_tint(), Color::srgb(0.67, 0.67, 0.67));
+        assert_eq!(Mat::Rope.scan_tint(), Color::WHITE);
+        for mat in [Mat::Felt, Mat::Cord, Mat::Linen] {
+            assert_eq!(mat.scan(), None, "{mat:?}");
+        }
+    }
+
+    #[test]
+    fn iron_still_catches_torch_light() {
+        // Linear light terms of the average iron pixel: what a torch's
+        // diffuse light and its highlight have to work with.
+        let lin = |c: f32| Color::srgb(c, c, c).to_linear().red;
+        let terms =
+            |base: f32, metal: f32| (base * (1.0 - metal), 0.04 * (1.0 - metal) + base * metal);
+        let mean = scanned::load_scan(&Scan::Iron.files(), Scan::Iron.finish(), 8)
+            .unwrap()
+            .mean;
+        let tint = Mat::Iron.scan_tint().to_linear().red;
+        let finish = Scan::Iron.finish();
+        let metal = f32::from(finish.metalness) / 255.0;
+        let (diffuse, f0) = terms(lin(mean[0]) * tint, metal);
+        // The painted iron: about 0.26 sRGB at up to 0.85 metal.
+        let (painted_diffuse, painted_f0) = terms(lin(0.26), 0.85);
+        assert!(diffuse > 0.08, "diffuse {diffuse}");
+        assert!(f0 > 0.12, "f0 {f0}");
+        assert!(
+            diffuse > 5.0 * painted_diffuse,
+            "{diffuse} vs {painted_diffuse}"
+        );
+        assert!(f0 > 2.0 * painted_f0, "{f0} vs {painted_f0}");
+        // A wide highlight: never smoother than the painted iron's 0.45.
+        assert_eq!(finish.min_roughness, 115);
+        assert!((f32::from(finish.min_roughness) / 255.0 - 0.45).abs() < 0.002);
     }
 
     fn palette_app(source: TextureSource) -> App {
@@ -759,7 +908,9 @@ mod tests {
         assert_eq!(palette.scan_means.len(), Scan::ALL.len());
         let leather = palette.scan_means[&Scan::Leather];
         assert_eq!(palette.scan_mean(Mat::LeatherDark), Some(leather));
-        assert_eq!(palette.scan_mean(Mat::Wool), None);
+        let wool = palette.scan_means[&Scan::Wool];
+        assert_eq!(palette.scan_mean(Mat::Wool), Some(wool));
+        assert_eq!(palette.scan_mean(Mat::Felt), None);
         let built = app.world().resource::<Assets<StandardMaterial>>();
         let images = app.world().resource::<Assets<Image>>();
         for mat in Mat::ALL {
@@ -770,6 +921,10 @@ mod tests {
                 assert_eq!(m.normal_map_texture.as_ref(), Some(&maps.normal));
                 assert_eq!(m.metallic_roughness_texture.as_ref(), Some(&maps.orm));
                 assert_eq!(m.base_color, mat.scan_tint());
+                assert!(
+                    (m.metallic - scan.finish().metallic_factor()).abs() < f32::EPSILON,
+                    "{mat:?}"
+                );
                 let scale = mat.world_size() / scan.world_size();
                 assert_eq!(
                     m.uv_transform,

@@ -120,9 +120,11 @@ fi
 # ends with exit 0 within QUIT_LIMIT seconds, and its log holds exactly one
 # "quit wait: N uncounted frames" line and no "quit wait: cap reached" line.
 # A run without the line did not wait, so the fix is not in place. Cases:
-# 1, 5 and 30 frames in the yard, and a script that quits on frame 2 (the
-# quit the menu and a closed window take). The binary runs directly under
-# timeout (offscreen runs need no display), so the kill reaches a hung run.
+# 1, 5 and 30 frames in the yard, 30 frames with --uncapped (no frame cap:
+# its held frames are paced by their own pause, held_frame_wait in cli.rs),
+# and a script that quits on frame 2 (the quit the menu and a closed window
+# take). The binary runs directly under timeout (offscreen runs need no
+# display), so the kill reaches a hung run.
 # Each run gets a fresh save folder. The whole block stops with an error
 # when it has spent QUIT_BUDGET seconds; it never skips a run silently.
 QUIT_LOGS="$OUT/quit"
@@ -189,6 +191,7 @@ QUIT_START="$(microseconds)"
 quit_case frames-1 --frames 1
 quit_case frames-5 --frames 5
 quit_case frames-30 --frames 30
+quit_case uncapped-30 --frames 30 --uncapped
 quit_case script-exit --script "$SAVES/quit-on-frame-2.txt"
 echo "e2e_render: quit block: $QUIT_DONE runs in $(seconds $(($(microseconds) - QUIT_START))) s (budget $QUIT_BUDGET s)"
 

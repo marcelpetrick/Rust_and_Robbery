@@ -13,6 +13,16 @@ hand-written section of this file is put above them.
   the program and decoded once at start-up; each one is listed in `crates/rr_game/assets/textures/SOURCES.md`. Start
   the game with `--generated-textures` to see the textures it paints in code instead. A scan that cannot be decoded
   falls back to the painted texture with a warning.
+- **textures:** Guards and props wear five more CC0 photo scans from ambientCG (WISH-038): knitted wool on tunics,
+  hoods, vests and hose; linen on shirts, leg wraps, bolsters, sheets and pillows; iron on kettle hats, plates,
+  buckles, fittings, pans and pots; riveted rings on the mail; hemp rope on the climbing ropes and the twine round the
+  archery butts. Dyed cloth keeps its colour. Iron and mail are metallic, but rough and grey enough to still catch the
+  torch light at night. Limbs and small round parts now carry their textures near real size; the thinnest rods and
+  rings show them finer. The wool, linen,
+  iron and chainmail scans meet themselves at the seam round each part; skin, hair and the other painted parts keep
+  the whole repeats they had, so they show no new seam. With `--generated-textures` the painted materials are
+  unchanged, but on small round parts the painted texture is a little smaller or larger than before, and on guard
+  parts of leather, quilting, wool, linen or iron and on fitted parts of wool, linen or iron it can show a seam.
 - **graphics:** Four graphics presets, chosen with `--quality low|medium|high|ultra` (default `high`, WISH-033). Every
   preset has the night colour grade. `low` smooths edges with FXAA and has smaller, harder shadows, no torch shadows
   and no vignette. `medium` has 4x MSAA, soft moon shadows as in 0.3.0, shadows from the two nearest torches or
@@ -36,8 +46,16 @@ hand-written section of this file is put above them.
   run of a preset should no longer save a black world (not verified yet: no rendered run of each preset has checked
   it). While it waits, the game world stands still, so the picture shows the world of the frame it came due on. It
   prints a `screenshot hold:` line to stderr with the frames it waited; a `--headless` run never waits.
+- **graphics:** What each lower preset leaves out. `high` leaves out the temporal anti-aliasing, the sharpening, the
+  contact shadows, the mist jitter and the larger moon shadow map with its fourth cascade of `ultra`; it has medium
+  instead of high ambient occlusion and three torch shadows instead of six. `medium` leaves out the ambient occlusion
+  and SMAA (it smooths edges with 4x MSAA) and has two torch shadows. `low` leaves out the torch shadows, the vignette
+  and MSAA (it smooths edges with FXAA) and has a smaller moon shadow map with two cascades. How many frames per second
+  each preset gives is not measured yet; the figures will be in
+  [the graphics design, section 7](docs/design/graphics.md#7-results).
 - **app:** `--uncapped` is for timed `--offscreen` runs: it lifts the cap of 60 frames per second and waits for the
-  graphics card after each frame. It cannot be combined with `--screenshot`. A rendered automated run prints a `render:` line with its frame rate after the first
+  graphics card after each frame. In a window it changes nothing, and it cannot be combined with `--screenshot`.
+  A rendered automated run prints a `render:` line with its frame rate after the first
   60 frames. The frames a run waits before it quits (BUG-003) keep 60 per second and are not in that line.
 
 ## 0.6.1 - 2026-12-23

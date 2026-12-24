@@ -299,9 +299,15 @@ impl Look {
     ) -> StandardMaterial {
         let scanned = self
             .scan_finish()
-            .and_then(|(scan, tint, size)| scans.get(&scan).map(|m| (tint, size, m)));
+            .and_then(|(scan, tint, size)| scans.get(&scan).map(|m| (scan, tint, size, m)));
         match scanned {
-            Some((tint, size, maps)) => scanned_material(tint, self.tile(), size, maps),
+            Some((scan, tint, size, maps)) => scanned_material(
+                tint,
+                self.tile(),
+                size,
+                scan.finish().metallic_factor(),
+                maps,
+            ),
             None => self.material(images),
         }
     }

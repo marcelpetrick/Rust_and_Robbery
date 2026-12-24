@@ -9,7 +9,8 @@ use super::body::head::{cowl, head_point};
 use super::body::{Paints, strand, turned_fine};
 use super::paint::Paint;
 use super::shape::{
-    Outfit, Ring, clamp_height, cut_away, drape, frontness, loft, pebble, rings, smoothstep, wrap,
+    Outfit, Ring, Tile, clamp_height, cut_away, drape, frontness, loft, pebble, rings, smoothstep,
+    wrap,
 };
 use super::{Helmet, Look, Side};
 use crate::models::geom;
@@ -41,7 +42,7 @@ pub fn belt_kit(o: &mut Outfit, look: &Look, bx: f32, front: f32) {
     } else {
         iron()
     };
-    o.add(
+    o.add_fitted(
         fitting,
         &pebble(v(0.028, 0.024, 0.006), v(0.0, 0.98, -front - 0.004), 3, 6),
     );
@@ -92,7 +93,7 @@ fn sword(o: &mut Outfit, bx: f32, fitting: Paint) {
         &strand(&[mouth + up * 0.02, pommel], |_| 0.014, 6, 1.0),
     );
     let across = up.cross(Vec3::X).normalize();
-    o.add(
+    o.add_fitted(
         iron(),
         &strand(
             &[mouth - across * 0.09, mouth + across * 0.09],
@@ -101,7 +102,7 @@ fn sword(o: &mut Outfit, bx: f32, fitting: Paint) {
             1.0,
         ),
     );
-    o.add(fitting, &pebble(Vec3::splat(0.022), pommel, 3, 6));
+    o.add_fitted(fitting, &pebble(Vec3::splat(0.022), pommel, 3, 6));
 }
 
 /// Hat, helmet, hood or nothing, by the look.
@@ -186,7 +187,7 @@ pub fn headgear(o: &mut Outfit, look: &Look, p: &Paints) {
 }
 
 /// A soft wool cap fitted to the skull, with a rolled brim.
-pub fn cap(tile: f32) -> crate::level::mesh::MeshData {
+pub fn cap(tile: impl Into<Tile>) -> crate::level::mesh::MeshData {
     let heights = [
         0.172, 0.168, 0.176, 0.19, 0.21, 0.232, 0.255, 0.275, 0.29, 0.298, 0.3,
     ];
@@ -251,7 +252,7 @@ pub fn pauldron(o: &mut Outfit, side: Side, r: f32) {
         8,
     );
     clamp_height(&mut plate, |_| (-0.035, 1.0));
-    o.add(iron(), &plate);
+    o.add_fitted(iron(), &plate);
 }
 
 /// An iron plate around the forearm, its edges turned.
@@ -280,7 +281,7 @@ pub fn vambrace(o: &mut Outfit) {
 pub fn lantern(o: &mut Outfit) {
     let c = LANTERN_LIGHT;
     let base = [(0.0, -0.075), (0.07, -0.075), (0.07, -0.06), (0.0, -0.06)];
-    o.add(iron(), &turned_fine(&base, c, 1.0, 8));
+    o.add(iron(), &turned_fine(&base, c, iron().tile(), 8));
     let panes = [(0.058, -0.062), (0.058, 0.062)];
     o.add(Paint::Horn, &turned_fine(&panes, c, 1.0, 8));
     let roof = [
@@ -290,7 +291,7 @@ pub fn lantern(o: &mut Outfit) {
         (0.012, 0.112),
         (0.0, 0.112),
     ];
-    o.add(iron(), &turned_fine(&roof, c, 1.0, 8));
+    o.add(iron(), &turned_fine(&roof, c, iron().tile(), 8));
     for k in 0..4 {
         let a = std::f32::consts::FRAC_PI_4 + FRAC_PI_2 * k as f32;
         let post = c + v(a.cos() * 0.062, 0.0, a.sin() * 0.062);
@@ -300,7 +301,7 @@ pub fn lantern(o: &mut Outfit) {
                 &[post - v(0.0, 0.07, 0.0), post + v(0.0, 0.066, 0.0)],
                 |_| 0.006,
                 3,
-                1.0,
+                iron().tile(),
             ),
         );
     }
@@ -310,7 +311,7 @@ pub fn lantern(o: &mut Outfit) {
         c + v(0.022, 0.11, 0.0),
         4,
     );
-    o.add(iron(), &strand(&ring, |_| 0.005, 3, 1.0));
+    o.add(iron(), &strand(&ring, |_| 0.005, 3, iron().tile()));
 }
 
 /// Rings of a foot from the heel to the toes: `[along, half width, half
@@ -330,7 +331,7 @@ const FOOT: [[f32; 4]; 9] = [
 const HEEL: f32 = 0.055;
 
 /// A foot (shoe or the foot of a boot) lying on the sole, toes forward.
-pub fn foot(tile: f32) -> crate::level::mesh::MeshData {
+pub fn foot(tile: impl Into<Tile>) -> crate::level::mesh::MeshData {
     let rings: Vec<Ring> = FOOT.iter().map(|r| Ring::at(*r, 1.0)).collect();
     // The loft runs along +Y; turn it so it runs forward (-Z) and lift
     // its rings onto the sole.
@@ -477,7 +478,7 @@ pub fn peg_strap(o: &mut Outfit) {
 fn knee_cop(o: &mut Outfit) {
     let mut cop = pebble(v(0.052, 0.058, 0.03), v(0.0, 0.0, -0.045), 3, 8);
     clamp_height(&mut cop, |_| (-0.04, 1.0));
-    o.add(iron(), &cop);
+    o.add_fitted(iron(), &cop);
 }
 
 /// Boots with a turned-down cuff, or shoes and cloth leg wraps, and an

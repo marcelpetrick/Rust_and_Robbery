@@ -18,7 +18,7 @@ use super::geom::{
 };
 use super::props::rnd;
 use crate::level::mesh::MeshData;
-use crate::textures::Mat;
+use crate::textures::{Mat, Scan};
 use bevy::math::{Mat4, Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -385,14 +385,14 @@ fn panelled(m: &mut Model, half_w: f32, [y0, y1]: [f32; 2], z: f32, depth: f32, 
 /// A plump pillow with these half extents round the origin.
 fn pillow(half: Vec3) -> MeshData {
     let mut d = cushion(half, 0.6, 0.45, [16, 10], |_| 0.0);
-    project(&mut d, Vec3::X, Vec3::Z, Mat::Linen.world_size());
+    project(&mut d, Vec3::X, Vec3::Z, Mat::Bedding.world_size());
     d
 }
 
 /// The mattress of a bed: a box with softly rounded edges.
 fn mattress(half: Vec3) -> MeshData {
     let mut d = rounded_box(half, 0.06, 3, 1.0);
-    project(&mut d, Vec3::X, Vec3::Z, Mat::Linen.world_size());
+    project(&mut d, Vec3::X, Vec3::Z, Mat::Bedding.world_size());
     d
 }
 
@@ -479,13 +479,13 @@ pub fn bed(size: Vec3, seed: u32) -> Model {
         k(40),
     );
     let (half, y) = mattress_box(size);
-    m.add(Mat::Linen, &at(&mattress(half), v(0.0, y, 0.0)));
+    m.add(Mat::Bedding, &at(&mattress(half), v(0.0, y, 0.0)));
     let count = 1 + u32::from(size.x >= 1.5);
     let span = (2.0 * half.x - 0.04) / count as f32;
     let one = pillow(v(span * 0.5 - 0.03, 0.07, 0.19));
     for i in 0..count {
         let x = -half.x + 0.02 + span * (i as f32 + 0.5);
-        m.add(Mat::Linen, &at(&one, v(x, top, -hl + 0.31)));
+        m.add(Mat::Bedding, &at(&one, v(x, top, -hl + 0.31)));
     }
     m
 }
@@ -806,18 +806,18 @@ fn leaf(m: &mut Model, [x0, x1]: [f32; 2], size: Vec3, hinge_low: bool, seed: u3
             10,
             true,
         );
-        m.add(Mat::Iron, &knuckle);
+        m.add_fitted(Mat::Iron, &knuckle);
         for side in [-1.0_f32, 1.0] {
             let z = side * (board * 0.5 + band_t * 0.5);
             m.add(Mat::Iron, &at(&strap, v(f32::midpoint(a, b), y, z)));
-            m.add(Mat::Iron, &at(&end, v(tip, y, z)));
+            m.add_fitted(Mat::Iron, &at(&end, v(tip, y, z)));
             let stud = transformed(
                 &dome(0.011, stud_h),
                 Mat4::from_rotation_x(side * FRAC_PI_2),
             );
             for x in [hinge + inward * 0.07, f32::midpoint(hinge, tip), tip] {
                 let surface = side * (board * 0.5 + band_t);
-                m.add(Mat::Iron, &at(&stud, v(x, y, surface)));
+                m.add_fitted(Mat::Iron, &at(&stud, v(x, y, surface)));
             }
         }
     }
@@ -826,11 +826,11 @@ fn leaf(m: &mut Model, [x0, x1]: [f32; 2], size: Vec3, hinge_low: bool, seed: u3
     let plate = disc(0.04, band_t, 10);
     for side in [-1.0_f32, 1.0] {
         let face = side * board * 0.5;
-        m.add(
+        m.add_fitted(
             Mat::Iron,
             &at(&plate, v(lock, DOOR_RING, face + side * band_t * 0.5)),
         );
-        m.add(
+        m.add_fitted_loop(
             Mat::Iron,
             &at(
                 &ring,
@@ -841,7 +841,7 @@ fn leaf(m: &mut Model, [x0, x1]: [f32; 2], size: Vec3, hinge_low: bool, seed: u3
             &dome(0.012, stud_h),
             Mat4::from_rotation_x(side * FRAC_PI_2),
         );
-        m.add(
+        m.add_fitted(
             Mat::Iron,
             &at(&staple, v(lock, DOOR_RING, face + side * band_t)),
         );
@@ -899,10 +899,24 @@ pub fn rope(length: f32, seed: u32) -> Model {
         let end = (s.min(total - s) / 0.03).clamp(0.3, 1.0);
         ROPE_R * strands * (1.0 + grip + stopper) * end
     });
-    project(&mut d, Vec3::Y, Vec3::X, Mat::Cloth.world_size());
+    laid(&mut d, 1.0, ROPE_LAY);
     let mut m = Model::default();
-    m.add(Mat::Cloth, &d);
+    m.add(Mat::Rope, &d);
     m
+}
+
+/// Lays the rope scan along a rope or cord whose texture coordinates run
+/// once round it (`0..=1`) and `per_v` metres along it per unit: three
+/// strands round the circumference, slanting so that they turn once
+/// round every `lay` metres, like the strands of the mesh. The scan's
+/// strands cross its edges at 45°, eight to a repeat, so three of them
+/// span `3 / 8` of a repeat both ways.
+fn laid(data: &mut MeshData, per_v: f32, lay: f32) {
+    let three = 3.0 * Scan::Rope.world_size() / 8.0 / Mat::Rope.world_size();
+    for uv in &mut data.uvs {
+        *uv = [uv[0] * three, uv[1] * per_v / lay * three];
+    }
+    compute_tangents(data);
 }
 
 // ---------------------------------------------------------- pans, pots --
@@ -952,8 +966,8 @@ pub fn pan(seed: u32) -> Model {
     let hole_at = tip + v(0.016, 0.0, 0.0);
     let mut m = Model::default();
     m.add(mat, &body);
-    m.add(mat, &handle);
-    m.add(mat, &at(&hole, hole_at));
+    m.add_fitted(mat, &handle);
+    m.add_fitted_loop(mat, &at(&hole, hole_at));
     let hang = hole_at + v(0.023, 0.0, 0.0);
     m.moved(Mat4::from_rotation_z(FRAC_PI_2) * Mat4::from_translation(-hang))
 }
@@ -996,7 +1010,7 @@ fn lidded_pot(mat: Mat, r: f32, h: f32) -> Model {
     m.add(mat, &all);
     let lug = transformed(&torus(0.016, 0.005, 8, 4), Mat4::from_rotation_x(FRAC_PI_2));
     for s in [-1.0, 1.0] {
-        m.add(mat, &at(&lug, v(s * (r + 0.008), h * 0.8, 0.0)));
+        m.add_fitted_loop(mat, &at(&lug, v(s * (r + 0.008), h * 0.8, 0.0)));
     }
     m
 }
@@ -1023,7 +1037,7 @@ fn cauldron() -> Model {
             6,
             true,
         );
-        m.add(Mat::Iron, &foot);
+        m.add_fitted(Mat::Iron, &foot);
     }
     let top = profile[profile.len() - 1];
     let bail = bezier(
@@ -1032,7 +1046,7 @@ fn cauldron() -> Model {
         v(top.x, top.y, 0.0),
         10,
     );
-    m.add(Mat::Iron, &tube(&bail, |_| 0.004, 5, true));
+    m.add_fitted(Mat::Iron, &tube(&bail, |_| 0.004, 5, true));
     m
 }
 
@@ -1131,7 +1145,12 @@ fn bale(m: &mut Model, foot: Vec3, half: Vec3, tie: f32, seed: u32) {
                     )
             })
             .collect();
-        m.add(Mat::Cloth, &tube(&path, |_| 0.005, 4, false));
+        // Twine 10 mm thick, laid like the rope but twisting in step with
+        // its smaller girth.
+        let length: f32 = path.windows(2).map(|w| w[0].distance(w[1])).sum();
+        let mut twine = tube(&path, |_| 0.005, 4, false);
+        laid(&mut twine, length, ROPE_LAY * 0.005 / ROPE_R);
+        m.add(Mat::Rope, &twine);
     }
 }
 

@@ -133,14 +133,37 @@ class QuitBlock(unittest.TestCase):
             runs,
             [
                 (name, run)
-                for name in ("frames-1", "frames-5", "frames-30", "script-exit")
+                for name in (
+                    "frames-1",
+                    "frames-5",
+                    "frames-30",
+                    "uncapped-30",
+                    "script-exit",
+                )
                 for run in ("1", "2")
             ],
         )
         self.assertRegex(
             done.stdout,
-            r"(?m)^e2e_render: quit block: 8 runs in \d+\.\d s \(budget 600 s\)$",
+            r"(?m)^e2e_render: quit block: 10 runs in \d+\.\d s \(budget 600 s\)$",
         )
+
+    def test_one_quit_case_runs_uncapped(self):
+        # The exit wait of an uncapped run is paced by its own pause
+        # (cli.rs held_frame_wait), so the block runs it as a case of its own.
+        log = Path(tempfile.mkdtemp(dir=self.tmp.name)) / "calls.txt"
+        done = self.run_block("one", STUB_LOG=str(log))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        calls = log.read_text(encoding="utf-8").splitlines()
+        uncapped = [c for c in calls if "--uncapped" in c]
+        self.assertEqual(len(uncapped), 1, calls)
+        self.assertTrue(
+            uncapped[0].endswith(
+                "--offscreen --spawn 0,0,-6,180,5 --frames 30 --uncapped"
+            ),
+            uncapped[0],
+        )
+        self.assertIn("e2e_render: quit uncapped-30, run 1 of 1\n", done.stdout)
 
     def test_a_run_without_the_wait_line_fails(self):
         self.assert_fails(

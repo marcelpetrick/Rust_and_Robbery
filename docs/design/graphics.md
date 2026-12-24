@@ -97,7 +97,8 @@ colour grading (free, part of tonemapping), vignette and FXAA (one full-screen p
 SSAO medium, lamp shadow maps (six cube faces per lamp per frame), TAA, SSAO high, contact shadows, 4096 px moon
 cascades (256 MB of shadow texture with four cascades).
 
-Expected cost against 0.3.0 (4x MSAA, Gaussian filter, 2048 px moon map with 3 cascades, 3 or 4 fixed lamp shadows):
+Expected cost against 0.3.0 (4x MSAA, Gaussian filter, 2048 px moon map with 3 cascades, 3 or 4 fixed lamp shadows).
+These are expectations from the list of passes, not measurements:
 
 - `medium` is 0.3.0 with one or two lamp shadow maps fewer (see the table in section 2), so it should be as fast as
   0.3.0 or a little faster.
@@ -105,7 +106,8 @@ Expected cost against 0.3.0 (4x MSAA, Gaussian filter, 2048 px moon map with 3 c
   normal prepasses and SMAA, and drops 4x MSAA. SSAO is the largest new cost; dropping MSAA gives some of it back.
 - `low` and `ultra` have no 0.3.0 counterpart.
 
-Rule (WISH-033): `high` keeps at least 85 % of the frame rate of version 0.3.0 at the same view. `ultra` may cost more.
+Rule (WISH-033): `high` keeps at least 85 % of the frame rate of version 0.3.0 at the same view, in each of the yard,
+warehouse and kitchen views. The mansion view is a reference only (see the views below). `ultra` may cost more.
 Both frame rates are measured as described below: this build with `--uncapped`, the `v0.3.0` tag with the
 measurement-only patch.
 If `high` misses the rule, lower its SSAO to `Low` first, then its lamp shadow count to 2.
@@ -119,22 +121,25 @@ Terms used below:
 
 - `N1` and `N2`: the frame counts of the short and the long timed run.
 - `t1` and `t2`: the wall-clock times of these runs, in seconds.
-- `t0`: the time of a run of 1 frame (start-up only).
+- `t0`: the start-up time, the median of three runs of 120 frames (plan v0.7.0-look D70). It is an upper bound: the
+  runs also draw their first frames. It is given with and without the quit wait (see below); the warm-up check of
+  step 5 uses `t0` without the wait.
 - FPS: frames per second, `FPS = (N2 - N1) / (t2 - t1)`. Start-up and the first frames are in both runs, so
   they cancel out.
 
 Why `--uncapped`: an offscreen run waits 1/60 s between frames, so it never runs faster than 60 frames per second.
 A reading at that cap measures the cap, not the GPU. `--uncapped` removes the wait. It also makes each frame wait
 until the GPU has finished drawing it, so the frame rate is how fast the GPU draws, not how fast the CPU queues
-frames. A window is still held to the screen's refresh rate, so always measure with `--offscreen`. Builds older
+frames. In a window `--uncapped` changes nothing: the window follows the screen's refresh rate and no frame waits
+for the GPU. So always measure with `--offscreen`. Builds older
 than this option (the `v0.3.0` baseline, for example) get a measurement-only patch with the same code. The patch
 is never committed.
 
 Since 0.6.1 a run that is told to quit first waits until the shader pipelines are built and its last picture is
 saved (BUG-003). With `--uncapped` the frames of that wait keep a pace of 60 per second, so its cap of 600 frames
 still lasts about ten seconds. Once the shaders are built the wait takes a few frames, so it is in `t1` and `t2`
-alike and cancels out in `t2 - t1`. It is not in the `render:` line of step 10, which is printed before the wait.
-`--uncapped` refuses `--screenshot`: the screenshot's own wait for the shaders (section 6) would run uncapped and
+alike and cancels out in `t2 - t1`. In the short runs of `t0` it can take seconds, so step 4 takes it out. It is not in the `render:` line of step 10, which is printed
+before the wait. `--uncapped` refuses `--screenshot`: the screenshot's own wait for the shaders (section 6) would run uncapped and
 its frames would go into the `render:` line.
 
 Conditions for every timed run:
@@ -151,6 +156,10 @@ Views (`<V>`), the same in every run:
 | yard | `--spawn 0,0,-6,180,5` |
 | mansion | `--mission mansion --spawn 0.25,0,14.3,180` |
 | warehouse | `--mission warehouse --spawn -10,0,18,62,6` |
+| kitchen | `--mission mansion --spawn 7.5,0,1.0,180,-15` |
+
+The limits bind in the yard, warehouse and kitchen views. The mansion view is a reference only, because patrols
+cross it (plan v0.7.0-look section 7a, v0.5.0 D61): it is measured and reported, never a pass or a fail.
 
 `<Q>` is `--quality <low|medium|high|ultra> --uncapped` for this build. It is empty for a patched build without
 these options.
@@ -168,14 +177,18 @@ these options.
 
    Done when the check passes (both parts with `--quality`). If it fails, no reading of this binary is valid: fix
    the option or the patch and prove again.
-4. Measure the start-up time `t0` for each view. The last line of the output is the time in seconds:
+4. Measure the start-up time `t0` for each view. Run this three times:
 
    ```sh
-   /usr/bin/time -f %e $BIN --offscreen --save-dir <saves> --frames 1 <Q> <V>
+   /usr/bin/time -f %e $BIN --offscreen --save-dir <saves> --frames 120 <Q> <V>
    ```
 
+   The last line of the output is the time in seconds. Before it, the run prints its quit wait, for example
+   `quit wait: 3 uncounted frames, 0.05 s`. `t0` with the wait is the median of the three times. `t0` without the
+   wait is the median of the three times minus their wait seconds. Record both. Done when each view has both figures.
+
 5. Choose `N1`. It must be at least 600, and the `N1` run must take at least 10 s more than `t0`
-   (`t1 - t0` at least 10 s). By then the shaders are built and the scene has settled. In a comparison, the
+   (`t1 - t0` at least 10 s, with `t0` without the wait). By then the shaders are built and the scene has settled. In a comparison, the
    faster build sets `N1`, and both builds use the same `N1`.
 6. Choose `N2` so that `t2 - t1` is at least 30 s. Both builds use the same `N2`.
 7. Run each timed run. Make a fresh, empty folder `<shots>` for each run first. Run it once with `N = N2` and once
@@ -193,14 +206,15 @@ these options.
      --record-every 1170 --frames 1200 --quality high --uncapped --spawn 0,0,-6,180,5
    ```
 
-   The last line is the time in seconds. Each run saves two pictures, `frame-000000.png` and the picture of frame
-   `N - 30` (here `frame-001170.png`). Both runs save two, so their cost cancels out.
-8. Check the scene of each run. Open the last picture. The run counts only when it shows the player alive at the
+   The last line is the time in seconds. Each run saves one picture, the picture of frame `N - 30` (here
+   `frame-001170.png`). The run counts its frames from 1, so frame 0 is never saved, and the next multiple of
+   `N - 30` is past `N`. Both runs save one picture, so its cost cancels out.
+8. Check the scene of each run. Open its picture. The run counts only when it shows the player alive at the
    view's spawn, with no death, caught or menu overlay and no guard on the player. The scene must be the same in
-   both builds (the builds may look different; the place and the situation are the same). A run without its last
+   both builds (the builds may look different; the place and the situation are the same). A run without its
    picture does not count. If a view never stays steady, move its spawn for both builds and record the new spawn.
-9. Compute `FPS = (N2 - N1) / (t2 - t1)`. Write it into the table in section 7. Also record `t0`, `t1`, `t2`,
-   `N1`, `N2` and the names of the pictures.
+9. Compute `FPS = (N2 - N1) / (t2 - t1)`. Write it into the table in section 7. Also record `t0` (with and without the wait), `t1`,
+   `t2`, `N1`, `N2` and the names of the pictures.
 10. Cross-check with the render line. A rendered run that ends by `--frames` or `--screenshot` prints one line at
     the end, for example `render: 540 frames after warm-up in 20.0 s, 27.0 FPS`. It leaves out only the first 60
     frames. An uncapped run passes them in under a second, while the shaders may still be building. So this line is
@@ -246,12 +260,23 @@ when it is not blank.
 
 ## 7. Results
 
+**Measured frame rates go here.** This section is the one place for the measured frame rates of the presets. Until
+runs by the method of section 5 fill the table, no text of the project says how fast a preset is; the changelog and
+the manual say only what each preset leaves out.
+
 Status: pending measurement on a machine with a GPU.
+
+Each cell is `FPS = (N2 - N1) / (t2 - t1)` by section 5. Under the table, record per figure the date, the commit,
+the GPU and driver, `t0` (with and without the quit wait), `t1`, `t2`, `N1`, `N2` and the picture names (step 9).
+The 0.3.0 column is the patched `v0.3.0` tag. The HUD counter figures of the yard and the mansion came before this
+method and are not timing figures.
 
 | View | 0.3.0 | Low | Medium | High | Ultra |
 |---|---|---|---|---|---|
-| Yard (`--spawn 0,0,-6,180,5`) | about 21 to 27 (HUD counter) | pending | pending | pending | pending |
-| Mansion front (`--mission mansion --spawn 0.25,0,14.3,180`) | about 21 to 27 (HUD counter) | pending | pending | pending | pending |
+| Yard (`--spawn 0,0,-6,180,5`) | pending (HUD counter: about 21 to 27) | pending | pending | pending | pending |
+| Warehouse (`--mission warehouse --spawn -10,0,18,62,6`) | pending | pending | pending | pending | pending |
+| Kitchen (`--mission mansion --spawn 7.5,0,1.0,180,-15`) | pending | pending | pending | pending | pending |
+| Mansion front, reference only (`--mission mansion --spawn 0.25,0,14.3,180`) | pending (HUD counter: about 21 to 27) | pending | pending | pending | pending |
 
 ## 8. Left out, and why
 

@@ -25,19 +25,20 @@
 //! [`crate::graphics::GraphicsPlugin`], which puts the post-processing on
 //! both cameras.
 //!
-//! Offscreen runs are capped at 60 frames per second. `--uncapped` lifts
-//! the cap and makes every frame wait for the GPU (`add_gpu_wait`), so a
-//! timed run measures how fast the GPU draws (see
-//! [`crate::cli::LaunchOptions::frame_pacing`]).
+//! Offscreen runs are capped at 60 frames per second. With `--offscreen`,
+//! `--uncapped` lifts the cap and makes every frame wait for the GPU
+//! (`add_gpu_wait`), so a timed run measures how fast the GPU draws (see
+//! [`crate::cli::LaunchOptions::frame_pacing`]). In a window it changes
+//! nothing.
 
 use crate::GamePlugin;
 use crate::audio::music::MusicSwitch;
 use crate::autoplay::{Autoplay, AutoplayPlugin};
 use crate::chests::ChestStart;
 use crate::cli::{
-    CaptureAction, CaptureProgress, LaunchOptions, PipelineReading, QuitStep, QuitWait, ShotHold,
-    capture_action, cut_short_line, fps_clock_starts, fps_report, merge_exit, picture_pending,
-    quit_wait_line, quit_wait_step, screenshot_hold_line, screenshot_hold_step,
+    CaptureAction, CaptureProgress, HeldFrameWait, LaunchOptions, PipelineReading, QuitStep,
+    QuitWait, ShotHold, capture_action, cut_short_line, fps_clock_starts, fps_report, merge_exit,
+    picture_pending, quit_wait_line, quit_wait_step, screenshot_hold_line, screenshot_hold_step,
 };
 use crate::debug_overlay::{DebugOverlay, debug_shapes};
 use crate::flow::StartInMenu;
@@ -244,7 +245,7 @@ pub fn build_app(options: LaunchOptions) -> App {
     app
 }
 
-/// Makes every frame wait for the GPU (`--uncapped`). Right after the
+/// Makes every frame wait for the GPU (`--uncapped --offscreen`). Right after the
 /// frame's submit, the render thread blocks until the GPU has finished
 /// all submitted work. Without the wait an uncapped run can measure how
 /// fast the CPU hands out frames, because nothing limits queued work.
@@ -530,25 +531,26 @@ fn hold_quit(
     if let Some(line) = quit_wait_line(has_renderer, step, wait, reading, pending, took) {
         eprintln!("{line}");
     }
-    if step != QuitStep::Continue {
+    if step == QuitStep::Continue {
+        // The choice is `held_frame_wait` in `cli.rs`. A window that is
+        // left but gets no redraw (minimised or hidden) stalls the held
+        // frames as it stalls the game: while a window exists, winit runs an
+        // update only after a redraw (bevy_winit state.rs,
+        // `ran_update_since_last_redraw`), and a wake-up does not pass that
+        // check, so it would not help.
+        match run.options.held_frame_wait(proxy.is_some(), window_left) {
+            HeldFrameWait::Pause(pause) => std::thread::sleep(pause),
+            HeldFrameWait::WakeWindowLoop(pause) => {
+                std::thread::sleep(pause);
+                if let Some(proxy) = proxy {
+                    let _ = proxy.send_event(WinitUserEvent::WakeUp);
+                }
+            }
+            HeldFrameWait::Nothing => {}
+        }
+    } else {
         hold.released = true;
         messages.write(exit);
-    } else if let Some(pause) = run.options.held_frame_pause() {
-        // An uncapped offscreen run has no frame cap: without the pause it
-        // could spend the cap in a second, before the pipelines are built.
-        std::thread::sleep(pause);
-    } else if let Some(proxy) = proxy
-        && !window_left
-    {
-        // The window is gone, and on Linux the window loop waits for a
-        // window to redraw: wait one frame's time, then wake the loop for
-        // the next uncounted frame. A window that is left but gets no
-        // redraw (minimised or hidden) stalls the held frames as it stalls
-        // the game: while a window exists, winit runs an update only after
-        // a redraw (bevy_winit state.rs, `ran_update_since_last_redraw`),
-        // and a wake-up does not pass that check, so it would not help.
-        std::thread::sleep(Duration::from_secs_f64(1.0 / 60.0));
-        let _ = proxy.send_event(WinitUserEvent::WakeUp);
     }
 }
 
