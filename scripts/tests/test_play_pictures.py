@@ -62,19 +62,14 @@ def load_check_png():
     return module
 
 
-def table_problems(readme, names):
-    """What breaks the WISH-082 rule in the README picture table (its rows
-    start with "|"): every listed gameplay picture, at least eight, and at
-    most one picture that is not a gameplay picture."""
-    shots = [
-        shot
-        for line in readme.splitlines()
-        if line.lstrip().startswith("|")
-        for shot in re.findall(r"screenshots/([^)/\s]+)\.png", line)
-    ]
+def readme_problems(readme, names):
+    """What breaks the WISH-082 rule in the README: every listed gameplay
+    picture is shown somewhere in it, in a table or not, at least eight of
+    them, and at most one other picture from docs/screenshots."""
+    shots = re.findall(r"screenshots/([^)/\s]+)\.png", readme)
     play = [s for s in shots if s.startswith("play-")]
-    other = [s for s in shots if not s.startswith("play-")]
-    problems = [f"{n} is not in the table" for n in names if n not in play]
+    other = list(dict.fromkeys(s for s in shots if not s.startswith("play-")))
+    problems = [f"{n} is not in the README" for n in names if n not in play]
     if len(set(play)) < 8:
         problems.append(f"{len(set(play))} gameplay pictures, not at least 8")
     if len(other) > 1:
@@ -377,21 +372,24 @@ class StubRuns(unittest.TestCase):
 
 
 class PictureList(unittest.TestCase):
-    """The committed list: the eight scenes of WISH-082, each with a script."""
+    """The committed list: the eleven scenes of WISH-082, each with a script."""
 
-    def test_the_eight_scenes_of_wish_082_are_listed(self):
+    def test_the_eleven_scenes_of_wish_082_are_listed(self):
         rows = list_rows(LIST.read_text(encoding="utf-8"))
         self.assertEqual(
             [r[0] for r in rows],
             [
                 "play-shadow",
                 "play-spotted",
-                "play-patrol",
                 "play-knockout",
                 "play-bow",
                 "play-candle",
-                "play-warehouse",
                 "play-kitchen",
+                "play-mansion",
+                "play-hall",
+                "play-brazier",
+                "play-quay",
+                "play-gate",
             ],
         )
         step = re.compile(
@@ -420,31 +418,35 @@ class PictureList(unittest.TestCase):
                 with self.subTest(doc=rel, picture=shot):
                     self.assertIn(shot, names)
 
-    def test_the_readme_table_shows_every_scene_and_one_menu_picture(self):
+    def test_the_readme_shows_every_scene_and_at_most_one_other_picture(self):
         names = [r[0] for r in list_rows(LIST.read_text(encoding="utf-8"))]
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertEqual(table_problems(readme, names), [])
+        self.assertEqual(readme_problems(readme, names), [])
 
     def test_the_readme_rule_finds_each_break(self):
         names = [f"play-{n}" for n in "abcdefgh"]
         cells = [f"| ![{n}](docs/screenshots/{n}.png) |" for n in names]
+        free = [f"![{n}](docs/screenshots/{n}.png)" for n in names]
         menu = "| ![Menü 🍺](docs/screenshots/main-menu.png) |"
         hero = "![Hero](docs/screenshots/mansion.png)"
-        good = "\n".join([hero, *cells, menu])
-        self.assertEqual(table_problems(good, names), [])
+        clip = "![Clip](docs/media/bow.gif)"
+        self.assertEqual(readme_problems("\n".join([*cells, menu, clip]), names), [])
+        # A gameplay picture counts wherever it stands, in a table or not.
+        self.assertEqual(readme_problems("\n".join([hero, *free]), names), [])
+        self.assertEqual(readme_problems("\n".join([*free[:4], *cells[4:]]), names), [])
+        # The same other picture twice is one other picture.
+        self.assertEqual(readme_problems("\n".join([*cells, menu, menu]), names), [])
         self.assertEqual(
-            table_problems("\n".join([hero, *cells[1:], menu]), names),
-            ["play-a is not in the table", "7 gameplay pictures, not at least 8"],
+            readme_problems("\n".join([*cells[1:], menu]), names),
+            ["play-a is not in the README", "7 gameplay pictures, not at least 8"],
         )
-        two_menus = "\n".join([*cells, menu, "| ![](docs/screenshots/journal.png) |"])
         self.assertEqual(
-            table_problems(two_menus, names),
-            ["more than one other picture: ['main-menu', 'journal']"],
+            readme_problems("\n".join([hero, *cells, menu]), names),
+            ["more than one other picture: ['mansion', 'main-menu']"],
         )
-        # A picture outside the table does not count for it.
         self.assertEqual(
-            table_problems("\n".join([hero, *(c[2:-2] for c in cells)]), names),
-            [f"{n} is not in the table" for n in names]
+            readme_problems(f"{hero}\n{clip}", names),
+            [f"{n} is not in the README" for n in names]
             + ["0 gameplay pictures, not at least 8"],
         )
 

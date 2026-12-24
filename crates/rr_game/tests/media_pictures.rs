@@ -17,17 +17,18 @@ use bevy::prelude::*;
 use rr_core::ai::AwarenessState;
 use rr_core::light::{Aabb, AabbOccluders, Occlusion};
 use rr_game::arrows::Arrow;
-use rr_game::bridge::v3;
+use rr_game::bridge::{v3, vec3};
 use rr_game::equipment::Hands;
+use rr_game::guards::model::rig::GuardLantern;
 use rr_game::guards::{GuardBody, GuardBrain, GuardInfo};
 use rr_game::hud::{Notice, Subtitles};
-use rr_game::level::GameLight;
 use rr_game::level::blueprint::LightKind;
+use rr_game::level::{GameLight, moon_direction};
 use rr_game::mission_level::SelectedMission;
 use rr_game::player::motor::Stance;
 use rr_game::player::{PlayerCamera, PlayerState};
 use rr_game::stealth::{Occluders, PlayerExposure};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// The camera's vertical field of view (`bootstrap::spawn_camera`).
@@ -40,6 +41,37 @@ const INSIDE: f32 = 0.9;
 const AFTER: u32 = 30;
 /// Slump of a body that lies on the ground (`0` standing, `1` lying).
 const LYING: f32 = 0.99;
+/// Height above a guard's feet of the point that stands for his soles.
+const SOLES: f32 = 0.05;
+/// Height above a guard's feet of the top of his head.
+const HEAD: f32 = 1.8;
+/// How far along the line to the moon walls are searched. Beyond 25 m that
+/// line is more than 10 m up, above every roof; only the walls around the
+/// level bounds stand there, and they are collision boxes without a mesh
+/// (`mission_level::convert`, `boundary`), so they hide nothing in a picture.
+const MOON_REACH: f32 = 25.0;
+/// Cosine of the angle between a guard's facing and the thief at or below
+/// which his back is turned to the thief (about 135°).
+const BACK_TURNED: f32 = -0.7;
+/// Least gap across the picture, in half widths, between a fire and the
+/// guard who walks beside it, so he does not hide it.
+const BESIDE: f32 = 0.25;
+/// Least gap across the picture, in half widths, between a servant and the
+/// fire behind her, so she does not hide it.
+const CLEAR_OF_HER: f32 = 0.1;
+/// Most gap across the picture, in half widths, between a servant and the
+/// fire behind her.
+const BEHIND: f32 = 0.3;
+/// The torches beside the mansion gate (light ids of the level data).
+const MANSION_GATE_TORCHES: [u32; 2] = [1, 2];
+/// The torch beside the mansion's front door.
+const MANSION_DOOR_TORCH: u32 = 3;
+/// The torches of the mansion hall: below the gallery and on it.
+const MANSION_HALL_TORCHES: [u32; 2] = [6, 13];
+/// The torch at Ewald's hut on the warehouse quay.
+const WAREHOUSE_SHED_TORCH: u32 = 2;
+/// Slump below which a guard stands upright (`0` standing, `1` lying).
+const UPRIGHT: f32 = 0.01;
 
 /// The folder of the picture list and the input scripts.
 fn scenes() -> PathBuf {
@@ -47,15 +79,18 @@ fn scenes() -> PathBuf {
 }
 
 /// The scenes of WISH-082, in the order of the list; each has a test below.
-const SCENES: [&str; 8] = [
+const SCENES: [&str; 11] = [
     "play-shadow",
     "play-spotted",
-    "play-patrol",
     "play-knockout",
     "play-bow",
     "play-candle",
-    "play-warehouse",
     "play-kitchen",
+    "play-mansion",
+    "play-hall",
+    "play-brazier",
+    "play-quay",
+    "play-gate",
 ];
 
 /// One row of the picture list.
@@ -114,9 +149,31 @@ fn in_view(camera: &Transform, walls: &Occluders, point: Vec3) -> Option<(f32, f
 struct Seen {
     name: String,
     state: AwarenessState,
+    /// He carries a lantern whose lamp burns.
     lantern: bool,
     slump: f32,
     feet: Vec3,
+    distance: f32,
+    /// Where his chest is across the picture: -1 the left edge, 1 the right.
+    x: f32,
+    /// His soles and the top of his head are both in the picture.
+    whole: bool,
+    /// The thief is inside his view cone.
+    looking: bool,
+    /// Cosine of the angle between where he faces and the thief: 1 facing
+    /// the thief, -1 his back to the thief.
+    facing: f32,
+}
+
+/// A light of the level in the picture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Lamp {
+    /// Its id in the level data.
+    id: u32,
+    kind: LightKind,
+    lit: bool,
+    /// Where it is across the picture: -1 the left edge, 1 the right.
+    x: f32,
     distance: f32,
 }
 
@@ -132,7 +189,9 @@ struct Shot {
     guards: Vec<Seen>,
     bow_drawn: bool,
     arrows: usize,
-    lights: Vec<(LightKind, bool, f32)>,
+    lights: Vec<Lamp>,
+    /// The moon is in the picture, not behind a roof.
+    moon: bool,
 }
 
 fn shot(world: &mut World) -> Shot {
@@ -148,41 +207,91 @@ fn shot(world: &mut World) -> Shot {
         .iter(world)
         .map(|(parent, body, t)| (parent.parent(), (body.slump, *t)))
         .collect();
-    // Every guard with the point of its chest; the distance is set below,
+    // A lantern's lamp hangs below its guard in the entity tree: every
+    // entity above a burning lamp carries it.
+    let parents: HashMap<Entity, Entity> = world
+        .query::<(Entity, &ChildOf)>()
+        .iter(world)
+        .map(|(e, parent)| (e, parent.parent()))
+        .collect();
+    let burning: Vec<Entity> = world
+        .query_filtered::<(Entity, &PointLight), With<GuardLantern>>()
+        .iter(world)
+        .filter(|(_, light)| light.intensity > 0.0)
+        .map(|(lamp, _)| lamp)
+        .collect();
+    let mut carrying = HashSet::new();
+    for lamp in burning {
+        let mut e = lamp;
+        while let Some(&up) = parents.get(&e) {
+            carrying.insert(up);
+            e = up;
+        }
+    }
+    // Every guard with his soles, chest and head; the view is set below,
     // once the walls can be read.
-    let all_guards: Vec<(Seen, Vec3)> = world
+    let all_guards: Vec<(Seen, [Vec3; 3])> = world
         .query::<(Entity, &GuardBrain, &GuardInfo, &Transform)>()
         .iter(world)
         .map(|(e, brain, info, t)| {
             let (slump, body) = *bodies.get(&e).expect("every guard has a visible body");
+            let at = |h: f32| t.transform_point(body.transform_point(Vec3::Y * h));
+            let to_thief = (camera.translation - vec3(brain.0.pos)).normalize_or_zero();
+            let facing = vec3(brain.0.facing).normalize_or_zero().dot(to_thief);
+            let cone = (brain.0.params.fov_deg.to_radians() / 2.0).cos();
             let seen = Seen {
                 name: info.name.clone(),
                 state: brain.0.state,
-                lantern: info.body.lantern,
+                lantern: carrying.contains(&e),
                 slump,
                 feet: t.translation,
                 distance: 0.0,
+                x: 0.0,
+                whole: false,
+                looking: facing >= cone,
+                facing,
             };
-            (seen, t.transform_point(body.transform_point(Vec3::Y * 1.2)))
+            (seen, [at(SOLES), at(1.2), at(HEAD)])
         })
         .collect();
     let arrows = world.query::<&Arrow>().iter(world).count();
-    let all_lights: Vec<(LightKind, bool, Vec3)> = world
+    let all_lights: Vec<(GameLight, Vec3)> = world
         .query::<(&GameLight, &Transform)>()
         .iter(world)
-        .map(|(l, t)| (l.kind, l.lit, t.translation))
+        .map(|(l, t)| (*l, t.translation))
         .collect();
     let walls = world.resource::<Occluders>();
     let guards = all_guards
         .into_iter()
-        .filter_map(|(seen, chest)| {
-            in_view(&camera, walls, chest).map(|(_, _, distance)| Seen { distance, ..seen })
+        .filter_map(|(seen, [soles, chest, head])| {
+            let whole =
+                in_view(&camera, walls, soles).is_some() && in_view(&camera, walls, head).is_some();
+            in_view(&camera, walls, chest).map(|(x, _, distance)| Seen {
+                distance,
+                x,
+                whole,
+                ..seen
+            })
         })
         .collect();
     let lights = all_lights
         .into_iter()
-        .filter_map(|(kind, lit, at)| in_view(&camera, walls, at).map(|(_, _, d)| (kind, lit, d)))
+        .filter_map(|(light, at)| {
+            in_view(&camera, walls, at).map(|(x, _, distance)| Lamp {
+                id: light.id,
+                kind: light.kind,
+                lit: light.lit,
+                x,
+                distance,
+            })
+        })
         .collect();
+    let moon = in_view(
+        &camera,
+        walls,
+        camera.translation - moon_direction() * MOON_REACH,
+    )
+    .is_some();
     Shot {
         mission: world.resource::<SelectedMission>().0.to_string(),
         feet: state.position(),
@@ -197,7 +306,13 @@ fn shot(world: &mut World) -> Shot {
         bow_drawn: world.resource::<Hands>().bow.is_fully_drawn(),
         arrows,
         lights,
+        moon,
     }
+}
+
+/// The burning light `id` of the level, if it is in the picture.
+fn lit(shot: &Shot, id: u32) -> Option<&Lamp> {
+    shot.lights.iter().find(|l| l.id == id && l.lit)
 }
 
 /// The event of each scene on one frame, given the frame before it; the
@@ -229,14 +344,6 @@ fn event(name: &str, now: &Shot, before: &Shot) -> Result<(), String> {
                     .as_deref()
                     .is_some_and(|b| b.starts_with(&format!("{}:", g.name)))
         }),
-        // Henrike walks her round with her lantern, unaware, within 12 m.
-        "play-patrol" => now.guards.iter().any(|g| {
-            g.name == "Henrike"
-                && g.lantern
-                && g.state == AwarenessState::Routine
-                && g.distance < 12.0
-                && walking(g)
-        }),
         // Henrike knocked out and lying on the ground close by, and the line
         // that says so.
         "play-knockout" => now.guards.iter().any(|g| {
@@ -262,30 +369,93 @@ fn event(name: &str, now: &Shot, before: &Shot) -> Result<(), String> {
                 && now
                     .lights
                     .iter()
-                    .any(|(kind, lit, d)| *kind == LightKind::Candle && !lit && *d < 3.0)
+                    .any(|l| l.kind == LightKind::Candle && !l.lit && l.distance < 3.0)
         }
-        // The warehouse with a lit torch and a guard on watch in view.
-        "play-warehouse" => {
-            now.mission == "warehouse"
-                && now
-                    .lights
-                    .iter()
-                    .any(|(kind, lit, _)| *kind == LightKind::Torch && *lit)
-                && now
-                    .guards
-                    .iter()
-                    .any(|g| g.state == AwarenessState::Routine)
-        }
-        // Crossing the kitchen towards the hearth: on the kitchen floor, the
-        // hearth burning and the servant in view.
+        // The mansion kitchen: on its floor, Ottilie calm in view and the
+        // hearth burning behind her.
         "play-kitchen" => {
             (3.5..=11.5).contains(&now.feet.x)
                 && (0.5..=7.5).contains(&now.feet.z)
-                && now
-                    .lights
+                && now.guards.iter().any(|g| {
+                    g.name == "Ottilie"
+                        && g.state == AwarenessState::Routine
+                        && now.lights.iter().any(|l| {
+                            l.kind == LightKind::Brazier
+                                && l.lit
+                                && l.distance > g.distance
+                                && (CLEAR_OF_HER..=BEHIND).contains(&(l.x - g.x).abs())
+                        })
+                })
+        }
+        // The mansion court: the house with its lit front door on the left,
+        // a calm guard with his lantern on the right who does not look at
+        // the thief.
+        "play-mansion" => {
+            now.mission == "mansion"
+                && lit(now, MANSION_DOOR_TORCH).is_some_and(|door| door.x < 0.0)
+                && now.guards.iter().any(|g| {
+                    g.x > 0.0 && g.lantern && g.state == AwarenessState::Routine && !g.looking
+                })
+        }
+        // The hall: both torches below and on the gallery, and Bruno, calm,
+        // walking away with his back to the thief, whole, 3 to 5 m off.
+        "play-hall" => {
+            now.mission == "mansion"
+                && MANSION_HALL_TORCHES
                     .iter()
-                    .any(|(kind, lit, _)| *kind == LightKind::Brazier && *lit)
-                && now.guards.iter().any(|g| g.name == "Ottilie")
+                    .all(|&id| lit(now, id).is_some())
+                && now.guards.iter().any(|g| {
+                    g.name == "Bruno"
+                        && g.state == AwarenessState::Routine
+                        && g.whole
+                        && (3.0..=5.0).contains(&g.distance)
+                        && g.facing <= BACK_TURNED
+                        && walking(g)
+                })
+        }
+        // The warehouse hall: the brazier burning, and a calm guard who walks
+        // past it, whole, without hiding it or looking at the thief.
+        "play-brazier" => {
+            now.mission == "warehouse"
+                && now.lights.iter().any(|l| {
+                    l.kind == LightKind::Brazier
+                        && l.lit
+                        && now.guards.iter().any(|g| {
+                            g.state == AwarenessState::Routine
+                                && g.whole
+                                && !g.looking
+                                && (g.x - l.x).abs() >= BESIDE
+                                && walking(g)
+                        })
+                })
+        }
+        // The quay: the moon, the torch at Ewald's hut and a calm guard who
+        // stands upright and still, whole.
+        "play-quay" => {
+            now.mission == "warehouse"
+                && now.moon
+                && lit(now, WAREHOUSE_SHED_TORCH).is_some()
+                && now.guards.iter().any(|g| {
+                    g.state == AwarenessState::Routine
+                        && g.whole
+                        && g.slump < UPRIGHT
+                        && !walking(g)
+                })
+        }
+        // Gustav at the gate: whole, his lantern lit, calm and not looking at
+        // the thief, between the two burning gate torches.
+        "play-gate" => {
+            let [a, b] = MANSION_GATE_TORCHES.map(|id| lit(now, id));
+            now.mission == "mansion"
+                && now.guards.iter().any(|g| {
+                    g.name == "Gustav"
+                        && g.whole
+                        && g.lantern
+                        && g.state == AwarenessState::Routine
+                        && !g.looking
+                        && a.zip(b)
+                            .is_some_and(|(a, b)| a.x.min(b.x) < g.x && g.x < a.x.max(b.x))
+                })
         }
         other => return Err(format!("no check for the picture {other}")),
     };
@@ -407,7 +577,7 @@ fn check(name: &str) {
 }
 
 #[test]
-fn the_list_holds_the_eight_scenes_each_with_its_test() {
+fn the_list_holds_the_eleven_scenes_each_with_its_test() {
     let text = std::fs::read_to_string(scenes().join("pictures.txt")).expect("the picture list");
     let names: Vec<String> = rows(&text).into_iter().map(|r| r.name).collect();
     assert_eq!(names, SCENES);
@@ -421,11 +591,6 @@ fn play_shadow_shows_its_scene() {
 #[test]
 fn play_spotted_shows_its_scene() {
     check("play-spotted");
-}
-
-#[test]
-fn play_patrol_shows_its_scene() {
-    check("play-patrol");
 }
 
 #[test]
@@ -444,13 +609,33 @@ fn play_candle_shows_its_scene() {
 }
 
 #[test]
-fn play_warehouse_shows_its_scene() {
-    check("play-warehouse");
+fn play_kitchen_shows_its_scene() {
+    check("play-kitchen");
 }
 
 #[test]
-fn play_kitchen_shows_its_scene() {
-    check("play-kitchen");
+fn play_mansion_shows_its_scene() {
+    check("play-mansion");
+}
+
+#[test]
+fn play_hall_shows_its_scene() {
+    check("play-hall");
+}
+
+#[test]
+fn play_brazier_shows_its_scene() {
+    check("play-brazier");
+}
+
+#[test]
+fn play_quay_shows_its_scene() {
+    check("play-quay");
+}
+
+#[test]
+fn play_gate_shows_its_scene() {
+    check("play-gate");
 }
 
 #[test]
@@ -505,10 +690,12 @@ fn empty() -> Shot {
         bow_drawn: false,
         arrows: 0,
         lights: Vec::new(),
+        moon: false,
     }
 }
 
-/// A calm guard with a lantern, standing, 7 m away.
+/// A calm guard with a burning lantern, standing 7 m away in the middle of
+/// the picture, his whole body in it, side-on to the thief.
 fn guard(name: &str) -> Seen {
     Seen {
         name: name.into(),
@@ -517,6 +704,21 @@ fn guard(name: &str) -> Seen {
         slump: 0.0,
         feet: Vec3::ZERO,
         distance: 7.0,
+        x: 0.0,
+        whole: true,
+        looking: false,
+        facing: 0.0,
+    }
+}
+
+/// A light of the level in the middle of the picture, 6 m away.
+fn lamp(id: u32, kind: LightKind, lit: bool) -> Lamp {
+    Lamp {
+        id,
+        kind,
+        lit,
+        x: 0.0,
+        distance: 6.0,
     }
 }
 
@@ -779,86 +981,20 @@ fn the_spotted_scene_needs_a_close_alerted_guard_who_shouts() {
 }
 
 #[test]
-fn the_patrol_needs_henrike_walking_calm_with_her_lantern_within_12_m() {
-    let henrike = Seen {
-        distance: 11.9,
-        ..guard("Henrike")
-    };
-    let before = Shot {
-        guards: vec![henrike.clone()],
-        ..empty()
-    };
-    let walking = Seen {
-        feet: Vec3::new(0.0, 0.0, 0.02),
-        ..henrike.clone()
-    };
-    let now = Shot {
-        guards: vec![walking.clone()],
-        ..empty()
-    };
-    let with = |g: Seen| Shot {
-        guards: vec![g],
-        ..empty()
-    };
-    let gustav_before = Shot {
-        guards: vec![Seen {
-            name: "Gustav".into(),
-            ..henrike.clone()
-        }],
-        ..empty()
-    };
-    let cases = [
-        (
-            "another guard",
-            with(Seen {
-                name: "Gustav".into(),
-                ..walking.clone()
-            }),
-            gustav_before.clone(),
-        ),
-        (
-            "no lantern",
-            with(Seen {
-                lantern: false,
-                ..walking.clone()
-            }),
-            before.clone(),
-        ),
-        (
-            "investigating",
-            with(Seen {
-                state: AwarenessState::Investigating,
-                ..walking.clone()
-            }),
-            before.clone(),
-        ),
-        (
-            "too far",
-            with(Seen {
-                distance: 12.0,
-                ..walking.clone()
-            }),
-            before.clone(),
-        ),
-        ("standing still", with(henrike.clone()), before.clone()),
-        (
-            "only another guard moved before",
-            now.clone(),
-            gustav_before.clone(),
-        ),
-    ];
-    assert_breaks("play-patrol", (&now, &before), &cases);
-}
-
-#[test]
 fn the_candle_needs_a_close_snuffed_candle_and_its_notice() {
     let snuffed = Shot {
         notice: Some("Psst. Out it goes.".into()),
-        lights: vec![(LightKind::Candle, false, 2.9)],
+        lights: vec![Lamp {
+            distance: 2.9,
+            ..lamp(8, LightKind::Candle, false)
+        }],
         ..empty()
     };
-    let with = |light: (LightKind, bool, f32)| Shot {
-        lights: vec![light],
+    let with = |kind: LightKind, lit: bool, distance: f32| Shot {
+        lights: vec![Lamp {
+            distance,
+            ..lamp(8, kind, lit)
+        }],
         ..snuffed.clone()
     };
     let cases = [
@@ -876,110 +1012,569 @@ fn the_candle_needs_a_close_snuffed_candle_and_its_notice() {
                 ..snuffed.clone()
             },
         ),
-        ("still lit", with((LightKind::Candle, true, 2.9))),
-        ("a torch", with((LightKind::Torch, false, 2.9))),
-        ("too far", with((LightKind::Candle, false, 3.0))),
+        ("still lit", with(LightKind::Candle, true, 2.9)),
+        ("a torch", with(LightKind::Torch, false, 2.9)),
+        ("too far", with(LightKind::Candle, false, 3.0)),
     ]
     .map(|(why, shot)| (why, shot.clone(), shot));
     assert_breaks("play-candle", (&snuffed, &snuffed), &cases);
 }
 
 #[test]
-fn the_warehouse_needs_its_mission_a_lit_torch_and_a_calm_guard() {
-    let watch = Shot {
-        mission: "warehouse".into(),
-        lights: vec![(LightKind::Torch, true, 20.0)],
-        guards: vec![guard("Sigrun")],
-        ..empty()
+fn the_kitchen_needs_its_floor_and_a_calm_ottilie_before_the_burning_hearth() {
+    let ottilie = Seen {
+        distance: 4.6,
+        ..guard("Ottilie")
     };
-    let cases = [
-        (
-            "another mission",
-            Shot {
-                mission: "mansion".into(),
-                ..watch.clone()
-            },
-        ),
-        (
-            "the torch is out",
-            Shot {
-                lights: vec![(LightKind::Torch, false, 20.0)],
-                ..watch.clone()
-            },
-        ),
-        (
-            "only a brazier",
-            Shot {
-                lights: vec![(LightKind::Brazier, true, 20.0)],
-                ..watch.clone()
-            },
-        ),
-        (
-            "no guard",
-            Shot {
-                guards: Vec::new(),
-                ..watch.clone()
-            },
-        ),
-        (
-            "an alerted guard",
-            Shot {
-                guards: vec![Seen {
-                    state: AwarenessState::Alerted,
-                    ..guard("Sigrun")
-                }],
-                ..watch.clone()
-            },
-        ),
-    ]
-    .map(|(why, shot)| (why, shot.clone(), shot));
-    assert_breaks("play-warehouse", (&watch, &watch), &cases);
-}
-
-#[test]
-fn the_kitchen_needs_its_floor_a_burning_hearth_and_ottilie() {
+    let hearth = Lamp {
+        x: 0.3,
+        distance: 5.6,
+        ..lamp(5, LightKind::Brazier, true)
+    };
     let kitchen = Shot {
-        feet: Vec3::new(8.0, 0.0, 4.0),
-        lights: vec![(LightKind::Brazier, true, 4.0)],
-        guards: vec![guard("Ottilie")],
+        feet: Vec3::new(7.5, 0.0, 1.0),
+        lights: vec![hearth],
+        guards: vec![ottilie.clone()],
         ..empty()
     };
     let at = |x: f32, z: f32| Shot {
         feet: Vec3::new(x, 0.0, z),
         ..kitchen.clone()
     };
-    for corner in [at(3.5, 0.5), at(11.5, 7.5)] {
-        assert_eq!(event("play-kitchen", &corner, &corner), Ok(()));
+    let fire = |l: Lamp| Shot {
+        lights: vec![l],
+        ..kitchen.clone()
+    };
+    let her = |g: Seen| Shot {
+        guards: vec![g],
+        ..kitchen.clone()
+    };
+    let left = fire(Lamp { x: -0.3, ..hearth });
+    let close = fire(Lamp { x: 0.1, ..hearth });
+    for fine in [at(3.5, 0.5), at(11.5, 7.5), left, close] {
+        assert_eq!(event("play-kitchen", &fine, &fine), Ok(()));
     }
     let cases = [
         ("west of the kitchen", at(3.4, 4.0)),
         ("east of the kitchen", at(11.6, 4.0)),
-        ("south of the kitchen", at(8.0, 0.4)),
-        ("north of the kitchen", at(8.0, 7.6)),
+        ("south of the kitchen", at(7.5, 0.4)),
+        ("north of the kitchen", at(7.5, 7.6)),
         (
             "the hearth is out",
-            Shot {
-                lights: vec![(LightKind::Brazier, false, 4.0)],
-                ..kitchen.clone()
-            },
+            fire(Lamp {
+                lit: false,
+                ..hearth
+            }),
         ),
         (
             "only a torch",
-            Shot {
-                lights: vec![(LightKind::Torch, true, 4.0)],
-                ..kitchen.clone()
-            },
+            fire(Lamp {
+                kind: LightKind::Torch,
+                ..hearth
+            }),
+        ),
+        ("the fire beside her", fire(Lamp { x: 0.31, ..hearth })),
+        ("she hides the fire", fire(Lamp { x: 0.09, ..hearth })),
+        (
+            "the fire before her",
+            fire(Lamp {
+                distance: 4.6,
+                ..hearth
+            }),
+        ),
+        (
+            "she has heard the thief",
+            her(Seen {
+                state: AwarenessState::Suspicious,
+                ..ottilie.clone()
+            }),
         ),
         (
             "another servant",
-            Shot {
-                guards: vec![guard("Gustav")],
-                ..kitchen.clone()
-            },
+            her(Seen {
+                name: "Gustav".into(),
+                ..ottilie.clone()
+            }),
         ),
     ]
     .map(|(why, shot)| (why, shot.clone(), shot));
     assert_breaks("play-kitchen", (&kitchen, &kitchen), &cases);
+}
+
+#[test]
+fn the_mansion_needs_the_lit_door_left_and_a_calm_lantern_right() {
+    let door = Lamp {
+        x: -0.01,
+        ..lamp(MANSION_DOOR_TORCH, LightKind::Torch, true)
+    };
+    let gustav = Seen {
+        x: 0.01,
+        ..guard("Gustav")
+    };
+    let court = Shot {
+        mission: "mansion".into(),
+        lights: vec![door],
+        guards: vec![gustav.clone()],
+        ..empty()
+    };
+    let torch = |l: Lamp| Shot {
+        lights: vec![l],
+        ..court.clone()
+    };
+    let with = |g: Seen| Shot {
+        guards: vec![g],
+        ..court.clone()
+    };
+    let cases = [
+        (
+            "another mission",
+            Shot {
+                mission: "warehouse".into(),
+                ..court.clone()
+            },
+        ),
+        ("the door torch is out", torch(Lamp { lit: false, ..door })),
+        (
+            "the door torch in the middle",
+            torch(Lamp { x: 0.0, ..door }),
+        ),
+        (
+            "only a gate torch on the left",
+            torch(Lamp {
+                id: MANSION_GATE_TORCHES[0],
+                ..door
+            }),
+        ),
+        (
+            "the guard in the middle",
+            with(Seen {
+                x: 0.0,
+                ..gustav.clone()
+            }),
+        ),
+        (
+            "no lantern",
+            with(Seen {
+                lantern: false,
+                ..gustav.clone()
+            }),
+        ),
+        (
+            "the guard looks at the thief",
+            with(Seen {
+                looking: true,
+                ..gustav.clone()
+            }),
+        ),
+        (
+            "the guard is suspicious",
+            with(Seen {
+                state: AwarenessState::Suspicious,
+                ..gustav.clone()
+            }),
+        ),
+    ]
+    .map(|(why, shot)| (why, shot.clone(), shot));
+    assert_breaks("play-mansion", (&court, &court), &cases);
+}
+
+#[test]
+fn the_hall_needs_both_torches_and_bruno_walking_away_3_to_5_m_off() {
+    let torches = MANSION_HALL_TORCHES.map(|id| lamp(id, LightKind::Torch, true));
+    let bruno = Seen {
+        distance: 3.0,
+        facing: BACK_TURNED,
+        ..guard("Bruno")
+    };
+    let before = Shot {
+        mission: "mansion".into(),
+        lights: torches.to_vec(),
+        guards: vec![Seen {
+            feet: Vec3::new(0.0, 0.0, 0.02),
+            ..bruno.clone()
+        }],
+        ..empty()
+    };
+    let with = |g: Seen| Shot {
+        guards: vec![g],
+        ..before.clone()
+    };
+    let hall = with(bruno.clone());
+    let far = with(Seen {
+        distance: 5.0,
+        ..bruno.clone()
+    });
+    assert_eq!(event("play-hall", &far, &before), Ok(()));
+    let cases = [
+        (
+            "another mission",
+            Shot {
+                mission: "warehouse".into(),
+                ..hall.clone()
+            },
+            before.clone(),
+        ),
+        (
+            "one torch",
+            Shot {
+                lights: vec![torches[0]],
+                ..hall.clone()
+            },
+            before.clone(),
+        ),
+        (
+            "the gallery torch is out",
+            Shot {
+                lights: vec![
+                    torches[0],
+                    Lamp {
+                        lit: false,
+                        ..torches[1]
+                    },
+                ],
+                ..hall.clone()
+            },
+            before.clone(),
+        ),
+        (
+            "too close",
+            with(Seen {
+                distance: 2.99,
+                ..bruno.clone()
+            }),
+            before.clone(),
+        ),
+        (
+            "too far",
+            with(Seen {
+                distance: 5.01,
+                ..bruno.clone()
+            }),
+            before.clone(),
+        ),
+        (
+            "side-on",
+            with(Seen {
+                facing: -0.69,
+                ..bruno.clone()
+            }),
+            before.clone(),
+        ),
+        (
+            "cut at the edge",
+            with(Seen {
+                whole: false,
+                ..bruno.clone()
+            }),
+            before.clone(),
+        ),
+        (
+            "alerted",
+            with(Seen {
+                state: AwarenessState::Alerted,
+                ..bruno.clone()
+            }),
+            before.clone(),
+        ),
+        ("standing still", hall.clone(), hall.clone()),
+        (
+            "another guard",
+            with(Seen {
+                name: "Gustav".into(),
+                ..bruno.clone()
+            }),
+            with(Seen {
+                name: "Gustav".into(),
+                feet: Vec3::new(0.0, 0.0, 0.02),
+                ..bruno.clone()
+            }),
+        ),
+    ];
+    assert_breaks("play-hall", (&hall, &before), &cases);
+}
+
+#[test]
+fn the_brazier_needs_its_fire_and_a_calm_guard_walking_beside_it() {
+    let fire = lamp(4, LightKind::Brazier, true);
+    let lorenz = Seen {
+        x: -BESIDE,
+        ..guard("Lorenz")
+    };
+    let before = Shot {
+        mission: "warehouse".into(),
+        lights: vec![fire],
+        guards: vec![Seen {
+            feet: Vec3::new(-0.02, 0.0, 0.0),
+            ..lorenz.clone()
+        }],
+        ..empty()
+    };
+    let with = |g: Seen| Shot {
+        guards: vec![g],
+        ..before.clone()
+    };
+    let hall = with(lorenz.clone());
+    let right = with(Seen {
+        x: BESIDE,
+        ..lorenz.clone()
+    });
+    assert_eq!(event("play-brazier", &right, &before), Ok(()));
+    let cases = [
+        (
+            "another mission",
+            Shot {
+                mission: "mansion".into(),
+                ..hall.clone()
+            },
+            before.clone(),
+        ),
+        (
+            "the fire is out",
+            Shot {
+                lights: vec![Lamp { lit: false, ..fire }],
+                ..hall.clone()
+            },
+            before.clone(),
+        ),
+        (
+            "only a torch",
+            Shot {
+                lights: vec![lamp(1, LightKind::Torch, true)],
+                ..hall.clone()
+            },
+            before.clone(),
+        ),
+        (
+            "in front of the fire",
+            with(Seen {
+                x: -0.24,
+                ..lorenz.clone()
+            }),
+            before.clone(),
+        ),
+        (
+            "he looks at the thief",
+            with(Seen {
+                looking: true,
+                ..lorenz.clone()
+            }),
+            before.clone(),
+        ),
+        (
+            "suspicious",
+            with(Seen {
+                state: AwarenessState::Suspicious,
+                ..lorenz.clone()
+            }),
+            before.clone(),
+        ),
+        (
+            "cut at the edge",
+            with(Seen {
+                whole: false,
+                ..lorenz.clone()
+            }),
+            before.clone(),
+        ),
+        ("standing still", hall.clone(), hall.clone()),
+    ];
+    assert_breaks("play-brazier", (&hall, &before), &cases);
+}
+
+#[test]
+fn the_quay_needs_the_moon_the_shed_torch_and_a_guard_standing() {
+    let shed = lamp(WAREHOUSE_SHED_TORCH, LightKind::Torch, true);
+    let ewald = guard("Ewald");
+    let quay = Shot {
+        mission: "warehouse".into(),
+        moon: true,
+        lights: vec![shed],
+        guards: vec![ewald.clone()],
+        ..empty()
+    };
+    let with = |g: Seen| Shot {
+        guards: vec![g],
+        ..quay.clone()
+    };
+    let torch = |l: Lamp| Shot {
+        lights: vec![l],
+        ..quay.clone()
+    };
+    let cases = [
+        (
+            "no moon",
+            Shot {
+                moon: false,
+                ..quay.clone()
+            },
+            quay.clone(),
+        ),
+        (
+            "another mission",
+            Shot {
+                mission: "mansion".into(),
+                ..quay.clone()
+            },
+            quay.clone(),
+        ),
+        (
+            "the shed torch is out",
+            torch(Lamp { lit: false, ..shed }),
+            quay.clone(),
+        ),
+        (
+            "only the door torch",
+            torch(Lamp { id: 1, ..shed }),
+            quay.clone(),
+        ),
+        (
+            "walking",
+            quay.clone(),
+            with(Seen {
+                feet: Vec3::new(0.02, 0.0, 0.0),
+                ..ewald.clone()
+            }),
+        ),
+        (
+            "slumped",
+            with(Seen {
+                slump: UPRIGHT,
+                ..ewald.clone()
+            }),
+            with(Seen {
+                slump: UPRIGHT,
+                ..ewald.clone()
+            }),
+        ),
+        (
+            "cut at the edge",
+            with(Seen {
+                whole: false,
+                ..ewald.clone()
+            }),
+            with(Seen {
+                whole: false,
+                ..ewald.clone()
+            }),
+        ),
+        (
+            "suspicious",
+            with(Seen {
+                state: AwarenessState::Suspicious,
+                ..ewald.clone()
+            }),
+            with(Seen {
+                state: AwarenessState::Suspicious,
+                ..ewald.clone()
+            }),
+        ),
+    ];
+    assert_breaks("play-quay", (&quay, &quay), &cases);
+}
+
+#[test]
+fn the_gate_needs_gustav_whole_between_the_lit_torches_not_looking() {
+    let [left, right] = MANSION_GATE_TORCHES;
+    let torches = vec![
+        Lamp {
+            x: -0.3,
+            ..lamp(left, LightKind::Torch, true)
+        },
+        Lamp {
+            x: 0.3,
+            ..lamp(right, LightKind::Torch, true)
+        },
+    ];
+    let gustav = guard("Gustav");
+    let gate = Shot {
+        mission: "mansion".into(),
+        lights: torches.clone(),
+        guards: vec![gustav.clone()],
+        ..empty()
+    };
+    let with = |g: Seen| Shot {
+        guards: vec![g],
+        ..gate.clone()
+    };
+    let cases = [
+        (
+            "another mission",
+            Shot {
+                mission: "warehouse".into(),
+                ..gate.clone()
+            },
+        ),
+        (
+            "one torch is out",
+            Shot {
+                lights: vec![
+                    torches[0],
+                    Lamp {
+                        lit: false,
+                        ..torches[1]
+                    },
+                ],
+                ..gate.clone()
+            },
+        ),
+        (
+            "one torch",
+            Shot {
+                lights: vec![torches[0]],
+                ..gate.clone()
+            },
+        ),
+        (
+            "both torches on one side",
+            Shot {
+                lights: vec![
+                    torches[0],
+                    Lamp {
+                        x: -0.1,
+                        ..torches[1]
+                    },
+                ],
+                ..gate.clone()
+            },
+        ),
+        (
+            "another guard",
+            with(Seen {
+                name: "Henrike".into(),
+                ..gustav.clone()
+            }),
+        ),
+        (
+            "no lantern",
+            with(Seen {
+                lantern: false,
+                ..gustav.clone()
+            }),
+        ),
+        (
+            "he looks at the thief",
+            with(Seen {
+                looking: true,
+                ..gustav.clone()
+            }),
+        ),
+        (
+            "cut at the edge",
+            with(Seen {
+                whole: false,
+                ..gustav.clone()
+            }),
+        ),
+        (
+            "suspicious",
+            with(Seen {
+                state: AwarenessState::Suspicious,
+                ..gustav.clone()
+            }),
+        ),
+    ]
+    .map(|(why, shot)| (why, shot.clone(), shot));
+    assert_breaks("play-gate", (&gate, &gate), &cases);
 }
 
 #[test]

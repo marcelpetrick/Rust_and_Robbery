@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The mansion gate (WISH-082): the thief crouches in the court; Gustav
+# stands at the gate between its two burning torches, lantern in hand,
+# and looks along the wall, not at the thief.
+1 hold crouch

@@ -14,6 +14,12 @@ hand-written section of this file is put above them.
   and with `--screenshot`, `--record` and `--offscreen`; `--headless` refuses it, as it refuses `--quality`.
 - **media:** `scripts/play_pictures.sh` takes the README pictures with `--no-hud --quality ultra` unless
   `RR_PICTURE_OPTIONS` names other options (WISH-082).
+- **media:** Five new README scenes from real play (WISH-082): the mansion court with the lit house and Gustav's
+  lantern, the hall with Bruno walking away below the gallery torches, the warehouse hall with its brazier and Lorenz
+  walking past, the quay with the moon, the torch at Ewald's hut and Ewald standing, and Gustav at the gate between two
+  burning torches. `play-patrol` and `play-warehouse` are gone; the kitchen picture moves to the pantry door, where
+  Ottilie crosses before the hearth without noticing the thief. Each scene has a headless check. A listed picture now
+  counts wherever it stands in the README, not only in a table.
 
 ### Documentation
 

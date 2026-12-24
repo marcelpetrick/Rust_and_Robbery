@@ -851,7 +851,7 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
 
 ### Gameplay pictures
 
-The README shows eight pictures from real play, named `docs/screenshots/play-*.png`.
+The README shows eleven pictures from real play, named `docs/screenshots/play-*.png`.
 Each one comes from a short scripted run, not from a held pose. Make them on a machine with a GPU:
 
 ```sh
@@ -875,18 +875,21 @@ Each one comes from a short scripted run, not from a held pose. Make them on a m
 5. To take only some pictures, run the script itself:
    `scripts/play_pictures.sh target/release/rust_and_robbery docs/screenshots play-candle play-bow`.
 
-The eight scenes, in the order of the list:
+The eleven scenes, in the order of the list:
 
 | Name | Scene |
 |---|---|
 | `play-shadow` | Crouched in the dark at the guild warehouse while Sigrun walks by with her lantern (autoplay run). |
 | `play-spotted` | The thief walks towards the torches at the mansion gate; Gustav spots the thief and shouts. |
-| `play-patrol` | Crouched on the garden path at the mansion while Henrike walks her round with her lantern. |
 | `play-knockout` | A blackjack blow from behind; Henrike lies on the ground, and the thief steps back. |
 | `play-bow` | The bow fully drawn in the dark street, aimed at Gustav, who has not seen the thief. No arrow has left. |
 | `play-candle` | The thief pinches out the candle on the rampart of the practice yard; its smoke rises. |
-| `play-warehouse` | The thief creeps up the quay towards the warehouse front, between its two torches. |
-| `play-kitchen` | The thief crosses the mansion kitchen towards the hearth; Ottilie, the servant, hears something. |
+| `play-kitchen` | Crouched by the pantry door of the mansion kitchen; Ottilie, the servant, crosses before the burning hearth. |
+| `play-mansion` | The mansion court: the house with its lit front door on the left, Gustav with his lantern at the gate on the right, his back to the thief. |
+| `play-hall` | The mansion hall: the stair and the gallery torches; Bruno walks away, 3 to 5 m off, his back to the thief. |
+| `play-brazier` | The warehouse hall with its burning brazier; Lorenz walks past it on his round without looking at the thief. |
+| `play-quay` | The quay at night: the moon over the warehouse roof, the torch at Ewald's hut and Ewald standing beside it. |
+| `play-gate` | Gustav at the mansion gate between its two burning torches, lantern in hand, looking along the wall, not at the thief. |
 
 To change a frame or a spawn, edit its row in `pictures.txt`, nowhere else. Then check the scene without a GPU:
 
@@ -898,7 +901,7 @@ The test plays each scene headless and prints the frames in which its event is o
 It fails when the frame of a row lies outside its window, or when the report of that frame does not show the texts
 of the row.
 
-Done: the script prints `play_pictures: 8 pictures taken` and the stage prints `PIPELINE PASSED`.
+Done: the script prints `play_pictures: 11 pictures taken` and the stage prints `PIPELINE PASSED`.
 Look at every picture before you commit it.
 
 ### Clips
