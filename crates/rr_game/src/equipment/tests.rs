@@ -726,7 +726,8 @@ fn the_blow_passes_over_a_guard_already_down() {
     run(&mut app, 40);
     assert_eq!(brain(&app, g).state, AwarenessState::Unconscious);
     command(&mut app, GameCommand::Primary);
-    run(&mut app, 2);
+    // Past the cosh's contact (0.23 s), so the second blow has landed.
+    run(&mut app, 22);
     assert_eq!(brain(&app, g).state, AwarenessState::Unconscious);
     assert_eq!(app.world().resource::<Mission>().0.knockouts, 1);
     assert_eq!(told(&app), vec!["Gerald has a lovely nap.".to_string()]);
@@ -1038,6 +1039,28 @@ fn a_second_press_waits_for_the_blow_and_its_cooldown() {
 }
 
 #[test]
+fn a_press_during_a_thrust_is_lost_even_after_the_cooldown() {
+    let mut app = swordsman();
+    hold_primary(&mut app, true);
+    run(&mut app, 25);
+    assert_eq!(stroke_now(&app), Some(Stroke::Thrust { from_right: true }));
+    hold_primary(&mut app, false);
+    // 0.6 s after the press: the cooldown is over, the thrust has landed
+    // and is still coming back.
+    run(&mut app, 11);
+    assert!(app.world().resource::<Hands>().swing.abs() < f32::EPSILON);
+    assert_eq!(stroke_now(&app), Some(Stroke::Thrust { from_right: true }));
+    assert_eq!(dummy_now(&mut app).cuts, 1);
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 1);
+    assert_eq!(stroke_now(&app), Some(Stroke::Thrust { from_right: true }));
+    assert!(!app.world().resource::<Hands>().next_from_right);
+    run(&mut app, 40);
+    assert_eq!(stroke_now(&app), None);
+    assert_eq!(dummy_now(&mut app).cuts, 1, "the press was lost");
+}
+
+#[test]
 fn a_blow_ends_when_play_ends() {
     let mut app = swordsman();
     command(&mut app, GameCommand::Primary);
@@ -1203,6 +1226,49 @@ fn the_next_arrow_comes_out_while_the_bow_is_put_away_but_not_while_paused() {
     run(&mut app, 1);
     assert!(since(&app) >= RENOCK, "{}", since(&app));
     assert!(arrow_on_string(true, since(&app)), "the next arrow is on");
+}
+
+#[test]
+fn a_new_draw_waits_until_the_next_arrow_is_on_the_string() {
+    let mut app = game_app();
+    let mut inv = quiver();
+    inv.selected = Some(Equip::Bow);
+    arm(&mut app, inv);
+    let broadheads = |app: &App| {
+        app.world().resource::<PlayerInventory>().0.arrows[ArrowKind::Broadhead.index()]
+    };
+    let bow = |app: &App| app.world().resource::<Hands>().bow;
+    let since = |app: &App| app.world().resource::<Hands>().since_release;
+    hold_primary(&mut app, true);
+    run(&mut app, 40);
+    hold_primary(&mut app, false);
+    run(&mut app, 1);
+    assert_eq!(broadheads(&app), 1, "one arrow loosed");
+    // Pressed again at once: the hand is still at the quiver, so the bow
+    // stays slack and letting go looses nothing.
+    hold_primary(&mut app, true);
+    run(&mut app, 10);
+    assert_eq!(bow(&app), BowState::Idle);
+    hold_primary(&mut app, false);
+    let tap = sounds_over(&mut app, 2);
+    assert!(
+        tap.iter()
+            .all(|(_, s)| !matches!(s, SoundId::BowRelease | SoundId::BowDryFire)),
+        "{tap:?}"
+    );
+    assert_eq!(
+        broadheads(&app),
+        1,
+        "nothing loosed while the arrow comes out"
+    );
+    // Held through the end of the wait, the draw starts once the arrow is on.
+    hold_primary(&mut app, true);
+    run(&mut app, 5);
+    assert!(since(&app) < RENOCK, "{}", since(&app));
+    assert_eq!(bow(&app), BowState::Idle);
+    run(&mut app, 10);
+    assert!(since(&app) >= RENOCK, "{}", since(&app));
+    assert!(bow(&app).draw_power() > 0.0, "{:?}", bow(&app));
 }
 
 #[test]

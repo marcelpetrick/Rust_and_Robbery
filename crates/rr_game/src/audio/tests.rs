@@ -95,7 +95,16 @@ fn mappings_cover_every_case() {
     assert_eq!(recipe(SoundId::BowDryFire), synth::Sfx::BowDryFire);
     assert_eq!(mix::bus_of(synth::Sfx::BowDrawHigh), mix::Bus::Effects);
     assert_eq!(mix::bus_of(synth::Sfx::BowDryFire), mix::Bus::Effects);
-    assert!((effect_volume(SoundId::BowDrawMid) - DRAW_VOLUME).abs() < f32::EPSILON);
+    for draw in [
+        SoundId::BowDrawLow,
+        SoundId::BowDrawMid,
+        SoundId::BowDrawHigh,
+    ] {
+        assert!(
+            (effect_volume(draw) - DRAW_VOLUME).abs() < f32::EPSILON,
+            "{draw:?}"
+        );
+    }
     assert!((effect_volume(SoundId::BowDryFire) - DRY_FIRE_VOLUME).abs() < f32::EPSILON);
     assert!((effect_volume(SoundId::BowRelease) - EFFECT_VOLUME).abs() < f32::EPSILON);
     const { assert!(DRAW_VOLUME < EFFECT_VOLUME && DRY_FIRE_VOLUME < EFFECT_VOLUME) };

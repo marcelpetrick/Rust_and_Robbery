@@ -30,3 +30,4 @@ A review record is the written result of one independent review of one stream br
 | v0.8.0 | The combat design (WISH-068, study S1) | [v0.8.0-combat-design.md](v0.8.0-combat-design.md) |
 | v0.8.0 | Study of a quit while the window is minimised (Q51), and one quit wait for a player too (BUG-004) | [v0.8.0-quit.md](v0.8.0-quit.md) |
 | v0.8.0 | Graphics page and old-saves notice (WISH-084, WISH-085) | [v0.8.0-menu.md](v0.8.0-menu.md) |
+| v0.8.0 | Weapons: blows, bow and arrow keys (WISH-034, WISH-035) | [v0.8.0-weapons.md](v0.8.0-weapons.md) |

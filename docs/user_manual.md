@@ -460,7 +460,9 @@ Your hands start empty. Press a number key to take a tool in hand.
   with the point instead. A thrust lands about half a second after the press and does what a cut does.
 - The blackjack goes up over your shoulder and comes down. From the front the guard sees it coming while it goes up:
   the blow only startles him, and he comes looking for you.
-- The next blow can start 0.55 seconds after the last one began.
+- The next blow can start 0.55 seconds after the last one began, and only when the last one is over. A cut and the
+  blackjack are over by then. A thrust, or a cut you held before you let go, can take longer: a click before it is
+  over is lost.
 - Switch weapons during a blow and the blow is lost. In the pause menu the blow waits.
 
 You know it worked when the straw dummy in the yard wobbles a moment after your click.
@@ -472,7 +474,8 @@ You know it worked when the straw dummy in the yard wobbles a moment after your 
    0.6 seconds.
 3. Aim at the target.
 4. Release the button. The arrow flies with a twang and a whoosh, and the bow jumps in your hand. The next arrow is on
-   the string 0.35 seconds later.
+   the string 0.35 seconds later. Until then the bow does not draw: hold the button and the draw starts when the arrow
+   is on.
 5. To stop without shooting, press the **right mouse button**. The string eases back.
 
 Hold a full draw for more than 3 seconds and your arms tire. The bow groans, the aim starts to sway and your hands

@@ -48,7 +48,8 @@ hand-written section of this file is put above them.
   jumps forward out of the hand, and tired arms tremble when it is held too long (WISH-035). The nocked arrow rests on
   a leather shelf above the grip. A draw creaks three times, higher each time; the groan now marks the arm tiring at
   full draw. A release with too little draw dry fires: a slap, and the arrow stays on the string. After a shot the
-  next arrow is on the string 0.35 s later, also while the bow is put away. `--pose halfdraw` shows the bow half drawn.
+  next arrow is on the string 0.35 s later, also while the bow is put away, and a new draw waits until it is there.
+  `--pose halfdraw` shows the bow half drawn.
 - **weapons:** A fire arrow burns (WISH-035). On the string it glows and lights the archer a little (0.12, a third of a
   candle): in the dark a crouched archer with a burning arrow is more than four times as easy to see, and the light gem still
   reads dark. In flight and for 8 s after it sticks it lights what is around it, up to 2 m for the rules; a water splash

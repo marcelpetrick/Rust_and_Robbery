@@ -102,7 +102,7 @@ slash contact (X7) and trims the thrust recovery so that no blow is longer than 
   pose, the new one starts from the current pose. Tests (new): `the_hit_stop_lasts_65_ms_at_any_frame_rate`,
   `the_hit_stop_holds_the_pose_but_not_the_rules`, `a_blow_started_during_the_recovery_starts_from_the_current_pose`.
 - Switching weapons, loading or leaving play drops a blow in progress; a paused game holds it (branch:
-  `switching_weapons_mid_blow_drops_it`, `a_blow_ends_when_play_ends`).
+  `switching_weapons_mid_blow_drops_it`, `a_blow_ends_when_play_ends`, `a_quickload_drops_a_blow_in_progress`).
 
 ### 4.2 Reach and arc (0.8.0, K1; S4 confirms each level-ground number from the tip within 5 cm)
 

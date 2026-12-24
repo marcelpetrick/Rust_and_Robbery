@@ -36,7 +36,8 @@ pub const MIN_ARROW_SPEED: f32 = 12.0;
 pub const DRAW_SPEED_GAIN: f32 = 38.0;
 /// Spread angle in radians per unit of sway.
 pub const SPREAD_PER_SWAY: f32 = 0.08;
-/// Seconds to take the next arrow from the quiver after a release.
+/// Seconds to take the next arrow from the quiver after a release; the
+/// bow does not draw until it is on the string.
 pub const RENOCK: f32 = 0.35;
 
 /// True when an arrow sits on the string: one is left, and the next is
@@ -279,7 +280,8 @@ pub fn choose_equipment(
     }
 }
 
-/// Draws and looses the bow.
+/// Draws and looses the bow. A draw starts only while an arrow is on the
+/// string, so not during the [`RENOCK`] wait after a shot.
 #[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn use_bow(
     mut commands: Commands,
@@ -308,7 +310,10 @@ pub fn use_bow(
     let has_arrow = inventory.0.arrows[inventory.0.arrow_kind.index()] > 0;
     let (power, fatigue) = (hands.bow.draw_power(), hands.bow.fatigue());
     hands.held_off &= actions.held(Action::Primary);
-    let holding = actions.held(Action::Primary) && has_arrow && !hands.held_off;
+    // A new draw waits until the next arrow is on the string.
+    let holding = actions.held(Action::Primary)
+        && arrow_on_string(has_arrow, hands.since_release)
+        && !hands.held_off;
     let drain = hands
         .bow
         .update(time.delta_secs(), holding, health.0.stamina);
