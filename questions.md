@@ -457,3 +457,11 @@ Until now such a lid flew open loudly after a quickload, as docs/design/chests.m
 tune right, and is it loud enough? `--no-music` turns it off.
 
 - Answer: **LATER** (owner, 2026-12-23). Proposed: **GO**, keep it as it is.
+
+## Q46. Three README pictures show something slightly different (2026-12-24)
+
+WISH-082 asked for an arrow in flight. In a still picture it is only a few pixels wide, so the README shows a drawn bow
+aimed at the guard at the mansion gate instead. The guard on patrol carries a lantern, not a torch. The knock-out shows
+the guard lying on the ground.
+
+- Answer: **GO** (proposed; you can revert it)
