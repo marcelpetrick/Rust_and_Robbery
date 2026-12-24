@@ -516,6 +516,11 @@ until you show the window again ([review record](docs/reviews/v0.6.1-quit.md), s
 of about two seconds. It changes agreed behaviour, so it needs your answer.
 
 - Answer: **GO** (owner, 2026-12-24) for 0.8.0: a study of a time limit of about two seconds. The study sets the value.
+- Studied (2026-12-24, [study record](docs/reviews/v0.8.0-quit.md)): no time limit. A quit in a minimised window ended
+  within about 1 s on KDE, and a limit of 2 s made the game crash when you quit during the first seconds. The study
+  also found a crash in 0.7.0 when you quit while the game still prepares its graphics; it is fixed as BUG-004: the quit
+  now waits until the graphics card is done; after a cold start the game ended 10 to 13 s after the quit (0.7.0
+  crashed 11 to 14 s after it). If you still want the time limit, write it here.
 
 ## Q52. Old and new save folder both hold saves (2026-12-24)
 

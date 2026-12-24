@@ -84,7 +84,9 @@ wound and stay, and varied falls. The satchel moves to v0.10.0, the night to v0.
 and published first, from `wip/photo` (WISH-082). The 0.7.0 sound check (WISH-021) on the silent output `rr_silent` is
 recorded: silent without the game, heard with it ([release record](reviews/v0.7.0-release.md)). Besides the combat
 wishes the plan names three small items whose rows come with their branches: the graphics preset in the menu
-(WISH-084, Q50), a notice about old saves (WISH-085, Q52) and a time limit for a quit while the window is hidden (Q51).
+(WISH-084, Q50) and a notice about old saves (WISH-085, Q52). The study of Q51 found no need for a time limit on a quit
+in a minimised window, but a crash when a player quits during a cold start; that is fixed as BUG-004 on `wip/quit2`
+([study record](reviews/v0.8.0-quit.md)).
 
 State on 2026-12-24 08:10 (Berlin): v0.7.0 ("the look") is the latest published release, by
 [plan v0.7.0 "the look"](../plans/v0.7.0-look.md), revision 32. It brings the graphics presets (WISH-033), the photo-scanned textures and
@@ -155,6 +157,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Five real missions with one plot, plus the training yard | WISH-080 (owner 2026-12-12) | — | Story text in v0.7.0 (`docs/design/story.md`); mission 3 in v0.12.0, missions 4 and 5 after v0.12.0 |
 | Saves in the platform data folder; an old `./saves` is still read | WISH-081 (owner 2026-12-12, Q35) | `wip/savedir` | Merged (C9); the Windows CI job passed on `wip/savedir` at `07ea6a9` (run 51475850938) ([review record](reviews/v0.7.0-savedir.md)); release v0.7.0 |
 | A run told to quit soon after the start (1, 5 or 30 frames) ends cleanly (defect F-B3a) | BUG-003 (profiling 2026-12-12) | `wip/quit` | Fixed (changelog, 0.6.1); GPU and Mesa checks done; release v0.6.1 |
+| A player who quits during a cold start no longer crashes the game | BUG-004 (study of Q51, 2026-12-24) | `wip/quit2` | In progress: fixed on the branch, not merged ([study record](reviews/v0.8.0-quit.md)); release v0.8.0 |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
 

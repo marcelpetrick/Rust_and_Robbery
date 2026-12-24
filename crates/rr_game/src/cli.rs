@@ -69,7 +69,7 @@
 //! the bot's verdict, the menu's Quit, a closed window) quits only when the
 //! renderer has built every shader pipeline it started and every picture
 //! the run asked for is on disk (BUG-003, [`quit_wait_step`]), or when the
-//! cap of [`LaunchOptions::quit_wait_cap`] is reached. The frames it runs
+//! cap of [`QUIT_WAIT_CAP`] is reached. The frames it runs
 //! while it waits are not counted and not recorded; it prints how many
 //! there were to stderr. A run without a renderer (`--headless`) quits at
 //! once.
@@ -292,17 +292,6 @@ impl LaunchOptions {
         let every = self.record_every.unwrap_or(1);
         let drawn = self.frames.is_none_or(|n| frame <= n);
         (drawn && frame.is_multiple_of(every)).then(|| dir.join(format!("frame-{frame:06}.png")))
-    }
-
-    /// Uncounted frames the exit wait may run: [`QUIT_WAIT_CAP`] for an
-    /// automated or offscreen run, [`PLAYER_QUIT_WAIT_CAP`] when a player
-    /// quits a normal windowed run.
-    pub fn quit_wait_cap(&self) -> u32 {
-        if self.is_automated() || self.offscreen {
-            QUIT_WAIT_CAP
-        } else {
-            PLAYER_QUIT_WAIT_CAP
-        }
     }
 
     /// The save folder of this launch: the one chosen at start-up, else
@@ -677,13 +666,13 @@ pub fn capture_action(
     }
 }
 
-/// Uncounted frames an automated run (or one without a window) waits at
-/// most before it quits: ten seconds at 60 frames per second (BUG-003).
+/// Uncounted frames any quit waits at most (BUG-003): an automated run, an
+/// offscreen run and a player's quit alike. That is ten seconds at 60
+/// frames per second; while the first shader pipelines build, frames come
+/// slower. A player who quits in the first seconds after a cold start waits
+/// as long as the pipelines need, because quitting before they are built can
+/// crash the game (BUG-004).
 pub const QUIT_WAIT_CAP: u32 = 600;
-
-/// Uncounted frames a player's quit waits at most: about one second at 60
-/// frames per second, so the game never seems to hang on Quit.
-pub const PLAYER_QUIT_WAIT_CAP: u32 = 60;
 
 /// Whether a picture asked for on app frame `asked` still holds the exit
 /// on frame `frame` (BUG-003). `at_window` says the picture is of a window,
@@ -2000,19 +1989,8 @@ mod tests {
             quit_wait_step(true, ready, seen(41, 0), 0, QUIT_WAIT_CAP).1,
             QuitStep::Exit
         );
-        // The player's shorter cap.
-        let player = QuitWait {
-            waited: PLAYER_QUIT_WAIT_CAP,
-            ..QuitWait::new(30)
-        };
-        assert_eq!(
-            quit_wait_step(true, player, seen(31, 1), 0, PLAYER_QUIT_WAIT_CAP).1,
-            QuitStep::CapReached
-        );
-        assert_eq!(
-            quit_wait_step(true, player, seen(31, 1), 0, QUIT_WAIT_CAP).1,
-            QuitStep::Continue
-        );
+        // One cap for every quit (BUG-004).
+        assert_eq!(QUIT_WAIT_CAP, 600);
     }
     #[test]
     fn a_frame_limited_run_records_only_its_own_frames() {
@@ -2102,19 +2080,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_player_quit_waits_less_than_an_automated_run() {
-        let player = LaunchOptions::default();
-        assert_eq!(player.quit_wait_cap(), 60);
-        assert_eq!(QUIT_WAIT_CAP, 600);
-        for automated in [
-            parse(args(&["--frames", "30"])).unwrap(),
-            parse(args(&["--offscreen"])).unwrap(),
-            parse(args(&["--headless", "--frames", "1"])).unwrap(),
-        ] {
-            assert_eq!(automated.quit_wait_cap(), QUIT_WAIT_CAP, "{automated:?}");
-        }
-    }
     #[test]
     fn a_due_screenshot_waits_for_two_quiet_readings() {
         let due = QuitWait::new(90);

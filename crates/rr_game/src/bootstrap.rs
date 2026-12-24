@@ -36,9 +36,10 @@ use crate::audio::music::MusicSwitch;
 use crate::autoplay::{Autoplay, AutoplayPlugin};
 use crate::chests::ChestStart;
 use crate::cli::{
-    CaptureAction, CaptureProgress, HeldFrameWait, LaunchOptions, PipelineReading, QuitStep,
-    QuitWait, ShotHold, capture_action, cut_short_line, fps_clock_starts, fps_report, merge_exit,
-    picture_pending, quit_wait_line, quit_wait_step, screenshot_hold_line, screenshot_hold_step,
+    CaptureAction, CaptureProgress, HeldFrameWait, LaunchOptions, PipelineReading, QUIT_WAIT_CAP,
+    QuitStep, QuitWait, ShotHold, capture_action, cut_short_line, fps_clock_starts, fps_report,
+    merge_exit, picture_pending, quit_wait_line, quit_wait_step, screenshot_hold_line,
+    screenshot_hold_step,
 };
 use crate::debug_overlay::{DebugOverlay, debug_shapes};
 use crate::flow::StartInMenu;
@@ -527,8 +528,7 @@ fn hold_quit(
             picture_pending(asked.0, frames.0, at_window, window_left)
         })
         .count();
-    let cap = run.options.quit_wait_cap();
-    let (wait, step) = quit_wait_step(has_renderer, hold.wait, reading, pending, cap);
+    let (wait, step) = quit_wait_step(has_renderer, hold.wait, reading, pending, QUIT_WAIT_CAP);
     hold.wait = wait;
     let took = hold.started.map_or(Duration::ZERO, |t| t.elapsed());
     if let Some(line) = quit_wait_line(has_renderer, step, wait, reading, pending, took) {
@@ -815,6 +815,36 @@ mod tests {
             });
             app.update();
         }
+        assert_eq!(app.should_exit(), Some(AppExit::from_code(3)));
+    }
+
+    #[test]
+    fn a_player_quit_waits_for_slow_pipelines_up_to_the_one_cap() {
+        let (mut app, share) = app_with_reading("cold", &[]);
+        {
+            // A player's run: no option of an automated run is left.
+            let mut run = app.world_mut().resource_mut::<CaptureRun>();
+            run.options.headless = false;
+            assert!(!run.options.is_automated() && !run.options.offscreen);
+        }
+        app.update();
+        // The player quits while the first shader pipelines still build.
+        app.world_mut().write_message(AppExit::from_code(3));
+        let mut held = 0;
+        loop {
+            share.set(PipelineReading {
+                render_frame: 2 + held,
+                waiting: 5,
+            });
+            app.update();
+            held += 1;
+            if app.should_exit().is_some() || held > QUIT_WAIT_CAP {
+                break;
+            }
+        }
+        // Far more than 60 held frames: the wait goes on as long as for an
+        // automated run and ends at the same cap, with the player's code.
+        assert_eq!(held, QUIT_WAIT_CAP + 1);
         assert_eq!(app.should_exit(), Some(AppExit::from_code(3)));
     }
 
