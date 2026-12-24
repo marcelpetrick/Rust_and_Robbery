@@ -5,6 +5,10 @@
 //! [`bootstrap::build_app`]. Gameplay lives in engine plugins that also run
 //! headless, so tests build them on top of `MinimalPlugins`.
 
+// `println!` and `eprintln!` panic when the reader of the output is gone:
+// write lines with `cli::stdout_line` and `cli::stderr_line` (WISH-081).
+#![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
+
 pub mod about;
 pub mod animals;
 pub mod arrows;
@@ -19,6 +23,7 @@ pub mod debug_overlay;
 pub mod equipment;
 pub mod falls;
 pub mod flow;
+pub mod graphics;
 pub mod guards;
 pub mod hud;
 pub mod input;
@@ -51,7 +56,8 @@ pub(crate) mod testing;
 use bevy::prelude::*;
 
 /// All gameplay plugins: input, textures, the level (tutorial yard or
-/// mission), the sky, the mist, the player and the HUD.
+/// mission), the sky, the mist, the player, the HUD and the graphics
+/// presets.
 #[derive(Debug, Default)]
 pub struct GamePlugin;
 
@@ -87,13 +93,15 @@ impl Plugin for GamePlugin {
             debug_overlay::DebugOverlayPlugin,
             hud::HudPlugin,
         ))
-        .add_plugins((flow::FlowPlugin, menu::MenuPlugin));
+        .add_plugins((flow::FlowPlugin, menu::MenuPlugin, graphics::GraphicsPlugin));
     }
 }
 
 /// Engine plugins for a run without window, renderer or audio device:
 /// enough for every gameplay plugin. Textures are kept tiny because nobody
-/// sees them.
+/// sees them: the generated ones are painted at 8 px, and when scans are on,
+/// the photo-scanned ones are still decoded in full but then shrunk to 16 px
+/// (8 px roughness).
 pub fn add_headless_engine(app: &mut App) -> &mut App {
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
         .init_asset::<Image>()
@@ -113,6 +121,10 @@ mod tests {
         let mut app = App::new();
         add_headless_engine(&mut app).add_plugins(GamePlugin);
         assert_eq!(app.world().resource::<TextureSettings>().max_size, 8);
+        assert_eq!(
+            *app.world().resource::<graphics::GraphicsQuality>(),
+            graphics::GraphicsQuality::High
+        );
         app.world_mut().spawn((PlayerCamera, Transform::default()));
         app.update();
         app.update();

@@ -21,14 +21,24 @@
 //! main texture, draws the weapon in hand on top with depth cleared,
 //! tonemaps the whole frame once, and, as the default UI camera, draws the
 //! HUD over everything. Both cameras get the offscreen image as target.
+//! The graphics preset (`--quality`) is handed to
+//! [`crate::graphics::GraphicsPlugin`], which puts the post-processing on
+//! both cameras.
+//!
+//! Offscreen runs are capped at 60 frames per second. With `--offscreen`,
+//! `--uncapped` lifts the cap and makes every frame wait for the GPU
+//! (`add_gpu_wait`), so a timed run measures how fast the GPU draws (see
+//! [`crate::cli::LaunchOptions::frame_pacing`]). In a window it changes
+//! nothing.
 
 use crate::GamePlugin;
 use crate::audio::music::MusicSwitch;
 use crate::autoplay::{Autoplay, AutoplayPlugin};
 use crate::chests::ChestStart;
 use crate::cli::{
-    CaptureAction, CaptureProgress, LaunchOptions, PipelineReading, QuitStep, QuitWait,
-    capture_action, cut_short_line, merge_exit, picture_pending, quit_wait_line, quit_wait_step,
+    CaptureAction, CaptureProgress, HeldFrameWait, LaunchOptions, PipelineReading, QuitStep,
+    QuitWait, capture_action, cut_short_line, fps_clock_starts, fps_report, merge_exit,
+    picture_pending, quit_wait_line, quit_wait_step,
 };
 use crate::debug_overlay::{DebugOverlay, debug_shapes};
 use crate::flow::StartInMenu;
@@ -37,10 +47,11 @@ use crate::input::VirtualInput;
 use crate::level::NIGHT_SKY;
 use crate::mission_level::SelectedMission;
 use crate::player::{CursorPolicy, PlayerCamera, SpawnOverride};
-use crate::savegame::SaveDir;
+use crate::savegame::SaveRootState;
 use crate::script::{ScriptPlugin, ScriptRun};
+use crate::textures::TextureSource;
 use crate::viewmodel::{EXPOSURE_EV100, ViewModelPin, viewmodel_camera};
-use bevy::app::{OnAppExitSystems, ScheduleRunnerPlugin};
+use bevy::app::{OnAppExitSystems, RunMode, ScheduleRunnerPlugin};
 use bevy::camera::{Exposure, Hdr, RenderTarget};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::diagnostic::{FrameCount, FrameTimeDiagnosticsPlugin, update_frame_count};
@@ -111,6 +122,8 @@ impl PipelineShare {
 /// Builds the full game application.
 pub fn build_app(options: LaunchOptions) -> App {
     let automated = options.is_automated();
+    let saves = SaveRootState::from_root(options.resolved_save_root());
+    let pacing = options.frame_pacing();
     let mut app = App::new();
     if options.headless {
         crate::add_headless_engine(&mut app);
@@ -124,7 +137,11 @@ pub fn build_app(options: LaunchOptions) -> App {
                     close_when_requested: false,
                 })
                 .disable::<WinitPlugin>(),
-            ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(1.0 / 60.0)),
+            ScheduleRunnerPlugin {
+                run_mode: RunMode::Loop {
+                    wait: pacing.loop_wait,
+                },
+            },
         ));
     } else {
         app.add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -145,6 +162,9 @@ pub fn build_app(options: LaunchOptions) -> App {
             ..default()
         }));
     }
+    if pacing.wait_for_gpu {
+        add_gpu_wait(&mut app);
+    }
     // BUG-003: the render world reports the pipelines it still builds, so a
     // quit can wait for them; a headless app has no render world.
     if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
@@ -156,13 +176,16 @@ pub fn build_app(options: LaunchOptions) -> App {
     }
     app.add_plugins((FrameTimeDiagnosticsPlugin::default(), GamePlugin))
         .insert_resource(CursorPolicy { grab: !automated })
-        .insert_resource(SaveDir(options.save_dir()))
+        .insert_resource(saves.save_dir())
+        .insert_resource(saves)
         .insert_resource(SelectedMission(options.selected_mission()))
         .insert_resource(ViewModelPin::from_options(&options))
         .insert_resource(StartInMenu(options.start_menu()))
+        .insert_resource(options.graphics_quality())
         .insert_resource(ChestStart {
             open: options.open_chests,
         })
+        .insert_resource(TextureSource::from_flag(options.generated_textures))
         .insert_resource(MusicSwitch(!options.no_music))
         .add_systems(Startup, crate::version::log_version)
         // WISH-028: only a normal windowed run starts the browser.
@@ -209,6 +232,31 @@ pub fn build_app(options: LaunchOptions) -> App {
         ended: false,
     });
     app
+}
+
+/// Makes every frame wait for the GPU (`--uncapped --offscreen`). Right after the
+/// frame's submit, the render thread blocks until the GPU has finished
+/// all submitted work. Without the wait an uncapped run can measure how
+/// fast the CPU hands out frames, because nothing limits queued work.
+/// Call it after the default plugins, which create the render app.
+///
+/// # Panics
+///
+/// When there is no render app (no GPU adapter): an uncapped run without
+/// a renderer would measure nothing, so it stops at the start.
+fn add_gpu_wait(app: &mut App) {
+    fn wait_for_gpu(device: Res<bevy::render::renderer::RenderDevice>) {
+        let wait = bevy::render::render_resource::PollType::wait_indefinitely();
+        if let Err(error) = device.poll(wait) {
+            error!("waiting for the GPU failed: {error}");
+        }
+    }
+    app.get_sub_app_mut(bevy::render::RenderApp)
+        .expect("--uncapped needs the renderer, but there is no render app")
+        .add_systems(
+            bevy::render::Render,
+            wait_for_gpu.after(bevy::render::renderer::render_system),
+        );
 }
 
 /// Spawns the first-person camera with night-time exposure and fog, and
@@ -299,15 +347,21 @@ fn follow_autoplay(bot: Res<Autoplay>, mut run: ResMut<CaptureRun>) {
 
 /// Takes the screenshot or stops the app when the plan says so. It acts
 /// once: after the run was told to quit, [`hold_quit`] runs the frames
-/// that are not counted.
+/// that are not counted. A rendered run prints its average frame rate
+/// after the warm-up when it ends (see [`fps_report`]); the frames of the
+/// exit wait come after that line, so they are not in it.
 fn drive_capture(
     mut commands: Commands,
     frames: Res<FrameCount>,
     mut run: ResMut<CaptureRun>,
     mut exit: MessageWriter<AppExit>,
+    mut clock: Local<Option<Instant>>,
 ) {
     if run.ended {
         return;
+    }
+    if fps_clock_starts(frames.0) {
+        *clock = Some(Instant::now());
     }
     if let Some(path) = run.options.record_path(frames.0) {
         let shot = run
@@ -341,13 +395,18 @@ fn drive_capture(
             );
         }
         CaptureAction::Exit => {
+            let seconds = clock.map(|start| start.elapsed().as_secs_f64());
+            if let Some(line) = fps_report(run.options.headless, frames.0, seconds) {
+                // A closed stdout must not stop the exit (`stdout_line`).
+                crate::cli::stdout_line(&line);
+            }
             run.ended = true;
             exit.write(AppExit::Success);
         }
         CaptureAction::Fail => {
             run.ended = true;
             if run.options.autoplay && run.progress.finished.is_none() {
-                println!("{}", cut_short_line(frames.0));
+                crate::cli::stdout_line(&cut_short_line(frames.0));
             } else if run.options.autoplay && run.progress.finished != Some(true) {
                 error!("the automated run failed");
             } else {
@@ -427,23 +486,28 @@ fn hold_quit(
     hold.wait = wait;
     let took = hold.started.map_or(Duration::ZERO, |t| t.elapsed());
     if let Some(line) = quit_wait_line(has_renderer, step, wait, reading, pending, took) {
-        eprintln!("{line}");
+        crate::cli::stderr_line(&line);
     }
-    if step != QuitStep::Continue {
+    if step == QuitStep::Continue {
+        // The choice is `held_frame_wait` in `cli.rs`. A window that is
+        // left but gets no redraw (minimised or hidden) stalls the held
+        // frames as it stalls the game: while a window exists, winit runs an
+        // update only after a redraw (bevy_winit state.rs,
+        // `ran_update_since_last_redraw`), and a wake-up does not pass that
+        // check, so it would not help.
+        match run.options.held_frame_wait(proxy.is_some(), window_left) {
+            HeldFrameWait::Pause(pause) => std::thread::sleep(pause),
+            HeldFrameWait::WakeWindowLoop(pause) => {
+                std::thread::sleep(pause);
+                if let Some(proxy) = proxy {
+                    let _ = proxy.send_event(WinitUserEvent::WakeUp);
+                }
+            }
+            HeldFrameWait::Nothing => {}
+        }
+    } else {
         hold.released = true;
         messages.write(exit);
-    } else if let Some(proxy) = proxy
-        && !window_left
-    {
-        // The window is gone, and on Linux the window loop waits for a
-        // window to redraw: wait one frame's time, then wake the loop for
-        // the next uncounted frame. A window that is left but gets no
-        // redraw (minimised or hidden) stalls the held frames as it stalls
-        // the game: while a window exists, winit runs an update only after
-        // a redraw (bevy_winit state.rs, `ran_update_since_last_redraw`),
-        // and a wake-up does not pass that check, so it would not help.
-        std::thread::sleep(Duration::from_secs_f64(1.0 / 60.0));
-        let _ = proxy.send_event(WinitUserEvent::WakeUp);
     }
 }
 
@@ -514,6 +578,50 @@ mod tests {
         });
         app.update();
         assert_eq!(app.should_exit(), Some(AppExit::Success));
+    }
+
+    #[test]
+    fn a_quit_is_held_the_same_at_every_quality_and_uncapped() {
+        use crate::graphics::GraphicsQuality;
+        for quality in GraphicsQuality::ALL {
+            for uncapped in [false, true] {
+                let case = format!("{quality:?}, uncapped {uncapped}");
+                let saves = std::env::temp_dir().join(format!(
+                    "rr_bootstrap_quality_{}_{}",
+                    quality.name(),
+                    std::process::id()
+                ));
+                let saves = saves.to_string_lossy().into_owned();
+                let mut args = vec!["--headless", "--no-music", "--save-dir", &saves];
+                args.extend(["--frames", "3"]);
+                if uncapped {
+                    args.push("--uncapped");
+                }
+                let mut options = parse(args.iter().map(OsString::from)).expect("valid options");
+                // `--quality` is refused with `--headless`, so set it here.
+                options.quality = Some(quality);
+                let mut app = build_app(options);
+                assert_eq!(*app.world().resource::<GraphicsQuality>(), quality);
+                let share = PipelineShare::default();
+                app.insert_resource(share.clone());
+                for _ in 0..3 {
+                    app.update();
+                }
+                // The last counted frame asked for the quit: it is held.
+                assert_eq!(app.should_exit(), None, "{case}");
+                for (frame, waiting) in [(3, 2), (4, 0), (4, 0)] {
+                    share.set(PipelineReading {
+                        render_frame: frame,
+                        waiting,
+                    });
+                    app.update();
+                    assert_eq!(app.should_exit(), None, "{case}, render frame {frame}");
+                }
+                nothing_waiting(&share, 5);
+                app.update();
+                assert_eq!(app.should_exit(), Some(AppExit::Success), "{case}");
+            }
+        }
     }
 
     #[test]

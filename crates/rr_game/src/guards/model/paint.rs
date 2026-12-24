@@ -8,8 +8,10 @@
 //! code has no texture palette); [`refine_paints`] swaps in the textured
 //! material as soon as the palette exists.
 
+use super::shape::Tile;
 use crate::textures::patterns::{TextureKind, to_byte};
-use crate::textures::{GameMaterials, Mat, SurfaceImages, material_for};
+use crate::textures::scanned::scanned_material;
+use crate::textures::{GameMaterials, Mat, Scan, SurfaceImages, material_for};
 use bevy::asset::uuid::Uuid;
 use bevy::color::LinearRgba;
 use bevy::prelude::*;
@@ -31,6 +33,9 @@ pub enum Paint {
     Horn,
 }
 
+/// Metres of mail per texture repeat of the painted mail.
+const MAIL_TILE: f32 = 0.05;
+
 /// sRGB colour of the lantern light and its panes.
 pub const LANTERN_GLOW: [f32; 3] = [0.92, 0.66, 0.36];
 
@@ -40,11 +45,40 @@ impl Paint {
         Self::Dyed(mat, rgb.map(to_byte))
     }
 
-    /// World size in metres of one texture repeat.
-    pub fn tile(self) -> f32 {
+    /// World size in metres of one texture repeat, and the step of the
+    /// repeats round a part (see [`super::shape::repeats_round`]): half a
+    /// repeat for a material whose scan repeats a whole number of times in
+    /// half a tile (leather, quilting, wool, linen, iron), whole repeats
+    /// for every other paint, whose texture meets itself only there.
+    pub fn tile(self) -> Tile {
         match self {
-            Self::Plain(m) | Self::Dyed(m, _) => m.world_size(),
-            Self::Mail => 0.05,
+            Self::Plain(m) | Self::Dyed(m, _) => {
+                let halves = 0.5 / m.scan_repeat();
+                let step = if (halves - halves.round()).abs() < 1e-4 {
+                    0.5
+                } else {
+                    1.0
+                };
+                Tile {
+                    size: m.world_size(),
+                    step,
+                }
+            }
+            Self::Mail => Tile::from(MAIL_TILE),
+            Self::Eye | Self::Horn => Tile::from(1.0),
+        }
+    }
+
+    /// Tile units after which the paint's texture meets itself across a
+    /// seam in the default look: the material's scan repeat (see
+    /// [`Mat::scan_repeat`]), one ring column of the chainmail scan for
+    /// mail, a whole tile for eyes and horn.
+    pub fn seam(self) -> f32 {
+        match self {
+            Self::Plain(m) | Self::Dyed(m, _) => m.scan_repeat(),
+            Self::Mail => Scan::Chainmail
+                .feature_size()
+                .map_or(1.0, |ring| ring / MAIL_TILE),
             Self::Eye | Self::Horn => 1.0,
         }
     }
@@ -103,6 +137,36 @@ impl Paint {
         }
     }
 
+    /// The textured material from the whole palette. Like
+    /// [`Self::material`], but a material with a loaded scan (leather,
+    /// oiled leather, quilting, oak, wool, linen, iron) uses the scan, and a
+    /// dyed scan is dyed against the scan's own average colour. Mail wears
+    /// the chainmail scan when it is loaded, untinted and metallic; eyes and
+    /// horn keep their own look.
+    pub fn material_in(self, palette: &GameMaterials) -> StandardMaterial {
+        match self {
+            Self::Plain(m) => palette.material(m),
+            Self::Dyed(m, _) => match palette.scan_mean(m) {
+                Some(mean) => StandardMaterial {
+                    base_color: dye_over(mean, self.swatch()),
+                    ..palette.material(m)
+                },
+                None => self.material(&palette.images),
+            },
+            Self::Mail => match palette.scans.get(&Scan::Chainmail) {
+                Some(maps) => scanned_material(
+                    Color::WHITE,
+                    self.tile().size,
+                    Scan::Chainmail.world_size(),
+                    Scan::Chainmail.finish().metallic_factor(),
+                    maps,
+                ),
+                None => self.material(&palette.images),
+            },
+            Self::Eye | Self::Horn => self.material(&palette.images),
+        }
+    }
+
     /// The untextured material used until the palette exists.
     pub fn fallback(self) -> StandardMaterial {
         let [r, g, b] = self.swatch();
@@ -133,8 +197,14 @@ pub fn mean_albedo(mat: Mat) -> [f32; 3] {
 
 /// Tint that makes the texture of `mat` average out at `rgb` (sRGB).
 pub fn dye(mat: Mat, rgb: [f32; 3]) -> Color {
+    dye_over(mean_albedo(mat), rgb)
+}
+
+/// Tint that makes a texture of average colour `have` average out at
+/// `rgb` (both sRGB). Each channel's factor is capped at 3.
+pub fn dye_over(have: [f32; 3], rgb: [f32; 3]) -> Color {
     let [r, g, b] = rgb;
-    let [mr, mg, mb] = mean_albedo(mat);
+    let [mr, mg, mb] = have;
     let want = Color::srgb(r, g, b).to_linear();
     let have = Color::srgb(mr, mg, mb).to_linear();
     let ratio = |w: f32, h: f32| (w / h.max(1e-3)).min(3.0);
@@ -177,7 +247,7 @@ pub fn refine_paints(
     };
     for paint in &paints {
         if done.0.insert(paint.0) {
-            let _ = materials.insert(paint.0.handle().id(), paint.0.material(&palette.images));
+            let _ = materials.insert(paint.0.handle().id(), paint.0.material_in(&palette));
         }
     }
 }
@@ -185,6 +255,8 @@ pub fn refine_paints(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::textures::Scan;
+    use crate::textures::scanned::{decode, mean_srgb};
 
     fn close(a: [f32; 3], b: [f32; 3], tol: f32) -> bool {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() <= tol)
@@ -212,11 +284,54 @@ mod tests {
             [107.0 / 255.0, 48.0 / 255.0, 38.0 / 255.0],
             1e-6
         ));
-        assert!((p.tile() - Mat::Wool.world_size()).abs() < 1e-6);
-        assert!((Paint::Plain(Mat::Leather).tile() - Mat::Leather.world_size()).abs() < 1e-6);
-        assert!((Paint::Mail.tile() - 0.05).abs() < 1e-6);
-        assert!((Paint::Eye.tile() - 1.0).abs() < 1e-6);
-        assert!((Paint::Horn.tile() - 1.0).abs() < 1e-6);
+        // Half steps round a part where the scan repeats a whole number of
+        // times in half a tile, whole steps for every painted texture.
+        let tile = |size: f32, step: f32| Tile { size, step };
+        assert_eq!(p.tile(), tile(Mat::Wool.world_size(), 0.5));
+        for mat in [
+            Mat::Leather,
+            Mat::LeatherDark,
+            Mat::Quilt,
+            Mat::Cloth,
+            Mat::Iron,
+        ] {
+            assert_eq!(
+                Paint::Plain(mat).tile(),
+                tile(mat.world_size(), 0.5),
+                "{mat:?}"
+            );
+        }
+        // Skin, hair, brass and cord have no scan; the rope and oak scans
+        // do not fit half a tile a whole number of times.
+        for mat in [
+            Mat::Wax,
+            Mat::Felt,
+            Mat::Brass,
+            Mat::Cord,
+            Mat::Rope,
+            Mat::Oak,
+        ] {
+            assert_eq!(
+                Paint::Plain(mat).tile(),
+                tile(mat.world_size(), 1.0),
+                "{mat:?}"
+            );
+        }
+        assert_eq!(Paint::Mail.tile(), tile(0.05, 1.0));
+        assert_eq!(Paint::Eye.tile(), tile(1.0, 1.0));
+        assert_eq!(Paint::Horn.tile(), tile(1.0, 1.0));
+    }
+
+    #[test]
+    fn seams_meet_after_a_scan_repeat_or_a_ring_column() {
+        assert!((Paint::dyed(Mat::Wool, [0.5; 3]).seam() - 0.25).abs() < 1e-6);
+        assert!((Paint::Plain(Mat::Cloth).seam() - 0.125).abs() < 1e-6);
+        assert!((Paint::Plain(Mat::Leather).seam() - 0.5).abs() < 1e-6);
+        assert!((Paint::Plain(Mat::Wax).seam() - 1.0).abs() < 1e-6);
+        // One ring column of the chainmail scan: six to a mail tile.
+        assert!((Paint::Mail.seam() - 1.0 / 6.0).abs() < 1e-5);
+        assert!((Paint::Eye.seam() - 1.0).abs() < 1e-6);
+        assert!((Paint::Horn.seam() - 1.0).abs() < 1e-6);
     }
 
     #[test]
@@ -302,6 +417,198 @@ mod tests {
             [51.0 / 255.0, 77.0 / 255.0, 102.0 / 255.0],
             1e-4
         ));
+    }
+
+    /// A palette with painted images and the given scans loaded, each
+    /// with its own handles and the given mean colour.
+    fn scanned_palette(scans: &[(Scan, [f32; 3])]) -> GameMaterials {
+        let surface = |n: u128| SurfaceImages {
+            albedo: Handle::Uuid(Uuid::from_u128(n), default()),
+            normal: Handle::Uuid(Uuid::from_u128(n + 1), default()),
+            orm: Handle::Uuid(Uuid::from_u128(n + 2), default()),
+        };
+        GameMaterials {
+            images: images(),
+            scans: scans
+                .iter()
+                .enumerate()
+                .map(|(i, (s, _))| (*s, surface(1000 + i as u128 * 10)))
+                .collect(),
+            scan_means: scans.iter().copied().collect(),
+            ..default()
+        }
+    }
+
+    #[test]
+    fn guards_wear_the_scans_when_they_are_loaded() {
+        let leather_mean = [0.4, 0.2, 0.15];
+        let quilt_mean = [0.6, 0.6, 0.65];
+        let palette = scanned_palette(&[(Scan::Leather, leather_mean), (Scan::Quilt, quilt_mean)]);
+        let leather = &palette.scans[&Scan::Leather];
+        let quilt = &palette.scans[&Scan::Quilt];
+        // Plain paints are the palette's (scanned) material.
+        for mat in [Mat::Leather, Mat::LeatherDark] {
+            let m = Paint::Plain(mat).material_in(&palette);
+            assert_eq!(
+                m.base_color_texture,
+                Some(leather.albedo.clone()),
+                "{mat:?}"
+            );
+            assert_eq!(m.normal_map_texture, Some(leather.normal.clone()));
+            assert_eq!(m.base_color, mat.scan_tint());
+            assert_eq!(m.uv_transform, palette.material(mat).uv_transform);
+        }
+        // A dyed gambeson aims at its colour on the scan, not on the paint.
+        let gambeson = Paint::dyed(Mat::Quilt, [0.5, 0.45, 0.35]);
+        let m = gambeson.material_in(&palette);
+        assert_eq!(m.base_color_texture, Some(quilt.albedo.clone()));
+        assert_eq!(m.metallic_roughness_texture, Some(quilt.orm.clone()));
+        assert_eq!(m.base_color, dye_over(quilt_mean, gambeson.swatch()));
+        assert_ne!(m.base_color, dye(Mat::Quilt, gambeson.swatch()));
+        // Without a scan everything stays painted.
+        let painted = scanned_palette(&[]);
+        let hose = Paint::dyed(Mat::Wool, [0.3, 0.2, 0.1]);
+        for paint in [
+            hose,
+            Paint::Plain(Mat::Iron),
+            Paint::Mail,
+            Paint::Eye,
+            Paint::Horn,
+            gambeson,
+        ] {
+            assert_eq!(
+                format!("{:?}", paint.material_in(&painted)),
+                format!("{:?}", paint.material(&painted.images)),
+                "{paint:?}"
+            );
+        }
+        // With only the leather and quilt scans loaded, the wool hose and
+        // the mail stay painted; eyes and horn never wear a scan.
+        for paint in [hose, Paint::Mail, Paint::Eye, Paint::Horn] {
+            assert_eq!(
+                format!("{:?}", paint.material_in(&palette)),
+                format!("{:?}", paint.material(&palette.images)),
+                "{paint:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn dye_over_matches_dye_on_the_painted_mean() {
+        let want = [0.42, 0.19, 0.15];
+        assert_eq!(dye_over(mean_albedo(Mat::Wool), want), dye(Mat::Wool, want));
+        let tint = dye_over([0.5, 0.5, 0.5], [0.25, 0.5, 2.0]).to_linear();
+        let half = Color::srgb(0.5, 0.5, 0.5).to_linear().red;
+        let quarter = Color::srgb(0.25, 0.25, 0.25).to_linear().red;
+        assert!((tint.red - quarter / half).abs() < 1e-6, "{tint:?}");
+        assert!((tint.green - 1.0).abs() < 1e-6);
+        assert!((tint.blue - 3.0).abs() < 1e-6, "capped");
+    }
+
+    #[test]
+    fn oiled_leather_on_the_scan_stays_nearly_black() {
+        let scan = decode(Scan::Leather.files().color).unwrap();
+        let mean = mean_srgb(&scan.rgba);
+        let tint = Mat::LeatherDark.scan_tint().to_srgba();
+        let on_scan = [
+            mean[0] * tint.red,
+            mean[1] * tint.green,
+            mean[2] * tint.blue,
+        ];
+        let painted = Paint::Plain(Mat::LeatherDark).swatch();
+        assert!(close(on_scan, painted, 0.01), "{on_scan:?} vs {painted:?}");
+        assert!(on_scan.iter().all(|c| *c < 0.2), "{on_scan:?}");
+    }
+
+    #[test]
+    fn refined_paints_use_the_loaded_scans() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<StandardMaterial>()
+            .insert_resource(scanned_palette(&[(Scan::Leather, [0.4, 0.2, 0.15])]))
+            .add_systems(Update, refine_paints);
+        let paint = Paint::Plain(Mat::Leather);
+        app.world_mut().spawn(GuardPaint(paint));
+        app.update();
+        let palette = app.world().resource::<GameMaterials>();
+        let want = palette.scans[&Scan::Leather].albedo.clone();
+        let got = app
+            .world()
+            .resource::<Assets<StandardMaterial>>()
+            .get(paint.handle().id())
+            .and_then(|m| m.base_color_texture.clone());
+        assert_eq!(got, Some(want));
+    }
+
+    #[test]
+    fn undyed_cloth_on_the_scans_keeps_its_painted_colour() {
+        // Like the oiled leather: the tint lands the scan's average on the
+        // painted average, so blankets, bolsters and sheets keep their
+        // colour when the scans are on.
+        for (mat, scan) in [
+            (Mat::Wool, Scan::Wool),
+            (Mat::Cloth, Scan::Linen),
+            (Mat::Bedding, Scan::Linen),
+        ] {
+            let mean = mean_srgb(&decode(scan.files().color).unwrap().rgba);
+            let tint = mat.scan_tint().to_srgba();
+            let on_scan = [
+                mean[0] * tint.red,
+                mean[1] * tint.green,
+                mean[2] * tint.blue,
+            ];
+            let painted = Paint::Plain(mat).swatch();
+            assert!(
+                close(on_scan, painted, 0.01),
+                "{mat:?}: {on_scan:?} vs {painted:?}"
+            );
+        }
+        // Iron goes to a dull grey of about 0.5, lighter than the painted
+        // iron, so it does not turn black by night.
+        let mean = mean_srgb(&decode(Scan::Iron.files().color).unwrap().rgba);
+        let tint = Mat::Iron.scan_tint().to_srgba();
+        let on_scan = [
+            mean[0] * tint.red,
+            mean[1] * tint.green,
+            mean[2] * tint.blue,
+        ];
+        assert!(close(on_scan, [0.5; 3], 0.01), "{on_scan:?}");
+        assert!(on_scan[0] > Paint::Plain(Mat::Iron).swatch()[0] + 0.2);
+    }
+
+    #[test]
+    fn mail_wears_the_chainmail_scan_when_it_is_loaded() {
+        let palette = scanned_palette(&[(Scan::Chainmail, [0.33, 0.33, 0.34])]);
+        let maps = &palette.scans[&Scan::Chainmail];
+        let m = Paint::Mail.material_in(&palette);
+        assert_eq!(m.base_color_texture, Some(maps.albedo.clone()));
+        assert_eq!(m.normal_map_texture, Some(maps.normal.clone()));
+        assert_eq!(m.metallic_roughness_texture, Some(maps.orm.clone()));
+        assert_eq!(m.base_color, Color::WHITE);
+        // Metal through the blue channel; opaque.
+        assert!((m.metallic - 1.0).abs() < f32::EPSILON);
+        assert_eq!(m.alpha_mode, AlphaMode::Opaque);
+        // Mail meshes are built for 0.05 m per UV unit; the scan covers
+        // 1.6 / 3 m, so one unit holds six of its 64 ring columns.
+        assert_eq!(
+            m.uv_transform,
+            bevy::math::Affine2::from_scale(bevy::math::Vec2::splat(0.05 / (1.6 / 3.0)))
+        );
+        // Hair never wears the wool scan, the tunic does, dyed to its colour.
+        let palette = scanned_palette(&[(Scan::Wool, [0.94, 0.94, 0.94])]);
+        let hair = Paint::dyed(Mat::Felt, [0.3, 0.2, 0.1]);
+        assert_eq!(
+            format!("{:?}", hair.material_in(&palette)),
+            format!("{:?}", hair.material(&palette.images))
+        );
+        let tunic = Paint::dyed(Mat::Wool, [0.42, 0.19, 0.15]);
+        let m = tunic.material_in(&palette);
+        assert_eq!(
+            m.base_color_texture,
+            Some(palette.scans[&Scan::Wool].albedo.clone())
+        );
+        assert_eq!(m.base_color, dye_over([0.94, 0.94, 0.94], tunic.swatch()));
     }
 
     #[test]

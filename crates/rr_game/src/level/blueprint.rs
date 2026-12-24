@@ -134,8 +134,6 @@ pub struct LightSpec {
     pub position: Vec3,
     /// Centre of the visible flame (below the light for braziers).
     pub flame: Vec3,
-    /// Casts shadow maps (kept to a few lights for speed).
-    pub shadows: bool,
 }
 
 /// A textured box. Colliding boxes must not be rotated.
@@ -435,19 +433,18 @@ impl Builder {
         });
     }
 
-    fn light(&mut self, kind: LightKind, position: Vec3, shadows: bool) {
-        self.light_over_flame(kind, position, position, shadows);
+    fn light(&mut self, kind: LightKind, position: Vec3) {
+        self.light_over_flame(kind, position, position);
     }
 
     /// A light whose visible flame sits at `flame`, below the light itself.
-    fn light_over_flame(&mut self, kind: LightKind, position: Vec3, flame: Vec3, shadows: bool) {
+    fn light_over_flame(&mut self, kind: LightKind, position: Vec3, flame: Vec3) {
         let id = self.lights.len() as u32 + 1;
         self.lights.push(LightSpec {
             id,
             kind,
             position,
             flame,
-            shadows,
         });
         let s = kind.flame_size();
         self.ball(flame, s, v(1.0, 1.9, 1.0), Mat::Flame);
@@ -494,7 +491,7 @@ impl Builder {
         self.props.push(Prop::Model { kind, at, yaw });
     }
 
-    fn torch(&mut self, wall_point: Vec3, facing: Vec3, shadows: bool) {
+    fn torch(&mut self, wall_point: Vec3, facing: Vec3) {
         // An iron arm from the wall face out to the handle's axis, within
         // the height of the torch's socket.
         let axis = wall_point + facing * 0.2;
@@ -512,10 +509,10 @@ impl Builder {
             flame - v(0.0, TORCH_FLAME_DROP, 0.0),
             0.0,
         );
-        self.light(LightKind::Torch, flame, shadows);
+        self.light(LightKind::Torch, flame);
     }
 
-    fn brazier(&mut self, ground: Vec3, shadows: bool) {
+    fn brazier(&mut self, ground: Vec3) {
         let seed = self.lights.len() as u32;
         self.model(PropKind::Brazier { height: 0.98, seed }, ground, 0.0);
         self.blockers.push(Aabb {
@@ -528,7 +525,6 @@ impl Builder {
             LightKind::Brazier,
             ground + v(0.0, 1.42, 0.0),
             ground + v(0.0, 1.22, 0.0),
-            shadows,
         );
     }
 
@@ -536,11 +532,7 @@ impl Builder {
         let seed = self.lights.len() as u32;
         let height = CANDLE_WICK;
         self.model(PropKind::Candle { height, seed }, surface, seed as f32);
-        self.light(
-            LightKind::Candle,
-            surface + v(0.0, height + 0.02, 0.0),
-            false,
-        );
+        self.light(LightKind::Candle, surface + v(0.0, height + 0.02, 0.0));
     }
 
     /// Furniture filling `min..max`: an invisible blocker and the model
@@ -721,11 +713,11 @@ fn outer_walls(b: &mut Builder) {
     for z in [8.0, 12.5] {
         b.buttress(v(20.0, 0.0, z), Vec3::NEG_X, 5.0);
     }
-    b.torch(v(-8.0, 2.7, -15.0), Vec3::Z, true);
-    b.torch(v(6.0, 2.7, -15.0), Vec3::Z, false);
-    b.torch(v(-2.6, 2.6, 15.0), Vec3::NEG_Z, false);
-    b.torch(v(2.6, 2.6, 15.0), Vec3::NEG_Z, false);
-    b.torch(v(-20.0, 2.7, 9.0), Vec3::X, false);
+    b.torch(v(-8.0, 2.7, -15.0), Vec3::Z);
+    b.torch(v(6.0, 2.7, -15.0), Vec3::Z);
+    b.torch(v(-2.6, 2.6, 15.0), Vec3::NEG_Z);
+    b.torch(v(2.6, 2.6, 15.0), Vec3::NEG_Z);
+    b.torch(v(-20.0, 2.7, 9.0), Vec3::X);
 }
 
 fn hideout(b: &mut Builder) {
@@ -896,7 +888,7 @@ fn rampart(b: &mut Builder) {
         base,
         height,
     });
-    b.torch(v(20.0, 5.4, 2.5), Vec3::NEG_X, false);
+    b.torch(v(20.0, 5.4, 2.5), Vec3::NEG_X);
     // A practice candle on a crate at the dark end of the walk.
     b.wooden_crate(v(18.9, 4.0, -6.3), v(19.5, 4.5, -5.7), true);
     b.candle(v(19.2, 4.5, -6.0));
@@ -918,9 +910,9 @@ fn archery(b: &mut Builder) -> Vec<Vec3> {
 /// Braziers, the woodpile, a barrel and the trough. Returns the foot of the
 /// training dummy, which the interaction code spawns (it can be knocked over).
 fn yard_dressing(b: &mut Builder) -> Vec3 {
-    b.brazier(v(0.0, 0.0, 4.0), true);
-    b.brazier(v(11.5, 0.0, -1.5), true);
-    b.brazier(v(-12.5, 0.0, 6.0), false);
+    b.brazier(v(0.0, 0.0, 4.0));
+    b.brazier(v(11.5, 0.0, -1.5));
+    b.brazier(v(-12.5, 0.0, 6.0));
     let dummy = v(5.0, 0.0, -12.0);
     // Woodpile against the hideout's east wall.
     let along_z = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
@@ -1093,8 +1085,6 @@ mod tests {
         assert_eq!(count(LightKind::Candle), 4);
         assert_eq!(count(LightKind::Torch), 6);
         assert_eq!(count(LightKind::Brazier), 3);
-        let shadowed = bp.lights.iter().filter(|s| s.shadows).count();
-        assert_eq!(shadowed, 3);
     }
 
     #[test]

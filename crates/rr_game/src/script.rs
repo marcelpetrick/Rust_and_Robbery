@@ -353,13 +353,14 @@ pub fn run_script(world: &mut World) {
                 }
                 Step::Report => {
                     let line = report_line(&report(world, frame));
-                    println!("{line}");
+                    crate::cli::stdout_line(&line);
                     run.reports.push(line);
                 }
                 Step::Journal => {
                     for line in journal_of(world).lines() {
-                        println!("journal: {line}");
-                        run.reports.push(format!("journal: {line}"));
+                        let line = format!("journal: {line}");
+                        crate::cli::stdout_line(&line);
+                        run.reports.push(line);
                     }
                 }
                 Step::Exit => {

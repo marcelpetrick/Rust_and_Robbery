@@ -8,7 +8,9 @@
 //!   optional pitch (positive looks up), both in degrees.
 //! - `--offscreen`: render into an image instead of a window (for machines
 //!   without a display, such as CI); combine with `--screenshot`.
-//! - `--save-dir <dir>`: folder for quicksaves (default `saves`).
+//! - `--save-dir <dir>`: folder for quicksaves and the profile. Without it
+//!   the game chooses the platform data folder or an old `saves` folder
+//!   (WISH-081, [`crate::savegame::startup_save_root`]).
 //! - `--autoplay`: a scripted player completes the tutorial, quicksaving and
 //!   quickloading once on the way; the run exits with 0 when the mission is
 //!   complete and with 1 on death or timeout. A run that waits in the menus
@@ -33,12 +35,24 @@
 //! - `--script <file>`: play the timed input script in the file (see
 //!   [`crate::script`]); combine with `--menu main` to start in the menu.
 //! - `--no-music`: play without the harp (see [`crate::audio::music`]).
+//! - `--generated-textures`: dress the level with the generated textures
+//!   only, instead of the photo-scanned ones (for comparison screenshots
+//!   and as a fallback).
 //! - `--version` or `-V`: print which build this is (version, commit,
 //!   build profile) and exit with 0 without starting the game.
 //! - `--record <dir>`: save every rendered frame (or every `n`-th with
 //!   `--record-every <n>`) as `frame-NNNNNN.png` in the folder, numbered
 //!   by the app frame (1 on the first frame). Meant for clips of an
 //!   autoplay run.
+//! - `--quality <low|medium|high|ultra>`: the graphics preset (default
+//!   `high`); see [`crate::graphics`] for what each one turns on. Not
+//!   with `--headless`, which draws nothing.
+//! - `--uncapped`: for timed `--offscreen` runs. Lifts the cap of 60
+//!   frames per second and waits for the GPU to finish each frame, so the
+//!   run is as fast as the GPU draws. In a window it changes nothing: the
+//!   window follows the screen's refresh rate, and no frame waits for the
+//!   GPU. The frames of the exit wait (below) keep a pace of 60 per second,
+//!   so the wait's cap still lasts about ten seconds.
 //!
 //! A run that is told to quit (the end of `--frames`, a screenshot taken,
 //! the bot's verdict, the menu's Quit, a closed window) quits only when the
@@ -49,20 +63,25 @@
 //! there were to stderr. A run without a renderer (`--headless`) quits at
 //! once.
 
+use crate::graphics::GraphicsQuality;
+use crate::savegame::{LOCAL_SAVES, SaveRoot, save_root};
 use crate::script::{Script, Step, parse_script};
 use bevy::app::AppExit;
 use bevy::math::Vec3;
 use rr_core::campaign::MissionId;
 use rr_core::inventory::Equip;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// One-line usage summary printed after a command-line error.
 pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] \
 [--spawn x,y,z,yaw[,pitch]] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
 [--mission tutorial|mansion|warehouse] [--equip bow|sword|blackjack] \
 [--pose rest|swing|draw] [--menu [main|jobs|controls|credits|about|briefing|pause|journal]] \
-[--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] [--no-music] [--version]";
+[--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] [--no-music] \
+[--quality low|medium|high|ultra] [--uncapped] [--generated-textures] [--version]";
 
 /// Frame on which the screenshot is requested, so textures, shadows and
 /// lights have settled.
@@ -70,6 +89,38 @@ pub const SCREENSHOT_FRAME: u32 = 90;
 
 /// Frames to wait for a requested screenshot before giving up.
 pub const SCREENSHOT_TIMEOUT: u32 = 300;
+
+/// Frames left out of the frame rate measurement at the start of a
+/// rendered run, while shaders compile and the scene settles.
+pub const FPS_WARMUP: u32 = 60;
+
+/// The line a rendered automated run prints when it ends: the average
+/// frame rate of the `frames` frames after the warm-up, which took
+/// `seconds`.
+pub fn fps_line(frames: u32, seconds: f64) -> String {
+    if frames == 0 || seconds <= 0.0 {
+        return format!("render: too short to measure ({frames} frames after warm-up)");
+    }
+    let fps = f64::from(frames) / seconds;
+    format!("render: {frames} frames after warm-up in {seconds:.1} s, {fps:.1} FPS")
+}
+
+/// The frame rate clock of a rendered run starts on this frame: the end of
+/// the warm-up.
+pub fn fps_clock_starts(frame: u32) -> bool {
+    frame == FPS_WARMUP
+}
+
+/// The line to print when a run ends on `frame`, where `seconds` is the
+/// time since the clock started ([`fps_clock_starts`]), if it did.
+/// `None` for a headless run, which draws nothing, and for a run that
+/// ended before the warm-up was over.
+pub fn fps_report(headless: bool, frame: u32, seconds: Option<f64>) -> Option<String> {
+    if headless {
+        return None;
+    }
+    seconds.map(|s| fps_line(frame.saturating_sub(FPS_WARMUP), s))
+}
 
 /// A pose to hold the weapon in for a screenshot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,6 +216,39 @@ pub struct LaunchOptions {
     pub no_music: bool,
     /// Print the version line and exit (`--version`, `-V`).
     pub version: bool,
+    /// The save folder chosen at start-up (WISH-081); set by the entry
+    /// point, not by a flag.
+    pub save_root: Option<SaveRoot>,
+    /// Use only the generated textures (`--generated-textures`).
+    pub generated_textures: bool,
+    /// Graphics preset (`--quality`); `None` means the default.
+    pub quality: Option<GraphicsQuality>,
+    /// Lift the offscreen frame cap and wait for the GPU every frame
+    /// (`--uncapped`), so a timed run measures the GPU. In a window it
+    /// changes nothing.
+    pub uncapped: bool,
+}
+
+/// How a rendered run paces its frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FramePacing {
+    /// Least time between two frames of an offscreen run; `None` lets the
+    /// next frame start at once.
+    pub loop_wait: Option<Duration>,
+    /// Block after each frame's submit until the GPU has drawn it.
+    pub wait_for_gpu: bool,
+}
+
+/// What a held frame of the exit wait does before the next one (BUG-003,
+/// [`LaunchOptions::held_frame_wait`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldFrameWait {
+    /// Sleep this long.
+    Pause(Duration),
+    /// Sleep this long, then wake the window loop.
+    WakeWindowLoop(Duration),
+    /// Go on at once.
+    Nothing,
 }
 
 impl LaunchOptions {
@@ -208,12 +292,61 @@ impl LaunchOptions {
         }
     }
 
-    /// Folder for quicksaves: `--save-dir`, else `saves` in the working
-    /// directory.
-    pub fn save_dir(&self) -> PathBuf {
-        self.save_dir
-            .clone()
-            .unwrap_or_else(|| PathBuf::from("saves"))
+    /// The save folder of this launch: the one chosen at start-up, else
+    /// `--save-dir` or `saves` in the working directory, kept as given (an
+    /// app built without the entry point, as in tests).
+    pub fn resolved_save_root(&self) -> SaveRoot {
+        self.save_root.clone().unwrap_or_else(|| {
+            save_root(
+                self.save_dir.as_deref(),
+                None,
+                Path::new(LOCAL_SAVES),
+                |_| false,
+                |_| false,
+            )
+        })
+    }
+
+    /// The graphics preset to start with: `--quality`, else
+    /// [`GraphicsQuality::High`].
+    pub fn graphics_quality(&self) -> GraphicsQuality {
+        self.quality.unwrap_or_default()
+    }
+
+    /// How the run paces its frames: an offscreen run is capped at 60 per
+    /// second without `--uncapped`; with it, no cap and a wait for the GPU
+    /// after every frame. A window follows the screen's refresh rate, so
+    /// there `--uncapped` changes nothing and nothing waits for the GPU; a
+    /// headless run (never offscreen) has no GPU to wait for.
+    pub fn frame_pacing(&self) -> FramePacing {
+        FramePacing {
+            loop_wait: (!self.uncapped).then(|| Duration::from_secs_f64(1.0 / 60.0)),
+            wait_for_gpu: self.uncapped && self.offscreen,
+        }
+    }
+
+    /// What a held frame of the exit wait (BUG-003) does before the next
+    /// one. `window_loop`: a window loop runs the frames (a windowed run);
+    /// `window_left`: a window is still open.
+    ///
+    /// - An uncapped `--offscreen` run has no frame cap, so it pauses a
+    ///   sixtieth of a second: [`QUIT_WAIT_CAP`] frames still last about
+    ///   ten seconds while shader pipelines compile.
+    /// - A windowed run whose window is gone waits a sixtieth of a second
+    ///   and wakes the window loop, which on Linux waits for a redraw of a
+    ///   window that no longer exists.
+    /// - Every other run does nothing: a capped offscreen run waits a
+    ///   sixtieth anyway, an open window's redraws pace the frames, and a
+    ///   headless run has no held frames.
+    pub fn held_frame_wait(&self, window_loop: bool, window_left: bool) -> HeldFrameWait {
+        let frame = Duration::from_secs_f64(1.0 / 60.0);
+        if self.uncapped && self.offscreen {
+            HeldFrameWait::Pause(frame)
+        } else if window_loop && !window_left {
+            HeldFrameWait::WakeWindowLoop(frame)
+        } else {
+            HeldFrameWait::Nothing
+        }
     }
 
     /// The level to build at startup.
@@ -272,6 +405,7 @@ where
             "--headless" => options.headless = true,
             "--open-chests" => options.open_chests = true,
             "--no-music" => options.no_music = true,
+            "--generated-textures" => options.generated_textures = true,
             "--menu" => {
                 let page = match iter.peek().map(|a| a.to_string_lossy().into_owned()) {
                     Some(next) if !next.starts_with("--") => {
@@ -305,14 +439,25 @@ where
             }
             "--equip" => options.equip = Some(parse_equip(&value()?.to_string_lossy())?),
             "--pose" => options.pose = Some(parse_pose(&value()?.to_string_lossy())?),
+            "--quality" => {
+                let text = value()?.to_string_lossy().into_owned();
+                let quality: GraphicsQuality =
+                    text.parse().map_err(|e| format!("--quality: {e}"))?;
+                options.quality = Some(quality);
+            }
+            "--uncapped" => options.uncapped = true,
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
     if options.headless
-        && (options.offscreen || options.screenshot.is_some() || options.record.is_some())
+        && (options.offscreen
+            || options.screenshot.is_some()
+            || options.record.is_some()
+            || options.quality.is_some())
     {
         return Err(
-            "--headless cannot render: drop --screenshot, --offscreen and --record".to_string(),
+            "--headless cannot render: drop --screenshot, --offscreen, --record and --quality"
+                .to_string(),
         );
     }
     if options.record_every.is_some() && options.record.is_none() {
@@ -666,12 +811,56 @@ pub fn quit_wait_step(
     (next, QuitStep::Continue)
 }
 
+/// Writes `line` and a line break to `out`. A write that fails, for
+/// example into a pipe whose reader is gone, is ignored: a message must
+/// never stop the game.
+pub fn write_line(mut out: impl Write, line: &str) {
+    let _ = writeln!(out, "{line}");
+}
+
+/// Writes `line` to stderr with [`write_line`]. `eprintln!` would panic on
+/// a closed stderr and end the game with exit code 101.
+pub fn stderr_line(line: &str) {
+    write_line(std::io::stderr().lock(), line);
+}
+
+/// Writes `line` to stdout with [`write_line`]. `println!` would panic on
+/// a closed stdout and end the game with exit code 101.
+pub fn stdout_line(line: &str) {
+    write_line(std::io::stdout().lock(), line);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn args(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn the_save_root_keeps_the_save_dir_option_without_a_start_up_choice() {
+        use crate::savegame::SaveRule;
+        // Built without the entry point: --save-dir as given, not prepared.
+        let o = parse(args(&["--save-dir", "/tmp/spür 🗝"])).unwrap();
+        let root = o.resolved_save_root();
+        assert_eq!(root.path, PathBuf::from("/tmp/spür 🗝"));
+        assert_eq!(root.rule, SaveRule::Option);
+        // No --save-dir: `saves`, as before WISH-081.
+        let root = LaunchOptions::default().resolved_save_root();
+        assert_eq!(root.path, PathBuf::from("saves"));
+        assert_eq!(root.rule, SaveRule::Default);
+        // The choice of the entry point wins.
+        let chosen = SaveRoot {
+            path: PathBuf::from("/data/rust_and_robbery/saves"),
+            rule: SaveRule::Platform,
+            note: "save folder (the platform data folder)".to_string(),
+        };
+        let o = LaunchOptions {
+            save_root: Some(chosen.clone()),
+            ..o
+        };
+        assert_eq!(o.resolved_save_root(), chosen);
     }
 
     #[test]
@@ -697,7 +886,7 @@ mod tests {
         let o = parse(args(&[])).unwrap();
         assert_eq!(o, LaunchOptions::default());
         assert!(!o.is_automated());
-        assert_eq!(o.save_dir(), PathBuf::from("saves"));
+        assert_eq!(o.resolved_save_root().path, PathBuf::from("saves"));
         assert_eq!(o.selected_mission(), MissionId::Tutorial);
     }
 
@@ -814,7 +1003,7 @@ mod tests {
         assert!(o.offscreen);
         assert!(o.autoplay);
         assert!(!o.headless);
-        assert_eq!(o.save_dir(), PathBuf::from("/tmp/saves ü 🗝"));
+        assert_eq!(o.resolved_save_root().path, PathBuf::from("/tmp/saves ü 🗝"));
         assert_eq!(o.selected_mission(), MissionId::Warehouse);
         assert_eq!(o.screenshot, Some(PathBuf::from("/tmp/shot ö 🗡.png")));
         assert_eq!(o.frames, Some(12));
@@ -832,9 +1021,198 @@ mod tests {
     }
 
     #[test]
+    fn parses_the_graphics_quality() {
+        assert_eq!(parse(args(&[])).unwrap().quality, None);
+        for (text, quality) in [
+            ("low", GraphicsQuality::Low),
+            ("medium", GraphicsQuality::Medium),
+            ("high", GraphicsQuality::High),
+            ("ultra", GraphicsQuality::Ultra),
+        ] {
+            let o = parse(args(&["--quality", text, "--frames", "2"])).unwrap();
+            assert_eq!(o.quality, Some(quality));
+            assert_eq!(o.frames, Some(2));
+            assert_eq!(o.graphics_quality(), quality);
+        }
+        assert_eq!(
+            LaunchOptions::default().graphics_quality(),
+            GraphicsQuality::High
+        );
+        assert_eq!(
+            parse(args(&["--quality"])),
+            Err("--quality needs a value".to_string())
+        );
+        assert_eq!(
+            parse(args(&["--quality", "Ultra"])),
+            Err(
+                "--quality: unknown quality \"Ultra\" (expected low, medium, high or ultra)"
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            parse(args(&["--quality", "überhoch 🔥"])),
+            Err(
+                "--quality: unknown quality \"überhoch 🔥\" (expected low, medium, high or ultra)"
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn uncapped_lifts_the_frame_cap_and_waits_for_the_gpu() {
+        let capped = FramePacing {
+            loop_wait: Some(Duration::from_secs_f64(1.0 / 60.0)),
+            wait_for_gpu: false,
+        };
+        // Without the option nothing changes: 60 frames per second at most.
+        assert!(!LaunchOptions::default().uncapped);
+        assert_eq!(LaunchOptions::default().frame_pacing(), capped);
+        let o = parse(args(&["--offscreen", "--frames", "2"])).unwrap();
+        assert!(!o.uncapped);
+        assert_eq!(o.frame_pacing(), capped);
+        // With it: no cap, and every frame waits for the GPU.
+        let o = parse(args(&["--offscreen", "--uncapped", "--frames", "2"])).unwrap();
+        assert!(o.uncapped);
+        assert!(o.offscreen);
+        assert_eq!(o.frames, Some(2));
+        assert_eq!(
+            o.frame_pacing(),
+            FramePacing {
+                loop_wait: None,
+                wait_for_gpu: true,
+            }
+        );
+        // A headless run draws nothing, so there is no GPU to wait for.
+        let o = parse(args(&["--uncapped", "--headless", "--frames", "2"])).unwrap();
+        assert!(o.uncapped);
+        assert_eq!(
+            o.frame_pacing(),
+            FramePacing {
+                loop_wait: None,
+                wait_for_gpu: false,
+            }
+        );
+    }
+
+    #[test]
+    fn uncapped_waits_for_the_gpu_only_in_offscreen_runs() {
+        // A window follows the screen's refresh rate, so `--uncapped`
+        // changes nothing there: no frame cap to lift and no GPU wait.
+        let windowed = parse(args(&["--uncapped", "--frames", "2"])).unwrap();
+        assert!(windowed.uncapped);
+        assert!(!windowed.offscreen);
+        assert!(!windowed.frame_pacing().wait_for_gpu);
+        let offscreen = parse(args(&["--uncapped", "--offscreen", "--frames", "2"])).unwrap();
+        assert!(offscreen.frame_pacing().wait_for_gpu);
+    }
+
+    #[test]
+    fn the_exit_wait_of_an_uncapped_offscreen_run_keeps_sixty_frames_a_second() {
+        // Without a pause, an uncapped run would spin through the 600 frames
+        // of QUIT_WAIT_CAP in well under ten seconds on a fast GPU and quit
+        // while shader pipelines still compile (BUG-003).
+        let sixtieth = Duration::from_secs_f64(1.0 / 60.0);
+        let uncapped = parse(args(&["--offscreen", "--uncapped", "--frames", "1"])).unwrap();
+        assert_eq!(
+            uncapped.held_frame_wait(false, false),
+            HeldFrameWait::Pause(sixtieth)
+        );
+        // The pause comes first, whatever the window loop reports.
+        assert_eq!(
+            uncapped.held_frame_wait(true, false),
+            HeldFrameWait::Pause(sixtieth)
+        );
+        assert_eq!(
+            uncapped.held_frame_wait(true, true),
+            HeldFrameWait::Pause(sixtieth)
+        );
+        // A capped offscreen run already waits a sixtieth between frames.
+        let capped = parse(args(&["--offscreen", "--frames", "1"])).unwrap();
+        assert_eq!(capped.held_frame_wait(false, false), HeldFrameWait::Nothing);
+        // A headless run has no renderer and quits without held frames.
+        let headless = parse(args(&["--headless", "--uncapped", "--frames", "1"])).unwrap();
+        assert_eq!(
+            headless.held_frame_wait(false, false),
+            HeldFrameWait::Nothing
+        );
+    }
+
+    #[test]
+    fn a_held_frame_wakes_the_window_loop_only_when_no_window_is_left() {
+        let sixtieth = Duration::from_secs_f64(1.0 / 60.0);
+        for flags in [&["--frames", "1"][..], &["--frames", "1", "--uncapped"][..]] {
+            let windowed = parse(args(flags)).unwrap();
+            // The window is gone: the loop would wait for a redraw that
+            // never comes, so the held frame waits a frame's time and wakes it.
+            assert_eq!(
+                windowed.held_frame_wait(true, false),
+                HeldFrameWait::WakeWindowLoop(sixtieth),
+                "{flags:?}"
+            );
+            // A window is left: its redraws pace the held frames.
+            assert_eq!(
+                windowed.held_frame_wait(true, true),
+                HeldFrameWait::Nothing,
+                "{flags:?}"
+            );
+            // No window loop to wake.
+            assert_eq!(
+                windowed.held_frame_wait(false, false),
+                HeldFrameWait::Nothing,
+                "{flags:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_fps_clock_starts_after_the_warm_up_and_reports_only_drawn_runs() {
+        assert!(!fps_clock_starts(0));
+        assert!(!fps_clock_starts(FPS_WARMUP - 1));
+        assert!(fps_clock_starts(FPS_WARMUP));
+        assert!(!fps_clock_starts(FPS_WARMUP + 1));
+        // A drawn run that outlived the warm-up reports the frames since.
+        assert_eq!(
+            fps_report(false, 600, Some(20.0)),
+            Some("render: 540 frames after warm-up in 20.0 s, 27.0 FPS".to_string())
+        );
+        // It ended on the very frame the clock started.
+        assert_eq!(
+            fps_report(false, FPS_WARMUP, Some(0.0)),
+            Some("render: too short to measure (0 frames after warm-up)".to_string())
+        );
+        // It ended before the warm-up: the clock never started.
+        assert_eq!(fps_report(false, 30, None), None);
+        // A headless run draws nothing, so it has no frame rate to report.
+        assert_eq!(fps_report(true, 600, Some(20.0)), None);
+        assert_eq!(fps_report(true, 30, None), None);
+    }
+
+    #[test]
+    fn the_fps_line_reports_the_average_after_the_warm_up() {
+        assert_eq!(FPS_WARMUP, 60);
+        assert_eq!(
+            fps_line(540, 20.0),
+            "render: 540 frames after warm-up in 20.0 s, 27.0 FPS"
+        );
+        assert_eq!(
+            fps_line(3, 0.5),
+            "render: 3 frames after warm-up in 0.5 s, 6.0 FPS"
+        );
+        assert_eq!(
+            fps_line(0, 0.0),
+            "render: too short to measure (0 frames after warm-up)"
+        );
+        assert_eq!(
+            fps_line(5, 0.0),
+            "render: too short to measure (5 frames after warm-up)"
+        );
+    }
+
+    #[test]
     fn headless_refuses_render_flags() {
         let message = Err(
-            "--headless cannot render: drop --screenshot, --offscreen and --record".to_string(),
+            "--headless cannot render: drop --screenshot, --offscreen, --record and --quality"
+                .to_string(),
         );
         assert_eq!(parse(args(&["--headless", "--offscreen"])), message);
         assert_eq!(
@@ -842,6 +1220,8 @@ mod tests {
             message
         );
         assert_eq!(parse(args(&["--headless", "--record", "clips"])), message);
+        assert_eq!(parse(args(&["--headless", "--quality", "low"])), message);
+        assert_eq!(parse(args(&["--quality", "ultra", "--headless"])), message);
         assert_eq!(
             parse(args(&["--save-dir"])),
             Err("--save-dir needs a value".to_string())
@@ -869,6 +1249,7 @@ mod tests {
             "--record-every",
             "--equip",
             "--pose",
+            "--quality",
         ] {
             assert_eq!(
                 parse(args(&[flag, "--offscreen"])),
@@ -878,7 +1259,7 @@ mod tests {
         // One dash is fine: a negative position, or a name with a dash.
         let o = parse(args(&["--spawn", "-1,0,-2.5,90", "--save-dir", "-saves"])).unwrap();
         assert_eq!(o.spawn.unwrap().0, Vec3::new(-1.0, 0.0, -2.5));
-        assert_eq!(o.save_dir(), PathBuf::from("-saves"));
+        assert_eq!(o.resolved_save_root().path, PathBuf::from("-saves"));
     }
 
     #[test]
@@ -900,9 +1281,15 @@ mod tests {
             "--record",
             "--record-every",
             "--no-music",
+            "--generated-textures",
+            "--quality",
+            "--uncapped",
         ] {
             assert!(USAGE.contains(flag), "{flag}");
         }
+        assert!(USAGE.contains(
+            "[--quality low|medium|high|ultra] [--uncapped] [--generated-textures] [--version]"
+        ));
         assert!(USAGE.starts_with("usage: rust_and_robbery ["));
         assert!(!USAGE.contains('\n'));
     }
@@ -1253,6 +1640,15 @@ mod tests {
     }
 
     #[test]
+    fn the_generated_textures_flag_switches_back() {
+        let o = parse(args(&["--generated-textures", "--frames", "3"])).unwrap();
+        assert!(o.generated_textures);
+        assert_eq!(o.frames, Some(3));
+        assert!(!parse(args(&[])).unwrap().generated_textures);
+        assert!(USAGE.contains("[--generated-textures]"), "{USAGE}");
+    }
+
+    #[test]
     fn version_flags_ask_for_the_version_line() {
         for flag in ["--version", "-V"] {
             let o = parse(args(&[flag])).unwrap();
@@ -1579,5 +1975,32 @@ mod tests {
         ] {
             assert_eq!(automated.quit_wait_cap(), QUIT_WAIT_CAP, "{automated:?}");
         }
+    }
+
+    /// A writer whose every write fails as a closed pipe does.
+    struct ClosedPipe;
+
+    impl Write for ClosedPipe {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+    }
+
+    #[test]
+    fn a_line_is_written_whole_and_a_failed_write_is_ignored() {
+        let mut out = Vec::new();
+        write_line(&mut out, "Spielstand ü 🗝 gespeichert");
+        assert_eq!(out, "Spielstand ü 🗝 gespeichert\n".as_bytes());
+        // A closed pipe: no panic, nothing to report.
+        let mut closed = ClosedPipe;
+        assert!(writeln!(closed, "x").is_err());
+        assert!(closed.flush().is_err());
+        write_line(closed, "rust_and_robbery: lost");
+        stderr_line("rust_and_robbery: a line of the unit tests on stderr");
+        stdout_line("rust_and_robbery: a line of the unit tests on stdout");
     }
 }

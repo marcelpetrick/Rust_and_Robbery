@@ -96,6 +96,39 @@ Each release has archives for Linux and Windows, a checksum file and a parts lis
 Runs with `--headless`, `--offscreen`, `--frames`, `--screenshot`, `--script` or `--autoplay` never start a browser.
 They print the address on standard output instead, after `link: not opened in this run:`.
 
+### Graphics quality
+
+The game has four graphics presets: `low`, `medium`, `high` (the default) and `ultra`.
+Each lower preset leaves out effects:
+
+- `high` leaves out the temporal smoothing, the sharpening, the contact shadows and the larger moon shadow map of
+  `ultra`. Its corner shadows (ambient occlusion) use fewer samples, and it has three shadow-casting torches instead
+  of six.
+- `medium` leaves out the corner shadows (ambient occlusion). It smooths edges with 4x MSAA and has two
+  shadow-casting torches.
+- `low` leaves out the torch shadows and the vignette. It smooths edges with FXAA and has a smaller moon shadow map.
+
+How many frames per second each preset gives is not measured yet. The measured figures will be in
+[the graphics design, section 7](design/graphics.md#7-results). On your machine the FPS counter shows it.
+What each preset turns on: [the graphics design](design/graphics.md#2-the-presets).
+
+1. Start the game from a terminal with the preset, for example `./rust_and_robbery --quality ultra`
+   (Windows: `rust_and_robbery.exe --quality ultra`).
+2. Look at the FPS counter in the upper-left corner.
+3. If the number stays below 30, quit and start again with the next lower preset.
+
+The preset is not saved, and no menu changes it. Give the option on every start.
+
+To measure how fast a preset draws, time a run without a window. `--uncapped` lifts the cap of 60 frames per second
+that such runs have, and waits for the graphics card after each frame:
+
+1. Run `./rust_and_robbery --offscreen --frames 600 --quality high --uncapped`.
+2. Wait until the game ends by itself. It prints a line that starts with `render:`, for example
+   `render: 540 frames after warm-up in 20.0 s, 27.0 FPS`. The first 60 frames are left out.
+3. Run it again with the other presets and compare the FPS figures.
+
+In a window, `--uncapped` changes nothing: the window follows the screen's refresh rate.
+
 ## 3. Controls
 
 These are the default bindings. Several keys can do the same thing.
@@ -522,6 +555,40 @@ The version is checked first. A save with an unknown or newer version is refused
 
 A quicksave is loaded back in memory before it is written. If it would not load back as the same game, the game does not write it and shows `Could not save: the save would not load back. Nothing was written.` A quicksave you made before stays on disk as it was; load it with **F9**. You can see the refusal worked when the message shows and F9 brings back that earlier save, not the moment of the refused one. If you had no quicksave yet, F9 still says `No quicksave yet. Press F5 to make one, ideally before the fall.`
 
+### Where your saves are
+
+The game keeps your quicksaves and your campaign progress (`profile.json`) in one save folder. Since 0.7.0 this is the
+data folder of your system, so it no longer matters from which folder you start the game:
+
+| System | Save folder |
+|---|---|
+| Windows | `%APPDATA%\rust_and_robbery\saves`, usually `C:\Users\<name>\AppData\Roaming\rust_and_robbery\saves` |
+| Linux and other systems | `$XDG_DATA_HOME/rust_and_robbery/saves`; without `XDG_DATA_HOME`: `~/.local/share/rust_and_robbery/saves` |
+
+The game picks the folder in this order:
+
+1. The folder you give with `--save-dir <folder>`. The game uses it as it is.
+2. A folder named `saves` in the folder you start the game from, while the data folder holds no save. Older versions
+   saved there, so your old saves still load. The game copies and moves nothing.
+3. The data folder of the table. The game makes it at the first save.
+4. `saves` in the folder you start the game from, when your system names no data folder (no `APPDATA` on Windows, no
+   `XDG_DATA_HOME` and no `HOME` elsewhere), or when the data folder cannot be made. In that case the game says why.
+
+When both folders hold saves, the data folder wins and the old `saves` folder is left alone.
+
+To see which folder the game uses, start it from a terminal. Before the game starts, it prints a line such as
+`rust_and_robbery: save folder /home/anna/.local/share/rust_and_robbery/saves (the platform data folder)`.
+In brackets it says why it chose that folder.
+
+**Move old saves.** If you played a version before 0.7.0, your saves are in the `saves` folder next to where you
+started the game. You can keep starting the game from that folder; it still finds them. To move them for good:
+
+1. Quit the game.
+2. Copy every file of the old `saves` folder (`profile.json` and the `quicksave-*.json` files) into the save folder
+   of the table. Make the folder first if it does not exist.
+3. Rename or delete the old `saves` folder, so that it no longer counts (rule 2).
+4. Start the game. Done when the start-up line names the data folder and the main menu offers **Continue**.
+
 ## 11. Tutorial walkthrough
 
 Old Benedikt's practice yard has 11 lessons. **They go in order.** The line at the top of the screen always shows the next lesson with its number and the keys for it, for example "Lesson 4 of 11: Jump onto the crates. Press Space to jump onto the crates." When you finish a lesson, the line moves on to the next one, and a short note says "Journal updated (J)".
@@ -712,6 +779,14 @@ An old copy of the game can look just like a new one. Check which build you star
 
 The same line is the first line the game prints on every start. It is also in the bottom-right corner of the main menu, at the end of the Credits page and at the top of the About page.
 
+### The game runs slowly
+
+1. Start the game with `--quality medium`. Look at the FPS counter in the upper-left corner.
+2. If it is still below 30, start the game with `--quality low`.
+3. Close other programs that use the graphics card.
+4. To compare the presets on your machine with figures, time each one as in
+   [Graphics quality](#graphics-quality).
+
 ### No sound
 
 Versions 0.4.0 and 0.5.0 played no sound at all; 0.5.1 fixes it.
@@ -760,6 +835,9 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
 
 4. `--offscreen` draws without a window; leave it out to watch. A display or a GPU is still needed.
 5. Done: each PNG exists and the game has exited with code 0. Look at every picture before you commit it.
+6. To compare with the generated textures, add `--generated-textures` to the same command and give the picture another
+   name. The walls, floors, wood, ground, straw, leather and cloth then wear the textures the game paints in code
+   instead of the CC0 photo scans from ambientCG. Done when the two pictures differ only in their surfaces.
 
 ### Gameplay pictures
 

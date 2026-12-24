@@ -82,10 +82,11 @@ A bad script stops the game before it starts: exit code 2 and a message that nam
 | E2E-018 | A dog eats meat | WISH-007 | Headless | Planned |
 | E2E-019 | First-encounter notes appear once | WISH-008 | Headless | Planned |
 | E2E-020 | Command-line errors exit with code 2 and usage | ENG-010 | Binary only | Exists |
-| E2E-021 | Rendered frames are not blank | ENG-010, TEC-003 | Rendered | Exists |
+| E2E-021 | Rendered frames are not blank | ENG-010, TEC-003, WISH-033 | Rendered | Exists |
 | E2E-022 | The game says which build runs | WISH-025 | Binary only | Exists |
 | E2E-023 | The About page opens the project page | WISH-028 | Headless (binary) and rendered | Exists |
 | E2E-024 | Free choice: a fresh profile takes the warehouse from the job board | WISH-036, PRD-003 | Headless (binary) | Exists |
+| E2E-025 | Saves go to the platform data folder; an old `saves` folder is still used | WISH-081 | Headless (binary) | Exists |
 
 The automated checks per journey:
 
@@ -106,10 +107,11 @@ The automated checks per journey:
 | E2E-013 | `e2e_journal.rs`: `j_opens_the_journal_over_the_stopped_game_and_j_or_esc_close_it`, `the_journal_ticks_lessons_off_as_the_scripted_player_learns_them`, `the_journal_can_open_at_start_over_any_mission` (`--menu journal`); in-process `journal.rs`: `tutorial_lessons_tick_off_in_the_journal`, `taking_the_reliquary_ticks_the_target_in_the_mansion`; `scripts/e2e_render.sh`: screenshot `journal.png`, checked by `scripts/check_png.py` in the CI `e2e` job (CI log not checked here); the documentation picture `docs/screenshots/journal.png` was rendered again from the 0.5.2 release build with the manual's `--menu journal` command and matched the committed picture ([media record of v0.5.2](../reviews/v0.5.2-media.md), RMSE 0.16 %) |
 | E2E-014 to E2E-016 | `scripts/e2e_render.sh`: screenshots `sword.png`, `blackjack.png`, `bow.png` (weapon in hand, posed) |
 | E2E-020 | `e2e_cli.rs`: `bad_arguments_exit_with_code_2_and_the_usage_line`, `a_frame_limited_headless_run_exits_cleanly` |
-| E2E-021 | `scripts/e2e_render.sh` with `scripts/check_png.py` (nine pictures and four recorded frames); the checker's own `--self-test` |
+| E2E-021 | `scripts/e2e_render.sh` with `scripts/check_png.py` (twelve pictures and four recorded frames); the checker's own `--self-test` |
 | E2E-022 | `e2e_cli.rs`: `the_version_flag_prints_the_build_and_exits`, `a_frame_limited_headless_run_exits_cleanly` |
 | E2E-023 | `e2e_menu.rs`: `the_about_page_is_reached_by_keys_and_opens_the_project_page`, `the_about_page_opens_from_the_command_line`; `scripts/e2e_render.sh`: `about.png` |
 | E2E-024 | `e2e_menu.rs`: `a_fresh_profile_takes_the_warehouse_from_the_job_board`, `the_free_choice_row_switches_the_setting_and_seals_the_board` |
+| E2E-025 | `e2e_cli.rs`: `without_save_dir_the_platform_folder_keeps_the_save_for_the_next_run`, `an_old_saves_folder_is_used_while_the_platform_folder_is_empty`, `a_platform_folder_that_cannot_be_made_falls_back_to_saves`, `a_closed_stderr_does_not_stop_the_game`, `a_closed_stdout_does_not_stop_the_game` |
 
 ## 5. Journeys
 
@@ -257,7 +259,7 @@ Each journey lists its entry point, the steps, the expected result and the failu
 
 ### E2E-021 Rendered frames are not blank
 
-- Entry point: `scripts/e2e_render.sh`: the yard, the bow drawn, the sword and the blackjack mid-swing, the main menu, its Controls page, the About page, the open journal (all `--offscreen`, 1600 × 900), the yard through a real window under `xvfb-run`, and frames 60, 90, 120 and 150 of a 150-frame `--record` run, which must save exactly the frames 30 to 150 and lose none at exit. Each picture run is limited to 600 seconds. The same script checks BUG-003: `--offscreen --frames` 1, 5 and 30 and a script that quits on frame 2 must each end with exit 0, and each run's log must hold exactly one `quit wait: N uncounted frames` line and no `quit wait: cap reached` line. Its settings: `RR_QUIT_RUNS` runs per case (default 5), `RR_QUIT_LIMIT` seconds per run (default 120) and `RR_QUIT_BUDGET` seconds for the whole block (default 600; when it is spent, the block fails with a message). CI sets none of them. A run's limit is longer than the 600-frame exit cap takes on Mesa lavapipe (about 80 s), so a wait that does not end prints its `quit wait: cap reached` line before the kill. Each quit run prints its seconds and the block its total. `scripts/tests/test_e2e_render.py` runs the script with a stub game and checks each of these verdicts.
+- Entry point: `scripts/e2e_render.sh`: the yard (default preset `high`, and once each with `--quality low`, `medium` and `ultra`, WISH-033), the bow drawn, the sword and the blackjack mid-swing, the main menu, its Controls page, the About page, the open journal (all `--offscreen`, 1600 × 900), the yard through a real window under `xvfb-run`, and frames 60, 90, 120 and 150 of a 150-frame `--record` run, which must save exactly the frames 30 to 150 and lose none at exit. Each picture run is limited to 600 seconds. The same script checks BUG-003: `--offscreen --frames` 1, 5 and 30, `--offscreen --frames 30 --uncapped` and a script that quits on frame 2 must each end with exit 0, and each run's log must hold exactly one `quit wait: N uncounted frames` line and no `quit wait: cap reached` line. Its settings: `RR_QUIT_RUNS` runs per case (default 5), `RR_QUIT_LIMIT` seconds per run (default 120) and `RR_QUIT_BUDGET` seconds for the whole block (default 600; when it is spent, the block fails with a message). CI sets none of them. A run's limit is longer than the 600-frame exit cap takes on Mesa lavapipe (about 80 s), so a wait that does not end prints its `quit wait: cap reached` line before the kill. Each quit run prints its seconds and the block its total. `scripts/tests/test_e2e_render.py` runs the script with a stub game and checks each of these verdicts.
 - Steps: run the game with `--screenshot <png>`; then run `scripts/check_png.py` on the files.
 - Expected: the PNG exists, has the render size and is not blank: the brightness varies (standard deviation at least 3 of 255) and at least 1 % of the pixels are brighter than 24 of 255. The tutorial yard screenshot in `docs/screenshots` measures a mean of 47, a spread of 27 and 85 % lit pixels.
 - Failure paths: a missing file, a zero-byte file, a broken or cut-off PNG, a black frame or a one-colour frame fails the `e2e` stage with the file name in the message. A `--record` folder that cannot be created stops the game at the start with exit code 2 (`e2e_cli.rs`). `check_png.py --self-test` proves each of these verdicts on made-up pictures in every `e2e` run, also where nothing can be rendered.
@@ -287,6 +289,16 @@ Each journey lists its entry point, the steps, the expected result and the failu
 - Expected: exit code 0; the briefing of the warehouse shows; the last line starts with `autoplay: mission complete | mission warehouse`; `profile.json` lists only the warehouse as completed, with a best run and money, and free choice still on.
 - Failure paths: switching the free choice row off is saved in the profile and seals the mansion again, so Confirm on it starts nothing. A job finished after the switch still counts (E2E-007, MENU-A10).
 - Evidence today: `e2e_menu.rs`: `a_fresh_profile_takes_the_warehouse_from_the_job_board`, `the_free_choice_row_switches_the_setting_and_seals_the_board`; rules in `rr_core`: `campaign::profile::tests::free_choice_opens_every_job_and_keeps_the_list_in_campaign_order`, `a_0_3_0_profile_loads_with_free_choice_on`, `menu::tests::the_free_choice_row_toggles_the_setting_and_the_locks`; game: `flow::tests::switching_free_choice_saves_the_profile_and_keeps_the_board`.
+
+### E2E-025 Saves go to the platform data folder
+
+- Entry point: `rust_and_robbery --headless --mission tutorial --script <file>` without `--save-dir`, started in a fresh working folder, with `HOME`, `XDG_DATA_HOME` and `APPDATA` set for the game only (the platform folder is below `XDG_DATA_HOME` on Linux and below `APPDATA` on Windows).
+- Steps: walk, quicksave (F5), report, quit. Then, with the same variables, start `--headless --menu --script <file>` in another fresh working folder and confirm Continue.
+- Expected: exit code 0; `quicksave-tutorial.json` is in `<data>/rust_and_robbery/saves`, and the working folder has no `saves` folder; stderr has the line `rust_and_robbery: save folder <data>/rust_and_robbery/saves (the platform data folder)`. The second run opens on the main menu and resumes the tutorial where the first run saved.
+- Failure paths: a working folder with a filled `saves` folder and an empty platform folder: the save lands in `saves`, the platform folder stays empty, and the stderr line names `saves`. `XDG_DATA_HOME` under a file, so the platform folder cannot be made: the save lands in `saves` of the working folder, and stderr says `rust_and_robbery: cannot create the save folder <path>: <reason>; saves go to saves instead`. A closed stderr (the reading end of the pipe closed before the game starts): a `--frames 30` run and the run whose platform folder cannot be made both end with 0, and the save lands in `saves`. A closed stdout (the same, on standard output): a cut-short `--autoplay --frames 30` run ends with 1 and a script run with 0, neither with the 101 of a panic, and the script's save lands. Every rule and every variable case is a unit test in `savegame::root_tests`.
+- Evidence today: `e2e_cli.rs`: `without_save_dir_the_platform_folder_keeps_the_save_for_the_next_run`, `an_old_saves_folder_is_used_while_the_platform_folder_is_empty`, `a_platform_folder_that_cannot_be_made_falls_back_to_saves`, `a_closed_stderr_does_not_stop_the_game`, `a_closed_stdout_does_not_stop_the_game`. The last two prove the closed outputs. `cli::tests::a_line_is_written_whole_and_a_failed_write_is_ignored` proves the shared writer, and the lints `clippy::print_stdout` and `clippy::print_stderr` keep `println!` and `eprintln!` out of the production code.
+
+Every binary run of the e2e tests gets its own fresh `HOME`, `XDG_DATA_HOME` and `APPDATA` (`e2e_support::run_game`), so no run writes into the folders of the person who runs the tests, even without `--save-dir`.
 
 ## 6. Planned work, in order
 

@@ -642,7 +642,7 @@ fn peg_legs_stand_on_an_iron_tip_with_a_strapped_cup() {
 fn paints_follow_the_look() {
     let p = paints(&OTTOKAR);
     assert_eq!(p.skin, Paint::dyed(Mat::Wax, OTTOKAR.skin));
-    assert_eq!(p.hair, Paint::dyed(Mat::Wool, OTTOKAR.hair));
+    assert_eq!(p.hair, Paint::dyed(Mat::Felt, OTTOKAR.hair));
     assert_eq!(p.hose, Paint::dyed(Mat::Wool, OTTOKAR.hose));
     assert_eq!(p.gambeson, Paint::dyed(Mat::Quilt, OTTOKAR.gambeson));
     assert_eq!(p.tunic, Paint::dyed(Mat::Wool, OTTOKAR.tunic));

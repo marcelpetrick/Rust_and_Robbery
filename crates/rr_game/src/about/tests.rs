@@ -273,6 +273,36 @@ fn the_libraries_line_joins_the_names_like_a_sentence() {
 }
 
 #[test]
+fn the_crates_a_bevy_feature_brings_in_are_the_locked_versions() {
+    // The table of docs/dependencies.md for crates that Cargo.toml does not
+    // name: each row must give the version that Cargo.lock pins.
+    let lock = LOCK.replace("\r\n", "\n");
+    let doc = DEPENDENCY_DOC.replace("\r\n", "\n");
+    let section = doc
+        .split("Crates that a Bevy feature brings in")
+        .nth(1)
+        .and_then(|rest| rest.split("\n\n").nth(1))
+        .expect("the table of crates a Bevy feature brings in");
+    let rows: Vec<Vec<&str>> = section
+        .lines()
+        .skip(2)
+        .map(|row| row.split('|').map(str::trim).collect())
+        .collect();
+    let names: Vec<&str> = rows.iter().map(|cells| cells[1]).collect();
+    assert_eq!(names, ["zune-jpeg", "zune-core"]);
+    for cells in rows {
+        let locked = format!("name = \"{}\"\nversion = \"{}\"\n", cells[1], cells[2]);
+        assert!(
+            lock.contains(&locked),
+            "{} {} is not locked",
+            cells[1],
+            cells[2]
+        );
+        assert_eq!(cells[3], "MIT OR Apache-2.0 OR Zlib", "{}", cells[1]);
+    }
+}
+
+#[test]
 fn the_list_matches_cargo_toml_cargo_lock_and_the_dependency_page() {
     // A dependency added, removed or updated without this list fails here.
     let declared = workspace_dependencies();

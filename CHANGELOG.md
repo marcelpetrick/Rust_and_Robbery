@@ -6,6 +6,60 @@ hand-written section of this file is put above them.
 
 ## Unreleased
 
+### Features
+
+- **saves:** Saves and the campaign profile now live in the system's data folder (WISH-081):
+  `%APPDATA%\rust_and_robbery\saves` on Windows, `$XDG_DATA_HOME/rust_and_robbery/saves` or
+  `~/.local/share/rust_and_robbery/saves` on Linux. So the game finds them from any start folder. At start-up the game
+  prints the folder it uses to stderr. `--save-dir` still wins. When the data folder cannot be made, the game saves
+  to `saves` in the working folder and prints why.
+- **textures:** Walls, trims, plaster, wood, paving, ground, straw, leather and the guards' quilted cloth wear CC0
+  photo-scanned textures from ambientCG, with colour, normal and roughness maps (WISH-029). The scans are built into
+  the program and decoded once at start-up; each one is listed in `crates/rr_game/assets/textures/SOURCES.md`. Start
+  the game with `--generated-textures` to see the textures it paints in code instead. A scan that cannot be decoded
+  falls back to the painted texture with a warning.
+- **textures:** Guards and props wear five more CC0 photo scans from ambientCG (WISH-038): knitted wool on tunics,
+  hoods, vests and hose; linen on shirts, leg wraps, bolsters, sheets and pillows; iron on kettle hats, plates,
+  buckles, fittings, pans and pots; riveted rings on the mail; hemp rope on the climbing ropes and the twine round the
+  archery butts. Dyed cloth keeps its colour. Iron and mail are metallic, but rough and grey enough to still catch the
+  torch light at night. Limbs and small round parts now carry their textures near real size; the thinnest rods and
+  rings show them finer. The wool, linen,
+  iron and chainmail scans meet themselves at the seam round each part; skin, hair and the other painted parts keep
+  the whole repeats they had, so they show no new seam. With `--generated-textures` the painted materials are
+  unchanged, but on small round parts the painted texture is a little smaller or larger than before, and on guard
+  parts of leather, quilting, wool, linen or iron and on fitted parts of wool, linen or iron it can show a seam.
+- **graphics:** Four graphics presets, chosen with `--quality low|medium|high|ultra` (default `high`, WISH-033). Every
+  preset has the night colour grade. `low` smooths edges with FXAA and has smaller, harder shadows, no torch shadows
+  and no vignette. `medium` has 4x MSAA, soft moon shadows as in 0.3.0, shadows from the two nearest torches or
+  braziers and a light vignette. `high` has SMAA instead of MSAA, ambient occlusion (soft shadows in corners) and
+  three torch shadows. `ultra` adds temporal anti-aliasing with light sharpening, finer ambient occlusion, contact
+  shadows, six torch shadows and sharper, larger moon shadow maps. Torches and braziers flicker at 6 to 10 Hz and
+  their light moves with the flame; guards and the light gem still read the steady light. The preset is a
+  command-line option only: no menu changes it, and it is not saved.
+- **graphics:** What each lower preset leaves out. `high` leaves out the temporal anti-aliasing, the sharpening, the
+  contact shadows, the mist jitter and the larger moon shadow map with its fourth cascade of `ultra`; it has medium
+  instead of high ambient occlusion and three torch shadows instead of six. `medium` leaves out the ambient occlusion
+  and SMAA (it smooths edges with 4x MSAA) and has two torch shadows. `low` leaves out the torch shadows, the vignette
+  and MSAA (it smooths edges with FXAA) and has a smaller moon shadow map with two cascades. How many frames per second
+  each preset gives is not measured yet; the figures will be in
+  [the graphics design, section 7](docs/design/graphics.md#7-results).
+- **app:** `--uncapped` is for timed `--offscreen` runs: it lifts the cap of 60 frames per second and waits for the
+  graphics card after each frame. In a window it changes nothing. A rendered automated run prints a `render:` line with its frame rate after the first
+  60 frames. The frames a run waits before it quits (BUG-003) keep 60 per second and are not in that line.
+
+### Fixes
+
+- **app:** A closed output no longer stops the game (WISH-081). When the program that reads its messages is gone, the
+  game ignores the failed write. Before, an automated run (`--autoplay`, `--script`) and a wrong option then ended with
+  exit code 101.
+
+### Compatibility
+
+- **saves:** An old `saves` folder in the working folder is still used while the data folder holds no save, so saves
+  of 0.6.1 and older keep loading when you start the game from the same folder. Nothing is copied or moved. When both
+  folders hold saves, the data folder wins. To move old saves, copy the files of `saves` into the data folder and
+  rename the old folder (see "Where your saves are" in the user manual). Quicksaves stay at version 4.
+
 ### Documentation
 
 - **media:** The README shows eight pictures from real play and only one menu picture (WISH-082). Each comes from a

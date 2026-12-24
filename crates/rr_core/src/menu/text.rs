@@ -77,7 +77,7 @@ Rob the merchant's mansion first.";
 pub const CREDITS: [&str; 7] = [
     "A game about taking things that are not yours, written in a language that makes you \
 return what you borrow.",
-    "Levels, textures, sounds and jokes are made by the project, in code, from scratch.",
+    "Levels, sounds, jokes and most textures are made by the project, in code, plus CC0 textures from ambientCG.",
     "Built with Rust and the Bevy engine.",
     "Free software under the GNU GPL, version 3 or later. Steal this game. Legally.",
     "Gerald, the practice guard, appears courtesy of himself.",
@@ -98,7 +98,7 @@ pub const ABOUT: [&str; 6] = [
     "Project page: https://github.com/marcelpetrick/Rust_and_Robbery",
     "License: GPL-3.0-or-later. Copy it, change it, share it. The silverware stays.",
     "Fonts: IM Fell English and UnifrakturMaguntia, under the SIL Open Font License.",
-    "Art and sound: made by the game, in code.",
+    "Art and sound: made by the game, in code, plus CC0 textures from ambientCG.",
 ];
 /// The row on the About page that opens the project page.
 pub const OPEN_PROJECT_PAGE: &str = "Open the project page";

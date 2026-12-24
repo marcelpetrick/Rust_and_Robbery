@@ -6,6 +6,7 @@
 #![allow(dead_code)] // Each test file uses its own subset of the helpers.
 
 use rr_core::campaign::{MissionId, Profile};
+use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -48,30 +49,124 @@ impl Run {
     }
 }
 
-/// Starts the game with `args` and waits for it to exit.
+/// The data folder variables of a run (WISH-081): `HOME` is `home`, and
+/// `XDG_DATA_HOME` and `APPDATA` are `data`, so the game finds its platform
+/// folder below `data` on Linux and on Windows alike.
+pub fn data_env(home: &Path, data: &Path) -> Vec<(&'static str, OsString)> {
+    vec![
+        ("HOME", home.into()),
+        ("XDG_DATA_HOME", data.into()),
+        ("APPDATA", data.into()),
+    ]
+}
+
+/// The platform save folder the game uses below the data folder `data`.
+pub fn platform_saves(data: &Path) -> PathBuf {
+    data.join("rust_and_robbery").join("saves")
+}
+
+/// Starts the game with `args` and waits for it to exit. Each run gets its
+/// own fresh home and data folder, so a run without `--save-dir` never
+/// writes into the folders of the person who runs the tests.
+///
+/// # Panics
+///
+/// As [`run_game_in`].
+pub fn run_game<S: AsRef<std::ffi::OsStr>>(args: &[S]) -> Run {
+    let home = fresh_dir("home");
+    let run = run_game_in(args, None, &data_env(&home, &home.join("data")));
+    let _ = std::fs::remove_dir_all(home);
+    run
+}
+
+/// Starts the game with `args` in the working folder `cwd` (the test's
+/// own when `None`) with the variables `env` set for the game only, and
+/// waits for it to exit.
 ///
 /// # Panics
 ///
 /// When the game does not start, or still runs after [`LIMIT`] (it is
 /// killed first).
-pub fn run_game<S: AsRef<std::ffi::OsStr>>(args: &[S]) -> Run {
-    let mut child = Command::new(BIN)
+pub fn run_game_in<S: AsRef<std::ffi::OsStr>>(
+    args: &[S],
+    cwd: Option<&Path>,
+    env: &[(&str, OsString)],
+) -> Run {
+    wait_for(args, cwd, env, Stdio::piped(), Stdio::piped())
+}
+
+/// As [`run_game_in`], but the game's standard error is a pipe whose
+/// reading end is closed before the game starts, so every write to it
+/// fails; `stderr` of the result is empty.
+///
+/// # Panics
+///
+/// As [`run_game_in`], and when the pipe cannot be made.
+pub fn run_game_with_closed_stderr<S: AsRef<std::ffi::OsStr>>(
+    args: &[S],
+    cwd: Option<&Path>,
+    env: &[(&str, OsString)],
+) -> Run {
+    wait_for(args, cwd, env, Stdio::piped(), closed_pipe())
+}
+
+/// As [`run_game_in`], but the game's standard output is a pipe whose
+/// reading end is closed before the game starts, so every write to it
+/// fails; `stdout` of the result is empty.
+///
+/// # Panics
+///
+/// As [`run_game_in`], and when the pipe cannot be made.
+pub fn run_game_with_closed_stdout<S: AsRef<std::ffi::OsStr>>(
+    args: &[S],
+    cwd: Option<&Path>,
+    env: &[(&str, OsString)],
+) -> Run {
+    wait_for(args, cwd, env, closed_pipe(), Stdio::piped())
+}
+
+/// The writing end of a pipe whose reading end is already closed.
+fn closed_pipe() -> Stdio {
+    let (reader, writer) = std::io::pipe().expect("a pipe");
+    drop(reader);
+    Stdio::from(writer)
+}
+
+/// Starts the game with `stdout` and `stderr` as its standard output
+/// and error and waits for it.
+fn wait_for<S: AsRef<std::ffi::OsStr>>(
+    args: &[S],
+    cwd: Option<&Path>,
+    env: &[(&str, OsString)],
+    stdout: Stdio,
+    stderr: Stdio,
+) -> Run {
+    let mut command = Command::new(BIN);
+    if let Some(cwd) = cwd {
+        command.current_dir(cwd);
+    }
+    let mut child = command
         .args(args)
+        .envs(env.iter().map(|(name, value)| (*name, value)))
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stdout(stdout)
+        .stderr(stderr)
         .spawn()
         .expect("the game binary starts");
-    let mut out = child.stdout.take().expect("piped stdout");
-    let mut err = child.stderr.take().expect("piped stderr");
+    let out = child.stdout.take();
+    let err = child.stderr.take();
     let out = std::thread::spawn(move || {
         let mut s = String::new();
-        let _ = out.read_to_string(&mut s);
+        if let Some(mut out) = out {
+            let _ = out.read_to_string(&mut s);
+        }
         s
     });
     let err = std::thread::spawn(move || {
         let mut s = String::new();
-        let _ = err.read_to_string(&mut s);
+        if let Some(mut err) = err {
+            let _ = err.read_to_string(&mut s);
+        }
         s
     });
     let start = Instant::now();

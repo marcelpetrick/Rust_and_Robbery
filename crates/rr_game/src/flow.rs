@@ -28,8 +28,8 @@ use crate::map::ExploredMap;
 use crate::mission_level::{DoorLeaf, MissionDoor, MissionLevel, SelectedMission, select_level};
 use crate::player::{MoveIntent, Overlay, Phase, PlayerState};
 use crate::savegame::{
-    FISHY, LEGACY_QUICKSAVE, LoadError, SaveDir, apply, quicksave_name, read_save, refusal_reason,
-    write_atomic,
+    FISHY, LEGACY_QUICKSAVE, LoadError, SaveDir, SaveRootState, apply, prepared_save_dir,
+    quicksave_name, read_save, refusal_reason, save_dir_for_write, write_atomic,
 };
 use crate::tutorial::{LessonTracker, ObjectivesShown, Tutorial};
 use crate::vitals::{DeathCause, IdleRecovery, PlayerHealth};
@@ -379,6 +379,7 @@ fn handle(world: &mut World, request: FlowRequest) {
             }
         },
         FlowRequest::SetFreeChoice(on) => {
+            let dir = prepared_save_dir(world);
             let mut profile = world.resource_mut::<CurrentProfile>();
             profile.0.free_choice = on;
             let failed = save_profile(&dir, &profile.0).err();
@@ -390,6 +391,8 @@ fn handle(world: &mut World, request: FlowRequest) {
                 free_choice: world.resource::<CurrentProfile>().0.free_choice,
                 ..Profile::new()
             };
+            // After a fallback the quicksaves to clear are in the new folder.
+            let dir = prepared_save_dir(world);
             let failed = save_profile(&dir, &fresh).err();
             let notice = failed.map(|e| format!("Could not save: {e}"));
             world.insert_resource(MenuNotice(notice));
@@ -519,7 +522,8 @@ pub fn record_debrief(
     phase: Res<Phase>,
     selected: Res<SelectedMission>,
     mission: Res<Mission>,
-    dir: Res<SaveDir>,
+    mut root: ResMut<SaveRootState>,
+    mut dir: ResMut<SaveDir>,
     mut profile: ResMut<CurrentProfile>,
     mut debrief: ResMut<Debrief>,
     mut notify: MessageWriter<Notify>,
@@ -528,7 +532,8 @@ pub fn record_debrief(
         (Phase::Complete, None) => {
             let id = selected.0;
             let paid = profile.0.finish_mission(id, &mission.0).unwrap_or(0);
-            if let Err(e) = save_profile(&dir.0, &profile.0) {
+            let dir = save_dir_for_write(&mut root, &mut dir);
+            if let Err(e) = save_profile(&dir, &profile.0) {
                 notify.write(Notify(format!("Could not save: {e}")));
             }
             debrief.0 = Some(DebriefInfo {
