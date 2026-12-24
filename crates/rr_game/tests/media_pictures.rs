@@ -474,7 +474,8 @@ struct Played {
 }
 
 /// Plays a row headless up to `AFTER` frames past its picture frame.
-fn play(row: &Row) -> Played {
+/// The app of a row, before its first frame, and its save folder.
+fn start(row: &Row) -> (App, PathBuf) {
     let dir = std::env::temp_dir().join(format!("rr_media_{}_{}", row.name, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let script = scenes().join(format!("{}.txt", row.name));
@@ -489,7 +490,11 @@ fn play(row: &Row) -> Played {
     args.extend(row.options.iter().cloned());
     let options = rr_game::cli::parse(args.iter().map(std::ffi::OsString::from))
         .expect("the row's options parse");
-    let mut app = rr_game::bootstrap::build_app(options);
+    (rr_game::bootstrap::build_app(options), dir)
+}
+
+fn play(row: &Row) -> Played {
+    let (mut app, dir) = start(row);
     let mut frames = Vec::new();
     let mut at_picture = Err("the run ended before the picture frame".to_string());
     let mut report = String::new();
@@ -636,6 +641,74 @@ fn play_quay_shows_its_scene() {
 #[test]
 fn play_gate_shows_its_scene() {
     check("play-gate");
+}
+
+/// Standing guards stay this far from the thief on the ground in a clip, in
+/// metres: nearer, the camera would look into a body.
+const CLIP_CLEARANCE: f32 = 0.9;
+
+/// The rows of the clip list: `name | picture | first | end`.
+fn clip_rows(text: &str) -> Vec<(String, String, u32, u32)> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|line| {
+            let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+            assert_eq!(cells.len(), 4, "four cells in {line:?}");
+            let frame = |cell: &str| cell.parse().expect("a whole frame number");
+            (
+                cells[0].to_string(),
+                cells[1].to_string(),
+                frame(cells[2]),
+                frame(cells[3]),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn clips_keep_guards_out_of_the_camera() {
+    let read = |name: &str| std::fs::read_to_string(scenes().join(name)).expect("a scene list");
+    let pictures = rows(&read("pictures.txt"));
+    let clips = clip_rows(&read("clips.txt"));
+    assert_eq!(clips.len(), 3);
+    for (name, picture, first, end) in clips {
+        assert!(
+            rr_game::cli::SCREENSHOT_FRAME < first && first < end,
+            "{name}"
+        );
+        let row = pictures
+            .iter()
+            .find(|r| r.name == picture)
+            .unwrap_or_else(|| panic!("{name}: no row {picture}"));
+        let (mut app, dir) = start(row);
+        let mut nearest = f32::INFINITY;
+        for frame in 1..=end {
+            app.update();
+            if frame < first {
+                continue;
+            }
+            let world = app.world_mut();
+            let thief = world.resource::<PlayerState>().position();
+            for (brain, info, at) in world
+                .query::<(&GuardBrain, &GuardInfo, &Transform)>()
+                .iter(world)
+            {
+                if brain.0.state.is_incapacitated() {
+                    continue;
+                }
+                let apart = (at.translation - thief).with_y(0.0).length();
+                assert!(
+                    apart >= CLIP_CLEARANCE,
+                    "{name}: {} is {apart:.2} m from the thief on frame {frame}",
+                    info.name
+                );
+                nearest = nearest.min(apart);
+            }
+        }
+        println!("{name}: the nearest standing guard is {nearest:.2} m away");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 #[test]

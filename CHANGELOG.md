@@ -20,6 +20,9 @@ hand-written section of this file is put above them.
   burning torches. `play-patrol` and `play-warehouse` are gone; the kitchen picture moves to the pantry door, where
   Ottilie crosses before the hearth without noticing the thief. Each scene has a headless check. A listed picture now
   counts wherever it stands in the README, not only in a table.
+- **media:** `./localPipeline.sh clips` records with `--no-hud --quality ultra` unless `RR_CLIP_OPTIONS` names other
+  options, and takes three clips of single scenes from `docs/media/scripts/clips.txt`: Bruno passing in the hall, a
+  knock-out and a snuffed candle (WISH-001, WISH-082). A headless test keeps every standing guard out of the camera.
 
 ### Documentation
 
@@ -28,6 +31,8 @@ hand-written section of this file is put above them.
   comes in two steps: 0.9.0 "the fight, part 2" brings guard attacks with a wind-up, arrows that wound and stay, and
   varied falls. The satchel moves to 0.10.0, the night to 0.11.0 and the houses to 0.12.0. New owner questions Q56 to
   Q58 and Q60 each carry a proposed answer.
+- **readme:** A new front page: the mansion first, then a night in pictures, what you do there and four clips. The
+  pictures load as small copies and link to the full size (WISH-082).
 - **readme:** "Coming next" names the release of each planned item, and the README points to the plan of 0.8.0.
 - **questions:** The owner's answers to questions Q42 to Q55 are recorded. The recorded sound check (WISH-021) may now
   run on a silent output, so nothing plays on the speakers.

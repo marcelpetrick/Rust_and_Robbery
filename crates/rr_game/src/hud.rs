@@ -1002,6 +1002,23 @@ mod tests {
     }
 
     #[test]
+    fn no_hud_hides_a_layer_spawned_later_with_all_its_children() {
+        let shown = |on: bool| {
+            let mut app = playing(on);
+            let child = app.world_mut().spawn(Node::default()).id();
+            let root = app
+                .world_mut()
+                .spawn((Node::default(), HudLayer))
+                .add_child(child)
+                .id();
+            app.update();
+            [root, child].map(|e| *app.world().get::<Visibility>(e).expect("a node"))
+        };
+        assert_eq!(shown(false), [Visibility::Hidden, Visibility::Inherited]);
+        assert_eq!(shown(true), [Visibility::Inherited, Visibility::Inherited]);
+    }
+
+    #[test]
     fn no_hud_leaves_the_script_report_alone() {
         let line = |shown: bool| {
             let mut app = playing(shown);

@@ -219,6 +219,14 @@ stage_clips() {
     local bin="$ROOT/target/release/rust_and_robbery"
     local work="$ROOT/target/clips"
     local frames="$work/frames"
+    # The clips of single scenes, checked before the long run starts.
+    local -a scenes
+    mapfile -t scenes < <(grep -v '^#' "$ROOT/docs/media/scripts/clips.txt" | tr -d ' ')
+    local row picture
+    for row in "${scenes[@]}"; do
+        picture="$(cut -d '|' -f 2 <<<"$row")"
+        [[ -n "$(scene_options "$picture")" ]] || { echo "clips: no row $picture in pictures.txt" >&2; return 1; }
+    done
     rm -rf "$work"
     mkdir -p "$frames" "$ROOT/docs/media"
     # Every 6th frame of a 60 frames per second run gives 10 frames per
@@ -233,8 +241,7 @@ stage_clips() {
     timeout 3600 "${runner[@]}" "$bin" --offscreen --autoplay --save-dir "$work/saves" \
         --record "$frames" --record-every 6 "${options[@]}" | tee "$work/autoplay.log"
     # Plain assignments, so a missing lesson line stops the stage here.
-    local douse sneak bow aim dummy complete last
-    douse="$(lesson_frame 5)"
+    local sneak bow aim dummy complete last
     sneak="$(lesson_frame 6)"
     bow="$(lesson_frame 7)"
     aim="$(lesson_frame 8)"
@@ -242,12 +249,14 @@ stage_clips() {
     complete="$(lesson_frame 10)"
     last="$(find "$frames" -name 'frame-*.png' | sort | tail -n 1 | sed 's/.*frame-0*\([0-9][0-9]*\)\.png/\1/')"
     [[ -n "$last" ]] || { echo "clips: no frames were recorded"; return 1; }
-    make_clip douse "$douse" "$sneak" start
     make_clip sneak "$sneak" "$bow" start
     make_clip bow "$aim" "$dummy" start
     make_clip complete "$complete" "$last" end
-    scene_clip pass play-hall 198 560
-    scene_clip knockout play-knockout 102 420
+    local name first end
+    for row in "${scenes[@]}"; do
+        IFS='|' read -r name picture first end <<<"$row"
+        scene_clip "$name" "$picture" "$first" "$end"
+    done
     rm -rf "$frames"
     ls -l "$ROOT"/docs/media/*.gif
 }
@@ -257,6 +266,21 @@ stage_pictures() {
     cargo build -p rr_game --release --locked
     # The scenes, frames and spawns are listed in docs/media/scripts/pictures.txt.
     "$ROOT/scripts/play_pictures.sh" "$ROOT/target/release/rust_and_robbery" "$ROOT/docs/screenshots"
+    small_pictures
+}
+
+# Small copies for the README, so the page loads fast; each links to its
+# full picture. 960 pixels are twice the width of a table column on GitHub.
+small_pictures() {
+    command -v ffmpeg >/dev/null || { echo "pictures: ffmpeg is required for the small copies" >&2; return 1; }
+    local small="$ROOT/docs/screenshots/small" picture
+    rm -rf "$small"
+    mkdir -p "$small"
+    for picture in "$ROOT"/docs/screenshots/play-*.png "$ROOT/docs/screenshots/main-menu.png"; do
+        ffmpeg -y -loglevel error -i "$picture" -vf "scale=960:-1:flags=lanczos" -q:v 3 \
+            "$small/$(basename "$picture" .png).jpg"
+    done
+    du -sh "$small"
 }
 
 # The app frame on which tutorial lesson $1 began, from the autoplay log.
@@ -267,23 +291,26 @@ lesson_frame() {
     echo "$frame"
 }
 
+# scene_options <picture>: the game options of a row of the picture list.
+scene_options() {
+    sed -n "s/^$1  *|.*|\([^|]*\)$/\1/p" "$ROOT/docs/media/scripts/pictures.txt"
+}
+
 # scene_clip <clip> <picture> <first frame> <end frame>: a clip of one scene
-# of the picture list (docs/media/scripts/pictures.txt). It uses the names
-# runner, bin, work, frames and options of stage_clips.
+# of the picture list. It uses the names runner, bin, work, frames and
+# options of stage_clips.
 scene_clip() {
     local name="$1" picture="$2" first="$3" end="$4"
-    local scenes="$ROOT/docs/media/scripts" row
-    row="$(sed -n "s/^$picture  *|.*|\([^|]*\)$/\1/p" "$scenes/pictures.txt")"
-    [[ -n "$row" ]] || { echo "clips: no row $picture in pictures.txt" >&2; return 1; }
     local -a scene
-    read -r -a scene <<<"$row"
+    read -r -a scene <<<"$(scene_options "$picture")"
     rm -rf "$frames"
     mkdir -p "$frames"
-    # A script with only comments is refused, so every run also reports once.
-    { cat "$scenes/$picture.txt"; echo "$end report"; } >"$work/$name.txt"
+    { cat "$ROOT/docs/media/scripts/$picture.txt"; echo "$end report"; } >"$work/$name.txt"
     timeout 900 "${runner[@]}" "$bin" --offscreen --save-dir "$work/saves-$name" \
-        --script "$work/$name.txt" --frames "$end" "${scene[@]}" \
-        --record "$frames" --record-every 6 "${options[@]}"
+        --script "$work/$name.txt" --frames "$((end + 1))" "${scene[@]}" \
+        --record "$frames" --record-every 6 "${options[@]}" >"$work/$name.log" 2>&1
+    grep "^script: frame $end | .* phase playing " "$work/$name.log" ||
+        { echo "clips: $name: the scene is not playing on frame $end" >&2; return 1; }
     make_clip "$name" "$first" "$end" start
 }
 

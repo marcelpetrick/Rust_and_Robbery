@@ -19,7 +19,7 @@
 
 **Sneak into a medieval town at night. Take the loot. Leave unseen. Try not to laugh at the guards.**
 
-![The court of the Merchant's Mansion at night: lit windows in a half-timbered house, and Gustav with his lantern under the gate torches](docs/screenshots/play-mansion.png)
+[![The court of the Merchant's Mansion at night: lit windows in a half-timbered house, and Gustav with his lantern under the gate torches](docs/screenshots/small/play-mansion.jpg)](docs/screenshots/play-mansion.png)
 
 Rust & Robbery is a free first-person stealth game for Linux and Windows.
 You are a thief. You do not fight your way in. You stay in the dark, listen, and slip past.
@@ -28,39 +28,39 @@ You are a thief. You do not fight your way in. You stay in the dark, listen, and
 
 ## A night in pictures
 
-Every picture on this page is a frame of the running game at `--quality ultra`, with the on-screen texts hidden
-(`--no-hud`, new after 0.7.0). Nothing is painted over. The [user manual](docs/user_manual.md#gameplay-pictures) says how to take them yourself.
+Every gameplay picture on this page is a frame of the running game at `--quality ultra`, with the on-screen texts hidden
+(`--no-hud`, new after 0.7.0). Nothing is painted over. Click one for its full size. The [user manual](docs/user_manual.md#gameplay-pictures) says how to take them yourself.
 
-**The front door is the hard way in.** Bruno walks the hall between two torches. The stairs creak. The carpet does not.
+**The front door is the hard way in.** Bruno walks the hall with his lantern. His boots are loud. Yours had better not be.
 
-![The mansion hall: a stair climbs to a gallery, two torches light the far wall, and a guard with his back to you walks away](docs/screenshots/play-hall.png)
+[![The mansion hall: a stair climbs to a gallery, two torches light the far wall, and a guard with his back to you walks away](docs/screenshots/small/play-hall.jpg)](docs/screenshots/play-hall.png)
 
 | | |
 |---|---|
-| ![The mansion kitchen: Ottilie reaches for the pot over the burning hearth and throws a huge shadow on the stairs](docs/screenshots/play-kitchen.png) | ![The warehouse hall: Lorenz walks by with his lantern, behind him the light of one brazier runs along the floor boards](docs/screenshots/play-brazier.png) |
-| The kitchen. Ottilie, the cook, shouts first and asks later. | The guild warehouse. One fire, one Lorenz, and a lot of dark. |
-| ![The harbour quay under the moon: old Ewald stands by the torch of his hut, a lantern moves far behind him](docs/screenshots/play-quay.png) | ![Gustav at the mansion gate between two torches, his lantern in his hand](docs/screenshots/play-gate.png) |
+| [![The mansion kitchen: Ottilie reaches for the pot over the burning hearth and throws a huge shadow on the stairs](docs/screenshots/small/play-kitchen.jpg)](docs/screenshots/play-kitchen.png) | [![The warehouse hall: Lorenz walks by with his lantern, behind him the light of one brazier runs along the floor boards](docs/screenshots/small/play-brazier.jpg)](docs/screenshots/play-brazier.png) |
+| The kitchen. Ottilie shouts first and asks later. | The guild warehouse. One fire, one Lorenz, and a lot of dark. |
+| [![The harbour quay under the moon: old Ewald stands by the torch of his hut, a lantern moves far behind him](docs/screenshots/small/play-quay.jpg)](docs/screenshots/play-quay.png) | [![Gustav at the mansion gate between two torches, his lantern in his hand](docs/screenshots/small/play-gate.jpg)](docs/screenshots/play-gate.png) |
 | The harbour quay. Old Ewald is on watch. More or less. | Gustav at the gate. Anything distracts him, including weather. |
 
 ### And what you do there
 
 | | |
 |---|---|
-| ![Crouched in the shadow at the guild warehouse while a guard with a lantern walks by](docs/screenshots/play-shadow.png) | ![Gustav runs at the thief with his lantern](docs/screenshots/play-spotted.png) |
+| [![Crouched in the shadow at the guild warehouse while a guard with a lantern walks by](docs/screenshots/small/play-shadow.jpg)](docs/screenshots/play-shadow.png) | [![Gustav runs at the thief with his lantern](docs/screenshots/small/play-spotted.jpg)](docs/screenshots/play-spotted.png) |
 | Stay in the shadow... | ...or this happens. |
-| ![Henrike knocked out by the blackjack, lying on the grass beside her lantern](docs/screenshots/play-knockout.png) | ![The bow fully drawn in the dark street, aimed at the mansion gate](docs/screenshots/play-bow.png) |
+| [![Henrike knocked out by the blackjack, lying on the grass beside her lantern](docs/screenshots/small/play-knockout.jpg)](docs/screenshots/play-knockout.png) | [![The bow fully drawn in the dark street, aimed at the mansion gate](docs/screenshots/small/play-bow.jpg)](docs/screenshots/play-bow.png) |
 | A blackjack makes a quiet evening. | Water arrows put out torches. Blunt ones make guards curious. |
-| ![A candle pinched out on the rampart, its smoke rising](docs/screenshots/play-candle.png) | ![The tavern main menu: a table, a candle and the list of jobs](docs/screenshots/main-menu.png) |
+| [![A candle on the rampart, just pinched out, and the dark around it](docs/screenshots/small/play-candle.jpg)](docs/screenshots/play-candle.png) | [![The tavern main menu: a table by candlelight and the menu on parchment](docs/screenshots/small/main-menu.jpg)](docs/screenshots/main-menu.png) |
 | Pinch out a candle. The dark is yours again. | It all starts at a tavern table. |
 
 ## The game in motion
 
 | | |
 |---|---|
-| ![Bruno walks right past the thief in the mansion hall, his lantern swinging, and notices nothing](docs/media/pass.gif) | ![The thief creeps up behind Henrike and knocks her out with the blackjack](docs/media/knockout.gif) |
+| ![Bruno passes the crouching thief at arm's length and walks on down the hall, his lantern swinging](docs/media/pass.gif) | ![The thief creeps up behind Henrike and knocks her out with the blackjack](docs/media/knockout.gif) |
 | Hold your breath. He is not paid to look left. | Good night, Henrike. |
 | ![The thief draws the bow and hits a straw target](docs/media/bow.gif) | ![The thief pinches out a candle and the rampart goes dark](docs/media/douse.gif) |
-| The bow. Your arms get tired. | One candle less |
+| The bow. Your arms get tired. | One candle less. |
 
 The [release gallery](docs/gallery.md) shows how the look grew from release to release.
 The [user manual](docs/user_manual.md) shows the job board, the journal and the other pages.
@@ -207,7 +207,7 @@ Useful command-line options:
 | `--no-music` | Play without the harp music. |
 | `--generated-textures` | Use only the generated textures instead of the photo-scanned ones (for comparison screenshots). |
 | `--quality <low\|medium\|high\|ultra>` | Graphics preset (default `high`); see the [user manual](docs/user_manual.md#graphics-quality). |
-| `--no-hud` | New after 0.7.0. Hide the overlay of the playing game for clean pictures: FPS counter, status line, light gem, crosshair, lesson line, notices, prompts, subtitles and the journal note. Menus and the pause, journal and map pages stay. Works in a window too. Not with `--headless`. |
+| `--no-hud` | New after 0.7.0. Hide the overlay of the playing game for clean pictures: FPS counter, status line, light gem, crosshair, lesson line, objectives list, notices, prompts, subtitles, journal note and debug text. Menus and the pause, journal and map pages stay. Works in a window too. Not with `--headless`. |
 | `--uncapped` | For timed `--offscreen` runs: no 60 FPS cap and a wait for the GPU after each frame. The `render:` line at the end gives the frame rate. In a window it changes nothing. Not with `--screenshot`. |
 | `--version`, `-V` | Print which build this is and quit. |
 

@@ -26,3 +26,4 @@ A review record is the written result of one independent review of one stream br
 | v0.7.0 | Tuning of the look (WISH-083) | [v0.7.0-look.md](v0.7.0-look.md) |
 | v0.7.0 | Gameplay pictures in the README (WISH-082) | [v0.7.0-media.md](v0.7.0-media.md) |
 | v0.7.0 | The release candidate: merges and interplay | [v0.7.0-release.md](v0.7.0-release.md) |
+| v0.8.0 | Clean pictures and the README front page (WISH-082) | [v0.8.0-pictures.md](v0.8.0-pictures.md) |

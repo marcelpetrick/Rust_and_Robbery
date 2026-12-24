@@ -916,12 +916,12 @@ The run gets `--no-hud --quality ultra`. Set `RR_CLIP_OPTIONS` to replace both, 
 with the HUD.
 
 The stage records every 6th frame of one rendered autoplay run, cuts the run at the lesson
-changes that the scripted player prints, and writes four clips to `docs/media/`. Two more clips play a scene of the
-picture list:
+changes that the scripted player prints, and writes three clips to `docs/media/`. Three more clips play a scene of the
+picture list; `docs/media/scripts/clips.txt` names the scene, the first and the end frame of each:
 
 - [Sneaking past Gerald](media/sneak.gif) (`docs/media/sneak.gif`)
 - [Drawing and shooting the bow](media/bow.gif) (`docs/media/bow.gif`)
-- [Putting out a candle](media/douse.gif) (`docs/media/douse.gif`)
+- [Putting out a candle](media/douse.gif) (`docs/media/douse.gif`, scene `play-candle`)
 - [Leaving the yard and completing the tutorial](media/complete.gif) (`docs/media/complete.gif`)
 - [Bruno walks past the thief in the mansion hall](media/pass.gif) (`docs/media/pass.gif`, scene `play-hall`)
 - [A knock-out from behind](media/knockout.gif) (`docs/media/knockout.gif`, scene `play-knockout`)

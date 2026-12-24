@@ -66,7 +66,10 @@ def readme_problems(readme, names):
     """What breaks the WISH-082 rule in the README: every listed gameplay
     picture is shown somewhere in it, in a table or not, at least eight of
     them, and at most one other picture from docs/screenshots."""
-    shots = re.findall(r"screenshots/([^)/\s]+)\.png", readme)
+    # An embedded picture or its small copy; a plain link shows nothing.
+    shots = re.findall(
+        r"!\[[^\]]*\]\(docs/screenshots/(?:small/)?([^)/\s]+)\.(?:png|jpg)\)", readme
+    )
     play = [s for s in shots if s.startswith("play-")]
     other = list(dict.fromkeys(s for s in shots if not s.startswith("play-")))
     problems = [f"{n} is not in the README" for n in names if n not in play]
@@ -434,6 +437,14 @@ class PictureList(unittest.TestCase):
         # A gameplay picture counts wherever it stands, in a table or not.
         self.assertEqual(readme_problems("\n".join([hero, *free]), names), [])
         self.assertEqual(readme_problems("\n".join([*free[:4], *cells[4:]]), names), [])
+        # A small copy counts, a plain link does not.
+        small = [
+            f"[![{n}](docs/screenshots/small/{n}.jpg)](docs/screenshots/{n}.png)"
+            for n in names
+        ]
+        self.assertEqual(readme_problems("\n".join(small), names), [])
+        links = [f"[{n}](docs/screenshots/{n}.png)" for n in names]
+        self.assertEqual(len(readme_problems("\n".join(links), names)), 9)
         # The same other picture twice is one other picture.
         self.assertEqual(readme_problems("\n".join([*cells, menu, menu]), names), [])
         self.assertEqual(

@@ -1,4 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The hall (WISH-082): the thief crouches in the hall by the stair; Bruno
-# walks away towards the gallery torches, his back to the thief.
+# The hall (WISH-082): the thief crouches by the wall of the hall; Bruno has
+# passed at arm's length and walks away below the gallery torches.
 1 hold crouch

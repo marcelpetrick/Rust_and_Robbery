@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Clips of single scenes (WISH-001, WISH-082), taken by ./localPipeline.sh clips.
+#
+# One row per clip: its name (the GIF is docs/media/<name>.gif), the row of
+# pictures.txt it plays, and its first and its end frame (60 frames are one
+# second; the clip keeps every 6th frame). The test clips_keep_guards_out_of_the_camera
+# in media_pictures.rs plays each row headless.
+#
+# name     | picture       | first | end
+pass       | play-hall     | 252   | 540
+knockout   | play-knockout | 102   | 420
+douse      | play-candle   | 102   | 252
