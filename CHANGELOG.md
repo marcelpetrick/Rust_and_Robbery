@@ -8,7 +8,7 @@ hand-written section of this file is put above them.
 
 ### Documentation
 
-- **plan:** The plan of 0.8.0 "the fight" is written (`plans/v0.8.0.md`) and revised after its first review: weapons
+- **plan:** The plan of 0.8.0 "the fight" is written (`plans/v0.8.0.md`) and revised after its first two reviews: weapons
   that swing and connect, guards who keep arm's length and the bow fix, after a combat design and its review. The fight
   comes in two steps: 0.9.0 "the fight, part 2" brings guard attacks with a wind-up, arrows that wound and stay, and
   varied falls. The satchel moves to 0.10.0, the night to 0.11.0 and the houses to 0.12.0. New owner questions Q56 to

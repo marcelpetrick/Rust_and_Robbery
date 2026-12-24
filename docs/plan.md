@@ -75,8 +75,8 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-24 11:25 (Berlin): the plan of v0.8.0 ("the fight") is [plans/v0.8.0.md](../plans/v0.8.0.md),
-revision 2, after red team pass 1; red team pass 2 is next, then the studies. The fight comes in two steps (questions
+State on 2026-12-24 11:44 (Berlin): the plan of v0.8.0 ("the fight") is [plans/v0.8.0.md](../plans/v0.8.0.md),
+revision 3, after red team passes 1 and 2, ready for its studies. The fight comes in two steps (questions
 Q56, Q57, Q58 and Q60, each a proposed GO that holds unless the owner changes it): v0.8.0 brings the swings, the bow
 fix, guards at arm's length and blows that connect; v0.9.0 "the fight, part 2" brings the guard attacks, arrows that
 wound and stay, and varied falls. The satchel moves to v0.10.0, the night to v0.11.0 and the houses to v0.12.0 (note in
@@ -164,8 +164,9 @@ no healing while the world is paused.
 
 ## Next
 
-1. Red team pass 2 of [plan v0.8.0](../plans/v0.8.0.md) ("the fight") until no HIGH or MEDIUM finding is left; then the
-   cleaned README pictures (`wip/photo`) and the studies, first the combat design (WISH-068).
+1. Merge [plan v0.8.0](../plans/v0.8.0.md) ("the fight") into `rc/v0.8.0` and fast-forward `main`, so the owner sees
+   Q56, Q57, Q58 and Q60 (checklist row 1b); then the cleaned README pictures (`wip/photo`) and the studies in the
+   order of checklist row 5, with the combat design (WISH-068).
 2. Mutation testing after 0.8.0 is published, and only when the owner says "now we do mutation testing" (Q53).
 
 ## Open questions
