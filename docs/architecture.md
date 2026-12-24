@@ -126,7 +126,7 @@ game's global volume like every other sound. The option `--no-music` turns all o
 
 **View level:** C4 level 3, components. **Scope:** crate `rr_core`: every module except `animal` (see [the animal design](design/animals.md)), and the 9 files of `campaign`. Arrows to and from `animal` are left out.
 **Purpose:** show which rule modules depend on which, and how the campaign data is built from them.
-**How to read:** the view is drawn as five diagrams, 3a to 3e, so that each one stays readable. Each diagram draws only the arrows that its scope line names, and every arrow of the view is drawn exactly once: 64 in all. A module can appear in more than one diagram. The table after the diagrams describes each module.
+**How to read:** the view is drawn as five diagrams, 3a to 3e, so that each one stays readable. Each diagram draws only the arrows that its scope line names, and every arrow of the view is drawn exactly once: 66 in all. A module can appear in more than one diagram. The table after the diagrams describes each module.
 
 ### 3a Rules: light, noise, guards, items and plants
 
@@ -263,6 +263,7 @@ flowchart TB
     inv[inventory<br/>items, stacks, slots]
     chest[chest<br/>lid, lock, tap or hold, taking]
     foliage[foliage<br/>trees, bushes, cover, rustle]
+    settings[settings<br/>graphics preset]
 
     menu -->|reads MissionId and mission titles from| cmod
     menu -->|reads unlocks and best runs from| profile
@@ -280,10 +281,12 @@ flowchart TB
     cchests -->|reads MissionId from| cmod
     cfoliage -->|builds Plant lists from| foliage
     cfoliage -->|reads MissionId from| cmod
+    menu -->|reads GraphicsPreset from| settings
+    profile -->|stores GraphicsPreset from| settings
     classDef rule fill:#555D43,stroke:#2E3324,color:#F3EBDD,stroke-width:2px
     classDef data fill:#8A7346,stroke:#4D392C,color:#FFFFFF,stroke-width:2px
     classDef state fill:#713C36,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
-    class menu,journal,mission,foliage rule
+    class menu,journal,mission,foliage,settings rule
     class profile,cmod,cchests,cfoliage data
     class inv,chest state
     linkStyle default stroke:#77736B,stroke-width:2px
@@ -527,6 +530,7 @@ flowchart TB
     level -->|uses PropKind, ModelLibrary, spawn_prop and more of| models
     level -->|uses Mat, GameMaterials, BuildMaterials and value_noise of| textures
     level -->|uses MistPatch of| mist
+    level -->|uses FineDetail of| graphics
     level -->|uses Aabb and CollisionWorld of| collision
     level -->|uses vec3 of| bridge
     models -->|uses MeshData, to_mesh, GameLight and more of| level
@@ -850,6 +854,7 @@ flowchart TB
     flow[flow<br/>screens]
     stealth[stealth bridge<br/>steps, creaks, landings, rustles]
     rules[[rr_core::stealth<br/>loudness, creak roll, impact loudness]]
+    level[level<br/>floor kinds, foliage cover, walls]
 
     player -->|writes| steps
     steps -->|read by| audio
@@ -863,12 +868,13 @@ flowchart TB
     audio -.->|reads the door swings of| interact
     audio -.->|takes step volume from the noise functions of| stealth
     audio -.->|takes footstep loudness from| rules
+    audio -.->|reads the floor, foliage cover and walls of| level
     classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
     classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef message fill:#CF9751,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef rule fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
     class player,audio,guards,interact,animals,flow module
-    class hud,menu,stealth support
+    class hud,menu,stealth,level support
     class steps,line,menusound message
     class rules rule
     linkStyle default stroke:#77736B,stroke-width:2px

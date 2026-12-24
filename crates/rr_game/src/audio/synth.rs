@@ -1712,7 +1712,7 @@ mod tests {
                         (0, f32::MIN),
                         |best, next| if next.1 > best.1 { next } else { best },
                     );
-                (corr > 0.4).then(|| SR / lag as f32)
+                (corr > 0.4).then_some(SR / lag as f32)
             })
             .collect();
         found.sort_by(f32::total_cmp);

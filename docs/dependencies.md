@@ -8,6 +8,9 @@ On 2026-12-22 every direct crate, cargo tool, Python tool, npm tool, GitHub Acti
 against its own registry. Every direct crate except `rodio` (DEF-002) was at its latest stable release already; Ruff,
 markdownlint-cli2, uv, Node.js and compatible transitive crates in `Cargo.lock` were updated.
 On 2026-12-24 `Cargo.lock` took the newer transitive crates `thiserror` 2.0.24, `zune-core` 0.5.6 and `zune-jpeg` 0.5.19.
+Later that day every direct crate, cargo tool, Python tool, npm tool, GitHub Action, actionlint, shellcheck, uv,
+Node.js and Rust itself was checked again. Rust 1.101.0 had just come out and was taken. The rest stayed, with the
+open deferrals below. `cargo update` and the Node.js and Python locks had no newer compatible version.
 
 ## Rust crates
 
@@ -31,15 +34,16 @@ Crates that a Bevy feature brings in (not named in `Cargo.toml`, pinned by `Carg
 | zune-jpeg | 0.5.19 | MIT OR Apache-2.0 OR Zlib | JPEG decoder behind the Bevy feature `jpeg` (WISH-029): decodes the embedded photo-scanned textures. Allowed by `deny.toml`. |
 | zune-core | 0.5.6 | MIT OR Apache-2.0 OR Zlib | Shared types of `zune-jpeg`, brought in with it. Allowed by `deny.toml`. |
 
-`Cargo.toml` names the exact version of each crate, and a unit test checks that it matches `Cargo.lock` and this page.
+`Cargo.toml` names the exact version of each crate, and a unit test checks that each crate of the first table matches `Cargo.lock` and this page.
 A second unit test checks that each row of the table of crates a Bevy feature brings in gives the version `Cargo.lock` pins.
-`Cargo.lock` is committed. Every build uses `--locked`, so the exact resolved versions of all crates are pinned.
+`Cargo.lock` is committed. Every build and test stage uses `--locked` (the on-request `mutants` stage does not), so the exact resolved versions of
+all crates are pinned.
 
 ## Toolchain and tools
 
 | Tool | Version | Used by stage | Notes |
 |---|---|---|---|
-| Rust stable | 1.100.1 | all | Pinned in `rust-toolchain.toml`. |
+| Rust stable | 1.101.0 | all | Pinned in `rust-toolchain.toml`. |
 | `RUSTC_BOOTSTRAP=1` | — | coverage | Exception: branch coverage (`--branch`) is unstable. The coverage stage alone unlocks it on the pinned stable compiler instead of installing a nightly toolchain (saves about 1.6 GB). Shipped binaries never use it. Review when branch coverage stabilizes. |
 | cargo-llvm-cov | 0.9.4 | coverage | Line and branch coverage. |
 | cargo-mutants | 27.1.0 | mutants | Mutation testing. |
@@ -59,6 +63,8 @@ A second unit test checks that each row of the table of crates a Bevy feature br
 | puppeteer | 25.19.0 | mermaid | Apache-2.0. The browser driver that mermaid-cli needs as a peer package. It downloads the browser build that belongs to this version. Locked in `tools/node/`. |
 | shellcheck | system package | shell | Shell lint. |
 | perf | system package (7.3.4) | none (profiling runs by hand, `docs/performance.md`) | Linux profiler (GPL-2.0), a tool only: never linked or shipped. Records use `perf report --stdio`. |
+
+GitHub Actions are pinned by exact version tag in `.github/workflows/`.
 
 ## Lock files
 
@@ -87,4 +93,6 @@ See [maintenance deferrals](maintenance-deferrals.md):
 - DEF-002, open: `rodio` stays at 0.22.2 (latest stable 0.23.0), because Bevy 0.20.1 builds 0.22.2 and the sink tests
   need Bevy's own `rodio` types. It moves with the next Bevy release.
 - DEF-003, open: `puppeteer` stays at 25.19.0 (latest stable 26.3.0), because `mermaid-cli` 12.2.0 accepts only version 25.
+- DEF-004, open: the `katex` override stays at 0.18.10 (latest stable 0.19.1), because `mermaid-cli` 12.2.0 asks for
+  `^0.18.10`. 0.19.1 would add a second copy, and 0.18.11 is marked deprecated by its authors.
 - DEF-001, closed on 2026-12-12: the `ttf-parser` advisory. The window title-bar font stack is no longer built.

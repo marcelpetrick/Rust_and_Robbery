@@ -24,7 +24,7 @@ Do these steps on a machine with a graphics card, once the release is published.
    `gh release download v0.5.1 --repo marcelpetrick/Rust_and_Robbery --pattern '*linux-gnu.tar.gz' --pattern SHA256SUMS.txt`.
    You are done when the folder holds the `.tar.gz` file and `SHA256SUMS.txt`.
 2. Check the archive: `grep linux-gnu.tar.gz SHA256SUMS.txt | sha256sum -c -`. The line must end with `OK`.
-3. Unpack it: `tar -xzf rust_and_robbery-v0.5.1-x86_64-unknown-linux-gnu.tar.gz`.
+3. Unpack it: `tar -xzf rust_and_robbery-v0.5.1-x86_64-unknown-linux-gnu.tar.gz --strip-components=1`.
 4. Take the picture with a new, empty save folder:
    `./rust_and_robbery --offscreen --spawn 0,0,-6,180,5 --save-dir saves --screenshot yard.png`.
    You are done when the program exits with 0 and `yard.png` is 1600 x 900 pixels.

@@ -53,4 +53,5 @@ How to check:
 
 The `.jpg` files carry no SPDX header, because a binary file has no comment syntax.
 Their license is recorded in `SOURCES.md` next to them, the way a REUSE `.license` file would record it.
-No script in `scripts/` checks SPDX headers, so no exclusion is needed.
+The only SPDX check in `scripts/` (`scripts/tests/test_play_pictures.py`) reads the text files of the play pictures,
+so the `.jpg` files need no exclusion.
