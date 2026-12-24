@@ -850,9 +850,12 @@ Each one comes from a short scripted run, not from a held pose. Make them on a m
 
 1. The stage builds the release binary and runs `scripts/play_pictures.sh`.
 2. The script reads `docs/media/scripts/pictures.txt`. Each row names a picture, the frame to keep,
-   a text that the game's report of that frame must show, and the game options (mission, spawn, equipment).
-3. For each row it plays the input script `docs/media/scripts/<name>.txt` with a fresh save folder,
-   records the named frame and copies it to `docs/screenshots/<name>.png`.
+   the texts that the game's report of that frame must show, and the game options (mission, spawn, equipment).
+   Each text is one whole field of the report, for example `bark none` or `at 0.25,0.00,13.20`. A semicolon
+   separates two texts.
+3. For each row it plays the input script `docs/media/scripts/<name>.txt` with a fresh save folder and
+   records the named frame in a work folder. When every row has run and every picture has passed the size check,
+   it copies the pictures to `docs/screenshots/<name>.png`. If anything fails, `docs/screenshots` stays as it was.
 4. Extra game options for every run go in one variable, for example
    `RR_PICTURE_OPTIONS="--no-music" ./localPipeline.sh pictures`.
    A later quality option goes there too.
@@ -870,7 +873,7 @@ The eight scenes, in the order of the list:
 | `play-bow` | The bow fully drawn in the dark street, aimed at Gustav, who has not seen the thief. No arrow has left. |
 | `play-candle` | The thief pinches out the candle on the rampart of the practice yard; its smoke rises. |
 | `play-warehouse` | The thief creeps up the quay towards the warehouse front, between its two torches. |
-| `play-kitchen` | The thief creeps into the mansion kitchen; Ottilie, the servant, hears something. |
+| `play-kitchen` | The thief crosses the mansion kitchen towards the hearth; Ottilie, the servant, hears something. |
 
 To change a frame or a spawn, edit its row in `pictures.txt`, nowhere else. Then check the scene without a GPU:
 
@@ -879,7 +882,8 @@ cargo test -p rr_game --test media_pictures -- --nocapture
 ```
 
 The test plays each scene headless and prints the frames in which its event is on screen (the "window").
-It fails when the frame of a row lies outside its window.
+It fails when the frame of a row lies outside its window, or when the report of that frame does not show the texts
+of the row.
 
 Done: the script prints `play_pictures: 8 pictures taken` and the stage prints `PIPELINE PASSED`.
 Look at every picture before you commit it.

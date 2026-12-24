@@ -12,9 +12,14 @@
 # folder, records only the picture frame and stops one frame later (a run
 # told to quit plays no more script steps, so the report of the picture
 # frame needs that frame). The report line of the picture frame must show
-# the text of the row (for example the guard's bark or the notice of a
-# knock-out), so a run that went another way fails. The
-# picture is saved as <output folder>/<name>.png and checked by check_png.py.
+# every text of the row, each as a whole field (for example the guard's bark,
+# the notice of a knock-out or "bark none"); a run whose report differs fails.
+# The list chooses texts that differ when the scene goes another way; what no
+# field of the report shows is left to the headless test and to a look at the
+# picture. The texts of a row are separated by ";", so a text holds no ";".
+# The pictures are collected in a work folder and checked by check_png.py.
+# Only when every row and that check have passed are they copied to
+# <output folder>/<name>.png; a failure leaves the output folder as it was.
 # With names, only those rows run.
 #
 # Settings:
@@ -55,8 +60,8 @@ trim() {
     printf '%s' "${text%"${text##*[![:space:]]}"}"
 }
 
-# The rows of the list, checked before the first run: name, frame, the text
-# the report of the frame shows, the game options.
+# The rows of the list, checked before the first run: name, frame, the texts
+# the report of the frame shows (separated by ";"), the game options.
 NAMES=() FRAMES=() SHOWS=() OPTIONS=()
 while IFS= read -r line || [[ -n "$line" ]]; do
     [[ -z "${line//[[:space:]]/}" || "$(trim "$line")" == "#"* ]] && continue
@@ -68,6 +73,10 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     [[ "$name" =~ ^play-[a-z0-9-]+$ ]] || bad_list "bad picture name \"$name\" (expected play-<words>)"
     [[ "$frame" =~ ^[1-9][0-9]*$ ]] || bad_list "$name: frame must be a whole number of at least 1 (got $frame)"
     [[ -n "$shows" ]] || bad_list "$name: the shown text is empty"
+    IFS=';' read -r -a parts <<<"$shows;"
+    for part in "${parts[@]}"; do
+        [[ -n "$(trim "$part")" ]] || bad_list "$name: a shown text is empty in: $shows"
+    done
     [[ -f "$SCENES/$name.txt" ]] || bad_list "$name: no input script $SCENES/$name.txt"
     NAMES+=("$name") FRAMES+=("$frame") SHOWS+=("$shows") OPTIONS+=("$(trim "${cells[3]}")")
 done <"$LIST"
@@ -95,16 +104,16 @@ if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
 fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-mkdir -p "$OUT"
+mkdir -p "$WORK/pictures"
 
 fail() {
     echo "play_pictures: $*" >&2
     exit 1
 }
 
-# shoot <row index>: one run, one picture.
+# shoot <row index>: one run, one picture in $WORK/pictures.
 shoot() {
-    local i="$1" name frame shows run status picture report last
+    local i="$1" name frame shows run status picture report last part
     name="${NAMES[$i]}" frame="${FRAMES[$i]}" shows="${SHOWS[$i]}"
     last=$((frame + 1))
     local -a options
@@ -132,13 +141,19 @@ shoot() {
         fail "$name: the game ended with exit $status"
     fi
     report="$(grep "^script: frame $frame | " "$run/game.log" || true)"
-    if [[ "$report" != *"$shows"* ]]; then
-        echo "${report:-no report line}" >&2
-        fail "$name: the report of frame $frame does not show \"$shows\""
-    fi
+    local -a texts
+    IFS=';' read -r -a texts <<<"$shows"
+    for part in "${texts[@]}"; do
+        part="$(trim "$part")"
+        # A whole field: " | <text> | " inside " | <report> | ".
+        if [[ " | $report | " != *" | $part | "* ]]; then
+            echo "${report:-no report line}" >&2
+            fail "$name: the report of frame $frame does not show \"$part\""
+        fi
+    done
     picture="$run/frames/$(printf 'frame-%06d.png' "$frame")"
     [[ -f "$picture" ]] || fail "$name: frame $frame was not recorded"
-    cp -f "$picture" "$OUT/$name.png"
+    cp -f "$picture" "$WORK/pictures/$name.png"
     echo "play_pictures: $name: $report"
 }
 
@@ -147,7 +162,10 @@ for i in "${PICK[@]}"; do
 done
 taken=()
 for i in "${PICK[@]}"; do
-    taken+=("$OUT/${NAMES[$i]}.png")
+    taken+=("$WORK/pictures/${NAMES[$i]}.png")
 done
-python3 -I "$HERE/check_png.py" --width 1600 --height 900 "${taken[@]}"
+python3 -I "$HERE/check_png.py" --width 1600 --height 900 "${taken[@]}" ||
+    fail "a picture failed the check; the output folder is unchanged"
+mkdir -p "$OUT"
+cp -f "${taken[@]}" "$OUT/"
 echo "play_pictures: ${#PICK[@]} pictures taken"

@@ -62,6 +62,26 @@ def load_check_png():
     return module
 
 
+def table_problems(readme, names):
+    """What breaks the WISH-082 rule in the README picture table (its rows
+    start with "|"): every listed gameplay picture, at least eight, and at
+    most one picture that is not a gameplay picture."""
+    shots = [
+        shot
+        for line in readme.splitlines()
+        if line.lstrip().startswith("|")
+        for shot in re.findall(r"screenshots/([^)/\s]+)\.png", line)
+    ]
+    play = [s for s in shots if s.startswith("play-")]
+    other = [s for s in shots if not s.startswith("play-")]
+    problems = [f"{n} is not in the table" for n in names if n not in play]
+    if len(set(play)) < 8:
+        problems.append(f"{len(set(play))} gameplay pictures, not at least 8")
+    if len(other) > 1:
+        problems.append(f"more than one other picture: {other}")
+    return problems
+
+
 def list_rows(text):
     """The rows of a picture list: (name, frame, shows, options)."""
     rows = []
@@ -105,6 +125,10 @@ class StubRuns(unittest.TestCase):
     def run_script(self, pictures, *names, **env):
         out = Path(tempfile.mkdtemp(dir=self.tmp.name)) / "Ausgabe ä"
         log = out.parent / "stub.log"
+        if env.pop("OLD", "0") == "1":
+            out.mkdir()
+            (out / "play-one.png").write_bytes(b"old one")
+            (out / "play-two.png").write_bytes(b"old two")
         full = {k: v for k, v in os.environ.items() if not k.startswith("RR_PICTURE")}
         # A display, so the script calls the stub directly, not xvfb-run.
         full.update(
@@ -213,6 +237,63 @@ class StubRuns(unittest.TestCase):
         self.assertIn("script: frame 40 | screen game | phase dead", done.stderr)
         self.assertFalse((out / "play-one.png").exists())
 
+    def test_a_row_needs_every_shown_text_as_a_whole_field(self):
+        rows = [
+            'play-one | 40 | phase playing; bark "Grüße, Kätzchen 🐈‍⬛" | --equip bow'
+        ]
+        pictures = self.scenes(rows, {"play-one": "10 hold crouch\n"})
+        shown = (
+            'screen game | phase playing | notice none | bark "Grüße, Kätzchen 🐈‍⬛"'
+        )
+        done, out, _ = self.run_script(pictures, STUB_SHOW=shown)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue((out / "play-one.png").is_file())
+        for show, missing in (
+            ("screen game | phase playing | bark none", 'bark "Grüße, Kätzchen 🐈‍⬛"'),
+            (
+                'screen game | phase dead | bark "Grüße, Kätzchen 🐈‍⬛"',
+                "phase playing",
+            ),
+            # A text is a whole field: "phase play" is not "phase playing".
+            (
+                'screen game | phase playing | bark "Grüße, Kätzchen 🐈‍⬛ Miau"',
+                "bark ",
+            ),
+        ):
+            with self.subTest(show=show):
+                done, out, _ = self.run_script(pictures, STUB_SHOW=show)
+                self.assert_fails(done, f'does not show "{missing}')
+                self.assertFalse(out.exists())
+        rows = ["play-one | 40 | notice none | --equip bow"]
+        pictures = self.scenes(rows, {"play-one": "10 hold crouch\n"})
+        done, _, _ = self.run_script(
+            pictures, STUB_SHOW="screen game | menu notice none"
+        )
+        self.assert_fails(done, 'does not show "notice none"')
+
+    def test_a_failure_leaves_the_output_folder_as_it_was(self):
+        pictures = self.scenes(self.TWO, self.SCRIPTS)
+        old = {"play-one.png": b"old one", "play-two.png": b"old two"}
+        # Row one passes, row two does not show its text.
+        done, out, _ = self.run_script(pictures, STUB_SHOW="phase playing", OLD="1")
+        self.assert_fails(
+            done,
+            'play_pictures: play-two: the report of frame 7 does not show "screen game"',
+        )
+        self.assertEqual({p.name: p.read_bytes() for p in out.iterdir()}, old)
+
+    def test_a_bad_picture_fails_and_replaces_nothing(self):
+        pictures = self.scenes(self.TWO, self.SCRIPTS)
+        small = Path(self.tmp.name) / "small.png"
+        small.write_bytes(load_check_png().encode(16, 9, bytes(range(48)) * 9))
+        done, out, _ = self.run_script(pictures, STUB_PNG=str(small), OLD="1")
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertNotIn("pictures taken", done.stdout)
+        self.assertEqual(
+            {p.name: p.read_bytes() for p in out.iterdir()},
+            {"play-one.png": b"old one", "play-two.png": b"old two"},
+        )
+
     def test_a_run_that_fails_stops_the_script(self):
         pictures = self.scenes(self.TWO, self.SCRIPTS)
         done, _, _ = self.run_script(pictures, STUB_EXIT="1", STUB_CUT="1")
@@ -251,6 +332,16 @@ class StubRuns(unittest.TestCase):
                 "play-a: the shown text is empty",
             ),
             ("play-a | 9 | x", {"play-a": ""}, "expected 4 cells"),
+            (
+                "play-a | 9 | x;  ;y | --autoplay",
+                {"play-a": ""},
+                "play-a: a shown text is empty",
+            ),
+            (
+                "play-a | 9 | x; | --autoplay",
+                {"play-a": ""},
+                "play-a: a shown text is empty",
+            ),
         ):
             with self.subTest(row=row):
                 pictures = self.scenes([row], scripts)
@@ -310,6 +401,34 @@ class PictureList(unittest.TestCase):
             for shot in re.findall(r"screenshots/(play-[a-z0-9-]+)\.png", text):
                 with self.subTest(doc=rel, picture=shot):
                     self.assertIn(shot, names)
+
+    def test_the_readme_table_shows_every_scene_and_one_menu_picture(self):
+        names = [r[0] for r in list_rows(LIST.read_text(encoding="utf-8"))]
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertEqual(table_problems(readme, names), [])
+
+    def test_the_readme_rule_finds_each_break(self):
+        names = [f"play-{n}" for n in "abcdefgh"]
+        cells = [f"| ![{n}](docs/screenshots/{n}.png) |" for n in names]
+        menu = "| ![Menü 🍺](docs/screenshots/main-menu.png) |"
+        hero = "![Hero](docs/screenshots/mansion.png)"
+        good = "\n".join([hero, *cells, menu])
+        self.assertEqual(table_problems(good, names), [])
+        self.assertEqual(
+            table_problems("\n".join([hero, *cells[1:], menu]), names),
+            ["play-a is not in the table", "7 gameplay pictures, not at least 8"],
+        )
+        two_menus = "\n".join([*cells, menu, "| ![](docs/screenshots/journal.png) |"])
+        self.assertEqual(
+            table_problems(two_menus, names),
+            ["more than one other picture: ['main-menu', 'journal']"],
+        )
+        # A picture outside the table does not count for it.
+        self.assertEqual(
+            table_problems("\n".join([hero, *(c[2:-2] for c in cells)]), names),
+            [f"{n} is not in the table" for n in names]
+            + ["0 gameplay pictures, not at least 8"],
+        )
 
 
 class PipelineStage(unittest.TestCase):
