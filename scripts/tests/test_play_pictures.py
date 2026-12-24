@@ -495,6 +495,7 @@ class PipelineStage(unittest.TestCase):
                     ' "$ROOT/target/release/rust_and_robbery"'
                     ' "$ROOT/docs/screenshots"'
                 ),
+                "small_pictures",
             ],
         )
         self.assertIn("#                  pictures (", text)
