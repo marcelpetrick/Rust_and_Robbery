@@ -407,11 +407,127 @@ mod tests {
         }
     }
 
+    /// One 0.7.0 quicksave of each level, written by the code of tag
+    /// v0.7.0 (see the fixture folder's README).
+    const V0_7_0_TUTORIAL: &str =
+        include_str!("../tests/fixtures/save-0.7.0/quicksave-tutorial.json");
+    const V0_7_0_MANSION: &str =
+        include_str!("../tests/fixtures/save-0.7.0/quicksave-mansion.json");
+    const V0_7_0_WAREHOUSE: &str =
+        include_str!("../tests/fixtures/save-0.7.0/quicksave-warehouse.json");
+
+    fn chest<'a>(save: &'a SaveGame, id: &str) -> &'a Chest {
+        save.world.chests.iter().find(|c| c.id == id).unwrap()
+    }
+
+    fn lights_out(save: &SaveGame) -> Vec<LightId> {
+        save.lights
+            .iter()
+            .filter(|(_, lit)| !lit)
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    fn knocked_out(save: &SaveGame) -> Vec<GuardId> {
+        save.guards
+            .iter()
+            .filter(|g| g.state == AwarenessState::Unconscious)
+            .map(|g| g.id)
+            .collect()
+    }
+
+    fn loot_names(save: &SaveGame) -> Vec<&str> {
+        save.player
+            .inventory
+            .loot
+            .iter()
+            .map(|l| l.name.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn published_v0_7_0_quicksaves_round_trip() {
+        let fixtures = [
+            (MissionId::Tutorial, V0_7_0_TUTORIAL),
+            (MissionId::Mansion, V0_7_0_MANSION),
+            (MissionId::Warehouse, V0_7_0_WAREHOUSE),
+        ];
+        for (mission, json) in fixtures {
+            let loaded = SaveGame::from_json(json);
+            assert_eq!(loaded.as_ref().err(), None, "0.7.0 {mission:?} quicksave");
+            let save = loaded.unwrap();
+            assert_eq!(save.mission_id, mission);
+            assert_eq!(save.version, 4);
+            // Good values load as they were written: nothing is repaired,
+            // and saved again it is the same file, byte for byte.
+            let written: SaveGame = serde_json::from_str(json).unwrap();
+            assert_eq!(save, written, "{mission:?}");
+            assert_eq!(save.to_json().as_deref(), Ok(json), "{mission:?}");
+        }
+    }
+
+    #[test]
+    fn published_v0_7_0_quicksaves_keep_what_was_done() {
+        // The yard: Benedikt's chest emptied, the shed door open, the
+        // candle pinched, both targets hit, Gerald off his first post.
+        let yard = SaveGame::from_json(V0_7_0_TUTORIAL).unwrap();
+        assert_eq!(chest(&yard, "shed_chest").state, ChestState::Open);
+        assert_eq!(chest(&yard, "shed_chest").contents, Vec::<ItemKind>::new());
+        assert_eq!(yard.world.open_doors, BTreeSet::from(["shed".to_owned()]));
+        assert!(yard.world.doused_by_player);
+        assert_eq!(lights_out(&yard), vec![LightId(10)]);
+        assert_eq!(yard.world.targets_hit, BTreeSet::from([1, 2]));
+        assert_eq!(
+            loot_names(&yard),
+            vec!["Benedikt's Rainy-Day Coins", "the coin purse"]
+        );
+        assert!(yard.player.inventory.bow);
+        assert_eq!(yard.guards[0].id, GuardId(1));
+        assert!((yard.guards[0].pos - yard.guards[0].patrol[0]).len() > 5.0);
+        // The mansion: the strongbox open with the ring taken, its key
+        // carried, the desk candle out, Henrike knocked out.
+        let mansion = SaveGame::from_json(V0_7_0_MANSION).unwrap();
+        let strongbox = chest(&mansion, "study_strongbox");
+        assert_eq!(strongbox.state, ChestState::Open);
+        assert_eq!(strongbox.contents.len(), 1);
+        assert_eq!(
+            mansion.player.inventory.keys,
+            vec![KeyId("strongbox_key".to_owned())]
+        );
+        assert_eq!(
+            loot_names(&mansion),
+            vec![
+                "Silver Reliquary Box",
+                "Gilded Inkwell",
+                "Petty Cash Purse",
+                "Signet Ring of Albrecht Fuchs"
+            ]
+        );
+        assert_eq!(lights_out(&mansion), vec![LightId(7)]);
+        assert_eq!(knocked_out(&mansion), vec![GuardId(2)]);
+        assert_eq!(mansion.mission.knockouts, 1);
+        assert!(mansion.world.encounters.met_cat);
+        // The warehouse: the toll chest open with the tolls taken, the
+        // office candle out, Pieter knocked out, the dog met.
+        let warehouse = SaveGame::from_json(V0_7_0_WAREHOUSE).unwrap();
+        let toll = chest(&warehouse, "toll_chest");
+        assert_eq!(toll.state, ChestState::Open);
+        assert_eq!(toll.contents.len(), 1);
+        assert_eq!(
+            loot_names(&warehouse),
+            vec!["Harbour Toll Seal", "Brass Astrolabe", "Harbour Tolls"]
+        );
+        assert_eq!(lights_out(&warehouse), vec![LightId(6)]);
+        assert_eq!(knocked_out(&warehouse), vec![GuardId(5)]);
+        assert_eq!(warehouse.mission.knockouts, 1);
+        assert!(warehouse.world.encounters.met_dog);
+    }
+
     use crate::ai::{AwarenessState, GuardId, hit_by_arrow};
     use crate::animal::{AnimalId, AnimalKind, AnimalState, CatState, DogState};
     use crate::chest::{ChestState, OpenStyle};
     use crate::health::{DamageCause, InjuryLevel};
-    use crate::inventory::{ArrowKind, FoodKind, ItemKind};
+    use crate::inventory::{ArrowKind, FoodKind, ItemKind, KeyId};
     use crate::mission::{Objective, TutorialEvent};
     use std::collections::BTreeSet;
 

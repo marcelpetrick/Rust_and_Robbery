@@ -907,3 +907,65 @@ fn a_map_that_does_not_fit_loads_unexplored() {
     apply(app.world_mut(), &save);
     assert_eq!(app.world().resource::<ExploredMap>().count(), 0);
 }
+
+/// The 0.7.0 fixtures of `rr_core`, written by the code of tag v0.7.0.
+const V0_7_0_QUICKSAVES: [(MissionId, &str); 3] = [
+    (
+        MissionId::Tutorial,
+        include_str!("../../../rr_core/tests/fixtures/save-0.7.0/quicksave-tutorial.json"),
+    ),
+    (
+        MissionId::Mansion,
+        include_str!("../../../rr_core/tests/fixtures/save-0.7.0/quicksave-mansion.json"),
+    ),
+    (
+        MissionId::Warehouse,
+        include_str!("../../../rr_core/tests/fixtures/save-0.7.0/quicksave-warehouse.json"),
+    ),
+];
+const V0_7_0_PROFILE: &str =
+    include_str!("../../../rr_core/tests/fixtures/save-0.7.0/profile.json");
+
+#[test]
+fn published_v0_7_0_saves_load_in_the_game_and_play_goes_on() {
+    // WISH-081, D9 of plan v0.8.0: a player who comes from 0.7.0 keeps
+    // the career and each quickload, and the game runs on from there.
+    for (mission, json) in V0_7_0_QUICKSAVES {
+        let (mut app, dir) = save_app(&format!("v0_7_0_{mission}"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(quicksave_name(mission)), json).unwrap();
+        fs::write(dir.join(crate::flow::PROFILE_FILE), V0_7_0_PROFILE).unwrap();
+        assert_eq!(
+            crate::flow::load_profile(&dir),
+            rr_core::campaign::Profile::from_json(V0_7_0_PROFILE).unwrap()
+        );
+        assert!(!dir.join(crate::flow::BAD_PROFILE_FILE).exists());
+        crate::flow::start_mission(app.world_mut(), mission);
+        run(&mut app, 2);
+        command(&mut app, GameCommand::QuickLoad);
+        run(&mut app, 1);
+        assert_eq!(
+            app.world().resource::<crate::hud::Notice>().text,
+            "Quickloaded.",
+            "{mission:?}"
+        );
+        let saved = SaveGame::from_json(json).unwrap();
+        let back = app.world().resource::<PlayerState>().position();
+        assert!(
+            back.distance(vec3(saved.player.pos)) < 1e-3,
+            "{mission:?}: saved at {:?}, back at {back}",
+            saved.player.pos
+        );
+        let now = capture(app.world_mut());
+        assert_eq!(now.player.inventory, saved.player.inventory, "{mission:?}");
+        assert_eq!(now.world.chests, saved.world.chests, "{mission:?}");
+        assert_eq!(now.world.open_doors, saved.world.open_doors, "{mission:?}");
+        assert_eq!(now.lights, saved.lights, "{mission:?}");
+        let states = |s: &SaveGame| s.guards.iter().map(|g| (g.id, g.state)).collect::<Vec<_>>();
+        assert_eq!(states(&now), states(&saved), "{mission:?}");
+        // Five seconds of play from the loaded state, in the same level.
+        run(&mut app, 300);
+        assert_eq!(app.world().resource::<SelectedMission>().0, mission);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

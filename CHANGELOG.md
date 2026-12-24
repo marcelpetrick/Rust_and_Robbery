@@ -84,6 +84,15 @@ hand-written section of this file is put above them.
 - **e2e:** The rendered smoke runs also draw the Graphics page (`graphics.png`, E2E-021). A game test checks
   that `--quality` wins over the saved preset (WISH-084).
 
+### Compatibility
+
+- **saves:** Quicksaves and profiles of 0.7.0 load unchanged; quicksaves stay at version 4 (WISH-081, plan v0.8.0 D9).
+  Tests read one quicksave of each level and one profile that the code of 0.7.0 wrote
+  (`crates/rr_core/tests/fixtures/save-0.7.0`). Each quicksave loads as it was written and is saved again byte for
+  byte, with its open chests, doused candles, knocked-out guards and carried loot. The profile keeps its finished
+  yard and its 203 crowns and reads the `high` preset. The game loads each quicksave with F9 and plays on for five
+  seconds.
+
 ## 0.7.0 - 2026-12-24
 
 The look: four graphics presets, photo-scanned textures and a tuned night.

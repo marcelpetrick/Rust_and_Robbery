@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "completed": [
+    "tutorial"
+  ],
+  "money": 203,
+  "best": [
+    {
+      "mission": "tutorial",
+      "loot": 53,
+      "seconds": 85
+    }
+  ]
+}
