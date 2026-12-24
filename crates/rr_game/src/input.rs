@@ -11,7 +11,28 @@ use bevy::input::keyboard::KeyCode;
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseButton};
 use bevy::input::{ButtonInput, InputSystems};
 use bevy::prelude::*;
+use rr_core::inventory::ArrowKind;
 use std::collections::{HashMap, HashSet};
+
+/// The action that nocks each arrow kind, in quiver order.
+pub const ARROW_ACTIONS: [(Action, ArrowKind); 5] = [
+    (Action::BroadheadArrow, ArrowKind::Broadhead),
+    (Action::WaterArrow, ArrowKind::Water),
+    (Action::FireArrow, ArrowKind::Fire),
+    (Action::BluntArrow, ArrowKind::Blunt),
+    (Action::PoisonArrow, ArrowKind::Poison),
+];
+
+/// The default key of an arrow kind: the digit of its slot number.
+fn arrow_key(kind: ArrowKind) -> KeyCode {
+    match kind.slot_number() {
+        4 => KeyCode::Digit4,
+        5 => KeyCode::Digit5,
+        6 => KeyCode::Digit6,
+        7 => KeyCode::Digit7,
+        _ => KeyCode::Digit8,
+    }
+}
 
 /// Everything the player can ask the game to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -46,6 +67,16 @@ pub enum Action {
     Slot2,
     /// Select equipment slot 3.
     Slot3,
+    /// Nock a broadhead arrow (and take up the bow).
+    BroadheadArrow,
+    /// Nock a water arrow.
+    WaterArrow,
+    /// Nock a fire arrow.
+    FireArrow,
+    /// Nock a blunt arrow.
+    BluntArrow,
+    /// Nock a poison arrow.
+    PoisonArrow,
     /// Next arrow kind.
     NextArrow,
     /// Previous arrow kind.
@@ -148,6 +179,7 @@ pub struct InputBindings {
 impl Default for InputBindings {
     fn default() -> Self {
         use Binding::{Key, Mouse, Wheel};
+        let arrows = ARROW_ACTIONS.map(|(action, kind)| (action, vec![Key(arrow_key(kind))]));
         let map = [
             (
                 Action::Forward,
@@ -201,6 +233,7 @@ impl Default for InputBindings {
             (Action::Quit, vec![Key(KeyCode::KeyQ)]),
         ]
         .into_iter()
+        .chain(arrows)
         .collect();
         Self {
             map,
@@ -460,7 +493,17 @@ mod tests {
         );
         assert_eq!(b.bindings(Action::Inventory), &[Binding::Key(KeyCode::Tab)]);
         assert_eq!(b.bindings(Action::Journal), &[Binding::Key(KeyCode::KeyJ)]);
-        assert_eq!(b.map.len(), 28);
+        assert_eq!(b.map.len(), 33);
+        let digits = [
+            KeyCode::Digit4,
+            KeyCode::Digit5,
+            KeyCode::Digit6,
+            KeyCode::Digit7,
+            KeyCode::Digit8,
+        ];
+        for ((action, kind), key) in ARROW_ACTIONS.into_iter().zip(digits) {
+            assert_eq!(b.bindings(action), &[Binding::Key(key)], "{kind:?}");
+        }
         assert!(!b.invert_y);
         assert!(!b.crouch_toggle);
         assert!((b.mouse_sensitivity - 0.0022).abs() < f32::EPSILON);
@@ -515,6 +558,22 @@ mod tests {
         assert_eq!(b.label_for_name("interact"), "G");
         b.map.remove(&Action::Jump);
         assert_eq!(b.label(Action::Jump), "(unbound)");
+    }
+
+    #[test]
+    fn every_arrow_kind_has_its_own_action_in_quiver_order() {
+        let kinds: Vec<ArrowKind> = ARROW_ACTIONS.iter().map(|(_, k)| *k).collect();
+        assert_eq!(kinds, ArrowKind::ALL.to_vec());
+        let actions: HashSet<Action> = ARROW_ACTIONS.iter().map(|(a, _)| *a).collect();
+        assert_eq!(actions.len(), ArrowKind::ALL.len(), "one action per kind");
+        // Rebinding an arrow works like any other action.
+        let mut b = InputBindings::default();
+        b.rebind(Action::FireArrow, Binding::Key(KeyCode::KeyZ));
+        assert_eq!(b.label(Action::FireArrow), "Z");
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::KeyZ);
+        let s = ActionState::from_input(&b, &keys, &ButtonInput::default(), 0.0);
+        assert!(s.just_pressed(Action::FireArrow));
     }
 
     #[test]

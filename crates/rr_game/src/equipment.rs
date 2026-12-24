@@ -20,7 +20,7 @@ use crate::vitals::PlayerHealth;
 use bevy::prelude::*;
 use rr_core::ai::{HitOutcome, hit_by_sword, knock_out};
 use rr_core::bow::BowState;
-use rr_core::inventory::{ArrowKind, Equip, FoodKind, Inventory, ItemKind};
+use rr_core::inventory::{ArrowKind, Equip, FoodKind, Inventory, InventoryError, ItemKind};
 use rr_core::rng::SplitMix64;
 
 /// Reach of a blackjack or sword blow in metres.
@@ -111,6 +111,23 @@ pub fn previous_arrow(inv: &mut Inventory) -> Option<ArrowKind> {
     Some(prev)
 }
 
+/// The note after an arrow key: why nothing changed, or that a bow is
+/// still missing. `None` when the arrow went onto the bow.
+pub fn arrow_note(result: &Result<ArrowKind, InventoryError>, has_bow: bool) -> Option<String> {
+    match result {
+        Ok(_) if has_bow => None,
+        Ok(kind) => Some(format!(
+            "{} arrows ready. Now all you need is a bow.",
+            arrow_name(*kind)
+        )),
+        Err(InventoryError::NoArrows(kind)) => Some(format!(
+            "No {} arrows left. The quiver shrugs.",
+            kind.word()
+        )),
+        Err(e) => Some(format!("Not yet: {e}.")),
+    }
+}
+
 /// Display name of a food.
 pub fn food_name(food: FoodKind) -> &'static str {
     match food {
@@ -179,6 +196,18 @@ pub fn choose_equipment(
                     notify.write(Notify(format!("Not yet: {e}.")));
                 }
             },
+            GameCommand::SelectArrow(kind) => {
+                let before = (inventory.0.selected, inventory.0.arrow_kind);
+                let result = inventory.0.select_arrow(kind);
+                if (inventory.0.selected, inventory.0.arrow_kind) != before {
+                    // A new arrow goes on the string from slack.
+                    hands.bow.cancel();
+                    hands.held_off = true;
+                }
+                if let Some(note) = arrow_note(&result, inventory.0.bow) {
+                    notify.write(Notify(note));
+                }
+            }
             GameCommand::NextArrow => {
                 let _ = inventory.0.cycle_arrow();
             }

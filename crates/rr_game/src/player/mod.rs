@@ -20,6 +20,7 @@ use bevy::prelude::*;
 use bevy::time::TimeSystems;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use motor::{Body, Motion, MoveInput, MoveParams, Stance};
+use rr_core::inventory::ArrowKind;
 
 /// Marks the camera that follows the player's eyes.
 #[derive(Component, Debug, Clone, Copy, Default)]
@@ -222,6 +223,8 @@ pub enum GameCommand {
     Cancel,
     /// Select equipment slot 1, 2 or 3.
     SelectSlot(u8),
+    /// Nock this arrow kind and take up the bow.
+    SelectArrow(ArrowKind),
     /// Next arrow kind.
     NextArrow,
     /// Previous arrow kind.
@@ -251,6 +254,23 @@ pub fn commands_from(actions: &ActionState) -> Vec<GameCommand> {
         (Action::Slot1, GameCommand::SelectSlot(1)),
         (Action::Slot2, GameCommand::SelectSlot(2)),
         (Action::Slot3, GameCommand::SelectSlot(3)),
+        (
+            Action::BroadheadArrow,
+            GameCommand::SelectArrow(ArrowKind::Broadhead),
+        ),
+        (
+            Action::WaterArrow,
+            GameCommand::SelectArrow(ArrowKind::Water),
+        ),
+        (Action::FireArrow, GameCommand::SelectArrow(ArrowKind::Fire)),
+        (
+            Action::BluntArrow,
+            GameCommand::SelectArrow(ArrowKind::Blunt),
+        ),
+        (
+            Action::PoisonArrow,
+            GameCommand::SelectArrow(ArrowKind::Poison),
+        ),
         (Action::NextArrow, GameCommand::NextArrow),
         (Action::PrevArrow, GameCommand::PrevArrow),
         (Action::Eat, GameCommand::Eat),
@@ -758,6 +778,11 @@ mod tests {
             Action::Slot1,
             Action::Slot2,
             Action::Slot3,
+            Action::BroadheadArrow,
+            Action::WaterArrow,
+            Action::FireArrow,
+            Action::BluntArrow,
+            Action::PoisonArrow,
             Action::NextArrow,
             Action::PrevArrow,
             Action::Eat,
@@ -779,6 +804,11 @@ mod tests {
                 GameCommand::SelectSlot(1),
                 GameCommand::SelectSlot(2),
                 GameCommand::SelectSlot(3),
+                GameCommand::SelectArrow(ArrowKind::Broadhead),
+                GameCommand::SelectArrow(ArrowKind::Water),
+                GameCommand::SelectArrow(ArrowKind::Fire),
+                GameCommand::SelectArrow(ArrowKind::Blunt),
+                GameCommand::SelectArrow(ArrowKind::Poison),
                 GameCommand::NextArrow,
                 GameCommand::PrevArrow,
                 GameCommand::Eat,

@@ -9,6 +9,7 @@ use crate::testing::{command, game_app, lean_right, place, run};
 use crate::text::tests::assert_font_safe;
 use rr_core::ai::AwarenessState;
 use rr_core::health::Health;
+use rr_core::inventory::InventoryError;
 use rr_core::stealth::{NoiseEvent, NoiseKind};
 
 fn quiver() -> Inventory {
@@ -768,4 +769,82 @@ fn the_sword_wounds_an_alert_guard_and_kills_him_with_the_second_blow() {
     run(&mut app, 1);
     assert_eq!(brain(&app, g).state, AwarenessState::Dead);
     assert_eq!(app.world().resource::<Mission>().0.kills, 1);
+}
+
+#[test]
+fn number_keys_choose_arrows_and_take_up_the_bow() {
+    let mut app = game_app();
+    let mut inv = quiver();
+    inv.sword = true;
+    inv.selected = Some(Equip::Sword);
+    arm(&mut app, inv);
+    command(&mut app, GameCommand::SelectArrow(ArrowKind::Water));
+    run(&mut app, 1);
+    let inv = &app.world().resource::<PlayerInventory>().0;
+    assert_eq!(inv.selected, Some(Equip::Bow));
+    assert_eq!(inv.arrow_kind, ArrowKind::Water);
+    assert_eq!(
+        app.world().resource::<crate::hud::StatusExtra>().0,
+        "Bow: Water x1"
+    );
+    // An empty kind leaves the choice alone and says so.
+    command(&mut app, GameCommand::SelectArrow(ArrowKind::Poison));
+    run(&mut app, 1);
+    let inv = &app.world().resource::<PlayerInventory>().0;
+    assert_eq!(inv.arrow_kind, ArrowKind::Water);
+    assert_eq!(
+        app.world().resource::<crate::hud::Notice>().text,
+        "No poison arrows left. The quiver shrugs."
+    );
+}
+
+#[test]
+fn choosing_another_arrow_mid_draw_eases_the_string() {
+    let mut app = game_app();
+    let mut inv = quiver();
+    inv.selected = Some(Equip::Bow);
+    arm(&mut app, inv);
+    app.world_mut()
+        .resource_mut::<VirtualInput>()
+        .set(Action::Primary, true);
+    run(&mut app, 10);
+    assert_ne!(app.world().resource::<Hands>().bow, BowState::Idle);
+    // The same kind again changes nothing: the draw goes on.
+    command(&mut app, GameCommand::SelectArrow(ArrowKind::Broadhead));
+    run(&mut app, 1);
+    assert_ne!(app.world().resource::<Hands>().bow, BowState::Idle);
+    command(&mut app, GameCommand::SelectArrow(ArrowKind::Blunt));
+    run(&mut app, 1);
+    assert!(app.world().resource::<Hands>().held_off);
+    assert_eq!(app.world().resource::<Hands>().bow, BowState::Idle);
+    assert_eq!(
+        app.world().resource::<PlayerInventory>().0.arrow_kind,
+        ArrowKind::Blunt
+    );
+}
+
+#[test]
+fn arrow_notes_are_short_and_name_the_kind() {
+    assert_eq!(
+        arrow_note(&Err(InventoryError::NoArrows(ArrowKind::Fire)), true),
+        Some("No fire arrows left. The quiver shrugs.".to_string())
+    );
+    assert_eq!(
+        arrow_note(&Ok(ArrowKind::Water), false),
+        Some("Water arrows ready. Now all you need is a bow.".to_string())
+    );
+    assert_eq!(arrow_note(&Ok(ArrowKind::Water), true), None);
+    assert_eq!(
+        arrow_note(&Err(InventoryError::InvalidSlot(9)), true),
+        Some("Not yet: nothing is bound to slot 9.".to_string())
+    );
+    for kind in ArrowKind::ALL {
+        for has_bow in [true, false] {
+            for r in [Ok(kind), Err(InventoryError::NoArrows(kind))] {
+                if let Some(n) = arrow_note(&r, has_bow) {
+                    assert_font_safe(&n);
+                }
+            }
+        }
+    }
 }

@@ -33,6 +33,10 @@ hand-written section of this file is put above them.
 - **audio:** The bow has new sounds (WISH-035): three short creaks of the draw, each higher than the one before, a
   new shot with the whoosh of the arrow, and the dull slap of a dry fire. The creaks and the slap are softer than the
   shot (DEC-SND-012).
+- **weapons:** Keys 4 to 8 choose the arrow kind (broadhead, water, fire, blunt, poison) and take the bow in hand
+  (WISH-035). A new arrow goes onto a slack string, so a draw in progress starts over. An empty kind is refused with a
+  short note, and without a bow the choice waits for one. The keys can be rebound on the Controls page, and input
+  scripts name them `broadhead-arrow` to `poison-arrow`.
 - **script:** The `report` line of an input script ends with `| quality <preset> | saves notice <text or none>`.
 
 ### Fixes

@@ -151,7 +151,7 @@ pub fn add_saves_notice(view: &mut ScreenView, menu: &MainMenu, line: Option<&st
 }
 
 /// Actions on the controls page, in reading order, with their names.
-pub const CONTROL_ACTIONS: [(Action, &str); 26] = [
+pub const CONTROL_ACTIONS: [(Action, &str); 31] = [
     (Action::Forward, "Walk forwards"),
     (Action::Back, "Walk backwards"),
     (Action::Left, "Step left"),
@@ -167,6 +167,11 @@ pub const CONTROL_ACTIONS: [(Action, &str); 26] = [
     (Action::Slot1, "Blackjack"),
     (Action::Slot2, "Sword"),
     (Action::Slot3, "Bow"),
+    (Action::BroadheadArrow, "Broadhead arrow"),
+    (Action::WaterArrow, "Water arrow"),
+    (Action::FireArrow, "Fire arrow"),
+    (Action::BluntArrow, "Blunt arrow"),
+    (Action::PoisonArrow, "Poison arrow"),
     (Action::NextArrow, "Next arrow"),
     (Action::PrevArrow, "Previous arrow"),
     (Action::Eat, "Eat"),
@@ -694,6 +699,21 @@ mod tests {
         );
         assert!(pairs.contains(&("Map".to_string(), "K".to_string())));
         assert!(pairs.contains(&("Eat".to_string(), "(unbound)".to_string())));
+        // Slot 1 is the blackjack and slot 2 the sword, as in the rules.
+        assert!(pairs.contains(&("Blackjack".to_string(), "1".to_string())));
+        assert!(pairs.contains(&("Sword".to_string(), "2".to_string())));
+        for (name, key) in [
+            ("Broadhead arrow", "4"),
+            ("Water arrow", "5"),
+            ("Fire arrow", "6"),
+            ("Blunt arrow", "7"),
+            ("Poison arrow", "8"),
+        ] {
+            assert!(
+                pairs.contains(&(name.to_string(), key.to_string())),
+                "{name}"
+            );
+        }
         let mut menu = MainMenu::new(&Profile::new(), false);
         menu.apply(MenuInput::Down);
         menu.apply(MenuInput::Down);

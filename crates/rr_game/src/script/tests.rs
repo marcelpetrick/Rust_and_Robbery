@@ -67,6 +67,8 @@ fn every_action_has_one_script_name() {
     assert_eq!(action_named("attack"), Some(Action::Primary));
     assert_eq!(action_named("journal"), Some(Action::Journal));
     assert_eq!(action_named("inventory"), Some(Action::Inventory));
+    assert_eq!(action_named("fire-arrow"), Some(Action::FireArrow));
+    assert_eq!(action_named("poison-arrow"), Some(Action::PoisonArrow));
     assert_eq!(action_named("Forward"), None);
     for (name, key) in MENU_NAMES {
         assert_eq!(menu_key_named(name), Some(key));

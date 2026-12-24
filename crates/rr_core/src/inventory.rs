@@ -49,6 +49,29 @@ impl ArrowKind {
             Self::Poison => 4,
         }
     }
+
+    /// The number key that chooses this kind by default: the arrows follow
+    /// the three equipment slots, 4 to 8 in quiver order.
+    pub fn slot_number(self) -> u8 {
+        match self {
+            Self::Broadhead => 4,
+            Self::Water => 5,
+            Self::Fire => 6,
+            Self::Blunt => 7,
+            Self::Poison => 8,
+        }
+    }
+
+    /// The kind as a lower-case word for running text.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Broadhead => "broadhead",
+            Self::Water => "water",
+            Self::Fire => "fire",
+            Self::Blunt => "blunt",
+            Self::Poison => "poison",
+        }
+    }
 }
 
 /// Things to eat. Food heals a little and nothing more.
@@ -170,6 +193,8 @@ pub enum InventoryError {
     InvalidSlot(u8),
     /// The slot exists but its equipment is not carried.
     NotOwned(Equip),
+    /// No arrows of this kind are left in the quiver.
+    NoArrows(ArrowKind),
 }
 
 impl fmt::Display for InventoryError {
@@ -180,6 +205,7 @@ impl fmt::Display for InventoryError {
             Self::NotCarried(_) => write!(f, "you are not carrying that"),
             Self::InvalidSlot(n) => write!(f, "nothing is bound to slot {n}"),
             Self::NotOwned(e) => write!(f, "you do not own the {e:?} yet"),
+            Self::NoArrows(k) => write!(f, "no {} arrows left in the quiver", k.word()),
         }
     }
 }
@@ -413,6 +439,30 @@ impl Inventory {
         Some(next)
     }
 
+    /// Chooses the arrow kind to nock and takes the bow in hand if it is
+    /// carried. Without a bow only the choice is kept for later.
+    ///
+    /// # Errors
+    /// [`InventoryError::NoArrows`] when none of that kind are left; then
+    /// nothing changes.
+    pub fn select_arrow(&mut self, kind: ArrowKind) -> Result<ArrowKind, InventoryError> {
+        if self.arrows[kind.index()] == 0 {
+            return Err(InventoryError::NoArrows(kind));
+        }
+        self.arrow_kind = kind;
+        if self.bow {
+            self.selected = Some(Equip::Bow);
+        }
+        Ok(kind)
+    }
+
+    /// The arrow on the string: the bow is in hand and an arrow of the
+    /// chosen kind is left.
+    pub fn nocked_arrow(&self) -> Option<ArrowKind> {
+        (self.selected == Some(Equip::Bow) && self.arrows[self.arrow_kind.index()] > 0)
+            .then_some(self.arrow_kind)
+    }
+
     /// Removes one arrow of the selected kind for firing.
     /// Returns `None` when none of that kind are left.
     pub fn take_arrow(&mut self) -> Option<ArrowKind> {
@@ -506,6 +556,70 @@ mod tests {
             name: name.to_owned(),
             value,
         }
+    }
+
+    #[test]
+    fn arrow_keys_follow_the_equipment_slots_in_quiver_order() {
+        let keys: Vec<u8> = ArrowKind::ALL.iter().map(|k| k.slot_number()).collect();
+        assert_eq!(keys, vec![4, 5, 6, 7, 8]);
+        let words: Vec<&str> = ArrowKind::ALL.iter().map(|k| k.word()).collect();
+        assert_eq!(words, vec!["broadhead", "water", "fire", "blunt", "poison"]);
+        for e in [Equip::Blackjack, Equip::Sword, Equip::Bow] {
+            assert!(e.slot_number() < ArrowKind::Broadhead.slot_number());
+        }
+    }
+
+    #[test]
+    fn choosing_an_arrow_puts_it_on_the_bow() {
+        let mut inv = Inventory::new();
+        inv.bow = true;
+        inv.sword = true;
+        inv.selected = Some(Equip::Sword);
+        inv.add_arrows(ArrowKind::Fire, 2);
+        assert_eq!(inv.select_arrow(ArrowKind::Fire), Ok(ArrowKind::Fire));
+        assert_eq!(inv.arrow_kind, ArrowKind::Fire);
+        assert_eq!(inv.selected, Some(Equip::Bow), "the bow comes to hand");
+        assert_eq!(inv.arrows[ArrowKind::Fire.index()], 2, "nothing is used up");
+    }
+
+    #[test]
+    fn an_empty_arrow_kind_cannot_be_chosen() {
+        let mut inv = Inventory::new();
+        inv.bow = true;
+        inv.selected = Some(Equip::Bow);
+        inv.add_arrows(ArrowKind::Broadhead, 1);
+        assert_eq!(
+            inv.select_arrow(ArrowKind::Water),
+            Err(InventoryError::NoArrows(ArrowKind::Water))
+        );
+        assert_eq!(inv.arrow_kind, ArrowKind::Broadhead, "unchanged");
+        assert_eq!(inv.selected, Some(Equip::Bow));
+    }
+
+    #[test]
+    fn arrows_without_a_bow_are_chosen_but_stay_in_the_quiver() {
+        let mut inv = Inventory::new();
+        inv.blackjack = true;
+        inv.selected = Some(Equip::Blackjack);
+        inv.add_arrows(ArrowKind::Blunt, 3);
+        assert_eq!(inv.select_arrow(ArrowKind::Blunt), Ok(ArrowKind::Blunt));
+        assert_eq!(inv.arrow_kind, ArrowKind::Blunt);
+        assert_eq!(inv.selected, Some(Equip::Blackjack), "no bow to take up");
+        assert_eq!(inv.nocked_arrow(), None);
+    }
+
+    #[test]
+    fn only_the_bow_in_hand_with_an_arrow_left_has_one_nocked() {
+        let mut inv = Inventory::new();
+        assert_eq!(inv.nocked_arrow(), None);
+        inv.bow = true;
+        inv.add_arrows(ArrowKind::Fire, 1);
+        inv.arrow_kind = ArrowKind::Fire;
+        assert_eq!(inv.nocked_arrow(), None, "the bow is not in hand");
+        inv.selected = Some(Equip::Bow);
+        assert_eq!(inv.nocked_arrow(), Some(ArrowKind::Fire));
+        assert_eq!(inv.take_arrow(), Some(ArrowKind::Fire));
+        assert_eq!(inv.nocked_arrow(), None, "the quiver slot is empty");
     }
 
     #[test]
@@ -801,6 +915,14 @@ mod tests {
         assert_eq!(
             InventoryError::InvalidSlot(7).to_string(),
             "nothing is bound to slot 7"
+        );
+        assert_eq!(
+            InventoryError::NoArrows(ArrowKind::Fire).to_string(),
+            "no fire arrows left in the quiver"
+        );
+        assert_eq!(
+            InventoryError::NoArrows(ArrowKind::Broadhead).to_string(),
+            "no broadhead arrows left in the quiver"
         );
         assert_eq!(
             InventoryError::NotOwned(Equip::Bow).to_string(),
