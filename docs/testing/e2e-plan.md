@@ -114,7 +114,7 @@ The automated checks per journey:
 | E2E-023 | `e2e_menu.rs`: `the_about_page_is_reached_by_keys_and_opens_the_project_page`, `the_about_page_opens_from_the_command_line`; `scripts/e2e_render.sh`: `about.png` |
 | E2E-024 | `e2e_menu.rs`: `a_fresh_profile_takes_the_warehouse_from_the_job_board`, `the_free_choice_row_switches_the_setting_and_seals_the_board` |
 | E2E-025 | `e2e_cli.rs`: `without_save_dir_the_platform_folder_keeps_the_save_for_the_next_run`, `an_old_saves_folder_is_used_while_the_platform_folder_is_empty`, `a_platform_folder_that_cannot_be_made_falls_back_to_saves`, `a_closed_stderr_does_not_stop_the_game`, `a_closed_stdout_does_not_stop_the_game` |
-| E2E-026 | `e2e_menu.rs`: `the_graphics_page_switches_the_preset_at_once_and_keeps_it`, `a_damaged_preset_starts_at_high_and_keeps_the_career`; `bootstrap::tests::the_command_line_preset_wins_over_the_saved_one_and_without_it_the_saved_one_is_used` (`--quality`); `scripts/e2e_render.sh`: `graphics.png` |
+| E2E-026 | `e2e_menu.rs`: `the_graphics_page_switches_the_preset_at_once_and_keeps_it`, `a_damaged_preset_starts_at_high_and_keeps_the_career` |
 | E2E-027 | `e2e_cli.rs`: `the_menu_names_an_old_saves_folder_left_alone` |
 
 ## 5. Journeys

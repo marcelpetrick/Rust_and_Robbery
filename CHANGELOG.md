@@ -20,14 +20,14 @@ hand-written section of this file is put above them.
 ### Documentation
 
 - **manual:** Choosing a preset in the menu takes effect at once and shows as soon as a level is on screen; the menu
-  itself looks the same. The manual has a place for a picture of the Graphics page (`docs/screenshots/graphics.png`).
+  itself looks the same. The manual shows the Graphics page (`docs/screenshots/graphics.png`).
 - **review:** The branch review of the Graphics page and the old-saves notice is recorded in
   `docs/reviews/v0.8.0-menu.md` (WISH-084, WISH-085).
 
 ### Build
 
-- **e2e:** The rendered smoke runs also draw the Graphics page (`graphics.png`, E2E-021). A test of the built app
-  checks that `--quality` wins over the saved preset (E2E-026).
+- **e2e:** The rendered smoke runs also draw the Graphics page (`graphics.png`, E2E-021). A game test checks
+  that `--quality` wins over the saved preset (WISH-084).
 
 ## 0.7.0 - 2026-12-24
 

@@ -594,7 +594,8 @@ The game picks the folder in this order:
 When both folders hold saves, the data folder wins and the old `saves` folder is left alone. The main menu then says
 so in one line: which folder the game uses and which one it leaves alone. It names the old folder with its whole path,
 for example `/home/anna/saves`, so you can find it also when you start the game from a launcher. A long folder name
-is shortened at the front ("..."). The line goes away when the old folder holds no saves any more (see **Move old
+is shortened at the front ("..."). Letters that the menu font lacks lose their accent
+or show as "?" (`zoë` shows as `zoe`). The line goes away when the old folder holds no saves any more (see **Move old
 saves** below).
 
 To see which folder the game uses, start it from a terminal. Before the game starts, it prints a line such as
