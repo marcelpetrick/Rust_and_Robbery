@@ -39,8 +39,6 @@ The look: four graphics presets, photo-scanned textures and a tuned night.
   shadows, six torch shadows and sharper, larger moon shadow maps. Torches and braziers flicker at 6 to 10 Hz and
   their light moves with the flame; guards and the light gem still read the steady light. The preset is a
   command-line option only: no menu changes it, and it is not saved.
-- **graphics:** If the game runs slowly, start it with `--quality low`. `--quality medium` gains little over `high` in
-  most places.
 - **graphics:** The night looks better (WISH-083). Torches and braziers no longer throw a dark shadow of their own
   bracket or bowl on the ground. The lawn is darker and greener, plaster no longer outshines the torch light, and the
   moonlight and the night's ambient light are less blue, indoors too. Leaves show their shape, lit windows glow
@@ -54,13 +52,9 @@ The look: four graphics presets, photo-scanned textures and a tuned night.
   run of a preset no longer saves a black world. While it waits, the game world stands still, so the picture shows the
   world of the frame it came due on. It prints a `screenshot hold:` line to stderr with the frames it waited; a
   `--headless` run never waits.
-- **graphics:** What each lower preset leaves out. `high` leaves out the temporal anti-aliasing, the sharpening, the
-  contact shadows, the mist jitter and the larger moon shadow map with its fourth cascade of `ultra`; it has medium
-  instead of high ambient occlusion and three torch shadows instead of six. `medium` leaves out the ambient occlusion
-  and SMAA (it smooths edges with 4x MSAA) and has two torch shadows. `low` leaves out the torch shadows, the vignette
-  and MSAA (it smooths edges with FXAA) and has a smaller moon shadow map with two cascades. Measured on one graphics
-  card of a busy computer (medians of pairs and runs): `high` keeps 92 to 107 % of the frame rate of 0.3.0, `low`
-  draws 1.4 to 2.2 times as many frames as `high`, and `ultra` 63 to 69 %. The figures and their conditions are in
+- **graphics:** The speed of the presets, measured on one graphics card of a busy computer (medians of pairs and runs):
+  `high` keeps 92 to 107 % of the frame rate of 0.3.0. `low` draws 1.4 to 2.2 times as many frames as `high`, `ultra`
+  63 to 69 %, and `medium` gains little over `high` in most places. The figures and their conditions are in
   [the graphics design, section 7](docs/design/graphics.md#7-results).
 - **app:** `--uncapped` is for timed `--offscreen` runs: it lifts the cap of 60 frames per second and waits for the
   graphics card after each frame. In a window it changes nothing, and it cannot be combined with `--screenshot`.

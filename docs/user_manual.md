@@ -106,7 +106,8 @@ Each lower preset leaves out effects:
   of six.
 - `medium` leaves out the corner shadows (ambient occlusion). It smooths edges with 4x MSAA and has two
   shadow-casting torches.
-- `low` leaves out the torch shadows and the vignette. It smooths edges with FXAA and has a smaller moon shadow map.
+- `low` leaves out the torch shadows, the vignette and the kerb stones in the yard. It smooths edges with FXAA and has
+  a smaller moon shadow map.
 
 On the graphics card of the busy test machine, `low` drew 1.4 to 2.2 times as many frames per second as `high`, `medium`
 only a little more than `high`, and `ultra` about two thirds of `high`. The figures are in
@@ -838,8 +839,8 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
 4. `--offscreen` draws without a window; leave it out to watch. A display or a GPU is still needed.
 5. Done: each PNG exists and the game has exited with code 0. Look at every picture before you commit it.
 6. To compare with the generated textures, add `--generated-textures` to the same command and give the picture another
-   name. The walls, floors, wood, ground, straw, leather and cloth then wear the textures the game paints in code
-   instead of the CC0 photo scans from ambientCG. Done when the two pictures differ only in their surfaces.
+   name. The walls, floors, wood, ground, straw, leather, cloth, iron, mail and rope then wear the textures the
+   game paints in code instead of the CC0 photo scans from ambientCG. Done when the two pictures differ only in their surfaces.
 
 ### Gameplay pictures
 
@@ -860,7 +861,7 @@ Each one comes from a short scripted run, not from a held pose. Make them on a m
    it copies the pictures to `docs/screenshots/<name>.png`. If anything fails, `docs/screenshots` stays as it was.
 4. Extra game options for every run go in one variable, for example
    `RR_PICTURE_OPTIONS="--no-music" ./localPipeline.sh pictures`.
-   A later quality option goes there too.
+   `RR_PICTURE_OPTIONS="--quality ultra"` takes them with another preset.
 5. To take only some pictures, run the script itself:
    `scripts/play_pictures.sh target/release/rust_and_robbery docs/screenshots play-candle play-bow`.
 
@@ -906,8 +907,8 @@ changes that the scripted player prints, and writes four clips to `docs/media/`:
 - [Putting out a candle](media/douse.gif) (`docs/media/douse.gif`)
 - [Leaving the yard and completing the tutorial](media/complete.gif) (`docs/media/complete.gif`)
 
-A busy clip is saved with fewer colours (down to 48) and, if that is not enough, 440 instead of 480 pixels wide, so
-that it stays under 3 MB.
+A busy clip is made smaller until it is under 3 MB: first 96 and 64 instead of 128 colours at 480 pixels wide, then 64
+and 48 colours at 440 pixels wide.
 Done: the stage lists the four files, each under 3 MB, and prints `PIPELINE PASSED`.
 
 ### Checks
