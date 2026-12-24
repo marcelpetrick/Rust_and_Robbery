@@ -556,7 +556,6 @@ fn lamp_fittings_cast_no_shadow_and_furniture_does() {
             height: 0.98,
             seed: 0,
         },
-        PropKind::CandleStand { height: 1.1 },
     ];
     for kind in fittings {
         assert!(!kind.casts_shadow(), "{kind:?}");
@@ -569,10 +568,8 @@ fn lamp_fittings_cast_no_shadow_and_furniture_does() {
         assert!(flags.iter().all(|f| *f), "{kind:?}: {flags:?}");
     }
     for kind in every_kind() {
-        let fitting = matches!(
-            kind,
-            PropKind::Torch { .. } | PropKind::Brazier { .. } | PropKind::CandleStand { .. }
-        );
+        // A candle has no shadow map, so its stand keeps its shadows.
+        let fitting = matches!(kind, PropKind::Torch { .. } | PropKind::Brazier { .. });
         assert_eq!(kind.casts_shadow(), !fitting, "{kind:?}");
     }
     let table = PropKind::Table {
@@ -582,4 +579,8 @@ fn lamp_fittings_cast_no_shadow_and_furniture_does() {
     let flags = shadow_flags_of(table);
     assert_eq!(flags.len(), build(table.canonical()).pieces.len());
     assert!(flags.iter().all(|f| !*f), "{flags:?}");
+    let stand = PropKind::CandleStand { height: 1.1 };
+    let flags = shadow_flags_of(stand);
+    assert_eq!(flags.len(), build(stand.canonical()).pieces.len());
+    assert!(flags.iter().all(|f| !*f), "candle stand: {flags:?}");
 }

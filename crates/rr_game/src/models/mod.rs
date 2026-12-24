@@ -359,13 +359,12 @@ fn round_mm(x: f32) -> f32 {
 }
 
 impl PropKind {
-    /// False for lamp fittings (a torch, a brazier, a candle stand): a lamp
-    /// must not shadow the ground with its own bracket or bowl (WISH-083).
+    /// False for the fittings of a lamp with a shadow map (a torch, a
+    /// brazier): a lamp must not shadow the ground with its own bracket or
+    /// bowl (WISH-083). The fitting then casts no shadow from any light. A
+    /// candle has no shadow map, so a candle stand keeps its shadows.
     pub fn casts_shadow(self) -> bool {
-        !matches!(
-            self,
-            Self::Torch { .. } | Self::Brazier { .. } | Self::CandleStand { .. }
-        )
+        !matches!(self, Self::Torch { .. } | Self::Brazier { .. })
     }
 
     /// The same prop with its seed wrapped to one of [`VARIANTS`] and

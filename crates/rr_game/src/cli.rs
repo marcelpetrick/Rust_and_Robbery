@@ -5,6 +5,8 @@
 //! - `--screenshot <path>`: wait for the scene to settle, save a PNG, exit.
 //!   The picture is asked for on frame [`SCREENSHOT_FRAME`], or later when
 //!   the renderer still builds shader pipelines then ([`screenshot_hold_step`]).
+//!   While it waits, the world clock stands still, so the picture shows the
+//!   world of the frame it came due on.
 //! - `--frames <n>`: exit after `n` frames (smoke test).
 //! - `--spawn x,y,z,yaw[,pitch]`: start at a given feet position, yaw and
 //!   optional pitch (positive looks up), both in degrees.
@@ -51,7 +53,8 @@
 //!   frames per second and waits for the GPU to finish each frame, so the
 //!   run is as fast as the GPU draws. A window still follows the screen's
 //!   refresh rate. The frames of the exit wait (below) keep a pace of 60
-//!   per second, so the wait's cap still lasts about ten seconds.
+//!   per second, so the wait's cap still lasts about ten seconds. Not
+//!   with `--screenshot`, whose wait for the shaders would run uncapped.
 //!
 //! A run that is told to quit (the end of `--frames`, a screenshot taken,
 //! the bot's verdict, the menu's Quit, a closed window) quits only when the
@@ -421,6 +424,11 @@ where
     }
     if options.record_every.is_some() && options.record.is_none() {
         return Err("--record-every needs --record".to_string());
+    }
+    if options.uncapped && options.screenshot.is_some() {
+        // The screenshot hold would spend its frames uncapped and put them
+        // into the `render:` line (WISH-083).
+        return Err("--uncapped is for timed runs: drop --screenshot".to_string());
     }
     let exits = |s: &Script| s.commands.iter().any(|c| c.step == Step::Exit);
     if options.autoplay && options.script.as_ref().is_some_and(exits) {
@@ -1071,6 +1079,38 @@ mod tests {
                 wait_for_gpu: false,
             }
         );
+    }
+
+    #[test]
+    fn uncapped_refuses_a_screenshot() {
+        // A screenshot waits for the shaders with frames that an uncapped
+        // run would spend in about a second, and those frames would go
+        // into its `render:` line, so a timed run takes no picture.
+        let message = Err("--uncapped is for timed runs: drop --screenshot".to_string());
+        assert_eq!(
+            parse(args(&[
+                "--offscreen",
+                "--uncapped",
+                "--screenshot",
+                "a.png"
+            ])),
+            message
+        );
+        assert_eq!(
+            parse(args(&["--screenshot", "a.png", "--uncapped"])),
+            message
+        );
+        // Each alone is fine, and a timed run may still record frames.
+        assert!(parse(args(&["--offscreen", "--screenshot", "a.png"])).is_ok());
+        let timed = [
+            "--offscreen",
+            "--uncapped",
+            "--record",
+            "clips",
+            "--frames",
+            "2",
+        ];
+        assert!(parse(args(&timed)).is_ok());
     }
 
     #[test]

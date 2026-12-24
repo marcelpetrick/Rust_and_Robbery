@@ -198,6 +198,14 @@ pub fn build_app(options: LaunchOptions) -> App {
         // The capture sees the count of the frame it runs in (1 on the
         // first frame), so "--frames N" runs exactly N counted frames.
         .add_systems(Last, drive_capture.after(update_frame_count))
+        // After the pause rule and before the clock advances, so a held
+        // screenshot stops the world from the next frame on.
+        .add_systems(
+            First,
+            hold_clock_for_screenshot
+                .after(crate::player::hold_world_clock)
+                .before(bevy::time::TimeSystems),
+        )
         .init_resource::<QuitHold>()
         .add_systems(
             Last,
@@ -354,7 +362,8 @@ fn follow_autoplay(bot: Res<Autoplay>, mut run: ResMut<CaptureRun>) {
 /// exit wait come after that line, so they are not in it. A due screenshot
 /// waits until the renderer has built its pipelines
 /// ([`screenshot_hold_step`]), so the first run of a preset does not save
-/// a black picture; the frames go on counting while it waits.
+/// a black picture; the frames go on counting while it waits, and the
+/// world clock stands still ([`hold_clock_for_screenshot`]).
 fn drive_capture(
     mut commands: Commands,
     frames: Res<FrameCount>,
@@ -430,6 +439,23 @@ fn drive_capture(
             }
             exit.write(AppExit::error());
         }
+    }
+}
+
+/// True while a due screenshot waits for the renderer and is not yet
+/// asked for.
+fn screenshot_held(run: &CaptureRun) -> bool {
+    run.shot_hold.is_some() && run.progress.requested_at.is_none()
+}
+
+/// Stops the world clock while a due screenshot is held, so guards, flames
+/// and mist stay as on the frame the picture came due on, however long the
+/// renderer takes. The picture then does not depend on the shader cache
+/// (WISH-083). The pause rule of [`crate::player::hold_world_clock`]
+/// starts the clock again once the picture is asked for.
+fn hold_clock_for_screenshot(run: Res<CaptureRun>, mut time: ResMut<Time<Virtual>>) {
+    if screenshot_held(&run) {
+        time.pause();
     }
 }
 
@@ -597,6 +623,43 @@ mod tests {
         let run = app.world().resource::<CaptureRun>();
         assert_eq!(run.progress.requested_at, Some(SCREENSHOT_FRAME + 2));
         assert_eq!(run.shot_hold.map(|h| h.waited), Some(2));
+    }
+
+    #[test]
+    fn the_world_clock_stands_still_while_a_screenshot_is_held() {
+        use crate::cli::SCREENSHOT_FRAME;
+        use bevy::time::TimeUpdateStrategy;
+        let mut app = screenshot_app("shot_clock");
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            16,
+        )));
+        let share = PipelineShare::default();
+        app.insert_resource(share.clone());
+        let clock = |app: &App| app.world().resource::<Time<Virtual>>().elapsed();
+        for _ in 0..SCREENSHOT_FRAME {
+            app.update();
+        }
+        let due = clock(&app);
+        assert!(due > Duration::ZERO);
+        // The renderer is busy: the frames count on, the world does not, so
+        // the picture shows the world of the frame it came due on.
+        for frame in SCREENSHOT_FRAME..SCREENSHOT_FRAME + 5 {
+            share.set(PipelineReading {
+                render_frame: frame,
+                waiting: 2,
+            });
+            app.update();
+            assert_eq!(clock(&app), due, "frame {frame}");
+        }
+        nothing_waiting(&share, SCREENSHOT_FRAME + 5);
+        app.update();
+        nothing_waiting(&share, SCREENSHOT_FRAME + 6);
+        app.update();
+        assert_eq!(pictures_asked(&mut app), 1);
+        assert_eq!(clock(&app), due);
+        // Once the picture is asked for, the world runs on.
+        app.update();
+        assert!(clock(&app) > due);
     }
 
     #[test]

@@ -150,15 +150,30 @@ fn twinkle_is_gentle_and_differs_per_group() {
 #[test]
 fn the_low_sky_glows_enough_for_roofs_and_trees_to_stand_out() {
     // Ten degrees above the horizon, all round: the band only adds to it.
+    // Each channel's least value sits between its value before WISH-083
+    // (red 0.0023, green 0.0029, blue 0.0050) and its value now (0.0048,
+    // 0.0058, 0.0092), so the horizon keeps its colour, not only its green.
     let up = 10.0_f32.to_radians();
-    let darkest = (0..36)
+    let colours: Vec<LinearRgba> = (0..36)
         .map(|i| {
             let around = (i as f32 * 10.0).to_radians();
-            let dir = Vec3::new(up.cos() * around.cos(), up.sin(), up.cos() * around.sin());
-            sky_color(dir).green
+            sky_color(Vec3::new(
+                up.cos() * around.cos(),
+                up.sin(),
+                up.cos() * around.sin(),
+            ))
         })
-        .fold(f32::INFINITY, f32::min);
-    assert!(darkest >= 0.0055, "{darkest}");
+        .collect();
+    let darkest =
+        |channel: fn(&LinearRgba) -> f32| colours.iter().map(channel).fold(f32::INFINITY, f32::min);
+    let (red, green, blue) = (
+        darkest(|c| c.red),
+        darkest(|c| c.green),
+        darkest(|c| c.blue),
+    );
+    assert!(red >= 0.0045, "red {red}");
+    assert!(green >= 0.0055, "green {green}");
+    assert!(blue >= 0.0087, "blue {blue}");
 }
 
 #[test]

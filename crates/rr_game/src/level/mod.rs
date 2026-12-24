@@ -388,13 +388,13 @@ pub fn with_tangents(mut mesh: Mesh) -> Mesh {
     mesh
 }
 
-/// Colour of the moonlight: a cool grey-blue, not the blue of day-for-night
-/// (WISH-083).
-pub const MOON_COLOR: Color = Color::srgb(0.66, 0.73, 0.9);
+/// Colour of the moonlight: a cool blue, about half way between the blue
+/// of day-for-night and a grey that turned moonlit plaster green (WISH-083).
+pub const MOON_COLOR: Color = Color::srgb(0.64, 0.73, 0.95);
 
-/// Colour of the night's ambient light, indoors and out: a little cooler
-/// than grey (WISH-083).
-pub const NIGHT_AMBIENT: Color = Color::srgb(0.59, 0.63, 0.75);
+/// Colour of the night's ambient light, indoors and out: cooler than grey,
+/// half way back to the old blue, as the moonlight (WISH-083).
+pub const NIGHT_AMBIENT: Color = Color::srgb(0.57, 0.63, 0.8);
 
 /// Moonlight. The moon itself is drawn by [`crate::sky`], along this light.
 fn spawn_moonlight(commands: &mut Commands) {
@@ -765,16 +765,43 @@ mod tests {
 
     #[test]
     fn moon_and_ambient_are_cool_but_not_day_for_night() {
-        for (now, before) in [
-            (MOON_COLOR, Color::srgb(0.62, 0.72, 1.0)),
-            (NIGHT_AMBIENT, Color::srgb(0.55, 0.62, 0.85)),
+        // Each light: its colour now, in 0.6.1 (day-for-night blue) and in
+        // the first tuning (`257461e`, greenish grey on plaster and stone).
+        for (now, blue, grey) in [
+            (
+                MOON_COLOR,
+                Color::srgb(0.62, 0.72, 1.0),
+                Color::srgb(0.66, 0.73, 0.9),
+            ),
+            (
+                NIGHT_AMBIENT,
+                Color::srgb(0.55, 0.62, 0.85),
+                Color::srgb(0.59, 0.63, 0.75),
+            ),
         ] {
             let (lum, ratio) = luminance_and_blue_ratio(now);
-            let (old, _) = luminance_and_blue_ratio(before);
-            // As bright as before, so the night is no lighter or darker.
-            assert!((lum / old - 1.0).abs() <= 0.03, "{lum} against {old}");
-            assert!((1.0..=2.1).contains(&ratio), "blue/red {ratio}");
+            let (blue_lum, blue_ratio) = luminance_and_blue_ratio(blue);
+            let (grey_lum, grey_ratio) = luminance_and_blue_ratio(grey);
+            // As bright as the first tuning and within 3 % of 0.6.1, so the
+            // night is no lighter or darker.
+            assert!(
+                (lum / grey_lum - 1.0).abs() <= 0.01,
+                "{lum} against {grey_lum}"
+            );
+            assert!(
+                (lum / blue_lum - 1.0).abs() <= 0.03,
+                "{lum} against {blue_lum}"
+            );
+            // About half way back from the grey to the old blue, so cold
+            // moonlight and warm fire still part clearly.
+            let way = (ratio - grey_ratio) / (blue_ratio - grey_ratio);
+            assert!(
+                (0.4..=0.6).contains(&way),
+                "blue/red {ratio}, {way} of the way"
+            );
         }
+        assert_eq!(MOON_COLOR, Color::srgb(0.64, 0.73, 0.95));
+        assert_eq!(NIGHT_AMBIENT, Color::srgb(0.57, 0.63, 0.8));
         let mut app = headless();
         app.update();
         app.update();

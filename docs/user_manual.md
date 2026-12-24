@@ -115,7 +115,8 @@ that such runs have, and waits for the graphics card after each frame:
    `render: 540 frames after warm-up in 20.0 s, 27.0 FPS`. The first 60 frames are left out.
 3. Run it again with the other presets and compare the FPS figures.
 
-In a window, `--uncapped` changes nothing: the window follows the screen's refresh rate.
+In a window, `--uncapped` changes nothing: the window follows the screen's refresh rate. A timed run takes no
+picture: `--uncapped` with `--screenshot` stops with an error at the start.
 
 ## 3. Controls
 

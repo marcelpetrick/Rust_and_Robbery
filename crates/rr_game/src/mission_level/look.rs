@@ -174,7 +174,7 @@ impl Look {
         match self {
             Self::StoneTrim => Color::srgb(0.78, 0.76, 0.74),
             Self::Flagstone => Color::srgb(0.66, 0.64, 0.62),
-            Self::Plaster => Color::srgb(0.86, 0.82, 0.74),
+            Self::Plaster => Color::srgb(0.97, 0.93, 0.85),
             Self::OakDark => Color::srgb(0.72, 0.7, 0.68),
             Self::Timber => Color::srgb(0.36, 0.31, 0.28),
             Self::Grass => Color::srgb(0.5, 0.72, 0.4),
@@ -234,7 +234,13 @@ impl Look {
             Self::StoneTrim => scan(Scan::StoneTrim),
             // Large flags: the trim blocks at 0.57 m.
             Self::Flagstone => Some((Scan::StoneTrim, Color::srgb(0.9, 0.88, 0.86), 4.0)),
-            Self::Plaster => Some((Scan::Plaster, self.tint(), Scan::Plaster.world_size())),
+            // The scan is darkened as the yard's plaster; the painted
+            // plaster keeps `tint()` (WISH-083).
+            Self::Plaster => Some((
+                Scan::Plaster,
+                Mat::Plaster.scan_tint(),
+                Scan::Plaster.world_size(),
+            )),
             Self::Oak => scan(Scan::Oak),
             Self::OakDark => scan(Scan::OakDark),
             // The frame beams stay darker than the boards.
@@ -461,7 +467,7 @@ mod tests {
         );
         assert_eq!(
             Look::Plaster.scan_finish().map(|f| f.1),
-            Some(Look::Plaster.tint())
+            Some(Color::srgb(0.86, 0.82, 0.74))
         );
         assert_eq!(
             Look::Flagstone.scan_finish(),
@@ -502,6 +508,27 @@ mod tests {
         assert!(l >= 0.15, "{l}");
         let c = Look::Foliage.tint().to_srgba();
         assert!(c.green > c.red && c.green > c.blue);
+    }
+
+    #[test]
+    fn painted_plaster_keeps_its_albedo_and_only_the_scan_is_darkened() {
+        // The painted path (`--generated-textures`) multiplies the painted
+        // plaster with `tint()`: about 0.256, as before WISH-083. Only the
+        // scan, which is twice as light, is darkened (by `scan_finish`).
+        let mean = painted_plaster_mean();
+        let tint = Look::Plaster.tint().to_linear();
+        let painted = 0.2126 * mean.red * tint.red
+            + 0.7152 * mean.green * tint.green
+            + 0.0722 * mean.blue * tint.blue;
+        assert!(
+            (0.24..=0.28).contains(&painted),
+            "painted plaster {painted}"
+        );
+        assert_eq!(Look::Plaster.tint(), Color::srgb(0.97, 0.93, 0.85));
+        assert_eq!(
+            Look::Plaster.scan_finish().map(|f| f.1),
+            Some(Mat::Plaster.scan_tint())
+        );
     }
 
     /// Mean linear colour of the painted plaster, as a lit window shows it.

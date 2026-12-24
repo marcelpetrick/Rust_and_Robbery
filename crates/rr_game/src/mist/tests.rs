@@ -3,8 +3,9 @@
 
 use super::*;
 use crate::collision::Aabb;
-use crate::level::LevelPlugin;
+use crate::level::blueprint::LightKind;
 use crate::level::blueprint::practice_yard;
+use crate::level::{GameLight, LevelPlugin};
 use crate::textures::{TexturePlugin, TextureSettings};
 use bevy::image::ImageSampler;
 
@@ -58,7 +59,8 @@ fn density_is_zero_on_the_sides_and_top_and_thick_low_in_the_middle() {
     for seed in [1, 7, 99] {
         for i in 0..=10 {
             let s = i as f32 / 10.0;
-            // Side faces and the top face.
+            // Side faces, the top face and the floor of the box, which lies
+            // below the ground.
             for p in [
                 Vec3::new(0.0, s, 0.5),
                 Vec3::new(1.0, s, 0.5),
@@ -66,35 +68,47 @@ fn density_is_zero_on_the_sides_and_top_and_thick_low_in_the_middle() {
                 Vec3::new(0.5, s, 1.0),
                 Vec3::new(s, 1.0, s),
                 Vec3::new(0.0, s, 0.0),
+                Vec3::new(s, 0.0, 1.0 - s),
             ] {
                 assert!(density_at(p, seed).abs() < 1e-6, "{p} {seed}");
             }
         }
-        // The outline is full at the middle of the floor and falls with
-        // height.
-        let floor = shape_at(Vec3::new(0.5, 0.0, 0.5), seed);
-        let mid = shape_at(Vec3::new(0.5, 0.3, 0.5), seed);
-        assert!(close(floor, 1.0), "{floor}");
-        assert!(mid < floor && mid > 0.0, "{mid}");
-        // The lumps leave most of the middle of the floor misty.
+        // The outline is thick just above the ground in the middle and
+        // falls with height.
+        let low = shape_at(Vec3::new(0.5, LOW, 0.5), seed);
+        let top = top_height(0.5, 0.5, seed);
+        let mid = shape_at(Vec3::new(0.5, f32::midpoint(LOW, top), 0.5), seed);
+        assert!(low >= 0.6, "{low}");
+        assert!(mid < low && mid > 0.0, "{mid}");
+        // The lumps leave much of the middle misty.
         let samples: Vec<f32> = (0..9)
             .flat_map(|i| (0..9).map(move |j| (0.4 + 0.025 * i as f32, 0.4 + 0.025 * j as f32)))
-            .map(|(x, z)| density_at(Vec3::new(x, 0.0, z), seed))
+            .map(|(x, z)| density_at(Vec3::new(x, LOW, z), seed))
             .collect();
         let mean = samples.iter().sum::<f32>() / samples.len() as f32;
-        assert!(mean >= 0.3, "{mean}");
+        assert!(mean >= 0.15, "{mean}");
     }
-    // The exact profile at the centre floor: the outline times the lumps.
-    let lumps = fbm(2.0, 2.0, 4, 3, 5);
-    let centre = Vec3::new(0.5, 0.0, 0.5);
+    // The exact profile: the outline times the lumps, and the outline is
+    // the rim fade times the top fade times the ground fade.
+    let p = Vec3::new(0.43, 0.3, 0.58);
+    let seed = 5;
     assert!(close(
-        density_at(centre, 5),
-        shape_at(centre, 5) * smoothstep(0.05, 0.6, lumps)
+        density_at(p, seed),
+        shape_at(p, seed) * lumps_at(p, seed)
     ));
+    let r = Vec2::new(p.x * 2.0 - 1.0, p.z * 2.0 - 1.0).length();
+    let outline = rim_fade(r, rim_radius(p.x, p.z, seed))
+        * top_fade(p.y, top_height(p.x, p.z, seed))
+        * ground_fade(p.y);
+    assert!(close(shape_at(p, seed), outline));
     // Different seeds give different lumps.
-    let p = Vec3::new(0.4, 0.2, 0.6);
+    let p = Vec3::new(0.4, 0.3, 0.6);
     assert!((density_at(p, 1) - density_at(p, 2)).abs() > 1e-4);
 }
+
+/// Height in the unit box just above the ground, where the ground fade
+/// has ended.
+const LOW: f32 = GROUND_Y + GROUND_FADE;
 
 /// Columns spread over the middle of the unit box.
 fn columns() -> Vec<(f32, f32)> {
@@ -120,7 +134,8 @@ fn the_top_of_the_mist_is_low_and_uneven() {
                 // Nothing above the top; mist below it.
                 let above = Vec3::new(x, (top + 0.01).min(1.0), z);
                 assert!(shape_at(above, seed).abs() < 1e-6, "{above}");
-                assert!(shape_at(Vec3::new(x, top * 0.5, z), seed) > 0.0);
+                let below = Vec3::new(x, f32::midpoint(LOW, top), z);
+                assert!(shape_at(below, seed) > 0.0, "{below}");
                 top
             })
             .collect();
@@ -142,9 +157,9 @@ fn the_rim_of_the_mist_is_uneven() {
             .collect();
         assert!(spread(&rims) >= 0.2, "seed {seed}: {rims:?}");
         // Beyond the rim there is no mist, inside it there is.
-        for (x, z) in [(0.1, 0.5), (0.5, 0.95), (0.85, 0.85)] {
+        for (x, z) in [(0.1, 0.5), (0.5, 0.95), (0.85, 0.85), (0.5, 0.5)] {
             let r = Vec2::new(x * 2.0 - 1.0, z * 2.0 - 1.0).length();
-            let low = Vec3::new(x, 0.05, z);
+            let low = Vec3::new(x, LOW, z);
             assert_eq!(
                 shape_at(low, seed) > 0.0,
                 r < rim_radius(x, z, seed),
@@ -156,27 +171,192 @@ fn the_rim_of_the_mist_is_uneven() {
 
 #[test]
 fn the_mist_thins_out_softly_towards_its_top_and_rim() {
+    // The top: at 85 % of the way from the end of the ground fade to the
+    // top, at most 3 % of the thickest mist of the column is left.
     for seed in [1, 7, 99] {
         for (x, z) in columns() {
-            let floor = shape_at(Vec3::new(x, 0.0, z), seed);
             let top = top_height(x, z, seed);
-            let high = shape_at(Vec3::new(x, top * 0.85, z), seed);
-            assert!(high <= 0.05 * floor, "{x} {z}: {high} of {floor}");
+            let thickest = (0..=40)
+                .map(|i| shape_at(Vec3::new(x, i as f32 / 40.0, z), seed))
+                .fold(0.0, f32::max);
+            let y = LOW + 0.85 * (top - LOW);
+            let high = shape_at(Vec3::new(x, y, z), seed);
+            assert!(high <= 0.03 * thickest, "{x} {z}: {high} of {thickest}");
         }
+    }
+    // The rim: a wide soft fade from a tenth of the rim radius on, with
+    // little left at 90 % of it, so its edge is no line.
+    for rim in [RIM_RANGE.0, 0.8, RIM_RANGE.1] {
+        assert!(close(rim_fade(0.0, rim), 1.0));
+        assert!(close(rim_fade(RIM_SOFT * rim, rim), 1.0));
+        let half = rim_fade(0.5 * rim, rim);
+        assert!((0.4..=0.7).contains(&half), "half way {half}");
+        let edge = rim_fade(0.9 * rim, rim);
+        assert!(edge > 0.0 && edge <= 0.05, "at 90 % {edge}");
+        assert!(close(rim_fade(rim, rim), 0.0));
     }
 }
 
 #[test]
+fn the_mist_meets_the_ground_softly() {
+    for seed in [1, 7, 99] {
+        for (x, z) in columns() {
+            let low = shape_at(Vec3::new(x, LOW, z), seed);
+            let ground = shape_at(Vec3::new(x, GROUND_Y, z), seed);
+            // At the ground about half of the mist just above it, so the
+            // ground does not cut a thick layer in a hard line.
+            assert!(ground <= 0.55 * low, "{x} {z}: {ground} of {low}");
+            assert!(ground >= 0.3 * low, "{x} {z}: {ground} of {low}");
+        }
+    }
+    assert!(close(ground_fade(GROUND_Y - GROUND_FADE), 0.0));
+    assert!(close(ground_fade(GROUND_Y), 0.5));
+    assert!(close(ground_fade(LOW), 1.0));
+    // The ground of a patch 1 m high, with the box sunk SINK below it.
+    assert!(close(GROUND_Y, SINK / (1.0 + SINK)));
+}
+
+#[test]
+fn the_lumps_break_the_outline() {
+    // Over the middle of the floor the lumps leave holes and thick spots,
+    // so even where a lamp lights the mist no smooth body shows.
+    for seed in [1, 7, 99, 0x0005_7EA3] {
+        let lumps: Vec<f32> = (0..20)
+            .flat_map(|i| (0..20).map(move |j| (0.25 + 0.025 * i as f32, 0.25 + 0.025 * j as f32)))
+            .map(|(x, z)| lumps_at(Vec3::new(x, LOW, z), seed))
+            .collect();
+        let share = |keep: fn(f32) -> bool| {
+            lumps.iter().filter(|v| keep(**v)).count() as f32 / lumps.len() as f32
+        };
+        let holes = share(|v| v <= 0.15);
+        let thick = share(|v| v >= 0.6);
+        assert!(holes >= 0.15, "seed {seed}: holes {holes}");
+        assert!(thick >= 0.15, "seed {seed}: thick {thick}");
+        assert!(lumps.iter().all(|v| (0.0..=1.0).contains(v)));
+    }
+}
+
+#[test]
+fn patches_stay_thin_enough_for_their_noise_to_show() {
+    // The glow of a fog step is about d·exp(−d·R·0.54) for density d and a
+    // box radius R of about 3.7 m: from d = 0.25 on it hardly grows, so a
+    // thick patch shows as one even body with an edge. Below about 0.2 the
+    // glow follows the density, and the lumps and soft rim show.
+    let thickest_allowed = MistPatch {
+        density: 0.7,
+        ..patch()
+    };
+    for p in practice_yard()
+        .layout
+        .mist
+        .iter()
+        .chain([&thickest_allowed])
+    {
+        for i in 0..200 {
+            let t = i as f32 * 0.7;
+            let d = patch_density(p, t, 3, 0.0);
+            assert!(d <= 0.21, "{p:?} at {t}: {d}");
+        }
+    }
+    assert!(close(DENSITY_SCALE, 0.3));
+}
+
+fn lamp(kind: LightKind, lit: bool) -> GameLight {
+    GameLight {
+        id: 1,
+        kind,
+        radius: kind.radius(),
+        intensity: kind.intensity(),
+        lit,
+    }
+}
+
+#[test]
+fn the_mist_glows_less_near_a_burning_torch_or_brazier() {
+    let p = patch();
+    let brazier = lamp(LightKind::Brazier, true);
+    let torch = lamp(LightKind::Torch, true);
+    let at_gap = |gap: f32| p.center + Vec3::new(p.radius + gap, 1.2, 0.0);
+    assert!(close(mist_light(&p, []), MIST_LIGHT));
+    // A lamp over the patch: the lowest light. Height does not matter.
+    assert!(close(
+        mist_light(&p, [(&brazier, p.center)]),
+        MIST_LIGHT * LAMP_DIM
+    ));
+    assert!(close(
+        mist_light(&p, [(&torch, at_gap(-1.0) + Vec3::Y * 2.0)]),
+        MIST_LIGHT * LAMP_DIM
+    ));
+    assert!(close(
+        mist_light(&p, [(&torch, at_gap(LAMP_NEAR))]),
+        MIST_LIGHT * LAMP_DIM
+    ));
+    // Farther off it rises softly to the full light.
+    let mut last = MIST_LIGHT * LAMP_DIM;
+    for i in 1..=10 {
+        let gap = LAMP_NEAR + (LAMP_FAR - LAMP_NEAR) * i as f32 / 10.0;
+        let light = mist_light(&p, [(&torch, at_gap(gap))]);
+        assert!(light > last, "{gap}: {light}");
+        last = light;
+    }
+    assert!(close(last, MIST_LIGHT));
+    assert!(close(mist_light(&p, [(&torch, at_gap(40.0))]), MIST_LIGHT));
+    // A doused lamp and a candle do not dim it; the nearest lamp counts.
+    let doused = lamp(LightKind::Brazier, false);
+    let candle = lamp(LightKind::Candle, true);
+    assert!(close(mist_light(&p, [(&doused, p.center)]), MIST_LIGHT));
+    assert!(close(mist_light(&p, [(&candle, p.center)]), MIST_LIGHT));
+    let both = [(&torch, at_gap(40.0)), (&brazier, p.center)];
+    assert!(close(mist_light(&p, both), MIST_LIGHT * LAMP_DIM));
+    assert!(close(LAMP_DIM, 0.4));
+}
+
+#[test]
+fn spawned_mist_near_a_lamp_glows_less() {
+    let mut app = headless();
+    let near = MistPatch {
+        center: Vec3::new(0.0, 0.0, 5.0),
+        ..patch()
+    };
+    let far = MistPatch {
+        center: Vec3::new(30.0, 0.0, 5.0),
+        ..patch()
+    };
+    app.insert_resource(layout_with(vec![near, far]));
+    let at = Vec3::new(0.5, 1.0, 5.0);
+    app.world_mut().spawn((
+        lamp(LightKind::Brazier, true),
+        Transform::from_translation(at),
+        GlobalTransform::from_translation(at),
+    ));
+    app.update();
+    app.update();
+    let spawned = volumes(&mut app);
+    let light_of = |x: f32| {
+        spawned
+            .iter()
+            .find(|(m, ..)| close(m.patch.center.x, x))
+            .map(|(_, _, fog)| fog.light_intensity)
+            .unwrap()
+    };
+    assert!(close(light_of(0.0), MIST_LIGHT * LAMP_DIM));
+    assert!(close(light_of(30.0), MIST_LIGHT));
+}
+
+#[test]
 fn voxels_follow_the_density_function() {
-    let size = (4, 3, 5);
+    let size = (4, 4, 5);
     let data = density_voxels(size, 3);
-    assert_eq!(data.len(), 60);
+    assert_eq!(data.len(), 80);
     // Index = x + w * (y + h * z).
-    let at = |x: u32, y: u32, z: u32| data[(x + 4 * (y + 3 * z)) as usize];
-    let expected = (density_at(Vec3::new(1.0 / 3.0, 0.0, 0.5), 3) * 255.0).round() as u8;
-    assert_eq!(at(1, 0, 2), expected);
-    assert_eq!(at(0, 0, 2), 0);
-    assert_eq!(at(1, 2, 2), 0);
+    let at = |x: u32, y: u32, z: u32| data[(x + 4 * (y + 4 * z)) as usize];
+    let expected = (density_at(Vec3::new(1.0 / 3.0, 1.0 / 3.0, 0.5), 3) * 255.0).round() as u8;
+    assert_eq!(at(1, 1, 2), expected);
+    assert!(expected > 0);
+    // The side face, the top and the floor of the box below the ground.
+    assert_eq!(at(0, 1, 2), 0);
+    assert_eq!(at(1, 3, 2), 0);
+    assert_eq!(at(1, 0, 2), 0);
     assert!(data.iter().any(|v| *v > 60));
 }
 
@@ -238,7 +418,10 @@ fn mist_fades_with_distance() {
     assert!(close(distance_fade(FADE_END), 0.0));
     assert!(close(distance_fade(500.0), 0.0));
     let p = patch();
-    assert!(close(patch_density(&p, 0.0, 0, 0.0), 0.45));
+    assert!(close(
+        patch_density(&p, 0.0, 0, 0.0),
+        0.5 * DENSITY_SCALE * 0.9
+    ));
     assert!(close(patch_density(&p, 0.0, 0, FADE_END), 0.0));
 }
 
@@ -395,7 +578,7 @@ fn far_mist_thins_out_for_the_camera() {
         fog.density_factor,
         patch_density(&m.patch, t, m.seed, d)
     ));
-    assert!(fog.density_factor > 0.35);
+    assert!(fog.density_factor > 0.35 * DENSITY_SCALE);
     let (_, _, fog) = by_center(60.0);
     assert!(close(fog.density_factor, 0.0));
 }
