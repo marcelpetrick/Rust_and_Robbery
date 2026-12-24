@@ -92,7 +92,7 @@ both use the same MSAA, so every preset sets the same MSAA on both (test
 
 ## 5. Cost
 
-The numbers are not measured yet (see section 7). Expected order of cost, cheapest first:
+Section 7 has the measured frame rates. The order of cost below is expected from the passes, not measured. Cheapest first:
 colour grading (free, part of tonemapping), vignette and FXAA (one full-screen pass each), SMAA (three passes),
 SSAO medium, lamp shadow maps (six cube faces per lamp per frame), TAA, SSAO high, contact shadows, 4096 px moon
 cascades (256 MB of shadow texture with four cascades).
@@ -260,23 +260,119 @@ when it is not blank.
 
 ## 7. Results
 
-**Measured frame rates go here.** This section is the one place for the measured frame rates of the presets. Until
-runs by the method of section 5 fill the table, no text of the project says how fast a preset is; the changelog and
-the manual say only what each preset leaves out.
+This section is the one place for the measured frame rates of the presets.
 
-Status: pending measurement on a machine with a GPU.
+Status: measured on 2026-12-24 for the 0.7.0 release, on a busy computer and by a shorter method than section 5 (see
+"Conditions" below). Compare the columns and the pairs, not the absolute numbers.
 
-Each cell is `FPS = (N2 - N1) / (t2 - t1)` by section 5. Under the table, record per figure the date, the commit,
-the GPU and driver, `t0` (with and without the quit wait), `t1`, `t2`, `N1`, `N2` and the picture names (step 9).
-The 0.3.0 column is the patched `v0.3.0` tag. The HUD counter figures of the yard and the mansion came before this
-method and are not timing figures.
+Median frame rate (FPS) per view and preset, three runs each. The 0.3.0 column is the median of every run of the
+patched `v0.3.0` tag in that view (yard and warehouse 6 runs, kitchen 13). It comes from other runs than the preset
+columns, so do not divide one column by the other: the limit below uses pairs of runs.
 
 | View | 0.3.0 | Low | Medium | High | Ultra |
 |---|---|---|---|---|---|
-| Yard (`--spawn 0,0,-6,180,5`) | pending (HUD counter: about 21 to 27) | pending | pending | pending | pending |
-| Warehouse (`--mission warehouse --spawn -10,0,18,62,6`) | pending | pending | pending | pending | pending |
-| Kitchen (`--mission mansion --spawn 7.5,0,1.0,180,-15`) | pending | pending | pending | pending | pending |
-| Mansion front, reference only (`--mission mansion --spawn 0.25,0,14.3,180`) | pending (HUD counter: about 21 to 27) | pending | pending | pending | pending |
+| Yard (`--spawn 0,0,-6,180,5`) | 30.6 | 47.1 | 32.7 | 26.4 | 16.7 |
+| Warehouse (`--mission warehouse --spawn -10,0,18,62,6`) | 35.3 | 47.4 | 33.2 | 33.3 | 22.6 |
+| Kitchen (`--mission mansion --spawn 7.5,0,1.0,180,-15`) | 17.7 | 39.7 | 18.9 | 18.0 | 12.1 |
+| Mansion front, reference only (`--mission mansion --spawn 0.25,0,14.3,180`) | not measured | 45.3 | 22.6 | 21.9 | 15.2 |
+
+What the table shows:
+
+- `low` draws 1.4 to 2.2 times as many frames as `high`.
+- `medium` gains little over `high`: 24 % in the yard, 5 % or less in the other views.
+- `ultra` draws 63 to 69 % of the frames of `high`.
+- No median reaches 60 FPS. The floor of 60 FPS at `high` (WISH-047) is the goal of a later release.
+
+### The limits
+
+Each limit is read from pairs: one run of each build, paired in the order they were taken. The result is the median
+of the pair ratios.
+
+**WISH-033: `high` keeps at least 85 % of the frame rate of 0.3.0.** Ratio: FPS of `high` / FPS of 0.3.0.
+
+| View | Pairs | Median | Lowest pair | Result |
+|---|---|---|---|---|
+| Yard | 6 | 94.4 % | 77.4 % (21.2 against 27.4 FPS) | met by the median |
+| Warehouse | 6 | 92.1 % | 82.9 % (18.4 against 22.2 FPS) | met by the median |
+| Kitchen | 13 | 106.9 % | 83.2 % (19.8 against 23.8 FPS) | met by the median |
+
+The ratio of each pair, in %, by series (series 1; series 2; series 3):
+
+- Yard: 95.6, 94.4, 89.7; 77.4, 97.6, 94.4.
+- Warehouse: 93.5, 91.8, 103.1; 82.9, 89.8, 92.5.
+- Kitchen: 111.4, 110.3, 106.9; 83.2, 84.2, 114.0; 106.9, 154.5, 84.7, 88.3, 116.0, 110.9, 106.3.
+
+Series 1 ran on an earlier build of the look branch (`8dec414`), not on the code that ships. The 0.7.0 build alone
+(series 2 and 3) gives a median of 94.4 % in the yard (3 pairs), 89.8 % in the warehouse (3 pairs) and 106.6 % in
+the kitchen (10 pairs). So the limit holds on the shipped code too, but three pairs are few. In every view one pair is
+below 85 %.
+
+**WISH-029: the scans cost at most 15 % of the frame rate.** Ratio: FPS with the scans / FPS with
+`--generated-textures`, same build. The limit holds when the median is at least 85 %.
+
+| View | Pairs | Median | Lowest pair | Result |
+|---|---|---|---|---|
+| Yard | 5 | 94.4 % | 90.5 % (30.6 against 33.8 FPS) | met |
+| Warehouse | 5 | 97.7 % | 90.9 % (32.8 against 36.1 FPS) | met |
+| Kitchen | 5 | 97.6 % | 95.4 % (25.1 against 26.3 FPS) | met |
+| Mansion, reference only | 5 | 100.0 % | 95.2 % (27.6 against 29.0 FPS) | — |
+
+Pair ratios in %: yard 97.0, 93.1, 95.6, 90.5, 94.4; warehouse 99.4, 95.0, 97.7, 102.1, 90.9; kitchen 95.5, 95.4,
+97.6, 99.2, 115.5; mansion 95.2, 100.0, 101.1, 131.9, 99.3. The build holds all 15 scan sets, so this figure covers
+the five sets of WISH-038 too, not only the ten sets of WISH-029. That is stricter than the plan asked.
+
+**WISH-038: the five new sets add at most 5 % frame time.** Ratio: FPS after the five sets / FPS before them. The
+limit holds when the median is at least 95.2 % (1 / 1.05).
+
+| View | Pairs | Median | Frame time | Lowest pair | Result |
+|---|---|---|---|---|---|
+| Yard | 5 | 96.3 % | +3.9 % | 73.6 % (23.4 against 31.8 FPS) | met by the median |
+| Warehouse | 5 | 99.4 % | +0.6 % | 95.3 % (32.4 against 34.0 FPS) | met |
+| Kitchen | 5 | 98.0 % | +2.0 % | 91.5 % (22.6 against 24.7 FPS) | met by the median |
+| Mansion, reference only | 5 | 100.0 % | +0.0 % | 97.9 % (27.9 against 28.5 FPS) | — |
+
+Pair ratios in %: yard 96.3, 73.6, 92.6, 100.6, 99.1; warehouse 95.3, 99.4, 105.0, 101.2, 99.1; kitchen 93.8, 99.2,
+114.4, 98.0, 91.5; mansion 97.9, 100.0, 99.6, 102.6, 108.5.
+
+How to read the limits: by the median, every limit is met in every view where it binds. Single pairs spread widely:
+one yard pair of WISH-038 shows 36 % more frame time, and the next pair 1 % less. With five to thirteen pairs and this
+spread, a change of a few percent either way goes unseen. The yard figure of WISH-038 (+3.9 %) is close to its limit.
+
+### Conditions
+
+- Where: NVIDIA RTX A2000 8GB Laptop GPU, driver 620.85.02. The GPU clock was read once, at 607 MHz (an idle
+  reading). 1600 × 900, `--offscreen`, `--uncapped`.
+- When: the runs of the 0.7.0 release build (the presets, series 2 and 3) on 2026-12-24, 03:45 to 05:25 Berlin, on a
+  busy computer: other programs used it the whole time (load average 13 to 42). Single runs of one build in one view
+  spread by up to a factor of two (warehouse, `low`: 20.6 to 47.5 FPS).
+- Series 1, the scans and the five sets: their record gives no time and no load. The scan runs were done before
+  03:21, when the look review record took their medians; that record says other programs used the computer then too.
+- Presets: the 0.7.0 release build (the version bump on `b500344`),
+  `--offscreen --quality <preset> --uncapped --frames 600`. Each figure is the FPS of the `render:` line, which leaves out
+  the first 60 frames. Three rounds, all presets in turn.
+- 0.3.0: the `v0.3.0` tag with the measurement-only patch, against `--quality high --uncapped`, in turns. The
+  patched build prints no `render:` line, so both sides are timed by the clock: FPS = frame difference / time
+  difference of a run of 200 frames and a run of 600 or 700 frames, with the quit wait taken out. Series 1 ran on
+  `8dec414`; series 2 and series 3 (the kitchen only, 7 pairs) on the 0.7.0 release build.
+- Scans: `8dec414`, with and without `--generated-textures`, five runs each. The runs with the scans give the same
+  medians as the "after" column of the [look review record](../reviews/v0.7.0-look.md), section 4: the `render:` line
+  of `--quality high --uncapped --frames 600` runs.
+- Five sets: the build with the first ten scan sets (`b131533`) against the commit that adds the five sets
+  (`e6b6f5c`), five runs each, `--quality high --uncapped`. Commits between the two are part of the difference.
+
+How this differs from section 5:
+
+- The preset figures use the `render:` line, which section 5 calls a cross-check only; the scans most likely too (see
+  above).
+- The preset runs saved no picture, so the scene check of step 8 was not made for them.
+- The short run of the 0.3.0 pairs has 200 frames, not at least 600, and `t0`, `t1`, `t2` are not recorded per run.
+- The cap-gone check of step 3 asks for at least 70 FPS with `low` in the yard. The runs read 64.5, 47.1 and 42.5, so
+  the check did not pass on this busy computer. What does hold: `ultra` is slower than `low` in every view, and no
+  median sits at 60.
+- The runs are single runs in turn, not the A B A B A B triples of section 5, and the machine was not quiet.
+
+So the figures above are good for comparing columns and pairs taken at the same time. They are not the speed of the
+game on a quiet computer. A rerun by the full method of section 5 on a quiet machine is a follow-up.
 
 ## 8. Left out, and why
 

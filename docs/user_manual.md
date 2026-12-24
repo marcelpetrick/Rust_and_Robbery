@@ -108,7 +108,8 @@ Each lower preset leaves out effects:
   shadow-casting torches.
 - `low` leaves out the torch shadows and the vignette. It smooths edges with FXAA and has a smaller moon shadow map.
 
-How many frames per second each preset gives is not measured yet. The measured figures will be in
+On the graphics card of the busy test machine, `low` drew 1.4 to 2.2 times as many frames per second as `high`, `medium`
+only a little more than `high`, and `ultra` about two thirds of `high`. The figures are in
 [the graphics design, section 7](design/graphics.md#7-results). On your machine the FPS counter shows it.
 What each preset turns on: [the graphics design](design/graphics.md#2-the-presets).
 
@@ -772,7 +773,7 @@ An old copy of the game can look just like a new one. Check which build you star
 1. In a terminal, run `./rust_and_robbery --version` (Windows: `rust_and_robbery.exe --version`).
    You see one line in the form `Rust & Robbery <version> (<commit>, release)`, and the game does not start.
 2. Read the line.
-   - `<version>` is the game version, for example `0.6.1`.
+   - `<version>` is the game version, for example `0.7.0`.
    - `<commit>` is the short ID of the commit (the saved state of the source code) the program was built from, seven characters such as `a1b2c3d`.
      `-dirty` after it means the source code had changes that were not committed. Changes to other files, such as the documentation, do not count. `unknown` means it was built without git.
    - `release` is the fast build that releases use. `debug` is a slower build for developers.
@@ -782,10 +783,10 @@ The same line is the first line the game prints on every start. It is also in th
 
 ### The game runs slowly
 
-1. Start the game with `--quality medium`. Look at the FPS counter in the upper-left corner.
-2. If it is still below 30, start the game with `--quality low`.
-3. Close other programs that use the graphics card.
-4. To compare the presets on your machine with figures, time each one as in
+1. Start the game with `--quality low`. Look at the FPS counter in the upper-left corner. `--quality medium`
+   gains little over `high` in most places.
+2. Close other programs that use the graphics card.
+3. To compare the presets on your machine with figures, time each one as in
    [Graphics quality](#graphics-quality).
 
 ### No sound

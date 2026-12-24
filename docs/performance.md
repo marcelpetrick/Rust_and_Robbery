@@ -564,3 +564,60 @@ for v0.7.0 (`wip/quit`, D66).
 
 Follow-up (plan v0.6.0 "the harp"): repeat P6 on a quiet machine, with old and new in turns and a profile of both
 builds.
+
+## P7: before the 0.7.0 bump (2026-12-24)
+
+Plan v0.7.0-look, step 4 (WISH-046). The figures of the presets and the limits are in
+[the graphics design, section 7](design/graphics.md#7-results); this record keeps the conditions, start-up and the CPU
+profile.
+
+| Item | Value |
+|---|---|
+| Measured commit | `b500344` on `rc/v0.7.0` with the version raised to 0.7.0; the bump changes only version lines |
+| Binary | the 0.7.0 release build; its SHA-256 was not recorded |
+| Machine | as P6, and busy again: other programs ran the whole time (load average 13 to 42). NVIDIA RTX A2000 8GB Laptop GPU, driver 620.85.02, GPU clock read once at 607 MHz (an idle reading). 2026-12-24, 03:45 to 05:25 Berlin |
+| Frame rate | uncapped (`--uncapped`), 1600 × 900, `--offscreen`; the `render:` line of 600-frame runs, a shorter method than section 5 of the graphics design |
+| Profile | `perf record -e cycles:u -F 499`, 500 frames per view; report `--time 30%-100%` |
+
+### Frame rates
+
+Medians at `high`: yard 26.4, warehouse 33.3, kitchen 18.0, mansion 21.9 FPS. Single runs spread by up to a factor
+of two, so only columns and pairs taken at the same time compare (graphics design, section 7). The WISH-033, WISH-029
+and WISH-038 limits are met by the median of their pairs. No view reaches the WISH-047 floor of 60 FPS at `high`;
+that floor is the goal of a later release.
+
+In the yard the scans cost 5.6 % of the frame rate and the five new sets 3.9 % more frame time (medians of the pairs),
+more than the 3 % of WISH-046. The reason is written: they are the photo-scanned textures that WISH-029 and WISH-038
+ask for, each within its own limit.
+
+### Start-up
+
+Wall time of a 120-frame run in the yard, the quit wait taken out, five pairs in turn: the 0.5.2 release build 5.70 s,
+0.7.0 5.73 s (medians). The pairs differ by +0.10, −0.38, +0.03, +0.75 and −0.26 s, median +0.03 s. No difference is
+shown, and the growth stays far below the 2 s that would go into the changelog. P7 is the first measured run after the
+quit fix of 0.6.1 (BUG-003), which adds a wait to short runs, so its start-up figures begin a new series: they are not
+compared with P6 or older runs.
+
+### Where the CPU time goes (steady state)
+
+The largest entries are the kinds known since P1: libc code without symbols (the largest entry, 10.4 to 11.3 %),
+`clock_gettime` (vDSO, 2.1 to 3.4 %), `pthread_rwlock_unlock` and `_wrlock` (1.1 to 2.4 % each), Bevy's executor
+(`tick_executor`, 1.5 to 1.8 %), `malloc` (1.1 to 1.5 %), frustum tests (`Frustum::intersects_obb`, 1.5 to 2.4 % in
+the mission views) and `wgpu` queue submits (0.9 to 1.2 %). The warehouse lists the audio resampler of `rodio` (1.2 %),
+the kitchen Bevy's transform propagation (1.6 %).
+
+Game code (every symbol that names a game type, as P6 counts it) takes 2.96 % (yard), 3.47 % (mansion), 4.97 %
+(warehouse) and 4.99 % (kitchen); P6 measured 2.11 to 2.45 %. P7 profiles runs of 500 frames, P6 runs of 1200 frames,
+so the two windows differ and the rise is not explained. In the warehouse the largest of these entries are `rodio`
+code that plays the game's own sounds.
+
+The largest game function is `rr_core::light::Aabb::blocks_segment` (the light ray test): 1.0 % in the kitchen, 0.13 to
+0.38 % in the other views (P6: 0.19 to 0.31 % in the mission views). No new hot spot: only in the kitchen is a game function among
+the ten hottest entries, this ray test as the tenth. It is watched in the next run.
+
+### Size
+
+The release program is 134,035,168 bytes (0.5.2: 119,258,840). The texture folder holds 13,556,912 bytes; the scans
+are built into the program.
+
+Follow-up: repeat P7 on a quiet machine by the full method of the graphics design, section 5.

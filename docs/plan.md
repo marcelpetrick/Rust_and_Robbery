@@ -17,8 +17,8 @@ flowchart LR
     r51 --> r52[v0.5.2 hardening fixes]:::done
     r52 --> rh[v0.6.0 the harp: harp music, maintenance]:::done
     rh --> r61[v0.6.1 a clean quit]:::done
-    r61 --> r6[v0.7.0 the look: presets, scanned textures]:::active
-    r6 --> r7[v0.8.0 the fight: weapons, reach, combat]:::next
+    r61 --> r6[v0.7.0 the look: presets, scanned textures]:::done
+    r6 --> r7[v0.8.0 the fight: weapons, reach, combat]:::active
     r7 --> r8[v0.9.0 the satchel: items, hands]:::next
     r8 --> r9[v0.10.0 the night: dark, moon, menu map]:::next
     r9 --> r10[v0.11.0 the houses, mission 3]:::next
@@ -74,30 +74,28 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-23 18:30 (Berlin): v0.6.1 is the latest published release ([plan v0.6.1](../plans/v0.6.1.md)): a quit in
-the first seconds no longer crashes the game (BUG-003). Before it, on the same day, came v0.6.0 ("the harp"), by
-[plan v0.6.0 "the harp"](../plans/v0.6.0-harp.md): medieval harp music made in code (WISH-071) and the maintenance
-cycle with four review rounds (WISH-079). The target of 08:00 Berlin was missed by about seven and a half hours (plan
-decision H10). The recorded sound check (WISH-021) waits for the owner (Q42). Every later planned release moved up by one
-number on 2026-12-22 (note in [decision record 0002](decisions/0002-owner-wishes.md)).
+State on 2026-12-24 05:30 (Berlin): v0.7.0 ("the look") is ready for its release by
+[plan v0.7.0 "the look"](../plans/v0.7.0-look.md), revision 31: every stream is merged into `rc/v0.7.0`, the batch
+checks are done and the version is raised. It brings the graphics presets (WISH-033), the photo-scanned textures and
+five more sets (WISH-029, WISH-038), the tuned night look (WISH-083), saves in the platform data folder (WISH-081) and
+gameplay pictures in the README (WISH-082). The frame-rate limits are met by the median of their pairs, measured on a
+busy computer ([graphics design, section 7](design/graphics.md#7-results)). The recorded sound check (WISH-021) waits
+for the owner (Q42, plan decision D79). Before it came v0.6.1 (BUG-003) and v0.6.0 ("the harp"), both on 2026-12-23.
+Every later planned release moved up by one number on 2026-12-22 (note in
+[decision record 0002](decisions/0002-owner-wishes.md)).
 
-v0.7.0 ("the look", planned as v0.6.0 until 2026-12-22) is in work on `rc/v0.7.0`
-([plan v0.7.0 "the look"](../plans/v0.7.0-look.md), revision 30, resumed on 2026-12-23): the graphics presets,
-the scanned textures and five more texture sets, the platform save folder and one step
-of branch coverage. Studies S0, S1 (without the software renderer), S2, S3 (code reading), S4 and S6 are done; S5, the S3
-crash-rate runs and the software-renderer runs (now possible, Q41) are open. Then the streams follow in the order of D63.
-The swing study for v0.8.0 ("the fight") is in [melee swings](design/melee-swings.md). The other wishes below move to
-later releases by decision D61 of that plan (question Q37); their rows show the release. `plans/v0.7.0.md` is an older
-quality plan, not "the look".
+The swing study for v0.8.0 ("the fight") is in [melee swings](design/melee-swings.md). The other wishes below have
+their release in their rows (decision D61 of the plan, question Q37). `plans/v0.7.0.md` is an older quality plan, not
+"the look".
 
 | Slice | Requirements | Branch | State |
 |---|---|---|---|
 | Harp music made in code in the main menu and, quietly, in a job | WISH-071 (owner 2026-12-12; brought forward 2026-12-22) | `wip/harp` | Merged into `rc/harp` (`3d7beda`); published in v0.6.0 |
 | Maintenance cycle: dependencies, security, documents, badges; three review rounds | WISH-079 (owner 2026-12-12) | `wip/docs1` and the review branches | Review round 1 fixes merged (`5de214f`, `c446537`, `c0cbf2d`, `1146c67`); review round 2 fixes merged (`1e0cd6c`); review rounds 1 to 3 done, no HIGH or MEDIUM open ([record](reviews/v0.6.0-review-rounds.md)); review round 4 done; profile run P6 recorded; published in v0.6.0; the mutation gate waits for the owner |
-| Photo-scanned CC0 textures (ambientCG) | WISH-029 (owner 2026-12-11) | `wip/textures` | In work; release v0.7.0 |
-| Five more CC0 texture sets: wool, linen, iron, chainmail, rope | WISH-038 (owner 2026-12-11) | `wip/textures2` | In work; release v0.7.0 |
+| Photo-scanned CC0 textures (ambientCG) | WISH-029 (owner 2026-12-11) | `wip/textures` | Merged; release v0.7.0 |
+| Five more CC0 texture sets: wool, linen, iron, chainmail, rope | WISH-038 (owner 2026-12-11) | `wip/textures2` | Merged; release v0.7.0 |
 | Sword and blackjack swings, refined bow, draw sound, arrows on 4, 5, 6, glowing fire arrow | WISH-034, WISH-035 (owner 2026-12-12; swings with hands 2026-12-14, Q40) | `wip/weapons` | In work; release v0.8.0. Swing study done ([melee swings](design/melee-swings.md)); its fixes X1 to X9 are the first v0.8.0 stream |
-| Graphics presets: ambient occlusion, anti-aliasing, soft shadows, grading, torch flicker | WISH-033 | `wip/graphics` | In work; release v0.7.0 |
+| Graphics presets: ambient occlusion, anti-aliasing, soft shadows, grading, torch flicker | WISH-033 | `wip/graphics` | Merged; frame rates measured ([graphics design, section 7](design/graphics.md#7-results)); release v0.7.0 |
 | Sound v2: natural steps, hits, owls, night ambience, spatial reverb | WISH-032 | `wip/sound2` | Plan written, red team next; release v0.10.0 |
 | Particles, audio engine, physics, CI hardening | WISH-031 | — | Planned; release v0.9.0 |
 | Storyline: apprentice to heir, the illegitimate son of the last mansion's owner | WISH-039 (owner 2026-12-12) | — | Planned; release after v0.11.0 |
@@ -116,9 +114,9 @@ quality plan, not "the look".
 | Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | Planned; release v0.8.0 |
 | Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/weapons` | Planned; release v0.8.0 |
 | Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.6.1; each release adds its row |
-| Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1 to P6 and the one-line records P5a to P5f in `docs/performance.md` (P6 on a busy machine: old against new only); next runs after each merge; hot-spot fixes come in the release whose run finds them |
-| README pictures show gameplay, not menus | WISH-082 (owner 2026-12-14) | `wip/media`, then `rc/v0.7.0` (C13) | In progress: eight scenes with headless checks (a drawn bow replaces the arrow in flight) and the README table built; the pictures are taken from the release build in C13; release v0.7.0 |
-| The new look tuned until it is beautiful | WISH-083 (owner 2026-12-23) | `wip/look` | Picture review in work; release v0.7.0 |
+| Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1 to P7 and the one-line records P5a to P5f in `docs/performance.md` (P6 and P7 on a busy machine: builds compared in pairs only); next runs after each merge; hot-spot fixes come in the release whose run finds them |
+| README pictures show gameplay, not menus | WISH-082 (owner 2026-12-14) | `wip/media`, then `rc/v0.7.0` (C13) | Merged: eight scenes with headless checks (a drawn bow replaces the arrow in flight, Q46) and the README table; the pictures come from the release build (C13); release v0.7.0 |
+| The new look tuned until it is beautiful | WISH-083 (owner 2026-12-23) | `wip/look` | Merged; [review record](reviews/v0.7.0-look.md); release v0.7.0 |
 | Sound plays again: the synthesized sounds reach the audio player (0.4.0 and 0.5.0 were silent) | WISH-021 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`bd76fe5`); the release build is heard (S4 at `502d7e1`); listening review open; release v0.5.1 |
 | Missions start with the best gear; the yard keeps its bow lesson | WISH-056 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`e723cbf`), reviewed; release v0.5.1 |
 | No body overlap; guards strike from arm's length | WISH-057 (owner 2026-12-12) | `wip/reach` | Planned; release v0.8.0; first build committed on `wip/reach`, not reviewed (Q21) |
@@ -143,8 +141,8 @@ quality plan, not "the look".
 | Natural outdoor ground: slopes, bumps and hollows | WISH-077 (owner 2026-12-12) | — | Planned; release after v0.11.0 |
 | Darker nights: more fog and torches, light only where flames glow | WISH-078 (owner 2026-12-12) | — | Planned; release v0.10.0 |
 | Branch coverage raised to 99 % step by step | WISH-079 (owner 2026-12-12) | `wip/cov` | In progress: the gate rose from 94 % to 99 % on 2026-12-23 (2868 of 2880 production branches, 99.58 %); done when CI is green on `main` |
-| Five real missions with one plot, plus the training yard | WISH-080 (owner 2026-12-12) | — | Story text in v0.7.0; mission 3 in v0.11.0, missions 4 and 5 after v0.11.0 |
-| Saves in the platform data folder; an old `./saves` is still read | WISH-081 (owner 2026-12-12, Q35) | `wip/savedir` | In progress: built and tested in `wip/savedir` (D65); the review of `0767ffc` found 1 MEDIUM and 2 LOW, fixed in the branch ([review record](reviews/v0.7.0-savedir.md)); done when it merges (C9) and the Windows CI job is green; release v0.7.0 |
+| Five real missions with one plot, plus the training yard | WISH-080 (owner 2026-12-12) | — | Story text in v0.7.0 (`docs/design/story.md`); mission 3 in v0.11.0, missions 4 and 5 after v0.11.0 |
+| Saves in the platform data folder; an old `./saves` is still read | WISH-081 (owner 2026-12-12, Q35) | `wip/savedir` | Merged (C9); the Windows CI job passed on `wip/savedir` at `07ea6a9` (run 51475850938) ([review record](reviews/v0.7.0-savedir.md)); release v0.7.0 |
 | A run told to quit soon after the start (1, 5 or 30 frames) ends cleanly (defect F-B3a) | BUG-003 (profiling 2026-12-12) | `wip/quit` | Fixed (changelog, 0.6.1); GPU and Mesa checks done; release v0.6.1 |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
@@ -155,10 +153,11 @@ no healing while the world is paused.
 
 ## Next
 
-1. Release 0.7.0 ("the look") by [plan v0.7.0 "the look"](../plans/v0.7.0-look.md): the open studies, the three graphics
-   streams, then the small streams and the coverage step.
-2. Plan v0.8.0 ("the fight"): weapons, reach and the combat design with its studies.
-3. Mutation testing only when the owner says "now we do mutation testing".
+1. Publish 0.7.0 ("the look") by [plan v0.7.0 "the look"](../plans/v0.7.0-look.md), step 7: push, green CI, fast-forward
+   `main`, tag, and put the changelog on the release page.
+2. Plan v0.8.0 ("the fight"): weapons, reach and the combat design with its studies, and its red-team passes.
+3. Run the recorded sound check (WISH-021) when the owner says so (Q42).
+4. Mutation testing only when the owner says "now we do mutation testing".
 
 ## Open questions
 

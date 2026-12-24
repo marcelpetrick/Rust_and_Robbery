@@ -7,6 +7,7 @@ Rust, Node.js and the Rust crates and cargo tools by their latest GitHub release
 On 2026-12-22 every direct crate, cargo tool, Python tool, npm tool, GitHub Action, uv, Node.js and Rust itself was checked
 against its own registry. Every direct crate except `rodio` (DEF-002) was at its latest stable release already; Ruff,
 markdownlint-cli2, uv, Node.js and compatible transitive crates in `Cargo.lock` were updated.
+On 2026-12-24 `Cargo.lock` took the newer transitive crates `thiserror` 2.0.24, `zune-core` 0.5.6 and `zune-jpeg` 0.5.19.
 
 ## Rust crates
 
@@ -27,8 +28,8 @@ Crates that a Bevy feature brings in (not named in `Cargo.toml`, pinned by `Carg
 
 | Crate | Version | License | Why |
 |---|---|---|---|
-| zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib | JPEG decoder behind the Bevy feature `jpeg` (WISH-029): decodes the embedded photo-scanned textures. Allowed by `deny.toml`. |
-| zune-core | 0.5.4 | MIT OR Apache-2.0 OR Zlib | Shared types of `zune-jpeg`, brought in with it. Allowed by `deny.toml`. |
+| zune-jpeg | 0.5.19 | MIT OR Apache-2.0 OR Zlib | JPEG decoder behind the Bevy feature `jpeg` (WISH-029): decodes the embedded photo-scanned textures. Allowed by `deny.toml`. |
+| zune-core | 0.5.6 | MIT OR Apache-2.0 OR Zlib | Shared types of `zune-jpeg`, brought in with it. Allowed by `deny.toml`. |
 
 `Cargo.toml` names the exact version of each crate, and a unit test checks that it matches `Cargo.lock` and this page.
 A second unit test checks that each row of the table of crates a Bevy feature brings in gives the version `Cargo.lock` pins.
