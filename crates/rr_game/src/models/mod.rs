@@ -23,6 +23,14 @@ use bevy::prelude::*;
 use rr_core::foliage::{BushSize, Species};
 use std::collections::HashMap;
 
+#[cfg(test)]
+thread_local! {
+    /// Every mesh given to [`Model::add`] on this thread, before it is
+    /// merged, while a test records them (see `tests::added_parts`).
+    pub(crate) static ADDED: std::cell::RefCell<Option<Vec<(Mat, MeshData)>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 /// A finished model: one mesh per material.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Model {
@@ -33,16 +41,46 @@ pub struct Model {
 impl Model {
     /// Adds a mesh, merging it into the piece of the same material.
     pub fn add(&mut self, mat: Mat, mesh: &MeshData) {
+        #[cfg(test)]
+        ADDED.with_borrow_mut(|parts| {
+            if let Some(parts) = parts {
+                parts.push((mat, mesh.clone()));
+            }
+        });
+        self.merge(mat, mesh);
+    }
+
+    /// Merges a mesh into the piece of the same material.
+    fn merge(&mut self, mat: Mat, mesh: &MeshData) {
         match self.pieces.iter_mut().find(|(m, _)| *m == mat) {
             Some((_, data)) => geom::append(data, mesh),
             None => self.pieces.push((mat, mesh.clone())),
         }
     }
 
+    /// Adds a mesh whose texture coordinates span `0..=1` whatever its
+    /// size (a lathe, tube or ellipsoid), after rescaling them to `mat`'s
+    /// texture size (see [`geom::fit_uvs`]), so a scan shows at its real
+    /// scale. Round the part, U is then stretched to a whole number of
+    /// scan repeats (see [`Mat::scan_repeat`] and [`geom::whole_repeats`]),
+    /// so the texture meets itself at the seam.
+    pub fn add_fitted(&mut self, mat: Mat, mesh: &MeshData) {
+        self.add(mat, &fitted(mat, mesh));
+    }
+
+    /// Like [`Self::add_fitted`], for a ring that also closes along its
+    /// length (a [`geom::tube_loop`] or a torus): V too is stretched to a
+    /// whole number of scan repeats.
+    pub fn add_fitted_loop(&mut self, mat: Mat, mesh: &MeshData) {
+        let mut ring = fitted(mat, mesh);
+        geom::whole_repeats(&mut ring, 1, mat.scan_repeat());
+        self.add(mat, &ring);
+    }
+
     /// Adds every piece of `other`, merging by material.
     pub fn add_all(&mut self, other: &Self) {
         for (mat, data) in &other.pieces {
-            self.add(*mat, data);
+            self.merge(*mat, data);
         }
     }
 
@@ -84,6 +122,15 @@ impl Model {
     pub fn uses(&self, mat: Mat) -> bool {
         self.pieces.iter().any(|(m, _)| *m == mat)
     }
+}
+
+/// `mesh` with its texture coordinates rescaled to `mat`'s texture size
+/// and U stretched to whole scan repeats (see [`Model::add_fitted`]).
+fn fitted(mat: Mat, mesh: &MeshData) -> MeshData {
+    let mut fitted = mesh.clone();
+    geom::fit_uvs(&mut fitted, mat.world_size());
+    geom::whole_repeats(&mut fitted, 0, mat.scan_repeat());
+    fitted
 }
 
 /// Every prop a level can place. Sizes are in metres; seeds pick one of a

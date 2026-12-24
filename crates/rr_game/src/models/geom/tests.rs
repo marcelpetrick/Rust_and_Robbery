@@ -693,3 +693,83 @@ fn a_bent_loop_spreads_its_twist() {
         );
     }
 }
+
+#[test]
+fn uv_scale_measures_metres_per_unit_and_fit_uvs_sets_it() {
+    // A lathe cylinder 0.1 m in radius and 0.5 m tall spans 0..1 both ways.
+    let cyl = lathe(&[Vec2::new(0.1, 0.0), Vec2::new(0.1, 0.5)], 32);
+    let chords = 64.0 * 0.1 * (std::f32::consts::PI / 32.0).sin();
+    let s = uv_scale(&cyl);
+    assert!((s.x - chords).abs() < 1e-4, "{s}");
+    assert!((s.y - 0.5).abs() < 1e-4, "{s}");
+    let mut fitted = cyl.clone();
+    fit_uvs(&mut fitted, 0.25);
+    let f = uv_scale(&fitted);
+    assert!(
+        (f.x - 0.25).abs() < 1e-4 && (f.y - 0.25).abs() < 1e-4,
+        "{f}"
+    );
+    assert_eq!(fitted.tangents.len(), fitted.positions.len());
+    let max_u = fitted.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
+    assert!((max_u - chords / 0.25).abs() < 1e-3, "{max_u}");
+    // No texture area: left out, and a mesh of only such triangles is zero.
+    let mut flat = cyl.clone();
+    flat.uvs.fill([0.0, 0.0]);
+    assert!(uv_frame(&flat, [0, 1, 34]).is_none());
+    assert_eq!(uv_scale(&flat), Vec2::ZERO);
+    assert_eq!(uv_scale(&MeshData::default()), Vec2::ZERO);
+    // No surface area: left out too.
+    let point = MeshData {
+        positions: vec![[0.0; 3]; 3],
+        normals: vec![[0.0, 1.0, 0.0]; 3],
+        uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+        tangents: Vec::new(),
+        indices: vec![0, 1, 2],
+    };
+    assert!(uv_frame(&point, [0, 1, 2]).is_none());
+    // One right triangle, 2 m by 3 m, with U along X and V along Z.
+    let tri = MeshData {
+        positions: vec![[0.0; 3], [2.0, 0.0, 0.0], [0.0, 0.0, 3.0]],
+        normals: vec![[0.0, 1.0, 0.0]; 3],
+        uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+        tangents: Vec::new(),
+        indices: vec![0, 1, 2],
+    };
+    let (tu, tv, area) = uv_frame(&tri, [0, 1, 2]).unwrap();
+    assert!(tu.abs_diff_eq(Vec3::new(2.0, 0.0, 0.0), 1e-6), "{tu}");
+    assert!(tv.abs_diff_eq(Vec3::new(0.0, 0.0, 3.0), 1e-6), "{tv}");
+    assert!((area - 3.0).abs() < 1e-6);
+}
+
+#[test]
+fn whole_repeats_end_an_axis_on_whole_periods() {
+    let mut d = lathe(&[Vec2::new(0.1, 0.0), Vec2::new(0.1, 0.5)], 8);
+    for uv in &mut d.uvs {
+        *uv = [uv[0] * 1.3, uv[1] * 0.7];
+    }
+    let before = d.clone();
+    // 1.3 is 5.2 quarters: five, so U ends on 1.25; V stays.
+    whole_repeats(&mut d, 0, 0.25);
+    let max = |d: &MeshData, k: usize| d.uvs.iter().map(|uv| uv[k]).fold(0.0, f32::max);
+    assert!((max(&d, 0) - 1.25).abs() < 1e-6, "{}", max(&d, 0));
+    assert!((max(&d, 1) - 0.7).abs() < 1e-6);
+    // Stretching keeps zero where it was and every value in proportion.
+    for (a, b) in before.uvs.iter().zip(&d.uvs) {
+        assert!((b[0] - a[0] * 1.25 / 1.3).abs() < 1e-6, "{a:?} {b:?}");
+    }
+    // V: 0.7 is 1.4 halves, so one half; never below one period.
+    whole_repeats(&mut d, 1, 0.5);
+    assert!((max(&d, 1) - 0.5).abs() < 1e-6, "{}", max(&d, 1));
+    whole_repeats(&mut d, 1, 2.0);
+    assert!((max(&d, 1) - 2.0).abs() < 1e-6, "{}", max(&d, 1));
+    // A flat axis stays flat, and an empty mesh stays empty.
+    let mut flat = d.clone();
+    for uv in &mut flat.uvs {
+        uv[0] = 0.0;
+    }
+    whole_repeats(&mut flat, 0, 0.25);
+    assert!(flat.uvs.iter().all(|uv| uv[0] == 0.0));
+    let mut empty = MeshData::default();
+    whole_repeats(&mut empty, 0, 0.25);
+    assert_eq!(empty, MeshData::default());
+}

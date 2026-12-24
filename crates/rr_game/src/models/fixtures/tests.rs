@@ -277,7 +277,10 @@ fn four_posters_fill_their_box_within_budget() {
         // Two pillows on a wide bed, one on a cot.
         let pillow_tris = 16 * 10 * 2;
         let mattress_tris = rounded_box(Vec3::ONE, 0.1, 3, 1.0).indices.len() / 3;
-        assert_eq!(tris(&m, Mat::Linen), mattress_tris + pillows * pillow_tris);
+        assert_eq!(
+            tris(&m, Mat::Bedding),
+            mattress_tris + pillows * pillow_tris
+        );
     }
 }
 
@@ -563,7 +566,8 @@ fn archery_butts_fill_the_old_block() {
         .min_by(|a, b| a.distance(BUTT_FACE).total_cmp(&b.distance(BUTT_FACE)))
         .unwrap();
     assert!(bull.distance(BUTT_FACE) < 1e-3, "{bull}");
-    assert!(m.uses(Mat::Linen) && m.uses(Mat::Straw) && m.uses(Mat::Cloth));
+    assert!(m.uses(Mat::Linen) && m.uses(Mat::Straw) && m.uses(Mat::Rope));
+    assert!(!m.uses(Mat::Cloth));
     // Straw fills both collider boxes up to their front, so arrows stuck
     // in the collider sit in straw: the upper box's corners too.
     let straw = &m.pieces.iter().find(|(x, _)| *x == Mat::Straw).unwrap().1;
@@ -664,4 +668,57 @@ fn fixture_kinds_build_through_the_catalogue() {
             seed: 0
         }
     );
+}
+
+#[test]
+fn rope_strands_follow_the_lay_of_the_mesh() {
+    // The rope wears the rope scan, its strands on the mesh's strands:
+    // three round the rope, one full turn every ROPE_LAY metres.
+    let m = rope(2.0, 1);
+    assert!(m.uses(Mat::Rope) && !m.uses(Mat::Cloth));
+    let d = &m.pieces[0].1;
+    assert_eq!(d.tangents.len(), d.positions.len());
+    // The material scales mesh units into repeats of the scan.
+    let to_scan = Mat::Rope.world_size() / Scan::Rope.world_size();
+    let three = 3.0 / 8.0;
+    let max = |k: usize| d.uvs.iter().map(|uv| uv[k]).fold(0.0, f32::max) * to_scan;
+    assert!((max(0) - three).abs() < 1e-5, "{}", max(0));
+    let length = 2.0 + PI * ROPE_WRAP + 0.07;
+    let want = length / ROPE_LAY * three;
+    assert!((max(1) - want).abs() < 0.01 * want, "{} {want}", max(1));
+    // The scan's strands cross it at 45°, along lines of equal U - V. The
+    // mesh's strands swell its radius by cos(3 (a - TAU s / ROPE_LAY) +
+    // phase); measured on the plain stretch between the foot's two knots,
+    // that swell follows U - V alone, so the scan's strands lie on the
+    // mesh's.
+    let phase = rnd(1, 1) * TAU;
+    let foot = -2.0;
+    let mut on_stretch = 0;
+    for (p, uv) in d.positions.iter().zip(&d.uvs) {
+        let s = p[1] - foot;
+        if !(0.45..=0.65).contains(&s) || p[0] > 0.0 {
+            continue;
+        }
+        on_stretch += 1;
+        let r = (p[0] + ROPE_WRAP).hypot(p[2]) / ROPE_R;
+        let turns = (uv[0] - uv[1]) * to_scan / three;
+        let want = 1.0 + 0.14 * (3.0 * TAU * turns + phase).cos();
+        assert!((r - want).abs() < 1e-3, "at {s}: {r} vs {want}");
+    }
+    assert!(on_stretch >= 40, "{on_stretch}");
+    // Round the rope one mesh unit is about one metre, the rope's tile:
+    // the 44 mm rope's 0.138 m girth holds three strands of 46 mm.
+    let girth = TAU * ROPE_R;
+    let per_unit = girth / (three / to_scan);
+    assert!(
+        (per_unit - Mat::Rope.world_size()).abs() < 0.01,
+        "{per_unit}"
+    );
+    // Twine is laid the same way along its own length and lay.
+    let mut twine = tube(&[v(0.0, 0.0, 0.0), v(0.5, 0.0, 0.0)], |_| 0.005, 4, false);
+    laid(&mut twine, 0.5, 0.08);
+    let tmax = |k: usize| twine.uvs.iter().map(|uv| uv[k]).fold(0.0, f32::max) * to_scan;
+    assert!((tmax(0) - three).abs() < 1e-5);
+    assert!((tmax(1) - 0.5 / 0.08 * three).abs() < 1e-4, "{}", tmax(1));
+    assert_eq!(twine.tangents.len(), twine.positions.len());
 }

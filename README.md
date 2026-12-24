@@ -86,8 +86,8 @@ Missions pay for loot and tasks. They pay nothing for knockouts or kills.
 - Save and load at any moment with F5 and F9.
 
 Every model and sound and most textures are made by the game's own code. The walls, floors, wood, ground, straw,
-leather and cloth wear CC0 photo scans from ambientCG, built into the program; start with `--generated-textures` to
-see the generated look instead. Nothing is downloaded while you play.
+leather, cloth, iron, mail and rope wear CC0 photo scans from ambientCG, built into the program; start with
+`--generated-textures` to see the generated look instead. Nothing is downloaded while you play.
 You hear your steps change with the floor, boards creak, leaves rustle, chests creak, cats hiss and dogs bark.
 A harp plays in the menu, and now and then, quietly, in a job (WISH-071, new in v0.6.0). Start with `--no-music` to turn it off.
 Versions 0.4.0 and 0.5.0 played no sound by mistake; 0.5.1 fixes that.

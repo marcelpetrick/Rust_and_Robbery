@@ -202,15 +202,20 @@ pub fn sword() -> Model {
         8,
         true,
     );
-    m.add(Mat::Iron, &quillons);
+    m.add_fitted(Mat::Iron, &quillons);
     for side in [-1.0, 1.0] {
         let knob = ellipsoid(Vec3::new(0.0105, 0.0105, 0.0105), 6, 10);
-        m.add(
+        m.add_fitted(
             Mat::Iron,
             &moved(&knob, Vec3::new(side * 0.107, GUARD_Y + 0.017, 0.0)),
         );
     }
-    let block = rounded_box(Vec3::new(0.021, 0.011, 0.012), 0.004, 2, 0.1);
+    let block = rounded_box(
+        Vec3::new(0.021, 0.011, 0.012),
+        0.004,
+        2,
+        Mat::Iron.world_size(),
+    );
     m.add(Mat::Iron, &moved(&block, Vec3::new(0.0, GUARD_Y, 0.0)));
     m.add(
         Mat::LeatherDark,
@@ -227,7 +232,7 @@ pub fn sword() -> Model {
             ],
             14,
         );
-        m.add(Mat::Iron, &ferrule);
+        m.add_fitted(Mat::Iron, &ferrule);
     }
     let wheel = lathe(
         &[
@@ -242,7 +247,7 @@ pub fn sword() -> Model {
         ],
         18,
     );
-    m.add(
+    m.add_fitted(
         Mat::Iron,
         &transformed(
             &wheel,
@@ -302,7 +307,7 @@ pub fn blackjack() -> Model {
     m.add(Mat::Leather, &tube(&seam, |_| 0.0016, 5, true));
     for q in seam.iter().step_by(2) {
         let stitch = [*q - Vec3::Z * 0.0045, *q + Vec3::Z * 0.0045];
-        m.add(Mat::Cloth, &tube(&stitch, |_| 0.0007, 4, true));
+        m.add(Mat::Cord, &tube(&stitch, |_| 0.0007, 4, true));
     }
     let collar = lathe(
         &[
@@ -419,7 +424,7 @@ pub fn arrow_body() -> Model {
         ],
         4,
     );
-    m.add(
+    m.add_fitted(
         Mat::Iron,
         &transformed(
             &head,

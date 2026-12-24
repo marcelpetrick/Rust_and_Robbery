@@ -10,8 +10,8 @@ use super::{EYE_WHITE, Paints, strand};
 use crate::guards::model::dress;
 use crate::guards::model::paint::Paint;
 use crate::guards::model::shape::{
-    Bump, Outfit, Oval, Ring, bumped, cut_away, front_dense, frontness, loft, oval_at, pebble,
-    placed, smoothstep, trim, wrap,
+    Bump, Outfit, Oval, Ring, Tile, bumped, cut_away, front_dense, frontness, loft, oval_at,
+    pebble, placed, smoothstep, trim, wrap,
 };
 use crate::guards::model::{Beard, Helmet, Look};
 use crate::level::mesh::MeshData;
@@ -149,7 +149,7 @@ fn rows(low: f32, high: f32) -> Vec<f32> {
 
 /// The skin of neck, skull and face; parts a hood or helmet hides are
 /// left out.
-pub fn skull(look: &Look, tile: f32) -> MeshData {
+pub fn skull(look: &Look, tile: impl Into<Tile>) -> MeshData {
     let mut d = wrap(&rows(-1.0, 1.0), COLS, tile, |a, y| head_point(a, y, 0.0));
     if look.hood {
         cut_away(&mut d, |c| c.y > 0.235 || (c.y > 0.04 && opening(c) > 1.6));
@@ -178,7 +178,7 @@ pub fn hair_depth(base: Vec3) -> f32 {
 
 /// Short hair grown from the scalp; under a cap or hat only the part
 /// below the brim.
-pub fn hair(look: &Look, tile: f32) -> MeshData {
+pub fn hair(look: &Look, tile: impl Into<Tile>) -> MeshData {
     let mut d = wrap(&rows(0.09, 1.0), COLS, tile, |a, y| {
         head_point(a, y, hair_depth(head_point(a, y, 0.0)))
     });
@@ -216,7 +216,7 @@ pub fn beard_depth(base: Vec3, thick: f32) -> f32 {
 
 /// A beard `thick` metres thick on jaw, chin and cheeks; under a hood
 /// only the part in its opening.
-pub fn beard_shell(thick: f32, tile: f32, hooded: bool) -> MeshData {
+pub fn beard_shell(thick: f32, tile: impl Into<Tile>, hooded: bool) -> MeshData {
     let mut d = wrap(&rows(0.03, 0.18), COLS, tile, |a, y| {
         head_point(a, y, beard_depth(head_point(a, y, 0.0), thick))
     });
@@ -358,7 +358,7 @@ pub fn opening(p: Vec3) -> f32 {
 
 /// The cowl of a hood: loose over the skull, tucked under the skin round
 /// the face so the opening has a soft edge, and wide round the neck.
-pub fn cowl(tile: f32) -> MeshData {
+pub fn cowl(tile: impl Into<Tile>) -> MeshData {
     let heights = [
         0.0, 0.04, 0.075, 0.11, 0.145, 0.18, 0.215, 0.25, 0.275, 0.292, CROWN,
     ];
