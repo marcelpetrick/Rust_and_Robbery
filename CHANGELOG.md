@@ -36,6 +36,19 @@ hand-written section of this file is put above them.
   shadows, six torch shadows and sharper, larger moon shadow maps. Torches and braziers flicker at 6 to 10 Hz and
   their light moves with the flame; guards and the light gem still read the steady light. The preset is a
   command-line option only: no menu changes it, and it is not saved.
+- **graphics:** If the game runs slowly, start it with `--quality medium` or `--quality low` to get speed back.
+- **graphics:** The night looks better (WISH-083). Torches and braziers no longer throw a dark shadow of their own
+  bracket or bowl on the ground. The lawn is darker and greener, plaster no longer outshines the torch light, and the
+  moonlight and the night's ambient light are less blue, indoors too. Leaves show their shape, lit windows glow
+  through a curtain, roofs and trees stand out against a brighter horizon, and the vignette is lighter. The ground
+  mist is thinner, with a low, uneven top, a wide soft rim and holes instead of flat-topped slabs, and it glows less
+  beside burning torches and braziers. Low kerb stones edge the yard's paths; they are looks only, change no footstep
+  or collision, and `--quality low` leaves them out.
+- **hud:** Guard lines, prompts, notices and the status line carry a dark shadow, so they stay readable over
+  torch-lit stone.
+- **app:** A `--screenshot` waits until the graphics card has built its shaders, at most 600 frames, so the first
+  run of a preset no longer saves a black world. While it waits, the game world stands still, so the picture shows the world of the frame it came due on. It
+  prints a `screenshot hold:` line to stderr with the frames it waited; a `--headless` run never waits.
 - **graphics:** What each lower preset leaves out. `high` leaves out the temporal anti-aliasing, the sharpening, the
   contact shadows, the mist jitter and the larger moon shadow map with its fourth cascade of `ultra`; it has medium
   instead of high ambient occlusion and three torch shadows instead of six. `medium` leaves out the ambient occlusion
@@ -44,7 +57,8 @@ hand-written section of this file is put above them.
   each preset gives is not measured yet; the figures will be in
   [the graphics design, section 7](docs/design/graphics.md#7-results).
 - **app:** `--uncapped` is for timed `--offscreen` runs: it lifts the cap of 60 frames per second and waits for the
-  graphics card after each frame. In a window it changes nothing. A rendered automated run prints a `render:` line with its frame rate after the first
+  graphics card after each frame. In a window it changes nothing, and it cannot be combined with `--screenshot`.
+  A rendered automated run prints a `render:` line with its frame rate after the first
   60 frames. The frames a run waits before it quits (BUG-003) keep 60 per second and are not in that line.
 
 ### Fixes

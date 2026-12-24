@@ -29,6 +29,11 @@ while (($#)); do
     shift
 done
 if [[ -n "$shot" ]]; then
+    if [[ -n "${STUB_HOLD_CAP:-}" && "$shot" == */"$STUB_HOLD_CAP" ]]; then
+        echo "screenshot hold: cap reached, 2 pipelines waiting, 600 frames" >&2
+    else
+        echo "screenshot hold: 2 frames" >&2
+    fi
     if [[ -n "${STUB_BLANK:-}" && "$shot" == */"$STUB_BLANK" ]]; then
         cp "$STUB_BLANK_PNG" "$shot"
     else
@@ -239,6 +244,22 @@ class QuitBlock(unittest.TestCase):
                 self.assertNotEqual(done.returncode, 0, done.stdout)
                 self.assertIn(f"yard-{quality}.png", done.stdout + done.stderr)
                 self.assertNotIn("all pictures passed", done.stdout)
+
+    def test_a_picture_taken_at_the_hold_cap_fails(self):
+        # A picture not blank but taken while pipelines still waited fails.
+        for name in ("yard", "yard-low", "menu"):
+            with self.subTest(name=name):
+                done = self.run_block("one", STUB_HOLD_CAP=f"{name}.png")
+                self.assert_fails(
+                    done,
+                    f"e2e_render: {name}: the screenshot hold reached its cap, "
+                    "so the picture may lack shaders",
+                )
+                self.assertIn(f"e2e_render: {name}\n", done.stdout)
+        # Each shot's hold line is shown in the output.
+        done = self.run_block("one")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("screenshot hold: 2 frames", done.stdout)
 
     def test_a_setting_that_is_not_a_whole_number_fails(self):
         for name, least, value in (

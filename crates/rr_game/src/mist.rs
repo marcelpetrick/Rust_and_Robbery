@@ -3,16 +3,22 @@
 //!
 //! Each [`MistPatch`] of the level layout becomes one Bevy [`FogVolume`]: a
 //! box of fog that the renderer ray-marches only where the box covers the
-//! screen. A small 3D density texture from [`density_voxels`] gives every
-//! patch soft edges and a lumpy top, so the box itself never shows. The
-//! moonlight and the level's torches, braziers and candles scatter in the
-//! mist; the patches drift and swell slowly and thin out with distance.
+//! screen. A small 3D density texture from [`density_voxels`] shapes every
+//! patch: its top and its rim wander with noise and fade out softly, it
+//! fades in at the ground, and lumps leave holes, so neither the box nor a
+//! flat-topped cylinder shows. The patches are thin ([`DENSITY_SCALE`]), so
+//! the lumps show as shades, and a patch beside a burning torch or brazier
+//! scatters less light ([`mist_light`]), so it does not glow as a shape
+//! (WISH-083). The moonlight and the level's torches, braziers and candles
+//! scatter in the mist; the patches drift and swell slowly and thin out
+//! with distance.
 //!
 //! [`MistPlugin`] also switches on what the fog pass needs: a
 //! [`VolumetricFog`] on the player camera and a [`VolumetricLight`] on the
 //! moonlight and on every point light.
 
-use crate::level::blueprint::LevelLayout;
+use crate::level::GameLight;
+use crate::level::blueprint::{LevelLayout, LightKind};
 use crate::player::PlayerCamera;
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
@@ -31,7 +37,8 @@ pub struct MistPatch {
     pub radius: f32,
     /// Thickness of the mist layer in metres.
     pub height: f32,
-    /// Fog density at the thickest point (about 0.3 thin to 0.7 thick).
+    /// Thickness of the mist (about 0.3 thin to 0.7 thick). The fog density
+    /// at the thickest point is this times [`DENSITY_SCALE`].
     pub density: f32,
 }
 
@@ -65,6 +72,22 @@ pub const MIST_COLOR: Color = Color::srgb(0.78, 0.82, 0.9);
 /// against the ground; with it the patches glow softly near torches and
 /// braziers and show grey in the open moonlight.
 pub const MIST_LIGHT: f32 = 12.0;
+/// Scale of every patch's density. The glow of a fog step is about
+/// `d · exp(−d · R · 0.54)` for a density `d` and a box radius `R` of about
+/// 3.7 m (Bevy's `volumetric_fog.wesl`): from `d` = 0.25 on it hardly
+/// grows, so a thick patch showed as one even, glowing body with an edge.
+/// Scaled, the thickest patch stays at about 0.2 or below, where the glow
+/// follows the density and the lumps and the soft rim show (WISH-083).
+pub const DENSITY_SCALE: f32 = 0.3;
+/// Part of [`MIST_LIGHT`] left to a patch with a burning torch or brazier
+/// over it or within [`LAMP_NEAR`] metres of its rim, so mist beside a
+/// lamp does not glow as a bright shape.
+pub const LAMP_DIM: f32 = 0.4;
+/// Gap in metres between a lamp and a patch's rim up to which the patch
+/// gets only [`LAMP_DIM`] of the light.
+pub const LAMP_NEAR: f32 = 1.0;
+/// Gap in metres from which a lamp no longer dims a patch.
+pub const LAMP_FAR: f32 = 6.0;
 /// Ray-march steps per pixel; low because the patches are small.
 pub const STEPS: u32 = 24;
 
@@ -74,17 +97,91 @@ pub fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Density of the mist texture at a point in the unit box (`0..1` on each
-/// axis, y up): thick in the middle and low down, zero on every side face
-/// and on the top, with lumpy noise.
-pub fn density_at(p: Vec3, seed: u32) -> f32 {
+/// Lowest and highest top of the mist, as parts of the box height.
+pub const TOP_RANGE: (f32, f32) = (0.45, 0.92);
+/// Narrowest and widest rim of the mist, in half widths of the box.
+pub const RIM_RANGE: (f32, f32) = (0.6, 0.95);
+
+/// Noise of `seed` at `x`, `z`, stretched so it spans most of `range`.
+fn wander(x: f32, z: f32, seed: u32, range: (f32, f32)) -> f32 {
+    let n = smoothstep(0.3, 0.7, fbm(x * 5.0, z * 5.0, 5, 2, seed));
+    range.0 + (range.1 - range.0) * n
+}
+
+/// Height (in the unit box) above the ground point `x`, `z` where the mist
+/// of `seed` ends: it wanders between the limits of [`TOP_RANGE`], so the
+/// top is low and uneven, never the flat top of the box.
+pub fn top_height(x: f32, z: f32, seed: u32) -> f32 {
+    wander(x + 5.7, z + 9.3, seed ^ 0x7A, TOP_RANGE)
+}
+
+/// Distance from the middle (in half widths of the unit box) at which the
+/// mist of `seed` ends near the ground point `x`, `z`: it wanders between
+/// the limits of [`RIM_RANGE`], so the rim is ragged, never a circle.
+pub fn rim_radius(x: f32, z: f32, seed: u32) -> f32 {
+    wander(x + 13.1, z + 4.3, seed ^ 0x51, RIM_RANGE)
+}
+
+/// Height of the ground in the unit box of a patch 1 m high: the box
+/// reaches [`SINK`] below the ground. Patches of 0.8 to 1.1 m put it
+/// between 0.15 and 0.2; the soft fade around it covers the difference.
+pub const GROUND_Y: f32 = SINK / (1.0 + SINK);
+/// Half width (in the unit box) of the fade at the ground: the mist starts
+/// below the ground and is full just above it, so the ground cuts no thick
+/// layer in a hard line.
+pub const GROUND_FADE: f32 = 0.12;
+/// Where the rim fade starts, as a part of the rim radius: the mist thins
+/// from near the middle on, so its edge is a wide soft band, not a line.
+pub const RIM_SOFT: f32 = 0.1;
+/// The noise values between which the lumps go from a hole to full mist.
+/// Most noise values lie between them, so the lumps show as shades and
+/// holes that break the outline.
+pub const LUMP_EDGES: (f32, f32) = (0.38, 0.68);
+
+/// The rim fade at `r` half widths from the middle, for a rim at `rim`:
+/// 1 up to [`RIM_SOFT`] of the rim, falling softly to 0 at the rim.
+pub fn rim_fade(r: f32, rim: f32) -> f32 {
+    1.0 - smoothstep(RIM_SOFT * rim, rim, r)
+}
+
+/// The top fade at height `y` of the unit box for a top at `top`: 1 up to
+/// where the ground fade ends, then falling as the square of the way up to
+/// 0 at the top, so the upper part holds little mist.
+pub fn top_fade(y: f32, top: f32) -> f32 {
+    let low = GROUND_Y + GROUND_FADE;
+    let up = ((y - low) / (top - low)).clamp(0.0, 1.0);
+    (1.0 - up) * (1.0 - up)
+}
+
+/// The fade at the ground: 0 well below it, a half at [`GROUND_Y`], 1 from
+/// [`GROUND_FADE`] above it.
+pub fn ground_fade(y: f32) -> f32 {
+    smoothstep(GROUND_Y - GROUND_FADE, GROUND_Y + GROUND_FADE, y)
+}
+
+/// The outline of the mist at a point in the unit box, without its lumps:
+/// the rim fade times the top fade times the ground fade. It is 0 at the
+/// rim, at the top and on the floor of the box.
+pub fn shape_at(p: Vec3, seed: u32) -> f32 {
     let dx = p.x * 2.0 - 1.0;
     let dz = p.z * 2.0 - 1.0;
     let r = (dx * dx + dz * dz).sqrt();
-    let across = 1.0 - smoothstep(0.35, 1.0, r);
-    let up = (1.0 - p.y).clamp(0.0, 1.0).powf(1.6);
-    let lumps = fbm(p.x * 4.0, p.z * 4.0 + p.y * 2.5, 4, 3, seed);
-    across * up * (0.35 + 0.65 * lumps)
+    rim_fade(r, rim_radius(p.x, p.z, seed))
+        * top_fade(p.y, top_height(p.x, p.z, seed))
+        * ground_fade(p.y)
+}
+
+/// The lumps of the mist at a point in the unit box, from 0 (a hole) to 1.
+pub fn lumps_at(p: Vec3, seed: u32) -> f32 {
+    let n = fbm(p.x * 4.0, p.z * 4.0 + p.y * 2.5, 4, 3, seed);
+    smoothstep(LUMP_EDGES.0, LUMP_EDGES.1, n)
+}
+
+/// Density of the mist texture at a point in the unit box (`0..1` on each
+/// axis, y up): thick in the middle just above the ground, zero on every
+/// face of the box and above its uneven top, with lumps and holes.
+pub fn density_at(p: Vec3, seed: u32) -> f32 {
+    shape_at(p, seed) * lumps_at(p, seed)
 }
 
 /// Voxels of the density texture, x fastest, then y, then z, one byte each.
@@ -150,7 +247,28 @@ pub fn distance_fade(distance: f32) -> f32 {
 
 /// Density of a patch at time `t`, seen from `distance` metres.
 pub fn patch_density(patch: &MistPatch, t: f32, seed: u32, distance: f32) -> f32 {
-    patch.density * swell(t, seed) * distance_fade(distance)
+    patch.density * DENSITY_SCALE * swell(t, seed) * distance_fade(distance)
+}
+
+/// The light a patch scatters: [`MIST_LIGHT`], dimmed to [`LAMP_DIM`] of it
+/// by the nearest burning torch or brazier of `lamps` (with their
+/// positions) and rising softly to the full light from [`LAMP_NEAR`] to
+/// [`LAMP_FAR`] metres between the lamp and the patch's rim. Height does
+/// not count. Candles are too weak to make the mist glow.
+pub fn mist_light<'a>(
+    patch: &MistPatch,
+    lamps: impl IntoIterator<Item = (&'a GameLight, Vec3)>,
+) -> f32 {
+    let centre = patch.center.xz();
+    let dim = lamps
+        .into_iter()
+        .filter(|(lamp, _)| lamp.lit && matches!(lamp.kind, LightKind::Torch | LightKind::Brazier))
+        .map(|(_, at)| {
+            let gap = (at.xz().distance(centre) - patch.radius).max(0.0);
+            LAMP_DIM + (1.0 - LAMP_DIM) * smoothstep(LAMP_NEAR, LAMP_FAR, gap)
+        })
+        .fold(1.0, f32::min);
+    MIST_LIGHT * dim
 }
 
 /// Seed of the `index`-th patch of a level.
@@ -219,16 +337,18 @@ pub fn spawn_mist(
                 patch: *patch,
                 seed,
             },
-            fog_volume(texture.0.clone(), patch.density),
+            fog_volume(texture.0.clone(), patch_density(patch, 0.0, seed, 0.0)),
             volume_transform(patch, 0.0, seed),
         ));
     }
 }
 
-/// Lets the patches drift and swell, and thins them with distance.
+/// Lets the patches drift and swell, thins them with distance and dims
+/// their light near burning torches and braziers ([`mist_light`]).
 pub fn animate_mist(
     time: Res<Time>,
     cameras: Query<&GlobalTransform, With<PlayerCamera>>,
+    lamps: Query<(&GameLight, &GlobalTransform)>,
     mut volumes: Query<(&MistVolume, &mut Transform, &mut FogVolume)>,
 ) {
     let t = time.elapsed_secs();
@@ -237,6 +357,8 @@ pub fn animate_mist(
         *transform = volume_transform(&mist.patch, t, mist.seed);
         let distance = eye.map_or(0.0, |e| e.distance(mist.patch.center));
         fog.density_factor = patch_density(&mist.patch, t, mist.seed, distance);
+        fog.light_intensity =
+            mist_light(&mist.patch, lamps.iter().map(|(l, g)| (l, g.translation())));
     }
 }
 

@@ -3,6 +3,10 @@
 //!
 //! Supported flags:
 //! - `--screenshot <path>`: wait for the scene to settle, save a PNG, exit.
+//!   The picture is asked for on frame [`SCREENSHOT_FRAME`], or later when
+//!   the renderer still builds shader pipelines then ([`screenshot_hold_step`]).
+//!   While it waits, the world clock stands still, so the picture shows the
+//!   world of the frame it came due on.
 //! - `--frames <n>`: exit after `n` frames (smoke test).
 //! - `--spawn x,y,z,yaw[,pitch]`: start at a given feet position, yaw and
 //!   optional pitch (positive looks up), both in degrees.
@@ -52,7 +56,8 @@
 //!   run is as fast as the GPU draws. In a window it changes nothing: the
 //!   window follows the screen's refresh rate, and no frame waits for the
 //!   GPU. The frames of the exit wait (below) keep a pace of 60 per second,
-//!   so the wait's cap still lasts about ten seconds.
+//!   so the wait's cap still lasts about ten seconds. Not with
+//!   `--screenshot`, whose wait for the shaders would run uncapped.
 //!
 //! A run that is told to quit (the end of `--frames`, a screenshot taken,
 //! the bot's verdict, the menu's Quit, a closed window) quits only when the
@@ -463,6 +468,11 @@ where
     if options.record_every.is_some() && options.record.is_none() {
         return Err("--record-every needs --record".to_string());
     }
+    if options.uncapped && options.screenshot.is_some() {
+        // The screenshot hold would spend its frames uncapped and put them
+        // into the `render:` line (WISH-083).
+        return Err("--uncapped is for timed runs: drop --screenshot".to_string());
+    }
     let exits = |s: &Script| s.commands.iter().any(|c| c.step == Step::Exit);
     if options.autoplay && options.script.as_ref().is_some_and(exits) {
         // The exit code of an autoplay run is the scripted player's verdict.
@@ -811,6 +821,70 @@ pub fn quit_wait_step(
     (next, QuitStep::Continue)
 }
 
+/// Uncounted frames a due screenshot waits at most for the renderer to
+/// build its shader pipelines: ten seconds at 60 frames per second.
+pub const SCREENSHOT_HOLD_CAP: u32 = 600;
+
+/// What a due screenshot does on a frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShotHold {
+    /// Wait: the renderer may still build pipelines, so the picture could
+    /// come out black.
+    Hold,
+    /// Ask for the picture now.
+    Take,
+    /// Ask for it now although pipelines are still waiting: the cap was
+    /// reached.
+    TakeAtCap,
+}
+
+/// Decides whether a screenshot that came due on frame `wait.last_counted`
+/// may be asked for now. It follows the rule of the held quit
+/// ([`quit_wait_step`]): two readings from different render frames at or
+/// after the due frame with no waiting pipeline, or [`SCREENSHOT_HOLD_CAP`]
+/// frames. A run without a renderer never waits.
+pub fn screenshot_hold_step(
+    has_renderer: bool,
+    wait: QuitWait,
+    reading: PipelineReading,
+) -> (QuitWait, ShotHold) {
+    let (next, step) = quit_wait_step(has_renderer, wait, reading, 0, SCREENSHOT_HOLD_CAP);
+    let hold = match step {
+        QuitStep::Continue => ShotHold::Hold,
+        QuitStep::Exit => ShotHold::Take,
+        QuitStep::CapReached => ShotHold::TakeAtCap,
+    };
+    (next, hold)
+}
+
+/// The stderr line of a screenshot hold, printed once when the picture is
+/// asked for. A run without a renderer prints nothing.
+pub fn screenshot_hold_line(
+    has_renderer: bool,
+    step: ShotHold,
+    wait: QuitWait,
+    reading: PipelineReading,
+) -> Option<String> {
+    if !has_renderer {
+        return None;
+    }
+    match step {
+        ShotHold::Hold => None,
+        ShotHold::Take => Some(format!("screenshot hold: {} frames", wait.waited)),
+        ShotHold::TakeAtCap => {
+            let pipelines = if reading == PipelineReading::START {
+                "no reading from the renderer".to_string()
+            } else {
+                format!("{} pipelines waiting", reading.waiting)
+            };
+            Some(format!(
+                "screenshot hold: cap reached, {pipelines}, {} frames",
+                wait.waited
+            ))
+        }
+    }
+}
+
 /// Writes `line` and a line break to `out`. A write that fails, for
 /// example into a pipe whose reader is gone, is ignored: a message must
 /// never stop the game.
@@ -1092,6 +1166,38 @@ mod tests {
                 wait_for_gpu: false,
             }
         );
+    }
+
+    #[test]
+    fn uncapped_refuses_a_screenshot() {
+        // A screenshot waits for the shaders with frames that an uncapped
+        // run would spend in about a second, and those frames would go
+        // into its `render:` line, so a timed run takes no picture.
+        let message = Err("--uncapped is for timed runs: drop --screenshot".to_string());
+        assert_eq!(
+            parse(args(&[
+                "--offscreen",
+                "--uncapped",
+                "--screenshot",
+                "a.png"
+            ])),
+            message
+        );
+        assert_eq!(
+            parse(args(&["--screenshot", "a.png", "--uncapped"])),
+            message
+        );
+        // Each alone is fine, and a timed run may still record frames.
+        assert!(parse(args(&["--offscreen", "--screenshot", "a.png"])).is_ok());
+        let timed = [
+            "--offscreen",
+            "--uncapped",
+            "--record",
+            "clips",
+            "--frames",
+            "2",
+        ];
+        assert!(parse(args(&timed)).is_ok());
     }
 
     #[test]
@@ -1975,6 +2081,80 @@ mod tests {
         ] {
             assert_eq!(automated.quit_wait_cap(), QUIT_WAIT_CAP, "{automated:?}");
         }
+    }
+    #[test]
+    fn a_due_screenshot_waits_for_two_quiet_readings() {
+        let due = QuitWait::new(90);
+        // No reading yet: hold, and count the frame.
+        let (wait, step) = screenshot_hold_step(true, due, PipelineReading::START);
+        assert_eq!(step, ShotHold::Hold);
+        assert_eq!(wait.waited, 1);
+        // A reading from before the due frame does not count.
+        let (wait, step) = screenshot_hold_step(true, wait, seen(89, 0));
+        assert_eq!(step, ShotHold::Hold);
+        assert_eq!(wait.zeros_in_a_row, 0);
+        // One quiet reading is not enough; the same render frame again
+        // counts once; a busy reading starts again.
+        let (wait, step) = screenshot_hold_step(true, wait, seen(90, 0));
+        assert_eq!((step, wait.zeros_in_a_row), (ShotHold::Hold, 1));
+        let (wait, step) = screenshot_hold_step(true, wait, seen(90, 0));
+        assert_eq!((step, wait.zeros_in_a_row), (ShotHold::Hold, 1));
+        let (wait, step) = screenshot_hold_step(true, wait, seen(91, 3));
+        assert_eq!((step, wait.zeros_in_a_row), (ShotHold::Hold, 0));
+        let (wait, step) = screenshot_hold_step(true, wait, seen(92, 0));
+        assert_eq!(step, ShotHold::Hold);
+        let (wait, step) = screenshot_hold_step(true, wait, seen(93, 0));
+        assert_eq!(step, ShotHold::Take);
+        assert_eq!(wait.waited, 6);
+        assert_eq!(
+            screenshot_hold_line(true, step, wait, seen(93, 0)).as_deref(),
+            Some("screenshot hold: 6 frames")
+        );
+        // Nothing is printed while it holds.
+        assert_eq!(
+            screenshot_hold_line(true, ShotHold::Hold, wait, seen(93, 0)),
+            None
+        );
+    }
+
+    #[test]
+    fn a_screenshot_hold_ends_at_its_cap() {
+        let long = QuitWait {
+            waited: SCREENSHOT_HOLD_CAP,
+            ..QuitWait::new(90)
+        };
+        let (wait, step) = screenshot_hold_step(true, long, seen(400, 2));
+        assert_eq!(step, ShotHold::TakeAtCap);
+        assert_eq!(SCREENSHOT_HOLD_CAP, 600);
+        assert_eq!(
+            screenshot_hold_line(true, step, wait, seen(400, 2)).as_deref(),
+            Some("screenshot hold: cap reached, 2 pipelines waiting, 600 frames")
+        );
+        assert_eq!(
+            screenshot_hold_line(true, step, wait, PipelineReading::START).as_deref(),
+            Some("screenshot hold: cap reached, no reading from the renderer, 600 frames")
+        );
+        // One frame short of the cap it still holds.
+        let short = QuitWait {
+            waited: SCREENSHOT_HOLD_CAP - 1,
+            ..QuitWait::new(90)
+        };
+        assert_eq!(
+            screenshot_hold_step(true, short, seen(400, 2)).1,
+            ShotHold::Hold
+        );
+    }
+
+    #[test]
+    fn a_run_without_a_renderer_takes_its_screenshot_at_once() {
+        let due = QuitWait::new(90);
+        let (wait, step) = screenshot_hold_step(false, due, PipelineReading::START);
+        assert_eq!(step, ShotHold::Take);
+        assert_eq!(wait, due);
+        assert_eq!(
+            screenshot_hold_line(false, step, wait, PipelineReading::START),
+            None
+        );
     }
 
     /// A writer whose every write fails as a closed pipe does.

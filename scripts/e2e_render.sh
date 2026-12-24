@@ -10,8 +10,10 @@
 # low, medium and ultra), every weapon in hand (bow drawn, sword and
 # blackjack mid-swing), the main menu, its Controls and About pages and the
 # open journal, plus one picture through a real window and four frames of a
-# short --record run. Then checks that each PNG has the render size and is
-# not blank (scripts/check_png.py). Also checks that runs told to quit
+# short --record run. Fails when a picture run prints "screenshot hold: cap
+# reached" (the picture was taken while shaders were still being built).
+# Then checks that each PNG has the render size and is not blank
+# (scripts/check_png.py). Also checks that runs told to quit
 # within their first frames end cleanly (BUG-003).
 # The output folder defaults to target/reports/render. These pictures are
 # checks only. The documentation pictures in docs/screenshots have other
@@ -66,10 +68,18 @@ fi
 
 shoot() {
     # shoot <name> <game arguments>...
+    # The run's output goes to the screen and to <name>.log. A picture
+    # taken when the screenshot hold reached its cap may lack shaders even
+    # when it is not blank, so that line fails the run (WISH-083).
     local name="$1"
     shift
     echo "e2e_render: $name"
-    timeout 600 "${RUNNER[@]}" "$BIN" --save-dir "$SAVES" --screenshot "$OUT/$name.png" "$@"
+    timeout 600 "${RUNNER[@]}" "$BIN" --save-dir "$SAVES" --screenshot "$OUT/$name.png" "$@" 2>&1 |
+        tee "$OUT/$name.log"
+    if grep -q "^screenshot hold: cap reached" "$OUT/$name.log"; then
+        echo "e2e_render: $name: the screenshot hold reached its cap, so the picture may lack shaders" >&2
+        exit 1
+    fi
 }
 
 # The middle of the yard, looking at the lit gate past the brazier.

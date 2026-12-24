@@ -129,6 +129,9 @@ pub struct SceneBox {
     pub look: Option<Look>,
     /// Blocks the player.
     pub collide: bool,
+    /// Casts shadows; false for the fittings of a lamp (see
+    /// [`Builder::fittings`]).
+    pub casts_shadow: bool,
 }
 
 impl SceneBox {
@@ -153,6 +156,8 @@ pub enum SceneProp {
         rotation: Quat,
         /// Surface.
         look: Look,
+        /// Casts shadows; false for the fittings of a lamp.
+        casts_shadow: bool,
     },
     /// A sphere stretched by `scale`.
     Ball {
@@ -327,6 +332,9 @@ pub struct Builder {
     pub doors: Vec<SceneDoor>,
     /// Windows so far.
     pub windows: Vec<SceneWindow>,
+    /// Boxes and cylinders added now are lamp fittings (see
+    /// [`Builder::fittings`]).
+    fitting: bool,
 }
 
 impl Builder {
@@ -338,7 +346,17 @@ impl Builder {
             rotation: Quat::IDENTITY,
             look,
             collide,
+            casts_shadow: !self.fitting,
         });
+    }
+
+    /// Adds what `add` builds as the fittings of a lamp: its boxes and
+    /// cylinders cast no shadow, so a lamp does not shadow the wall and
+    /// floor with its own bracket or pole (WISH-083).
+    pub fn fittings(&mut self, add: impl FnOnce(&mut Self)) {
+        let outer = std::mem::replace(&mut self.fitting, true);
+        add(self);
+        self.fitting = outer;
     }
 
     /// A visible box that blocks the player.
@@ -364,6 +382,7 @@ impl Builder {
             rotation,
             look: Some(look),
             collide: false,
+            casts_shadow: !self.fitting,
         });
     }
 
@@ -387,6 +406,7 @@ impl Builder {
             height,
             rotation: Quat::IDENTITY,
             look,
+            casts_shadow: !self.fitting,
         });
     }
 
@@ -399,6 +419,7 @@ impl Builder {
             height: d.length(),
             rotation: Quat::from_rotation_arc(Vec3::Y, d.normalize()),
             look,
+            casts_shadow: !self.fitting,
         });
     }
 

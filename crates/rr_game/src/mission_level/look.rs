@@ -187,7 +187,7 @@ impl Look {
             Self::Slate => Color::srgb(0.42, 0.45, 0.52),
             Self::Lead => Color::srgb(0.62, 0.65, 0.7),
             Self::Brass => Color::srgb(0.82, 0.62, 0.28),
-            Self::Foliage => Color::srgb(0.24, 0.42, 0.2),
+            Self::Foliage => Color::srgb(0.32, 0.5, 0.27),
             Self::Bark => Color::srgb(0.55, 0.5, 0.45),
             Self::Terracotta => Color::srgb(0.72, 0.4, 0.26),
             Self::BookRed => Color::srgb(0.55, 0.16, 0.12),
@@ -234,7 +234,13 @@ impl Look {
             Self::StoneTrim => scan(Scan::StoneTrim),
             // Large flags: the trim blocks at 0.57 m.
             Self::Flagstone => Some((Scan::StoneTrim, Color::srgb(0.9, 0.88, 0.86), 4.0)),
-            Self::Plaster => Some((Scan::Plaster, self.tint(), Scan::Plaster.world_size())),
+            // The scan is darkened as the yard's plaster; the painted
+            // plaster keeps `tint()` (WISH-083).
+            Self::Plaster => Some((
+                Scan::Plaster,
+                Mat::Plaster.scan_tint(),
+                Scan::Plaster.world_size(),
+            )),
             Self::Oak => scan(Scan::Oak),
             Self::OakDark => scan(Scan::OakDark),
             // The frame beams stay darker than the boards.
@@ -244,13 +250,19 @@ impl Look {
                 Scan::OakDark.world_size(),
             )),
             Self::Cobble => scan(Scan::Cobble),
-            // Packed earth: the forest floor with less moss green.
+            // Packed earth: the forest floor with less moss green, as dark
+            // as trodden earth at night (albedo about 0.10, WISH-083).
             Self::Earth => Some((
                 Scan::Ground,
-                Color::srgb(0.85, 0.78, 0.68),
+                Color::srgb(0.68, 0.62, 0.54),
                 Scan::Ground.world_size(),
             )),
-            Self::Grass => scan(Scan::Ground),
+            // The same darkening as the yard's lawn (`Mat::Ground`).
+            Self::Grass => Some((
+                Scan::Ground,
+                Mat::Ground.scan_tint(),
+                Scan::Ground.world_size(),
+            )),
             Self::Straw => scan(Scan::Straw),
             Self::Gravel
             | Self::Carpet
@@ -305,12 +317,24 @@ impl Look {
         if self == Self::Brass { 1.0 } else { 0.0 }
     }
 
-    /// The material for this look, using the painted surface images.
+    /// The material for this look, using the painted surface images. A
+    /// lit window shows the painted plaster as a curtain in its glow.
     pub fn material<S: std::hash::BuildHasher>(
         self,
         images: &HashMap<TextureKind, SurfaceImages, S>,
     ) -> StandardMaterial {
         let maps = self.texture().and_then(|k| images.get(&k));
+        let curtain = if self == Self::WindowLit {
+            images.get(&TextureKind::Plaster)
+        } else {
+            None
+        };
+        let glow = self.emissive();
+        let gain = if curtain.is_some() {
+            WINDOW_CURTAIN_GAIN
+        } else {
+            1.0
+        };
         StandardMaterial {
             base_color: self.tint(),
             base_color_texture: maps.map(|m| m.albedo.clone()),
@@ -327,11 +351,17 @@ impl Look {
             } else {
                 self.plain_metallic()
             },
-            emissive: self.emissive(),
+            emissive: LinearRgba::rgb(glow.red * gain, glow.green * gain, glow.blue * gain),
+            emissive_texture: curtain.map(|m| m.albedo.clone()),
             ..default()
         }
     }
 }
+
+/// How much a lit window's glow is raised when it shows the painted plaster
+/// as a curtain, so that on average it glows as brightly as the flat glow
+/// it replaces (WISH-083).
+pub const WINDOW_CURTAIN_GAIN: f32 = 3.28;
 
 #[cfg(test)]
 mod tests {
@@ -443,7 +473,7 @@ mod tests {
         );
         assert_eq!(
             Look::Plaster.scan_finish().map(|f| f.1),
-            Some(Look::Plaster.tint())
+            Some(Color::srgb(0.86, 0.82, 0.74))
         );
         assert_eq!(
             Look::Flagstone.scan_finish(),
@@ -455,8 +485,111 @@ mod tests {
         );
         assert_eq!(
             Look::Earth.scan_finish().map(|f| f.1),
-            Some(Color::srgb(0.85, 0.78, 0.68))
+            Some(Color::srgb(0.68, 0.62, 0.54))
         );
+        assert_eq!(
+            Look::Grass.scan_finish().map(|f| f.1),
+            Some(Color::srgb(0.7, 0.72, 0.62))
+        );
+    }
+
+    #[test]
+    fn scanned_lawn_earth_and_plaster_land_on_believable_albedos() {
+        use crate::textures::scan_albedo;
+        let of = |look: Look| {
+            let (scan, tint, _) = look.scan_finish().unwrap();
+            scan_albedo(scan, tint)
+        };
+        let grass = of(Look::Grass);
+        assert!((0.10..=0.16).contains(&grass), "grass {grass}");
+        let earth = of(Look::Earth);
+        assert!((0.08..=0.13).contains(&earth), "earth {earth}");
+        let plaster = of(Look::Plaster);
+        assert!((0.28..=0.38).contains(&plaster), "plaster {plaster}");
+    }
+
+    #[test]
+    fn foliage_is_light_enough_to_show_its_shape() {
+        let l = crate::textures::luminance(Look::Foliage.tint());
+        assert!(l >= 0.15, "{l}");
+        let c = Look::Foliage.tint().to_srgba();
+        assert!(c.green > c.red && c.green > c.blue);
+    }
+
+    #[test]
+    fn painted_plaster_keeps_its_albedo_and_only_the_scan_is_darkened() {
+        // The painted path (`--generated-textures`) multiplies the painted
+        // plaster with `tint()`: about 0.256, as before WISH-083. Only the
+        // scan, which is twice as light, is darkened (by `scan_finish`).
+        let mean = painted_plaster_mean();
+        let tint = Look::Plaster.tint().to_linear();
+        let painted = 0.2126 * mean.red * tint.red
+            + 0.7152 * mean.green * tint.green
+            + 0.0722 * mean.blue * tint.blue;
+        assert!(
+            (0.24..=0.28).contains(&painted),
+            "painted plaster {painted}"
+        );
+        assert_eq!(Look::Plaster.tint(), Color::srgb(0.97, 0.93, 0.85));
+        assert_eq!(
+            Look::Plaster.scan_finish().map(|f| f.1),
+            Some(Mat::Plaster.scan_tint())
+        );
+    }
+
+    /// Mean linear colour of the painted plaster, as a lit window shows it.
+    fn painted_plaster_mean() -> LinearRgba {
+        let maps = crate::textures::patterns::paint(TextureKind::Plaster);
+        let pixels = maps.albedo.as_chunks::<4>().0;
+        let mut sum = [0.0_f64; 3];
+        for px in pixels {
+            let c = Color::srgb_u8(px[0], px[1], px[2]).to_linear();
+            sum[0] += f64::from(c.red);
+            sum[1] += f64::from(c.green);
+            sum[2] += f64::from(c.blue);
+        }
+        let n = pixels.len() as f64;
+        LinearRgba::rgb(
+            (sum[0] / n) as f32,
+            (sum[1] / n) as f32,
+            (sum[2] / n) as f32,
+        )
+    }
+
+    #[test]
+    fn a_lit_window_glows_through_a_curtain_as_bright_as_before() {
+        let surface = SurfaceImages {
+            albedo: Handle::default(),
+            normal: Handle::default(),
+            orm: Handle::default(),
+        };
+        let images: HashMap<_, _> = [(TextureKind::Plaster, surface)].into_iter().collect();
+        let window = Look::WindowLit.material(&images);
+        assert_eq!(
+            window.emissive_texture,
+            Some(images[&TextureKind::Plaster].albedo.clone())
+        );
+        assert!(window.base_color_texture.is_none());
+        // The curtain's mean keeps the old flat glow on average.
+        let mean = painted_plaster_mean();
+        let old = LinearRgba::rgb(1.6, 0.85, 0.32);
+        let shown = window.emissive;
+        let lum = |c: LinearRgba| 0.2126 * c.red + 0.7152 * c.green + 0.0722 * c.blue;
+        let glow = LinearRgba::rgb(
+            shown.red * mean.red,
+            shown.green * mean.green,
+            shown.blue * mean.blue,
+        );
+        let ratio = lum(glow) / lum(old);
+        assert!(
+            (0.95..=1.05).contains(&ratio),
+            "ratio {ratio}, mean {mean:?}"
+        );
+        // Without the painted plaster the window keeps its flat glow.
+        let bare = Look::WindowLit.material(&HashMap::<TextureKind, SurfaceImages>::new());
+        assert!(bare.emissive_texture.is_none());
+        assert_eq!(bare.emissive, old);
+        assert_eq!(Look::WindowLit.emissive(), old);
     }
 
     #[test]

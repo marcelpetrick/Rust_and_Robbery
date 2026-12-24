@@ -237,6 +237,125 @@ fn wall_torches_sit_in_their_bracket_arms() {
     assert!(held > 0, "some torches hang on walls");
 }
 
+#[test]
+fn torch_brackets_and_poles_cast_no_shadow_and_the_rest_does() {
+    use super::look::Look;
+    use crate::collision::Aabb;
+    use crate::models::PropKind;
+    use crate::models::props::{TORCH_FLAME_DROP, TORCH_SOCKET};
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let s = scene(id);
+        let torches: Vec<Vec3> = s
+            .props
+            .iter()
+            .filter_map(|p| match p {
+                SceneProp::Model {
+                    kind: PropKind::Torch { .. },
+                    at,
+                    ..
+                } => Some(*at),
+                _ => None,
+            })
+            .collect();
+        assert!(!torches.is_empty(), "{id}");
+        let flames: Vec<Vec3> = torches
+            .iter()
+            .map(|at| *at + v(0.0, TORCH_FLAME_DROP, 0.0))
+            .collect();
+        // A bracket's wall plate may be 0.8 m from the torch (`nearest_side`).
+        let near_a_flame = |a: Aabb| {
+            flames
+                .iter()
+                .any(|f| f.clamp(a.min, a.max).distance(*f) < 1.0)
+        };
+        // Every arm that holds a torch casts no shadow.
+        for at in &torches {
+            let (low, high) = (at.y + TORCH_SOCKET[0], at.y + TORCH_SOCKET[1]);
+            for b in &s.boxes {
+                let a = b.aabb();
+                let arm = b.look == Some(Look::Iron)
+                    && !b.collide
+                    && a.min.x - 1e-4 <= at.x
+                    && at.x <= a.max.x + 1e-4
+                    && a.min.z - 1e-4 <= at.z
+                    && at.z <= a.max.z + 1e-4
+                    && a.min.y < high
+                    && low < a.max.y;
+                if arm {
+                    assert!(!b.casts_shadow, "{id}: {b:?}");
+                }
+            }
+        }
+        // Only iron fittings near a torch flame are without shadow.
+        let mut fittings = 0;
+        for b in &s.boxes {
+            if !b.casts_shadow {
+                assert_eq!(b.look, Some(Look::Iron), "{id}: {b:?}");
+                assert!(!b.collide && near_a_flame(b.aabb()), "{id}: {b:?}");
+                fittings += 1;
+            }
+        }
+        assert!(fittings > 0, "{id}");
+        // Only a pole right under a torch is a cylinder without shadow.
+        for p in &s.props {
+            if let SceneProp::Cylinder {
+                center,
+                look,
+                casts_shadow,
+                ..
+            } = p
+            {
+                let under = torches
+                    .iter()
+                    .any(|at| (center.x - at.x).abs() < 1e-4 && (center.z - at.z).abs() < 1e-4);
+                assert_eq!(
+                    *casts_shadow,
+                    !(under && *look == Look::OakDark),
+                    "{id}: {p:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn lamp_fittings_spawn_without_shadow() {
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let mut app = headless(id);
+        let s = app.world().resource::<MissionLevel>().scene.clone();
+        let boxes = s
+            .boxes
+            .iter()
+            .filter(|b| b.look.is_some() && !b.casts_shadow)
+            .count();
+        let poles = s
+            .props
+            .iter()
+            .filter(|p| {
+                matches!(
+                    p,
+                    SceneProp::Cylinder {
+                        casts_shadow: false,
+                        ..
+                    }
+                )
+            })
+            .count();
+        let world = app.world_mut();
+        let spawned = world
+            .query_filtered::<(), (
+                With<Mesh3d>,
+                With<bevy::light::NotShadowCaster>,
+                With<MissionGeometry>,
+                Without<ChildOf>,
+            )>()
+            .iter(world)
+            .count();
+        assert!(boxes > 0, "{id}");
+        assert_eq!(spawned, boxes + poles, "{id}");
+    }
+}
+
 fn to_v(p: V3) -> Vec3 {
     Vec3::new(p.x, p.y, p.z)
 }

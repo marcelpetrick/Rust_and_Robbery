@@ -222,6 +222,12 @@ impl Mat {
             Self::Quilt => Color::srgb(1.0, 0.93, 0.8),
             // Lands on the painted oiled leather's average colour.
             Self::LeatherDark => Color::srgb(0.3, 0.35, 0.35),
+            // The forest-floor scan is twice as light as grass at night
+            // (albedo 0.28): darkened to 0.13, with less blue (WISH-083).
+            Self::Ground => Color::srgb(0.7, 0.72, 0.62),
+            // The plaster scan (albedo 0.51) outshone the torch pools:
+            // darkened to about 0.33 (WISH-083).
+            Self::Plaster => Color::srgb(0.86, 0.82, 0.74),
             Self::Wool => Color::srgb(0.37, 0.33, 0.29),
             Self::Cloth => Color::srgb(0.71, 0.67, 0.57),
             Self::Bedding => Color::srgb(0.67, 0.65, 0.54),
@@ -258,10 +264,10 @@ impl Mat {
             Self::Cheese => Color::srgb(1.0, 0.86, 0.52),
             Self::Bark => Color::srgb(0.5, 0.44, 0.38),
             Self::BirchBark => Color::srgb(0.9, 0.88, 0.82),
-            Self::Leaves => Color::srgb(0.34, 0.5, 0.24),
-            Self::LeavesDark => Color::srgb(0.22, 0.36, 0.18),
+            Self::Leaves => Color::srgb(0.42, 0.58, 0.3),
+            Self::LeavesDark => Color::srgb(0.3, 0.45, 0.24),
             Self::LeavesLight => Color::srgb(0.5, 0.6, 0.28),
-            Self::Needles => Color::srgb(0.2, 0.33, 0.24),
+            Self::Needles => Color::srgb(0.27, 0.42, 0.3),
             Self::Flame | Self::Ember => Color::BLACK,
             Self::Limestone
             | Self::Plaster
@@ -558,6 +564,24 @@ impl Plugin for TexturePlugin {
     }
 }
 
+/// Linear luminance of the colour a scan shows under `tint`: its mean
+/// sRGB colour times the tint, in linear light (WISH-083 checks).
+#[cfg(test)]
+pub(crate) fn scan_albedo(scan: Scan, tint: Color) -> f32 {
+    let map = scanned::decode(scan.files().color).unwrap();
+    let [r, g, b] = scanned::mean_srgb(&map.rgba);
+    let mean = Color::srgb(r, g, b).to_linear();
+    let t = tint.to_linear();
+    0.2126 * mean.red * t.red + 0.7152 * mean.green * t.green + 0.0722 * mean.blue * t.blue
+}
+
+/// Linear luminance of a colour (WISH-083 checks).
+#[cfg(test)]
+pub(crate) fn luminance(c: Color) -> f32 {
+    let l = c.to_linear();
+    0.2126 * l.red + 0.7152 * l.green + 0.0722 * l.blue
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -643,10 +667,10 @@ mod tests {
         }
         assert_eq!(Mat::Bark.tint(), Color::srgb(0.5, 0.44, 0.38));
         assert_eq!(Mat::BirchBark.tint(), Color::srgb(0.9, 0.88, 0.82));
-        assert_eq!(Mat::Leaves.tint(), Color::srgb(0.34, 0.5, 0.24));
-        assert_eq!(Mat::LeavesDark.tint(), Color::srgb(0.22, 0.36, 0.18));
+        assert_eq!(Mat::Leaves.tint(), Color::srgb(0.42, 0.58, 0.3));
+        assert_eq!(Mat::LeavesDark.tint(), Color::srgb(0.3, 0.45, 0.24));
         assert_eq!(Mat::LeavesLight.tint(), Color::srgb(0.5, 0.6, 0.28));
-        assert_eq!(Mat::Needles.tint(), Color::srgb(0.2, 0.33, 0.24));
+        assert_eq!(Mat::Needles.tint(), Color::srgb(0.27, 0.42, 0.3));
         // Birch bark is the palest wood, needles the darkest green.
         let lum = |m: Mat| {
             let c = m.tint().to_srgba();
@@ -655,6 +679,27 @@ mod tests {
         assert!(lum(Mat::BirchBark) > lum(Mat::Bark));
         assert!(lum(Mat::Needles) < lum(Mat::Leaves));
         assert!(lum(Mat::LeavesLight) > lum(Mat::Leaves));
+    }
+
+    #[test]
+    fn lawn_and_plaster_scans_land_on_believable_albedos() {
+        let ground = scan_albedo(Scan::Ground, Mat::Ground.scan_tint());
+        assert!((0.10..=0.16).contains(&ground), "ground {ground}");
+        let plaster = scan_albedo(Scan::Plaster, Mat::Plaster.scan_tint());
+        assert!((0.28..=0.38).contains(&plaster), "plaster {plaster}");
+    }
+
+    #[test]
+    fn leaves_are_light_enough_to_show_their_shape() {
+        for (leaf, least) in [
+            (Mat::Leaves, 0.23),
+            (Mat::LeavesDark, 0.12),
+            (Mat::Needles, 0.10),
+        ] {
+            let l = luminance(leaf.tint());
+            assert!(l >= least, "{leaf:?} {l}");
+        }
+        assert!(luminance(Mat::LeavesLight.tint()) > luminance(Mat::Leaves.tint()));
     }
 
     #[test]
@@ -740,6 +785,8 @@ mod tests {
         }
         assert_eq!(Mat::Quilt.scan_tint(), Color::srgb(1.0, 0.93, 0.8));
         assert_eq!(Mat::StoneTrim.scan_tint(), Color::WHITE);
+        assert_eq!(Mat::Ground.scan_tint(), Color::srgb(0.7, 0.72, 0.62));
+        assert_eq!(Mat::Plaster.scan_tint(), Color::srgb(0.86, 0.82, 0.74));
         assert_eq!(Mat::OakDark.scan_tint(), Color::WHITE);
         assert_eq!(Mat::LeatherDark.scan_tint(), Color::srgb(0.3, 0.35, 0.35));
         assert_eq!(Mat::Leather.scan_tint(), Color::WHITE);

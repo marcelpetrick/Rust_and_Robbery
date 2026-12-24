@@ -23,3 +23,4 @@ A review record is the written result of one independent review of one stream br
 | v0.7.0 | Photo-scanned textures (WISH-029) | [v0.7.0-textures.md](v0.7.0-textures.md) |
 | v0.7.0 | Scanned wool, linen, iron, chainmail and rope (WISH-038) | [v0.7.0-textures2.md](v0.7.0-textures2.md) |
 | v0.7.0 | Saves in the platform data folder (WISH-081) | [v0.7.0-savedir.md](v0.7.0-savedir.md) |
+| v0.7.0 | Tuning of the look (WISH-083) | [v0.7.0-look.md](v0.7.0-look.md) |
