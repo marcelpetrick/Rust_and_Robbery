@@ -2,14 +2,15 @@
 
 # Combat design
 
-Status: 2026-12-24, revision 4 (study S1 of [plan v0.8.0](../../plans/v0.8.0.md)). Revision 1 at `0d8102c` went
-through red team pass 1, revision 2 at `4fba467` through pass 2, revision 3 at `f2a5cc3` worked in the findings of
-pass 2 ([review record](../reviews/v0.8.0-combat-design.md)). This revision sets the height rule decided on 2026-12-24
-(sections 4.2 and 5) and recounts every raised top and stair of today's levels against it (record, section 11). Red
-team pass 3 is open. Settled for 0.8.0, and ready to build
-once pass 3 agrees: the timing, reach, height, arc and wall rules of the player's blows (section 4), and the guards at
-arm's length with the bump and the narrow passage (section 5). The 0.9.0 numbers (sections 6 to 9 and 12) get their own
-study before they are built. Nothing here is built yet unless it is marked "today".
+Status: 2026-12-24, revision 5 (study S1 of [plan v0.8.0](../../plans/v0.8.0.md)): **0.8.0 rules settled, ready to
+build; 0.9.0 numbers get their own study.** Revision 1 at `0d8102c` went through red team pass 1, revision 2 at
+`4fba467` through pass 2, revision 3 at `f2a5cc3` worked in the findings of pass 2, and revision 4 at `545d2ed` set
+the height rule decided on 2026-12-24 and recounted every raised top and stair of today's levels against it (record,
+section 11) ([review record](../reviews/v0.8.0-combat-design.md)). Revision 4 went through red team pass 3; this
+revision works in its ten findings (record, section 12; marked "pass 3"). Settled for 0.8.0: the timing, reach,
+height, arc and wall rules of the player's blows (section 4), and the guards at arm's length with the bump and the
+narrow passage (section 5). The 0.9.0 numbers (sections 6 to 9 and 12) get their own study before they are built.
+Nothing here is built yet unless it is marked "today".
 Purpose: say how a fight works in v0.8.0 "the fight" and v0.9.0 "the fight, part 2", with a number, a reason and a test
 for each rule, so the streams can be built test first.
 Owner wishes (see [owner wishes](../decisions/0002-owner-wishes.md)): WISH-068 "review and rethink the whole combat
@@ -28,9 +29,10 @@ Q63 (sprint stays free, a drawn bow slows you) in [the question list](../../ques
 
 1. **Readable.** Every blow, yours or a guard's, shows its wind-up before it lands; you can tell why you were hit.
 2. **Fair.** The rules are the same for both sides: reach is measured on the ground, centre to centre. With the feet
-   0.3 to 1.6 m apart in height a slash, a thrust and a guard's blow all reach 1.6 m, the cosh 1.3 m; less than 0.3 m
-   apart each weapon keeps its own reach; further apart than 1.6 m, none. A blow lands where the weapon is seen to meet
-   the body, never through a wall.
+   0.3 to 1.6 m apart in height a slash, a thrust and a guard's blow all reach 1.6 m; the cosh reaches 1.5 m at every
+   height; less than 0.3 m apart each weapon keeps its own reach; further apart than 1.6 m, none. On level ground a
+   blow lands where the weapon is seen to meet the body; in the height band it may land beyond the visible tip
+   (section 15). Never through a wall.
 3. **Tense.** In 0.9.0 two sword hits kill you. One guard is a fight you can win; two are a fight you should leave. In
    0.8.0 the catch of today stays (34 every 1.5 s, one cooldown for all guards), so two guards hurt no more than one.
 4. **Loud, risky, never the best way.** Each wound is a shout, each parry or block a clang, each fallen guard a body
@@ -67,7 +69,8 @@ Q63 (sprint stays free, a drawn bow slows you) in [the question list](../../ques
 - Health, injury levels and effects, food, idle healing, full health per mission, death and restore by loading (HLT-001
   to HLT-005; `health::tests`, `vitals::tests::lethal_damage_ends_the_attempt_once`). Player falls and landing noise.
 - The blackjack: from behind only, refused by a braced guard; a knocked-out guard stays down
-  (`equipment::tests::the_sword_cuts_straw_and_the_blackjack_naps_a_guard_from_behind`). 0.9.0 adds one case: a guard
+  (`equipment::tests::the_sword_cuts_straw_and_the_blackjack_naps_a_guard_from_behind`). Its reach and arc change
+  with every blow of 0.8.0 (section 4.2). 0.9.0 adds one case: a guard
   in a fight state is braced from every side (section 6.3).
 - Water, blunt and poison arrows; the bow's draw, fatigue, sway and cancel (WPN-004 to WPN-008); in 0.9.0 a drawn bow
   also slows the player (section 4.6). One blow per 0.55 s.
@@ -88,38 +91,65 @@ slash contact (X7) and trims the thrust recovery so that no blow is longer than 
 | Blackjack cosh | raise 0.16 | strike 0.07 | 0.23 | bounce 0.08, back 0.20 | 0.51 | `every_blow_starts_and_ends_at_rest` (branch) |
 
 - A tap held longer than 0.12 s waits wound up until the key is let go and then cuts (`blow.rs` of `wip/weapons`).
-  So a slash reaches its key pose at max(0.12, release) + 0.0975 s (each target is hit when the blade passes it,
+  So a slash reaches its key pose at max(0.12, release) + 0.0975 s (its target is hit when the blade passes it,
   section 4.2); a click of 0.2 s reaches it at 0.2975 s. Held to 0.30 s it turns into
   the thrust. The wait is the player's own time, like holding a drawn bow; it is not part of the blow. Reason: a tap must
   cut at once, and only a deliberate hold may turn into the slower, longer thrust. Test (new, V4):
   `a_held_tap_cuts_0_0975_s_after_its_release`.
-- A hit adds a hit stop of 65 ms (X8) on top, only on a hit. The next blow may start 0.55 s after the last one began; if
-  the old one is still recovering, the new one starts from the current pose. Tests (new):
-  `the_hit_stop_lasts_65_ms_at_any_frame_rate`, `a_blow_started_during_the_recovery_starts_from_the_current_pose`.
+- A hit adds a hit stop of 65 ms (X8) on top, only on a hit. The hit stop holds only the drawn pose; the blow's rule
+  timer, the 0.55 s gate and the game run on, so the drawn blow ends up to 65 ms after its rules (pass 3, #9). The next
+  blow may start 0.55 s after the last one began; if the old one is still recovering, in its rules or in its drawn
+  pose, the new one starts from the current pose. Tests (new): `the_hit_stop_lasts_65_ms_at_any_frame_rate`,
+  `the_hit_stop_holds_the_pose_but_not_the_rules`, `a_blow_started_during_the_recovery_starts_from_the_current_pose`.
 - Switching weapons, loading or leaving play drops a blow in progress; a paused game holds it (branch:
   `switching_weapons_mid_blow_drops_it`, `a_blow_ends_when_play_ends`).
 
-### 4.2 Reach and arc (0.8.0, K1; S4 confirms each number from the tip within 5 cm)
+### 4.2 Reach and arc (0.8.0, K1; S4 confirms each level-ground number from the tip within 5 cm)
 
 | Blow | Reach on the ground, centre to centre | Arc | Reason |
 |---|---|---|---|
 | Slash | 1.6 m | from 50° right to 50° left of the view (or back) | arm and blade; on level ground it outreaches the guard's 1.25 m by a step |
 | Thrust | 1.75 m; 1.6 m with the feet 0.3 to 1.6 m apart (below) | ±15° of the view centre | the lunge adds 15 cm; it trades time for reach |
-| Cosh | 1.3 m | ±20° of the view centre | a short club needs a short distance; it is a sneak tool |
+| Cosh | 1.5 m at every height | ±30° of the view centre | a sneak tool: behind a walking patrol it must stay close to the v0.7.0 blackjack (pass 3, #5; below). The arm is stretched in the pose so that the tip shows the 1.5 m on level ground; S4 confirms the tip, and V4 leans the arm further if needed (0.8.0) |
 
-- Contact with each target is the moment the blade passes its bearing; the first guard the arc meets takes the blow,
-  then the dummies (WISH-067). Today's cone (1.9 m, ±53°, at the press) goes. The contact of 4.1 is the key pose of the
+- Contact with each target is the moment the blade passes its bearing. One blow hits one target (WISH-067; pass 3,
+  #7): a swept slash hits the first guard whose bearing the blade passes while he is in reach; it hits a dummy only
+  if, when the blade passes the dummy, no guard is in reach within the arc. A blow that does not sweep hits, at its
+  contact, the guard nearest on the ground within reach and arc, or, with no guard there, the nearest dummy. "In reach"
+  means within the reach of the height rule and with a free line (both below). Today's cone (1.9 m, ±53°, at the press) goes. The contact of 4.1 is the key pose of the
   blow (X7). Swept at an even pace, the slash reaches its key pose at 65 % of its 100° arc, 15° past the view centre;
   so a guard at 50° on the side where the arc starts is hit up to 0.0975 s before the key pose, one straight ahead
   0.0225 s before it, and one at 50° on the far side up to 0.0525 s after it. S4 measures the real bearing times on the
-  speed curve. The thrust (±15°) and the cosh (±20°) do not sweep: they hit at their contact.
+  speed curve. The thrust (±15°) and the cosh (±30°) do not sweep: they hit at their contact.
   Tests: `the_first_guard_in_the_arc_takes_the_hit_at_30_60_and_144_fps`, `a_guard_outside_the_arc_is_not_hit`,
-  `reach_and_tip_agree_within_5_cm`, `a_slash_hits_each_target_when_the_blade_passes_its_bearing`.
+  `reach_and_tip_agree_within_5_cm` (on level ground: the feet less than 0.3 m apart, pass 3, #3),
+  `a_slash_lands_when_the_blade_passes_the_targets_bearing`, `a_thrust_between_two_guards_hits_the_nearer`,
+  `a_sweep_passes_a_dummy_while_a_guard_stands_in_the_arc`.
+- **The cosh behind a patrol** (pass 3, #5; coordinator, 2026-12-24: the blackjack must not become a weaker stealth
+  tool than in v0.7.0). The cosh lands 0.23 s after the press, while a patrol walks on at 1.4 m/s. So the player must
+  press within these distances on the ground; v0.7.0 hit at the press within 1.85 m standing and 1.87 m crouched, in a
+  cone of ±53°:
+
+  | The player | Press within, 1.5 m and ±30° | Revision 4, 1.3 m and ±20° | v0.7.0 |
+  |---|---|---|---|
+  | stands still while the patrol walks away | 1.18 m | 0.98 m | 1.85 m |
+  | follows him crouched (1.6 m/s) | 1.55 m | 1.35 m | 1.87 m |
+  | walks after him (3.0 m/s) | 1.87 m | 1.67 m | 1.85 m |
+
+  Only the player who walks after the patrol keeps v0.7.0's distance. A crouched follower must come 0.32 m nearer
+  (1.6 s more behind him, closing at 0.2 m/s), a still player 0.67 m nearer, and the arc is narrower. Equal distances
+  would need 1.83 m (crouched) and 2.18 m (still) at the contact. Q61 shows the owner these figures. Tests:
+  `a_crouched_player_following_a_walking_patrol_coshes_him` (press at 1.50 m),
+  `the_cosh_behind_a_walking_patrol_lands_from_the_press_distances_of_the_table` (each row hit at 0.01 m inside, missed
+  at 0.01 m beyond).
 - Height, for every blow of both sides (section 5): the target's feet lie at most 1.6 m above or below the attacker's.
   From 0.3 m to 1.6 m apart (both ends included) a slash, a thrust and a guard's blow all reach 1.6 m on the ground,
-  and the cosh keeps 1.3 m. Below 0.3 m each weapon keeps its own reach: slash 1.6 m, thrust 1.75 m, cosh 1.3 m, guard
-  1.25 m. 0.3 m is where the guard wall check begins (section 5): a guard cannot step onto anything higher. The eyes are
-  never compared. Reason (pass 2, #1; revision 4, 2026-12-24): with each weapon's own reach the sword (1.6 m) cut down
+  and the cosh 1.5 m, as at every height. Below 0.3 m each weapon keeps its own reach: slash 1.6 m, thrust 1.75 m, cosh
+  1.5 m, guard 1.25 m. 0.3 m is where the guard wall check begins (section 5): a guard cannot step onto anything higher.
+  Reach never compares the eyes (the wall test below uses them only as the ends of a line). A player in the air or in a mantle counts at the height of his last ground contact, for
+  this rule and for the bodies (section 5; pass 3, #4): a jump changes no reach. In the band a blow is judged by these
+  numbers, not by the tip: it may land up to about 1 m beyond the tip seen on level ground (section 15; pass 3, #3).
+  Reason (pass 2, #1; revision 4, 2026-12-24): with each weapon's own reach the sword (1.6 m) cut down
   the guards below the 1.5 m crate stack of the warehouse hall, and none of them reached back. Revision 3 gave every
   blow 1.25 m in the band; that left spots out of the guard's reach on tops where v0.7.0's catch reached everywhere (the
   steward's desk for every guard; the kitchen table, the warehouse sacks and the yard shed's table for the tallest
@@ -128,19 +158,25 @@ slash contact (X7) and trims the thrust recovery so that no blow is longer than 
   middle lies more than 1.6 m from the nearest place a guard can stand stays out of every melee reach (section 15).
   Tests: `in_the_height_band_slash_thrust_and_guard_reach_1_6_m` (`body`: 1.60 m reached, 1.61 m not, with the feet
   0.30 m and 1.60 m apart), `at_0_29_m_of_height_each_weapon_keeps_its_reach` (guard 1.25 m, thrust 1.75 m),
-  `the_cosh_reaches_1_3_m_at_every_height`, `a_player_on_the_hall_crates_and_the_guard_below_reach_alike`,
-  `a_player_on_a_table_and_the_guard_beside_it_reach_alike`.
-- **No blow through a wall.** At contact the line from the attacker's eye to the target's chest (1.2 m above the feet)
-  must be free of walls and closed doors. Unconscious and dead guards (`is_incapacitated`), carried guards and animals
+  `the_cosh_reaches_1_5_m_at_every_height`, `a_player_on_the_hall_crates_and_the_guard_below_reach_alike` (standing
+  and crouched), `a_player_on_a_table_and_the_guard_beside_it_reach_alike`, `a_jump_does_not_change_the_reach`.
+- **No blow through a wall.** At contact the blow needs a free line from the attacker's eye to the target's eye or to
+  the target's chest (a guard's chest 1.2 m above his feet, the player's chest as `stealth` takes it today; a dummy has
+  only its chest). Free means that no collision box of the level cuts the line: the occluders of `stealth`
+  (`sync_occluders`: every collision box, so walls, closed doors, furniture, crates and the top either side stands on).
+  This is the test today's catch already makes (`guards::perceive`), and the eye-to-eye line is the same line both
+  ways, so a player on a top and a guard below reach each other alike (pass 3, #10): from a crouched player on a 1.5 m
+  top to a guard 1.6 m away, the line to the guard's chest crosses the near edge of the top at 1.42 m (blocked), the
+  line to his eye at 1.72 m or higher (free). Unconscious and dead guards (`is_incapacitated`), carried guards and animals
   are never in the arc; a sleeper in his bed is (today's code already skips incapacitated and carried guards). This holds for the player from 0.8.0 (K1) and for a guard's blow (section 5:
-  today's catch needs sight; section 6). Reason: K1 writes the arc anew and the sight ray exists, so one ray per target
-  is the least code; a cut through a wall would break "readable". Tests: `a_blow_through_a_wall_misses` (K1),
+  today's catch needs sight; section 6). Reason: K1 writes the arc anew and the catch's sight test exists, so the same two
+  lines per target are the least code; a cut through a wall would break "readable". Tests: `a_blow_through_a_wall_misses` (K1),
   `unconscious_dead_and_carried_guards_are_never_in_the_arc`, `a_sleeper_in_bed_is_in_the_arc` (K1),
   `a_door_shut_during_the_wind_up_stops_the_blow` (0.9.0).
-- The yard autoplay strikes the dummy from 1.0 to 1.6 m (plan v0.8.0, section 3). A 1.3 m cosh misses beyond 1.3 m.
-  Proposed: the yard route stops 0.3 m closer (0.7 to 1.3 m), and the cosh keeps 1.3 m. Q61 asks the owner. The far end
-  of the new spread meets the cosh's reach exactly, so S4's tip check (±5 cm) decides whether the stop must also be
-  tightened. Test: `autoplay_completes_the_tutorial_headless`.
+- The yard autoplay strikes the dummy from 1.0 to 1.6 m (plan v0.8.0, section 3: it stops 1.3 m from the dummy, give
+  or take `ARRIVE` 0.3 m). A 1.5 m cosh misses beyond 1.5 m. Proposed: the yard stop moves 0.2 m closer (0.8 to
+  1.4 m). That leaves 0.1 m to the cosh's reach, twice S4's tip tolerance (±5 cm); if S4 finds the tip shorter, the stop
+  moves closer again. Q61 asks the owner. Test: `autoplay_completes_the_tutorial_headless`.
 
 ### 4.3 What a blow does (rules)
 
@@ -191,7 +227,8 @@ on the ground (1.6 m with the feet 0.3 to 1.6 m apart, revision 4), with the sta
 0.8.0. Red team pass 1 added five rules that the reach needs (marked "pass 1"): the height of a blow, the wall test
 (section 4.2), the bump into a hidden player, two guards in a narrow passage, and the raised arm before the catch. Red
 team pass 2 changed three of them (marked "pass 2"): the height of a blow, the bump and the narrow passage. Revision 4
-sets the reach in the height band (marked "rev. 4").
+sets the reach in the height band (marked "rev. 4"). Red team pass 3 defined the bump, the meeting of two guards, the
+height of a player in the air and where a landing moves him (marked "pass 3").
 "(branch)" marks a test that exists on `wip/reach`; the rest are new.
 
 | Rule | Value | Decision | Test |
@@ -199,26 +236,26 @@ sets the reach in the height band (marked "rev. 4").
 | Body radius, contact | 0.3 m, 0.6 m | kept | `the_numbers_leave_an_arm_between_the_bodies` (branch) |
 | Stand-off of a pursuing guard | 1.0 m | kept | `a_pursuing_guard_keeps_its_stand_off_and_others_only_do_not_touch` (branch) |
 | Guard reach | 1.25 m on the ground; 1.6 m with the feet 0.3 to 1.6 m apart (next rows) | kept on level ground; rev. 4: 1.6 m in the height band | `a_pursuing_guard_strikes_from_arms_length_and_never_closer` (branch), `in_the_height_band_slash_thrust_and_guard_reach_1_6_m` |
-| Bodies block (same floor) | feet less than 1.0 m apart in height | changed: the branch (`body::within_reach`) compares the eyes. Guard eyes are 1.57 to 1.72 m (`model::eye_height`); a crouched eye (0.88 m) one 0.3 m step down is 0.99 to 1.14 m below them, mostly "another floor" | `a_crouched_player_one_step_below_is_caught` |
-| Height of a blow (pass 1, pass 2, rev. 4) | a blow reaches feet up to 1.6 m above or below the attacker's, both sides; from 0.3 m (where the guard wall check begins) to 1.6 m apart a slash, a thrust and a guard's blow reach 1.6 m on the ground and the cosh 1.3 m; below 0.3 m each weapon keeps its own reach (guard 1.25 m) | changed: the draft said "1.0 m or more: out of reach both ways", which made every top from 1.0 to 1.6 m high (the mantle height) a safe perch. Pass 2: with each weapon's own reach, a player on the warehouse hall stack (1.5 m high, x 10.0 to 11.4, z −2.5 to 0.0, the wall 0.1 m east of it) cut every guard below with the sword, and none reached back. Revision 3 gave every blow 1.25 m from 0.3 m up, which left spots out of the guard's reach on tops where v0.7.0's catch reached everywhere (the steward's desk; for the tallest guard also the kitchen table, the sacks and the shed table). Rev. 4 (2026-12-24): 1.6 m for the sword and the guard alike. Every raised top of today's levels was recounted against the places the guard grid lets a guard stand (record, section 11): out of reach stay the middle of the warehouse tea chests (1.5 m), of the mansion's dining table (0.8 m; its six chairs keep guards off its long sides) and of the yard's tunnel roof (1.45 m), and slivers of the hall stack and the dye crates. Each was out of the guard's reach in v0.7.0 too, and for a standing player each is smaller now (section 15) | `a_player_on_a_1_5_m_crate_is_caught` (a crate where the guard stands within 1.6 m), `in_the_height_band_slash_thrust_and_guard_reach_1_6_m`, `at_0_29_m_of_height_each_weapon_keeps_its_reach`, `the_cosh_reaches_1_3_m_at_every_height`, `a_player_on_the_hall_crates_and_the_guard_below_reach_alike`, `a_player_on_a_table_and_the_guard_beside_it_reach_alike`, `a_player_1_7_m_up_is_out_of_reach_both_ways` |
+| Bodies block (same floor; pass 3) | feet less than 1.0 m apart in height; a player in the air or in a mantle counts at the height of his last ground contact | kept: blocking already compares the feet on the branch (`body::keep_clear` with `same_floor` on the guard's feet and `player.position()`, which returns the feet, `player/mod.rs:182`). Changed for the catch: `body::within_reach` compares the eyes and takes the 1.0 m window of `same_floor`; guard eyes are 1.57 to 1.72 m (`model::eye_height`) and a crouched eye (0.88 m) one 0.3 m step down is 0.99 to 1.14 m below them, mostly "another floor". The catch takes the height band of 4.2 instead (next row), not a feet window of 1.0 m. Pass 3 (#4): a sprint jump lifts the feet 1.08 m and keeps them above 1.0 m for 0.253 s, 1.39 m of travel at 5.5 m/s, where 1.2 m passes a standing guard; `keep_player_clear` moves only the position back, so the speed is kept | `a_crouched_player_one_step_below_is_caught`, `a_sprint_jump_does_not_pass_through_a_standing_guard` |
+| Height of a blow (pass 1, pass 2, rev. 4) | a blow reaches feet up to 1.6 m above or below the attacker's, both sides; from 0.3 m (where the guard wall check begins) to 1.6 m apart a slash, a thrust and a guard's blow reach 1.6 m on the ground; the cosh reaches 1.5 m at every height; below 0.3 m each weapon keeps its own reach (guard 1.25 m) | changed: the draft said "1.0 m or more: out of reach both ways", which made every top from 1.0 to 1.6 m high (the mantle height) a safe perch. Pass 2: with each weapon's own reach, a player on the warehouse hall stack (1.5 m high, x 10.0 to 11.4, z −2.5 to 0.0, the wall 0.1 m east of it) cut every guard below with the sword, and none reached back. Revision 3 gave every blow 1.25 m from 0.3 m up, which left spots out of the guard's reach on tops where v0.7.0's catch reached everywhere (the steward's desk; for the tallest guard also the kitchen table, the sacks and the shed table). Rev. 4 (2026-12-24): 1.6 m for the sword and the guard alike. Every raised top of today's levels was recounted against the places the guard grid lets a guard stand (record, section 11): out of reach stay the middle of the warehouse tea chests (1.5 m), of the mansion's dining table (0.8 m; its six chairs keep guards off its long sides) and of the yard's tunnel roof (1.45 m), and slivers of the hall stack and the dye crates. Each was out of the guard's reach in v0.7.0 too, and for a standing player each is smaller now (section 15) | `a_player_on_a_1_5_m_crate_is_caught` (a crate where the guard stands within 1.6 m), `in_the_height_band_slash_thrust_and_guard_reach_1_6_m`, `at_0_29_m_of_height_each_weapon_keeps_its_reach`, `the_cosh_reaches_1_5_m_at_every_height`, `a_player_on_the_hall_crates_and_the_guard_below_reach_alike`, `a_player_on_a_table_and_the_guard_beside_it_reach_alike`, `a_player_1_7_m_up_is_out_of_reach_both_ways` |
 | Player above reach | feet more than 1.6 m higher, or 0.3 to 1.6 m higher and more than 1.6 m away on the ground | 0.8.0: the guard keeps today's pursuit below him; 0.9.0: he keeps away (section 6). Reason: no new guard behaviour in 0.8.0 | the tests above |
-| Stairs (rev. 4) | no conscious guard stands on a stair: guards keep the height they start at (`guards::follow_path` keeps `feet.y`, on rc and on `wip/reach`; only a carried, unconscious body is put down elsewhere), and every step from 0.3 m up blocks their grid. A pursuing guard stops at the foot, beside the steps or at the top, and the player on the steps is in the height band of the row above | rev. 4: on the steps both sides reach 1.6 m and the cosh 1.3 m; on the first tread of the main stair and of the warehouse stair (0.19 and 0.20 m up) each weapon keeps its own reach. A guard at the foot reaches all of treads 1 to 3 of the main stair (feet up to 0.58 m), 1 and 2 of the servants' stair (0.64 m) and 1 to 5 of the warehouse stair (1.0 m), part of the treads above them up to 1.6 m of height, and none higher (record, section 11). Revision 3 assumed two fighters on the same stair; that never happens in 0.8.0. For a guard who climbs (a later release), the rule still holds: on a 45° stair 1.0 m on the ground is 1.0 m of height, the bodies block below 1.0 m of height, so he stops 1.0 m away or nearer (about 0.67 to 1.0 m on 0.33 m treads, where the feet climb in steps) and strikes (inside 1.6 m) | `a_guard_at_the_foot_of_a_stair_strikes_up_to_1_6_m_away_and_1_6_m_up` (game), `on_a_stair_the_thrust_reaches_1_6_m`, `on_a_45_degree_stair_a_climbing_guard_stops_at_1_0_m_and_reaches` (`body`) |
+| Stairs (rev. 4) | no conscious guard stands on a stair: guards keep the height they start at (`guards::follow_path` keeps `feet.y`, on rc and on `wip/reach`; only a carried, unconscious body is put down elsewhere), and every step from 0.3 m up blocks their grid. A pursuing guard stops at the foot, beside the steps or at the top, and the player on the steps is in the height band of the row above | rev. 4: on the steps both sides reach 1.6 m and the cosh 1.5 m; on the first tread of the main stair and of the warehouse stair (0.19 and 0.20 m up) each weapon keeps its own reach. A guard at the foot reaches all of treads 1 to 3 of the main stair (feet up to 0.58 m), 1 and 2 of the servants' stair (0.64 m) and 1 to 5 of the warehouse stair (1.0 m), part of the treads above them up to 1.6 m of height, and none higher (record, section 11). Revision 3 assumed two fighters on the same stair; that never happens in 0.8.0. For a guard who climbs (a later release), the rule still holds: on a 45° stair 1.0 m on the ground is 1.0 m of height, the bodies block below 1.0 m of height, so he stops 1.0 m away or nearer (about 0.67 to 1.0 m on 0.33 m treads, where the feet climb in steps) and strikes (inside 1.6 m) | `a_guard_at_the_foot_of_a_stair_strikes_up_to_1_6_m_away_and_1_6_m_up` (game), `on_a_stair_the_thrust_reaches_1_6_m`, `on_a_45_degree_stair_a_climbing_guard_stops_at_1_0_m_and_reaches` (`body`) |
 | Blows while closing in | from 1.25 m (1.6 m in the height band) down to 1.0 m | kept in 0.8.0: today's catch at a shorter range; gone in 0.9.0 | `pursuit_catches_at_arms_length_on_the_ground` (branch) |
 | Held sense, another guard | arrived within 1.1 m when a guard's body cut the step short | kept: a patrol post under another guard must not stall a guard | `a_guard_held_by_another_on_his_post_counts_as_arrived` |
-| Bump into the player (pass 1, pass 2) | a guard whose step the player's body cuts short at the 0.6 m contact (a bump; not the 1.0 m stand-off of a pursuing guard) sees the player at full strength (sight 1.0), in every state, while the bump lasts and for 1.0 s after it, as long as he has a line of sight to him (`Perception::line_of_sight`; light and view cone aside). A still, hidden player is then caught 1.63 s after a Routine guard bumps him (alerted at 0.83 s, pursuit after the reaction time of 0.6 s, the arm in 0.2 s) and 0.2 s after a searching guard bumps him | changed: with R2 a hidden player in a doorway would stop a patrol, which would turn round after 3 s and never notice him. Pass 2 (#3): "as an alarm call" worked only for calm guards; a searching guard who ran to the player's last known point pressed against him for the whole search. Without the 1.0 s the bump ends as soon as the guard stops to look (suspicious at 0.25 s), so he would stand there and never alert. The line of sight keeps the 1.0 s from reaching through a wall | `a_guard_who_bumps_a_hidden_player_notices_him`, `a_searching_guard_who_bumps_a_hidden_player_pursues_him`, `a_bump_is_not_felt_through_a_wall`; `a_hidden_player_standing_on_a_patrol_post_does_not_stall_the_guard` (branch; its check becomes "the guard notices him") |
+| Bump into the player (pass 1, pass 2, pass 3) | a bump is a frame on which the player's body cuts short a step the guard tried, at the 0.6 m contact (not the 1.0 m stand-off of a pursuing guard); a guard standing still is not bumped (a player who walks into his back is stopped by his body, row "Player walks into a guard", but not felt). A bumped guard sees the player at full strength (sight 1.0), in every state, for 1.0 s after the last bumped frame, as long as he has a line of sight to him (`Perception::line_of_sight`; light and view cone aside). A still, hidden player is then caught 1.63 s after a Routine guard bumps him: suspicious at 0.25 s (he stops to look; no more bumps), investigating at 0.5 s (he walks at the player's position, 0.6 m away and so beyond `ARRIVE_RADIUS` 0.5 m, and bumps again), alerted at 0.83 s (he stands and faces the player; the last bump), pursuit after the reaction time at 1.43 s, still inside the 1.0 s, the arm in 0.2 s. A searching guard runs at the last known point, bumps the player and pursues at once: caught 0.2 s later | changed: with R2 a hidden player in a doorway would stop a patrol, which would turn round after 3 s and never notice him. Pass 2 (#3): "as an alarm call" worked only for calm guards; a searching guard who ran to the player's last known point pressed against him for the whole search. Without the 1.0 s the bump ends as soon as the guard stops to look (suspicious at 0.25 s), so he would stand there and never alert. The line of sight keeps the 1.0 s from reaching through a wall. Pass 3 (#2): "while the bump lasts" was not defined; the branch's `GuardWalk::held` stays true while the guard stands still, so a guard bumped once would see the player from any distance for as long as he stood | `a_guard_who_bumps_a_hidden_player_notices_him`, `a_searching_guard_who_bumps_a_hidden_player_pursues_him`, `a_bump_is_not_felt_through_a_wall`, `a_bumped_guard_standing_still_does_not_see_a_player_who_walks_away`; `a_hidden_player_standing_on_a_patrol_post_does_not_stall_the_guard` (branch; its check becomes "the guard notices him") |
 | Step round | a guard whose step another guard cuts short steps round him, anticlockwise | changed: kept for guard against guard. Against the player it no longer comes up, because his body is felt (row above) | `a_guard_steps_round_another_guard` |
-| Guard and guard (pass 1, pass 2) | keep 0.6 m apart, as guard and player. When the step round finds no free place (a passage under 1.2 m) and both guards walk, the one with the higher id walks back along his path until he stands 0.6 m to one side of the other's path, or 1.5 m clear of the passage, waits there until the other has passed, then goes on. When the other stands still (a sentry on his post), the held guard counts as arrived after 3 s and goes to his next post | new: the branch only keeps guards off the player. Pass 1: without the wait two patrols could not pass in a 1.0 m door. Pass 2 (#2): in a 1.0 m passage two centres side by side are at most 0.4 m apart (1.0 − 2 × 0.3), less than the 0.6 m contact, and the lower id can step aside only 0.2 m; a guard who waited in place stood on the very spot the other needed | `two_guards_a_metre_apart_do_not_overlap`, `two_patrols_meeting_in_a_one_metre_door_both_pass`, `a_guard_does_not_wait_for_ever_in_a_one_metre_passage` (a sentry in the passage) |
+| Guard and guard (pass 1, pass 2, pass 3) | keep 0.6 m apart, as guard and player. Two guards who walk towards each other (headings more than 90° apart) and whose step round finds no free place (a passage under 1.2 m): a hunting guard (alerted, pursuing or searching) has right of way over a calm one; of two hunting or two calm guards, the one with the higher id gives way. The one who gives way walks back along his path until he stands 0.6 m to one side of the other's path, or 1.5 m clear of the passage, waits there until the other has passed, at most 3 s, then goes on. "Passed" means that the other's centre lies more than 0.6 m beyond him along his path, or that the other has stopped walking. In such a passage a guard who catches up with one walking the same way (headings 90° or less apart) follows him at 0.6 m and counts neither as held nor as waiting. When the guard in front stands still (a sentry on his post, or one who stopped), the held guard counts as arrived after 3 s (at once when his post lies within 1.1 m, row "Held sense, another guard") and goes to his next post | new: the branch only keeps guards off the player. Pass 1: without the wait two patrols could not pass in a 1.0 m door. Pass 2 (#2): in a 1.0 m passage two centres side by side are at most 0.4 m apart (1.0 − 2 × 0.3), less than the 0.6 m contact, and the lower id can step aside only 0.2 m; a guard who waited in place stood on the very spot the other needed. Pass 3 (#1): the rule never said that the two meet head-on, so a guard who caught up with one walking the same way met "both walk": with the higher id he waited for ever for one who never passed, with the lower id the guard in front walked back into him; and a pursuer gave way to a calm patrol by id alone | `two_guards_a_metre_apart_do_not_overlap`, `two_patrols_meeting_in_a_one_metre_door_both_pass`, `a_guard_does_not_wait_for_ever_in_a_one_metre_passage` (a sentry in the passage), `a_guard_behind_a_walking_guard_in_a_passage_follows_him`, `a_pursuing_guard_does_not_give_way_to_a_patrol`, `a_guard_who_gives_way_goes_on_after_3_s_at_most` |
 | Guard wall check | 0.3 to 1.8 m above the feet, as the nav grid | kept: a cut step never ends in a wall | `a_guard_step_cut_short_into_a_wall_is_not_taken` (branch) |
-| Player walks into a guard | stops at 0.6 m; lying, carried or other-floor guards do not block | kept (R2) | `the_player_cannot_walk_through_a_standing_guard`, `guards_lying_down_carried_or_on_another_floor_do_not_block` (branch) |
-| Player drops onto a guard | the landing moves out to 0.6 m, towards where the player came from | new: the branch leaves him inside | `a_player_who_drops_onto_a_guard_ends_outside_him` |
-| Guard saved inside the player | moved out to 0.6 m when the guards spawn; the save stays as saved | new | `a_guard_saved_inside_the_player_is_moved_apart_at_spawn` (game); `published_v0_7_0_quicksaves_round_trip` keeps "loaded equals saved" |
+| Player walks into a guard | stops at 0.6 m; lying, carried or other-floor guards do not block; a player in the air counts at the height of his last ground contact (row "Bodies block") | kept (R2) | `the_player_cannot_walk_through_a_standing_guard`, `guards_lying_down_carried_or_on_another_floor_do_not_block` (branch) |
+| Player drops onto a guard (pass 3) | the landing moves him to the nearest free spot 0.6 m from the guard (his body clear of every collision box and 0.6 m from every standing guard), trying first the way he came; if none is free, he stays and may only take steps that move him away from the guard | new: the branch leaves him inside. Pass 3 (#6): "towards where he came from" can lie inside the box he dropped from: a guard stands at least 0.3 m from a box, the player needs 0.6 m from the guard plus 0.3 m from the box face, and `clear_step` refuses a step that ends in a wall | `a_player_who_drops_onto_a_guard_ends_outside_him`, `a_player_who_drops_onto_a_guard_0_4_m_from_a_crate_ends_on_the_free_side` |
+| Guard saved inside the player (pass 3) | when the guards spawn, the guard moves to the nearest free spot 0.6 m from the player, trying first the line from the player through the guard (behind the guard, against his facing, when the centres meet); if none is free, he stays and the player may only step away from him, as in the row above; the save stays as saved | new; pass 3 (#6) gave it a direction | `a_guard_saved_inside_the_player_is_moved_apart_at_spawn` (game); `published_v0_7_0_quicksaves_round_trip` keeps "loaded equals saved" |
 | Raised arm before the catch (pass 1) | a pursuing guard within 2.0 m raises his weapon arm in 0.2 s; the catch needs the arm up | new: a load sets `CatchCooldown` to 0, so a guard next to a loaded player would catch at once with no arm shown. A guard who runs in at 3.8 m/s covers the 0.75 m from 2.0 to 1.25 m in 0.197 s, so his catch comes at most 3 ms later than without the arm. In the height band (rev. 4) he reaches from 1.6 m, which he passes 0.105 s after 2.0 m, so the arm holds his first catch back by up to 0.095 s, to about 1.24 m; after a load the first catch comes 0.2 s after the arm starts to rise | `a_guard_next_to_a_loaded_player_raises_his_arm_before_the_catch` (game) |
 
 R1 shows the blow: the raised arm of the table above; on the catch frame the arm is at its contact key and follows
 through for 0.3 s. Tests (new): `a_pursuing_guard_raises_his_arm_within_two_metres`,
 `the_guard_arm_shows_contact_on_the_catch_frame`. The wind-up comes in 0.9.0.
 
-The arm and its 0.2 s, and the 1.0 s of a bump, live in `rr_game`; the bump reaches the rules as a flag of
+The arm and its 0.2 s, the 1.0 s of a bump and the height of the player's last ground contact live in `rr_game`; the bump reaches the rules as a flag of
 `Perception`, which is built anew each frame. 0.8.0 saves no new field (section 14). Whether patrols meet in 1.0 m doors in today's levels is not verified; S3 runs both autoplay journeys.
 
 ## 6. Guard attacks (0.9.0, WISH-068)
@@ -264,8 +301,7 @@ of states with set times.
   `equal_waits_give_the_token_to_the_lower_id`.
 - **Hit at contact** when the player is within the guard's reach on the ground (1.25 m, or 1.6 m with the feet 0.3 to
   1.6 m apart, section 4.2), with the feet at most 1.6 m apart in height, within
-  ±60° of the guard's facing, and the line from the guard's eye to the player's chest is free of walls and closed doors
-  (section 4.2). Damage as in 6.1. Reason: the vision's "one or two meaningful hits": two sword hits kill a healthy
+  ±60° of the guard's facing, and the line of section 4.2 (eye to eye, or eye to chest) is free of collision boxes. Damage as in 6.1. Reason: the vision's "one or two meaningful hits": two sword hits kill a healthy
   player.
 - **Openings.** From the front (within ±60° of his facing) a guard can be wounded by a melee blow only in the strike,
   the recovery and a stagger that an arrow caused, and never twice per blow of his (below); a frontal melee blow in approach, stand-off or wind-up is parried (clang). From the side
@@ -510,13 +546,14 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 | 057: 0.6 m apart (±0.005 m); stand-off about 1.0 m; walk-in stops at 0.6 m; another floor does not block; a patrol post under the player does not stall; a crouched player one step below is caught | the tests of the section 5 table, one per row; the guard tests add a ±0.005 m check to each 0.6 m figure | 0.8.0 |
 | 057: on level ground a blow at 1.25 m, standing and crouched, not at 1.4 m | `a_guard_strikes_at_1_25_m_standing_and_crouched_but_not_at_1_4_m` (`body`) (new) | 0.8.0 |
 | 057 (pass 1): a player on a 1.5 m crate is caught; a hidden player who is bumped is noticed; two patrols pass in a 1.0 m door | `a_player_on_a_1_5_m_crate_is_caught` (`body`), `a_guard_who_bumps_a_hidden_player_notices_him` (`ai`), `two_patrols_meeting_in_a_one_metre_door_both_pass` (`guards`) | 0.8.0 |
-| 057 (pass 2, rev. 4): from 0.3 to 1.6 m of height the slash, the thrust and the guard reach 1.6 m (1.60 m reached, 1.61 m not) and the cosh 1.3 m; at 0.29 m each weapon keeps its own reach; a guard at the foot of a stair reaches up it, and a climbing guard on a 45° stair stops at 1.0 m and reaches; a searching guard who bumps a hidden player pursues him; no bump through a wall; a sentry in a passage does not hold a patrol for ever | `in_the_height_band_slash_thrust_and_guard_reach_1_6_m`, `at_0_29_m_of_height_each_weapon_keeps_its_reach`, `the_cosh_reaches_1_3_m_at_every_height`, `a_player_on_the_hall_crates_and_the_guard_below_reach_alike`, `a_player_on_a_table_and_the_guard_beside_it_reach_alike`, `on_a_45_degree_stair_a_climbing_guard_stops_at_1_0_m_and_reaches` (`body`), `on_a_stair_the_thrust_reaches_1_6_m` (`equipment`), `a_guard_at_the_foot_of_a_stair_strikes_up_to_1_6_m_away_and_1_6_m_up` (`guards`), `a_searching_guard_who_bumps_a_hidden_player_pursues_him`, `a_bump_is_not_felt_through_a_wall` (`ai`), `a_guard_does_not_wait_for_ever_in_a_one_metre_passage` (`guards`) | 0.8.0 |
+| 057 (pass 2, rev. 4): from 0.3 to 1.6 m of height the slash, the thrust and the guard reach 1.6 m (1.60 m reached, 1.61 m not) and the cosh 1.5 m; at 0.29 m each weapon keeps its own reach; a guard at the foot of a stair reaches up it, and a climbing guard on a 45° stair stops at 1.0 m and reaches; a searching guard who bumps a hidden player pursues him; no bump through a wall; a sentry in a passage does not hold a patrol for ever | `in_the_height_band_slash_thrust_and_guard_reach_1_6_m`, `at_0_29_m_of_height_each_weapon_keeps_its_reach`, `the_cosh_reaches_1_5_m_at_every_height`, `a_player_on_the_hall_crates_and_the_guard_below_reach_alike`, `a_player_on_a_table_and_the_guard_beside_it_reach_alike`, `on_a_45_degree_stair_a_climbing_guard_stops_at_1_0_m_and_reaches` (`body`), `on_a_stair_the_thrust_reaches_1_6_m` (`equipment`), `a_guard_at_the_foot_of_a_stair_strikes_up_to_1_6_m_away_and_1_6_m_up` (`guards`), `a_searching_guard_who_bumps_a_hidden_player_pursues_him`, `a_bump_is_not_felt_through_a_wall` (`ai`), `a_guard_does_not_wait_for_ever_in_a_one_metre_passage` (`guards`) | 0.8.0 |
+| 057 (pass 3): a guard behind a walking guard in a passage follows him; a pursuer does not give way to a patrol; a guard who gives way goes on after 3 s at most; a bumped guard standing still does not see a player who walks away; a sprint jump does not pass a standing guard and changes no reach; a player who drops beside a guard near a crate ends on the free side | `a_guard_behind_a_walking_guard_in_a_passage_follows_him`, `a_pursuing_guard_does_not_give_way_to_a_patrol`, `a_guard_who_gives_way_goes_on_after_3_s_at_most` (`guards`), `a_bumped_guard_standing_still_does_not_see_a_player_who_walks_away` (`ai`), `a_sprint_jump_does_not_pass_through_a_standing_guard` (`player`), `a_jump_does_not_change_the_reach` (`body`), `a_player_who_drops_onto_a_guard_0_4_m_from_a_crate_ends_on_the_free_side` (`player`) | 0.8.0 |
 | 057: the autoplay still passes | `autoplay_completes_the_tutorial_headless`, `tests/autoplay_missions.rs` | 0.8.0 |
-| 067: reach from the tip at contact, within 5 cm | `reach_and_tip_agree_within_5_cm` (`viewmodel::swing`) | 0.8.0 |
-| 067: the first guard in the arc takes the hit at 30, 60, 144 fps, each when the blade passes him; never through a wall; never an unconscious, dead or carried guard | `the_first_guard_in_the_arc_takes_the_hit_at_30_60_and_144_fps`, `a_slash_hits_each_target_when_the_blade_passes_its_bearing`, `a_blow_through_a_wall_misses`, `unconscious_dead_and_carried_guards_are_never_in_the_arc`, `a_sleeper_in_bed_is_in_the_arc` (`equipment`) | 0.8.0 |
+| 067: reach from the tip at contact, within 5 cm, on level ground (feet less than 0.3 m apart); the hit stop holds the pose, not the rules | `reach_and_tip_agree_within_5_cm` (`viewmodel::swing`), `the_hit_stop_holds_the_pose_but_not_the_rules` (`viewmodel::blow`) | 0.8.0 |
+| 067: the first guard in the arc takes the hit at 30, 60, 144 fps, when the blade passes him; one blow hits one target (a thrust the nearer of two guards; a sweep passes a dummy while a guard stands in the arc); never through a wall; never an unconscious, dead or carried guard | `the_first_guard_in_the_arc_takes_the_hit_at_30_60_and_144_fps`, `a_slash_lands_when_the_blade_passes_the_targets_bearing`, `a_thrust_between_two_guards_hits_the_nearer`, `a_sweep_passes_a_dummy_while_a_guard_stands_in_the_arc`, `a_blow_through_a_wall_misses`, `unconscious_dead_and_carried_guards_are_never_in_the_arc`, `a_sleeper_in_bed_is_in_the_arc` (`equipment`) | 0.8.0 |
 | 067: a hit sound and a flinch or today's fall | `a_sword_hit_plays_the_blade_hit_once`, `a_wound_plays_a_flinch_of_a_quarter_second` | 0.8.0 |
-| 067: the tutorial cosh route passes | `autoplay_completes_the_tutorial_headless` | 0.8.0 |
-| 068: the design is red-teamed | record `docs/reviews/v0.8.0-combat-design.md` (passes 1 and 2 worked in; revision 4 sets the height rule; pass 3 open) | 0.8.0 |
+| 067: the tutorial cosh route passes (the yard stop 0.2 m closer, Q61); the cosh lands behind a walking patrol from the press distances of 4.2 | `autoplay_completes_the_tutorial_headless`, `a_crouched_player_following_a_walking_patrol_coshes_him`, `the_cosh_behind_a_walking_patrol_lands_from_the_press_distances_of_the_table` (`equipment`) | 0.8.0 |
+| 068: the design is red-teamed | record `docs/reviews/v0.8.0-combat-design.md` (passes 1 to 3 worked in; revision 4 sets the height rule; revision 5 settles the 0.8.0 rules) | 0.8.0 |
 | 068: wind-up, strike, recovery with set times | `guard_attack_phases_have_their_set_times`, `guard_attack_phases_hold_at_10_30_and_144_fps`, `slash_spam_never_cancels_a_wind_up` (`ai`) | 0.9.0 |
 | 068: a blow avoided by stepping back | `stepping_back_during_the_wind_up_avoids_the_blow` (`guards`); `a_backpedalling_player_is_reached_within_2_s`, `a_backpedalling_archer_is_hit`, `a_crouched_player_backing_from_the_stand_off_is_hit`, `a_guard_in_stand_off_holds_a_metre_from_a_backing_player` (`ai`) | 0.9.0 |
 | 068: one wound per blow of his; no knockout in a fight | `a_guard_takes_one_melee_wound_per_blow`, `a_cut_into_the_stagger_is_parried`, `a_fighting_guard_refuses_the_blackjack_from_behind` (`ai`) | 0.9.0 |
@@ -535,8 +572,9 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 ## 14. Saves and releases
 
 - 0.8.0 adds no saved field (D9, `SAVE_VERSION` 4): the blow in progress, the flinch, the raised arm and its 0.2 s, and
-  the hit stop live in `rr_game` and are dropped by a load, as are the 1.0 s of a bump; what a bump raised (suspicion,
-  state, last known point) is saved today. Test: `published_v0_7_0_quicksaves_round_trip` (C2b).
+  the hit stop live in `rr_game` and are dropped by a load, as are the 1.0 s of a bump and the height of the player's
+  last ground contact (section 5); what a bump raised (suspicion, state, last known point) is saved today. A player
+  loaded in the air counts at the height of his feet at the load until he lands. Test: `published_v0_7_0_quicksaves_round_trip` (C2b).
 - 0.9.0 saves more of `ai::Guard` (fight state and timer, pause, wound points, tier, slowed, the keep-away point, the
   parry after a melee wound), the
   token holder, the block, the fall pose and the stuck arrows, so it raises `SAVE_VERSION` to 5. A version 4 guard
@@ -545,11 +583,27 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 
 ## 15. Open points
 
-- Red team pass 3 of this revision is open (S1 is done when no HIGH or MEDIUM finding is left).
+- Red team pass 3 read revision 4 and found five MEDIUM and five LOW findings; revision 5 works in all ten, #3 and #5
+  as the coordinator decided (record, section 12). No further pass was run: the coordinator settled the 0.8.0
+  rules on that basis.
 - Known limits, stated so the owner sees them (section 12): in 0.8.0, as in v0.7.0, a player who walks backwards can cut
   a lone guard twice without being caught (slash window 0.44 s, thrust 0.62 s); the parry in approach closes it in
   0.9.0. In 0.9.0 an archer who sprints out of each wind-up shoots a lone guard about once every 1.4 s without being
   hurt (Q63).
+- Known limit of the cosh (pass 3, #5; section 4.2): behind a patrol walking away, a player who walks after him presses
+  from 1.87 m, as in v0.7.0 (1.85 m), but one who follows crouched must press within 1.55 m (v0.7.0: 1.87 m) and one
+  who stands still within 1.18 m (1.85 m), in an arc of ±30° (±53°). Q61 shows the owner these figures.
+- Known limit of the height band (pass 3, #3): there a blow is judged by the reach of 4.2, not by the tip. The tip is
+  drawn for level ground, where the attacker's eye lies 1.65 m from the target's chest for the slash, 1.80 m for the
+  thrust and 1.56 m for the cosh. With the attacker 1.6 m higher these become 2.58 m, 2.58 m and 2.52 m, so the blow
+  lands up to 0.92 m (slash), 0.78 m (thrust) and 0.96 m (cosh) beyond the tip seen on level ground; with the attacker
+  1.6 m lower, up to 0.33 m (slash), 0.19 m (thrust) and 0.35 m (cosh). So `reach_and_tip_agree_within_5_cm` checks the
+  feet less than 0.3 m apart only, and "a blow lands where the weapon is seen to meet the body" (section 1) holds on
+  level ground. The same holds for the guard: R1 must show a blow that meets a body 1.6 m away on the ground and up to
+  1.6 m higher or lower, while his arm is drawn for 1.25 m on level ground; until R1's pose shows it, the guard's blow
+  in the band also lands beyond what is seen. A pose that leans down into the band, for the player and for the guard,
+  may close this in a later release; it is not part of 0.8.0 (V4's stretch of the cosh's arm serves the level-ground
+  tip only).
 - Known limit of 0.8.0 that the height rule of revision 4 does not close (record, section 11): a top whose middle lies
   more than 1.6 m from the nearest place a guard can stand is out of every melee reach, so a player there can shoot the
   guard below and neither can strike the other. The premise of the rule, that a guard reaches the middle of the dining
@@ -576,21 +630,27 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   tread 7, 1.40 m up, and part of tread 6); a guard upstairs reaches the top treads. 0.9.0 answers all of them with
   keep away (6.4). Narrowing them in 0.8.0 needs a longer reach in the band (2.13 m closes every top here) or guards
   who stand nearer; neither is part of this revision.
-- Found while recounting, not changed here (for S3 and R1): guards plan on one grid at the ground floor's height (its
-  0.3 to 1.8 m band is absolute), and they keep their height. So a guard who starts upstairs (Fuchs, Pieter) is held by
-  the furniture of the floor below, not by his own, and can walk out over the open hall; a hall guard can stand over the
-  well of the mansion's cellar stair and reaches its top five treads from straight above. No guard enters the cellar.
-  Read from the code, not seen in the game.
-- R1 must show a guard's blow that meets a body 1.6 m away on the ground and up to 1.6 m higher or lower, while his arm
-  is drawn for 1.25 m on level ground. Until R1's pose shows it, "a blow lands where the weapon is seen to meet the
-  body" (section 1) is not shown for the height band.
-- The 0.9.0 numbers (sections 6 to 9 and 12) get their own study before they are built, with the archer loop above,
-  the clash distances and the visibility of a crouched player in the dark.
-- Q61: the yard route 0.3 m closer, or a longer cosh; S4 gives the reach from the tip. Q62: who dies from one sword
-  blow (0.9.0). Q63: sprint stays free, and a drawn bow slows the player (0.9.0). Each proposed GO holds unless the owner
-  changes it.
+- Found while recounting, recorded as BUG-005 in [the owner wishes](../decisions/0002-owner-wishes.md) and not
+  changed here: guards plan on one grid at the ground floor's height (its 0.3 to 1.8 m band is absolute), and they keep
+  their height. So a guard who starts upstairs (Fuchs, Pieter) is held by the furniture of the floor below, not by his
+  own, and can walk out over the open hall; a hall guard can stand over the well of the mansion's cellar stair and
+  reaches its top five treads from straight above. No guard enters the cellar. Read from the code, not seen in the
+  game: study S3 confirms it, and stream R1 fixes it test first. The reading of the upstairs tops in the record (section
+  11.3: each in reach) rests on this bug, so S3 counts those tops again once guards plan on their own floor.
+- The 0.9.0 numbers (sections 6 to 9 and 12) get their own study before they are built ([plan v0.8.0](../../plans/v0.8.0.md),
+  section 11), with the clash distances, the visibility of a crouched player in the dark, and three points of pass 3:
+  1. The archer loop with free sprint (section 12), and a jump through the guard's height band at the guard's contact.
+  2. Keep away (6.4) needs a path query that knows each weapon's reach (1.25 m on level ground, 1.6 m in the band), and
+     it must work for guards who plan on the ground-floor grid while standing upstairs (BUG-005).
+  3. No 0.9.0 figure exists yet for a fighting or blocking player against two or three guards; section 12 has one only
+     for a still player and for one guard.
+- Q61: the cosh reaches 1.5 m at ±30° with the arm stretched, and the yard stop moves 0.2 m closer (0.8 to 1.4 m); S4
+  gives the reach from the tip. Q62: who dies from one sword blow (0.9.0). Q63: sprint stays free, and a drawn bow
+  slows the player (0.9.0). Each proposed GO holds unless the owner changes it.
 - Not verified here: whether patrols meet in 1.0 m doors in today's levels, and whether the bump rule (section 5) lets
   the tutorial autoplay pass when the scripted player stands in Gerald's way (S3 runs both autoplay journeys); the tops
   and stairs of section 11 of the record come from the boxes of `campaign::mansion`, `campaign::warehouse`,
   `mission_level::dress` and `level::blueprint` and the rule of the guard grid, not from a walk in the game (the
-  yard has no stair piece); the state diagram was not rendered here; the clash distances (1.2) are set by their 0.9.0 test. Blood (WPN-003) and fire on objects (WPN-006) stay open.
+  yard has no stair piece); the bump times, the cosh distances and the jump come from the code's numbers and arithmetic,
+  not from a run (record, section 12); the state diagram was not rendered here; the clash distances (1.2) are set by
+  their 0.9.0 test. Blood (WPN-003) and fire on objects (WPN-006) stay open.

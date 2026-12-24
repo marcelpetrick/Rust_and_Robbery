@@ -20,7 +20,13 @@ hand-written section of this file is put above them.
   a guard's, your sword and his blow both reach 1.6 m (the blackjack 1.3 m), so height gives neither side the longer
   reach, and a guard at the foot of a stair reaches up it. A recount of every top and stair names what stays out of
   reach: the middle of the warehouse tea chests, of the dining table and of the yard's tunnel roof, and the high treads
-  of each stair, all smaller than in 0.7.0 for a standing player. Its third review is open.
+  of each stair, all smaller than in 0.7.0 for a standing player. Revision 5 works in the third review and settles the
+  rules of 0.8.0: a guard who bumps into you knows you are there for a second after the last bump; guards who meet
+  head-on in a narrow passage give way to the one who hunts, and one who catches up follows; a jump does not carry you
+  through a guard; a blow hits one target and needs a clear line eye to eye or eye to chest, as a guard's does. The
+  blackjack reaches 1.5 m in an arc of ±30°: walking after a patrol you strike from as far as in 0.7.0, crouched or
+  standing still from nearer (Q61 is reworded with these figures). Guards upstairs who plan on the ground floor's grid
+  are recorded as BUG-005. The numbers of 0.9.0 get their own study.
 - **plan:** The plan of 0.8.0 "the fight" is written (`plans/v0.8.0.md`) and revised after its first two reviews: weapons
   that swing and connect, guards who keep arm's length and the bow fix, after a combat design and its review. The fight
   comes in two steps: 0.9.0 "the fight, part 2" brings guard attacks with a wind-up, arrows that wound and stay, and

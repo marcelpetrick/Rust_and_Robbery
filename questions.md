@@ -594,16 +594,33 @@ no study, so they may be merged as soon as they are reviewed; the pictures are t
 
 - Answer: **GO** (proposed)
 
-## Q61. The blackjack reach and the yard route (2026-12-24)
+## Q61. The blackjack reach and the yard route (2026-12-24, reworded after the third review of the design)
 
-The new blows land where the weapon meets the body. The blackjack then reaches 1.3 m on the ground ([combat design,
-section 4.2](docs/design/combat.md#42-reach-and-arc-080-k1-s4-confirms-each-number-from-the-tip-within-5-cm)). The
-scripted run through the training yard strikes the straw dummy from 1.0 to 1.6 m away, so some of its blows would miss.
-Choices: move the yard stop 0.3 m closer (0.7 to 1.3 m), or give the blackjack a longer reach than its look.
-The far end of the closer stop meets the 1.3 m exactly; the study of the swept blow (S4) measures the reach from the tip
-within 5 cm, and if it comes out shorter, the stop is also made tighter.
+The new blows land where the weapon meets the body, at the moment it meets it. The blackjack lands 0.23 s after you press
+the key. Today it hits at the press, up to 1.85 m away (1.87 m crouched), in a wide cone of ±53°.
 
-- Answer: **GO** (proposed) for "move the yard stop 0.3 m closer". The blackjack keeps its 1.3 m; it is a sneak tool.
+Proposal for 0.8.0: the blackjack reaches 1.5 m on the ground at every height, in an arc of ±30°, and the arm is
+stretched in the swing so you see it reach that far
+([combat design, section 4.2](docs/design/combat.md#42-reach-and-arc-080-k1-s4-confirms-each-level-ground-number-from-the-tip-within-5-cm)).
+A patrol walks on at 1.4 m/s during those 0.23 s. So, to knock out a patrol who walks away from you, you must press
+within:
+
+| You | 0.8.0 (1.5 m, ±30°) | Today (±53°) |
+|---|---|---|
+| stand still | 1.18 m | 1.85 m |
+| follow him crouched | 1.55 m | 1.87 m |
+| walk after him | 1.87 m | 1.85 m |
+
+Walking after him works as today. Following crouched, you must come about a third of a metre closer, which takes about
+1.6 s more behind him. Standing still, you must let him come about two thirds of a metre closer. The same reach from
+standing still would need a 2.2 m blackjack.
+
+The scripted run through the training yard strikes the straw dummy from 1.0 to 1.6 m away. With 1.5 m, its stop moves
+0.2 m closer (0.8 to 1.4 m), so every blow lands with 0.1 m to spare. The study of the swept blow (S4) measures the reach
+from the tip within 5 cm; if the tip comes out shorter, the pose leans further or the stop moves closer again.
+
+- Answer: **GO** (proposed) for "the blackjack reaches 1.5 m at ±30°, the arm stretched; the yard stop 0.2 m closer".
+  Other choice: a longer reach than the swing shows (about 2.2 m to match today for a player who stands still).
 
 ## Q62. Who dies from one sword blow (2026-12-24)
 
