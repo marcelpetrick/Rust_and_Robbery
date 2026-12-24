@@ -1,6 +1,0 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# The warehouse (WISH-082): the thief creeps up the quay towards the warehouse
-# front, between its two torches, while Sigrun walks her round.
-1 hold crouch
-20 hold forward
-80 release forward

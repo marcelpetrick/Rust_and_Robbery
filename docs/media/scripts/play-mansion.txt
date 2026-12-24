@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The mansion court (WISH-082): the thief crouches in the court; the
+# half-timbered house with its lit front door is on the left, Gustav with
+# his lantern at the gate on the right, his back to the thief.
+1 hold crouch

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The warehouse hall (WISH-082): the thief crouches by the loading door;
+# the brazier burns in the hall, and Lorenz walks past it on his round
+# without looking at the thief.
+1 hold crouch

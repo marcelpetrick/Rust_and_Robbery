@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The quay (WISH-082): the thief stands at the edge of the quay; the moon
+# is over the warehouse roof, the torch burns at Ewald's hut and Ewald
+# stands beside it.
