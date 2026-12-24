@@ -24,17 +24,28 @@ use super::blow::{
     SLASH_WIND_UP, Stroke, THRUST_LUNGE, THRUST_PULL, THRUST_RECOVER,
 };
 use super::pose::{BLACKJACK_REST, SWORD_REST};
-use super::shapes::SWORD_POINT;
+use super::shapes::{GUARD_Y, SWORD_POINT};
 use bevy::prelude::*;
 
 /// Samples along the sword's trail.
-pub const TRAIL_SAMPLES: usize = 8;
+pub const TRAIL_SAMPLES: usize = 4;
 /// Seconds between two trail samples.
-pub const TRAIL_STEP: f32 = 0.012;
-/// Opacity of the newest edge of the trail.
-pub const TRAIL_ALPHA: f32 = 0.35;
-/// Where the trail starts along the blade, as a height above the hand.
-pub const TRAIL_ROOT: f32 = 0.5;
+pub const TRAIL_STEP: f32 = 0.008;
+/// Opacity of the newest edge of the trail, at the point.
+pub const TRAIL_ALPHA: f32 = 0.22;
+/// Where the trail starts along the blade, as a height above the hand:
+/// the start of the outer third of the blade.
+pub const TRAIL_ROOT: f32 = 0.57;
+/// Width of the oldest edge of the trail, as a share of the newest.
+pub const TRAIL_TAIL: f32 = 0.25;
+// A faint trail behind the outer third of the blade (X3 of the swing
+// study).
+const _: () = assert!(TRAIL_ALPHA <= 0.25);
+const _: () = assert!(TRAIL_ROOT - GUARD_Y >= (SWORD_POINT - GUARD_Y) * 2.0 / 3.0);
+/// The trail shows only while the point moves faster than this (m/s).
+pub const TRAIL_SPEED: f32 = 4.0;
+/// Seconds back over which the point's speed is measured.
+pub const SPEED_STEP: f32 = 0.002;
 /// Camera kick at contact, in radians (pitch down, yaw with the cut).
 pub const KICK: f32 = 0.012;
 /// Seconds for the camera kick to fade to a third.
@@ -129,8 +140,10 @@ fn ease(t: f32, len: f32) -> f32 {
     u * u * (3.0 - 2.0 * u)
 }
 
-/// The sword at rest: the blade leans forward and across to the left.
-pub const SWORD_KEY: Key = Key::new(SWORD_REST, -0.6, 0.35);
+/// The sword at rest: low on the right, the blade leaning far forward and
+/// a little to the right, so it rises to the upper left in the picture
+/// and keeps clear of the middle.
+pub const SWORD_KEY: Key = Key::new(SWORD_REST, -1.25, 0.0).turned(-0.2, 0.0);
 /// Wind-up of a cut from the right: the hand high on the right, the blade
 /// cocked over to the right with the edge rolled round.
 pub const WIND_RIGHT: Key = Key::new(Vec3::new(0.3, -0.2, -0.5), -0.62, -0.5).turned(0.15, 0.5);
@@ -260,6 +273,17 @@ pub fn kick(stroke: Stroke, t: f32) -> Vec2 {
     Vec2::new(-1.0, 0.5 * side) * KICK * (-since / KICK_FADE).exp()
 }
 
+/// How fast the sword's point came to where it is `t` seconds into a
+/// stroke, in metres per second.
+pub fn tip_speed(stroke: Stroke, t: f32) -> f32 {
+    let point = |at| {
+        sword_key(stroke, at)
+            .transform()
+            .transform_point(Vec3::Y * SWORD_POINT)
+    };
+    point(t).distance(point(t - SPEED_STEP)) / SPEED_STEP
+}
+
 /// One edge of the trail: the blade point and a point down the blade, and
 /// how opaque the trail is there.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -273,25 +297,36 @@ pub struct TrailEdge {
 }
 
 /// The trail behind the sword's point at blow time `t`: the blade at the
-/// last few moments of the fast part, newest first, fading with age. Empty
-/// outside the fast part.
+/// last few moments, newest first. It shows only in the fast part of a
+/// sword blow while the point moves faster than [`TRAIL_SPEED`], so never
+/// at rest, in a wind-up or in a recovery. Each edge reaches from the
+/// point a little way down the blade, narrower and fainter with age, and
+/// the oldest is fully clear. Fewer than two edges make no trail.
 pub fn trail(stroke: Stroke, t: f32) -> Vec<TrailEdge> {
-    let (start, end) = (
-        stroke.fast_start(),
-        stroke.fast_start() + stroke.fast_length(),
-    );
-    if stroke == Stroke::Cosh || t <= start || t >= end + TRAIL_STEP * TRAIL_SAMPLES as f32 {
+    let start = stroke.fast_start();
+    let end = start + stroke.fast_length();
+    let fast = |at: f32| at > start && at <= end && tip_speed(stroke, at) >= TRAIL_SPEED;
+    let times: Vec<f32> = (0..TRAIL_SAMPLES)
+        .map(|k| t - TRAIL_STEP * k as f32)
+        .take_while(|at| fast(*at))
+        .collect();
+    if times.len() < 2 {
         return Vec::new();
     }
-    (0..TRAIL_SAMPLES)
-        .map(|k| (k, t - TRAIL_STEP * k as f32))
-        .filter(|(_, at)| (start..=end).contains(at))
+    let last = (times.len() - 1) as f32;
+    times
+        .iter()
+        .enumerate()
         .map(|(k, at)| {
-            let pose = sword_key(stroke, at).transform();
+            let age = k as f32 / last;
+            let pose = sword_key(stroke, *at).transform();
+            let tip = pose.transform_point(Vec3::Y * SWORD_POINT);
+            let root = pose.transform_point(Vec3::Y * TRAIL_ROOT);
+            let fade = 1.0 - age;
             TrailEdge {
-                tip: pose.transform_point(Vec3::Y * SWORD_POINT),
-                root: pose.transform_point(Vec3::Y * TRAIL_ROOT),
-                alpha: TRAIL_ALPHA * (1.0 - k as f32 / TRAIL_SAMPLES as f32),
+                tip,
+                root: tip.lerp(root, 1.0 - (1.0 - TRAIL_TAIL) * age),
+                alpha: TRAIL_ALPHA * fade * fade,
             }
         })
         .collect()

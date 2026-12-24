@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::viewmodel::blow::SLASH_WIND_UP;
-use crate::viewmodel::pose::tests::{in_view, screen_point};
+use crate::viewmodel::pose::tests::{CLEARANCE, in_view, screen_point};
 use crate::viewmodel::shapes::SAP_END;
 
 const STROKES: [Stroke; 3] = [
@@ -50,11 +50,14 @@ fn same_key(a: Key, b: Key) -> bool {
 }
 
 #[test]
-fn the_rest_keys_are_the_old_rest_poses() {
+fn the_rest_keys_are_the_rest_poses() {
     let sword = SWORD_KEY.transform();
     assert_eq!(sword.translation, SWORD_REST);
+    assert_eq!(SWORD_REST, Vec3::new(0.4, -0.26, -0.5));
+    // Low on the right, the point leaning far forward and a little to the
+    // right (X2 of the swing study).
     assert!(sword.rotation.abs_diff_eq(
-        Quat::from_rotation_x(-0.6) * Quat::from_rotation_z(0.35),
+        Quat::from_rotation_y(-0.2) * Quat::from_rotation_x(-1.25),
         1e-6
     ));
     let sap = BLACKJACK_KEY.transform();
@@ -211,40 +214,104 @@ fn the_camera_nods_at_contact_and_settles() {
 
 #[test]
 fn the_trail_follows_the_point_through_the_fast_part_only() {
+    // X3 of the swing study: no trail at rest, in the wind-up, after the
+    // fast part or for the blackjack.
+    for stroke in all_strokes() {
+        let (start, end) = (
+            stroke.fast_start(),
+            stroke.fast_start() + stroke.fast_length(),
+        );
+        for i in 0..=200 {
+            let t = stroke.length() * 1.2 * i as f32 / 200.0 - 0.05;
+            if stroke == Stroke::Cosh || t <= start || t > end {
+                assert_eq!(trail(stroke, t), vec![], "{stroke:?} at {t}");
+            }
+        }
+    }
     let stroke = Stroke::Slash { from_right: true };
-    assert_eq!(trail(stroke, stroke.fast_start()), vec![]);
-    assert_eq!(trail(Stroke::Cosh, Stroke::Cosh.contact()), vec![]);
-    assert_eq!(trail(stroke, 5.0), vec![]);
-    let now = trail(stroke, stroke.contact());
-    assert_eq!(now.len(), TRAIL_SAMPLES.min(7));
-    let pose = sword_key(stroke, stroke.contact()).transform();
-    assert!(
-        now[0]
-            .tip
-            .abs_diff_eq(pose.transform_point(Vec3::Y * SWORD_POINT), 1e-5)
-    );
-    assert!(
-        now[0]
-            .root
-            .abs_diff_eq(pose.transform_point(Vec3::Y * TRAIL_ROOT), 1e-5)
-    );
-    assert!((now[0].alpha - TRAIL_ALPHA).abs() < 1e-6);
-    for pair in now.windows(2) {
-        assert!(pair[1].alpha < pair[0].alpha, "older is fainter");
-        assert!(pair[0].tip.distance(pair[1].tip) > 0.005, "spread out");
-    }
-    for edge in &now {
-        assert!(in_view(edge.tip));
-        assert!(in_view(edge.root));
-    }
-    // Just after the arc the last edges still show, then fade away.
     let end = stroke.fast_start() + stroke.fast_length();
-    let after = trail(stroke, end + TRAIL_STEP * 2.5);
-    assert_ne!(after, vec![]);
-    assert!(after.len() < TRAIL_SAMPLES);
-    assert!(after[0].alpha < TRAIL_ALPHA);
-    let thrust = trail(LEFT_THRUST, LEFT_THRUST.contact());
-    assert_ne!(thrust, vec![]);
+    assert_eq!(trail(stroke, end + 0.001), vec![], "it does not linger");
+    // The slow ends of the arc stay bare: the tip must move fast.
+    assert!(tip_speed(stroke, stroke.fast_start() + 0.004) < TRAIL_SPEED);
+    assert_eq!(trail(stroke, stroke.fast_start() + 0.004), vec![]);
+    assert!(tip_speed(stroke, stroke.contact()) > 2.0 * TRAIL_SPEED);
+    let thrust = LEFT_THRUST.contact();
+    assert!(tip_speed(LEFT_THRUST, thrust) > TRAIL_SPEED);
+    assert_ne!(trail(LEFT_THRUST, thrust), vec![], "the end of the lunge");
+    // The speed is how fast the point came to where it is.
+    let pose = |t| {
+        sword_key(stroke, t)
+            .transform()
+            .transform_point(Vec3::Y * SWORD_POINT)
+    };
+    let t = stroke.contact();
+    let expected = pose(t).distance(pose(t - SPEED_STEP)) / SPEED_STEP;
+    assert!((tip_speed(stroke, t) - expected).abs() < 1e-4);
+}
+
+#[test]
+fn the_trail_is_a_short_thin_streak_that_fades_to_nothing() {
+    for stroke in STROKES {
+        let now = trail(stroke, stroke.contact());
+        assert_eq!(now.len(), TRAIL_SAMPLES, "{stroke:?}");
+        let pose = sword_key(stroke, stroke.contact()).transform();
+        let tip = pose.transform_point(Vec3::Y * SWORD_POINT);
+        assert!(now[0].tip.abs_diff_eq(tip, 1e-5));
+        assert!(
+            now[0]
+                .root
+                .abs_diff_eq(pose.transform_point(Vec3::Y * TRAIL_ROOT), 1e-5)
+        );
+        // Low peak, falling faster than a straight line, and nothing at
+        // the oldest edge.
+        assert!((now[0].alpha - TRAIL_ALPHA).abs() < 1e-6);
+        let last = now.len() - 1;
+        assert_eq!(now[last].alpha, 0.0);
+        for (k, pair) in now.windows(2).enumerate() {
+            assert!(pair[1].alpha < pair[0].alpha, "older is fainter");
+            let straight = TRAIL_ALPHA * (1.0 - (k + 1) as f32 / last as f32);
+            assert!(pair[1].alpha <= straight, "{} > {straight}", pair[1].alpha);
+            assert!(pair[0].tip.distance(pair[1].tip) > 0.005, "spread out");
+        }
+        // Thin: the tail a quarter of the width at the blade at most (the
+        // outer third of the blade and the low peak are checked where the
+        // constants are set).
+        let width = |e: &TrailEdge| e.tip.distance(e.root);
+        assert!(width(&now[last]) <= width(&now[0]) * 0.25 + 1e-5);
+        // Short: the streak spans less than a sixth of the picture width.
+        let a = screen_point(now[0].tip).unwrap();
+        let b = screen_point(now[last].tip).unwrap();
+        assert!((a.x - b.x).abs() < 1.0 / 3.0, "{stroke:?} {a} {b}");
+        for edge in &now {
+            assert!(in_view(edge.tip) && in_view(edge.root));
+            assert!(-edge.tip.z > CLEARANCE && -edge.root.z > CLEARANCE);
+        }
+    }
+    // Early in the arc only a few edges exist; the oldest still fades to
+    // nothing.
+    let stroke = Stroke::Slash { from_right: false };
+    let early = (1..60)
+        .map(|i| stroke.fast_start() + i as f32 * 0.001)
+        .map(|t| trail(stroke, t))
+        .find(|edges| !edges.is_empty())
+        .unwrap();
+    assert!((2..TRAIL_SAMPLES).contains(&early.len()), "{}", early.len());
+    assert!((early[0].alpha - TRAIL_ALPHA).abs() < 1e-6);
+    assert_eq!(early[early.len() - 1].alpha, 0.0);
+}
+
+#[test]
+fn every_trail_edge_stays_in_the_picture_and_off_the_near_plane() {
+    for stroke in all_strokes() {
+        for i in 0..=120 {
+            let t = stroke.length() * i as f32 / 120.0;
+            for edge in trail(stroke, t) {
+                assert!(in_view(edge.tip) && in_view(edge.root), "{stroke:?} {t}");
+                assert!(-edge.tip.z > CLEARANCE && -edge.root.z > CLEARANCE);
+                assert!((0.0..=TRAIL_ALPHA).contains(&edge.alpha));
+            }
+        }
+    }
 }
 
 #[test]

@@ -24,8 +24,9 @@ pub(in crate::viewmodel) fn in_view(p: Vec3) -> bool {
     -p.z > VIEW_NEAR && screen_point(p).is_some_and(|s| s.abs().max_element() <= 1.0)
 }
 
-/// Every eye-to-weapon distance stays well beyond the near plane.
-const CLEARANCE: f32 = 0.15;
+/// Every eye-to-weapon distance stays well beyond the near plane. Shared
+/// with the trail tests.
+pub(in crate::viewmodel) const CLEARANCE: f32 = 0.15;
 
 fn samples() -> impl Iterator<Item = f32> {
     (0..=20).map(|i| i as f32 / 20.0)
@@ -220,6 +221,50 @@ fn weapons_sit_where_the_hand_holds_them() {
             "arrow head at {power}"
         );
     }
+}
+
+#[test]
+fn the_sword_rests_low_on_the_right_clear_of_the_middle() {
+    // X2 of the swing study: every vertex of the blade, at every moment of
+    // the idle sway, lies right of the middle third (so the crosshair is
+    // free), below 60 % of the picture height, and the blade covers at
+    // most 40 % of the height.
+    let blade: Vec<Vec3> = shapes::blade()
+        .positions
+        .iter()
+        .map(|q| Vec3::from_array(*q))
+        .collect();
+    for i in 0..40 {
+        let view = HeldView {
+            secs: i as f32 * 0.37,
+            ..HeldView::default()
+        };
+        let pose = held_pose(Equip::Sword, &view);
+        let seen: Vec<Vec2> = blade
+            .iter()
+            .map(|p| screen_point(pose.transform_point(*p)).unwrap())
+            .collect();
+        let left = seen.iter().map(|s| s.x).fold(f32::MAX, f32::min);
+        let top = seen.iter().map(|s| s.y).fold(f32::MIN, f32::max);
+        let bottom = seen.iter().map(|s| s.y).fold(f32::MAX, f32::min);
+        assert!(left > 1.0 / 3.0, "the blade reaches the middle: {left}");
+        assert!(top < 0.2, "the point is above 60 % of the height: {top}");
+        assert!(
+            (top - bottom) * 0.5 <= 0.4,
+            "the blade covers {} of the height",
+            (top - bottom) * 0.5
+        );
+        assert!(nearest(&blade, pose) > CLEARANCE);
+    }
+    // The blade leans away to the upper left at about 35 degrees from
+    // upright on a 16:9 picture.
+    let rest = held_pose(Equip::Sword, &HeldView::default());
+    let guard = screen_point(rest.transform_point(Vec3::Y * GUARD_Y)).unwrap();
+    let point = screen_point(rest.transform_point(Vec3::Y * SWORD_POINT)).unwrap();
+    let lean = ((guard.x - point.x) * VIEW_ASPECT)
+        .atan2(point.y - guard.y)
+        .to_degrees();
+    assert!((30.0..=40.0).contains(&lean), "leans {lean} degrees");
 }
 
 #[test]

@@ -56,10 +56,9 @@ use rr_core::inventory::{ArrowKind, Equip, Inventory};
 pub const STRING_RADIUS: f32 = 0.0022;
 /// The limbs are rebuilt when their bend changes by more than this.
 pub const BEND_STEP: f32 = 0.002;
-/// Colour of the sword trail (its opacity comes from each edge).
-pub const TRAIL_COLOR: Color = Color::srgb(0.86, 0.89, 0.95);
-/// Opacity of the trail at the blade root, as a share of that at the point.
-pub const TRAIL_ROOT_FADE: f32 = 0.25;
+/// Colour of the sword trail (its opacity comes from each edge): a dull
+/// steel no lighter than the blade's silver, lit by the same lights.
+pub const TRAIL_COLOR: Color = Color::srgb(0.62, 0.64, 0.66);
 
 /// One held weapon model: the root that carries the pose.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,8 +199,10 @@ pub fn kick_rotation(blow: Option<&Blow>) -> Quat {
 }
 
 /// The sword trail as a ribbon: one quad between each pair of edges, from
-/// the point to a point down the blade, fading with age and towards the
-/// blade root. Fewer than two edges give an empty mesh.
+/// the point to a point down the blade. The vertex colours carry the
+/// opacity: each edge's alpha at the point and none at the hilt side, and
+/// the GPU blends them smoothly across each quad. Fewer than two edges
+/// give an empty mesh.
 pub fn trail_mesh(edges: &[TrailEdge]) -> Mesh {
     let colour = TRAIL_COLOR.to_linear();
     let mut positions = Vec::with_capacity(edges.len() * 2);
@@ -210,7 +211,7 @@ pub fn trail_mesh(edges: &[TrailEdge]) -> Mesh {
         positions.push(e.tip.to_array());
         positions.push(e.root.to_array());
         colours.push(colour.with_alpha(e.alpha).to_f32_array());
-        colours.push(colour.with_alpha(e.alpha * TRAIL_ROOT_FADE).to_f32_array());
+        colours.push(colour.with_alpha(0.0).to_f32_array());
     }
     let quads = u32::try_from(edges.len().saturating_sub(1)).unwrap_or(0);
     let indices: Vec<u32> = (0..quads)
@@ -230,14 +231,23 @@ pub fn trail_mesh(edges: &[TrailEdge]) -> Mesh {
     .with_inserted_indices(Indices::U32(indices))
 }
 
-/// The see-through, self-lit material of the sword trail.
+/// The see-through material of the sword trail. It is lit by the fill
+/// lamp, the night ambient and the exposure like the blade, matt and
+/// without a highlight, so it darkens with the blade at night. It is
+/// added to the picture (`AlphaMode::Add`: the lit colour times its alpha
+/// on top of what is behind), so it can only brighten, never lay a grey
+/// shadow over a lit wall. Both faces are drawn, but the normal is not
+/// turned for the back face (`double_sided` off): the ribbon's normal
+/// always faces the eye, whichever way the cut goes.
 pub fn trail_material() -> StandardMaterial {
     StandardMaterial {
         base_color: Color::WHITE,
-        unlit: true,
-        alpha_mode: AlphaMode::Blend,
+        perceptual_roughness: 1.0,
+        metallic: 0.0,
+        reflectance: 0.0,
+        alpha_mode: AlphaMode::Add,
         cull_mode: None,
-        double_sided: true,
+        double_sided: false,
         fog_enabled: false,
         ..default()
     }
