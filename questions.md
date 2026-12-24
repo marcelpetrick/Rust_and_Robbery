@@ -12,6 +12,21 @@ Each question has a proposed answer marked **GO**. To change one, edit its "Answ
 - [Q44](#q44-a-chest-saved-in-the-first-moment-of-holding-the-key-2026-12-23): does a half-open chest lid stay shut after a load?
 - [Q45](#q45-do-you-like-the-harp-2026-12-23): do you like the harp?
 
+## New since 0.7.0: please look at these (2026-12-24)
+
+A proposed GO stands until you change it. Q47, Q48 and Q53 wait for your word.
+
+- [Q46](#q46-three-readme-pictures-show-something-slightly-different-2026-12-24): are three README pictures fine?
+- [Q47](#q47-a-private-folder-name-in-three-old-commits-2026-12-24): leave a private folder name in the old history?
+- [Q48](#q48-frame-rates-on-a-quiet-computer-2026-12-24): when is the computer quiet for one measuring run?
+- [Q49](#q49-which-graphics-preset-is-the-default-2026-12-24): does `high` stay the default preset?
+- [Q50](#q50-choose-the-graphics-preset-in-the-menu-2026-12-24): shall the menu offer the preset?
+- [Q51](#q51-quitting-while-the-window-is-minimised-2026-12-24): a time limit for quitting while the window is hidden?
+- [Q52](#q52-old-and-new-save-folder-both-hold-saves-2026-12-24): shall the menu tell you about left-over old saves?
+- [Q53](#q53-when-does-mutation-testing-start-2026-12-24): when does mutation testing start?
+- [Q54](#q54-open-points-of-the-story-2026-12-24): eight open points of the story
+- [Q55](#q55-the-next-release-the-fight-2026-12-24): is 0.8.0 "the fight" next?
+
 ## Q1. First-person gloved hands
 
 You see your own hands in leather gloves: they hold the bow, draw the string, grip the sword, pinch candles and
@@ -463,5 +478,81 @@ tune right, and is it loud enough? `--no-music` turns it off.
 WISH-082 asked for an arrow in flight. In a still picture it is only a few pixels wide, so the README shows a drawn bow
 aimed at the guard at the mansion gate instead. The guard on patrol carries a lantern, not a torch. The knock-out shows
 the guard lying on the ground.
+
+- Answer: **GO** (proposed; you can revert it)
+
+## Q47. A private folder name in three old commits (2026-12-24)
+
+Three commits before 0.7.0 name a private folder of the work computer in review notes. It is no password or key, and the
+files of today no longer have it. Removing it from the history means rewriting public commits and moving the tag
+`v0.7.0`, which breaks existing copies of the repository.
+
+- Answer: **open**. Proposed: **leave it**; the history is not rewritten without your word.
+
+## Q48. Frame rates on a quiet computer (2026-12-24)
+
+The figures of 0.7.0 were measured while other programs kept the computer busy, so single runs differ by up to a factor
+of two ([graphics design, section 7](docs/design/graphics.md#7-results)). The medians meet every limit, but some single
+pairs do not. A clean run needs the computer for itself for about two hours, with no other builds.
+
+- Answer: **open**; please name a time. Proposed: before 0.8.0.
+
+## Q49. Which graphics preset is the default (2026-12-24)
+
+The game starts with `high`. On the busy test computer that gave 18 to 33 frames per second, `low` 40 to 47. `low` has
+no torch shadows and no soft corner shadows. The goal of 60 at `high` (WISH-047) is not reached yet.
+
+- Answer: **GO** for `high` as the default (proposed; you can revert it), and work on speed after Q48
+
+## Q50. Choose the graphics preset in the menu (2026-12-24)
+
+Today the preset is only a start option (`--quality`), and it is not saved. Proposal: a menu entry "Graphics" with the
+four presets, saved with the profile.
+
+- Answer: **GO** for a later release (proposed; you can revert it)
+
+## Q51. Quitting while the window is minimised (2026-12-24)
+
+Since 0.6.1 a quit waits a moment for the graphics card. While the window is minimised or hidden, that wait can last
+until you show the window again ([review record](docs/reviews/v0.6.1-quit.md), section 4). Proposal: study a time limit
+of about two seconds. It changes agreed behaviour, so it needs your answer.
+
+- Answer: **GO** for 0.8.0 (proposed; you can revert it)
+
+## Q52. Old and new save folder both hold saves (2026-12-24)
+
+The game then uses the new data folder and leaves the old `saves` folder alone. Only a line in the terminal says so.
+Proposal: one short notice in the main menu.
+
+- Answer: **GO** for 0.8.0 (proposed; you can revert it)
+
+## Q53. When does mutation testing start? (2026-12-24)
+
+Mutation testing changes the code on purpose to see whether the tests notice. You postponed it. The goal of the
+maintenance cycle, a score of 80 %, is therefore not measured for any release so far.
+
+- Answer: **open**; it starts only when you write "now we do mutation testing". Proposed: after 0.8.0.
+
+## Q54. Open points of the story (2026-12-24)
+
+[The story design](docs/design/story.md#17-open-decisions-for-the-owner), section 17, asks for your decision before the
+job that needs it is built. Change single letters if you like only some.
+
+- a) With free choice on, the yard and jobs 1 and 2 stay open in any order; job 3 opens after them, then job 4, then 5.
+  This changes WISH-036.
+- b) New names: Eberhard and Ludolf Krähenfeld, Anselm Dürr, the Weidenhof.
+- c) Old Benedikt is the client of job 5.
+- d) Job 2 counts as harder than job 1.
+- e) "Guards" in WISH-039 means armed people.
+- f) Lock picking (WISH-069) also opens doors and cages, not only boxes.
+- g) Eberhard died a natural death; it was no murder.
+- h) An item shows its line of text when you pick it up and in the satchel.
+- Answer: **GO** for a) to h) (proposed; you can revert it)
+
+## Q55. The next release: the fight (2026-12-24)
+
+Proposal: 0.8.0 brings weapons that swing and connect, guards who keep arm's length, gloved hands, the bow fix and the
+new combat rules. The plan, its review and the studies come first. The satchel (0.9.0) and the darker nights (0.10.0)
+follow.
 
 - Answer: **GO** (proposed; you can revert it)

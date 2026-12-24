@@ -158,5 +158,6 @@ no healing while the world is paused.
 
 ## Open questions
 
-Q42 (sound check), Q44 (chest lid after a load) and Q45 (the harp) in [the question list](../questions.md) wait for the
-owner. New owner inputs go into [decision record 0002](decisions/0002-owner-wishes.md) first.
+Q42 (sound check), Q44 (chest lid after a load), Q45 (the harp), Q47 (old history), Q48 (a quiet computer for the frame
+rates) and Q53 (mutation testing) in [the question list](../questions.md) wait for the owner. Q46, Q49 to Q52, Q54 and Q55
+have a proposed answer. New owner inputs go into [decision record 0002](decisions/0002-owner-wishes.md) first.

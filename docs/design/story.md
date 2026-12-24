@@ -563,7 +563,8 @@ A new job is built only after its plot passes a review (WISH-080, owner wish of 
 
 ## 17. Open decisions for the owner
 
-These points are proposals. The owner decides each before the job that needs it is built.
+These points are proposals. The owner decides each before the job that needs it is built. They are question Q54 in
+[the question list](../../questions.md).
 
 - The order of the jobs with free choice on (section 12). It changes WISH-036.
 - The names of the new cast and places: Eberhard and Ludolf Krähenfeld, Anselm Dürr, the Weidenhof.
