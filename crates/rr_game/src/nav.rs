@@ -58,6 +58,10 @@ const DIRECTIONS: [(isize, isize); 8] = [
     (-1, -1),
 ];
 
+/// A box whose top lies this close to a grid's floor height holds that
+/// floor up (see [`NavGrid::build_floor`]).
+pub const FLOOR_TOLERANCE: f32 = 0.05;
+
 /// A guard searches at most this many cells for a disconnected goal.
 pub const UNREACHABLE_EXPANSIONS: usize = 1_024;
 
@@ -138,6 +142,10 @@ pub struct NavGrid {
     low_y: f32,
     /// Boxes entirely above this height do not block.
     high_y: f32,
+    /// Height of the floor the walker stands on, when the grid knows it:
+    /// then a cell over a hole in that floor is blocked as well (see
+    /// [`NavGrid::build_floor`]).
+    floor: Option<f32>,
     /// Blocked flags, row by row.
     blocked: Vec<bool>,
     /// Connected region for each free cell, indexed like `blocked`.
@@ -160,6 +168,39 @@ impl NavGrid {
         low_y: f32,
         high_y: f32,
     ) -> Self {
+        Self::with_floor(min, max, cell, boxes, radius, (low_y, high_y), None)
+    }
+
+    /// Builds a grid for walkers on the floor at height `floor`, like
+    /// [`NavGrid::build`] with boxes counted from `floor + step` up to
+    /// `floor + headroom`. A cell is also blocked over a hole in that floor:
+    /// its centre lies over a box whose top is lower than the floor (by more
+    /// than [`FLOOR_TOLERANCE`]) and over no box whose top is level with it.
+    /// Open ground with nothing below it is walkable, as in [`NavGrid::build`].
+    #[allow(clippy::too_many_arguments)] // The grid, the walker and his floor.
+    pub fn build_floor(
+        min: Vec2,
+        max: Vec2,
+        cell: f32,
+        boxes: &[Aabb],
+        radius: f32,
+        floor: f32,
+        step: f32,
+        headroom: f32,
+    ) -> Self {
+        let band = (floor + step, floor + headroom);
+        Self::with_floor(min, max, cell, boxes, radius, band, Some(floor))
+    }
+
+    fn with_floor(
+        min: Vec2,
+        max: Vec2,
+        cell: f32,
+        boxes: &[Aabb],
+        radius: f32,
+        (low_y, high_y): (f32, f32),
+        floor: Option<f32>,
+    ) -> Self {
         let width = floor_to_index(((max.x - min.x) / cell).ceil()).max(1);
         let height = floor_to_index(((max.y - min.y) / cell).ceil()).max(1);
         let mut grid = Self {
@@ -170,6 +211,7 @@ impl NavGrid {
             radius,
             low_y,
             high_y,
+            floor,
             blocked: vec![false; width * height],
             regions: vec![0; width * height],
         };
@@ -242,11 +284,60 @@ impl NavGrid {
                 });
             }
         }
+        if let Some(floor) = self.floor {
+            let holes = self.holes(boxes, floor);
+            for (blocked, hole) in self.blocked.iter_mut().zip(holes) {
+                *blocked |= hole;
+            }
+        }
         let changed = before != self.blocked;
         if changed {
             self.label_regions();
         }
         changed
+    }
+
+    /// For each cell, whether its centre lies over a hole in the floor at
+    /// `floor`: over a box whose top is lower and over none whose top is
+    /// level with it (see [`NavGrid::build_floor`]).
+    fn holes(&self, boxes: &[Aabb], floor: f32) -> Vec<bool> {
+        let mut below = vec![false; self.blocked.len()];
+        let mut level = vec![false; self.blocked.len()];
+        for b in boxes {
+            let marks = if (b.max.y - floor).abs() <= FLOOR_TOLERANCE {
+                &mut level
+            } else if b.max.y < floor {
+                &mut below
+            } else {
+                continue;
+            };
+            let (cols, rows) = self.centres_within(b);
+            for row in rows {
+                for col in cols.clone() {
+                    marks[row * self.width + col] = true;
+                }
+            }
+        }
+        below.iter().zip(level).map(|(b, l)| *b && !l).collect()
+    }
+
+    /// Columns and rows of the cells whose centres lie inside `b` (x and z).
+    fn centres_within(&self, b: &Aabb) -> (std::ops::Range<usize>, std::ops::Range<usize>) {
+        let span = |lo: f32, hi: f32, origin: f32, count: usize| {
+            // Centres sit at origin + (i + 0.5) * cell.
+            let first = ((lo - origin) / self.cell - 0.5).ceil().max(0.0);
+            let last = ((hi - origin) / self.cell - 0.5).floor() + 1.0;
+            floor_to_index(first).min(count)..floor_to_index(last.max(0.0)).min(count)
+        };
+        (
+            span(b.min.x, b.max.x, self.origin.x, self.width),
+            span(b.min.z, b.max.z, self.origin.y, self.height),
+        )
+    }
+
+    /// Height of the floor this grid is for, if it was built for one.
+    pub fn floor(&self) -> Option<f32> {
+        self.floor
     }
 
     /// True when the cell under `p` is inside the grid and walkable.
@@ -1115,5 +1206,65 @@ mod tests {
         assert!(
             !yard_grid(0.5).is_walkable(yard_grid(0.5).cell_of(at(-16.25, -9.1)).expect("cell"))
         );
+    }
+
+    #[test]
+    fn a_floor_grid_blocks_holes_over_a_lower_floor_and_keeps_open_ground() {
+        // 0.5 m cells over x 0..10, z 0..2. The ground floor (top 0) runs
+        // from x 0 to 8; the upper floor (top 4) only from x 0 to 4, so it
+        // has a hole over x 4..8. Beyond x 8 nothing lies below: open ground.
+        let ground = wall_box(Vec3::new(0.0, -0.2, 0.0), Vec3::new(8.0, 0.0, 2.0));
+        let upper = wall_box(Vec3::new(0.0, 3.5, 0.0), Vec3::new(4.0, 4.0, 2.0));
+        // A desk on the upper floor, and a crate on the ground floor under it.
+        let desk = wall_box(Vec3::new(1.0, 4.0, 0.0), Vec3::new(1.5, 4.8, 2.0));
+        let crate_box = wall_box(Vec3::new(2.5, 0.0, 0.0), Vec3::new(3.0, 1.5, 2.0));
+        let boxes = [ground, upper, desk, crate_box];
+        let build = |floor: f32, boxes: &[Aabb]| {
+            NavGrid::build_floor(
+                Vec2::ZERO,
+                Vec2::new(10.0, 2.0),
+                0.5,
+                boxes,
+                0.0,
+                floor,
+                0.3,
+                1.8,
+            )
+        };
+        let up = build(4.0, &boxes);
+        assert_eq!(up.floor(), Some(4.0));
+        let free = |g: &NavGrid, x: f32| g.walkable_at(Vec3::new(x, 0.0, 1.0));
+        assert!(free(&up, 0.75), "on the upper floor");
+        assert!(!free(&up, 1.25), "his own desk");
+        assert!(free(&up, 2.75), "over the crate below");
+        assert!(!free(&up, 4.25), "over the hole");
+        assert!(!free(&up, 7.75), "over the hole");
+        assert!(free(&up, 8.25), "open ground with nothing below");
+        // The ground floor: the crate blocks, the desk above does not.
+        let down = build(0.0, &boxes);
+        assert!(free(&down, 1.25), "under the desk");
+        assert!(!free(&down, 2.75), "the crate");
+        assert!(free(&down, 6.0), "the floor under the hole");
+        // A plain grid knows no floor and no holes.
+        let plain = NavGrid::build(Vec2::ZERO, Vec2::new(10.0, 2.0), 0.5, &boxes, 0.0, 4.3, 5.8);
+        assert_eq!(plain.floor(), None);
+        assert!(free(&plain, 6.0));
+        // Taking the upper floor away makes the whole span a hole there.
+        let mut changing = up.clone();
+        assert!(changing.rebuild(&[ground, desk, crate_box]));
+        assert!(!free(&changing, 0.75));
+        assert!(!changing.rebuild(&[ground, desk, crate_box]), "no change");
+    }
+
+    #[test]
+    fn a_box_counts_for_the_cells_whose_centres_it_covers() {
+        let grid = NavGrid::build(Vec2::ZERO, Vec2::new(4.0, 4.0), 1.0, &[], 0.0, 0.3, 1.8);
+        let cells = |min: Vec3, max: Vec3| grid.centres_within(&wall_box(min, max));
+        // Centres at 0.5, 1.5, 2.5 and 3.5.
+        assert_eq!(cells(at(0.4, 0.4), at(1.6, 1.4)), (0..2, 0..1));
+        assert_eq!(cells(at(0.6, 0.6), at(1.4, 1.4)), (1..1, 1..1), "none");
+        // Partly or wholly outside the grid: clamped to it.
+        assert_eq!(cells(at(-5.0, 3.0), at(0.5, 9.0)), (0..1, 3..4));
+        assert_eq!(cells(at(9.0, -9.0), at(12.0, -5.0)), (4..4, 0..0));
     }
 }

@@ -153,7 +153,7 @@ fn a_guard_never_walks_through_a_wall_to_a_goal_he_cannot_reach() {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
             1.0 / 60.0,
         )))
-        .insert_resource(Nav(build_nav(yard, &room)))
+        .insert_resource(Nav::new(build_nav(yard, &room)))
         .add_systems(Update, guard_move);
     let start = Vec3::new(2.0, 0.0, 3.0);
     let inside = Vec3::new(7.5, 0.0, 3.0);
@@ -199,7 +199,7 @@ fn a_guard_never_walks_through_a_wall_to_a_goal_he_cannot_reach() {
         wall(Vec3::new(6.0, 0.0, 3.8), Vec3::new(6.2, 2.5, 6.0)),
         room[3],
     ];
-    app.world_mut().resource_mut::<Nav>().0 = build_nav(yard, &opened);
+    *app.world_mut().resource_mut::<Nav>().ground_mut() = build_nav(yard, &opened);
     for _ in 0..600 {
         app.update();
     }
@@ -220,7 +220,7 @@ fn a_guard_waiting_to_replan_drops_the_old_path_as_soon_as_a_door_closes() {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
             20,
         )))
-        .insert_resource(Nav(build_nav(bounds, &[])))
+        .insert_resource(Nav::new(build_nav(bounds, &[])))
         .add_systems(Update, guard_move);
     let start = Vec3::new(1.0, 0.0, 3.0);
     let goal = Vec3::new(5.0, 0.0, 3.0);
@@ -256,7 +256,10 @@ fn a_guard_waiting_to_replan_drops_the_old_path_as_soon_as_a_door_closes() {
         min: Vec3::new(3.0, 0.0, 0.0),
         max: Vec3::new(3.25, 3.0, 6.0),
     };
-    app.world_mut().resource_mut::<Nav>().0.rebuild(&[door]);
+    app.world_mut()
+        .resource_mut::<Nav>()
+        .ground_mut()
+        .rebuild(&[door]);
     app.update();
     let waiting: Vec<_> = guards
         .into_iter()
@@ -515,7 +518,7 @@ fn gerald_is_built_from_limbs_and_walks_his_patrol() {
     let start = feet(&app, g);
     run(&mut app, 110);
     assert_eq!(feet(&app, g), start, "waits at his first post");
-    assert_eq!(app.world().resource::<Nav>().0.width(), 160);
+    assert_eq!(app.world().resource::<Nav>().ground().width(), 160);
     run(&mut app, 130);
     let now = feet(&app, g);
     // Then walks towards the second patrol point (west) at walking pace.
@@ -1027,7 +1030,7 @@ fn pin_door_study_goals(app: &mut App, guard_count: usize) {
     for &(_, entity, feet, _) in &guards {
         world.get_mut::<Transform>(entity).unwrap().translation = feet;
     }
-    let grid = &world.resource::<Nav>().0;
+    let grid = &world.resource::<Nav>().ground();
     let (stranded, unreachable) = guards
         .iter()
         .find_map(|&(_, entity, feet, _)| Some((entity, disconnected_goal(grid, feet)?)))
@@ -1217,7 +1220,7 @@ fn at_the_open_yard_door(out: f32) -> (App, Entity, Vec3, Vec3) {
     crate::testing::run(&mut app, 120);
     assert_eq!(app.world().get::<Door>(door).unwrap().t, 1.0);
     let middle = spec.center(0.0).with_y(0.0);
-    let grid = &app.world().resource::<Nav>().0;
+    let grid = &app.world().resource::<Nav>().ground();
     // The leaf lies along x when closed: the doorway's normal is z.
     let normal = [Vec3::Z, Vec3::NEG_Z]
         .into_iter()
@@ -1361,7 +1364,7 @@ fn without_a_grid_he_walks_straight_and_on_a_solid_grid_he_stands() {
             )))
             .add_systems(Update, guard_move);
         if let Some(nav) = nav {
-            app.insert_resource(Nav(nav));
+            app.insert_resource(Nav::new(nav));
         }
         let g = app
             .world_mut()
@@ -1461,6 +1464,11 @@ fn walls_count_only_where_they_block_a_guard() {
     ));
     // A rug below the knees and a beam over the head do not block.
     assert!(!wall_between(&[across(0.0, 0.2), across(2.0, 2.5)], a, b));
+    // Upstairs the band counts from his own feet (BUG-005): a desk on his
+    // floor blocks, a crate on the floor below does not.
+    let up = |p: Vec3| p + Vec3::Y * 4.0;
+    assert!(wall_between(&[across(4.0, 4.8)], up(a), up(b)));
+    assert!(!wall_between(&[across(0.0, 1.5)], up(a), up(b)));
     // Feet inside the leaf: he may leave it on either side.
     assert!(!wall_between(
         &[across(0.0, 2.0)],
@@ -1534,7 +1542,7 @@ fn new_and_resumed_searches_share_one_budget_and_a_deferred_route_finishes_withi
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
             1.0 / 60.0,
         )))
-        .insert_resource(Nav(grid))
+        .insert_resource(Nav::new(grid))
         .init_resource::<FrameWork>()
         .edit_schedule(Update, |schedule| {
             schedule.set_executor(bevy::ecs::schedule::SingleThreadedExecutor::new());
@@ -1610,7 +1618,7 @@ fn walking_app(grid: NavGrid) -> App {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
             20,
         )))
-        .insert_resource(Nav(grid))
+        .insert_resource(Nav::new(grid))
         .add_systems(Update, guard_move);
     app
 }
@@ -1722,7 +1730,12 @@ fn a_door_off_his_path_leaves_a_guard_walking_and_one_on_it_makes_him_plan_again
         min: Vec3::new(5.0, 0.0, 5.6),
         max: Vec3::new(6.0, 3.0, 6.0),
     };
-    assert!(app.world_mut().resource_mut::<Nav>().0.rebuild(&[far]));
+    assert!(
+        app.world_mut()
+            .resource_mut::<Nav>()
+            .ground_mut()
+            .rebuild(&[far])
+    );
     let (before, paths) = (steps(&app), walks(&app).map(|w| w.path));
     app.update();
     for (i, walk) in walks(&app).iter().enumerate() {
@@ -1742,7 +1755,7 @@ fn a_door_off_his_path_leaves_a_guard_walking_and_one_on_it_makes_him_plan_again
     assert!(
         app.world_mut()
             .resource_mut::<Nav>()
-            .0
+            .ground_mut()
             .rebuild(&[far, across])
     );
     let before = steps(&app);
@@ -1753,7 +1766,7 @@ fn a_door_off_his_path_leaves_a_guard_walking_and_one_on_it_makes_him_plan_again
     assert_eq!(waiting.len(), 1, "{:?}", walks(&app));
     assert_eq!(steps(&app)[waiting[0]], before[waiting[0]]);
     app.update();
-    let grid = &app.world().resource::<Nav>().0;
+    let grid = &app.world().resource::<Nav>().ground();
     for (i, walk) in walks(&app).iter().enumerate() {
         assert!(walk.planned_for.is_some(), "guard {i}: {walk:?}");
         let mut from = steps(&app)[i];
@@ -1889,5 +1902,1082 @@ fn things_hung_on_a_guard_are_left_where_they_hang() {
     run(&mut app, 30);
     for e in [on_guard, on_body, stray] {
         assert_eq!(*app.world().get::<Transform>(e).unwrap(), hung);
+    }
+}
+
+// ---- S3 probe (scratch) -----------------------------------------------------
+
+pub(crate) fn mission_guard_app(id: rr_core::campaign::MissionId) -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
+        .init_asset::<Image>()
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .insert_resource(crate::textures::TextureSettings { max_size: 8 })
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+            1.0 / 60.0,
+        )))
+        .insert_resource(crate::mission_level::SelectedMission(id))
+        .add_plugins((
+            crate::input::InputActionsPlugin,
+            crate::textures::TexturePlugin,
+            crate::level::LevelPlugin,
+            crate::mission_level::MissionLevelPlugin,
+            crate::player::PlayerPlugin,
+            crate::vitals::VitalsPlugin,
+            crate::stealth::StealthPlugin,
+            crate::hud::HudPlugin,
+            GuardsPlugin,
+        ));
+    app.update();
+    app.update();
+    app
+}
+
+/// The study question of the guard bodies: patrols keep moving. Every guard
+/// whose posts all lie on the floor he starts on walks his round in both
+/// missions for a minute: he reaches at least two new posts, never stands
+/// still longer than his wait at a post allows, and stays a body away from
+/// every guard on his floor. (Bruno, Ottilie and Lorenz have posts on other
+/// floors; their rounds are not part of this rule.)
+#[test]
+fn every_guard_whose_posts_share_his_floor_keeps_walking_his_round() {
+    use rr_core::campaign::MissionId;
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let mut app = mission_guard_app(id);
+        *app.world_mut().resource_mut::<crate::player::Phase>() = crate::player::Phase::Dead;
+        let mut query = app
+            .world_mut()
+            .query::<(Entity, &GuardBrain, &GuardInfo, &Transform)>();
+        let rounds: Vec<(Entity, String)> = query
+            .iter(app.world())
+            .filter(|(_, b, _, t)| {
+                b.0.patrol.len() > 1
+                    && b.0
+                        .patrol
+                        .iter()
+                        .all(|p| (p.y - t.translation.y).abs() < 0.05)
+            })
+            .map(|(e, _, i, _)| (e, i.name.clone()))
+            .collect();
+        assert!(rounds.len() >= 3, "{id:?}: too few rounds to watch");
+        let mut posts = vec![0usize; rounds.len()];
+        let mut index: Vec<usize> = rounds
+            .iter()
+            .map(|(e, _)| brain(&app, *e).patrol_index)
+            .collect();
+        let mut last: Vec<Vec3> = rounds.iter().map(|(e, _)| feet(&app, *e)).collect();
+        let mut still = vec![0u32; rounds.len()];
+        let mut longest = vec![0u32; rounds.len()];
+        for _ in 0..60 * 60 {
+            app.update();
+            let now: Vec<Vec3> = rounds.iter().map(|(e, _)| feet(&app, *e)).collect();
+            for (i, (entity, name)) in rounds.iter().enumerate() {
+                let at = brain(&app, *entity).patrol_index;
+                if at != index[i] {
+                    posts[i] += 1;
+                    index[i] = at;
+                }
+                still[i] = if now[i].distance(last[i]) < 1e-4 {
+                    still[i] + 1
+                } else {
+                    0
+                };
+                longest[i] = longest[i].max(still[i]);
+                for (j, other) in now.iter().enumerate() {
+                    if i != j && (now[i].y - other.y).abs() < 1.0 {
+                        let gap = now[i].xz().distance(other.xz());
+                        assert!(
+                            gap >= rr_core::body::BODY_CONTACT - 0.005,
+                            "{name} overlaps a guard: {gap}"
+                        );
+                    }
+                }
+            }
+            last = now;
+        }
+        for (i, (_, name)) in rounds.iter().enumerate() {
+            assert!(posts[i] >= 2, "{id:?} {name} reached {} posts", posts[i]);
+            let longest_s = longest[i] as f32 / 60.0;
+            assert!(longest_s <= 3.0, "{id:?} {name} stood {longest_s} s");
+        }
+    }
+}
+
+// ---- BUG-005: each guard walks on his own floor ----------------------------
+
+/// The entity of the guard called `name`.
+fn guard_named(app: &mut App, name: &str) -> Entity {
+    app.world_mut()
+        .query::<(Entity, &GuardInfo)>()
+        .iter(app.world())
+        .find(|(_, i)| i.name == name)
+        .map_or_else(|| panic!("no guard called {name}"), |(e, _)| e)
+}
+
+/// True when a box of the level holds a floor level with `feet` under them.
+fn on_a_floor(boxes: &[Aabb], feet: Vec3) -> bool {
+    boxes.iter().any(|b| {
+        (b.max.y - feet.y).abs() <= 0.05
+            && (b.min.x..=b.max.x).contains(&feet.x)
+            && (b.min.z..=b.max.z).contains(&feet.z)
+    })
+}
+
+/// Runs `frames` frames with the player out of play (nobody sees him) and
+/// returns the feet of `guard` after each.
+fn walk_unseen(app: &mut App, guard: Entity, frames: usize) -> Vec<Vec3> {
+    *app.world_mut().resource_mut::<Phase>() = Phase::Dead;
+    (0..frames)
+        .map(|_| {
+            app.update();
+            feet(app, guard)
+        })
+        .collect()
+}
+
+#[test]
+fn a_guard_upstairs_walks_round_his_own_furniture_and_never_steps_off_his_floor() {
+    use rr_core::campaign::MissionId;
+    let mut app = mission_guard_app(MissionId::Warehouse);
+    let pieter = guard_named(&mut app, "Pieter");
+    let boxes = app
+        .world()
+        .resource::<StaticWorld>()
+        .collision
+        .boxes
+        .clone();
+    let start = feet(&app, pieter);
+    assert!(
+        (start.y - 4.0).abs() < 1e-4,
+        "Pieter starts upstairs: {start}"
+    );
+    // The office desk, upstairs, between his two posts.
+    let desk = Aabb {
+        min: Vec3::new(8.0, 4.0, -6.0),
+        max: Vec3::new(10.5, 4.8, -5.0),
+    };
+    assert!(boxes.contains(&desk));
+    *app.world_mut().resource_mut::<Phase>() = Phase::Dead;
+    let mut laps = 0;
+    let mut index = brain(&app, pieter).patrol_index;
+    for _ in 0..60 * 40 {
+        app.update();
+        let p = feet(&app, pieter);
+        let nearest = Vec2::new(
+            p.x.clamp(desk.min.x, desk.max.x),
+            p.z.clamp(desk.min.z, desk.max.z),
+        );
+        let clear = p.xz().distance(nearest);
+        assert!(
+            clear > NAV_RADIUS - 0.05,
+            "walked into his desk at {p}: {clear} m"
+        );
+        assert!(on_a_floor(&boxes, p), "stepped off his floor at {p}");
+        let now = brain(&app, pieter).patrol_index;
+        laps += usize::from(now == 0 && index != 0);
+        index = now;
+    }
+    assert!(laps >= 2, "he keeps walking his round: {laps} laps in 40 s");
+}
+
+#[test]
+fn a_hall_guard_never_stands_over_the_cellar_stairs_well() {
+    use rr_core::campaign::MissionId;
+    let mut app = mission_guard_app(MissionId::Mansion);
+    let bruno = guard_named(&mut app, "Bruno");
+    // The well of the cellar stair in the hall floor.
+    let well = (Vec2::new(1.5, -7.0), Vec2::new(3.0, -4.0));
+    let at = feet(&app, bruno);
+    {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(bruno).unwrap();
+        b.0.patrol = vec![
+            v3(Vec3::new(-1.0, 0.0, -5.5)),
+            v3(Vec3::new(2.25, 0.0, -5.5)),
+        ];
+        b.0.patrol_index = 0;
+    }
+    assert!(at.y.abs() < 1e-4, "Bruno walks the ground floor: {at}");
+    let trail = walk_unseen(&mut app, bruno, 60 * 40);
+    let near: f32 = trail
+        .iter()
+        .map(|p| p.xz().distance(Vec2::new(2.25, -5.5)))
+        .fold(f32::INFINITY, f32::min);
+    // The post lies 0.75 m inside the well's edge: he walks up to the edge.
+    assert!(near < 1.25, "he goes to the post by the well: {near} m");
+    // A cell counts by its centre, so his centre may reach a little more
+    // than an eighth of a metre past the edge, never further.
+    let margin = NAV_CELL * 0.5 + 0.01;
+    for p in trail {
+        let over = p.x > well.0.x + margin
+            && p.x < well.1.x - margin
+            && p.z > well.0.y + margin
+            && p.z < well.1.y - margin;
+        assert!(!over, "stood over the well at {p}");
+    }
+}
+
+// ---- bodies: guards at arm's length (WISH-057) ------------------------------
+
+/// Puts the player at `p`, standing still.
+fn place_player(app: &mut App, p: Vec3) {
+    let mut s = app.world_mut().resource_mut::<PlayerState>();
+    s.body.position = p;
+    s.previous = p;
+}
+
+/// Distance on the ground between guard `g` and the player.
+fn ground_gap(app: &App, g: Entity) -> f32 {
+    let p = app.world().resource::<PlayerState>().position();
+    feet(app, g).xz().distance(p.xz())
+}
+
+fn health(app: &App) -> f32 {
+    app.world().resource::<crate::vitals::PlayerHealth>().0.hp
+}
+
+#[test]
+fn a_pursuing_guard_strikes_from_arms_length_and_never_closer() {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    let gf = feet(&app, g);
+    let p = gf + Vec3::new(-3.0, 0.0, 0.0);
+    place_player(&mut app, p);
+    light_up(&mut app, p);
+    {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+        b.0.patrol = vec![v3(gf)];
+        b.0.state = AwarenessState::Pursuit;
+        b.0.suspicion = 1.0;
+        b.0.last_known = Some(v3(p));
+    }
+    let mut nearest = f32::INFINITY;
+    let mut caught_at = None;
+    for _ in 0..300 {
+        let before = ground_gap(&app, g);
+        run(&mut app, 1);
+        nearest = nearest.min(ground_gap(&app, g));
+        if health(&app) < 100.0 {
+            caught_at = Some(before);
+            break;
+        }
+    }
+    // On level ground he strikes from 1.25 m, not from 1.6 m as before.
+    let caught_at = caught_at.expect("Gerald caught the player");
+    assert!(
+        caught_at <= rr_core::body::CATCH_REACH && caught_at > 1.1,
+        "struck from {caught_at}"
+    );
+    assert!(
+        nearest >= rr_core::body::GUARD_STAND_OFF - 1e-3,
+        "came as close as {nearest}"
+    );
+    assert_eq!(brain(&app, g).state, AwarenessState::Pursuit);
+    // He closes to his stand-off and stands still there while he strikes
+    // again.
+    run(&mut app, 20);
+    let gap = ground_gap(&app, g);
+    assert!(
+        (gap - rr_core::body::GUARD_STAND_OFF).abs() < 0.01,
+        "settled at {gap}"
+    );
+    let here = feet(&app, g);
+    run(&mut app, 80);
+    assert_eq!(feet(&app, g), here);
+    assert!(
+        (health(&app) - 32.0).abs() < 1e-3,
+        "two blows: {}",
+        health(&app)
+    );
+}
+
+/// Gives Gerald a patrol between `a` and `b`, starting towards `a`. He
+/// sees nothing in the distance and hears nothing at all, so only a bump
+/// can tell him of the player.
+fn numb_patrol_between(app: &mut App, g: Entity, a: Vec3, b: Vec3) {
+    let mut brain = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+    brain.0.patrol = vec![v3(a), v3(b)];
+    brain.0.patrol_index = 0;
+    brain.0.params.view_distance = 0.0;
+    brain.0.params.hearing_threshold = f32::MAX;
+}
+
+/// Seconds after `start` at which Gerald first reached each state, and at
+/// which the player was first hurt, over `frames` frames.
+fn watch_states(
+    app: &mut App,
+    g: Entity,
+    frames: usize,
+) -> (Vec<(AwarenessState, f32)>, Option<f32>, Option<f32>) {
+    let mut seen: Vec<(AwarenessState, f32)> = Vec::new();
+    let mut bumped = None;
+    let mut hurt = None;
+    for frame in 1..=frames {
+        run(app, 1);
+        let t = frame as f32 / 60.0;
+        let state = brain(app, g).state;
+        if seen.last().is_none_or(|(s, _)| *s != state) {
+            seen.push((state, t));
+        }
+        if bumped.is_none() && app.world().get::<GuardWalk>(g).unwrap().bump > 0.0 {
+            bumped = Some(t);
+        }
+        if hurt.is_none() && health(app) < 100.0 {
+            hurt = Some(t);
+        }
+    }
+    (seen, bumped, hurt)
+}
+
+#[test]
+fn a_guard_who_bumps_a_hidden_player_notices_him() {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    let a = feet(&app, g);
+    let b = a + Vec3::new(-4.0, 0.0, 0.0);
+    numb_patrol_between(&mut app, g, b, a);
+    // In his way, in the dark, out of his (numbed) sight.
+    place_player(&mut app, a + Vec3::new(-2.0, 0.0, 0.0));
+    let (seen, bumped, hurt) = watch_states(&mut app, g, 60 * 6);
+    let bumped = bumped.expect("he walked into the player");
+    let reached = |s: AwarenessState| seen.iter().find(|(x, _)| *x == s).map(|(_, t)| t - bumped);
+    eprintln!(
+        "bump at {bumped:.3} s; after it: {seen:?}; hurt {:?}",
+        hurt.map(|h| h - bumped)
+    );
+    assert!(reached(AwarenessState::Suspicious).is_some(), "{seen:?}");
+    assert!(reached(AwarenessState::Pursuit).is_some(), "{seen:?}");
+    let hurt = hurt.expect("he caught the player") - bumped;
+    assert!(hurt < 2.5, "caught {hurt} s after the bump");
+}
+
+#[test]
+fn a_searching_guard_who_bumps_a_hidden_player_pursues_him() {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    let a = feet(&app, g);
+    let p = a + Vec3::new(-3.0, 0.0, 0.0);
+    numb_patrol_between(&mut app, g, a, a);
+    place_player(&mut app, p);
+    {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+        b.0.state = AwarenessState::Searching;
+        b.0.suspicion = 1.0;
+        b.0.last_known = Some(v3(p));
+        b.0.search_points = vec![v3(p), v3(a)];
+        b.0.search_index = 0;
+    }
+    let (seen, bumped, hurt) = watch_states(&mut app, g, 60 * 3);
+    let bumped = bumped.expect("he ran into the player");
+    eprintln!("bump at {bumped:.3} s; {seen:?}; hurt {hurt:?}");
+    let pursuit = seen
+        .iter()
+        .find(|(s, _)| *s == AwarenessState::Pursuit)
+        .map(|(_, t)| t - bumped)
+        .expect("he pursues");
+    assert!(
+        pursuit <= 1.0 / 60.0 + 1e-4,
+        "pursued {pursuit} s after the bump"
+    );
+    assert!(hurt.is_some(), "and catches him");
+}
+
+#[test]
+fn a_bump_is_not_felt_through_a_wall() {
+    // Gerald was just bumped; the player stands 0.6 m away, in the dark.
+    // Only a line of sight lets the bump tell him.
+    let suspicion = |walled: bool| {
+        let mut app = guard_app();
+        let g = gerald_entity(&mut app);
+        let gf = feet(&app, g);
+        numb_patrol_between(&mut app, g, gf, gf);
+        place_player(&mut app, gf + Vec3::new(-0.62, 0.0, 0.0));
+        if walled {
+            let mut world = app.world_mut().resource_mut::<StaticWorld>();
+            world.collision.boxes.push(Aabb {
+                min: gf + Vec3::new(-0.315, 0.0, -2.0),
+                max: gf + Vec3::new(-0.305, 3.0, 2.0),
+            });
+        }
+        run(&mut app, 2);
+        app.world_mut().get_mut::<GuardWalk>(g).unwrap().bump = BUMP_MEMORY;
+        run(&mut app, 10);
+        brain(&app, g).suspicion
+    };
+    assert!(suspicion(false) > 0.1, "felt in the open");
+    assert!(suspicion(true) < 1e-6, "not through the wall");
+}
+
+#[test]
+fn a_bumped_guard_standing_still_does_not_see_a_player_who_walks_away() {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    let gf = feet(&app, g);
+    numb_patrol_between(&mut app, g, gf, gf);
+    // The player still touches him, in the dark; the bump was nearly a
+    // second ago. Gerald stands, so the touch is no new bump.
+    place_player(&mut app, gf + Vec3::new(-0.62, 0.0, 0.0));
+    run(&mut app, 2);
+    app.world_mut().get_mut::<GuardWalk>(g).unwrap().bump = 0.2;
+    run(&mut app, 13);
+    assert_eq!(app.world().get::<GuardWalk>(g).unwrap().bump, 0.0);
+    let felt = brain(&app, g).suspicion;
+    assert!(felt > 0.0, "he felt the player while the bump lasted");
+    // The player walks away; Gerald, standing, no longer sees him.
+    place_player(&mut app, gf + Vec3::new(-5.0, 0.0, 0.0));
+    run(&mut app, 120);
+    let later = brain(&app, g);
+    assert!(later.suspicion < felt, "{felt} then {}", later.suspicion);
+    assert!(!later.state.is_alert(), "{:?}", later.state);
+}
+
+#[test]
+fn a_hidden_player_standing_on_a_patrol_post_does_not_stall_the_guard() {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    let a = feet(&app, g);
+    let b = a + Vec3::new(-4.0, 0.0, 0.0);
+    numb_patrol_between(&mut app, g, b, a);
+    place_player(&mut app, b);
+    let (seen, bumped, _) = watch_states(&mut app, g, 60 * 8);
+    assert!(bumped.is_some(), "he walked up to the player");
+    assert!(
+        seen.iter().any(|(s, _)| s.is_alert()),
+        "he notices him: {seen:?}"
+    );
+}
+
+#[test]
+fn a_guard_step_cut_short_into_a_wall_is_not_taken() {
+    use bevy::ecs::system::RunSystemOnce;
+    // A wall face at x = 0 (solid for x < 0). Gerald hugs it walking north;
+    // the player stands in his way.
+    let wall = Aabb {
+        min: Vec3::new(-1.0, 0.0, -10.0),
+        max: Vec3::new(0.0, 3.0, 10.0),
+    };
+    let from = Vec3::new(0.31, 0.0, 0.0);
+    let goal = Vec3::new(0.31, 0.0, -5.0);
+    let step = |boxes: Vec<Aabb>| {
+        let mut app = guard_app();
+        let g = gerald_entity(&mut app);
+        place_player(&mut app, Vec3::new(0.8, 0.0, -0.45));
+        app.insert_resource(StaticWorld {
+            collision: crate::collision::CollisionWorld::new(boxes),
+            ..StaticWorld::default()
+        });
+        app.world_mut().remove_resource::<Nav>();
+        let mut e = app.world_mut().entity_mut(g);
+        e.get_mut::<Transform>().unwrap().translation = from;
+        *e.get_mut::<GuardIntent>().unwrap() = GuardIntent {
+            goal: Some(goal),
+            // 0.3 m in one sixtieth of a second.
+            speed: 18.0,
+            face: None,
+        };
+        let mut route = e.get_mut::<GuardWalk>().unwrap();
+        route.path = vec![goal];
+        route.planned_for = Some(goal);
+        route.repath = 10.0;
+        route.placed = true;
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f64(1.0 / 60.0));
+        app.world_mut().run_system_once(guard_move).unwrap();
+        let bump = app.world().get::<GuardWalk>(g).unwrap().bump;
+        (feet(&app, g), bump > 0.0)
+    };
+    // In the open the step slides round the player's edge, towards the wall.
+    let (slid, bumped) = step(Vec::new());
+    let gap = slid.xz().distance(Vec2::new(0.8, -0.45));
+    assert!((gap - rr_core::body::BODY_CONTACT).abs() < 1e-4, "{gap}");
+    assert!(slid.x < 0.29 && bumped, "{slid} {bumped}");
+    // With the wall there, that slide would end inside it: not taken.
+    let (stayed, bumped) = step(vec![wall]);
+    assert_eq!(stayed, from);
+    assert!(bumped, "the cut step is felt all the same");
+    // A rug lower than the grid's step is no wall: he slides over it.
+    let rug = Aabb {
+        min: Vec3::new(-5.0, 0.0, -5.0),
+        max: Vec3::new(5.0, 0.05, 5.0),
+    };
+    assert_eq!(step(vec![rug]).0, slid);
+}
+
+#[test]
+fn a_guard_saved_inside_the_player_is_moved_apart_at_spawn() {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    let gf = feet(&app, g);
+    let p = gf + Vec3::new(-0.2, 0.0, 0.0);
+    place_player(&mut app, p);
+    numb_patrol_between(&mut app, g, gf, gf);
+    // As a load puts him back: his walk starts afresh.
+    app.world_mut().entity_mut(g).insert(GuardWalk::default());
+    run(&mut app, 1);
+    let moved = feet(&app, g);
+    let gap = moved.xz().distance(p.xz());
+    assert!((gap - rr_core::body::BODY_CONTACT).abs() < 1e-4, "{gap}");
+    // Along the line from the player through him.
+    assert!(moved.x > gf.x && (moved.z - gf.z).abs() < 1e-4, "{moved}");
+    // Once placed he is not moved again.
+    place_player(&mut app, moved + Vec3::new(-0.1, 0.0, 0.0));
+    run(&mut app, 1);
+    assert_eq!(feet(&app, g), moved);
+}
+
+#[test]
+fn place_apart_turns_away_from_walls_and_keeps_guards_outside_or_elsewhere() {
+    let player = Vec3::new(0.0, 0.0, 0.0);
+    let open = |_: Vec3| false;
+    // Not inside: he stays.
+    let out = Vec3::new(0.7, 0.0, 0.0);
+    assert_eq!(place_apart(out, Vec3::NEG_Z, player, open), out);
+    // Another floor: he stays.
+    let above = Vec3::new(0.1, 2.0, 0.0);
+    assert_eq!(place_apart(above, Vec3::NEG_Z, player, open), above);
+    // Centres meet: behind him, against his facing (north), so south.
+    let met = place_apart(player, Vec3::NEG_Z, player, open);
+    assert!(met.abs_diff_eq(Vec3::new(0.0, 0.0, 0.6), 1e-5), "{met}");
+    // Centres meet and he has no facing on the ground: south by default.
+    let lost = place_apart(player, Vec3::Y, player, open);
+    assert!(lost.abs_diff_eq(Vec3::new(0.0, 0.0, 0.6), 1e-5), "{lost}");
+    // A wall east: the first free turn of the line.
+    let inside = Vec3::new(0.2, 0.0, 0.0);
+    let east_wall = |p: Vec3| p.x > 0.5;
+    let turned = place_apart(inside, Vec3::NEG_Z, player, east_wall);
+    assert!(
+        (turned.xz().length() - 0.6).abs() < 1e-5 && turned.x <= 0.5,
+        "{turned}"
+    );
+    // Walls all round: he stays.
+    assert_eq!(place_apart(inside, Vec3::NEG_Z, player, |_| true), inside);
+}
+
+// ---- guard and guard ----------------------------------------------------------
+
+/// A bare 12 m square world that runs `guard_move` every 20 ms, with
+/// `walls` both in its grid and in its collision world.
+fn passage_app(walls: &[Aabb]) -> App {
+    let area = Aabb {
+        min: Vec3::new(-6.0, 0.0, -6.0),
+        max: Vec3::new(6.0, 3.0, 6.0),
+    };
+    let mut app = walking_app(build_nav(area, walls));
+    app.insert_resource(StaticWorld {
+        collision: crate::collision::CollisionWorld::new(walls.to_vec()),
+        ..StaticWorld::default()
+    });
+    app
+}
+
+/// A wall along z at x = 0 with a 1.0 m door at z -0.375 to 0.625.
+fn door_wall() -> Vec<Aabb> {
+    vec![
+        Aabb {
+            min: Vec3::new(-0.1, 0.0, -6.0),
+            max: Vec3::new(0.1, 3.0, -0.375),
+        },
+        Aabb {
+            min: Vec3::new(-0.1, 0.0, 0.625),
+            max: Vec3::new(0.1, 3.0, 6.0),
+        },
+    ]
+}
+
+/// Two walls 1.0 m apart along x: a corridor at z -0.375 to 0.625.
+fn corridor() -> Vec<Aabb> {
+    vec![
+        Aabb {
+            min: Vec3::new(-6.0, 0.0, -0.6),
+            max: Vec3::new(6.0, 3.0, -0.375),
+        },
+        Aabb {
+            min: Vec3::new(-6.0, 0.0, 0.625),
+            max: Vec3::new(6.0, 3.0, 0.85),
+        },
+    ]
+}
+
+const DOOR_Z: f32 = 0.125;
+
+/// Runs `frames` steps of 20 ms; returns the nearest the two guards came
+/// on the ground and, for each, the longest time in seconds he spent
+/// giving way in one go.
+fn watch_pair(app: &mut App, a: Entity, b: Entity, frames: usize) -> (f32, [f32; 2]) {
+    let mut nearest = f32::INFINITY;
+    let mut giving = [0.0_f32; 2];
+    let mut longest = [0.0_f32; 2];
+    for _ in 0..frames {
+        app.update();
+        nearest = nearest.min(feet(app, a).xz().distance(feet(app, b).xz()));
+        for (i, g) in [a, b].into_iter().enumerate() {
+            let gives = app.world().get::<GuardWalk>(g).unwrap().give_way.is_some();
+            giving[i] = if gives { giving[i] + 0.02 } else { 0.0 };
+            longest[i] = longest[i].max(giving[i]);
+        }
+    }
+    (nearest, longest)
+}
+
+#[test]
+fn a_guard_steps_round_another_guard() {
+    let mut app = passage_app(&[]);
+    let start = Vec3::new(-3.0, 0.0, 0.0);
+    let goal = Vec3::new(3.0, 0.0, 0.0);
+    let a = walker(&mut app, 1, start, goal, 1.4);
+    let b = walker(&mut app, 2, Vec3::ZERO, Vec3::ZERO, 0.0);
+    let (nearest, longest) = watch_pair(&mut app, a, b, 400);
+    assert!(nearest >= rr_core::body::BODY_CONTACT - 1e-3, "{nearest}");
+    assert!(
+        feet(&app, a).distance(goal) < 0.05,
+        "got round: {}",
+        feet(&app, a)
+    );
+    assert_eq!(
+        feet(&app, b),
+        Vec3::ZERO,
+        "nobody pushes the one who stands"
+    );
+    assert_eq!(longest, [0.0, 0.0], "nobody gives way in the open");
+}
+
+#[test]
+fn two_guards_a_metre_apart_do_not_overlap() {
+    // Side by side, a metre apart, each walking to the other's side.
+    let mut app = passage_app(&[]);
+    let a = walker(
+        &mut app,
+        1,
+        Vec3::new(-0.5, 0.0, -3.0),
+        Vec3::new(0.5, 0.0, 3.0),
+        1.4,
+    );
+    let b = walker(
+        &mut app,
+        2,
+        Vec3::new(0.5, 0.0, -3.0),
+        Vec3::new(-0.5, 0.0, 3.0),
+        1.4,
+    );
+    let (nearest, _) = watch_pair(&mut app, a, b, 400);
+    assert!(nearest >= rr_core::body::BODY_CONTACT - 1e-3, "{nearest}");
+    assert!(feet(&app, a).distance(Vec3::new(0.5, 0.0, 3.0)) < 0.05);
+    assert!(feet(&app, b).distance(Vec3::new(-0.5, 0.0, 3.0)) < 0.05);
+}
+
+#[test]
+fn two_patrols_meeting_in_a_one_metre_door_both_pass() {
+    let mut app = passage_app(&door_wall());
+    let west = Vec3::new(-4.0, 0.0, DOOR_Z);
+    let east = Vec3::new(4.0, 0.0, DOOR_Z);
+    let a = walker(&mut app, 1, west, east, 1.4);
+    let b = walker(&mut app, 2, east, west, 1.4);
+    let (nearest, longest) = watch_pair(&mut app, a, b, 1000);
+    assert!(nearest >= rr_core::body::BODY_CONTACT - 1e-3, "{nearest}");
+    assert!(
+        feet(&app, a).distance(east) < 0.05,
+        "a passed: {}",
+        feet(&app, a)
+    );
+    assert!(
+        feet(&app, b).distance(west) < 0.05,
+        "b passed: {}",
+        feet(&app, b)
+    );
+    assert_eq!(longest[0], 0.0, "the lower id keeps his way");
+    assert!(longest[1] > 0.0, "the higher id gave way");
+}
+
+#[test]
+fn a_pursuing_guard_does_not_give_way_to_a_patrol() {
+    let mut app = passage_app(&door_wall());
+    let west = Vec3::new(-4.0, 0.0, DOOR_Z);
+    let east = Vec3::new(4.0, 0.0, DOOR_Z);
+    let patrol = walker(&mut app, 1, west, east, 1.4);
+    let hunter = walker(&mut app, 2, east, west, 1.4);
+    app.world_mut()
+        .get_mut::<GuardBrain>(hunter)
+        .unwrap()
+        .0
+        .state = AwarenessState::Pursuit;
+    let (nearest, longest) = watch_pair(&mut app, patrol, hunter, 1000);
+    assert!(nearest >= rr_core::body::BODY_CONTACT - 1e-3, "{nearest}");
+    assert!(longest[0] > 0.0, "the patrol gave way");
+    assert_eq!(longest[1], 0.0, "the pursuer did not");
+    assert!(
+        feet(&app, hunter).distance(west) < 0.05,
+        "{}",
+        feet(&app, hunter)
+    );
+}
+
+#[test]
+fn a_guard_who_gives_way_goes_on_after_3_s_at_most() {
+    // The other creeps through the door so slowly that he has not passed
+    // after 3 s.
+    let mut app = passage_app(&door_wall());
+    let west = Vec3::new(-4.0, 0.0, DOOR_Z);
+    let east = Vec3::new(4.0, 0.0, DOOR_Z);
+    let creeper = walker(&mut app, 1, Vec3::new(-0.8, 0.0, DOOR_Z), east, 0.05);
+    let b = walker(&mut app, 2, Vec3::new(1.5, 0.0, DOOR_Z), west, 1.4);
+    let (nearest, longest) = watch_pair(&mut app, creeper, b, 600);
+    assert!(nearest >= rr_core::body::BODY_CONTACT - 1e-3, "{nearest}");
+    assert!(longest[1] > 2.9, "he waited: {}", longest[1]);
+    assert!(
+        longest[1] <= rr_core::body::GIVE_WAY_WAIT + 0.021,
+        "at most 3 s: {}",
+        longest[1]
+    );
+}
+
+#[test]
+fn a_guard_behind_a_walking_guard_in_a_passage_follows_him() {
+    let mut app = passage_app(&corridor());
+    let end = Vec3::new(5.0, 0.0, DOOR_Z);
+    let front = walker(&mut app, 1, Vec3::new(-3.0, 0.0, DOOR_Z), end, 0.8);
+    let behind = walker(&mut app, 2, Vec3::new(-5.0, 0.0, DOOR_Z), end, 2.0);
+    let mut nearest = f32::INFINITY;
+    let mut caught_up = false;
+    for _ in 0..300 {
+        app.update();
+        let gap = feet(&app, front).xz().distance(feet(&app, behind).xz());
+        nearest = nearest.min(gap);
+        caught_up |= gap < rr_core::body::BODY_CONTACT + 0.01;
+        let walk = app.world().get::<GuardWalk>(behind).unwrap();
+        assert!(walk.give_way.is_none(), "he does not give way");
+        assert_eq!(walk.held_for, 0.0, "he is not held");
+    }
+    assert!(caught_up, "he caught up");
+    assert!(nearest >= rr_core::body::BODY_CONTACT - 1e-3, "{nearest}");
+    // He keeps walking behind him, a body's width back.
+    let before = feet(&app, behind).x;
+    run(&mut app, 50);
+    let walked = feet(&app, behind).x - before;
+    assert!((walked - 0.8).abs() < 0.05, "follows at his pace: {walked}");
+}
+
+/// Spawns a sentry who stands at `at` (id `id`) and sees and hears nothing.
+fn sentry(app: &mut App, id: u32, at: Vec3) -> Entity {
+    let mut brain = brain_at(at + Vec3::Y * 1.6, Vec3::X);
+    brain.id = GuardId(id);
+    brain.patrol = vec![v3(at)];
+    brain.params.view_distance = 0.0;
+    brain.params.hearing_threshold = f32::MAX;
+    app.world_mut()
+        .spawn((
+            GuardBrain(brain),
+            GuardInfo {
+                name: "Ruprecht".to_string(),
+                voice: VoiceId::Sergeant,
+                body: model::OTTOKAR,
+                peg: None,
+            },
+            GuardIntent::default(),
+            GuardWalk::default(),
+            Transform::from_translation(at),
+        ))
+        .id()
+}
+
+/// Runs Gerald's patrol for `frames` frames with the player out of play;
+/// returns the frame on which his patrol index first changed from 0, and
+/// the nearest he came to `other` on the ground.
+fn patrol_past(app: &mut App, g: Entity, other: Entity, frames: usize) -> (Option<usize>, f32) {
+    *app.world_mut().resource_mut::<Phase>() = Phase::Dead;
+    let mut turned = None;
+    let mut nearest = f32::INFINITY;
+    for frame in 1..=frames {
+        run(app, 1);
+        nearest = nearest.min(feet(app, g).xz().distance(feet(app, other).xz()));
+        if turned.is_none() && brain(app, g).patrol_index != 0 {
+            turned = Some(frame);
+        }
+    }
+    (turned, nearest)
+}
+
+#[test]
+fn a_sentry_on_a_patrol_post_does_not_stall_the_patrol() {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    let a = feet(&app, g);
+    let b = a + Vec3::new(-4.0, 0.0, 0.0);
+    numb_patrol_between(&mut app, g, b, a);
+    let s = sentry(&mut app, 7, b);
+    let (turned, nearest) = patrol_past(&mut app, g, s, 60 * 10);
+    assert!(nearest >= rr_core::body::BODY_CONTACT - 1e-3, "{nearest}");
+    // About 2.9 s to the sentry, then the 2 s wait at the post.
+    let turned = turned.expect("he counted the post as reached") as f32 / 60.0;
+    assert!(turned < 6.0, "turned after {turned} s");
+}
+
+#[test]
+fn a_guard_does_not_wait_for_ever_in_a_one_metre_passage() {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    let a = feet(&app, g);
+    // A wall 2 m west of him across his way, with a 1.0 m door centred on
+    // a cell of the grid, and a sentry standing in the door.
+    let grid = build_nav(
+        app.world().resource::<LevelLayout>().interior,
+        &app.world().resource::<StaticWorld>().collision.boxes,
+    );
+    let door_z = grid.center_of(grid.cell_of(a).unwrap()).z;
+    let wall_x = a.x - 2.0;
+    {
+        let mut world = app.world_mut().resource_mut::<StaticWorld>();
+        world.collision.boxes.push(Aabb {
+            min: Vec3::new(wall_x - 0.1, 0.0, door_z - 3.0),
+            max: Vec3::new(wall_x + 0.1, 3.0, door_z - 0.5),
+        });
+        world.collision.boxes.push(Aabb {
+            min: Vec3::new(wall_x - 0.1, 0.0, door_z + 0.5),
+            max: Vec3::new(wall_x + 0.1, 3.0, door_z + 3.0),
+        });
+    }
+    let start = Vec3::new(a.x, 0.0, door_z);
+    app.world_mut().get_mut::<Transform>(g).unwrap().translation = start;
+    numb_patrol_between(&mut app, g, Vec3::new(wall_x - 2.0, 0.0, door_z), start);
+    let post = sentry(&mut app, 7, Vec3::new(wall_x, 0.0, door_z));
+    let (turned, nearest) = patrol_past(&mut app, g, post, 60 * 12);
+    assert!(nearest >= rr_core::body::BODY_CONTACT - 1e-3, "{nearest}");
+    let turned = turned.expect("he gave the post up") as f32 / 60.0;
+    // About 1.1 s to the door, 3 s held there, then the 2 s wait.
+    assert!(turned < 7.5, "turned after {turned} s");
+    assert!(feet(&app, g).x > wall_x, "he never got past the sentry");
+    run(&mut app, 60 * 4);
+    assert!(
+        feet(&app, g).xz().distance(start.xz()) < 0.6,
+        "and walked back"
+    );
+}
+
+#[test]
+fn every_guard_post_on_his_own_floor_is_walkable_on_its_grid() {
+    use rr_core::campaign::MissionId;
+    let mut offenders = Vec::new();
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let layout = rr_core::campaign::layout(id).unwrap();
+        let mut app = mission_guard_app(id);
+        run(&mut app, 2);
+        let nav = app.world().resource::<Nav>().clone();
+        for def in &layout.guards {
+            let floor = def.route[0].y;
+            let grid = nav.at(floor).expect("a grid for each guard's floor");
+            for post in def.route.iter().filter(|p| (p.y - floor).abs() < 0.3) {
+                if !grid.walkable_at(vec3(*post)) {
+                    offenders.push(format!("{id:?} {} {post:?}", def.name));
+                }
+            }
+        }
+    }
+    assert!(offenders.is_empty(), "{offenders:#?}");
+}
+
+#[test]
+fn each_floor_a_conscious_guard_stands_on_gets_its_own_grid() {
+    use bevy::ecs::system::RunSystemOnce;
+    // Ground everywhere; an upper floor at 3.5 m over the west half, with a
+    // desk on it.
+    let ground = Aabb {
+        min: Vec3::new(-4.0, -0.2, -4.0),
+        max: Vec3::new(4.0, 0.0, 4.0),
+    };
+    let upper = Aabb {
+        min: Vec3::new(-4.0, 3.0, -4.0),
+        max: Vec3::new(0.0, 3.5, 4.0),
+    };
+    let desk = Aabb {
+        min: Vec3::new(-3.0, 3.5, -1.0),
+        max: Vec3::new(-2.0, 4.3, 1.0),
+    };
+    let mut layout = practice_yard().layout;
+    layout.interior = Aabb {
+        min: Vec3::new(-4.0, 0.0, -4.0),
+        max: Vec3::new(4.0, 3.0, 4.0),
+    };
+    let mut app = App::new();
+    app.insert_resource(layout).insert_resource(StaticWorld {
+        collision: crate::collision::CollisionWorld::new(vec![ground, upper]),
+        ..StaticWorld::default()
+    });
+    let guard_at = |app: &mut App, feet: Vec3, state: AwarenessState| {
+        let mut brain = brain_at(feet + Vec3::Y * 1.6, Vec3::X);
+        brain.state = state;
+        app.world_mut()
+            .spawn((GuardBrain(brain), Transform::from_translation(feet)));
+    };
+    guard_at(&mut app, Vec3::new(2.0, 0.0, 0.0), AwarenessState::Routine);
+    guard_at(&mut app, Vec3::new(-1.0, 3.5, 0.0), AwarenessState::Routine);
+    guard_at(&mut app, Vec3::new(-1.5, 3.5, 2.0), AwarenessState::Pursuit);
+    // A guard knocked out on a beam: nobody walks there.
+    guard_at(
+        &mut app,
+        Vec3::new(1.0, 7.0, 0.0),
+        AwarenessState::Unconscious,
+    );
+    app.world_mut().run_system_once(sync_nav).unwrap();
+    let nav = app.world().resource::<Nav>().clone();
+    assert_eq!(nav.ground().floor(), Some(0.0));
+    assert_eq!(nav.at(0.1).and_then(NavGrid::floor), Some(0.0));
+    let up = nav.at(3.5).expect("a grid for the upper floor");
+    assert_eq!(up.floor(), Some(3.5));
+    assert_eq!(nav.at(3.7).and_then(NavGrid::floor), Some(3.5), "a step up");
+    assert!(nav.at(7.0).is_none() && nav.at(1.8).is_none());
+    // Upstairs: the floor and the desk count; the open east half is a hole
+    // over the ground floor.
+    assert!(up.walkable_at(Vec3::new(-1.0, 3.5, 0.0)));
+    assert!(up.walkable_at(Vec3::new(-2.5, 3.5, 2.5)));
+    assert!(!up.walkable_at(Vec3::new(2.0, 3.5, 0.0)));
+    // The guard on the beam wakes: his floor gets a grid too, and nobody
+    // is made to plan again for it.
+    let mut woken = app
+        .world_mut()
+        .query::<&mut GuardBrain>()
+        .iter_mut(app.world_mut())
+        .find(|b| b.0.state == AwarenessState::Unconscious)
+        .unwrap();
+    woken.0.state = AwarenessState::Routine;
+    app.world_mut().run_system_once(sync_nav).unwrap();
+    let nav = app.world().resource::<Nav>();
+    assert_eq!(nav.at(7.0).and_then(NavGrid::floor), Some(7.0));
+    // A desk put on the upper floor changes its grid.
+    app.world_mut()
+        .resource_mut::<StaticWorld>()
+        .collision
+        .boxes
+        .push(desk);
+    app.world_mut().run_system_once(sync_nav).unwrap();
+    let nav = app.world().resource::<Nav>();
+    assert!(!nav.at(3.5).unwrap().walkable_at(Vec3::new(-2.5, 3.5, 0.0)));
+    assert!(nav.ground().walkable_at(Vec3::new(-2.5, 0.0, 0.0)));
+}
+
+#[test]
+fn a_guard_who_gives_way_goes_on_when_the_other_is_gone_or_has_stopped() {
+    let mut walk = GuardWalk {
+        path: vec![Vec3::new(3.0, 0.0, 0.0)],
+        planned_for: Some(Vec3::new(-3.0, 0.0, 0.0)),
+        give_way: Some(GiveWay {
+            other: Entity::PLACEHOLDER,
+            ahead: Vec3::NEG_X,
+            waited: 0.0,
+        }),
+        ..GuardWalk::default()
+    };
+    let feet = Vec3::new(1.0, 0.0, 0.0);
+    // The other is gone (knocked out or carried off).
+    keep_giving_way(&mut walk, feet, &[], 0.02);
+    assert_eq!((walk.give_way, walk.planned_for), (None, None));
+    assert_eq!(walk.path.len(), 0, "{:?}", walk.path);
+    // The other stands still now.
+    let other = Walker {
+        entity: Entity::PLACEHOLDER,
+        id: GuardId(1),
+        feet: Vec3::new(-1.0, 0.0, 0.0),
+        heading: Vec3::ZERO,
+        hunting: false,
+    };
+    walk.give_way = Some(GiveWay {
+        other: Entity::PLACEHOLDER,
+        ahead: Vec3::NEG_X,
+        waited: 0.0,
+    });
+    keep_giving_way(&mut walk, feet, &[other], 0.02);
+    assert_eq!(walk.give_way, None);
+    // Walking, not yet past, and he stands beside the other's path: he
+    // stops backing and waits.
+    let walking = Walker {
+        heading: Vec3::X,
+        feet: Vec3::new(-1.0, 0.0, 0.7),
+        ..other
+    };
+    walk.give_way = Some(GiveWay {
+        other: Entity::PLACEHOLDER,
+        ahead: Vec3::NEG_X,
+        waited: 0.0,
+    });
+    walk.path = vec![Vec3::new(3.0, 0.0, 0.0)];
+    keep_giving_way(&mut walk, feet, &[walking], 0.02);
+    assert!(walk.path.is_empty(), "waits where he stands");
+    assert!(
+        walk.give_way
+            .is_some_and(|g| (g.waited - 0.02).abs() < 1e-6)
+    );
+    // Still on the other's path: he backs on.
+    let on_path = Walker {
+        feet: Vec3::new(-1.0, 0.0, 0.0),
+        ..walking
+    };
+    walk.path = vec![Vec3::new(3.0, 0.0, 0.0)];
+    keep_giving_way(&mut walk, feet, &[on_path], 0.02);
+    assert_eq!(walk.path, vec![Vec3::new(3.0, 0.0, 0.0)]);
+}
+
+#[test]
+fn a_guard_who_cannot_follow_in_a_passage_stands() {
+    // A walker straight ahead walks the same way; a free step would end in
+    // a wall either way, so he stands and is not held.
+    let me = Walker {
+        entity: Entity::from_raw_u32(1).unwrap(),
+        id: GuardId(2),
+        feet: Vec3::ZERO,
+        heading: Vec3::X,
+        hunting: false,
+    };
+    let ahead = Walker {
+        entity: Entity::from_raw_u32(2).unwrap(),
+        id: GuardId(1),
+        feet: Vec3::new(0.65, 0.0, 0.0),
+        ..me
+    };
+    let stepped = body_step(&me, Vec3::new(0.1, 0.0, 0.0), None, &[me, ahead], |_| true);
+    assert_eq!(
+        stepped,
+        Stepped {
+            end: Vec3::ZERO,
+            bumped: false,
+            held: false,
+            gives_way_to: None,
+        }
+    );
+    // In the open he steps round the one who walks his way, unheld.
+    let open = body_step(&me, Vec3::new(0.1, 0.0, 0.0), None, &[ahead], |_| false);
+    assert!(!open.held && open.end != Vec3::ZERO, "{open:?}");
+}
+
+#[test]
+fn a_step_that_two_guards_cut_keeps_clear_of_both_and_names_the_first() {
+    // A guard ahead cuts the step and the step round him swings it into a
+    // guard beside the path, whichever way it turns: both cut the step, and
+    // the first one is the one he deals with.
+    let me = Walker {
+        entity: Entity::from_raw_u32(1).unwrap(),
+        id: GuardId(1),
+        feet: Vec3::ZERO,
+        heading: Vec3::X,
+        hunting: false,
+    };
+    let at = |n: u32, x: f32, z: f32| Walker {
+        entity: Entity::from_raw_u32(n).unwrap(),
+        id: GuardId(n),
+        feet: Vec3::new(x, 0.0, z),
+        heading: Vec3::ZERO,
+        hunting: false,
+    };
+    let others = [me, at(2, 0.65, 0.0), at(3, 0.1, 0.62), at(4, 0.1, -0.62)];
+    let walked = Vec3::new(0.1, 0.0, 0.0);
+    let round_one = body_step(&me, walked, None, &others[..2], |_| false);
+    let stepped = body_step(&me, walked, None, &others, |_| false);
+    assert_ne!(stepped.end, round_one.end, "a second guard cut the step");
+    assert!(stepped.held, "a guard who stands holds him: {stepped:?}");
+    assert_eq!(stepped.gives_way_to, None);
+    for other in &others[2..] {
+        let gap = stepped.end.xz().distance(other.feet.xz());
+        assert!(
+            gap >= rr_core::body::BODY_CONTACT - 1e-3,
+            "{gap} from {other:?}"
+        );
     }
 }

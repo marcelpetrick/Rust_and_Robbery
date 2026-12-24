@@ -332,7 +332,7 @@ fn quicksave_and_quickload_restore_the_world() {
     // cells than the next frames may expand, his goal pinned to its far end.
     // One frame first, so the restart's level no longer rebuilds the grid.
     run(&mut app, 1);
-    app.insert_resource(Nav(winding_yard()));
+    app.insert_resource(Nav::new(winding_yard()));
     app.world_mut().get_mut::<Transform>(g).unwrap().translation = Vec3::new(1.0, 0.0, 0.7);
     app.insert_resource(PinnedGoal(g, Vec3::new(59.0, 0.0, 59.3)))
         .add_systems(FixedUpdate, pin_goal.after(guard_think).before(guard_move));

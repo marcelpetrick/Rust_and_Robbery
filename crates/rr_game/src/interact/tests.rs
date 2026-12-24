@@ -315,7 +315,11 @@ fn the_shed_door_opens_and_its_collider_moves() {
         .rotation;
     assert!(leaf.abs_diff_eq(door.rotation(1.0), 1e-4));
     // The player now walks out through the doorway.
-    let nav = app.world().resource::<crate::guards::Nav>().0.clone();
+    let nav = app
+        .world()
+        .resource::<crate::guards::Nav>()
+        .ground()
+        .clone();
     assert!(
         nav.find_path(Vec3::new(-16.4, 0.0, -10.4), Vec3::new(-16.4, 0.0, -7.5))
             .is_some()

@@ -7,6 +7,7 @@
 
 pub mod ai;
 pub mod animal;
+pub mod body;
 pub mod bow;
 pub mod campaign;
 pub mod chest;

@@ -39,6 +39,21 @@ hand-written section of this file is put above them.
   After a cold start the game ended 10 to 13 s after the quit in the study. Before, a player's wait gave up after 60
   frames, and 0.7.0 crashed (exit 139) in 6 of 7 such quits, 11 to 14 s after the quit.
 
+### Fixes
+
+- **guards:** Guards have bodies (WISH-057, guard side). A guard keeps 0.6 m, centre to centre, from the thief and from
+  other guards and steps round them. A pursuing guard stops 1.0 m off and strikes from arm's length: 1.25 m on level
+  ground, 1.6 m when the feet are 0.3 m to 1.6 m apart in height, and never at more than 1.6 m apart in height (it was
+  1.6 m eye to eye). A guard who walks into a hidden thief notices him if nothing stands between them. A guard whose post
+  another body holds counts as arrived within 1.1 m, or after 3 s of waiting. In a passage too narrow to step round, a
+  hunting guard has right of way over a calm one; otherwise the higher number gives way, backs off and waits at most
+  3 s. A guard saved inside the thief stands 0.6 m away when the game loads.
+- **guards:** A guard upstairs plans his path on a grid of his own floor (BUG-005). He no longer walks through his own
+  furniture or over the stairwell of the floor below. His wall check counts from his own feet.
+- **levels:** Pieter's first post in the warehouse moves 2 m, out of a corner his desk closes off.
+- **media:** The hall scene (`play-hall`) starts the thief 1 m to the left, out of Bruno's path, so Bruno passes him
+  without bumping into him.
+
 ### Documentation
 
 - **design:** The combat design is written (`docs/design/combat.md`, WISH-068): swing timing, reach measured on the

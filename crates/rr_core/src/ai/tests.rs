@@ -492,15 +492,74 @@ fn alerted_with_no_target_stands_guard() {
 
 // ---- pursuit --------------------------------------------------------------
 
+/// A pursuing guard with eyes at `guard_eye` who sees the player with eyes
+/// at `player_eye`, `ground` metres away, his feet `rise` metres higher.
+fn pursuing(guard_eye: f32, player_eye: f32, ground: f32, rise: f32) -> (Guard, Perception) {
+    let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(5.0)));
+    g.pos = V3::new(0.0, guard_eye, 0.0);
+    let mut p = seeing(V3::new(0.0, player_eye, -ground), 1.0);
+    p.player_rise = rise;
+    (g, p)
+}
+
 #[test]
-fn pursuit_catches_only_within_reach() {
-    for (d, caught) in [(1.5, true), (1.6, true), (1.7, false)] {
-        let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(5.0)));
-        let out = tick(&mut g, &seeing(ahead(d), 1.0), DT);
-        assert_eq!(out.caught_player, caught, "distance {d}");
-        assert_eq!(g.last_known, Some(ahead(d)));
+fn pursuit_catches_at_arms_length_on_the_ground() {
+    // (guard eye, player eye, ground distance, rise of the player's feet, caught)
+    let cases = [
+        (1.6, 1.6, 1.2, 0.0, true),
+        (1.6, 1.6, 1.25, 0.0, true),
+        (1.6, 1.6, 1.26, 0.0, false),
+        (1.568, 1.62, 1.25, 0.0, true),
+        // A crouched player beside a tall guard: the eyes do not count.
+        (1.70, 0.88, 1.25, 0.0, true),
+        (1.70, 0.88, 1.4, 0.0, false),
+        // Just below the height band: still the guard's own reach.
+        (1.6, 1.89, 1.25, 0.29, true),
+        (1.6, 1.89, 1.3, 0.29, false),
+        // In the height band, up or down: 1.6 m.
+        (1.6, 1.9, 1.6, 0.3, true),
+        (1.6, 1.3, 1.6, -0.3, true),
+        (1.6, 3.2, 1.6, 1.6, true),
+        (1.6, 3.2, 1.61, 1.6, false),
+        // A player on a wall top above is out of reach, though close.
+        (1.6, 3.3, 1.5, 1.7, false),
+    ];
+    for (guard_eye, player_eye, d, rise, caught) in cases {
+        let (mut g, p) = pursuing(guard_eye, player_eye, d, rise);
+        let out = tick(&mut g, &p, DT);
+        let player = p.player_pos;
+        assert_eq!(
+            out.caught_player, caught,
+            "{guard_eye} {player_eye} {d} {rise}"
+        );
+        assert_eq!(g.last_known, Some(player));
         assert_eq!(g.state, AwarenessState::Pursuit);
+        assert_eq!(out.face, Some(player));
+        // The game stops the guard at his stand-off, not the brain.
+        assert_eq!(out.desired_move, Some(player));
     }
+}
+
+#[test]
+fn a_crouched_player_one_step_below_is_caught() {
+    // The tallest guard's eyes at 1.72 m; a crouched player (eyes 0.88 m
+    // above his feet) on a floor one 0.3 m step down: his eyes are 1.14 m
+    // below the guard's, but reach compares the feet.
+    for ground in [1.0, 1.25, 1.6] {
+        let (mut g, p) = pursuing(1.72, -0.3 + 0.88, ground, -0.3);
+        assert!(tick(&mut g, &p, DT).caught_player, "{ground}");
+    }
+    let (mut g, p) = pursuing(1.72, -0.3 + 0.88, 1.61, -0.3);
+    assert!(!tick(&mut g, &p, DT).caught_player);
+}
+
+#[test]
+fn a_player_on_a_1_5_m_crate_is_caught() {
+    let (mut g, p) = pursuing(1.6, 1.5 + 1.6, 1.5, 1.5);
+    assert!(tick(&mut g, &p, DT).caught_player);
+    // Crouched up there makes no difference: the feet count.
+    let (mut g, p) = pursuing(1.6, 1.5 + 0.88, 1.5, 1.5);
+    assert!(tick(&mut g, &p, DT).caught_player);
 }
 
 #[test]
@@ -1230,4 +1289,96 @@ fn guard_round_trips_through_json() {
     let json = serde_json::to_string(&g).unwrap();
     let back: Guard = serde_json::from_str(&json).unwrap();
     assert_eq!(back, g);
+}
+
+// ---- bodies ---------------------------------------------------------------
+
+#[test]
+fn a_bumped_guard_sees_the_player_at_full_strength_in_any_light_and_direction() {
+    let g = guard();
+    // Behind him, in the dark, beyond his view: nothing without the bump.
+    let mut p = seeing(V3::new(0.0, 0.0, 30.0), 0.0);
+    close(sees_player(&g, &p), 0.0);
+    p.bumped = true;
+    close(sees_player(&g, &p), 1.0);
+    // The bump is not felt through a wall.
+    p.line_of_sight = false;
+    close(sees_player(&g, &p), 0.0);
+}
+
+fn held_for(seconds: f32) -> Perception {
+    Perception {
+        held_for: seconds,
+        ..Perception::default()
+    }
+}
+
+#[test]
+fn a_guard_held_by_another_on_his_post_counts_as_arrived() {
+    let post = ahead(1.05);
+    let mut g = Guard::new(GuardId(1), V3::ZERO, vec![post, ahead(-5.0)], 7);
+    let walking = tick(&mut g, &quiet(), DT);
+    assert_eq!(walking.desired_move, Some(post), "free: walks on");
+    let out = tick(&mut g, &held_for(DT), DT);
+    assert_eq!(out, GuardOutput::default(), "held: stands at the post");
+    close(g.wait_timer, DT);
+    close(
+        HELD_ARRIVE_RADIUS,
+        ARRIVE_RADIUS + crate::body::BODY_CONTACT,
+    );
+    // Further than one body past the arrival radius he walks on, until he
+    // has been held for HELD_WAIT seconds.
+    let far = ahead(1.2);
+    let mut g = Guard::new(GuardId(1), V3::ZERO, vec![far, ahead(-5.0)], 7);
+    let out = tick(&mut g, &held_for(HELD_WAIT - 0.01), DT);
+    assert_eq!(out.desired_move, Some(far));
+    let out = tick(&mut g, &held_for(HELD_WAIT), DT);
+    assert_eq!(out.desired_move, None, "waited long enough: arrived");
+    close(g.wait_timer, DT);
+    close(HELD_WAIT, 3.0);
+}
+
+#[test]
+fn a_held_guard_investigates_and_searches_from_behind_the_body() {
+    let mut g = guard_in(AwarenessState::Investigating, Some(ahead(0.9)));
+    g.suspicion = 0.7;
+    let out = tick(&mut g, &held_for(DT), DT);
+    assert_eq!(out.desired_move, None, "looks around");
+    close(g.wait_timer, DT);
+    let mut s = guard_in(AwarenessState::Searching, Some(ahead(0.9)));
+    s.search_points = vec![ahead(0.9), ahead(6.0)];
+    let out = tick(&mut s, &held_for(DT), DT);
+    assert_eq!(out.desired_move, None, "pauses at the point");
+    close(s.wait_timer, DT);
+    // Free again, he pauses out his time at the point all the same, then
+    // walks to the next one.
+    let out = tick(&mut s, &quiet(), DT);
+    assert_eq!(out.desired_move, None, "pauses on");
+    run(&mut s, &quiet(), 14, DT);
+    let out = tick(&mut s, &quiet(), DT);
+    assert_eq!(s.search_index, 1);
+    assert_eq!(out.desired_move, Some(ahead(6.0)));
+}
+
+#[test]
+fn a_guard_who_began_to_wait_at_his_post_waits_on_when_no_longer_held() {
+    let far = ahead(1.2);
+    let mut g = Guard::new(GuardId(1), V3::ZERO, vec![far, ahead(-5.0)], 7);
+    let out = tick(&mut g, &held_for(HELD_WAIT), DT);
+    assert_eq!(out.desired_move, None);
+    // Standing, he is held no longer, yet he waits out his time there.
+    let mut ticks = 1;
+    while g.patrol_index == 0 {
+        let out = tick(&mut g, &quiet(), DT);
+        assert_eq!(out.desired_move, None, "tick {ticks}");
+        ticks += 1;
+        assert!(ticks <= 21, "waits no longer than his patrol wait");
+    }
+    assert!(ticks >= 19, "waited {ticks} ticks");
+    let out = tick(&mut g, &quiet(), DT);
+    assert_eq!(
+        out.desired_move,
+        Some(ahead(-5.0)),
+        "then walks to his next post"
+    );
 }

@@ -7,7 +7,10 @@
 //! `facing` back after moving it.
 //!
 //! The guard never reads the player's position unless it has line of sight;
-//! pursuit and search steer from remembered positions only.
+//! pursuit and search steer from remembered positions only. Bodies count
+//! too: a guard who bumps into the player feels him ([`Perception::bumped`]),
+//! and one held up by another guard's body takes his goal as reached
+//! sooner ([`Perception::held_for`]).
 
 mod bark;
 pub mod peg;
@@ -17,6 +20,7 @@ use std::f32::consts::TAU;
 use serde::{Deserialize, Serialize};
 
 pub use self::bark::Bark;
+use crate::body::GUARD_BLOW;
 use crate::inventory::ArrowKind;
 use crate::math::{V3, clamp01};
 use crate::rng::SplitMix64;
@@ -38,8 +42,12 @@ pub const NOISE_GAIN: f32 = 0.35;
 pub const NOISE_POSITION_ERROR: f32 = 1.5;
 /// Horizontal distance at which a guard counts as arrived.
 pub const ARRIVE_RADIUS: f32 = 0.5;
-/// A pursuing guard with line of sight catches the player at this distance.
-pub const CATCH_DISTANCE: f32 = 1.6;
+/// A guard held up by another guard's body counts as arrived this close:
+/// his point may lie under the body that holds him.
+pub const HELD_ARRIVE_RADIUS: f32 = ARRIVE_RADIUS + crate::body::BODY_CONTACT;
+/// Seconds a guard held up by another guard's body waits before he counts
+/// as arrived wherever he stands.
+pub const HELD_WAIT: f32 = 3.0;
 /// Seconds an investigating guard looks around at the spot before giving up.
 pub const INVESTIGATE_LOOK_TIME: f32 = 4.0;
 /// Seconds a searching guard pauses at each search point.
@@ -166,7 +174,8 @@ pub struct Guard {
     pub id: GuardId,
     /// Position of the guard's eyes, written back by the game after moving.
     /// Must use the same height reference as [`Perception::player_pos`]
-    /// (eye height for both): the view cone and the catch distance are 3D.
+    /// (eye height for both): the view cone is 3D; the catch is measured on
+    /// the ground (see [`Perception::player_rise`]).
     pub pos: V3,
     /// Direction the guard looks, written back by the game.
     pub facing: V3,
@@ -250,6 +259,19 @@ pub struct Perception {
     pub allies_calling: Vec<V3>,
     /// Positions of unconscious or dead people this guard can see.
     pub bodies_seen: Vec<V3>,
+    /// Height of the player's feet above the guard's (negative: below),
+    /// the player's taken where he last stood on the ground. With the
+    /// distance on the ground it decides whether a blow reaches (see
+    /// [`crate::body::Reach`]).
+    pub player_rise: f32,
+    /// The player's body cut a step of the guard short a moment ago: the
+    /// guard sees him at full strength while he has a line of sight, in any
+    /// light, at any distance and in any direction.
+    pub bumped: bool,
+    /// Seconds in a row another guard's body has cut this guard's steps
+    /// short (0 when free). A held guard counts as arrived within
+    /// [`HELD_ARRIVE_RADIUS`], and anywhere after [`HELD_WAIT`].
+    pub held_for: f32,
 }
 
 /// What the guard wants to do this tick.
@@ -295,6 +317,9 @@ pub enum HitOutcome {
 pub fn sees_player(guard: &Guard, perception: &Perception) -> f32 {
     if !perception.line_of_sight {
         return 0.0;
+    }
+    if perception.bumped {
+        return 1.0;
     }
     let to_player = perception.player_pos - guard.pos;
     let distance = to_player.len();
@@ -514,14 +539,14 @@ fn calm(
         };
     }
     match g.state {
-        AwarenessState::Routine => routine(g, dt),
+        AwarenessState::Routine => routine(g, p.held_for, dt),
         AwarenessState::Suspicious => suspicious(g),
-        AwarenessState::Investigating => investigating(g, heard.is_some(), dt),
+        AwarenessState::Investigating => investigating(g, heard.is_some(), p.held_for, dt),
         _ => guarded(g),
     }
 }
 
-fn routine(g: &mut Guard, dt: f32) -> GuardOutput {
+fn routine(g: &mut Guard, held_for: f32, dt: f32) -> GuardOutput {
     if g.suspicion >= INVESTIGATE_AT {
         return begin_investigating(g);
     }
@@ -533,14 +558,30 @@ fn routine(g: &mut Guard, dt: f32) -> GuardOutput {
             ..GuardOutput::default()
         };
     }
-    patrol(g, dt)
+    patrol(g, held_for, dt)
 }
 
-fn patrol(g: &mut Guard, dt: f32) -> GuardOutput {
+/// True when a guard at `pos` has reached `target`. A guard held up by
+/// another guard's body for `held_for` seconds gets one body's width more,
+/// and after [`HELD_WAIT`] counts as arrived wherever he stands.
+fn arrived(pos: V3, target: V3, held_for: f32) -> bool {
+    let distance = flat_distance(pos, target);
+    distance <= ARRIVE_RADIUS
+        || (held_for > 0.0 && distance <= HELD_ARRIVE_RADIUS)
+        || held_for >= HELD_WAIT
+}
+
+/// True when the guard is at `target`: he has begun to wait there, or he
+/// has arrived (see [`arrived`]).
+fn at_point(g: &Guard, target: V3, held_for: f32) -> bool {
+    g.wait_timer > 0.0 || arrived(g.pos, target, held_for)
+}
+
+fn patrol(g: &mut Guard, held_for: f32, dt: f32) -> GuardOutput {
     let Some(&target) = g.patrol.get(g.patrol_index % g.patrol.len().max(1)) else {
         return GuardOutput::default();
     };
-    if flat_distance(g.pos, target) > ARRIVE_RADIUS {
+    if !at_point(g, target, held_for) {
         return GuardOutput {
             desired_move: Some(target),
             speed: g.params.walk_speed,
@@ -591,7 +632,7 @@ fn suspicious(g: &mut Guard) -> GuardOutput {
 
 /// Investigation ends after looking around at the spot, or after
 /// `search_duration` in total even if the spot cannot be reached.
-fn investigating(g: &mut Guard, heard_something: bool, dt: f32) -> GuardOutput {
+fn investigating(g: &mut Guard, heard_something: bool, held_for: f32, dt: f32) -> GuardOutput {
     if g.state_timer >= g.params.search_duration {
         return give_up_investigation(g);
     }
@@ -599,7 +640,7 @@ fn investigating(g: &mut Guard, heard_something: bool, dt: f32) -> GuardOutput {
         g.wait_timer = 0.0;
     }
     let target = g.last_known.unwrap_or(g.pos);
-    if flat_distance(g.pos, target) > ARRIVE_RADIUS {
+    if !at_point(g, target, held_for) {
         return GuardOutput {
             desired_move: Some(target),
             speed: g.params.walk_speed,
@@ -667,7 +708,7 @@ fn pursue(g: &mut Guard, p: &Perception) -> GuardOutput {
         desired_move: Some(p.player_pos),
         speed: g.params.run_speed,
         face: Some(p.player_pos),
-        caught_player: g.pos.distance(p.player_pos) <= CATCH_DISTANCE,
+        caught_player: GUARD_BLOW.reaches(flat_distance(g.pos, p.player_pos), p.player_rise),
         ..GuardOutput::default()
     }
 }
@@ -729,7 +770,7 @@ fn searching(
         };
     }
     let target = g.search_points[g.search_index];
-    if flat_distance(g.pos, target) > ARRIVE_RADIUS {
+    if !at_point(g, target, p.held_for) {
         let speed = if g.search_index == 0 {
             g.params.run_speed
         } else {
