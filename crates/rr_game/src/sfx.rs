@@ -10,8 +10,16 @@ use bevy::prelude::*;
 /// A sound effect from the synthesised bank.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SoundId {
-    /// Bow string creaking under tension.
+    /// Bow held at full draw for too long: the wood groans.
     BowCreak,
+    /// Start of a draw: a low creak and the string beginning to stretch.
+    BowDrawLow,
+    /// Half-way through a draw: a higher creak, the string tighter.
+    BowDrawMid,
+    /// Near full draw: a high, tight creak and a thin string whine.
+    BowDrawHigh,
+    /// String let go with too little draw: a dull slap, no arrow flies.
+    BowDryFire,
     /// Bow string released.
     BowRelease,
     /// Arrow hitting wood, straw or stone.
@@ -62,8 +70,12 @@ pub enum SoundId {
 
 impl SoundId {
     /// Every sound, in bank order.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 28] = [
         Self::BowCreak,
+        Self::BowDrawLow,
+        Self::BowDrawMid,
+        Self::BowDrawHigh,
+        Self::BowDryFire,
         Self::BowRelease,
         Self::ArrowImpact,
         Self::Hiss,
@@ -126,7 +138,15 @@ mod tests {
         assert_eq!(Sfx::ui(SoundId::Pickup).at, None);
         let mut seen = std::collections::HashSet::new();
         assert!(SoundId::ALL.iter().all(|s| seen.insert(*s)));
-        assert_eq!(SoundId::ALL.len(), 24);
+        assert_eq!(SoundId::ALL.len(), 28);
         assert!(SoundId::ALL.contains(&SoundId::DogWhine));
+        for bow in [
+            SoundId::BowDrawLow,
+            SoundId::BowDrawMid,
+            SoundId::BowDrawHigh,
+            SoundId::BowDryFire,
+        ] {
+            assert!(SoundId::ALL.contains(&bow), "{bow:?}");
+        }
     }
 }

@@ -30,6 +30,9 @@ hand-written section of this file is put above them.
 - **menu:** When the game uses the system's data folder and an old `saves` folder still holds saves, the main menu
   says which folder is used and which one is left alone (WISH-085). It names the old folder with its whole path, so a
   player who starts the game from a launcher can find it. Long folder names are shortened at the front.
+- **audio:** The bow has new sounds (WISH-035): three short creaks of the draw, each higher than the one before, a
+  new shot with the whoosh of the arrow, and the dull slap of a dry fire. The creaks and the slap are softer than the
+  shot (DEC-SND-012).
 - **script:** The `report` line of an input script ends with `| quality <preset> | saves notice <text or none>`.
 
 ### Fixes
