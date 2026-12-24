@@ -191,9 +191,9 @@ pub fn sky_color(dir: Vec3) -> LinearRgba {
     );
     let band = (-across * across).exp() * (0.2 + 0.8 * clouds * clouds) * above.sqrt();
     LinearRgba::rgb(
-        0.0007 + 0.0035 * horizon + BAND_GLOW.red * band,
-        0.0009 + 0.0042 * horizon + BAND_GLOW.green * band,
-        0.0022 + 0.0060 * horizon + BAND_GLOW.blue * band,
+        0.0007 + 0.0088 * horizon + BAND_GLOW.red * band,
+        0.0009 + 0.0105 * horizon + BAND_GLOW.green * band,
+        0.0022 + 0.015 * horizon + BAND_GLOW.blue * band,
     )
 }
 

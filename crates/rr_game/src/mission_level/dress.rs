@@ -1023,6 +1023,7 @@ fn street(b: &mut Builder) {
             height: 0.08,
             rotation: along_x,
             look: Look::OakDark,
+            casts_shadow: true,
         });
     }
     for z in [27.9, 28.4] {
@@ -1068,6 +1069,7 @@ fn rooms(b: &mut Builder) {
             height: 1.1,
             rotation: along_x,
             look: Look::Oak,
+            casts_shadow: true,
         });
     }
     // Dining room: chairs, sideboard and a tapestry.

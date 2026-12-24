@@ -72,6 +72,7 @@ fn each_preset_has_its_exact_settings() {
             contact_shadows: false,
             vignette: false,
             fog_jitter: 0.0,
+            fine_detail: false,
         }
     );
     assert_eq!(
@@ -91,6 +92,7 @@ fn each_preset_has_its_exact_settings() {
             contact_shadows: false,
             vignette: true,
             fog_jitter: 0.0,
+            fine_detail: true,
         }
     );
     assert_eq!(
@@ -110,6 +112,7 @@ fn each_preset_has_its_exact_settings() {
             contact_shadows: false,
             vignette: true,
             fog_jitter: 0.0,
+            fine_detail: true,
         }
     );
     assert_eq!(
@@ -129,6 +132,7 @@ fn each_preset_has_its_exact_settings() {
             contact_shadows: true,
             vignette: true,
             fog_jitter: 0.5,
+            fine_detail: true,
         }
     );
 }
@@ -202,7 +206,7 @@ fn night_grading_cools_the_shadows_and_warms_the_flames() {
 #[test]
 fn the_vignette_is_subtle() {
     let v = night_vignette();
-    assert!((v.intensity - 0.3).abs() < f32::EPSILON);
+    assert!((v.intensity - 0.2).abs() < f32::EPSILON);
     assert!((v.radius - 1.2).abs() < f32::EPSILON);
     assert!((v.smoothness - 2.0).abs() < f32::EPSILON);
     assert_eq!(v.color, Color::BLACK);
@@ -210,7 +214,9 @@ fn the_vignette_is_subtle() {
     // The shader darkens by (1 - (1 - (d / radius)^2)^smoothness) * intensity;
     // a screen corner sits at d = 0.707.
     let corner = (1.0 - (1.0 - (0.707_f32 / v.radius).powi(2)).powf(v.smoothness)) * v.intensity;
-    assert!((0.15..0.2).contains(&corner), "{corner}");
+    // At most an eighth darker, so the night sky in a corner is not
+    // crushed to black (WISH-083).
+    assert!((0.10..=0.12).contains(&corner), "{corner}");
 }
 
 #[test]
@@ -300,6 +306,39 @@ fn the_world_camera_gets_the_screen_space_effects_of_its_preset() {
         app.world().get::<ShadowFilteringMethod>(cam),
         Some(&ShadowFilteringMethod::Gaussian)
     );
+}
+
+#[test]
+fn fine_detail_is_hidden_at_low_and_shown_above() {
+    let mut app = headless(GraphicsQuality::Low);
+    let kerb = app
+        .world_mut()
+        .spawn((FineDetail, Visibility::Inherited))
+        .id();
+    let wall = app.world_mut().spawn(Visibility::Inherited).id();
+    app.update();
+    let seen = |app: &App, e: Entity| app.world().get::<Visibility>(e).copied();
+    assert_eq!(seen(&app, kerb), Some(Visibility::Hidden));
+    assert_eq!(seen(&app, wall), Some(Visibility::Inherited));
+    // Something else shows it; the same preset leaves it alone.
+    app.world_mut().entity_mut(kerb).insert(Visibility::Visible);
+    app.update();
+    assert_eq!(seen(&app, kerb), Some(Visibility::Visible));
+    for q in [
+        GraphicsQuality::Medium,
+        GraphicsQuality::High,
+        GraphicsQuality::Ultra,
+    ] {
+        set_quality(&mut app, q);
+        assert_eq!(seen(&app, kerb), Some(Visibility::Inherited), "{q:?}");
+        assert_eq!(
+            app.world().get::<AppliedQuality>(kerb),
+            Some(&AppliedQuality(q))
+        );
+    }
+    set_quality(&mut app, GraphicsQuality::Low);
+    assert_eq!(seen(&app, kerb), Some(Visibility::Hidden));
+    assert_eq!(seen(&app, wall), Some(Visibility::Inherited));
 }
 
 #[test]

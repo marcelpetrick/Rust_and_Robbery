@@ -29,6 +29,7 @@ Pass the option on every start. `--headless` draws nothing, so it refuses `--qua
 | Colour grading | on | on | on | on |
 | Vignette | off | on | on | on |
 | Flame flicker and light jitter | on | on | on | on |
+| Fine detail (the yard's kerb stones) | off | on | on | on |
 
 The table is the function `graphics::settings`. The test `each_preset_has_its_exact_settings` checks every cell.
 
@@ -67,7 +68,7 @@ fixed set wherever the thief stood.
 - **Colour grading** gives the night its look: the whole picture a little bluer and greener (moonlit teal), slightly
   muted shadows, firmer midtones and richer highlights, so the orange torch pools glow against the cool dark.
   Global saturation is lifted by 5 %.
-- **Vignette** darkens the screen corners by about 17 % and the middle of the edges by about 10 %. The centre third is
+- **Vignette** darkens the screen corners by about 11 % and the middle of the edges by about 6 %. The centre third is
   untouched.
 - **Flame flicker**: every flame light swells slowly (about 0.6 Hz) and flutters fast (about 8 Hz, inside the 6 to
   10 Hz of a real flame). The flame cards stretch with the same numbers, so flame and light breathe together. The light
@@ -230,7 +231,10 @@ Check each picture:
 - Corners and the foot of walls are darker with `high` and `ultra` than with `medium`.
 - The torch light is warm, the moonlit stone is cool teal, not grey.
 
-The screenshot is taken at frame 90, so TAA has enough history frames. The rendered e2e stage
+The screenshot is asked for at frame 90, so TAA has enough history frames. If the renderer still builds shader
+pipelines then, the request waits until two renderer readings in a row show none waiting, at most 600 frames; the run
+prints `screenshot hold: N frames` to stderr (WISH-083). Without the wait, the first run of a preset could save a
+black world. The rendered e2e stage
 (`scripts/e2e_render.sh`) also takes the yard picture with `low`, `medium` and `ultra` and checks that each is not blank.
 
 ## 7. Results
@@ -250,3 +254,41 @@ Status: pending measurement on a machine with a GPU.
 | Film grain | Not used | Bevy 0.20.1 has no film grain. A custom shader would need its own rendered checks before it could be trusted, and an untested shader is not acceptable. |
 | Soft (PCSS) lamp shadows | Not used | They need the `experimental_pbr_pcss` Bevy feature, which is experimental. |
 | Chromatic aberration, lens distortion | Not used | Available, but they would make a grounded, believable night look like a camera, not like eyes. |
+
+## 9. Tuning of the look (WISH-083)
+
+A picture review of the four views (yard, mansion, warehouse, kitchen) at `high` found the weaknesses below. Each fix
+has a test that pins its value or rule. The full list, with the old and new values and the places for the pictures,
+is in the [review record](../reviews/v0.7.0-look.md).
+
+| Weakness | Fix | Test |
+|---|---|---|
+| Torches and braziers shadowed the ground with their own bracket, pole or bowl (a black disc of about 1.3 m under a brazier) | The fittings of a lamp cast no shadow: `PropKind::casts_shadow` is false for torch, brazier and candle stand; the iron arms and poles of torches are built as fittings | `models::tests::lamp_fittings_cast_no_shadow_and_furniture_does`, `level::blueprint::tests::torch_arms_cast_no_shadow_and_every_other_box_does`, `mission_level::tests::torch_brackets_and_poles_cast_no_shadow_and_the_rest_does` |
+| Lawn read as grey concrete; plaster outshone the torch pools | Scan tints: ground and grass `(0.70, 0.72, 0.62)` (albedo 0.28 to about 0.13), earth `(0.68, 0.62, 0.54)`, plaster `(0.86, 0.82, 0.74)` (0.51 to about 0.33) | `textures::tests::lawn_and_plaster_scans_land_on_believable_albedos`, `mission_level::look::tests::scanned_lawn_earth_and_plaster_land_on_believable_albedos` |
+| Blue cast like day-for-night, also indoors | Moon `(0.66, 0.73, 0.90)`, ambient `(0.59, 0.63, 0.75)`: the same brightness, blue/red at most 2.1 | `level::tests::moon_and_ambient_are_cool_but_not_day_for_night` |
+| Guard lines hard to read over lit cobbles | A dark shadow (1.5 px, 85 %) under the bark, prompt, notice and status lines | `hud::tests::bare_hud_lines_carry_a_dark_shadow` |
+| Vignette crushed the sky corner | Intensity 0.3 to 0.2 | `graphics::tests::the_vignette_is_subtle` |
+| Leaves and needles read as black blobs | About 40 % lighter leaf tints | `textures::tests::leaves_are_light_enough_to_show_their_shape`, `mission_level::look::tests::foliage_is_light_enough_to_show_its_shape` |
+| Mist patches showed as flat-topped slabs with hard sides | The mist's top and rim wander with noise; see below | `mist::tests` |
+| Lit windows looked like stickers | The glow shows the painted plaster as a curtain, raised by 3.28 so its mean is the old glow | `mission_level::look::tests::a_lit_window_glows_through_a_curtain_as_bright_as_before` |
+| Roofs and trees melted into the sky | The horizon glow is about 2.5 times stronger | `sky::tests::the_low_sky_glows_enough_for_roofs_and_trees_to_stand_out` |
+| The first run of a preset could save a black picture | The screenshot request waits for the shader pipelines (section 6) | `cli::tests::a_due_screenshot_waits_for_two_quiet_readings`, `bootstrap::tests::a_due_screenshot_waits_for_the_pipelines_while_the_frames_count_on` |
+| The lawn met the paving in one ruler-straight line | 18 low kerb stones (5 cm high, 14 cm wide) along the yard's paths where they meet open ground; looks only | `level::blueprint::tests::the_yard_paths_are_edged_with_kerb_stones_that_change_no_rule`, `level::tests::kerb_stones_spawn_as_fine_detail_and_nothing_else_does`, `graphics::tests::fine_detail_is_hidden_at_low_and_shown_above` |
+
+**Why the mist showed slabs.** Bevy 0.20.1 applies the density texture: its fog pass picks the textured pipeline
+whenever the image is on the GPU and multiplies each step's density by the texture (`volumetric_fog.wesl`). But the
+old density was zero only on a flat plane (the top of the box) and on an upright cylinder; the noise only scaled the
+amount inside. Bevy also dims the light of each step by `exp(-density × bounding radius × (absorption + scattering))`,
+so mist at a tenth of the density still glows about a quarter as brightly as the thick middle. With `MIST_LIGHT` 12
+beside a brazier, even the thin edge shone, and the eye saw the outline of the zero surface: a flat-topped cylinder.
+The new density has a top that wanders between 0.45 and 0.92 of the box height and a rim that wanders between 0.6 and
+0.95 of the half width, both fading out flat. The texture holds about half of its old mist, most of it near the
+ground. `MIST_LIGHT` stays at 12; if the rendered pictures show the mist too thin, the density of the patches is the
+next lever. The rendered result is not verified on this machine.
+
+What guards see and the light gem do not change: they read the steady `GameLight` and `rr_core::light`, and no file of
+`rr_core` changed (tests `stealth::tests::flame_flicker_never_moves_the_light_the_rules_see`,
+`mission_level::tests::the_kitchen_fire_lights_the_kitchen_but_not_the_walnut_tree_route`). The 18 kerb boxes
+are fine detail (`graphics::FineDetail`): `low` hides them, so it draws no new mesh. Two small fixed costs stay at
+every preset, because they are the fixes themselves: the text shadow of four HUD lines and the curtain texture read of
+the lit windows.

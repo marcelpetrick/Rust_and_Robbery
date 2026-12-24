@@ -22,6 +22,17 @@ hand-written section of this file is put above them.
   their light moves with the flame; guards and the light gem still read the steady light. The preset is a
   command-line option only: no menu changes it, and it is not saved.
 - **graphics:** If the game runs slowly, start it with `--quality medium` or `--quality low` to get speed back.
+- **graphics:** The night looks better (WISH-083). Torches and braziers no longer throw a dark shadow of their own
+  bracket or bowl on the ground. The lawn is darker and greener, plaster no longer outshines the torch light, and the
+  moonlight and the night's ambient light are less blue, indoors too. Leaves show their shape, lit windows glow
+  through a curtain, roofs and trees stand out against a brighter horizon, and the vignette is lighter. The ground
+  mist has a low, uneven top and a ragged rim instead of flat-topped slabs. Low kerb stones edge the yard's paths;
+  they are looks only, change no footstep or collision, and `--quality low` leaves them out.
+- **hud:** Guard lines, prompts, notices and the status line carry a dark shadow, so they stay readable over
+  torch-lit stone.
+- **app:** A `--screenshot` waits until the graphics card has built its shaders, at most 600 frames, so the first
+  run of a preset no longer saves a black world. It prints a `screenshot hold:` line to stderr with the frames it
+  waited; a `--headless` run never waits.
 - **app:** `--uncapped` is for timed `--offscreen` runs: it lifts the cap of 60 frames per second and waits for the
   graphics card after each frame. A rendered automated run prints a `render:` line with its frame rate after the first
   60 frames. The frames a run waits before it quits (BUG-003) keep 60 per second and are not in that line.

@@ -35,9 +35,9 @@ use crate::audio::music::MusicSwitch;
 use crate::autoplay::{Autoplay, AutoplayPlugin};
 use crate::chests::ChestStart;
 use crate::cli::{
-    CaptureAction, CaptureProgress, LaunchOptions, PipelineReading, QuitStep, QuitWait,
+    CaptureAction, CaptureProgress, LaunchOptions, PipelineReading, QuitStep, QuitWait, ShotHold,
     capture_action, cut_short_line, fps_clock_starts, fps_report, merge_exit, picture_pending,
-    quit_wait_line, quit_wait_step,
+    quit_wait_line, quit_wait_step, screenshot_hold_line, screenshot_hold_step,
 };
 use crate::debug_overlay::{DebugOverlay, debug_shapes};
 use crate::flow::StartInMenu;
@@ -82,6 +82,9 @@ pub struct CaptureRun {
     pub target: Option<Handle<Image>>,
     /// The run was told to quit: no more pictures, no second verdict.
     pub ended: bool,
+    /// The hold of a due screenshot while the renderer still builds
+    /// pipelines (WISH-083), once the screenshot came due.
+    pub shot_hold: Option<QuitWait>,
 }
 
 /// The app frame on which a picture was asked for (BUG-003).
@@ -228,6 +231,7 @@ pub fn build_app(options: LaunchOptions) -> App {
         progress: CaptureProgress::default(),
         target: None,
         ended: false,
+        shot_hold: None,
     });
     app
 }
@@ -347,13 +351,17 @@ fn follow_autoplay(bot: Res<Autoplay>, mut run: ResMut<CaptureRun>) {
 /// once: after the run was told to quit, [`hold_quit`] runs the frames
 /// that are not counted. A rendered run prints its average frame rate
 /// after the warm-up when it ends (see [`fps_report`]); the frames of the
-/// exit wait come after that line, so they are not in it.
+/// exit wait come after that line, so they are not in it. A due screenshot
+/// waits until the renderer has built its pipelines
+/// ([`screenshot_hold_step`]), so the first run of a preset does not save
+/// a black picture; the frames go on counting while it waits.
 fn drive_capture(
     mut commands: Commands,
     frames: Res<FrameCount>,
     mut run: ResMut<CaptureRun>,
     mut exit: MessageWriter<AppExit>,
     mut clock: Local<Option<Instant>>,
+    share: Option<Res<PipelineShare>>,
 ) {
     if run.ended {
         return;
@@ -373,6 +381,16 @@ fn drive_capture(
     match capture_action(&run.options, run.progress, frames.0) {
         CaptureAction::Continue => {}
         CaptureAction::RequestScreenshot => {
+            let due = run.shot_hold.unwrap_or_else(|| QuitWait::new(frames.0));
+            let reading = share.as_ref().map_or(PipelineReading::START, |s| s.get());
+            let (hold, step) = screenshot_hold_step(share.is_some(), due, reading);
+            run.shot_hold = Some(hold);
+            if let Some(line) = screenshot_hold_line(share.is_some(), step, hold, reading) {
+                eprintln!("{line}");
+            }
+            if step == ShotHold::Hold {
+                return;
+            }
             run.progress.requested_at = Some(frames.0);
             let path = run.options.screenshot.clone().unwrap_or_default();
             // A stale picture from an earlier run must not pass for this one.
@@ -531,6 +549,95 @@ mod tests {
         all.extend_from_slice(args);
         let options = parse(all.iter().map(OsString::from)).expect("valid options");
         build_app(options)
+    }
+
+    /// A headless app that is to take a screenshot. `--screenshot` is
+    /// refused with `--headless`, so it is set here.
+    fn screenshot_app(name: &str) -> App {
+        let dir = std::env::temp_dir().join(format!("rr_bootstrap_{name}_{}", std::process::id()));
+        let saves = dir.to_string_lossy().into_owned();
+        let args = ["--headless", "--no-music", "--save-dir", &saves];
+        let mut options = parse(args.iter().map(OsString::from)).expect("valid options");
+        options.screenshot = Some(dir.join("shot.png"));
+        build_app(options)
+    }
+
+    fn pictures_asked(app: &mut App) -> usize {
+        let world = app.world_mut();
+        world.query::<&PictureAsked>().iter(world).count()
+    }
+
+    #[test]
+    fn a_due_screenshot_waits_for_the_pipelines_while_the_frames_count_on() {
+        use crate::cli::SCREENSHOT_FRAME;
+        let mut app = screenshot_app("shot_hold");
+        let share = PipelineShare::default();
+        app.insert_resource(share.clone());
+        for _ in 0..SCREENSHOT_FRAME {
+            app.update();
+        }
+        // Due now, but the renderer has not reported yet: no picture.
+        let run = app.world().resource::<CaptureRun>();
+        assert_eq!(run.progress.requested_at, None);
+        assert_eq!(
+            run.shot_hold.map(|h| h.last_counted),
+            Some(SCREENSHOT_FRAME)
+        );
+        assert_eq!(pictures_asked(&mut app), 0);
+        nothing_waiting(&share, SCREENSHOT_FRAME);
+        app.update();
+        assert_eq!(
+            pictures_asked(&mut app),
+            0,
+            "one quiet reading is not enough"
+        );
+        nothing_waiting(&share, SCREENSHOT_FRAME + 1);
+        app.update();
+        assert_eq!(pictures_asked(&mut app), 1);
+        let run = app.world().resource::<CaptureRun>();
+        assert_eq!(run.progress.requested_at, Some(SCREENSHOT_FRAME + 2));
+        assert_eq!(run.shot_hold.map(|h| h.waited), Some(2));
+    }
+
+    #[test]
+    fn a_screenshot_held_by_a_busy_renderer_is_asked_for_at_the_cap() {
+        use crate::cli::{SCREENSHOT_FRAME, SCREENSHOT_HOLD_CAP};
+        let mut app = screenshot_app("shot_cap");
+        let share = PipelineShare::default();
+        app.insert_resource(share.clone());
+        share.set(PipelineReading {
+            render_frame: SCREENSHOT_FRAME,
+            waiting: 3,
+        });
+        // The frame it came due plus the cap minus one: still held.
+        for _ in 0..SCREENSHOT_FRAME + SCREENSHOT_HOLD_CAP - 1 {
+            app.update();
+        }
+        assert_eq!(pictures_asked(&mut app), 0);
+        assert_eq!(
+            app.world().resource::<CaptureRun>().progress.requested_at,
+            None
+        );
+        app.update();
+        assert_eq!(pictures_asked(&mut app), 1);
+        let run = app.world().resource::<CaptureRun>();
+        assert_eq!(
+            run.progress.requested_at,
+            Some(SCREENSHOT_FRAME + SCREENSHOT_HOLD_CAP)
+        );
+        assert_eq!(run.shot_hold.map(|h| h.waited), Some(SCREENSHOT_HOLD_CAP));
+    }
+
+    #[test]
+    fn a_screenshot_without_a_render_world_is_asked_for_when_due() {
+        use crate::cli::SCREENSHOT_FRAME;
+        let mut app = screenshot_app("shot_now");
+        for _ in 0..SCREENSHOT_FRAME {
+            app.update();
+        }
+        let run = app.world().resource::<CaptureRun>();
+        assert_eq!(run.progress.requested_at, Some(SCREENSHOT_FRAME));
+        assert_eq!(pictures_asked(&mut app), 1);
     }
 
     /// Updates `app` until it asks to exit; returns the number of updates

@@ -132,6 +132,9 @@ pub struct GraphicsSettings {
     pub vignette: bool,
     /// Jitter of the volumetric mist samples (smoothed by TAA); 0 is off.
     pub fog_jitter: f32,
+    /// Small looks-only dressing such as the yard kerbs ([`FineDetail`]).
+    /// The low preset leaves it out, so it costs `low` nothing (WISH-083).
+    pub fine_detail: bool,
 }
 
 impl GraphicsSettings {
@@ -168,6 +171,7 @@ pub fn settings(quality: GraphicsQuality) -> GraphicsSettings {
         contact_shadows: false,
         vignette: true,
         fog_jitter: 0.0,
+        fine_detail: true,
     };
     match quality {
         GraphicsQuality::Low => GraphicsSettings {
@@ -177,6 +181,7 @@ pub fn settings(quality: GraphicsQuality) -> GraphicsSettings {
             sun_cascades: 2,
             lamp_shadow_size: 512,
             vignette: false,
+            fine_detail: false,
             ..base
         },
         GraphicsQuality::Medium => GraphicsSettings {
@@ -232,11 +237,11 @@ pub fn night_grading() -> ColorGrading {
     }
 }
 
-/// A soft vignette: about a sixth darker in the corners, nothing in the
+/// A soft vignette: about a ninth darker in the corners, nothing in the
 /// middle third of the screen.
 pub fn night_vignette() -> Vignette {
     Vignette {
-        intensity: 0.3,
+        intensity: 0.2,
         radius: 1.2,
         smoothness: 2.0,
         ..default()
@@ -275,7 +280,8 @@ pub fn casts_lamp_shadow(kind: LightKind) -> bool {
     matches!(kind, LightKind::Torch | LightKind::Brazier)
 }
 
-/// The preset last put on an entity.
+/// The preset last put on an entity (a camera, the moon or a piece of
+/// [`FineDetail`]).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppliedQuality(pub GraphicsQuality);
 
@@ -405,6 +411,32 @@ pub fn apply_fog_jitter(
     }
 }
 
+/// Marks looks-only dressing that the preset can leave out (see
+/// [`GraphicsSettings::fine_detail`]).
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct FineDetail;
+
+/// Hides each [`FineDetail`] entity at a preset without fine detail and
+/// shows it at the others. A hidden entity is not drawn and casts no
+/// shadow.
+pub fn apply_fine_detail(
+    quality: Res<GraphicsQuality>,
+    mut commands: Commands,
+    items: Query<(Entity, Option<&AppliedQuality>), With<FineDetail>>,
+) {
+    let q = *quality;
+    let shown = if settings(q).fine_detail {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    for (entity, applied) in &items {
+        if applied != Some(&AppliedQuality(q)) {
+            commands.entity(entity).insert((shown, AppliedQuality(q)));
+        }
+    }
+}
+
 /// Lets the nearest burning torches and braziers cast shadow maps (and
 /// contact shadows where the preset has them) and switches the others off.
 /// This is the only place that decides which lamps cast shadow maps; the
@@ -462,6 +494,7 @@ impl Plugin for GraphicsPlugin {
                 apply_viewmodel_camera,
                 apply_moon,
                 apply_fog_jitter,
+                apply_fine_detail,
                 assign_lamp_shadows,
             ),
         );

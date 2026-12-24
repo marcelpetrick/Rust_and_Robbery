@@ -148,6 +148,20 @@ fn twinkle_is_gentle_and_differs_per_group() {
 }
 
 #[test]
+fn the_low_sky_glows_enough_for_roofs_and_trees_to_stand_out() {
+    // Ten degrees above the horizon, all round: the band only adds to it.
+    let up = 10.0_f32.to_radians();
+    let darkest = (0..36)
+        .map(|i| {
+            let around = (i as f32 * 10.0).to_radians();
+            let dir = Vec3::new(up.cos() * around.cos(), up.sin(), up.cos() * around.sin());
+            sky_color(dir).green
+        })
+        .fold(f32::INFINITY, f32::min);
+    assert!(darkest >= 0.0055, "{darkest}");
+}
+
+#[test]
 fn sky_is_darkest_at_the_zenith_and_glows_in_the_band() {
     let zenith = sky_color(Vec3::Y);
     let horizon = sky_color(Vec3::new(1.0, 0.0, 0.3));

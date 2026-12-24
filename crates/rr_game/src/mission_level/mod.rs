@@ -342,6 +342,9 @@ fn spawn_box(
             half_extents: b.half,
         });
     }
+    if !b.casts_shadow {
+        e.insert(NotShadowCaster);
+    }
 }
 
 /// Spawns a prop mesh; models come from the shared library.
@@ -359,13 +362,17 @@ fn spawn_prop(
             height,
             rotation,
             look,
+            casts_shadow,
         } => {
-            commands.spawn((
+            let mut e = commands.spawn((
                 Mesh3d(meshes.add(with_tangents(Cylinder::new(radius, height).into()))),
                 MeshMaterial3d(looks[&look].clone()),
                 Transform::from_translation(center).with_rotation(rotation),
                 MissionGeometry,
             ));
+            if !casts_shadow {
+                e.insert(NotShadowCaster);
+            }
         }
         SceneProp::Ball {
             center,

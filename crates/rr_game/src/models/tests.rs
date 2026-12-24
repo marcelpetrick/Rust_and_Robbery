@@ -516,3 +516,70 @@ fn every_prop_keeps_its_triangle_budget() {
         }
     }
 }
+
+/// The mesh children of a prop of `kind` spawned in a fresh app, each with
+/// whether it carries `NotShadowCaster`.
+fn shadow_flags_of(kind: PropKind) -> Vec<bool> {
+    let mut app = app();
+    let world = app.world_mut();
+    let palette = world.resource::<GameMaterials>().clone();
+    let root = world.resource_scope(|world, mut library: Mut<ModelLibrary>| {
+        world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
+            let mut queue = bevy::ecs::world::CommandQueue::default();
+            let mut commands = Commands::new(&mut queue, world);
+            let root = spawn_prop(
+                &mut commands,
+                &mut library,
+                &mut meshes,
+                &palette,
+                kind,
+                Vec3::ZERO,
+                0.0,
+                (),
+            );
+            queue.apply(world);
+            root
+        })
+    });
+    let children = world.get::<Children>(root).unwrap().to_vec();
+    children
+        .iter()
+        .map(|c| world.get::<bevy::light::NotShadowCaster>(*c).is_some())
+        .collect()
+}
+
+#[test]
+fn lamp_fittings_cast_no_shadow_and_furniture_does() {
+    let fittings = [
+        PropKind::Torch { seed: 1 },
+        PropKind::Brazier {
+            height: 0.98,
+            seed: 0,
+        },
+        PropKind::CandleStand { height: 1.1 },
+    ];
+    for kind in fittings {
+        assert!(!kind.casts_shadow(), "{kind:?}");
+        let flags = shadow_flags_of(kind);
+        assert_eq!(
+            flags.len(),
+            build(kind.canonical()).pieces.len(),
+            "{kind:?}"
+        );
+        assert!(flags.iter().all(|f| *f), "{kind:?}: {flags:?}");
+    }
+    for kind in every_kind() {
+        let fitting = matches!(
+            kind,
+            PropKind::Torch { .. } | PropKind::Brazier { .. } | PropKind::CandleStand { .. }
+        );
+        assert_eq!(kind.casts_shadow(), !fitting, "{kind:?}");
+    }
+    let table = PropKind::Table {
+        size: Vec3::new(1.6, 0.75, 0.8),
+        seed: 0,
+    };
+    let flags = shadow_flags_of(table);
+    assert_eq!(flags.len(), build(table.canonical()).pieces.len());
+    assert!(flags.iter().all(|f| !*f), "{flags:?}");
+}

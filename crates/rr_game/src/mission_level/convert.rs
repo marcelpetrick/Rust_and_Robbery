@@ -1452,27 +1452,29 @@ fn torch_mount(b: &mut Builder, colliders: &[Aabb], flame: Vec3) {
         flame - v(0.0, TORCH_FLAME_DROP, 0.0),
         0.0,
     );
-    if let Some((wall, n)) = nearest_side(colliders, handle, 0.8) {
-        let side = v(n.z.abs(), 0.0, n.x.abs()) * 0.04;
-        b.deco(
-            wall - side + v(0.0, -0.12, 0.0),
-            handle + side + v(0.0, -0.08, 0.0),
-            Look::Iron,
-        );
-        b.deco(
-            wall - side * 2.0 - v(0.0, 0.3, 0.0),
-            wall + side * 2.0 + n * 0.02 + v(0.0, 0.05, 0.0),
-            Look::Iron,
-        );
-    } else {
-        let floor = top_below(colliders, handle).unwrap_or(handle.y - 2.0);
-        b.post(
-            v(handle.x, floor, handle.z),
-            0.06,
-            handle.y - 0.2 - floor,
-            Look::OakDark,
-        );
-    }
+    b.fittings(|b| {
+        if let Some((wall, n)) = nearest_side(colliders, handle, 0.8) {
+            let side = v(n.z.abs(), 0.0, n.x.abs()) * 0.04;
+            b.deco(
+                wall - side + v(0.0, -0.12, 0.0),
+                handle + side + v(0.0, -0.08, 0.0),
+                Look::Iron,
+            );
+            b.deco(
+                wall - side * 2.0 - v(0.0, 0.3, 0.0),
+                wall + side * 2.0 + n * 0.02 + v(0.0, 0.05, 0.0),
+                Look::Iron,
+            );
+        } else {
+            let floor = top_below(colliders, handle).unwrap_or(handle.y - 2.0);
+            b.post(
+                v(handle.x, floor, handle.z),
+                0.06,
+                handle.y - 0.2 - floor,
+                Look::OakDark,
+            );
+        }
+    });
 }
 
 /// A candle on the surface below, or on an iron stand from the floor.

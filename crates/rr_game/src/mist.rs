@@ -3,8 +3,10 @@
 //!
 //! Each [`MistPatch`] of the level layout becomes one Bevy [`FogVolume`]: a
 //! box of fog that the renderer ray-marches only where the box covers the
-//! screen. A small 3D density texture from [`density_voxels`] gives every
-//! patch soft edges and a lumpy top, so the box itself never shows. The
+//! screen. A small 3D density texture from [`density_voxels`] shapes every
+//! patch: its top and its rim wander with noise and fade out softly, and
+//! lumps thin it in places, so neither the box nor a flat-topped cylinder
+//! shows, even where a torch makes the thin edge glow (WISH-083). The
 //! moonlight and the level's torches, braziers and candles scatter in the
 //! mist; the patches drift and swell slowly and thin out with distance.
 //!
@@ -74,17 +76,52 @@ pub fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Density of the mist texture at a point in the unit box (`0..1` on each
-/// axis, y up): thick in the middle and low down, zero on every side face
-/// and on the top, with lumpy noise.
-pub fn density_at(p: Vec3, seed: u32) -> f32 {
+/// Lowest and highest top of the mist, as parts of the box height.
+pub const TOP_RANGE: (f32, f32) = (0.45, 0.92);
+/// Narrowest and widest rim of the mist, in half widths of the box.
+pub const RIM_RANGE: (f32, f32) = (0.6, 0.95);
+
+/// Noise of `seed` at `x`, `z`, stretched so it spans most of `range`.
+fn wander(x: f32, z: f32, seed: u32, range: (f32, f32)) -> f32 {
+    let n = smoothstep(0.3, 0.7, fbm(x * 5.0, z * 5.0, 5, 2, seed));
+    range.0 + (range.1 - range.0) * n
+}
+
+/// Height (in the unit box) above the ground point `x`, `z` where the mist
+/// of `seed` ends: it wanders between the limits of [`TOP_RANGE`], so the
+/// top is low and uneven, never the flat top of the box.
+pub fn top_height(x: f32, z: f32, seed: u32) -> f32 {
+    wander(x + 5.7, z + 9.3, seed ^ 0x7A, TOP_RANGE)
+}
+
+/// Distance from the middle (in half widths of the unit box) at which the
+/// mist of `seed` ends near the ground point `x`, `z`: it wanders between
+/// the limits of [`RIM_RANGE`], so the rim is ragged, never a circle.
+pub fn rim_radius(x: f32, z: f32, seed: u32) -> f32 {
+    wander(x + 13.1, z + 4.3, seed ^ 0x51, RIM_RANGE)
+}
+
+/// The outline of the mist at a point in the unit box, without its lumps:
+/// 1 at the middle of the floor, falling to 0 at the rim and at the top.
+/// Both fades are flat where they reach 0 (the smoothstep at the rim, a
+/// square at the top), so the thin edge holds little mist.
+pub fn shape_at(p: Vec3, seed: u32) -> f32 {
     let dx = p.x * 2.0 - 1.0;
     let dz = p.z * 2.0 - 1.0;
     let r = (dx * dx + dz * dz).sqrt();
-    let across = 1.0 - smoothstep(0.35, 1.0, r);
-    let up = (1.0 - p.y).clamp(0.0, 1.0).powf(1.6);
+    let rim = rim_radius(p.x, p.z, seed);
+    let across = 1.0 - smoothstep(0.3 * rim, rim, r);
+    let top = top_height(p.x, p.z, seed);
+    let up = (1.0 - p.y / top).clamp(0.0, 1.0).powi(2);
+    across * up
+}
+
+/// Density of the mist texture at a point in the unit box (`0..1` on each
+/// axis, y up): thick in the middle and low down, zero on every side face
+/// and above its uneven top, with lumps that thin it in places.
+pub fn density_at(p: Vec3, seed: u32) -> f32 {
     let lumps = fbm(p.x * 4.0, p.z * 4.0 + p.y * 2.5, 4, 3, seed);
-    across * up * (0.35 + 0.65 * lumps)
+    shape_at(p, seed) * smoothstep(0.05, 0.6, lumps)
 }
 
 /// Voxels of the density texture, x fastest, then y, then z, one byte each.

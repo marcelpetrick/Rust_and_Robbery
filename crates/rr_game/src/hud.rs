@@ -279,6 +279,13 @@ pub struct SubtitleText;
 /// Marks the bark line.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct BarkText;
+
+/// The shadow under the HUD lines that have no panel behind them, so they
+/// stay readable over torch-lit stone (WISH-083).
+pub const HUD_TEXT_SHADOW: TextShadow = TextShadow {
+    offset: Vec2::splat(1.5),
+    color: Color::srgba(0.0, 0.0, 0.0, 0.85),
+};
 /// Marks the stance and health line.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct StatusText;
@@ -354,6 +361,7 @@ pub fn spawn_hud(mut commands: Commands) {
                 Text::new(""),
                 TextFont::from_font_size(18.0),
                 TextColor(RUST_RED.mix(&PARCHMENT, 0.45)),
+                HUD_TEXT_SHADOW,
                 TextLayout::justify(Justify::Center),
                 Node {
                     position_type: PositionType::Absolute,
@@ -392,6 +400,7 @@ pub fn spawn_hud(mut commands: Commands) {
                 Text::new(""),
                 TextFont::from_font_size(18.0),
                 TextColor(PARCHMENT),
+                HUD_TEXT_SHADOW,
                 TextLayout::justify(Justify::Center),
                 Node {
                     position_type: PositionType::Absolute,
@@ -407,6 +416,7 @@ pub fn spawn_hud(mut commands: Commands) {
                 Text::new(""),
                 small.clone(),
                 TextColor(PARCHMENT.with_alpha(0.9)),
+                HUD_TEXT_SHADOW,
                 Node {
                     position_type: PositionType::Absolute,
                     left: px(12),
@@ -419,6 +429,7 @@ pub fn spawn_hud(mut commands: Commands) {
                 Text::new(""),
                 small,
                 TextColor(PARCHMENT.with_alpha(0.75)),
+                HUD_TEXT_SHADOW,
                 Node {
                     position_type: PositionType::Absolute,
                     left: px(12),
@@ -737,6 +748,32 @@ mod tests {
             .single(app.world())
             .unwrap()
             .display
+    }
+
+    fn shadow_of<C: Component>(app: &mut App) -> Option<TextShadow> {
+        app.world_mut()
+            .query_filtered::<Option<&TextShadow>, With<C>>()
+            .single(app.world())
+            .unwrap()
+            .copied()
+    }
+
+    #[test]
+    fn bare_hud_lines_carry_a_dark_shadow() {
+        let mut app = hud_app();
+        app.update();
+        for shadow in [
+            shadow_of::<BarkText>(&mut app),
+            shadow_of::<StatusText>(&mut app),
+            shadow_of::<NoticeText>(&mut app),
+            shadow_of::<PromptText>(&mut app),
+        ] {
+            assert_eq!(shadow, Some(HUD_TEXT_SHADOW));
+        }
+        assert_eq!(HUD_TEXT_SHADOW.offset, Vec2::splat(1.5));
+        assert_eq!(HUD_TEXT_SHADOW.color, Color::srgba(0.0, 0.0, 0.0, 0.85));
+        // The subtitles sit on their own dark panel and need none.
+        assert_eq!(shadow_of::<SubtitleText>(&mut app), None);
     }
 
     #[derive(Resource, Default)]

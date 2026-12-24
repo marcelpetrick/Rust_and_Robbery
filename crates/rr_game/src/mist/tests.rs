@@ -70,20 +70,100 @@ fn density_is_zero_on_the_sides_and_top_and_thick_low_in_the_middle() {
                 assert!(density_at(p, seed).abs() < 1e-6, "{p} {seed}");
             }
         }
-        let low = density_at(Vec3::new(0.5, 0.0, 0.5), seed);
-        let mid = density_at(Vec3::new(0.5, 0.5, 0.5), seed);
-        assert!((0.35..=1.0).contains(&low), "{low}");
-        assert!(mid < low && mid > 0.0);
+        // The outline is full at the middle of the floor and falls with
+        // height.
+        let floor = shape_at(Vec3::new(0.5, 0.0, 0.5), seed);
+        let mid = shape_at(Vec3::new(0.5, 0.3, 0.5), seed);
+        assert!(close(floor, 1.0), "{floor}");
+        assert!(mid < floor && mid > 0.0, "{mid}");
+        // The lumps leave most of the middle of the floor misty.
+        let samples: Vec<f32> = (0..9)
+            .flat_map(|i| (0..9).map(move |j| (0.4 + 0.025 * i as f32, 0.4 + 0.025 * j as f32)))
+            .map(|(x, z)| density_at(Vec3::new(x, 0.0, z), seed))
+            .collect();
+        let mean = samples.iter().sum::<f32>() / samples.len() as f32;
+        assert!(mean >= 0.3, "{mean}");
     }
-    // The exact profile at the centre floor: noise only scales the value.
+    // The exact profile at the centre floor: the outline times the lumps.
     let lumps = fbm(2.0, 2.0, 4, 3, 5);
+    let centre = Vec3::new(0.5, 0.0, 0.5);
     assert!(close(
-        density_at(Vec3::new(0.5, 0.0, 0.5), 5),
-        0.35 + 0.65 * lumps
+        density_at(centre, 5),
+        shape_at(centre, 5) * smoothstep(0.05, 0.6, lumps)
     ));
     // Different seeds give different lumps.
     let p = Vec3::new(0.4, 0.2, 0.6);
     assert!((density_at(p, 1) - density_at(p, 2)).abs() > 1e-4);
+}
+
+/// Columns spread over the middle of the unit box.
+fn columns() -> Vec<(f32, f32)> {
+    (0..8)
+        .flat_map(|i| (0..8).map(move |j| (0.3 + 0.4 * i as f32 / 7.0, 0.3 + 0.4 * j as f32 / 7.0)))
+        .collect()
+}
+
+fn spread(values: &[f32]) -> f32 {
+    let lo = values.iter().copied().fold(f32::INFINITY, f32::min);
+    let hi = values.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    hi - lo
+}
+
+#[test]
+fn the_top_of_the_mist_is_low_and_uneven() {
+    for seed in [1, 7, 99, 0x0005_7EA3] {
+        let tops: Vec<f32> = columns()
+            .into_iter()
+            .map(|(x, z)| {
+                let top = top_height(x, z, seed);
+                assert!((0.4..=0.95).contains(&top), "{top}");
+                // Nothing above the top; mist below it.
+                let above = Vec3::new(x, (top + 0.01).min(1.0), z);
+                assert!(shape_at(above, seed).abs() < 1e-6, "{above}");
+                assert!(shape_at(Vec3::new(x, top * 0.5, z), seed) > 0.0);
+                top
+            })
+            .collect();
+        assert!(spread(&tops) >= 0.2, "seed {seed}: {tops:?}");
+    }
+}
+
+#[test]
+fn the_rim_of_the_mist_is_uneven() {
+    for seed in [1, 7, 99, 0x0005_7EA3] {
+        let rims: Vec<f32> = (0..36)
+            .map(|i| {
+                let a = (i as f32 * 10.0).to_radians();
+                let (x, z) = (0.5 + 0.4 * a.cos(), 0.5 + 0.4 * a.sin());
+                let rim = rim_radius(x, z, seed);
+                assert!((0.55..=0.98).contains(&rim), "{rim}");
+                rim
+            })
+            .collect();
+        assert!(spread(&rims) >= 0.2, "seed {seed}: {rims:?}");
+        // Beyond the rim there is no mist, inside it there is.
+        for (x, z) in [(0.1, 0.5), (0.5, 0.95), (0.85, 0.85)] {
+            let r = Vec2::new(x * 2.0 - 1.0, z * 2.0 - 1.0).length();
+            let low = Vec3::new(x, 0.05, z);
+            assert_eq!(
+                shape_at(low, seed) > 0.0,
+                r < rim_radius(x, z, seed),
+                "{low} {seed}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_mist_thins_out_softly_towards_its_top_and_rim() {
+    for seed in [1, 7, 99] {
+        for (x, z) in columns() {
+            let floor = shape_at(Vec3::new(x, 0.0, z), seed);
+            let top = top_height(x, z, seed);
+            let high = shape_at(Vec3::new(x, top * 0.85, z), seed);
+            assert!(high <= 0.05 * floor, "{x} {z}: {high} of {floor}");
+        }
+    }
 }
 
 #[test]

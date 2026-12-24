@@ -149,6 +149,12 @@ pub struct Solid {
     pub mat: Mat,
     /// Blocks the player.
     pub collide: bool,
+    /// Casts shadows; false for the iron arm of a torch, so the lamp does
+    /// not shadow the wall and ground with its own bracket (WISH-083).
+    pub casts_shadow: bool,
+    /// Looks-only dressing that the low preset hides (the yard kerbs; see
+    /// [`crate::graphics::FineDetail`]).
+    pub fine_detail: bool,
 }
 
 impl Solid {
@@ -354,7 +360,7 @@ pub fn surface_at(zones: &[ZoneSpec], feet: Vec3) -> SurfaceKind {
         .map_or(SurfaceKind::Earth, |z| z.surface)
 }
 
-fn v(x: f32, y: f32, z: f32) -> Vec3 {
+const fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
 
@@ -383,6 +389,8 @@ impl Builder {
             rotation: Quat::IDENTITY,
             mat,
             collide: true,
+            casts_shadow: true,
+            fine_detail: false,
         });
     }
 
@@ -394,6 +402,50 @@ impl Builder {
             rotation: Quat::IDENTITY,
             mat,
             collide: false,
+            casts_shadow: true,
+            fine_detail: false,
+        });
+    }
+
+    /// Kerb stones where the yard's paths meet the lawn: looks only, with
+    /// no collider and no floor zone of their own (WISH-083).
+    fn kerbs(&mut self, trunks: impl Iterator<Item = Aabb>) {
+        let paving: Vec<Aabb> = YARD_PAVING
+            .iter()
+            .map(|(lo, hi)| Aabb { min: *lo, max: *hi })
+            .collect();
+        let obstacles: Vec<Aabb> = self
+            .solids
+            .iter()
+            .map(Solid::aabb)
+            .chain(self.blockers.iter().copied())
+            .chain(trunks)
+            .collect();
+        for k in kerb_strips(&paving, &obstacles, YARD_INTERIOR) {
+            let (center, half) = corners(k.min, k.max);
+            self.solids.push(Solid {
+                center,
+                half,
+                rotation: Quat::IDENTITY,
+                mat: Mat::StoneTrim,
+                collide: false,
+                casts_shadow: true,
+                fine_detail: true,
+            });
+        }
+    }
+
+    /// A decorative box that holds a lamp and so casts no shadow.
+    fn fitting(&mut self, min: Vec3, max: Vec3, mat: Mat) {
+        let (center, half) = corners(min, max);
+        self.solids.push(Solid {
+            center,
+            half,
+            rotation: Quat::IDENTITY,
+            mat,
+            collide: false,
+            casts_shadow: false,
+            fine_detail: false,
         });
     }
 
@@ -404,6 +456,8 @@ impl Builder {
             rotation,
             mat,
             collide: false,
+            casts_shadow: true,
+            fine_detail: false,
         });
     }
 
@@ -496,7 +550,7 @@ impl Builder {
         // the height of the torch's socket.
         let axis = wall_point + facing * 0.2;
         let sideways = v(facing.z.abs(), 0.0, facing.x.abs()) * 0.04;
-        self.deco(
+        self.fitting(
             wall_point.min(axis) - sideways - v(0.0, 0.04, 0.0),
             wall_point.max(axis) + sideways,
             Mat::Iron,
@@ -519,8 +573,9 @@ impl Builder {
             min: ground + v(-0.42, 0.0, -0.42),
             max: ground + v(0.42, 1.0, 0.42),
         });
-        // The light sits well above the rim, so the bowl throws only a small
-        // shadow on the ground below it; the flame stays on the coals.
+        // The light sits above the rim and the flame stays on the coals. The
+        // bowl casts no shadow (PropKind::casts_shadow): from this light it
+        // would throw a dark disc of about 1.3 m radius on the ground.
         self.light_over_flame(
             LightKind::Brazier,
             ground + v(0.0, 1.42, 0.0),
@@ -595,6 +650,11 @@ pub fn practice_yard() -> Blueprint {
     rampart(&mut b);
     let targets = archery(&mut b);
     let dummy = yard_dressing(&mut b);
+    let yard_plants = plants(MissionId::Tutorial);
+    b.kerbs(yard_plants.iter().filter_map(Plant::trunk).map(|t| Aabb {
+        min: crate::bridge::vec3(t.min),
+        max: crate::bridge::vec3(t.max),
+    }));
 
     let layout = LevelLayout {
         name: "Old Benedikt's Practice Yard".to_string(),
@@ -620,10 +680,7 @@ pub fn practice_yard() -> Blueprint {
             min: v(-1.8, 0.0, 13.6),
             max: v(1.8, 3.0, 15.0),
         },
-        interior: Aabb {
-            min: v(-20.0, 0.0, -15.0),
-            max: v(20.0, 6.0, 15.0),
-        },
+        interior: YARD_INTERIOR,
         mist: yard_mist(),
     };
     Blueprint {
@@ -641,7 +698,7 @@ pub fn practice_yard() -> Blueprint {
             thickness: 0.07,
             open_angle: 1.75,
         }],
-        plants: plants(MissionId::Tutorial),
+        plants: yard_plants,
         layout,
     }
 }
@@ -663,17 +720,142 @@ fn yard_mist() -> Vec<MistPatch> {
     ]
 }
 
+/// The cobbled paths of the yard, as ground rectangles.
+const YARD_PAVING: [(Vec3, Vec3); 5] = [
+    (v(-6.0, 0.0, -1.0), v(6.0, 0.0, 9.0)),
+    (v(-1.8, 0.0, 9.0), v(1.8, 0.0, 15.0)),
+    (v(-8.0, 0.0, -9.0), v(-6.0, 0.0, -1.0)),
+    (v(-17.4, 0.0, -9.0), v(-8.0, 0.0, -7.0)),
+    (v(6.0, 0.0, 1.0), v(17.6, 0.0, 3.0)),
+];
+
+/// The open ground inside the yard walls.
+const YARD_INTERIOR: Aabb = Aabb {
+    min: v(-20.0, 0.0, -15.0),
+    max: v(20.0, 6.0, 15.0),
+};
+
+/// Height of a kerb stone above the lawn, in metres.
+pub const KERB_HEIGHT: f32 = 0.05;
+/// Width of a kerb stone, in metres.
+pub const KERB_WIDTH: f32 = 0.14;
+/// Kerb pieces shorter than this (m) are left out.
+pub const KERB_MIN_LENGTH: f32 = 0.2;
+
+/// `span` (from, to) minus every interval of `cuts`, in order along the
+/// line. Intervals that only touch the span do not cut it.
+pub fn subtract_spans(span: (f32, f32), cuts: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    let mut cuts: Vec<(f32, f32)> = cuts
+        .iter()
+        .copied()
+        .filter(|(a, b)| *b > span.0 && *a < span.1)
+        .collect();
+    cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut left = Vec::new();
+    let mut from = span.0;
+    for (a, b) in cuts {
+        if a > from {
+            left.push((from, a));
+        }
+        from = from.max(b);
+    }
+    if from < span.1 {
+        left.push((from, span.1));
+    }
+    left
+}
+
+/// The kerb stones where the `paving` rectangles (on the ground, y = 0)
+/// meet open ground: a box [`KERB_WIDTH`] wide and [`KERB_HEIGHT`] high
+/// just outside each edge, cut where it would leave `interior` or overlap
+/// a paving, a box of `obstacles` or a kerb laid before. The kerbs along
+/// the x axis reach past the corners, so the corners are closed. Pieces
+/// shorter than [`KERB_MIN_LENGTH`] are left out.
+pub fn kerb_strips(paving: &[Aabb], obstacles: &[Aabb], interior: Aabb) -> Vec<Aabb> {
+    // A paving blocks a kerb at any height.
+    let raised: Vec<Aabb> = paving
+        .iter()
+        .map(|p| Aabb {
+            min: v(p.min.x, 0.0, p.min.z),
+            max: v(p.max.x, KERB_HEIGHT, p.max.z),
+        })
+        .collect();
+    let mut kerbs: Vec<Aabb> = Vec::new();
+    for p in paving {
+        for (strip, along_x) in edge_strips(p) {
+            let blockers: Vec<Aabb> = raised
+                .iter()
+                .chain(obstacles)
+                .chain(&kerbs)
+                .copied()
+                .collect();
+            kerbs.extend(cut_strip(strip, along_x, &blockers, interior));
+        }
+    }
+    kerbs
+}
+
+/// The four whole kerb strips around a paving rectangle, each with whether
+/// it runs along the x axis: south, north, west, east. The south and north
+/// strips reach past the corners.
+fn edge_strips(p: &Aabb) -> [(Aabb, bool); 4] {
+    let (w, h) = (KERB_WIDTH, KERB_HEIGHT);
+    let strip = |min: Vec3, max: Vec3| Aabb { min, max };
+    [
+        (
+            strip(v(p.min.x - w, 0.0, p.min.z - w), v(p.max.x + w, h, p.min.z)),
+            true,
+        ),
+        (
+            strip(v(p.min.x - w, 0.0, p.max.z), v(p.max.x + w, h, p.max.z + w)),
+            true,
+        ),
+        (
+            strip(v(p.min.x - w, 0.0, p.min.z), v(p.min.x, h, p.max.z)),
+            false,
+        ),
+        (
+            strip(v(p.max.x, 0.0, p.min.z), v(p.max.x + w, h, p.max.z)),
+            false,
+        ),
+    ]
+}
+
+/// The pieces of `strip` left where it stays inside `interior` and overlaps
+/// none of `blockers` (touching does not count), each at least
+/// [`KERB_MIN_LENGTH`] long.
+fn cut_strip(strip: Aabb, along_x: bool, blockers: &[Aabb], interior: Aabb) -> Vec<Aabb> {
+    let (axis, cross) = if along_x { (0, 2) } else { (2, 0) };
+    if strip.min[cross] < interior.min[cross] || strip.max[cross] > interior.max[cross] {
+        return Vec::new();
+    }
+    let mut cuts = vec![
+        (f32::NEG_INFINITY, interior.min[axis]),
+        (interior.max[axis], f32::INFINITY),
+    ];
+    for b in blockers {
+        let across = b.min[cross] < strip.max[cross] && b.max[cross] > strip.min[cross];
+        let height = b.min.y < strip.max.y && b.max.y > strip.min.y;
+        if across && height {
+            cuts.push((b.min[axis], b.max[axis]));
+        }
+    }
+    subtract_spans((strip.min[axis], strip.max[axis]), &cuts)
+        .into_iter()
+        .filter(|(a, b)| b - a >= KERB_MIN_LENGTH)
+        .map(|(a, b)| {
+            let mut piece = strip;
+            piece.min[axis] = a;
+            piece.max[axis] = b;
+            piece
+        })
+        .collect()
+}
+
 fn ground_and_paths(b: &mut Builder) {
     // The ground is one big slab; cobbles are thin visual layers on top.
     b.block(v(-24.0, -0.5, -19.0), v(24.0, 0.0, 19.0), Mat::Ground);
-    let cobbles = [
-        (v(-6.0, 0.0, -1.0), v(6.0, 0.0, 9.0)),
-        (v(-1.8, 0.0, 9.0), v(1.8, 0.0, 15.0)),
-        (v(-8.0, 0.0, -9.0), v(-6.0, 0.0, -1.0)),
-        (v(-17.4, 0.0, -9.0), v(-8.0, 0.0, -7.0)),
-        (v(6.0, 0.0, 1.0), v(17.6, 0.0, 3.0)),
-    ];
-    for (lo, hi) in cobbles {
+    for (lo, hi) in YARD_PAVING {
         b.deco(lo, hi + v(0.0, 0.015, 0.0), Mat::Cobble);
         b.zone(
             SurfaceKind::Cobble,
@@ -1133,6 +1315,248 @@ mod tests {
             });
             assert!(held, "no bracket at the socket of the torch at {at}");
         }
+    }
+
+    #[test]
+    fn spans_lose_what_cuts_cover_and_keep_what_cuts_only_touch() {
+        assert_eq!(subtract_spans((0.0, 4.0), &[]), vec![(0.0, 4.0)]);
+        assert_eq!(
+            subtract_spans((0.0, 4.0), &[(3.0, 3.5), (1.0, 2.0)]),
+            vec![(0.0, 1.0), (2.0, 3.0), (3.5, 4.0)]
+        );
+        // Overlapping cuts and cuts past the ends.
+        assert_eq!(
+            subtract_spans(
+                (0.0, 4.0),
+                &[(-1.0, 0.5), (1.0, 2.5), (2.0, 3.0), (3.9, 9.0)]
+            ),
+            vec![(0.5, 1.0), (3.0, 3.9)]
+        );
+        // Touching cuts change nothing; a full cut leaves nothing.
+        assert_eq!(
+            subtract_spans((0.0, 4.0), &[(-2.0, 0.0), (4.0, 5.0)]),
+            vec![(0.0, 4.0)]
+        );
+        assert_eq!(subtract_spans((0.0, 4.0), &[(-1.0, 5.0)]), []);
+    }
+
+    fn rect(x0: f32, z0: f32, x1: f32, z1: f32) -> Aabb {
+        Aabb {
+            min: v(x0, 0.0, z0),
+            max: v(x1, 0.0, z1),
+        }
+    }
+
+    fn overlap(a: &Aabb, b: &Aabb) -> f32 {
+        let d = a.max.min(b.max) - a.min.max(b.min);
+        d.x.max(0.0) * d.z.max(0.0)
+    }
+
+    const OPEN: Aabb = Aabb {
+        min: v(-50.0, 0.0, -50.0),
+        max: v(50.0, 6.0, 50.0),
+    };
+
+    #[test]
+    fn a_lone_path_gets_a_closed_kerb_ring() {
+        let w = KERB_WIDTH;
+        let kerbs = kerb_strips(&[rect(0.0, 0.0, 4.0, 2.0)], &[], OPEN);
+        assert_eq!(kerbs.len(), 4);
+        let area: f32 = kerbs.iter().map(|k| overlap(k, k)).sum();
+        let ring = (4.0 + 2.0 * w) * (2.0 + 2.0 * w) - 8.0;
+        assert!((area - ring).abs() < 1e-4, "{area} {ring}");
+        for (i, a) in kerbs.iter().enumerate() {
+            assert!((a.min.y).abs() < 1e-6 && (a.max.y - KERB_HEIGHT).abs() < 1e-6);
+            assert!(overlap(a, &rect(0.0, 0.0, 4.0, 2.0)) < 1e-6);
+            for b in &kerbs[i + 1..] {
+                assert!(overlap(a, b) < 1e-6, "{a:?} {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn kerbs_stop_at_joined_paths_walls_and_the_yard_edge() {
+        let w = KERB_WIDTH;
+        // Two paths that share the edge x = 4 from z = 0 to 2.
+        let paths = [rect(0.0, 0.0, 4.0, 2.0), rect(4.0, -1.0, 6.0, 3.0)];
+        let kerbs = kerb_strips(&paths, &[], OPEN);
+        let shared = Aabb {
+            min: v(4.0 - w, 0.0, 0.0),
+            max: v(4.0 + w, KERB_HEIGHT, 2.0),
+        };
+        for k in &kerbs {
+            assert!(overlap(k, &shared) < 1e-6, "{k:?}");
+            for p in &paths {
+                assert!(overlap(k, p) < 1e-6, "{k:?}");
+            }
+        }
+        // A wall along the south side takes that kerb away.
+        let wall = Aabb {
+            min: v(-1.0, 0.0, -1.0),
+            max: v(5.0, 3.0, 0.0),
+        };
+        let walled = kerb_strips(&[rect(0.0, 0.0, 4.0, 2.0)], &[wall], OPEN);
+        assert_eq!(walled.len(), 3);
+        assert!(walled.iter().all(|k| overlap(k, &wall) < 1e-6));
+        // A box above the kerb height (a lintel) does not.
+        let lintel = Aabb {
+            min: v(-1.0, 2.0, -1.0),
+            max: v(5.0, 3.0, 0.0),
+        };
+        assert_eq!(
+            kerb_strips(&[rect(0.0, 0.0, 4.0, 2.0)], &[lintel], OPEN).len(),
+            4
+        );
+        // At the edge of the yard, and where too little is left, no kerb.
+        let yard = Aabb {
+            min: v(-10.0, 0.0, -10.0),
+            max: v(10.0, 6.0, 2.0),
+        };
+        let edged = kerb_strips(&[rect(0.0, 0.0, 4.0, 2.0)], &[], yard);
+        assert_eq!(edged.len(), 3);
+        assert!(edged.iter().all(|k| k.max.z <= 2.0 + 1e-6));
+        let post = Aabb {
+            min: v(0.0, 0.0, -1.0),
+            max: v(4.0 - KERB_MIN_LENGTH * 0.5, 1.0, 0.0),
+        };
+        let cut = kerb_strips(&[rect(0.0, 0.0, 4.0, 2.0)], &[post], OPEN);
+        assert_eq!(cut.len(), 4);
+        assert!(cut.iter().all(|k| overlap(k, &post) < 1e-6));
+        let tiny = kerb_strips(&[rect(0.0, 0.0, 0.1, 2.0)], &[], OPEN);
+        assert_eq!(tiny.len(), 4);
+        let short = kerb_strips(&[rect(0.0, 0.0, 4.0, 0.1)], &[], OPEN);
+        assert_eq!(short.len(), 2, "the 0.1 m ends are left out");
+    }
+
+    #[test]
+    fn the_yard_paths_are_edged_with_kerb_stones_that_change_no_rule() {
+        let bp = practice_yard();
+        let kerbs: Vec<&Solid> = bp
+            .solids
+            .iter()
+            .filter(|s| {
+                let b = s.aabb();
+                s.mat == Mat::StoneTrim
+                    && b.min.y.abs() < 1e-6
+                    && (b.max.y - KERB_HEIGHT).abs() < 1e-6
+            })
+            .collect();
+        assert!((8..=40).contains(&kerbs.len()), "{}", kerbs.len());
+        // Only the kerbs are fine detail, so `low` draws what it drew before.
+        let fine = bp.solids.iter().filter(|s| s.fine_detail).count();
+        assert_eq!(fine, kerbs.len());
+        let paving: Vec<Aabb> = YARD_PAVING
+            .iter()
+            .map(|(lo, hi)| Aabb { min: *lo, max: *hi })
+            .collect();
+        for k in &kerbs {
+            // Looks only: no collider, and a step on it sounds like the
+            // ground beside the path, not like the cobbles.
+            assert!(!k.collide && k.casts_shadow && k.fine_detail);
+            assert_ne!(surface_at(&bp.zones, k.center), SurfaceKind::Cobble);
+            let b = k.aabb();
+            assert!(YARD_INTERIOR.contains_xz(b.min) && YARD_INTERIOR.contains_xz(b.max));
+            // A box keeps its corners only to float rounding (centre and
+            // half size), hence the small allowance.
+            for p in &paving {
+                assert!(overlap(&b, p) < 1e-4, "{b:?} on {p:?}");
+            }
+            for c in bp.colliders() {
+                if c.max.y > 0.0 && c.min.y < KERB_HEIGHT {
+                    assert!(overlap(&b, &c) < 1e-4, "{b:?} in {c:?}");
+                }
+            }
+        }
+        // Every edge point of a path that faces open lawn has a kerb.
+        let open = |p: Vec3| {
+            YARD_INTERIOR.contains_xz(p)
+                && !paving.iter().any(|q| q.contains_xz(p))
+                && !bp.solids.iter().any(|s| {
+                    let b = s.aabb();
+                    !kerbs.iter().any(|k| std::ptr::eq(*k, s))
+                        && b.max.y > 0.0
+                        && b.min.y < KERB_HEIGHT
+                        && b.contains_xz(p)
+                })
+                && !bp.blockers.iter().any(|b| b.contains_xz(p))
+                && !bp.trunks().any(|t| t.contains_xz(p))
+        };
+        let mut checked = 0;
+        for p in &paving {
+            let edges = [
+                (
+                    p.min,
+                    v(1.0, 0.0, 0.0),
+                    p.max.x - p.min.x,
+                    v(0.0, 0.0, -1.0),
+                ),
+                (
+                    v(p.min.x, 0.0, p.max.z),
+                    v(1.0, 0.0, 0.0),
+                    p.max.x - p.min.x,
+                    v(0.0, 0.0, 1.0),
+                ),
+                (
+                    p.min,
+                    v(0.0, 0.0, 1.0),
+                    p.max.z - p.min.z,
+                    v(-1.0, 0.0, 0.0),
+                ),
+                (
+                    v(p.max.x, 0.0, p.min.z),
+                    v(0.0, 0.0, 1.0),
+                    p.max.z - p.min.z,
+                    v(1.0, 0.0, 0.0),
+                ),
+            ];
+            for (start, along, length, out) in edges {
+                let steps = (length / 0.25) as i32;
+                for i in 1..steps {
+                    let probe = start + along * (i as f32 * 0.25) + out * (KERB_WIDTH * 0.5);
+                    // Leave out points near a cut, where a short piece may end.
+                    let near_cut = |q: Vec3| !open(q);
+                    if !open(probe)
+                        || near_cut(probe + along * 0.3)
+                        || near_cut(probe - along * 0.3)
+                    {
+                        continue;
+                    }
+                    checked += 1;
+                    assert!(
+                        kerbs.iter().any(|k| k.aabb().contains_xz(probe)),
+                        "no kerb at {probe}"
+                    );
+                }
+            }
+        }
+        assert!(checked > 100, "{checked}");
+    }
+
+    #[test]
+    fn torch_arms_cast_no_shadow_and_every_other_box_does() {
+        let bp = practice_yard();
+        let torches: Vec<Vec3> = bp
+            .lights
+            .iter()
+            .filter(|l| l.kind == LightKind::Torch)
+            .map(|l| l.position)
+            .collect();
+        let near_a_torch = |s: &Solid| {
+            let b = s.aabb();
+            torches
+                .iter()
+                .any(|t| t.clamp(b.min, b.max).distance(*t) < 0.5)
+        };
+        let mut arms = 0;
+        for s in &bp.solids {
+            if s.mat == Mat::Iron && near_a_torch(s) {
+                assert!(!s.casts_shadow, "{s:?}");
+                arms += 1;
+            } else {
+                assert!(s.casts_shadow, "{s:?}");
+            }
+        }
+        assert_eq!(arms, torches.len());
     }
 
     #[test]

@@ -22,6 +22,7 @@ mod compat_tests;
 pub mod mesh;
 
 use crate::collision::{Aabb, CollisionWorld};
+use crate::graphics::FineDetail;
 use crate::models::flame::FlameLook;
 use crate::models::foliage::prop_kind;
 use crate::models::{ModelLibrary, spawn_prop as spawn_model};
@@ -244,6 +245,12 @@ pub fn spawn_level(
                 half_extents: s.half,
             });
         }
+        if !s.casts_shadow {
+            e.insert(NotShadowCaster);
+        }
+        if s.fine_detail {
+            e.insert(FineDetail);
+        }
     }
     for b in &bp.blockers {
         commands.spawn((
@@ -381,12 +388,20 @@ pub fn with_tangents(mut mesh: Mesh) -> Mesh {
     mesh
 }
 
+/// Colour of the moonlight: a cool grey-blue, not the blue of day-for-night
+/// (WISH-083).
+pub const MOON_COLOR: Color = Color::srgb(0.66, 0.73, 0.9);
+
+/// Colour of the night's ambient light, indoors and out: a little cooler
+/// than grey (WISH-083).
+pub const NIGHT_AMBIENT: Color = Color::srgb(0.59, 0.63, 0.75);
+
 /// Moonlight. The moon itself is drawn by [`crate::sky`], along this light.
 fn spawn_moonlight(commands: &mut Commands) {
     let dir = moon_direction();
     commands.spawn((
         DirectionalLight {
-            color: Color::srgb(0.62, 0.72, 1.0),
+            color: MOON_COLOR,
             illuminance: 4.0,
             shadow_maps_enabled: true,
             ..default()
@@ -550,7 +565,7 @@ impl Plugin for LevelPlugin {
             .init_resource::<StaticWorld>()
             .init_resource::<ModelLibrary>()
             .insert_resource(GlobalAmbientLight {
-                color: Color::srgb(0.55, 0.62, 0.85),
+                color: NIGHT_AMBIENT,
                 brightness: 3.0,
                 affects_lightmapped_meshes: true,
             })
@@ -737,6 +752,114 @@ mod tests {
             .iter(world)
             .count();
         assert_eq!(moons, 1);
+    }
+
+    /// Linear luminance and blue/red ratio of a colour.
+    fn luminance_and_blue_ratio(c: Color) -> (f32, f32) {
+        let l = c.to_linear();
+        (
+            0.2126 * l.red + 0.7152 * l.green + 0.0722 * l.blue,
+            l.blue / l.red,
+        )
+    }
+
+    #[test]
+    fn moon_and_ambient_are_cool_but_not_day_for_night() {
+        for (now, before) in [
+            (MOON_COLOR, Color::srgb(0.62, 0.72, 1.0)),
+            (NIGHT_AMBIENT, Color::srgb(0.55, 0.62, 0.85)),
+        ] {
+            let (lum, ratio) = luminance_and_blue_ratio(now);
+            let (old, _) = luminance_and_blue_ratio(before);
+            // As bright as before, so the night is no lighter or darker.
+            assert!((lum / old - 1.0).abs() <= 0.03, "{lum} against {old}");
+            assert!((1.0..=2.1).contains(&ratio), "blue/red {ratio}");
+        }
+        let mut app = headless();
+        app.update();
+        app.update();
+        let world = app.world_mut();
+        assert_eq!(world.resource::<GlobalAmbientLight>().color, NIGHT_AMBIENT);
+        let moon = world
+            .query_filtered::<&DirectionalLight, With<Moonlight>>()
+            .single(world)
+            .unwrap();
+        assert_eq!(moon.color, MOON_COLOR);
+    }
+
+    #[test]
+    fn spawned_lights_keep_the_values_the_rules_read() {
+        let mut app = headless();
+        app.update();
+        app.update();
+        let bp = practice_yard_copy();
+        let world = app.world_mut();
+        let mut spawned: Vec<(GameLight, Vec3)> = world
+            .query::<(&GameLight, &Transform)>()
+            .iter(world)
+            .map(|(g, t)| (*g, t.translation))
+            .collect();
+        spawned.sort_by_key(|(g, _)| g.id);
+        assert_eq!(spawned.len(), bp.lights.len());
+        for ((game, at), spec) in spawned.iter().zip(&bp.lights) {
+            let expected = GameLight {
+                id: spec.id,
+                kind: spec.kind,
+                radius: spec.kind.radius(),
+                intensity: spec.kind.intensity(),
+                lit: true,
+            };
+            assert_eq!(*game, expected);
+            assert_eq!(*at, spec.position);
+        }
+        let count = |kind: LightKind| bp.lights.iter().filter(|l| l.kind == kind).count();
+        assert_eq!((count(LightKind::Torch), count(LightKind::Brazier)), (6, 3));
+    }
+
+    #[test]
+    fn solids_that_hold_a_lamp_spawn_without_shadow() {
+        let mut app = headless();
+        app.update();
+        app.update();
+        let bp = practice_yard_copy();
+        let world = app.world_mut();
+        let spawned: Vec<(Vec3, bool)> = world
+            .query_filtered::<(&Transform, Has<NotShadowCaster>), (With<Mesh3d>, Without<ChildOf>)>(
+            )
+            .iter(world)
+            .map(|(t, flag)| (t.translation, flag))
+            .collect();
+        let fittings = bp.solids.iter().filter(|s| !s.casts_shadow).count();
+        assert!(fittings > 0);
+        for s in &bp.solids {
+            assert!(
+                spawned.contains(&(s.center, !s.casts_shadow)),
+                "{s:?} spawned with the wrong shadow flag"
+            );
+        }
+    }
+
+    #[test]
+    fn kerb_stones_spawn_as_fine_detail_and_nothing_else_does() {
+        let mut app = headless();
+        app.update();
+        app.update();
+        let bp = practice_yard_copy();
+        let world = app.world_mut();
+        let spawned: Vec<(Vec3, bool)> = world
+            .query_filtered::<(&Transform, Has<FineDetail>), (With<Mesh3d>, Without<ChildOf>)>()
+            .iter(world)
+            .map(|(t, flag)| (t.translation, flag))
+            .collect();
+        let fine: Vec<&blueprint::Solid> = bp.solids.iter().filter(|s| s.fine_detail).collect();
+        assert_eq!(fine.len(), 18, "the yard's kerb stones");
+        assert_eq!(spawned.iter().filter(|(_, flag)| *flag).count(), fine.len());
+        for s in &bp.solids {
+            assert!(
+                spawned.contains(&(s.center, s.fine_detail)),
+                "{s:?} spawned with the wrong detail flag"
+            );
+        }
     }
 
     fn practice_yard_copy() -> Blueprint {

@@ -18,6 +18,7 @@ pub mod props;
 
 use crate::level::mesh::{MeshData, to_mesh};
 use crate::textures::{GameMaterials, Mat};
+use bevy::light::NotShadowCaster;
 use bevy::math::Mat4;
 use bevy::prelude::*;
 use rr_core::foliage::{BushSize, Species};
@@ -358,6 +359,15 @@ fn round_mm(x: f32) -> f32 {
 }
 
 impl PropKind {
+    /// False for lamp fittings (a torch, a brazier, a candle stand): a lamp
+    /// must not shadow the ground with its own bracket or bowl (WISH-083).
+    pub fn casts_shadow(self) -> bool {
+        !matches!(
+            self,
+            Self::Torch { .. } | Self::Brazier { .. } | Self::CandleStand { .. }
+        )
+    }
+
     /// The same prop with its seed wrapped to one of [`VARIANTS`] and
     /// sizes rounded to millimetres, so equal-looking props share meshes.
     #[must_use]
@@ -619,12 +629,15 @@ pub fn attach_model(
     local: Transform,
 ) {
     for (mesh, mat) in library.parts(kind, meshes) {
-        commands.spawn((
+        let mut part = commands.spawn((
             Mesh3d(mesh),
             MeshMaterial3d(palette.get(mat)),
             local,
             ChildOf(parent),
         ));
+        if !kind.casts_shadow() {
+            part.insert(NotShadowCaster);
+        }
     }
 }
 

@@ -20,3 +20,4 @@ A review record is the written result of one independent review of one stream br
 | v0.6.0 | Review rounds over the release and the harp branch | [v0.6.0-review-rounds.md](v0.6.0-review-rounds.md) |
 | v0.6.1 | A quit soon after the start ends cleanly (BUG-003) | [v0.6.1-quit.md](v0.6.1-quit.md) |
 | v0.7.0 | Photo-scanned textures (WISH-029) | [v0.7.0-textures.md](v0.7.0-textures.md) |
+| v0.7.0 | Tuning of the look (WISH-083) | [v0.7.0-look.md](v0.7.0-look.md) |
