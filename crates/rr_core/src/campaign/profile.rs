@@ -686,6 +686,28 @@ mod tests {
     }
 
     #[test]
+    fn a_published_v0_7_0_profile_loads_unchanged_with_the_high_preset() {
+        // Written by v0.7.0 after its scripted player finished the yard
+        // (see the fixture folder's README); 0.7.0 kept no preset.
+        let old = include_str!("../../tests/fixtures/save-0.7.0/profile.json");
+        let p = Profile::from_json(old).unwrap();
+        assert_eq!(p.completed, vec![MissionId::Tutorial]);
+        assert_eq!(p.money, 203);
+        assert_eq!(
+            p.best,
+            vec![BestRun {
+                mission: MissionId::Tutorial,
+                loot: 53,
+                seconds: 85
+            }]
+        );
+        assert!(p.free_choice);
+        assert_eq!(p.graphics, GraphicsPreset::High);
+        // Saved again, it is the same file, byte for byte.
+        assert_eq!(p.to_json(), old);
+    }
+
+    #[test]
     fn a_chosen_preset_is_written_and_read_back() {
         let p = Profile {
             graphics: GraphicsPreset::Low,
