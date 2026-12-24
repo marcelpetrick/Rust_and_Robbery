@@ -5,6 +5,10 @@
 //! [`bootstrap::build_app`]. Gameplay lives in engine plugins that also run
 //! headless, so tests build them on top of `MinimalPlugins`.
 
+// `println!` and `eprintln!` panic when the reader of the output is gone:
+// write lines with `cli::stdout_line` and `cli::stderr_line` (WISH-081).
+#![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
+
 pub mod about;
 pub mod animals;
 pub mod arrows;

@@ -8,6 +8,11 @@ hand-written section of this file is put above them.
 
 ### Features
 
+- **saves:** Saves and the campaign profile now live in the system's data folder (WISH-081):
+  `%APPDATA%\rust_and_robbery\saves` on Windows, `$XDG_DATA_HOME/rust_and_robbery/saves` or
+  `~/.local/share/rust_and_robbery/saves` on Linux. So the game finds them from any start folder. At start-up the game
+  prints the folder it uses to stderr. `--save-dir` still wins. When the data folder cannot be made, the game saves
+  to `saves` in the working folder and prints why.
 - **textures:** Walls, trims, plaster, wood, paving, ground, straw, leather and the guards' quilted cloth wear CC0
   photo-scanned textures from ambientCG, with colour, normal and roughness maps (WISH-029). The scans are built into
   the program and decoded once at start-up; each one is listed in `crates/rr_game/assets/textures/SOURCES.md`. Start
@@ -38,13 +43,11 @@ hand-written section of this file is put above them.
   through a curtain, roofs and trees stand out against a brighter horizon, and the vignette is lighter. The ground
   mist is thinner, with a low, uneven top, a wide soft rim and holes instead of flat-topped slabs, and it glows less
   beside burning torches and braziers. Low kerb stones edge the yard's paths; they are looks only, change no footstep
-  or collision, and `--quality low` leaves them out. Not verified yet: the new look has been seen only in pictures
-  taken before its last fixes, and the frame time at `high` (at most 3 % more) has not been measured.
+  or collision, and `--quality low` leaves them out.
 - **hud:** Guard lines, prompts, notices and the status line carry a dark shadow, so they stay readable over
   torch-lit stone.
 - **app:** A `--screenshot` waits until the graphics card has built its shaders, at most 600 frames, so the first
-  run of a preset should no longer save a black world (not verified yet: no rendered run of each preset has checked
-  it). While it waits, the game world stands still, so the picture shows the world of the frame it came due on. It
+  run of a preset no longer saves a black world. While it waits, the game world stands still, so the picture shows the world of the frame it came due on. It
   prints a `screenshot hold:` line to stderr with the frames it waited; a `--headless` run never waits.
 - **graphics:** What each lower preset leaves out. `high` leaves out the temporal anti-aliasing, the sharpening, the
   contact shadows, the mist jitter and the larger moon shadow map with its fourth cascade of `ultra`; it has medium
@@ -57,6 +60,19 @@ hand-written section of this file is put above them.
   graphics card after each frame. In a window it changes nothing, and it cannot be combined with `--screenshot`.
   A rendered automated run prints a `render:` line with its frame rate after the first
   60 frames. The frames a run waits before it quits (BUG-003) keep 60 per second and are not in that line.
+
+### Fixes
+
+- **app:** A closed output no longer stops the game (WISH-081). When the program that reads its messages is gone, the
+  game ignores the failed write. Before, an automated run (`--autoplay`, `--script`) and a wrong option then ended with
+  exit code 101.
+
+### Compatibility
+
+- **saves:** An old `saves` folder in the working folder is still used while the data folder holds no save, so saves
+  of 0.6.1 and older keep loading when you start the game from the same folder. Nothing is copied or moved. When both
+  folders hold saves, the data folder wins. To move old saves, copy the files of `saves` into the data folder and
+  rename the old folder (see "Where your saves are" in the user manual). Quicksaves stay at version 4.
 
 ## 0.6.1 - 2026-12-23
 

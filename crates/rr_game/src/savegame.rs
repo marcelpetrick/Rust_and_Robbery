@@ -12,6 +12,12 @@
 //! write never leaves a half-written save. A damaged save, or one from
 //! another mission, is refused with a line from Benedikt and the game goes
 //! on. Restart loads a snapshot taken when the yard was first built.
+//!
+//! The save folder is chosen at start-up (WISH-081, [`startup_save_root`]):
+//! `--save-dir`, an old `saves` folder while the platform folder holds no
+//! save, the platform data folder, or `saves`. The platform folder is made
+//! at the first write ([`save_dir_for_write`]); when it cannot be made, the
+//! saves go to `saves` instead.
 
 use crate::audio::{DoorSwings, GuardPhases};
 use crate::bridge::{v3, vec3};
@@ -44,6 +50,7 @@ use rr_core::light::LightId;
 use rr_core::save::{NO_ROUND_TRIP, PlayerSave, SaveError, SaveGame, WorldState};
 use rr_core::stealth;
 use std::collections::BTreeSet;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -67,8 +74,257 @@ pub struct SaveDir(pub PathBuf);
 
 impl Default for SaveDir {
     fn default() -> Self {
-        Self(PathBuf::from("saves"))
+        Self(PathBuf::from(LOCAL_SAVES))
     }
+}
+
+/// The save folder in the working folder: the only one before 0.7.0, and
+/// the fallback of WISH-081.
+pub const LOCAL_SAVES: &str = "saves";
+
+/// Which rule of WISH-081 chose the save folder.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SaveRule {
+    /// `--save-dir` names the folder.
+    Option,
+    /// The `saves` folder in the working folder exists and the platform
+    /// folder holds no save: the old folder is still used.
+    Local,
+    /// The platform data folder.
+    Platform,
+    /// No usable data folder variable: `saves` in the working folder.
+    #[default]
+    Default,
+}
+
+/// The save folder chosen at start-up, the rule that chose it and the
+/// line the game prints about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveRoot {
+    /// The folder.
+    pub path: PathBuf,
+    /// The rule that chose it.
+    pub rule: SaveRule,
+    /// What the game prints to stderr at start-up.
+    pub note: String,
+}
+
+/// True when `value` is an absolute path on the system `os` (named as in
+/// [`std::env::consts::OS`]), whatever system the game runs on. Windows: a
+/// drive letter with a separator (`C:\`, `d:/`) or a UNC prefix
+/// (`\\server\`); every other system: a leading `/`. The bytes are read
+/// as they are, so a name that is not UTF-8 still counts.
+pub fn is_absolute_for(os: &str, value: &OsStr) -> bool {
+    let bytes = value.as_encoded_bytes();
+    if os == "windows" {
+        matches!(bytes, [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
+            || matches!(bytes, [b'\\', b'\\', _, ..])
+    } else {
+        bytes.first() == Some(&b'/')
+    }
+}
+
+/// The platform save folder of the system `os`, read through `env` (the
+/// game passes [`std::env::var_os`], tests a table). Windows: `APPDATA`;
+/// every other system: `XDG_DATA_HOME`, else `HOME` + `.local/share`.
+/// Below it: `rust_and_robbery/saves`. A variable counts only when it is
+/// set and absolute for `os` ([`is_absolute_for`]); `None` when none does.
+pub fn platform_dir(os: &str, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let usable = |name: &str| {
+        env(name)
+            .filter(|value| is_absolute_for(os, value))
+            .map(PathBuf::from)
+    };
+    let base = if os == "windows" {
+        usable("APPDATA")
+    } else {
+        usable("XDG_DATA_HOME")
+            .or_else(|| usable("HOME").map(|home| home.join(".local").join("share")))
+    };
+    base.map(|base| base.join("rust_and_robbery").join("saves"))
+}
+
+/// True when `dir` holds a save file: a quicksave of any mission, the old
+/// shared quicksave, or the campaign profile.
+pub fn has_saves(dir: &Path) -> bool {
+    MissionId::ALL
+        .iter()
+        .map(|&mission| quicksave_name(mission))
+        .chain([
+            LEGACY_QUICKSAVE.to_string(),
+            crate::flow::PROFILE_FILE.to_string(),
+        ])
+        .any(|name| dir.join(name).is_file())
+}
+
+/// Why the save folder is not the platform folder when no data folder
+/// variable is usable.
+const NO_DATA_FOLDER: &str =
+    "no data folder is set: APPDATA on Windows, XDG_DATA_HOME or HOME elsewhere";
+
+/// Chooses the save folder (WISH-081): (1) `save_dir` (`--save-dir`);
+/// (2) `local_dir` when it is a folder (`is_dir`) and the platform folder
+/// holds no save (`has_saves`), so an old `saves` folder is still used and
+/// nothing is copied or moved; (3) the platform folder; (4) `local_dir`.
+/// When both folders hold saves the platform folder wins and the note says
+/// that `local_dir` is left alone.
+pub fn save_root(
+    save_dir: Option<&Path>,
+    platform: Option<PathBuf>,
+    local_dir: &Path,
+    is_dir: impl Fn(&Path) -> bool,
+    has_saves: impl Fn(&Path) -> bool,
+) -> SaveRoot {
+    let root = |path: PathBuf, rule, why: String| SaveRoot {
+        note: format!("save folder {} ({why})", path.display()),
+        path,
+        rule,
+    };
+    if let Some(dir) = save_dir {
+        return root(
+            dir.to_path_buf(),
+            SaveRule::Option,
+            "from --save-dir".into(),
+        );
+    }
+    let local = is_dir(local_dir);
+    let unset = platform.is_none();
+    if let Some(path) = platform
+        && (!local || has_saves(&path))
+    {
+        let why = if local && has_saves(local_dir) {
+            format!(
+                "the platform data folder; the old folder {} is left alone",
+                local_dir.display()
+            )
+        } else {
+            "the platform data folder".to_string()
+        };
+        return root(path, SaveRule::Platform, why);
+    }
+    if local {
+        let why = if unset {
+            NO_DATA_FOLDER
+        } else {
+            "the platform data folder holds no save"
+        };
+        root(
+            local_dir.to_path_buf(),
+            SaveRule::Local,
+            format!("the old folder in the working folder; {why}"),
+        )
+    } else {
+        root(
+            local_dir.to_path_buf(),
+            SaveRule::Default,
+            NO_DATA_FOLDER.into(),
+        )
+    }
+}
+
+/// The save folder at start-up: [`save_root`] with the platform folder of
+/// `os` and the real probes [`Path::is_dir`] and [`has_saves`].
+pub fn startup_save_root(
+    save_dir: Option<&Path>,
+    os: &str,
+    env: impl Fn(&str) -> Option<OsString>,
+    local_dir: &Path,
+) -> SaveRoot {
+    save_root(
+        save_dir,
+        platform_dir(os, env),
+        local_dir,
+        Path::is_dir,
+        has_saves,
+    )
+}
+
+/// Makes the platform folder before the first write. Only the platform
+/// rule creates a folder here; when that fails, the saves go to
+/// `local_dir` and the reason comes back. Every other folder is kept as it
+/// is and created by the write itself.
+pub fn prepare_save_root(root: &SaveRoot, local_dir: &Path) -> (PathBuf, Option<String>) {
+    if root.rule != SaveRule::Platform {
+        return (root.path.clone(), None);
+    }
+    match fs::create_dir_all(&root.path) {
+        Ok(()) => (root.path.clone(), None),
+        Err(e) => (
+            local_dir.to_path_buf(),
+            Some(format!(
+                "cannot create the save folder {}: {e}; saves go to {} instead",
+                root.path.display(),
+                local_dir.display()
+            )),
+        ),
+    }
+}
+
+/// The save folder chosen at start-up and whether it is ready for the
+/// first write. An app that only inserts [`SaveDir`] keeps saving there.
+#[derive(Resource, Debug, Clone, PartialEq, Eq)]
+pub struct SaveRootState {
+    /// The folder chosen at start-up.
+    pub root: SaveRoot,
+    /// Where the saves go when the platform folder cannot be made.
+    pub local_dir: PathBuf,
+    /// The folder has been prepared (or needs nothing).
+    pub prepared: bool,
+}
+
+impl Default for SaveRootState {
+    fn default() -> Self {
+        Self {
+            root: SaveRoot {
+                path: PathBuf::from(LOCAL_SAVES),
+                rule: SaveRule::Default,
+                note: String::new(),
+            },
+            local_dir: PathBuf::from(LOCAL_SAVES),
+            prepared: true,
+        }
+    }
+}
+
+impl SaveRootState {
+    /// The state for a folder chosen at start-up: only the platform folder
+    /// waits to be made at the first write.
+    pub fn from_root(root: SaveRoot) -> Self {
+        Self {
+            prepared: root.rule != SaveRule::Platform,
+            root,
+            local_dir: PathBuf::from(LOCAL_SAVES),
+        }
+    }
+
+    /// The save folder readers and writers start from.
+    pub fn save_dir(&self) -> SaveDir {
+        SaveDir(self.root.path.clone())
+    }
+}
+
+/// The folder to write a save into. At the first write it makes the
+/// platform folder ([`prepare_save_root`]); when that fails, `dir` moves to
+/// the local folder for good and the reason goes to stderr (a headless run
+/// has no log output) with [`crate::cli::stderr_line`], which ignores a
+/// closed stderr.
+pub fn save_dir_for_write(state: &mut SaveRootState, dir: &mut SaveDir) -> PathBuf {
+    if !state.prepared {
+        state.prepared = true;
+        let (path, reason) = prepare_save_root(&state.root, &state.local_dir);
+        if let Some(reason) = reason {
+            crate::cli::stderr_line(&format!("rust_and_robbery: {reason}"));
+            dir.0 = path;
+        }
+    }
+    dir.0.clone()
+}
+
+/// [`save_dir_for_write`] on the resources of `world`.
+pub fn prepared_save_dir(world: &mut World) -> PathBuf {
+    world.resource_scope(|world, mut state: Mut<SaveRootState>| {
+        save_dir_for_write(&mut state, &mut world.resource_mut::<SaveDir>())
+    })
 }
 
 /// The yard as it was at the start, for restarting.
@@ -443,7 +699,6 @@ pub fn save_refusal(e: &SaveError) -> String {
 /// Performs pending saves, loads and restarts.
 pub fn perform_save_ops(world: &mut World) {
     let ops = std::mem::take(&mut *world.resource_mut::<PendingSaveOps>());
-    let dir = world.resource::<SaveDir>().0.clone();
     let mission = world.resource::<SelectedMission>().0;
     if ops.save && world.resource::<Phase>().is_playing() {
         // A save that would not load back is not written: the old one stays.
@@ -451,6 +706,7 @@ pub fn perform_save_ops(world: &mut World) {
             .to_json()
             .map_err(|e| save_refusal(&e))
             .and_then(|text| {
+                let dir = prepared_save_dir(world);
                 write_atomic(&dir, &quicksave_name(mission), &text).map_err(|e| e.to_string())
             }) {
             Ok(_) => "Quicksaved.".to_string(),
@@ -459,6 +715,8 @@ pub fn perform_save_ops(world: &mut World) {
         world.write_message(Notify(note));
     }
     if ops.load {
+        // Read after the save: a fallback in this pass moved the folder.
+        let dir = world.resource::<SaveDir>().0.clone();
         match read_quicksave(&dir, mission) {
             Ok(save) if save.mission_id != mission => {
                 world
@@ -495,6 +753,7 @@ pub struct SavePlugin;
 impl Plugin for SavePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SaveDir>()
+            .init_resource::<SaveRootState>()
             .init_resource::<PendingSaveOps>()
             .add_systems(crate::level::LevelBuilt, take_snapshot)
             // After the screens' choices, so a restart or a load picked in the
@@ -510,5 +769,7 @@ impl Plugin for SavePlugin {
     }
 }
 
+#[cfg(test)]
+mod root_tests;
 #[cfg(test)]
 mod tests;
