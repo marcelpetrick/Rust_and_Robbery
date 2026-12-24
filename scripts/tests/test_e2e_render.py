@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests of the BUG-003 quit block of e2e_render.sh, run with a stub game."""
+"""Tests of e2e_render.sh, run with a stub game: the BUG-003 quit block and
+the yard pictures of the graphics presets (WISH-033)."""
 
 import importlib.util
 import os
@@ -16,6 +17,9 @@ SCRIPT = ROOT / "scripts" / "e2e_render.sh"
 # picture that passes check_png.py; a quit run prints what STUB_QUIT says.
 STUB = r"""#!/usr/bin/env bash
 set -euo pipefail
+if [[ -n "${STUB_LOG:-}" ]]; then
+    echo "$*" >>"$STUB_LOG"
+fi
 shot="" record=""
 while (($#)); do
     case "$1" in
@@ -25,7 +29,11 @@ while (($#)); do
     shift
 done
 if [[ -n "$shot" ]]; then
-    cp "$STUB_PNG" "$shot"
+    if [[ -n "${STUB_BLANK:-}" && "$shot" == */"$STUB_BLANK" ]]; then
+        cp "$STUB_BLANK_PNG" "$shot"
+    else
+        cp "$STUB_PNG" "$shot"
+    fi
     exit 0
 fi
 if [[ -n "$record" ]]; then
@@ -64,6 +72,8 @@ class QuitBlock(unittest.TestCase):
         row = (bytes(range(256)) * 19)[: 1600 * 3]
         png = tmp / "picture.png"
         png.write_bytes(load_check_png().encode(1600, 900, row * 900))
+        cls.blank = tmp / "blank.png"
+        cls.blank.write_bytes(load_check_png().encode(1600, 900, bytes(1600 * 3 * 900)))
         cls.stub = tmp / "game"
         cls.stub.write_text(STUB, encoding="utf-8")
         cls.stub.chmod(0o755)
@@ -79,7 +89,12 @@ class QuitBlock(unittest.TestCase):
         out = tempfile.mkdtemp(dir=self.tmp.name)
         full = {k: v for k, v in os.environ.items() if not k.startswith("RR_QUIT_")}
         # A display, so the script calls the stub directly, not xvfb-run.
-        full.update(DISPLAY=":stub", STUB_PNG=str(self.png), STUB_QUIT=quit_mode)
+        full.update(
+            DISPLAY=":stub",
+            STUB_PNG=str(self.png),
+            STUB_BLANK_PNG=str(self.blank),
+            STUB_QUIT=quit_mode,
+        )
         settings = {"RR_QUIT_RUNS": "1", **env}
         full.update({k: v for k, v in settings.items() if v is not None})
         return subprocess.run(
@@ -113,14 +128,37 @@ class QuitBlock(unittest.TestCase):
             runs,
             [
                 (name, run)
-                for name in ("frames-1", "frames-5", "frames-30", "script-exit")
+                for name in (
+                    "frames-1",
+                    "frames-5",
+                    "frames-30",
+                    "uncapped-30",
+                    "script-exit",
+                )
                 for run in ("1", "2")
             ],
         )
         self.assertRegex(
             done.stdout,
-            r"(?m)^e2e_render: quit block: 8 runs in \d+\.\d s \(budget 600 s\)$",
+            r"(?m)^e2e_render: quit block: 10 runs in \d+\.\d s \(budget 600 s\)$",
         )
+
+    def test_one_quit_case_runs_uncapped(self):
+        # The exit wait of an uncapped run is paced by its own pause
+        # (cli.rs held_frame_wait), so the block runs it as a case of its own.
+        log = Path(tempfile.mkdtemp(dir=self.tmp.name)) / "calls.txt"
+        done = self.run_block("one", STUB_LOG=str(log))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        calls = log.read_text(encoding="utf-8").splitlines()
+        uncapped = [c for c in calls if "--uncapped" in c]
+        self.assertEqual(len(uncapped), 1, calls)
+        self.assertTrue(
+            uncapped[0].endswith(
+                "--offscreen --spawn 0,0,-6,180,5 --frames 30 --uncapped"
+            ),
+            uncapped[0],
+        )
+        self.assertIn("e2e_render: quit uncapped-30, run 1 of 1\n", done.stdout)
 
     def test_a_run_without_the_wait_line_fails(self):
         self.assert_fails(
@@ -177,6 +215,30 @@ class QuitBlock(unittest.TestCase):
             r"(?m)^e2e_render: quit (\S+), run 1 of 1: exit 0 ", done.stdout
         )
         self.assertEqual(passed, ["frames-1", "frames-5"])
+
+    def test_the_yard_is_shot_and_checked_with_every_preset(self):
+        log = Path(tempfile.mkdtemp(dir=self.tmp.name)) / "calls.txt"
+        done = self.run_block("one", STUB_LOG=str(log))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        calls = log.read_text(encoding="utf-8").splitlines()
+        for quality in ("low", "medium", "ultra"):
+            with self.subTest(quality=quality):
+                shots = [c for c in calls if f"/yard-{quality}.png " in c]
+                self.assertEqual(len(shots), 1, calls)
+                self.assertIn(f"--quality {quality}", shots[0])
+                self.assertIn("--offscreen --spawn 0,0,-6,180,5", shots[0])
+                self.assertIn(f"e2e_render: yard-{quality}\n", done.stdout)
+        # The default picture keeps the default preset.
+        default = [c for c in calls if "/yard.png " in c]
+        self.assertEqual(len(default), 1, calls)
+        self.assertNotIn("--quality", default[0])
+        # A blank picture of any preset fails the run.
+        for quality in ("low", "medium", "ultra"):
+            with self.subTest(blank=quality):
+                done = self.run_block("one", STUB_BLANK=f"yard-{quality}.png")
+                self.assertNotEqual(done.returncode, 0, done.stdout)
+                self.assertIn(f"yard-{quality}.png", done.stdout + done.stderr)
+                self.assertNotIn("all pictures passed", done.stdout)
 
     def test_a_setting_that_is_not_a_whole_number_fails(self):
         for name, least, value in (

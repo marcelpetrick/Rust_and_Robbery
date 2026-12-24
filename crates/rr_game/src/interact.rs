@@ -16,7 +16,7 @@ use crate::guards::{
 };
 use crate::input::{Action, InputBindings};
 use crate::level::blueprint::{DoorSpec, LevelLayout, LightKind};
-use crate::level::{Collider, GameLight, LevelBlueprint, StaticWorld};
+use crate::level::{Collider, GameLight, LevelBlueprint, StaticWorld, with_tangents};
 use crate::models::{ModelLibrary, PropKind, attach_model};
 use crate::player::motor::{forward_from_yaw, right_from_yaw};
 use crate::player::{GameCommand, PlayerState, SpeedFactor, aim_eye, simulate_player};
@@ -401,7 +401,7 @@ fn pickup_bundle(
             Vec3::new(0.0, 0.006, 0.0),
         ),
         (PickupKind::Loot { .. } | PickupKind::Key { .. }, _) => (
-            meshes.add(Sphere::new(0.07)),
+            meshes.add(with_tangents(Sphere::new(0.07).into())),
             palette.get(Mat::Linen),
             Vec3::new(0.0, 0.06, 0.0),
         ),
@@ -416,7 +416,7 @@ fn pickup_bundle(
             Vec3::new(0.0, 0.06, 0.0),
         ),
         (PickupKind::Bow, _) => (
-            meshes.add(Cuboid::new(1.2, 0.03, 0.05)),
+            meshes.add(with_tangents(Cuboid::new(1.2, 0.03, 0.05).into())),
             palette.get(Mat::Oak),
             Vec3::new(0.0, 0.02, 0.0),
         ),
@@ -541,23 +541,23 @@ pub fn spawn_interactables(
         ))
         .with_children(|d| {
             d.spawn((
-                Mesh3d(meshes.add(Cylinder::new(0.05, 1.7))),
+                Mesh3d(meshes.add(with_tangents(Cylinder::new(0.05, 1.7).into()))),
                 MeshMaterial3d(post),
                 Transform::from_xyz(0.0, 0.85, 0.0),
             ));
             d.spawn((
-                Mesh3d(meshes.add(Capsule3d::new(0.22, 0.55))),
+                Mesh3d(meshes.add(with_tangents(Capsule3d::new(0.22, 0.55).into()))),
                 MeshMaterial3d(straw.clone()),
                 Transform::from_xyz(0.0, 1.15, 0.0),
             ));
             d.spawn((
-                Mesh3d(meshes.add(Cylinder::new(0.06, 0.9))),
+                Mesh3d(meshes.add(with_tangents(Cylinder::new(0.06, 0.9).into()))),
                 MeshMaterial3d(straw),
                 Transform::from_xyz(0.0, 1.35, 0.0)
                     .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
             ));
             d.spawn((
-                Mesh3d(meshes.add(Sphere::new(0.15))),
+                Mesh3d(meshes.add(with_tangents(Sphere::new(0.15).into()))),
                 MeshMaterial3d(sack),
                 Transform::from_xyz(0.0, 1.68, 0.0),
             ));

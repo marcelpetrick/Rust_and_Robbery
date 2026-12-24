@@ -92,7 +92,7 @@ pub fn run_game_in<S: AsRef<std::ffi::OsStr>>(
     cwd: Option<&Path>,
     env: &[(&str, OsString)],
 ) -> Run {
-    wait_for(args, cwd, env, Stdio::piped())
+    wait_for(args, cwd, env, Stdio::piped(), Stdio::piped())
 }
 
 /// As [`run_game_in`], but the game's standard error is a pipe whose
@@ -107,16 +107,38 @@ pub fn run_game_with_closed_stderr<S: AsRef<std::ffi::OsStr>>(
     cwd: Option<&Path>,
     env: &[(&str, OsString)],
 ) -> Run {
-    let (reader, writer) = std::io::pipe().expect("a pipe");
-    drop(reader);
-    wait_for(args, cwd, env, Stdio::from(writer))
+    wait_for(args, cwd, env, Stdio::piped(), closed_pipe())
 }
 
-/// Starts the game with `stderr` as its standard error and waits for it.
+/// As [`run_game_in`], but the game's standard output is a pipe whose
+/// reading end is closed before the game starts, so every write to it
+/// fails; `stdout` of the result is empty.
+///
+/// # Panics
+///
+/// As [`run_game_in`], and when the pipe cannot be made.
+pub fn run_game_with_closed_stdout<S: AsRef<std::ffi::OsStr>>(
+    args: &[S],
+    cwd: Option<&Path>,
+    env: &[(&str, OsString)],
+) -> Run {
+    wait_for(args, cwd, env, closed_pipe(), Stdio::piped())
+}
+
+/// The writing end of a pipe whose reading end is already closed.
+fn closed_pipe() -> Stdio {
+    let (reader, writer) = std::io::pipe().expect("a pipe");
+    drop(reader);
+    Stdio::from(writer)
+}
+
+/// Starts the game with `stdout` and `stderr` as its standard output
+/// and error and waits for it.
 fn wait_for<S: AsRef<std::ffi::OsStr>>(
     args: &[S],
     cwd: Option<&Path>,
     env: &[(&str, OsString)],
+    stdout: Stdio,
     stderr: Stdio,
 ) -> Run {
     let mut command = Command::new(BIN);
@@ -127,15 +149,17 @@ fn wait_for<S: AsRef<std::ffi::OsStr>>(
         .args(args)
         .envs(env.iter().map(|(name, value)| (*name, value)))
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
+        .stdout(stdout)
         .stderr(stderr)
         .spawn()
         .expect("the game binary starts");
-    let mut out = child.stdout.take().expect("piped stdout");
+    let out = child.stdout.take();
     let err = child.stderr.take();
     let out = std::thread::spawn(move || {
         let mut s = String::new();
-        let _ = out.read_to_string(&mut s);
+        if let Some(mut out) = out {
+            let _ = out.read_to_string(&mut s);
+        }
         s
     });
     let err = std::thread::spawn(move || {

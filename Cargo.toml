@@ -35,6 +35,8 @@ bevy = { version = "0.20.1", default-features = false, features = [
   "bevy_picking",
   "ui_picking",
   "bevy_audio",
+  # Decodes the embedded CC0 photo-scanned textures (WISH-029).
+  "jpeg",
 ] }
 winit = { version = "0.30.13", default-features = false, features = [
   "wayland",

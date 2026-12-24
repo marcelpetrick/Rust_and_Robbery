@@ -3,10 +3,13 @@
 //!
 //! A [`Look`] reuses one of the painted textures of [`crate::textures`] with
 //! its own tint, texture scale and finish, so the missions get carpets,
-//! lawns, roof tiles and lead without painting new textures.
+//! lawns, roof tiles and lead without painting new textures. Walls, trims,
+//! floors, plaster, timber, paving, earth and straw use the photo-scanned
+//! maps instead when they are loaded ([`Look::scan_finish`]).
 
 use crate::textures::patterns::TextureKind;
-use crate::textures::{Mat, SurfaceImages};
+use crate::textures::scanned::scanned_material;
+use crate::textures::{Mat, Scan, SurfaceImages};
 use bevy::color::LinearRgba;
 use bevy::prelude::*;
 use std::collections::HashMap;
@@ -220,6 +223,77 @@ impl Look {
         }
     }
 
+    /// The scan this look uses when scans are loaded: the scan, the tint
+    /// multiplied with it (sRGB) and the metres one repeat covers. Looks
+    /// that only borrow a painted texture for a different material
+    /// (carpets, books, roofs, foliage) keep their painted texture.
+    pub fn scan_finish(self) -> Option<(Scan, Color, f32)> {
+        let scan = |s: Scan| Some((s, Color::WHITE, s.world_size()));
+        match self {
+            Self::Stone => scan(Scan::Limestone),
+            Self::StoneTrim => scan(Scan::StoneTrim),
+            // Large flags: the trim blocks at 0.57 m.
+            Self::Flagstone => Some((Scan::StoneTrim, Color::srgb(0.9, 0.88, 0.86), 4.0)),
+            Self::Plaster => Some((Scan::Plaster, self.tint(), Scan::Plaster.world_size())),
+            Self::Oak => scan(Scan::Oak),
+            Self::OakDark => scan(Scan::OakDark),
+            // The frame beams stay darker than the boards.
+            Self::Timber => Some((
+                Scan::OakDark,
+                Color::srgb(0.6, 0.56, 0.54),
+                Scan::OakDark.world_size(),
+            )),
+            Self::Cobble => scan(Scan::Cobble),
+            // Packed earth: the forest floor with less moss green.
+            Self::Earth => Some((
+                Scan::Ground,
+                Color::srgb(0.85, 0.78, 0.68),
+                Scan::Ground.world_size(),
+            )),
+            Self::Grass => scan(Scan::Ground),
+            Self::Straw => scan(Scan::Straw),
+            Self::Gravel
+            | Self::Carpet
+            | Self::CarpetBorder
+            | Self::Linen
+            | Self::Blanket
+            | Self::RoofTile
+            | Self::Slate
+            | Self::Lead
+            | Self::Iron
+            | Self::Brass
+            | Self::Foliage
+            | Self::Bark
+            | Self::Terracotta
+            | Self::BookRed
+            | Self::BookGreen
+            | Self::BookBrown
+            | Self::Canvas
+            | Self::Water
+            | Self::WindowLit
+            | Self::WindowDark
+            | Self::Turnip
+            | Self::Flame
+            | Self::Ember => None,
+        }
+    }
+
+    /// The material for this look: from its scan when that scan is in
+    /// `scans`, otherwise [`Self::material`] with the painted images.
+    pub fn material_with<S: std::hash::BuildHasher, T: std::hash::BuildHasher>(
+        self,
+        images: &HashMap<TextureKind, SurfaceImages, S>,
+        scans: &HashMap<Scan, SurfaceImages, T>,
+    ) -> StandardMaterial {
+        let scanned = self
+            .scan_finish()
+            .and_then(|(scan, tint, size)| scans.get(&scan).map(|m| (tint, size, m)));
+        match scanned {
+            Some((tint, size, maps)) => scanned_material(tint, self.tile(), size, maps),
+            None => self.material(images),
+        }
+    }
+
     /// Metalness of an untextured look.
     fn plain_metallic(self) -> f32 {
         if self == Self::Brass { 1.0 } else { 0.0 }
@@ -278,6 +352,105 @@ mod tests {
         assert_eq!(Look::Stone.emissive(), LinearRgba::BLACK);
         assert!((Look::Stone.tile() - 2.0).abs() < 1e-6);
         assert!((Look::Brass.tile() - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn scanned_looks_use_their_scan_and_others_keep_the_paint() {
+        let handle = |n: u128| Handle::Uuid(bevy::asset::uuid::Uuid::from_u128(n), default());
+        let images: HashMap<_, _> = TextureKind::ALL
+            .into_iter()
+            .map(|k| {
+                let surface = SurfaceImages {
+                    albedo: handle(1),
+                    normal: handle(2),
+                    orm: handle(3),
+                };
+                (k, surface)
+            })
+            .collect();
+        // Each scan has its own three handles, so a look that picks the
+        // wrong scan fails.
+        let scan_images = |i: usize| {
+            let base = 10 + 3 * i as u128;
+            SurfaceImages {
+                albedo: handle(base),
+                normal: handle(base + 1),
+                orm: handle(base + 2),
+            }
+        };
+        let scans: HashMap<_, _> = Scan::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(i, s)| (s, scan_images(i)))
+            .collect();
+        let none = HashMap::<Scan, SurfaceImages>::new();
+        for look in Look::ALL {
+            let with = look.material_with(&images, &scans);
+            let without = look.material_with(&images, &none);
+            assert_eq!(
+                without.base_color_texture,
+                look.material(&images).base_color_texture
+            );
+            if let Some((scan, tint, size)) = look.scan_finish() {
+                let own = &scans[&scan];
+                assert_eq!(
+                    with.base_color_texture,
+                    Some(own.albedo.clone()),
+                    "{look:?}"
+                );
+                assert_eq!(with.normal_map_texture, Some(own.normal.clone()));
+                assert_eq!(with.metallic_roughness_texture, Some(own.orm.clone()));
+                assert_eq!(with.base_color, tint);
+                assert!(with.metallic.abs() < 1e-6);
+                let scale = look.tile() / size;
+                assert_eq!(
+                    with.uv_transform,
+                    bevy::math::Affine2::from_scale(Vec2::splat(scale)),
+                    "{look:?}"
+                );
+            } else {
+                assert_eq!(
+                    with.base_color_texture, without.base_color_texture,
+                    "{look:?}"
+                );
+            }
+        }
+        let scanned: Vec<_> = Look::ALL
+            .into_iter()
+            .filter_map(|l| l.scan_finish().map(|(s, _, _)| (l, s)))
+            .collect();
+        assert_eq!(
+            scanned,
+            vec![
+                (Look::Stone, Scan::Limestone),
+                (Look::StoneTrim, Scan::StoneTrim),
+                (Look::Flagstone, Scan::StoneTrim),
+                (Look::Plaster, Scan::Plaster),
+                (Look::Oak, Scan::Oak),
+                (Look::OakDark, Scan::OakDark),
+                (Look::Timber, Scan::OakDark),
+                (Look::Cobble, Scan::Cobble),
+                (Look::Earth, Scan::Ground),
+                (Look::Grass, Scan::Ground),
+                (Look::Straw, Scan::Straw),
+            ]
+        );
+        assert_eq!(
+            Look::Plaster.scan_finish().map(|f| f.1),
+            Some(Look::Plaster.tint())
+        );
+        assert_eq!(
+            Look::Flagstone.scan_finish(),
+            Some((Scan::StoneTrim, Color::srgb(0.9, 0.88, 0.86), 4.0))
+        );
+        assert_eq!(
+            Look::Timber.scan_finish().map(|f| f.1),
+            Some(Color::srgb(0.6, 0.56, 0.54))
+        );
+        assert_eq!(
+            Look::Earth.scan_finish().map(|f| f.1),
+            Some(Color::srgb(0.85, 0.78, 0.68))
+        );
     }
 
     #[test]

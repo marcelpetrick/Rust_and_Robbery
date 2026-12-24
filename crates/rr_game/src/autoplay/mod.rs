@@ -918,7 +918,7 @@ fn finish(world: &mut World, bot: &mut Autoplay, outcome: Outcome) {
         bot.reloaded,
         bot.plan.get(bot.index),
     );
-    println!("{line}");
+    crate::cli::stdout_line(&line);
     bot.line = Some(line);
     bot.outcome = Some(outcome);
     world.resource_mut::<VirtualInput>().release_all();
@@ -943,7 +943,7 @@ fn log_lesson(world: &World, bot: &mut Autoplay, lesson: usize) {
     }
     let frame = world.get_resource::<FrameCount>().map_or(0, |f| f.0);
     for reached in lessons_to_log(bot.lesson, lesson) {
-        println!("{}", lesson_line(frame, reached));
+        crate::cli::stdout_line(&lesson_line(frame, reached));
     }
     bot.lesson = Some(lesson);
 }
@@ -965,7 +965,7 @@ fn wait_outside(world: &mut World, screen: Screen) {
             world.resource::<SelectedMission>().0,
             crate::script::screen_name(screen)
         );
-        println!("{line}");
+        crate::cli::stdout_line(&line);
         bot.line = Some(line);
         bot.outcome = Some(Outcome::TimedOut);
         world.resource_mut::<VirtualInput>().release_all();

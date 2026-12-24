@@ -5,14 +5,14 @@
 //! saves go to the platform data folder, an old `saves` folder in the
 //! working folder is still used, and a platform folder that cannot be made
 //! falls back to `saves` with the reason on stderr, and a closed stderr
-//! does not stop the game. Every run gets its own home and data folder
+//! or stdout does not stop the game. Every run gets its own home and data folder
 //! (`run_game`).
 
 mod e2e_support;
 
 use e2e_support::{
     Run, assert_report, data_env, fresh_dir, platform_saves, position, run_game, run_game_in,
-    run_game_with_closed_stderr, script, seed_profile,
+    run_game_with_closed_stderr, run_game_with_closed_stdout, script, seed_profile,
 };
 use rr_core::campaign::MissionId;
 use rr_game::cli::USAGE;
@@ -41,7 +41,8 @@ fn bad_arguments_exit_with_code_2_and_the_usage_line() {
         ),
         (
             vec!["--headless", "--screenshot", "a.png"],
-            "--headless cannot render: drop --screenshot, --offscreen and --record".to_string(),
+            "--headless cannot render: drop --screenshot, --offscreen, --record and --quality"
+                .to_string(),
         ),
         (vec!["--fly"], "unknown argument \"--fly\"".to_string()),
         (
@@ -328,5 +329,53 @@ fn a_closed_stderr_does_not_stop_the_game() {
     assert_eq!(run.code, Some(0), "{}", run.stdout);
     assert_report(run.reports()[0], &["| notice \"Quicksaved.\" |"]);
     assert!(cwd.join("saves").join("quicksave-tutorial.json").is_file());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// E2E-025: a closed standard output does not stop the game either. The
+/// reading end of the pipe is closed before the game starts, so the
+/// version line, the verdict of a cut-short bot and the reports of a script
+/// all fail to print; each run still ends with its own exit code, not with
+/// the 101 of a panic, and the script's quicksave still lands.
+#[test]
+fn a_closed_stdout_does_not_stop_the_game() {
+    let dir = fresh_dir("closed_stdout");
+    let home = dir.join("home");
+    let env = data_env(&home, &home.join("data"));
+    let saves = dir.join("given ü 🗝");
+    let given = saves.to_string_lossy().into_owned();
+    let run = run_game_with_closed_stdout(
+        &[
+            "--headless",
+            "--autoplay",
+            "--frames",
+            "30",
+            "--save-dir",
+            &given,
+        ],
+        None,
+        &env,
+    );
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    assert_eq!(run.stdout, "");
+    assert!(!run.stderr.contains("panicked"), "{}", run.stderr);
+    let input = script(&dir, QUICKSAVE);
+    let input = input.to_string_lossy().into_owned();
+    let run = run_game_with_closed_stdout(
+        &[
+            "--headless",
+            "--mission",
+            "tutorial",
+            "--script",
+            &input,
+            "--save-dir",
+            &given,
+        ],
+        None,
+        &env,
+    );
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert!(!run.stderr.contains("panicked"), "{}", run.stderr);
+    assert!(saves.join("quicksave-tutorial.json").is_file());
     let _ = std::fs::remove_dir_all(dir);
 }

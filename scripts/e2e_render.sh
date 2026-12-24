@@ -5,10 +5,12 @@
 #
 # Usage: scripts/e2e_render.sh <game binary> [<output folder>]
 #
-# Draws real frames and saves one screenshot each of: the tutorial yard,
-# every weapon in hand (bow drawn, sword and blackjack mid-swing), the
-# main menu, its Controls and About pages and the open journal, plus one picture through a
-# real window and four frames of a short --record run. Then checks that each PNG has the render size and is
+# Draws real frames and saves one screenshot each of: the tutorial yard
+# (with the default graphics preset, high, and once with each other preset:
+# low, medium and ultra), every weapon in hand (bow drawn, sword and
+# blackjack mid-swing), the main menu, its Controls and About pages and the
+# open journal, plus one picture through a real window and four frames of a
+# short --record run. Then checks that each PNG has the render size and is
 # not blank (scripts/check_png.py). Also checks that runs told to quit
 # within their first frames end cleanly (BUG-003).
 # The output folder defaults to target/reports/render. These pictures are
@@ -73,6 +75,10 @@ shoot() {
 # The middle of the yard, looking at the lit gate past the brazier.
 YARD=(--spawn "0,0,-6,180,5")
 shoot yard --offscreen "${YARD[@]}"
+# The same view with each other graphics preset (WISH-033).
+for quality in low medium ultra; do
+    shoot "yard-$quality" --offscreen "${YARD[@]}" --quality "$quality"
+done
 shoot bow --offscreen "${YARD[@]}" --equip bow --pose draw
 shoot sword --offscreen "${YARD[@]}" --equip sword --pose swing
 shoot blackjack --offscreen "${YARD[@]}" --equip blackjack --pose swing
@@ -104,9 +110,11 @@ fi
 # ends with exit 0 within QUIT_LIMIT seconds, and its log holds exactly one
 # "quit wait: N uncounted frames" line and no "quit wait: cap reached" line.
 # A run without the line did not wait, so the fix is not in place. Cases:
-# 1, 5 and 30 frames in the yard, and a script that quits on frame 2 (the
-# quit the menu and a closed window take). The binary runs directly under
-# timeout (offscreen runs need no display), so the kill reaches a hung run.
+# 1, 5 and 30 frames in the yard, 30 frames with --uncapped (no frame cap:
+# its held frames are paced by their own pause, held_frame_wait in cli.rs),
+# and a script that quits on frame 2 (the quit the menu and a closed window
+# take). The binary runs directly under timeout (offscreen runs need no
+# display), so the kill reaches a hung run.
 # Each run gets a fresh save folder. The whole block stops with an error
 # when it has spent QUIT_BUDGET seconds; it never skips a run silently.
 QUIT_LOGS="$OUT/quit"
@@ -173,11 +181,12 @@ QUIT_START="$(microseconds)"
 quit_case frames-1 --frames 1
 quit_case frames-5 --frames 5
 quit_case frames-30 --frames 30
+quit_case uncapped-30 --frames 30 --uncapped
 quit_case script-exit --script "$SAVES/quit-on-frame-2.txt"
 echo "e2e_render: quit block: $QUIT_DONE runs in $(seconds $(($(microseconds) - QUIT_START))) s (budget $QUIT_BUDGET s)"
 
 python3 -I "$HERE/check_png.py" --width 1600 --height 900 \
-    "$OUT"/{yard,bow,sword,blackjack,menu,controls,about,journal}.png
+    "$OUT"/{yard,yard-low,yard-medium,yard-ultra,bow,sword,blackjack,menu,controls,about,journal}.png
 python3 -I "$HERE/check_png.py" --width 1600 --height 900 \
     "$OUT"/record/frame-{000060,000090,000120,000150}.png
 # A window's size depends on the display's scale factor; only check content.

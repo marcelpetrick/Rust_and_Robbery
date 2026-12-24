@@ -3,8 +3,7 @@
 //! folder and run the game.
 
 use bevy::app::AppExit;
-use rr_game::cli::stderr_line;
-use std::io::Write;
+use rr_game::cli::{stderr_line, stdout_line};
 
 fn main() -> AppExit {
     let options = match rr_game::cli::parse(std::env::args_os().skip(1)) {
@@ -18,8 +17,8 @@ fn main() -> AppExit {
         }
     };
     // WISH-025: say which build runs before the engine logs anything.
-    // A closed stdout must not stop the game, so the result is ignored.
-    let _ = writeln!(std::io::stdout().lock(), "{}", rr_game::version::current());
+    // A closed stdout must not stop the game (`stdout_line`).
+    stdout_line(&rr_game::version::current());
     if options.version {
         return AppExit::Success;
     }

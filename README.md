@@ -85,7 +85,9 @@ Missions pay for loot and tasks. They pay nothing for knockouts or kills.
 - Read the journal (J): the task, a hint with your own keys, and what is done.
 - Save and load at any moment with F5 and F9.
 
-Every texture, model and sound is made by the game's own code. No texture, model or sound file is downloaded.
+Every model and sound and most textures are made by the game's own code. The walls, floors, wood, ground, straw,
+leather and cloth wear CC0 photo scans from ambientCG, built into the program; start with `--generated-textures` to
+see the generated look instead. Nothing is downloaded while you play.
 You hear your steps change with the floor, boards creak, leaves rustle, chests creak, cats hiss and dogs bark.
 A harp plays in the menu, and now and then, quietly, in a job (WISH-071, new in v0.6.0). Start with `--no-music` to turn it off.
 Versions 0.4.0 and 0.5.0 played no sound by mistake; 0.5.1 fixes that.
@@ -188,6 +190,9 @@ Useful command-line options:
 | `--script <file>` | Play timed input from a file (see the [end-to-end plan](docs/testing/e2e-plan.md#input-scripts)). |
 | `--record <dir>`, `--record-every <n>` | Save every (n-th) rendered frame as a PNG, for clips. |
 | `--no-music` | Play without the harp music. |
+| `--generated-textures` | Use only the generated textures instead of the photo-scanned ones (for comparison screenshots). |
+| `--quality <low\|medium\|high\|ultra>` | Graphics preset (default `high`); see the [user manual](docs/user_manual.md#graphics-quality). |
+| `--uncapped` | For timed `--offscreen` runs: no 60 FPS cap and a wait for the GPU after each frame. The `render:` line at the end gives the frame rate. In a window it changes nothing. |
 | `--version`, `-V` | Print which build this is and quit. |
 
 ## Test
@@ -254,7 +259,9 @@ planned release.
 Rust & Robbery is free software under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
 See [LICENSE](LICENSE).
 
-The game's code makes every texture, model and sound. The two fonts, IM Fell English and UnifrakturMaguntia,
+The game's code makes every model and sound and most textures. The photo-scanned textures come from ambientCG under
+CC0 (walls, floors, plaster, wood, paving, ground, straw, leather and fabric; list in
+[SOURCES.md](crates/rr_game/assets/textures/SOURCES.md)). The two fonts, IM Fell English and UnifrakturMaguntia,
 come under the SIL Open Font License; their license files are in `crates/rr_game/assets/fonts/`.
 The [asset provenance](docs/provenance.md) page lists where each asset comes from.
 Made by Garlic Buddies.
