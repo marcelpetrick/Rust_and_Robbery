@@ -252,8 +252,8 @@ pipelines then, the request waits until two renderer readings in a row show none
 prints `screenshot hold: N frames` to stderr (WISH-083). Without the wait, the first run of a preset could save a
 black world. While the request waits, the world clock stands still, so guards, flames and mist stay as on frame 90
 and a picture from a cold shader cache shows the same world as one from a warm cache. What counts frames or real time
-runs on: the guards' path planning (a budget per frame; a guard stands still while held), the steps of `--script` and
-of the bot, and the fades of menus and music. The real time of the first 90 frames can also differ between two runs. The rendered e2e stage
+runs on: the steps of `--script` and of the bot, and the fades of menus and music. The guards and their path planning
+stand still with the fixed-step world. The real time of the first 90 frames can also differ between two runs. The rendered e2e stage
 (`scripts/e2e_render.sh`) also takes the yard picture with `low`, `medium` and `ultra` and checks that each is not blank.
 It fails a picture run whose output holds `screenshot hold: cap reached`, because such a picture may lack shaders even
 when it is not blank.
@@ -319,14 +319,14 @@ lamps: an even orange body with a clear lower edge. The glow of one fog step is 
 density `d` and the box radius `R` (about 3.7 m). From `d` = 0.25 on it hardly grows, so every part of a patch
 thicker than that glowed alike, and the edge where it ended showed. The second step:
 
-- **Thin patches.** `DENSITY_SCALE` 0.3 scales every patch, so the thickest mist stays below 0.2. There the glow
+- **Thin patches.** `DENSITY_SCALE` 0.3 scales every patch, so the thickest mist stays at about 0.2 or below. There the glow
   follows the density, and the shades of the lumps and the soft rim show.
 - **Holes.** The lumps go from a hole to full mist between noise values 0.38 and 0.68 (`LUMP_EDGES`), so at least
   15 % of the middle is a hole and 15 % is thick.
 - **A wide soft rim.** The rim fade starts at a tenth of the rim radius (`RIM_SOFT`), so half way out about half of
   the mist is left, and at 90 % at most 5 %.
 - **No cut at the ground.** The box reaches 0.2 m below the ground. The mist fades in around the ground
-  (`GROUND_Y`, `GROUND_FADE`): half at the ground, full 0.12 of the box height above it. The top fade starts there.
+  (`GROUND_Y`, `GROUND_FADE`): about half at the ground (0.42 to 0.70 for the patches of 1.1 to 0.8 m), full 0.12 of the box height above it. The top fade starts there.
 - **Less light beside lamps.** `mist_light` gives a patch with a burning torch or brazier over it, or within 1 m of
   its rim, 0.4 of `MIST_LIGHT` (`LAMP_DIM`), rising softly to the full light at 6 m. A doused lamp or a candle
   does not dim it. Brightness scales linearly with this light.

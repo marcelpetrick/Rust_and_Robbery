@@ -76,8 +76,8 @@ pub const MIST_LIGHT: f32 = 12.0;
 /// `d · exp(−d · R · 0.54)` for a density `d` and a box radius `R` of about
 /// 3.7 m (Bevy's `volumetric_fog.wesl`): from `d` = 0.25 on it hardly
 /// grows, so a thick patch showed as one even, glowing body with an edge.
-/// Scaled, the thickest patch stays below 0.2, where the glow follows the
-/// density and the lumps and the soft rim show (WISH-083).
+/// Scaled, the thickest patch stays at about 0.2 or below, where the glow
+/// follows the density and the lumps and the soft rim show (WISH-083).
 pub const DENSITY_SCALE: f32 = 0.3;
 /// Part of [`MIST_LIGHT`] left to a patch with a burning torch or brazier
 /// over it or within [`LAMP_NEAR`] metres of its rim, so mist beside a
