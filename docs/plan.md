@@ -166,8 +166,8 @@ no healing while the world is paused.
 
 1. Merge [plan v0.8.0](../plans/v0.8.0.md) ("the fight") into `rc/v0.8.0` and fast-forward `main`, so the owner sees
    Q56, Q57, Q58 and Q60 (checklist row 1b); then the cleaned README pictures (`wip/photo`) and the studies in the
-   order of checklist row 5, with the combat design (WISH-068): its revision 2 works in the first review and waits
-   for the second.
+   order of checklist row 5, with the combat design (WISH-068): its revision 3 works in the first two reviews and waits
+   for the third.
 2. Mutation testing after 0.8.0 is published, and only when the owner says "now we do mutation testing" (Q53).
 
 ## Open questions

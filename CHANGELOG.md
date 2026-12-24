@@ -13,7 +13,11 @@ hand-written section of this file is put above them.
   numbers for 0.9.0, each rule with its test. Revision 2 works in the first review of the design
   (`docs/reviews/v0.8.0-combat-design.md`): no blow through walls and no safe crate below 1.6 m, a guard notices a
   hidden player he bumps into, wounds no longer cancel a guard's blow, guards run after a player who backs away and a
-  drawn bow slows you, and blocking runs out of stamina. New owner questions Q61 to Q63 each carry a proposed answer. Its second review is open.
+  drawn bow slows you, and blocking runs out of stamina. New owner questions Q61 to Q63 each carry a proposed answer.
+  Revision 3 works in the second review: from 0.3 m of height every blow, yours too, reaches only 1.25 m, so no table
+  or crate stack is a perch; a guard who bumps into you knows you are there in every state; guards give way in narrow
+  doors; a guard takes one wound per blow of his and cannot be knocked out mid-fight. Q63 now names the archer loop
+  that free sprint leaves open. Its third review is open.
 - **plan:** The plan of 0.8.0 "the fight" is written (`plans/v0.8.0.md`) and revised after its first two reviews: weapons
   that swing and connect, guards who keep arm's length and the bow fix, after a combat design and its review. The fight
   comes in two steps: 0.9.0 "the fight, part 2" brings guard attacks with a wind-up, arrows that wound and stay, and

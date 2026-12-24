@@ -620,8 +620,16 @@ This changes agreed behaviour ([combat design, section 8](docs/design/combat.md#
 Today sprinting costs no stamina; only the bow uses it. The combat design keeps it so: running away is meant to work
 (5.5 m/s against a guard's 3.8 m/s). But today you can also walk backwards at full pace with a drawn bow and shoot a
 guard who walks after you. Proposal for 0.9.0: within 2 m a guard runs after a player who backs off, he follows a step
-while he winds up, and a drawn bow slows you to crouching speed (1.6 m/s), so backing away and shooting no longer wins a
-fight for free ([combat design, section 4.6](docs/design/combat.md#46-moving-with-a-drawn-bow-090)). This changes how
-the bow handles.
+while he winds up and strikes, and a drawn bow slows you to crouching speed (1.6 m/s), so walking backwards and shooting
+no longer wins a fight for free ([combat design, section 4.6](docs/design/combat.md#46-moving-with-a-drawn-bow-090)).
+This changes how the bow handles.
 
-- Answer: **GO** (proposed) for both: sprint stays free, and a drawn bow slows you in 0.9.0.
+Free sprint still leaves one loop open (corrected 2026-12-24 after the second review of the design): you draw while you
+back away, loose as the guard winds up, and sprint out of his reach before his blow lands (0.75 s from his wind-up to
+his blow, against 0.6 s to draw). That gives about one arrow every 1.4 s against a lone guard, without being hurt; three body
+hits drop him, and each hit is a shout that calls other guards. A sprint that costs stamina would close it, but running
+away would then work less well. In 0.8.0, as today, a player who walks backwards can also cut a lone guard twice
+without being caught; the guard's parry closes that in 0.9.0 ([combat design, section 12](docs/design/combat.md#12-difficulty-in-numbers)).
+
+- Answer: **GO** (proposed) for both: sprint stays free, and a drawn bow slows you in 0.9.0. The archer loop goes to the
+  study of the 0.9.0 numbers, which may come back to you with it.
