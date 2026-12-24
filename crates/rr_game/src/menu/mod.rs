@@ -21,6 +21,7 @@ pub mod view;
 use crate::about::{LinkFailed, LinkOpener};
 use crate::flow::{FlowRequest, MenuNotice, MenuState, Screen};
 use crate::input::{InputBindings, ReadInput};
+use crate::savegame::{OldSaves, SaveDir, start_folder};
 use crate::textures::TextureSettings;
 use bevy::app::AppExit;
 use bevy::input::ButtonInput;
@@ -31,7 +32,8 @@ use fonts::{MenuFonts, load_fonts};
 use rr_core::campaign::MissionId;
 use rr_core::menu::{MenuCommand, MenuInput};
 use view::{
-    Layout, RowAction, RowView, ScreenView, Stamp, briefing_view, menu_keys, menu_view, select_row,
+    Layout, RowAction, RowView, ScreenView, Stamp, add_saves_notice, briefing_view, menu_keys,
+    menu_view, select_row,
 };
 
 /// Pictures of the menu, painted at startup.
@@ -256,6 +258,11 @@ pub fn all_menu_text(bindings: &InputBindings) -> Vec<String> {
     out.extend(crate::journal::all_journal_text(bindings));
     out.push(crate::version::current());
     out.push(crate::about::this_build_line());
+    out.extend(view::saves_notice(
+        std::path::Path::new("/data/rust_and_robbery/saves"),
+        Some(std::path::Path::new("saves")),
+        std::path::Path::new("/home/player"),
+    ));
     out
 }
 
@@ -265,6 +272,7 @@ pub fn all_titles() -> Vec<String> {
         rr_core::menu::text::TITLE,
         rr_core::menu::text::MISSIONS_TITLE,
         rr_core::menu::text::CONTROLS,
+        rr_core::menu::text::GRAPHICS,
         rr_core::menu::text::CREDITS_LABEL,
         rr_core::menu::text::ABOUT_LABEL,
         rr_core::menu::text::CONFIRM_TITLE,
@@ -401,14 +409,20 @@ pub fn show_menu_root(screen: Res<Screen>, mut roots: Query<&mut Node, With<Menu
 }
 
 /// What to draw for a menu screen; nothing while the level is up.
+/// `saves` is the old-saves notice of the main page (WISH-085).
 pub fn screen_view(
     screen: Screen,
     menu: &MenuState,
     notice: &MenuNotice,
+    saves: Option<&str>,
     bindings: &InputBindings,
 ) -> Option<ScreenView> {
     match screen {
-        Screen::MainMenu => Some(menu_view(&menu.0, bindings, notice.0.as_deref())),
+        Screen::MainMenu => {
+            let mut view = menu_view(&menu.0, bindings, notice.0.as_deref());
+            add_saves_notice(&mut view, &menu.0, saves);
+            Some(view)
+        }
         Screen::Briefing(id) => Some(briefing_view(id, bindings)),
         Screen::Game => None,
     }
@@ -422,15 +436,17 @@ pub fn redraw_menu(
     screen: Res<Screen>,
     menu: Res<MenuState>,
     notice: Res<MenuNotice>,
+    (dir, old): (Res<SaveDir>, Res<OldSaves>),
     bindings: Res<InputBindings>,
     art: Res<MenuArt>,
     fonts: Res<MenuFonts>,
     slots: Query<Entity, With<MenuSlot>>,
 ) {
-    if !(screen.is_changed() || menu.is_changed() || notice.is_changed()) {
+    if !(screen.is_changed() || menu.is_changed() || notice.is_changed() || dir.is_changed()) {
         return;
     }
-    let view = screen_view(*screen, &menu, &notice, &bindings);
+    let saves = view::saves_notice(&dir.0, old.0.as_deref(), &start_folder());
+    let view = screen_view(*screen, &menu, &notice, saves.as_deref(), &bindings);
     let now = time.elapsed_secs();
     for slot in &slots {
         commands.entity(slot).despawn_related::<Children>();
@@ -991,6 +1007,7 @@ pub fn drive_menu(
                     MenuCommand::StartMission(id) => Some(FlowRequest::Brief(id)),
                     MenuCommand::NewGame => Some(FlowRequest::NewGame),
                     MenuCommand::SetFreeChoice(on) => Some(FlowRequest::SetFreeChoice(on)),
+                    MenuCommand::SetGraphics(preset) => Some(FlowRequest::SetGraphics(preset)),
                     MenuCommand::Quit => {
                         exit.write(AppExit::Success);
                         None

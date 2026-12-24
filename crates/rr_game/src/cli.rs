@@ -30,7 +30,7 @@
 //! - `--pose <rest|swing|draw>`: hold the weapon in this pose for the whole
 //!   run: at rest, mid-blow (sword or blackjack) or at full draw (bow).
 //!   Needs `--equip`.
-//! - `--menu [main|jobs|controls|credits|about|briefing|pause|journal]`: open
+//! - `--menu [main|jobs|controls|graphics|credits|about|briefing|pause|journal]`: open
 //!   a menu screen even in an automated run (for menu screenshots); `pause`
 //!   opens the pause menu over the level, `journal` the journal. Without
 //!   automation flags the game always opens the main menu.
@@ -48,9 +48,11 @@
 //!   `--record-every <n>`) as `frame-NNNNNN.png` in the folder, numbered
 //!   by the app frame (1 on the first frame). Meant for clips of an
 //!   autoplay run.
-//! - `--quality <low|medium|high|ultra>`: the graphics preset (default
-//!   `high`); see [`crate::graphics`] for what each one turns on. Not
-//!   with `--headless`, which draws nothing.
+//! - `--quality <low|medium|high|ultra>`: the graphics preset of this
+//!   run. It wins over the preset saved in the profile and is not saved;
+//!   without it the run uses the saved preset, else `high` (WISH-084). See
+//!   [`crate::graphics`] for what each one turns on. Not with
+//!   `--headless`, which draws nothing.
 //! - `--no-hud`: hide the overlay of the playing game (FPS counter, status
 //!   line, light gem, crosshair, lesson line, objectives, notices, prompts,
 //!   subtitles, journal note) for clean pictures; see
@@ -90,7 +92,7 @@ use std::time::Duration;
 pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] \
 [--spawn x,y,z,yaw[,pitch]] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
 [--mission tutorial|mansion|warehouse] [--equip bow|sword|blackjack] \
-[--pose rest|swing|draw] [--menu [main|jobs|controls|credits|about|briefing|pause|journal]] \
+[--pose rest|swing|draw] [--menu [main|jobs|controls|graphics|credits|about|briefing|pause|journal]] \
 [--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] [--no-music] \
 [--quality low|medium|high|ultra] [--no-hud] [--uncapped] [--generated-textures] [--version]";
 
@@ -158,6 +160,8 @@ pub enum MenuStart {
     Credits,
     /// The About page.
     About,
+    /// The Graphics page (WISH-084).
+    Graphics,
     /// The briefing of the next job.
     Briefing,
     /// The pause menu over the level.
@@ -176,12 +180,13 @@ impl std::str::FromStr for MenuStart {
             "controls" => Self::Controls,
             "credits" => Self::Credits,
             "about" => Self::About,
+            "graphics" => Self::Graphics,
             "briefing" => Self::Briefing,
             "pause" => Self::Pause,
             "journal" => Self::Journal,
             other => {
                 return Err(format!(
-                    "--menu: unknown screen {other:?} (expected main, jobs, controls, credits, about, briefing, pause or journal)"
+                    "--menu: unknown screen {other:?} (expected main, jobs, controls, graphics, credits, about, briefing, pause or journal)"
                 ));
             }
         })
@@ -309,8 +314,11 @@ impl LaunchOptions {
         })
     }
 
-    /// The graphics preset to start with: `--quality`, else
-    /// [`GraphicsQuality::High`].
+    /// The graphics preset the app is built with: `--quality`, else
+    /// [`GraphicsQuality::High`]. Without `--quality`, the profile's preset
+    /// replaces it when the profile loads
+    /// ([`crate::flow::open_start_screen`]), so the order is `--quality`,
+    /// then the profile's preset, then `high` (WISH-084).
     pub fn graphics_quality(&self) -> GraphicsQuality {
         self.quality.unwrap_or_default()
     }
@@ -989,6 +997,7 @@ mod tests {
             ("main", MenuStart::Main),
             ("jobs", MenuStart::Jobs),
             ("controls", MenuStart::Controls),
+            ("graphics", MenuStart::Graphics),
             ("credits", MenuStart::Credits),
             ("about", MenuStart::About),
             ("briefing", MenuStart::Briefing),
@@ -1002,7 +1011,7 @@ mod tests {
         assert_eq!(MenuStart::default(), MenuStart::Main);
         assert_eq!(
             parse(args(&["--menu", "cellar"])),
-            Err("--menu: unknown screen \"cellar\" (expected main, jobs, controls, credits, about, briefing, pause or journal)".to_string())
+            Err("--menu: unknown screen \"cellar\" (expected main, jobs, controls, graphics, credits, about, briefing, pause or journal)".to_string())
         );
     }
 

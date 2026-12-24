@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::campaign::{BestRun, MissionId, Profile, mission_def};
+use crate::settings::GraphicsPreset;
 
 fn profile(done: &[MissionId]) -> Profile {
     let mut p = Profile::new();
@@ -40,6 +41,7 @@ fn entries_have_fixed_order_and_labels() {
             MenuEntry::NewGame,
             MenuEntry::Missions,
             MenuEntry::Controls,
+            MenuEntry::Graphics,
             MenuEntry::Credits,
             MenuEntry::About,
             MenuEntry::Quit,
@@ -49,7 +51,7 @@ fn entries_have_fixed_order_and_labels() {
     assert_eq!(
         labels,
         [
-            "Continue", "New game", "Missions", "Controls", "Credits", "About", "Quit"
+            "Continue", "New game", "Missions", "Controls", "Graphics", "Credits", "About", "Quit"
         ]
     );
 }
@@ -59,6 +61,7 @@ fn pages_have_titles() {
     assert_eq!(MenuPage::Main.title(), "Rust & Robbery");
     assert_eq!(MenuPage::Missions.title(), "Jobs");
     assert_eq!(MenuPage::Controls.title(), "Controls");
+    assert_eq!(MenuPage::Graphics.title(), "Graphics");
     assert_eq!(MenuPage::Credits.title(), "Credits");
     assert_eq!(MenuPage::About.title(), "About");
     assert_eq!(MenuPage::ConfirmNewGame.title(), "Start over?");
@@ -104,7 +107,7 @@ fn a_quicksave_starts_on_continue() {
 fn up_and_down_wrap_and_skip_continue_when_disabled() {
     let mut menu = MainMenu::new(&Profile::new(), false);
     let mut seen = Vec::new();
-    for _ in 0..7 {
+    for _ in 0..8 {
         assert_eq!(menu.apply(MenuInput::Down), MenuCommand::None);
         seen.push(menu.selected_entry());
     }
@@ -113,6 +116,7 @@ fn up_and_down_wrap_and_skip_continue_when_disabled() {
         [
             MenuEntry::Missions,
             MenuEntry::Controls,
+            MenuEntry::Graphics,
             MenuEntry::Credits,
             MenuEntry::About,
             MenuEntry::Quit,
@@ -210,7 +214,7 @@ fn confirm_choice_labels() {
 
 #[test]
 fn controls_and_credits_are_read_only_pages() {
-    for (downs, page) in [(2, MenuPage::Controls), (3, MenuPage::Credits)] {
+    for (downs, page) in [(2, MenuPage::Controls), (4, MenuPage::Credits)] {
         for leave in [MenuInput::Confirm, MenuInput::Back] {
             let mut menu = MainMenu::new(&Profile::new(), false);
             for _ in 0..downs {
@@ -230,10 +234,10 @@ fn controls_and_credits_are_read_only_pages() {
     }
 }
 
-/// The menu on the About page: four steps down from New game.
+/// The menu on the About page: five steps down from New game.
 fn about_menu() -> MainMenu {
     let mut menu = MainMenu::new(&Profile::new(), false);
-    for _ in 0..4 {
+    for _ in 0..5 {
         menu.apply(MenuInput::Down);
     }
     assert_eq!(menu.selected_entry(), MenuEntry::About);
@@ -426,6 +430,141 @@ fn the_free_choice_row_toggles_the_setting_and_the_locks() {
     assert!(!menu.free_choice_selected());
 }
 
+/// The menu on the Graphics page: three steps down from New game.
+fn graphics_menu(p: &Profile) -> MainMenu {
+    let mut menu = MainMenu::new(p, false);
+    for _ in 0..3 {
+        menu.apply(MenuInput::Down);
+    }
+    assert_eq!(menu.selected_entry(), MenuEntry::Graphics);
+    assert_eq!(menu.apply(MenuInput::Confirm), MenuCommand::None);
+    assert_eq!(menu.page(), MenuPage::Graphics);
+    menu
+}
+
+fn preset_labels(menu: &MainMenu) -> Vec<String> {
+    GraphicsPreset::ALL
+        .iter()
+        .map(|p| menu.preset_label(*p))
+        .collect()
+}
+
+#[test]
+fn the_graphics_page_lists_the_four_presets_and_marks_the_one_in_use() {
+    // WISH-084: one line each on what a preset does, the present one marked.
+    let p = Profile {
+        graphics: GraphicsPreset::Medium,
+        ..Profile::new()
+    };
+    let menu = graphics_menu(&p);
+    assert_eq!(menu.page().title(), "Graphics");
+    assert_eq!(menu.page().body(), [text::GRAPHICS_NOTE]);
+    assert_eq!(menu.graphics_in_use(), GraphicsPreset::Medium);
+    assert_eq!(menu.graphics_saved(), GraphicsPreset::Medium);
+    assert_eq!(menu.selected_preset(), GraphicsPreset::Medium);
+    assert_eq!(
+        preset_labels(&menu),
+        ["Low", "Medium (in use)", "High", "Ultra"]
+    );
+    let notes: Vec<&str> = GraphicsPreset::ALL.map(preset_note).to_vec();
+    assert_eq!(
+        notes,
+        [
+            text::GRAPHICS_LOW_NOTE,
+            text::GRAPHICS_MEDIUM_NOTE,
+            text::GRAPHICS_HIGH_NOTE,
+            text::GRAPHICS_ULTRA_NOTE
+        ]
+    );
+    assert_eq!(menu.graphics_override_note(), None);
+    // A fresh profile starts on high.
+    let fresh = graphics_menu(&Profile::new());
+    assert_eq!(fresh.selected_preset(), GraphicsPreset::High);
+    assert_eq!(
+        preset_labels(&fresh),
+        ["Low", "Medium", "High (in use)", "Ultra"]
+    );
+}
+
+#[test]
+fn up_and_down_wrap_over_the_presets_and_enter_applies_and_keeps_the_page() {
+    let mut menu = graphics_menu(&Profile::new());
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        assert_eq!(menu.apply(MenuInput::Down), MenuCommand::None);
+        seen.push(menu.selected_preset());
+    }
+    assert_eq!(
+        seen,
+        [
+            GraphicsPreset::Ultra,
+            GraphicsPreset::Low,
+            GraphicsPreset::Medium,
+            GraphicsPreset::High
+        ]
+    );
+    assert_eq!(menu.apply(MenuInput::Up), MenuCommand::None);
+    assert_eq!(menu.selected_preset(), GraphicsPreset::Medium);
+    let command = menu.apply(MenuInput::Confirm);
+    assert_eq!(command, MenuCommand::SetGraphics(GraphicsPreset::Medium));
+    assert!(command.keeps_menu_open());
+    assert_eq!(menu.page(), MenuPage::Graphics);
+    assert_eq!(menu.graphics_in_use(), GraphicsPreset::Medium);
+    assert_eq!(menu.graphics_saved(), GraphicsPreset::Medium);
+    assert_eq!(
+        preset_labels(&menu),
+        ["Low", "Medium (in use)", "High", "Ultra"]
+    );
+    // Back returns to the Graphics entry; the choice stays.
+    assert_eq!(menu.apply(MenuInput::Back), MenuCommand::None);
+    assert_eq!(menu.page(), MenuPage::Main);
+    assert_eq!(menu.selected_entry(), MenuEntry::Graphics);
+    assert_eq!(menu.graphics_in_use(), GraphicsPreset::Medium);
+    // Opened again, the highlight starts on the preset in use.
+    menu.apply(MenuInput::Confirm);
+    assert_eq!(menu.selected_preset(), GraphicsPreset::Medium);
+}
+
+#[test]
+fn back_leaves_the_graphics_page_without_a_change() {
+    let mut menu = graphics_menu(&Profile::new());
+    menu.apply(MenuInput::Down);
+    assert_eq!(menu.apply(MenuInput::Back), MenuCommand::None);
+    assert_eq!(menu.page(), MenuPage::Main);
+    assert_eq!(menu.graphics_in_use(), GraphicsPreset::High);
+    assert_eq!(menu.graphics_saved(), GraphicsPreset::High);
+}
+
+#[test]
+fn a_preset_from_the_command_line_is_in_use_and_the_saved_one_stays_marked() {
+    // WISH-084: --quality wins for the run and does not touch the saved
+    // choice; a choice in the menu then counts for both.
+    let mut menu = MainMenu::new(&Profile::new(), false);
+    menu.use_graphics(GraphicsPreset::Low);
+    assert_eq!(menu.graphics_in_use(), GraphicsPreset::Low);
+    assert_eq!(menu.graphics_saved(), GraphicsPreset::High);
+    for _ in 0..3 {
+        menu.apply(MenuInput::Down);
+    }
+    menu.apply(MenuInput::Confirm);
+    assert_eq!(menu.selected_preset(), GraphicsPreset::Low);
+    assert_eq!(
+        preset_labels(&menu),
+        ["Low (in use)", "Medium", "High (saved)", "Ultra"]
+    );
+    assert_eq!(menu.graphics_override_note(), Some(text::GRAPHICS_OVERRIDE));
+    menu.apply(MenuInput::Up);
+    assert_eq!(
+        menu.apply(MenuInput::Confirm),
+        MenuCommand::SetGraphics(GraphicsPreset::Ultra)
+    );
+    assert_eq!(
+        preset_labels(&menu),
+        ["Low", "Medium", "High", "Ultra (in use)"]
+    );
+    assert_eq!(menu.graphics_override_note(), None);
+}
+
 #[test]
 fn free_choice_keeps_the_menu_open() {
     for stays in [
@@ -433,6 +572,7 @@ fn free_choice_keeps_the_menu_open() {
         MenuCommand::OpenProjectPage,
         MenuCommand::SetFreeChoice(true),
         MenuCommand::SetFreeChoice(false),
+        MenuCommand::SetGraphics(GraphicsPreset::Low),
     ] {
         assert!(stays.keeps_menu_open(), "{stays:?}");
     }
@@ -601,6 +741,7 @@ fn text_table_has_every_static_string_once_and_clean() {
         MenuPage::Main,
         MenuPage::Missions,
         MenuPage::Controls,
+        MenuPage::Graphics,
         MenuPage::Credits,
         MenuPage::About,
         MenuPage::ConfirmNewGame,
@@ -623,8 +764,16 @@ fn text_table_has_every_static_string_once_and_clean() {
         text::FREE_CHOICE_OFF_NOTE,
         text::OPEN_PROJECT_PAGE,
         text::OPEN_FAILED,
+        text::GRAPHICS_NOTE,
+        text::GRAPHICS_IN_USE,
+        text::GRAPHICS_SAVED,
+        text::GRAPHICS_OVERRIDE,
     ] {
         assert!(table.contains(&s), "{s:?}");
+    }
+    for p in GraphicsPreset::ALL {
+        assert!(table.contains(&preset_name(p)), "{p:?}");
+        assert!(table.contains(&preset_note(p)), "{p:?}");
     }
 }
 
@@ -635,11 +784,14 @@ fn every_shown_string() -> Vec<String> {
     let profiles = [Profile::new(), strict(&[MissionId::Tutorial]), {
         let mut p = profile(&MissionId::ALL);
         p.record_best(MissionId::Warehouse, 1234, 4321);
+        p.graphics = GraphicsPreset::Ultra;
         p
     }];
     for p in &profiles {
         for quicksave in [false, true] {
-            let mut stack = vec![MainMenu::new(p, quicksave)];
+            let mut overridden = MainMenu::new(p, quicksave);
+            overridden.use_graphics(GraphicsPreset::Low);
+            let mut stack = vec![MainMenu::new(p, quicksave), overridden];
             for _ in 0..5 {
                 let mut next = Vec::new();
                 for menu in &stack {
@@ -657,6 +809,15 @@ fn every_shown_string() -> Vec<String> {
                     shown.push(menu.free_choice_note().to_owned());
                     shown.push(menu.confirm_choice().label().to_owned());
                     shown.extend(menu.about_note().map(str::to_owned));
+                    for preset in GraphicsPreset::ALL {
+                        let label = menu.preset_label(preset);
+                        shown.extend(label.split_once(" (").map_or_else(
+                            || vec![label.clone()],
+                            |(name, mark)| vec![name.to_owned(), format!("({mark}")],
+                        ));
+                        shown.push(preset_note(preset).to_owned());
+                    }
+                    shown.extend(menu.graphics_override_note().map(str::to_owned));
                     let mut failed = menu.clone();
                     failed.note_link_failed();
                     shown.extend(failed.about_note().map(str::to_owned));

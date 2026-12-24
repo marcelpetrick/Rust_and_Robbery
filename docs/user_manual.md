@@ -114,12 +114,26 @@ only a little more than `high`, and `ultra` about two thirds of `high`. The figu
 [the graphics design, section 7](design/graphics.md#7-results). On your machine the FPS counter shows it.
 What each preset turns on: [the graphics design](design/graphics.md#2-the-presets).
 
-1. Start the game from a terminal with the preset, for example `./rust_and_robbery --quality ultra`
-   (Windows: `rust_and_robbery.exe --quality ultra`).
-2. Look at the FPS counter in the upper-left corner.
-3. If the number stays below 30, quit and start again with the next lower preset.
+To choose a preset in the game:
 
-The preset is not saved, and no menu changes it. Give the option on every start.
+1. In the main menu, press **S** or the Down arrow until **Graphics** is underlined. It is the row below **Controls**.
+2. Press **Enter**. The Graphics page lists the four presets, each with one line on what it does. The preset in use
+   says "(in use)".
+
+   ![The Graphics page with the four presets](screenshots/graphics.png)
+
+3. Press **S** or **W** to pick a preset and press **Enter**, or click the preset. The game uses the new preset at
+   once, and "(in use)" moves to that preset. The menu itself looks the same; you see the new preset as soon as a
+   level is on screen.
+4. Look at the FPS counter in the upper-left corner when you play. If the number stays below 30, choose the next lower
+   preset.
+5. Press **Esc**, or click **Back**, to return to the main menu.
+
+The game saves the choice with your campaign progress, so the next start uses it too. A new game keeps it.
+
+You can also give the preset for one run on the command line, for example `./rust_and_robbery --quality ultra`
+(Windows: `rust_and_robbery.exe --quality ultra`). That run uses it and does not save it. The Graphics page then marks
+the saved preset "(saved)" and says that it returns at the next start.
 
 To measure how fast a preset draws, time a run without a window. `--uncapped` lifts the cap of 60 frames per second
 that such runs have, and waits for the graphics card after each frame:
@@ -584,7 +598,12 @@ The game picks the folder in this order:
 4. `saves` in the folder you start the game from, when your system names no data folder (no `APPDATA` on Windows, no
    `XDG_DATA_HOME` and no `HOME` elsewhere), or when the data folder cannot be made. In that case the game says why.
 
-When both folders hold saves, the data folder wins and the old `saves` folder is left alone.
+When both folders hold saves, the data folder wins and the old `saves` folder is left alone. The main menu then says
+so in one line: which folder the game uses and which one it leaves alone. It names the old folder with its whole path,
+for example `/home/anna/saves`, so you can find it also when you start the game from a launcher. A long folder name
+is shortened at the front ("..."). Letters that the menu font lacks lose their accent
+or show as "?" (`zoë` shows as `zoe`). The line goes away when the old folder holds no saves any more (see **Move old
+saves** below).
 
 To see which folder the game uses, start it from a terminal. Before the game starts, it prints a line such as
 `rust_and_robbery: save folder /home/anna/.local/share/rust_and_robbery/saves (the platform data folder)`.
@@ -597,7 +616,8 @@ started the game. You can keep starting the game from that folder; it still find
 2. Copy every file of the old `saves` folder (`profile.json` and the `quicksave-*.json` files) into the save folder
    of the table. Make the folder first if it does not exist.
 3. Rename or delete the old `saves` folder, so that it no longer counts (rule 2).
-4. Start the game. Done when the start-up line names the data folder and the main menu offers **Continue**.
+4. Start the game. Done when the start-up line names the data folder, the main menu offers **Continue** and shows no
+   line about old saves.
 
 ## 11. Tutorial walkthrough
 
@@ -835,6 +855,7 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
    | `pause-card.png` | `--menu pause` |
    | `about.png` | `--menu about` |
    | `controls.png` | `--menu controls` |
+   | `graphics.png` | `--menu graphics` |
    | `journal.png` | `--menu journal` |
    | `sword.png` | `--spawn 0,0,-6,180,5 --equip sword --pose rest` |
    | `moon-sky.png` | `--spawn 0,0,6,45,15` |

@@ -157,7 +157,9 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Five real missions with one plot, plus the training yard | WISH-080 (owner 2026-12-12) | — | Story text in v0.7.0 (`docs/design/story.md`); mission 3 in v0.12.0, missions 4 and 5 after v0.12.0 |
 | Saves in the platform data folder; an old `./saves` is still read | WISH-081 (owner 2026-12-12, Q35) | `wip/savedir` | Merged (C9); the Windows CI job passed on `wip/savedir` at `07ea6a9` (run 51475850938) ([review record](reviews/v0.7.0-savedir.md)); release v0.7.0 |
 | A run told to quit soon after the start (1, 5 or 30 frames) ends cleanly (defect F-B3a) | BUG-003 (profiling 2026-12-12) | `wip/quit` | Fixed (changelog, 0.6.1); GPU and Mesa checks done; release v0.6.1 |
-| A player who quits during a cold start no longer crashes the game | BUG-004 (study of Q51, 2026-12-24) | `wip/quit2` | In progress: fixed on the branch, not merged ([study record](reviews/v0.8.0-quit.md)); release v0.8.0 |
+| A player who quits during a cold start no longer crashes the game | BUG-004 (study of Q51, 2026-12-24) | `wip/quit2` | Merged into `rc/v0.8.0` ([study record](reviews/v0.8.0-quit.md)); release v0.8.0 |
+| Graphics page in the main menu; the preset is saved with the profile | WISH-084 (owner 2026-12-24, Q50) | `wip/menu` | Merged into `rc/v0.8.0`; release v0.8.0; branch review fixed ([review record](reviews/v0.8.0-menu.md)) |
+| Main menu notice about an old `./saves` folder left alone | WISH-085 (owner 2026-12-24, Q52) | `wip/menu` | Merged into `rc/v0.8.0`; release v0.8.0; branch review fixed ([review record](reviews/v0.8.0-menu.md)) |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
 

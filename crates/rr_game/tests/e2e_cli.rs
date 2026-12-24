@@ -5,7 +5,8 @@
 //! saves go to the platform data folder, an old `saves` folder in the
 //! working folder is still used, and a platform folder that cannot be made
 //! falls back to `saves` with the reason on stderr, and a closed stderr
-//! or stdout does not stop the game. Every run gets its own home and data folder
+//! or stdout does not stop the game. E2E-027 (WISH-085): the main menu
+//! names an old `saves` folder that the platform folder leaves alone. Every run gets its own home and data folder
 //! (`run_game`).
 
 mod e2e_support;
@@ -265,6 +266,59 @@ fn an_old_saves_folder_is_used_while_the_platform_folder_is_empty() {
         run.stderr.contains(&note(Path::new("saves"), why)),
         "{}",
         run.stderr
+    );
+    for dir in [home, cwd] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// E2E-027 (WISH-085): when the platform folder is used and an old `saves`
+/// folder still holds saves, the main menu says which folder is used and
+/// which is left alone; with nothing left behind it says nothing.
+#[test]
+fn the_menu_names_an_old_saves_folder_left_alone() {
+    let home = fresh_dir("notice_home");
+    let data = home.join("Daten ü 🗝");
+    let platform = platform_saves(&data);
+    std::fs::create_dir_all(&platform).expect("the platform folder");
+    seed_profile(&platform, &[]);
+    let cwd = fresh_dir("notice_cwd");
+    let input = script(&cwd, "5 report\n6 exit\n");
+    let input = input.to_string_lossy().into_owned();
+    let env = data_env(&home, &data);
+    let args = ["--headless", "--menu", "--script", input.as_str()];
+    // Nothing in the working folder: no notice.
+    let run = run_game_in(&args, Some(&cwd), &env);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert_report(
+        run.reports()[0],
+        &["| screen main menu |", "| saves notice none"],
+    );
+    // An old folder with a profile: the notice names both folders.
+    let old = cwd.join("saves");
+    std::fs::create_dir_all(&old).expect("the old folder");
+    seed_profile(&old, &[MissionId::Tutorial]);
+    let run = run_game_in(&args, Some(&cwd), &env);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    let used = rr_game::menu::view::short_path(&platform, rr_game::menu::view::SAVES_PATH_MAX);
+    assert!(used.starts_with("..."), "a long folder is cut: {used}");
+    // The old folder is named from the working folder on (as the game
+    // reads it, links resolved), so a start from a launcher can find it.
+    let start = cwd.canonicalize().expect("the working folder");
+    let old_shown =
+        rr_game::menu::view::short_path(&start.join("saves"), rr_game::menu::view::SAVES_PATH_MAX);
+    assert!(old_shown.ends_with("saves") && old_shown.len() > "saves".len());
+    let notice = format!(
+        "Your saves now live in {used}. The old ones in {old_shown} are left alone; nobody has touched them."
+    );
+    // The report quotes the notice as Rust does, so a Windows path shows
+    // each backslash twice.
+    let line = format!("| saves notice {notice:?}");
+    assert_report(run.reports()[0], &["| screen main menu |", &line]);
+    // The old folder is still left alone.
+    assert_eq!(
+        e2e_support::profile(&old).completed,
+        vec![MissionId::Tutorial]
     );
     for dir in [home, cwd] {
         let _ = std::fs::remove_dir_all(dir);

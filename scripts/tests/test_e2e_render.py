@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests of e2e_render.sh, run with a stub game: the BUG-003 quit block and
-the yard pictures of the graphics presets (WISH-033)."""
+"""Tests of e2e_render.sh, run with a stub game: the BUG-003 quit block,
+the yard pictures of the graphics presets (WISH-033) and the Graphics page
+(WISH-084)."""
 
 import importlib.util
 import os
@@ -244,6 +245,21 @@ class QuitBlock(unittest.TestCase):
                 self.assertNotEqual(done.returncode, 0, done.stdout)
                 self.assertIn(f"yard-{quality}.png", done.stdout + done.stderr)
                 self.assertNotIn("all pictures passed", done.stdout)
+
+    def test_the_graphics_page_is_shot_and_checked(self):
+        # WISH-084: the Graphics page is drawn and passes the picture check.
+        log = Path(tempfile.mkdtemp(dir=self.tmp.name)) / "calls.txt"
+        done = self.run_block("one", STUB_LOG=str(log))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        calls = log.read_text(encoding="utf-8").splitlines()
+        shots = [c for c in calls if "/graphics.png " in c]
+        self.assertEqual(len(shots), 1, calls)
+        self.assertTrue(shots[0].endswith(" --offscreen --menu graphics"), shots[0])
+        self.assertIn("e2e_render: graphics\n", done.stdout)
+        done = self.run_block("one", STUB_BLANK="graphics.png")
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn("graphics.png", done.stdout + done.stderr)
+        self.assertNotIn("all pictures passed", done.stdout)
 
     def test_a_picture_taken_at_the_hold_cap_fails(self):
         # A picture not blank but taken while pipelines still waited fails.

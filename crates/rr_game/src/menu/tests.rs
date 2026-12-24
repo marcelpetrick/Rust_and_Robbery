@@ -23,7 +23,7 @@ fn small_helpers() {
     assert_eq!(ink(0.5), Color::srgba(0.16, 0.11, 0.08, 0.5));
     let mut menu = rr_core::menu::MainMenu::new(&Profile::new(), false);
     assert_eq!(
-        click_inputs(&mut menu, RowAction::Pick(4)),
+        click_inputs(&mut menu, RowAction::Pick(5)),
         vec![MenuInput::Confirm]
     );
     assert_eq!(menu.selected_entry(), MenuEntry::Credits);
@@ -49,11 +49,23 @@ fn each_screen_has_its_view() {
     let menu = MenuState::default();
     let notice = MenuNotice(Some("Psst.".to_string()));
     let b = InputBindings::default();
-    assert_eq!(screen_view(Screen::Game, &menu, &notice, &b), None);
-    let main = screen_view(Screen::MainMenu, &menu, &notice, &b).unwrap();
+    assert_eq!(screen_view(Screen::Game, &menu, &notice, None, &b), None);
+    let main = screen_view(Screen::MainMenu, &menu, &notice, None, &b).unwrap();
     assert_eq!(main.body[0], "Psst.");
-    let brief = screen_view(Screen::Briefing(MissionId::Warehouse), &menu, &notice, &b).unwrap();
+    assert_eq!(main.body.len(), 2);
+    // WISH-085: the old-saves notice comes after the message.
+    let main = screen_view(Screen::MainMenu, &menu, &notice, Some("Old."), &b).unwrap();
+    assert_eq!(main.body[..2], ["Psst.", "Old."]);
+    let brief = screen_view(
+        Screen::Briefing(MissionId::Warehouse),
+        &menu,
+        &notice,
+        Some("Old."),
+        &b,
+    )
+    .unwrap();
     assert_eq!(brief.title, "The Guild Warehouse");
+    assert!(!brief.body.iter().any(|l| l == "Old."));
 }
 
 #[derive(Resource, Default)]
@@ -142,7 +154,7 @@ fn the_tavern_menu_is_drawn_and_driven_by_keys() {
             .get(&art.table)
             .is_some()
     );
-    assert_eq!(rows(&mut app).len(), 7);
+    assert_eq!(rows(&mut app).len(), 8);
     assert_eq!(
         app.world_mut()
             .query::<&Underline>()
@@ -390,7 +402,7 @@ fn a_pointer_moving_over_a_row_reports_it() {
     );
     let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
     app.world_mut().trigger(PointerMove {
-        entity: r[6].0,
+        entity: r[7].0,
         pointer: pointer.clone(),
         hit: hit.clone(),
         delta: Vec2::X,
@@ -408,10 +420,10 @@ fn a_pointer_moving_over_a_row_reports_it() {
 
 #[test]
 fn the_about_page_is_reached_by_keys_and_opens_the_project_page() {
-    // WISH-028: four steps down from New game, Enter opens the page.
+    // WISH-028: five steps down from New game, Enter opens the page.
     let mut app = menu_app(Profile::new());
     assert_eq!(*app.world().resource::<LinkOpener>(), LinkOpener::Log);
-    for _ in 0..4 {
+    for _ in 0..5 {
         key(&mut app, KeyCode::ArrowDown);
     }
     assert_eq!(menu(&app).selected_entry(), MenuEntry::About);
@@ -451,7 +463,7 @@ fn the_about_page_is_reached_by_keys_and_opens_the_project_page() {
     assert_eq!(*app.world().resource::<Screen>(), Screen::MainMenu);
     let heard = &app.world().resource::<Heard>().0;
     assert_eq!(
-        heard[4..],
+        heard[5..],
         [
             MenuSound::Page,
             MenuSound::Confirm,
@@ -478,7 +490,7 @@ fn a_browser_program_that_fails_later_shows_the_note() {
         program: "sh",
         args: &["-c", "exit 3"],
     });
-    for _ in 0..4 {
+    for _ in 0..5 {
         key(&mut app, KeyCode::ArrowDown);
     }
     key(&mut app, KeyCode::Enter);

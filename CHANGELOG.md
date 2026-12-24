@@ -23,6 +23,14 @@ hand-written section of this file is put above them.
 - **media:** `./localPipeline.sh clips` records with `--no-hud --quality ultra` unless `RR_CLIP_OPTIONS` names other
   options, and takes three clips of single scenes from `docs/media/scripts/clips.txt`: Bruno passing in the hall, a
   knock-out and a snuffed candle (WISH-001, WISH-082). A headless test keeps every standing guard out of the camera.
+- **menu:** A new main-menu entry **Graphics** lists the four presets with one line each on what they do and marks
+  the one in use (WISH-084). Enter switches at once and saves the choice with the campaign profile, so the next start
+  uses it too. A profile from 0.7.0 loads unchanged with `high`; an unknown value reads as `high` and keeps the
+  career. `--quality` still wins for one run and is not saved. `--menu graphics` opens the page.
+- **menu:** When the game uses the system's data folder and an old `saves` folder still holds saves, the main menu
+  says which folder is used and which one is left alone (WISH-085). It names the old folder with its whole path, so a
+  player who starts the game from a launcher can find it. Long folder names are shortened at the front.
+- **script:** The `report` line of an input script ends with `| quality <preset> | saves notice <text or none>`.
 
 ### Fixes
 
@@ -66,6 +74,15 @@ hand-written section of this file is put above them.
   run on a silent output, so nothing plays on the speakers.
 - **reviews:** The sound check of 0.7.0 (WISH-021) is recorded: the silent output reads nothing without the game and
   carries the game's sound during an autoplay run. The release steps now name that silent output.
+- **manual:** Choosing a preset in the menu takes effect at once and shows as soon as a level is on screen; the menu
+  itself looks the same. The manual shows the Graphics page (`docs/screenshots/graphics.png`).
+- **review:** The branch review of the Graphics page and the old-saves notice is recorded in
+  `docs/reviews/v0.8.0-menu.md` (WISH-084, WISH-085).
+
+### Build
+
+- **e2e:** The rendered smoke runs also draw the Graphics page (`graphics.png`, E2E-021). A game test checks
+  that `--quality` wins over the saved preset (WISH-084).
 
 ## 0.7.0 - 2026-12-24
 

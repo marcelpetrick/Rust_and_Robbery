@@ -149,11 +149,22 @@ fn the_report_line_quotes_the_notices() {
         menu_notice: None,
         journal: false,
         journal_note: None,
+        quality: crate::graphics::GraphicsQuality::High,
+        saves_notice: None,
     };
     assert_eq!(
         report_line(&r),
-        "script: frame 42 | screen game | mission mansion | phase dead | paused no | at -1.23,0.00,22.50 | notice none | bark none | menu notice none | journal closed | journal note none"
+        "script: frame 42 | screen game | mission mansion | phase dead | paused no | at -1.23,0.00,22.50 | notice none | bark none | menu notice none | journal closed | journal note none | quality high | saves notice none"
     );
+    r.quality = crate::graphics::GraphicsQuality::Ultra;
+    r.saves_notice = Some("Alt 🗝".to_string());
+    assert!(
+        report_line(&r).ends_with("| quality ultra | saves notice \"Alt 🗝\""),
+        "{}",
+        report_line(&r)
+    );
+    r.quality = crate::graphics::GraphicsQuality::High;
+    r.saves_notice = None;
     r.paused = true;
     assert!(report_line(&r).contains("| phase dead | paused yes | at "));
     r.notice = Some("Schön \"leise\" 🤫".to_string());
@@ -163,7 +174,7 @@ fn the_report_line_quotes_the_notices() {
     r.journal_note = Some("Journal updated (J)".to_string());
     assert!(
         report_line(&r).ends_with(
-            "| notice \"Schön \\\"leise\\\" 🤫\" | bark \"Gerald: Wer da?\" | menu notice \"No quicksave yet.\" | journal open | journal note \"Journal updated (J)\""
+            "| notice \"Schön \\\"leise\\\" 🤫\" | bark \"Gerald: Wer da?\" | menu notice \"No quicksave yet.\" | journal open | journal note \"Journal updated (J)\" | quality high | saves notice none"
         ),
         "{}",
         report_line(&r)

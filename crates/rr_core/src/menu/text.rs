@@ -22,6 +22,8 @@ pub const CREDITS_LABEL: &str = "Credits";
 pub const ABOUT_LABEL: &str = "About";
 /// Entry label: leave the game.
 pub const QUIT: &str = "Quit";
+/// Entry label and page title: the graphics presets (WISH-084).
+pub const GRAPHICS: &str = "Graphics";
 /// Why Continue is greyed out.
 pub const CONTINUE_DISABLED: &str = "Nothing to continue. You have not stolen anything yet.";
 
@@ -54,6 +56,37 @@ pub const FREE_CHOICE_ON_NOTE: &str =
 /// What free choice does while it is off.
 pub const FREE_CHOICE_OFF_NOTE: &str =
     "Jobs open one at a time, in order, as Wrenna learns to trust you. Press Enter to switch.";
+
+/// Line under the Graphics title.
+pub const GRAPHICS_NOTE: &str =
+    "How hard the painters work. Enter switches at once and keeps the choice for the next night.";
+/// Row label of the low preset.
+pub const GRAPHICS_LOW: &str = "Low";
+/// Row label of the medium preset.
+pub const GRAPHICS_MEDIUM: &str = "Medium";
+/// Row label of the high preset.
+pub const GRAPHICS_HIGH: &str = "High";
+/// Row label of the ultra preset.
+pub const GRAPHICS_ULTRA: &str = "Ultra";
+/// What the low preset does.
+pub const GRAPHICS_LOW_NOTE: &str =
+    "Cheap smooth edges, no torch shadows, fewer small stones. For tired machines.";
+/// What the medium preset does.
+pub const GRAPHICS_MEDIUM_NOTE: &str =
+    "Smooth edges and soft moon shadows; the two nearest torches cast shadows.";
+/// What the high preset does.
+pub const GRAPHICS_HIGH_NOTE: &str =
+    "Shaded corners, clean edges, three torch shadows. The house recommends it.";
+/// What the ultra preset does.
+pub const GRAPHICS_ULTRA_NOTE: &str =
+    "Everything: steady edges, six torch shadows, contact shadows. Bring a strong machine.";
+/// Mark after the label of the preset on screen now.
+pub const GRAPHICS_IN_USE: &str = "(in use)";
+/// Mark after the label of the saved preset while another one is in use.
+pub const GRAPHICS_SAVED: &str = "(saved)";
+/// Shown while the command line chose another preset than the saved one.
+pub const GRAPHICS_OVERRIDE: &str =
+    "This run uses the preset from the command line. The saved one returns at the next start.";
 
 /// Detail of a playable mission that is not completed.
 pub const MISSION_OPEN: &str = "Not done yet. The job is waiting.";

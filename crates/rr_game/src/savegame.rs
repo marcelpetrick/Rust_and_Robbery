@@ -222,6 +222,37 @@ pub fn save_root(
     }
 }
 
+/// The old folder that still holds saves while the platform folder is
+/// used (WISH-085): `local_dir` when `root` follows the platform rule and
+/// `has_saves` finds saves in it, else `None`. It reads the same fact as
+/// the "left alone" part of the line of [`save_root`], which stays as it is.
+pub fn left_alone(
+    root: &SaveRoot,
+    local_dir: &Path,
+    has_saves: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    (root.rule == SaveRule::Platform && has_saves(local_dir)).then(|| local_dir.to_path_buf())
+}
+
+/// The old save folder left alone at start-up, if any ([`left_alone`]);
+/// the main menu names it.
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct OldSaves(pub Option<PathBuf>);
+
+/// The folder the game was started from, which the relative old folder
+/// `saves` is in; empty when the system cannot say.
+pub fn start_folder() -> PathBuf {
+    std::env::current_dir().unwrap_or_default()
+}
+
+impl OldSaves {
+    /// The old folder of `state` at start-up, probed with [`has_saves`]
+    /// before the first write makes any folder.
+    pub fn at_start(state: &SaveRootState) -> Self {
+        Self(left_alone(&state.root, &state.local_dir, has_saves))
+    }
+}
+
 /// The save folder at start-up: [`save_root`] with the platform folder of
 /// `os` and the real probes [`Path::is_dir`] and [`has_saves`].
 pub fn startup_save_root(
@@ -754,6 +785,7 @@ impl Plugin for SavePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SaveDir>()
             .init_resource::<SaveRootState>()
+            .init_resource::<OldSaves>()
             .init_resource::<PendingSaveOps>()
             .add_systems(crate::level::LevelBuilt, take_snapshot)
             // After the screens' choices, so a restart or a load picked in the

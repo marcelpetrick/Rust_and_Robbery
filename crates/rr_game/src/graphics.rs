@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Graphics quality presets and the post-processing and lighting stack.
 //!
-//! [`GraphicsQuality`] (`--quality low|medium|high|ultra`, default high)
-//! picks a [`GraphicsSettings`] through the pure [`settings`] table. The
+//! [`GraphicsQuality`] picks a [`GraphicsSettings`] through the pure
+//! [`settings`] table. The preset of a run is `--quality`
+//! (`low|medium|high|ultra`) if given, else the one saved in the profile
+//! from the Graphics page of the main menu, else high (WISH-084). The
 //! systems of [`GraphicsPlugin`] put those settings on the cameras and
 //! lights and keep them there when a level is rebuilt.
 //!
@@ -48,6 +50,7 @@ use bevy::post_process::effect_stack::Vignette;
 use bevy::prelude::*;
 use bevy::render::camera::{MipBias, TemporalJitter};
 use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
+use rr_core::settings::GraphicsPreset;
 use std::str::FromStr;
 
 /// A lamp that casts a shadow map keeps it until another lamp is this
@@ -82,6 +85,27 @@ impl GraphicsQuality {
             Self::Medium => "medium",
             Self::High => "high",
             Self::Ultra => "ultra",
+        }
+    }
+
+    /// The preset of the profile and the menu (WISH-084).
+    pub fn preset(self) -> GraphicsPreset {
+        match self {
+            Self::Low => GraphicsPreset::Low,
+            Self::Medium => GraphicsPreset::Medium,
+            Self::High => GraphicsPreset::High,
+            Self::Ultra => GraphicsPreset::Ultra,
+        }
+    }
+}
+
+impl From<GraphicsPreset> for GraphicsQuality {
+    fn from(preset: GraphicsPreset) -> Self {
+        match preset {
+            GraphicsPreset::Low => Self::Low,
+            GraphicsPreset::Medium => Self::Medium,
+            GraphicsPreset::High => Self::High,
+            GraphicsPreset::Ultra => Self::Ultra,
         }
     }
 }

@@ -39,12 +39,15 @@
 //! drives only the menus.
 
 use crate::flow::{MenuNotice, Screen};
+use crate::graphics::GraphicsQuality;
 use crate::hud::{Notice, Subtitles};
 use crate::input::{Action, ReadInput, VirtualInput};
 use crate::journal::{JournalNote, journal_of};
 use crate::menu::MenuNav;
+use crate::menu::view::saves_notice;
 use crate::mission_level::SelectedMission;
 use crate::player::{Overlay, Phase, PlayerState};
+use crate::savegame::{OldSaves, SaveDir, start_folder};
 use bevy::app::AppExit;
 use bevy::diagnostic::FrameCount;
 use bevy::prelude::*;
@@ -262,16 +265,21 @@ pub struct Report {
     pub journal: bool,
     /// The "Journal updated" note on screen, if any.
     pub journal_note: Option<String>,
+    /// The graphics preset in use (WISH-084).
+    pub quality: GraphicsQuality,
+    /// The old-saves notice of the main menu, if any (WISH-085).
+    pub saves_notice: Option<String>,
 }
 
 /// The one-line state report, for example
 /// `script: frame 120 | screen game | mission tutorial | phase playing |
 /// paused no | at -16.40,0.00,-10.40 | notice "Quicksaved." | bark none |
-/// menu notice none | journal closed | journal note none`.
+/// menu notice none | journal closed | journal note none | quality high |
+/// saves notice none`.
 pub fn report_line(r: &Report) -> String {
     let quoted = |t: &Option<String>| t.as_ref().map_or("none".to_string(), |t| format!("{t:?}"));
     format!(
-        "script: frame {} | screen {} | mission {} | phase {} | paused {} | at {:.2},{:.2},{:.2} | notice {} | bark {} | menu notice {} | journal {} | journal note {}",
+        "script: frame {} | screen {} | mission {} | phase {} | paused {} | at {:.2},{:.2},{:.2} | notice {} | bark {} | menu notice {} | journal {} | journal note {} | quality {} | saves notice {}",
         r.frame,
         screen_name(r.screen),
         r.mission,
@@ -285,6 +293,8 @@ pub fn report_line(r: &Report) -> String {
         quoted(&r.menu_notice),
         if r.journal { "open" } else { "closed" },
         quoted(&r.journal_note),
+        r.quality.name(),
+        quoted(&r.saves_notice),
     )
 }
 
@@ -323,6 +333,12 @@ pub fn report(world: &World, frame: u32) -> Report {
             .get_resource::<JournalNote>()
             .filter(|n| n.left > 0.0)
             .map(|n| n.text.clone()),
+        quality: *world.resource::<GraphicsQuality>(),
+        saves_notice: saves_notice(
+            &world.resource::<SaveDir>().0,
+            world.resource::<OldSaves>().0.as_deref(),
+            &start_folder(),
+        ),
     }
 }
 

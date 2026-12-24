@@ -20,4 +20,5 @@ pub mod menu;
 pub mod mission;
 pub mod rng;
 pub mod save;
+pub mod settings;
 pub mod stealth;

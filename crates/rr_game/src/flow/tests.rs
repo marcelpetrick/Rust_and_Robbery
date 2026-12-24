@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use crate::graphics::GraphicsQuality;
 use crate::guards::GuardInfo;
 use crate::input::{Action, VirtualInput};
 use crate::level::GameLight;
@@ -10,6 +11,7 @@ use bevy::ecs::system::RunSystemOnce;
 use rr_core::campaign::layout::DoorAccess;
 use rr_core::inventory::{ItemKind, KeyId};
 use rr_core::menu::{MenuEntry, MenuPage};
+use rr_core::settings::GraphicsPreset;
 
 #[test]
 fn a_run_starts_with_its_mission_and_lessons() {
@@ -773,12 +775,14 @@ fn a_new_game_keeps_the_free_choice_setting() {
     let p = Profile {
         free_choice: false,
         completed: vec![MissionId::Tutorial],
+        graphics: GraphicsPreset::Medium,
         ..Profile::new()
     };
     app.insert_resource(CurrentProfile(p));
     request(&mut app, FlowRequest::NewGame);
     let kept = Profile {
         free_choice: false,
+        graphics: GraphicsPreset::Medium,
         ..Profile::new()
     };
     assert_eq!(app.world().resource::<CurrentProfile>().0, kept);
@@ -828,6 +832,110 @@ fn a_free_choice_that_cannot_be_saved_is_reported() {
     );
 }
 
+fn quality(app: &App) -> GraphicsQuality {
+    *app.world().resource::<GraphicsQuality>()
+}
+
+#[test]
+fn the_saved_preset_is_used_at_start_unless_the_command_line_names_one() {
+    // WISH-084: the profile's preset counts for the run; `--quality` wins
+    // for that run and leaves the saved choice alone.
+    let saved = Profile {
+        graphics: GraphicsPreset::Low,
+        ..Profile::new()
+    };
+    let mut app = game_app();
+    save_profile(&dir(&app), &saved).unwrap();
+    assert_eq!(quality(&app), GraphicsQuality::High);
+    app.world_mut().run_system_once(open_start_screen).unwrap();
+    assert_eq!(quality(&app), GraphicsQuality::Low);
+    let mut app = game_app();
+    save_profile(&dir(&app), &saved).unwrap();
+    app.insert_resource(GraphicsQuality::Ultra)
+        .insert_resource(QualityFromCommandLine(Some(GraphicsQuality::Ultra)));
+    app.world_mut().run_system_once(open_start_screen).unwrap();
+    assert_eq!(quality(&app), GraphicsQuality::Ultra);
+    assert_eq!(
+        app.world().resource::<CurrentProfile>().0.graphics,
+        GraphicsPreset::Low
+    );
+    assert_eq!(load_profile(&dir(&app)), saved);
+}
+
+#[test]
+fn choosing_a_preset_in_the_menu_uses_it_at_once_and_saves_it() {
+    let mut app = menu_app();
+    let d = dir(&app);
+    // New game is selected: Down three times to Graphics, open it; the
+    // page starts on high, Down to ultra, take it.
+    for code in [
+        KeyCode::ArrowDown,
+        KeyCode::ArrowDown,
+        KeyCode::ArrowDown,
+        KeyCode::Enter,
+        KeyCode::ArrowDown,
+    ] {
+        key(&mut app, code);
+        run(&mut app, 1);
+    }
+    let menu = app.world().resource::<MenuState>().0.clone();
+    assert_eq!(menu.page(), MenuPage::Graphics);
+    assert_eq!(menu.selected_preset(), GraphicsPreset::Ultra);
+    assert_eq!(quality(&app), GraphicsQuality::High);
+    key(&mut app, KeyCode::Enter);
+    run(&mut app, 2);
+    assert_eq!(quality(&app), GraphicsQuality::Ultra);
+    assert_eq!(screen(&app), Screen::MainMenu);
+    let menu = app.world().resource::<MenuState>().0.clone();
+    assert_eq!(menu.page(), MenuPage::Graphics);
+    assert_eq!(menu.graphics_in_use(), GraphicsPreset::Ultra);
+    assert_eq!(load_profile(&d).graphics, GraphicsPreset::Ultra);
+    assert_eq!(
+        app.world().resource::<CurrentProfile>().0.graphics,
+        GraphicsPreset::Ultra
+    );
+    assert_eq!(app.world().resource::<MenuNotice>().0, None);
+}
+
+#[test]
+fn a_preset_from_the_command_line_is_shown_in_use_and_never_saved() {
+    let mut app = game_app();
+    let d = dir(&app);
+    app.insert_resource(GraphicsQuality::Low)
+        .insert_resource(QualityFromCommandLine(Some(GraphicsQuality::Low)));
+    request(&mut app, FlowRequest::OpenMenu { jobs: false });
+    let menu = app.world().resource::<MenuState>().0.clone();
+    assert_eq!(menu.graphics_in_use(), GraphicsPreset::Low);
+    assert_eq!(menu.graphics_saved(), GraphicsPreset::High);
+    // Another save of the profile keeps the saved preset.
+    request(&mut app, FlowRequest::SetFreeChoice(false));
+    assert_eq!(load_profile(&d).graphics, GraphicsPreset::High);
+    assert_eq!(quality(&app), GraphicsQuality::Low);
+    // A choice in the menu counts for the run and is saved.
+    request(&mut app, FlowRequest::SetGraphics(GraphicsPreset::Medium));
+    assert_eq!(quality(&app), GraphicsQuality::Medium);
+    assert_eq!(load_profile(&d).graphics, GraphicsPreset::Medium);
+}
+
+#[test]
+fn a_preset_that_cannot_be_saved_is_used_and_reported() {
+    let mut app = game_app();
+    blocked_dir(&mut app);
+    request(&mut app, FlowRequest::SetGraphics(GraphicsPreset::Low));
+    assert_eq!(quality(&app), GraphicsQuality::Low);
+    assert_eq!(
+        app.world().resource::<CurrentProfile>().0.graphics,
+        GraphicsPreset::Low
+    );
+    let notice = app.world().resource::<MenuNotice>().0.clone();
+    assert!(
+        notice
+            .as_deref()
+            .is_some_and(|n| n.starts_with("Could not save: ")),
+        "{notice:?}"
+    );
+}
+
 #[test]
 fn each_start_screen_has_its_request() {
     let mut p = Profile::new();
@@ -850,6 +958,10 @@ fn each_start_screen_has_its_request() {
     assert_eq!(
         start_request(MenuStart::About, &p),
         Some(FlowRequest::OpenPage(MenuEntry::About))
+    );
+    assert_eq!(
+        start_request(MenuStart::Graphics, &p),
+        Some(FlowRequest::OpenPage(MenuEntry::Graphics))
     );
     assert_eq!(
         start_request(MenuStart::Briefing, &p),
@@ -875,6 +987,7 @@ fn a_launch_can_open_a_page_or_the_pause_menu() {
         (MenuStart::Controls, MenuPage::Controls),
         (MenuStart::Credits, MenuPage::Credits),
         (MenuStart::About, MenuPage::About),
+        (MenuStart::Graphics, MenuPage::Graphics),
         (MenuStart::Jobs, MenuPage::Missions),
     ] {
         let mut app = game_app();

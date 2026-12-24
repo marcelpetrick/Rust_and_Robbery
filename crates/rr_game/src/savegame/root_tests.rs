@@ -374,6 +374,73 @@ fn root_at(path: &Path, rule: SaveRule) -> SaveRoot {
 }
 
 #[test]
+fn the_old_folder_is_named_only_when_the_platform_folder_wins_over_its_saves() {
+    // WISH-085: the fact behind the menu notice, beside the unchanged rule.
+    let local = Path::new("alte Spielstände 🗝");
+    let platform = below("/home/zoë/.local/share");
+    for rule in [SaveRule::Option, SaveRule::Local, SaveRule::Default] {
+        assert_eq!(left_alone(&root_at(local, rule), local, never), None);
+    }
+    let root = root_at(&platform, SaveRule::Platform);
+    assert_eq!(
+        left_alone(&root, local, |p| p == local),
+        Some(local.to_path_buf())
+    );
+    assert_eq!(left_alone(&root, local, |p| p != local), None);
+    // It agrees with the line `save_root` prints.
+    for old_has_saves in [false, true] {
+        let chosen = save_root(
+            None,
+            Some(platform.clone()),
+            local,
+            |_| true,
+            |p| p != local || old_has_saves,
+        );
+        let named = chosen.note.contains("is left alone");
+        assert_eq!(named, old_has_saves);
+        assert_eq!(
+            left_alone(&chosen, local, |p| p != local || old_has_saves).is_some(),
+            named
+        );
+    }
+}
+
+#[test]
+fn the_start_folder_is_the_working_folder() {
+    assert_eq!(start_folder(), std::env::current_dir().unwrap());
+    assert!(start_folder().is_absolute());
+}
+
+#[test]
+fn at_start_the_old_folder_is_named_only_while_it_holds_saves_and_the_platform_rule_wins() {
+    // WISH-085: the real probe, read once before the first write.
+    let local = fresh();
+    let platform = fresh().join("rust_and_robbery").join("saves");
+    let state = |rule| SaveRootState {
+        root: root_at(&platform, rule),
+        local_dir: local.clone(),
+        prepared: false,
+    };
+    // An empty old folder: nothing to name.
+    assert_eq!(
+        OldSaves::at_start(&state(SaveRule::Platform)),
+        OldSaves(None)
+    );
+    fs::write(local.join(PROFILE_FILE), "{}").unwrap();
+    assert_eq!(
+        OldSaves::at_start(&state(SaveRule::Platform)),
+        OldSaves(Some(local.clone()))
+    );
+    // Any other rule already uses the old folder or a chosen one.
+    for rule in [SaveRule::Option, SaveRule::Local, SaveRule::Default] {
+        assert_eq!(OldSaves::at_start(&state(rule)), OldSaves(None), "{rule:?}");
+    }
+    // Probing made no folder.
+    assert!(!platform.exists());
+    let _ = fs::remove_dir_all(local);
+}
+
+#[test]
 fn only_the_platform_folder_is_made_before_the_first_write() {
     let base = fresh();
     let local = base.join("saves");

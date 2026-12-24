@@ -21,6 +21,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::mission::{MissionState, mission_reward};
+use crate::settings::GraphicsPreset;
 
 use super::{MissionId, Outcome, outcome};
 
@@ -50,6 +51,16 @@ pub struct Profile {
         skip_serializing_if = "is_default_choice"
     )]
     pub free_choice: bool,
+    /// The graphics preset the player chose in the menu (WISH-084). Added
+    /// after version 1 shipped: a file without it means `high`, it is
+    /// only written when not `high`, and a damaged value reads as `high`
+    /// instead of refusing the profile.
+    #[serde(
+        default,
+        deserialize_with = "GraphicsPreset::lenient",
+        skip_serializing_if = "GraphicsPreset::is_default"
+    )]
+    pub graphics: GraphicsPreset,
 }
 
 /// Free choice of jobs is on unless the player switches it off.
@@ -170,6 +181,7 @@ impl Profile {
             money: 0,
             best: Vec::new(),
             free_choice: free_choice_default(),
+            graphics: GraphicsPreset::default(),
         }
     }
 
@@ -661,6 +673,64 @@ mod tests {
                 r#"{"version": 1, "completed": [], "money": 0, "free_choice": "ja"}"#
             ),
             Err(ProfileError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn a_0_7_0_profile_loads_with_the_high_preset_and_stays_the_same_file() {
+        // WISH-084: written by v0.7.0, which kept no graphics preset.
+        let old = "{\n  \"version\": 1,\n  \"completed\": [],\n  \"money\": 0,\n  \"free_choice\": false\n}";
+        let p = Profile::from_json(old).unwrap();
+        assert_eq!(p.graphics, GraphicsPreset::High);
+        assert_eq!(p.to_json(), old);
+    }
+
+    #[test]
+    fn a_chosen_preset_is_written_and_read_back() {
+        let p = Profile {
+            graphics: GraphicsPreset::Low,
+            ..Profile::new()
+        };
+        let json = p.to_json();
+        assert_eq!(
+            json,
+            "{\n  \"version\": 1,\n  \"completed\": [],\n  \"money\": 0,\n  \"graphics\": \"low\"\n}"
+        );
+        assert_eq!(Profile::from_json(&json), Ok(p));
+        for preset in GraphicsPreset::ALL {
+            let p = Profile {
+                graphics: preset,
+                ..Profile::new()
+            };
+            assert_eq!(Profile::from_json(&p.to_json()).unwrap().graphics, preset);
+        }
+    }
+
+    #[test]
+    fn a_damaged_preset_falls_back_to_high_and_keeps_the_career() {
+        // WISH-084: a bad preset must not cost money and progress.
+        for value in [
+            r#""Ultra""#,
+            r#""überhoch 🔥""#,
+            r#""""#,
+            "3",
+            "null",
+            "true",
+            "[\"low\"]",
+            r#"{"preset": "low"}"#,
+        ] {
+            let text = format!(
+                r#"{{"version": 1, "completed": ["tutorial"], "money": 115, "graphics": {value}}}"#
+            );
+            let p = Profile::from_json(&text).unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(p.graphics, GraphicsPreset::High, "{value}");
+            assert_eq!(p.completed, vec![MissionId::Tutorial], "{value}");
+            assert_eq!(p.money, 115, "{value}");
+        }
+        // Broken JSON around the value is still a damaged file.
+        assert!(matches!(
+            Profile::from_json(r#"{"version": 1, "completed": [], "money": 0, "graphics": }"#),
+            Err(ProfileError::Malformed(_))
         ));
     }
 

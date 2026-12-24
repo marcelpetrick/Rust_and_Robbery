@@ -20,6 +20,7 @@ use crate::arrows::Arrow;
 use crate::cli::MenuStart;
 use crate::collision::Aabb;
 use crate::equipment::Hands;
+use crate::graphics::GraphicsQuality;
 use crate::guards::{AlarmCalls, CatchCooldown, Nav};
 use crate::hud::{Notify, Subtitles};
 use crate::interact::{Mission, Pickup, PlayerInventory, YardState, tutorial_mission};
@@ -41,6 +42,7 @@ use rr_core::campaign::{
 use rr_core::inventory::KeyId;
 use rr_core::menu::{MainMenu, MenuEntry, MenuInput};
 use rr_core::mission::{MissionState, TutorialProgress, TutorialStep};
+use rr_core::settings::GraphicsPreset;
 use std::path::Path;
 
 /// File name of the campaign profile in the save folder.
@@ -72,6 +74,12 @@ impl Screen {
 /// the level).
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StartInMenu(pub Option<MenuStart>);
+
+/// The graphics preset named on the command line (`--quality`), if any.
+/// It wins over the profile's preset for this run and is never saved
+/// (WISH-084).
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct QualityFromCommandLine(pub Option<GraphicsQuality>);
 
 /// The campaign profile of the player.
 #[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
@@ -127,6 +135,9 @@ pub enum FlowRequest {
     /// Store the free choice of jobs setting in the profile (WISH-036).
     /// The menu already shows the new state.
     SetFreeChoice(bool),
+    /// Use this graphics preset at once and store it in the profile
+    /// (WISH-084). The menu already shows the new state.
+    SetGraphics(GraphicsPreset),
 }
 
 /// The mission state a run starts with.
@@ -236,6 +247,7 @@ pub fn start_request(start: MenuStart, profile: &Profile) -> Option<FlowRequest>
         MenuStart::Controls => Some(FlowRequest::OpenPage(MenuEntry::Controls)),
         MenuStart::Credits => Some(FlowRequest::OpenPage(MenuEntry::Credits)),
         MenuStart::About => Some(FlowRequest::OpenPage(MenuEntry::About)),
+        MenuStart::Graphics => Some(FlowRequest::OpenPage(MenuEntry::Graphics)),
         MenuStart::Briefing => Some(FlowRequest::Brief(
             profile.next_mission().unwrap_or(MissionId::Tutorial),
         )),
@@ -243,16 +255,23 @@ pub fn start_request(start: MenuStart, profile: &Profile) -> Option<FlowRequest>
     }
 }
 
-/// Loads the profile when the game starts and opens the menu screen the
+/// Loads the profile when the game starts, uses its graphics preset unless
+/// the command line named one (WISH-084), and opens the menu screen the
 /// launch asks for (or the pause menu or the journal over the level).
+#[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn open_start_screen(
     dir: Res<SaveDir>,
     start: Res<StartInMenu>,
+    from_command_line: Res<QualityFromCommandLine>,
+    mut quality: ResMut<GraphicsQuality>,
     mut profile: ResMut<CurrentProfile>,
     mut overlay: ResMut<Overlay>,
     mut requests: MessageWriter<FlowRequest>,
 ) {
     profile.0 = load_profile(&dir.0);
+    if from_command_line.0.is_none() {
+        quality.set_if_neq(profile.0.graphics.into());
+    }
     let Some(page) = start.0 else {
         return;
     };
@@ -338,11 +357,13 @@ fn show(world: &mut World, screen: Screen) {
 }
 
 fn open_menu(world: &mut World, dir: &Path, open: Option<MenuEntry>) {
-    let menu = menu_for(
+    let mut menu = menu_for(
         &world.resource::<CurrentProfile>().0,
         has_quicksave(dir),
         open,
     );
+    // The preset on screen, which the command line may have chosen.
+    menu.use_graphics(world.resource::<GraphicsQuality>().preset());
     world.insert_resource(MenuState(menu));
     show(world, Screen::MainMenu);
 }
@@ -378,17 +399,17 @@ fn handle(world: &mut World, request: FlowRequest) {
                 world.insert_resource(MenuNotice(Some(format!("{FISHY} ({reason})"))));
             }
         },
-        FlowRequest::SetFreeChoice(on) => {
-            let dir = prepared_save_dir(world);
-            let mut profile = world.resource_mut::<CurrentProfile>();
-            profile.0.free_choice = on;
-            let failed = save_profile(&dir, &profile.0).err();
-            world.insert_resource(MenuNotice(failed.map(|e| format!("Could not save: {e}"))));
+        FlowRequest::SetFreeChoice(on) => save_setting(world, |p| p.free_choice = on),
+        FlowRequest::SetGraphics(preset) => {
+            world.insert_resource(GraphicsQuality::from(preset));
+            save_setting(world, |p| p.graphics = preset);
         }
         FlowRequest::NewGame => {
             // A new career keeps the player's settings.
+            let old = &world.resource::<CurrentProfile>().0;
             let fresh = Profile {
-                free_choice: world.resource::<CurrentProfile>().0.free_choice,
+                free_choice: old.free_choice,
+                graphics: old.graphics,
                 ..Profile::new()
             };
             // After a fallback the quicksaves to clear are in the new folder.
@@ -404,6 +425,16 @@ fn handle(world: &mut World, request: FlowRequest) {
             show(world, Screen::Briefing(MissionId::Tutorial));
         }
     }
+}
+
+/// Changes a setting in the profile and saves it; a profile that cannot be
+/// written is reported on the menu card.
+fn save_setting(world: &mut World, change: impl FnOnce(&mut Profile)) {
+    let dir = prepared_save_dir(world);
+    let mut profile = world.resource_mut::<CurrentProfile>();
+    change(&mut profile.0);
+    let failed = save_profile(&dir, &profile.0).err();
+    world.insert_resource(MenuNotice(failed.map(|e| format!("Could not save: {e}"))));
 }
 
 /// True when the player stands in the extraction zone with every
@@ -564,6 +595,7 @@ impl Plugin for FlowPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Screen>()
             .init_resource::<StartInMenu>()
+            .init_resource::<QualityFromCommandLine>()
             .init_resource::<CurrentProfile>()
             .init_resource::<MenuState>()
             .init_resource::<MenuNotice>()

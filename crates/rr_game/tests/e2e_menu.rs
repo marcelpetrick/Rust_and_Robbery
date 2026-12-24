@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! E2E-002, E2E-004, E2E-005, E2E-023 and E2E-024: the main menu of the built
-//! game, driven by an input script: a new game plays the tutorial, a fresh
-//! profile takes any job (free choice of jobs, WISH-036), with free choice
-//! off the job board starts only unlocked jobs, New game asks before
-//! wiping progress, Quit ends the game, and the About page opens the
-//! project page.
+//! E2E-002, E2E-004, E2E-005, E2E-023, E2E-024 and E2E-026: the main menu of
+//! the built game, driven by an input script: a new game plays the
+//! tutorial, a fresh profile takes any job (free choice of jobs, WISH-036),
+//! with free choice off the job board starts only unlocked jobs, New game
+//! asks before wiping progress, Quit ends the game, the About page opens
+//! the project page, and the Graphics page switches and saves the preset
+//! (WISH-084).
 
 mod e2e_support;
 
@@ -12,6 +13,7 @@ use e2e_support::{
     assert_report, fresh_dir, profile, run_game, script, seed_profile, seed_strict_profile,
 };
 use rr_core::campaign::MissionId;
+use rr_core::settings::GraphicsPreset;
 
 /// Runs the game headless from the main menu with `text` as its script.
 fn from_menu(dir: &std::path::Path, text: &str, extra: &[&str]) -> e2e_support::Run {
@@ -178,6 +180,68 @@ fn back_then_confirm_quits_from_the_main_menu() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+fn the_graphics_page_switches_the_preset_at_once_and_keeps_it() {
+    // E2E-026 (WISH-084): from New game three steps down reach Graphics;
+    // the page starts on high, Down and Enter take ultra at once, Esc goes
+    // back. A second run starts with ultra.
+    let dir = fresh_dir("menu_graphics");
+    let run = from_menu(
+        &dir,
+        "5 menu down\n6 menu down\n7 menu down\n8 menu confirm\n9 report\n\
+10 menu down\n11 menu confirm\n12 report\n13 menu back\n14 report\n15 exit\n",
+        &["--frames", "600"],
+    );
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    let reports = run.reports();
+    assert_report(reports[0], &["| screen main menu |", "| quality high |"]);
+    assert_report(reports[1], &["| screen main menu |", "| quality ultra |"]);
+    assert_report(reports[2], &["| menu notice none |", "| quality ultra |"]);
+    let saved = profile(&dir);
+    assert_eq!(saved.graphics, GraphicsPreset::Ultra);
+    assert_eq!(saved.completed, Vec::<MissionId>::new());
+    let run = from_menu(&dir, "5 report\n6 exit\n", &["--frames", "600"]);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert_report(run.reports()[0], &["| quality ultra |"]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_damaged_preset_starts_at_high_and_keeps_the_career() {
+    // E2E-026 failure side: a preset the game does not know reads as high;
+    // nothing is set aside. Choosing high on the Graphics page makes the
+    // game write the profile, and that write keeps the money and the
+    // finished job.
+    let dir = fresh_dir("menu_graphics_bad");
+    let text =
+        r#"{"version": 1, "completed": ["tutorial"], "money": 115, "graphics": "überhoch 🔥"}"#;
+    std::fs::write(dir.join("profile.json"), text).expect("profile written");
+    let run = from_menu(
+        &dir,
+        "5 report\n6 menu down\n7 menu down\n8 menu down\n9 menu confirm\n10 menu confirm\n\
+11 report\n12 exit\n",
+        &["--frames", "600"],
+    );
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert_report(
+        run.reports()[0],
+        &["| screen main menu |", "| quality high |"],
+    );
+    assert_report(
+        run.reports()[1],
+        &["| menu notice none |", "| quality high |"],
+    );
+    // The game wrote the file: the damaged value is gone.
+    let written = std::fs::read_to_string(dir.join("profile.json")).expect("profile read");
+    assert!(!written.contains("überhoch"), "{written}");
+    let kept = profile(&dir);
+    assert_eq!(kept.graphics, GraphicsPreset::High);
+    assert_eq!(kept.completed, vec![MissionId::Tutorial]);
+    assert_eq!(kept.money, 115);
+    assert!(!dir.join("profile.json.bad").exists());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The line the headless run prints instead of starting a browser.
 const LINK_LINE: &str =
     "link: not opened in this run: https://github.com/marcelpetrick/Rust_and_Robbery";
@@ -185,14 +249,14 @@ const LINK_LINE: &str =
 #[test]
 fn the_about_page_is_reached_by_keys_and_opens_the_project_page() {
     let dir = fresh_dir("menu_about");
-    // E2E-023 (WISH-028): from New game four steps down reach About; Enter
+    // E2E-023 (WISH-028): from New game five steps down reach About; Enter
     // opens the page, Enter again opens the project page (a headless run
     // only prints the address), Esc goes back, Esc selects Quit and Enter
     // quits. No frame limit: only Quit can end this run in time.
     let run = from_menu(
         &dir,
-        "5 menu down\n6 menu down\n7 menu down\n8 menu down\n9 menu confirm\n\
-10 menu confirm\n11 report\n12 menu back\n13 menu back\n14 menu confirm\n",
+        "5 menu down\n6 menu down\n7 menu down\n8 menu down\n9 menu down\n10 menu confirm\n\
+11 menu confirm\n12 report\n13 menu back\n14 menu back\n15 menu confirm\n",
         &[],
     );
     assert_eq!(run.code, Some(0), "{}", run.stdout);

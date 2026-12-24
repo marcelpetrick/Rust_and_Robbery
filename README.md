@@ -201,12 +201,12 @@ Useful command-line options:
 | `--autoplay` | A scripted thief plays the whole tutorial (or the mission named by `--mission`). Exit code 0 means it succeeded. |
 | `--headless` | Run the game rules without a window or GPU (with `--autoplay`, `--script` or `--frames`). |
 | `--mission <tutorial\|mansion\|warehouse>` | Start straight in this level. |
-| `--menu [main\|jobs\|controls\|credits\|about\|briefing\|pause\|journal]` | Open a menu screen even in an automated run. |
+| `--menu [main\|jobs\|controls\|graphics\|credits\|about\|briefing\|pause\|journal]` | Open a menu screen even in an automated run. |
 | `--script <file>` | Play timed input from a file (see the [end-to-end plan](docs/testing/e2e-plan.md#input-scripts)). |
 | `--record <dir>`, `--record-every <n>` | Save every (n-th) rendered frame as a PNG, for clips. |
 | `--no-music` | Play without the harp music. |
 | `--generated-textures` | Use only the generated textures instead of the photo-scanned ones (for comparison screenshots). |
-| `--quality <low\|medium\|high\|ultra>` | Graphics preset (default `high`); see the [user manual](docs/user_manual.md#graphics-quality). |
+| `--quality <low\|medium\|high\|ultra>` | Graphics preset for this run only (default: the one chosen on the menu's Graphics page, else `high`); see the [user manual](docs/user_manual.md#graphics-quality). |
 | `--no-hud` | New after 0.7.0. Hide the overlay of the playing game for clean pictures: FPS counter, status line, light gem, crosshair, lesson line, objectives list, notices, prompts, subtitles, journal note and debug text. Menus and the pause, journal and map pages stay. Works in a window too. Not with `--headless`. |
 | `--uncapped` | For timed `--offscreen` runs: no 60 FPS cap and a wait for the GPU after each frame. The `render:` line at the end gives the frame rate. In a window it changes nothing. Not with `--screenshot`. |
 | `--version`, `-V` | Print which build this is and quit. |
