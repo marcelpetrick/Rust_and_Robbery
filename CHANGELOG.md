@@ -49,6 +49,11 @@ hand-written section of this file is put above them.
   0.2 s later (WISH-057). On the blow the arm is stretched out ahead at the contact and follows through for 0.3 s, then
   rises again. A load starts every arm down, so a guard next to a thief who has just loaded strikes 0.2 s after the
   load, not at once.
+- **player:** The thief stops at a guard's body (WISH-057). He cannot walk into a standing guard: he stops at 0.6 m,
+  centre to centre, and slides along. Guards lying down, carried or on another floor do not stop him. In a jump, a fall
+  or a mantle he counts at the height of his last ground contact, so a sprint jump does not carry him through a guard,
+  and a jump changes no reach. On a ladder he counts where he hangs. A thief who drops onto a guard lands at the nearest free spot 0.6 m from him, trying the
+  way he came first.
 - **guards:** A guard upstairs plans his path on a grid of his own floor (BUG-005). He no longer walks through his own
   furniture or over the stairwell of the floor below. His wall check counts from his own feet.
 - **levels:** Pieter's first post in the warehouse moves 2 m, out of a corner his desk closes off.

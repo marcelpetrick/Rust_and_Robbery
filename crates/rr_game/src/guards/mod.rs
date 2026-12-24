@@ -23,7 +23,7 @@ use crate::hud::{SubtitleLine, Subtitles, VoiceId, reading_time};
 use crate::level::StaticWorld;
 use crate::level::blueprint::LevelLayout;
 use crate::nav::{NavGrid, PathSearch};
-use crate::player::{Phase, PlayerState};
+use crate::player::{MoveTuning, Phase, PlayerState, simulate_player};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::{Noise, Occluders, PlayerExposure, StealthUpdate, chest};
 use crate::vitals::DamagePlayer;
@@ -256,6 +256,136 @@ impl Nav {
             .iter()
             .find(|g| (g.floor().unwrap_or(0.0) - y).abs() <= NAV_LOW)
     }
+}
+
+/// Where the thief's body counts for the bodies and the reach: the height
+/// of his feet at his last ground contact, kept while he jumps, falls or
+/// mantles (combat design, section 5).
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq)]
+pub struct PlayerFooting {
+    /// His feet at the last ground contact (a ladder he holds counts), or
+    /// where the game put him (a start or a load) until he stands on the
+    /// ground.
+    pub contact: Vec3,
+    /// He stood on the ground after his last step.
+    pub grounded: bool,
+    /// His feet after his last step: feet that moved in between were put
+    /// there by the game.
+    pub seen: Vec3,
+}
+
+impl PlayerFooting {
+    /// Takes in one step of the thief, from `previous` to `feet`, ending
+    /// on the ground or not. Returns his last ground contact before the
+    /// step when the step landed him; being put somewhere is no landing.
+    pub fn step(&mut self, previous: Vec3, feet: Vec3, grounded: bool) -> Option<Vec3> {
+        let placed = previous != self.seen;
+        if placed {
+            self.contact = previous;
+        }
+        let landed = (grounded && !self.grounded && !placed).then_some(self.contact);
+        if grounded {
+            self.contact = feet;
+        }
+        self.grounded = grounded;
+        landed
+    }
+
+    /// The thief's body for the bodies and the reach: his feet at the
+    /// height of his last ground contact.
+    pub fn body(&self, feet: Vec3) -> Vec3 {
+        feet.with_y(self.contact.y)
+    }
+}
+
+/// True when bodies at `a` and `b` overlap: closer than [`BODY_CONTACT`]
+/// on the ground, up to rounding, and on the same floor.
+fn overlap(a: Vec3, b: Vec3) -> bool {
+    rr_core::body::ground_distance(v3(a), v3(b)) < BODY_CONTACT - rr_core::body::EDGE_TOLERANCE
+        && rr_core::animal::same_floor(v3(a), v3(b))
+}
+
+/// Keeps the thief's body out of every standing guard's body after his
+/// step; a guard lying down or carried is stepped over. Nobody is pushed:
+/// only the thief's own step is cut short, on the ground only, so his
+/// height and his speed stay. In the air or in a mantle he counts at the
+/// height of his last ground contact ([`PlayerFooting`]); on a ladder he
+/// counts where he hangs. A step that
+/// lands him inside a guard ends at the nearest free spot beside him
+/// ([`land_apart`]).
+pub fn keep_player_clear(
+    world: Res<StaticWorld>,
+    tuning: Res<MoveTuning>,
+    mut footing: ResMut<PlayerFooting>,
+    mut state: ResMut<PlayerState>,
+    guards: Query<(&GuardBrain, &Transform), Without<Carried>>,
+) {
+    let standing: Vec<Vec3> = guards
+        .iter()
+        .filter(|(brain, _)| !brain.0.state.is_incapacitated())
+        .map(|(_, t)| t.translation)
+        .collect();
+    let capsule = tuning.0.capsule(state.stance());
+    let feet = state.body.position;
+    // A ladder is no jump: holding on to it counts as ground contact.
+    let held = state.grounded() || state.body.climbing;
+    let came_from = footing.step(state.previous, feet, held);
+    let in_wall = |p: Vec3| world.collision.overlaps(p.with_y(feet.y), capsule);
+    let landed_in = came_from.zip(standing.iter().find(|&&g| overlap(feet, g)));
+    let end = match landed_in {
+        Some((came_from, &guard)) => land_apart(feet, came_from, guard, |spot| {
+            !in_wall(spot) && !standing.iter().any(|&g| overlap(spot, g))
+        }),
+        None => player_step(
+            footing.body(state.previous),
+            footing.body(feet),
+            &standing,
+            in_wall,
+        ),
+    };
+    let end = Vec3::new(end.x, feet.y, end.z);
+    if end != feet {
+        state.body.position = end;
+    }
+    footing.seen = state.body.position;
+}
+
+/// Where the thief's step from `from` to `to` ends among the standing
+/// guards at `guards`: each guard's body cuts it short at
+/// [`BODY_CONTACT`] ([`keep_clear`]). A cut step that would end `in_wall`
+/// is not taken at all.
+pub fn player_step(from: Vec3, to: Vec3, guards: &[Vec3], in_wall: impl Fn(Vec3) -> bool) -> Vec3 {
+    let end = vec3(guards.iter().fold(v3(to), |end, g| {
+        keep_clear(v3(from), end, v3(*g), BODY_CONTACT)
+    }));
+    if end != to && in_wall(end) { from } else { end }
+}
+
+/// Spots on the circle of `radius` round `centre`, at the height `y`:
+/// first along `first` (a unit vector on the ground), then turning either
+/// way in 15° steps, up to half way round.
+fn round_from(centre: Vec3, first: Vec3, y: f32, radius: f32) -> impl Iterator<Item = Vec3> {
+    (0..=12)
+        .flat_map(|k: u8| [f32::from(k), -f32::from(k)])
+        .map(move |k| Quat::from_rotation_y(k * 15f32.to_radians()) * first)
+        .map(move |dir| Vec3::new(centre.x, y, centre.z) + dir * radius)
+}
+
+/// Where the thief who lands with his feet at `feet` inside the body of
+/// the guard standing at `guard` ends: on the circle [`BODY_CONTACT`]
+/// round the guard, at the nearest spot that is `free`. It tries first
+/// the way he came (towards `came_from`, his last ground contact), else
+/// the line from the guard through his feet, else +Z, then turns either
+/// way in 15° steps. With no free spot he stays.
+pub fn land_apart(feet: Vec3, came_from: Vec3, guard: Vec3, free: impl Fn(Vec3) -> bool) -> Vec3 {
+    let first = (came_from - guard)
+        .with_y(0.0)
+        .try_normalize()
+        .or_else(|| (feet - guard).with_y(0.0).try_normalize())
+        .unwrap_or(Vec3::Z);
+    round_from(guard, first, feet.y, BODY_CONTACT)
+        .find(|&spot| free(spot))
+        .unwrap_or(feet)
 }
 
 /// Seconds until a guard may catch the player again.
@@ -647,6 +777,7 @@ pub fn guard_think(
     time: Res<Time>,
     phase: Res<Phase>,
     state: Res<PlayerState>,
+    footing: Res<PlayerFooting>,
     exposure: Res<PlayerExposure>,
     occ: Res<Occluders>,
     mut noises: MessageReader<Noise>,
@@ -704,7 +835,7 @@ pub fn guard_think(
             &bodies,
             &occ.0,
         );
-        p.player_rise = feet.y - transform.translation.y;
+        p.player_rise = footing.contact.y - transform.translation.y;
         p.bumped = walk.bump > 0.0 && phase.is_playing();
         p.held_for = walk.held_for;
         let out = tick(&mut brain.0, &p, dt);
@@ -1106,10 +1237,7 @@ pub fn place_apart(feet: Vec3, facing: Vec3, player: Vec3, in_wall: impl Fn(Vec3
         .try_normalize()
         .or_else(|| (-facing.with_y(0.0)).try_normalize())
         .unwrap_or(Vec3::Z);
-    (0..=12)
-        .flat_map(|k: u8| [f32::from(k), -f32::from(k)])
-        .map(|k| Quat::from_rotation_y(k * 15f32.to_radians()) * first)
-        .map(|dir| Vec3::new(player.x, feet.y, player.z) + dir * BODY_CONTACT)
+    round_from(player, first, feet.y, BODY_CONTACT)
         .find(|&spot| !in_wall(spot))
         .unwrap_or(feet)
 }
@@ -1202,6 +1330,7 @@ pub fn guard_move(
     nav: Option<Res<Nav>>,
     world: Option<Res<StaticWorld>>,
     player: Option<Res<PlayerState>>,
+    footing: Option<Res<PlayerFooting>>,
     mut planner: Local<Planner>,
     mut guards: GuardQuery,
 ) {
@@ -1226,6 +1355,12 @@ pub fn guard_move(
             .as_deref()
             .is_some_and(|w| w.collision.overlaps(p + Vec3::Y * NAV_LOW, GUARD_CAPSULE))
     };
+    // The thief's body, at the height of his last ground contact.
+    let thief = player.as_deref().map(|p| {
+        footing
+            .as_deref()
+            .map_or(p.position(), |f| f.body(p.position()))
+    });
     let (order, mut walkers) = walkers_by_id(&guards);
     for entity in order {
         let (_, mut brain, info, intent, mut walk, mut transform) = guards
@@ -1235,10 +1370,9 @@ pub fn guard_move(
         let down = brain.0.state.is_incapacitated();
         if !walk.placed {
             walk.placed = true;
-            if let (Some(p), false) = (player.as_deref(), down) {
+            if let (Some(p), false) = (thief, down) {
                 let facing = transform.rotation * Vec3::NEG_Z;
-                transform.translation =
-                    place_apart(transform.translation, facing, p.position(), in_wall);
+                transform.translation = place_apart(transform.translation, facing, p, in_wall);
             }
         }
         let feet = transform.translation;
@@ -1254,9 +1388,7 @@ pub fn guard_move(
             // Only conscious guards are walkers, so a guard who is down has none.
             Some(i) => {
                 let pursuing = brain.0.state == AwarenessState::Pursuit;
-                let body = player
-                    .as_deref()
-                    .map(|p| (p.position(), guard_clearance(pursuing)));
+                let body = thief.map(|p| (p, guard_clearance(pursuing)));
                 body_step(&walkers[i], walked, body, &walkers, in_wall)
             }
             _ => Stepped {
@@ -1464,6 +1596,7 @@ pub struct GuardsPlugin;
 impl Plugin for GuardsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CatchCooldown>()
+            .init_resource::<PlayerFooting>()
             .init_resource::<AlarmCalls>()
             .init_resource::<CaughtLineIndex>()
             .add_message::<GuardEvent>()
@@ -1472,6 +1605,12 @@ impl Plugin for GuardsPlugin {
             .add_systems(
                 crate::level::LevelBuild,
                 (spawn_guards, spawn_mission_guards).after(crate::level::SpawnLevel),
+            )
+            .add_systems(
+                FixedUpdate,
+                keep_player_clear
+                    .after(simulate_player)
+                    .before(StealthUpdate),
             )
             .add_systems(
                 FixedUpdate,

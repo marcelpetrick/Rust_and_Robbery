@@ -3152,3 +3152,437 @@ fn a_bumped_hidden_player_is_struck_0_2_s_after_the_pursuit_begins() {
         hurt - bumped
     );
 }
+
+// ---- the thief's body (WISH-057, R2) ----------------------------------------
+
+/// Puts the player at `p`, facing east (+x) and walking forward.
+fn walk_east_from(app: &mut App, p: Vec3) {
+    place_player(app, p);
+    app.world_mut().resource_mut::<PlayerState>().yaw = -FRAC_PI_2;
+    app.world_mut()
+        .resource_mut::<crate::input::VirtualInput>()
+        .set(crate::input::Action::Forward, true);
+}
+
+/// Gerald standing still at his feet, seeing and hearing nothing; returns
+/// him and his feet.
+fn still_gerald(app: &mut App) -> (Entity, Vec3) {
+    let g = gerald_entity(app);
+    let gf = feet(app, g);
+    numb_patrol_between(app, g, gf, gf);
+    (g, gf)
+}
+
+#[test]
+fn the_player_cannot_walk_through_a_standing_guard() {
+    let mut app = guard_app();
+    let (g, gf) = still_gerald(&mut app);
+    walk_east_from(&mut app, gf + Vec3::new(-2.0, 0.0, 0.0));
+    let mut nearest = f32::INFINITY;
+    for _ in 0..240 {
+        run(&mut app, 1);
+        nearest = nearest.min(ground_gap(&app, g));
+    }
+    assert!(
+        nearest >= rr_core::body::BODY_CONTACT - 0.005,
+        "came as close as {nearest}"
+    );
+    let gap = ground_gap(&app, g);
+    assert!(
+        (gap - rr_core::body::BODY_CONTACT).abs() <= 0.005,
+        "walked up to him: {gap}"
+    );
+    assert_eq!(feet(&app, g), gf, "nobody pushes Gerald");
+}
+
+#[test]
+fn guards_lying_down_carried_or_on_another_floor_do_not_block() {
+    let through = |setup: fn(&mut App, Entity)| {
+        let mut app = guard_app();
+        let (g, gf) = still_gerald(&mut app);
+        setup(&mut app, g);
+        walk_east_from(&mut app, gf + Vec3::new(-2.0, 0.0, 0.0));
+        run(&mut app, 240);
+        app.world().resource::<PlayerState>().position().x - gf.x
+    };
+    let blocked = through(|_, _| {});
+    assert!(blocked < -0.5, "a standing guard blocks: {blocked}");
+    let knocked_out = through(|app, g| {
+        assert!(rr_core::ai::knock_out(
+            &mut app.world_mut().get_mut::<GuardBrain>(g).unwrap().0
+        ));
+    });
+    assert!(knocked_out > 0.5, "walked over him: {knocked_out}");
+    let carried = through(|app, g| {
+        app.world_mut().entity_mut(g).insert(Carried);
+    });
+    assert!(carried > 0.5, "walked past the carried body: {carried}");
+    let upstairs = through(|app, g| {
+        let lift = rr_core::animal::FLOOR_GAP + 0.2;
+        app.world_mut()
+            .get_mut::<Transform>(g)
+            .unwrap()
+            .translation
+            .y += lift;
+    });
+    assert!(upstairs > 0.5, "walked under the floor above: {upstairs}");
+}
+
+#[test]
+fn a_step_cut_short_into_a_wall_is_not_taken() {
+    use bevy::ecs::system::RunSystemOnce;
+    // A wall face at x = 0 (solid for x < 0). The player hugs it, walking
+    // north; Gerald stands a little off the wall, in the way.
+    let wall = Aabb {
+        min: Vec3::new(-1.0, 0.0, -10.0),
+        max: Vec3::new(0.0, 3.0, 10.0),
+    };
+    let from = Vec3::new(0.31, 0.0, 0.0);
+    let to = Vec3::new(0.31, 0.0, -0.3);
+    let step = |boxes: Vec<Aabb>, to: Vec3| {
+        let mut app = App::new();
+        app.insert_resource(StaticWorld {
+            collision: crate::collision::CollisionWorld::new(boxes),
+            ..StaticWorld::default()
+        })
+        .init_resource::<crate::player::MoveTuning>()
+        .init_resource::<PlayerFooting>();
+        let mut body = crate::player::motor::Body::at(to);
+        body.grounded = true;
+        app.insert_resource(PlayerState {
+            previous: from,
+            body,
+            ..PlayerState::default()
+        });
+        app.world_mut().spawn((
+            GuardBrain(brain_at(Vec3::new(0.8, 1.6, -0.45), Vec3::Z)),
+            Transform::from_xyz(0.8, 0.0, -0.45),
+        ));
+        app.world_mut().run_system_once(keep_player_clear).unwrap();
+        app.world().resource::<PlayerState>().position()
+    };
+    // In the open the step slides round Gerald's edge, towards the wall.
+    let slid = step(Vec::new(), to);
+    let gap = slid.xz().distance(Vec2::new(0.8, -0.45));
+    assert!((gap - rr_core::body::BODY_CONTACT).abs() < 1e-4, "{gap}");
+    assert!(slid.x < 0.29, "{slid}");
+    // With the wall there, that slide would end inside it: not taken.
+    assert_eq!(step(vec![wall], to), from);
+    // A step that misses Gerald is taken as it is.
+    let away = Vec3::new(0.31, 0.0, 0.05);
+    assert_eq!(step(vec![wall], away), away);
+}
+
+#[test]
+fn a_sprint_jump_does_not_pass_through_a_standing_guard() {
+    // A sprint jump keeps the feet above 1.0 m for 1.39 m of its travel,
+    // more than the 1.2 m across a guard's body; the thief counts at the
+    // height of his last ground contact, so the body still stops him.
+    for take_off in [2.2_f32, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8] {
+        let mut app = guard_app();
+        let (g, gf) = still_gerald(&mut app);
+        walk_east_from(&mut app, gf + Vec3::new(-5.0, 0.0, 0.0));
+        app.world_mut()
+            .resource_mut::<crate::input::VirtualInput>()
+            .set(crate::input::Action::Sprint, true);
+        let mut jumped = false;
+        let mut highest = 0.0_f32;
+        let mut nearest = f32::INFINITY;
+        for _ in 0..180 {
+            if !jumped && ground_gap(&app, g) <= take_off {
+                app.world_mut()
+                    .resource_mut::<crate::player::MoveIntent>()
+                    .jump = true;
+                jumped = true;
+            }
+            run(&mut app, 1);
+            let p = app.world().resource::<PlayerState>().position();
+            highest = highest.max(p.y - gf.y);
+            nearest = nearest.min(ground_gap(&app, g));
+        }
+        assert!(
+            jumped && highest > 1.0,
+            "{take_off}: jumped {highest} m high"
+        );
+        assert!(
+            nearest >= rr_core::body::BODY_CONTACT - 0.005,
+            "{take_off}: came as close as {nearest}"
+        );
+        let x = app.world().resource::<PlayerState>().position().x;
+        assert!(x < gf.x, "{take_off}: passed him to {x}");
+    }
+}
+
+#[test]
+fn a_jump_does_not_change_the_reach() {
+    // Gerald pursues but cannot step; the thief stands 1.4 m away on level
+    // ground, out of his reach (1.25 m), and jumps again and again. His
+    // feet rise above 0.3 m, where the reach would be 1.6 m, but he counts
+    // at the height of his last ground contact.
+    let (mut app, g) = chase_from(1.4);
+    app.world_mut()
+        .get_mut::<GuardBrain>(g)
+        .unwrap()
+        .0
+        .params
+        .run_speed = 0.0;
+    let mut highest = 0.0_f32;
+    let gf = feet(&app, g);
+    for _ in 0..180 {
+        if app.world().resource::<PlayerState>().grounded() {
+            app.world_mut()
+                .resource_mut::<crate::player::MoveIntent>()
+                .jump = true;
+        }
+        run(&mut app, 1);
+        let p = app.world().resource::<PlayerState>().position();
+        highest = highest.max(p.y - gf.y);
+    }
+    assert!(highest > 0.9, "he jumped {highest} m high");
+    assert_eq!(brain(&app, g).state, AwarenessState::Pursuit);
+    assert!(
+        (health(&app) - 100.0).abs() < 1e-4,
+        "struck: {}",
+        health(&app)
+    );
+}
+
+/// The thief steps off something `height` metres up, 0.05 m west of
+/// Gerald's centre, drifting east at 0.5 m/s, and lands on him; `walls`
+/// stand in the world. Returns where the thief ends, and Gerald's feet.
+fn drop_onto_gerald(height: f32, walls: &[Aabb]) -> (Vec3, Vec3) {
+    let mut app = guard_app();
+    let (_, gf) = still_gerald(&mut app);
+    app.world_mut()
+        .resource_mut::<StaticWorld>()
+        .collision
+        .boxes
+        .extend_from_slice(walls);
+    let start = gf + Vec3::new(-0.05, height, 0.0);
+    place_player(&mut app, start);
+    app.world_mut().resource_mut::<PlayerState>().body.velocity = Vec3::new(0.5, 0.0, 0.0);
+    let mut landed = None;
+    for _ in 0..120 {
+        run(&mut app, 1);
+        let s = *app.world().resource::<PlayerState>();
+        if landed.is_none() && s.grounded() {
+            landed = Some(s.position());
+        }
+    }
+    let landed = landed.expect("he lands");
+    assert!(
+        (landed.y - gf.y).abs() < 0.05,
+        "on Gerald's floor: {landed}"
+    );
+    (app.world().resource::<PlayerState>().position(), gf)
+}
+
+#[test]
+fn a_player_who_drops_onto_a_guard_ends_outside_him() {
+    let (end, gf) = drop_onto_gerald(1.1, &[]);
+    let gap = (end - gf).xz().length();
+    assert!(
+        (gap - rr_core::body::BODY_CONTACT).abs() <= 0.005,
+        "ends {gap} from him"
+    );
+    // He tried the way he came first: west of Gerald.
+    assert!((end.z - gf.z).abs() < 0.01 && end.x < gf.x, "{end}");
+}
+
+#[test]
+fn a_player_who_drops_onto_a_guard_0_4_m_from_a_crate_ends_on_the_free_side() {
+    // A crate 1.1 m high whose east face stands 0.4 m west of Gerald.
+    let crate_box = |gf: Vec3| Aabb {
+        min: gf + Vec3::new(-2.0, 0.0, -1.0),
+        max: gf + Vec3::new(-0.4, 1.1, 1.0),
+    };
+    let gerald = guard_app_gerald_feet();
+    let (end, gf) = drop_onto_gerald(1.1, &[crate_box(gerald)]);
+    assert_eq!(gf, gerald);
+    let gap = (end - gf).xz().length();
+    assert!(
+        (gap - rr_core::body::BODY_CONTACT).abs() <= 0.005,
+        "ends {gap} from him"
+    );
+    // The way he came lies inside the crate; he stands clear of it.
+    let tuning = crate::player::MoveTuning::default();
+    let capsule = tuning.0.capsule(crate::player::motor::Stance::Standing);
+    let world = crate::collision::CollisionWorld::new(vec![crate_box(gf)]);
+    assert!(!world.overlaps(end, capsule), "inside the crate at {end}");
+    assert!(end.x - (gf.x - 0.4) >= 0.3 - 0.005, "{end}");
+}
+
+/// Gerald's feet as a fresh guard app spawns him.
+fn guard_app_gerald_feet() -> Vec3 {
+    let mut app = guard_app();
+    let g = gerald_entity(&mut app);
+    feet(&app, g)
+}
+
+#[test]
+fn land_apart_tries_the_way_he_came_then_turns_and_otherwise_stays() {
+    let guard = Vec3::new(1.0, 0.0, 1.0);
+    let feet = Vec3::new(1.1, 0.0, 1.0);
+    let free = |_: Vec3| true;
+    // The way he came: west of the guard, at the touch of the bodies.
+    let west = land_apart(feet, Vec3::new(-3.0, 1.5, 1.0), guard, free);
+    assert!(west.abs_diff_eq(Vec3::new(0.4, 0.0, 1.0), 1e-5), "{west}");
+    // Straight down onto him: on the line from the guard through his feet.
+    let east = land_apart(feet, Vec3::new(1.1, 1.5, 1.0), guard, free);
+    assert!(east.abs_diff_eq(Vec3::new(1.6, 0.0, 1.0), 1e-5), "{east}");
+    // Centre on centre, from straight above: the first spot lies along +Z.
+    let along_z = land_apart(guard, guard + Vec3::Y, guard, free);
+    assert!(
+        along_z.abs_diff_eq(guard + Vec3::Z * 0.6, 1e-5),
+        "{along_z}"
+    );
+    // West is blocked: the nearest free spot 15 degrees round.
+    let turned = land_apart(feet, Vec3::new(-3.0, 1.5, 1.0), guard, |p: Vec3| p.x > 0.41);
+    assert!(((turned - guard).xz().length() - 0.6).abs() < 1e-5);
+    let angle = (turned - guard).xz().angle_to(Vec2::NEG_X).abs();
+    assert!((angle - 15f32.to_radians()).abs() < 1e-4, "{angle}");
+    // Nowhere free: he stays where he landed.
+    assert_eq!(land_apart(feet, Vec3::ZERO, guard, |_| false), feet);
+}
+
+/// Gerald pursuing a thief who stands on a tread built as a box: its top
+/// `up` metres above Gerald's feet, the thief `away` metres west of him
+/// on the ground. Gerald cannot step. True when he strikes within 1 s.
+fn struck_on_a_tread(up: f32, away: f32) -> bool {
+    let (mut app, g) = chase_from(away);
+    let gf = feet(&app, g);
+    let at = gf + Vec3::new(-away, 0.0, 0.0);
+    app.world_mut()
+        .resource_mut::<StaticWorld>()
+        .collision
+        .boxes
+        .push(Aabb {
+            min: at + Vec3::new(-0.5, 0.0, -0.5),
+            max: at + Vec3::new(0.5, up, 0.5),
+        });
+    place_player(&mut app, at + Vec3::Y * up);
+    {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+        b.0.params.run_speed = 0.0;
+        b.0.last_known = Some(v3(at + Vec3::Y * (up + 1.6)));
+    }
+    run(&mut app, 60);
+    let p = app.world().resource::<PlayerState>().position();
+    assert!((p.y - gf.y - up).abs() < 0.01, "stands on the tread: {p}");
+    assert!((ground_gap(&app, g) - away).abs() < 1e-4, "{away}");
+    health(&app) < 100.0
+}
+
+#[test]
+fn a_guard_at_the_foot_of_a_stair_strikes_up_to_1_6_m_away_and_1_6_m_up() {
+    // In the height band (feet 0.3 to 1.6 m apart) his blow reaches 1.6 m.
+    assert!(struck_on_a_tread(0.6, 1.59), "0.6 m up, 1.59 m away");
+    assert!(!struck_on_a_tread(0.6, 1.61), "0.6 m up, 1.61 m away");
+    assert!(struck_on_a_tread(1.59, 1.59), "1.59 m up, 1.59 m away");
+    // Higher than 1.6 m is out of every reach, even close by.
+    assert!(!struck_on_a_tread(1.7, 1.0), "1.7 m up, 1.0 m away");
+    // Below the band (a first tread) his own reach of 1.25 m holds.
+    assert!(!struck_on_a_tread(0.2, 1.4), "0.2 m up, 1.4 m away");
+    assert!(struck_on_a_tread(0.2, 1.2), "0.2 m up, 1.2 m away");
+}
+
+/// The thief climbs a ladder `away` metres west of Gerald until his feet
+/// are `up` metres high and hangs there; then Gerald, who cannot step,
+/// pursues him. Returns whether Gerald strikes within 1 s, and how high
+/// above Gerald's feet the thief counts for the bodies and the reach.
+fn struck_on_a_ladder(up: f32, away: f32) -> (bool, f32) {
+    let mut app = guard_app();
+    let (g, gf) = still_gerald(&mut app);
+    let foot = gf + Vec3::new(-away, 0.0, 0.0);
+    {
+        let mut world = app.world_mut().resource_mut::<StaticWorld>();
+        // The wall the ladder leans on, just west of the thief's body.
+        world.collision.boxes.push(Aabb {
+            min: foot + Vec3::new(-0.81, 0.0, -1.0),
+            max: foot + Vec3::new(-0.31, 4.0, 1.0),
+        });
+        world.ladders.push(crate::player::motor::LadderVolume {
+            bounds: Aabb {
+                min: foot + Vec3::new(-0.6, 0.0, -0.5),
+                max: foot + Vec3::new(0.3, 3.5, 0.5),
+            },
+        });
+    }
+    place_player(&mut app, foot);
+    light_up(&mut app, foot + Vec3::Y * up);
+    app.world_mut().resource_mut::<PlayerState>().yaw = FRAC_PI_2;
+    let hold = |app: &mut App, held: bool| {
+        app.world_mut()
+            .resource_mut::<crate::input::VirtualInput>()
+            .set(crate::input::Action::Forward, held);
+    };
+    hold(&mut app, true);
+    let mut frames = 0;
+    while app.world().resource::<PlayerState>().position().y - gf.y < up {
+        run(&mut app, 1);
+        frames += 1;
+        assert!(frames < 300, "climbed to {up} m");
+    }
+    hold(&mut app, false);
+    run(&mut app, 2);
+    let held_at = app.world().resource::<PlayerState>().position();
+    {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+        b.0.params.run_speed = 0.0;
+        b.0.params.view_distance = 20.0;
+        b.0.state = AwarenessState::Pursuit;
+        b.0.suspicion = 1.0;
+        b.0.last_known = Some(v3(held_at + Vec3::Y * 1.6));
+    }
+    run(&mut app, 60);
+    let p = app.world().resource::<PlayerState>().position();
+    assert!(app.world().resource::<PlayerState>().body.climbing, "{p}");
+    assert!(
+        (p.y - held_at.y).abs() < 0.05,
+        "hangs at {held_at}, now {p}"
+    );
+    let counts = app.world().resource::<PlayerFooting>().body(p).y - gf.y;
+    (health(&app) < 100.0, counts)
+}
+
+#[test]
+fn a_player_on_a_ladder_counts_where_he_hangs() {
+    // A ladder is no jump: on it the thief counts at his own feet. Low on
+    // it he is in the height band; above 1.6 m he is out of reach, though
+    // on the ground 1.2 m would be within it.
+    let (low, low_counts) = struck_on_a_ladder(1.0, 1.2);
+    assert!((low_counts - 1.0).abs() < 0.1, "counts {low_counts} m up");
+    assert!(low, "1.0 m up the ladder");
+    let (high, high_counts) = struck_on_a_ladder(1.7, 1.2);
+    assert!((high_counts - 1.7).abs() < 0.1, "counts {high_counts} m up");
+    assert!(!high, "1.7 m up the ladder");
+}
+
+#[test]
+fn the_footing_keeps_the_last_ground_contact_and_tells_a_landing() {
+    let mut f = PlayerFooting::default();
+    let at = Vec3::new(2.0, 0.0, 3.0);
+    // Put down by the game on the ground: no landing; he counts there.
+    assert_eq!(f.step(at, at, true), None);
+    assert_eq!(f.contact, at);
+    f.seen = at;
+    // A jump: in the air he counts at the ground he left.
+    let up = at + Vec3::new(0.3, 0.8, 0.0);
+    assert_eq!(f.step(at, up, false), None);
+    assert_eq!(f.body(up), Vec3::new(2.3, 0.0, 3.0));
+    f.seen = up;
+    // The landing tells where he last stood, then counts the new ground.
+    let down = at + Vec3::new(0.6, 0.0, 0.0);
+    assert_eq!(f.step(up, down, true), Some(at));
+    assert_eq!(f.contact, down);
+    f.seen = down;
+    // Walking on is no landing.
+    assert_eq!(f.step(down, down + Vec3::X * 0.05, true), None);
+    // Loaded in the air: he counts at his feet at the load until he lands.
+    let loaded = Vec3::new(9.0, 1.5, 9.0);
+    assert_eq!(f.step(loaded, loaded - Vec3::Y * 0.01, false), None);
+    assert_eq!(f.contact, loaded);
+    f.seen = loaded - Vec3::Y * 0.01;
+    let landed = Vec3::new(9.0, 0.0, 9.0);
+    assert_eq!(f.step(f.seen, landed, true), Some(loaded));
+}

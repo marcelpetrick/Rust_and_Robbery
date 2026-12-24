@@ -387,6 +387,16 @@ flowchart LR
 | Searching | Checks where you were last seen, then a few spots nearby. | "Where'd they go? Where does anyone go?" |
 | Guarded | Stays watchful for a while, then goes back to work. | "Must've been the wind. The wind that wears boots." |
 
+### Guards have bodies
+
+- You cannot walk through a guard who stands. You stop when your bodies touch, 0.6 m from his middle to yours. A guard
+  who lies on the floor, or whom you carry, does not stop you, and neither does a guard on another floor.
+- A jump does not carry you over a guard, and it does not take you out of his reach. While you jump, fall or climb onto
+  a ledge, you count at the height where you last stood. On a ladder you count where you hang.
+- If you drop onto a guard, you land beside him: on the side you came from if there is room, else at the nearest free
+  spot.
+- A guard who walks into you feels you, even in the dark, unless a wall stands between you.
+
 ### How guards look
 
 Every guard has a face, fitted hair, a shaped body and clothes that hang from it. Watch how a guard moves: it tells you
