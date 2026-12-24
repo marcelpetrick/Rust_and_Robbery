@@ -6,6 +6,14 @@ hand-written section of this file is put above them.
 
 ## Unreleased
 
+### Documentation
+
+- **plan:** The plan of 0.8.0 "the fight" is written (`plans/v0.8.0.md`): weapons that swing and connect, guards who
+  keep arm's length and the bow fix, after a combat design and its review. It proposes to publish the fight in two
+  steps.
+- **questions:** The owner's answers to questions Q42 to Q55 are recorded. The recorded sound check (WISH-021) may now
+  run on a silent output, so nothing plays on the speakers.
+
 ## 0.7.0 - 2026-12-24
 
 The look: four graphics presets, photo-scanned textures and a tuned night.

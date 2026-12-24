@@ -74,12 +74,18 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
+State on 2026-12-24 10:37 (Berlin): the owner accepted every proposed answer of Q42 to Q55 on 2026-12-24 (note in
+[decision record 0002](decisions/0002-owner-wishes.md)). The plan of v0.8.0 ("the fight") is
+[plans/v0.8.0.md](../plans/v0.8.0.md), revision 1; its red team is next. Besides the combat wishes it names three small
+items whose rows come with their branches: the graphics preset in the menu (WISH-084, Q50), a notice about old saves
+(WISH-085, Q52) and a time limit for a quit while the window is hidden (Q51).
+
 State on 2026-12-24 08:10 (Berlin): v0.7.0 ("the look") is the latest published release, by
 [plan v0.7.0 "the look"](../plans/v0.7.0-look.md), revision 32. It brings the graphics presets (WISH-033), the photo-scanned textures and
 five more sets (WISH-029, WISH-038), the tuned night look (WISH-083), saves in the platform data folder (WISH-081) and
 gameplay pictures in the README (WISH-082). The frame-rate limits are met by the median of their pairs, measured on a
-busy computer ([graphics design, section 7](design/graphics.md#7-results)). The recorded sound check (WISH-021) waits
-for the owner (Q42, plan decision D79). Before it came v0.6.1 (BUG-003) and v0.6.0 ("the harp"), both on 2026-12-23.
+busy computer ([graphics design, section 7](design/graphics.md#7-results)). The recorded sound check (WISH-021) waited
+for the owner (Q42, plan decision D79); since 2026-12-24 it may run on the silent output. Before it came v0.6.1 (BUG-003) and v0.6.0 ("the harp"), both on 2026-12-23.
 Every later planned release moved up by one number on 2026-12-22 (note in
 [decision record 0002](decisions/0002-owner-wishes.md)).
 
@@ -152,12 +158,12 @@ no healing while the world is paused.
 
 ## Next
 
-1. Plan v0.8.0 ("the fight"): weapons, reach and the combat design with its studies, and its red-team passes.
-2. Run the recorded sound check (WISH-021) when the owner says so (Q42).
-3. Mutation testing only when the owner says "now we do mutation testing".
+1. Red-team [plan v0.8.0](../plans/v0.8.0.md) ("the fight") until no HIGH or MEDIUM finding is left; then its first
+   study, the combat design (WISH-068).
+2. Run the recorded sound check (WISH-021) on the silent output `rr_silent` (Q42, GO).
+3. Mutation testing after 0.8.0 is published, and only when the owner says "now we do mutation testing" (Q53).
 
 ## Open questions
 
-Q42 (sound check), Q44 (chest lid after a load), Q45 (the harp), Q47 (old history), Q48 (a quiet computer for the frame
-rates) and Q53 (mutation testing) in [the question list](../questions.md) wait for the owner. Q46, Q49 to Q52, Q54 and Q55
-have a proposed answer. New owner inputs go into [decision record 0002](decisions/0002-owner-wishes.md) first.
+No owner question waits: the owner accepted Q42 to Q55 in [the question list](../questions.md) on 2026-12-24. The open
+questions of v0.8.0, each with a proposed answer, are in [its plan](../plans/v0.8.0.md#5-open-questions). New owner inputs go into [decision record 0002](decisions/0002-owner-wishes.md) first.
