@@ -166,11 +166,13 @@ no healing while the world is paused.
 
 1. Merge [plan v0.8.0](../plans/v0.8.0.md) ("the fight") into `rc/v0.8.0` and fast-forward `main`, so the owner sees
    Q56, Q57, Q58 and Q60 (checklist row 1b); then the cleaned README pictures (`wip/photo`) and the studies in the
-   order of checklist row 5, with the combat design (WISH-068).
+   order of checklist row 5, with the combat design (WISH-068): its revision 5 works in all three reviews, settles the
+   0.8.0 rules and leaves the 0.9.0 numbers to their own study.
 2. Mutation testing after 0.8.0 is published, and only when the owner says "now we do mutation testing" (Q53).
 
 ## Open questions
 
-Four questions of v0.8.0 are in [the question list](../questions.md), each with a proposed GO that holds unless the
-owner changes it: Q56 (the fight in two steps), Q57 (WISH-053 split), Q58 (gloved hands on the weapon grips) and Q60
-(the order of studies and streams). New owner inputs go into [decision record 0002](decisions/0002-owner-wishes.md) first.
+Seven questions of v0.8.0 are in [the question list](../questions.md), each with a proposed GO that holds unless the
+owner changes it: Q56 (the fight in two steps), Q57 (WISH-053 split), Q58 (gloved hands on the weapon grips), Q60
+(the order of studies and streams), Q61 (the blackjack reaches 1.5 m at ±30°, and the yard stop moves 0.2 m closer), Q62 (who dies from one sword
+blow, 0.9.0) and Q63 (sprint stays free; a drawn bow slows you in 0.9.0). New owner inputs go into [decision record 0002](decisions/0002-owner-wishes.md) first.
