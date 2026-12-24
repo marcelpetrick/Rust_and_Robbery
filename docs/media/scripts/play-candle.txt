@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# A snuffed candle (WISH-082): the thief steps up to the candle on the rampart
+# and pinches it out; the smoke rises for four seconds.
+# The steps start after frame 100, when the scene has settled.
+110 hold forward
+125 release forward
+140 press interact

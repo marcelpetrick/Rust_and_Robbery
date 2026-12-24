@@ -74,6 +74,11 @@ hand-written section of this file is put above them.
   folders hold saves, the data folder wins. To move old saves, copy the files of `saves` into the data folder and
   rename the old folder (see "Where your saves are" in the user manual). Quicksaves stay at version 4.
 
+### Documentation
+
+- **media:** The README shows eight pictures from real play and only one menu picture (WISH-082). Each comes from a
+  short scripted run, and a headless test checks that its frame shows the scene.
+
 ## 0.6.1 - 2026-12-23
 
 ### Fixes

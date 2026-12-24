@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The mansion kitchen (WISH-082): the thief starts inside the kitchen, near
+# its door, and crosses it towards the hearth; Ottilie, the servant, hears
+# something.
+1 hold crouch
+40 hold forward
+100 release forward
