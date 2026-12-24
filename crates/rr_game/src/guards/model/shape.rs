@@ -701,8 +701,8 @@ mod tests {
 
     #[test]
     fn fitted_outfit_pieces_show_their_paint_at_its_size() {
-        // A knob 0.126 m round under 0.05 m mail tiles: 2.5 tiles, 15 ring
-        // columns of a sixth, so it keeps its size and meets its seam.
+        // A knob about 0.1 m round (area-weighted) under 0.05 m mail tiles:
+        // 2 tiles, 12 ring columns, so it keeps its size and meets its seam.
         let knob = geom::ellipsoid(Vec3::splat(0.02), 4, 8);
         let mut o = Outfit::default();
         o.add_fitted(Paint::Mail, &knob);

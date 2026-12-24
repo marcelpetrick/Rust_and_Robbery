@@ -17,7 +17,8 @@ hand-written section of this file is put above them.
   hoods, vests and hose; linen on shirts, leg wraps, bolsters, sheets and pillows; iron on kettle hats, plates,
   buckles, fittings, pans and pots; riveted rings on the mail; hemp rope on the climbing ropes and the twine round the
   archery butts. Dyed cloth keeps its colour. Iron and mail are metallic, but rough and grey enough to still catch the
-  torch light at night. Thin limbs and small round parts now carry their textures near real size. The wool, linen,
+  torch light at night. Limbs and small round parts now carry their textures near real size; the thinnest rods and
+  rings show them finer. The wool, linen,
   iron and chainmail scans meet themselves at the seam round each part; skin, hair and the other painted parts keep
   the whole repeats they had, so they show no new seam. With `--generated-textures` the painted materials are
   unchanged, but on small round parts the painted texture is a little smaller or larger than before, and on guard
