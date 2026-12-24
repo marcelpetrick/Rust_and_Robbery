@@ -497,7 +497,7 @@ flowchart TD
 ## 5. Open points
 
 - The tutorial yard is still built by `rr_game`'s own blueprint, so `campaign::layout(MissionId::Tutorial)` returns `None`.
-- `rr_game` does not build these layouts into geometry yet. The data is ready for it: boxes with kinds, links with feet positions, and spawn data for people, animals and items.
+- `rr_game` builds these layouts into geometry in `crates/rr_game/src/mission_level/`, from boxes with kinds, links with feet positions, and spawn data for people, animals and items.
 - Animal spawns use `campaign::layout::AnimalKind` (`Cat`, `Dog`). The animal behaviour rules are a separate module; the game crate maps one to the other.
 - The reachability check treats doors as walkable openings and links as instant moves. It does not model light, noise or patrol timing. Whether a route is fun under patrols is checked by playtests (MSN-004).
 - The no-kill and no-knockout flags are design claims, not proofs. The tests check only that each mission has at least one route with each flag.

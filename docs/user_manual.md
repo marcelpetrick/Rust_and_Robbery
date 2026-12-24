@@ -149,7 +149,8 @@ picture: `--uncapped` with `--screenshot` stops with an error at the start.
 ## 3. Controls
 
 These are the default bindings. Several keys can do the same thing.
-The main menu entry **Controls** shows the same list in the game.
+The main menu entry **Controls** shows the keys and buttons in the game. It leaves out mouse look, Quit (Q) and the
+guard debug overlay (F3).
 
 ![The controls page with every key](screenshots/controls.png)
 
@@ -180,7 +181,7 @@ The main menu entry **Controls** shows the same list in the game.
 | Journal: the task, a hint and what is done (the game stops) | J |
 | Quicksave | F5 |
 | Quickload | F9 |
-| Restart after a fall (on the death screen) | R |
+| Restart (on the death screen and in the pause menu) | R |
 | Pause and free the mouse | Esc |
 | Quit the game (in the pause menu only; while you play, Q leans left) | Q |
 | Guard debug overlay: view cones and each guard's state | F3 |
@@ -464,9 +465,9 @@ The quiver holds up to 20 arrows of each kind. Arrows you shoot are gone. A job 
 |---|---|---|
 | Broadhead | Lethal. An unaware guard dies. An alert guard survives one hit, not two. | "A broadhead arrow. Solves problems permanently. Mind the mess." |
 | Water | Puts out flames where it lands. Startles a guard it hits. | "Water arrow. Puts out torches, candles and the ambitions of fire." |
-| Fire | Sets designated burnable things alight. Lethal like a broadhead. Very visible. | "Fire arrow. A torch with delusions of flight. Handle with regret." |
+| Fire | Not in the game yet: no level has one. By the rules it wounds like a broadhead; it sets nothing alight. | "Fire arrow. A torch with delusions of flight. Handle with regret." |
 | Blunt | Knocks out an unaware guard. Only startles an alert one. Also a distraction. | "Blunt arrow. Says 'excuse me' at ninety paces. Very firmly." |
-| Poison | The guard is alerted at once and dies after 5 seconds. | "Poison arrow. Slow, unkind and frowned upon by everyone." |
+| Poison | Not in the game yet: no level has one. By the rules the guard is alerted at once and dies after 5 seconds. | "Poison arrow. Slow, unkind and frowned upon by everyone." |
 
 ### Food and health
 
@@ -540,7 +541,7 @@ The journal tells you what to do now, how to do it, and what you have already do
 2. Read the card:
    - **Now**: the task to do now. In the tutorial this is the current lesson.
    - **Hint**: how to do it. The hint names your own keys. If you change a key, the hint shows the new one.
-   - **Lessons** (tutorial only), **The job** (the required tasks) and **Extra credit** (the optional tasks).
+   - **Lessons, in order** (tutorial only), **The job** (the required tasks) and **Extra credit** (the optional tasks).
    - **Loot**: the crowns you carry and the crowns the job asks for.
    - A quill tick marks a finished entry. A pointing hand (☞) marks the task to do now. A dot marks an entry that is still open.
 3. Press **J** or **Esc**. The card closes and the game goes on.
@@ -873,13 +874,14 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
 ### Gameplay pictures
 
 The README shows eleven pictures from real play, named `docs/screenshots/play-*.png`.
-Each one comes from a short scripted run, not from a held pose. Make them on a machine with a GPU:
+Each one comes from a short scripted run, not from a held pose. Make them on a machine with a GPU and ffmpeg:
 
 ```sh
 ./localPipeline.sh pictures
 ```
 
-1. The stage builds the release binary and runs `scripts/play_pictures.sh`.
+1. The stage builds the release binary and runs `scripts/play_pictures.sh`. Then it makes the 960-pixel copies in
+   `docs/screenshots/small/` that the README shows.
 2. The script reads `docs/media/scripts/pictures.txt`. Each row names a picture, the frame to keep,
    the texts that the game's report of that frame must show, and the game options (mission, spawn, equipment).
    Each text is one whole field of the report, for example `bark none` or `at 0.25,0.00,13.20`. A semicolon
@@ -895,6 +897,7 @@ Each one comes from a short scripted run, not from a held pose. Make them on a m
    headless check below plays the same rows, and `--headless` refuses both.
 5. To take only some pictures, run the script itself:
    `scripts/play_pictures.sh target/release/rust_and_robbery docs/screenshots play-candle play-bow`.
+   The script does not remake the small copies; `./localPipeline.sh pictures` does, also for `main-menu.png`.
 
 The eleven scenes, in the order of the list:
 

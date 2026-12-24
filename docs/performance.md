@@ -4,7 +4,8 @@
 
 This page keeps one section per profiling run (WISH-046). A run follows each stream merge that changes rendering, and at the latest every five commits. The rule of the
 current plan says which merges: `AGENTS.md`, plan decision D60 in `plans/v0.5.0.md`, and since v0.6.0 decision D69 in
-`plans/v0.6.0.md` (renamed to `plans/v0.7.0-look.md` on 2026-12-22).
+`plans/v0.6.0.md` (renamed to `plans/v0.7.0-look.md` on 2026-12-22). Since v0.8.0 decision D13 in `plans/v0.8.0.md`
+applies (from P8; every run passes `--quality`).
 
 How to read a section:
 

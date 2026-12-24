@@ -21,7 +21,9 @@ Unviable mutants (they do not compile) are left out of both numbers.
 
 ## Scope
 
-All production code in `crates/rr_core` and `crates/rr_game` is measured. Test code is not:
+All production code in `crates/rr_core/src` and `crates/rr_game/src` is measured, apart from the files under Exclusions.
+The build script `crates/rr_game/build.rs` is not measured either: cargo-llvm-cov leaves build scripts out unless
+`--include-build-script` is given. Test code is not measured:
 
 - cargo-llvm-cov leaves out `tests/` folders and files named `tests.rs` or `*_tests.rs`.
 - `scripts/quality_gate.py` drops the lines of every item marked `#[cfg(test)]` in `crates/*/src`, and files that are compiled only for tests (`crates/rr_game/src/testing.rs`).

@@ -3,7 +3,7 @@
 This document describes the main menu: its entries, its pages, how the player moves through them and what the game does next.
 
 - Requirement: WISH-016 (main menu with mission selection), WISH-084 (Graphics page, section 7) and WISH-085 (notice about old saves, section 8). Related: PRD-003 (fixed mission order), TUT-001 (first launch enters the tutorial), UI-003 and UI-006 (quicksave). See [the owner wishes](../decisions/0002-owner-wishes.md) and [the vision](../vision.md).
-- Implementation: `crates/rr_core/src/menu/` (rules and text) and the `best` field of `Profile` in `crates/rr_core/src/campaign/profile.rs`. The game screen in `rr_game` is not built yet.
+- Implementation: `crates/rr_core/src/menu/` (rules and text) and the `best` field of `Profile` in `crates/rr_core/src/campaign/profile.rs`. The game screen is in `crates/rr_game/src/menu/`.
 - Acceptance checks: `cargo test -p rr_core menu` and `cargo test -p rr_core campaign::profile`. The test names are listed in [the traceability table](../traceability.md).
 
 ## 1. Entries

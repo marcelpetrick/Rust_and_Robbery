@@ -228,7 +228,7 @@ Run one stage only, for example the unit and integration tests: `./localPipeline
 
 Extra prerequisites for the full pipeline: `shellcheck`, [uv](https://docs.astral.sh/uv/) and Node.js with `npm`.
 The E2E stage (`./localPipeline.sh e2e`) runs the end-to-end journeys in the built game, headless
-(no window, no GPU): the tutorial, both missions, the main menu, saves and command-line errors.
+(no window, no GPU): the tutorial, both missions, the main menu, the journal, saves and command-line errors.
 See the [end-to-end plan](docs/testing/e2e-plan.md).
 When a display or `xvfb-run` is available, it also renders screenshots and checks that none is blank.
 That part needs a GPU; on a machine without a display it also needs `xvfb-run` and a Vulkan driver such as Mesa lavapipe.
@@ -280,7 +280,7 @@ Rust & Robbery is free software under the GNU General Public License v3.0 or lat
 See [LICENSE](LICENSE).
 
 The game's code makes every model and sound and most textures. The photo-scanned textures come from ambientCG under
-CC0 (walls, floors, plaster, wood, paving, ground, straw, leather and fabric; list in
+CC0 (walls, floors, plaster, wood, paving, ground, straw, leather, fabric, iron, mail and rope; list in
 [SOURCES.md](crates/rr_game/assets/textures/SOURCES.md)). The two fonts, IM Fell English and UnifrakturMaguntia,
 come under the SIL Open Font License; their license files are in `crates/rr_game/assets/fonts/`.
 The [asset provenance](docs/provenance.md) page lists where each asset comes from.
