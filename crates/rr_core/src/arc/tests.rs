@@ -4,7 +4,7 @@
 //! in the arc.
 
 use super::*;
-use crate::body::{BAND_HIGH, BAND_LOW, HEIGHT_TOLERANCE};
+use crate::body::{BAND_HIGH, BAND_LOW, BODY_CONTACT, HEIGHT_TOLERANCE};
 use crate::math::tests::close;
 use crate::rng::SplitMix64;
 use std::cell::RefCell;
@@ -367,9 +367,10 @@ fn a_thrust_or_a_cosh_lands_only_at_its_contact() {
     }
 }
 
-/// Degrees a body `ground` metres away reaches beyond its centre (Q72).
+/// Degrees a body `ground` metres away reaches beyond its centre (Q72);
+/// nearer than two radii, as much as at two radii.
 fn widening(ground: f32) -> f32 {
-    (BODY_RADIUS / ground).min(1.0).asin().to_degrees()
+    (BODY_RADIUS / ground.max(BODY_CONTACT)).asin().to_degrees()
 }
 
 /// Degrees from the view to the edge of the arc for a body `ground`
@@ -459,10 +460,32 @@ fn a_blow_that_crosses_a_body_hits_it() {
             }
         }
     }
-    // A body nearer than its own radius reaches 90 degrees beyond its
-    // centre: a thrust meets a dummy 0.25 m away up to 105 degrees right.
-    assert_eq!(whole(Strike::Thrust, &[dummy(104.0, 0.25)]), Some(0));
-    assert_eq!(whole(Strike::Thrust, &[dummy(106.0, 0.25)]), None);
+    // Nearer than 0.6 m (two bodies touching) a body reaches no further
+    // than there, 30 degrees: the part of it nearer the eye is no blade's
+    // way. So no blow reaches behind the shoulder line, however near a
+    // lean brings the eye. Leaning towards a guard 100 degrees right puts
+    // him 113 degrees right at 0.26 m: out of every arc.
+    for ground in [0.26, 0.35, 0.5] {
+        for strike in ALL {
+            let edge = strike.half_arc() + 30.0;
+            for side in [1.0, -1.0] {
+                let (inside, beyond) = (side * (edge - 1.0), side * (edge + 1.0));
+                assert_eq!(
+                    whole(strike, &[guard(inside, ground)]),
+                    Some(0),
+                    "{strike:?} {ground} m at {inside}"
+                );
+                assert_eq!(
+                    whole(strike, &[guard(beyond, ground)]),
+                    None,
+                    "{strike:?} {ground} m at {beyond}"
+                );
+            }
+            assert_eq!(whole(strike, &[guard(113.0, 0.26)]), None, "{strike:?}");
+        }
+    }
+    assert_eq!(whole(Strike::Thrust, &[dummy(44.0, 0.25)]), Some(0));
+    assert_eq!(whole(Strike::Thrust, &[dummy(46.0, 0.25)]), None);
 }
 
 #[test]
@@ -477,6 +500,8 @@ fn a_body_over_an_edge_is_met_while_the_blade_stands_there() {
     let hit = |strike, before, after| first_hit(strike, before, after, &me(), &over, &open);
     assert_eq!(hit(RIGHT, -0.5, -0.01), None, "during the wind-up");
     assert_eq!(hit(RIGHT, -0.01, 0.01), Some(0));
+    // A tap whose frame ends exactly where the cut begins meets him there.
+    assert_eq!(hit(RIGHT, -0.5, 0.0), Some(0), "a frame ending on the edge");
     assert_eq!(hit(RIGHT, 0.0, 0.5), None, "the blade has left the edge");
     assert_eq!(hit(LEFT, 0.5, 0.99), None, "before the end of the sweep");
     assert_eq!(hit(LEFT, 0.99, 1.01), Some(0));
@@ -582,6 +607,88 @@ fn a_thrust_between_two_guards_hits_the_nearer() {
         whole(Strike::Cosh, &[guard(-5.0, 1.45), guard(25.0, 1.4)]),
         Some(1)
     );
+}
+
+#[test]
+fn a_meeting_on_the_end_of_a_frame_is_found_in_one_of_the_two_frames() {
+    // A guard walks while the blade sweeps, and a frame ends exactly where
+    // the blade meets him. The end of the first frame and the start of the
+    // next see the same feet from the same eye and view, so rounding must
+    // not leave the meeting between the two frames.
+    let mut rng = SplitMix64::new(72);
+    let spot = |rng: &mut SplitMix64| {
+        let (b, d) = (
+            rng.range_f32(-45.0, 45.0).to_radians(),
+            rng.range_f32(0.7, 1.4),
+        );
+        V3::new(d * b.sin(), 0.0, -d * b.cos())
+    };
+    let mut missed = Vec::new();
+    for _ in 0..4000 {
+        let strike = [RIGHT, LEFT][rng.below(2) as usize];
+        let a = spot(&mut rng);
+        let step = |rng: &mut SplitMix64| {
+            V3::new(rng.range_f32(-0.03, 0.03), 0.0, rng.range_f32(-0.03, 0.03))
+        };
+        let b = a + step(&mut rng);
+        let c = b + step(&mut rng);
+        let walk = |from: V3, to: V3| Target {
+            feet_before: from,
+            feet: to,
+            ..still(to)
+        };
+        let ends = strike.passage(wrap(direction(b - me().eye).unwrap()));
+        let first = first_hit(strike, ends - 0.05, ends, &me(), &[walk(a, b)], &open);
+        let second = first_hit(strike, ends, ends + 0.05, &me(), &[walk(b, c)], &open);
+        if first.or(second).is_none() {
+            missed.push((strike, a, b, c));
+        }
+    }
+    assert!(
+        missed.is_empty(),
+        "{} missed: {:?}",
+        missed.len(),
+        &missed[..missed.len().min(3)]
+    );
+}
+
+#[test]
+fn a_thrust_or_a_cosh_takes_the_body_under_the_crosshair_before_one_on_the_rim() {
+    // Q72: a body whose centre lies in the arc of a thrust or a cosh takes
+    // the blow before a nearer body that only reaches over the rim, in
+    // either order. Of two on the rim the nearer takes it, and a guard on
+    // the rim still comes before a dummy in the middle.
+    for (strike, centre, rim) in [
+        (Strike::Cosh, (0.0, 1.2), (50.0, 0.75)),
+        (Strike::Thrust, (0.0, 1.5), (38.0, 0.7)),
+    ] {
+        for kind in [Kind::Guard, Kind::Dummy] {
+            let (centred, edge) = (at(kind, centre.0, centre.1), at(kind, rim.0, rim.1));
+            assert_eq!(
+                whole(strike, &[centred, edge]),
+                Some(0),
+                "{strike:?} {kind:?}"
+            );
+            assert_eq!(
+                whole(strike, &[edge, centred]),
+                Some(1),
+                "{strike:?} {kind:?}"
+            );
+            let farther = at(kind, -(strike.half_arc() + 5.0), 1.0);
+            assert_eq!(
+                whole(strike, &[farther, edge]),
+                Some(1),
+                "{strike:?} {kind:?}"
+            );
+            assert_eq!(
+                whole(strike, &[edge, farther]),
+                Some(0),
+                "{strike:?} {kind:?}"
+            );
+        }
+        let (centred, edge) = (dummy(centre.0, centre.1), guard(rim.0, rim.1));
+        assert_eq!(whole(strike, &[centred, edge]), Some(1), "{strike:?}");
+    }
 }
 
 #[test]
@@ -1722,8 +1829,9 @@ fn a_patrol_a_strafe_and_a_moving_eye_together_hit_as_the_reference_finds() {
             tally.worst_arc.1 <= 0.1 && tally.worst_reach.1 <= 0.01,
             "turning {turning}: {tally:?}"
         );
-        // Few: 4 of 24 000 runs on the reference run (18 before a body
-        // over an edge was judged from where it stands, Q72); nobody twice.
+        // Few: 7 of 24 000 runs on the reference run (4 before a close
+        // body reached at most 30 degrees, 18 before a body over an edge
+        // was judged from where it stands, Q72); nobody twice.
         assert!(
             tally.outrun + tally.near_edge <= 30 && tally.twice == 0 && tally.crossed > 2000,
             "turning {turning}: {tally:?}"

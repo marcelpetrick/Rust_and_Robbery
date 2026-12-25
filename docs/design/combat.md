@@ -138,7 +138,7 @@ each level-ground number from the tip within 5 cm stays open until then.
 - **A body in the arc** (Q72, decided 2026-12-25 on the owner's word to answer open questions; review of the blows that
   land, #2). A target counts when any part of its body lies in the arc: a column of 0.3 m radius (`body::BODY_RADIUS`)
   for a guard and for the dummy. For a target `d` metres away on the ground the half arc of the table above grows on
-  both sides by asin(min(1, 0.3 / d)). The reach is not changed: it is still measured on the ground, centre to centre
+  both sides by asin(0.3 / max(d, 0.6)): at most 30°, as much as at 0.6 m, where two bodies touch. The reach is not changed: it is still measured on the ground, centre to centre
   (from the eye to the target's feet), with the numbers of the table. So a guard whose centre stands 1.65 m away is out of
   a slash's reach, although his body comes within 1.35 m. Reason: close in front a guard is wide; with only his centre counted a
   thrust missed a lone guard 0.8 m away at 15° to 22°, whose body covers the crosshair, and a slash missed one 0.6 to
@@ -152,20 +152,29 @@ each level-ground number from the tip within 5 cm stays open until then.
   | Thrust (±15°) | ±45.0° | ±37.0° | ±32.5° | ±29.5° | ±26.5° | ±25.8° | ±24.9° |
   | Cosh (±30°) | ±60.0° | ±52.0° | ±47.5° | ±44.5° | ±41.5° | out of reach | out of reach |
 
-  A body nearer than 0.3 m adds 90°. When a slash meets such a target: one whose bearing lies inside the arc is met
+  A body nearer than 0.6 m adds 30°, as at 0.6 m (second hit review, #2). Leaning brings the eye that close to a guard
+  69° to 111° to the side. Without the cap a body 0.3 m away would add 90°, and a cut or a cosh would hit a guard
+  behind the shoulder line, although the part of his body inside the wider arc lies within √(d² − 0.09) m of the eye
+  (0 m at 0.3 m, 0.18 m at 0.35 m), where no blade goes. When a slash meets a target whose body lies in the arc: one whose bearing lies inside the arc is met
   when the blade passes its bearing, as below. One whose bearing lies beyond an edge, with its body reaching over that
   edge, is met while the blade stands at that edge: at the starting edge in the frame whose phase rises through 0, at
   the far edge in the frame whose phase rises through 1. Its bearing, its distance and the reach are then taken from
   where the eye, its feet and the view stand at that moment. Assumption, open for the owner: the blade meets a body at
   its centre's bearing, not at the near edge of the body, so the order in which the blade meets two bodies inside the
   arc is the order of their centres, as before Q72. The first target met still wins, at any frame rate, and the nearer
-  guard's body still shields the farther (below). Tests: `a_blow_that_crosses_a_body_hits_it`,
+  guard's body still shields the farther (below). A thrust or a cosh takes a guard whose centre lies in the arc before
+  a nearer guard whose body only reaches over its rim (second hit review, #3; Q72): a knock-out aimed at the guard
+  under the crosshair does not land on the face of a guard beside him. Of several only on the rim, the nearest takes
+  it; dummies follow the same order, after every guard. Tests: `a_blow_that_crosses_a_body_hits_it`,
   `a_body_over_an_edge_is_met_while_the_blade_stands_there`, `a_guard_outside_the_arc_is_not_hit`,
-  `the_reach_and_the_arc_include_their_edges` (`arc`), and in the game `a_blow_that_crosses_a_body_hits_it` (`equipment`).
+  `the_reach_and_the_arc_include_their_edges`,
+  `a_thrust_or_a_cosh_takes_the_body_under_the_crosshair_before_one_on_the_rim` (`arc`), and in the game
+  `a_blow_that_crosses_a_body_hits_it` and `a_cut_held_wound_up_meets_nobody_until_it_is_let_go` (`equipment`).
 - Contact with each target is the moment the blade passes its bearing. One blow hits one target (WISH-067; pass 3,
   #7): a swept slash hits the first guard whose bearing the blade passes while he is in reach; it hits a dummy only
   if, when the blade passes the dummy, no guard is in reach within the arc. A blow that does not sweep hits, at its
-  contact, the guard nearest on the ground within reach and arc, or, with no guard there, the nearest dummy. "In reach"
+  contact, the guard nearest on the ground within reach and arc, or, with no guard there, the nearest dummy; one whose
+  centre lies in the arc comes before one whose body only reaches over its rim (Q72). "In reach"
   means within the reach of the height rule and with a free line (both below). Today's cone (1.9 m, ±53°, at the press) goes. The contact of 4.1 is the key pose of the
   blow (X7). Swept at an even pace, the slash reaches its key pose at 65 % of its 100° arc, 15° past the view centre;
   so a guard at 50° on the side where the arc starts is hit up to 0.0975 s before the key pose, one straight ahead
@@ -186,8 +195,10 @@ each level-ground number from the tip within 5 cm stays open until then.
   stand then; a thrust or a cosh is judged at its contact. A guard whom the turning view or his own walk carries into
   the arc is hit when the blade passes him there; one carried out before the blade arrives is not.
   - The blade moves only while the phase rises. A blade held wound up, or running back, hits nobody, however the view
-    turns. The phase rises from below 0 into the sweep, so a guard on the starting edge is hit in the frame that brings
-    the blade to that edge.
+    turns. Held, it waits just below phase 0, where the cut has not begun, so a guard whose body reaches over the
+    starting edge is met when the cut starts, not in the frame that ends the wind-up (second hit review, #1). The phase
+    rises from below 0 into the sweep, so a guard on the starting edge is hit in the frame that brings the blade to
+    that edge.
   - A frame may turn the view by up to two full circles either way (a flick during a stall). The signed turn tells a
     turn of 190° right from one of 170° left. The game keeps the turn of each frame as the mouse made it
     (`PlayerState::turn`), not rebuilt from the view's yaw, which is kept within one circle (review of the blows that
@@ -207,10 +218,17 @@ each level-ground number from the tip within 5 cm stays open until then.
 
     Measured on the reference runs: no difference at all for a patrol walking across at 1.4 m/s, a player strafing at
     3 m/s, or an eye moving at 4 m/s, at 30, 60 and 144 fps. With all three at once and a view turning at up to 300°/s,
-    4 of 24 000 runs differ, each within the bound above. On the eased curve 80 of 21 600 runs differ. (Before Q72:
+    7 of 24 000 runs differ, each within the bound above. On the eased curve 80 of 21 600 runs differ. (Before Q72:
     18 and 53; a body over an edge adds the edge of its body as a second edge on the eased curve, and is judged from
-    where it stands, which removes most moving cases.) Nobody is hit twice in any sweep. One blow still hits one
+    where it stands, which removes most moving cases. Before the 30° cap of the second hit review: 4 of 24 000; close
+    bodies now have an edge where their bearing runs fast.) Nobody is hit twice in any sweep. One blow still hits one
     target, because the game stops asking after a hit.
+  - A meeting exactly on the end of a frame. The bearing at the end of a frame is taken from where the eye, the feet
+    and the view stand at that end, as the next frame takes its start, so the two agree to the last bit and the
+    meeting falls in one of the two frames (second hit review, open point; 565 of 4000 such meetings of a walking
+    guard were lost before). Left open: a view that turns in the next frame starts it at its end heading less the
+    turn, which can differ from the last frame's end heading in the last bit; a meeting within about 1e-7 of the phase
+    of that frame end (an estimate of the review, not measured here) can then still fall between the two frames.
 
   Tests: `a_turning_view_misses_no_guard_the_blade_crosses_and_hits_none_twice`,
   `on_an_eased_sweep_frame_rates_differ_only_near_the_edges_of_the_arc`,
@@ -218,6 +236,7 @@ each level-ground number from the tip within 5 cm stays open until then.
   `a_strafing_player_hits_as_the_reference_finds_at_30_60_and_144_fps`,
   `an_eye_that_moves_during_the_blow_hits_as_the_reference_finds`,
   `a_patrol_a_strafe_and_a_moving_eye_together_hit_as_the_reference_finds`,
+  `a_meeting_on_the_end_of_a_frame_is_found_in_one_of_the_two_frames`,
   `the_two_movers_of_the_review_are_hit_at_30_60_and_144_fps`,
   `a_wound_up_blade_hits_nobody_the_view_carries_past_its_edge`,
   `a_turn_of_half_a_circle_or_more_in_one_frame_keeps_its_way`, `a_number_that_is_not_finite_hits_nobody`. The
@@ -684,7 +703,7 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 | 057: the autoplay still passes | `autoplay_completes_the_tutorial_headless`, `tests/autoplay_missions.rs` | 0.8.0 |
 | 067: reach from the tip at contact, within 5 cm, on level ground (feet less than 0.3 m apart); the hit stop holds the pose, not the rules | `reach_and_tip_agree_within_5_cm` (`viewmodel::swing`), `the_hit_stop_holds_the_pose_but_not_the_rules` (`viewmodel::blow`) | 0.9.0 |
 | 067: the first guard in the arc takes the hit at 30, 60, 144 fps, when the blade passes him; one blow hits one target (a thrust the nearer of two guards; a sweep passes a dummy while a guard stands in the arc); never through a wall; never an unconscious, dead or carried guard | `the_first_guard_in_the_arc_takes_the_hit_at_30_60_and_144_fps`, `a_slash_lands_when_the_blade_passes_the_targets_bearing`, `a_thrust_between_two_guards_hits_the_nearer`, `a_sweep_passes_a_dummy_while_a_guard_stands_in_the_arc`, `a_blow_through_a_wall_misses`, `unconscious_dead_and_carried_guards_are_never_in_the_arc`, `a_sleeper_in_bed_is_in_the_arc` (`equipment`) | 0.9.0 |
-| 067 (Q72): a blow that crosses a body hits it; a body over an edge of a slash is met while the blade stands there; a flick of more than half a circle in one frame keeps its way | `a_blow_that_crosses_a_body_hits_it`, `a_body_over_an_edge_is_met_while_the_blade_stands_there` (`arc`), `a_blow_that_crosses_a_body_hits_it`, `a_flick_of_more_than_half_a_circle_in_one_frame_turns_the_way_the_mouse_went` (`equipment`) | 0.9.0 |
+| 067 (Q72): a blow that crosses a body hits it, by at most 30° beyond the arc; a body over an edge of a slash is met while the blade stands there, not while it waits wound up; a thrust or a cosh takes the body under the crosshair before one on the rim; a flick of more than half a circle in one frame keeps its way | `a_blow_that_crosses_a_body_hits_it`, `a_body_over_an_edge_is_met_while_the_blade_stands_there`, `a_thrust_or_a_cosh_takes_the_body_under_the_crosshair_before_one_on_the_rim` (`arc`), `a_blow_that_crosses_a_body_hits_it`, `a_cut_held_wound_up_meets_nobody_until_it_is_let_go`, `a_flick_of_more_than_half_a_circle_in_one_frame_turns_the_way_the_mouse_went` (`equipment`) | 0.9.0 |
 | 067: a hit sound and a flinch or today's fall | `a_sword_hit_plays_the_blade_hit_once`, `a_wound_plays_a_flinch_of_a_quarter_second` | 0.9.0 |
 | 067: the tutorial cosh route passes (the yard stop 0.2 m closer, Q61); the cosh lands behind a walking patrol from the press distances of 4.2 | `autoplay_completes_the_tutorial_headless`, `a_crouched_player_following_a_walking_patrol_coshes_him`, `the_cosh_behind_a_walking_patrol_lands_from_the_press_distances_of_the_table` (`equipment`) | 0.9.0 |
 | 068: the design is red-teamed | record `docs/reviews/v0.8.0-combat-design.md` (passes 1 to 3 worked in; revision 4 sets the height rule; revision 5 settles the 0.8.0 rules) | 0.8.0 |

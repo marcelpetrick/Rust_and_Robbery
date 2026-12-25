@@ -824,5 +824,14 @@ meets still takes the blow, and a guard in front still shields the one behind hi
 edge of a cut, with his body reaching over it, is met while the blade stands at that edge: at the start of the cut or at
 its end. The same holds for the straw dummy.
 
+Two limits came from the second review of the blows that land (2026-12-25):
+
+- Close in, the arc grows by no more than 30°, as much as for a guard 0.6 m away, where two bodies touch. Leaning
+  brings your eye nearer than that to a guard beside you; without the limit a cut or the blackjack would hit him behind
+  your shoulder.
+- A thrust or the blackjack takes a guard whose middle lies in the arc before a nearer guard whose body only reaches
+  over its edge. So a knock-out aimed at the guard under the crosshair does not land on the face of the guard beside
+  him, who would then be startled. Of two guards who only reach over the edge, the nearer takes it.
+
 - Answer: **GO** (decided 2026-12-25, on the owner's word to answer open questions). Other choice: keep the arc for the
   middle only, so that a blow which visibly crosses a guard at close range can miss.

@@ -110,13 +110,15 @@ fn the_phase_runs_over_the_fast_part_and_stands_while_the_cut_waits() {
     let (before, after) = phases(&start, &tapped);
     close(before, -0.8);
     close(after, 0.0);
-    // Held, it waits at the top: the blade stands still.
+    // Held, it waits at the top: the blade stands still just short of the
+    // edge where the cut begins, so a body over that edge is not met yet.
     let mut wound = start;
     wound.advance(0.2, true);
-    close(phases(&start, &wound).1, 0.0);
+    let top = phases(&start, &wound).1;
+    assert!(top < 0.0 && top > -1e-5, "{top}");
     let mut waits = wound;
     waits.advance(0.05, true);
-    assert_eq!(phases(&wound, &waits), (0.0, 0.0));
+    assert_eq!(phases(&wound, &waits), (top, top));
     // Let go, it starts just below 0, so the edge where it starts counts.
     let mut cut = waits;
     cut.advance(0.03, false);
@@ -1611,6 +1613,50 @@ fn a_blow_that_crosses_a_body_hits_it() {
 }
 
 #[test]
+fn a_cut_held_wound_up_meets_nobody_until_it_is_let_go() {
+    // Held, the sword waits at the top of its wind-up, at the edge where the
+    // first cut (from the right) begins. A guard 60° right at 0.7 m reaches
+    // over that edge (Q72), but the blade meets him only once it moves: not
+    // while it waits, and at once when it is let go.
+    let mut app = arc_scene(Equip::Sword);
+    let g = post(
+        &mut app,
+        bearing(60.0, 0.7),
+        Vec3::NEG_Z,
+        AwarenessState::Alerted,
+    );
+    hold_primary(&mut app, true);
+    run(&mut app, 12);
+    assert_eq!(
+        stroke_now(&app),
+        Some(Stroke::Slash { from_right: true }),
+        "wound up on the right"
+    );
+    assert_eq!(brain(&app, g).wounds, 0, "held 0.2 s");
+    hold_primary(&mut app, false);
+    run(&mut app, 30);
+    assert_eq!(brain(&app, g).wounds, 1, "let go");
+    // Held on into a thrust, the blow is not spent on him while it waits:
+    // the lunge meets the guard straight ahead.
+    let mut app = arc_scene(Equip::Sword);
+    let side = post(
+        &mut app,
+        bearing(60.0, 0.7),
+        Vec3::NEG_Z,
+        AwarenessState::Alerted,
+    );
+    let ahead = post(
+        &mut app,
+        bearing(0.0, 1.2),
+        Vec3::NEG_Z,
+        AwarenessState::Alerted,
+    );
+    thrust(&mut app);
+    assert_eq!(brain(&app, ahead).wounds, 1, "the guard ahead");
+    assert_eq!(brain(&app, side).wounds, 0, "the guard beside");
+}
+
+#[test]
 fn a_thrust_between_two_guards_hits_the_nearer() {
     // Neither shields the other (10° either side of the view); the nearer
     // takes the thrust whichever came into the world first.
@@ -1759,8 +1805,8 @@ fn unconscious_dead_and_carried_guards_are_never_in_the_arc() {
         AwarenessState::Dead,
     );
     // The carried guard is awake and rides on the player's shoulder, 0.25 m
-    // to the right, where his body fills the start of the cut: only the
-    // filter on `Carried` keeps him out of the arc.
+    // to the right. The filter on `Carried` keeps him out of the targets:
+    // the arc is never even asked about him.
     let carried = post(
         &mut app,
         bearing(35.0, 1.0),
@@ -1782,6 +1828,12 @@ fn unconscious_dead_and_carried_guards_are_never_in_the_arc() {
     assert_eq!(brain(&app, out).state, AwarenessState::Unconscious);
     assert_eq!(brain(&app, carried).state, AwarenessState::Routine);
     assert_eq!(brain(&app, carried).wounds, 0);
+    let seen = &app.world().resource::<LastFrame>().feet;
+    assert!(
+        !seen.contains_key(&carried),
+        "the carried guard is no target"
+    );
+    assert!(seen.contains_key(&up), "the standing guard is one");
     assert_eq!(brain(&app, dead).wounds, 0);
     assert_eq!(app.world().resource::<Mission>().0.kills, 1);
 }

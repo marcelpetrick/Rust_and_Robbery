@@ -15,7 +15,9 @@
 //! - **A body in the arc** (Q72). A target counts when any part of its
 //!   body (a column of [`BODY_RADIUS`] on the ground) lies in the arc: for
 //!   a target `d` metres away on the ground the half arc grows by
-//!   asin(min(1, [`BODY_RADIUS`] / d)) on both sides.
+//!   asin([`BODY_RADIUS`] / max(d, [`BODY_CONTACT`])) on both sides: at
+//!   most 30°, as much as for two bodies that touch. Nearer, the part of
+//!   the body inside a wider arc would lie where no blade goes.
 //! - **Slash.** The blade sweeps the arc from one edge (phase 0) to the
 //!   other (phase 1): from 50° right of the view to 50° left, or back. A
 //!   target whose bearing lies inside the arc is hit at the moment the
@@ -28,9 +30,10 @@
 //!   Of the targets met in one frame the first met wins. A dummy is hit
 //!   only while no guard's body lies in the arc, in reach, at that moment.
 //! - **Thrust and cosh** do not sweep: they land at the moment the phase
-//!   passes 1 (the end of the lunge or of the strike), on the nearest guard
-//!   whose body lies in the arc, in reach, at that moment, or, with no
-//!   guard there, on the nearest dummy.
+//!   passes 1 (the end of the lunge or of the strike), on a guard whose
+//!   body lies in the arc, in reach, at that moment, or, with no guard
+//!   there, on a dummy. Of several, one whose centre lies in the arc comes
+//!   before one whose body only reaches over its rim, and then the nearest.
 //! - **A body in the way.** A guard whose body (a column of
 //!   [`BODY_RADIUS`] on the ground) covers the line from the eye to a
 //!   farther target shields it: at that moment the blow lands on him
@@ -65,9 +68,13 @@
 //! two frame ends), or for two targets met in the same frame. A target over
 //! an edge is judged from where the eye, its feet and the view stand when
 //! the blade reaches that edge, so only an uneven phase moves that moment.
+//! The end of one frame and the start of the next see a target from the
+//! same eye, feet and view heading, so a meeting on a frame end falls in
+//! one of the two frames; only the start heading of a frame that turns,
+//! its end heading less the turn, can differ from it in the last bit.
 //! The tests bound the first two; combat design 4.2 gives the figures.
 
-use crate::body::{BAND_REACH, BODY_RADIUS, Reach};
+use crate::body::{BAND_REACH, BODY_CONTACT, BODY_RADIUS, Reach};
 use crate::math::{EPSILON, V3};
 use std::f32::consts::{PI, TAU};
 
@@ -182,9 +189,9 @@ impl Strike {
 
 /// Radians that a body `ground` metres away on the ground reaches to
 /// either side of its centre, seen from the eye: asin([`BODY_RADIUS`] / d),
-/// and a quarter circle for a body nearer than its radius.
+/// with d no less than [`BODY_CONTACT`], so at most 30°.
 fn widening(ground: f32) -> f32 {
-    (BODY_RADIUS / ground).min(1.0).asin()
+    (BODY_RADIUS / ground.max(BODY_CONTACT)).asin()
 }
 
 /// What a target is.
@@ -273,11 +280,13 @@ impl Attacker {
     }
 }
 
-/// The view's heading on the ground at the start of the frame, in radians
-/// right of north, and its turn to the right during the frame.
+/// The view's heading on the ground at the start and at the end of the
+/// frame, in radians right of north, and its turn to the right during the
+/// frame.
 #[derive(Debug, Clone, Copy)]
 struct View {
     start: f32,
+    end: f32,
     turn: f32,
 }
 
@@ -289,7 +298,9 @@ struct Candidate<'a> {
     guard: bool,
     /// Radians from the view to the target, right positive: at the start
     /// of the frame from -π to π, at its end counted on from there, so that
-    /// the difference is the real change.
+    /// the difference is the real change. Each end is taken from where the
+    /// eye, the feet and the view stand at that end, so the end of one frame
+    /// and the start of the next agree to the last bit.
     start: f32,
     end: f32,
 }
@@ -310,7 +321,9 @@ impl<'a> Candidate<'a> {
         let (start, end) = match (view, from.or(to), to.or(from)) {
             (Some(view), Some(from), Some(to)) => {
                 let start = wrap(from - view.start);
-                (start, start + wrap(to - from) - view.turn)
+                let counted = start + wrap(to - from) - view.turn;
+                let end = wrap(to - view.end);
+                (start, end + TAU * ((counted - end) / TAU).round())
             }
             _ => (0.0, 0.0),
         };
@@ -352,6 +365,7 @@ pub fn first_hit(
     }
     let view = direction(attacker.facing).map(|end| View {
         start: end - attacker.turn,
+        end,
         turn: attacker.turn,
     });
     let candidates: Vec<Candidate> = targets
@@ -427,6 +441,12 @@ impl Frame<'_> {
     /// of the frame.
     fn in_arc(&self, c: &Candidate, s: f32) -> bool {
         wrap(c.bearing(s)).abs() <= self.strike.half() + self.widening(c, s)
+    }
+
+    /// Whether `c`'s centre lies in the arc at the fraction `s` of the
+    /// frame.
+    fn centred(&self, c: &Candidate, s: f32) -> bool {
+        wrap(c.bearing(s)).abs() <= self.strike.half()
     }
 
     /// Whether `c` is in reach at the fraction `s` of the frame: within
@@ -515,24 +535,21 @@ impl Frame<'_> {
             .map(|(s, _, c)| self.shield(c, s))
     }
 
-    /// The thrust and the cosh: at the contact, the nearest guard whose
-    /// body lies in the arc, in reach, or with none there the nearest dummy.
+    /// The thrust and the cosh: at the contact, of the bodies in the arc
+    /// and in reach, a guard before a dummy, then one whose centre lies in
+    /// the arc before one whose body only reaches over its rim, then the
+    /// nearest.
     fn contact(&self) -> Option<usize> {
         if self.before >= CONTACT || CONTACT > self.after {
             return None;
         }
         let s = (CONTACT - self.before) / (self.after - self.before);
-        let in_arc: Vec<(f32, &Candidate)> = self
-            .candidates
+        let rank = |c: &Candidate| (!c.guard, !self.centred(c, s), self.offset(c, s).len());
+        self.candidates
             .iter()
             .filter(|c| self.in_arc(c, s) && self.reachable(c, s))
-            .map(|c| (self.offset(c, s).len(), c))
-            .collect();
-        let guard = in_arc.iter().any(|(_, c)| c.guard);
-        in_arc
-            .into_iter()
-            .filter(|(_, c)| c.guard == guard)
-            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|c| (rank(c), c))
+            .min_by(|(a, _), (b, _)| (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.total_cmp(&b.2)))
             .map(|(_, c)| self.shield(c, s))
     }
 

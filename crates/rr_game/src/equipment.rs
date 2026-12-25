@@ -251,17 +251,20 @@ fn waiting(blow: &Blow) -> bool {
 /// ends) at the start and at the end of one step from `before` to
 /// `after`, both by the stroke after the step: a slash that turned into a
 /// thrust counts as a thrust from the top of its wind-up. A blade that
-/// waits wound up stands still; let go, it starts just below 0, so a
-/// target on the edge where the cut begins is passed.
+/// waits wound up stands just below 0, where the cut has not begun: it
+/// meets no target on the edge where the cut begins until it is let go,
+/// and then it passes it.
 pub fn phases(before: &Blow, after: &Blow) -> (f32, f32) {
     let stroke = after.stroke;
-    let start = if waiting(before) && !waiting(after) {
-        SLASH_WIND_UP.next_down()
-    } else {
-        before.t
+    let at = |blow: &Blow| {
+        if waiting(blow) {
+            SLASH_WIND_UP.next_down()
+        } else {
+            blow.t
+        }
     };
     let phase = |t: f32| (t - stroke.fast_start()) / stroke.fast_length();
-    (phase(start), phase(after.t))
+    (phase(at(before)), phase(at(after)))
 }
 
 /// Where the eye and every body a blow can meet stood at the end of the
