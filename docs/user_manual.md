@@ -48,7 +48,8 @@ climb ladders and take cover behind crates.
 
 ### Install from a release
 
-Each release has archives for Linux and Windows, a checksum file and a parts list (SBOM).
+Each release has archives for Linux and Windows, a checksum file and, for each system, two parts lists (SBOMs, see
+[Check the parts list](#check-the-parts-list-sbom)).
 
 1. Open the [latest release](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest).
 2. Download the archive for your system:
@@ -62,6 +63,36 @@ Each release has archives for Linux and Windows, a checksum file and a parts lis
      Compare the hash with the line for that file in `SHA256SUMS.txt`. They are the same.
    - If the check fails, delete the archive and download it again. Do not run it.
 5. Unpack the archive. You see a folder with the game program in it.
+
+### Check the parts list (SBOM)
+
+An SBOM (software bill of materials) lists the parts built into the program: each Rust library the program uses on
+that system, the two fonts and every photo-scanned texture, with its version, licence, source and SHA-256 checksum.
+Three kinds of parts are not listed:
+
+- the libraries that only build scripts use (small programs that run before the game is compiled), for example `cc` and
+  `pkg-config`;
+- the Rust standard library, which every Rust program contains;
+- the system libraries the game loads when it starts, for example the sound and graphics drivers.
+
+The macro libraries (for example `serde_derive`) also run only while the game is compiled, but they are listed, with the
+libraries they use, as in the licence notices of the game.
+
+Each system has the same list in two standard formats. Take the one your tool reads:
+
+| File | Format | Take it for |
+|---|---|---|
+| `rust_and_robbery-<version>-<system>-sbom.spdx.json` | SPDX 2.3 (JSON) | Licence checks and tools that ask for SPDX. |
+| `rust_and_robbery-<version>-<system>-sbom.cdx.json` | CycloneDX 1.5 (JSON) | Security scanners that look up known flaws, for example OWASP Dependency-Track. |
+
+`<system>` is `x86_64-unknown-linux-gnu` (Linux) or `x86_64-pc-windows-msvc` (Windows). Both files of one system name
+the same parts. The release pipeline checks this, and checks both files against the official format rules, before it
+publishes them.
+
+1. Download the SBOM file and `SHA256SUMS.txt` into the same folder.
+2. Linux: run `sha256sum -c SHA256SUMS.txt --ignore-missing`. You see `OK` after the SBOM file name.
+3. Open the file in a text editor and search for `IMFellEnglish-Regular.ttf`. You find the font with its licence
+   `OFL-1.1`.
 
 ### First start
 
@@ -856,7 +887,7 @@ An old copy of the game can look just like a new one. Check which build you star
 1. In a terminal, run `./rust_and_robbery --version` (Windows: `rust_and_robbery.exe --version`).
    You see one line in the form `Rust & Robbery <version> (<commit>, release)`, and the game does not start.
 2. Read the line.
-   - `<version>` is the game version, for example `0.7.0`.
+   - `<version>` is the game version, for example `0.8.1`.
    - `<commit>` is the short ID of the commit (the saved state of the source code) the program was built from, seven characters such as `a1b2c3d`.
      `-dirty` after it means the source code had changes that were not committed. Changes to other files, such as the documentation, do not count. `unknown` means it was built without git.
    - `release` is the fast build that releases use. `debug` is a slower build for developers.

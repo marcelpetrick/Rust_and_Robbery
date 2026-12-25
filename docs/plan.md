@@ -19,7 +19,8 @@ flowchart LR
     rh --> r61[v0.6.1 a clean quit]:::done
     r61 --> r6[v0.7.0 the look: presets, scanned textures]:::done
     r6 --> r7[v0.8.0 the fight: weapons, reach, graphics menu]:::done
-    r7 --> r8[v0.9.0 the fight, part 2: blows that land, hands, rust and old walls]:::active
+    r7 --> r81[v0.8.1 the parts list: SBOMs]:::done
+    r81 --> r8[v0.9.0 the fight, part 2: blows that land, hands, rust and old walls]:::active
     r8 --> r8b[v0.10.0 the fight, part 3: arrows that wound and stay, stairs]:::next
     r8b --> r8c[v0.11.0 the fight, part 4: guard attacks, falls]:::next
     r8c --> r9[v0.12.0 the satchel: items, hands]:::next
@@ -89,6 +90,10 @@ stairs; v0.11.0 "the fight, part 4" with guard attacks, sword stamina, the drawn
 falls. The satchel moves to v0.12.0, the night to v0.13.0 and the houses to v0.14.0 (note in
 [decision record 0002](decisions/0002-owner-wishes.md)). The repair of the swept arc runs on `wip/arc`, the doorway
 study on `wip/doors`, the wear study on `wip/wear`.
+
+State on 2026-12-25 12:05 (Berlin): v0.8.1 ("the parts list") is prepared on `rc/v0.8.1` by [plan v0.8.1](../plans/v0.8.1.md):
+the SBOMs in SPDX and CycloneDX on every release page (WISH-087), reviewed and fixed
+([review record](reviews/v0.8.1-sbom.md)); the version is raised; the game does not change.
 
 State on 2026-12-25 09:04 (Berlin): v0.8.0 ("the fight") is the latest published release. It ships with what is built, with the bow string fix
 ([plan v0.8.0](../plans/v0.8.0.md), revision 7, decision D17, amended 2026-12-25; Q67 puts the cut to the owner). Merged into `rc/v0.8.0`: the ported weapons, the
@@ -185,6 +190,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Graphics page in the main menu; the preset is saved with the profile | WISH-084 (owner 2026-12-24, Q50) | `wip/menu` | Merged into `rc/v0.8.0`; release v0.8.0; branch review fixed ([review record](reviews/v0.8.0-menu.md)) |
 | Main menu notice about an old `./saves` folder left alone | WISH-085 (owner 2026-12-24, Q52) | `wip/menu` | Merged into `rc/v0.8.0`; release v0.8.0; branch review fixed ([review record](reviews/v0.8.0-menu.md)) |
 | Guards walk stairs to their posts on another floor | WISH-086 (Q66, 2026-12-25) | — | Planned; release v0.10.0 "the fight, part 3" (Q68) |
+| SBOMs in SPDX and CycloneDX on every release page | WISH-087 (owner 2026-12-25) | `rc/v0.8.1` | Built (`7f39e18`), reviewed and fixed ([review record](reviews/v0.8.1-sbom.md)); changelog 0.8.1; release v0.8.1 ([plan v0.8.1](../plans/v0.8.1.md)) |
 | Slightly rusty weapons and gear, each guard worn differently | WISH-088 (owner 2026-12-25) | `wip/wear`, `wip/swing` | Planned; release v0.9.0 (plan v0.9.0, D15); study S6 first |
 | Old, worn walls: chips, cracks, stains, moss, rubble | WISH-089 (owner 2026-12-25) | `wip/wear` | Planned; release v0.9.0 (plan v0.9.0, D15); study S6 first |
 
