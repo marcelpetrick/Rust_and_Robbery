@@ -75,22 +75,24 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-25 05:05 (Berlin): v0.8.0 ("the fight") ships with what is built, with the bow string fix
-([plan v0.8.0](../plans/v0.8.0.md), decision D17, amended 2026-12-25). Merged into `rc/v0.8.0`: the ported weapons, the
+State on 2026-12-25 05:36 (Berlin): v0.8.0 ("the fight") ships with what is built, with the bow string fix
+([plan v0.8.0](../plans/v0.8.0.md), revision 7, decision D17, amended 2026-12-25; Q67 puts the cut to the owner). Merged into `rc/v0.8.0`: the ported weapons, the
 lower sword at rest and its thin trail, the tests that load 0.7.0 saves, the graphics preset in the menu (WISH-084,
 Q50), the notice about old saves (WISH-085, Q52), the fix of a quit during a cold start (BUG-004,
 [study record](reviews/v0.8.0-quit.md)) and the maintenance cycle; their merges are reviewed
 ([record](reviews/v0.8.0-merges.md)). On 2026-12-25 `wip/reach2` merged as well: guards at arm's length with a raised
 arm (R1), the thief's body (R2) and a walk grid per floor (BUG-005), reviewed and fixed in the branch
 ([review record](reviews/v0.8.0-guards.md)); guards keep to their own floor (Q66). The bow string fix (WISH-054, V5)
-merged on 2026-12-25 (`40d97ce`), and the fixes of its review followed (`b83a62d`, [record](reviews/v0.8.0-bow.md)); the
-pictures and a clip of a full draw and shot were looked at on a GPU. The release candidate was reviewed on 2026-12-25
+merged on 2026-12-25 (`40d97ce`), and the fixes of its two review rounds followed (`b83a62d`, `6604452`, [record](reviews/v0.8.0-bow.md)); the
+pose pictures of the sword and the bow and a clip of a full draw and shot were looked at on a GPU. The release candidate was reviewed on 2026-12-25
 ([record](reviews/v0.8.0-release.md)): a thief who lets go of a ladder inside a guard now lands beside him, and
-Pieter's moved post has one figure. Before the bump: the profiling run P8 and a red team of the plan's last revisions.
+Pieter's moved post has one figure. The profiling run P8 is recorded (`0ad97c3`, measured at `b83a62d`), and red team
+pass 3 of the plan's revisions 4 to 6 is worked into revision 7.
 The second step, v0.9.0 "the fight, part 2", brings the gloved hands on the weapon
-grips (V1), the remaining swing fixes (V3, V4), blows that connect (K1), the guard attacks, arrows that wound and stay, and varied falls. The satchel stays at v0.10.0, the night at v0.11.0 and the houses at
+grips (V1), the remaining swing fixes (V3, V4), blows that connect (K1), the weapons review and the BUG-002 check (Q67),
+guards who walk stairs (WISH-086), the guard attacks, arrows that wound and stay, and varied falls. The satchel stays at v0.10.0, the night at v0.11.0 and the houses at
 v0.12.0 (notes in [decision record 0002](decisions/0002-owner-wishes.md)). The studies S1, S2, S4 and S5 are done; S3 (merged with
-`wip/reach2`) is done but for the recount of the upstairs tops; the rule of S4 waits on `study/arc` with two review findings ([record](reviews/v0.8.0-arc-study.md)). The README pictures
+`wip/reach2`) is done but for the recount of the upstairs tops, which moves to 0.9.0; the rule of S4 waits on `study/arc` with two review findings ([record](reviews/v0.8.0-arc-study.md)). The README pictures
 were taken again at `ultra` without the HUD and published first, from `wip/photo` (WISH-082). The 0.7.0 sound check
 (WISH-021) on the silent output `rr_silent` is recorded: silent without the game, heard with it
 ([release record](reviews/v0.7.0-release.md)).
@@ -114,7 +116,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Maintenance cycle: dependencies, security, documents, badges; three review rounds | WISH-079 (owner 2026-12-12) | `wip/docs1` and the review branches | Review round 1 fixes merged (`5de214f`, `c446537`, `c0cbf2d`, `1146c67`); review round 2 fixes merged (`1e0cd6c`); review rounds 1 to 3 done, no HIGH or MEDIUM open ([record](reviews/v0.6.0-review-rounds.md)); review round 4 done; profile run P6 recorded; published in v0.6.0; the mutation gate waits for the owner |
 | Photo-scanned CC0 textures (ambientCG) | WISH-029 (owner 2026-12-11) | `wip/textures` | Merged; release v0.7.0 |
 | Five more CC0 texture sets: wool, linen, iron, chainmail, rope | WISH-038 (owner 2026-12-11) | `wip/textures2` | Merged; release v0.7.0 |
-| Sword and blackjack swings, refined bow, draw sound, arrows on 4 to 8, glowing fire arrow | WISH-034, WISH-035 (owner 2026-12-12; swings with hands 2026-12-14, Q40) | `wip/weapons2`, `wip/swing` | Merged: the port and the fixes X2 and X3, release v0.8.0; the fixes X1 and X4 to X9 of the swing study ([melee swings](design/melee-swings.md)) in v0.9.0 (plan v0.8.0, D17) |
+| Sword and blackjack swings, refined bow, draw sound, arrows on 4 to 8, glowing fire arrow | WISH-034, WISH-035 (owner 2026-12-12; swings with hands 2026-12-14, Q40) | `wip/weapons2`, `wip/swing` | Merged: the port and the fixes X2 and X3, release v0.8.0; the fixes X1 and X4 to X9 of the swing study ([melee swings](design/melee-swings.md)) in v0.9.0 (plan v0.8.0, D17, Q67); the pose pictures of the sword and the bow looked at on a GPU on 2026-12-25 (the blackjack's poses open); the fire arrow's glow on screen in v0.9.0 (Q65) |
 | Graphics presets: ambient occlusion, anti-aliasing, soft shadows, grading, torch flicker | WISH-033 | `wip/graphics` | Merged; frame rates measured ([graphics design, section 7](design/graphics.md#7-results)); release v0.7.0 |
 | Sound v2: natural steps, hits, owls, night ambience, spatial reverb | WISH-032 | `wip/sound2` | Plan written, red team next; release v0.11.0 |
 | Particles, audio engine, physics, CI hardening | WISH-031 | — | Planned; release v0.10.0 |
@@ -132,9 +134,9 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Moon drifts slowly, nicer moon and sky, moonlight shadows follow | WISH-051 (owner 2026-12-12) | — | Planned; release v0.11.0 |
 | Night ambience: owls, crickets, wind, birds | WISH-052 (owner 2026-12-12) | `wip/sound2` (night part) | Planned; release v0.11.0 |
 | Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | Planned; weapons and arrows in v0.9.0 (plan v0.8.0, D17), pickups and tools in v0.10.0 (Q57) |
-| Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/bowstring` | Merged into `rc/v0.8.0` on 2026-12-25 (V5, `40d97ce`; review fixes `b83a62d`, [review record](reviews/v0.8.0-bow.md)); pictures and a clip of a full draw and shot looked at on a GPU; done for release v0.8.0 |
+| Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/bowstring` | Merged into `rc/v0.8.0` on 2026-12-25 (V5, `40d97ce`; review fixes `b83a62d`, [review record](reviews/v0.8.0-bow.md)); pictures and a clip of a full draw and shot looked at on a GPU; done for release v0.8.0; taken again from the release build before the tag; the hands of the defect come with WISH-058 in v0.9.0 |
 | Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.7.0; each release adds its row |
-| Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1 to P7 and the one-line records P5a to P5f in `docs/performance.md` (P6 and P7 on a busy machine: builds compared in pairs only); next runs after each merge; hot-spot fixes come in the release whose run finds them |
+| Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1 to P8 and the one-line records P5a to P5f in `docs/performance.md` (P6 to P8 on a busy machine: builds compared in pairs only); the runs due between P7 and P8 were missed, and P8 names that; next runs every five commits on the integration branch; hot-spot fixes come in the release whose run finds them |
 | README pictures show gameplay, not menus | WISH-082 (owner 2026-12-14) | `wip/media`, then `rc/v0.7.0` (C13) | Release v0.7.0: eight scenes. For v0.8.0: eleven scenes with headless checks (a drawn bow replaces the arrow in flight, Q46), taken at `ultra` without the HUD from the release build, merged and published first (D15 of plan v0.8.0) |
 | The new look tuned until it is beautiful | WISH-083 (owner 2026-12-23) | `wip/look` | Merged; [review record](reviews/v0.7.0-look.md); release v0.7.0 |
 | Sound plays again: the synthesized sounds reach the audio player (0.4.0 and 0.5.0 were silent) | WISH-021 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`bd76fe5`); the release build is heard (S4 at `502d7e1`; 0.7.0 on `rr_silent` on 2026-12-24); listening review open; release v0.5.1 |
@@ -167,6 +169,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | A player who quits during a cold start no longer crashes the game | BUG-004 (study of Q51, 2026-12-24) | `wip/quit2` | Merged into `rc/v0.8.0` ([study record](reviews/v0.8.0-quit.md)); release v0.8.0 |
 | Graphics page in the main menu; the preset is saved with the profile | WISH-084 (owner 2026-12-24, Q50) | `wip/menu` | Merged into `rc/v0.8.0`; release v0.8.0; branch review fixed ([review record](reviews/v0.8.0-menu.md)) |
 | Main menu notice about an old `./saves` folder left alone | WISH-085 (owner 2026-12-24, Q52) | `wip/menu` | Merged into `rc/v0.8.0`; release v0.8.0; branch review fixed ([review record](reviews/v0.8.0-menu.md)) |
+| Guards walk stairs to their posts on another floor | WISH-086 (Q66, 2026-12-25) | — | Planned; release v0.9.0 |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
 
@@ -176,16 +179,17 @@ no healing while the world is paused.
 
 ## Next
 
-1. Finish the release of v0.8.0 by the checklist of [plan v0.8.0](../plans/v0.8.0.md): the profiling run P8, a red team
-   of the plan's last revisions, the batch pipeline, the sound check, the bump and the pictures of B2 (`wip/bowstring`
-   and `wip/reach2` merged on 2026-12-25).
+1. Finish the release of v0.8.0 by the checklist of [plan v0.8.0](../plans/v0.8.0.md): the batch pipeline, the quiet
+   frame-rate run, the sound check, the bump, and the pictures and the bow clip from the release build, looked at before
+   the tag (P8 and red team pass 3 done on 2026-12-25).
 2. Mutation testing after 0.8.0 is published, and only when the owner says "now we do mutation testing" (Q53).
 
 ## Open questions
 
-Ten questions of v0.8.0 are in [the question list](../questions.md), each with a proposed GO that holds unless the
-owner changes it: Q56 (the fight in two steps), Q57 (WISH-053 split), Q58 (gloved hands on the weapon grips), Q60
+Eleven questions of v0.8.0 are in [the question list](../questions.md), each with a proposed GO that holds unless the
+owner changes it; Q61 to Q67 reach `main` with the release, and the release report names them to the owner: Q56 (the fight in two steps), Q57 (WISH-053 split), Q58 (gloved hands on the weapon grips), Q60
 (the order of studies and streams), Q61 (the blackjack reaches 1.5 m at ±30°, and the yard stop moves 0.2 m closer), Q62
 (who dies from one sword blow, 0.9.0), Q63 (sprint stays free; a drawn bow slows you in 0.9.0), Q64 (Pieter's first
-post moves 2 m, BUG-005), Q65 (a few fire arrows in the warehouse in 0.9.0) and Q66 (guards stay on their own floor).
+post moves 2 m, BUG-005), Q65 (a few fire arrows in the warehouse in 0.9.0), Q66 (guards stay on their own floor) and Q67 (what ships in 0.8.0,
+what waits for 0.9.0).
 New owner inputs go into [decision record 0002](decisions/0002-owner-wishes.md) first.

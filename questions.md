@@ -19,8 +19,8 @@ answers are recorded in `docs/decisions/0002-owner-wishes.md`.
 
 Q56, Q57, Q58 and Q60 come from the review of [plan v0.8.0](plans/v0.8.0.md#5-open-questions), Q61 to Q63 from the
 review of [the combat design](docs/design/combat.md), Q65 from the cut of 0.8.0 to what is built (plan v0.8.0, D17),
-Q64 and Q66 from the build of the guards' bodies. Each proposed **GO** holds unless you change it, so the plan and the
-wish list already follow it. Q59 was withdrawn: your words "update the readme and the photos so the reader can see and
+Q64 and Q66 from the build of the guards' bodies, Q67 from the red team of the plan's last revisions. Each proposed
+**GO** holds unless you change it, so the plan and the wish list already follow it. Q59 was withdrawn: your words "update the readme and the photos so the reader can see and
 enjoy" answer it.
 
 ## Q1. First-person gloved hands
@@ -575,6 +575,7 @@ swings and the small items only. With the cut, the check of WISH-067 asks for a 
 varied falls come in v0.9.0.
 
 - Answer: **GO** (proposed) for the cut, as v0.9.0 "the fight, part 2"
+- Overtaken in one point by Q67 (2026-12-25): blows that connect and the hands on the weapon grips come in v0.9.0.
 
 ## Q57. Weapons first, other items with the satchel (2026-12-24)
 
@@ -590,6 +591,7 @@ the bow, with the right hand at the arrow's nock. The hands that pinch candles a
 satchel, v0.10.0.
 
 - Answer: **GO** (proposed)
+- Overtaken in one point by Q67 (2026-12-25): the hands on the weapon grips come in v0.9.0, not in 0.8.0.
 
 ## Q60. Studies before the fight, pictures before the studies (2026-12-24)
 
@@ -627,6 +629,8 @@ from the tip within 5 cm; if the tip comes out shorter, the pose leans further o
 
 - Answer: **GO** (proposed) for "the blackjack reaches 1.5 m at ±30°, the arm stretched; the yard stop 0.2 m closer".
   Other choice: a longer reach than the swing shows (about 2.2 m to match today for a player who stands still).
+- Overtaken in one point by Q67 (2026-12-25): the reach, the stretched arm and the yard stop come with blows that
+  connect in v0.9.0, not in 0.8.0. 0.8.0 keeps today's cone, judged at the contact.
 
 ## Q62. Who dies from one sword blow (2026-12-24)
 
@@ -705,3 +709,27 @@ the stair. This changes two routes of [the mission design](docs/design/missions.
 Bruno no longer crosses the gallery, so the front-gate route meets him only in the hall.
 
 - Answer: **GO** (proposed): keep it for 0.8.0. Guards who walk stairs become a wish for 0.9.0.
+
+## Q67. What ships in 0.8.0, what waits for 0.9.0 (2026-12-25)
+
+You accepted Q55: 0.8.0 brings weapons that swing and connect, guards at arm's length, gloved hands, the bow fix and the
+new combat rules. Q56 cut that into two steps. On 2026-12-24 you wrote "get all done and fixed. and a new release on
+github". Since 0.7.0 there are 48 commits (without merges), about five times your cadence of a release after about
+every tenth commit. So 0.8.0 ships what is built ([plan v0.8.0](plans/v0.8.0.md), decision D17). This departs from
+Q55 in these points.
+
+Ships in 0.8.0: the ported sword and blackjack swings, the drawn bow, arrows on 4 to 8 and the glowing fire arrow; the
+lower sword at rest with a thin trail; the bow string fix (WISH-054); guards at arm's length, with a raised arm, and
+guards who plan on their own floor (WISH-057, BUG-005); the Graphics page, the old-saves notice and the quit fix; the
+clean README pictures.
+
+Moves to 0.9.0 "the fight, part 2":
+
+- blows that land where the swing meets the guard (WISH-067), with the blackjack reach of Q61;
+- the gloved hands on the weapon grips (WISH-058, Q58);
+- the diagonal cuts, the speed curve and the hit stop of the swings (WISH-034);
+- the weapons part of WISH-053 (the look list and the clips of each weapon, Q57);
+- the check of the sword and blackjack glitches (BUG-002).
+
+- Answer: **GO** (proposed) for "0.8.0 ships what is built; the five points above move to 0.9.0". Other choice: hold
+  0.8.0 until they are built.
