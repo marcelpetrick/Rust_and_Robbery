@@ -181,7 +181,7 @@ pub const COSH_UP: Key = Key::new(Vec3::new(0.2, -0.1, -0.5), 0.35, 0.2).turned(
 /// The blackjack at the end of its strike: the arm stretched down and
 /// forward, the sap low in the middle third of the picture (X5 of the
 /// swing study).
-pub const COSH_HIT: Key = Key::new(Vec3::new(0.16, -0.26, -0.78), -1.62, -0.1).turned(-0.27, 0.0);
+pub const COSH_HIT: Key = Key::new(Vec3::new(0.16, -0.26, -0.78), -1.35, -0.1).turned(-0.2, 0.0);
 /// The top of the bounce after the strike.
 pub const COSH_BOUNCE_KEY: Key =
     Key::new(Vec3::new(0.17, -0.23, -0.72), -1.4, -0.08).turned(-0.25, 0.0);

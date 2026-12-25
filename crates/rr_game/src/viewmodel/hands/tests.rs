@@ -282,7 +282,7 @@ fn the_draw_fingers_hook_the_string_and_leave_the_arrow_free() {
                 Vec2::new(p.x, p.z).length()
             })
             .fold(f32::MAX, f32::min);
-        let string = super::super::STRING_RADIUS;
+        let string = super::super::SERVING_RADIUS;
         if hook.on_string {
             assert!(
                 (closest - hook.radius - string).abs() < 0.0015,
@@ -450,4 +450,236 @@ fn the_low_preset_leaves_out_the_seams_and_the_gloves_stay_cheap() {
     let (r, l) = (&right.pieces[0].1, &left.pieces[0].1);
     assert_eq!(r.positions[5][0], -l.positions[5][0]);
     assert_eq!(&r.indices[..3], &[l.indices[0], l.indices[2], l.indices[1]]);
+}
+
+#[test]
+fn a_sleeve_is_cloth_folded_at_its_ends_and_within_its_taper() {
+    // Picture review of v0.9.0: no smooth tubes. The cloth stays within the
+    // taper (so the near-plane checks hold) and above 87 % of it; its
+    // outline is never round, and it folds most near the cuff and the bend.
+    let (r0, r1) = FOREARM_RADII;
+    let spread = |t: f32| {
+        let radii: Vec<f32> = (0..64)
+            .map(|k| cloth_radius(r0, r1, t, k as f32 / 64.0 * TAU))
+            .collect();
+        let base = r0 + (r1 - r0) * t;
+        let (lo, hi) = radii
+            .iter()
+            .fold((f32::MAX, 0.0_f32), |(l, h), r| (l.min(*r), h.max(*r)));
+        assert!(hi <= base && lo >= 0.87 * base, "{t}: {lo} {hi} of {base}");
+        (hi - lo) / base
+    };
+    for i in 0..=40 {
+        spread(i as f32 / 40.0);
+    }
+    assert!(spread(0.5) > 0.02, "the middle is not round either");
+    let along = |t0: f32| {
+        (0..20)
+            .map(|i| {
+                cloth_radius(r0, r1, t0 + i as f32 * 0.005, 0.3)
+                    / (r0 + (r1 - r0) * (t0 + i as f32 * 0.005))
+            })
+            .fold((f32::MAX, 0.0_f32), |(l, h), r| (l.min(r), h.max(r)))
+    };
+    let (cuff, middle) = (along(0.0), along(0.45));
+    assert!(
+        cuff.1 - cuff.0 > 2.0 * (middle.1 - middle.0),
+        "{cuff:?} {middle:?}"
+    );
+    // The mesh: rings of the cloth, closed at both ends, smooth normals.
+    let mesh = sleeve(r0, r1, 12);
+    assert_eq!(mesh.positions.len(), 25 * 13 + 2);
+    assert_eq!(mesh.indices.len(), 3 * (24 * 12 * 2 + 2 * 12));
+    assert!(
+        mesh.normals
+            .iter()
+            .all(|n| (Vec3::from_array(*n).length() - 1.0).abs() < 1e-3)
+    );
+    let ends: Vec<f32> = points(&mesh).iter().map(|p| p.y).collect();
+    assert_eq!(ends.iter().copied().fold(f32::MAX, f32::min), -0.5);
+    assert_eq!(ends.iter().copied().fold(f32::MIN, f32::max), 0.5);
+    // Both caps face outwards: down at the bottom, up at the top.
+    let n = mesh.positions.len();
+    for (centre, down) in [(n - 2, true), (n - 1, false)] {
+        let tri = mesh
+            .indices
+            .chunks(3)
+            .find(|t| t[0] as usize == centre)
+            .unwrap();
+        let [a, b, c] =
+            [tri[0], tri[1], tri[2]].map(|i| Vec3::from_array(mesh.positions[i as usize]));
+        let facing = (b - a).cross(c - a).y;
+        assert_eq!(facing < 0.0, down, "{centre}");
+    }
+}
+
+#[test]
+fn the_bow_arm_wears_a_bracer_with_two_buckled_straps() {
+    let (r0, r1) = FOREARM_RADII;
+    let (shell, straps, buckles) = bracer(r0, r1);
+    // The shell lies on the cloth, never inside it, from the cuff over half
+    // the forearm.
+    for p in points(&shell) {
+        let t = p.y + 0.5;
+        assert!((0.03 - 0.003..=0.5 + 0.003).contains(&t), "{p}");
+        let r = Vec2::new(p.x, p.z).length();
+        let most = (0..64)
+            .map(|k| cloth_radius(r0, r1, t, k as f32 / 64.0 * TAU))
+            .fold(0.0_f32, f32::max);
+        assert!(r > most, "{p}: {r} inside {most}");
+    }
+    // Two straps, each with a buckle on it.
+    let strap_rings: std::collections::BTreeSet<i32> = points(&straps)
+        .iter()
+        .map(|p| ((p.y + 0.5) * 100.0).round() as i32)
+        .collect();
+    assert!(
+        strap_rings
+            .iter()
+            .all(|t| [15, 16, 17, 36, 37, 38].contains(t)),
+        "{strap_rings:?}"
+    );
+    let buckle_points = points(&buckles);
+    for t in [0.16_f32, 0.37] {
+        let on: Vec<f32> = buckle_points
+            .iter()
+            .map(|p| p.y + 0.5)
+            .filter(|y| (y - t).abs() < 0.012)
+            .collect();
+        let mean = on.iter().sum::<f32>() / on.len() as f32;
+        assert!(!on.is_empty() && (mean - t).abs() < 1e-3, "{t}: {mean}");
+    }
+    assert!(buckle_points.iter().all(|p| p.z > r0));
+}
+
+#[test]
+fn the_glove_is_dark_leather_worn_at_the_knuckles_with_light_seams() {
+    for (fit, left) in [(SWORD_FIT, false), (BLACKJACK_FIT, false), (BOW_FIT, true)] {
+        let (base, fine) = glove(&fit, left);
+        let tris = |m: &Model, mat: Mat| {
+            m.pieces
+                .iter()
+                .filter(|(p, _)| *p == mat)
+                .map(|(_, d)| d.indices.len() / 3)
+                .sum::<usize>()
+        };
+        // Mostly dark; the lighter, worn leather only on the knuckles and
+        // the ball of the thumb.
+        assert!(tris(&base, Mat::LeatherDark) > 2 * tris(&base, Mat::Leather));
+        let worn = merged(&worn_knuckles(&fit));
+        let joints: Vec<Vec3> = FINGERS
+            .iter()
+            .flat_map(|f| finger_joints(&fit, f)[..2].to_vec())
+            .collect();
+        let root = thumb_root(fit.grip);
+        let ball = Vec3::new(root.x - 0.008, fit.index_y + 0.004, fit.grip.z + 0.008);
+        for p in points(&worn) {
+            let near_joint = joints.iter().any(|j| j.distance(p) < 0.02);
+            let near_ball = ball.distance(p) < 0.0205;
+            assert!(near_joint || near_ball, "{p}");
+        }
+        // The seams are of the lighter leather, so they catch a little light.
+        assert!(fine.uses(Mat::Leather) && !fine.uses(Mat::LeatherDark));
+    }
+    let (draw, _) = draw_glove();
+    assert!(draw.uses(Mat::Leather) && draw.uses(Mat::LeatherDark));
+}
+
+#[test]
+fn fingers_taper_swell_at_the_joints_and_close_onto_the_palm() {
+    let joints = finger_joints(&SWORD_FIT, &FINGERS[1]);
+    let r = FINGERS[1].radius;
+    let tube = finger_tube(&joints, r, FINGER_SIDES);
+    // Each point's distance from the centre line, and how far along the
+    // line it lies.
+    let mut starts = vec![0.0];
+    for w in joints.windows(2) {
+        starts.push(starts[starts.len() - 1] + w[0].distance(w[1]));
+    }
+    let along_and_out = |p: Vec3| {
+        joints
+            .windows(2)
+            .zip(&starts)
+            .map(|(w, s)| {
+                let d = w[1] - w[0];
+                let u = ((p - w[0]).dot(d) / d.length_squared()).clamp(0.0, 1.0);
+                (s + u * d.length(), p.distance(w[0] + d * u))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap()
+    };
+    let measured: Vec<(f32, f32)> = points(&tube).into_iter().map(along_and_out).collect();
+    let radius_at = |s: f32| {
+        measured
+            .iter()
+            .filter(|(a, _)| (a - s).abs() < 0.0012)
+            .map(|(_, d)| *d)
+            .fold(0.0_f32, f32::max)
+    };
+    // Rings lie at quarters of each bone.
+    let (root, knuckle) = (radius_at(0.0), radius_at(starts[1]));
+    let before = radius_at(starts[1] - 0.25 * FINGERS[1].bones[0]);
+    let last = radius_at(starts[2] + 0.25 * FINGERS[1].bones[2]);
+    assert!(knuckle > before * 1.02, "{knuckle} {before}");
+    assert!(last < root * 0.85, "{last} {root}");
+    assert_eq!(FINGER_SIDES, 10);
+    // No two fingers curl alike: their knuckles sit at four distances
+    // from the wrist.
+    let backs: std::collections::BTreeSet<i32> = FINGERS
+        .iter()
+        .map(|f| (f.set_back * 1e5).round() as i32)
+        .collect();
+    assert_eq!(backs.len(), 4);
+    // Webbing fills the gap between each pair of neighbouring roots.
+    let roots: Vec<(Vec3, f32)> = FINGERS
+        .iter()
+        .map(|f| (finger_joints(&SWORD_FIT, f)[0], f.radius))
+        .collect();
+    let webs = webbing(&roots);
+    assert_eq!(webs.len(), 3);
+    for (w, pair) in webs.iter().zip(roots.windows(2)) {
+        let mid = pair[0].0.lerp(pair[1].0, 0.5);
+        let ps = points(w);
+        let (lo, hi) = ps
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p.y), h.max(p.y)));
+        assert!(lo <= pair[1].0.y && hi >= pair[0].0.y, "{lo} {hi}");
+        let centre = ps.iter().copied().sum::<Vec3>() / ps.len() as f32;
+        assert!(centre.distance(mid) < 0.006, "{centre} {mid}");
+    }
+    let hooks: Vec<MeshData> = HOOKS.iter().map(hook_knuckle).collect();
+    for (cap, hook) in hooks.iter().zip(&HOOKS) {
+        let j = hook_joints(hook);
+        let c = points(cap).iter().copied().sum::<Vec3>() / cap.positions.len() as f32;
+        assert!(c.distance(j[1]) < hook.radius, "{c}");
+    }
+}
+
+#[test]
+fn at_full_draw_only_a_corner_of_the_draw_glove_shows() {
+    // Picture review of v0.9.0: at full draw the draw hand keeps out of the
+    // picture but for its hooked fingers and part of the glove at the lower
+    // left edge, so the target stays free; the arrow on the shelf shows.
+    let view = HeldView {
+        power: 1.0,
+        ..HeldView::default()
+    };
+    let draw = bow_pose(&view) * draw_hand(1.0);
+    let (base, fine) = draw_glove();
+    let all: Vec<Vec3> = model_points(&base)
+        .into_iter()
+        .chain(model_points(&fine))
+        .map(|p| draw.transform_point(p))
+        .collect();
+    let shown: Vec<Vec2> = all
+        .iter()
+        .filter_map(|p| screen_point(*p))
+        .filter(|s| s.x.abs() <= 1.0 && s.y.abs() <= 1.0)
+        .collect();
+    let share = shown.len() as f32 / all.len() as f32;
+    let top = shown.iter().map(|s| s.y).fold(-1.0_f32, f32::max);
+    let right = shown.iter().map(|s| s.x).fold(-1.0_f32, f32::max);
+    // At the old full draw a quarter of the glove showed, up to y -0.56.
+    assert!(share < 0.15, "{share} of the draw glove shows");
+    assert!(top < -0.75 && right < -0.55, "up to ({right}, {top})");
 }

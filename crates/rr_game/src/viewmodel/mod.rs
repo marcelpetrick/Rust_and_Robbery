@@ -41,7 +41,7 @@ use crate::cli::{LaunchOptions, Pose};
 use crate::equipment::Hands;
 use crate::graphics::FineDetail;
 use crate::interact::PlayerInventory;
-use crate::level::mesh::to_mesh;
+use crate::level::mesh::{MeshData, to_mesh};
 use crate::level::with_tangents;
 use crate::models::Model;
 use crate::player::{PlayerCamera, follow_camera};
@@ -55,8 +55,13 @@ use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use rr_core::inventory::{ArrowKind, Equip, Inventory};
 
-/// Radius of the bow string.
-pub const STRING_RADIUS: f32 = 0.0022;
+/// Radius of the bow string: a cord 2.5 mm thick.
+pub const STRING_RADIUS: f32 = 0.00125;
+/// Radius of the serving, the wrapping round the string where the fingers
+/// draw and the arrow is nocked.
+pub const SERVING_RADIUS: f32 = 0.0016;
+/// Share of each string half, from the nock, that the serving covers.
+pub const SERVING_SHARE: f32 = 0.07;
 /// The limbs are rebuilt when their bend changes by more than this.
 pub const BEND_STEP: f32 = 0.002;
 /// Colour of the sword trail (its opacity comes from each edge): a dull
@@ -212,6 +217,27 @@ impl ViewModelPin {
 /// How far the limbs bend: with the draw, plus the ring after a shot.
 pub fn bow_bend(view: &HeldView) -> f32 {
     view.power + limb_ring(view.since_release)
+}
+
+/// One half of the string as a bar of unit length along +Y, from its limb
+/// tip at -0.5 to the nock at 0.5: the thin cord, and the thicker serving
+/// along the last [`SERVING_SHARE`].
+pub fn string_half_mesh() -> MeshData {
+    let start = 0.5 - SERVING_SHARE;
+    let path = [-0.5, start - 0.01, start, 0.5].map(|y| Vec3::Y * y);
+    let served = SERVING_SHARE / (1.0 + 1e-3);
+    crate::models::geom::tube(
+        &path,
+        move |t| {
+            if t >= 1.0 - served {
+                SERVING_RADIUS
+            } else {
+                STRING_RADIUS
+            }
+        },
+        8,
+        true,
+    )
 }
 
 /// One half of the string (the upper or the lower), from its bent limb tip
@@ -436,7 +462,7 @@ pub fn spawn_viewmodels(
             NoFrustumCulling,
         ));
         let horn = meshes.add(with_tangents(to_mesh(shapes::horn())));
-        let bar = meshes.add(with_tangents(Cylinder::new(STRING_RADIUS, 1.0).into()));
+        let bar = meshes.add(to_mesh(string_half_mesh()));
         for upper in [true, false] {
             commands.spawn((
                 held_part(
@@ -563,14 +589,33 @@ fn spawn_hands(
     for (equip, count) in [(Equip::Bow, 2), (Equip::Blackjack, 1), (Equip::Sword, 1)] {
         for arm in 0..count {
             for (bar, mesh) in bars.iter().enumerate() {
-                commands.spawn((
-                    held_part(mesh.clone(), wool.clone(), Transform::IDENTITY, camera),
-                    ArmBar { equip, arm, bar },
-                    Visibility::Hidden,
-                ));
+                let sleeve = commands
+                    .spawn((
+                        held_part(mesh.clone(), wool.clone(), Transform::IDENTITY, camera),
+                        ArmBar { equip, arm, bar },
+                        Visibility::Hidden,
+                    ))
+                    .id();
+                if (equip, arm, bar) == (Equip::Bow, 0, 0) {
+                    let bracer = bracer_model();
+                    for (mesh, material) in model_parts(&bracer, palette, meshes) {
+                        commands.spawn(held_part(mesh, material, Transform::IDENTITY, sleeve));
+                    }
+                }
             }
         }
     }
+}
+
+/// The bracer on the bow arm's forearm: a leather shell, dark straps and
+/// iron buckles.
+pub fn bracer_model() -> Model {
+    let (shell, straps, buckles) = hands::bracer(hands::FOREARM_RADII.0, hands::FOREARM_RADII.1);
+    let mut m = Model::default();
+    m.add_fitted(Mat::Leather, &shell);
+    m.add(Mat::LeatherDark, &straps);
+    m.add(Mat::Iron, &buckles);
+    m
 }
 
 /// Hands the pinned weapon over once.

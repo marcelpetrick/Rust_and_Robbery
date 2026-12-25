@@ -24,15 +24,18 @@
 use super::pose::{HeldView, VIEW_NEAR, bar_between, nock};
 use crate::level::mesh::MeshData;
 use crate::models::Model;
-use crate::models::geom::{ellipsoid, lathe, merged, rounded_box, transformed, tube, tube_loop};
+use crate::models::geom::{
+    compute_tangents, ellipsoid, lathe, merged, rounded_box, smooth_normals, transformed, tube,
+    tube_loop,
+};
 use crate::textures::Mat;
 use bevy::math::{Mat3, Mat4, Quat, Vec2, Vec3};
 use bevy::transform::components::Transform;
 use rr_core::inventory::Equip;
 use std::f32::consts::TAU;
 
-/// Sides of a finger tube.
-pub const FINGER_SIDES: u32 = 8;
+/// Sides of a finger tube: enough for a round rim.
+pub const FINGER_SIDES: u32 = 10;
 /// Points along each finger bone.
 const BONE_STEPS: usize = 4;
 
@@ -46,6 +49,9 @@ pub struct Finger {
     pub radius: f32,
     /// Lengths of the bones from the knuckle to the tip.
     pub bones: [f32; 3],
+    /// How far its knuckle sits back from the others, towards the wrist,
+    /// so that no two fingers curl quite alike.
+    pub set_back: f32,
 }
 
 /// Index, middle, ring and little finger of a gloved hand.
@@ -54,21 +60,25 @@ pub const FINGERS: [Finger; 4] = [
         drop: 0.0,
         radius: 0.0093,
         bones: [0.043, 0.025, 0.021],
+        set_back: 0.0,
     },
     Finger {
         drop: 0.0195,
         radius: 0.0097,
         bones: [0.047, 0.029, 0.022],
+        set_back: -0.001,
     },
     Finger {
         drop: 0.038,
         radius: 0.0091,
         bones: [0.044, 0.027, 0.021],
+        set_back: 0.0006,
     },
     Finger {
         drop: 0.0545,
         radius: 0.008,
         bones: [0.035, 0.02, 0.019],
+        set_back: 0.0018,
     },
 ];
 /// Radius of the gloved thumb.
@@ -230,7 +240,7 @@ pub fn finger_y(fit: &Fit, finger: &Finger) -> f32 {
 pub fn finger_joints(fit: &Fit, finger: &Finger) -> Vec<Vec3> {
     let y = finger_y(fit, finger);
     wrapped_joints(
-        knuckle(fit.grip),
+        knuckle(fit.grip) + Vec2::X * finger.set_back,
         &finger.bones,
         padded(fit.grip, finger.radius),
         1.0,
@@ -278,8 +288,8 @@ fn chain_points(joints: &[Vec3], radius: f32) -> (Vec<Vec3>, f32) {
     (points, total)
 }
 
-/// A gloved finger or thumb along `joints`: a little fuller at each
-/// joint, tapering to a rounded tip.
+/// A gloved finger or thumb along `joints`: fuller at each joint,
+/// tapering by a quarter to a rounded tip.
 pub fn finger_tube(joints: &[Vec3], radius: f32, sides: u32) -> MeshData {
     let (points, total) = chain_points(joints, radius);
     let mut bone_ends = vec![0.0];
@@ -289,10 +299,10 @@ pub fn finger_tube(joints: &[Vec3], radius: f32, sides: u32) -> MeshData {
     let dome = 0.8 * radius;
     let radius_at = move |t: f32| {
         let s = t * total;
-        let taper = 1.0 - 0.14 * t;
+        let taper = 1.0 - 0.24 * t;
         let joint = bone_ends
             .iter()
-            .map(|e| (1.0 - (s - e).abs() / 0.006).max(0.0))
+            .map(|e| (1.0 - (s - e).abs() / 0.007).max(0.0))
             .fold(0.0, f32::max);
         let to_end = (total - s).max(0.0);
         let round = if to_end < dome {
@@ -301,7 +311,7 @@ pub fn finger_tube(joints: &[Vec3], radius: f32, sides: u32) -> MeshData {
         } else {
             1.0
         };
-        radius * taper * (1.0 + 0.06 * joint) * round
+        radius * taper * (1.0 + 0.08 * joint) * round
     };
     tube(&points, radius_at, sides, true)
 }
@@ -395,24 +405,29 @@ fn hem(at: Vec3, axis: Vec3, radius: f32) -> MeshData {
             at + turn * Vec3::new(radius * a.cos(), 0.0, radius * a.sin())
         })
         .collect();
-    tube_loop(&ring, |_| 0.0016, 5)
+    tube_loop(&ring, |_| 0.0016, 4)
 }
 
-/// Knuckles and the ball of the thumb, which round off the palm.
-fn knuckles(fit: &Fit) -> Vec<MeshData> {
-    let k = knuckle(fit.grip);
-    let mut parts: Vec<MeshData> = FINGERS
-        .iter()
-        .map(|f| {
-            transformed(
-                &ellipsoid(Vec3::splat(f.radius * 1.12), 4, 8),
-                Mat4::from_translation(Vec3::new(k.x, finger_y(fit, f), k.y)),
-            )
-        })
-        .collect();
+/// A small leather cap of `radii` at `at`.
+fn cap(at: Vec3, radii: Vec3) -> MeshData {
+    transformed(&ellipsoid(radii, 3, 6), Mat4::from_translation(at))
+}
+
+/// The worn parts of a glove round the grip of `fit`: a knuckle on the
+/// back of each finger's root and middle joint, and the ball of the thumb.
+fn worn_knuckles(fit: &Fit) -> Vec<MeshData> {
+    let mut parts = Vec::new();
+    for f in &FINGERS {
+        let joints = finger_joints(fit, f);
+        for (joint, size) in [(joints[0], 0.92), (joints[1], 0.72)] {
+            let out = Vec3::new(joint.x, 0.0, joint.z).normalize_or(Vec3::Z);
+            let r = f.radius * size;
+            parts.push(cap(joint + out * f.radius * 0.32, Vec3::new(r, 0.9 * r, r)));
+        }
+    }
     let root = thumb_root(fit.grip);
     parts.push(transformed(
-        &ellipsoid(Vec3::new(0.02, 0.017, 0.013), 5, 10),
+        &ellipsoid(Vec3::new(0.02, 0.017, 0.013), 4, 9),
         Mat4::from_translation(Vec3::new(
             root.x - 0.008,
             fit.index_y + 0.004,
@@ -420,6 +435,23 @@ fn knuckles(fit: &Fit) -> Vec<MeshData> {
         )),
     ));
     parts
+}
+
+/// The leather between the roots of neighbouring fingers, which closes
+/// them onto the palm.
+fn webbing(roots: &[(Vec3, f32)]) -> Vec<MeshData> {
+    roots
+        .windows(2)
+        .map(|w| {
+            let ((a, ra), (b, rb)) = (w[0], w[1]);
+            let r = ra.midpoint(rb);
+            let half = 0.5 * a.distance(b) + 0.3 * r;
+            cap(
+                a.lerp(b, 0.5) + Vec3::X * 0.004,
+                Vec3::new(0.9 * r, half, 0.85 * r),
+            )
+        })
+        .collect()
 }
 
 /// A right glove closed round the grip of `fit`, mirrored to a left glove
@@ -432,7 +464,11 @@ pub fn glove(fit: &Fit, left: bool) -> (Model, Model) {
         .collect();
     leather.push(finger_tube(&thumb_joints(fit), THUMB_RADIUS, FINGER_SIDES));
     leather.push(palm(fit));
-    leather.extend(knuckles(fit));
+    let roots: Vec<(Vec3, f32)> = FINGERS
+        .iter()
+        .map(|f| (finger_joints(fit, f)[0], f.radius))
+        .collect();
+    leather.extend(webbing(&roots));
     let axis = fit.cuff_axis.normalize();
     let mut seams = Vec::new();
     let mut thread = Vec::new();
@@ -441,20 +477,25 @@ pub fn glove(fit: &Fit, left: bool) -> (Model, Model) {
         seams.push(tube(&line, |_| 0.0009, 4, false));
         thread.extend(stitches(&line, Vec3::Y));
     }
-    seams.push(hem(wrist(fit) + axis * CUFF_LENGTH, axis, 0.039));
     finish(
         &merged(&leather),
+        &merged(&worn_knuckles(fit)),
         &cuff(wrist(fit), axis, 14),
+        &hem(wrist(fit) + axis * CUFF_LENGTH, axis, 0.039),
         &merged(&seams),
         &merged(&thread),
         left,
     )
 }
 
-/// The glove's pieces as models, mirrored for a left hand.
+/// The glove's pieces as models, mirrored for a left hand: dark leather,
+/// lighter where it is worn, and seams of the lighter leather that catch
+/// a little light.
 fn finish(
     leather: &MeshData,
+    worn: &MeshData,
     cuff: &MeshData,
+    hem: &MeshData,
     seams: &MeshData,
     thread: &MeshData,
     left: bool,
@@ -464,10 +505,11 @@ fn finish(
     // glove still faces outwards.
     let place = |d: &MeshData| transformed(d, side);
     let mut base = Model::default();
-    base.add_fitted(Mat::Leather, &place(leather));
-    base.add_fitted(Mat::LeatherDark, &place(cuff));
+    base.add_fitted(Mat::LeatherDark, &place(leather));
+    base.add_fitted(Mat::Leather, &place(worn));
+    base.add_fitted(Mat::LeatherDark, &place(&merged([cuff, hem])));
     let mut fine = Model::default();
-    fine.add(Mat::LeatherDark, &place(seams));
+    fine.add(Mat::Leather, &place(seams));
     fine.add(Mat::Cord, &place(thread));
     (base, fine)
 }
@@ -503,14 +545,14 @@ pub const HOOKS: [Hook; 4] = [
         y: -0.0135,
         radius: 0.0095,
         bones: [0.047, 0.029, 0.022],
-        bend: [0.26, 1.2, 1.05],
+        bend: [0.3, 1.22, 1.02],
         on_string: true,
     },
     Hook {
         y: -0.032,
         radius: 0.0089,
         bones: [0.044, 0.027, 0.021],
-        bend: [0.26, 1.2, 1.05],
+        bend: [0.22, 1.16, 1.1],
         on_string: true,
     },
     Hook {
@@ -547,7 +589,7 @@ pub fn crease(hook: &Hook) -> Vec2 {
     let (back, on) = ((a - b).normalize(), (c - b).normalize());
     let inside = (back + on).normalize();
     let half = back.angle_to(on).abs() * 0.5;
-    b + inside * ((hook.radius + super::STRING_RADIUS) / half.sin())
+    b + inside * ((hook.radius + super::SERVING_RADIUS) / half.sin())
 }
 
 /// Where a draw finger's knuckle sits so the string lies in its crease;
@@ -578,11 +620,11 @@ pub fn draw_knuckle() -> Vec3 {
 
 /// The draw hand's wrist: low and back, under the jaw at full draw.
 pub fn draw_wrist() -> Vec3 {
-    draw_knuckle() + Vec3::new(0.008, -0.07, 0.04)
+    draw_knuckle() + Vec3::new(0.008, -0.07, 0.025)
 }
 
 /// Direction from the draw hand's wrist towards the elbow.
-pub const DRAW_CUFF_AXIS: Vec3 = Vec3::new(0.3, -0.9, 0.32);
+pub const DRAW_CUFF_AXIS: Vec3 = Vec3::new(0.3, -0.95, 0.1);
 
 /// Where the draw arm's sleeve leaves the cuff.
 pub fn draw_cuff_mouth() -> Vec3 {
@@ -610,6 +652,12 @@ pub fn draw_glove() -> (Model, Model) {
         k + Vec3::new(-0.024, -0.03, -0.006),
     ];
     leather.push(finger_tube(&thumb, THUMB_RADIUS, FINGER_SIDES));
+    let roots: Vec<(Vec3, f32)> = HOOKS
+        .iter()
+        .map(|h| (hook_joints(h)[0], h.radius))
+        .collect();
+    leather.extend(webbing(&roots));
+    let worn: Vec<MeshData> = HOOKS.iter().map(hook_knuckle).collect();
     let axis = DRAW_CUFF_AXIS.normalize();
     let mut seams = Vec::new();
     let mut thread = Vec::new();
@@ -618,14 +666,24 @@ pub fn draw_glove() -> (Model, Model) {
         seams.push(tube(&line, |_| 0.0009, 4, false));
         thread.extend(stitches(&line, Vec3::Y));
     }
-    seams.push(hem(w + axis * CUFF_LENGTH, axis, 0.039));
     finish(
         &merged(&leather),
+        &merged(&worn),
         &cuff(w, axis, 14),
+        &hem(w + axis * CUFF_LENGTH, axis, 0.039),
         &merged(&seams),
         &merged(&thread),
         false,
     )
+}
+
+/// The worn knuckle on the outside of a draw finger's middle joint.
+fn hook_knuckle(hook: &Hook) -> MeshData {
+    let j = hook_joints(hook);
+    let (back, on) = ((j[0] - j[1]).normalize(), (j[2] - j[1]).normalize());
+    let out = -(back + on).normalize_or(Vec3::Z);
+    let r = hook.radius * 0.72;
+    cap(j[1] + out * hook.radius * 0.32, Vec3::new(r, 0.9 * r, r))
 }
 
 /// The draw hand's pose on the bow at a draw power: the nock between its
@@ -704,11 +762,105 @@ pub fn cut_at_eye(from: Vec3, to: Vec3, radius: f32) -> Vec3 {
     from.lerp(to, t)
 }
 
+/// Rings along a sleeve bar.
+const SLEEVE_RINGS: u32 = 24;
+/// Length of cloth one repeat of the sleeve's texture covers along the
+/// arm, in metres of a bar of about the forearm's length.
+const SLEEVE_BAR: f32 = 0.25;
+
+/// The radius of a cloth sleeve at `t` along it (0 at the bottom) and the
+/// angle `a` round it: a taper from `r0` to `r1`, soft folds gathered
+/// at both ends and an outline that is never quite round. It stays within
+/// the taper, and above 87 % of it.
+pub fn cloth_radius(r0: f32, r1: f32, t: f32, a: f32) -> f32 {
+    let base = r0 + (r1 - r0) * t;
+    let ends = (-(t / 0.2).powi(2)).exp() + (-((1.0 - t) / 0.22).powi(2)).exp();
+    let fold = (t * 40.0 + 1.3 * (2.0 * a).sin()).sin() * ends.min(1.0);
+    let outline = 0.6 * (3.0 * a + 4.0 * t).sin() + 0.4 * (5.0 * a - 7.0 * t).sin();
+    base * (0.93 + 0.035 * fold + 0.015 * outline)
+}
+
 /// A unit sleeve bar along +Y from -0.5 to 0.5, `r0` at the bottom and
-/// `r1` at the top, in rings so its surface can be checked.
+/// `r1` at the top: cloth in rings (see [`cloth_radius`]), closed at both
+/// ends, its texture at the cloth's own scale.
 pub fn sleeve(r0: f32, r1: f32, sides: u32) -> MeshData {
-    let path: Vec<Vec3> = (0..=8).map(|k| Vec3::Y * (k as f32 / 8.0 - 0.5)).collect();
-    tube(&path, move |t| r0 + (r1 - r0) * t, sides, true)
+    let ws = Mat::Wool.world_size();
+    let around = TAU * r1.max(r0);
+    let mut data = MeshData::default();
+    for i in 0..=SLEEVE_RINGS {
+        let t = i as f32 / SLEEVE_RINGS as f32;
+        for k in 0..=sides {
+            let u = k as f32 / sides as f32;
+            let a = u * TAU;
+            let r = cloth_radius(r0, r1, t, a);
+            data.positions.push([r * a.cos(), t - 0.5, r * a.sin()]);
+            data.uvs.push([u * around / ws, t * SLEEVE_BAR / ws]);
+        }
+    }
+    let row = sides + 1;
+    for i in 0..SLEEVE_RINGS {
+        for k in 0..sides {
+            let (a, b) = (i * row + k, (i + 1) * row + k);
+            data.indices
+                .extend_from_slice(&[a, b, a + 1, a + 1, b, b + 1]);
+        }
+    }
+    for (ring, y, up) in [(0, -0.5_f32, false), (SLEEVE_RINGS, 0.5, true)] {
+        let centre = u32::try_from(data.positions.len()).unwrap_or(u32::MAX);
+        data.positions.push([0.0, y, 0.0]);
+        data.uvs.push([0.0, 0.0]);
+        for k in 0..sides {
+            let (a, b) = (ring * row + k, ring * row + k + 1);
+            if up {
+                data.indices.extend_from_slice(&[centre, b, a]);
+            } else {
+                data.indices.extend_from_slice(&[centre, a, b]);
+            }
+        }
+    }
+    smooth_normals(&mut data);
+    compute_tangents(&mut data);
+    data
+}
+
+/// A leather bracer on the bow arm's forearm, in the frame of a unit
+/// sleeve bar of radii `r0` and `r1` (see [`sleeve`]): a shell from the
+/// cuff over half the forearm, with rolled edges, and apart from it two
+/// straps, each with a buckle.
+pub fn bracer(r0: f32, r1: f32) -> (MeshData, MeshData, MeshData) {
+    let over = |t: f32| r0 + (r1 - r0) * t + 0.0025;
+    let (lo, hi) = (0.03, 0.5);
+    let path: Vec<Vec3> = (0..=8)
+        .map(|k| Vec3::Y * (lo + (hi - lo) * k as f32 / 8.0 - 0.5))
+        .collect();
+    let shell = tube(&path, move |s| over(lo + (hi - lo) * s), 16, false);
+    let mut edges = Vec::with_capacity(3);
+    let mut straps = Vec::new();
+    let mut buckles = Vec::new();
+    for t in [lo, hi] {
+        edges.push(ring(t, over(t), 0.0022));
+    }
+    for t in [0.16, 0.37] {
+        straps.push(ring(t, over(t) + 0.0012, 0.0016));
+        let at = Vec3::new(0.0, t - 0.5, over(t) + 0.003);
+        buckles.push(transformed(
+            &rounded_box(Vec3::new(0.007, 0.009, 0.0018), 0.0012, 1, 0.05),
+            Mat4::from_translation(at),
+        ));
+    }
+    edges.push(shell);
+    (merged(&edges), merged(&straps), merged(&buckles))
+}
+
+/// A rolled ring round a sleeve bar at `t` along it.
+fn ring(t: f32, radius: f32, thick: f32) -> MeshData {
+    let path: Vec<Vec3> = (0..=24)
+        .map(|k| {
+            let a = k as f32 / 24.0 * TAU;
+            Vec3::new(radius * a.cos(), t - 0.5, radius * a.sin())
+        })
+        .collect();
+    tube_loop(&path, |_| thick, 5)
 }
 
 /// Radius of the forearm's sleeve at the cuff and at the elbow.

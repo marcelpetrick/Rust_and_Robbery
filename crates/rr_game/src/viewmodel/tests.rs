@@ -946,3 +946,60 @@ fn the_limbs_ring_after_a_shot_and_settle() {
     assert!(limbs(&mut app).abs() <= BEND_STEP, "settled");
     assert_eq!(nocked(&mut app), Visibility::Inherited);
 }
+
+#[test]
+fn the_string_is_a_thin_cord_served_at_the_nock() {
+    // Picture review of v0.9.0: about 2.5 mm thick, the serving a little
+    // thicker over the last 7 % towards the nock (+0.5).
+    const {
+        assert!((2.0 * STRING_RADIUS - 0.0025).abs() < 1e-6);
+        assert!(SERVING_RADIUS > STRING_RADIUS && SERVING_RADIUS < 2.0 * STRING_RADIUS);
+    }
+    let mesh = string_half_mesh();
+    let mut seen = (false, false);
+    for p in &mesh.positions {
+        let r = Vec2::new(p[0], p[2]).length();
+        if r < 1e-6 {
+            continue;
+        }
+        if p[1] > 0.5 - SERVING_SHARE + 1e-4 {
+            assert!((r - SERVING_RADIUS).abs() < 1e-6, "{p:?}");
+            seen.0 = true;
+        } else if p[1] < 0.5 - SERVING_SHARE - 0.01 + 1e-4 {
+            assert!((r - STRING_RADIUS).abs() < 1e-6, "{p:?}");
+            seen.1 = true;
+        }
+    }
+    assert_eq!(seen, (true, true));
+}
+
+#[test]
+fn the_bow_arm_carries_its_bracer() {
+    let mut app = pinned_app(Equip::Bow, Pose::Rest);
+    run(&mut app, 2);
+    let bars: Vec<(ArmBar, Entity)> = app
+        .world_mut()
+        .query::<(&ArmBar, Entity)>()
+        .iter(app.world())
+        .map(|(b, e)| (*b, e))
+        .collect();
+    for (bar, e) in bars {
+        let children = descendants(app.world(), e);
+        let expected = bar
+            == ArmBar {
+                equip: Equip::Bow,
+                arm: 0,
+                bar: 0,
+            };
+        assert_eq!(children.len(), if expected { 3 } else { 0 }, "{bar:?}");
+        for c in children {
+            assert_eq!(
+                app.world().get::<RenderLayers>(c),
+                Some(&viewmodel_layers())
+            );
+            assert_eq!(app.world().get::<Transform>(c), Some(&Transform::IDENTITY));
+        }
+    }
+    let bracer = bracer_model();
+    assert!(bracer.uses(Mat::Leather) && bracer.uses(Mat::LeatherDark) && bracer.uses(Mat::Iron));
+}

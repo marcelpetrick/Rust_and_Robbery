@@ -119,7 +119,7 @@ cause is not known.
 
 1. Arm first. The shoulder model of `viewmodel::hands` has an upper arm of 0.30 m and a forearm of 0.24 m from the
    elbow to the cuff. The shoulder may lean forward up to 0.20 m. Each contact pose stretches the arm until the lean is
-   nearly used up. At contact the slash leans 0.188 m, the thrust 0.196 m and the cosh 0.181 m. Just after the slash's
+   nearly used up. At contact the slash leans 0.188 m, the thrust 0.196 m and the cosh 0.184 m. Just after the slash's
    contact the lean peaks at 0.197 m. `viewmodel::swing::tests::every_blow_stays_within_the_arms_reach` checks 200
    moments of every blow.
 2. Then the view. The step makes up what the arm cannot reach. It grows from the end of the wind-up (from the start
@@ -153,20 +153,22 @@ cause is not known.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Slash (either side) | 1.60 m | 1.519 m | 0.081 m | 1.61 m/s | 1.600 m | 0 | (0.03, −0.03) |
 | Thrust (either side) | 1.75 m | 1.547 m | 0.203 m | 1.45 m/s | 1.750 m | 0 | (0.07, −0.04) |
-| Cosh | 1.50 m | 1.009 m | 0.460 m | 3.00 m/s | 1.469 m | 0.031 m | (0.24, −0.48) |
+| Cosh | 1.50 m | 1.005 m | 0.460 m | 3.00 m/s | 1.465 m | 0.035 m | (0.22, −0.38) |
 
 Screen points are in half-picture units: 0 is the middle and ±1 is the edge. The cosh spreads its step over the raise
-and the strike (0.23 s), so its step is capped by comfort. The cap leaves a gap of 3.1 cm, which is inside the 5 cm. This
+and the strike (0.23 s), so its step is capped by comfort. The cap leaves a gap of 3.5 cm, which is inside the 5 cm. This
 is the known limit of question Q70. A softer cap at the lean speed of 1.75 m/s would change only the cosh: a step of
-0.27 m and a gap of 0.22 m. The slash and the thrust close their gaps at either cap.
+0.27 m and a gap of 0.23 m. The slash and the thrust close their gaps at either cap.
 
 **Checks.**
 
 - Near plane: hands and sleeves stay at least three times the near plane from the eye in every pose
   (`viewmodel::hands::tests::hands_and_arms_keep_off_the_near_plane`). The weapons keep their clearance
   (`viewmodel::pose::tests::nothing_in_hand_comes_near_the_near_plane`).
-- X5: the sap lands at (0.24, −0.48), in the middle third and the lower half
-  (`viewmodel::swing::tests::the_blackjack_lands_low_in_the_middle_third`).
+- X5: the sap lands at (0.22, −0.38), in the middle third and the lower half
+  (`viewmodel::swing::tests::the_blackjack_lands_low_in_the_middle_third`). After the picture review of v0.9.0 the
+  wrist at contact turns 0.2 rad to the left and the head tips further down (`COSH_HIT`), so head and shaft read as a
+  blow that comes down in the middle.
 - X6: the hand pulls back 2.5 cm from the right wind-up and 7.5 cm from the left one. The point ends 0.07 across from
   the middle. It goes 0.285 m further forward than at rest by the pose alone and 0.488 m with the step. The check
   counts the step as the camera nudge of X6. Without the step the 35 cm of X6 is not met, so a thrust into the air,
@@ -193,5 +195,26 @@ is the known limit of question Q70. A softer cap at the lean speed of 1.75 m/s w
 
 **Decision.** Keep the arm-first poses and the 3.0 m/s cap, now on the camera's real movement. Step only when there
 is something to hit (swing review, 2026-12-25; plan v0.9.0, D17). The slash and the thrust show their reach exactly; the cosh
-keeps a gap of 3.1 cm (Q70). The far ends are not yet checked on a rendered picture: the clip review of section 2 does
+keeps a gap of 3.5 cm (Q70). The far ends are not yet checked on a rendered picture: the clip review of section 2 does
 that.
+
+## 7. Picture review of v0.9.0: hands, bow and blackjack
+
+**Input.** The review of the first pictures of the gloved hands (2026-12-25) asked for six changes. The table names
+what changed and the check that holds it.
+
+| Note | Change | Check |
+| --- | --- | --- |
+| 1. The draw hand at full draw is too big and too near | The grip at full draw goes lower (`BOW_DRAWN` y −0.188 m). The nock ends just below the lower left corner, so only the hooked fingers and part of the glove show at the edge. The arrow on the shelf stays in view. | `viewmodel::hands::tests::at_full_draw_only_a_corner_of_the_draw_glove_shows`, `viewmodel::pose::tests::drawing_brings_the_string_back_to_the_cheek` |
+| 2. Fingers | Ten sides, a taper, a swell at each joint, knuckles set back by up to 1.8 mm, webbing between the roots, other curls for the middle and ring fingers | `viewmodel::hands::tests::fingers_taper_swell_at_the_joints_and_close_onto_the_palm` |
+| 3. Sleeves | Folds near the elbow and the cuff, a taper, a broken outline, wool of the palette. A laced leather bracer with two buckled straps on the bow arm | `a_sleeve_is_cloth_folded_at_its_ends_and_within_its_taper`, `the_bow_arm_wears_a_bracer_with_two_buckled_straps` (`viewmodel::hands::tests`), `viewmodel::tests::the_bow_arm_carries_its_bracer` |
+| 4. Bow string | 2.5 mm thick (`STRING_RADIUS`); the serving is 3.2 mm over the last 7 % at the nock | `viewmodel::tests::the_string_is_a_thin_cord_served_at_the_nock` |
+| 5. Blackjack at contact | The wrist turns 0.2 rad to the left, and the head tips further down (`COSH_HIT`). The sap lands at (0.22, −0.38), still within X5. | `viewmodel::swing::tests::the_blackjack_lands_low_in_the_middle_third` |
+| 6. Glove leather | Dark leather, worn lighter at the knuckles and the thumb ball, seams in light leather with cord stitches. Still four pieces for each glove. | `viewmodel::hands::tests::the_glove_is_dark_leather_worn_at_the_knuckles_with_light_seams` |
+
+**Changed checks.** Note 1 moves the nock out of the picture near full draw. Two checks of the agreed look change with
+it. The nock must be in view only up to a draw of 0.7, not over the whole draw. At full draw the nock must lie just
+below the lower edge, from −1.0 to −1.15, not just above it. The arrow head stays in view at every draw.
+
+**Not yet checked.** The looks were judged on flat-shaded test renders without textures or light. The cloth, the
+worn leather and the seams that catch the light still need the real pictures.
