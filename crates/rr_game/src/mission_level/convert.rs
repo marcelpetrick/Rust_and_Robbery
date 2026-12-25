@@ -22,6 +22,7 @@ use super::scene::{
     Builder, EPS, MissionScene, SceneDoor, SceneLeaf, SceneLight, SceneWindow, aabb, overlaps,
     overlaps_xz, subtract_all, touches_xz, v,
 };
+use super::wear::{self, Weathering};
 use crate::collision::Aabb;
 use crate::level::blueprint::{LevelLayout, LightKind, SurfaceKind};
 use crate::mist::MistPatch;
@@ -438,7 +439,7 @@ pub fn build_scene(theme: Theme, layout: &Layout) -> MissionScene {
         interior: aabb(to_vec(layout.bounds.min), to_vec(layout.bounds.max)),
         mist: mission_mist(layout),
     };
-    MissionScene {
+    let mut scene = MissionScene {
         boxes: b.boxes,
         props: b.props,
         lights: b.lights,
@@ -451,7 +452,14 @@ pub fn build_scene(theme: Theme, layout: &Layout) -> MissionScene {
         animals: layout.animals.clone(),
         extraction,
         layout: level,
-    }
+        wear: Weathering::default(),
+    };
+    scene.wear = wear::plan(
+        &scene.boxes,
+        &wear::keep_clear(&scene),
+        wear::seed_of(&scene.layout.name),
+    );
+    scene
 }
 
 /// Ground mist of the missions: the floor it lies on, then the middle

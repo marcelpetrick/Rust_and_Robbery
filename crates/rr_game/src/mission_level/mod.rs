@@ -20,8 +20,10 @@ pub mod convert;
 pub mod dress;
 pub mod look;
 pub mod scene;
+pub mod wear;
 
 use crate::collision::Aabb;
+use crate::graphics::FineDetail;
 use crate::level::blueprint::Blueprint;
 use crate::level::mesh::{MeshData, box_data, to_mesh};
 use crate::level::{
@@ -29,15 +31,17 @@ use crate::level::{
     game_light, spawn_level, with_tangents,
 };
 use crate::models::flame::FlameLook;
+use crate::models::geom::{append, transformed};
 use crate::models::{ModelLibrary, spawn_prop as spawn_model};
-use crate::textures::GameMaterials;
+use crate::textures::stain::Stain;
+use crate::textures::{GameMaterials, Mat};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use look::Look;
 use rr_core::campaign::layout::DoorAccess;
 use rr_core::campaign::{self, MissionId};
 use scene::{MissionScene, SceneBox, SceneProp};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The mission whose level is built at startup.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,6 +94,11 @@ pub struct ExtractionZone {
     /// The zone.
     pub aabb: Aabb,
 }
+
+/// Marks the signs of age on the walls (WISH-089). They only draw: none
+/// carries a [`Collider`], [`Ladder`], [`SurfaceZone`] or [`GameLight`].
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct MissionWear;
 
 /// Marks every entity spawned for a mission level.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -201,13 +210,18 @@ fn palette(
 ) -> HashMap<Look, Handle<StandardMaterial>> {
     Look::ALL
         .into_iter()
-        .map(|l| {
-            (
-                l,
-                materials.add(l.material_with(&painted.images, &painted.scans)),
-            )
-        })
+        .map(|l| (l, materials.add(look_material(l, painted))))
         .collect()
+}
+
+/// The material of a look from the whole palette: the ironwork of the
+/// missions (bars, straps, brackets) is the worn outdoor iron (WISH-088),
+/// every other look as [`Look::material_with`] makes it.
+pub fn look_material(look: Look, painted: &GameMaterials) -> StandardMaterial {
+    match look {
+        Look::Iron => painted.material(Mat::RustyIron),
+        _ => look.material_with(&painted.images, &painted.scans),
+    }
 }
 
 /// Spawns the entities of the mission level, if one was selected.
@@ -224,9 +238,13 @@ pub fn spawn_mission_level(
     };
     let scene = &level.scene;
     let looks = palette(&mut materials, &painted);
-    for b in &scene.boxes {
-        spawn_box(&mut commands, &mut meshes, &looks, b, MissionGeometry);
+    let chipped: HashSet<usize> = scene.wear.chipped.iter().map(|c| c.index).collect();
+    for (i, b) in scene.boxes.iter().enumerate() {
+        if !chipped.contains(&i) {
+            spawn_box(&mut commands, &mut meshes, &looks, b, MissionGeometry);
+        }
     }
+    spawn_wear(&mut commands, &mut meshes, (&looks, &painted.stains), scene);
     for prop in &scene.props {
         spawn_prop(
             &mut commands,
@@ -312,6 +330,87 @@ pub fn spawn_mission_level(
         Transform::from_translation(scene.extraction.center()),
         MissionGeometry,
     ));
+}
+
+/// Spawns the signs of age (WISH-089): the chipped caps and plinths in
+/// place of the whole boxes at every preset, the stains and the rubble as
+/// [`FineDetail`]. One merged mesh per look or stain keeps the draw calls
+/// few. None of it collides.
+fn spawn_wear(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    (looks, stains): (
+        &HashMap<Look, Handle<StandardMaterial>>,
+        &HashMap<Stain, Handle<StandardMaterial>>,
+    ),
+    scene: &MissionScene,
+) {
+    let wear = &scene.wear;
+    for look in Look::ALL {
+        let mut chips = MeshData::default();
+        let pieces = wear
+            .chipped
+            .iter()
+            .filter(|c| scene.boxes[c.index].look == Some(look))
+            .flat_map(|c| &c.pieces);
+        for p in pieces {
+            let (c, half) = (p.center(), (p.max - p.min) * 0.5);
+            let mut piece = box_data(half, c, look.tile());
+            for v in &mut piece.positions {
+                *v = (Vec3::from_array(*v) + c).to_array();
+            }
+            append(&mut chips, &piece);
+        }
+        let mut stones = MeshData::default();
+        for r in wear.rubble.iter().filter(|r| r.look == look) {
+            let m = Mat4::from_rotation_translation(Quat::from_rotation_y(r.yaw), r.center);
+            append(
+                &mut stones,
+                &transformed(&box_data(r.half, r.center, look.tile()), m),
+            );
+        }
+        if !chips.indices.is_empty() {
+            commands.spawn((
+                Mesh3d(meshes.add(to_mesh(chips))),
+                MeshMaterial3d(looks[&look].clone()),
+                Transform::IDENTITY,
+                MissionGeometry,
+                MissionWear,
+            ));
+        }
+        if !stones.indices.is_empty() {
+            commands.spawn((
+                Mesh3d(meshes.add(to_mesh(stones))),
+                MeshMaterial3d(looks[&look].clone()),
+                Transform::IDENTITY,
+                MissionGeometry,
+                MissionWear,
+                FineDetail,
+                NotShadowCaster,
+            ));
+        }
+    }
+    for s in Stain::ALL {
+        let quads = wear::decal_mesh(
+            &wear
+                .decals
+                .iter()
+                .filter(|d| d.stain == s)
+                .collect::<Vec<_>>(),
+        );
+        if quads.indices.is_empty() {
+            continue;
+        }
+        commands.spawn((
+            Mesh3d(meshes.add(to_mesh(quads))),
+            MeshMaterial3d(stains[&s].clone()),
+            Transform::IDENTITY,
+            MissionGeometry,
+            MissionWear,
+            FineDetail,
+            NotShadowCaster,
+        ));
+    }
 }
 
 /// Spawns one box: a mesh unless invisible, a collider if it blocks.

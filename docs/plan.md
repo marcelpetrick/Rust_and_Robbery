@@ -90,7 +90,7 @@ Pieter's moved post has one figure. The profiling run P8 is recorded (`0ad97c3`,
 pass 3 of the plan's revisions 4 to 6 is worked into revision 7.
 The second step, v0.9.0 "the fight, part 2", brings the gloved hands on the weapon
 grips (V1), the remaining swing fixes (V3, V4), blows that connect (K1), the weapons review and the BUG-002 check (Q67),
-guards who walk stairs (WISH-086), the guard attacks, arrows that wound and stay, and varied falls. The satchel stays at v0.10.0, the night at v0.11.0 and the houses at
+guards who walk stairs (WISH-086), the guard attacks, arrows that wound and stay, varied falls, and an old town that shows its age (worn metal and old walls, WISH-088 and WISH-089). The satchel stays at v0.10.0, the night at v0.11.0 and the houses at
 v0.12.0 (notes in [decision record 0002](decisions/0002-owner-wishes.md)). The studies S1, S2, S4 and S5 are done; S3 (merged with
 `wip/reach2`) is done but for the recount of the upstairs tops, which moves to 0.9.0; the rule of S4 waits on `study/arc` with two review findings ([record](reviews/v0.8.0-arc-study.md)). The README pictures
 were taken again at `ultra` without the HUD and published first, from `wip/photo` (WISH-082). The 0.7.0 sound check
@@ -170,6 +170,8 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Graphics page in the main menu; the preset is saved with the profile | WISH-084 (owner 2026-12-24, Q50) | `wip/menu` | Merged into `rc/v0.8.0`; release v0.8.0; branch review fixed ([review record](reviews/v0.8.0-menu.md)) |
 | Main menu notice about an old `./saves` folder left alone | WISH-085 (owner 2026-12-24, Q52) | `wip/menu` | Merged into `rc/v0.8.0`; release v0.8.0; branch review fixed ([review record](reviews/v0.8.0-menu.md)) |
 | Guards walk stairs to their posts on another floor | WISH-086 (Q66, 2026-12-25) | — | Planned; release v0.9.0 |
+| Worn metal: slightly rusty weapons, helmets and fittings, not new gear for every guard | WISH-088 (owner 2026-12-25) | `wip/wear` | In progress: built, not merged; picture review open; release v0.9.0 ([wear design](design/wear.md)) |
+| Old walls: chipped stones, cracks, damp, rust streaks, fallen plaster, rubble, moss; drawn only | WISH-089 (owner 2026-12-25) | `wip/wear` | In progress: the missions built, not merged; the practice yard and the picture review open; release v0.9.0 ([wear design](design/wear.md)) |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
 

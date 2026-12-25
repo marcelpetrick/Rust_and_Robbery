@@ -62,7 +62,9 @@ fn the_blade_tapers_into_a_sharp_point() {
 fn the_sword_is_one_piece_about_the_hand() {
     let m = sword();
     check(&m);
-    assert!(m.uses(Mat::Silver) && m.uses(Mat::Iron) && m.uses(Mat::LeatherDark));
+    assert!(m.uses(Mat::Blade) && m.uses(Mat::Iron) && m.uses(Mat::LeatherDark));
+    // The blade has its own lightly rusted steel; goblets keep the silver.
+    assert!(!m.uses(Mat::Silver));
     let (lo, hi) = m.bounds();
     assert!(close(hi.y, SWORD_POINT), "{hi}");
     assert!(close(lo.y, -0.098 - 0.0235), "{lo}");
@@ -196,6 +198,14 @@ fn drawing_bends_the_limbs_most_at_the_tips() {
         "the shaft lies on it"
     );
     assert!(ARROW_RISE - 0.0043 < shelf_top + 0.002);
+}
+
+#[test]
+fn the_arrow_head_is_lightly_rusted_iron() {
+    use crate::textures::{Metal, Wear};
+    // Held, flying and stuck arrows all use this body (WISH-088).
+    assert!(arrow_body().uses(Mat::Iron));
+    assert_eq!(Mat::Iron.wear(), Some((Metal::Iron, Wear::Light)));
 }
 
 #[test]

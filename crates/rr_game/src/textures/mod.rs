@@ -13,6 +13,8 @@ pub mod craft;
 pub mod noise;
 pub mod patterns;
 pub mod scanned;
+pub mod stain;
+pub mod wear;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::color::LinearRgba;
@@ -20,10 +22,13 @@ use bevy::image::{Image, ImageAddressMode, ImageSampler, ImageSamplerDescriptor}
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::tasks::{ComputeTaskPool, TaskPool};
-use patterns::{AMBER, PixelMaps, TextureKind, paint_with};
+use patterns::{AMBER, PixelMaps, Rgb, TextureKind, paint_with};
+use scanned::{Decoded, ScanImages, scanned_material};
 pub use scanned::{Scan, TextureSource};
-use scanned::{ScanImages, scanned_material};
+use stain::Stain;
 use std::collections::HashMap;
+use wear::RustedMaps;
+pub use wear::{Metal, Source, Wear};
 
 /// Every material used to dress the level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -98,11 +103,17 @@ pub enum Mat {
     Cord,
     /// Laid hemp rope and the twine that lashes straw bales.
     Rope,
+    /// Weathered outdoor ironwork: door hinges and studs, torch sockets,
+    /// braziers, bars and straps (WISH-088): the iron, worn.
+    RustyIron,
+    /// The steel of the player's blade: the painted silver with a few
+    /// flecks of rust (WISH-088), so goblets and coins stay clean.
+    Blade,
 }
 
 impl Mat {
     /// Every material, in a stable order.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 36] = [
         Self::Limestone,
         Self::StoneTrim,
         Self::Plaster,
@@ -137,6 +148,8 @@ impl Mat {
         Self::Bedding,
         Self::Cord,
         Self::Rope,
+        Self::RustyIron,
+        Self::Blade,
     ];
 
     /// The painted texture this material uses, if any.
@@ -152,10 +165,10 @@ impl Mat {
                 Some(TextureKind::Ground)
             }
             Self::Straw => Some(TextureKind::Straw),
-            Self::Iron => Some(TextureKind::Iron),
+            Self::Iron | Self::RustyIron => Some(TextureKind::Iron),
             Self::Wax | Self::Cheese => Some(TextureKind::Wax),
             Self::Crust => Some(TextureKind::Crust),
-            Self::Silver => Some(TextureKind::Silver),
+            Self::Silver | Self::Blade => Some(TextureKind::Silver),
             Self::Brass => Some(TextureKind::Brass),
             Self::Leather | Self::LeatherDark => Some(TextureKind::Leather),
             Self::Quilt => Some(TextureKind::Quilt),
@@ -180,7 +193,7 @@ impl Mat {
             Self::Quilt => Some(Scan::Quilt),
             Self::Wool => Some(Scan::Wool),
             Self::Cloth | Self::Bedding => Some(Scan::Linen),
-            Self::Iron => Some(Scan::Iron),
+            Self::Iron | Self::RustyIron => Some(Scan::Iron),
             Self::Rope => Some(Scan::Rope),
             // Target faces, sacks and loot bundles keep the painted linen;
             // felt (hair, book covers) and thin cord would show a weave or
@@ -194,6 +207,7 @@ impl Mat {
             | Self::Wax
             | Self::Crust
             | Self::Silver
+            | Self::Blade
             | Self::Brass
             | Self::Apple
             | Self::Cheese
@@ -231,8 +245,20 @@ impl Mat {
             Self::Wool => Color::srgb(0.37, 0.33, 0.29),
             Self::Cloth => Color::srgb(0.71, 0.67, 0.57),
             Self::Bedding => Color::srgb(0.67, 0.65, 0.54),
-            Self::Iron => Color::srgb(0.67, 0.67, 0.67),
+            Self::Iron | Self::RustyIron => Color::srgb(0.67, 0.67, 0.67),
             _ => Color::WHITE,
+        }
+    }
+
+    /// The metal and grade of rust this material shows (WISH-088): all
+    /// iron a little, outdoor ironwork more, the player's blade a little;
+    /// `None` for every other material.
+    pub fn wear(self) -> Option<(Metal, Wear)> {
+        match self {
+            Self::Iron => Some((Metal::Iron, Wear::Light)),
+            Self::RustyIron => Some((Metal::Iron, Wear::Worn)),
+            Self::Blade => Some((Metal::Steel, Wear::Light)),
+            _ => None,
         }
     }
 
@@ -276,6 +302,8 @@ impl Mat {
             | Self::Ground
             | Self::Straw
             | Self::Iron
+            | Self::RustyIron
+            | Self::Blade
             | Self::Wax
             | Self::Crust
             | Self::Silver
@@ -351,6 +379,11 @@ pub struct GameMaterials {
     pub scans: HashMap<Scan, SurfaceImages>,
     /// Average sRGB colour of each loaded scan's colour map.
     pub scan_means: HashMap<Scan, [f32; 3]>,
+    /// Rusted colour and roughness maps (with the normal map of the
+    /// surface under them) per surface and grade (WISH-088).
+    pub worn: HashMap<(Source, Wear), SurfaceImages>,
+    /// One material per wall stain (WISH-089).
+    pub stains: HashMap<Stain, Handle<StandardMaterial>>,
 }
 
 impl GameMaterials {
@@ -360,9 +393,20 @@ impl GameMaterials {
     }
 
     /// Builds the material for `mat`: from its scan when the scan is
-    /// loaded, otherwise from the painted textures. The scan's UV
-    /// transform keeps meshes built for [`Mat::world_size`] working.
+    /// loaded, otherwise from the painted textures, with its rust (see
+    /// [`Mat::wear`]). The scan's UV transform keeps meshes built for
+    /// [`Mat::world_size`] working.
     pub fn material(&self, mat: Mat) -> StandardMaterial {
+        let base = self.unworn(mat);
+        match mat.wear() {
+            Some((metal, wear)) => self.rusted(base, self.source(metal), wear),
+            None => base,
+        }
+    }
+
+    /// The material for `mat` without its rust: from its scan when the scan
+    /// is loaded, otherwise from the painted textures.
+    pub fn unworn(&self, mat: Mat) -> StandardMaterial {
         match mat.scan().and_then(|s| self.scans.get(&s).map(|m| (s, m))) {
             Some((scan, maps)) => scanned_material(
                 mat.scan_tint(),
@@ -372,6 +416,31 @@ impl GameMaterials {
                 maps,
             ),
             None => material_for(mat, &self.images),
+        }
+    }
+
+    /// The surface `metal` is drawn with: its scan when that is loaded,
+    /// else its painted texture.
+    pub fn source(&self, metal: Metal) -> Source {
+        let (scan, painted) = metal.sources();
+        match scan.filter(|s| self.scans.contains_key(s)) {
+            Some(s) => Source::Scanned(s),
+            None => Source::Painted(painted),
+        }
+    }
+
+    /// `base` with the rusted colour and roughness maps of `source` at
+    /// `wear`, when they were painted; everything else (normal map, tint,
+    /// scale, metalness factor) stays. Unchanged when they were not.
+    pub fn rusted(&self, base: StandardMaterial, source: Source, wear: Wear) -> StandardMaterial {
+        match self.worn.get(&(source, wear)) {
+            Some(maps) => StandardMaterial {
+                base_color_texture: Some(maps.albedo.clone()),
+                metallic_roughness_texture: Some(maps.orm.clone()),
+                occlusion_texture: base.occlusion_texture.as_ref().map(|_| maps.orm.clone()),
+                ..base
+            },
+            None => base,
         }
     }
 
@@ -516,8 +585,154 @@ pub fn add_scans(
     }
 }
 
+/// The colour and metallic-roughness maps a surface is rusted from, with
+/// the sRGB tint its material puts on them.
+pub type RustBase = (Source, Decoded, Decoded, Rgb);
+
+/// The grades of rust painted over a surface: the blade's steel only
+/// gets the light grade (see [`Mat::wear`]), iron and mail all three.
+pub fn rust_grades(source: Source) -> &'static [Wear] {
+    match source {
+        Source::Painted(TextureKind::Silver) => &[Wear::Light],
+        _ => &Wear::RUSTY,
+    }
+}
+
+/// The painted iron and silver as bases for their rust.
+pub fn painted_rust_base(kind: TextureKind, maps: &PixelMaps) -> Option<RustBase> {
+    matches!(kind, TextureKind::Iron | TextureKind::Silver).then(|| {
+        let map = |rgba: &Vec<u8>| Decoded {
+            size: maps.size,
+            rgba: rgba.clone(),
+        };
+        (
+            Source::Painted(kind),
+            map(&maps.albedo),
+            map(&maps.orm),
+            [1.0; 3],
+        )
+    })
+}
+
+/// The first mip level of an image built by [`make_image`].
+pub fn level0(image: &Image) -> Option<Decoded> {
+    let size = image.width();
+    let n = (size * size * 4) as usize;
+    let data = image.data.as_ref()?.get(..n)?;
+    Some(Decoded {
+        size,
+        rgba: data.to_vec(),
+    })
+}
+
+/// The loaded iron and mail scans as bases for their rust; the iron
+/// with the darkening tint of [`Mat::scan_tint`].
+pub fn scanned_rust_bases(loaded: &[(Scan, Result<ScanImages, String>)]) -> Vec<RustBase> {
+    loaded
+        .iter()
+        .filter_map(|(scan, result)| {
+            let tint = match scan {
+                Scan::Iron => Mat::Iron.scan_tint().to_srgba(),
+                Scan::Chainmail => Color::WHITE.to_srgba(),
+                _ => return None,
+            };
+            let maps = result.as_ref().ok()?;
+            Some((
+                Source::Scanned(*scan),
+                level0(&maps.albedo)?,
+                level0(&maps.orm)?,
+                [tint.red, tint.green, tint.blue],
+            ))
+        })
+        .collect()
+}
+
+/// Seed of the rust on a surface.
+fn rust_seed(source: Source) -> u32 {
+    match source {
+        Source::Painted(kind) => kind.seed() ^ 0x0000_A57E,
+        Source::Scanned(scan) => wear::fnv1a(scan.name().as_bytes()),
+    }
+}
+
+/// Paints every grade of rust over every base, in parallel, at most
+/// [`wear::WORN_EDGE`] and `max_size` pixels wide.
+pub fn paint_rust(bases: Vec<RustBase>, max_size: u32) -> Vec<((Source, Wear), RustedMaps)> {
+    let edge = wear::WORN_EDGE.min(max_size);
+    let pool = ComputeTaskPool::get_or_init(TaskPool::default);
+    pool.scope(|scope| {
+        for (source, albedo, orm, tint) in &bases {
+            for &grade in rust_grades(*source) {
+                scope.spawn(async move {
+                    let maps = wear::rusted(
+                        albedo.clone(),
+                        orm.clone(),
+                        grade,
+                        rust_seed(*source),
+                        *tint,
+                        edge,
+                    );
+                    ((*source, grade), maps)
+                });
+            }
+        }
+    })
+}
+
+/// Uploads rusted maps into `palette`, each with the normal map of the
+/// surface it was painted over. Every source comes from the palette's own
+/// painted images or loaded scans, so its surface is always there.
+pub fn add_worn(
+    palette: &mut GameMaterials,
+    images: &mut Assets<Image>,
+    worn: Vec<((Source, Wear), RustedMaps)>,
+) {
+    for ((source, grade), maps) in worn {
+        let normal = match source {
+            Source::Painted(kind) => palette.images[&kind].normal.clone(),
+            Source::Scanned(scan) => palette.scans[&scan].normal.clone(),
+        };
+        let surface = SurfaceImages {
+            albedo: images.add(make_image(&maps.albedo, maps.size, true)),
+            normal,
+            orm: images.add(make_image(&maps.orm, maps.size, false)),
+        };
+        palette.worn.insert((source, grade), surface);
+    }
+}
+
+/// Paints the atlas of every wall stain (WISH-089), in parallel, at most
+/// `max_size` pixels wide: the stain, the edge and the pixels.
+pub fn paint_stains(max_size: u32) -> Vec<(Stain, u32, Vec<u8>)> {
+    let pool = ComputeTaskPool::get_or_init(TaskPool::default);
+    pool.scope(|scope| {
+        for s in Stain::ALL {
+            scope.spawn(async move {
+                let edge = s.edge().min(max_size).max(8);
+                (s, edge, stain::paint(s, edge))
+            });
+        }
+    })
+}
+
+/// Uploads the painted stains and adds one material for each.
+pub fn add_stains(
+    palette: &mut GameMaterials,
+    (images, materials): (&mut Assets<Image>, &mut Assets<StandardMaterial>),
+    painted: Vec<(Stain, u32, Vec<u8>)>,
+) {
+    for (s, edge, pixels) in painted {
+        let image = images.add(make_image(&pixels, edge, true));
+        palette
+            .stains
+            .insert(s, materials.add(stain::material(s, image)));
+    }
+}
+
 /// Startup system: paints textures, decodes the scans when they are on
-/// (shrunk to the texture setting), and fills [`GameMaterials`].
+/// (shrunk to the texture setting), paints the rust over iron, mail and
+/// the blade (WISH-088) and the wall stains (WISH-089), and fills
+/// [`GameMaterials`].
 pub fn build_materials(
     mut commands: Commands,
     settings: Res<TextureSettings>,
@@ -526,7 +741,9 @@ pub fn build_materials(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let mut palette = GameMaterials::default();
+    let mut bases = Vec::new();
     for (kind, maps) in paint_all(settings.max_size) {
+        bases.extend(painted_rust_base(kind, &maps));
         let surface = SurfaceImages {
             albedo: images.add(make_image(&maps.albedo, maps.size, true)),
             normal: images.add(make_image(&maps.normal, maps.size, false)),
@@ -535,12 +752,20 @@ pub fn build_materials(
         palette.images.insert(kind, surface);
     }
     if *source == TextureSource::Scanned {
-        add_scans(
-            &mut palette,
-            &mut images,
-            scanned::load_all(settings.max_size),
-        );
+        let loaded = scanned::load_all(settings.max_size);
+        bases.extend(scanned_rust_bases(&loaded));
+        add_scans(&mut palette, &mut images, loaded);
     }
+    add_worn(
+        &mut palette,
+        &mut images,
+        paint_rust(bases, settings.max_size),
+    );
+    add_stains(
+        &mut palette,
+        (&mut images, &mut materials),
+        paint_stains(settings.max_size),
+    );
     for mat in Mat::ALL {
         let handle = materials.add(palette.material(mat));
         palette.materials.insert(mat, handle);
@@ -776,6 +1001,7 @@ mod tests {
             (Mat::Cloth, Scan::Linen),
             (Mat::Bedding, Scan::Linen),
             (Mat::Iron, Scan::Iron),
+            (Mat::RustyIron, Scan::Iron),
             (Mat::Rope, Scan::Rope),
         ];
         // Every other material, the plants included (D45a), has no scan.
@@ -917,9 +1143,17 @@ mod tests {
             let m = built.get(&palette.get(mat)).unwrap();
             if let Some(scan) = mat.scan() {
                 let maps = &palette.scans[&scan];
-                assert_eq!(m.base_color_texture.as_ref(), Some(&maps.albedo), "{mat:?}");
+                // Iron shows its rusted maps over the scan (WISH-088).
+                let shown = mat.wear().map_or(maps, |(metal, wear)| {
+                    &palette.worn[&(palette.source(metal), wear)]
+                });
+                assert_eq!(
+                    m.base_color_texture.as_ref(),
+                    Some(&shown.albedo),
+                    "{mat:?}"
+                );
                 assert_eq!(m.normal_map_texture.as_ref(), Some(&maps.normal));
-                assert_eq!(m.metallic_roughness_texture.as_ref(), Some(&maps.orm));
+                assert_eq!(m.metallic_roughness_texture.as_ref(), Some(&shown.orm));
                 assert_eq!(m.base_color, mat.scan_tint());
                 assert!(
                     (m.metallic - scan.finish().metallic_factor()).abs() < f32::EPSILON,
@@ -939,7 +1173,13 @@ mod tests {
             } else {
                 assert_eq!(m.base_color, mat.tint(), "{mat:?}");
                 let painted = mat.texture().map(|k| palette.images[&k].albedo.clone());
-                assert_eq!(m.base_color_texture, painted, "{mat:?}");
+                let shown = match mat.wear() {
+                    Some((metal, wear)) => {
+                        Some(palette.worn[&(palette.source(metal), wear)].albedo.clone())
+                    }
+                    None => painted,
+                };
+                assert_eq!(m.base_color_texture, shown, "{mat:?}");
             }
         }
     }
@@ -1004,6 +1244,157 @@ mod tests {
         let cobble = palette.material(Mat::Cobble);
         assert_eq!(cobble.base_color_texture, Some(painted.albedo));
         assert_eq!(cobble.uv_transform, bevy::math::Affine2::IDENTITY);
+    }
+
+    #[test]
+    fn iron_outdoor_iron_and_the_blade_rust_by_their_grades() {
+        assert_eq!(Mat::Iron.wear(), Some((Metal::Iron, Wear::Light)));
+        assert_eq!(Mat::RustyIron.wear(), Some((Metal::Iron, Wear::Worn)));
+        assert_eq!(Mat::Blade.wear(), Some((Metal::Steel, Wear::Light)));
+        for mat in Mat::ALL {
+            if !matches!(mat, Mat::Iron | Mat::RustyIron | Mat::Blade) {
+                assert_eq!(mat.wear(), None, "{mat:?}");
+            }
+        }
+        // Outdoor iron is the iron, the blade the silver, but for the rust.
+        assert_eq!(Mat::RustyIron.texture(), Mat::Iron.texture());
+        assert_eq!(Mat::RustyIron.scan(), Mat::Iron.scan());
+        assert_eq!(Mat::RustyIron.scan_tint(), Mat::Iron.scan_tint());
+        assert_eq!(Mat::Blade.texture(), Mat::Silver.texture());
+        assert_eq!(Mat::Blade.scan(), None);
+        assert_eq!(Mat::Blade.tint(), Mat::Silver.tint());
+    }
+
+    fn handle(n: u128) -> Handle<Image> {
+        Handle::Uuid(bevy::asset::uuid::Uuid::from_u128(n), default())
+    }
+
+    #[test]
+    fn rusted_swaps_only_the_colour_and_roughness_maps() {
+        let base = |occlusion: bool| StandardMaterial {
+            base_color: Color::srgb(0.5, 0.5, 0.5),
+            base_color_texture: Some(handle(1)),
+            normal_map_texture: Some(handle(2)),
+            metallic_roughness_texture: Some(handle(3)),
+            occlusion_texture: occlusion.then(|| handle(3)),
+            metallic: 1.0,
+            ..default()
+        };
+        let src = Source::Scanned(Scan::Iron);
+        let maps = SurfaceImages {
+            albedo: handle(10),
+            normal: handle(2),
+            orm: handle(11),
+        };
+        let palette = GameMaterials {
+            worn: [((src, Wear::Worn), maps)].into_iter().collect(),
+            ..default()
+        };
+        let m = palette.rusted(base(false), src, Wear::Worn);
+        assert_eq!(m.base_color_texture, Some(handle(10)));
+        assert_eq!(m.metallic_roughness_texture, Some(handle(11)));
+        assert_eq!(m.normal_map_texture, Some(handle(2)));
+        assert_eq!(m.occlusion_texture, None);
+        assert_eq!(m.base_color, Color::srgb(0.5, 0.5, 0.5));
+        let painted = palette.rusted(base(true), src, Wear::Worn);
+        assert_eq!(
+            painted.occlusion_texture,
+            Some(handle(11)),
+            "occlusion follows"
+        );
+        // No maps for the grade or the source: nothing changes.
+        for (s, w) in [
+            (src, Wear::Heavy),
+            (Source::Painted(TextureKind::Iron), Wear::Worn),
+        ] {
+            let same = palette.rusted(base(true), s, w);
+            assert_eq!(format!("{same:?}"), format!("{:?}", base(true)));
+        }
+        assert_eq!(
+            palette.source(Metal::Iron),
+            Source::Painted(TextureKind::Iron)
+        );
+        assert_eq!(
+            palette.source(Metal::Mail),
+            Source::Painted(TextureKind::Iron)
+        );
+        assert_eq!(
+            palette.source(Metal::Steel),
+            Source::Painted(TextureKind::Silver)
+        );
+    }
+
+    #[test]
+    fn the_palette_paints_every_stain_at_the_texture_size() {
+        let app = palette_app(TextureSource::Generated);
+        let palette = app.world().resource::<GameMaterials>();
+        let images = app.world().resource::<Assets<Image>>();
+        let built = app.world().resource::<Assets<StandardMaterial>>();
+        assert_eq!(palette.stains.len(), Stain::ALL.len());
+        for s in Stain::ALL {
+            let m = built.get(&palette.stains[&s]).unwrap();
+            assert_eq!(m.alpha_mode, s.alpha_mode(), "{s:?}");
+            let image = m.base_color_texture.as_ref().unwrap();
+            // 16 px: the texture setting of the test app.
+            assert_eq!(images.get(image).map(Image::width), Some(16), "{s:?}");
+        }
+        let small = paint_stains(4);
+        assert!(
+            small
+                .iter()
+                .all(|(_, edge, px)| *edge == 8 && px.len() == 8 * 8 * 4)
+        );
+    }
+
+    #[test]
+    fn the_palette_paints_rust_for_both_texture_sources() {
+        for source in [TextureSource::Generated, TextureSource::Scanned] {
+            let app = palette_app(source);
+            let palette = app.world().resource::<GameMaterials>();
+            let scanned = source == TextureSource::Scanned;
+            let mut want: Vec<(Source, Wear)> = Wear::RUSTY
+                .map(|w| (Source::Painted(TextureKind::Iron), w))
+                .to_vec();
+            want.push((Source::Painted(TextureKind::Silver), Wear::Light));
+            if scanned {
+                for scan in [Scan::Iron, Scan::Chainmail] {
+                    want.extend(Wear::RUSTY.map(|w| (Source::Scanned(scan), w)));
+                }
+            }
+            let mut have: Vec<_> = palette.worn.keys().copied().collect();
+            have.sort_by_key(|k| format!("{k:?}"));
+            want.sort_by_key(|k| format!("{k:?}"));
+            assert_eq!(have, want, "{source:?}");
+            let images = app.world().resource::<Assets<Image>>();
+            let built_mats = app.world().resource::<Assets<StandardMaterial>>();
+            for ((src, _), maps) in &palette.worn {
+                // 16 px: the texture setting of the test app.
+                assert_eq!(images.get(&maps.albedo).map(Image::width), Some(16));
+                assert_eq!(images.get(&maps.orm).map(Image::width), Some(16));
+                let normal = match src {
+                    Source::Painted(k) => &palette.images[k].normal,
+                    Source::Scanned(s) => &palette.scans[s].normal,
+                };
+                assert_eq!(&maps.normal, normal);
+            }
+            for mat in [Mat::Iron, Mat::RustyIron, Mat::Blade] {
+                let (metal, wear) = mat.wear().unwrap();
+                let built = built_mats.get(&palette.get(mat)).unwrap();
+                let maps = &palette.worn[&(palette.source(metal), wear)];
+                assert_eq!(
+                    built.base_color_texture.as_ref(),
+                    Some(&maps.albedo),
+                    "{mat:?}"
+                );
+                assert_eq!(built.metallic_roughness_texture.as_ref(), Some(&maps.orm));
+            }
+            let silver = built_mats.get(&palette.get(Mat::Silver)).unwrap();
+            assert_eq!(
+                silver.base_color_texture.as_ref(),
+                Some(&palette.images[&TextureKind::Silver].albedo),
+                "goblets stay clean"
+            );
+        }
     }
 
     #[test]

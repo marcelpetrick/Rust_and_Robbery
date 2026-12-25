@@ -15,6 +15,7 @@ use crate::level::blueprint::{LevelLayout, LightKind, SurfaceKind, surface_at};
 use crate::level::{LevelPlugin, StaticWorld};
 use crate::models::{PropKind, build, fixtures};
 use crate::player::motor::{Body, LadderVolume, MoveInput, MoveParams, Stance, step};
+use crate::textures::stain::Stain;
 use crate::textures::{TexturePlugin, TextureSettings};
 use bevy::math::Mat4;
 use bevy::math::Vec2;
@@ -28,6 +29,48 @@ use rr_core::math::V3;
 use std::f32::consts::{FRAC_PI_2, PI};
 
 const DT: f32 = 1.0 / 60.0;
+
+#[test]
+fn mission_ironwork_is_the_worn_iron() {
+    use crate::textures::patterns::TextureKind;
+    use crate::textures::{GameMaterials, Mat, Source, SurfaceImages, Wear};
+    let h = |n: u128| Handle::<Image>::Uuid(bevy::asset::uuid::Uuid::from_u128(n), default());
+    let surface = |n: u128| SurfaceImages {
+        albedo: h(n),
+        normal: h(n + 1),
+        orm: h(n + 2),
+    };
+    let palette = GameMaterials {
+        images: TextureKind::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(i, k)| (k, surface(10 * i as u128)))
+            .collect(),
+        worn: [(
+            (Source::Painted(TextureKind::Iron), Wear::Worn),
+            surface(900),
+        )]
+        .into_iter()
+        .collect(),
+        ..default()
+    };
+    // Bars, straps and brackets of the missions weather (WISH-088).
+    let iron = look_material(Look::Iron, &palette);
+    assert_eq!(iron.base_color_texture, Some(h(900)));
+    assert_eq!(
+        format!("{iron:?}"),
+        format!("{:?}", palette.material(Mat::RustyIron))
+    );
+    assert!((Look::Iron.tile() - Mat::RustyIron.world_size()).abs() < 1e-6);
+    // Every other look is as before, lead roofs included.
+    for look in Look::ALL.into_iter().filter(|l| *l != Look::Iron) {
+        assert_eq!(
+            format!("{:?}", look_material(look, &palette)),
+            format!("{:?}", look.material_with(&palette.images, &palette.scans)),
+            "{look:?}"
+        );
+    }
+}
 
 fn scene(id: MissionId) -> MissionScene {
     build_scene(Theme::for_mission(id), &campaign::layout(id).unwrap())
@@ -348,6 +391,8 @@ fn lamp_fittings_spawn_without_shadow() {
                 With<bevy::light::NotShadowCaster>,
                 With<MissionGeometry>,
                 Without<ChildOf>,
+                // Stains and rubble are counted by the_signs_of_age_only_draw.
+                Without<MissionWear>,
             )>()
             .iter(world)
             .count();
@@ -1233,6 +1278,67 @@ fn the_plugin_spawns_each_mission() {
             assert_eq!(c.is_some(), !door.open, "{}", door.id);
             let def = s.doors.iter().find(|d| d.id == door.id).unwrap();
             assert!(def.opening.contains(t.translation));
+        }
+    }
+}
+
+#[test]
+fn the_signs_of_age_only_draw() {
+    use crate::graphics::FineDetail;
+    use bevy::light::NotShadowCaster;
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let mut app = headless(id);
+        let s = app.world().resource::<MissionLevel>().scene.clone();
+        let world = app.world_mut();
+        let wear: Vec<_> = world
+            .query_filtered::<(
+                Has<Collider>,
+                Has<Ladder>,
+                Has<SurfaceZone>,
+                Has<GameLight>,
+                Has<FineDetail>,
+                Has<NotShadowCaster>,
+            ), With<MissionWear>>()
+            .iter(world)
+            .collect();
+        assert!(
+            wear.iter().all(|w| !w.0 && !w.1 && !w.2 && !w.3),
+            "{id}: wear never collides, climbs, lights or hides"
+        );
+        // Chips show at every preset; stains and rubble are fine detail
+        // without shadows.
+        let looks = |f: &dyn Fn(Look) -> bool| Look::ALL.into_iter().filter(|l| f(*l)).count();
+        let chips = looks(&|l| {
+            s.wear
+                .chipped
+                .iter()
+                .any(|c| s.boxes[c.index].look == Some(l))
+        });
+        let stones = looks(&|l| s.wear.rubble.iter().any(|r| r.look == l));
+        let stains = Stain::ALL
+            .into_iter()
+            .filter(|st| s.wear.decals.iter().any(|d| d.stain == *st))
+            .count();
+        assert!(chips > 0 && stones > 0 && stains >= 4, "{id}");
+        assert_eq!(wear.iter().filter(|w| w.4 && w.5).count(), stones + stains);
+        assert_eq!(wear.iter().filter(|w| !w.4 && !w.5).count(), chips);
+        assert_eq!(wear.len(), chips + stones + stains);
+        // The chipped boxes are drawn in pieces only: one box mesh fewer each.
+        let drawn = world
+            .query_filtered::<(), (With<Mesh3d>, With<MissionGeometry>, Without<MissionWear>)>()
+            .iter(world)
+            .count();
+        let boxes = s.boxes.iter().filter(|b| b.look.is_some()).count();
+        assert!(drawn <= boxes - s.wear.chipped.len() + s.props.len() + s.lights.len() * 4);
+        // Collision stays exactly what the scene's boxes and doors say.
+        let snapshot = &app.world().resource::<StaticWorld>().collision.boxes;
+        for c in s.colliders() {
+            assert!(
+                snapshot
+                    .iter()
+                    .any(|b| b.min.abs_diff_eq(c.min, 1e-4) && b.max.abs_diff_eq(c.max, 1e-4)),
+                "{id}: {c:?}"
+            );
         }
     }
 }
