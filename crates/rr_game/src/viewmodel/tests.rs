@@ -473,7 +473,7 @@ fn the_view_steps_with_a_thrust_stops_short_of_a_wall_and_comes_back() {
     // Into the air the view does not step.
     run(&mut app, 30);
     assert_eq!(seen(&mut app).3, 0.0);
-    // A standing guard 1.9 m ahead is in reach with the margin, so the view
+    // A standing guard 1.7 m ahead is in the thrust's reach, so the view
     // steps; a guard knocked out 0.6 m ahead is no limit to it.
     let (eye, _, shown, _) = seen(&mut app);
     let ahead = step::level_ahead(shown.rotation).unwrap();
@@ -495,7 +495,7 @@ fn the_view_steps_with_a_thrust_stops_short_of_a_wall_and_comes_back() {
         .world_mut()
         .spawn(guard(
             rr_core::ai::AwarenessState::Routine,
-            ground + ahead * 1.9,
+            ground + ahead * 1.7,
         ))
         .id();
     let downed = app
@@ -977,29 +977,148 @@ fn the_string_is_a_thin_cord_served_at_the_nock() {
 fn the_bow_arm_carries_its_bracer() {
     let mut app = pinned_app(Equip::Bow, Pose::Rest);
     run(&mut app, 2);
-    let bars: Vec<(ArmBar, Entity)> = app
+    // The sleeves carry nothing; the bracer has a holder of its own under
+    // the camera, unscaled, shown with the bow only.
+    let bars: Vec<Entity> = app
         .world_mut()
-        .query::<(&ArmBar, Entity)>()
+        .query_filtered::<Entity, With<ArmBar>>()
         .iter(app.world())
-        .map(|(b, e)| (*b, e))
         .collect();
-    for (bar, e) in bars {
-        let children = descendants(app.world(), e);
-        let expected = bar
-            == ArmBar {
-                equip: Equip::Bow,
-                arm: 0,
-                bar: 0,
-            };
-        assert_eq!(children.len(), if expected { 3 } else { 0 }, "{bar:?}");
-        for c in children {
-            assert_eq!(
-                app.world().get::<RenderLayers>(c),
-                Some(&viewmodel_layers())
-            );
-            assert_eq!(app.world().get::<Transform>(c), Some(&Transform::IDENTITY));
-        }
+    for e in bars {
+        assert_eq!(descendants(app.world(), e), Vec::<Entity>::new());
+    }
+    let (holder, pose, shown) = app
+        .world_mut()
+        .query_filtered::<(Entity, &Transform, &Visibility), With<Bracer>>()
+        .single(app.world())
+        .map(|(e, t, v)| (e, *t, *v))
+        .unwrap();
+    assert_eq!(pose.scale, Vec3::ONE);
+    assert_eq!(shown, Visibility::Inherited);
+    let parts = descendants(app.world(), holder);
+    assert_eq!(parts.len(), 4);
+    for c in parts {
+        assert_eq!(
+            app.world().get::<RenderLayers>(c),
+            Some(&viewmodel_layers())
+        );
+        assert_eq!(app.world().get::<Transform>(c), Some(&Transform::IDENTITY));
     }
     let bracer = bracer_model();
-    assert!(bracer.uses(Mat::Leather) && bracer.uses(Mat::LeatherDark) && bracer.uses(Mat::Iron));
+    for mat in [Mat::Leather, Mat::LeatherDark, Mat::Iron, Mat::Cord] {
+        assert!(bracer.uses(mat), "{mat:?}");
+    }
+    app.world_mut().resource_mut::<PlayerInventory>().0.selected = Some(Equip::Sword);
+    run(&mut app, 1);
+    let shown = *app
+        .world_mut()
+        .query_filtered::<&Visibility, With<Bracer>>()
+        .single(app.world())
+        .unwrap();
+    assert_eq!(shown, Visibility::Hidden);
+}
+
+/// Vertices of every mesh under the camera drawn with `mat`, outside the
+/// weapon models and the gloves, in the world.
+fn loose_parts_seen(app: &mut App, mat: Mat) -> Vec<Vec3> {
+    let wanted = app.world().resource::<GameMaterials>().get(mat);
+    let camera = app
+        .world_mut()
+        .query_filtered::<Entity, With<PlayerCamera>>()
+        .single(app.world())
+        .unwrap();
+    let under: std::collections::HashSet<Entity> =
+        descendants(app.world(), camera).into_iter().collect();
+    let held: std::collections::HashSet<Entity> = app
+        .world_mut()
+        .query_filtered::<Entity, With<ViewModel>>()
+        .iter(app.world())
+        .collect::<Vec<_>>()
+        .into_iter()
+        .flat_map(|root| descendants(app.world(), root))
+        .collect();
+    let parts: Vec<(Handle<Mesh>, GlobalTransform)> = app
+        .world_mut()
+        .query_filtered::<(
+            Entity,
+            &Mesh3d,
+            &MeshMaterial3d<StandardMaterial>,
+            &GlobalTransform,
+        ), Without<Glove>>()
+        .iter(app.world())
+        .filter(|(e, _, m, _)| m.0 == wanted && under.contains(e) && !held.contains(e))
+        .map(|(_, mesh, _, g)| (mesh.0.clone(), *g))
+        .collect();
+    let meshes = app.world().resource::<Assets<Mesh>>();
+    parts
+        .into_iter()
+        .flat_map(|(mesh, g)| {
+            let Some(bevy::mesh::VertexAttributeValues::Float32x3(ps)) = meshes
+                .get(&mesh)
+                .and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION))
+            else {
+                return Vec::new();
+            };
+            ps.iter()
+                .map(|p| g.transform_point(Vec3::from_array(*p)))
+                .collect()
+        })
+        .collect()
+}
+
+/// The two groups of `points` along `axis` (split at the middle of their
+/// range), each with its length along it.
+fn two_lengths(points: &[Vec3], axis: Vec3) -> [f32; 2] {
+    let along: Vec<f32> = points.iter().map(|p| p.dot(axis)).collect();
+    let (lo, hi) = along
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(l, h), a| (l.min(*a), h.max(*a)));
+    let mid = f32::midpoint(lo, hi);
+    let span = |keep: &dyn Fn(f32) -> bool| {
+        let (l, h) = along
+            .iter()
+            .filter(|a| keep(**a))
+            .fold((f32::MAX, f32::MIN), |(l, h), a| (l.min(*a), h.max(*a)));
+        h - l
+    };
+    [span(&|a| a < mid), span(&|a| a >= mid)]
+}
+
+#[test]
+fn the_bracer_keeps_its_size_in_the_world() {
+    // Review 2, #1: the bracer hung under the forearm sleeve, which is
+    // stretched to the forearm's length, so every size along the arm shrank
+    // to about a quarter. Measured in the world, each strap is 12 mm wide
+    // and each buckle 18 mm tall along the arm, at rest and fully drawn.
+    for pose in [Pose::Rest, Pose::Draw] {
+        let mut app = pinned_app(Equip::Bow, pose);
+        run(&mut app, 2);
+        let forearm = app
+            .world_mut()
+            .query::<(&ArmBar, &GlobalTransform)>()
+            .iter(app.world())
+            .find(|(b, _)| {
+                **b == ArmBar {
+                    equip: Equip::Bow,
+                    arm: 0,
+                    bar: 0,
+                }
+            })
+            .map(|(_, g)| g.affine().transform_vector3(Vec3::Y).normalize())
+            .unwrap();
+        let straps = loose_parts_seen(&mut app, Mat::LeatherDark);
+        for width in two_lengths(&straps, forearm) {
+            assert!(
+                (width - 0.012).abs() < 0.0003,
+                "{pose:?}: a strap {width} m wide"
+            );
+        }
+        let buckles = loose_parts_seen(&mut app, Mat::Iron);
+        for height in two_lengths(&buckles, forearm) {
+            assert!(
+                (height - 0.018).abs() < 0.001,
+                "{pose:?}: a buckle {height} m tall"
+            );
+        }
+    }
 }

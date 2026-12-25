@@ -124,9 +124,12 @@ cause is not known.
    moments of every blow.
 2. Then the view. The step makes up what the arm cannot reach. It grows from the end of the wind-up (from the start
    of a cosh) to the contact, and it eases back by the end of the blow. The view steps only when there is something
-   to hit: when the step starts, a standing guard, a sleeper or a dummy must lie in the blow's arc within its reach
-   plus 0.3 m, with a free line. The arc's own rule (`rr_core::arc::first_hit`) judges that, with every target
-   brought 0.3 m nearer on its bearing. The answer holds to the end of the blow. A miss into the air never moves the
+   to hit: when the step starts, a standing guard, a sleeper or a dummy must lie in the blow's arc within its reach,
+   with a free line. The arc's own rule (`rr_core::arc::first_hit`) judges that, with heights counted from the last
+   ground contact (`PlayerFooting`), as for the hit itself. There is no margin beyond the reach (second swing review,
+   #2): a miss makes no sound, so a step for a body the blow cannot reach would tell the player who stands in the
+   dark. The step keeps the level direction it starts in (#4). Once its target leaves the blow's arc, the step eases
+   back, and it does not come back within that blow, even if the target does. A miss into the air never moves the
    camera. Reason: comfort. A lurch at nothing is the move that is most likely to make a player feel sick, and it
    shows nothing that the player needs. A pinned pose for screenshots has no start, so it asks every frame: a
    picture of a step needs a guard or a dummy in front. Only the camera moves: the eye that the rules
@@ -141,8 +144,9 @@ cause is not known.
    nearer than the clearance to a box, a door leaf or a body does it move back faster.
 4. Walls and bodies. Every collision box is widened by 0.2 m across (`STEP_CLEARANCE`) and by 0.1 m in height
    (`STEP_HEADROOM`), and every standing body by 0.2 m round its 0.3 m radius. A crate top 2 cm below the crouched eye
-   therefore stops the step too. A door's collider jumps to the end of its swing at once, so the step also checks
-   every door leaf where it stands now, as a box turned with the leaf. A ray along the level view gives the free distance to the first widened box or body,
+   therefore stops the step too. A door's collider jumps to the end of its swing at once, so the step leaves out the
+   collider of a door that still swings and checks every door leaf where it stands now, as a box turned with the leaf
+   (#5). A ray along the level view gives the free distance to the first widened box or body,
    and the step stops there. So the view stays 0.2 m across from a wall it meets at a slant, and from a corner beside
    its path. The world camera's near plane is 0.05 m. When a blow is dropped, the step eases back at the same top
    speed.
@@ -182,13 +186,19 @@ is the known limit of question Q70. A softer cap at the lean speed of 1.75 m/s w
   `turning_towards_a_near_wall_brings_the_view_back_gently` and
   `looking_straight_down_eases_the_view_back_and_steps_no_more` check the camera's real movement;
   `a_box_that_appears_in_the_way_pushes_the_view_back_at_once` checks the one faster move.
-- Something to hit: `a_miss_into_the_air_never_moves_the_camera` and
-  `only_a_body_within_the_reach_and_the_arc_lets_the_view_step` (both in `viewmodel::step::tests`) cover the reach plus
-  0.3 m, the arc, dummies and guards that lie down, and a guard behind a wall.
+- Something to hit: `a_miss_into_the_air_never_moves_the_camera`,
+  `only_a_body_within_the_reach_and_the_arc_lets_the_view_step` and `a_body_just_beyond_the_reach_gives_no_step` (all in
+  `viewmodel::step::tests`) cover the reach without a margin, the arc, dummies and guards that lie down, and a guard
+  behind a wall. `the_aim_counts_the_feet_where_they_last_stood` covers the height of the last ground contact.
+  `a_flick_away_from_the_target_eases_the_step_back_along_its_own_line`,
+  `a_target_that_vanishes_mid_blow_lets_the_step_ease_back`, `the_step_keeps_a_target_only_inside_the_arc` and
+  `a_blow_decides_once_when_its_step_begins` cover the fixed direction and the target that leaves the arc.
 - Walls: `viewmodel::step::tests::the_view_step_never_passes_a_collision_box` puts a wall, a door and a crate 0.4 m
   ahead and a guard 0.6 m ahead. It also covers a wall at four slants, a crate corner 5 cm beside the path, and a grid
   of posts round the path. `a_crate_top_just_below_the_crouched_eye_stops_the_step` and
-  `a_swinging_door_leaf_stops_the_step` cover the headroom and the door leaf.
+  `a_swinging_door_leaf_stops_the_step` cover the headroom and the door leaf;
+  `a_door_that_swings_shut_limits_the_step_by_its_leaf_not_its_collider` and
+  `only_the_boxes_of_swinging_doors_give_way_to_their_leaves` cover the collider of a swinging door.
   `viewmodel::tests::the_view_steps_with_a_thrust_stops_short_of_a_wall_and_comes_back` runs the same check in the
   game: no step into the air, then a step towards a standing guard, past a guard who is knocked out, short of a wall,
   short of a training dummy that stands and then lies down, and short of the guard once he wakes.
@@ -207,7 +217,7 @@ what changed and the check that holds it.
 | --- | --- | --- |
 | 1. The draw hand at full draw is too big and too near | The grip at full draw goes lower (`BOW_DRAWN` y −0.188 m). The nock ends just below the lower left corner, so only the hooked fingers and part of the glove show at the edge. The arrow on the shelf stays in view. | `viewmodel::hands::tests::at_full_draw_only_a_corner_of_the_draw_glove_shows`, `viewmodel::pose::tests::drawing_brings_the_string_back_to_the_cheek` |
 | 2. Fingers | Ten sides, a taper, a swell at each joint, knuckles set back by up to 1.8 mm, webbing between the roots, other curls for the middle and ring fingers | `viewmodel::hands::tests::fingers_taper_swell_at_the_joints_and_close_onto_the_palm` |
-| 3. Sleeves | Folds near the elbow and the cuff, a taper, a broken outline, wool of the palette. A laced leather bracer with two buckled straps on the bow arm | `a_sleeve_is_cloth_folded_at_its_ends_and_within_its_taper`, `the_bow_arm_wears_a_bracer_with_two_buckled_straps` (`viewmodel::hands::tests`), `viewmodel::tests::the_bow_arm_carries_its_bracer` |
+| 3. Sleeves | Folds near the elbow and the cuff, a taper, a broken outline, wool of the palette. A leather bracer on the bow arm, built in metres on a holder of its own that follows the forearm without its stretch (second swing review, #1). It is open on the inner side of the forearm and laced across the gap through six pairs of holes; two flat straps 12 mm wide go round it over the lace, each with an 18 mm iron buckle on the back of the arm (#6) | `a_sleeve_is_cloth_folded_at_its_ends_and_within_its_taper`, `the_bow_arm_wears_a_bracer_laced_on_the_inner_side`, `the_bracer_rides_the_forearm_unstretched_with_its_lace_inside` (`viewmodel::hands::tests`), `viewmodel::tests::the_bow_arm_carries_its_bracer`, `viewmodel::tests::the_bracer_keeps_its_size_in_the_world` |
 | 4. Bow string | 2.5 mm thick (`STRING_RADIUS`); the serving is 3.2 mm over the last 7 % at the nock | `viewmodel::tests::the_string_is_a_thin_cord_served_at_the_nock` |
 | 5. Blackjack at contact | The wrist turns 0.2 rad to the left, and the head tips further down (`COSH_HIT`). The sap lands at (0.22, −0.38), still within X5. | `viewmodel::swing::tests::the_blackjack_lands_low_in_the_middle_third` |
 | 6. Glove leather | Dark leather, worn lighter at the knuckles and the thumb ball, seams in light leather with cord stitches. Still four pieces for each glove. | `viewmodel::hands::tests::the_glove_is_dark_leather_worn_at_the_knuckles_with_light_seams` |

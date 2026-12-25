@@ -247,6 +247,7 @@ impl Stage {
         world.insert_resource(StaticWorld::default());
         world.insert_resource(PlayerState::default());
         world.insert_resource(ViewStep::default());
+        world.insert_resource(crate::guards::PlayerFooting::default());
         let camera = world.spawn((PlayerCamera, Transform::default())).id();
         Self { world, camera }
     }
@@ -355,11 +356,11 @@ fn largest_move(steps: &[Vec3]) -> f32 {
 
 #[test]
 fn a_turn_during_a_cosh_moves_the_camera_no_faster_than_the_top_speed() {
-    // A cosh at a dummy 1.7 m ahead, the view flicked round at 720 degrees
+    // A cosh at a dummy 1.3 m ahead, the view flicked round at 720 degrees
     // per second from the raise on: the camera itself never moves faster
     // than the top speed.
     let mut stage = Stage::new(ViewModelPin::default());
-    stage.dummy(Vec3::new(0.0, 0.0, -1.7), false);
+    stage.dummy(Vec3::new(0.0, 0.0, -1.3), false);
     let steps = stage.play(Equip::Blackjack, |i| {
         (i.saturating_sub(4) as f32 * FRAME * 4.0 * std::f32::consts::PI).min(3.0)
     });
@@ -370,7 +371,7 @@ fn a_turn_during_a_cosh_moves_the_camera_no_faster_than_the_top_speed() {
         largest_move(&steps)
     );
     // It did step, and it is back at the eye when the blow is over.
-    assert!(steps.iter().any(|s| s.length() > 0.2), "{steps:?}");
+    assert!(steps.iter().any(|s| s.length() > 0.05), "{steps:?}");
     assert_eq!(*steps.last().unwrap(), Vec3::ZERO);
 }
 
@@ -385,7 +386,7 @@ fn turning_towards_a_near_wall_brings_the_view_back_gently() {
         pose: Some(crate::cli::Pose::Swing),
         granted: false,
     });
-    let feet = Vec3::new(0.0, 0.0, -1.7);
+    let feet = Vec3::new(0.0, 0.0, -1.4);
     stage.dummy(feet, false);
     let wall = Aabb {
         min: Vec3::new(0.3, 0.0, -3.0),
@@ -426,7 +427,7 @@ fn a_box_that_appears_in_the_way_pushes_the_view_back_at_once() {
         pose: Some(crate::cli::Pose::Swing),
         granted: false,
     });
-    stage.dummy(Vec3::new(0.0, 0.0, -1.7), false);
+    stage.dummy(Vec3::new(0.0, 0.0, -1.4), false);
     for _ in 0..20 {
         stage.frame(0.0);
     }
@@ -451,7 +452,7 @@ fn a_miss_into_the_air_never_moves_the_camera() {
 #[test]
 fn only_a_body_within_the_reach_and_the_arc_lets_the_view_step() {
     // The cosh reaches 1.5 m in an arc of 30 degrees either side; the view
-    // steps when a standing body lies within 0.3 m more than that.
+    // steps when a standing body lies within that.
     let stepped = |place: &dyn Fn(&mut Stage)| {
         let mut stage = Stage::new(ViewModelPin::default());
         place(&mut stage);
@@ -465,20 +466,20 @@ fn only_a_body_within_the_reach_and_the_arc_lets_the_view_step() {
     let cosh = step_length(Stroke::Cosh);
     let full = |s: f32| (s - cosh).abs() < 0.01;
     assert!(full(stepped(&|s| {
-        s.dummy(ahead(1.78, 0.0), false);
+        s.dummy(ahead(1.48, 0.0), false);
     })));
     assert!(full(stepped(&|s| {
-        s.dummy(ahead(1.7, 28.0), false);
+        s.dummy(ahead(1.4, 28.0), false);
     })));
     assert!(full(stepped(&|s| {
-        s.guard(ahead(1.6, -20.0), AwarenessState::Routine);
+        s.guard(ahead(1.45, -20.0), AwarenessState::Routine);
     })));
     for none in [
         &(|s: &mut Stage| {
-            s.dummy(ahead(1.85, 0.0), false);
+            s.dummy(ahead(1.55, 0.0), false);
         }) as &dyn Fn(&mut Stage),
         &|s| {
-            s.dummy(ahead(1.6, 33.0), false);
+            s.dummy(ahead(1.3, 33.0), false);
         },
         &|s| {
             s.dummy(ahead(1.2, 0.0), true);
@@ -491,7 +492,7 @@ fn only_a_body_within_the_reach_and_the_arc_lets_the_view_step() {
         },
         &|s| {
             // A guard behind a wall.
-            s.guard(ahead(1.6, 0.0), AwarenessState::Routine);
+            s.guard(ahead(1.4, 0.0), AwarenessState::Routine);
             s.add_box(Aabb {
                 min: Vec3::new(-2.0, 0.0, -1.0),
                 max: Vec3::new(2.0, 3.0, -0.9),
@@ -525,7 +526,7 @@ fn a_swinging_door_leaf_stops_the_step() {
         pose: Some(crate::cli::Pose::Swing),
         granted: false,
     });
-    stage.dummy(Vec3::new(0.0, 0.0, -1.7), false);
+    stage.dummy(Vec3::new(0.0, 0.0, -1.4), false);
     let spec = DoorSpec {
         id: "test door".to_string(),
         hinge: Vec3::new(-0.45, 0.0, -0.3),
@@ -556,7 +557,7 @@ fn looking_straight_down_eases_the_view_back_and_steps_no_more() {
         pose: Some(crate::cli::Pose::Swing),
         granted: false,
     });
-    stage.dummy(Vec3::new(0.0, 0.0, -1.7), false);
+    stage.dummy(Vec3::new(0.0, 0.0, -1.4), false);
     let mut steps: Vec<Vec3> = (0..20).map(|_| stage.frame(0.0)).collect();
     let down = -std::f32::consts::FRAC_PI_2;
     steps.extend((0..20).map(|_| stage.frame_looking(0.0, down)));
@@ -568,86 +569,178 @@ fn looking_straight_down_eases_the_view_back_and_steps_no_more() {
 fn a_blow_decides_once_when_its_step_begins() {
     let cosh = Blow::at(Stroke::Cosh, 0.0);
     let asked = std::cell::Cell::new(0);
+    let dummy = Entity::PLACEHOLDER;
+    let at = Aim::At {
+        target: dummy,
+        ahead: Vec3::NEG_Z,
+    };
     let yes = |_: Stroke| {
         asked.set(asked.get() + 1);
-        true
+        at
     };
+    let kept = |_: Stroke, _: Entity| true;
     // No blow, nothing seen; at its very start a cosh has not begun.
-    assert_eq!(follow_blow(None, None, yes), None);
-    let first = follow_blow(None, Some(&cosh), yes);
+    assert_eq!(follow_blow(None, None, yes, kept), None);
+    let first = follow_blow(None, Some(&cosh), yes, kept);
     assert_eq!(
         first,
         Some(Seen {
             t: 0.0,
-            aimed: None
+            aim: Aim::Undecided
         })
     );
     assert_eq!(asked.get(), 0);
     // A frame on, it asks once and keeps the answer.
     let later = Blow::at(Stroke::Cosh, 0.05);
-    let decided = follow_blow(first, Some(&later), yes);
-    assert_eq!(
+    let decided = follow_blow(first, Some(&later), yes, kept);
+    assert_eq!(decided, Some(Seen { t: 0.05, aim: at }));
+    let held = follow_blow(
         decided,
-        Some(Seen {
-            t: 0.05,
-            aimed: Some(true)
-        })
+        Some(&Blow::at(Stroke::Cosh, 0.2)),
+        |_| Aim::Nothing,
+        kept,
     );
-    let held = follow_blow(decided, Some(&Blow::at(Stroke::Cosh, 0.2)), |_| false);
-    assert_eq!(
-        held,
-        Some(Seen {
-            t: 0.2,
-            aimed: Some(true)
-        })
-    );
+    assert_eq!(held, Some(Seen { t: 0.2, aim: at }));
+    assert_eq!(asked.get(), 1);
+    // Once its target leaves the arc the aim is lost, and stays lost even
+    // if the target comes back.
+    let lost = follow_blow(held, Some(&Blow::at(Stroke::Cosh, 0.25)), yes, |_, _| false);
+    assert_eq!(lost.unwrap().aim, Aim::Lost);
+    let still = follow_blow(lost, Some(&Blow::at(Stroke::Cosh, 0.3)), yes, kept);
+    assert_eq!(still.unwrap().aim, Aim::Lost);
+    let none = Seen {
+        t: 0.3,
+        aim: Aim::Nothing,
+    };
+    let nothing = follow_blow(Some(none), Some(&Blow::at(Stroke::Cosh, 0.35)), yes, kept);
+    assert_eq!(nothing.unwrap().aim, Aim::Nothing);
     assert_eq!(asked.get(), 1);
     // A blow whose time runs back is a new one and asks again.
-    let next = follow_blow(held, Some(&later), |_| false);
+    let next = follow_blow(held, Some(&later), |_| Aim::Nothing, kept);
     assert_eq!(
         next,
         Some(Seen {
             t: 0.05,
-            aimed: Some(false)
+            aim: Aim::Nothing
         })
     );
     // A cut waiting wound up has not begun its step; once it cuts, or turns
     // into a thrust, it asks with the stroke it has then.
     let wound = Blow::at(Stroke::Slash { from_right: true }, SLASH_WIND_UP);
-    let waiting = follow_blow(None, Some(&wound), |_| unreachable!());
-    assert_eq!(waiting.unwrap().aimed, None);
+    let waiting = follow_blow(None, Some(&wound), |_| unreachable!(), kept);
+    assert_eq!(waiting.unwrap().aim, Aim::Undecided);
     let thrust = Blow::at(Stroke::Thrust { from_right: true }, SLASH_WIND_UP + 0.01);
     let mut stroke = None;
-    follow_blow(waiting, Some(&thrust), |s| {
-        stroke = Some(s);
-        true
-    });
+    follow_blow(
+        waiting,
+        Some(&thrust),
+        |s| {
+            stroke = Some(s);
+            at
+        },
+        kept,
+    );
     assert_eq!(stroke, Some(Stroke::Thrust { from_right: true }));
 }
 
 #[test]
-fn a_target_is_brought_nearer_on_its_bearing() {
-    let eye = Vec3::new(1.0, 1.62, 1.0);
-    let far = target(Kind::Guard, false, Vec3::new(1.0 + 0.6, 0.4, 1.0 - 0.8));
-    let near = nearer(far, eye, 0.3);
-    assert!(
-        crate::bridge::vec3(near.feet).abs_diff_eq(Vec3::new(1.0 + 0.42, 0.4, 1.0 - 0.56), 1e-5),
-        "{near:?}"
-    );
-    assert_eq!(near.feet_before, near.feet);
-    assert_eq!((near.eye, near.chest), (EYES, 1.2));
-    assert_eq!((near.kind, near.state), (Kind::Guard, State::Up));
-    // Nearer than the margin, it keeps a hundredth of its distance.
-    let close = nearer(
-        target(Kind::Dummy, true, Vec3::new(1.2, 0.0, 1.0)),
+fn the_step_keeps_a_target_only_inside_the_arc() {
+    let eye = Vec3::new(0.0, 1.62, 0.0);
+    let north = Quat::IDENTITY;
+    let cosh = Stroke::Cosh;
+    // The cosh's arc is 30 degrees either side.
+    assert!(in_arc(cosh, eye, north, ahead_at(1.0, 29.5)));
+    assert!(in_arc(cosh, eye, north, ahead_at(1.0, -29.5)));
+    assert!(!in_arc(cosh, eye, north, ahead_at(1.0, 30.5)));
+    assert!(!in_arc(cosh, eye, north, ahead_at(1.0, 180.0)));
+    // The thrust's arc is 15 degrees; the slash's 50.
+    let thrust = Stroke::Thrust { from_right: true };
+    assert!(!in_arc(thrust, eye, north, ahead_at(1.0, 16.0)));
+    assert!(in_arc(
+        Stroke::Slash { from_right: true },
         eye,
-        0.3,
+        north,
+        ahead_at(1.0, 49.0)
+    ));
+    // Feet right under the eye count as ahead; a view straight down keeps
+    // nothing.
+    assert!(in_arc(cosh, eye, north, Vec3::ZERO));
+    let down = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+    assert!(!in_arc(cosh, eye, down, ahead_at(1.0, 0.0)));
+    // The decision names the target the blow would hit and the level view,
+    // or nothing: no body in the arc, or a view straight down.
+    let free = |_: rr_core::math::V3, _: rr_core::math::V3| true;
+    let near = Entity::from_raw_u32(3).unwrap();
+    let targets = [
+        (
+            Entity::PLACEHOLDER,
+            target(Kind::Dummy, false, ahead_at(1.4, 10.0)),
+        ),
+        (near, target(Kind::Guard, false, ahead_at(1.2, -10.0))),
+    ];
+    let turned = Quat::from_rotation_x(0.3);
+    assert_eq!(
+        decide(cosh, eye, 0.0, turned, &targets, &free),
+        Aim::At {
+            target: near,
+            ahead: Vec3::NEG_Z
+        }
     );
-    assert!((close.feet.x - 1.002).abs() < 1e-6, "{close:?}");
-    assert_eq!((close.eye, close.state), (1.2, State::Down));
-    // Straight below the eye it stays where it is.
-    let below = target(Kind::Dummy, false, Vec3::new(1.0, 0.0, 1.0));
-    assert_eq!(nearer(below, eye, 0.3), below);
+    assert_eq!(decide(cosh, eye, 0.0, down, &targets, &free), Aim::Nothing);
+    let behind = Quat::from_rotation_y(std::f32::consts::PI);
+    assert_eq!(
+        decide(cosh, eye, 0.0, behind, &targets, &free),
+        Aim::Nothing
+    );
+}
+
+#[test]
+fn a_target_that_vanishes_mid_blow_lets_the_step_ease_back() {
+    let mut stage = Stage::new(ViewModelPin::default());
+    let dummy = stage.dummy(ahead_at(1.3, 0.0), false);
+    stage.strike(Equip::Blackjack);
+    let mut steps = Vec::new();
+    for i in 0..60 {
+        if i == 8 {
+            stage.world.despawn(dummy);
+        }
+        stage.advance();
+        steps.push(stage.frame(0.0));
+    }
+    assert!(steps[7].length() > 0.0, "{steps:?}");
+    for w in steps[8..].windows(2) {
+        assert!(w[1].length() <= w[0].length() + 1e-6, "{steps:?}");
+    }
+    assert_eq!(*steps.last().unwrap(), Vec3::ZERO);
+}
+
+#[test]
+fn only_the_boxes_of_swinging_doors_give_way_to_their_leaves() {
+    let spec = DoorSpec {
+        id: "door".to_string(),
+        hinge: Vec3::new(-0.45, 0.0, -1.0),
+        width: 0.9,
+        height: 2.0,
+        thickness: 0.05,
+        open_angle: -std::f32::consts::FRAC_PI_2,
+    };
+    let wall = Aabb::from_center(Vec3::new(3.0, 1.0, 0.0), Vec3::ONE);
+    let door = |open: bool, t: f32| Door {
+        spec: spec.clone(),
+        open,
+        t,
+    };
+    let (shut, opened) = (spec.bounds(0.0), spec.bounds(1.0));
+    let boxes = [wall, shut, opened];
+    // Opening, its box waits at the open end; closing, at the shut end.
+    let opening = door(true, 0.4);
+    assert_eq!(settled_boxes(&boxes, &[&opening]), vec![wall, shut]);
+    let closing = door(false, 0.4);
+    assert_eq!(settled_boxes(&boxes, &[&closing]), vec![wall, opened]);
+    // At rest, open or shut, its box counts.
+    for still in [door(true, 1.0), door(false, 0.0)] {
+        assert_eq!(settled_boxes(&boxes, &[&still]), boxes.to_vec());
+    }
 }
 
 #[test]
@@ -655,7 +748,7 @@ fn the_arc_decides_whether_a_blow_has_aim() {
     let eye = Vec3::new(0.0, 1.62, 0.0);
     let free = |_: rr_core::math::V3, _: rr_core::math::V3| true;
     let aim = |stroke: Stroke, feet: Vec3| {
-        has_aim(
+        aimed_at(
             stroke,
             eye,
             0.0,
@@ -663,26 +756,26 @@ fn the_arc_decides_whether_a_blow_has_aim() {
             &[target(Kind::Guard, false, feet)],
             &free,
         )
+        .is_some()
     };
-    // A slash reaches 1.6 m in 50 degrees either side; with the margin,
-    // 1.9 m.
+    // A slash reaches 1.6 m in 50 degrees either side.
     let slash = Stroke::Slash { from_right: false };
     let at = |d: f32, degrees: f32| {
         let a = degrees.to_radians();
         Vec3::new(d * a.sin(), 0.0, -d * a.cos())
     };
-    assert!(aim(slash, at(1.89, 48.0)));
+    assert!(aim(slash, at(1.59, 48.0)));
     assert!(aim(slash, at(1.0, -48.0)));
-    assert!(!aim(slash, at(1.91, 0.0)));
+    assert!(!aim(slash, at(1.61, 0.0)));
     assert!(!aim(slash, at(1.0, 52.0)));
     assert!(!aim(slash, at(1.0, 180.0)));
     // A thrust reaches 1.75 m in 15 degrees either side.
     let thrust = Stroke::Thrust { from_right: true };
-    assert!(aim(thrust, at(2.04, 14.0)));
-    assert!(!aim(thrust, at(2.06, 0.0)));
+    assert!(aim(thrust, at(1.74, 14.0)));
+    assert!(!aim(thrust, at(1.76, 0.0)));
     assert!(!aim(thrust, at(1.0, 16.0)));
     // A wall in the line, nothing to hit.
-    let walled = has_aim(
+    let walled = aimed_at(
         thrust,
         eye,
         0.0,
@@ -690,7 +783,7 @@ fn the_arc_decides_whether_a_blow_has_aim() {
         &[target(Kind::Guard, false, at(1.5, 0.0))],
         &|_, _| false,
     );
-    assert!(!walled);
+    assert_eq!(walled, None);
 }
 
 #[test]
@@ -722,4 +815,126 @@ fn without_a_camera_the_step_does_nothing() {
     stage.strike(Equip::Blackjack);
     stage.world.run_system_once(step_view).unwrap();
     assert_eq!(*stage.world.resource::<ViewStep>(), ViewStep::default());
+}
+
+// --- Second swing review --------------------------------------------------
+
+/// Where a body stands `d` metres from the eye of a player at the origin
+/// looking north, `degrees` to the right.
+fn ahead_at(d: f32, degrees: f32) -> Vec3 {
+    let a = degrees.to_radians();
+    Vec3::new(d * a.sin(), 0.0, -d * a.cos())
+}
+
+#[test]
+fn a_body_just_beyond_the_reach_gives_no_step() {
+    // Review 2, #2: a miss is silent, so a step for a body the blow cannot
+    // reach would tell the player that someone stands in the dark. The cosh
+    // reaches 1.5 m: a dummy at 1.55 m gives no step, one at 1.45 m does.
+    let most = |feet: Vec3| {
+        let mut stage = Stage::new(ViewModelPin::default());
+        stage.dummy(feet, false);
+        let steps = stage.play(Equip::Blackjack, |_| 0.0);
+        steps.iter().map(|s| s.length()).fold(0.0_f32, f32::max)
+    };
+    assert_eq!(most(ahead_at(1.55, 0.0)), 0.0);
+    assert!((most(ahead_at(1.45, 0.0)) - step_length(Stroke::Cosh)).abs() < 0.01);
+}
+
+#[test]
+fn the_aim_counts_the_feet_where_they_last_stood() {
+    // Review 2, #3: in a jump the arc's rule measures heights from the last
+    // ground contact. A thrust reaches 1.75 m on level ground but only 1.6 m
+    // in the height band; a guard on the ground 1.7 m ahead of a player 0.4 m
+    // up in a jump stands on the player's level by the last contact.
+    let mut stage = Stage::new(ViewModelPin {
+        equip: Some(Equip::Sword),
+        pose: Some(crate::cli::Pose::Thrust),
+        granted: false,
+    });
+    stage.guard(ahead_at(1.7, 0.0), AwarenessState::Routine);
+    {
+        let mut player = stage.world.resource_mut::<PlayerState>();
+        player.body.position.y = 0.4;
+        player.previous.y = 0.4;
+    }
+    let step = (0..20).map(|_| stage.frame(0.0)).last().unwrap();
+    let thrust = step_length(Stroke::Thrust { from_right: true });
+    assert!((step.length() - thrust).abs() < 1e-4, "{step}");
+}
+
+#[test]
+fn a_flick_away_from_the_target_eases_the_step_back_along_its_own_line() {
+    // Review 2, #4: the step keeps the direction it was decided in, and once
+    // the target leaves the arc it eases back; it never lurches at nothing.
+    let mut stage = Stage::new(ViewModelPin::default());
+    stage.dummy(ahead_at(1.3, 0.0), false);
+    let turn = |i: usize| (i.saturating_sub(6) as f32 * 0.3).min(std::f32::consts::PI);
+    let steps = stage.play(Equip::Blackjack, turn);
+    let most = STEP_TOP_SPEED * FRAME;
+    assert!(largest_move(&steps) <= most * 1.001, "{steps:?}");
+    for s in &steps {
+        assert!(s.x.abs() < 1e-5 && s.z <= 0.0, "{s} leaves its line");
+    }
+    // The cosh's arc is 30 degrees either side: from the frame the view has
+    // turned that far, the step only comes back.
+    let gone = (0..60).find(|i| turn(*i) > 30_f32.to_radians()).unwrap();
+    assert!(steps[gone - 1].length() > 0.0, "{steps:?}");
+    for w in steps[gone..].windows(2) {
+        assert!(w[1].length() <= w[0].length() + 1e-6, "{steps:?}");
+    }
+    assert_eq!(*steps.last().unwrap(), Vec3::ZERO);
+}
+
+#[test]
+fn a_door_that_swings_shut_limits_the_step_by_its_leaf_not_its_collider() {
+    // Review 2, #5: a door's collider jumps to the end of its swing at once.
+    // A door 0.4 m ahead has just begun to close: its collider already
+    // blocks the way, its leaf still stands open to the left. The view
+    // steps as far as the leaf allows.
+    let mut stage = Stage::new(ViewModelPin {
+        equip: Some(Equip::Blackjack),
+        pose: Some(crate::cli::Pose::Swing),
+        granted: false,
+    });
+    stage.dummy(ahead_at(1.45, 28.0), false);
+    let spec = DoorSpec {
+        id: "closing door".to_string(),
+        hinge: Vec3::new(-0.9, 0.0, -0.4),
+        width: 0.9,
+        height: 2.0,
+        thickness: 0.05,
+        open_angle: -std::f32::consts::FRAC_PI_2,
+    };
+    let shut = spec.bounds(0.0);
+    stage.world.spawn((
+        Door {
+            spec: spec.clone(),
+            open: false,
+            t: 0.9,
+        },
+        crate::level::Collider {
+            half_extents: (shut.max - shut.min) * 0.5,
+        },
+        Transform::from_translation(shut.center()),
+    ));
+    stage.add_box(Aabb::from_center(
+        shut.center(),
+        (shut.max - shut.min) * 0.5,
+    ));
+    let step = (0..20).map(|_| stage.frame(0.0)).last().unwrap();
+    let cosh = step_length(Stroke::Cosh);
+    assert!((step.length() - cosh).abs() < 1e-4, "{step}");
+    // Once the door has shut, its collider limits the step again.
+    stage
+        .world
+        .query::<&mut Door>()
+        .single_mut(&mut stage.world)
+        .unwrap()
+        .t = 0.0;
+    let step = stage.frame(0.0);
+    assert!(
+        (step.length() - (0.4 - 0.025 - STEP_CLEARANCE)).abs() < 1e-4,
+        "{step}"
+    );
 }

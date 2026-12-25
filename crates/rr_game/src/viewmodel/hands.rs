@@ -823,44 +823,178 @@ pub fn sleeve(r0: f32, r1: f32, sides: u32) -> MeshData {
     data
 }
 
-/// A leather bracer on the bow arm's forearm, in the frame of a unit
-/// sleeve bar of radii `r0` and `r1` (see [`sleeve`]): a shell from the
-/// cuff over half the forearm, with rolled edges, and apart from it two
-/// straps, each with a buckle.
-pub fn bracer(r0: f32, r1: f32) -> (MeshData, MeshData, MeshData) {
-    let over = |t: f32| r0 + (r1 - r0) * t + 0.0025;
-    let (lo, hi) = (0.03, 0.5);
-    let path: Vec<Vec3> = (0..=8)
-        .map(|k| Vec3::Y * (lo + (hi - lo) * k as f32 / 8.0 - 0.5))
-        .collect();
-    let shell = tube(&path, move |s| over(lo + (hi - lo) * s), 16, false);
-    let mut edges = Vec::with_capacity(3);
-    let mut straps = Vec::new();
-    let mut buckles = Vec::new();
-    for t in [lo, hi] {
-        edges.push(ring(t, over(t), 0.0022));
-    }
-    for t in [0.16, 0.37] {
-        straps.push(ring(t, over(t) + 0.0012, 0.0016));
-        let at = Vec3::new(0.0, t - 0.5, over(t) + 0.003);
-        buckles.push(transformed(
-            &rounded_box(Vec3::new(0.007, 0.009, 0.0018), 0.0012, 1, 0.05),
-            Mat4::from_translation(at),
-        ));
-    }
-    edges.push(shell);
-    (merged(&edges), merged(&straps), merged(&buckles))
+/// Half the width of the gap on the inner side of the forearm where the
+/// bracer is laced, as an angle round the arm (radians).
+pub const LACE_GAP: f32 = 0.3;
+/// Pairs of lace holes along the gap.
+pub const LACE_PAIRS: usize = 6;
+/// Radius of the leather lace: a thong 2.2 mm thick.
+pub const LACE_RADIUS: f32 = 0.0011;
+/// Where the bracer starts and ends along the forearm, as shares of the
+/// forearm from the cuff.
+pub const BRACER_SPAN: (f32, f32) = (0.03, 0.5);
+/// Where its two straps lie, the same way.
+pub const STRAP_AT: [f32; 2] = [0.16, 0.37];
+/// Half the width of a strap along the arm: a flat band 12 mm wide.
+pub const STRAP_HALF: f32 = 0.006;
+/// Half the size of a buckle: across, along the arm and thick.
+pub const BUCKLE_HALF: Vec3 = Vec3::new(0.007, 0.009, 0.0018);
+/// The angle round the bracer of the inner side of the forearm, where the
+/// gap is laced: -Z of its frame (see [`bracer_pose`]). Angles run from
+/// +X towards +Z.
+pub const INNER: f32 = -std::f32::consts::FRAC_PI_2;
+
+/// The parts of a bracer, each for its own material.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BracerParts {
+    /// The leather shell with its rolled edges.
+    pub shell: MeshData,
+    /// The two dark straps.
+    pub straps: MeshData,
+    /// The two iron buckles.
+    pub buckles: MeshData,
+    /// The lace across the gap.
+    pub laces: MeshData,
 }
 
-/// A rolled ring round a sleeve bar at `t` along it.
-fn ring(t: f32, radius: f32, thick: f32) -> MeshData {
-    let path: Vec<Vec3> = (0..=24)
-        .map(|k| {
-            let a = k as f32 / 24.0 * TAU;
-            Vec3::new(radius * a.cos(), t - 0.5, radius * a.sin())
-        })
-        .collect();
-    tube_loop(&path, |_| thick, 5)
+/// A leather bracer on the bow arm's forearm, in metres, in the frame of
+/// [`bracer_pose`]: the cuff at the origin, +Y along the forearm of
+/// `length` towards the elbow, the back of the hand at +Z. It lies over a
+/// sleeve whose radius grows from `r0` at the cuff to `r1` at the elbow
+/// (see [`sleeve`]). The shell runs from the cuff over half the forearm
+/// with rolled edges, open on the inner side, where a lace criss-crosses
+/// the gap through [`LACE_PAIRS`] pairs of holes. Two flat straps go
+/// round it over the lace, each with a buckle on the back of the arm.
+pub fn bracer(length: f32, r0: f32, r1: f32) -> BracerParts {
+    let over = move |y: f32| r0 + (r1 - r0) * (y / length) + 0.0025;
+    let at = move |a: f32, y: f32, lift: f32| {
+        let r = over(y) + lift;
+        Vec3::new(r * a.cos(), y, r * a.sin())
+    };
+    let (lo, hi) = (BRACER_SPAN.0 * length, BRACER_SPAN.1 * length);
+    let (a0, a1) = (INNER + LACE_GAP, INNER + TAU - LACE_GAP);
+    let mut shell = vec![sheet(&|a, y| at(a, y, 0.0), (a0, a1), (lo, hi))];
+    for y in [lo, hi] {
+        let arc: Vec<Vec3> = (0..=24)
+            .map(|k| at(a0 + (a1 - a0) * k as f32 / 24.0, y, 0.0))
+            .collect();
+        shell.push(tube(&arc, |_| 0.0022, 5, true));
+    }
+    for a in [a0, a1] {
+        let side: Vec<Vec3> = (0..=8)
+            .map(|k| at(a, lo + (hi - lo) * k as f32 / 8.0, 0.0))
+            .collect();
+        shell.push(tube(&side, |_| 0.0022, 5, true));
+    }
+    let mut straps = Vec::new();
+    let mut buckles = Vec::new();
+    for share in STRAP_AT {
+        let y = share * length;
+        let band = (y - STRAP_HALF + 0.0008, y + STRAP_HALF - 0.0008);
+        straps.push(sheet(&|a, y| at(a, y, 0.0034), (0.0, TAU), band));
+        for edge in [band.0, band.1] {
+            let round: Vec<Vec3> = (0..=24)
+                .map(|k| at(k as f32 / 24.0 * TAU, edge, 0.0034))
+                .collect();
+            straps.push(tube_loop(&round, |_| 0.0008, 6));
+        }
+        buckles.push(transformed(
+            &rounded_box(BUCKLE_HALF, 0.0012, 1, 0.05),
+            Mat4::from_translation(Vec3::new(0.0, y, over(y) + 0.0036)),
+        ));
+    }
+    BracerParts {
+        shell: merged(&shell),
+        straps: merged(&straps),
+        buckles: merged(&buckles),
+        laces: merged(&lacing(&at, (lo, hi))),
+    }
+}
+
+/// A sheet round the arm, facing out: the surface `at` between the
+/// angles `round` and the heights `span`.
+fn sheet(at: &dyn Fn(f32, f32) -> Vec3, round: (f32, f32), span: (f32, f32)) -> MeshData {
+    let (across, along) = (20_u32, 8_u32);
+    let mut data = MeshData::default();
+    for j in 0..=along {
+        let v = j as f32 / along as f32;
+        for k in 0..=across {
+            let u = k as f32 / across as f32;
+            let p = at(
+                round.0 + (round.1 - round.0) * u,
+                span.0 + (span.1 - span.0) * v,
+            );
+            data.positions.push(p.to_array());
+            data.uvs.push([u, v]);
+        }
+    }
+    let row = across + 1;
+    for j in 0..along {
+        for k in 0..across {
+            let (a, b) = (j * row + k, (j + 1) * row + k);
+            data.indices
+                .extend_from_slice(&[a, b, a + 1, a + 1, b, b + 1]);
+        }
+    }
+    smooth_normals(&mut data);
+    compute_tangents(&mut data);
+    data
+}
+
+/// The lace of a bracer across its gap, on the surface `at` between the
+/// heights `span`: crossed from each hole to the next one up on the other
+/// side, a bar across the lowest pair and a knot with two short ends at the
+/// top.
+fn lacing(at: &dyn Fn(f32, f32, f32) -> Vec3, span: (f32, f32)) -> Vec<MeshData> {
+    let inset = 0.12;
+    let (left, right) = (INNER + LACE_GAP + inset, INNER - LACE_GAP - inset);
+    let first = span.0 + 0.012;
+    let gap = (span.1 - span.0 - 0.024) / (LACE_PAIRS - 1) as f32;
+    let hole = |k: usize| first + gap * k as f32;
+    let cord = |from: (f32, f32), to: (f32, f32)| {
+        let path: Vec<Vec3> = (0..=6)
+            .map(|i| {
+                let s = i as f32 / 6.0;
+                at(
+                    from.0 + (to.0 - from.0) * s,
+                    from.1 + (to.1 - from.1) * s,
+                    0.0012,
+                )
+            })
+            .collect();
+        tube(&path, |_| LACE_RADIUS, 4, true)
+    };
+    let mut out = vec![cord((left, hole(0)), (right, hole(0)))];
+    for k in 0..LACE_PAIRS - 1 {
+        out.push(cord((left, hole(k)), (right, hole(k + 1))));
+        out.push(cord((right, hole(k)), (left, hole(k + 1))));
+    }
+    let top = hole(LACE_PAIRS - 1);
+    out.push(cord((left, top), (right, top)));
+    for side in [-1.0, 1.0] {
+        out.push(cord((INNER, top), (INNER + side * 0.25, top + 0.022)));
+    }
+    out
+}
+
+/// Where the bracer sits on a posed forearm bar (a [`sleeve`] posed by
+/// [`arm_bars`]): at the bar's lower end, the cuff, with +Y along the bar
+/// towards the elbow and +Z turned towards `outer`, the back of the hand.
+/// Unlike the bar it is never stretched, so the bracer keeps its size.
+pub fn bracer_pose(forearm: &Transform, outer: Vec3) -> Transform {
+    let along = forearm.rotation * Vec3::Y;
+    let cuff = forearm.translation - along * (0.5 * forearm.scale.y);
+    let flat = outer - along * outer.dot(along);
+    let z = if flat.length_squared() > 1e-8 {
+        flat.normalize()
+    } else {
+        along.any_orthonormal_vector()
+    };
+    Transform::from_translation(cuff).with_rotation(Quat::from_mat3(&Mat3::from_cols(
+        along.cross(z),
+        along,
+        z,
+    )))
 }
 
 /// Radius of the forearm's sleeve at the cuff and at the elbow.

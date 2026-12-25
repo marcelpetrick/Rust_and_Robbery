@@ -4,7 +4,7 @@
 use super::*;
 use crate::viewmodel::blow::{Blow, Stroke};
 use crate::viewmodel::pose::tests::screen_point;
-use crate::viewmodel::pose::{bow_pose, held_pose};
+use crate::viewmodel::pose::{bar_between, bow_pose, held_pose};
 use crate::viewmodel::string_half;
 
 /// Width over height of the picture the checks assume.
@@ -514,42 +514,124 @@ fn a_sleeve_is_cloth_folded_at_its_ends_and_within_its_taper() {
 }
 
 #[test]
-fn the_bow_arm_wears_a_bracer_with_two_buckled_straps() {
+fn the_bow_arm_wears_a_bracer_laced_on_the_inner_side() {
     let (r0, r1) = FOREARM_RADII;
-    let (shell, straps, buckles) = bracer(r0, r1);
+    let parts = bracer(FOREARM, r0, r1);
+    let round = |p: Vec3| p.z.atan2(p.x);
     // The shell lies on the cloth, never inside it, from the cuff over half
-    // the forearm.
-    for p in points(&shell) {
-        let t = p.y + 0.5;
-        assert!((0.03 - 0.003..=0.5 + 0.003).contains(&t), "{p}");
+    // the forearm, and leaves the inner side (-Z) open.
+    for p in points(&parts.shell) {
+        let t = p.y / FOREARM;
+        assert!((0.03 - 0.012..=0.5 + 0.012).contains(&t), "{p}");
         let r = Vec2::new(p.x, p.z).length();
         let most = (0..64)
-            .map(|k| cloth_radius(r0, r1, t, k as f32 / 64.0 * TAU))
+            .map(|k| cloth_radius(r0, r1, t.clamp(0.0, 1.0), k as f32 / 64.0 * TAU))
             .fold(0.0_f32, f32::max);
         assert!(r > most, "{p}: {r} inside {most}");
+        let off_inner = (round(p) - INNER).abs();
+        assert!(off_inner > LACE_GAP - 0.1, "{p} in the gap");
     }
-    // Two straps, each with a buckle on it.
-    let strap_rings: std::collections::BTreeSet<i32> = points(&straps)
-        .iter()
-        .map(|p| ((p.y + 0.5) * 100.0).round() as i32)
-        .collect();
+    // The lace crosses the gap: every lace point lies on the inner side,
+    // and each of its crossings passes the middle of the gap.
+    let lace = points(&parts.laces);
     assert!(
-        strap_rings
-            .iter()
-            .all(|t| [15, 16, 17, 36, 37, 38].contains(t)),
-        "{strap_rings:?}"
+        lace.iter()
+            .all(|p| (round(*p) - INNER).abs() < LACE_GAP + 0.2),
+        "lace off the inner side"
     );
-    let buckle_points = points(&buckles);
-    for t in [0.16_f32, 0.37] {
-        let on: Vec<f32> = buckle_points
+    let over_middle = lace
+        .iter()
+        .filter(|p| (round(**p) - INNER).abs() < 0.02)
+        .count();
+    assert!(over_middle > 0);
+    // Crossed from each hole to the next on the other side, a bar at the
+    // bottom and at the top and two ends of the knot: 2 (n - 1) + 4 cords.
+    let cord_points = 7 * (4 + 1) + 2 * 4 + 2;
+    assert_eq!(lace.len(), (2 * (LACE_PAIRS - 1) + 4) * cord_points);
+    // Two flat straps 12 mm wide over the lace, each with an 18 mm buckle on
+    // the back of the arm (+Z), in metres.
+    let straps = points(&parts.straps);
+    for share in STRAP_AT {
+        let y = share * FOREARM;
+        let on: Vec<f32> = straps
             .iter()
-            .map(|p| p.y + 0.5)
-            .filter(|y| (y - t).abs() < 0.012)
+            .map(|p| p.y)
+            .filter(|py| (py - y).abs() < 0.02)
             .collect();
-        let mean = on.iter().sum::<f32>() / on.len() as f32;
-        assert!(!on.is_empty() && (mean - t).abs() < 1e-3, "{t}: {mean}");
+        let (lo, hi) = on
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
+        assert!(
+            (hi - lo - 2.0 * STRAP_HALF).abs() < 2e-4,
+            "{share}: {}",
+            hi - lo
+        );
+        let lifted = straps
+            .iter()
+            .filter(|p| (p.y - y).abs() < STRAP_HALF)
+            .map(|p| Vec2::new(p.x, p.z).length())
+            .fold(f32::MAX, f32::min);
+        let laced = lace
+            .iter()
+            .filter(|p| (p.y - y).abs() < STRAP_HALF)
+            .map(|p| Vec2::new(p.x, p.z).length())
+            .fold(0.0_f32, f32::max);
+        assert!(
+            lifted > laced,
+            "the strap covers the lace: {lifted} {laced}"
+        );
+        let buckle: Vec<Vec3> = points(&parts.buckles)
+            .into_iter()
+            .filter(|p| (p.y - y).abs() < 0.012)
+            .collect();
+        let (lo, hi) = buckle
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p.y), h.max(p.y)));
+        assert!(
+            (hi - lo - 2.0 * BUCKLE_HALF.y).abs() < 1e-4,
+            "{share}: {}",
+            hi - lo
+        );
+        assert!(buckle.iter().all(|p| p.z > r0), "on the back of the arm");
     }
-    assert!(buckle_points.iter().all(|p| p.z > r0));
+}
+
+#[test]
+fn the_bracer_rides_the_forearm_unstretched_with_its_lace_inside() {
+    // A forearm bar from the cuff at (0.1, -0.2, -0.4) to the elbow 0.3 m
+    // further down and back: the bracer starts at the cuff, runs along the
+    // bar, turns its back to the back of the hand and keeps scale 1.
+    let (cuff, elbow) = (Vec3::new(0.1, -0.2, -0.4), Vec3::new(0.15, -0.45, -0.25));
+    let bar = bar_between(cuff, elbow);
+    let back = Vec3::new(0.2, 0.3, 0.9);
+    let pose = bracer_pose(&bar, back);
+    assert_eq!(pose.scale, Vec3::ONE);
+    assert!(
+        pose.translation.abs_diff_eq(cuff, 1e-5),
+        "{}",
+        pose.translation
+    );
+    let along = (elbow - cuff).normalize();
+    assert!((pose.rotation * Vec3::Y).abs_diff_eq(along, 1e-5));
+    let z = pose.rotation * Vec3::Z;
+    assert!(z.dot(along).abs() < 1e-5 && z.dot(back) > 0.0, "{z}");
+    // The inner side faces away from the back of the hand.
+    let inner = pose.rotation * Vec3::new(INNER.cos(), 0.0, INNER.sin());
+    assert!(inner.dot(back) < 0.0);
+    // A back of the hand along the arm gives no turn: any square frame.
+    let odd = bracer_pose(&bar, along);
+    let z = odd.rotation * Vec3::Z;
+    assert!(z.dot(along).abs() < 1e-5 && (z.length() - 1.0).abs() < 1e-5);
+    // The bow arm's forearm is never shorter than the bracer assumes, so
+    // the real sleeve is never thicker under it.
+    for i in 0..=10 {
+        let view = HeldView {
+            power: i as f32 / 10.0,
+            ..HeldView::default()
+        };
+        let fore = arms(Equip::Bow, bow_pose(&view), &view)[0].1[0];
+        assert!(fore.scale.y >= FOREARM - 1e-4, "{}", fore.scale.y);
+    }
 }
 
 #[test]

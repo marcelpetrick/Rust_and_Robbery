@@ -131,6 +131,11 @@ pub struct ArmBar {
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct NockedVanes(pub Vec<Handle<StandardMaterial>>);
 
+/// The holder of the bracer on the bow arm: posed with the forearm but
+/// never stretched with its sleeve (see [`hands::bracer_pose`]).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bracer;
+
 /// The fill lamp that lights what is in hand.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ViewModelLight;
@@ -589,32 +594,40 @@ fn spawn_hands(
     for (equip, count) in [(Equip::Bow, 2), (Equip::Blackjack, 1), (Equip::Sword, 1)] {
         for arm in 0..count {
             for (bar, mesh) in bars.iter().enumerate() {
-                let sleeve = commands
-                    .spawn((
-                        held_part(mesh.clone(), wool.clone(), Transform::IDENTITY, camera),
-                        ArmBar { equip, arm, bar },
-                        Visibility::Hidden,
-                    ))
-                    .id();
-                if (equip, arm, bar) == (Equip::Bow, 0, 0) {
-                    let bracer = bracer_model();
-                    for (mesh, material) in model_parts(&bracer, palette, meshes) {
-                        commands.spawn(held_part(mesh, material, Transform::IDENTITY, sleeve));
-                    }
-                }
+                commands.spawn((
+                    held_part(mesh.clone(), wool.clone(), Transform::IDENTITY, camera),
+                    ArmBar { equip, arm, bar },
+                    Visibility::Hidden,
+                ));
             }
         }
     }
+    let bracer = commands
+        .spawn((
+            Bracer,
+            Transform::IDENTITY,
+            Visibility::Hidden,
+            ChildOf(camera),
+        ))
+        .id();
+    for (mesh, material) in model_parts(&bracer_model(), palette, meshes) {
+        commands.spawn(held_part(mesh, material, Transform::IDENTITY, bracer));
+    }
 }
 
-/// The bracer on the bow arm's forearm: a leather shell, dark straps and
-/// iron buckles.
+/// The bracer on the bow arm's forearm, in metres: a leather shell laced
+/// on the inner side, dark straps and iron buckles.
 pub fn bracer_model() -> Model {
-    let (shell, straps, buckles) = hands::bracer(hands::FOREARM_RADII.0, hands::FOREARM_RADII.1);
+    let parts = hands::bracer(
+        hands::FOREARM,
+        hands::FOREARM_RADII.0,
+        hands::FOREARM_RADII.1,
+    );
     let mut m = Model::default();
-    m.add_fitted(Mat::Leather, &shell);
-    m.add(Mat::LeatherDark, &straps);
-    m.add(Mat::Iron, &buckles);
+    m.add_fitted(Mat::Leather, &parts.shell);
+    m.add(Mat::LeatherDark, &parts.straps);
+    m.add(Mat::Iron, &parts.buckles);
+    m.add(Mat::Cord, &parts.laces);
     m
 }
 
@@ -677,8 +690,9 @@ pub fn pose_viewmodels(
     }
 }
 
-/// Bends the sleeved arms to the hands of the weapon in hand and keeps the
-/// draw hand on the nock.
+/// Bends the sleeved arms to the hands of the weapon in hand, keeps the
+/// draw hand on the nock and the bracer on the bow arm's forearm.
+#[allow(clippy::type_complexity)] // Sleeves, the draw hand and the bracer.
 pub fn pose_hands(
     time: Res<Time>,
     inventory: Res<PlayerInventory>,
@@ -686,10 +700,27 @@ pub fn pose_hands(
     pin: Res<ViewModelPin>,
     mut bars: Query<(&ArmBar, &mut Transform, &mut Visibility)>,
     mut draw: Query<&mut Transform, (With<DrawHand>, Without<ArmBar>)>,
+    mut bracers: Query<
+        (&mut Transform, &mut Visibility),
+        (With<Bracer>, Without<ArmBar>, Without<DrawHand>),
+    >,
 ) {
     let selected = inventory.0.selected;
     let view = pin.view(&held, time.elapsed_secs());
     let arms = selected.map(|equip| hands::arms(equip, held_pose(equip, &view), &view));
+    let bracer = arms
+        .as_ref()
+        .filter(|_| selected == Some(Equip::Bow))
+        .map(|all| {
+            let back = held_pose(Equip::Bow, &view).rotation * Vec3::Z;
+            hands::bracer_pose(&all[0].1[0], back)
+        });
+    for (mut t, mut vis) in &mut bracers {
+        set_visible(&mut vis, bracer.is_some());
+        if let Some(pose) = bracer {
+            *t = pose;
+        }
+    }
     for (bar, mut t, mut vis) in &mut bars {
         let posed = arms
             .as_ref()

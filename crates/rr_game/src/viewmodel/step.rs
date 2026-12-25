@@ -15,8 +15,10 @@
 //!
 //! The view steps only when there is something to hit: when the step
 //! starts, a standing guard, a sleeper or a dummy must lie in the blow's
-//! arc within its reach plus [`AIM_MARGIN`], by the arc's own rule
-//! ([`has_aim`]). A blow into the air never moves the camera.
+//! arc within its reach, by the arc's own rule ([`aimed_at`]), with heights
+//! from the last ground contact. A blow into the air never moves the
+//! camera. The step keeps the level direction it starts in, and eases back
+//! once its target leaves the blow's arc ([`Aim`]).
 //!
 //! Comfort: the camera itself never moves faster than [`STEP_TOP_SPEED`],
 //! the player's walking speed and the speed at which the eye drops into a
@@ -38,7 +40,7 @@ use crate::bridge::{occluders, v3};
 use crate::collision::Aabb;
 use crate::equipment::Hands;
 use crate::guards::model::EYES;
-use crate::guards::{Carried, GuardBrain};
+use crate::guards::{Carried, GuardBrain, PlayerFooting};
 use crate::interact::{Door, Dummy};
 use crate::level::StaticWorld;
 use crate::player::{PlayerCamera, PlayerState, aim_eye};
@@ -59,17 +61,11 @@ pub const STEP_HEADROOM: f32 = 0.1;
 /// The eased curve of a step is fastest in its middle, at this many times
 /// its mean speed.
 pub const EASE_PEAK: f32 = 1.5;
-/// A blow steps the view when a body lies this much beyond its reach, or
-/// nearer.
-pub const AIM_MARGIN: f32 = 0.3;
 /// How far ahead the step looks for room: more than any step.
 const LOOK_AHEAD: f32 = 2.0;
 /// Height of a guard's or a dummy's chest above the feet, where a blow
 /// may land.
 const CHEST: f32 = 1.2;
-/// The least a target is kept from the eye when it is brought nearer, as
-/// a share of its distance, so that it keeps its bearing.
-const NEAREST_SHARE: f32 = 0.01;
 
 /// The rules' kind of blow for a stroke.
 pub fn strike(stroke: Stroke) -> Strike {
@@ -157,7 +153,7 @@ pub fn approach(now: f32, target: f32, most: f32) -> f32 {
 }
 
 /// Where a ray from `from` along the unit direction `dir` first enters
-/// `block` within [`LOOK_AHEAD`], or 0 when it starts inside; `None`
+/// `block` within the 2 m it looks ahead, or 0 when it starts inside; `None`
 /// when it misses.
 pub fn enters_box(from: Vec3, dir: Vec3, block: &Aabb) -> Option<f32> {
     segment_aabb(from, from + dir * LOOK_AHEAD, block).map(|share| share * LOOK_AHEAD)
@@ -300,40 +296,19 @@ pub fn target(kind: Kind, down: bool, feet: Vec3) -> Target {
     }
 }
 
-/// `target` brought `margin` nearer to `eye` on the ground along its
-/// bearing, so that the arc's rule judges it with that much more reach. A
-/// target nearer than the margin keeps a small share of its distance and
-/// so its bearing.
-pub fn nearer(target: Target, eye: Vec3, margin: f32) -> Target {
-    let feet = crate::bridge::vec3(target.feet);
-    let ground = Vec3::new(feet.x - eye.x, 0.0, feet.z - eye.z);
-    let distance = ground.length();
-    let share = if distance > 0.0 {
-        ((distance - margin) / distance).max(NEAREST_SHARE)
-    } else {
-        1.0
-    };
-    let moved = v3(feet - ground * (1.0 - share));
-    Target {
-        feet_before: moved,
-        feet: moved,
-        ..target
-    }
-}
-
-/// True when `stroke`, struck now from `eye` along `facing` with the
-/// feet at height `feet`, has something to hit: one of `targets` in its
-/// arc within its reach plus [`AIM_MARGIN`], with a free line.
+/// What `stroke`, struck now from `eye` along `facing` with the last
+/// ground contact at height `feet`, would hit: the index of one of
+/// `targets` in its arc within its reach, with a free line, or `None`.
 /// [`first_hit`] judges it, asked about the whole blow in one frame
 /// that starts before the blow and ends after it.
-pub fn has_aim(
+pub fn aimed_at(
     stroke: Stroke,
     eye: Vec3,
     feet: f32,
     facing: Vec3,
     targets: &[Target],
     free: &dyn Fn(rr_core::math::V3, rr_core::math::V3) -> bool,
-) -> bool {
+) -> Option<usize> {
     let attacker = Attacker {
         eye_before: v3(eye),
         eye: v3(eye),
@@ -341,11 +316,64 @@ pub fn has_aim(
         facing: v3(facing),
         turn: 0.0,
     };
-    let near: Vec<Target> = targets
-        .iter()
-        .map(|t| nearer(*t, eye, AIM_MARGIN))
-        .collect();
-    first_hit(strike(stroke), -1.0, 2.0, &attacker, &near, free).is_some()
+    first_hit(strike(stroke), -1.0, 2.0, &attacker, targets, free)
+}
+
+/// What the step knows of its target.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Aim {
+    /// The step has not begun yet.
+    Undecided,
+    /// Nothing to hit when the step began: the view stays.
+    Nothing,
+    /// The view steps towards `target` along `ahead`, the level view
+    /// direction when the step began.
+    At {
+        /// The guard or dummy the blow would hit.
+        target: Entity,
+        /// The level direction of the step, fixed when it began.
+        ahead: Vec3,
+    },
+    /// The target left the blow's arc: the step eases back and does not
+    /// return within this blow.
+    Lost,
+}
+
+/// Decides what the step aims at as it begins: the target the blow would
+/// hit (see [`aimed_at`]), along the level view of `rotation`. Looking
+/// straight up or down, the view has no level direction to step along.
+pub fn decide(
+    stroke: Stroke,
+    eye: Vec3,
+    feet: f32,
+    rotation: Quat,
+    targets: &[(Entity, Target)],
+    free: &dyn Fn(rr_core::math::V3, rr_core::math::V3) -> bool,
+) -> Aim {
+    let Some(ahead) = level_ahead(rotation) else {
+        return Aim::Nothing;
+    };
+    let bodies: Vec<Target> = targets.iter().map(|(_, t)| *t).collect();
+    aimed_at(stroke, eye, feet, rotation * Vec3::NEG_Z, &bodies, free).map_or(Aim::Nothing, |i| {
+        Aim::At {
+            target: targets[i].0,
+            ahead,
+        }
+    })
+}
+
+/// True while feet at `feet` lie in the arc of `stroke` for a view of
+/// `rotation` from `eye`, measured on the ground; never for a view
+/// straight up or down. Feet right under the eye count as ahead, as in
+/// the arc's rule.
+pub fn in_arc(stroke: Stroke, eye: Vec3, rotation: Quat, feet: Vec3) -> bool {
+    let Some(ahead) = level_ahead(rotation) else {
+        return false;
+    };
+    let half = strike(stroke).half_arc().to_radians();
+    Vec3::new(feet.x - eye.x, 0.0, feet.z - eye.z)
+        .try_normalize()
+        .is_none_or(|to| to.dot(ahead) >= half.cos() - 1e-6)
 }
 
 /// What the step knows of the blow in hand.
@@ -353,27 +381,32 @@ pub fn has_aim(
 pub struct Seen {
     /// Seconds into the blow, the last frame.
     pub t: f32,
-    /// Whether the blow had something to hit when its step began; `None`
-    /// before that.
-    pub aimed: Option<bool>,
+    /// What the step aims at.
+    pub aim: Aim,
 }
 
 /// Follows the blow in hand from the last frame's `before`: a blow whose
-/// time ran back is a new one. Once its step begins, `aim` decides once
-/// whether it has something to hit; the answer holds to the end of the
-/// blow.
+/// time ran back is a new one. Once its step begins, `decide` decides
+/// once what it aims at. From then on the step keeps its target only
+/// while `keeps` finds it in the blow's arc; once lost, it stays lost to
+/// the end of the blow.
 pub fn follow_blow(
     before: Option<Seen>,
     blow: Option<&Blow>,
-    aim: impl FnOnce(Stroke) -> bool,
+    decide: impl FnOnce(Stroke) -> Aim,
+    keeps: impl FnOnce(Stroke, Entity) -> bool,
 ) -> Option<Seen> {
     let blow = blow?;
-    let known = before.filter(|s| s.t <= blow.t).and_then(|s| s.aimed);
+    let known = before
+        .filter(|s| s.t <= blow.t)
+        .map_or(Aim::Undecided, |s| s.aim);
     let begun = blow.t > step_times(blow.stroke).0;
-    Some(Seen {
-        t: blow.t,
-        aimed: known.or_else(|| begun.then(|| aim(blow.stroke))),
-    })
+    let aim = match known {
+        Aim::Undecided if begun => decide(blow.stroke),
+        Aim::At { target, .. } if !keeps(blow.stroke, target) => Aim::Lost,
+        other => other,
+    };
+    Some(Seen { t: blow.t, aim })
 }
 
 /// The step a blow asks for now (none without one), when it has something
@@ -402,6 +435,27 @@ pub struct ViewStep {
     pub seen: Option<Seen>,
 }
 
+/// The collision boxes a step keeps clear of: all but the boxes of the
+/// `doors` still swinging. Such a door's box jumps to the end of its swing
+/// at once (see `crate::interact::swing_doors`), so its leaf counts
+/// instead ([`Leaf`]).
+pub fn settled_boxes(boxes: &[Aabb], doors: &[&Door]) -> Vec<Aabb> {
+    let swinging: Vec<Aabb> = doors
+        .iter()
+        .filter(|d| d.t > 0.0 && d.t < 1.0)
+        .map(|d| d.spec.bounds(if d.open { 1.0 } else { 0.0 }))
+        .collect();
+    boxes
+        .iter()
+        .filter(|b| {
+            !swinging
+                .iter()
+                .any(|s| s.min.abs_diff_eq(b.min, 1e-4) && s.max.abs_diff_eq(b.max, 1e-4))
+        })
+        .copied()
+        .collect()
+}
+
 /// What the step looks at round the player.
 #[derive(SystemParam)]
 // Borrowed world access with nothing worth printing.
@@ -409,40 +463,61 @@ pub struct ViewStep {
 pub struct StepScene<'w, 's> {
     world: Res<'w, StaticWorld>,
     state: Res<'w, PlayerState>,
-    guards: Query<'w, 's, (&'static GuardBrain, &'static Transform), Without<Carried>>,
-    dummies: Query<'w, 's, (&'static Dummy, &'static Transform), Without<GuardBrain>>,
+    footing: Res<'w, PlayerFooting>,
+    guards: Query<'w, 's, (Entity, &'static GuardBrain, &'static Transform), Without<Carried>>,
+    dummies: Query<'w, 's, (Entity, &'static Dummy, &'static Transform), Without<GuardBrain>>,
     doors: Query<'w, 's, &'static Door>,
 }
 
 impl StepScene<'_, '_> {
     /// The guards (sleepers too) and dummies that are not carried.
-    fn targets(&self) -> Vec<Target> {
-        let guards = self.guards.iter().map(|(brain, t)| {
+    fn targets(&self) -> Vec<(Entity, Target)> {
+        let guards = self.guards.iter().map(|(e, brain, t)| {
             let down = brain.0.state.is_incapacitated();
-            target(Kind::Guard, down, t.translation)
+            (e, target(Kind::Guard, down, t.translation))
         });
         let dummies =
-            (self.dummies.iter()).map(|(d, t)| target(Kind::Dummy, d.down, t.translation));
+            (self.dummies.iter()).map(|(e, d, t)| (e, target(Kind::Dummy, d.down, t.translation)));
         guards.chain(dummies).collect()
     }
 
-    /// Whether `stroke`, struck now, has something to hit.
-    fn aimed(&self, stroke: Stroke, facing: Vec3, targets: &[Target]) -> bool {
-        let collision = &self.world.collision;
-        let solid = occluders(&collision.boxes);
-        let eye = aim_eye(&self.state, collision);
-        let feet = self.state.position().y;
-        has_aim(stroke, eye, feet, facing, targets, &|a, b| {
+    /// The eye the rules strike from.
+    fn eye(&self) -> Vec3 {
+        aim_eye(&self.state, &self.world.collision)
+    }
+
+    /// What `stroke`, struck now with the view turned by `rotation`, aims
+    /// at. Heights count from the last ground contact.
+    fn decide(&self, stroke: Stroke, rotation: Quat, targets: &[(Entity, Target)]) -> Aim {
+        let solid = occluders(&self.world.collision.boxes);
+        let feet = self.footing.contact.y;
+        decide(stroke, self.eye(), feet, rotation, targets, &|a, b| {
             !solid.blocked(a, b)
         })
+    }
+
+    /// Whether `target` still stands in the arc of `stroke`.
+    fn keeps(
+        &self,
+        stroke: Stroke,
+        rotation: Quat,
+        targets: &[(Entity, Target)],
+        target: Entity,
+    ) -> bool {
+        let eye = self.eye();
+        targets
+            .iter()
+            .find(|(e, _)| *e == target)
+            .is_some_and(|(_, t)| in_arc(stroke, eye, rotation, crate::bridge::vec3(t.feet)))
     }
 }
 
 /// Steps the view forward with a blow in hand that has something to hit,
 /// the camera never faster than [`STEP_TOP_SPEED`] and never nearer than
-/// [`STEP_CLEARANCE`] to a box, a door leaf or a standing body. It only
-/// moves what the camera shows this frame. A pinned pose has no start,
-/// so it asks every frame whether there is something to hit.
+/// [`STEP_CLEARANCE`] to a box, a door leaf or a standing body. The step
+/// keeps the level direction it began in, and eases back once its target
+/// leaves the blow's arc. It only moves what the camera shows this frame.
+/// A pinned pose has no start, so it decides anew every frame.
 #[allow(clippy::type_complexity)] // Guards, dummies and the camera.
 pub fn step_view(
     time: Res<Time>,
@@ -457,31 +532,33 @@ pub fn step_view(
     };
     let blow = pin.blow(hands.blow);
     let targets = scene.targets();
-    let facing = camera.rotation * Vec3::NEG_Z;
+    let rotation = camera.rotation;
     let before = step.seen.filter(|_| pin.pose.is_none());
-    step.seen = follow_blow(before, blow.as_ref(), |stroke| {
-        scene.aimed(stroke, facing, &targets)
-    });
-    let aimed = step.seen.is_some_and(|s| s.aimed == Some(true));
-    let wanted = if aimed {
-        wanted_step(blow.as_ref())
-    } else {
-        0.0
+    step.seen = follow_blow(
+        before,
+        blow.as_ref(),
+        |stroke| scene.decide(stroke, rotation, &targets),
+        |stroke, target| scene.keeps(stroke, rotation, &targets, target),
+    );
+    let ahead = match step.seen.map(|s| s.aim) {
+        Some(Aim::At { ahead, .. }) => Some(ahead),
+        _ => None,
     };
+    let wanted = ahead.map_or(0.0, |_| wanted_step(blow.as_ref()));
     if wanted == 0.0 && step.offset == Vec3::ZERO {
         return;
     }
-    let leaves: Vec<Leaf> = scene.doors.iter().map(Leaf::of).collect();
-    let bodies = standing_bodies(&targets);
+    let doors: Vec<&Door> = scene.doors.iter().collect();
+    let leaves: Vec<Leaf> = doors.iter().map(|d| Leaf::of(d)).collect();
+    let boxes = settled_boxes(&scene.world.collision.boxes, &doors);
+    let bodies: Vec<Vec3> = standing_bodies(&targets.iter().map(|(_, t)| *t).collect::<Vec<_>>());
     let room = Room {
-        boxes: &scene.world.collision.boxes,
+        boxes: &boxes,
         leaves: &leaves,
         bodies: &bodies,
     };
     let eye = camera.translation;
-    let target = level_ahead(camera.rotation).map_or(Vec3::ZERO, |ahead| {
-        ahead * wanted.min(room.along(eye, ahead))
-    });
+    let target = ahead.map_or(Vec3::ZERO, |a| a * wanted.min(room.along(eye, a)));
     let most = STEP_TOP_SPEED * time.delta_secs();
     step.offset = next_offset(step.offset, target, most, |dir| room.along(eye, dir));
     camera.translation += step.offset;
