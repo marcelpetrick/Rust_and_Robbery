@@ -76,6 +76,10 @@ jobs:
           pattern: dist-*
           path: dist
           merge-multiple: true
+      # release_assets.sh installs the SBOM validators with uv.
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.14.0"
       # The same script runs in the rehearsal job of ci.yml on main and rc/*.
       - name: SBOM, changelog and checksums
         run: scripts/release_assets.sh "$GITHUB_REF_NAME" "$GITHUB_REF_NAME"

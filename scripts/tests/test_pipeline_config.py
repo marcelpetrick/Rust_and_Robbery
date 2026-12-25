@@ -95,6 +95,26 @@ class LockedTools(unittest.TestCase):
                 page, rf"(?i)\| \[?{re.escape(short)}.*\| {re.escape(version)} \|", name
             )
 
+    def test_sbom_validators_are_pinned_with_hashes(self):
+        wanted = dict(
+            re.findall(
+                r"^([A-Za-z0-9_.-]+)(?:\[[a-z-]+\])?==(\S+)$",
+                read("tools/sbom/requirements.in"),
+                re.MULTILINE,
+            )
+        )
+        self.assertEqual(
+            set(wanted), {"cyclonedx-python-lib", "license-expression", "spdx-tools"}
+        )
+        locked = read("tools/sbom/requirements.txt")
+        page = read("docs/dependencies.md")
+        for name, version in wanted.items():
+            self.assertRegex(locked, rf"(?m)^{name}=={re.escape(version)} \\$")
+            self.assertRegex(page, rf"\| {re.escape(name)} \| {re.escape(version)} \|")
+        for block in re.split(r"\n(?=[A-Za-z0-9])", locked.split("\n", 1)[1]):
+            if "==" in block:
+                self.assertIn("--hash=sha256:", block)
+
     def test_ci_tool_caches_follow_the_lock_files(self):
         ci = read(".github/workflows/ci.yml")
         keys = re.findall(r"key: tools-.*", ci)
@@ -135,6 +155,34 @@ class Workflows(unittest.TestCase):
             self.assertNotIn("cargo cyclonedx", text)
             self.assertNotIn("sha256sum", text)
         self.assertIn("refs/heads/rc/", ci)
+
+    def test_every_job_that_makes_release_assets_installs_uv(self):
+        # release_assets.sh installs the SBOM validators with uv.
+        for rel in (".github/workflows/ci.yml", ".github/workflows/release.yml"):
+            jobs = re.split(r"\n  (?=[a-z][a-z-]*:\n)", read(rel))
+            assets = [job for job in jobs if "scripts/release_assets.sh" in job]
+            self.assertTrue(assets, rel)
+            for job in assets:
+                with self.subTest(workflow=rel, job=job.split(":", 1)[0]):
+                    self.assertRegex(
+                        job,
+                        r'uses: astral-sh/setup-uv@v[\d.]+\n +with:\n +version: "0.14.0"',
+                    )
+
+    def test_release_assets_make_and_check_both_sboms(self):
+        script = read("scripts/release_assets.sh")
+        for needle in (
+            'sbom="dist/rust_and_robbery-${label}-${target}-sbom"',
+            '"$sbom.cdx.json"',
+            '"$sbom.spdx.json"',
+            "scripts/sbom.py complete",
+            "scripts/sbom.py spdx",
+            "scripts/sbom.py check",
+            "scripts/sbom_validate.py",
+            "tools/sbom/requirements.txt",
+            "--require-hashes",
+        ):
+            self.assertIn(needle, script)
 
     def test_ci_requires_rendered_frames(self):
         ci = read(".github/workflows/ci.yml")

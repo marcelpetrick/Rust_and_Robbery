@@ -49,7 +49,11 @@ all crates are pinned.
 | cargo-mutants | 27.1.0 | mutants | Mutation testing. |
 | cargo-audit | 0.23.0 | audit | RustSec advisories. |
 | cargo-deny | 0.22.3 | deny | License, source and advisory policy (`deny.toml`). |
-| cargo-cyclonedx | 0.5.10 | release | CycloneDX SBOM. |
+| cargo-cyclonedx | 0.5.10 | release | Lists the crates of the CycloneDX SBOM of each target. |
+| `scripts/sbom.py` | in repo | release | Adds the fonts and scanned textures to the CycloneDX SBOM, derives the SPDX 2.3 SBOM from it and checks that both name the same parts. Uses only the Python standard library. |
+| cyclonedx-python-lib | 11.14.0 | release | Apache-2.0. Checks each CycloneDX SBOM against the strict CycloneDX 1.5 JSON schema (extra `json-validation`); Locked in `tools/sbom/`. Latest stable on PyPI on 2026-12-25. |
+| license-expression | 30.4.4 | release | Apache-2.0. Checks each licence of the CycloneDX SBOM against the SPDX licence list (`scripts/sbom_validate.py`; spdx-tools uses it too). Locked in `tools/sbom/`. Latest stable on PyPI on 2026-12-25. |
+| spdx-tools | 0.8.5 | release | Apache-2.0. The SPDX project's Python tools: parses and validates each SPDX 2.3 SBOM. Locked in `tools/sbom/`. Latest stable on PyPI on 2026-12-25. |
 | `scripts/release_notes.py` | in repo | release | Changelog from Conventional Commits. Replaces git-cliff, whose git library cannot read this SHA-256 repository. |
 | actionlint | 1.7.12 | actions | Workflow lint. The download must match the SHA-256 in `localPipeline.sh`, taken from the checksums file of the same release. |
 | `scripts/third_party_licenses.py` | in repo | release | Writes the licence notices of every linked crate for one target. Uses only the Python standard library and `cargo metadata`. |
@@ -57,7 +61,7 @@ all crates are pinned.
 | Ruff | 0.17.8 | python | Python lint of `scripts/`. Locked in `tools/python/`. Latest stable on PyPI on 2026-12-22. |
 | Black | 26.12.0 | python | Python format check of `scripts/`. Locked in `tools/python/`. Latest stable on PyPI on 2026-12-22. |
 | markdownlint-cli2 | 0.25.0 | markdown | Markdown lint. Locked in `tools/node/`. |
-| uv | 0.14.0 in CI | python, yaml | Installs Ruff, Black and yamllint from the hashed lock. CI pins it in `setup-uv`; locally it is a prerequisite. |
+| uv | 0.14.0 in CI | python, yaml, release | Installs Ruff, Black and yamllint, and the SBOM validators, from the hashed locks. CI pins it in `setup-uv`; locally it is a prerequisite. |
 | Node.js | 26.15.1 (LTS) in CI | markdown, mermaid | Runs markdownlint-cli2 and mermaid-cli; its `npm ci` installs them from the lock. CI pins it in `setup-node`; locally it is a prerequisite. |
 | mermaid-cli | 12.2.0 | mermaid | Renders every diagram. Locked in `tools/node/`. |
 | puppeteer | 25.19.0 | mermaid | Apache-2.0. The browser driver that mermaid-cli needs as a peer package. It downloads the browser build that belongs to this version. Locked in `tools/node/`. |
@@ -74,6 +78,7 @@ GitHub Actions are pinned by exact version tag in `.github/workflows/`.
 |---|---|---|---|
 | `tools/node/` | `package.json` | `package-lock.json` | `target/tools/node`, with `npm ci --ignore-scripts` |
 | `tools/python/` | `requirements.in` | `requirements.txt` | `target/tools/python`, with `uv pip sync --require-hashes` |
+| `tools/sbom/` | `requirements.in` | `requirements.txt` | `target/tools/sbom`, with `uv pip sync --require-hashes`; installed by `scripts/release_assets.sh`, not by the `tools` stage |
 
 `package.json` has one entry under `overrides`: `katex` 0.18.10 for `micromark-extension-math`, which asks for 0.16. Versions up to 0.18.1 have the advisory GHSA-238p-pmpm-9mq7. A test checks the lock file. Remove the entry when `micromark-extension-math` asks for a fixed version.
 
@@ -84,7 +89,10 @@ Update a tool:
 1. Change its exact version in `package.json` or `requirements.in`, and in the table above.
 2. Renew the Node.js lock: `npm install --prefix tools/node --package-lock-only --ignore-scripts`.
 3. Renew the Python lock: `uv pip compile tools/python/requirements.in --generate-hashes --upgrade --custom-compile-command "see docs/dependencies.md" --output-file tools/python/requirements.txt`.
+   Renew the lock of the SBOM validators for every Python from 3.12 (the CI runners) up:
+   `uv pip compile tools/sbom/requirements.in --universal --python-version 3.12 --generate-hashes --upgrade --custom-compile-command "see docs/dependencies.md" --output-file tools/sbom/requirements.txt`.
 4. Run `./localPipeline.sh tools python yaml markdown mermaid`. Done when the last line is `PIPELINE PASSED`.
+   After a change in `tools/sbom/`, also run `scripts/release_assets.sh` as in [the user manual](user_manual.md#check-the-parts-list-sbom). Done when it prints `release assets: N files in dist/SHA256SUMS.txt`.
 
 ## Deferred updates
 

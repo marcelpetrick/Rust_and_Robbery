@@ -48,7 +48,8 @@ climb ladders and take cover behind crates.
 
 ### Install from a release
 
-Each release has archives for Linux and Windows, a checksum file and a parts list (SBOM).
+Each release has archives for Linux and Windows, a checksum file and, for each system, two parts lists (SBOMs, see
+[Check the parts list](#check-the-parts-list-sbom)).
 
 1. Open the [latest release](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest).
 2. Download the archive for your system:
@@ -62,6 +63,26 @@ Each release has archives for Linux and Windows, a checksum file and a parts lis
      Compare the hash with the line for that file in `SHA256SUMS.txt`. They are the same.
    - If the check fails, delete the archive and download it again. Do not run it.
 5. Unpack the archive. You see a folder with the game program in it.
+
+### Check the parts list (SBOM)
+
+An SBOM (software bill of materials) lists every part built into the program: each Rust library for that system, the
+two fonts and every photo-scanned texture, with its version, licence, source and SHA-256 checksum. Each system has the
+same list in two standard formats. Take the one your tool reads:
+
+| File | Format | Take it for |
+|---|---|---|
+| `rust_and_robbery-<version>-<system>-sbom.spdx.json` | SPDX 2.3 (JSON) | Licence checks and tools that ask for SPDX. |
+| `rust_and_robbery-<version>-<system>-sbom.cdx.json` | CycloneDX 1.5 (JSON) | Security scanners that look up known flaws, for example OWASP Dependency-Track. |
+
+`<system>` is `x86_64-unknown-linux-gnu` (Linux) or `x86_64-pc-windows-msvc` (Windows). Both files of one system name
+the same parts. The release pipeline checks this, and checks both files against the official format rules, before it
+publishes them.
+
+1. Download the SBOM file and `SHA256SUMS.txt` into the same folder.
+2. Linux: run `sha256sum -c SHA256SUMS.txt --ignore-missing`. You see `OK` after the SBOM file name.
+3. Open the file in a text editor and search for `IMFellEnglish-Regular.ttf`. You find the font with its licence
+   `OFL-1.1`.
 
 ### First start
 
