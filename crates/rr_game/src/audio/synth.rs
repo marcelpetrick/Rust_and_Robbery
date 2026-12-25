@@ -14,6 +14,7 @@
 #[cfg(test)]
 mod animal_tests;
 mod animals;
+mod blade;
 mod bow;
 mod chest;
 #[cfg(test)]
@@ -629,6 +630,8 @@ pub enum Sfx {
     SwordSwing,
     /// A sword hitting a straw dummy.
     SwordHitStraw,
+    /// A sword hitting a guard: a dry chock of steel on a padded coat.
+    BladeHit,
     /// A short horn blast: brassy and a bit off-key.
     AlertHorn,
     /// A wordless "HEY!".
@@ -720,6 +723,7 @@ impl Sfx {
         Sfx::BlackjackThud,
         Sfx::SwordSwing,
         Sfx::SwordHitStraw,
+        Sfx::BladeHit,
         Sfx::AlertHorn,
         Sfx::Shout,
         Sfx::CoinJingle,
@@ -797,6 +801,7 @@ pub fn synth(sfx: Sfx, seed: u32) -> Pcm {
         Sfx::BlackjackThud => (blackjack(rng), 0.65),
         Sfx::SwordSwing => (sword_swing(rng), 0.5),
         Sfx::SwordHitStraw => (sword_hit_straw(rng), 0.6),
+        Sfx::BladeHit => (blade::hit(rng), 0.65),
         Sfx::AlertHorn => (alert_horn(rng), 0.8),
         Sfx::Shout => (shout(rng), 0.8),
         Sfx::CoinJingle => (coin_jingle(rng), 0.5),
@@ -1968,8 +1973,9 @@ mod tests {
 
     #[test]
     fn sfx_all_lists_every_effect_once() {
-        assert_eq!(Sfx::ALL.len(), 66);
-        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 66);
+        assert_eq!(Sfx::ALL.len(), 67);
+        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 67);
+        assert!(Sfx::ALL.contains(&Sfx::BladeHit));
         assert_eq!(Floor::ALL.iter().collect::<HashSet<_>>().len(), 8);
         for floor in Floor::ALL {
             assert!(Sfx::ALL.contains(&Sfx::Footstep(floor)));
@@ -2060,6 +2066,38 @@ mod tests {
     }
 
     #[test]
+    fn a_blade_hit_is_short_sharp_and_dry() {
+        // Decision 0003 checks the character by analysis, not by ear. A
+        // blade on a padded coat hits at once, is over within a third of a
+        // second with nearly all of it in the first tenth (dry: no wet
+        // tail), is brighter than the blackjack's club and less noisy than
+        // the swing's rush of air.
+        for seed in 0..6 {
+            let s = synth(Sfx::BladeHit, seed).samples;
+            let loudest = s
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+                .map(|(i, _)| i)
+                .unwrap();
+            assert!(loudest < secs(0.015), "seed {seed}: loudest at {loudest}");
+            assert!(s.len() <= secs(0.3), "seed {seed}: {} samples", s.len());
+            let energy = |part: &[f32]| part.iter().map(|x| x * x).sum::<f32>();
+            let early = energy(&s[..secs(0.1)]) / energy(&s);
+            assert!(early > 0.9, "seed {seed}: {early}");
+        }
+        let mean = |sfx: Sfx, measure: fn(&[f32]) -> f32| {
+            (0..6).map(|s| measure(&synth(sfx, s).samples)).sum::<f32>() / 6.0
+        };
+        let blade = mean(Sfx::BladeHit, brightness);
+        let club = mean(Sfx::BlackjackThud, brightness);
+        assert!(blade > club * 1.5, "blade {blade} club {club}");
+        let noise = mean(Sfx::BladeHit, zcr);
+        let swing = mean(Sfx::SwordSwing, zcr);
+        assert!(noise < swing, "blade {noise} swing {swing}");
+    }
+
+    #[test]
     fn effect_lengths_are_exact() {
         let expected = [
             (Sfx::Footstep(Floor::Earth), 4_410),
@@ -2094,6 +2132,7 @@ mod tests {
             (Sfx::BlackjackThud, 5_513),
             (Sfx::SwordSwing, 9_923),
             (Sfx::SwordHitStraw, 7_718),
+            (Sfx::BladeHit, 6_615),
             (Sfx::AlertHorn, 28_665),
             (Sfx::Shout, 11_025),
             (Sfx::CoinJingle, 12_128),
@@ -2665,6 +2704,7 @@ mod tests {
             (Sfx::BlackjackThud, 0.09443, 0.01016),
             (Sfx::SwordSwing, 0.05260, 0.14149),
             (Sfx::SwordHitStraw, 0.10298, 0.21094),
+            (Sfx::BladeHit, 0.07970, 0.11217),
             (Sfx::AlertHorn, 0.30124, 0.02944),
             (Sfx::Shout, 0.25659, 0.06458),
             (Sfx::CoinJingle, 0.08721, 0.20696),
