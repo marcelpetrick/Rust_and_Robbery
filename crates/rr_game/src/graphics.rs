@@ -440,22 +440,31 @@ pub fn apply_fog_jitter(
 #[derive(Component, Debug, Clone, Copy, Default)]
 pub struct FineDetail;
 
+/// Marks the plainer stand-in for fine detail, such as the gloves'
+/// coarser skin: shown only at a preset without fine detail.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct PlainDetail;
+
 /// Hides each [`FineDetail`] entity at a preset without fine detail and
-/// shows it at the others. A hidden entity is not drawn and casts no
-/// shadow.
+/// shows it at the others; each [`PlainDetail`] entity the other way
+/// round. A hidden entity is not drawn and casts no shadow.
 pub fn apply_fine_detail(
     quality: Res<GraphicsQuality>,
     mut commands: Commands,
-    items: Query<(Entity, Option<&AppliedQuality>), With<FineDetail>>,
+    items: Query<
+        (Entity, Option<&AppliedQuality>, Has<PlainDetail>),
+        Or<(With<FineDetail>, With<PlainDetail>)>,
+    >,
 ) {
     let q = *quality;
-    let shown = if settings(q).fine_detail {
-        Visibility::Inherited
-    } else {
-        Visibility::Hidden
-    };
-    for (entity, applied) in &items {
+    let fine = settings(q).fine_detail;
+    for (entity, applied, plain) in &items {
         if applied != Some(&AppliedQuality(q)) {
+            let shown = if fine == plain {
+                Visibility::Hidden
+            } else {
+                Visibility::Inherited
+            };
             commands.entity(entity).insert((shown, AppliedQuality(q)));
         }
     }

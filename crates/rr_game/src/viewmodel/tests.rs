@@ -341,20 +341,25 @@ fn everything_in_hand_is_rigid_and_on_the_viewmodel_layer() {
         let world = app.world();
         let parts = descendants(world, root);
         assert!(parts.len() >= 3, "{equip:?}");
-        // A gloved hand holds every weapon: leather and cuff, and the
-        // seams as fine detail.
+        // A gloved hand holds every weapon: the fine leather and its
+        // stitches as fine detail, and the plain leather for the low preset.
         let gloves: Vec<Entity> = parts
             .iter()
             .copied()
             .filter(|e| world.get::<Glove>(*e).is_some())
             .collect();
         let hands = if equip == Equip::Bow { 2 } else { 1 };
-        assert_eq!(gloves.len(), 4 * hands, "{equip:?} gloves");
+        assert_eq!(gloves.len(), 3 * hands, "{equip:?} gloves");
         let fine = gloves
             .iter()
             .filter(|e| world.get::<FineDetail>(**e).is_some())
             .count();
-        assert_eq!(fine, 2 * hands, "{equip:?} seams");
+        assert_eq!(fine, 2 * hands, "{equip:?} fine leather and stitches");
+        let plain = gloves
+            .iter()
+            .filter(|e| world.get::<crate::graphics::PlainDetail>(**e).is_some())
+            .count();
+        assert_eq!(plain, hands, "{equip:?} plain leather");
         for e in &parts {
             if world.get::<Mesh3d>(*e).is_some() {
                 assert_eq!(world.get::<RenderLayers>(*e), Some(&viewmodel_layers()));

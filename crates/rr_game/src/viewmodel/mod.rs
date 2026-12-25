@@ -19,9 +19,11 @@
 pub mod blow;
 pub mod camera;
 pub mod fire;
+pub mod glove;
 pub mod hands;
 pub mod pose;
 pub mod shapes;
+pub mod skin;
 pub mod step;
 pub mod swing;
 
@@ -39,7 +41,7 @@ use self::blow::{Blow, COSH_RAISE, SLASH_WIND_UP, Stroke};
 use self::swing::TrailEdge;
 use crate::cli::{LaunchOptions, Pose};
 use crate::equipment::Hands;
-use crate::graphics::FineDetail;
+use crate::graphics::{FineDetail, PlainDetail};
 use crate::interact::PlayerInventory;
 use crate::level::mesh::{MeshData, to_mesh};
 use crate::level::with_tangents;
@@ -533,32 +535,58 @@ pub fn spawn_viewmodels(
             (Equip::Blackjack, roots[1]),
             (Equip::Sword, roots[2]),
         ];
-        spawn_hands(&mut commands, &palette, &mut meshes, camera, &held);
+        spawn_hands(
+            &mut commands,
+            &palette,
+            (&mut meshes, &mut materials),
+            camera,
+            &held,
+        );
     }
 }
 
-/// Spawns a glove's pieces under `parent`: the leather, and the seams and
-/// stitches as fine detail that the low preset hides.
+/// The two materials of a glove: its leather and its stitches.
+struct GloveLook {
+    leather: Handle<StandardMaterial>,
+    cord: Handle<StandardMaterial>,
+}
+
+/// Spawns a glove's pieces under `parent`: the fine leather and its
+/// stitches, which the low preset hides, and the plain leather, which
+/// only the low preset shows.
 fn spawn_glove(
     commands: &mut Commands,
-    (base, fine): &(Model, Model),
-    palette: &GameMaterials,
+    hand: &glove::Hand,
+    look: &GloveLook,
     meshes: &mut Assets<Mesh>,
     parent: Entity,
 ) {
-    for (mesh, material) in model_parts(base, palette, meshes) {
+    let fine = [
+        (glove::leather_mesh(&hand.fine), &look.leather),
+        (to_mesh(hand.stitches.clone()), &look.cord),
+    ];
+    for (mesh, material) in fine {
         commands.spawn((
-            held_part(mesh, material, Transform::IDENTITY, parent),
-            Glove,
-        ));
-    }
-    for (mesh, material) in model_parts(fine, palette, meshes) {
-        commands.spawn((
-            held_part(mesh, material, Transform::IDENTITY, parent),
+            held_part(
+                meshes.add(mesh),
+                material.clone(),
+                Transform::IDENTITY,
+                parent,
+            ),
             Glove,
             FineDetail,
         ));
     }
+    commands.spawn((
+        held_part(
+            meshes.add(glove::leather_mesh(&hand.plain)),
+            look.leather.clone(),
+            Transform::IDENTITY,
+            parent,
+        ),
+        Glove,
+        PlainDetail,
+    ));
 }
 
 /// Builds a glove on every weapon's grip, the draw hand on the bow string
@@ -566,13 +594,20 @@ fn spawn_glove(
 fn spawn_hands(
     commands: &mut Commands,
     palette: &GameMaterials,
-    meshes: &mut Assets<Mesh>,
+    (meshes, materials): (&mut Assets<Mesh>, &mut Assets<StandardMaterial>),
     camera: Entity,
     roots: &[(Equip, Entity)],
 ) {
+    let scan = materials
+        .get(&palette.get(Mat::Leather))
+        .cloned()
+        .unwrap_or_default();
+    let look = GloveLook {
+        leather: materials.add(glove::glove_material(&scan)),
+        cord: palette.get(Mat::Cord),
+    };
     for (equip, root) in roots {
-        let glove = hands::glove(&hands::fit(*equip), *equip == Equip::Bow);
-        spawn_glove(commands, &glove, palette, meshes, *root);
+        spawn_glove(commands, glove::held_glove(*equip), &look, meshes, *root);
         if *equip == Equip::Bow {
             let draw = commands
                 .spawn((
@@ -582,7 +617,7 @@ fn spawn_hands(
                     ChildOf(*root),
                 ))
                 .id();
-            spawn_glove(commands, &hands::draw_glove(), palette, meshes, draw);
+            spawn_glove(commands, &glove::gloves().draw, &look, meshes, draw);
         }
     }
     let (fore, upper) = (hands::FOREARM_RADII, hands::UPPER_RADII);
@@ -862,6 +897,8 @@ impl Plugin for ViewModelPlugin {
             .init_resource::<fire::FireAssets>()
             .init_resource::<ViewModelPin>()
             .init_resource::<step::ViewStep>()
+            .init_resource::<glove::GloveSource>()
+            .add_systems(Startup, glove::build_gloves)
             .add_systems(
                 Update,
                 (

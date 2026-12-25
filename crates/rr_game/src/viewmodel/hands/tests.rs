@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::viewmodel::blow::{Blow, Stroke};
+use crate::viewmodel::glove::{gloves, held_glove};
 use crate::viewmodel::pose::tests::screen_point;
 use crate::viewmodel::pose::{bar_between, bow_pose, held_pose};
 use crate::viewmodel::string_half;
@@ -11,8 +12,6 @@ use crate::viewmodel::string_half;
 const ASPECT: f32 = 16.0 / 9.0;
 /// A finger touches its grip when its leather comes this close: 1.5 mm.
 const TOUCH: f32 = 0.0015;
-/// Leather may press into the grip's wrap ridges this far: 0.5 mm.
-const PRESS: f32 = 0.0005;
 
 const STROKES: [Stroke; 5] = [
     Stroke::Slash { from_right: true },
@@ -27,10 +26,6 @@ fn points(data: &MeshData) -> Vec<Vec3> {
         .iter()
         .map(|q| Vec3::from_array(*q))
         .collect()
-}
-
-fn model_points(model: &Model) -> Vec<Vec3> {
-    model.pieces.iter().flat_map(|(_, d)| points(d)).collect()
 }
 
 /// How far a point lies outside the grip's oval (negative: inside), for
@@ -76,22 +71,26 @@ fn hook_offset_seen(hook: &Hook) -> Vec2 {
     Vec2::new(j[0].x, j[0].z)
 }
 
+/// Every corner of a glove's meshes: fine and plain leather and stitches.
+fn hand_points(hand: &crate::viewmodel::glove::Hand) -> Vec<Vec3> {
+    [&hand.fine.data, &hand.plain.data, &hand.stitches]
+        .into_iter()
+        .flat_map(points)
+        .collect()
+}
+
 /// Every glove vertex of a weapon in viewmodel camera space.
 fn glove_seen(equip: Equip, view: &HeldView) -> Vec<Vec3> {
     let pose = held_pose(equip, view);
-    let (base, fine) = glove(&fit(equip), equip == Equip::Bow);
-    let mut seen: Vec<Vec3> = model_points(&base)
+    let mut seen: Vec<Vec3> = hand_points(held_glove(equip))
         .into_iter()
-        .chain(model_points(&fine))
         .map(|p| pose.transform_point(p))
         .collect();
     if equip == Equip::Bow {
         let draw = pose * draw_hand(view.power);
-        let (base, fine) = draw_glove();
         seen.extend(
-            model_points(&base)
+            hand_points(&gloves().draw)
                 .into_iter()
-                .chain(model_points(&fine))
                 .map(|p| draw.transform_point(p)),
         );
     }
@@ -160,16 +159,6 @@ fn every_finger_closes_round_its_grip_and_none_cuts_into_it() {
             .map(|p| outside(&fit, p) - THUMB_RADIUS)
             .fold(f32::MAX, f32::min);
         assert!(gap.abs() <= TOUCH, "{name} thumb: {gap}");
-        // No leather inside the grip, on its whole length.
-        let (base, _) = glove(&fit, false);
-        let deepest = model_points(&base)
-            .into_iter()
-            .map(|p| outside(&fit, p))
-            .fold(f32::MAX, f32::min);
-        assert!(
-            deepest >= -PRESS,
-            "{name}: leather {deepest} inside the grip"
-        );
     }
 }
 
@@ -420,39 +409,6 @@ fn an_arm_bends_at_the_elbow_and_leans_only_when_it_must() {
 }
 
 #[test]
-fn the_low_preset_leaves_out_the_seams_and_the_gloves_stay_cheap() {
-    let mut fine_total = 0;
-    for (name, (base, fine)) in [
-        ("sword", glove(&SWORD_FIT, false)),
-        ("blackjack", glove(&BLACKJACK_FIT, false)),
-        ("bow", glove(&BOW_FIT, true)),
-        ("draw", draw_glove()),
-    ] {
-        assert!(
-            base.uses(Mat::Leather) && base.uses(Mat::LeatherDark),
-            "{name}"
-        );
-        assert!(fine.uses(Mat::Cord), "{name} has stitches");
-        assert!(
-            !base.uses(Mat::Cord),
-            "{name}: stitches only as fine detail"
-        );
-        assert!(base.triangles() <= 2400, "{name}: {}", base.triangles());
-        assert!(fine.triangles() <= 1600, "{name}: {}", fine.triangles());
-        fine_total += fine.triangles();
-    }
-    assert!(fine_total > 0);
-    // A mirrored glove still faces outwards: the left glove is the right
-    // one mirrored, triangle for triangle.
-    let (right, _) = glove(&BOW_FIT, false);
-    let (left, _) = glove(&BOW_FIT, true);
-    assert_eq!(right.triangles(), left.triangles());
-    let (r, l) = (&right.pieces[0].1, &left.pieces[0].1);
-    assert_eq!(r.positions[5][0], -l.positions[5][0]);
-    assert_eq!(&r.indices[..3], &[l.indices[0], l.indices[2], l.indices[1]]);
-}
-
-#[test]
 fn a_sleeve_is_cloth_folded_at_its_ends_and_within_its_taper() {
     // Picture review of v0.9.0: no smooth tubes. The cloth stays within the
     // taper (so the near-plane checks hold) and above 87 % of it; its
@@ -635,106 +591,13 @@ fn the_bracer_rides_the_forearm_unstretched_with_its_lace_inside() {
 }
 
 #[test]
-fn the_glove_is_dark_leather_worn_at_the_knuckles_with_light_seams() {
-    for (fit, left) in [(SWORD_FIT, false), (BLACKJACK_FIT, false), (BOW_FIT, true)] {
-        let (base, fine) = glove(&fit, left);
-        let tris = |m: &Model, mat: Mat| {
-            m.pieces
-                .iter()
-                .filter(|(p, _)| *p == mat)
-                .map(|(_, d)| d.indices.len() / 3)
-                .sum::<usize>()
-        };
-        // Mostly dark; the lighter, worn leather only on the knuckles and
-        // the ball of the thumb.
-        assert!(tris(&base, Mat::LeatherDark) > 2 * tris(&base, Mat::Leather));
-        let worn = merged(&worn_knuckles(&fit));
-        let joints: Vec<Vec3> = FINGERS
-            .iter()
-            .flat_map(|f| finger_joints(&fit, f)[..2].to_vec())
-            .collect();
-        let root = thumb_root(fit.grip);
-        let ball = Vec3::new(root.x - 0.008, fit.index_y + 0.004, fit.grip.z + 0.008);
-        for p in points(&worn) {
-            let near_joint = joints.iter().any(|j| j.distance(p) < 0.02);
-            let near_ball = ball.distance(p) < 0.0205;
-            assert!(near_joint || near_ball, "{p}");
-        }
-        // The seams are of the lighter leather, so they catch a little light.
-        assert!(fine.uses(Mat::Leather) && !fine.uses(Mat::LeatherDark));
-    }
-    let (draw, _) = draw_glove();
-    assert!(draw.uses(Mat::Leather) && draw.uses(Mat::LeatherDark));
-}
-
-#[test]
-fn fingers_taper_swell_at_the_joints_and_close_onto_the_palm() {
-    let joints = finger_joints(&SWORD_FIT, &FINGERS[1]);
-    let r = FINGERS[1].radius;
-    let tube = finger_tube(&joints, r, FINGER_SIDES);
-    // Each point's distance from the centre line, and how far along the
-    // line it lies.
-    let mut starts = vec![0.0];
-    for w in joints.windows(2) {
-        starts.push(starts[starts.len() - 1] + w[0].distance(w[1]));
-    }
-    let along_and_out = |p: Vec3| {
-        joints
-            .windows(2)
-            .zip(&starts)
-            .map(|(w, s)| {
-                let d = w[1] - w[0];
-                let u = ((p - w[0]).dot(d) / d.length_squared()).clamp(0.0, 1.0);
-                (s + u * d.length(), p.distance(w[0] + d * u))
-            })
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .unwrap()
-    };
-    let measured: Vec<(f32, f32)> = points(&tube).into_iter().map(along_and_out).collect();
-    let radius_at = |s: f32| {
-        measured
-            .iter()
-            .filter(|(a, _)| (a - s).abs() < 0.0012)
-            .map(|(_, d)| *d)
-            .fold(0.0_f32, f32::max)
-    };
-    // Rings lie at quarters of each bone.
-    let (root, knuckle) = (radius_at(0.0), radius_at(starts[1]));
-    let before = radius_at(starts[1] - 0.25 * FINGERS[1].bones[0]);
-    let last = radius_at(starts[2] + 0.25 * FINGERS[1].bones[2]);
-    assert!(knuckle > before * 1.02, "{knuckle} {before}");
-    assert!(last < root * 0.85, "{last} {root}");
-    assert_eq!(FINGER_SIDES, 10);
-    // No two fingers curl alike: their knuckles sit at four distances
-    // from the wrist.
+fn no_two_fingers_curl_alike() {
+    // Their knuckles sit at four distances from the wrist.
     let backs: std::collections::BTreeSet<i32> = FINGERS
         .iter()
         .map(|f| (f.set_back * 1e5).round() as i32)
         .collect();
     assert_eq!(backs.len(), 4);
-    // Webbing fills the gap between each pair of neighbouring roots.
-    let roots: Vec<(Vec3, f32)> = FINGERS
-        .iter()
-        .map(|f| (finger_joints(&SWORD_FIT, f)[0], f.radius))
-        .collect();
-    let webs = webbing(&roots);
-    assert_eq!(webs.len(), 3);
-    for (w, pair) in webs.iter().zip(roots.windows(2)) {
-        let mid = pair[0].0.lerp(pair[1].0, 0.5);
-        let ps = points(w);
-        let (lo, hi) = ps
-            .iter()
-            .fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p.y), h.max(p.y)));
-        assert!(lo <= pair[1].0.y && hi >= pair[0].0.y, "{lo} {hi}");
-        let centre = ps.iter().copied().sum::<Vec3>() / ps.len() as f32;
-        assert!(centre.distance(mid) < 0.006, "{centre} {mid}");
-    }
-    let hooks: Vec<MeshData> = HOOKS.iter().map(hook_knuckle).collect();
-    for (cap, hook) in hooks.iter().zip(&HOOKS) {
-        let j = hook_joints(hook);
-        let c = points(cap).iter().copied().sum::<Vec3>() / cap.positions.len() as f32;
-        assert!(c.distance(j[1]) < hook.radius, "{c}");
-    }
 }
 
 #[test]
@@ -747,10 +610,8 @@ fn at_full_draw_only_a_corner_of_the_draw_glove_shows() {
         ..HeldView::default()
     };
     let draw = bow_pose(&view) * draw_hand(1.0);
-    let (base, fine) = draw_glove();
-    let all: Vec<Vec3> = model_points(&base)
+    let all: Vec<Vec3> = hand_points(&gloves().draw)
         .into_iter()
-        .chain(model_points(&fine))
         .map(|p| draw.transform_point(p))
         .collect();
     let shown: Vec<Vec2> = all

@@ -359,6 +359,29 @@ fn fine_detail_is_hidden_at_low_and_shown_above() {
 }
 
 #[test]
+fn plain_detail_is_shown_only_at_low() {
+    // The gloves' coarser skin stands in for the fine one at the low preset.
+    let mut app = headless(GraphicsQuality::Low);
+    let plain = app
+        .world_mut()
+        .spawn((PlainDetail, Visibility::Hidden))
+        .id();
+    app.update();
+    let seen = |app: &App| app.world().get::<Visibility>(plain).copied();
+    assert_eq!(seen(&app), Some(Visibility::Inherited));
+    for q in [
+        GraphicsQuality::Medium,
+        GraphicsQuality::High,
+        GraphicsQuality::Ultra,
+    ] {
+        set_quality(&mut app, q);
+        assert_eq!(seen(&app), Some(Visibility::Hidden), "{q:?}");
+    }
+    set_quality(&mut app, GraphicsQuality::Low);
+    assert_eq!(seen(&app), Some(Visibility::Inherited));
+}
+
+#[test]
 fn an_applied_preset_is_not_applied_again() {
     let mut app = headless(GraphicsQuality::Low);
     let cam = world_camera(&mut app);

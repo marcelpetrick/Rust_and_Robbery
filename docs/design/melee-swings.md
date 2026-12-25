@@ -216,11 +216,49 @@ what changed and the check that holds it.
 | Note | Change | Check |
 | --- | --- | --- |
 | 1. The draw hand at full draw is too big and too near | The grip at full draw goes lower (`BOW_DRAWN` y −0.188 m). The nock ends just below the lower left corner, so only the hooked fingers and part of the glove show at the edge. The arrow on the shelf stays in view. | `viewmodel::hands::tests::at_full_draw_only_a_corner_of_the_draw_glove_shows`, `viewmodel::pose::tests::drawing_brings_the_string_back_to_the_cheek` |
-| 2. Fingers | Ten sides, a taper, a swell at each joint, knuckles set back by up to 1.8 mm, webbing between the roots, other curls for the middle and ring fingers | `viewmodel::hands::tests::fingers_taper_swell_at_the_joints_and_close_onto_the_palm` |
+| 2. Fingers | Each hand is one closed skin over its skeleton (see below): the fingers taper to 92 % at the tip, creases 1 mm deep and a little darker ring the joints, the knuckles are set back by up to 1.8 mm, and the middle and ring fingers curl in other ways. On the bow string the index finger above the arrow and the middle and ring fingers below it hook the string; the little finger curls loosely under the ring finger, and the thumb hangs relaxed | `every_hand_is_one_closed_skin_that_faces_outwards`, `no_face_lies_inside_the_leather`, `the_fingers_close_round_each_grip_and_none_enters_it`, `the_draw_hand_hooks_the_string_with_three_fingers_and_keeps_clear`, `the_little_finger_and_the_thumb_of_the_draw_hand_hang_relaxed` (`viewmodel::glove::tests`), `viewmodel::hands::tests::no_two_fingers_curl_alike` |
 | 3. Sleeves | Folds near the elbow and the cuff, a taper, a broken outline, wool of the palette. A leather bracer on the bow arm, built in metres on a holder of its own that follows the forearm without its stretch (second swing review, #1). It is open on the inner side of the forearm and laced across the gap through six pairs of holes; two flat straps 12 mm wide go round it over the lace, each with an 18 mm iron buckle on the back of the arm (#6) | `a_sleeve_is_cloth_folded_at_its_ends_and_within_its_taper`, `the_bow_arm_wears_a_bracer_laced_on_the_inner_side`, `the_bracer_rides_the_forearm_unstretched_with_its_lace_inside` (`viewmodel::hands::tests`), `viewmodel::tests::the_bow_arm_carries_its_bracer`, `viewmodel::tests::the_bracer_keeps_its_size_in_the_world` |
 | 4. Bow string | 2.5 mm thick (`STRING_RADIUS`); the serving is 3.2 mm over the last 7 % at the nock | `viewmodel::tests::the_string_is_a_thin_cord_served_at_the_nock` |
 | 5. Blackjack at contact | The wrist turns 0.2 rad to the left, and the head tips further down (`COSH_HIT`). The sap lands at (0.22, −0.38), still within X5. | `viewmodel::swing::tests::the_blackjack_lands_low_in_the_middle_third` |
-| 6. Glove leather | Dark leather, worn lighter at the knuckles and the thumb ball, seams in light leather with cord stitches. Still four pieces for each glove. | `viewmodel::hands::tests::the_glove_is_dark_leather_worn_at_the_knuckles_with_light_seams` |
+| 6. Glove leather | Dark tan brown leather (never the pink of bare skin) with a flat roughness of 0.7, worn lighter at the knuckles, the finger tips and where the palm rubs the grip, in a smooth blend. Its texture runs round the hand without a seam. Cord stitches run along the finger sides and in three lines down the back of the hand. Each glove has three pieces: the fine leather and the stitches, both fine detail, and a plain leather of at most 1,200 triangles that only the low preset shows | `the_leather_is_worn_lighter_at_the_knuckles_and_the_tips`, `the_leather_is_dark_warm_brown_with_a_soft_sheen`, `the_joints_crease_the_leather_and_shade_it`, `the_texture_runs_round_a_finger_without_a_seam`, `the_stitches_lie_on_the_leather`, `every_hand_keeps_to_its_triangle_budget` (`viewmodel::glove::tests`), `graphics::tests::plain_detail_is_shown_only_at_low` |
+
+**One organic glove (WISH-058, 2026-12-25).** The first gloves were tubes, a box and caps laid over each other. Now
+each hand is one closed surface. A distance field gives, for any point, how far it lies outside the hand. The field
+is made of tapered capsules: one for each finger bone, a thumb with its ball, several wide ones for the palm, the
+wrist, and a flared cuff with a rolled edge. The capsules of one finger meet plainly, so neighbouring fingers stay
+apart. Fingers, thumb and cuff blend into the palm by a smooth minimum. Creases 1 mm deep ring the finger joints. The
+grip, or the bow string and the arrow, is cut out of the field with 0.6 mm of room (1.2 mm round the string). So no
+leather lies inside them, even in the flat middle of a triangle. `viewmodel::skin` samples the field on a grid of
+3.5 mm cubes near the surface. It joins one corner in each crossed cube into a mesh ("surface nets"). It then thins
+the mesh by quadric error to 2,500 triangles with the stitches (1,200 for the low preset), and keeps the corners where
+the leather lies on the grip or the string as sampled. Last, it moves every corner onto the surface and takes its
+normal from the field. Nothing is random, and the work split over threads gives what one pass would give, so the
+meshes are the same on every run (`the_same_hands_come_out_on_every_run`, which also pins how often the field is
+sampled; `the_skin_does_not_depend_on_how_the_grid_is_split`, `the_near_field_gives_the_same_distances_to_the_last_bit`;
+the mesher's own checks are in `viewmodel::skin::tests`).
+
+**Glove colour (coordinator, 2026-12-25).** The first organic glove was a reddish brown (hue 17°, saturation 0.63 in
+sRGB) and could pass for bare skin in torch light. The leather is now a dark tan: about sRGB (0.27, 0.20, 0.14) new
+and (0.39, 0.30, 0.21) worn, hue 25° to 40° and saturation under 0.5
+(`the_leather_is_dark_warm_brown_with_a_soft_sheen`). The creases are 1 mm deep (was 0.7 mm) and darken the leather
+by up to 30 % over a band 13 mm wide round each joint, wide enough that the corners of the thinned skin near every
+joint pick it up (`the_joints_crease_the_leather_and_shade_it`). "Light creases" is read as these joint creases; the
+fine wrinkle grain of the leather scan is unchanged.
+
+**Build time (coordinator, 2026-12-25).** The limit is 60 ms for all four gloves together in a release build, and no
+frame in play may wait for them. A start-up system (`viewmodel::glove::build_gloves`) builds them beside the texture
+step (`the_hands_are_built_at_start_up`); it asks for nothing the texture step writes, so the scheduler can run both
+at once. Each hand meshes the grid in four slabs side by side, lays its stitches while
+the grid is sampled, and settles each thinned skin on threads of its own while the thinning goes on. Coarse blocks
+of 8 cubes skip far space with one sample. Measured in a release build (thin LTO, one code unit) on a shared machine
+with a load average of about 10, the gloves alone, not beside the textures (2026-12-25): 29 to 31 ms for all four
+together, 22 to 23 ms for one hand (before: 169 ms for all four), on a machine with 20 cores. Most of these steps
+left every corner as it was (checked with a fingerprint of all four meshes). Splitting the grid into slabs did not at
+first: the field cut down to a block gave a slightly different value in the last bits near the palm, so a point on a
+slab boundary depended on which slab sampled it. The palm now keeps more of its capsules in that cut-down field, which
+gives the same values as the whole field, and the meshes changed by these last bits. The raw triangle counts stayed
+the same (13,604, 12,652, 14,140 and 11,516), every corner is still settled onto the same field, and the closed-skin,
+budget, grip and string tests pass. The look after this change is not verified by a picture.
 
 **Changed checks.** Note 1 moves the nock out of the picture near full draw. Two checks of the agreed look change with
 it. The nock must be in view only up to a draw of 0.7, not over the whole draw. At full draw the nock must lie just
