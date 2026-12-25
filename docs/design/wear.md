@@ -1,68 +1,109 @@
 # Wear: rusty metal and old walls (WISH-088, WISH-089)
 
-Study for v0.9.0, 2026-12-25. Source: the owner, 2026-12-25: "it is an old medieval city"; some weapons slightly
-rusty, not brand new gear for every guard; rusty, broken-down walls; pretty and appealing.
+Study S6 for v0.9.0, 2026-12-25, with its second look pass of the same day. Source: the owner, 2026-12-25: "it is an
+old medieval city"; some weapons slightly rusty, not brand new gear for every guard; rusty, broken-down walls; pretty
+and appealing. The pictures of the first pass (1600 x 900, from 10 to 20 m) showed black rectangles for missing
+stones, octagon medallions for fallen plaster, hard dark blobs for damp and moss, walls that still looked new from
+10 m, no wear in the yard, and equal round dots on the blade. This record holds the numbers of both passes.
 
 ## What exists
 
-- Metal: the game draws iron with the ambientCG scan `Metal052C` (a few specks of rust); the painted iron of
-  `--generated-textures` has large rust patches. Every guard wears the same `Mat::Iron`; all armed mission guards share
-  one body (`OTTOKAR`). The player's blade uses the painted silver that goblets and coins use too.
-- Walls: boxes with the world-tiled limestone and plaster scans, plinths and caps as separate boxes. Nothing marks a
-  wall as old: no chipped edges, no stains under iron, no rubble.
+- Metal: the game draws iron with the ambientCG scan `Metal052C`; the painted iron of `--generated-textures` has
+  large rust patches. Every guard wears the same `Mat::Iron`. The player's blade used the painted silver of goblets
+  and coins.
+- Walls: boxes with the world-tiled limestone (1.5 m a repeat), stone trim (1.75 m) and plaster (2.0 m) scans; plinths
+  and caps are separate boxes.
 
 ## What we do
 
 1. **Rust mask** (`textures::wear`): a pure, tiling, seeded mask of small rust flecks that cluster in a few blooms
    and gather in the dark pits of the base map. Four grades: clean, light, worn and well worn cover at most 0 %,
-   about 3 %, 8 % and 15 % of the surface, so no grade is a brown coat. At start-up it is painted over the decoded
-   pixels of the iron and mail scans and of the painted iron and silver (both texture paths), at 256 px, inside the
-   parallel loading. Rust is dull: roughness goes up and metalness to zero where it lies. Normal maps are shared.
-2. **Who gets which grade**: all iron is `light` by default (pots, locks, the player's sword fittings and arrow
-   heads); the player's blade gets its own `light` steel (`Mat::Blade`), so goblets stay clean; outdoor ironwork
-   (door hinges and studs, torch brackets, braziers, bars and straps of the missions) is `worn`. Each guard carries
-   a grade in his look, picked from his seed with a new salt (hired guards) or from a hash of his name (mission
-   guards), so it never changes between runs, saves and pictures. Helmets, plates, sword hilt, lantern and mail
-   follow it.
-3. **Old walls** (`mission_level::wear`): a seeded pass over the finished mission scene builds a separate list,
-   `MissionScene::wear`. Caps and plinths, which never collide, are drawn in pieces with bites out of their top
-   edges; a cap sometimes loses a whole stone. Stains (`textures::stain`, painted in code, four variants each) are
-   quads 3 to 8 mm in front of a bare wall face: missing stones near the top, cracks, damp at the foot, moss at the
-   foot of stone walls under the open sky, rust streaks under iron fittings, and fallen plaster with stones behind on
-   plaster walls. Loose stones lie in front of stone walls under the open sky. Colliding wall boxes are never cut. A
-   stain on a chipped plinth keeps every corner on a piece, never over a bite.
+   about 3 %, 8 % and 15 % of the surface, so no grade is a brown coat. It is painted at start-up over the iron and
+   mail scans and the painted iron, at 256 px. Rust is dull: roughness goes up and metalness to zero where it lies.
+2. **The blade** has its own map (`wear::blade_rust`, 512 px): the material of `Mat::Blade` stretches the
+   blade's texture window (U 0 to 0.144 over its twelve facets, V 0.065 to 0.815 from below the guard to the point)
+   over the whole map, so the rust is laid out in metres of steel. It mixes fine freckles of many sizes (a 7 mm
+   grid, most dots under 1 mm, a few up to 3 mm), three blooms of 3 to 7 mm, each in a brown halo, and thin staining
+   along the four edge facets and in the four fuller facets in the lowest third, near the guard. Share: 1.25 % of
+   the blade is rusted at least one half, against 1.47 % of the old light flecks over the same window. The iron and
+   mail rust is pinned by a fingerprint test and did not change.
+3. **Who gets which grade**: all iron is light (pots, locks, sword fittings, arrow heads); the blade is light;
+   outdoor ironwork (door hinges and studs, torch brackets, braziers, bars and straps) is worn. Each guard carries a
+   grade picked from his seed (hired guards) or his name (mission guards), the same in every run.
+4. **Old walls** (`mission_level::wear`): a seeded pass over the finished boxes of a level builds a separate list.
+   The missions keep it as `MissionScene::wear`; the yard plans it from its blueprint at spawn
+   (`wear::blueprint_boxes`, `wear::blueprint_site`). One soft atlas (`textures::stain`, 1024 px, painted in
+   code, straight alpha, blended) holds every stain; each cell shows a fixed size of wall, so every stain has the
+   scale of the stones around it. The vertex colour of each quad brings the tone of its wall (the mean of the scan
+   times its tint) and the strength. All stains of a level are one mesh with one material, drawn washes first and
+   cracks last.
+
+| Wear | Where | Size | Strength on the wall's tone |
+| --- | --- | --- | --- |
+| Wash | every face at least 1 m high, a roll per 3.2 m, three in five | 1.0 to 3.2 m wide | 0.84 (dark) or 1.15 (light), alpha 0.55 to 0.85 |
+| Damp | along the foot of every wall on its floor, in overlapping pieces with quiet gaps (one piece in five a gap of 1 to 3 m) | 1.1 to 1.9 m wide, 0.6 to 1.4 m high, tide line uneven | 0.85 to 0.95 times a 0.7 to 0.8 cell, alpha 0.8 to 1 |
+| Moss | the same, on stone under open sky | 1.1 to 1.9 m wide, 0.3 to 0.6 m high | its own green, seen in torch light |
+| Rain | under the top (or the cap) of outdoor stone, a roll per 2.6 m, and under every sill | 0.5 to 1.0 m wide, 0.9 to 1.9 m long | 0.9, alpha 0.7 to 1 |
+| Corner | the free ends of stone faces | 0.4 m wide, up to 2 m | 1.14, lighter |
+| Streak | under every iron fitting on a face | 0.4 to 0.9 m | rust colour |
+| Repair | 3 to 7 stones of limestone, one roll in ten per 1.6 m | whole stones of the scan | a greyer stone, alpha 0.9 over a 0.6 cell |
+| Missing stone | limestone, high on the wall, one roll in five per 1.6 m, 1 to 3 together | whole stones of the scan plus a 25 mm broken rim | lit recess 0.5 to 0.6 of the tone with a shaded top, never black |
+| Fallen plaster | plaster faces: under timber beams, at a free end, or free | 1.0 to 1.6 m wide, outline from a union of blobs with noise | stones at wall scale or laths behind, damp rim, thin plaster edge |
+| Crack | limestone: down the joints from a stone; plaster: from the corners of door and window heads and from beam ends | at most 2 m long, 30 mm strip | dark core, lighter upper lip, broken |
+| Crumbled top | outdoor colliding limestone walls at most 1 m thick under open sky, a roll per 4 m | 0.9 to 2.3 m stretches; the top course along its joints, here and there the stone below, at most 0.2 m deep | the cap over the stretch is gone; rubble below |
+| Chipped trim | caps and plinths (never colliding) | bites of 0.16 to 0.38 m | as before |
+| Rubble | the foot of outdoor stone walls, one roll in six per 1.6 m, always under a crumbled top | 2 to 4 stones, at most 0.08 m high | stone and trim |
+
+Missing stones, repairs and crumbled tops snap to the stones of the limestone scan, measured on its 1024 px colour
+map (`textures::stones`): twelve courses, thin (about 0.085 m) and tall (about 0.164 m) in turn, each of six stones,
+long (about 0.33 m) and short (about 0.17 m) in turn.
 
 ## Why
 
 - The textures are generated in code and the existing CC0 scans are reused: no download, no new dependency, same
   seed gives the same look. A shader would be simpler to tune but cannot be proven without a GPU.
-- A texture of its own per grade keeps the material count small: one shared material per grade.
-- The rules read only `StaticWorld` (built from `Collider` components), ladders, zones and `GameLight`; guard
-  sight is `guards::can_see` over the collider boxes (`bridge::occluders`). The wear list never spawns any of those,
-  and the planner only borrows the scene's boxes.
+- Blended stains do not write depth and sort by their mesh; one mesh with one material keeps their order the order
+  of the plan.
+- The rules read only `StaticWorld` (built from `Collider` components), ladders, zones and `GameLight`; guard sight
+  is `guards::can_see` over the collider boxes. The wear never spawns any of those, and the planner only borrows the
+  boxes.
 
 ## Proof that the rules do not change
 
 - By construction: `wear::plan` takes the boxes by shared reference and returns its own list, so the boxes,
-  colliders, ladders, zones, doors, windows and lights of the scene are the same with or without it.
-- In the spawned level every entity marked `MissionWear` has no `Collider`, `Ladder`, `SurfaceZone` or
+  colliders, ladders, zones, doors, windows and lights are the same with or without it.
+- In the spawned mission level every entity marked `MissionWear` has no `Collider`, `Ladder`, `SurfaceZone` or
   `GameLight`, and every collider of the scene is found in `StaticWorld`
-  (`mission_level::tests::the_signs_of_age_only_draw`).
-- In the plan: only boxes that never collide are chipped; no stain overlaps any box; every rubble stone rests on one
-  floor (all four corners), reaches at most 0.08 m above it, overlaps no box and keeps clear of door openings with
-  their swing, ladders, items and props (`mission_level::wear::tests`).
-- The mission autoplay journeys run unchanged.
+  (`mission_level::tests::the_signs_of_age_only_draw`). The yard spawns its wear with the same function.
+- A crumbled wall is drawn in pieces, but its collider is the whole box, spawned on its own entity. Its notches lie at
+  least 2.2 m above every floor on both sides and are at most 0.2 m deep, so they are above every eye: what a player
+  sees through a notch, the guards' sight (over the colliders) cannot differ from at eye height. Walls lower than
+  2.4 m (the warehouse quay) therefore keep their tops.
+- In the plan: only boxes that never collide are chipped; no stain overlaps any box or lies behind a prop or a door
+  leaf, shut or open; every rubble stone rests on one floor, reaches at most 0.08 m above it, overlaps no box and keeps
+  clear of door openings with their swing, ladders, items and props (`mission_level::wear::tests`).
 
 ## Cost
 
-- Texture memory: up to ten extra colour and roughness pairs of 256 px with mips, about 7 MB, and six stain
-  atlases (two of 512 px, four of 256 px) with mips, about 4.2 MB; all shrink with the preset's texture size.
-- Start-up: the six atlases are painted once, in parallel, with the other textures (`textures::paint_stains`),
-  not at each level spawn. Measured one by one on the development machine (2026-12-25): 253 ms in all in a release build, the largest
-  (512 px) 83 ms, so about 83 ms of wall time when the threads are free; about 0.6 s in all in a test build.
-- The weathering plan of a level takes about 10 ms in a test build (one scene build and two extra plans in 0.05 s).
-- Draw calls: the wear of a level is merged into one mesh per look or stain, at most about ten entities per level.
-- Low: stains and rubble are `FineDetail`, so `low` hides them; the chipped caps and plinths replace the whole
-  boxes at every preset and cost no more than they did. Stains and rubble cast no shadow.
-- The yard (`Blueprint` path) keeps its walls in this step; it is open in the WISH-089 row of
-  [decision record 0002](../decisions/0002-owner-wishes.md).
+- Texture memory at `ultra`, with mips: the weathering atlas 5.59 MB; nine tiling rust colour and roughness pairs
+  of 256 px 6.29 MB; the blade's pair of 512 px 2.80 MB; together 14.0 MiB, under the budget of 16 MiB
+  (`textures::tests::the_wear_textures_fit_their_budget_at_ultra`). All shrink with the preset's texture size.
+- Triangles: the mansion gains 7 102 of 292 638 (2.4 %), the warehouse 1 626 of 130 238 (1.2 %), the yard
+  3 622 of 73 568 (4.9 %), each under the budget of 5 %
+  (`mission_level::wear::tests::the_wear_adds_at_most_five_percent_triangles_to_every_level`;
+  the level counts its boxes, models, cylinders and balls). A stone of rubble has no bottom face; a box drawn in
+  pieces keeps the box under its deepest bite whole.
+- Start-up: the atlas is painted once, in parallel, with the other textures. The weathering plan of a level takes
+  about 10 ms in a test build.
+- Draw calls: one mesh per look drawn in pieces, one for rubble per look and one for every stain and crack.
+- Low: stains and rubble are `FineDetail`, so `low` hides them; pieces show at every preset. Stains and rubble
+  cast no shadow.
+- Frame time: the median of three runs with and three without, on a quiet computer, is open (WISH-089 row).
+
+## Limits
+
+- With `--generated-textures` the painted limestone has another stone layout (2.0 m, four courses), so missing
+  stones and repairs do not line up with its joints there.
+- Rendered pictures were made by sheets that lay the atlas over the scans at world scale (`target/wear_sheets`,
+  ignored tests `contact_sheet_of_the_atlas`, `elevations_of_the_weathered_walls`, `contact_sheet_of_the_blade`);
+  the game itself was not looked at in this pass (no GPU).

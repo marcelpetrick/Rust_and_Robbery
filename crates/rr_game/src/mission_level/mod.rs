@@ -33,7 +33,6 @@ use crate::level::{
 use crate::models::flame::FlameLook;
 use crate::models::geom::{append, transformed};
 use crate::models::{ModelLibrary, spawn_prop as spawn_model};
-use crate::textures::stain::Stain;
 use crate::textures::{GameMaterials, Mat};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -238,13 +237,24 @@ pub fn spawn_mission_level(
     };
     let scene = &level.scene;
     let looks = palette(&mut materials, &painted);
-    let chipped: HashSet<usize> = scene.wear.chipped.iter().map(|c| c.index).collect();
+    let in_pieces: HashSet<usize> = scene.wear.drawn_in_pieces().map(|c| c.index).collect();
     for (i, b) in scene.boxes.iter().enumerate() {
-        if !chipped.contains(&i) {
+        if !in_pieces.contains(&i) {
             spawn_box(&mut commands, &mut meshes, &looks, b, MissionGeometry);
+        } else if b.collide {
+            // A crumbled wall is drawn in pieces; it still blocks whole.
+            let bare = SceneBox { look: None, ..*b };
+            spawn_box(&mut commands, &mut meshes, &looks, &bare, MissionGeometry);
         }
     }
-    spawn_wear(&mut commands, &mut meshes, (&looks, &painted.stains), scene);
+    let paint = |look: Look| (looks[&look].clone(), look.tile());
+    spawn_weathering(
+        &mut commands,
+        &mut meshes,
+        (&paint, &painted),
+        (&scene.boxes, &scene.wear),
+        (MissionGeometry, MissionWear),
+    );
     for prop in &scene.props {
         spawn_prop(
             &mut commands,
@@ -332,85 +342,92 @@ pub fn spawn_mission_level(
     ));
 }
 
-/// Spawns the signs of age (WISH-089): the chipped caps and plinths in
-/// place of the whole boxes at every preset, the stains and the rubble as
-/// [`FineDetail`]. One merged mesh per look or stain keeps the draw calls
-/// few. None of it collides.
-fn spawn_wear(
+/// Spawns the signs of age (WISH-089) of a level whose boxes are
+/// `boxes`, shared by the missions and the yard: the boxes drawn in
+/// pieces (chipped caps and plinths, crumbled wall tops) at every preset,
+/// the stains and the rubble as [`FineDetail`]. `paint` gives the
+/// material and texture tile of a look. One merged mesh per look, and one
+/// for every stain and crack, keeps the draw calls few. None of it
+/// collides. Every entity carries `tag`.
+pub fn spawn_weathering(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
-    (looks, stains): (
-        &HashMap<Look, Handle<StandardMaterial>>,
-        &HashMap<Stain, Handle<StandardMaterial>>,
+    (paint, painted): (
+        &dyn Fn(Look) -> (Handle<StandardMaterial>, f32),
+        &GameMaterials,
     ),
-    scene: &MissionScene,
+    (boxes, wear): (&[SceneBox], &wear::Weathering),
+    tag: impl Bundle + Clone,
 ) {
-    let wear = &scene.wear;
     for look in Look::ALL {
         let mut chips = MeshData::default();
         let pieces = wear
-            .chipped
-            .iter()
-            .filter(|c| scene.boxes[c.index].look == Some(look))
+            .drawn_in_pieces()
+            .filter(|c| boxes[c.index].look == Some(look))
             .flat_map(|c| &c.pieces);
+        let mut stones = MeshData::default();
+        let rubble: Vec<_> = wear.rubble.iter().filter(|r| r.look == look).collect();
+        let mut pieces = pieces.peekable();
+        if pieces.peek().is_none() && rubble.is_empty() {
+            continue;
+        }
+        let (material, tile) = paint(look);
         for p in pieces {
             let (c, half) = (p.center(), (p.max - p.min) * 0.5);
-            let mut piece = box_data(half, c, look.tile());
+            let mut piece = box_data(half, c, tile);
             for v in &mut piece.positions {
                 *v = (Vec3::from_array(*v) + c).to_array();
             }
             append(&mut chips, &piece);
         }
-        let mut stones = MeshData::default();
-        for r in wear.rubble.iter().filter(|r| r.look == look) {
+        for r in rubble {
             let m = Mat4::from_rotation_translation(Quat::from_rotation_y(r.yaw), r.center);
             append(
                 &mut stones,
-                &transformed(&box_data(r.half, r.center, look.tile()), m),
+                &transformed(&lying(box_data(r.half, r.center, tile)), m),
             );
         }
         if !chips.indices.is_empty() {
             commands.spawn((
                 Mesh3d(meshes.add(to_mesh(chips))),
-                MeshMaterial3d(looks[&look].clone()),
+                MeshMaterial3d(material.clone()),
                 Transform::IDENTITY,
-                MissionGeometry,
-                MissionWear,
+                tag.clone(),
             ));
         }
         if !stones.indices.is_empty() {
             commands.spawn((
                 Mesh3d(meshes.add(to_mesh(stones))),
-                MeshMaterial3d(looks[&look].clone()),
+                MeshMaterial3d(material),
                 Transform::IDENTITY,
-                MissionGeometry,
-                MissionWear,
+                tag.clone(),
                 FineDetail,
                 NotShadowCaster,
             ));
         }
     }
-    for s in Stain::ALL {
-        let quads = wear::decal_mesh(
-            &wear
-                .decals
-                .iter()
-                .filter(|d| d.stain == s)
-                .collect::<Vec<_>>(),
-        );
-        if quads.indices.is_empty() {
-            continue;
-        }
+    if let Some(stains) = wear::stain_mesh(wear, &painted.tones) {
         commands.spawn((
-            Mesh3d(meshes.add(to_mesh(quads))),
-            MeshMaterial3d(stains[&s].clone()),
+            Mesh3d(meshes.add(stains)),
+            MeshMaterial3d(painted.weathering.clone()),
             Transform::IDENTITY,
-            MissionGeometry,
-            MissionWear,
+            tag,
             FineDetail,
             NotShadowCaster,
         ));
     }
+}
+
+/// A box mesh without its bottom face, for a stone that lies on the floor.
+fn lying(mut b: MeshData) -> MeshData {
+    // The bottom is the last of the six faces: four corners, two triangles.
+    let keep = b.positions.len() - 4;
+    b.positions.truncate(keep);
+    b.normals.truncate(keep);
+    b.uvs.truncate(keep);
+    b.tangents.truncate(keep);
+    b.indices.truncate(b.indices.len() - 6);
+    b
 }
 
 /// Spawns one box: a mesh unless invisible, a collider if it blocks.

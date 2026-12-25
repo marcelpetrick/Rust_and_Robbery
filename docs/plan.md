@@ -78,8 +78,8 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-25 12:30 (Berlin): [plan v0.9.0 "the fight, part 2"](../plans/v0.9.0.md) is at revision 2, with
-red team pass 1 worked in; its commit waits for the numbers of the wear study S6. v0.9.0 brings blows that land where
+State on 2026-12-25 20:39 (Berlin): [plan v0.9.0 "the fight, part 2"](../plans/v0.9.0.md) is at revision 2, with
+red team pass 1 worked in and the numbers of the wear study S6 copied in. v0.9.0 brings blows that land where
 the swing meets the guard (K1, WISH-067), gloved hands on the weapon grips (V1), the remaining swing fixes (V3, V4),
 slight rust on weapons and guards' gear and old, worn walls (stream E, WISH-088 and WISH-089, the owner's wish of
 2026-12-25), the weapons review and the BUG-002 check, fire arrows in the warehouse (Q65) and guards who pass 1.0 m
@@ -191,8 +191,8 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Main menu notice about an old `./saves` folder left alone | WISH-085 (owner 2026-12-24, Q52) | `wip/menu` | Merged into `rc/v0.8.0`; release v0.8.0; branch review fixed ([review record](reviews/v0.8.0-menu.md)) |
 | Guards walk stairs to their posts on another floor | WISH-086 (Q66, 2026-12-25) | — | Planned; release v0.10.0 "the fight, part 3" (Q68) |
 | SBOMs in SPDX and CycloneDX on every release page | WISH-087 (owner 2026-12-25) | `rc/v0.8.1` | Built (`7f39e18`), reviewed and fixed ([review record](reviews/v0.8.1-sbom.md)); changelog 0.8.1; release v0.8.1 ([plan v0.8.1](../plans/v0.8.1.md)) |
-| Worn metal: slightly rusty weapons, helmets and fittings, not new gear for every guard | WISH-088 (owner 2026-12-25) | `wip/wear` | In progress: built, not merged; picture review open; release v0.9.0 ([wear design](design/wear.md)) |
-| Old walls: chipped stones, cracks, damp, rust streaks, fallen plaster, rubble, moss; drawn only | WISH-089 (owner 2026-12-25) | `wip/wear` | In progress: the missions built, not merged; the practice yard and the picture review open; release v0.9.0 ([wear design](design/wear.md)) |
+| Worn metal: slightly rusty weapons, helmets and fittings, not new gear for every guard | WISH-088 (owner 2026-12-25) | `wip/wear` | In progress: built, not merged; second look pass done (the blade's own rust map); picture review open; release v0.9.0 ([wear design](design/wear.md)) |
+| Old walls: chipped stones, cracks, damp, rust streaks, fallen plaster, rubble, moss; drawn only | WISH-089 (owner 2026-12-25) | `wip/wear` | In progress: built, not merged, the missions and the practice yard; second look pass done; frame time runs and picture review open; release v0.9.0 ([wear design](design/wear.md)) |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
 

@@ -1283,6 +1283,76 @@ fn the_plugin_spawns_each_mission() {
 }
 
 #[test]
+fn a_lying_stone_has_no_bottom_face() {
+    let full = box_data(Vec3::new(0.1, 0.02, 0.05), Vec3::ZERO, 1.0);
+    let stone = lying(full.clone());
+    assert_eq!(stone.positions.len(), full.positions.len() - 4);
+    assert_eq!(stone.indices.len(), full.indices.len() - 6);
+    assert_eq!(
+        (stone.normals.len(), stone.uvs.len(), stone.tangents.len()),
+        (20, 20, 20)
+    );
+    assert!(
+        stone.normals.iter().all(|n| n[1] > -0.5),
+        "no face looks down"
+    );
+    assert!(
+        stone
+            .indices
+            .iter()
+            .all(|&i| (i as usize) < stone.positions.len())
+    );
+}
+
+#[test]
+fn a_worn_box_without_rubble_spawns_its_pieces_alone() {
+    use super::look::Look;
+    use crate::collision::Aabb;
+    use crate::graphics::FineDetail;
+    use bevy::ecs::world::CommandQueue;
+    use bevy::light::NotShadowCaster;
+    let boxes = vec![SceneBox {
+        center: Vec3::ZERO,
+        half: Vec3::new(1.0, 0.1, 0.2),
+        rotation: Quat::IDENTITY,
+        look: Some(Look::StoneTrim),
+        collide: false,
+        casts_shadow: true,
+    }];
+    let w = wear::Weathering {
+        chipped: vec![wear::Chipped {
+            index: 0,
+            pieces: vec![Aabb {
+                min: Vec3::new(-1.0, -0.1, -0.2),
+                max: Vec3::new(0.0, 0.1, 0.2),
+            }],
+        }],
+        ..Default::default()
+    };
+    let mut world = World::new();
+    let mut meshes = Assets::<Mesh>::default();
+    let painted = crate::textures::GameMaterials::default();
+    let paint = |_: Look| (Handle::<StandardMaterial>::default(), 1.0);
+    let mut queue = CommandQueue::default();
+    let mut commands = Commands::new(&mut queue, &world);
+    spawn_weathering(
+        &mut commands,
+        &mut meshes,
+        (&paint, &painted),
+        (&boxes, &w),
+        Name::new("wear"),
+    );
+    queue.apply(&mut world);
+    let spawned: Vec<(bool, bool)> = world
+        .query_filtered::<(Has<FineDetail>, Has<NotShadowCaster>), With<Mesh3d>>()
+        .iter(&world)
+        .collect();
+    // One mesh of pieces that casts its shadow: no stones, no stains.
+    assert_eq!(spawned, vec![(false, false)]);
+    assert_eq!(meshes.len(), 1);
+}
+
+#[test]
 fn the_signs_of_age_only_draw() {
     use crate::graphics::FineDetail;
     use bevy::light::NotShadowCaster;
@@ -1310,8 +1380,7 @@ fn the_signs_of_age_only_draw() {
         let looks = |f: &dyn Fn(Look) -> bool| Look::ALL.into_iter().filter(|l| f(*l)).count();
         let chips = looks(&|l| {
             s.wear
-                .chipped
-                .iter()
+                .drawn_in_pieces()
                 .any(|c| s.boxes[c.index].look == Some(l))
         });
         let stones = looks(&|l| s.wear.rubble.iter().any(|r| r.look == l));
@@ -1319,17 +1388,25 @@ fn the_signs_of_age_only_draw() {
             .into_iter()
             .filter(|st| s.wear.decals.iter().any(|d| d.stain == *st))
             .count();
-        assert!(chips > 0 && stones > 0 && stains >= 4, "{id}");
-        assert_eq!(wear.iter().filter(|w| w.4 && w.5).count(), stones + stains);
+        assert!(chips > 0 && stones > 0 && stains >= 7, "{id}");
+        // Every stain and crack is one mesh with one material, so the
+        // stains blend in the order the plan lays them.
+        assert_eq!(wear.iter().filter(|w| w.4 && w.5).count(), stones + 1);
         assert_eq!(wear.iter().filter(|w| !w.4 && !w.5).count(), chips);
-        assert_eq!(wear.len(), chips + stones + stains);
-        // The chipped boxes are drawn in pieces only: one box mesh fewer each.
+        assert_eq!(wear.len(), chips + stones + 1);
+        // The boxes drawn in pieces lose their own mesh: one fewer each. A
+        // crumbled wall still blocks with its whole box.
         let drawn = world
             .query_filtered::<(), (With<Mesh3d>, With<MissionGeometry>, Without<MissionWear>)>()
             .iter(world)
             .count();
         let boxes = s.boxes.iter().filter(|b| b.look.is_some()).count();
-        assert!(drawn <= boxes - s.wear.chipped.len() + s.props.len() + s.lights.len() * 4);
+        let in_pieces = s.wear.drawn_in_pieces().count();
+        assert!(
+            !s.wear.notched.is_empty() || id == MissionId::Warehouse,
+            "{id}"
+        );
+        assert!(drawn <= boxes - in_pieces + s.props.len() + s.lights.len() * 4);
         // Collision stays exactly what the scene's boxes and doors say.
         let snapshot = &app.world().resource::<StaticWorld>().collision.boxes;
         for c in s.colliders() {

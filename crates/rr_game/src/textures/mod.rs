@@ -14,6 +14,7 @@ pub mod noise;
 pub mod patterns;
 pub mod scanned;
 pub mod stain;
+pub mod stones;
 pub mod wear;
 
 use bevy::asset::RenderAssetUsages;
@@ -382,8 +383,11 @@ pub struct GameMaterials {
     /// Rusted colour and roughness maps (with the normal map of the
     /// surface under them) per surface and grade (WISH-088).
     pub worn: HashMap<(Source, Wear), SurfaceImages>,
-    /// One material per wall stain (WISH-089).
-    pub stains: HashMap<Stain, Handle<StandardMaterial>>,
+    /// The one material of every stain on old walls (WISH-089).
+    pub weathering: Handle<StandardMaterial>,
+    /// Tones of the stone and plaster walls as drawn, which colour the
+    /// stains that lie on them.
+    pub tones: stain::Tones,
 }
 
 impl GameMaterials {
@@ -399,7 +403,14 @@ impl GameMaterials {
     pub fn material(&self, mat: Mat) -> StandardMaterial {
         let base = self.unworn(mat);
         match mat.wear() {
-            Some((metal, wear)) => self.rusted(base, self.source(metal), wear),
+            Some((metal, wear)) => {
+                let worn = self.rusted(base, self.source(metal), wear);
+                if mat == Mat::Blade {
+                    blade_material(worn)
+                } else {
+                    worn
+                }
+            }
             None => base,
         }
     }
@@ -591,6 +602,35 @@ pub type RustBase = (Source, Decoded, Decoded, Rgb);
 
 /// The grades of rust painted over a surface: the blade's steel only
 /// gets the light grade (see [`Mat::wear`]), iron and mail all three.
+/// `m` with its maps stretched over the blade: the blade's texture
+/// window ([`wear::BLADE_UV`]) shows the whole blade map.
+pub fn blade_material(m: StandardMaterial) -> StandardMaterial {
+    let (min, max) = wear::BLADE_UV;
+    let scale = Vec2::ONE / (max - min);
+    StandardMaterial {
+        uv_transform: bevy::math::Affine2::from_scale(scale)
+            * bevy::math::Affine2::from_translation(-min),
+        ..m
+    }
+}
+
+/// Largest edge of the rust maps of `source`.
+pub fn rust_edge(source: Source) -> u32 {
+    match rust_pattern(source) {
+        wear::Pattern::Blade => wear::BLADE_EDGE,
+        wear::Pattern::Flecks => wear::WORN_EDGE,
+    }
+}
+
+/// How the rust of `source` is laid out: the painted silver rusts only
+/// on the blade, in the blade's own map; iron and mail in tiling flecks.
+pub fn rust_pattern(source: Source) -> wear::Pattern {
+    match source {
+        Source::Painted(TextureKind::Silver) => wear::Pattern::Blade,
+        _ => wear::Pattern::Flecks,
+    }
+}
+
 pub fn rust_grades(source: Source) -> &'static [Wear] {
     match source {
         Source::Painted(TextureKind::Silver) => &[Wear::Light],
@@ -656,18 +696,19 @@ fn rust_seed(source: Source) -> u32 {
 }
 
 /// Paints every grade of rust over every base, in parallel, at most
-/// [`wear::WORN_EDGE`] and `max_size` pixels wide.
+/// [`wear::WORN_EDGE`] (the blade: [`wear::BLADE_EDGE`]) and `max_size`
+/// pixels wide.
 pub fn paint_rust(bases: Vec<RustBase>, max_size: u32) -> Vec<((Source, Wear), RustedMaps)> {
-    let edge = wear::WORN_EDGE.min(max_size);
     let pool = ComputeTaskPool::get_or_init(TaskPool::default);
     pool.scope(|scope| {
         for (source, albedo, orm, tint) in &bases {
+            let edge = rust_edge(*source).min(max_size);
             for &grade in rust_grades(*source) {
                 scope.spawn(async move {
-                    let maps = wear::rusted(
+                    let maps = wear::rusted_with(
                         albedo.clone(),
                         orm.clone(),
-                        grade,
+                        (grade, rust_pattern(*source)),
                         rust_seed(*source),
                         *tint,
                         edge,
@@ -701,32 +742,60 @@ pub fn add_worn(
     }
 }
 
-/// Paints the atlas of every wall stain (WISH-089), in parallel, at most
-/// `max_size` pixels wide: the stain, the edge and the pixels.
-pub fn paint_stains(max_size: u32) -> Vec<(Stain, u32, Vec<u8>)> {
+/// Paints the weathering atlas of old walls (WISH-089) at most `max_size`
+/// pixels wide, its cells in parallel, with the tones of the walls it lies
+/// on: the edge and the pixels.
+pub fn paint_weathering(max_size: u32, tones: &stain::Tones) -> (u32, Vec<u8>) {
+    let edge = stain::ATLAS_EDGE.min(max_size).max(16);
     let pool = ComputeTaskPool::get_or_init(TaskPool::default);
-    pool.scope(|scope| {
+    let cells = pool.scope(|scope| {
         for s in Stain::ALL {
-            scope.spawn(async move {
-                let edge = s.edge().min(max_size).max(8);
-                (s, edge, stain::paint(s, edge))
-            });
+            for v in 0..s.variants() {
+                scope.spawn(async move { stain::paint_cell(edge, s, v, tones) });
+            }
         }
-    })
+    });
+    let mut atlas = vec![0; (edge * edge * 4) as usize];
+    for cell in cells {
+        stain::blit(&mut atlas, edge, &cell);
+    }
+    (edge, atlas)
 }
 
-/// Uploads the painted stains and adds one material for each.
-pub fn add_stains(
+/// The tones (sRGB means under their tints) of the stone and plaster walls
+/// as they are drawn: from the loaded scans, else from the painted maps.
+pub fn wall_tones(
+    scan_means: &HashMap<Scan, [f32; 3], impl std::hash::BuildHasher>,
+    painted_means: &HashMap<TextureKind, [f32; 3], impl std::hash::BuildHasher>,
+) -> stain::Tones {
+    let tone = |mat: Mat| {
+        let mean = mat
+            .scan()
+            .and_then(|s| scan_means.get(&s).map(|m| (*m, mat.scan_tint())))
+            .or_else(|| {
+                mat.texture()
+                    .and_then(|k| painted_means.get(&k).map(|m| (*m, mat.tint())))
+            });
+        mean.map(|(m, tint)| {
+            let t = tint.to_srgba();
+            [m[0] * t.red, m[1] * t.green, m[2] * t.blue]
+        })
+    };
+    let fallback = stain::Tones::default();
+    stain::Tones {
+        stone: tone(Mat::Limestone).unwrap_or(fallback.stone),
+        plaster: tone(Mat::Plaster).unwrap_or(fallback.plaster),
+    }
+}
+
+/// Uploads the weathering atlas and adds its one material.
+pub fn add_weathering(
     palette: &mut GameMaterials,
     (images, materials): (&mut Assets<Image>, &mut Assets<StandardMaterial>),
-    painted: Vec<(Stain, u32, Vec<u8>)>,
+    (edge, pixels): (u32, Vec<u8>),
 ) {
-    for (s, edge, pixels) in painted {
-        let image = images.add(make_image(&pixels, edge, true));
-        palette
-            .stains
-            .insert(s, materials.add(stain::material(s, image)));
-    }
+    let image = images.add(make_image(&pixels, edge, true));
+    palette.weathering = materials.add(stain::material(image));
 }
 
 /// Startup system: paints textures, decodes the scans when they are on
@@ -742,8 +811,10 @@ pub fn build_materials(
 ) {
     let mut palette = GameMaterials::default();
     let mut bases = Vec::new();
+    let mut painted_means = HashMap::new();
     for (kind, maps) in paint_all(settings.max_size) {
         bases.extend(painted_rust_base(kind, &maps));
+        painted_means.insert(kind, scanned::mean_srgb(&maps.albedo));
         let surface = SurfaceImages {
             albedo: images.add(make_image(&maps.albedo, maps.size, true)),
             normal: images.add(make_image(&maps.normal, maps.size, false)),
@@ -761,11 +832,9 @@ pub fn build_materials(
         &mut images,
         paint_rust(bases, settings.max_size),
     );
-    add_stains(
-        &mut palette,
-        (&mut images, &mut materials),
-        paint_stains(settings.max_size),
-    );
+    palette.tones = wall_tones(&palette.scan_means, &painted_means);
+    let atlas = paint_weathering(settings.max_size, &palette.tones);
+    add_weathering(&mut palette, (&mut images, &mut materials), atlas);
     for mat in Mat::ALL {
         let handle = materials.add(palette.material(mat));
         palette.materials.insert(mat, handle);
@@ -810,6 +879,220 @@ pub(crate) fn luminance(c: Color) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Components (4-neighbour) of the pixels where `mask` (`w` wide)
+    /// holds, by size.
+    fn blobs(mask: &[bool], w: usize) -> Vec<usize> {
+        let mut seen = vec![false; mask.len()];
+        let mut sizes = Vec::new();
+        for start in 0..mask.len() {
+            if !mask[start] || seen[start] {
+                continue;
+            }
+            let (mut stack, mut size) = (vec![start], 0);
+            seen[start] = true;
+            while let Some(i) = stack.pop() {
+                size += 1;
+                let (x, y) = (i % w, i / w);
+                let around = [
+                    (x > 0).then(|| i - 1),
+                    (x + 1 < w).then(|| i + 1),
+                    (y > 0).then(|| i - w),
+                    (i + w < mask.len()).then(|| i + w),
+                ];
+                for j in around.into_iter().flatten() {
+                    if mask[j] && !seen[j] {
+                        seen[j] = true;
+                        stack.push(j);
+                    }
+                }
+            }
+            sizes.push(size);
+        }
+        sizes.sort_unstable();
+        sizes
+    }
+
+    #[test]
+    fn the_blade_map_covers_the_blade_window_of_the_mesh() {
+        use crate::viewmodel::shapes::{GUARD_Y, SWORD_POINT, blade};
+        let (min, max) = wear::BLADE_UV;
+        // The facets, not the small cap under the guard.
+        let uvs: Vec<[f32; 2]> = blade()
+            .uvs
+            .into_iter()
+            .filter(|u| u[0] >= 0.0 && u[1] > 0.01)
+            .collect();
+        let lo = uvs.iter().fold(Vec2::MAX, |a, u| a.min(Vec2::from(*u)));
+        let hi = uvs.iter().fold(Vec2::MIN, |a, u| a.max(Vec2::from(*u)));
+        assert!(
+            lo.abs_diff_eq(min, 1e-5) && hi.abs_diff_eq(max, 1e-5),
+            "{lo} {hi}"
+        );
+        assert!((min.y - (GUARD_Y - 0.01)).abs() < 1e-6 && (max.y - SWORD_POINT).abs() < 1e-6);
+        // The blade's material stretches that window over the whole map.
+        let m = blade_material(StandardMaterial::default());
+        assert!(
+            m.uv_transform
+                .transform_point2(min)
+                .abs_diff_eq(Vec2::ZERO, 1e-5)
+        );
+        assert!(
+            m.uv_transform
+                .transform_point2(max)
+                .abs_diff_eq(Vec2::ONE, 1e-5)
+        );
+        assert_eq!(
+            rust_pattern(Source::Painted(TextureKind::Silver)),
+            wear::Pattern::Blade
+        );
+        assert_eq!(
+            rust_pattern(Source::Painted(TextureKind::Iron)),
+            wear::Pattern::Flecks
+        );
+        assert_eq!(
+            rust_pattern(Source::Scanned(Scan::Iron)),
+            wear::Pattern::Flecks
+        );
+        // Only the blade's material is stretched.
+        let palette = GameMaterials::default();
+        assert_eq!(
+            palette.material(Mat::Iron).uv_transform,
+            bevy::math::Affine2::IDENTITY
+        );
+        assert_eq!(palette.material(Mat::Blade).uv_transform, m.uv_transform);
+    }
+
+    #[test]
+    fn the_blade_rusts_in_freckles_blooms_and_stains_by_the_guard() {
+        let seed = rust_seed(Source::Painted(TextureKind::Silver));
+        let (w, h) = (240usize, 720usize);
+        let at = |i: usize| ((i % w) as f32 + 0.5) / w as f32;
+        let along = |i: usize| ((i / w) as f32 + 0.5) / h as f32;
+        let amount: Vec<f32> = (0..w * h)
+            .map(|i| wear::blade_rust(at(i), along(i), seed))
+            .collect();
+        // The share of rust (at least one half): the light grade's, as the
+        // old flecks showed it over the blade's window of the tile.
+        let (min, max) = wear::BLADE_UV;
+        let old = (0..w * h)
+            .filter(|&i| {
+                let uv = min + (max - min) * Vec2::new(at(i), along(i));
+                wear::rust(uv.x, uv.y, Wear::Light, seed, 0.0) >= 0.5
+            })
+            .count() as f32
+            / (w * h) as f32;
+        let new = amount.iter().filter(|&&a| a >= 0.5).count() as f32 / (w * h) as f32;
+        assert!(
+            new > old * 0.6 && new < old * 1.6 && new < 0.05,
+            "{new} vs {old}"
+        );
+        // Freckles of many sizes: many small spots and a few far bigger.
+        let sizes = blobs(&amount.iter().map(|&a| a > 0.5).collect::<Vec<_>>(), w);
+        assert!(sizes.len() > 40, "{} spots", sizes.len());
+        let (small, big) = (sizes[sizes.len() / 4], sizes[sizes.len() - 1]);
+        assert!(big >= small * 12, "{small} .. {big}");
+        // Brown halos: a faint ring of low rust round the blooms.
+        let faint = amount.iter().filter(|&&a| a > 0.12 && a < 0.32).count();
+        assert!(faint * 400 > w * h, "{faint}");
+        // Thin staining on the edges and in the fullers by the guard, little
+        // of it half way up.
+        let band = |facets: &[i32], t0: f32, t1: f32| {
+            let pick: Vec<f32> = (0..w * h)
+                .filter(|&i| {
+                    facets.contains(&((at(i) * 12.0) as i32)) && (t0..t1).contains(&along(i))
+                })
+                .map(|i| amount[i])
+                .collect();
+            pick.iter().sum::<f32>() / pick.len() as f32
+        };
+        let edges = [0, 5, 6, 11];
+        let fullers = [2, 3, 8, 9];
+        assert!(band(&edges, 0.0, 0.15) > band(&edges, 0.5, 0.65) * 3.0);
+        let (low, mid) = (band(&fullers, 0.0, 0.15), band(&fullers, 0.5, 0.65));
+        assert!(low > mid * 2.0, "{low} {mid}");
+        assert!(band(&[1, 4, 7, 10], 0.0, 0.15) < band(&edges, 0.0, 0.15));
+        // Steel stays steel: never a brown coat.
+        assert!(amount.iter().filter(|&&a| a > 0.5).count() * 10 < w * h);
+    }
+
+    #[test]
+    #[ignore = "writes the blade's rust to target/wear_sheets"]
+    #[allow(clippy::many_single_char_names)] // Pixels read best as x, y, s, t, a.
+    fn contact_sheet_of_the_blade() {
+        let seed = rust_seed(Source::Painted(TextureKind::Silver));
+        // Round the blade 0.1 m, along it 0.75 m, at 800 px per metre.
+        let (w, h) = (80u32, 600u32);
+        let mut img = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let (s, t) = (
+                    (x as f32 + 0.5) / w as f32,
+                    1.0 - (y as f32 + 0.5) / h as f32,
+                );
+                let a = wear::blade_rust(s, t, seed);
+                let rust = wear::rust_color(s, t, seed);
+                let steel = 0.72 + 0.06 * ((s * 12.0) as u32 % 2) as f32;
+                for c in rust {
+                    img.push(((steel + (c - steel) * a) * 255.0) as u8);
+                }
+                img.push(255);
+            }
+        }
+        crate::textures::stain::tests::save_png(
+            &crate::textures::stain::tests::sheets().join("blade.png"),
+            w,
+            h,
+            img,
+        );
+    }
+
+    #[test]
+    fn the_wear_textures_fit_their_budget_at_ultra() {
+        // With mips a map costs a third more than its first level.
+        let bytes = |edge: u32| u64::from(edge * edge * 4) * 4 / 3;
+        let sources = [
+            Source::Scanned(Scan::Iron),
+            Source::Scanned(Scan::Chainmail),
+            Source::Painted(TextureKind::Iron),
+            Source::Painted(TextureKind::Silver),
+        ];
+        // Colour and roughness for every grade of every source, at the
+        // largest texture size, plus the weathering atlas.
+        let rust: u64 = sources
+            .iter()
+            .map(|s| 2 * bytes(rust_edge(*s)) * rust_grades(*s).len() as u64)
+            .sum();
+        let total = rust + bytes(stain::ATLAS_EDGE);
+        assert_eq!(rust_edge(Source::Painted(TextureKind::Silver)), 512);
+        assert_eq!(rust_edge(Source::Scanned(Scan::Iron)), 256);
+        assert!(total <= 16 * 1024 * 1024, "{total} bytes");
+        assert!(
+            total > 12 * 1024 * 1024,
+            "{total} bytes: the sum counts every map"
+        );
+    }
+
+    #[test]
+    fn iron_and_mail_keep_their_rust() {
+        // A fingerprint of the tiling flecks of every grade on both iron
+        // scans: the blade's pattern leaves them as they were.
+        let mut hash = wear::fnv1a(b"rust");
+        for source in [
+            Source::Scanned(Scan::Iron),
+            Source::Scanned(Scan::Chainmail),
+            Source::Painted(TextureKind::Iron),
+        ] {
+            for &grade in rust_grades(source) {
+                for i in 0..64 * 64 {
+                    let (u, v) = ((i % 64) as f32 / 64.0, (i / 64) as f32 / 64.0);
+                    let r = wear::rust(u, v, grade, rust_seed(source), (i % 7) as f32 / 6.0);
+                    hash = (hash ^ (r * 255.0).round() as u32).wrapping_mul(0x0100_0193);
+                }
+            }
+        }
+        assert_eq!(hash, 404_054_471);
+    }
 
     #[test]
     fn mip_chain_halves_down_to_one_pixel() {
@@ -1325,25 +1608,53 @@ mod tests {
     }
 
     #[test]
-    fn the_palette_paints_every_stain_at_the_texture_size() {
+    fn the_palette_paints_the_weathering_atlas_at_the_texture_size() {
         let app = palette_app(TextureSource::Generated);
         let palette = app.world().resource::<GameMaterials>();
         let images = app.world().resource::<Assets<Image>>();
         let built = app.world().resource::<Assets<StandardMaterial>>();
-        assert_eq!(palette.stains.len(), Stain::ALL.len());
-        for s in Stain::ALL {
-            let m = built.get(&palette.stains[&s]).unwrap();
-            assert_eq!(m.alpha_mode, s.alpha_mode(), "{s:?}");
-            let image = m.base_color_texture.as_ref().unwrap();
-            // 16 px: the texture setting of the test app.
-            assert_eq!(images.get(image).map(Image::width), Some(16), "{s:?}");
-        }
-        let small = paint_stains(4);
+        let m = built.get(&palette.weathering).unwrap();
+        assert_eq!(m.alpha_mode, AlphaMode::Blend);
+        let image = m.base_color_texture.as_ref().unwrap();
+        // 16 px: the texture setting of the test app.
+        assert_eq!(images.get(image).map(Image::width), Some(16));
+        // The tones come from the painted maps here, not the defaults.
+        assert_ne!(palette.tones, stain::Tones::default());
+        let (edge, px) = paint_weathering(4, &stain::Tones::default());
+        assert_eq!((edge, px.len()), (16, 16 * 16 * 4));
+        let (edge, px) = paint_weathering(4096, &stain::Tones::default());
+        assert_eq!(edge, stain::ATLAS_EDGE);
+        assert_eq!(px, stain::paint(edge, &stain::Tones::default()));
+    }
+
+    #[test]
+    fn wall_tones_come_from_the_scans_else_from_the_painted_maps() {
+        let painted = HashMap::from([
+            (TextureKind::Limestone, [0.5, 0.4, 0.3]),
+            (TextureKind::Plaster, [0.6, 0.6, 0.6]),
+        ]);
+        let scans = HashMap::from([(Scan::Limestone, [0.8, 0.7, 0.6])]);
+        let t = wall_tones(&scans, &painted);
+        let stone_tint = Mat::Limestone.scan_tint().to_srgba();
+        let scan = [
+            0.8 * stone_tint.red,
+            0.7 * stone_tint.green,
+            0.6 * stone_tint.blue,
+        ];
+        assert_eq!(t.stone, scan, "the scan wins, under its tint");
         assert!(
-            small
+            t.stone
                 .iter()
-                .all(|(_, edge, px)| *edge == 8 && px.len() == 8 * 8 * 4)
+                .zip([0.8, 0.7, 0.6])
+                .all(|(a, b)| (a - b).abs() < 0.01)
         );
+        let tint = Mat::Plaster.tint().to_srgba();
+        assert!((t.plaster[0] - 0.6 * tint.red).abs() < 1e-6);
+        let none = wall_tones(&HashMap::new(), &HashMap::new());
+        assert_eq!(none, stain::Tones::default());
+        let scan_tint = Mat::Plaster.scan_tint().to_srgba();
+        let only_scan = wall_tones(&HashMap::from([(Scan::Plaster, [1.0; 3])]), &HashMap::new());
+        assert!((only_scan.plaster[1] - scan_tint.green).abs() < 1e-6);
     }
 
     #[test]

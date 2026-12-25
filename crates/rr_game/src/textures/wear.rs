@@ -9,17 +9,22 @@
 //! metallic-roughness map at start-up.
 
 use super::Scan;
-use super::noise::{cellular, fbm, unit, value_noise};
+use super::noise::{cellular, fbm, hash2, unit, value_noise};
 use super::patterns::TextureKind;
 use super::patterns::{Rgb, hex, mix, smoothstep, to_byte};
 use super::scanned::{Decoded, shrink};
 use bevy::color::Color;
+use bevy::math::Vec2;
 
 /// Flecks per tile edge: at most one fleck per cell of this grid.
 pub const FLECKS: i32 = 32;
 
 /// Edge length in pixels of a rusted map at full texture quality.
 pub const WORN_EDGE: u32 = 256;
+
+/// Largest edge of the blade's rust map: it spans the whole blade, so it
+/// gets more pixels than a tiling map.
+pub const BLADE_EDGE: u32 = 512;
 
 /// sRGB colour of dark, old rust.
 pub const RUST_DARK: u32 = 0x4E_2D_1C;
@@ -128,6 +133,64 @@ pub fn rust(u: f32, v: f32, wear: Wear, seed: u32, pit: f32) -> f32 {
     fleck.max(speck)
 }
 
+/// The window of mesh texture coordinates the sword's blade uses: across
+/// its twelve facets (0.012 each) and along it, from just below the guard
+/// to the point (see [`crate::viewmodel::shapes::blade`]). The blade's
+/// material maps this window onto the whole blade map.
+pub const BLADE_UV: (Vec2, Vec2) = (Vec2::new(0.0, 0.065), Vec2::new(0.144, 0.815));
+
+/// Metres of steel the blade map spans: once round the blade (both faces
+/// and both edges) and along it.
+const BLADE_SPAN: Vec2 = Vec2::new(0.1, 0.75);
+
+/// The layout of a rust mask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pattern {
+    /// The tiling flecks of [`rust`], for iron and mail.
+    Flecks,
+    /// The blade map of [`blade_rust`].
+    Blade,
+}
+
+/// Rust on the blade map at (`s` round the blade, `t` from the guard
+/// to the point), both in `0..1`: fine freckles of many sizes, a few
+/// blooms with a brown halo, and thin staining along the edges and in the
+/// fullers near the guard, where the scabbard's damp lingers.
+#[allow(clippy::many_single_char_names)] // Texel maths reads best as s, t, p, h, d.
+pub fn blade_rust(s: f32, t: f32, seed: u32) -> f32 {
+    let p = Vec2::new(s, t) * BLADE_SPAN;
+    // Freckles: a dot in some cells of a 7 mm grid, most tiny, a few big.
+    let cell = cellular(p.x / 0.007, p.y / 0.007, 4096, 0.9, seed ^ 0xF4EC);
+    let freckle = if unit(cell.id) < 0.11 {
+        let r = 0.08 + 0.42 * unit(cell.id.rotate_left(7)).powi(3);
+        1.0 - smoothstep(r * 0.55, r, cell.f1)
+    } else {
+        0.0
+    };
+    // Blooms: a few spots of rust, each in a brown halo.
+    let mut bloom: f32 = 0.0;
+    for k in 0..3 {
+        let h = hash2(k, 7, seed ^ 0xB10B);
+        let centre = Vec2::new(unit(h), 0.15 + 0.75 * unit(h.rotate_left(13))) * BLADE_SPAN;
+        let radius = 0.003 + 0.004 * unit(h.rotate_left(23));
+        let ragged = fbm(p.x * 400.0, p.y * 400.0, 4096, 3, seed ^ h) - 0.5;
+        let d = (p - centre).length() / radius + ragged * 0.9;
+        let core = 1.0 - smoothstep(0.7, 1.0, d);
+        let halo = 0.24 * (1.0 - smoothstep(1.0, 2.4, d));
+        bloom = bloom.max(core.max(halo));
+    }
+    // Staining near the guard, thin along the edges and in the fullers.
+    let facet = ((s * 12.0) as i32).clamp(0, 11);
+    let streak = fbm(p.x * 600.0, p.y * 25.0, 4096, 3, seed ^ 0x57A1);
+    let near = 1.0 - smoothstep(0.02, 0.32, t);
+    let stain = match facet {
+        0 | 5 | 6 | 11 => 0.5 * near * smoothstep(0.5, 0.75, streak),
+        2 | 3 | 8 | 9 => 0.45 * near * smoothstep(0.42, 0.68, streak),
+        _ => 0.0,
+    };
+    freckle.max(bloom).max(stain)
+}
+
 /// A metal that rusts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Metal {
@@ -197,6 +260,19 @@ pub fn rusted(
     tint: Rgb,
     edge: u32,
 ) -> RustedMaps {
+    rusted_with(albedo, orm, (wear, Pattern::Flecks), seed, tint, edge)
+}
+
+/// [`rusted`] with the rust laid out by `pattern`; the blade's rust
+/// grows with its grade's density.
+pub fn rusted_with(
+    albedo: Decoded,
+    orm: Decoded,
+    (wear, pattern): (Wear, Pattern),
+    seed: u32,
+    tint: Rgb,
+    edge: u32,
+) -> RustedMaps {
     let size = edge.min(albedo.size).min(orm.size).max(1);
     let mut albedo = shrink(albedo, size).rgba;
     let mut orm = shrink(orm, size).rgba;
@@ -212,7 +288,12 @@ pub fn rusted(
         let u = ((i % n) as f32 + 0.5) / size as f32;
         let v = ((i / n) as f32 + 0.5) / size as f32;
         let pit = ((mean - luma(*c)) / mean * 2.0).clamp(0.0, 1.0);
-        let amount = rust(u, v, wear, seed, pit);
+        let amount = match pattern {
+            Pattern::Flecks => rust(u, v, wear, seed, pit),
+            Pattern::Blade => {
+                blade_rust(u, v, seed) * (wear.density() / Wear::Light.density()).min(2.0)
+            }
+        };
         if amount < TRACE {
             continue;
         }

@@ -454,11 +454,10 @@ pub fn build_scene(theme: Theme, layout: &Layout) -> MissionScene {
         layout: level,
         wear: Weathering::default(),
     };
-    scene.wear = wear::plan(
-        &scene.boxes,
-        &wear::keep_clear(&scene),
-        wear::seed_of(&scene.layout.name),
-    );
+    scene.wear = {
+        let site = wear::Site::of(&scene);
+        wear::plan(&site, wear::seed_of(&scene.layout.name))
+    };
     scene
 }
 
