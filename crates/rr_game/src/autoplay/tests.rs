@@ -178,6 +178,18 @@ fn within_needs_firm_ground_inside_the_box() {
 }
 
 #[test]
+fn higher_counts_the_feet_on_a_rope_as_well_as_on_ground() {
+    let mut v = view();
+    v.feet = Vec3::new(7.3, 6.21, -8.1);
+    v.grounded = false;
+    assert!(holds(Cond::Higher(6.2), &v), "hanging on the rope");
+    v.grounded = true;
+    assert!(holds(Cond::Higher(6.2), &v), "standing");
+    v.feet.y = 6.2;
+    assert!(!holds(Cond::Higher(6.2), &v), "level is not higher");
+}
+
+#[test]
 fn has_looks_at_the_taken_items() {
     let mut v = view();
     assert!(!holds(Cond::Has("toll_seal"), &v));

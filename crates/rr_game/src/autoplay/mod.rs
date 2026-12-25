@@ -106,6 +106,8 @@ pub enum Cond {
         /// Highest corner.
         max: Vec3,
     },
+    /// The feet are higher than this, standing or hanging on a ladder.
+    Higher(f32),
     /// The item with this id was taken.
     Has(&'static str),
     /// At least this many straw targets were hit.
@@ -395,6 +397,7 @@ pub fn holds(cond: Cond, view: &View) -> bool {
         Cond::Within { min, max } => {
             view.grounded && view.feet.cmpge(min).all() && view.feet.cmple(max).all()
         }
+        Cond::Higher(y) => view.feet.y > y,
         Cond::Has(id) => view.collected.iter().any(|c| c == id),
         Cond::TargetsHit(n) => view.targets_hit >= n,
         Cond::LightOut(at) => !view.lit.iter().any(|p| p.distance(at) < 0.5),

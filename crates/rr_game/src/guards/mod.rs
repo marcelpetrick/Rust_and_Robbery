@@ -32,7 +32,9 @@ use bevy::prelude::*;
 use model::pose::{GLANCE_FADE, boredom, ease_towards};
 use model::{Limb, Look};
 use rr_core::ai::peg::{PegSide, peg_leg_pace, peg_legs};
-use rr_core::ai::{AwarenessState, Guard, GuardId, GuardOutput, GuardParams, Perception, tick};
+use rr_core::ai::{
+    ARRIVE_RADIUS, AwarenessState, Guard, GuardId, GuardOutput, GuardParams, Perception, tick,
+};
 use rr_core::body::{
     BODY_CONTACT, GIVE_WAY_WAIT, beside_path, gives_way, guard_clearance, has_passed, head_on,
     keep_clear, same_way, step_round,
@@ -45,7 +47,10 @@ use rr_core::stealth::{NoiseEvent, perceived_loudness_dyn};
 use std::cmp::Reverse;
 use std::collections::{HashMap, VecDeque};
 
-/// Side of a navigation cell in metres; fine enough for the shed door.
+/// Side of a navigation cell in metres. With the cell centres on the
+/// quarter-metre lattice (see [`floor_nav`]) a doorway 1.0 m wide whose
+/// jambs lie on the half-metre lattice of the level data keeps one free
+/// row of cells down its middle (BUG-006).
 pub const NAV_CELL: f32 = 0.25;
 /// Guard body radius for navigation.
 pub const NAV_RADIUS: f32 = 0.3;
@@ -429,17 +434,30 @@ pub fn build_nav(interior: Aabb, boxes: &[Aabb]) -> NavGrid {
 
 /// A navigation grid over the level interior for guards whose feet stand at
 /// height `floor`: boxes count from [`NAV_LOW`] to [`NAV_HIGH`] above it,
-/// and a hole in that floor blocks (see [`NavGrid::build_floor`]).
+/// and a hole in that floor blocks (see [`NavGrid::build_floor`]). The
+/// cells lie inside the interior with their centres on the quarter-metre
+/// lattice (see [`nav_extent`]).
 pub fn floor_nav(interior: Aabb, boxes: &[Aabb], floor: f32) -> NavGrid {
+    let (min, max) = nav_extent(interior);
     NavGrid::build_floor(
-        Vec2::new(interior.min.x, interior.min.z),
-        Vec2::new(interior.max.x, interior.max.z),
-        NAV_CELL,
-        boxes,
-        NAV_RADIUS,
-        floor,
-        NAV_LOW,
-        NAV_HIGH,
+        min, max, NAV_CELL, boxes, NAV_RADIUS, floor, NAV_LOW, NAV_HIGH,
+    )
+}
+
+/// The x/z corners of the walk grid over `interior`: inset to the
+/// quarter-metre lattice and then by half a cell, so every cell lies
+/// inside the interior and its centre sits on the lattice. A doorway of
+/// the level data (jambs on the half-metre lattice, 1.0 m wide) then has a
+/// cell centred on its middle line, 0.375 m from each jamb, which keeps
+/// the guard's [`NAV_RADIUS`] clear of both (BUG-006). Cells with their
+/// corners on the lattice would leave such a doorway no free cell.
+pub fn nav_extent(interior: Aabb) -> (Vec2, Vec2) {
+    let half = Vec2::splat(NAV_CELL * 0.5);
+    let min = Vec2::new(interior.min.x, interior.min.z);
+    let max = Vec2::new(interior.max.x, interior.max.z);
+    (
+        (min / NAV_CELL).ceil() * NAV_CELL + half,
+        (max / NAV_CELL).floor() * NAV_CELL - half,
     )
 }
 
@@ -1282,27 +1300,35 @@ pub fn skip_other_floors(g: &mut Guard, floor: f32) {
 }
 
 /// Moves each post of `patrol` on the floor of a guard with his feet at
-/// `feet` (within [`NAV_LOW`] of their height) that he cannot reach on
+/// `feet` (within [`NAV_LOW`] of their height) that he cannot arrive at on
 /// `grid` to the centre of the nearest cell he can reach, at the post's
-/// height; there he arrives and walks on instead of standing for good. A
-/// post from an old save can lie where the grid of his floor has no free
-/// cell (0.7.0 kept Pieter's first post between his desk and the walls),
-/// and Bruno's post in the library lies behind a door too narrow for the
-/// grid. Posts on other floors stay. So does the whole round while no post
-/// of his floor lies in his part of the grid (or the grid has no free
-/// cell): a load can place him behind a shut door, and his posts must wait
-/// for it to open rather than move into his pocket for good.
+/// height; there he arrives and walks on instead of standing for good. He
+/// arrives at a post whose own cell he reaches, or whose nearest cell he
+/// reaches lies within [`ARRIVE_RADIUS`] of it. A post from an old save
+/// can lie where the grid of his floor has no free cell. 0.7.0 kept
+/// Pieter's first post in the gap between his desk and the wall; the grid
+/// of 0.8.0 closed that gap, the grid of 0.9.0 opens it again (it stays).
+/// His second one lies a quarter metre inside the clearance of his
+/// strongbox on the grid of 0.9.0, where he still arrives (it stays).
+/// Posts on other floors stay. So does the whole round while he can arrive
+/// at no post of his floor (or the grid has no free cell): a load can
+/// place him behind a shut door, and his posts must wait for it to open
+/// rather than move into his pocket for good.
 pub fn settle_posts(grid: &NavGrid, feet: Vec3, patrol: &mut [V3]) {
     let own = |p: &V3| (p.y - feet.y).abs() <= NAV_LOW;
     let reach = |p: &V3| grid.nearest_reachable(feet, vec3(*p));
-    let held = |p: &V3| reach(p).is_some_and(|c| grid.cell_of(vec3(*p)) == Some(c));
+    let arrives = |p: &V3, cell| {
+        let at = vec3(*p);
+        grid.cell_of(at) == Some(cell)
+            || grid.center_of(cell).xz().distance(at.xz()) <= ARRIVE_RADIUS
+    };
+    let held = |p: &V3| reach(p).is_some_and(|c| arrives(p, c));
     if !patrol.iter().any(|p| own(p) && held(p)) {
         return;
     }
     for post in patrol.iter_mut().filter(|p| own(p)) {
-        let at = vec3(*post);
-        if let Some(cell) = reach(post).filter(|&c| grid.cell_of(at) != Some(c)) {
-            *post = v3(grid.center_of(cell).with_y(at.y));
+        if let Some(cell) = reach(post).filter(|&c| !arrives(post, c)) {
+            *post = v3(grid.center_of(cell).with_y(post.y));
         }
     }
 }

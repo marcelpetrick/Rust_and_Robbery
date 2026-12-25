@@ -1115,9 +1115,12 @@ fn pieter_loaded_from_0_7_0_walks_past_his_old_first_post() {
     assert!((feet.y - 4.0).abs() < 1e-3, "upstairs: {feet}");
     let grid = app.world().resource::<Nav>().at(feet.y).unwrap().clone();
     assert!(!grid.walkable_at(vec3(old)), "no free cell at the old post");
-    // His first post now lies on the nearest cell he can walk to.
+    // His first post is one he can arrive at: it stays where the save has
+    // it, or moves to the nearest cell he can walk to (see `settle_posts`).
     let post = app.world().get::<GuardBrain>(e).unwrap().0.patrol[0];
-    assert!(grid.walkable_at(vec3(post)), "moved to {post:?}");
+    let reached = grid.nearest_reachable(feet, vec3(post)).unwrap();
+    let off = grid.center_of(reached).xz().distance(vec3(post).xz());
+    assert!(off <= rr_core::ai::ARRIVE_RADIUS, "{post:?}: {off} m off");
     assert!((post - old).len() < 2.0, "{post:?}");
     let mut passed = false;
     for _ in 0..60 * 30 {

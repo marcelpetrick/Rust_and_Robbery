@@ -518,7 +518,8 @@ fn gerald_is_built_from_limbs_and_walks_his_patrol() {
     let start = feet(&app, g);
     run(&mut app, 110);
     assert_eq!(feet(&app, g), start, "waits at his first post");
-    assert_eq!(app.world().resource::<Nav>().ground().width(), 160);
+    // 40 m of yard: 159 cells inset by half a cell on each side.
+    assert_eq!(app.world().resource::<Nav>().ground().width(), 159);
     run(&mut app, 130);
     let now = feet(&app, g);
     // Then walks towards the second patrol point (west) at walking pace.
@@ -1410,20 +1411,20 @@ fn the_way_back_retraces_the_trail_to_free_ground() {
     // Blocked ground and points too near the last one are not kept.
     extend_trail(&shut, &mut trail, p(3.0));
     assert!(trail.is_empty());
-    for x in [1.0, 1.05, 2.0, 2.5, 3.0] {
+    for x in [1.0, 1.05, 2.0, 2.75, 3.0] {
         extend_trail(&open, &mut trail, p(x));
     }
-    assert_eq!(trail, [p(1.0), p(2.0), p(2.5), p(3.0)]);
+    assert_eq!(trail, [p(1.0), p(2.0), p(2.75), p(3.0)]);
     // Free feet or no trail: nothing to retrace.
     let boxes = [door];
     assert_eq!(way_back(&shut, &boxes, &trail, p(1.0)), None);
     assert_eq!(way_back(&shut, &boxes, &VecDeque::new(), p(3.05)), None);
     // In the closed doorway: back along the trail to its newest free point
-    // (2.5 lies in the door's band, widened by the guard's radius).
-    assert!(!shut.walkable_at(p(2.5)));
+    // (2.75 lies in the door's band, widened by the guard's radius).
+    assert!(!shut.walkable_at(p(2.75)));
     assert_eq!(
         way_back(&shut, &boxes, &trail, p(3.05)),
-        Some(vec![p(3.0), p(2.5), p(2.0)])
+        Some(vec![p(3.0), p(2.75), p(2.0)])
     );
     // No free point left on the trail: he stands.
     let walled = build_nav(yard, &[yard]);
@@ -1432,10 +1433,10 @@ fn the_way_back_retraces_the_trail_to_free_ground() {
     // steps on to the nearest free cell on his own side instead.
     let mut passed = trail.clone();
     passed.push_back(p(3.2));
-    let beyond = Vec3::new(3.25, 0.0, 1.125);
+    let beyond = Vec3::new(3.25, 0.0, 1.0);
     assert_eq!(
         way_back(&shut, &boxes, &passed, beyond),
-        Some(vec![Vec3::new(3.625, 0.0, 1.125)])
+        Some(vec![Vec3::new(3.75, 0.0, 1.0)])
     );
     assert_eq!(step_off(&walled, &boxes, beyond), None);
     assert_eq!(step_off(&shut, &boxes, p(-1.0)), None, "outside the grid");
@@ -1585,6 +1586,16 @@ fn settle_posts_moves_the_posts_of_his_floor_he_cannot_reach_to_a_cell_he_reache
     let mut round = vec![V3::new(0.5, 0.0, 0.5), V3::new(1.5, 0.0, 2.5)];
     settle_posts(&grid, Vec3::new(3.5, 0.0, 1.5), &mut round);
     assert_eq!(round, vec![V3::new(0.5, 0.0, 0.5), V3::new(1.5, 0.0, 2.5)]);
+    // A post on a blocked cell that he can still arrive at (the cell he
+    // reaches nearest to it lies within his arrival radius) is his and
+    // stays; so the post beyond the wall moves to his side.
+    let mut saved = vec![V3::new(2.0, 0.0, 0.5), V3::new(3.5, 0.0, 2.5)];
+    settle_posts(&grid, feet, &mut saved);
+    assert_eq!(saved, vec![V3::new(2.0, 0.0, 0.5), V3::new(1.5, 0.0, 2.5)]);
+    // Just beyond his arrival radius it moves.
+    let mut far = vec![V3::new(0.5, 0.0, 0.5), V3::new(2.01, 0.0, 0.5)];
+    settle_posts(&grid, feet, &mut far);
+    assert_eq!(far, vec![V3::new(0.5, 0.0, 0.5), V3::new(1.5, 0.0, 0.5)]);
 }
 
 #[test]
@@ -2274,8 +2285,8 @@ fn a_woken_sleeper_upstairs_walks_round_his_bed_and_never_over_the_open_hall() {
     );
     // His bed, upstairs. A door slams behind it, between the bed and the
     // north wall: the straight line from his post crosses the bed, and the
-    // library below has nothing under that line, so only the grid of his
-    // floor takes him round it.
+    // library below has nothing under it where it crosses the bed, so only
+    // the grid of his floor takes him round it.
     let bed = Aabb {
         min: Vec3::new(-10.0, 3.5, -6.0),
         max: Vec3::new(-8.0, 4.1, -3.0),
@@ -2292,8 +2303,10 @@ fn a_woken_sleeper_upstairs_walks_round_his_bed_and_never_over_the_open_hall() {
     let crosses = crate::arrows::segment_aabb(start + Vec3::Y * 0.4, behind + Vec3::Y * 0.4, &bed);
     assert!(crosses.is_some(), "the straight line crosses the bed");
     let ground = floor_nav(interior, &boxes, 0.0);
+    // Below the line across the bed the library is free; only its last
+    // quarter metre runs into the reach of a shelf on the north wall.
     assert!(
-        ground.line_walkable(start, behind),
+        ground.line_walkable(start, start.lerp(behind, 0.95)),
         "nothing below the line"
     );
     *app.world_mut().resource_mut::<Phase>() = Phase::Dead;
@@ -2304,15 +2317,8 @@ fn a_woken_sleeper_upstairs_walks_round_his_bed_and_never_over_the_open_hall() {
         (woken.params.view_distance - 18.0).abs() < f32::EPSILON,
         "awake"
     );
-    // The doorway of his bedroom has no free cell on either grid: he cannot
-    // leave the room, and its walls keep him off the open hall.
-    let gallery = Vec3::new(0.0, 3.5, -6.0);
-    for grid in [&upper, &ground] {
-        assert!(grid.walkable_at(gallery), "free in the gallery and hall");
-        let reach = grid.nearest_reachable(start, gallery);
-        assert_ne!(reach, grid.cell_of(gallery), "shut in his bedroom");
-    }
-    // He walks round the bed there and back. Only the grid of his floor
+    // He walks round the bed there and back (out through his door to the
+    // gallery: `fuchs_follows_an_alarm_from_his_bedroom_to_the_gallery`). Only the grid of his floor
     // keeps him out of his bed.
     let trail = walk_unseen(&mut app, fuchs, 60 * 40);
     for &p in &trail {
@@ -2328,11 +2334,18 @@ fn a_woken_sleeper_upstairs_walks_round_his_bed_and_never_over_the_open_hall() {
         assert!(on_a_floor(&boxes, p), "stepped off his floor at {p}");
         assert!(!over_the_open_hall(p), "walked over the open hall at {p}");
     }
+    // He walks to where he heard the slam, within his arrival radius; the
+    // noise puts that point a little off the door.
+    let heard = vec3(woken.last_known.expect("he heard the slam"));
     let near = trail
         .iter()
-        .map(|p| p.xz().distance(behind.xz()))
+        .map(|p| p.xz().distance(heard.xz()))
         .fold(f32::INFINITY, f32::min);
-    assert!(near < 0.8, "he goes to look behind the bed: {near} m");
+    assert!(
+        near <= rr_core::ai::ARRIVE_RADIUS + 0.05,
+        "he goes to look behind the bed: {near} m from {heard}"
+    );
+    assert!(heard.z < bed.min.z, "he heard it behind the bed: {heard}");
     let back = brain(&app, fuchs);
     assert_eq!(back.state, AwarenessState::Routine, "{back:?}");
     let home = feet(&app, fuchs);
@@ -2665,23 +2678,23 @@ fn a_guard_step_cut_short_into_a_wall_is_not_taken() {
 #[test]
 fn a_guard_step_cut_short_over_a_hole_is_not_taken() {
     use bevy::ecs::system::RunSystemOnce;
-    // Floor west of x = 0.25 is a well down to a cellar 3 m below; east of
+    // Floor west of x = 0.125 (a cell edge) is a well down to a cellar 3 m below; east of
     // it lies the floor. Gerald walks north along the edge and the player
     // stands in his way, as in the wall test above.
     let well = Aabb {
         min: Vec3::new(-5.0, -3.2, -10.0),
-        max: Vec3::new(0.25, -3.0, 10.0),
+        max: Vec3::new(0.125, -3.0, 10.0),
     };
     let floor = Aabb {
-        min: Vec3::new(0.25, -0.2, -10.0),
+        min: Vec3::new(0.125, -0.2, -10.0),
         max: Vec3::new(5.0, 0.0, 10.0),
     };
     let interior = Aabb {
         min: Vec3::new(-5.0, -3.2, -10.0),
         max: Vec3::new(5.0, 3.0, 10.0),
     };
-    let from = Vec3::new(0.31, 0.0, 0.0);
-    let goal = Vec3::new(0.31, 0.0, -5.0);
+    let from = Vec3::new(0.185, 0.0, 0.0);
+    let goal = Vec3::new(0.185, 0.0, -5.0);
     let step = |with_well: bool| {
         let boxes = if with_well {
             vec![well, floor]
@@ -2690,7 +2703,7 @@ fn a_guard_step_cut_short_over_a_hole_is_not_taken() {
         };
         let mut app = guard_app();
         let g = gerald_entity(&mut app);
-        place_player(&mut app, Vec3::new(0.8, 0.0, -0.45));
+        place_player(&mut app, Vec3::new(0.675, 0.0, -0.45));
         app.insert_resource(Nav::new(floor_nav(interior, &boxes, 0.0)));
         app.insert_resource(StaticWorld {
             collision: crate::collision::CollisionWorld::new(boxes),
@@ -2717,7 +2730,7 @@ fn a_guard_step_cut_short_over_a_hole_is_not_taken() {
     };
     // On a whole floor the step slides round the player's edge, westwards.
     let (slid, grid) = step(false);
-    assert!(slid.x < 0.25 && slid.z < 0.0, "{slid}");
+    assert!(slid.x < 0.125 && slid.z < 0.0, "{slid}");
     assert!(grid.walkable_at(from) && grid.walkable_at(slid));
     // With the well there, that slide would end over it: not taken.
     let (stayed, grid) = step(true);
@@ -2792,35 +2805,36 @@ fn passage_app(walls: &[Aabb]) -> App {
     app
 }
 
-/// A wall along z at x = 0 with a 1.0 m door at z -0.375 to 0.625.
+/// A wall along z at x = 0 with a 1.0 m door at z -0.5 to 0.5: its jambs
+/// on the half-metre lattice, as in the levels.
 fn door_wall() -> Vec<Aabb> {
     vec![
         Aabb {
             min: Vec3::new(-0.1, 0.0, -6.0),
-            max: Vec3::new(0.1, 3.0, -0.375),
+            max: Vec3::new(0.1, 3.0, -0.5),
         },
         Aabb {
-            min: Vec3::new(-0.1, 0.0, 0.625),
+            min: Vec3::new(-0.1, 0.0, 0.5),
             max: Vec3::new(0.1, 3.0, 6.0),
         },
     ]
 }
 
-/// Two walls 1.0 m apart along x: a corridor at z -0.375 to 0.625.
+/// Two walls 1.0 m apart along x: a corridor at z -0.5 to 0.5.
 fn corridor() -> Vec<Aabb> {
     vec![
         Aabb {
-            min: Vec3::new(-6.0, 0.0, -0.6),
-            max: Vec3::new(6.0, 3.0, -0.375),
+            min: Vec3::new(-6.0, 0.0, -0.725),
+            max: Vec3::new(6.0, 3.0, -0.5),
         },
         Aabb {
-            min: Vec3::new(-6.0, 0.0, 0.625),
-            max: Vec3::new(6.0, 3.0, 0.85),
+            min: Vec3::new(-6.0, 0.0, 0.5),
+            max: Vec3::new(6.0, 3.0, 0.725),
         },
     ]
 }
 
-const DOOR_Z: f32 = 0.125;
+const DOOR_Z: f32 = 0.0;
 
 /// Runs `frames` steps of 20 ms; returns the nearest the two guards came
 /// on the ground and, for each, the longest time in seconds he spent
@@ -3074,10 +3088,10 @@ fn a_guard_does_not_wait_for_ever_in_a_one_metre_passage() {
     );
 }
 
-/// Each post of the level data on a guard's own floor lies on a cell he
-/// can reach from his first post, so the start moves no post without a
-/// word. The one known exception: Bruno's library post lies behind a door
-/// too narrow for the grid, and [`settle_posts`] moves it to the door.
+/// Each post of the level data on a guard's own floor is one he can
+/// arrive at from his first post (see [`settle_posts`]), so the start
+/// moves no post without a word. Since BUG-006 that holds for Bruno's
+/// library post too.
 #[test]
 fn every_guard_post_on_his_own_floor_is_reachable_on_its_grid() {
     use rr_core::campaign::MissionId;
@@ -3092,17 +3106,15 @@ fn every_guard_post_on_his_own_floor_is_reachable_on_its_grid() {
             let grid = nav.at(home.y).expect("a grid for each guard's floor");
             for post in def.route.iter().filter(|p| (p.y - home.y).abs() < 0.3) {
                 let at = vec3(*post);
-                if grid.nearest_reachable(home, at) != grid.cell_of(at) {
+                let reached = grid.nearest_reachable(home, at).map(|c| grid.center_of(c));
+                let off = reached.map_or(f32::INFINITY, |c| c.xz().distance(at.xz()));
+                if off > rr_core::ai::ARRIVE_RADIUS {
                     offenders.push(format!("{id:?} {} {post:?}", def.name));
                 }
             }
         }
     }
-    assert_eq!(
-        offenders,
-        ["Mansion Bruno V3 { x: -7.25, y: 0.0, z: -3.25 }"],
-        "{offenders:#?}"
-    );
+    assert!(offenders.is_empty(), "{offenders:#?}");
 }
 
 #[test]
@@ -4011,4 +4023,395 @@ fn the_footing_keeps_the_last_ground_contact_and_tells_a_landing() {
     assert_eq!(f.step(hold, kicked, false, false), None);
     f.seen = kicked;
     assert_eq!(f.step(kicked, put, true, false), Some(hold));
+}
+
+// ---- BUG-006: guards pass doorways 1.0 m wide -------------------------------
+
+/// The shortest horizontal distance from `p` to a box of `boxes` that
+/// blocks a guard with his feet at `p` (from [`NAV_LOW`] to [`NAV_HIGH`]
+/// above them), or infinity when none does.
+fn clearance(boxes: &[Aabb], p: Vec3) -> f32 {
+    let (low, high) = (p.y + NAV_LOW, p.y + NAV_HIGH);
+    boxes
+        .iter()
+        .filter(|b| b.max.y > low && b.min.y < high)
+        .map(|b| {
+            let nearest = Vec2::new(p.x.clamp(b.min.x, b.max.x), p.z.clamp(b.min.z, b.max.z));
+            p.xz().distance(nearest)
+        })
+        .fold(f32::INFINITY, f32::min)
+}
+
+/// Points along `path` from `from`, at most 0.05 m apart.
+fn along(from: Vec3, path: &[Vec3]) -> Vec<Vec3> {
+    let mut points = vec![from];
+    let mut prev = from;
+    for &next in path {
+        let steps = ((prev.distance(next) / 0.05).ceil() as usize).max(1);
+        points.extend((1..=steps).map(|s| prev.lerp(next, s as f32 / steps as f32)));
+        prev = next;
+    }
+    points
+}
+
+/// The length of the walk from `from` along `path`.
+fn walk_length(from: Vec3, path: &[Vec3]) -> f32 {
+    std::iter::once(from)
+        .chain(path.iter().copied())
+        .zip(path)
+        .map(|(a, b)| a.distance(*b))
+        .sum()
+}
+
+#[test]
+fn the_cells_of_a_floor_grid_are_centred_on_the_quarter_metre_lattice() {
+    let room = Aabb {
+        min: Vec3::new(-4.0, 0.0, -3.0),
+        max: Vec3::new(4.0, 3.0, 3.0),
+    };
+    let grid = floor_nav(room, &[], 0.0);
+    // Inset by half a cell on every side: 31 by 23 cells inside the room.
+    assert_eq!((grid.width(), grid.height()), (31, 23));
+    assert_eq!(grid.center_of((0, 0)), Vec3::new(-3.75, 0.0, -2.75));
+    assert_eq!(grid.center_of((30, 22)), Vec3::new(3.75, 0.0, 2.75));
+    assert_eq!(grid.cell_of(Vec3::new(0.0, 0.0, 0.0)), Some((15, 11)));
+    assert_eq!(grid.center_of((15, 11)), Vec3::ZERO);
+    // A room whose corner lies off the lattice still gets centres on it.
+    let odd = Aabb {
+        min: Vec3::new(-3.1, 0.0, 0.3),
+        max: Vec3::new(1.1, 3.0, 2.6),
+    };
+    let grid = floor_nav(odd, &[], 0.0);
+    assert_eq!(grid.center_of((0, 0)), Vec3::new(-2.75, 0.0, 0.75));
+    assert_eq!((grid.width(), grid.height()), (15, 7));
+    assert_eq!(grid.center_of((14, 6)), Vec3::new(0.75, 0.0, 2.25));
+}
+
+#[test]
+fn a_guard_walks_through_a_doorway_a_metre_wide_both_ways_and_keeps_off_its_jambs() {
+    // A wall along x with a doorway from x = -0.5 to 0.5.
+    let jambs = [
+        Aabb {
+            min: Vec3::new(-4.0, 0.0, -0.25),
+            max: Vec3::new(-0.5, 2.5, 0.25),
+        },
+        Aabb {
+            min: Vec3::new(0.5, 0.0, -0.25),
+            max: Vec3::new(4.0, 2.5, 0.25),
+        },
+    ];
+    let room = Aabb {
+        min: Vec3::new(-4.0, 0.0, -3.0),
+        max: Vec3::new(4.0, 3.0, 3.0),
+    };
+    let grid = floor_nav(room, &jambs, 0.0);
+    let (north, south) = (Vec3::new(0.0, 0.0, -1.5), Vec3::new(0.0, 0.0, 1.5));
+    for (a, b) in [(north, south), (south, north)] {
+        let (path, reached) = grid.find_path_toward(a, b).unwrap();
+        assert!(reached, "from {a} to {b}: {path:?}");
+        assert!((walk_length(a, &path) - 3.0).abs() < 1e-4, "{path:?}");
+        for p in along(a, &path) {
+            assert!(clearance(&jambs, p) >= NAV_RADIUS - 1e-4, "at {p}");
+        }
+    }
+    // Every free cell keeps the guard's radius from both jambs, wherever in
+    // the cell he stands.
+    for row in 0..grid.height() {
+        for col in 0..grid.width() {
+            if !grid.is_walkable((col, row)) {
+                continue;
+            }
+            let c = grid.center_of((col, row));
+            let h = NAV_CELL * 0.5;
+            for corner in [(-h, -h), (-h, h), (h, -h), (h, h)] {
+                let p = c + Vec3::new(corner.0, 0.0, corner.1);
+                assert!(
+                    clearance(&jambs, p) >= NAV_RADIUS - 1e-4,
+                    "cell {col},{row}"
+                );
+            }
+        }
+    }
+}
+
+/// Takes the leaf out of every locked door of the level, as the key does,
+/// and lets the walk grids follow.
+fn unlock_every_door(app: &mut App) {
+    use crate::mission_level::MissionDoor;
+    use rr_core::campaign::layout::DoorAccess;
+    let locked: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<(Entity, &MissionDoor), With<crate::level::Collider>>()
+        .iter(app.world())
+        .filter(|(_, d)| matches!(d.access, DoorAccess::Key(_)))
+        .map(|(e, _)| e)
+        .collect();
+    for e in locked {
+        app.world_mut()
+            .entity_mut(e)
+            .remove::<crate::level::Collider>();
+    }
+    run(app, 2);
+}
+
+/// Checks that a guard on `grid` walks through the doorway `opening` in
+/// both directions, straight through it and clear of every box; returns
+/// the problems found.
+fn doorway_problems(name: &str, grid: &NavGrid, boxes: &[Aabb], opening: Aabb) -> Vec<String> {
+    let along_x = (opening.max.x - opening.min.x) >= (opening.max.z - opening.min.z);
+    let across = if along_x { Vec3::Z } else { Vec3::X } * 0.9;
+    let centre = opening.center().with_y(opening.min.y);
+    let (a, b) = (centre - across, centre + across);
+    let mut problems = Vec::new();
+    for (from, to) in [(a, b), (b, a)] {
+        if !grid.walkable_at(from) {
+            problems.push(format!("{name}: no free cell at {from}"));
+            continue;
+        }
+        let (path, reached) = grid.find_path_toward(from, to).unwrap();
+        if !reached {
+            problems.push(format!("{name}: no way from {from} to {to}"));
+            continue;
+        }
+        // Straight through this doorway, not round through another. The
+        // waypoints lie at y = 0.
+        let length = walk_length(from.with_y(0.0), &path);
+        if length > 2.4 {
+            problems.push(format!("{name}: {length} m from {from} to {to}"));
+        }
+        let points: Vec<Vec3> = along(from, &path)
+            .into_iter()
+            .map(|p| p.with_y(from.y))
+            .collect();
+        if let Some(p) = points
+            .iter()
+            .find(|&&p| clearance(boxes, p) < NAV_RADIUS - 1e-3)
+        {
+            problems.push(format!("{name}: into a box at {p}"));
+        }
+    }
+    problems
+}
+
+#[test]
+fn every_open_doorway_of_every_level_lets_a_guard_through_both_ways() {
+    use crate::mission_level::MissionLevel;
+    use rr_core::campaign::MissionId;
+    use rr_core::campaign::layout::DoorAccess;
+    let mut problems = Vec::new();
+    let mut checked = Vec::new();
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let mut app = mission_guard_app(id);
+        unlock_every_door(&mut app);
+        let boxes = app
+            .world()
+            .resource::<StaticWorld>()
+            .collision
+            .boxes
+            .clone();
+        let interior = app.world().resource::<LevelLayout>().interior;
+        let doors = app.world().resource::<MissionLevel>().scene.doors.clone();
+        for door in &doors {
+            let floor = door.opening.min.y;
+            let grid = floor_nav(interior, &boxes, floor);
+            match door.access {
+                // A linked door stays shut: only the thief crosses it.
+                DoorAccess::Link => {
+                    let o = door.opening;
+                    let centre = o.center().with_y(floor);
+                    assert!(!grid.walkable_at(centre), "{id:?} {} is shut", door.id);
+                }
+                DoorAccess::Open | DoorAccess::Key(_) => {
+                    checked.push(format!("{id:?} {}", door.id));
+                    let name = format!("{id:?} {}", door.id);
+                    problems.extend(doorway_problems(&name, &grid, &boxes, door.opening));
+                }
+            }
+        }
+    }
+    // The shed of the practice yard, its door open.
+    let yard = practice_yard();
+    let spec = &yard.doors[0];
+    let mut boxes = yard.colliders();
+    boxes.push(spec.bounds(1.0));
+    let grid = floor_nav(yard.layout.interior, &boxes, 0.0);
+    let shed = Aabb {
+        min: spec.hinge,
+        max: spec.hinge + Vec3::new(spec.width, spec.height, 0.2),
+    };
+    checked.push("Tutorial shed".to_string());
+    problems.extend(doorway_problems("Tutorial shed", &grid, &boxes, shed));
+    assert!(problems.is_empty(), "{problems:#?}");
+    assert_eq!(
+        checked,
+        [
+            "Mansion service_gate",
+            "Mansion yard_arch",
+            "Mansion library_door",
+            "Mansion dining_door",
+            "Mansion steward_door",
+            "Mansion kitchen_hall_door",
+            "Mansion pantry_door",
+            "Mansion bedroom_door",
+            "Mansion guest_door",
+            "Mansion study_door",
+            "Mansion linen_door",
+            "Warehouse loading_door",
+            "Warehouse office_door",
+            "Tutorial shed",
+        ]
+    );
+}
+
+#[test]
+fn bruno_walks_his_round_into_the_library_and_reaches_his_post_there() {
+    use rr_core::campaign::MissionId;
+    let mut app = mission_guard_app(MissionId::Mansion);
+    let bruno = guard_named(&mut app, "Bruno");
+    let boxes = app
+        .world()
+        .resource::<StaticWorld>()
+        .collision
+        .boxes
+        .clone();
+    let post = Vec3::new(-7.25, 0.0, -3.25);
+    // His post stays where the level puts it, in the library.
+    let round: Vec<Vec3> = brain(&app, bruno).patrol.iter().map(|p| vec3(*p)).collect();
+    assert!(round.contains(&post), "{round:?}");
+    let trail = walk_unseen(&mut app, bruno, 60 * 60);
+    let near = trail
+        .iter()
+        .map(|p| p.xz().distance(post.xz()))
+        .fold(f32::INFINITY, f32::min);
+    assert!(
+        near <= rr_core::ai::ARRIVE_RADIUS + 0.05,
+        "he reaches his library post: {near} m"
+    );
+    for &p in &trail {
+        let clear = clearance(&boxes, p);
+        assert!(
+            clear > NAV_RADIUS - 0.05,
+            "walked into a box at {p}: {clear} m"
+        );
+        assert!(on_a_floor(&boxes, p), "stepped off his floor at {p}");
+    }
+}
+
+#[test]
+fn fuchs_follows_an_alarm_from_his_bedroom_to_the_gallery() {
+    use rr_core::campaign::MissionId;
+    let mut app = mission_guard_app(MissionId::Mansion);
+    let fuchs = guard_named(&mut app, "Albrecht Fuchs");
+    let boxes = app
+        .world()
+        .resource::<StaticWorld>()
+        .collision
+        .boxes
+        .clone();
+    // Bruno shouts in the gallery, north of the open hall.
+    let gallery = Vec3::new(0.0, 3.5, -6.0);
+    *app.world_mut().resource_mut::<Phase>() = Phase::Dead;
+    app.world_mut().resource_mut::<AlarmCalls>().0 = vec![v3(gallery + Vec3::Y * 1.6)];
+    app.update();
+    let heard = brain(&app, fuchs);
+    assert_ne!(heard.state, AwarenessState::Routine, "{heard:?}");
+    let trail = walk_unseen(&mut app, fuchs, 60 * 30);
+    let near = trail
+        .iter()
+        .map(|p| p.xz().distance(gallery.xz()))
+        .fold(f32::INFINITY, f32::min);
+    assert!(near < 1.0, "he walks out to the gallery: {near} m");
+    for &p in &trail {
+        let clear = clearance(&boxes, p);
+        assert!(
+            clear > NAV_RADIUS - 0.05,
+            "walked into a box at {p}: {clear} m"
+        );
+        assert!(on_a_floor(&boxes, p), "stepped off his floor at {p}");
+        assert!(!over_the_open_hall(p), "walked over the open hall at {p}");
+    }
+}
+
+/// The free cells of `grid` that a guard standing at `start` can reach.
+fn reachable_cells(grid: &NavGrid, start: Vec3) -> Vec<(usize, usize)> {
+    let Some(first) = grid.nearest_walkable(start) else {
+        return Vec::new();
+    };
+    let (w, h) = (grid.width(), grid.height());
+    let mut seen = vec![false; w * h];
+    seen[first.1 * w + first.0] = true;
+    let mut todo = vec![first];
+    let mut cells = Vec::new();
+    while let Some((x, z)) = todo.pop() {
+        cells.push((x, z));
+        for (a, b) in [
+            (x.wrapping_sub(1), z),
+            (x + 1, z),
+            (x, z.wrapping_sub(1)),
+            (x, z + 1),
+        ] {
+            if grid.is_walkable((a, b)) && !seen[b * w + a] {
+                seen[b * w + a] = true;
+                todo.push((a, b));
+            }
+        }
+    }
+    cells
+}
+
+#[test]
+fn every_cell_a_guard_can_reach_keeps_his_radius_from_every_box_and_lies_on_his_floor() {
+    use rr_core::campaign::MissionId;
+    let mut checked = 0;
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let layout = rr_core::campaign::layout(id).unwrap();
+        let mut app = mission_guard_app(id);
+        unlock_every_door(&mut app);
+        let boxes = app
+            .world()
+            .resource::<StaticWorld>()
+            .collision
+            .boxes
+            .clone();
+        let interior = app.world().resource::<LevelLayout>().interior;
+        let mut floors: Vec<f32> = layout.guards.iter().map(|g| g.route[0].y).collect();
+        floors.sort_by(f32::total_cmp);
+        floors.dedup();
+        for floor in floors {
+            let grid = floor_nav(interior, &boxes, floor);
+            let (low, high) = (floor + NAV_LOW, floor + NAV_HIGH);
+            let solid: Vec<&Aabb> = boxes
+                .iter()
+                .filter(|b| b.max.y > low && b.min.y < high)
+                .collect();
+            let mut cells: Vec<(usize, usize)> = layout
+                .guards
+                .iter()
+                .filter(|g| (g.route[0].y - floor).abs() < 1e-3)
+                .flat_map(|g| reachable_cells(&grid, vec3(g.route[0])))
+                .collect();
+            cells.sort_unstable();
+            cells.dedup();
+            let h = NAV_CELL * 0.5;
+            for cell in cells {
+                let c = grid.center_of(cell).with_y(floor);
+                assert!(
+                    on_a_floor(&boxes, c),
+                    "{id:?}: cell at {c} is off the floor"
+                );
+                // Wherever in the cell he stands, every box stays at least
+                // his radius away on x or on z.
+                for b in &solid {
+                    let dx = (b.min.x - (c.x + h)).max(c.x - h - b.max.x);
+                    let dz = (b.min.z - (c.z + h)).max(c.z - h - b.max.z);
+                    assert!(
+                        dx >= NAV_RADIUS - 1e-3 || dz >= NAV_RADIUS - 1e-3,
+                        "{id:?}: cell at {c} reaches into {b:?}"
+                    );
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 10_000, "{checked} cells");
 }

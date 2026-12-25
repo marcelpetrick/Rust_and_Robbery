@@ -19,8 +19,8 @@ answers are recorded in `docs/decisions/0002-owner-wishes.md`.
 
 Q56, Q57, Q58 and Q60 come from the review of [plan v0.8.0](plans/v0.8.0.md#5-open-questions), Q61 to Q63 from the
 review of [the combat design](docs/design/combat.md), Q65 from the cut of 0.8.0 to what is built (plan v0.8.0, D17),
-Q64 and Q66 from the build of the guards' bodies, Q67 from the red team of the plan's last revisions. Each proposed
-**GO** holds unless you change it, so the plan and the wish list already follow it. Q59 was withdrawn: your words "update the readme and the photos so the reader can see and
+Q64 and Q66 from the build of the guards' bodies, Q67 from the red team of the plan's last revisions, Q71 from the fix
+of BUG-006 for 0.9.0. Each proposed **GO** holds unless you change it, so the plan and the wish list already follow it. Q59 was withdrawn: your words "update the readme and the photos so the reader can see and
 enjoy" answer it.
 
 ## Q1. First-person gloved hands
@@ -733,3 +733,41 @@ Moves to 0.9.0 "the fight, part 2":
 
 - Answer: **GO** (proposed) for "0.8.0 ships what is built; the five points above move to 0.9.0". Other choice: hold
   0.8.0 until they are built.
+
+## Q71. Guards walk through the narrow doors (2026-12-25)
+
+Every inner door of the two missions is 1.0 m wide. Until now no guard could walk through one: the walk grid had no
+free cell in such a doorway (BUG-006, the same since 0.7.0). From 0.9.0 guards pass these doors in both directions. The
+fix moves the cells of the walk grid by half a cell; walls, furniture and the guard's body keep the same distance. This
+changes how guards move in the houses:
+
+- **Bruno (mansion)** walks into the library to his post again, as [the mission design](docs/design/missions.md) always
+  planned. His round takes about 33 s instead of 23 s; about 10 s of it are in the library. In 0.8.0 his library post
+  counted beside the library door, in the hall (Q64). On the front-gate route, take the love letters while he is in the
+  hall. That timing is not checked in a game run.
+- **A search or a chase crosses the rooms of the ground floor.** Until now the library, the dining room, the steward's
+  room and the kitchen were safe from a guard in the hall, and the cook could not leave the kitchen. Now Bruno can follow
+  you into every one of these rooms, and Ottilie can follow you from the kitchen into the hall, and through the pantry
+  into the steward's room.
+- **Albrecht Fuchs**, once awake, can leave his bedroom: to the gallery and the guest room, and into the study and the
+  maids' room once you hold the study key, which opens both doors. Until now he stayed in his bedroom. The Walnut Tree
+  route does not take that key.
+- **Pieter (warehouse)** can follow you out of the office into the loft once you hold the office key, which opens the
+  office door. The Dirty Skylight route does not take that key. But the gap between his desk and the south wall is open
+  to him again, as in 0.7.0, and his search now reaches it.
+- **Gaps behind furniture.** Some gaps of 1.0 m between furniture and a wall open too, so a search reaches them: behind
+  the steward's desk, west of the library shelves, beside the servants' stair, a strip of the cellar, by the kennel,
+  beside the study shelf, behind the tea chests in the warehouse hall, and behind Pieter's desk.
+- **The Dirty Skylight run of the autoplay changed.** It raised 2 alarms in the 0.8.0 test run: Pieter hears the thief
+  at the foot of the rope, and on the way out, the traces suggest, a step off the top of the rope landed loudly on the
+  lead roof. Now Pieter's search ends behind his desk, so the thief leaves later, when Matthias is back on his round.
+  The run now hangs on the rope below the roof line until Matthias walks west, then climbs over the edge without a
+  sound. In the test run it raises 1 alarm, and Matthias stays on his round. The built game finishes the same run in
+  the same time but counts 2 alarms; why is not traced yet. A finding for later: at the top of a rope, the step off throws the thief up and he
+  lands loudly, while a jump over the edge is silent (the same in 0.8.0).
+- Rounds that do not change: Ottilie and Pieter keep to their rooms on their rounds (Ottilie about 10.8 s, Pieter about
+  11.5 s, as in 0.8.0), and Lorenz, Matthias and the guards outdoors have no inner door on their rounds.
+- A quicksave from 0.8.0 keeps Bruno's library post in the hall until the mission starts again.
+
+- Answer: **GO** (decided 2026-12-25, on the owner's word): guards use the inner doors from 0.9.0. Other choices: let only Bruno's round use the
+  library door and keep chases out of the side rooms (a new rule for doors), or keep 0.8.0 as it is.

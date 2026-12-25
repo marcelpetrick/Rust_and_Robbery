@@ -214,13 +214,29 @@ pub fn warehouse(layout: &LevelLayout) -> Vec<Task> {
     plan.push(go(10.2, 4.0, -9.3, Gait::Sneak));
     plan.extend(take(layout, "brass_astrolabe", "astrolabe"));
     plan.extend([
-        // Up the rope behind Pieter's back.
+        // Up the rope behind Pieter's back. Hang below the roof line
+        // until Matthias walks west, then jump over the edge behind him:
+        // a step off the top of the rope throws the thief up, and both
+        // guards hear him land on the lead roof.
         pieter(to_desk, 0.5),
         go(7.4, 4.0, -8.0, Gait::Sneak),
         Task::Hold {
             yaw: WEST,
             keys: FORWARD,
-            until: above(7.9),
+            until: Cond::Higher(6.2),
+        },
+        Task::Until(Cond::GuardGoing {
+            name: "Matthias",
+            toward: Vec2::NEG_X,
+            past: 0.0,
+        }),
+        Task::Hold {
+            yaw: WEST,
+            keys: FORWARD,
+            until: Cond::Higher(6.5),
+        },
+        Task::Jump {
+            to: Vec3::new(6.6, 8.0, -8.1),
         },
         // Back across the roof and down the drainpipe.
         go(6.4, 8.0, -10.5, Gait::Sneak),
