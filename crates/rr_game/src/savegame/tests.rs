@@ -1113,10 +1113,11 @@ fn a_guard_next_to_a_loaded_player_raises_his_arm_before_the_catch() {
 }
 
 #[test]
-fn pieter_loaded_from_0_7_0_walks_past_his_old_first_post() {
+fn pieter_loaded_from_0_7_0_walks_the_round_of_the_level() {
     // The 0.7.0 warehouse save holds Pieter's first post as 0.7.0 had it,
-    // at (10.75, 4, −4.75) between his desk and the walls: the grid of his
-    // floor has no free cell there. Awake, he still walks his round.
+    // at (10.75, 4, −4.75) between his desk and the walls, where the grid
+    // of his floor has no free cell. A load takes his round from the level
+    // data, whose first post is (10.75, 4, −6.75); awake, he walks it.
     let (mission, json) = V0_7_0_QUICKSAVES[2];
     let mut save = SaveGame::from_json(json).unwrap();
     let pieter = save.guards.iter_mut().find(|g| g.id == GuardId(5)).unwrap();
@@ -1135,24 +1136,20 @@ fn pieter_loaded_from_0_7_0_walks_past_his_old_first_post() {
     run(&mut app, 1);
     *app.world_mut().resource_mut::<crate::player::Phase>() = crate::player::Phase::Dead;
     run(&mut app, 3);
-    let e = app
-        .world_mut()
-        .query::<(Entity, &GuardBrain)>()
-        .iter(app.world())
-        .find(|(_, b)| b.0.id == GuardId(5))
-        .map(|(e, _)| e)
-        .unwrap();
+    let e = guard_with_id(&mut app, GuardId(5));
     let feet = app.world().get::<Transform>(e).unwrap().translation;
     assert!((feet.y - 4.0).abs() < 1e-3, "upstairs: {feet}");
     let grid = app.world().resource::<Nav>().at(feet.y).unwrap().clone();
     assert!(!grid.walkable_at(vec3(old)), "no free cell at the old post");
-    // His first post is one he can arrive at: it stays where the save has
-    // it, or moves to the nearest cell he can walk to (see `settle_posts`).
-    let post = app.world().get::<GuardBrain>(e).unwrap().0.patrol[0];
-    let reached = grid.nearest_reachable(feet, vec3(post)).unwrap();
-    let off = grid.center_of(reached).xz().distance(vec3(post).xz());
-    assert!(off <= rr_core::ai::ARRIVE_RADIUS, "{post:?}: {off} m off");
-    assert!((post - old).len() < 2.0, "{post:?}");
+    let brain = &app.world().get::<GuardBrain>(e).unwrap().0;
+    assert_eq!(
+        brain.patrol,
+        vec![
+            rr_core::math::V3::new(10.75, 4.0, -6.75),
+            rr_core::math::V3::new(5.25, 4.0, -9.75)
+        ]
+    );
+    assert_eq!(brain.patrol_index, 0);
     let mut passed = false;
     for _ in 0..60 * 30 {
         run(&mut app, 1);
@@ -1163,4 +1160,130 @@ fn pieter_loaded_from_0_7_0_walks_past_his_old_first_post() {
     }
     assert!(passed, "he passes his first post within 30 s");
     fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The entity of the guard with `id`.
+fn guard_with_id(app: &mut App, id: GuardId) -> Entity {
+    app.world_mut()
+        .query::<(Entity, &GuardBrain)>()
+        .iter(app.world())
+        .find(|(_, b)| b.0.id == id)
+        .map(|(e, _)| e)
+        .unwrap()
+}
+
+#[test]
+fn a_v0_8_0_mansion_save_still_sends_bruno_to_his_library_post() {
+    // G1 of plan v0.9.0: the walk grid of 0.8.0 had no free cell in the
+    // library door, so it moved Bruno's library post into the hall beside
+    // that door, and a 0.8.0 save keeps it there. A load takes his round
+    // from the level data, and he walks into the library again.
+    let (mission, json) = V0_8_0_QUICKSAVES[1];
+    let saved = SaveGame::from_json(json).unwrap();
+    let library = rr_core::math::V3::new(-7.25, 0.0, -3.25);
+    let bruno = saved.guards.iter().find(|g| g.id == GuardId(4)).unwrap();
+    assert_eq!(bruno.patrol[2], rr_core::math::V3::new(-2.375, 0.0, -5.125));
+    let (mut app, dir) = save_app("v0_8_0_bruno");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(quicksave_name(mission)), json).unwrap();
+    crate::flow::start_mission(app.world_mut(), mission);
+    run(&mut app, 2);
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 1);
+    *app.world_mut().resource_mut::<crate::player::Phase>() = crate::player::Phase::Dead;
+    run(&mut app, 3);
+    let e = guard_with_id(&mut app, GuardId(4));
+    let brain = &app.world().get::<GuardBrain>(e).unwrap().0;
+    assert_eq!(brain.patrol[2], library, "the post of the level data");
+    assert_eq!(brain.patrol_index, bruno.patrol_index);
+    assert_eq!(brain.state, bruno.state);
+    // He arrives there: the free cell nearest to the post lies 0.48 m from
+    // it (the shelves keep their clearance), within his arrival radius, as
+    // in `guards::tests::bruno_walks_his_round_into_the_library_and_reaches_his_post_there`.
+    // The hall post of the save lies 5.2 m away.
+    let mut nearest = f32::MAX;
+    for _ in 0..60 * 90 {
+        run(&mut app, 1);
+        let feet = app.world().get::<Transform>(e).unwrap().translation;
+        nearest = nearest.min(feet.xz().distance(vec3(library).xz()));
+        if nearest <= rr_core::ai::ARRIVE_RADIUS {
+            break;
+        }
+    }
+    assert!(
+        nearest <= rr_core::ai::ARRIVE_RADIUS,
+        "Bruno came no nearer than {nearest} m"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_load_takes_each_mission_guards_round_from_the_level_by_his_id() {
+    // A save whose rounds differ from the level data: Bruno's third post
+    // in the hall, Henrike's round cut to one post. After the load each
+    // walks the round of the level with his id, from the post he was
+    // walking to; the rest of what the save holds stays.
+    let (mut app, _dir) = save_app("round_by_id");
+    crate::flow::start_mission(app.world_mut(), MissionId::Mansion);
+    run(&mut app, 2);
+    let layout = rr_core::campaign::layout(MissionId::Mansion).unwrap();
+    let level = |id: GuardId| {
+        layout
+            .guards
+            .iter()
+            .find(|g| g.id == id)
+            .unwrap()
+            .route
+            .clone()
+    };
+    let mut save = capture(app.world_mut());
+    for g in &mut save.guards {
+        if g.id == GuardId(4) {
+            g.patrol[2] = rr_core::math::V3::new(-2.375, 0.0, -5.125);
+            g.patrol_index = 2;
+        }
+        if g.id == GuardId(2) {
+            g.patrol.truncate(1);
+            g.suspicion = 0.4;
+        }
+    }
+    apply(app.world_mut(), &save);
+    for g in &save.guards {
+        let e = guard_with_id(&mut app, g.id);
+        let brain = &app.world().get::<GuardBrain>(e).unwrap().0;
+        assert_eq!(brain.patrol, level(g.id), "{:?}", g.id);
+        assert_eq!(brain.patrol_index, g.patrol_index, "{:?}", g.id);
+        assert_eq!(brain.suspicion, g.suspicion, "{:?}", g.id);
+        assert_eq!(brain.pos, g.pos, "{:?}", g.id);
+    }
+}
+
+#[test]
+fn a_guard_with_no_round_in_the_level_data_keeps_the_round_of_the_save() {
+    // In the yard Gerald's round changes with the lessons (the gate post
+    // after the sneaking lesson); the yard has no mission level data, so
+    // a load keeps the round that the save holds.
+    let mut app = game_app();
+    let g = gerald(&mut app);
+    let gate: Vec<rr_core::math::V3> = app
+        .world()
+        .resource::<LevelLayout>()
+        .gate_patrol
+        .iter()
+        .map(|p| rr_core::math::V3::new(p.x, p.y, p.z))
+        .collect();
+    app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.patrol = gate.clone();
+    let save = capture(app.world_mut());
+    let first: Vec<rr_core::math::V3> = app
+        .world()
+        .resource::<LevelLayout>()
+        .patrol
+        .iter()
+        .map(|p| rr_core::math::V3::new(p.x, p.y, p.z))
+        .collect();
+    // The two rounds differ, so the load shows which one he keeps.
+    assert_ne!(gate, first);
+    app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.patrol = first;
+    apply(app.world_mut(), &save);
+    assert_eq!(app.world().get::<GuardBrain>(g).unwrap().0.patrol, gate);
 }

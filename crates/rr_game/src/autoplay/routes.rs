@@ -198,10 +198,12 @@ pub fn warehouse(layout: &LevelLayout) -> Vec<Task> {
         go(6.4, 8.0, -10.5, Gait::Sneak),
         go(6.4, 8.0, -8.0, Gait::Sneak),
         pieter(-to_desk, 1.5),
+        // Down the rope and back off its foot to the east: walking forward
+        // in the rope's reach would climb it again and drop him loudly.
         Task::Hold {
             yaw: WEST,
             keys: BACK,
-            until: level_at(4.0, (7.0, -FAR), (FAR, FAR)),
+            until: level_at(4.0, (8.2, -FAR), (FAR, FAR)),
         },
         // The desk: candle out, seal taken; the astrolabe on the shelf.
         go(8.6, 4.0, -6.4, Gait::Sneak),
@@ -214,22 +216,19 @@ pub fn warehouse(layout: &LevelLayout) -> Vec<Task> {
     plan.push(go(10.2, 4.0, -9.3, Gait::Sneak));
     plan.extend(take(layout, "brass_astrolabe", "astrolabe"));
     plan.extend([
-        // Up the rope behind Pieter's back. Hang below the roof line
-        // until Matthias walks west, then jump over the edge behind him:
-        // a step off the top of the rope throws the thief up, and both
-        // guards hear him land on the lead roof.
-        pieter(to_desk, 0.5),
-        go(7.4, 4.0, -8.0, Gait::Sneak),
-        Task::Hold {
-            yaw: WEST,
-            keys: FORWARD,
-            until: Cond::Higher(6.2),
-        },
+        // Wait on the dark floor, not on the rope in Pieter's view: until
+        // Pieter walks his round again (a guard who stands on guard after a
+        // search would pass a single wait) and Matthias walks west on the
+        // roof. Then up the rope behind Pieter's back without a stop and
+        // over the edge behind Matthias.
+        pieter(-to_desk, 1.5),
         Task::Until(Cond::GuardGoing {
             name: "Matthias",
             toward: Vec2::NEG_X,
             past: 0.0,
         }),
+        pieter(to_desk, 0.5),
+        go(7.4, 4.0, -8.0, Gait::Sneak),
         Task::Hold {
             yaw: WEST,
             keys: FORWARD,

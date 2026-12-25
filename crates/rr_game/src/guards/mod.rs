@@ -1303,13 +1303,14 @@ pub fn skip_other_floors(g: &mut Guard, floor: f32) {
 /// `feet` (within [`NAV_LOW`] of their height) that he cannot arrive at on
 /// `grid` to the centre of the nearest cell he can reach, at the post's
 /// height; there he arrives and walks on instead of standing for good. He
-/// arrives at a post whose own cell he reaches, or whose nearest cell he
-/// reaches lies within [`ARRIVE_RADIUS`] of it. A post from an old save
-/// can lie where the grid of his floor has no free cell. 0.7.0 kept
-/// Pieter's first post in the gap between his desk and the wall; the grid
-/// of 0.8.0 closed that gap, the grid of 0.9.0 opens it again (it stays).
-/// His second one lies a quarter metre inside the clearance of his
-/// strongbox on the grid of 0.9.0, where he still arrives (it stays).
+/// arrives at a post when the nearest cell he can reach is its own cell or
+/// lies within [`ARRIVE_RADIUS`] of it, and is also the free cell nearest
+/// to the post, at which his path search aims: a post in a shut doorway
+/// whose nearest free cell lies beyond the door moves to his side. A load
+/// gives each guard the round of the level data (see
+/// [`crate::savegame::loaded_round`]); a post can still lie where his grid
+/// has no free cell, such as Pieter's second post, a quarter metre inside
+/// the clearance of his strongbox, where he still arrives (it stays).
 /// Posts on other floors stay. So does the whole round while he can arrive
 /// at no post of his floor (or the grid has no free cell): a load can
 /// place him behind a shut door, and his posts must wait for it to open
@@ -1319,8 +1320,12 @@ pub fn settle_posts(grid: &NavGrid, feet: Vec3, patrol: &mut [V3]) {
     let reach = |p: &V3| grid.nearest_reachable(feet, vec3(*p));
     let arrives = |p: &V3, cell| {
         let at = vec3(*p);
-        grid.cell_of(at) == Some(cell)
-            || grid.center_of(cell).xz().distance(at.xz()) <= ARRIVE_RADIUS
+        let near = grid.cell_of(at) == Some(cell)
+            || grid.center_of(cell).xz().distance(at.xz()) <= ARRIVE_RADIUS;
+        // His path search aims at the free cell nearest to the post, wherever
+        // it lies: it must be this one, or he plans for a cell beyond a shut
+        // door and stands short of the post for good.
+        near && grid.nearest_walkable(at) == Some(cell)
     };
     let held = |p: &V3| reach(p).is_some_and(|c| arrives(p, c));
     if !patrol.iter().any(|p| own(p) && held(p)) {

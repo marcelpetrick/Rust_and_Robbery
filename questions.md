@@ -805,6 +805,12 @@ changes how guards move in the houses:
   room and the kitchen were safe from a guard in the hall, and the cook could not leave the kitchen. Now Bruno can follow
   you into every one of these rooms, and Ottilie can follow you from the kitchen into the hall, and through the pantry
   into the steward's room.
+- **Rooms with one way out.** The dining room, the library and the guest room have one doorway a guard can use. The
+  library's garden doors stay shut, to the thief as well (older than 0.9.0). Caught inside, hide in the dark
+  until the search ends. Measured at nine alarm spots with the thief out of play: searching guards stood in these
+  doorways at most 1.9 s at a time and 4.7 s in all, and were back on their rounds within 90 s. Two guards who meet
+  head-on in a doorway both cross and give way at most 3.0 s. The worst case, about 40 s (a search of 25 s and 15 s on
+  guard), comes from reading the code, not from a game run.
 - **Albrecht Fuchs**, once awake, can leave his bedroom: to the gallery and the guest room, and into the study and the
   maids' room once you hold the study key, which opens both doors. Until now he stayed in his bedroom. The Walnut Tree
   route does not take that key.
@@ -814,16 +820,20 @@ changes how guards move in the houses:
 - **Gaps behind furniture.** Some gaps of 1.0 m between furniture and a wall open too, so a search reaches them: behind
   the steward's desk, west of the library shelves, beside the servants' stair, a strip of the cellar, by the kennel,
   beside the study shelf, behind the tea chests in the warehouse hall, and behind Pieter's desk.
-- **The Dirty Skylight run of the autoplay changed.** It raised 2 alarms in the 0.8.0 test run: Pieter hears the thief
-  at the foot of the rope, and on the way out, the traces suggest, a step off the top of the rope landed loudly on the
-  lead roof. Now Pieter's search ends behind his desk, so the thief leaves later, when Matthias is back on his round.
-  The run now hangs on the rope below the roof line until Matthias walks west, then climbs over the edge without a
-  sound. In the test run it raises 1 alarm, and Matthias stays on his round. The built game finishes the same run in
-  the same time but counts 2 alarms; why is not traced yet. A finding for later: at the top of a rope, the step off
-  throws the thief up and he lands loudly, while a jump over the edge is silent (the same in 0.8.0).
+- **The Dirty Skylight run of the autoplay changed.** It raised 2 alarms in the 0.8.0 test run. The scripted player now
+  acts at a fixed place in each frame, so the test run and the built game play the same run; before, the built game
+  counted 2 alarms where the tests counted 1. The run no longer hangs on the rope in Pieter's view: it backs off the
+  foot of the rope, waits on the dark office floor until Pieter walks his round again and Matthias walks west, then
+  climbs out without a stop. It raises 1 alarm in both: Pieter, 2 m away at the end of his beat, hears the last step of
+  the climb down by the office floor and then sees the thief at the lit desk. A step on the office floor carries about
+  3.3 m, and the foot of the rope lies within that of nearly all of Pieter's beat, so a run without an alarm needs
+  several timed waits; the autoplay does not try. A finding for later: at the top of a rope, the step off throws the
+  thief up and he lands loudly, while a jump over the edge is silent (the same in 0.8.0).
 - Rounds that do not change: Ottilie and Pieter keep to their rooms on their rounds (Ottilie about 10.8 s, Pieter about
   11.5 s, as in 0.8.0), and Lorenz, Matthias and the guards outdoors have no inner door on their rounds.
-- A quicksave from 0.8.0 keeps Bruno's library post in the hall until the mission starts again.
+- A quicksave from 0.8.0 or 0.7.0 sends each guard on the round of the level data, found by his id, so Bruno walks
+  into the library again after such a load. A guard whose round is not in the level data, such as Gerald past the
+  gate of the yard, keeps the round of the save.
 
 - Answer: **GO** (decided 2026-12-25, on the owner's word): guards use the inner doors from
   0.9.0. Other choices: let only Bruno's round use the library door and keep chases out of the side rooms (a new rule

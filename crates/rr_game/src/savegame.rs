@@ -35,7 +35,7 @@ use crate::interact::{
 use crate::level::blueprint::LevelLayout;
 use crate::level::{Collider, GameLight};
 use crate::map::ExploredMap;
-use crate::mission_level::SelectedMission;
+use crate::mission_level::{MissionLevel, SelectedMission};
 use crate::player::motor::{Body, Stance};
 use crate::player::{GameCommand, MoveIntent, MoveTuning, Overlay, Phase, PlayerState};
 use crate::screens::RestartRequest;
@@ -43,7 +43,7 @@ use crate::textures::GameMaterials;
 use crate::tutorial::{LessonTracker, Tutorial};
 use crate::vitals::{DeathCause, IdleRecovery, PlayerHealth};
 use bevy::prelude::*;
-use rr_core::ai::GuardId;
+use rr_core::ai::{Guard, GuardId};
 use rr_core::campaign::{MissionId, chests};
 use rr_core::chest::Chest;
 use rr_core::light::LightId;
@@ -532,6 +532,25 @@ pub fn capture(world: &mut World) -> SaveGame {
     .with_animals(animals)
 }
 
+/// The round a guard of a save walks after the load. In a mission it is
+/// the round of the level data with his id: a save keeps the round as it
+/// was when it was written, with each post that the walk grid of that
+/// release moved (0.8.0 moved Bruno's library post into the hall, because
+/// its grid had no free cell in the library door). `guards::settle_posts`
+/// then fits the level's round to the grid of this release when he is
+/// placed. A guard with no round in the level data (Gerald in the yard,
+/// whose round changes with the lessons) keeps the round of the save.
+/// Which post he walks to next stays as saved.
+pub fn loaded_round(
+    level: &[rr_core::campaign::layout::GuardDef],
+    saved: &Guard,
+) -> Vec<rr_core::math::V3> {
+    level
+        .iter()
+        .find(|d| d.id == saved.id)
+        .map_or_else(|| saved.patrol.clone(), |d| d.route.clone())
+}
+
 /// Puts the whole game into the saved state.
 pub fn apply(world: &mut World, save: &SaveGame) {
     let p = &save.player;
@@ -561,6 +580,9 @@ pub fn apply(world: &mut World, save: &SaveGame) {
     let collected: BTreeSet<String> = save.collected.iter().cloned().collect();
     world.resource_mut::<PlayerInventory>().0 = with_taken_keys(p.inventory.clone(), &collected);
     let carried_id = save.world.carried.map(|g| g.0);
+    let level_guards = world
+        .get_resource::<MissionLevel>()
+        .map_or_else(Vec::new, |l| l.scene.guards.clone());
     let guard_entities: Vec<(Entity, u32)> = world
         .query::<(Entity, &GuardBrain)>()
         .iter(world)
@@ -576,7 +598,10 @@ pub fn apply(world: &mut World, save: &SaveGame) {
         let yaw = crate::guards::yaw_towards(vec3(brain.facing));
         let mut entity = world.entity_mut(e);
         entity.insert((
-            GuardBrain(brain.clone()),
+            GuardBrain(Guard {
+                patrol: loaded_round(&level_guards, brain),
+                ..brain.clone()
+            }),
             GuardIntent::default(),
             GuardWalk::default(),
             Transform::from_translation(feet).with_rotation(Quat::from_rotation_y(yaw)),

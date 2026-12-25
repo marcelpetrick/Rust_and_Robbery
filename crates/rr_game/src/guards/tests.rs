@@ -1599,6 +1599,45 @@ fn settle_posts_moves_the_posts_of_his_floor_he_cannot_reach_to_a_cell_he_reache
 }
 
 #[test]
+fn settle_posts_moves_a_post_in_a_shut_door_whose_nearest_free_cell_lies_beyond() {
+    // Quarter-metre cells in one row; a shut door's leaf fills x 2.0 to
+    // 2.1. A post inside the leaf at x 2.15 lies 0.275 m from the free cell
+    // on his side (x 1.875), within his arrival radius, but the free cell
+    // nearest to it lies beyond the door (x 2.375). His path search aims
+    // there and stops short, so the post moves to the cell on his side.
+    let leaf = Aabb {
+        min: Vec3::new(2.0, 0.0, -1.0),
+        max: Vec3::new(2.1, 3.0, 1.0),
+    };
+    let grid = NavGrid::build(
+        Vec2::ZERO,
+        Vec2::new(4.0, 0.25),
+        0.25,
+        &[leaf],
+        0.0,
+        NAV_LOW,
+        NAV_HIGH,
+    );
+    let feet = Vec3::new(0.375, 0.0, 0.125);
+    let in_leaf = V3::new(2.15, 0.0, 0.125);
+    assert_eq!(
+        grid.nearest_walkable(vec3(in_leaf))
+            .map(|c| grid.center_of(c).x),
+        Some(2.375)
+    );
+    let mut round = vec![V3::new(0.375, 0.0, 0.125), in_leaf];
+    settle_posts(&grid, feet, &mut round);
+    assert_eq!(
+        round,
+        vec![V3::new(0.375, 0.0, 0.125), V3::new(1.875, 0.0, 0.125)]
+    );
+    // Seen from beyond the door the same post is his: it stays.
+    let mut beyond = vec![V3::new(3.625, 0.0, 0.125), in_leaf];
+    settle_posts(&grid, Vec3::new(3.625, 0.0, 0.125), &mut beyond);
+    assert_eq!(beyond, vec![V3::new(3.625, 0.0, 0.125), in_leaf]);
+}
+
+#[test]
 fn gerald_placed_in_the_shut_shed_keeps_his_round_and_walks_out_once_it_opens() {
     use crate::interact::Door;
     use rr_core::campaign::MissionId;
@@ -2678,23 +2717,25 @@ fn a_guard_step_cut_short_into_a_wall_is_not_taken() {
 #[test]
 fn a_guard_step_cut_short_over_a_hole_is_not_taken() {
     use bevy::ecs::system::RunSystemOnce;
-    // Floor west of x = 0.125 (a cell edge) is a well down to a cellar 3 m below; east of
-    // it lies the floor. Gerald walks north along the edge and the player
-    // stands in his way, as in the wall test above.
+    // West of x = 0.25 a well goes down to a cellar 3 m below; east of it
+    // lies the floor. The edge lies on the half-metre lattice of the level
+    // data, so it runs through the middle of a column of cells (x 0.125 to
+    // 0.375). Gerald walks north 6 cm from the edge and the player stands
+    // in his way, as in the wall test above.
     let well = Aabb {
         min: Vec3::new(-5.0, -3.2, -10.0),
-        max: Vec3::new(0.125, -3.0, 10.0),
+        max: Vec3::new(0.25, -3.0, 10.0),
     };
     let floor = Aabb {
-        min: Vec3::new(0.125, -0.2, -10.0),
+        min: Vec3::new(0.25, -0.2, -10.0),
         max: Vec3::new(5.0, 0.0, 10.0),
     };
     let interior = Aabb {
         min: Vec3::new(-5.0, -3.2, -10.0),
         max: Vec3::new(5.0, 3.0, 10.0),
     };
-    let from = Vec3::new(0.185, 0.0, 0.0);
-    let goal = Vec3::new(0.185, 0.0, -5.0);
+    let from = Vec3::new(0.31, 0.0, 0.0);
+    let goal = Vec3::new(0.31, 0.0, -5.0);
     let step = |with_well: bool| {
         let boxes = if with_well {
             vec![well, floor]
@@ -2703,7 +2744,7 @@ fn a_guard_step_cut_short_over_a_hole_is_not_taken() {
         };
         let mut app = guard_app();
         let g = gerald_entity(&mut app);
-        place_player(&mut app, Vec3::new(0.675, 0.0, -0.45));
+        place_player(&mut app, Vec3::new(0.8, 0.0, -0.45));
         app.insert_resource(Nav::new(floor_nav(interior, &boxes, 0.0)));
         app.insert_resource(StaticWorld {
             collision: crate::collision::CollisionWorld::new(boxes),
@@ -2730,12 +2771,18 @@ fn a_guard_step_cut_short_over_a_hole_is_not_taken() {
     };
     // On a whole floor the step slides round the player's edge, westwards.
     let (slid, grid) = step(false);
-    assert!(slid.x < 0.125 && slid.z < 0.0, "{slid}");
+    assert!(slid.x < 0.25 && slid.z < 0.0, "{slid}");
     assert!(grid.walkable_at(from) && grid.walkable_at(slid));
-    // With the well there, that slide would end over it: not taken.
+    // With the well there, that slide would end over it: not taken. The
+    // cells of the column on the edge have two corners over the well, so
+    // they count as the hole, though their centres lie on the edge itself.
     let (stayed, grid) = step(true);
-    assert!(grid.walkable_at(from) && !grid.walkable_at(slid));
+    assert!(grid.over_hole(slid) && !grid.walkable_at(slid));
+    assert!(grid.over_hole(from) && !grid.walkable_at(from));
     assert_eq!(stayed, from);
+    // The next column east lies wholly on the floor and stays free.
+    let east = Vec3::new(0.5, 0.0, 0.0);
+    assert!(grid.walkable_at(east) && !grid.over_hole(east));
 }
 
 #[test]
@@ -3106,9 +3153,13 @@ fn every_guard_post_on_his_own_floor_is_reachable_on_its_grid() {
             let grid = nav.at(home.y).expect("a grid for each guard's floor");
             for post in def.route.iter().filter(|p| (p.y - home.y).abs() < 0.3) {
                 let at = vec3(*post);
-                let reached = grid.nearest_reachable(home, at).map(|c| grid.center_of(c));
+                let cell = grid.nearest_reachable(home, at);
+                let reached = cell.map(|c| grid.center_of(c));
                 let off = reached.map_or(f32::INFINITY, |c| c.xz().distance(at.xz()));
-                if off > rr_core::ai::ARRIVE_RADIUS {
+                // His path search aims at the free cell nearest to the post:
+                // it must be one he can reach.
+                let aimed = grid.nearest_walkable(at);
+                if off > rr_core::ai::ARRIVE_RADIUS || aimed != cell {
                     offenders.push(format!("{id:?} {} {post:?}", def.name));
                 }
             }
@@ -4395,10 +4446,16 @@ fn every_cell_a_guard_can_reach_keeps_his_radius_from_every_box_and_lies_on_his_
             let h = NAV_CELL * 0.5;
             for cell in cells {
                 let c = grid.center_of(cell).with_y(floor);
-                assert!(
-                    on_a_floor(&boxes, c),
-                    "{id:?}: cell at {c} is off the floor"
-                );
+                // Wherever in the cell he stands, there is floor under him:
+                // under each corner, 1 mm inside the cell.
+                let inset = h - 0.001;
+                for (dx, dz) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                    let corner = c + Vec3::new(dx * inset, 0.0, dz * inset);
+                    assert!(
+                        on_a_floor(&boxes, corner),
+                        "{id:?}: cell at {c} reaches off the floor at {corner}"
+                    );
+                }
                 // Wherever in the cell he stands, every box stays at least
                 // his radius away on x or on z.
                 for b in &solid {

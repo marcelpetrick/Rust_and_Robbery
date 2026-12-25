@@ -6,7 +6,8 @@ The code of tag `v0.8.0` (commit `5d0e1f681cc16ab705adb864e44a85eee0cb5307c15557
 files on 2026-12-25. Each file is unchanged from that run. The tests that read them are `rr_core`
 `save::tests::published_v0_8_0_quicksaves_round_trip`, `save::tests::published_v0_8_0_quicksaves_keep_what_was_done`,
 `campaign::profile::tests::a_published_v0_8_0_profile_loads_unchanged_with_the_high_preset` and `rr_game`
-`savegame::tests::published_v0_8_0_saves_load_in_the_game_and_play_goes_on` (WISH-081, plan v0.9.0 C3).
+`savegame::tests::published_v0_8_0_saves_load_in_the_game_and_play_goes_on` (WISH-081, plan v0.9.0 C3), and
+`savegame::tests::a_v0_8_0_mansion_save_still_sends_bruno_to_his_library_post` (BUG-006).
 
 | File | Level | What it holds | SHA-256 |
 |---|---|---|---|

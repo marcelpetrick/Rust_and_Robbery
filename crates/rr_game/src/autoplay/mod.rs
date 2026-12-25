@@ -1035,7 +1035,13 @@ pub fn drive(world: &mut World) {
 
 /// Adds the scripted player. Game time advances by exactly one 60th of a
 /// second per frame, so the run plays out the same however fast the
-/// machine renders.
+/// machine renders. The player looks and presses his keys at a fixed place
+/// in each frame: before the game reads its input, after the level's
+/// collision boxes follow the doors, so he sees the world as the last
+/// frame left it. Without that place his turn came before or after other
+/// systems of `Update` as the schedule happened to order them, and the
+/// built game, which adds its frame time diagnostics, played another run
+/// than the tests.
 #[derive(Debug, Default)]
 pub struct AutoplayPlugin;
 
@@ -1045,7 +1051,12 @@ impl Plugin for AutoplayPlugin {
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
                 1.0 / 60.0,
             )))
-            .add_systems(Update, drive);
+            .add_systems(
+                PreUpdate,
+                drive
+                    .before(crate::input::ReadInput)
+                    .after(crate::level::sync_static_world),
+            );
     }
 }
 
