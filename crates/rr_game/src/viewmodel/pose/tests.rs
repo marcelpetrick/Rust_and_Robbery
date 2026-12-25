@@ -338,8 +338,7 @@ fn a_steady_bow_never_covers_the_crosshair() {
             .filter(|s| s.y.abs() < 0.12)
             .map(|s| -s.x * VIEW_ASPECT)
             .collect();
-        assert!(!beside.is_empty());
-        let away = beside.iter().copied().fold(f32::MAX, f32::min);
+        let away = beside.iter().copied().reduce(f32::min).unwrap();
         assert!(away > 0.1, "power {power}: {away}");
         // The bow turns and leans evenly on the way: no jump at any draw.
         if let Some(last) = before.replace(pose.rotation) {
