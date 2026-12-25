@@ -35,6 +35,15 @@ Do these steps on a machine with a graphics card, once the release is published.
    and the one-line summary from [the changelog](../CHANGELOG.md).
 7. Check the page: `./localPipeline.sh tools markdown` ends with `PIPELINE PASSED`.
 
+## v0.8.1 - published 2026-12-25
+
+[Release v0.8.1](https://github.com/marcelpetrick/Rust_and_Robbery/releases/tag/v0.8.1)
+
+What changed: the parts list. The release page names every library, font and texture of the game in SPDX and CycloneDX.
+The game is the same as v0.8.0.
+
+![Practice yard in v0.8.1: the same yard as in v0.8.0, the brazier before the gate, cobbles with kerb stones and the dark lawn](gallery/v0.8.1-yard.png)
+
 ## v0.8.0 - published 2026-12-25
 
 [Release v0.8.0](https://github.com/marcelpetrick/Rust_and_Robbery/releases/tag/v0.8.0)
