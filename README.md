@@ -113,6 +113,13 @@ Missions pay for loot and tasks. They pay nothing for knockouts or kills.
 
 - Use water arrows on flames and blunt arrows as distractions. A noise draws a guard away. It never proves you are there.
 - Knock out a guard from behind and carry the body out of sight. Put it down on a rug: that is quieter than stone.
+- Swing the sword or the blackjack. Each blow winds up first and lands a moment after the click; hold the button and
+  the sword thrusts.
+- Guards have bodies. They step round you and each other. A hunting guard stops about a metre off, raises his arm and
+  strikes. A guard who walks into you while you hide notices you.
+- Put an arrow kind on the bow with keys 4 to 8. The string meets the arrow at every draw, and the drawn arrow points
+  where you aim.
+- Pick low, medium, high or ultra on the Graphics page of the main menu. The choice takes effect at once and is saved.
 - Hide in a bush. Crouched in the leaves, you are a quarter as visible. Moving through them rustles, and guards hear it.
 - Listen to the floor. Carpet and grass are quiet; wood creaks; gravel crunches.
 - Listen for the peg-legged guards in the jobs. On hard floors their wooden peg goes "tock".
@@ -242,8 +249,6 @@ Any other value of `RR_E2E_RENDER` stops the stage.
 These are plans for the next releases. They are **not in the game yet**.
 Each one is an owner wish in [the wish list](docs/decisions/0002-owner-wishes.md).
 
-- Guards who keep arm's length and never walk into you (WISH-057, v0.8.0).
-- A bow that looks right while you draw it (WISH-054, v0.8.0).
 - Weapon swings that connect: the blow lands where the blade or club meets the guard (WISH-067, v0.9.0).
 - Gloved hands on your weapons (WISH-058, v0.9.0).
 - Guards who attack with a wind-up you can see coming, in a rethought combat system (WISH-068, v0.9.0).
@@ -256,12 +261,12 @@ Each one is an owner wish in [the wish list](docs/decisions/0002-owner-wishes.md
 - Slopes, bumps and hollows outside (WISH-077, later).
 - A textured dog, and a look of its own for every key and mission item (WISH-074, WISH-075, v0.10.0).
 
-Version 0.7.0 "the look" brings four graphics presets, photo-scanned textures, a tuned night and saves in the system's
-data folder. [Plan v0.8.0 "the fight"](plans/v0.8.0.md) lists the next steps, and [the project plan](docs/plan.md)
-lists every planned release. Next comes v0.8.0 "the fight": sword and blackjack swings with a wind-up, keys for each
-arrow kind, a glowing fire arrow, a bow string that meets the arrow, guards at arm's length and a Graphics page in the
-menu. Then v0.9.0 "the fight, part 2" (swings that connect, gloved hands, guard attacks, arrows that wound and stay),
-the satchel (v0.10.0), the night (v0.11.0) and the houses (v0.12.0).
+Version 0.8.0 "the fight" brings sword and blackjack swings with a wind-up, keys for each arrow kind, a glowing fire
+arrow, a bow string that meets the arrow, guards with bodies who strike from arm's length and a Graphics page in the
+menu. Next comes v0.9.0 "the fight, part 2" (swings that connect, gloved hands, guard attacks, arrows that wound and
+stay), then the satchel (v0.10.0), the night (v0.11.0) and the houses (v0.12.0).
+[Plan v0.8.0 "the fight"](plans/v0.8.0.md) lists the next steps and outlines v0.9.0, and [the project plan](docs/plan.md)
+lists every planned release.
 
 ## Documentation
 

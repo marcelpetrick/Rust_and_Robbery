@@ -52,11 +52,12 @@ hand-written section of this file is put above them.
 - **guards:** Guards have bodies (WISH-057). They step round you and each other, and in a narrow passage one gives
   way. A hunting guard stops about 1 m off, raises his right arm and strikes 0.2 s later: 1.25 m on level ground, 1.6 m
   when you stand 0.3 to 1.6 m higher or lower. A guard who walks into you while you hide notices you.
-- **player:** You stop at a standing guard's body and slide along it, also in a jump or a drop (WISH-057).
+- **player:** You stop at a standing guard's body and slide along it, also in a jump or a drop (WISH-057). If you drop
+  or climb down a ladder onto a guard, you land beside him.
 - **guards:** A guard upstairs finds his way on his own floor (BUG-005): no more walking through his desk or over the
   stairwell below. Guards keep to their own floor (Q66): Bruno, Ottilie and Lorenz no longer stand still for good below
   a post upstairs or in the cellar. A post a guard cannot reach counts at the nearest place he can; Pieter's first post
-  in the warehouse moves 2 m.
+  in the warehouse moves 2 m north, out of the corner behind his desk.
 - **guards:** A guard who glimpses you again looks around afresh where he saw you.
 - **guards:** Smaller fixes: a guard whose step you cut short no longer slides over a hole in his floor; Gerald no
   longer skips the first post of his gate round in the tutorial; after a load, a guard saved inside you stands clear
@@ -88,8 +89,8 @@ hand-written section of this file is put above them.
 - **saves:** Quicksaves and profiles of 0.7.0 load unchanged; quicksaves stay at version 4 (WISH-081, plan v0.8.0 D9).
   Tests load one quicksave of each level and one profile written by 0.7.0, check that nothing done is lost, and play
   on for five seconds.
-- **saves:** A guard's post that cannot be reached moves to the nearest reachable place when a save loads; Pieter's
-  post in a 0.7.0 warehouse save moves about 1.9 m.
+- **saves:** A guard's post that cannot be reached moves to the nearest reachable place when a save loads. In a 0.7.0
+  warehouse save, Pieter's first post moves out of the corner behind his desk to the nearest place he can reach.
 
 ## 0.7.0 - 2026-12-24
 

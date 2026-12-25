@@ -3802,30 +3802,112 @@ fn a_player_on_a_ladder_counts_where_he_hangs() {
 }
 
 #[test]
+fn a_player_who_climbs_down_onto_a_guard_lands_beside_him() {
+    // The foot of a ladder lies 0.3 m west of Gerald, inside his body. On
+    // the way down the thief hangs above him; when he lets go of the
+    // ladder at its foot, the landing rule puts him beside Gerald.
+    let mut app = guard_app();
+    let (g, gf) = still_gerald(&mut app);
+    let foot = gf + Vec3::new(-0.3, 0.0, 0.0);
+    {
+        let mut world = app.world_mut().resource_mut::<StaticWorld>();
+        // The wall the ladder leans on, just west of the thief's body.
+        world.collision.boxes.push(Aabb {
+            min: foot + Vec3::new(-0.81, 0.0, -1.0),
+            max: foot + Vec3::new(-0.31, 4.0, 1.0),
+        });
+        world.ladders.push(crate::player::motor::LadderVolume {
+            bounds: Aabb {
+                min: foot + Vec3::new(-0.6, 0.0, -0.5),
+                max: foot + Vec3::new(0.3, 3.5, 0.5),
+            },
+        });
+    }
+    place_player(&mut app, foot + Vec3::Y * 2.0);
+    app.world_mut().resource_mut::<PlayerState>().yaw = FRAC_PI_2;
+    app.world_mut()
+        .resource_mut::<crate::input::VirtualInput>()
+        .set(crate::input::Action::Back, true);
+    run(&mut app, 1);
+    assert!(app.world().resource::<PlayerState>().body.climbing);
+    let mut frames = 0;
+    while app.world().resource::<PlayerState>().body.climbing {
+        run(&mut app, 1);
+        frames += 1;
+        assert!(frames < 300, "still on the ladder");
+    }
+    app.world_mut()
+        .resource_mut::<crate::input::VirtualInput>()
+        .set(crate::input::Action::Back, false);
+    run(&mut app, 2);
+    let p = app.world().resource::<PlayerState>().position();
+    assert!((p.y - gf.y).abs() < 0.02, "on the ground: {p}");
+    let gap = ground_gap(&app, g);
+    assert!(
+        (gap - BODY_CONTACT).abs() <= 0.005,
+        "inside Gerald: {gap} m at {p}"
+    );
+    // Straight west of Gerald lies in the wall; he lands on a turned spot.
+    let tuning = crate::player::MoveTuning::default();
+    let capsule = tuning.0.capsule(crate::player::motor::Stance::Standing);
+    let world = &app.world().resource::<StaticWorld>().collision;
+    assert!(!world.overlaps(p, capsule), "in the wall at {p}");
+}
+
+#[test]
 fn the_footing_keeps_the_last_ground_contact_and_tells_a_landing() {
     let mut f = PlayerFooting::default();
     let at = Vec3::new(2.0, 0.0, 3.0);
     // Put down by the game on the ground: no landing; he counts there.
-    assert_eq!(f.step(at, at, true), None);
+    assert_eq!(f.step(at, at, true, false), None);
     assert_eq!(f.contact, at);
     f.seen = at;
     // A jump: in the air he counts at the ground he left.
     let up = at + Vec3::new(0.3, 0.8, 0.0);
-    assert_eq!(f.step(at, up, false), None);
+    assert_eq!(f.step(at, up, false, false), None);
     assert_eq!(f.body(up), Vec3::new(2.3, 0.0, 3.0));
     f.seen = up;
     // The landing tells where he last stood, then counts the new ground.
     let down = at + Vec3::new(0.6, 0.0, 0.0);
-    assert_eq!(f.step(up, down, true), Some(at));
+    assert_eq!(f.step(up, down, true, false), Some(at));
     assert_eq!(f.contact, down);
     f.seen = down;
     // Walking on is no landing.
-    assert_eq!(f.step(down, down + Vec3::X * 0.05, true), None);
+    assert_eq!(f.step(down, down + Vec3::X * 0.05, true, false), None);
     // Loaded in the air: he counts at his feet at the load until he lands.
     let loaded = Vec3::new(9.0, 1.5, 9.0);
-    assert_eq!(f.step(loaded, loaded - Vec3::Y * 0.01, false), None);
+    assert_eq!(f.step(loaded, loaded - Vec3::Y * 0.01, false, false), None);
     assert_eq!(f.contact, loaded);
     f.seen = loaded - Vec3::Y * 0.01;
     let landed = Vec3::new(9.0, 0.0, 9.0);
-    assert_eq!(f.step(f.seen, landed, true), Some(loaded));
+    assert_eq!(f.step(f.seen, landed, true, false), Some(loaded));
+    f.seen = landed;
+    // Onto a ladder from the ground, and holding it: no landing; he counts
+    // where he hangs.
+    let rung = landed + Vec3::Y * 0.05;
+    assert_eq!(f.step(landed, rung, false, true), None);
+    assert_eq!(f.contact, rung);
+    f.seen = rung;
+    let higher = rung + Vec3::Y * 0.05;
+    assert_eq!(f.step(rung, higher, false, true), None);
+    f.seen = higher;
+    // Letting go of the ladder onto the ground is a landing from the rung.
+    let off = landed + Vec3::Z * 0.01;
+    assert_eq!(f.step(higher, off, true, false), Some(higher));
+    assert_eq!(f.contact, off);
+    assert!(!f.climbing);
+    // Put on a ladder by the game, then put on the ground: no landing.
+    let hung = Vec3::new(4.0, 2.0, 4.0);
+    assert_eq!(f.step(hung, hung, false, true), None);
+    let put = Vec3::new(6.0, 0.0, 6.0);
+    assert_eq!(f.step(put, put, true, false), None);
+    f.seen = put;
+    // A jump off the ladder: no landing in the air, the usual one below.
+    let hold = put + Vec3::Y * 1.0;
+    assert_eq!(f.step(put, hold, false, true), None);
+    f.seen = hold;
+    let kicked = hold + Vec3::Z * 0.1;
+    assert_eq!(f.step(hold, kicked, false, false), None);
+    f.seen = kicked;
+    assert_eq!(f.step(kicked, put, true, false), Some(hold));
 }

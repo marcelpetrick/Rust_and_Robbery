@@ -399,8 +399,8 @@ flowchart LR
   who lies on the floor, or whom you carry, does not stop you, and neither does a guard on another floor.
 - A jump does not carry you over a guard, and it does not take you out of his reach. While you jump, fall or climb onto
   a ledge, you count at the height where you last stood. On a ladder you count where you hang.
-- If you drop onto a guard, you land beside him: on the side you came from if there is room, else at the nearest free
-  spot.
+- If you drop onto a guard, or climb down a ladder onto one, you land beside him: on the side you came from if there
+  is room, else at the nearest free spot.
 - A guard who walks into you feels you, even in the dark, unless a wall stands between you.
 
 ### How guards look
@@ -485,7 +485,9 @@ You know it worked when the straw dummy in the yard wobbles a moment after your 
 1. Press **3**. The bow is in your hands.
 2. Hold the **left mouse button**. The string draws back to your cheek, and the limbs bend and creak. Full draw takes
    0.6 seconds.
-3. Aim at the target.
+3. Aim with the small dot in the middle of the screen. At full draw the arrow on the string points where the shot
+   goes, and the drawn bow leaves the dot free. An arrow falls a little on its way, so aim a touch higher at a far
+   target.
 4. Release the button. The arrow flies with a twang and a whoosh, and the bow jumps in your hand. The next arrow is on
    the string 0.35 seconds later. Until then the bow does not draw: hold the button and the draw starts when the arrow
    is on.

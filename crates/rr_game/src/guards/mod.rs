@@ -267,27 +267,42 @@ pub struct PlayerFooting {
     /// where the game put him (a start or a load) until he stands on the
     /// ground.
     pub contact: Vec3,
-    /// He stood on the ground after his last step.
+    /// He stood on the ground or held a ladder after his last step.
     pub grounded: bool,
     /// His feet after his last step: feet that moved in between were put
     /// there by the game.
     pub seen: Vec3,
+    /// He held a ladder after his last step.
+    pub climbing: bool,
 }
 
 impl PlayerFooting {
     /// Takes in one step of the thief, from `previous` to `feet`, ending
-    /// on the ground or not. Returns his last ground contact before the
-    /// step when the step landed him; being put somewhere is no landing.
-    pub fn step(&mut self, previous: Vec3, feet: Vec3, grounded: bool) -> Option<Vec3> {
+    /// on the ground or not, on a ladder or not. A ladder is no jump:
+    /// holding on to it counts as ground contact. Returns his last ground
+    /// contact before the step when the step landed him: on the ground or
+    /// a ladder after the air, or on the ground when he lets go of a
+    /// ladder. Being put somewhere is no landing.
+    pub fn step(
+        &mut self,
+        previous: Vec3,
+        feet: Vec3,
+        grounded: bool,
+        climbing: bool,
+    ) -> Option<Vec3> {
         let placed = previous != self.seen;
         if placed {
             self.contact = previous;
         }
-        let landed = (grounded && !self.grounded && !placed).then_some(self.contact);
-        if grounded {
+        let held = grounded || climbing;
+        let caught = held && !self.grounded;
+        let off_ladder = self.climbing && !climbing && grounded;
+        let landed = ((caught || off_ladder) && !placed).then_some(self.contact);
+        if held {
             self.contact = feet;
         }
-        self.grounded = grounded;
+        self.grounded = held;
+        self.climbing = climbing;
         landed
     }
 
@@ -311,8 +326,8 @@ fn overlap(a: Vec3, b: Vec3) -> bool {
 /// height and his speed stay. In the air or in a mantle he counts at the
 /// height of his last ground contact ([`PlayerFooting`]); on a ladder he
 /// counts where he hangs. A step that
-/// lands him inside a guard ends at the nearest free spot beside him
-/// ([`land_apart`]).
+/// lands him inside a guard, from the air or off a ladder, ends at the
+/// nearest free spot beside him ([`land_apart`]).
 pub fn keep_player_clear(
     world: Res<StaticWorld>,
     tuning: Res<MoveTuning>,
@@ -327,9 +342,7 @@ pub fn keep_player_clear(
         .collect();
     let capsule = tuning.0.capsule(state.stance());
     let feet = state.body.position;
-    // A ladder is no jump: holding on to it counts as ground contact.
-    let held = state.grounded() || state.body.climbing;
-    let came_from = footing.step(state.previous, feet, held);
+    let came_from = footing.step(state.previous, feet, state.grounded(), state.body.climbing);
     let in_wall = |p: Vec3| world.collision.overlaps(p.with_y(feet.y), capsule);
     let landed_in = came_from.zip(standing.iter().find(|&&g| overlap(feet, g)));
     let end = match landed_in {
