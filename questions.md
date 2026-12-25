@@ -30,7 +30,7 @@ game", "appealing to the user" (typing slips corrected). So Q56 to Q58 and Q60 t
 still change any answer here.
 
 Q68 to Q70 come from [plan v0.9.0](plans/v0.9.0.md#5-open-questions): how the rest of the fight is cut into
-releases, the quiet frame-rate run, and the blackjack's reach. Q71 comes from the fix of BUG-006, Q73 from BUG-008 (decided GO on 2026-12-25), Q74 from its fix. Each proposed **GO** holds unless you change it, so the
+releases, the quiet frame-rate run, and the blackjack's reach. Q71 comes from the fix of BUG-006, Q73 from BUG-008 and Q74 from its fix (both decided GO on 2026-12-25). Each proposed **GO** holds unless you change it, so the
 plan and the wish list already follow it.
 
 ## Q1. First-person gloved hands
@@ -882,6 +882,13 @@ Proposal: Gustav walks over to look at a noise he hears, as other guards do, ins
 arrow into the court then sends him a few metres from the gate, and the thief slips through behind him. Built test
 first, with a game test that passes him without an alarm, for 0.9.0 after the door work.
 
-- Answer: **GO** (proposed).
+- Answer: **GO** (2026-12-25, on the owner's word to answer open questions), built for 0.9.0 on `wip/doors` as BUG-009,
+  with one change to the proposal: only a lure sends him, and not as far as he likes. A lure is a blunt arrow that lands,
+  a thrown or dropped thing or a door, heard in the open on his floor while he is on his round. He walks at most 8 m from
+  his posts, looks around for 4 s and goes back; on the way back, until he is on his round again, a lure only turns him
+  (while he still looks around, a noise moves his look, as for every guard, never beyond the 8 m). Matthias, the
+  warehouse sentry, follows the same rule on the roof. A study before the fix corrected the question in one point: an
+  arrow within about 8 m of Gustav already sent him to look; one 8.3 to 11.4 m off only turned him. Checked by the game
+  test `a_blunt_arrow_into_the_court_draws_gustav_off_and_the_thief_slips_past`, red before the fix.
 - Other choices: a softer strip of ground by the gate (earth instead of cobbles); or leave him as he is and tell in the
   mission design that the cosh, after an alarm, is the way in.

@@ -463,6 +463,7 @@ You can check it: stand still in a dark spot near a stone floor and listen. A to
 - A guard who finds a knocked-out or dead colleague becomes Alerted at once. "Man down! Well, man lying down. Same thing."
 - A guard who sees you carry a body raises the alarm once. Then the guard runs after you, even while you keep walking with the body.
 - A sleeping guard sees only 1 m. A noise that the guard notices wakes the guard, who then sees as far as every other guard.
+- A sentry stands at a post: Gustav at the mansion gate, Matthias on the warehouse roof. A lure that a sentry hears in the open sends the sentry over to look: a blunt arrow that lands, a thrown or dropped thing, or a door. The sentry walks at most 8 m from the post, looks around for 4 seconds and walks back. A noise from beyond a wall or from another floor only turns the sentry. On the way back, a second lure far away only turns the sentry too. A noise while the sentry still looks around draws the look there, but never more than 8 m from the post.
 
 ### How to recover
 

@@ -80,6 +80,13 @@ pub const BODY_MATCH_HEIGHT: f32 = 1.5;
 pub const MAX_KNOWN_BODIES: usize = 32;
 /// Wounds that kill a guard who saw the attack coming.
 pub const LETHAL_WOUNDS: u8 = 2;
+/// Farthest flat distance (metres) a calm sentry walks from his nearest post
+/// to look at something (Q74): a spot farther off sends him this far
+/// towards it (see [`tethered`]).
+pub const LURE_LEASH: f32 = 8.0;
+/// Largest height difference (metres) between a lure and the sentry's post
+/// nearest to it that still counts as his floor: less than a storey.
+pub const LURE_RISE: f32 = 2.0;
 
 /// What a guard currently believes and does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -272,6 +279,15 @@ pub struct Perception {
     /// short (0 when free). A held guard counts as arrived within
     /// [`HELD_ARRIVE_RADIUS`], and anywhere after [`HELD_WAIT`].
     pub held_for: f32,
+    /// The guard is a sentry (Q74): on his round he walks over to look at
+    /// a [`Perception::lure`], and while calm he looks no farther than
+    /// [`LURE_LEASH`] from his posts.
+    pub sentry: bool,
+    /// Where the loudest lure that the guard heard in the open landed this
+    /// tick: a noise of a kind that lures
+    /// ([`crate::stealth::NoiseKind::is_lure`]), at or above his hearing
+    /// threshold, with nothing solid between. Only a sentry acts on it.
+    pub lure: Option<V3>,
 }
 
 /// What the guard wants to do this tick.
@@ -553,16 +569,19 @@ fn calm(
         };
     }
     match g.state {
-        AwarenessState::Routine => routine(g, p.held_for, dt),
-        AwarenessState::Suspicious => suspicious(g),
-        AwarenessState::Investigating => investigating(g, heard.is_some(), p.held_for, dt),
+        AwarenessState::Routine => routine(g, p, dt),
+        AwarenessState::Suspicious => suspicious(g, p),
+        AwarenessState::Investigating => investigating(g, p, heard.is_some(), dt),
         _ => guarded(g),
     }
 }
 
-fn routine(g: &mut Guard, held_for: f32, dt: f32) -> GuardOutput {
+fn routine(g: &mut Guard, p: &Perception, dt: f32) -> GuardOutput {
     if g.suspicion >= INVESTIGATE_AT {
-        return begin_investigating(g);
+        return begin_investigating(g, p.sentry);
+    }
+    if let Some(out) = follow_lure(g, p) {
+        return out;
     }
     if g.suspicion >= SUSPICIOUS_AT {
         enter(g, AwarenessState::Suspicious);
@@ -572,7 +591,69 @@ fn routine(g: &mut Guard, held_for: f32, dt: f32) -> GuardOutput {
             ..GuardOutput::default()
         };
     }
-    patrol(g, held_for, dt)
+    patrol(g, p.held_for, dt)
+}
+
+/// The post of `posts` nearest to `spot` on the ground.
+fn nearest_post(posts: &[V3], spot: V3) -> Option<V3> {
+    posts
+        .iter()
+        .copied()
+        .min_by(|a, b| flat_distance(*a, spot).total_cmp(&flat_distance(*b, spot)))
+}
+
+/// Where a sentry with the posts `posts` looks for something at `spot`:
+/// the spot itself within [`LURE_LEASH`] of the post nearest to it, else
+/// the point that far from that post towards it, on the post's floor. With
+/// no posts, the spot.
+pub fn tethered(posts: &[V3], spot: V3) -> V3 {
+    let Some(post) = nearest_post(posts, spot) else {
+        return spot;
+    };
+    let offset = (spot - post).horizontal();
+    if offset.len() <= LURE_LEASH {
+        spot
+    } else {
+        post + offset.normalize().scale(LURE_LEASH)
+    }
+}
+
+/// Flat distance from `p` to the straight walk from `a` to `b`.
+fn flat_to_walk(p: V3, a: V3, b: V3) -> f32 {
+    let ab = (b - a).horizontal();
+    let ap = (p - a).horizontal();
+    let len2 = ab.dot(ab);
+    let t = if len2 > 0.0 {
+        clamp01(ap.dot(ab) / len2)
+    } else {
+        0.0
+    };
+    (ap - ab.scale(t)).len()
+}
+
+/// True when `pos` is on the round through `posts`: within
+/// [`ARRIVE_RADIUS`] of a post or of the straight walk from one post to
+/// the next.
+fn on_round(posts: &[V3], pos: V3) -> bool {
+    let next = posts.iter().cycle().skip(1);
+    posts
+        .iter()
+        .zip(next)
+        .any(|(a, b)| flat_to_walk(pos, *a, *b) <= ARRIVE_RADIUS)
+}
+
+/// A sentry on his round who heard a lure on his floor walks over to look
+/// (Q74), as a guard does whose suspicion reaches [`INVESTIGATE_AT`]. Off
+/// his round, on the way back from the last lure, a lure only turns him.
+fn follow_lure(g: &mut Guard, p: &Perception) -> Option<GuardOutput> {
+    let lure = p.lure.filter(|_| p.sentry)?;
+    let post = nearest_post(&g.patrol, lure)?;
+    if !on_round(&g.patrol, g.pos) || (lure.y - post.y).abs() > LURE_RISE {
+        return None;
+    }
+    g.last_known = Some(lure);
+    g.suspicion = g.suspicion.max(INVESTIGATE_AT);
+    Some(begin_investigating(g, true))
 }
 
 /// True when a guard at `pos` has reached `target`. A guard held up by
@@ -611,10 +692,20 @@ fn patrol(g: &mut Guard, held_for: f32, dt: f32) -> GuardOutput {
     GuardOutput::default()
 }
 
-fn begin_investigating(g: &mut Guard) -> GuardOutput {
+/// Where an investigating guard goes: his last known point, for a sentry
+/// no farther than [`LURE_LEASH`] from his posts (see [`tethered`]).
+fn look_spot(g: &Guard, spot: V3, sentry: bool) -> V3 {
+    if sentry {
+        tethered(&g.patrol, spot)
+    } else {
+        spot
+    }
+}
+
+fn begin_investigating(g: &mut Guard, sentry: bool) -> GuardOutput {
     enter(g, AwarenessState::Investigating);
     GuardOutput {
-        desired_move: g.last_known,
+        desired_move: g.last_known.map(|lk| look_spot(g, lk, sentry)),
         speed: g.params.walk_speed,
         bark: Some(say(g, Bark::Investigating)),
         ..GuardOutput::default()
@@ -631,9 +722,12 @@ fn stand_down(g: &mut Guard) -> GuardOutput {
     }
 }
 
-fn suspicious(g: &mut Guard) -> GuardOutput {
+fn suspicious(g: &mut Guard, p: &Perception) -> GuardOutput {
     if g.suspicion >= INVESTIGATE_AT {
-        return begin_investigating(g);
+        return begin_investigating(g, p.sentry);
+    }
+    if let Some(out) = follow_lure(g, p) {
+        return out;
     }
     if g.suspicion < CALM_AT {
         return stand_down(g);
@@ -646,15 +740,15 @@ fn suspicious(g: &mut Guard) -> GuardOutput {
 
 /// Investigation ends after looking around at the spot, or after
 /// `search_duration` in total even if the spot cannot be reached.
-fn investigating(g: &mut Guard, heard_something: bool, held_for: f32, dt: f32) -> GuardOutput {
+fn investigating(g: &mut Guard, p: &Perception, heard_something: bool, dt: f32) -> GuardOutput {
     if g.state_timer >= g.params.search_duration {
         return give_up_investigation(g);
     }
     if heard_something {
         g.wait_timer = 0.0;
     }
-    let target = g.last_known.unwrap_or(g.pos);
-    if !at_point(g, target, held_for) {
+    let target = look_spot(g, g.last_known.unwrap_or(g.pos), p.sentry);
+    if !at_point(g, target, p.held_for) {
         return GuardOutput {
             desired_move: Some(target),
             speed: g.params.walk_speed,

@@ -4485,3 +4485,94 @@ fn every_cell_a_guard_can_reach_keeps_his_radius_from_every_box_and_lies_on_his_
     }
     assert!(checked > 10_000, "{checked} cells");
 }
+
+#[test]
+fn a_lure_is_heard_in_the_open_at_or_above_the_threshold() {
+    // Q74: a blunt arrow that lands 9 m off is heard at 0.18, a lure.
+    let g = brain_at(Vec3::new(0.0, 1.6, 0.0), Vec3::NEG_Z);
+    let arrow = |z: f32| NoiseEvent {
+        pos: V3::new(0.0, 0.0, z),
+        loudness: crate::arrows::BLUNT_LOUDNESS,
+        kind: NoiseKind::ArrowImpact,
+    };
+    assert_eq!(
+        heard_lure(&g, &[arrow(-9.0)], &NoOcclusion),
+        Some(V3::new(0.0, 0.0, -9.0))
+    );
+    // 12 m off it is heard at 0.11, below his threshold of 0.12.
+    assert_eq!(heard_lure(&g, &[arrow(-12.0)], &NoOcclusion), None);
+    // 4 m off beyond a wall it is muffled to 0.18: heard, but no lure.
+    let occ = wall(Vec3::new(-2.0, 0.0, -3.0), Vec3::new(2.0, 3.0, -2.5));
+    let p = perceive(
+        &g,
+        V3::new(0.0, 1.6, -5.0),
+        V3::new(0.0, 1.1, -5.0),
+        0.0,
+        &[arrow(-4.0)],
+        &[],
+        &[],
+        &occ,
+    );
+    assert_eq!(p.lure, None);
+    assert!(p.noises[0].loudness >= g.params.hearing_threshold);
+    assert!(!p.sentry, "the game marks a sentry, not the senses");
+    let open = perceive(
+        &g,
+        V3::new(0.0, 1.6, -5.0),
+        V3::new(0.0, 1.1, -5.0),
+        0.0,
+        &[arrow(-4.0)],
+        &[],
+        &[],
+        &NoOcclusion,
+    );
+    assert_eq!(open.lure, Some(V3::new(0.0, 0.0, -4.0)));
+    // A loud step is no lure.
+    let step = NoiseEvent::new(
+        NoiseKind::Footstep(rr_core::stealth::Surface::Stone),
+        V3::new(0.0, 0.0, -1.0),
+    );
+    assert_eq!(heard_lure(&g, &[step], &NoOcclusion), None);
+    // Of two lures the louder one: a thrown thing 5.8 m off (0.24) over
+    // the arrow 9 m off (0.18), in either order.
+    let thrown = NoiseEvent::new(NoiseKind::Thrown, V3::new(3.0, 0.0, -5.0));
+    for noises in [[arrow(-9.0), thrown], [thrown, arrow(-9.0)]] {
+        assert_eq!(heard_lure(&g, &noises, &NoOcclusion), Some(thrown.pos));
+    }
+}
+
+#[test]
+fn the_sentries_of_the_campaign_are_gustav_and_matthias() {
+    for (mission, names) in [
+        (rr_core::campaign::MissionId::Mansion, ["Gustav"]),
+        (rr_core::campaign::MissionId::Warehouse, ["Matthias"]),
+    ] {
+        let mut app = crate::testing::game_app();
+        crate::flow::start_mission(app.world_mut(), mission);
+        crate::testing::run(&mut app, 2);
+        let sentries: Vec<String> = app
+            .world_mut()
+            .query_filtered::<&GuardInfo, With<Sentry>>()
+            .iter(app.world())
+            .map(|i| i.name.clone())
+            .collect();
+        assert_eq!(sentries, names, "{mission:?}");
+        // The role comes from the level, so a load keeps it.
+        crate::testing::command(&mut app, crate::player::GameCommand::QuickSave);
+        crate::testing::run(&mut app, 1);
+        crate::testing::command(&mut app, crate::player::GameCommand::QuickLoad);
+        crate::testing::run(&mut app, 3);
+        let loaded = app
+            .world_mut()
+            .query_filtered::<&GuardInfo, With<Sentry>>()
+            .iter(app.world())
+            .count();
+        assert_eq!(loaded, 1, "{mission:?} after a load");
+        let guards = app
+            .world_mut()
+            .query::<&GuardInfo>()
+            .iter(app.world())
+            .count();
+        assert!(guards > 1, "{mission:?}: {guards}");
+    }
+}
