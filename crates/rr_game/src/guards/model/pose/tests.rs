@@ -22,6 +22,7 @@ fn input() -> PoseInput {
         look_at: None,
         peg: None,
         bored: 1.0,
+        flinch: 0.0,
     }
 }
 
@@ -517,4 +518,44 @@ fn the_weapon_arm_rises_shows_the_contact_and_follows_through() {
     assert!(points(ARM_RAISED).y > 0.75, "{}", points(ARM_RAISED));
     assert!(points(ARM_RAISED + ELBOW_RAISED).z > 0.6);
     assert!(points(ARM_CONTACT + ELBOW_CONTACT).z < -0.99);
+}
+
+#[test]
+fn a_flinch_jolts_the_chest_and_head_back_and_lifts_the_arms() {
+    let rest = pose(&input());
+    let full = pose(&PoseInput {
+        flinch: 1.0,
+        ..input()
+    });
+    assert!(near(full.lean, rest.lean - FLINCH_LEAN));
+    assert!(near(full.nod, rest.nod - FLINCH_NOD));
+    assert!(near(full.arms_out, rest.arms_out + FLINCH_ARMS));
+    // Nothing else moves.
+    assert_eq!(
+        Pose {
+            lean: rest.lean,
+            nod: rest.nod,
+            arms_out: rest.arms_out,
+            ..full
+        },
+        rest
+    );
+    // Half a flinch, half the jolt.
+    let half = pose(&PoseInput {
+        flinch: 0.5,
+        ..input()
+    });
+    assert!(near(half.lean, rest.lean - 0.5 * FLINCH_LEAN));
+    // A body lying down does not flinch.
+    let down = PoseInput {
+        slump: 1.0,
+        ..input()
+    };
+    assert_eq!(
+        pose(&PoseInput {
+            flinch: 1.0,
+            ..down
+        }),
+        pose(&down)
+    );
 }

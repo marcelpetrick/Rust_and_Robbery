@@ -1920,3 +1920,94 @@ fn a_player_on_a_table_and_the_guard_beside_it_reach_alike() {
     let reached = reach_alike(&mut app, Vec3::new(-18.6, 0.8, -12.8), false, 0.0);
     assert_eq!(reached, vec![1.2, 1.55]);
 }
+
+// ---- What a hit sounds and looks like (WISH-067; combat design 10, 11) ----
+
+#[test]
+fn a_sword_hit_plays_the_blade_hit_once() {
+    // A cut on a guard in reach rings once, whether it wounds or kills
+    // him; a cut that falls short, a cut into the straw dummy and a cosh
+    // play no blade hit.
+    let blade_hits = |app: &mut App| {
+        sounds_over(app, 40)
+            .iter()
+            .filter(|(_, s)| *s == SoundId::BladeHit)
+            .count()
+    };
+    for (metres, state, rings, after) in [
+        (1.2, AwarenessState::Alerted, 1, AwarenessState::Alerted),
+        (1.2, AwarenessState::Routine, 1, AwarenessState::Dead),
+        (1.7, AwarenessState::Alerted, 0, AwarenessState::Alerted),
+    ] {
+        let mut app = arc_scene(Equip::Sword);
+        let g = post(&mut app, bearing(0.0, metres), Vec3::NEG_Z, state);
+        command(&mut app, GameCommand::Primary);
+        assert_eq!(blade_hits(&mut app), rings, "{metres} m, {state:?}");
+        assert_eq!(brain(&app, g).state, after, "{metres} m, {state:?}");
+    }
+    let mut app = swordsman();
+    no_guards(&mut app);
+    command(&mut app, GameCommand::Primary);
+    assert_eq!(blade_hits(&mut app), 0, "the dummy");
+    assert_eq!(dummy_now(&mut app).cuts, 1);
+    let mut app = arc_scene(Equip::Blackjack);
+    let g = post(
+        &mut app,
+        bearing(0.0, 1.2),
+        Vec3::NEG_Z,
+        AwarenessState::Routine,
+    );
+    command(&mut app, GameCommand::Primary);
+    let heard = sounds_over(&mut app, 40);
+    assert!(
+        heard.iter().all(|(_, s)| *s != SoundId::BladeHit),
+        "{heard:?}"
+    );
+    assert_eq!(brain(&app, g).state, AwarenessState::Unconscious);
+}
+
+/// Frames during which `guard` flinches over the next `frames` frames,
+/// and the largest weight of his flinch.
+fn flinch_frames(app: &mut App, guard: Entity, frames: usize) -> (usize, f32) {
+    let (mut count, mut most) = (0, 0.0_f32);
+    for _ in 0..frames {
+        run(app, 1);
+        if let Some(f) = app.world().get::<crate::flinch::Flinch>(guard) {
+            count += 1;
+            most = most.max(f.weight());
+        }
+    }
+    (count, most)
+}
+
+#[test]
+fn a_wound_plays_a_flinch_of_a_quarter_second() {
+    // An alert guard survives the first cut and flinches for 0.25 s: 15
+    // frames at 60 fps, give or take the frame that starts it.
+    let mut app = arc_scene(Equip::Sword);
+    let g = post(
+        &mut app,
+        bearing(0.0, 1.2),
+        Vec3::NEG_Z,
+        AwarenessState::Alerted,
+    );
+    command(&mut app, GameCommand::Primary);
+    let (frames, most) = flinch_frames(&mut app, g, 60);
+    assert_eq!(brain(&app, g).wounds, 1);
+    // The frame of the wound and fourteen more: the fifteenth step of
+    // 1/60 s reaches 0.25 s and ends it.
+    assert_eq!(frames, 15);
+    assert!((most - 1.0).abs() < 0.05, "{most}");
+    assert!(app.world().get::<crate::flinch::Flinch>(g).is_none());
+    // A cut that kills plays today's fall, not a flinch.
+    let mut app = arc_scene(Equip::Sword);
+    let g = post(
+        &mut app,
+        bearing(0.0, 1.2),
+        Vec3::NEG_Z,
+        AwarenessState::Routine,
+    );
+    command(&mut app, GameCommand::Primary);
+    assert_eq!(flinch_frames(&mut app, g, 60).0, 0);
+    assert_eq!(brain(&app, g).state, AwarenessState::Dead);
+}

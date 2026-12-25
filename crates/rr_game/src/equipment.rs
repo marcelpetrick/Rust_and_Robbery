@@ -16,6 +16,7 @@
 
 use crate::arrows::Arrow;
 use crate::bridge::v3;
+use crate::flinch::Wounded;
 use crate::guards::{Carried, GuardBrain, GuardInfo, PlayerFooting, eye_of};
 use crate::input::{Action, ActionState};
 use crate::interact::{Dummy, Mission, Notify, PlayerInventory, view_forward};
@@ -522,6 +523,7 @@ pub struct MeleeTargets<'w, 's> {
     occluders: Res<'w, Occluders>,
     mission: ResMut<'w, Mission>,
     notify: MessageWriter<'w, Notify>,
+    wounded: MessageWriter<'w, Wounded>,
 }
 
 impl MeleeTargets<'_, '_> {
@@ -612,8 +614,15 @@ fn land_blow(
                     // to look.
                     rr_core::ai::hit_by_arrow(&mut brain.0, ArrowKind::Water, v3(me));
                 }
-            } else if hit_by_sword(&mut brain.0, v3(me)) == HitOutcome::Killed {
-                t.mission.0.record_kill();
+            } else {
+                sfx.write(Sfx::at(SoundId::BladeHit, body));
+                // The arc offers only guards on their feet, and a cut kills
+                // or wounds each of them (`rr_core::ai`).
+                if hit_by_sword(&mut brain.0, v3(me)) == HitOutcome::Killed {
+                    t.mission.0.record_kill();
+                } else {
+                    t.wounded.write(Wounded(e));
+                }
             }
         }
         Hit::Dummy(e) => {
