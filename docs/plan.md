@@ -75,7 +75,7 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-25 06:25 (Berlin): v0.8.0 ("the fight") ships with what is built, with the bow string fix
+State on 2026-12-25 09:04 (Berlin): v0.8.0 ("the fight") is the latest published release. It ships with what is built, with the bow string fix
 ([plan v0.8.0](../plans/v0.8.0.md), revision 7, decision D17, amended 2026-12-25; Q67 puts the cut to the owner). Merged into `rc/v0.8.0`: the ported weapons, the
 lower sword at rest and its thin trail, the tests that load 0.7.0 saves, the graphics preset in the menu (WISH-084,
 Q50), the notice about old saves (WISH-085, Q52), the fix of a quit during a cold start (BUG-004,
@@ -97,7 +97,7 @@ were taken again at `ultra` without the HUD and published first, from `wip/photo
 (WISH-021) on the silent output `rr_silent` is recorded: silent without the game, heard with it
 ([release record](reviews/v0.7.0-release.md)).
 
-State on 2026-12-24 08:10 (Berlin): v0.7.0 ("the look") is the latest published release, by
+State on 2026-12-24 08:10 (Berlin): v0.7.0 ("the look") is published, by
 [plan v0.7.0 "the look"](../plans/v0.7.0-look.md), revision 32. It brings the graphics presets (WISH-033), the photo-scanned textures and
 five more sets (WISH-029, WISH-038), the tuned night look (WISH-083), saves in the platform data folder (WISH-081) and
 gameplay pictures in the README (WISH-082). The frame-rate limits are met by the median of their pairs, measured on a
@@ -135,7 +135,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Night ambience: owls, crickets, wind, birds | WISH-052 (owner 2026-12-12) | `wip/sound2` (night part) | Planned; release v0.11.0 |
 | Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | Planned; weapons and arrows in v0.9.0 (plan v0.8.0, D17), pickups and tools in v0.10.0 (Q57) |
 | Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/bowstring` | Merged into `rc/v0.8.0` on 2026-12-25 (V5, `40d97ce`; review fixes `b83a62d`, [review record](reviews/v0.8.0-bow.md)); pictures and a clip of a full draw and shot looked at on a GPU; done for release v0.8.0; taken again from the release build before the tag; the hands of the defect come with WISH-058 in v0.9.0 |
-| Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.7.0; each release adds its row |
+| Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.8.0; each release adds its row |
 | Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1 to P8 and the one-line records P5a to P5f in `docs/performance.md` (P6 to P8 on a busy machine: builds compared in pairs only); the runs due between P7 and P8 were missed, and P8 names that; next runs every five commits on the integration branch; hot-spot fixes come in the release whose run finds them |
 | README pictures show gameplay, not menus | WISH-082 (owner 2026-12-14) | `wip/media`, then `rc/v0.7.0` (C13) | Release v0.7.0: eight scenes. For v0.8.0: eleven scenes with headless checks (a drawn bow replaces the arrow in flight, Q46), taken at `ultra` without the HUD from the release build, merged and published first (D15 of plan v0.8.0) |
 | The new look tuned until it is beautiful | WISH-083 (owner 2026-12-23) | `wip/look` | Merged; [review record](reviews/v0.7.0-look.md); release v0.7.0 |
@@ -179,10 +179,10 @@ no healing while the world is paused.
 
 ## Next
 
-1. Finish the release of v0.8.0 by the checklist of [plan v0.8.0](../plans/v0.8.0.md): CI on the bump, the tag
-   and the gallery row. Then start v0.9.0 with its plan and the quiet frame-rate run (Q48), which no quiet hour allowed
+1. Plan v0.9.0 ("the fight, part 2") from the outline in [plan v0.8.0](../plans/v0.8.0.md), with its studies, its red-team
+   passes and the quiet frame-rate run (Q48), which no quiet hour allowed
    before 0.8.0.
-2. Mutation testing after 0.8.0 is published, and only when the owner says "now we do mutation testing" (Q53).
+2. Mutation testing only when the owner says "now we do mutation testing" (Q53).
 
 ## Open questions
 
