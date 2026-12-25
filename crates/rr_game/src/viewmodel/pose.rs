@@ -33,8 +33,9 @@ pub const DRAW_LENGTH: f32 = 0.32;
 pub const BOW_CANT: f32 = -0.28;
 /// Where the bow grip goes at full draw: in towards the line of sight and
 /// a little lower, so the arrow lies just under the eye and the string
-/// comes back to the cheek.
-pub const BOW_DRAWN: Vec3 = Vec3::new(-0.04, -0.1, -0.6);
+/// comes back to the cheek, but far enough left to leave the crosshair and
+/// the target free.
+pub const BOW_DRAWN: Vec3 = Vec3::new(-0.085, -0.1, -0.6);
 /// Cant of the bow at full draw: more upright for the aim.
 pub const DRAWN_CANT: f32 = -0.16;
 /// Largest tremble of tired arms, in metres.
@@ -175,8 +176,19 @@ pub fn bow_pose(view: &HeldView) -> Transform {
         + tremor(view.secs) * view.shake
         + Vec3::NEG_Z * snap;
     let cant = BOW_CANT + (DRAWN_CANT - BOW_CANT) * lift;
-    Transform::from_translation(at)
-        .with_rotation(Quat::from_rotation_z(cant) * Quat::from_rotation_x(-snap * SNAP_TILT))
+    Transform::from_translation(at).with_rotation(
+        Quat::IDENTITY.slerp(aim_turn(), lift)
+            * Quat::from_rotation_z(cant)
+            * Quat::from_rotation_x(-snap * SNAP_TILT),
+    )
+}
+
+/// The turn of the fully drawn bow that points the arrow on the string
+/// where the shot goes: straight ahead, although the shaft passes the grip
+/// on its left.
+fn aim_turn() -> Quat {
+    let along = Quat::from_rotation_z(DRAWN_CANT) * nocked_arrow(1.0).rotation * Vec3::NEG_Z;
+    Quat::from_rotation_arc(along, Vec3::NEG_Z)
 }
 
 /// Pose of a weapon's root for what the hands are doing.

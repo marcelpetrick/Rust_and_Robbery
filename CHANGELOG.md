@@ -43,7 +43,8 @@ hand-written section of this file is put above them.
 
 - **bow:** The string meets both limb tips and the nock of the arrow at every draw, and the arrow lies on its shelf
   beside the grip (WISH-054). Before, the nock hung 14 mm beside the string and the shaft ran through the limb. The
-  fletching of every arrow is shorter, and a string without an arrow stays straight while it rings.
+  fletching of every arrow is shorter, and a string without an arrow stays straight while it rings. The drawn arrow
+  points where the shot goes, and the bow no longer covers the crosshair.
 - **app:** A player who quits in the first seconds after a cold start no longer crashes the game (BUG-004). A player's
   quit now waits for the graphics card like every quit: until the shaders it is building are done, at most 600 frames.
   After a cold start the game ended 10 to 13 s after the quit in the study. Before, a player's wait gave up after 60

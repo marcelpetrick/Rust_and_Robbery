@@ -291,28 +291,50 @@ fn drawing_brings_the_string_back_to_the_cheek() {
         ..HeldView::default()
     });
     assert_eq!(full.translation, BOW_DRAWN);
-    assert!(
-        full.rotation
-            .abs_diff_eq(Quat::from_rotation_z(DRAWN_CANT), 1e-6)
-    );
+    // The arrow on the string points where the shot goes, straight ahead,
+    // and the bow leans as an archer holds it.
+    let along = full.rotation * nocked_arrow(1.0).rotation * Vec3::NEG_Z;
+    assert!(along.angle_between(Vec3::NEG_Z) < 0.1_f32.to_radians());
+    let up = full.rotation * Vec3::Y;
+    assert!((up.x.atan2(up.y) + DRAWN_CANT).abs() < 0.01, "{up}");
     // The bow comes in towards the middle and lowers a little, so the
     // arrow comes up to the eye line; the nock ends close to the eye, low
-    // and just left of the middle, like a hand at the cheek.
+    // and to the left, like a hand at the cheek.
     assert!(full.translation.x > slack.translation.x);
     assert!(full.translation.y < slack.translation.y);
     let cheek = full.transform_point(nock(1.0));
     assert!(-cheek.z < 0.3, "{cheek}");
     assert!(-cheek.z > CLEARANCE, "{cheek}");
     let s = screen_point(cheek).unwrap();
-    assert!(s.x.abs() < 0.35, "{s}");
+    assert!(s.x < 0.0 && s.x > -0.75, "{s}");
     assert!(s.y < 0.0, "{s}");
     let rest_nock = slack.transform_point(nock(0.0));
     assert!(
         cheek.z > rest_nock.z + 0.25,
         "the string comes back to the eye"
     );
-    let rest_seen = screen_point(rest_nock).unwrap();
-    assert!(s.x > rest_seen.x, "the hand moves in towards the middle");
+}
+
+#[test]
+fn the_bow_never_covers_the_crosshair() {
+    // At every draw, limbs and grip pass the middle of the picture on the
+    // left, a tenth of its half height or more away, so the target shows.
+    for power in samples() {
+        let pose = bow_pose(&HeldView {
+            power,
+            ..HeldView::default()
+        });
+        for bend in [0.0, 1.0] {
+            for (i, p) in shapes::bent_bow_line(bend).iter().enumerate() {
+                let edge = pose.transform_point(*p + Vec3::X * 0.0215);
+                let s = screen_point(edge).unwrap();
+                if s.y.abs() < 0.12 {
+                    let away = -s.x * VIEW_ASPECT;
+                    assert!(away > 0.1, "power {power}, point {i}: {away}");
+                }
+            }
+        }
+    }
 }
 
 #[test]
