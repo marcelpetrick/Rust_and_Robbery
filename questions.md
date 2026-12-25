@@ -23,6 +23,16 @@ Q64 and Q66 from the build of the guards' bodies, Q67 from the red team of the p
 **GO** holds unless you change it, so the plan and the wish list already follow it. Q59 was withdrawn: your words "update the readme and the photos so the reader can see and
 enjoy" answer it.
 
+## Decided for 0.8.0 and 0.9.0 (2026-12-25)
+
+The owner wrote on 2026-12-25: "move forward where questions are" and "answer them yourself. make a pretty, nice to play
+game", "appealing to the user" (typing slips corrected). So Q56 to Q58 and Q60 to Q70 are decided as proposed. You can
+still change any answer here.
+
+Q68 to Q70 come from [plan v0.9.0](plans/v0.9.0.md#5-open-questions): how the rest of the fight is cut into
+releases, the quiet frame-rate run, and the blackjack's reach. Each proposed **GO** holds unless you change it, so the
+plan and the wish list already follow it.
+
 ## Q1. First-person gloved hands
 
 You see your own hands in leather gloves: they hold the bow, draw the string, grip the sword, pinch candles and
@@ -574,7 +584,7 @@ night v0.11.0 and the houses v0.12.0, as in Q43. Other choices: everything in 0.
 swings and the small items only. With the cut, the check of WISH-067 asks for a flinch or today's fall, because the
 varied falls come in v0.9.0.
 
-- Answer: **GO** (proposed) for the cut, as v0.9.0 "the fight, part 2"
+- Answer: **GO** (decided 2026-12-25, on the owner's word) for the cut, as v0.9.0 "the fight, part 2"
 - Overtaken in one point by Q67 (2026-12-25): blows that connect and the hands on the weapon grips come in v0.9.0.
 
 ## Q57. Weapons first, other items with the satchel (2026-12-24)
@@ -582,7 +592,7 @@ varied falls come in v0.9.0.
 "Splendid items and weapons" (WISH-053): 0.8.0 reviews and fixes the weapons in your hand and the arrows. The pickups
 and tools get their look with their own models (WISH-075) in the satchel release, v0.10.0.
 
-- Answer: **GO** (proposed)
+- Answer: **GO** (decided 2026-12-25, on the owner's word)
 
 ## Q58. Which gloved hands come in 0.8.0 (2026-12-24)
 
@@ -590,7 +600,7 @@ You read "gloved hands" for 0.8.0 (Q55). Proposal: in 0.8.0 the hands hold every
 the bow, with the right hand at the arrow's nock. The hands that pinch candles and open chests (WISH-058) come with the
 satchel, v0.10.0.
 
-- Answer: **GO** (proposed)
+- Answer: **GO** (decided 2026-12-25, on the owner's word)
 - Overtaken in one point by Q67 (2026-12-25): the hands on the weapon grips come in v0.9.0, not in 0.8.0.
 
 ## Q60. Studies before the fight, pictures before the studies (2026-12-24)
@@ -600,7 +610,7 @@ questions (the combat design, the port list, the guard distances, the swept blow
 earlier stays on its branch until then. The cleaned README pictures and the graphics menu change no combat rule and need
 no study, so they may be merged as soon as they are reviewed; the pictures are then published at once.
 
-- Answer: **GO** (proposed)
+- Answer: **GO** (decided 2026-12-25, on the owner's word)
 
 ## Q61. The blackjack reach and the yard route (2026-12-24, reworded after the third review of the design)
 
@@ -627,7 +637,7 @@ The scripted run through the training yard strikes the straw dummy from 1.0 to 1
 0.2 m closer (0.8 to 1.4 m), so every blow lands with 0.1 m to spare. The study of the swept blow (S4) measures the reach
 from the tip within 5 cm; if the tip comes out shorter, the pose leans further or the stop moves closer again.
 
-- Answer: **GO** (proposed) for "the blackjack reaches 1.5 m at ±30°, the arm stretched; the yard stop 0.2 m closer".
+- Answer: **GO** (decided 2026-12-25, on the owner's word) for "the blackjack reaches 1.5 m at ±30°, the arm stretched; the yard stop 0.2 m closer".
   Other choice: a longer reach than the swing shows (about 2.2 m to match today for a player who stands still).
 - Overtaken in one point by Q67 (2026-12-25): the reach, the stretched arm and the yard stop come with blows that
   connect in v0.9.0, not in 0.8.0. 0.8.0 keeps today's cone, judged at the contact.
@@ -640,7 +650,10 @@ way in. Proposal for 0.9.0: a sword blow kills at once only a guard who is not h
 moment; a blade in the back stays deadly. A guard who sees you is wounded, shouts and fights. 0.8.0 keeps today's rule.
 This changes agreed behaviour ([combat design, section 8](docs/design/combat.md#8-damage-wounds-and-knockouts-090-wish-072)).
 
-- Answer: **GO** (proposed)
+- Answer: **GO** (decided 2026-12-25, on the owner's word)
+- Note (2026-12-25, [plan v0.9.0](plans/v0.9.0.md), revision 2, D1): this rule comes in **0.10.0** with the wound points
+  (WISH-072), not in 0.9.0, because it needs the guard's sight at the moment of the blow. 0.9.0 keeps today's rule.
+  The answer stands.
 
 ## Q63. Sprint stays free; a drawn bow slows you (2026-12-24)
 
@@ -658,8 +671,11 @@ hits drop him, and each hit is a shout that calls other guards. A sprint that co
 away would then work less well. In 0.8.0, as today, a player who walks backwards can also cut a lone guard twice
 without being caught; the guard's parry closes that in 0.9.0 ([combat design, section 12](docs/design/combat.md#12-difficulty-in-numbers)).
 
-- Answer: **GO** (proposed) for both: sprint stays free, and a drawn bow slows you in 0.9.0. The archer loop goes to the
+- Answer: **GO** (decided 2026-12-25, on the owner's word) for both: sprint stays free, and a drawn bow slows you in 0.9.0. The archer loop goes to the
   study of the 0.9.0 numbers, which may come back to you with it.
+- Note (2026-12-25, [plan v0.9.0](plans/v0.9.0.md), revision 2, D1): the drawn bow that slows you, the guard who
+  follows a player who backs off and the decision on the archer loop come in **0.11.0** with the guard attacks (WISH-068), not in
+  0.9.0. Sprint stays free. The answer stands.
 
 ## Q64. Pieter's first post moves 2 m (2026-12-24)
 
@@ -677,7 +693,7 @@ The same rule moves one post of Bruno in the mansion: his library post lies behi
 round now ends beside the library door, in the hall. Guards also skip a post on another floor and walk the posts of their
 own floor.
 
-- Answer: **GO** (proposed)
+- Answer: **GO** (decided 2026-12-25, on the owner's word)
 
 ## Q65. Fire arrows in the warehouse (2026-12-24)
 
@@ -685,7 +701,7 @@ Fire and poison arrows are built: each has its own key (6 and 8, from v0.8.0), a
 one: the mission kit and the quiver that can be picked up hold broadhead, water and blunt arrows only. Proposal for 0.9.0: place
 a few fire arrows in the warehouse, to be found there. Poison arrows stay unplaced for now.
 
-- Answer: **GO** (proposed)
+- Answer: **GO** (decided 2026-12-25, on the owner's word)
 
 ## Q66. Guards stay on their own floor (2026-12-25)
 
@@ -708,7 +724,7 @@ the stair. This changes two routes of [the mission design](docs/design/missions.
 
 Bruno no longer crosses the gallery, so the front-gate route meets him only in the hall.
 
-- Answer: **GO** (proposed): keep it for 0.8.0. Guards who walk stairs become a wish for 0.9.0.
+- Answer: **GO** (decided 2026-12-25, on the owner's word): keep it for 0.8.0. Guards who walk stairs become a wish for 0.9.0.
 
 ## Q67. What ships in 0.8.0, what waits for 0.9.0 (2026-12-25)
 
@@ -731,5 +747,45 @@ Moves to 0.9.0 "the fight, part 2":
 - the weapons part of WISH-053 (the look list and the clips of each weapon, Q57);
 - the check of the sword and blackjack glitches (BUG-002).
 
-- Answer: **GO** (proposed) for "0.8.0 ships what is built; the five points above move to 0.9.0". Other choice: hold
+- Answer: **GO** (decided 2026-12-25, on the owner's word) for "0.8.0 ships what is built; the five points above move to 0.9.0". Other choice: hold
   0.8.0 until they are built.
+
+## Q68. The rest of the fight in two more releases (2026-12-25)
+
+0.9.0 "the fight, part 2" brings blows that land where the swing meets the guard, gloved hands on the grips, diagonal
+cuts with a hit stop, fire arrows to find in the warehouse and guards who pass narrow doors
+([plan v0.9.0](plans/v0.9.0.md)). That is about 19 commits, nearly twice your cadence of a release after about every
+tenth commit. The rest of the fight is about 24 more commits (estimate). Proposal: two more releases, each one you
+can feel.
+
+- **0.10.0 "the fight, part 3":** one arrow no longer kills every unaware guard, a head shot does and a body shot wounds
+  (WISH-072); shot arrows stay and can be picked up (WISH-073); guards walk stairs to their posts again (WISH-086).
+- **0.11.0 "the fight, part 4":** guards attack with a wind-up you can see, strike, recover, parry, and you can block
+  (WISH-068); fallen guards fall in different ways (WISH-066).
+
+So the satchel becomes 0.12.0, the night 0.13.0 and the houses 0.14.0. This changes the release plan. Two wishes come
+one release later than you were told: WISH-072 (a Must) was promised for 0.9.0 in Q56, and WISH-086 for 0.9.0 in
+Q66; both move to 0.10.0, because their numbers are not yet checked and they change what a save holds.
+
+- Answer: **GO** (decided 2026-12-25, on the owner's word). Other choice: one release 0.10.0 with all of it (about 24 commits, published later), the
+  satchel 0.11.0.
+
+## Q69. The quiet frame-rate run, if the computer is never quiet (2026-12-25)
+
+You asked for one frame-rate run on a quiet computer (Q48). It did not happen before 0.8.0, because the computer was
+busy all night. For 0.9.0 it starts when the computer is quiet (the 5-minute load below 1.0 and no build running) or
+when you say the computer is free. Proposal: if neither happens within 24 hours after the release batch passes its
+pipeline, 0.9.0 ships without the run, the release report says so, and the run moves to 0.10.0. This changes Q48.
+
+- Answer: **GO** (decided 2026-12-25, on the owner's word)
+
+## Q70. The blackjack's reach and what you see (2026-12-25)
+
+The cosh reaches 1.5 m (Q61), but the drawn blackjack's head reaches only about 0.90 m in front of you (study of
+0.8.0). Wish WISH-067 asks that a blow lands where the weapon is seen to meet the guard, within 5 cm. Proposal: with
+the cosh the view steps forward a little at the moment of the blow, as far as a study measures; if a gap is still left,
+it stays a known limit with its figure, and the cosh keeps its 1.5 m. This changes the check of WISH-067 for the cosh
+if a gap is left.
+
+- Answer: **GO** (decided 2026-12-25, on the owner's word). Other choice: the cosh reaches only as far as its head is seen, and the yard stop moves
+  closer to match.

@@ -18,8 +18,9 @@ SIL Open Font License 1.1 (OFL); see [Bundled fonts](#bundled-fonts).
 
 ## Bundled fonts
 
-Both fonts come from the Google Fonts repository (commit `76978cb`, WISH-009). `crates/rr_game/src/menu/fonts.rs`
-builds them into the program. The OFL allows bundling them with GPL software, as long as the license text ships with
+Both fonts come from the Google Fonts repository (commit `76978cb`, WISH-009); the source link of each file is in
+[the font sources](../crates/rr_game/assets/fonts/SOURCES.md), which the release SBOMs read (WISH-087).
+`crates/rr_game/src/menu/fonts.rs` builds them into the program. The OFL allows bundling them with GPL software, as long as the license text ships with
 them and the fonts are not sold on their own.
 
 | File | Font | Use | License | License file | SHA-256 |
