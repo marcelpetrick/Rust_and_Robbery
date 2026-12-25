@@ -565,3 +565,24 @@ fn a_walk_without_a_grid_heads_straight_for_the_goal() {
     there.feet = to + Vec3::new(0.1, 0.0, 0.0);
     assert!(tick(task, &there, &mut mem, None).done);
 }
+
+#[test]
+fn the_yard_stop_leaves_the_cosh_a_tenth_of_a_metre() {
+    // Combat design 4.2 and Q61: the bot coshes the dummy from where it
+    // stops, give or take `ARRIVE`. Even the farthest of those spots lies
+    // 0.1 m inside the cosh's 1.5 m, twice the tolerance of its tip.
+    let yard = crate::level::blueprint::practice_yard().layout;
+    let plan = plan_for(MissionId::Tutorial, &yard);
+    let melee = plan
+        .iter()
+        .position(|task| matches!(task, Task::Melee { .. }))
+        .expect("the tutorial coshes the dummy");
+    let Task::Go { to, .. } = plan[melee - 1] else {
+        panic!("the bot walks to the dummy first: {:?}", plan[melee - 1]);
+    };
+    let farthest = to.xz().distance(yard.dummy.xz()) + ARRIVE;
+    assert!((farthest - 1.4).abs() < 1e-4, "{farthest}");
+    // It stands behind the dummy, which faces south.
+    assert!(to.z < yard.dummy.z);
+    assert!((to.x - yard.dummy.x).abs() < 1e-4);
+}
