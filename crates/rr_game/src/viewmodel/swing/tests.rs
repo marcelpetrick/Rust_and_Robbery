@@ -234,6 +234,24 @@ fn the_trail_follows_the_point_through_the_fast_part_only() {
     // The slow ends of the arc stay bare: the tip must move fast.
     assert!(tip_speed(stroke, stroke.fast_start() + 0.004) < TRAIL_SPEED);
     assert_eq!(trail(stroke, stroke.fast_start() + 0.004), vec![]);
+    // Both samples lie inside the cut, but the point is still too slow, so
+    // only the speed check keeps the trail bare.
+    let left = Stroke::Slash { from_right: false };
+    let early = left.fast_start() + 0.009;
+    assert!(early - TRAIL_STEP > left.fast_start());
+    let speed = tip_speed(left, early);
+    assert!(speed < TRAIL_SPEED, "{speed}");
+    assert_eq!(trail(left, early), vec![], "too slow early in the cut");
+    // At the start of the lunge the point of a thrust only creeps.
+    let creep = 0.219;
+    assert!(creep - TRAIL_STEP > LEFT_THRUST.fast_start());
+    let speed = tip_speed(LEFT_THRUST, creep);
+    assert!(speed < TRAIL_SPEED, "{speed}");
+    assert_eq!(
+        trail(LEFT_THRUST, creep),
+        vec![],
+        "too slow early in the lunge"
+    );
     assert!(tip_speed(stroke, stroke.contact()) > 2.0 * TRAIL_SPEED);
     let thrust = LEFT_THRUST.contact();
     assert!(tip_speed(LEFT_THRUST, thrust) > TRAIL_SPEED);

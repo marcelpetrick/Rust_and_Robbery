@@ -606,7 +606,7 @@ the key. Today it hits at the press, up to 1.85 m away (1.87 m crouched), in a w
 
 Proposal for 0.8.0: the blackjack reaches 1.5 m on the ground at every height, in an arc of ±30°, and the arm is
 stretched in the swing so you see it reach that far
-([combat design, section 4.2](docs/design/combat.md#42-reach-and-arc-080-k1-s4-confirms-each-level-ground-number-from-the-tip-within-5-cm)).
+([combat design, section 4.2](docs/design/combat.md#42-reach-and-arc-090-k1)).
 A patrol walks on at 1.4 m/s during those 0.23 s. So, to knock out a patrol who walks away from you, you must press
 within:
 
@@ -655,3 +655,11 @@ without being caught; the guard's parry closes that in 0.9.0 ([combat design, se
 
 - Answer: **GO** (proposed) for both: sprint stays free, and a drawn bow slows you in 0.9.0. The archer loop goes to the
   study of the 0.9.0 numbers, which may come back to you with it.
+
+## Q65. Fire arrows in the warehouse (2026-12-24)
+
+Fire and poison arrows are built: each has its own key (6 and 8, from v0.8.0), and a fire arrow glows. No level holds
+one: the mission kit and the quiver that can be picked up hold broadhead, water and blunt arrows only. Proposal for 0.9.0: place
+a few fire arrows in the warehouse, to be found there. Poison arrows stay unplaced for now.
+
+- Answer: **GO** (proposed)

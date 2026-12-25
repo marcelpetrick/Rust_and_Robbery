@@ -159,14 +159,15 @@ see [Troubleshooting](docs/user_manual.md#15-troubleshooting) in the manual.
 | Sprint (hold) | Shift |
 | Lean left / right | Q / E |
 | Interact: pick up, open, carry, pinch out a candle | F |
-| Use weapon (hold to draw the bow, release to shoot) | Left mouse button |
+| Use weapon (click to cut or cosh, hold to thrust with the sword; hold to draw the bow, release to shoot) | Left mouse button |
 | Ease a drawn bow without shooting | Right mouse button |
 | Blackjack / sword / bow | 1 / 2 / 3 |
-| Change arrow type | Mouse wheel |
+| Broadhead / water / fire / blunt / poison arrow (also takes the bow in hand) | 4 / 5 / 6 / 7 / 8 |
+| Next / previous arrow type | Mouse wheel down / up |
 | Eat / throw meat for a dog | H / G |
 | Tasks at a glance / journal / map | Tab / J / M |
 | Quicksave / quickload | F5 / F9 |
-| Restart after a fall | R |
+| Restart (on the death screen and in the pause menu) | R |
 | Pause and free the mouse | Esc |
 
 The [user manual](docs/user_manual.md) explains every key, the screen, the guards, the tools and the missions.
@@ -241,8 +242,10 @@ Any other value of `RR_E2E_RENDER` stops the stage.
 These are plans for the next releases. They are **not in the game yet**.
 Each one is an owner wish in [the wish list](docs/decisions/0002-owner-wishes.md).
 
-- Weapon swings that connect: the blow lands where the blade or club meets the guard (WISH-067, v0.8.0).
 - Guards who keep arm's length and never walk into you (WISH-057, v0.8.0).
+- A bow that looks right while you draw it (WISH-054, v0.8.0).
+- Weapon swings that connect: the blow lands where the blade or club meets the guard (WISH-067, v0.9.0).
+- Gloved hands on your weapons (WISH-058, v0.9.0).
 - Guards who attack with a wind-up you can see coming, in a rethought combat system (WISH-068, v0.9.0).
 - Arrows that stick where they hit, so you can pick them up again (WISH-073, v0.9.0).
 - One arrow no longer kills every unaware guard: a head shot does, a body shot wounds (WISH-072, v0.9.0).
@@ -255,9 +258,10 @@ Each one is an owner wish in [the wish list](docs/decisions/0002-owner-wishes.md
 
 Version 0.7.0 "the look" brings four graphics presets, photo-scanned textures, a tuned night and saves in the system's
 data folder. [Plan v0.8.0 "the fight"](plans/v0.8.0.md) lists the next steps, and [the project plan](docs/plan.md)
-lists every planned release. Next comes v0.8.0 "the fight": swings that connect, guards at arm's length and the bow
-fix. Then v0.9.0 "the fight, part 2" (guard attacks, arrows that wound and stay), the satchel (v0.10.0), the night
-(v0.11.0) and the houses (v0.12.0).
+lists every planned release. Next comes v0.8.0 "the fight": sword and blackjack swings with a wind-up, keys for each
+arrow kind, a glowing fire arrow, a bow string that meets the arrow, guards at arm's length and a Graphics page in the
+menu. Then v0.9.0 "the fight, part 2" (swings that connect, gloved hands, guard attacks, arrows that wound and stay),
+the satchel (v0.10.0), the night (v0.11.0) and the houses (v0.12.0).
 
 ## Documentation
 
