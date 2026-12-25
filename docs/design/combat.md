@@ -665,8 +665,9 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   own, and can walk out over the open hall; a hall guard can stand over the well of the mansion's cellar stair and
   reaches its top five treads from straight above. No guard enters the cellar. Study S3 confirmed it with red tests on the real levels, and R1 fixed it test
   first: each guard plans on the grid of his own floor (`wip/reach2`, merged on 2026-12-25). The reading of the upstairs
-  tops in the record (section 11.3: each in reach) rests on this bug, so S3 counts those tops again; that recount is
-  still open.
+  tops in the record (section 11.3: each in reach) rests on this bug, so it is not verified since the fix. The recount
+  on the walk grid of each floor moves to 0.9.0, with the study of the 0.9.0 numbers ([plan v0.8.0](../../plans/v0.8.0.md),
+  section 11).
 - The 0.9.0 numbers (sections 6 to 9 and 12) get their own study before they are built ([plan v0.8.0](../../plans/v0.8.0.md),
   section 11), with the clash distances, the visibility of a crouched player in the dark, and three points of pass 3:
   1. The archer loop with free sprint (section 12), and a jump through the guard's height band at the guard's contact.
