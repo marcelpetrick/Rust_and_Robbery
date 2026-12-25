@@ -143,23 +143,63 @@ each level-ground number from the tip within 5 cm stays open until then.
   so a guard at 50° on the side where the arc starts is hit up to 0.0975 s before the key pose, one straight ahead
   0.0225 s before it, and one at 50° on the far side up to 0.0525 s after it. S4 measures the real bearing times on the
   speed curve. The thrust (±15°) and the cosh (±30°) do not sweep: they hit at their contact.
-- **A turning view** (arc study review, #2 and #3, 2026-12-25). The player may turn while the blade sweeps. Every
-  bearing is taken with the view of its moment: a slash hits a target when the blade passes the target's bearing as
-  seen at that moment, while both lie inside the arc; a thrust or a cosh takes the view of its contact. The game gives
-  the phase and the view at both ends of each frame, and the rule takes both as running evenly within the frame. So a
-  guard whom the turning view carries into the arc is hit when the blade passes him there, and one carried out before
-  the blade arrives is not. Two targets of one kind within 0.01° of each other count as one bearing whichever frame
-  the blade passes them in, and the nearer takes the hit. With the blade at an even pace and a steady turn every frame
-  rate hits the same target, and while the blade outruns the turn a target is passed in one frame only, so nobody is
-  hit twice. On a curve that is not even within a frame, a guard whom the view carries across an edge of the arc while
-  the blade is there may be judged differently at different frame rates; such a guard stands within one frame's turn
-  of that edge (at most 10° at 300°/s and 30 fps). Where the turn outruns a slowing blade, a guard could be passed
-  twice; one blow still hits one target, because the game stops asking after a hit. The sweep of turns from 0 to
-  300°/s both ways, both cuts and 30, 60 and 144 fps finds no missed guard, no double hit and no hit without a
-  crossing on the even pace (2000 crossings on the reference run), and on the eased test curve no double hit and 53
-  edge cases in 21 600 runs. Tests: `a_turning_view_misses_no_guard_the_blade_crosses_and_hits_none_twice`,
+- **A turning view and moving bodies** (arc study reviews of `6f77fbd` and `72d693e`, 2026-12-25). The player may
+  turn and move while the blade sweeps, and guards walk. Each frame the game gives:
+  - the phase of the blow at the start and at the end of the frame;
+  - where the eye stood and where each target's feet stood, at both ends of the frame;
+  - the view at the end of the frame and the signed turn of the view during the frame, as the mouse turned it.
+
+  Each frame starts where the last one ended. Within a frame the rule takes the phase, the turn and every movement as
+  running evenly, and each target's bearing as changing evenly from its bearing at the start (start positions, start
+  view) to its bearing at the end (end positions, end view). So a body that walks or strafes past the blade cannot jump
+  across it between two frames. A slash hits a target when the blade passes the target's bearing while the bearing
+  lies inside the arc. Reach, height and the free line are judged at that moment, from where the eye and the feet
+  stand then; a thrust or a cosh is judged at its contact. A guard whom the turning view or his own walk carries into
+  the arc is hit when the blade passes him there; one carried out before the blade arrives is not.
+  - The blade moves only while the phase rises. A blade held wound up, or running back, hits nobody, however the view
+    turns. The phase rises from below 0 into the sweep, so a guard on the starting edge is hit in the frame that brings
+    the blade to that edge.
+  - A frame may turn the view by up to two full circles either way (a flick during a stall). The signed turn tells a
+    turn of 190° right from one of 170° left. A frame that turns further, or any number that is not finite (NaN or
+    infinite), hits nobody.
+  - What is left, and its bound. The rule finds each meeting in the right frame. Two things can move the moment of a
+    meeting within that frame: a phase curve that is not even within the frame (an eased curve), and the true bearing
+    of a moving body, which bends a little between the ends of a frame. They change a hit only in three cases:
+    - The guard stands near an edge at that moment: on the eased test curve within one frame's turn of the arc's edge
+      (at most 10° at 300°/s and 30 fps); for moving bodies within a tenth of the guard's change of bearing in that
+      frame of the arc's edge, or within a hundredth of his movement in that frame of the reach's edge.
+    - The guard's bearing runs faster than the blade (about 667°/s across the view) within one frame. He can then pass
+      the blade and back between two frame ends. That needs, for example, 7 m/s across the view at 0.6 m (bodies touch
+      at 0.6 m), or a fast turn against a fast step.
+    - Two targets are met in the same frame, and the order of their meetings flips (not measured).
+
+    Measured on the reference runs: no difference at all for a patrol walking across at 1.4 m/s, a player strafing at
+    3 m/s, or an eye moving at 4 m/s, at 30, 60 and 144 fps. With all three at once and a view turning at up to 300°/s,
+    18 of 24 000 runs differ, each within the bound above. On the eased curve 53 of 21 600 runs differ. Nobody is hit
+    twice in any sweep. One blow still hits one target, because the game stops asking after a hit.
+
+  Tests: `a_turning_view_misses_no_guard_the_blade_crosses_and_hits_none_twice`,
   `on_an_eased_sweep_frame_rates_differ_only_near_the_edges_of_the_arc`,
-  `two_guards_at_one_bearing_give_the_hit_to_the_nearer_wherever_a_frame_ends`.
+  `a_patrol_walking_across_is_hit_as_the_reference_finds_at_30_60_and_144_fps`,
+  `a_strafing_player_hits_as_the_reference_finds_at_30_60_and_144_fps`,
+  `an_eye_that_moves_during_the_blow_hits_as_the_reference_finds`,
+  `a_patrol_a_strafe_and_a_moving_eye_together_hit_as_the_reference_finds`,
+  `the_two_movers_of_the_review_are_hit_at_30_60_and_144_fps`,
+  `a_wound_up_blade_hits_nobody_the_view_carries_past_its_edge`,
+  `a_turn_of_half_a_circle_or_more_in_one_frame_keeps_its_way`, `a_number_that_is_not_finite_hits_nobody`. The
+  reference of the sweeps is written apart from the rule: positions in double precision and the true angle at every
+  10 µs (50 µs for the turning sweeps).
+- **A body in the way** (coordinator, 2026-12-25, after the review of `72d693e`). A guard whose body (a column of
+  0.3 m radius, `body::BODY_RADIUS`) covers the line from the attacker's eye to a farther target shields that target.
+  The nearer guard takes the blow at the moment the blade reaches the farther one, even with his own centre just
+  outside the arc. Of several such guards the nearest takes it. The shield must himself be in reach, with a free line
+  (a guard on the floor above shields nobody). Two guards side by side, whose bodies leave the line free, are hit in
+  the order the blade meets them. Assumptions, open for the owner: a dummy shields only another dummy, never a guard;
+  of two targets met at the same moment the nearer counts first. This replaces the 0.01° rule of the first fix pass,
+  which let a slash reach a guard standing just behind another one. Tests:
+  `a_guard_in_front_shields_the_one_behind_him` (two in a row),
+  `two_guards_side_by_side_are_hit_in_the_order_the_blade_meets_them`,
+  `two_guards_at_one_bearing_give_the_hit_to_the_nearer`.
   Tests of the arc: `the_first_guard_in_the_arc_takes_the_hit_at_30_60_and_144_fps`,
   `a_guard_outside_the_arc_is_not_hit`,
   `reach_and_tip_agree_within_5_cm` (on level ground: the feet less than 0.3 m apart, pass 3, #3),
@@ -196,8 +236,9 @@ each level-ground number from the tip within 5 cm stays open until then.
   guard) and larger spots than this rule everywhere else (record, section 11). With 1.6 m for the sword and the guard alike, height gives neither side the longer reach, and a
   guard at the foot of a stair reaches up it as the player reaches down. What the rule does not close: a top whose
   middle lies more than 1.6 m from the nearest place a guard can stand stays out of every melee reach (section 15).
-  Tests: `in_the_height_band_slash_thrust_and_guard_reach_1_6_m` (`body`: 1.60 m reached, 1.61 m not, with the feet
-  0.30 m and 1.60 m apart), `at_0_29_m_of_height_each_weapon_keeps_its_reach` (guard 1.25 m, thrust 1.75 m),
+  The player's blow takes this rule and its tolerance (1 mm of height) from `body`, so both sides judge a height alike
+  (review of `72d693e`, #5). Tests: `in_the_height_band_slash_thrust_and_guard_reach_1_6_m` (`body`: 1.60 m reached,
+  1.61 m not, with the feet 0.30 m and 1.60 m apart), `the_height_rule_is_the_one_of_the_guards_blow` (`arc`), `at_0_29_m_of_height_each_weapon_keeps_its_reach` (guard 1.25 m, thrust 1.75 m),
   `the_cosh_reaches_1_5_m_at_every_height`, `a_player_on_the_hall_crates_and_the_guard_below_reach_alike` (standing
   and crouched), `a_player_on_a_table_and_the_guard_beside_it_reach_alike`, `a_jump_does_not_change_the_reach`.
   The two "reach alike" tests come with K1: until then the player's blow keeps its cone of 1.9 m, so the two sides
