@@ -247,6 +247,8 @@ The garden, the west lawn and the walnut tree have no light at all. That is the 
 
 Each route below is a `RouteDef` in the code. The test `mansion_routes_reach_the_box_and_the_cart` walks each one with only its own links and keys. It checks that the box can be taken, that the cart can be reached from the box, and how much loot is within reach.
 
+Known problem (BUG-008, owner question Q73): the game does not open the doors with the access Link (the front gate, the front door, the kitchen door and the garden doors). Each is a shut door, so routes 2 and 3 cannot be played as written. The route test passes because it counts each link as a step through its door.
+
 | Route id | Name | Links used | Keys | Loot in reach | No kill | No knockout |
 |---|---|---|---|---|---|---|
 | `garden_tree` | The Walnut Tree | ivy, walnut tree, study window | none | 320 | yes | yes |

@@ -30,7 +30,7 @@ game", "appealing to the user" (typing slips corrected). So Q56 to Q58 and Q60 t
 still change any answer here.
 
 Q68 to Q70 come from [plan v0.9.0](plans/v0.9.0.md#5-open-questions): how the rest of the fight is cut into
-releases, the quiet frame-rate run, and the blackjack's reach. Q71 comes from the fix of BUG-006. Each proposed **GO** holds unless you change it, so the
+releases, the quiet frame-rate run, and the blackjack's reach. Q71 comes from the fix of BUG-006, Q73 from BUG-008. Each proposed **GO** holds unless you change it, so the
 plan and the wish list already follow it.
 
 ## Q1. First-person gloved hands
@@ -838,3 +838,25 @@ changes how guards move in the houses:
 - Answer: **GO** (decided 2026-12-25, on the owner's word): guards use the inner doors from
   0.9.0. Other choices: let only Bruno's round use the library door and keep chases out of the side rooms (a new rule
   for doors), or keep 0.8.0 as it is.
+
+## Q73. The doors that only a link crosses open (2026-12-25)
+
+Four doors of the mansion are marked in the level data as crossed only by a link: the front gate, the front door, the
+kitchen door and the library's garden doors. In the game each one is a shut door that nobody can open, and nothing on
+screen says so (BUG-008, the same since 0.2.0). So two routes of [the mission design](docs/design/missions.md) cannot be
+played: The Kitchen Door stops at the kitchen door, and Gustav's Gate stops at the front gate and cannot leave by the
+front door. The Walnut Tree route and the warehouse are not affected.
+
+Proposal: you open such a door with the use key from the side the design allows. A notice says what you did, and the
+door stays open until a restart or a load, like a door opened with a key.
+
+- The kitchen door opens from both sides: it is left on the latch for the cat.
+- The front door and the garden doors open from inside only: they are barred and bolted.
+- The front gate opens from both sides, as Gustav's gate. Gustav stands in it, so slip through while he looks away.
+- Guards may walk through a link door once you have opened it, as through a door opened with a key.
+- A load shuts an opened link door again, because saves hold no mission door; the save format stays as it is.
+- Size: about 250 lines with tests, with a test on each mission. Game runs of both routes add about 400 to 500 lines.
+
+- Answer: **GO** (proposed): fix BUG-008 as above for 0.9.0, on its own branch after the door work.
+- Other choices: keep the doors shut and take the two routes out of the mission design; or let the thief pass only by
+  the link, as a step through a door that is never seen open.
