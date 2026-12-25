@@ -1275,17 +1275,20 @@ pub fn skip_other_floors(g: &mut Guard, floor: f32) {
 /// post from an old save can lie where the grid of his floor has no free
 /// cell (0.7.0 kept Pieter's first post between his desk and the walls),
 /// and Bruno's post in the library lies behind a door too narrow for the
-/// grid. Posts on other floors, and posts with no reachable cell, stay.
+/// grid. Posts on other floors stay. So does the whole round while no post
+/// of his floor lies in his part of the grid (or the grid has no free
+/// cell): a load can place him behind a shut door, and his posts must wait
+/// for it to open rather than move into his pocket for good.
 pub fn settle_posts(grid: &NavGrid, feet: Vec3, patrol: &mut [V3]) {
-    for post in patrol
-        .iter_mut()
-        .filter(|p| (p.y - feet.y).abs() <= NAV_LOW)
-    {
+    let own = |p: &V3| (p.y - feet.y).abs() <= NAV_LOW;
+    let reach = |p: &V3| grid.nearest_reachable(feet, vec3(*p));
+    let held = |p: &V3| reach(p).is_some_and(|c| grid.cell_of(vec3(*p)) == Some(c));
+    if !patrol.iter().any(|p| own(p) && held(p)) {
+        return;
+    }
+    for post in patrol.iter_mut().filter(|p| own(p)) {
         let at = vec3(*post);
-        let Some(cell) = grid.nearest_reachable(feet, at) else {
-            continue;
-        };
-        if grid.cell_of(at) != Some(cell) {
+        if let Some(cell) = reach(post).filter(|&c| grid.cell_of(at) != Some(c)) {
             *post = v3(grid.center_of(cell).with_y(at.y));
         }
     }

@@ -1490,9 +1490,6 @@ fn walls_count_only_where_they_block_a_guard() {
     assert!(!path_clear(&shut, a, &[b]));
 }
 
-/// A 30 m square cut into a winding corridor by walls every 1.5 m, each
-/// open at alternate ends: a reachable route that needs more cells than one
-/// frame's budget.
 #[test]
 fn a_guard_in_routine_skips_the_posts_on_other_floors() {
     let post = |x: f32, y: f32| V3::new(x, y, 0.0);
@@ -1556,23 +1553,23 @@ fn settle_posts_moves_the_posts_of_his_floor_he_cannot_reach_to_a_cell_he_reache
     let grid = build(&[wall]);
     let feet = Vec3::new(0.5, 0.0, 0.5);
     let mut patrol = vec![
+        // In the wall, but on another floor: it stays.
+        V3::new(2.6, 4.0, 1.5),
         // In the wall, nearer to the east cell than to the west one.
         V3::new(2.6, 0.2, 1.5),
         // Free, but on the far side of the wall: out of his reach.
         V3::new(3.5, 0.0, 0.5),
         // Free and on his side: it stays.
         V3::new(0.6, 0.0, 2.4),
-        // In the wall, but on another floor: it stays.
-        V3::new(2.6, 4.0, 1.5),
     ];
     settle_posts(&grid, feet, &mut patrol);
     assert_eq!(
         patrol,
         vec![
+            V3::new(2.6, 4.0, 1.5),
             V3::new(1.5, 0.2, 1.5),
             V3::new(1.5, 0.0, 0.5),
             V3::new(0.6, 0.0, 2.4),
-            V3::new(2.6, 4.0, 1.5),
         ]
     );
     // With no free cell at all, a post stays where it was.
@@ -1583,8 +1580,65 @@ fn settle_posts_moves_the_posts_of_his_floor_he_cannot_reach_to_a_cell_he_reache
     let mut lost = vec![V3::new(2.6, 0.0, 1.5)];
     settle_posts(&solid, feet, &mut lost);
     assert_eq!(lost, vec![V3::new(2.6, 0.0, 1.5)]);
+    // Placed east of the wall (a load behind a shut door) with no post of
+    // his on that side: his round is not his pocket's, so it stays.
+    let mut round = vec![V3::new(0.5, 0.0, 0.5), V3::new(1.5, 0.0, 2.5)];
+    settle_posts(&grid, Vec3::new(3.5, 0.0, 1.5), &mut round);
+    assert_eq!(round, vec![V3::new(0.5, 0.0, 0.5), V3::new(1.5, 0.0, 2.5)]);
 }
 
+#[test]
+fn gerald_placed_in_the_shut_shed_keeps_his_round_and_walks_out_once_it_opens() {
+    use crate::interact::Door;
+    use rr_core::campaign::MissionId;
+    let mut app = crate::testing::game_app();
+    crate::flow::start_mission(app.world_mut(), MissionId::Tutorial);
+    run(&mut app, 2);
+    *app.world_mut().resource_mut::<crate::player::Phase>() = crate::player::Phase::Dead;
+    let door = app
+        .world_mut()
+        .query_filtered::<Entity, With<Door>>()
+        .single(app.world())
+        .unwrap();
+    app.world_mut().get_mut::<Door>(door).unwrap().open = false;
+    run(&mut app, 120);
+    let g = gerald_entity(&mut app);
+    let round = brain(&app, g).patrol;
+    // In the shed, behind its shut door: none of his posts is in reach.
+    let inside = Vec3::new(-12.875, 0.0, -9.875);
+    let grid = app.world().resource::<Nav>().ground().clone();
+    assert!(grid.walkable_at(inside), "free floor in the shed");
+    for post in &round {
+        let at = vec3(*post);
+        assert_ne!(
+            grid.nearest_reachable(inside, at),
+            grid.cell_of(at),
+            "{post:?}"
+        );
+    }
+    // A load puts him there: his walk starts afresh.
+    app.world_mut().get_mut::<Transform>(g).unwrap().translation = inside;
+    *app.world_mut().get_mut::<GuardWalk>(g).unwrap() = GuardWalk::default();
+    run(&mut app, 3);
+    assert_eq!(
+        brain(&app, g).patrol,
+        round,
+        "his posts stay out in the yard"
+    );
+    app.world_mut().get_mut::<Door>(door).unwrap().open = true;
+    run(&mut app, 60 * 20);
+    assert_eq!(brain(&app, g).patrol, round);
+    // Twenty seconds on he walks his round out in the yard.
+    let out = feet(&app, g);
+    assert!(
+        out.xz().distance(inside.xz()) > 8.0,
+        "still near the shed: {out}"
+    );
+}
+
+/// A 30 m square cut into a winding corridor by walls every 1.5 m, each
+/// open at alternate ends: a reachable route that needs more cells than one
+/// frame's budget.
 fn winding_yard() -> NavGrid {
     use crate::collision::Aabb;
     let yard = Aabb {
@@ -2919,8 +2973,12 @@ fn a_guard_does_not_wait_for_ever_in_a_one_metre_passage() {
     );
 }
 
+/// Each post of the level data on a guard's own floor lies on a cell he
+/// can reach from his first post, so the start moves no post without a
+/// word. The one known exception: Bruno's library post lies behind a door
+/// too narrow for the grid, and [`settle_posts`] moves it to the door.
 #[test]
-fn every_guard_post_on_his_own_floor_is_walkable_on_its_grid() {
+fn every_guard_post_on_his_own_floor_is_reachable_on_its_grid() {
     use rr_core::campaign::MissionId;
     let mut offenders = Vec::new();
     for id in [MissionId::Mansion, MissionId::Warehouse] {
@@ -2929,16 +2987,21 @@ fn every_guard_post_on_his_own_floor_is_walkable_on_its_grid() {
         run(&mut app, 2);
         let nav = app.world().resource::<Nav>().clone();
         for def in &layout.guards {
-            let floor = def.route[0].y;
-            let grid = nav.at(floor).expect("a grid for each guard's floor");
-            for post in def.route.iter().filter(|p| (p.y - floor).abs() < 0.3) {
-                if !grid.walkable_at(vec3(*post)) {
+            let home = vec3(def.route[0]);
+            let grid = nav.at(home.y).expect("a grid for each guard's floor");
+            for post in def.route.iter().filter(|p| (p.y - home.y).abs() < 0.3) {
+                let at = vec3(*post);
+                if grid.nearest_reachable(home, at) != grid.cell_of(at) {
                     offenders.push(format!("{id:?} {} {post:?}", def.name));
                 }
             }
         }
     }
-    assert!(offenders.is_empty(), "{offenders:#?}");
+    assert_eq!(
+        offenders,
+        ["Mansion Bruno V3 { x: -7.25, y: 0.0, z: -3.25 }"],
+        "{offenders:#?}"
+    );
 }
 
 #[test]

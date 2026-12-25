@@ -18,7 +18,7 @@ answers are recorded in `docs/decisions/0002-owner-wishes.md`.
 ## New for 0.8.0: please look at these (2026-12-24)
 
 Q56, Q57, Q58 and Q60 come from the review of [plan v0.8.0](plans/v0.8.0.md#5-open-questions), Q61 to Q63 from the
-review of [the combat design](docs/design/combat.md), Q64 from the build of the guards' bodies. Each proposed **GO**
+review of [the combat design](docs/design/combat.md), Q64 and Q66 from the build of the guards' bodies. Each proposed **GO**
 holds unless you change it, so the plan and the wish list already follow it. Q59 was withdrawn: your words "update the
 readme and the photos so the reader can see and enjoy" answer it.
 
@@ -665,7 +665,34 @@ that post. Proposal: his first post moves 2 m north, from (10.75, −4.75) to (1
 second post stays. In a test run of 150 s he reached 26 posts and walked 136.5 m (before: 23 posts and 145 m, through
 the desk). This changes a guard route.
 
-A save keeps each guard's round. A quicksave from 0.7.0 therefore still holds the old post, and after such a load
-Pieter may stop near his desk. This is not checked yet.
+A save keeps each guard's round, so a quicksave from 0.7.0 still holds the old post. After such a load the post moves to
+the nearest place Pieter can reach (tested).
+
+The same rule moves one post of Bruno in the mansion: his library post lies behind a door that guards never pass. His
+round now ends beside the library door, in the hall. Guards also skip a post on another floor and walk the posts of their
+own floor.
 
 - Answer: **GO** (proposed)
+
+## Q66. Guards stay on their own floor (2026-12-25)
+
+Three guards have a post on another floor: Bruno (the gallery, in the mansion), Ottilie (the cellar, in the mansion)
+and Lorenz (two posts in the loft, in the warehouse). No guard can climb a stair on the walk grid. In 0.7.0 each of
+them stood still for good below that post after the first lap; Ottilie stood at the foot of the servants' stair.
+
+In 0.8.0 each of them skips the post on the other floor and walks the posts of his own floor. Bruno walks the hall,
+Ottilie walks between her two kitchen posts, and Lorenz walks the warehouse hall, from beside his desk to the foot of
+the stair. This changes two routes of [the mission design](docs/design/missions.md):
+
+- **The Kitchen Door (mansion).** The design says "time it while she is in the cellar". Ottilie no longer goes to the
+  cellar. Her post at (10.25, 1.75) is about 1.8 m from the kitchen door. The player slips in while she walks to her
+  other post, 5 m away, or stands there. The route is listed as no-knockout; that it still is, is not checked
+  in a game run.
+- **Ewald's Nail (warehouse).** The design says "take the office key and the purse while Lorenz is upstairs". Lorenz
+  no longer goes upstairs. His first post is beside his desk and his third at the foot of the stair this route climbs.
+  The player takes the key and the purse while he stands at the stair, and climbs while he is back at his desk. The
+  timing is not checked in a game run. This route was never claimed as no-knockout.
+
+Bruno no longer crosses the gallery, so the front-gate route meets him only in the hall.
+
+- Answer: **GO** (proposed): keep it for 0.8.0. Guards who walk stairs become a wish for 0.9.0.

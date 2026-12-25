@@ -181,7 +181,7 @@ no healing while the world is paused.
 
 ## Open questions
 
-Eight questions of v0.8.0 are in [the question list](../questions.md), each with a proposed GO that holds unless the
+Nine questions of v0.8.0 are in [the question list](../questions.md), each with a proposed GO that holds unless the
 owner changes it: Q56 (the fight in two steps), Q57 (WISH-053 split), Q58 (gloved hands on the weapon grips), Q60
 (the order of studies and streams), Q61 (the blackjack reaches 1.5 m at ±30°, and the yard stop moves 0.2 m closer), Q62 (who dies from one sword
-blow, 0.9.0), Q63 (sprint stays free; a drawn bow slows you in 0.9.0) and Q64 (Pieter's first post moves 2 m, BUG-005). New owner inputs go into [decision record 0002](decisions/0002-owner-wishes.md) first.
+blow, 0.9.0), Q63 (sprint stays free; a drawn bow slows you in 0.9.0), Q64 (Pieter's first post moves 2 m, BUG-005) and Q66 (guards stay on their own floor). New owner inputs go into [decision record 0002](decisions/0002-owner-wishes.md) first.

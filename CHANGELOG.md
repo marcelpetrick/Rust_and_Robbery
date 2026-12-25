@@ -61,7 +61,8 @@ hand-written section of this file is put above them.
   skip their post on another floor and walk the posts of their own floor. Before, each stood still for good below that
   post, and Ottilie stood at the foot of the servants' stair. A post on his own floor that a guard cannot reach counts
   at the nearest place he can reach. This covers Bruno's post in the library, behind a door too narrow for guards, and
-  Pieter's old first post in a 0.7.0 save, where he stopped for good.
+  Pieter's old first post in a 0.7.0 save, where he stopped for good. Q66 asks the owner to keep guards on their
+  floor.
 - **guards:** A guard who looks around after a glimpse walks to a new glimpse and starts to look around again there.
   Before, he went on standing where he was until his look was over. In the tutorial, a wait from Gerald's old round no
   longer makes him skip the first post of the gate round.

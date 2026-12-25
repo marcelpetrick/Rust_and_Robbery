@@ -163,7 +163,7 @@ Level bounds: x -26 to 26, y -4 to 12, z -26 to 30. Floors: cellar -3.0 m, groun
 | `west_lawn` | 0.0 | Grass | -25 to -12 | -8 to 21.5 | Lands under the ivy. |
 | `garden` | 0.0 | Grass | -25 to 25 | -25 to -8 | Walnut tree, bench. Henrike patrols here. Duchess roams the west half; Brutus guards the far east corner. |
 | `service_yard` | 0.0 | Earth | 12 to 25 | -8 to 21.5 | Kennel (empty: Brutus prefers the garden), Konrad. Yard wall (2.5 m) to the court with an open arch at z 15 to 17. Open to the garden along z -8, east of the house. |
-| `cellar` | -3.0 | Stone | -11.5 to 11.5 | -7.5 to 7.5 | Wine racks, barrels. Ottilie fetches wine. |
+| `cellar` | -3.0 | Stone | -11.5 to 11.5 | -7.5 to 7.5 | Wine racks, barrels. Ottilie fetches wine, once guards can walk stairs (Q66). |
 | `library` | 0.0 | Wood | -11.5 to -3.5 | -7.5 to 0 | Shelves on the west wall hide the letters. |
 | `dining_room` | 0.0 | Carpet | -11.5 to -3.5 | 0.5 to 7.5 | Table with the candlesticks. |
 | `hall` | 0.0 | Stone | -3 to 3 | -7.5 to 7.5 | Double height. Main stair, cellar stair. |
@@ -227,8 +227,8 @@ The garden, the west lawn and the walnut tree have no light at all. That is the 
 | 1 | Gustav | Sentry | (-0.75, 0, 20.25) and (1.25, 0, 20.25) | Inside the front gate. Distracted by anything, including weather. |
 | 2 | Henrike | Patrol | (-20.25, 0, -20.25), (20.25, 0, -20.25), (20.25, 0, -15.25), (-20.25, 0, -15.25) | Garden loop. Passes the walnut tree twice per round. |
 | 3 | Konrad | Patrol | (14.25, 0, -5.25), (22.25, 0, -5.25), (22.25, 0, 18.25), (14.25, 0, 18.25) | Service yard loop. Brutus's best friend. |
-| 4 | Bruno | Patrol | (0.25, 0, 5.25), (0.25, 3.5, -6.25), (-7.25, 0, -3.25) | Hall, gallery and library. |
-| 5 | Ottilie | Servant | (7.25, 0, 5.75), (10.25, 0, 1.75), (-4.25, -3, 2.25) | The cook. Kitchen and cellar. Shouts first, asks later. |
+| 4 | Bruno | Patrol | (0.25, 0, 5.25), (0.25, 3.5, -6.25), (-7.25, 0, -3.25) | Hall, gallery and library. In 0.8.0 he walks the hall only: he skips the gallery post (Q66), and his library post counts beside the library door, in the hall (Q64). |
+| 5 | Ottilie | Servant | (7.25, 0, 5.75), (10.25, 0, 1.75), (-4.25, -3, 2.25) | The cook. Kitchen and cellar. In 0.8.0 she skips the cellar post and walks between her two kitchen posts (Q66). Shouts first, asks later. |
 | 6 | Albrecht Fuchs | Sleeper | (-9.25, 3.5, -1.75) | In bed. Wakes to loud noise, then shouts for Bruno. |
 
 #### Animals
@@ -254,8 +254,8 @@ Each route below is a `RouteDef` in the code. The test `mansion_routes_reach_the
 | `front_gate` | Gustav's Gate | front gate, coal chute, cellar stair, main stair, front door | study key | 635 | yes | no |
 
 1. **The Walnut Tree (vertical garden route).** Climb the ivy at the west end of the street and drop onto the lawn. Wait for Henrike to pass, then climb the walnut tree to the balcony. Open the study window and take the box, the inkwell and the petty cash (305 crowns), then leave the way you came. The tankard on the garden bench makes 320. This route never enters the house below the study. It is the intended no-kill and no-knockout route: nobody stands between the tree and the window.
-2. **The Kitchen Door (service-yard route).** Take the key from under the flowerpot and open the service gate. Wait out Konrad and slip in through the kitchen door, which is left on the latch for the cat. Ottilie works here, so time it while she is in the cellar. Take the study key from the steward's desk, climb the servants' stair, and open the study through the linen door. Also no-kill and no-knockout, but busier.
-3. **Gustav's Gate (front-gate distraction route).** Throw something at the far end of the street and walk through the gate while Gustav investigates. Drop down the coal chute into the cellar, come up the cellar stair into the hall, take the study key from the steward's room, and climb the main stair to the gallery. The study door opens with the key. Leave by the front door, which opens from inside. This route reaches every room, the library letters and the cellar wine. Bruno's patrol crosses the hall and the gallery, so it is no-kill but not claimed as no-knockout: the dependable answer to Bruno is a cosh.
+2. **The Kitchen Door (service-yard route).** Take the key from under the flowerpot and open the service gate. Wait out Konrad and slip in through the kitchen door, which is left on the latch for the cat. Ottilie works here. Once guards can walk stairs, time it while she is in the cellar. In 0.8.0 she stays in the kitchen (Q66): her post at (10.25, 0, 1.75) is about 1.8 m from the kitchen door, so slip in while she walks to her other post, (7.25, 0, 5.75), 5 m away, or stands there. Take the study key from the steward's desk, climb the servants' stair, and open the study through the linen door. Also no-kill and no-knockout, but busier.
+3. **Gustav's Gate (front-gate distraction route).** Throw something at the far end of the street and walk through the gate while Gustav investigates. Drop down the coal chute into the cellar, come up the cellar stair into the hall, take the study key from the steward's room, and climb the main stair to the gallery. The study door opens with the key. Leave by the front door, which opens from inside. This route reaches every room, the library letters and the cellar wine. Bruno's patrol crosses the hall and the gallery (in 0.8.0 the hall only, Q66), so it is no-kill but not claimed as no-knockout: the dependable answer to Bruno is a cosh.
 
 Purpose of the diagram: show how the areas connect and which way each link works. Labels name the link, the key or the hazard.
 
@@ -268,7 +268,7 @@ flowchart TD
     balcony[Study balcony]
     court[Front court<br/>Gustav]
     yard[Service yard<br/>Konrad]
-    cellar[Cellar<br/>Ottilie, wine]
+    cellar[Cellar<br/>wine]
     hall[Hall<br/>Bruno]
     kitchen[Kitchen<br/>Ottilie]
     steward[Steward's room<br/>study key]
@@ -432,9 +432,9 @@ The alley beyond the mouth and the roof are dark. The guild refuses to pay for l
 |---|---|---|---|---|
 | 1 | Ewald | Sleeper | (9.25, 0, 14.25) | Night watchman, asleep beside the key. Wakes to loud noise, then pretends he never slept. |
 | 2 | Sigrun | Patrol | (-14.25, 0, 10.25) and (16.25, 0, 10.25) | Walks the quay end to end. Passes the alley mouth. |
-| 3 | Lorenz | Patrol | (6.75, 0, 4.25), (-6.25, 0, 4.25), (-10.25, 0, 2.75), (-10.25, 4, -4.75), (2.75, 4, -6.25) | The foreman. Hall, stair and loft, past his own desk. |
+| 3 | Lorenz | Patrol | (6.75, 0, 4.25), (-6.25, 0, 4.25), (-10.25, 0, 2.75), (-10.25, 4, -4.75), (2.75, 4, -6.25) | The foreman. Hall, stair and loft, past his own desk. In 0.8.0 he skips the two loft posts and walks the hall, from beside his desk to the foot of the stair (Q66). |
 | 4 | Matthias | Sentry | (-4.25, 8, -4.25) and (2.25, 8, -4.25) | Roof lookout. Mostly watches gulls. Faces the quay. |
-| 5 | Pieter | Servant | (10.75, 4, -4.75) and (5.25, 4, -10.25) | Night clerk in the office, counting tolls that do not add up. |
+| 5 | Pieter | Servant | (10.75, 4, -6.75) and (5.25, 4, -9.75) | Night clerk in the office, counting tolls that do not add up. |
 
 #### Animals
 
@@ -455,7 +455,7 @@ The alley beyond the mouth and the roof are dark. The guild refuses to pay for l
 | `loading_door` | Ewald's Nail | warehouse stair | loading door key, office key | 550 | yes | no |
 
 1. **The Dirty Skylight (roof route).** Walk west along the quay behind Sigrun and turn into the alley. Climb the drainpipe to the roof. Keep the roof ridge between you and Matthias, and lift the skylight. Drop into the office while Pieter is at the strongbox end, take the seal, the astrolabe and the bribes, and climb back out. Ewald's flask on the quay makes 330 crowns. This is the intended no-kill and no-knockout route. It never sees the hall, so the ledger and the hall cargo stay out of reach.
-2. **Ewald's Nail (loading door route).** Calm Anchor, then take the key from the nail beside the sleeping Ewald. Open the loading door when Sigrun is at the far end. Take the office key and the purse from the foreman's desk while Lorenz is upstairs, climb the stair to the loft, find the ledger, and open the office door. Leave the same way. Lorenz passes his desk on every round and the hall is lit by the brazier, so this route is no-kill but not claimed as no-knockout.
+2. **Ewald's Nail (loading door route).** Calm Anchor, then take the key from the nail beside the sleeping Ewald. Open the loading door when Sigrun is at the far end. Take the office key and the purse from the foreman's desk while Lorenz is upstairs, climb the stair to the loft, find the ledger, and open the office door. Leave the same way. In 0.8.0 Lorenz never goes upstairs (Q66): his first post is beside the desk and his third at the foot of the stair, so take the key and the purse while he stands at the stair, keep clear of his walk back, and climb while he is at his desk. Lorenz passes his desk on every round and the hall is lit by the brazier, so this route is no-kill but not claimed as no-knockout.
 
 Purpose of the diagram: show how the areas connect and which way each link works. Labels name the link, the key or the hazard.
 
