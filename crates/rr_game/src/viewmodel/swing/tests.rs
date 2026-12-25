@@ -5,6 +5,8 @@ use super::*;
 use crate::viewmodel::blow::SLASH_WIND_UP;
 use crate::viewmodel::pose::tests::{CLEARANCE, in_view, screen_point};
 use crate::viewmodel::shapes::SAP_END;
+use crate::viewmodel::{hands, step};
+use rr_core::inventory::Equip;
 
 const STROKES: [Stroke; 3] = [
     Stroke::Slash { from_right: true },
@@ -166,16 +168,123 @@ fn cuts_come_from_alternate_sides_with_the_wrist_rolled() {
 }
 
 #[test]
+fn cuts_run_diagonally_and_each_retraces_the_last() {
+    // X4 of the swing study: the cut from the right runs from high right
+    // to low left, the cut from the left back from low left to high right
+    // along the same path, and each path is at least half as tall as it is
+    // wide.
+    let path = |stroke: Stroke| -> Vec<Vec2> {
+        (0..=60)
+            .map(|i| {
+                let t = SLASH_WIND_UP + SLASH_ARC * i as f32 / 60.0;
+                let p = key_at(stroke, t)
+                    .transform()
+                    .transform_point(Vec3::Y * SWORD_POINT);
+                screen_point(p).unwrap()
+            })
+            .collect()
+    };
+    let right = path(Stroke::Slash { from_right: true });
+    let left = path(Stroke::Slash { from_right: false });
+    for (name, cut) in [("from the right", &right), ("from the left", &left)] {
+        let (lo, hi) = cut.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), s| {
+            (lo.min(*s), hi.max(*s))
+        });
+        let extent = hi - lo;
+        assert!(extent.y >= 0.5 * extent.x, "{name}: {extent}");
+    }
+    let (start, end) = (right[0], right[60]);
+    assert!(start.x > 0.3 && start.y > 0.3, "starts high right: {start}");
+    assert!(end.x < -0.3 && end.y < -0.3, "ends low left: {end}");
+    for (a, b) in right.iter().zip(left.iter().rev()) {
+        assert!(a.abs_diff_eq(*b, 1e-3), "{a} against {b}");
+    }
+}
+
+#[test]
 fn a_thrust_pulls_back_before_the_lunge() {
-    let stroke = Stroke::Thrust { from_right: true };
-    let hand = |t| key_at(stroke, t).pos.z;
-    assert!(
-        hand(stroke.fast_start()) > SWORD_REST.z + 0.1,
-        "pulled back"
-    );
-    assert!(hand(stroke.contact()) < SWORD_REST.z - 0.1, "lunged out");
-    assert!(same_key(key_at(stroke, stroke.fast_start()), THRUST_READY));
-    assert!(same_key(key_at(stroke, stroke.contact()), THRUST_OUT));
+    // X6 of the swing study: a short pull back of at most 8 cm from the
+    // end of either wind-up, then a lunge far out.
+    for stroke in [Stroke::Thrust { from_right: true }, LEFT_THRUST] {
+        let hand = |t| key_at(stroke, t).pos.z;
+        let pulled = hand(stroke.fast_start()) - hand(SLASH_WIND_UP);
+        assert!(
+            (0.02..=0.08).contains(&pulled),
+            "{stroke:?} pulls back {pulled} m"
+        );
+        assert!(hand(stroke.contact()) < SWORD_REST.z - 0.1, "lunged out");
+        assert!(same_key(key_at(stroke, stroke.fast_start()), THRUST_READY));
+        assert!(same_key(key_at(stroke, stroke.contact()), THRUST_OUT));
+    }
+}
+
+#[test]
+fn a_thrust_drives_the_point_to_the_middle() {
+    // X6 of the swing study: at contact the point lies within 10 % of the
+    // middle of the picture and at least 35 cm further forward than at
+    // rest. The view's step forward (the camera nudge of X6) counts
+    // towards the 35 cm; the pose alone gives less.
+    let rest_point = SWORD_KEY.transform().transform_point(Vec3::Y * SWORD_POINT);
+    for stroke in [Stroke::Thrust { from_right: true }, LEFT_THRUST] {
+        let point = key_at(stroke, stroke.contact())
+            .transform()
+            .transform_point(Vec3::Y * SWORD_POINT);
+        let s = screen_point(point).unwrap();
+        assert!(s.abs().max_element() <= 0.1, "{stroke:?} ends at {s}");
+        let by_pose = rest_point.z - point.z;
+        let forward = by_pose + step::step_length(stroke);
+        eprintln!(
+            "{stroke:?}: the point goes {by_pose:.3} m forward by the pose, {forward:.3} m with the step"
+        );
+        assert!(forward >= 0.35, "{stroke:?} drives {forward} m forward");
+        assert!(by_pose > 0.2, "{stroke:?}: the pose alone {by_pose} m");
+    }
+}
+
+#[test]
+fn every_blow_stays_within_the_arms_reach() {
+    // The poses stretch the arm (study S3) but never past it: at 200
+    // moments of every blow the hand is within the upper arm and the
+    // forearm of a shoulder that leans at most LEAN_FORWARD.
+    let reach = hands::UPPER_ARM + hands::FOREARM;
+    for stroke in all_strokes() {
+        let equip = if stroke == Stroke::Cosh {
+            Equip::Blackjack
+        } else {
+            Equip::Sword
+        };
+        let at_contact = key_at(stroke, stroke.contact())
+            .transform()
+            .transform_point(hands::weapon_cuff_mouth(equip));
+        let lean = hands::lean_needed(hands::shoulder(false), at_contact);
+        eprintln!("{stroke:?}: the shoulder leans {lean:.3} m at contact");
+        for i in 0..=200 {
+            let t = stroke.length() * i as f32 / 200.0;
+            let hand = key_at(stroke, t)
+                .transform()
+                .transform_point(hands::weapon_cuff_mouth(equip));
+            let rest = hands::shoulder(false);
+            let lean = hands::lean_needed(rest, hand);
+            let top = rest - Vec3::Z * lean;
+            assert!(
+                lean <= hands::LEAN_FORWARD,
+                "{stroke:?} at {t} leans {lean}"
+            );
+            assert!(top.distance(hand) <= reach + 1e-4, "{stroke:?} at {t}");
+        }
+    }
+}
+
+#[test]
+fn the_blackjack_lands_low_in_the_middle_third() {
+    // X5 of the swing study: at contact the head of the blackjack lies in
+    // the middle third of the picture across and in its lower half.
+    let hit = blackjack_key(Stroke::Cosh.contact()).transform();
+    for along in [SAP_END, SAP_END - 0.04] {
+        let s = screen_point(hit.transform_point(Vec3::Y * along)).unwrap();
+        assert!(s.x.abs() <= 1.0 / 3.0, "{s}");
+        assert!((-1.0..0.0).contains(&s.y), "{s}");
+    }
 }
 
 #[test]

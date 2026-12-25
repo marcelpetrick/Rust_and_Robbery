@@ -22,6 +22,7 @@ pub mod fire;
 pub mod hands;
 pub mod pose;
 pub mod shapes;
+pub mod step;
 pub mod swing;
 
 pub use camera::{
@@ -784,6 +785,7 @@ impl Plugin for ViewModelPlugin {
         app.init_resource::<ArrowAssets>()
             .init_resource::<fire::FireAssets>()
             .init_resource::<ViewModelPin>()
+            .init_resource::<step::ViewStep>()
             .add_systems(
                 Update,
                 (
@@ -802,7 +804,8 @@ impl Plugin for ViewModelPlugin {
             )
             .add_systems(
                 PostUpdate,
-                kick_camera
+                (kick_camera, step::step_view)
+                    .chain()
                     .after(follow_camera)
                     .before(TransformSystems::Propagate),
             );

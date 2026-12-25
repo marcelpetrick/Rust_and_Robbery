@@ -87,12 +87,82 @@ recorded frames (the method of section 2) against this list.
 | X1 | Gloved right hand and forearm on every grip (WISH-058); the left hand joins the sword for the thrust and rests near the pommel at rest. The hand is part of the pose, so it moves with every key. | In every key and at 50 sample times of each blow, the hand's grip point lies on the weapon's grip within 1 cm; the forearm never crosses the near plane. Built in v0.9.0 (V1) for the right hand on every grip and for both bow hands (left on the grip, right at the nock through the draw): `viewmodel::hands::tests::the_fist_sits_on_the_grip_through_every_blow_and_draw`, `viewmodel::hands::tests::hands_and_arms_keep_off_the_near_plane`. The left hand on the sword is not built yet. | F1 |
 | X2 | Lower, turned rest pose for the sword: grip lower right, blade leaning away to the upper left at about 35° from upright; blade in screen space at most 40 % of the screen height. Built in v0.8.0 (V2): the hand sits at (0.40, −0.26, −0.50) m, the blade leans 1.25 rad forward and 0.2 rad to the right. In the picture the point lies at 50 % of the height, the blade covers 36 % of the height, leans 35° and stays right of the middle third (its leftmost point at 0.43 of the half width). | Project the blade tip and hilt with the viewmodel camera: the tip stays below 60 % of the screen height and the blade covers at most 40 %. Built: `viewmodel::pose::tests::the_sword_rests_low_on_the_right_clear_of_the_middle` projects every blade vertex at 40 moments of the idle sway. | F2 |
 | X3 | A thin trail: a tapered streak of 3 to 4 samples behind the outer third of the blade, alpha from 0.35 at the blade to 0 at the tail, shown only while the tip moves faster than a set speed. Built in v0.8.0 (V2) with a lower peak: 4 edges 8 ms apart from the point to the start of the outer third, alpha 0.22 at the point falling with the square of the age to 0 at the tail and to 0 at the hilt side, the tail a quarter of the width. It shows in the fast part of a blow while the point moves faster than 4 m/s, and stops at the end of the fast part. The alpha rides on the vertex colours of the ribbon; Bevy 0.20.1 multiplies them into the base colour and blends each quad smoothly, so no texture is needed. The ribbon is lit by the fill lamp, the night ambient and the exposure like the blade (matt, no highlight, colour no lighter than the blade's silver) and added to the picture, so it only brightens and darkens with the blade at night; the old self-lit trail ignored the exposure and shone at night. On screen it was looked at in the trail pose picture on a GPU on 2026-12-25 (plan v0.8.0, checklist row 9). | Trail alpha falls along the samples; no trail at rest or during the wind-up; trail width at the tail is at most a quarter of the width at the blade. Built: `viewmodel::swing::tests::the_trail_follows_the_point_through_the_fast_part_only`, `viewmodel::swing::tests::the_trail_is_a_short_thin_streak_that_fades_to_nothing`, `viewmodel::swing::tests::every_trail_edge_stays_in_the_picture_and_off_the_near_plane`, `viewmodel::tests::the_trail_is_lit_like_the_blade_and_never_brighter`. | F3 |
-| X4 | Diagonal cuts: the first cut runs from high right to low left, the next from low left to high right, and so on. | The tip's screen path of each cut has a vertical extent of at least half its horizontal extent; consecutive cuts mirror each other. | F4 |
-| X5 | Blackjack: the strike ends with the head of the blackjack in the lower middle third of the screen at contact, then a short bounce. | Project the head at the contact time: it lies inside the middle third horizontally and the lower half vertically. | F5 |
-| X6 | Thrust: a short pull back (no more than 8 cm), then the point travels to the middle of the screen and forward at least 35 cm; a small forward nudge of the camera (no shake). | At contact the point lies within 10 % of the screen centre and at least 35 cm further forward than at rest. | F6 |
+| X4 | Diagonal cuts: the first cut runs from high right to low left, the next from low left to high right, and so on. | The tip's screen path of each cut has a vertical extent of at least half its horizontal extent; consecutive cuts mirror each other. Built in v0.9.0 (V3): `viewmodel::swing::tests::cuts_run_diagonally_and_each_retraces_the_last`. | F4 |
+| X5 | Blackjack: the strike ends with the head of the blackjack in the lower middle third of the screen at contact, then a short bounce. | Project the head at the contact time: it lies inside the middle third horizontally and the lower half vertically. Built in v0.9.0 (V3): `viewmodel::swing::tests::the_blackjack_lands_low_in_the_middle_third`. | F5 |
+| X6 | Thrust: a short pull back (no more than 8 cm), then the point travels to the middle of the screen and forward at least 35 cm; a small forward nudge of the camera (no shake). | At contact the point lies within 10 % of the screen centre and at least 35 cm further forward than at rest. Built in v0.9.0 (V3), the camera nudge being the view step of section 6: `viewmodel::swing::tests::a_thrust_pulls_back_before_the_lunge`, `viewmodel::swing::tests::a_thrust_drives_the_point_to_the_middle`. | F6 |
 | X7 | Speed curve: the fastest moment of each cut at 60 to 70 % of the arc; contact at that moment. Control returns at the end of the follow-through; the recovery to rest can be cut short by a new blow. | Sample the tip speed: its maximum lies between 0.6 and 0.7 of the arc time; a second blow started during the recovery begins from the current pose (no jump). | F8 |
 | X8 | Hit stop: on a hit against a guard or the straw dummy, the viewmodel holds still for 4 frames (about 65 ms); the camera kick stays as small as today. | A pure function of the hit time gives a frozen pose for 4 frames and the normal pose after. | §4 |
 | X9 | Keep the quick wind-up (F7) and the timing totals (F8): no blow gets longer than today. | The sum of each blow's phases stays at or under today's sum. | F7, F8 |
 
 Done when every test of X1 to X9 passes, the three sheets of section 2 are recorded again from the fixed build, and the
 review of the new sheets finds none of F1 to F6.
+
+## 6. Study S3: the reach at contact (plan v0.9.0)
+
+**Question.** Can the contact poses show each blow's reach on level ground within 5 cm: 1.6 m for a slash, 1.75 m for a
+thrust and 1.5 m for a cosh? The tools are arm stretch, a lean of the shoulder and a step of the view of up to 0.6 m.
+What does it cost at the near plane, for X5 and for X6?
+
+**Measure.** The reach the player sees is the horizontal distance from the eye to the far end of the weapon at the
+contact time, with a level view: the sword's point or the end of the sap. The view's step forward at that moment is
+added to it. The rules measure their reach the same way: on level ground, from the eye. Run
+`cargo test -p rr_game --lib -- --nocapture reach_and_tip_agree_within_5_cm every_blow_stays_within_the_arms_reach a_thrust_drives_the_point_to_the_middle`
+to print every figure below. The reach numbers are constants in `viewmodel::step` (`SLASH_REACH`, `THRUST_REACH`, `COSH_REACH`).
+
+**S4 not reproduced.** S4 of plan v0.8.0 gave 1.41 m, 1.47 m and 0.90 m for the 0.8.0 poses. With the measure above,
+the same poses give 1.395 m, 1.467 m and 0.758 m. The contact keys did not change between 0.8.0 and this study. The
+thrust agrees; the slash is 1.5 cm short and the cosh 14 cm short of the S4 figures. The S4 method is not recorded, so the
+cause is not known.
+
+**Method.**
+
+1. Arm first. The shoulder model of `viewmodel::hands` has an upper arm of 0.30 m and a forearm of 0.24 m from the
+   elbow to the cuff. The shoulder may lean forward up to 0.20 m. Each contact pose stretches the arm until the lean is
+   nearly used up. At contact the slash leans 0.188 m, the thrust 0.196 m and the cosh 0.181 m. Just after the slash's
+   contact the lean peaks at 0.197 m. `viewmodel::swing::tests::every_blow_stays_within_the_arms_reach` checks 200
+   moments of every blow.
+2. Then the view. The step makes up what the arm cannot reach. It grows from the end of the wind-up (from the start
+   of a cosh) to the contact, and it eases back by the end of the blow. Only the camera moves: the eye that the rules
+   aim, strike and reach from stays where it is. The other readers of the camera's place are the sky, the mist, the
+   choice of the lamps that cast shadows and the sound listener. None of them is a rule of play.
+3. Comfort cap. The step moves at most 3.0 m/s (`STEP_TOP_SPEED`). That is the walking speed (`walk_speed`) and the
+   speed at which the eye drops into a crouch. The game already moves the camera this fast when a key is pressed. The
+   eased curve peaks at 1.5 times its mean speed. So the longest step is 3.0 m/s × the shorter of rise time and fall
+   time ÷ 1.5.
+4. Walls and bodies. Every collision box is widened by 0.2 m across (`STEP_CLEARANCE`), and every standing body by
+   0.2 m round its 0.3 m radius. A ray along the level view gives the free distance to the first widened box or body,
+   and the step stops there. So the view stays 0.2 m across from a wall it meets at a slant, and from a corner beside
+   its path. The world camera's near plane is 0.05 m. When a blow is dropped, the step eases back at the same top
+   speed.
+
+**Result** (from the test output):
+
+| Blow | Reach | Far end at contact | Step | Step peak speed | Seen | Gap | Far end on screen |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Slash (either side) | 1.60 m | 1.519 m | 0.081 m | 1.61 m/s | 1.600 m | 0 | (0.03, −0.03) |
+| Thrust (either side) | 1.75 m | 1.547 m | 0.203 m | 1.45 m/s | 1.750 m | 0 | (0.07, −0.04) |
+| Cosh | 1.50 m | 1.009 m | 0.460 m | 3.00 m/s | 1.469 m | 0.031 m | (0.24, −0.48) |
+
+Screen points are in half-picture units: 0 is the middle and ±1 is the edge. The cosh spreads its step over the raise
+and the strike (0.23 s), so its step is capped by comfort. The cap leaves a gap of 3.1 cm, which is inside the 5 cm. This
+is the known limit of question Q70. A softer cap at the lean speed of 1.75 m/s would change only the cosh: a step of
+0.27 m and a gap of 0.22 m. The slash and the thrust close their gaps at either cap.
+
+**Checks.**
+
+- Near plane: hands and sleeves stay at least three times the near plane from the eye in every pose
+  (`viewmodel::hands::tests::hands_and_arms_keep_off_the_near_plane`). The weapons keep their clearance
+  (`viewmodel::pose::tests::nothing_in_hand_comes_near_the_near_plane`).
+- X5: the sap lands at (0.24, −0.48), in the middle third and the lower half
+  (`viewmodel::swing::tests::the_blackjack_lands_low_in_the_middle_third`).
+- X6: the hand pulls back 2.5 cm from the right wind-up and 7.5 cm from the left one. The point ends 0.07 across from
+  the middle. It goes 0.285 m further forward than at rest by the pose alone and 0.488 m with the step. The check
+  counts the step as the camera nudge of X6. Without the step the 35 cm of X6 is not met (`viewmodel::swing::tests::a_thrust_pulls_back_before_the_lunge`, `viewmodel::swing::tests::a_thrust_drives_the_point_to_the_middle`).
+- Walls: `viewmodel::step::tests::the_view_step_never_passes_a_collision_box` puts a wall, a door and a crate 0.4 m
+  ahead and a guard 0.6 m ahead. It also covers a wall at four slants, a crate corner 5 cm beside the path, and a grid
+  of posts round the path. `viewmodel::tests::the_view_steps_with_a_thrust_stops_short_of_a_wall_and_comes_back`
+  runs the same check in the game, with a wall and with a training dummy that stands and then lies down.
+
+**Decision.** Keep the arm-first poses and the 3.0 m/s cap. The slash and the thrust show their reach exactly; the cosh
+keeps a gap of 3.1 cm (Q70). The far ends are not yet checked on a rendered picture: the clip review of section 2 does
+that.

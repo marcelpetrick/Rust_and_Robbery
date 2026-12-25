@@ -145,30 +145,46 @@ fn ease(t: f32, len: f32) -> f32 {
 /// and keeps clear of the middle.
 pub const SWORD_KEY: Key = Key::new(SWORD_REST, -1.25, 0.0).turned(-0.2, 0.0);
 /// Wind-up of a cut from the right: the hand high on the right, the blade
-/// cocked over to the right with the edge rolled round.
-pub const WIND_RIGHT: Key = Key::new(Vec3::new(0.3, -0.2, -0.5), -0.62, -0.5).turned(0.15, 0.5);
-/// Wind-up of a cut from the left: the hand crossed over to the left.
-pub const WIND_LEFT: Key = Key::new(Vec3::new(-0.06, -0.22, -0.5), -0.62, 0.75).turned(-0.15, -0.5);
-/// Contact: the blade level and straight ahead, the point in the middle.
-pub const CONTACT: Key = Key::new(Vec3::new(0.0, -0.2, -0.6), -1.35, 0.0);
-/// Follow-through of a cut from the right: low on the left.
+/// cocked up and over to the right with the edge rolled round, so the cut
+/// runs down to the low left (X4 of the swing study).
+pub const WIND_RIGHT: Key = Key::new(Vec3::new(0.26, -0.12, -0.5), -0.6, -0.55).turned(0.15, 0.5);
+/// Follow-through of a cut from the right: low on the left, the edge
+/// rolled the other way.
 pub const FOLLOW_LEFT: Key =
-    Key::new(Vec3::new(-0.1, -0.27, -0.52), -1.15, 1.1).turned(-0.15, -0.5);
-/// Follow-through of a cut from the left: low on the right.
-pub const FOLLOW_RIGHT: Key = Key::new(Vec3::new(0.3, -0.3, -0.54), -1.2, -0.95).turned(0.15, 0.5);
-/// Before the lunge: the hand drawn back, the point already forward.
-pub const THRUST_READY: Key = Key::new(Vec3::new(0.22, -0.24, -0.36), -1.45, 0.12);
-/// End of the lunge: the arm out, the point furthest forward.
-pub const THRUST_OUT: Key = Key::new(Vec3::new(0.1, -0.2, -0.66), -1.5, 0.12);
+    Key::new(Vec3::new(-0.08, -0.27, -0.55), -1.6, 0.8).turned(-0.15, -0.5);
+/// Wind-up of a cut from the left: where the cut from the right ended, so
+/// the next cut runs back up the same diagonal.
+pub const WIND_LEFT: Key = FOLLOW_LEFT;
+/// Follow-through of a cut from the left: where the cut from the right
+/// began.
+pub const FOLLOW_RIGHT: Key = WIND_RIGHT;
+/// Contact: the arm stretched, the shoulder leaning in, the blade level
+/// and the point just right of and below the middle. Its point reaches
+/// 1.52 m on level ground; the view's step makes up the rest of the
+/// slash's reach (see [`super::step`]).
+pub const CONTACT: Key = Key::new(Vec3::new(0.07, -0.24, -0.733), -1.3, 0.12).turned(-0.1, 0.0);
+/// Before the lunge: the hand drawn back a few centimetres and low on the
+/// right, the point level with the eye just right of the middle (X6 of
+/// the swing study). From there the lunge drives the point fast enough
+/// for the whole trail at contact.
+pub const THRUST_READY: Key =
+    Key::new(Vec3::new(0.28, -0.26, -0.475), -1.22, 0.15).turned(-0.2, 0.0);
+/// End of the lunge: the arm out, the point furthest forward and in the
+/// middle of the picture.
+pub const THRUST_OUT: Key =
+    Key::new(Vec3::new(0.045, -0.16, -0.74), -1.42, 0.18).turned(-0.27, 0.0);
 
 /// The blackjack at rest: up and forward, leaning slightly inwards.
 pub const BLACKJACK_KEY: Key = Key::new(BLACKJACK_REST, -0.85, 0.3);
 /// The blackjack raised high, the sap tipped back.
-pub const COSH_UP: Key = Key::new(Vec3::new(0.22, -0.1, -0.42), 0.35, 0.2).turned(0.1, 0.0);
-/// The blackjack at the end of its strike: down and forward.
-pub const COSH_HIT: Key = Key::new(Vec3::new(0.1, -0.24, -0.54), -1.5, 0.1);
+pub const COSH_UP: Key = Key::new(Vec3::new(0.2, -0.1, -0.5), 0.35, 0.2).turned(0.1, 0.0);
+/// The blackjack at the end of its strike: the arm stretched down and
+/// forward, the sap low in the middle third of the picture (X5 of the
+/// swing study).
+pub const COSH_HIT: Key = Key::new(Vec3::new(0.16, -0.26, -0.78), -1.62, -0.1).turned(-0.27, 0.0);
 /// The top of the bounce after the strike.
-pub const COSH_BOUNCE_KEY: Key = Key::new(Vec3::new(0.12, -0.2, -0.52), -1.2, 0.12);
+pub const COSH_BOUNCE_KEY: Key =
+    Key::new(Vec3::new(0.17, -0.23, -0.72), -1.4, -0.08).turned(-0.25, 0.0);
 
 /// The wind-up and follow-through keys of a cut from one side.
 fn sides(from_right: bool) -> (Key, Key) {

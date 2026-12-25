@@ -451,6 +451,92 @@ fn the_arms_follow_the_weapon_in_hand_and_the_draw_hand_the_nock() {
 }
 
 #[test]
+fn the_view_steps_with_a_thrust_stops_short_of_a_wall_and_comes_back() {
+    use crate::level::StaticWorld;
+    use crate::player::{PlayerState, aim_eye, camera_transform};
+    // The camera as the player's eye puts it, and as it is shown.
+    let seen = |app: &mut App| {
+        let state = *app.world().resource::<PlayerState>();
+        let world = app.world().resource::<StaticWorld>().collision.clone();
+        let alpha = app.world().resource::<Time<Fixed>>().overstep_fraction();
+        let eye = camera_transform(&state, &world, alpha);
+        let rules = aim_eye(&state, &world);
+        let shown = *app
+            .world_mut()
+            .query_filtered::<&Transform, With<PlayerCamera>>()
+            .single(app.world())
+            .unwrap();
+        let stepped = app.world().resource::<step::ViewStep>().0;
+        (eye, rules, shown, stepped)
+    };
+    let mut app = pinned_app(Equip::Sword, Pose::Thrust);
+    run(&mut app, 30);
+    let (eye, rules, shown, stepped) = seen(&mut app);
+    let ahead = step::level_ahead(shown.rotation).unwrap();
+    let thrust = step::step_length(Stroke::Thrust { from_right: true });
+    assert!(stepped > 0.1 && stepped <= thrust + 1e-5, "{stepped}");
+    assert!(
+        shown
+            .translation
+            .abs_diff_eq(eye.translation + ahead * stepped, 1e-4)
+    );
+    // The eye the rules aim and strike from stays where it was.
+    assert!(rules.abs_diff_eq(eye.translation, 1e-4));
+    // A wall 0.3 m ahead: the view backs off to 0.2 m short of it.
+    let wall = eye.translation + ahead * 0.4;
+    app.world_mut()
+        .resource_mut::<StaticWorld>()
+        .collision
+        .boxes
+        .push(crate::collision::Aabb::from_center(
+            wall,
+            Vec3::new(0.1, 1.0, 0.1),
+        ));
+    run(&mut app, 1);
+    let (eye, _, shown, stepped) = seen(&mut app);
+    assert!(stepped <= 0.1 + 1e-4, "{stepped}");
+    assert!(
+        shown
+            .translation
+            .abs_diff_eq(eye.translation + ahead * stepped, 1e-4)
+    );
+    app.world_mut()
+        .resource_mut::<StaticWorld>()
+        .collision
+        .boxes
+        .pop();
+    // A dummy standing 0.6 m ahead stops the view 0.2 m short of its body;
+    // knocked down, it no longer does.
+    let feet = Vec3::new(eye.translation.x, 0.0, eye.translation.z) + ahead * 0.6;
+    let dummy = app
+        .world_mut()
+        .spawn((
+            crate::interact::Dummy::default(),
+            Transform::from_translation(feet),
+        ))
+        .id();
+    run(&mut app, 1);
+    let (eye, _, _, stepped) = seen(&mut app);
+    let room = step::step_room(eye.translation, ahead, &[], &[feet]);
+    assert!(room < thrust && (room - 0.1).abs() < 0.01, "{room}");
+    assert!((stepped - room).abs() < 1e-4, "{stepped}");
+    app.world_mut()
+        .get_mut::<crate::interact::Dummy>(dummy)
+        .unwrap()
+        .down = true;
+    run(&mut app, 10);
+    let (_, _, _, stepped) = seen(&mut app);
+    assert!((stepped - thrust).abs() < 1e-4, "{stepped}");
+    app.world_mut().despawn(dummy);
+    // Back at rest the step eases away, one frame at a time.
+    app.insert_resource(pin(Equip::Sword, Pose::Rest));
+    run(&mut app, 30);
+    let (eye, _, shown, stepped) = seen(&mut app);
+    assert_eq!(stepped, 0.0);
+    assert!(shown.translation.abs_diff_eq(eye.translation, 1e-5));
+}
+
+#[test]
 fn the_fill_lamp_follows_the_light_on_the_player() {
     let mut app = game_app();
     run(&mut app, 3);
