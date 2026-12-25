@@ -19,7 +19,8 @@ flowchart LR
     rh --> r61[v0.6.1 a clean quit]:::done
     r61 --> r6[v0.7.0 the look: presets, scanned textures]:::done
     r6 --> r7[v0.8.0 the fight: weapons, reach, graphics menu]:::done
-    r7 --> r8[v0.9.0 the fight, part 2: swings that connect, guard attacks, arrows]:::active
+    r7 --> r81[v0.8.1 the parts list: SBOMs]:::done
+    r81 --> r8[v0.9.0 the fight, part 2: swings that connect, guard attacks, arrows]:::active
     r8 --> r9[v0.10.0 the satchel: items, hands]:::next
     r9 --> r10[v0.11.0 the night: dark, moon, menu map]:::next
     r10 --> r11[v0.12.0 the houses, mission 3]:::next
@@ -74,6 +75,10 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 | Release v0.5.2 (guards stay out of walls, checked quicksaves, menu and map fixes) | — | Tag `v0.5.2` |
 
 ## In progress
+
+State on 2026-12-25 12:05 (Berlin): v0.8.1 ("the parts list") is prepared on `rc/v0.8.1` by [plan v0.8.1](../plans/v0.8.1.md):
+the SBOMs in SPDX and CycloneDX on every release page (WISH-087), reviewed and fixed
+([review record](reviews/v0.8.1-sbom.md)); the version is raised; the game does not change.
 
 State on 2026-12-25 09:04 (Berlin): v0.8.0 ("the fight") is the latest published release. It ships with what is built, with the bow string fix
 ([plan v0.8.0](../plans/v0.8.0.md), revision 7, decision D17, amended 2026-12-25; Q67 puts the cut to the owner). Merged into `rc/v0.8.0`: the ported weapons, the
@@ -170,7 +175,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Graphics page in the main menu; the preset is saved with the profile | WISH-084 (owner 2026-12-24, Q50) | `wip/menu` | Merged into `rc/v0.8.0`; release v0.8.0; branch review fixed ([review record](reviews/v0.8.0-menu.md)) |
 | Main menu notice about an old `./saves` folder left alone | WISH-085 (owner 2026-12-24, Q52) | `wip/menu` | Merged into `rc/v0.8.0`; release v0.8.0; branch review fixed ([review record](reviews/v0.8.0-menu.md)) |
 | Guards walk stairs to their posts on another floor | WISH-086 (Q66, 2026-12-25) | — | Planned; release v0.9.0 |
-| SBOMs in SPDX and CycloneDX on every release page | WISH-087 (owner 2026-12-25) | `rc/v0.8.1` | Built (`7f39e18`), reviewed and fixed ([review record](reviews/v0.8.1-sbom.md)); release v0.8.1 ([plan v0.8.1](../plans/v0.8.1.md)) |
+| SBOMs in SPDX and CycloneDX on every release page | WISH-087 (owner 2026-12-25) | `rc/v0.8.1` | Built (`7f39e18`), reviewed and fixed ([review record](reviews/v0.8.1-sbom.md)); changelog 0.8.1; release v0.8.1 ([plan v0.8.1](../plans/v0.8.1.md)) |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
 
@@ -180,10 +185,12 @@ no healing while the world is paused.
 
 ## Next
 
-1. Plan v0.9.0 ("the fight, part 2") from the outline in [plan v0.8.0](../plans/v0.8.0.md), with its studies, its red-team
+1. Publish 0.8.1, the parts lists (WISH-087), by [plan v0.8.1](../plans/v0.8.1.md): built, reviewed and fixed; the
+   version is raised.
+2. Plan v0.9.0 ("the fight, part 2") from the outline in [plan v0.8.0](../plans/v0.8.0.md), with its studies, its red-team
    passes and the quiet frame-rate run (Q48), which no quiet hour allowed
    before 0.8.0.
-2. Mutation testing only when the owner says "now we do mutation testing" (Q53).
+3. Mutation testing only when the owner says "now we do mutation testing" (Q53).
 
 ## Open questions
 
