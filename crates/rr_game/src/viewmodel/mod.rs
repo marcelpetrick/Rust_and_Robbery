@@ -19,6 +19,7 @@
 pub mod blow;
 pub mod camera;
 pub mod fire;
+pub mod hands;
 pub mod pose;
 pub mod shapes;
 pub mod swing;
@@ -37,6 +38,7 @@ use self::blow::{Blow, COSH_RAISE, SLASH_WIND_UP, Stroke};
 use self::swing::TrailEdge;
 use crate::cli::{LaunchOptions, Pose};
 use crate::equipment::Hands;
+use crate::graphics::FineDetail;
 use crate::interact::PlayerInventory;
 use crate::level::mesh::to_mesh;
 use crate::level::with_tangents;
@@ -96,6 +98,27 @@ pub struct NockedFire;
 /// The fading ribbon behind the sword's point during a cut.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SwordTrail;
+
+/// A piece of a gloved hand.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Glove;
+
+/// The right hand on the bow string, which follows the nock.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DrawHand;
+
+/// One bar of a sleeved arm: the weapon it shows with, which of its arms
+/// (0 holds the weapon, 1 draws the bow) and which bar (0 the forearm, 1
+/// the upper arm).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArmBar {
+    /// The weapon in hand.
+    pub equip: Equip,
+    /// Which arm.
+    pub arm: usize,
+    /// Which bar of it.
+    pub bar: usize,
+}
 
 /// The fletching of the nocked arrow, with the material of every arrow
 /// kind (by [`ArrowKind::index`]) so it shows the kind that will fly.
@@ -473,6 +496,79 @@ pub fn spawn_viewmodels(
             Visibility::Hidden,
         ));
         commands.spawn((fill_light(), ChildOf(camera)));
+        let held = [
+            (Equip::Bow, roots[0]),
+            (Equip::Blackjack, roots[1]),
+            (Equip::Sword, roots[2]),
+        ];
+        spawn_hands(&mut commands, &palette, &mut meshes, camera, &held);
+    }
+}
+
+/// Spawns a glove's pieces under `parent`: the leather, and the seams and
+/// stitches as fine detail that the low preset hides.
+fn spawn_glove(
+    commands: &mut Commands,
+    (base, fine): &(Model, Model),
+    palette: &GameMaterials,
+    meshes: &mut Assets<Mesh>,
+    parent: Entity,
+) {
+    for (mesh, material) in model_parts(base, palette, meshes) {
+        commands.spawn((
+            held_part(mesh, material, Transform::IDENTITY, parent),
+            Glove,
+        ));
+    }
+    for (mesh, material) in model_parts(fine, palette, meshes) {
+        commands.spawn((
+            held_part(mesh, material, Transform::IDENTITY, parent),
+            Glove,
+            FineDetail,
+        ));
+    }
+}
+
+/// Builds a glove on every weapon's grip, the draw hand on the bow string
+/// and the sleeved arms under the camera, hidden until posed.
+fn spawn_hands(
+    commands: &mut Commands,
+    palette: &GameMaterials,
+    meshes: &mut Assets<Mesh>,
+    camera: Entity,
+    roots: &[(Equip, Entity)],
+) {
+    for (equip, root) in roots {
+        let glove = hands::glove(&hands::fit(*equip), *equip == Equip::Bow);
+        spawn_glove(commands, &glove, palette, meshes, *root);
+        if *equip == Equip::Bow {
+            let draw = commands
+                .spawn((
+                    DrawHand,
+                    hands::draw_hand(0.0),
+                    Visibility::Inherited,
+                    ChildOf(*root),
+                ))
+                .id();
+            spawn_glove(commands, &hands::draw_glove(), palette, meshes, draw);
+        }
+    }
+    let (fore, upper) = (hands::FOREARM_RADII, hands::UPPER_RADII);
+    let bars = [
+        meshes.add(to_mesh(hands::sleeve(fore.0, fore.1, 12))),
+        meshes.add(to_mesh(hands::sleeve(upper.0, upper.1, 12))),
+    ];
+    let wool = palette.get(Mat::Wool);
+    for (equip, count) in [(Equip::Bow, 2), (Equip::Blackjack, 1), (Equip::Sword, 1)] {
+        for arm in 0..count {
+            for (bar, mesh) in bars.iter().enumerate() {
+                commands.spawn((
+                    held_part(mesh.clone(), wool.clone(), Transform::IDENTITY, camera),
+                    ArmBar { equip, arm, bar },
+                    Visibility::Hidden,
+                ));
+            }
+        }
     }
 }
 
@@ -532,6 +628,35 @@ pub fn pose_viewmodels(
         if material.0 != *wanted {
             material.0 = wanted.clone();
         }
+    }
+}
+
+/// Bends the sleeved arms to the hands of the weapon in hand and keeps the
+/// draw hand on the nock.
+pub fn pose_hands(
+    time: Res<Time>,
+    inventory: Res<PlayerInventory>,
+    held: Res<Hands>,
+    pin: Res<ViewModelPin>,
+    mut bars: Query<(&ArmBar, &mut Transform, &mut Visibility)>,
+    mut draw: Query<&mut Transform, (With<DrawHand>, Without<ArmBar>)>,
+) {
+    let selected = inventory.0.selected;
+    let view = pin.view(&held, time.elapsed_secs());
+    let arms = selected.map(|equip| hands::arms(equip, held_pose(equip, &view), &view));
+    for (bar, mut t, mut vis) in &mut bars {
+        let posed = arms
+            .as_ref()
+            .filter(|_| selected == Some(bar.equip))
+            .and_then(|all| all.get(bar.arm))
+            .map(|(_, pair)| pair[bar.bar]);
+        set_visible(&mut vis, posed.is_some());
+        if let Some(pose) = posed {
+            *t = pose;
+        }
+    }
+    for mut t in &mut draw {
+        *t = hands::draw_hand(view.power);
     }
 }
 
@@ -665,6 +790,7 @@ impl Plugin for ViewModelPlugin {
                     apply_pin,
                     spawn_viewmodels,
                     pose_viewmodels,
+                    pose_hands,
                     pose_bow,
                     draw_trail,
                     light_viewmodels,

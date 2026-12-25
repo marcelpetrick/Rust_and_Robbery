@@ -341,6 +341,20 @@ fn everything_in_hand_is_rigid_and_on_the_viewmodel_layer() {
         let world = app.world();
         let parts = descendants(world, root);
         assert!(parts.len() >= 3, "{equip:?}");
+        // A gloved hand holds every weapon: leather and cuff, and the
+        // seams as fine detail.
+        let gloves: Vec<Entity> = parts
+            .iter()
+            .copied()
+            .filter(|e| world.get::<Glove>(*e).is_some())
+            .collect();
+        let hands = if equip == Equip::Bow { 2 } else { 1 };
+        assert_eq!(gloves.len(), 4 * hands, "{equip:?} gloves");
+        let fine = gloves
+            .iter()
+            .filter(|e| world.get::<FineDetail>(**e).is_some())
+            .count();
+        assert_eq!(fine, 2 * hands, "{equip:?} seams");
         for e in &parts {
             if world.get::<Mesh3d>(*e).is_some() {
                 assert_eq!(world.get::<RenderLayers>(*e), Some(&viewmodel_layers()));
@@ -348,7 +362,9 @@ fn everything_in_hand_is_rigid_and_on_the_viewmodel_layer() {
             }
         }
         // Every mesh hung directly on the root moves with it unchanged,
-        // except the string and the horns, which follow the bending limbs.
+        // gloves included, except the string and the horns, which follow
+        // the bending limbs. The draw hand is no mesh: its glove hangs on
+        // it and it follows the nock.
         for e in world.get::<Children>(root).unwrap().to_vec() {
             if world.get::<Mesh3d>(e).is_some()
                 && world.get::<BowString>(e).is_none()
@@ -368,6 +384,70 @@ fn everything_in_hand_is_rigid_and_on_the_viewmodel_layer() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].0, viewmodel_layers());
     assert!(app.world().get::<PlayerCamera>(found[0].1).is_some());
+    // The sleeves hang on the camera, on the viewmodel layer, without
+    // shadows: two bars for each arm, two arms for the bow.
+    let mut bars = app
+        .world_mut()
+        .query::<(&ArmBar, &RenderLayers, &ChildOf, Has<NotShadowCaster>)>();
+    let found: Vec<(ArmBar, bool)> = bars
+        .iter(app.world())
+        .map(|(b, l, c, flat)| {
+            assert_eq!(*l, viewmodel_layers());
+            assert!(app.world().get::<PlayerCamera>(c.parent()).is_some());
+            (*b, flat)
+        })
+        .collect();
+    assert_eq!(found.len(), 8);
+    assert!(found.iter().all(|(_, flat)| *flat));
+    for (equip, arms) in [(Equip::Bow, 2), (Equip::Blackjack, 1), (Equip::Sword, 1)] {
+        let n = found.iter().filter(|(b, _)| b.equip == equip).count();
+        assert_eq!(n, 2 * arms, "{equip:?}");
+    }
+}
+
+#[test]
+fn the_arms_follow_the_weapon_in_hand_and_the_draw_hand_the_nock() {
+    for (equip, pose) in [
+        (Equip::Sword, Pose::Swing),
+        (Equip::Blackjack, Pose::Windup),
+        (Equip::Bow, Pose::Draw),
+        (Equip::Bow, Pose::HalfDraw),
+    ] {
+        let mut app = pinned_app(equip, pose);
+        run(&mut app, 2);
+        let view = shown_view(&app);
+        let expected = hands::arms(equip, held_pose(equip, &view), &view);
+        let bars: Vec<(ArmBar, Transform, Visibility)> = app
+            .world_mut()
+            .query::<(&ArmBar, &Transform, &Visibility)>()
+            .iter(app.world())
+            .map(|(b, t, v)| (*b, *t, *v))
+            .collect();
+        for (bar, t, vis) in bars {
+            if bar.equip == equip {
+                assert_eq!(vis, Visibility::Inherited, "{bar:?}");
+                assert_eq!(t, expected[bar.arm].1[bar.bar], "{bar:?}");
+            } else {
+                assert_eq!(vis, Visibility::Hidden, "{bar:?} with {equip:?}");
+            }
+        }
+        let draw = *app
+            .world_mut()
+            .query_filtered::<&Transform, With<DrawHand>>()
+            .single(app.world())
+            .unwrap();
+        assert_eq!(draw, hands::draw_hand(view.power));
+    }
+    // With nothing in hand no arm shows.
+    let mut app = game_app();
+    run(&mut app, 2);
+    let shown = app
+        .world_mut()
+        .query_filtered::<&Visibility, With<ArmBar>>()
+        .iter(app.world())
+        .filter(|v| **v != Visibility::Hidden)
+        .count();
+    assert_eq!(shown, 0);
 }
 
 #[test]
