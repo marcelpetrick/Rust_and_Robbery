@@ -19,7 +19,8 @@ flowchart LR
     rh --> r61[v0.6.1 a clean quit]:::done
     r61 --> r6[v0.7.0 the look: presets, scanned textures]:::done
     r6 --> r7[v0.8.0 the fight: weapons, reach, graphics menu]:::done
-    r7 --> r8[v0.9.0 the fight, part 2: blows that land, hands, fire arrows]:::active
+    r7 --> r81[v0.8.1 the parts list: SBOMs]:::done
+    r81 --> r8[v0.9.0 the fight, part 2: blows that land, hands, rust and old walls]:::active
     r8 --> r8b[v0.10.0 the fight, part 3: arrows that wound and stay, stairs]:::next
     r8b --> r8c[v0.11.0 the fight, part 4: guard attacks, falls]:::next
     r8c --> r9[v0.12.0 the satchel: items, hands]:::next
@@ -77,14 +78,22 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-25 10:15 (Berlin): [plan v0.9.0 "the fight, part 2"](../plans/v0.9.0.md) is written (revision 1,
-red team next). v0.9.0 brings blows that land where the swing meets the guard (K1, WISH-067), gloved hands on the
-weapon grips (V1), the remaining swing fixes (V3, V4), the weapons review and the BUG-002 check, fire arrows in the
-warehouse (Q65) and guards who pass 1.0 m doorways (BUG-006). The rest of the fight follows in two releases (D1, Q68,
-proposed GO): v0.10.0 "the fight, part 3" with arrows that wound and stay and guards who walk stairs, v0.11.0 "the
-fight, part 4" with guard attacks and varied falls. The satchel moves to v0.12.0, the night to v0.13.0 and the houses
-to v0.14.0 (note in [decision record 0002](decisions/0002-owner-wishes.md)). The repair of the swept arc runs on
-`wip/arc`, the doorway study on `wip/doors`.
+State on 2026-12-25 12:30 (Berlin): [plan v0.9.0 "the fight, part 2"](../plans/v0.9.0.md) is at revision 2, with
+red team pass 1 worked in; its commit waits for the numbers of the wear study S6. v0.9.0 brings blows that land where
+the swing meets the guard (K1, WISH-067), gloved hands on the weapon grips (V1), the remaining swing fixes (V3, V4),
+slight rust on weapons and guards' gear and old, worn walls (stream E, WISH-088 and WISH-089, the owner's wish of
+2026-12-25), the weapons review and the BUG-002 check, fire arrows in the warehouse (Q65) and guards who pass 1.0 m
+doorways (BUG-006): 22 planned commits, three profiling runs included, about 25 with review fixes. If it grows, the fire
+arrows drop first, then the doorway fix; the wear stays. The rest of the fight follows in two releases (D1, Q68):
+v0.10.0 "the fight, part 3" with arrows that wound and stay, who dies from one sword blow (Q62) and guards who walk
+stairs; v0.11.0 "the fight, part 4" with guard attacks, sword stamina, the drawn bow that slows you (Q63) and varied
+falls. The satchel moves to v0.12.0, the night to v0.13.0 and the houses to v0.14.0 (note in
+[decision record 0002](decisions/0002-owner-wishes.md)). The repair of the swept arc runs on `wip/arc`, the doorway
+study on `wip/doors`, the wear study on `wip/wear`.
+
+State on 2026-12-25 12:05 (Berlin): v0.8.1 ("the parts list") is prepared on `rc/v0.8.1` by [plan v0.8.1](../plans/v0.8.1.md):
+the SBOMs in SPDX and CycloneDX on every release page (WISH-087), reviewed and fixed
+([review record](reviews/v0.8.1-sbom.md)); the version is raised; the game does not change.
 
 State on 2026-12-25 09:04 (Berlin): v0.8.0 ("the fight") is the latest published release. It ships with what is built, with the bow string fix
 ([plan v0.8.0](../plans/v0.8.0.md), revision 7, decision D17, amended 2026-12-25; Q67 puts the cut to the owner). Merged into `rc/v0.8.0`: the ported weapons, the
@@ -159,7 +168,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Town horizon: rooftops, a church tower, lit windows | WISH-061 (owner 2026-12-12) | — | Planned; release v0.13.0 |
 | Own pickup sound for each kind of loot | WISH-062 (owner 2026-12-12) | — | Planned; release v0.12.0 |
 | Wall carpets in the mansion and the warehouse office | WISH-063 (owner 2026-12-12) | — | Planned; release v0.14.0 |
-| Weathered, lived-in houses | WISH-064 (owner 2026-12-12) | — | Planned; release v0.14.0 |
+| Weathered, lived-in houses: furniture, laundry, clutter, worn floors, soot | WISH-064 (owner 2026-12-12) | — | Planned; release v0.14.0; the wear of walls moved to WISH-089 (plan v0.9.0, D15) |
 | Medieval houses with nooks and crannies | WISH-065 (owner 2026-12-12) | — | Planned; release v0.14.0 |
 | Fallen guards lie where they fell, in varied falls | WISH-066 (owner 2026-12-12) | — | Planned; release v0.11.0 "the fight, part 4" (Q68) |
 | Weapon swings that connect | WISH-067 (owner 2026-12-12) | `study/arc` | Planned; release v0.9.0 (plan v0.8.0, D17); the rule of study S4 is built, not merged |
@@ -181,6 +190,9 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Graphics page in the main menu; the preset is saved with the profile | WISH-084 (owner 2026-12-24, Q50) | `wip/menu` | Merged into `rc/v0.8.0`; release v0.8.0; branch review fixed ([review record](reviews/v0.8.0-menu.md)) |
 | Main menu notice about an old `./saves` folder left alone | WISH-085 (owner 2026-12-24, Q52) | `wip/menu` | Merged into `rc/v0.8.0`; release v0.8.0; branch review fixed ([review record](reviews/v0.8.0-menu.md)) |
 | Guards walk stairs to their posts on another floor | WISH-086 (Q66, 2026-12-25) | — | Planned; release v0.10.0 "the fight, part 3" (Q68) |
+| SBOMs in SPDX and CycloneDX on every release page | WISH-087 (owner 2026-12-25) | `rc/v0.8.1` | Built (`7f39e18`), reviewed and fixed ([review record](reviews/v0.8.1-sbom.md)); changelog 0.8.1; release v0.8.1 ([plan v0.8.1](../plans/v0.8.1.md)) |
+| Slightly rusty weapons and gear, each guard worn differently | WISH-088 (owner 2026-12-25) | `wip/wear`, `wip/swing` | Planned; release v0.9.0 (plan v0.9.0, D15); study S6 first |
+| Old, worn walls: chips, cracks, stains, moss, rubble | WISH-089 (owner 2026-12-25) | `wip/wear` | Planned; release v0.9.0 (plan v0.9.0, D15); study S6 first |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
 
@@ -190,8 +202,8 @@ no healing while the world is paused.
 
 ## Next
 
-1. Build v0.9.0 ("the fight, part 2") by [plan v0.9.0](../plans/v0.9.0.md): its red team, its studies S1 to S5, the
-   streams A to C, and the quiet frame-rate run (Q48, Q69), which no quiet hour allowed before 0.8.0.
+1. Build v0.9.0 ("the fight, part 2") by [plan v0.9.0](../plans/v0.9.0.md): its next red team pass, its studies S1 to
+   S6, the streams A to E, and the quiet frame-rate run (Q48, Q69), which no quiet hour allowed before 0.8.0.
 2. Mutation testing only when the owner says "now we do mutation testing" (Q53).
 
 ## Open questions
@@ -199,7 +211,8 @@ no healing while the world is paused.
 Nothing waits for the owner: on 2026-12-25 the owner asked the coordinator to answer the open questions, so Q56 to Q58 and
 Q60 to Q70 of [the question list](../questions.md) are decided as proposed, and the owner can still change them; Q61 to Q67 reach `main` with the release, and the release report names them to the owner: Q56 (the fight in two steps), Q57 (WISH-053 split), Q58 (gloved hands on the weapon grips), Q60
 (the order of studies and streams), Q61 (the blackjack reaches 1.5 m at ±30°, and the yard stop moves 0.2 m closer), Q62
-(who dies from one sword blow, 0.9.0), Q63 (sprint stays free; a drawn bow slows you in 0.9.0), Q64 (Pieter's first
+(who dies from one sword blow; v0.10.0 since plan v0.9.0 revision 2), Q63 (sprint stays free; a drawn bow slows you;
+v0.11.0 since plan v0.9.0 revision 2), Q64 (Pieter's first
 post moves 2 m, BUG-005), Q65 (a few fire arrows in the warehouse in 0.9.0), Q66 (guards stay on their own floor) and Q67 (what ships in 0.8.0,
 what waits for 0.9.0).
 Plan v0.9.0 adds Q68 (the rest of the fight in two more releases, v0.10.0 and v0.11.0), Q69 (0.9.0 may ship without

@@ -4,6 +4,24 @@ All notable changes are listed here. The format follows Conventional Commits.
 The release job writes the GitHub release notes from the commits with `scripts/release_notes.py`; from 0.5.0 on, the
 hand-written section of this file is put above them.
 
+## 0.8.1 - 2026-12-25
+
+The parts list: every release page now says what the game is made of.
+
+### Features
+
+- **release:** Each release page carries two parts lists (SBOMs) for each system, in SPDX 2.3 and CycloneDX 1.5
+  (WISH-087). They list every Rust library the program uses on that system, the two fonts and every photo-scanned
+  texture, each with its version, licence, source and SHA-256 checksum. Both files of a system name the same parts,
+  and the release stops when they do not, when a library the program uses is missing, or when the official format
+  checks fail. The libraries that only build scripts use, the Rust standard library and the system libraries the game
+  loads are not listed; macro libraries, which run while the game is compiled, are. The manual says how to check a file
+  ("Check the parts list").
+
+### Compatibility
+
+- **game:** The game is the same as 0.8.0; quicksaves and profiles of 0.8.0 load unchanged.
+
 ## 0.8.0 - 2026-12-25
 
 The fight, part 1: blows you can see coming, a bow that looks right and guards who keep their distance.
