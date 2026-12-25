@@ -28,8 +28,8 @@ pub use camera::{
     viewmodel_layers,
 };
 pub use pose::{
-    BLACKJACK_REST, BOW_REST, DRAW_LENGTH, HeldView, SWORD_REST, arrow_seat, bar_between,
-    fill_lumens, held_pose, limb_ring, nock, string_nock, sway_offset,
+    BLACKJACK_REST, BOW_REST, DRAW_LENGTH, HeldView, SWORD_REST, bar_between, fill_lumens,
+    held_pose, limb_ring, nock, nocked_arrow, nocked_vanes, string_nock, sway_offset,
 };
 pub use shapes::{LIMB_TIP, bent_tip, tip};
 
@@ -188,6 +188,15 @@ impl ViewModelPin {
 /// How far the limbs bend: with the draw, plus the ring after a shot.
 pub fn bow_bend(view: &HeldView) -> f32 {
     view.power + limb_ring(view.since_release)
+}
+
+/// One half of the string (the upper or the lower), from its bent limb tip
+/// to the nock.
+pub fn string_half(upper: bool, view: &HeldView) -> Transform {
+    bar_between(
+        bent_tip(upper, bow_bend(view)),
+        string_nock(view.power, limb_ring(view.since_release)),
+    )
 }
 
 /// The small turn of the view while a blow lands: none without a blow.
@@ -428,7 +437,7 @@ pub fn spawn_viewmodels(
         let nocked = commands
             .spawn((
                 NockedArrow,
-                Transform::from_translation(arrow_seat(0.0)),
+                nocked_arrow(0.0),
                 Visibility::Hidden,
                 ChildOf(bow),
             ))
@@ -437,12 +446,7 @@ pub fn spawn_viewmodels(
             commands.spawn(held_part(mesh, material, Transform::IDENTITY, nocked));
         }
         commands.spawn((
-            held_part(
-                parts.vanes,
-                parts.fletch[0].clone(),
-                Transform::IDENTITY,
-                nocked,
-            ),
+            held_part(parts.vanes, parts.fletch[0].clone(), nocked_vanes(), nocked),
             NockedVanes(parts.fletch),
         ));
         let glow = fire.parts(&mut meshes, &mut materials);
@@ -514,7 +518,7 @@ pub fn pose_viewmodels(
     let kind = inventory.0.arrow_kind;
     let has_arrow = inventory.0.arrows[kind.index()] > 0;
     for (mut t, mut vis) in &mut arrows {
-        t.translation = arrow_seat(view.power);
+        *t = nocked_arrow(view.power);
         set_visible(
             &mut vis,
             crate::equipment::arrow_on_string(has_arrow, view.since_release),
@@ -545,7 +549,6 @@ pub fn pose_bow(
 ) {
     let view = pin.view(&hands, time.elapsed_secs());
     let bend = bow_bend(&view);
-    let ring = limb_ring(view.since_release);
     for (mut limb, mesh) in &mut limbs {
         if (bend - limb.bend).abs() > BEND_STEP
             && let Some(mut data) = meshes.get_mut(&mesh.0)
@@ -558,7 +561,7 @@ pub fn pose_bow(
         t.translation = bent_tip(h.upper, bend);
     }
     for (s, mut t) in &mut strings {
-        *t = bar_between(bent_tip(s.upper, bend), string_nock(view.power, ring));
+        *t = string_half(s.upper, &view);
     }
 }
 

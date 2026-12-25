@@ -213,11 +213,14 @@ fn arrows_point_along_minus_z() {
     assert_outward(&vanes);
     assert!(is_watertight(&vanes));
     assert_eq!(vanes.positions.len() % 3, 0);
-    let back = ARROW_HALF - 0.025;
+    let back = ARROW_HALF - VANE_GAP;
     for q in &vanes.positions {
         let r = q[0].hypot(q[1]);
         assert!((0.0029..=0.0166).contains(&r), "{q:?}");
-        assert!(q[2] >= back - 0.11 - 1e-5 && q[2] <= back + 1e-5, "{q:?}");
+        assert!(
+            q[2] >= back - VANE_LENGTH - 1e-5 && q[2] <= back + 1e-5,
+            "{q:?}"
+        );
     }
     // One vane stands straight up (the cock feather).
     assert!(

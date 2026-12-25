@@ -8,11 +8,11 @@
 //! field of view, which does not change with the world camera's.
 
 use super::blow::Blow;
-use super::shapes::{ARROW_HALF, ARROW_RISE, BRACE};
+use super::shapes::{ARROW_HALF, ARROW_RISE, ARROW_SIDE, BRACE, FLEX_BACK};
 use super::swing;
 use bevy::prelude::*;
 use rr_core::inventory::Equip;
-use std::f32::consts::TAU;
+use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// Vertical field of view of the viewmodel camera in degrees.
 pub const VIEW_FOV_DEGREES: f32 = 60.0;
@@ -29,8 +29,6 @@ pub const BLACKJACK_REST: Vec3 = Vec3::new(0.24, -0.26, -0.44);
 pub const SWORD_REST: Vec3 = Vec3::new(0.4, -0.26, -0.5);
 /// How far the nock moves back at full draw.
 pub const DRAW_LENGTH: f32 = 0.32;
-/// The nocked arrow lies against the left side of the grip.
-pub const ARROW_SIDE: f32 = 0.014;
 /// The bow leans its top towards the middle of the view (radians).
 pub const BOW_CANT: f32 = -0.28;
 /// Where the bow grip goes at full draw: in towards the line of sight and
@@ -49,8 +47,9 @@ pub const RING_HZ: f32 = 16.0;
 pub const RING_FADE: f32 = 0.12;
 /// Largest extra bend while the limbs ring.
 pub const RING_DEPTH: f32 = 0.3;
-/// How far the nock swings per unit of ring, in metres.
-pub const RING_STRING: f32 = 0.06;
+/// How far the nock swings per unit of ring, in metres: as far as the limb
+/// tips, so a string without an arrow stays straight while it rings.
+pub const RING_STRING: f32 = FLEX_BACK;
 /// How far the bow jumps forward on release, in metres.
 pub const SNAP: f32 = 0.025;
 /// Seconds until the jump is at its furthest.
@@ -68,10 +67,27 @@ pub fn nock(power: f32) -> Vec3 {
     Vec3::new(0.0, ARROW_RISE, BRACE + DRAW_LENGTH * power.clamp(0.0, 1.0))
 }
 
-/// Centre of the nocked arrow relative to the grip: its nock on the string,
-/// its shaft along the left of the grip.
-pub fn arrow_seat(power: f32) -> Vec3 {
-    nock(power) + Vec3::new(-ARROW_SIDE, 0.0, -ARROW_HALF)
+/// Pose of the nocked arrow relative to the grip at a draw power: its nock
+/// in the middle of the string, its shaft across the arrow shelf beside
+/// the grip. So it points a little outwards, most at rest, when the
+/// string is closest to the grip. It stays upright, so the glow of a fire
+/// arrow rises upwards.
+pub fn nocked_arrow(power: f32) -> Transform {
+    let notch = nock(power);
+    let crossing = Vec3::new(-ARROW_SIDE, ARROW_RISE, 0.0);
+    let ahead = (crossing - notch).normalize();
+    let rotation = Quat::from_rotation_arc(Vec3::NEG_Z, ahead);
+    Transform {
+        translation: notch - rotation * (Vec3::Z * ARROW_HALF),
+        rotation,
+        scale: Vec3::ONE,
+    }
+}
+
+/// Turn of the nocked arrow's vanes about its shaft: the odd vane points
+/// away from the bow, and the other two pass the bow freely.
+pub fn nocked_vanes() -> Transform {
+    Transform::from_rotation(Quat::from_rotation_z(FRAC_PI_2))
 }
 
 /// Transform of a thin bar (unit length along +Y) spanning `a` to `b`.
