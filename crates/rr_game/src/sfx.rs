@@ -32,6 +32,8 @@ pub enum SoundId {
     BlackjackThud,
     /// Sword cutting air.
     SwordSwing,
+    /// A sword meeting a guard: a dry chock of steel on a padded coat.
+    BladeHit,
     /// An alarm horn and shout.
     AlertHorn,
     /// Coins jingling.
@@ -70,7 +72,7 @@ pub enum SoundId {
 
 impl SoundId {
     /// Every sound, in bank order.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::BowCreak,
         Self::BowDrawLow,
         Self::BowDrawMid,
@@ -82,6 +84,7 @@ impl SoundId {
         Self::DoorCreak,
         Self::BlackjackThud,
         Self::SwordSwing,
+        Self::BladeHit,
         Self::AlertHorn,
         Self::CoinJingle,
         Self::Pickup,
@@ -138,7 +141,7 @@ mod tests {
         assert_eq!(Sfx::ui(SoundId::Pickup).at, None);
         let mut seen = std::collections::HashSet::new();
         assert!(SoundId::ALL.iter().all(|s| seen.insert(*s)));
-        assert_eq!(SoundId::ALL.len(), 28);
+        assert_eq!(SoundId::ALL.len(), 29);
         assert!(SoundId::ALL.contains(&SoundId::DogWhine));
         for bow in [
             SoundId::BowDrawLow,

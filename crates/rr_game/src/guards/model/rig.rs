@@ -17,6 +17,7 @@ use super::pose::{
     side_index, upper_body, weapon_arm,
 };
 use super::{HIP, Limb, Look, WAIST, eye_height, scale};
+use crate::flinch::Flinch;
 use crate::guards::{
     ARM_RAISE_TIME, Carried, FOLLOW_THROUGH, GuardBody, GuardBrain, GuardInfo, GuardWalk,
     LimbPivot, animate_guards,
@@ -143,6 +144,7 @@ pub fn pose_guards(
         &GuardInfo,
         &Transform,
         Has<Carried>,
+        Option<&Flinch>,
         &Children,
     )>,
     mut bodies: Query<(&GuardBody, &mut Transform, &Children), Without<GuardBrain>>,
@@ -156,7 +158,7 @@ pub fn pose_guards(
     >,
 ) {
     let mut poses = HashMap::new();
-    for (brain, walk, info, root, carried, children) in &guards {
+    for (brain, walk, info, root, carried, flinch, children) in &guards {
         let look = &info.look();
         let s = scale(look);
         for child in children.iter() {
@@ -179,6 +181,7 @@ pub fn pose_guards(
                 look_at,
                 peg: look.peg,
                 bored: body.bored,
+                flinch: flinch.map_or(0.0, |f| f.weight()),
             });
             p.weapon = weapon_arm(walk.arm / ARM_RAISE_TIME, walk.blow / FOLLOW_THROUGH);
             let (offset, roll) = body_sway(&p, HIP * s);
@@ -388,6 +391,21 @@ mod tests {
             .find(|(p, _)| p.limb == limb)
             .map(|(_, t)| *t)
             .unwrap()
+    }
+
+    #[test]
+    fn a_flinching_guard_leans_back_until_the_flinch_ends() {
+        let mut app = app();
+        let g = spawn(&mut app, GERALD);
+        app.world_mut().entity_mut(g).insert(Flinch { age: 0.05 });
+        app.update();
+        let up = joint(&mut app, Joint::Chest).rotation * Vec3::Y;
+        let back = super::super::pose::FLINCH_LEAN.sin();
+        assert!((up.z - back).abs() < 2e-3, "{up}");
+        app.world_mut().entity_mut(g).remove::<Flinch>();
+        app.update();
+        let up = joint(&mut app, Joint::Chest).rotation * Vec3::Y;
+        assert!(up.z.abs() < 2e-3, "{up}");
     }
 
     #[test]

@@ -140,6 +140,10 @@ pub struct PlayerState {
     pub yaw: f32,
     /// View pitch in radians (positive looks up).
     pub pitch: f32,
+    /// Radians the view turned to the right in this frame's look (to the
+    /// left: negative), as the mouse turned it, not brought into one
+    /// circle; 0 while the view stands still, paused or not playing.
+    pub turn: f32,
     /// Current smoothed lean in `-1..=1`.
     pub lean: f32,
     /// Current smoothed eye height above the feet.
@@ -159,6 +163,7 @@ impl Default for PlayerState {
             previous: Vec3::ZERO,
             yaw: 0.0,
             pitch: 0.0,
+            turn: 0.0,
             lean: 0.0,
             eye_height: MoveParams::default().stand_eye,
             footstep_timer: 0.0,
@@ -314,11 +319,16 @@ pub fn next_intent(
     }
 }
 
+/// Radians the view turns to the right for mouse motion `delta`.
+pub fn turn_of(delta: Vec2, bindings: &InputBindings) -> f32 {
+    delta.x * bindings.mouse_sensitivity
+}
+
 /// Applies mouse motion to yaw and pitch; pitch stays short of vertical.
 pub fn apply_look(yaw: f32, pitch: f32, delta: Vec2, bindings: &InputBindings) -> (f32, f32) {
     let s = bindings.mouse_sensitivity;
     let dy = if bindings.invert_y { delta.y } else { -delta.y };
-    let yaw = (yaw - delta.x * s).rem_euclid(std::f32::consts::TAU);
+    let yaw = (yaw - turn_of(delta, bindings)).rem_euclid(std::f32::consts::TAU);
     (yaw, (pitch + dy * s).clamp(-PITCH_LIMIT, PITCH_LIMIT))
 }
 
@@ -398,6 +408,7 @@ pub fn mouse_look(
     mut state: ResMut<PlayerState>,
 ) {
     let scripted = std::mem::take(&mut virtual_input.look);
+    state.turn = 0.0;
     if paused.is_paused() || !phase.is_playing() {
         return;
     }
@@ -406,9 +417,11 @@ pub fn mouse_look(
     let mouse = motion
         .filter(|_| policy.grab)
         .map_or(Vec2::ZERO, |m| m.delta);
-    let (yaw, pitch) = apply_look(state.yaw, state.pitch, mouse + scripted, &bindings);
+    let delta = mouse + scripted;
+    let (yaw, pitch) = apply_look(state.yaw, state.pitch, delta, &bindings);
     state.yaw = yaw;
     state.pitch = pitch;
+    state.turn = turn_of(delta, &bindings);
 }
 
 /// Sends one-shot commands for pressed actions. Nothing is sent while
@@ -765,6 +778,9 @@ mod tests {
         b.invert_y = true;
         let (_, inv) = apply_look(0.0, 0.0, Vec2::new(0.0, 10.0), &b);
         assert!(near(inv, 0.1, 1e-6));
+        // The turn is not brought into one circle: 4 rad right stay 4 rad.
+        assert!(near(turn_of(Vec2::new(400.0, 3.0), &b), 4.0, 1e-6));
+        assert!(near(turn_of(Vec2::new(-10.0, 0.0), &b), -0.1, 1e-6));
     }
 
     #[test]
@@ -1134,16 +1150,28 @@ mod tests {
         let yaw = app.world().resource::<PlayerState>().yaw;
         let layout_yaw = app.world().resource::<LevelLayout>().spawn_yaw;
         assert!(yaw > layout_yaw, "{yaw}");
+        // The turn of each frame is kept as the mouse made it: to the left.
+        let turn = app.world().resource::<PlayerState>().turn;
+        assert!(near(turn, -0.22, 1e-6), "{turn}");
         app.insert_resource(Overlay::Pause);
         run(&mut app, 3);
         assert!(near(app.world().resource::<PlayerState>().yaw, yaw, 1e-6));
+        assert_eq!(app.world().resource::<PlayerState>().turn, 0.0);
         app.insert_resource(Overlay::None);
         app.insert_resource(CursorPolicy { grab: false });
         run(&mut app, 3);
         assert!(near(app.world().resource::<PlayerState>().yaw, yaw, 1e-6));
+        assert_eq!(app.world().resource::<PlayerState>().turn, 0.0);
         // Scripted look turns the view even without a captured cursor, once.
         app.world_mut().resource_mut::<VirtualInput>().look = Vec2::new(-100.0, 0.0);
-        run(&mut app, 3);
+        run(&mut app, 1);
+        assert!(near(
+            app.world().resource::<PlayerState>().turn,
+            -0.22,
+            1e-6
+        ));
+        run(&mut app, 2);
+        assert_eq!(app.world().resource::<PlayerState>().turn, 0.0);
         let turned = app.world().resource::<PlayerState>().yaw;
         assert!(near(turned, yaw + 0.22, 1e-4), "{turned}");
         assert_eq!(app.world().resource::<VirtualInput>().look, Vec2::ZERO);
