@@ -11,16 +11,17 @@ revision works in its ten findings (record, section 12; marked "pass 3"). Settle
 height, arc and wall rules of the player's blows (section 4), and the guards at arm's length with the bump and the
 narrow passage (section 5). The 0.9.0 numbers (sections 6 to 9 and 12) get their own study before they are built.
 Unless the table below says "built", a rule is not built yet; "today" means v0.7.0.
-**Release split** ([plan v0.8.0](../../plans/v0.8.0.md), D17, 2026-12-24). This table says which release builds each rule;
-it wins over a release named elsewhere in this file.
+**Release split** ([plan v0.8.0](../../plans/v0.8.0.md), D17, 2026-12-24; [plan v0.9.0](../../plans/v0.9.0.md), D1 and
+D14, 2026-12-25). This table says which release builds each rule; it wins over a release named elsewhere in this file.
 
 | Rules | Release | State on 2026-12-25 |
 | --- | --- | --- |
 | The phases of each blow and the hit at its contact (4.1, W2) | 0.8.0 | built |
 | Guards at arm's length, with the height and wall rules for the guard's blow (section 5, R1 and R2) | 0.8.0 | built; `wip/reach2` merged into `rc/v0.8.0` on 2026-12-25 after its review ([record](../reviews/v0.8.0-guards.md)) |
-| The player's arc, reach and one-target rule, with the height and wall rules for the player's blow (4.2, K1), the flinch and the hit sound (sections 10 and 11) | 0.9.0 | settled; the arc rule of study S4 is on `study/arc`, not merged |
+| The player's arc, reach and one-target rule, with the height and wall rules for the player's blow (4.2, K1), the flinch and the hit sound (sections 10 and 11) | 0.9.0 | settled; the arc rule of study S4 is repaired on `wip/arc`, not merged |
 | The speed curve, early control and hit stop (4.1, V4) | 0.9.0 | settled |
-| Guard attacks, blocking, wounds and falls (sections 6 to 9 and 12) | 0.9.0 | their numbers get their own study |
+| Who dies from one sword blow (the "0.9.0" column of 4.3, Q62) and the wound points of blades and arrows (section 8) | 0.10.0 | their numbers get their own study |
+| Sword stamina (4.5), moving with a drawn bow (4.6, Q63), guard attacks and keep away (section 6), blocking (section 7), the guard's damage to the player (section 9), the varied falls (section 10, WISH-066) and the difficulty (section 12) | 0.11.0 | their numbers get their own study |
 
 Until K1, the player's blow keeps today's cone (1.9 m from the eye, about 53°), judged at its contact, with no wall
 test. The guard's blow reaches 1.25 m on level ground, so in 0.8.0 the player outreaches a guard by more than in v0.7.0

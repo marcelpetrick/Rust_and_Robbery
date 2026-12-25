@@ -651,6 +651,9 @@ moment; a blade in the back stays deadly. A guard who sees you is wounded, shout
 This changes agreed behaviour ([combat design, section 8](docs/design/combat.md#8-damage-wounds-and-knockouts-090-wish-072)).
 
 - Answer: **GO** (decided 2026-12-25, on the owner's word)
+- Note (2026-12-25, [plan v0.9.0](plans/v0.9.0.md), revision 2, D1): this rule comes in **0.10.0** with the wound points
+  (WISH-072), not in 0.9.0, because it needs the guard's sight at the moment of the blow. 0.9.0 keeps today's rule.
+  The answer stands.
 
 ## Q63. Sprint stays free; a drawn bow slows you (2026-12-24)
 
@@ -670,6 +673,9 @@ without being caught; the guard's parry closes that in 0.9.0 ([combat design, se
 
 - Answer: **GO** (decided 2026-12-25, on the owner's word) for both: sprint stays free, and a drawn bow slows you in 0.9.0. The archer loop goes to the
   study of the 0.9.0 numbers, which may come back to you with it.
+- Note (2026-12-25, [plan v0.9.0](plans/v0.9.0.md), revision 2, D1): the drawn bow that slows you, the guard who
+  follows a player who backs off and the decision on the archer loop come in **0.11.0** with the guard attacks (WISH-068), not in
+  0.9.0. Sprint stays free. The answer stands.
 
 ## Q64. Pieter's first post moves 2 m (2026-12-24)
 
