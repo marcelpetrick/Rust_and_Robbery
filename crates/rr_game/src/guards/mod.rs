@@ -6,17 +6,24 @@
 //! visibility from the stealth bridge, the noises of this tick as heard at
 //! the guard, colleagues' alarm calls and bodies in view. The brain's
 //! [`GuardOutput`] becomes a walking goal (followed along an A* path on the
-//! [`NavGrid`]), a facing, a bark subtitle and alarm or catch events.
+//! [`NavGrid`] of his own floor), a facing, a bark subtitle and alarm or
+//! catch events.
+//!
+//! Bodies never overlap (see [`rr_core::body`]): a guard's step is cut
+//! short at the player's body and at every other guard's. A guard who
+//! bumps into the player feels him, one held up by another guard counts
+//! as arrived sooner, and of two guards who meet in a passage too narrow
+//! to pass, one gives way.
 
 pub mod model;
 
 use crate::bridge::{v3, vec3};
-use crate::collision::Aabb;
+use crate::collision::{Aabb, Capsule};
 use crate::hud::{SubtitleLine, Subtitles, VoiceId, reading_time};
 use crate::level::StaticWorld;
 use crate::level::blueprint::LevelLayout;
 use crate::nav::{NavGrid, PathSearch};
-use crate::player::{Phase, PlayerState};
+use crate::player::{MoveTuning, Phase, PlayerState, simulate_player};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::{Noise, Occluders, PlayerExposure, StealthUpdate, chest};
 use crate::vitals::DamagePlayer;
@@ -26,6 +33,10 @@ use model::pose::{GLANCE_FADE, boredom, ease_towards};
 use model::{Limb, Look};
 use rr_core::ai::peg::{PegSide, peg_leg_pace, peg_legs};
 use rr_core::ai::{AwarenessState, Guard, GuardId, GuardOutput, GuardParams, Perception, tick};
+use rr_core::body::{
+    BODY_CONTACT, GIVE_WAY_WAIT, beside_path, gives_way, guard_clearance, has_passed, head_on,
+    keep_clear, same_way, step_round,
+};
 use rr_core::campaign::layout::{GuardDef, GuardRole};
 use rr_core::health::DamageCause;
 use rr_core::light::Occlusion;
@@ -42,6 +53,25 @@ pub const NAV_RADIUS: f32 = 0.3;
 pub const NAV_LOW: f32 = 0.3;
 /// Boxes entirely above this height do not block a guard (roofs, beams).
 pub const NAV_HIGH: f32 = 1.8;
+/// The part of a guard's body that boxes can block, standing [`NAV_LOW`]
+/// above his feet: the same rule as the nav grid, for a step that a body
+/// cuts short.
+pub const GUARD_CAPSULE: Capsule = Capsule {
+    radius: NAV_RADIUS,
+    height: NAV_HIGH - NAV_LOW,
+};
+/// Seconds a guard keeps feeling the player after the last step that the
+/// player's body cut short.
+pub const BUMP_MEMORY: f32 = 1.0;
+/// A pursuing guard raises his weapon arm while the player is this close
+/// on the ground, in metres.
+pub const ARM_RAISE_DISTANCE: f32 = 2.0;
+/// Seconds a guard takes to raise his weapon arm. He strikes only with
+/// the arm up.
+pub const ARM_RAISE_TIME: f32 = 0.2;
+/// Seconds the arm follows through after a blow lands, from the contact
+/// pose back down to rest.
+pub const FOLLOW_THROUGH: f32 = 0.3;
 /// Damage when a guard catches the player.
 pub const CATCH_DAMAGE: f32 = 34.0;
 /// Seconds between two catches.
@@ -129,6 +159,36 @@ pub struct GuardWalk {
     pub stride: f32,
     /// Seconds spent looking around while standing.
     pub look_time: f32,
+    /// Seconds he still feels the player after the player's body last cut
+    /// a step of his short ([`BUMP_MEMORY`] after it, 0 when he does not).
+    pub bump: f32,
+    /// Seconds in a row other guards' bodies have cut his steps short.
+    pub held_for: f32,
+    /// He gives way to another guard in a passage too narrow to pass.
+    pub give_way: Option<GiveWay>,
+    /// He has stood where the game put him (a spawn or a load) and was
+    /// moved out of the player's body if he stood in it.
+    pub placed: bool,
+    /// Seconds his weapon arm has been rising, up to [`ARM_RAISE_TIME`]
+    /// (raised). A load starts it at 0.
+    pub arm: f32,
+    /// Seconds of follow-through left after his last blow landed (see
+    /// [`FOLLOW_THROUGH`]).
+    pub blow: f32,
+}
+
+/// A guard giving way to another in a narrow passage: he walks back along
+/// his trail until he stands beside the other's path, or his trail ends,
+/// and waits there until the other has passed, at most
+/// [`GIVE_WAY_WAIT`] seconds in all.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GiveWay {
+    /// The guard he makes room for.
+    pub other: Entity,
+    /// Where he was heading when they met.
+    pub ahead: Vec3,
+    /// Seconds since he gave way.
+    pub waited: f32,
 }
 
 /// A guard the player is carrying; it does not think or walk.
@@ -163,9 +223,170 @@ pub enum GuardEvent {
     Caught(Entity),
 }
 
-/// Walkable ground for guards.
+/// Walkable ground for guards: one grid for each floor a guard stands on,
+/// the ground floor (height 0) first. Guards keep the height they start
+/// at, so each plans on the grid of his own floor.
 #[derive(Resource, Debug, Clone, PartialEq)]
-pub struct Nav(pub NavGrid);
+pub struct Nav {
+    floors: Vec<NavGrid>,
+}
+
+impl Nav {
+    /// Ground for the walkers of one grid, the ground floor.
+    pub fn new(ground: NavGrid) -> Self {
+        Self {
+            floors: vec![ground],
+        }
+    }
+
+    /// The grid of the ground floor.
+    pub fn ground(&self) -> &NavGrid {
+        &self.floors[0]
+    }
+
+    /// The grid of the ground floor, to change.
+    pub fn ground_mut(&mut self) -> &mut NavGrid {
+        &mut self.floors[0]
+    }
+
+    /// The grid of the floor a walker with feet at height `y` stands on:
+    /// the floor within [`NAV_LOW`] of his feet, else none.
+    pub fn at(&self, y: f32) -> Option<&NavGrid> {
+        self.floors
+            .iter()
+            .find(|g| (g.floor().unwrap_or(0.0) - y).abs() <= NAV_LOW)
+    }
+}
+
+/// Where the thief's body counts for the bodies and the reach: the height
+/// of his feet at his last ground contact, kept while he jumps, falls or
+/// mantles (combat design, section 5).
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq)]
+pub struct PlayerFooting {
+    /// His feet at the last ground contact (a ladder he holds counts), or
+    /// where the game put him (a start or a load) until he stands on the
+    /// ground.
+    pub contact: Vec3,
+    /// He stood on the ground after his last step.
+    pub grounded: bool,
+    /// His feet after his last step: feet that moved in between were put
+    /// there by the game.
+    pub seen: Vec3,
+}
+
+impl PlayerFooting {
+    /// Takes in one step of the thief, from `previous` to `feet`, ending
+    /// on the ground or not. Returns his last ground contact before the
+    /// step when the step landed him; being put somewhere is no landing.
+    pub fn step(&mut self, previous: Vec3, feet: Vec3, grounded: bool) -> Option<Vec3> {
+        let placed = previous != self.seen;
+        if placed {
+            self.contact = previous;
+        }
+        let landed = (grounded && !self.grounded && !placed).then_some(self.contact);
+        if grounded {
+            self.contact = feet;
+        }
+        self.grounded = grounded;
+        landed
+    }
+
+    /// The thief's body for the bodies and the reach: his feet at the
+    /// height of his last ground contact.
+    pub fn body(&self, feet: Vec3) -> Vec3 {
+        feet.with_y(self.contact.y)
+    }
+}
+
+/// True when bodies at `a` and `b` overlap: closer than [`BODY_CONTACT`]
+/// on the ground, up to rounding, and on the same floor.
+fn overlap(a: Vec3, b: Vec3) -> bool {
+    rr_core::body::ground_distance(v3(a), v3(b)) < BODY_CONTACT - rr_core::body::EDGE_TOLERANCE
+        && rr_core::animal::same_floor(v3(a), v3(b))
+}
+
+/// Keeps the thief's body out of every standing guard's body after his
+/// step; a guard lying down or carried is stepped over. Nobody is pushed:
+/// only the thief's own step is cut short, on the ground only, so his
+/// height and his speed stay. In the air or in a mantle he counts at the
+/// height of his last ground contact ([`PlayerFooting`]); on a ladder he
+/// counts where he hangs. A step that
+/// lands him inside a guard ends at the nearest free spot beside him
+/// ([`land_apart`]).
+pub fn keep_player_clear(
+    world: Res<StaticWorld>,
+    tuning: Res<MoveTuning>,
+    mut footing: ResMut<PlayerFooting>,
+    mut state: ResMut<PlayerState>,
+    guards: Query<(&GuardBrain, &Transform), Without<Carried>>,
+) {
+    let standing: Vec<Vec3> = guards
+        .iter()
+        .filter(|(brain, _)| !brain.0.state.is_incapacitated())
+        .map(|(_, t)| t.translation)
+        .collect();
+    let capsule = tuning.0.capsule(state.stance());
+    let feet = state.body.position;
+    // A ladder is no jump: holding on to it counts as ground contact.
+    let held = state.grounded() || state.body.climbing;
+    let came_from = footing.step(state.previous, feet, held);
+    let in_wall = |p: Vec3| world.collision.overlaps(p.with_y(feet.y), capsule);
+    let landed_in = came_from.zip(standing.iter().find(|&&g| overlap(feet, g)));
+    let end = match landed_in {
+        Some((came_from, &guard)) => land_apart(feet, came_from, guard, |spot| {
+            !in_wall(spot) && !standing.iter().any(|&g| overlap(spot, g))
+        }),
+        None => player_step(
+            footing.body(state.previous),
+            footing.body(feet),
+            &standing,
+            in_wall,
+        ),
+    };
+    let end = Vec3::new(end.x, feet.y, end.z);
+    if end != feet {
+        state.body.position = end;
+    }
+    footing.seen = state.body.position;
+}
+
+/// Where the thief's step from `from` to `to` ends among the standing
+/// guards at `guards`: each guard's body cuts it short at
+/// [`BODY_CONTACT`] ([`keep_clear`]). A cut step that would end `in_wall`
+/// is not taken at all.
+pub fn player_step(from: Vec3, to: Vec3, guards: &[Vec3], in_wall: impl Fn(Vec3) -> bool) -> Vec3 {
+    let end = vec3(guards.iter().fold(v3(to), |end, g| {
+        keep_clear(v3(from), end, v3(*g), BODY_CONTACT)
+    }));
+    if end != to && in_wall(end) { from } else { end }
+}
+
+/// Spots on the circle of `radius` round `centre`, at the height `y`:
+/// first along `first` (a unit vector on the ground), then turning either
+/// way in 15° steps, up to half way round.
+fn round_from(centre: Vec3, first: Vec3, y: f32, radius: f32) -> impl Iterator<Item = Vec3> {
+    (0..=12)
+        .flat_map(|k: u8| [f32::from(k), -f32::from(k)])
+        .map(move |k| Quat::from_rotation_y(k * 15f32.to_radians()) * first)
+        .map(move |dir| Vec3::new(centre.x, y, centre.z) + dir * radius)
+}
+
+/// Where the thief who lands with his feet at `feet` inside the body of
+/// the guard standing at `guard` ends: on the circle [`BODY_CONTACT`]
+/// round the guard, at the nearest spot that is `free`. It tries first
+/// the way he came (towards `came_from`, his last ground contact), else
+/// the line from the guard through his feet, else +Z, then turns either
+/// way in 15° steps. With no free spot he stays.
+pub fn land_apart(feet: Vec3, came_from: Vec3, guard: Vec3, free: impl Fn(Vec3) -> bool) -> Vec3 {
+    let first = (came_from - guard)
+        .with_y(0.0)
+        .try_normalize()
+        .or_else(|| (feet - guard).with_y(0.0).try_normalize())
+        .unwrap_or(Vec3::Z);
+    round_from(guard, first, feet.y, BODY_CONTACT)
+        .find(|&spot| free(spot))
+        .unwrap_or(feet)
+}
 
 /// Seconds until a guard may catch the player again.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq)]
@@ -188,14 +409,22 @@ pub fn trainee_params() -> GuardParams {
     }
 }
 
-/// A navigation grid over the level interior.
+/// A navigation grid over the level interior for the ground floor.
 pub fn build_nav(interior: Aabb, boxes: &[Aabb]) -> NavGrid {
-    NavGrid::build(
+    floor_nav(interior, boxes, 0.0)
+}
+
+/// A navigation grid over the level interior for guards whose feet stand at
+/// height `floor`: boxes count from [`NAV_LOW`] to [`NAV_HIGH`] above it,
+/// and a hole in that floor blocks (see [`NavGrid::build_floor`]).
+pub fn floor_nav(interior: Aabb, boxes: &[Aabb], floor: f32) -> NavGrid {
+    NavGrid::build_floor(
         Vec2::new(interior.min.x, interior.min.z),
         Vec2::new(interior.max.x, interior.max.z),
         NAV_CELL,
         boxes,
         NAV_RADIUS,
+        floor,
         NAV_LOW,
         NAV_HIGH,
     )
@@ -287,6 +516,7 @@ pub fn perceive(
             .copied()
             .filter(|b| can_see(guard, *b, occ))
             .collect(),
+        ..Perception::default()
     }
 }
 
@@ -487,29 +717,57 @@ pub fn spawn_guards(
     spawn_guard(&mut commands, &mut meshes, &mut materials, info, brain);
 }
 
-/// Keeps the navigation grid in step with the level (doors change it).
+/// Heights of the floors that conscious guards stand on, to the
+/// centimetre, without repeats.
+fn guard_floors(feet: impl Iterator<Item = f32>) -> Vec<f32> {
+    let mut floors: Vec<f32> = feet.map(|y| (y * 100.0).round() / 100.0).collect();
+    floors.sort_by(f32::total_cmp);
+    floors.dedup();
+    floors
+}
+
+/// Keeps the navigation grids in step with the level (doors change them),
+/// and gives each floor that a conscious guard stands on its own grid.
 pub fn sync_nav(
     world: Res<StaticWorld>,
     layout: Option<Res<LevelLayout>>,
     nav: Option<ResMut<Nav>>,
+    guards: Query<(&GuardBrain, &Transform), Without<Carried>>,
     mut commands: Commands,
 ) {
     let Some(layout) = layout else {
         return;
     };
-    match nav {
-        // Only a real change of the walkable cells makes guards plan again.
-        Some(mut nav) if world.is_changed() => {
-            if nav
-                .bypass_change_detection()
-                .0
-                .rebuild(&world.collision.boxes)
-            {
-                nav.set_changed();
+    let boxes = &world.collision.boxes;
+    let floors = guard_floors(
+        guards
+            .iter()
+            .filter(|(b, _)| !b.0.state.is_incapacitated())
+            .map(|(_, t)| t.translation.y),
+    );
+    let add_floors = |nav: &mut Nav| {
+        for floor in floors {
+            if nav.at(floor).is_none() {
+                nav.floors.push(floor_nav(layout.interior, boxes, floor));
             }
         }
-        Some(_) => {}
-        None => commands.insert_resource(Nav(build_nav(layout.interior, &world.collision.boxes))),
+    };
+    let Some(mut nav) = nav else {
+        let mut nav = Nav::new(build_nav(layout.interior, boxes));
+        add_floors(&mut nav);
+        commands.insert_resource(nav);
+        return;
+    };
+    let grids = nav.bypass_change_detection();
+    // Only a real change of the walkable cells makes guards plan again.
+    let changed = world.is_changed()
+        && grids
+            .floors
+            .iter_mut()
+            .fold(false, |changed, g| g.rebuild(boxes) | changed);
+    add_floors(grids);
+    if changed {
+        nav.set_changed();
     }
 }
 
@@ -519,6 +777,7 @@ pub fn guard_think(
     time: Res<Time>,
     phase: Res<Phase>,
     state: Res<PlayerState>,
+    footing: Res<PlayerFooting>,
     exposure: Res<PlayerExposure>,
     occ: Res<Occluders>,
     mut noises: MessageReader<Noise>,
@@ -529,6 +788,7 @@ pub fn guard_think(
             &mut GuardBrain,
             &GuardInfo,
             &mut GuardIntent,
+            &mut GuardWalk,
             &Transform,
         ),
         Without<Carried>,
@@ -555,7 +815,7 @@ pub fn guard_think(
     let bodies: Vec<V3> = guards
         .iter()
         .filter(|(_, b, ..)| b.0.state.is_incapacitated())
-        .map(|(_, _, _, _, t)| lying_body_point(t.translation))
+        .map(|(.., t)| lying_body_point(t.translation))
         .chain(
             carried
                 .iter()
@@ -564,8 +824,8 @@ pub fn guard_think(
         )
         .collect();
     let previous_calls = std::mem::take(&mut calls.0);
-    for (entity, mut brain, info, mut intent, transform) in &mut guards {
-        let p = perceive(
+    for (entity, mut brain, info, mut intent, mut walk, transform) in &mut guards {
+        let mut p = perceive(
             &brain.0,
             player_eye,
             player_chest,
@@ -575,6 +835,10 @@ pub fn guard_think(
             &bodies,
             &occ.0,
         );
+        p.player_rise = footing.contact.y - transform.translation.y;
+        p.bumped = walk.bump > 0.0 && phase.is_playing();
+        p.held_for = walk.held_for;
+        skip_other_floors(&mut brain.0, transform.translation.y);
         let out = tick(&mut brain.0, &p, dt);
         wake(&mut brain.0);
         *intent = intent_from(&out);
@@ -587,21 +851,57 @@ pub fn guard_think(
             events.write(GuardEvent::Alarm(entity));
             sfx.write(Sfx::at(SoundId::AlertHorn, transform.translation));
         }
+        let near = brain.0.state == AwarenessState::Pursuit
+            && (feet - transform.translation).xz().length() <= ARM_RAISE_DISTANCE;
+        let raised = raise_arm(&mut walk, near, dt);
         // Only a seen player is caught, and a player out of play has no
-        // visibility above, so no catch happens outside play.
-        if out.caught_player && phase.is_playing() {
+        // visibility above, so no catch happens outside play. He strikes
+        // only with his arm up.
+        if out.caught_player && phase.is_playing() && raised {
             events.write(GuardEvent::Caught(entity));
         }
     }
 }
 
-/// Turns catches into damage and a line, with a cooldown.
+/// Rounding steps of `f32` timers are far below this many seconds.
+const TIMER_ROUNDING: f32 = 1.0e-4;
+
+/// A timer of `t` seconds after `dt` more seconds, counted down to 0. A
+/// remainder below a rounding step counts as 0, so eighteen steps of
+/// 1/60 s use up 0.3 s.
+fn count_down(t: f32, dt: f32) -> f32 {
+    let left = t - dt;
+    if left > TIMER_ROUNDING { left } else { 0.0 }
+}
+
+/// Moves a guard's weapon arm on by `dt` seconds: it rises while he is
+/// `near` the player in pursuit and no blow follows through, otherwise
+/// it sinks. True when it is fully raised, so that he may strike.
+pub fn raise_arm(walk: &mut GuardWalk, near: bool, dt: f32) -> bool {
+    walk.blow = count_down(walk.blow, dt);
+    walk.arm = if near && walk.blow <= 0.0 {
+        let up = walk.arm + dt;
+        if up > ARM_RAISE_TIME - TIMER_ROUNDING {
+            ARM_RAISE_TIME
+        } else {
+            up
+        }
+    } else {
+        count_down(walk.arm, dt)
+    };
+    walk.arm >= ARM_RAISE_TIME
+}
+
+/// Turns catches into damage and a line, with a cooldown. The arm of the
+/// guard whose blow lands shows the contact and follows through.
+#[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn resolve_catches(
     time: Res<Time>,
     mut events: MessageReader<GuardEvent>,
     mut cooldown: ResMut<CatchCooldown>,
     mut index: ResMut<CaughtLineIndex>,
     guards: Query<&GuardInfo>,
+    mut walks: Query<&mut GuardWalk>,
     mut subtitles: ResMut<Subtitles>,
     mut damage: MessageWriter<DamagePlayer>,
 ) {
@@ -618,6 +918,10 @@ pub fn resolve_catches(
             amount: CATCH_DAMAGE,
             cause: DamageCause::Blade,
         });
+        if let Ok(mut walk) = walks.get_mut(guard) {
+            walk.arm = 0.0;
+            walk.blow = FOLLOW_THROUGH;
+        }
         if let Ok(info) = guards.get(guard) {
             let line = CAUGHT_LINES[index.0 % CAUGHT_LINES.len()];
             index.0 += 1;
@@ -736,14 +1040,17 @@ impl Planner {
 }
 
 /// True when the straight line from `a` to `b` runs into one of `boxes`
-/// that block guards. A box that holds `a` itself does not count, so a
-/// guard caught inside a closing leaf can still leave it.
+/// that block a guard with his feet at `a`: from [`NAV_LOW`] to
+/// [`NAV_HIGH`] above them, as on the grid of his floor. A box that holds
+/// `a` itself does not count, so a guard caught inside a closing leaf can
+/// still leave it.
 fn wall_between(boxes: &[Aabb], a: Vec3, b: Vec3) -> bool {
+    let (low, high) = (a.y + NAV_LOW, a.y + NAV_HIGH);
     boxes
         .iter()
-        .filter(|w| w.max.y > NAV_LOW && w.min.y < NAV_HIGH)
+        .filter(|w| w.max.y > low && w.min.y < high)
         .any(|w| {
-            let y = f32::midpoint(w.min.y.max(NAV_LOW), w.max.y.min(NAV_HIGH));
+            let y = f32::midpoint(w.min.y.max(low), w.max.y.min(high));
             crate::arrows::segment_aabb(a.with_y(y), b.with_y(y), w).is_some_and(|t| t > 0.0)
         })
 }
@@ -814,52 +1121,429 @@ fn extend_trail(grid: &NavGrid, trail: &mut VecDeque<Vec3>, feet: Vec3) {
     trail.push_back(feet);
 }
 
+/// A guard's body as the other guards see it when they step.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Walker {
+    /// The guard.
+    pub entity: Entity,
+    /// His id, for the right of way.
+    pub id: GuardId,
+    /// His feet.
+    pub feet: Vec3,
+    /// Where he means to walk on the ground (unit length); zero when he
+    /// stands.
+    pub heading: Vec3,
+    /// He is alerted, pursuing or searching.
+    pub hunting: bool,
+}
+
+/// What a guard's step met.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stepped {
+    /// Where his feet end.
+    pub end: Vec3,
+    /// The player's body cut the step short at the touch of the bodies.
+    pub bumped: bool,
+    /// Another guard's body cut the step short, and he does not simply
+    /// follow that guard.
+    pub held: bool,
+    /// He met this guard head-on where neither can pass, and gives way.
+    pub gives_way_to: Option<Entity>,
+}
+
+/// Where the step of guard `me` from his feet to `walked` ends among the
+/// bodies. The `player`'s body, with the clearance the guard keeps from
+/// it, cuts the step short ([`keep_clear`]); other guards' bodies make him
+/// step round them ([`step_round`]). A cut step that would end `in_wall`
+/// is not taken: there the passage is too narrow to pass. In such a
+/// passage he follows a guard who walks his way, and of two who meet
+/// head-on one gives way ([`gives_way`]).
+pub fn body_step(
+    me: &Walker,
+    walked: Vec3,
+    player: Option<(Vec3, f32)>,
+    others: &[Walker],
+    in_wall: impl Fn(Vec3) -> bool,
+) -> Stepped {
+    let from = v3(me.feet);
+    let mut end = v3(walked);
+    let mut bumped = false;
+    if let Some((body, clearance)) = player {
+        bumped = walked != me.feet && keep_clear(from, end, v3(body), BODY_CONTACT) != end;
+        end = keep_clear(from, end, v3(body), clearance);
+    }
+    let others: Vec<&Walker> = others.iter().filter(|o| o.entity != me.entity).collect();
+    let round_all = |follow: bool| {
+        let mut cut_by = None;
+        let mut to = end;
+        for o in &others {
+            let follows = follow && same_way(v3(me.heading), v3(o.heading));
+            let rule = if follows { keep_clear } else { step_round };
+            let next = rule(from, to, v3(o.feet), BODY_CONTACT);
+            if next != to && cut_by.is_none() {
+                cut_by = Some(**o);
+            }
+            to = next;
+        }
+        (vec3(to), cut_by)
+    };
+    let (mut end, cut_by) = round_all(false);
+    let narrow = end != walked && in_wall(end);
+    if narrow {
+        end = me.feet;
+    }
+    let Some(other) = cut_by else {
+        return Stepped {
+            end,
+            bumped,
+            held: false,
+            gives_way_to: None,
+        };
+    };
+    let (me_way, other_way) = (v3(me.heading), v3(other.heading));
+    if narrow && same_way(me_way, other_way) {
+        let (follow, _) = round_all(true);
+        return Stepped {
+            end: if in_wall(follow) { me.feet } else { follow },
+            bumped,
+            held: false,
+            gives_way_to: None,
+        };
+    }
+    let yields = narrow
+        && head_on(me_way, other_way)
+        && gives_way((me.id, me.hunting), (other.id, other.hunting));
+    Stepped {
+        end,
+        bumped,
+        // Stepping round one who walks his way is no hold-up.
+        held: !yields && !same_way(me_way, other_way),
+        gives_way_to: yields.then_some(other.entity),
+    }
+}
+
+/// Where a guard placed with his feet at `feet` (at a spawn or a load)
+/// stands when the player's body at `player` overlaps his: on the circle
+/// [`BODY_CONTACT`] round the player, at the nearest spot that is not
+/// `in_wall`. It tries first the line from the player through the guard
+/// (behind him, against his `facing`, when the centres meet), then turns
+/// either way in 15° steps. With no free spot, or no overlap, he stays.
+pub fn place_apart(feet: Vec3, facing: Vec3, player: Vec3, in_wall: impl Fn(Vec3) -> bool) -> Vec3 {
+    let gap = (feet - player).with_y(0.0);
+    let overlaps = gap.length() < BODY_CONTACT - rr_core::body::EDGE_TOLERANCE;
+    if !overlaps || !rr_core::animal::same_floor(v3(feet), v3(player)) {
+        return feet;
+    }
+    let first = gap
+        .try_normalize()
+        .or_else(|| (-facing.with_y(0.0)).try_normalize())
+        .unwrap_or(Vec3::Z);
+    round_from(player, first, feet.y, BODY_CONTACT)
+        .find(|&spot| !in_wall(spot))
+        .unwrap_or(feet)
+}
+
+/// Moves the round of a guard in Routine with his feet at height `floor`
+/// on past a post that lies on another floor (more than [`NAV_LOW`] above
+/// or below): guards keep the height they start at, so he could never reach
+/// it and would stand for good. A guard with no post on his floor keeps his
+/// round as it is.
+pub fn skip_other_floors(g: &mut Guard, floor: f32) {
+    let on_floor = |p: &V3| (p.y - floor).abs() <= NAV_LOW;
+    let len = g.patrol.len();
+    if g.state != AwarenessState::Routine || len == 0 {
+        return;
+    }
+    // The index may come from a save: wrap it as the brain does.
+    let current = g.patrol_index % len;
+    if on_floor(&g.patrol[current]) {
+        return;
+    }
+    if let Some(next) = (1..len)
+        .map(|k| (current + k) % len)
+        .find(|&i| on_floor(&g.patrol[i]))
+    {
+        g.patrol_index = next;
+        g.wait_timer = 0.0;
+    }
+}
+
+/// Moves each post of `patrol` on the floor of a guard with his feet at
+/// `feet` (within [`NAV_LOW`] of their height) that he cannot reach on
+/// `grid` to the centre of the nearest cell he can reach, at the post's
+/// height; there he arrives and walks on instead of standing for good. A
+/// post from an old save can lie where the grid of his floor has no free
+/// cell (0.7.0 kept Pieter's first post between his desk and the walls),
+/// and Bruno's post in the library lies behind a door too narrow for the
+/// grid. Posts on other floors stay. So does the whole round while no post
+/// of his floor lies in his part of the grid (or the grid has no free
+/// cell): a load can place him behind a shut door, and his posts must wait
+/// for it to open rather than move into his pocket for good.
+pub fn settle_posts(grid: &NavGrid, feet: Vec3, patrol: &mut [V3]) {
+    let own = |p: &V3| (p.y - feet.y).abs() <= NAV_LOW;
+    let reach = |p: &V3| grid.nearest_reachable(feet, vec3(*p));
+    let held = |p: &V3| reach(p).is_some_and(|c| grid.cell_of(vec3(*p)) == Some(c));
+    if !patrol.iter().any(|p| own(p) && held(p)) {
+        return;
+    }
+    for post in patrol.iter_mut().filter(|p| own(p)) {
+        let at = vec3(*post);
+        if let Some(cell) = reach(post).filter(|&c| grid.cell_of(at) != Some(c)) {
+            *post = v3(grid.center_of(cell).with_y(at.y));
+        }
+    }
+}
+
+/// Where a guard means to walk on the ground, as a unit vector: towards
+/// the next point of his path while his brain wants him to walk, zero
+/// while he stands.
+fn heading_of(feet: Vec3, intent: &GuardIntent, walk: &GuardWalk) -> Vec3 {
+    let walking = walk.give_way.is_some() || (intent.goal.is_some() && intent.speed > 0.0);
+    let next = walk.path.first().copied().or(intent.goal);
+    match next {
+        Some(next) if walking => (next - feet).with_y(0.0).normalize_or_zero(),
+        _ => Vec3::ZERO,
+    }
+}
+
+/// Ends a guard's giving way once the other has passed him, has stopped
+/// walking or is gone, or after [`GIVE_WAY_WAIT`] seconds; he then plans
+/// his walk afresh. Until then he walks back only until he stands beside
+/// the other's path.
+fn keep_giving_way(walk: &mut GuardWalk, feet: Vec3, walkers: &[Walker], dt: f32) {
+    let Some(mut gw) = walk.give_way else {
+        return;
+    };
+    gw.waited += dt;
+    let other = walkers.iter().find(|w| w.entity == gw.other);
+    let over = gw.waited >= GIVE_WAY_WAIT
+        || other.is_none_or(|o| {
+            o.heading == Vec3::ZERO || has_passed(v3(feet), v3(gw.ahead), v3(o.feet))
+        });
+    if over {
+        walk.give_way = None;
+        walk.path.clear();
+        walk.planned_for = None;
+        return;
+    }
+    if other.is_some_and(|o| beside_path(v3(feet), v3(o.feet), v3(o.heading))) {
+        walk.path.clear();
+    }
+    walk.give_way = Some(gw);
+}
+
+/// The guards of the query in the order of their ids, each with his body
+/// as the others see it (conscious guards only).
+fn walkers_by_id(guards: &GuardQuery) -> (Vec<Entity>, Vec<Walker>) {
+    let mut all: Vec<(GuardId, Entity)> = guards.iter().map(|g| (g.1.0.id, g.0)).collect();
+    all.sort_unstable();
+    let walkers = all
+        .iter()
+        .filter_map(|&(id, entity)| {
+            let (_, brain, _, intent, walk, t) = guards.get(entity).ok()?;
+            (!brain.0.state.is_incapacitated()).then(|| Walker {
+                entity,
+                id,
+                feet: t.translation,
+                heading: heading_of(t.translation, intent, walk),
+                hunting: brain.0.state.is_alert(),
+            })
+        })
+        .collect();
+    (all.into_iter().map(|(_, e)| e).collect(), walkers)
+}
+
+/// The guards that [`guard_move`] walks.
+type GuardQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut GuardBrain,
+        &'static GuardInfo,
+        &'static GuardIntent,
+        &'static mut GuardWalk,
+        &'static mut Transform,
+    ),
+    Without<Carried>,
+>;
+
 /// Walks guards along their paths and turns them. Paths are planned within
-/// one budget per rendered frame ([`PLAN_BUDGET`], [`PLAN_STARTS`]);
-/// a guard whose search is not done yet stands still.
+/// one budget per rendered frame ([`PLAN_BUDGET`], [`PLAN_STARTS`]), each
+/// on the grid of the guard's own floor; a guard whose search is not done
+/// yet stands still. Bodies never overlap: see [`body_step`].
 ///
 /// # Panics
 /// Never: the planning queue holds only guards of this query.
+#[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn guard_move(
     time: Res<Time>,
     frame: Res<FrameCount>,
     nav: Option<Res<Nav>>,
     world: Option<Res<StaticWorld>>,
+    player: Option<Res<PlayerState>>,
+    footing: Option<Res<PlayerFooting>>,
     mut planner: Local<Planner>,
-    mut guards: Query<
-        (
-            Entity,
-            &mut GuardBrain,
-            &GuardInfo,
-            &GuardIntent,
-            &mut GuardWalk,
-            &mut Transform,
-        ),
-        Without<Carried>,
-    >,
+    mut guards: GuardQuery,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
-    let grid = nav.as_deref().map(|n| &n.0);
+    let grids = nav.as_deref();
     let boxes = world.as_deref().map_or(&[][..], |w| &w.collision.boxes[..]);
     let grid_changed = nav.as_ref().is_some_and(DetectChanges::is_changed);
-    let changed_grid = grid.filter(|_| grid_changed);
-    planner.tick(frame.0, grid_changed);
+    plan_guards(
+        &mut planner,
+        frame.0,
+        grids,
+        grid_changed,
+        boxes,
+        dt,
+        &mut guards,
+    );
+    // A box in the way, or the floor gone from under his feet (a well).
+    let in_wall = |p: Vec3| {
+        world
+            .as_deref()
+            .is_some_and(|w| w.collision.overlaps(p + Vec3::Y * NAV_LOW, GUARD_CAPSULE))
+            || grids
+                .and_then(|n| n.at(p.y))
+                .is_some_and(|g| g.over_hole(p))
+    };
+    // The thief's body, at the height of his last ground contact.
+    let thief = player.as_deref().map(|p| {
+        footing
+            .as_deref()
+            .map_or(p.position(), |f| f.body(p.position()))
+    });
+    let (order, mut walkers) = walkers_by_id(&guards);
+    for entity in order {
+        let (_, mut brain, info, intent, mut walk, mut transform) = guards
+            .get_mut(entity)
+            .expect("the order holds guards of this query");
+        walk.searching = planner.searches.contains_key(&entity);
+        let down = brain.0.state.is_incapacitated();
+        if !walk.placed {
+            walk.placed = true;
+            if let (Some(p), false) = (thief, down) {
+                let facing = transform.rotation * Vec3::NEG_Z;
+                transform.translation = place_apart(transform.translation, facing, p, in_wall);
+            }
+            let feet = transform.translation;
+            if let (Some(grid), false) = (grids.and_then(|n| n.at(feet.y)), down) {
+                settle_posts(grid, feet, &mut brain.0.patrol);
+            }
+        }
+        let feet = transform.translation;
+        keep_giving_way(&mut walk, feet, &walkers, dt);
+        let speed = if walk.give_way.is_some() {
+            peg_leg_pace(brain.0.params.walk_speed, info.peg)
+        } else {
+            intent.speed
+        };
+        let walked = follow_path(feet, &mut walk.path, speed * dt);
+        let me = walkers.iter().position(|w| w.entity == entity);
+        let stepped = match me {
+            // Only conscious guards are walkers, so a guard who is down has none.
+            Some(i) => {
+                let pursuing = brain.0.state == AwarenessState::Pursuit;
+                let body = thief.map(|p| (p, guard_clearance(pursuing)));
+                body_step(&walkers[i], walked, body, &walkers, in_wall)
+            }
+            _ => Stepped {
+                end: walked,
+                bumped: false,
+                held: false,
+                gives_way_to: None,
+            },
+        };
+        walk.bump = if stepped.bumped {
+            BUMP_MEMORY
+        } else {
+            (walk.bump - dt).max(0.0)
+        };
+        walk.held_for = if stepped.held {
+            walk.held_for + dt
+        } else {
+            0.0
+        };
+        if let (Some(other), Some(i)) = (stepped.gives_way_to, me) {
+            walk.give_way = Some(GiveWay {
+                other,
+                ahead: walkers[i].heading,
+                waited: 0.0,
+            });
+            walk.path = walk.trail.iter().rev().copied().collect();
+            walk.planned_for = None;
+        }
+        let new_feet = stepped.end;
+        if let Some(i) = me {
+            walkers[i].feet = new_feet;
+        }
+        let step = new_feet - feet;
+        let moving = step.length() > 1e-4;
+        let yaw = transform.rotation.to_euler(EulerRot::YXZ).0;
+        let look_dir = intent
+            .face
+            .map(|f| f - new_feet)
+            .filter(|d| d.xz().length() > 0.05)
+            .or_else(|| moving.then_some(step));
+        let new_yaw = look_dir.map_or(yaw, |d| turn_towards(yaw, yaw_towards(d), TURN_RATE * dt));
+        if !down {
+            transform.translation = new_feet;
+            transform.rotation = Quat::from_rotation_y(new_yaw);
+        }
+        if let Some(grid) = grids.and_then(|n| n.at(transform.translation.y)) {
+            extend_trail(grid, &mut walk.trail, transform.translation);
+        }
+        let target_stride = if moving {
+            (intent.speed / 2.0).clamp(0.4, 1.0)
+        } else {
+            0.0
+        };
+        walk.stride += (target_stride - walk.stride).clamp(-4.0 * dt, 4.0 * dt);
+        walk.phase = model::advance_phase(walk.phase, intent.speed, dt, info.peg_leg());
+        walk.look_time = if moving { 0.0 } else { walk.look_time + dt };
+        brain.0.pos = v3(eye_of(transform.translation, info));
+        brain.0.facing = v3(transform.rotation * Vec3::NEG_Z);
+    }
+}
+
+/// Plans the walks of the guards that need one, each on the grid of his
+/// own floor, within the planner's budget. A guard who gives way keeps
+/// the way back he was given.
+fn plan_guards(
+    planner: &mut Planner,
+    frame: u32,
+    grids: Option<&Nav>,
+    grid_changed: bool,
+    boxes: &[Aabb],
+    dt: f32,
+    guards: &mut GuardQuery,
+) {
+    planner.tick(frame, grid_changed);
     // A guard who is gone, or whose walk was reset, has no search open.
     planner
         .searches
         .retain(|guard, _| guards.get(*guard).is_ok_and(|g| g.4.searching));
+    let grid_at = |feet: Vec3| grids.and_then(|n| n.at(feet.y));
     let mut queue = Vec::new();
-    for (entity, brain, _, intent, mut walk, transform) in &mut guards {
+    for (entity, brain, _, intent, mut walk, transform) in &mut *guards {
+        let grid = grid_at(transform.translation);
         let goal = intent.goal.filter(|_| !brain.0.state.is_incapacitated());
         walk.repath -= dt;
+        if walk.give_way.is_some() {
+            planner.searches.remove(&entity);
+            walk.plan_wait = 0;
+            continue;
+        }
         // A changed grid drops a path that now runs into a blocked cell, and
         // one towards a goal out of reach (the way may have opened).
-        let stale = changed_grid.is_some_and(|g| {
-            !(walk.repath.is_finite() && path_clear(g, transform.translation, &walk.path))
-        });
+        let stale = grid_changed
+            && grid.is_some_and(|g| {
+                !(walk.repath.is_finite() && path_clear(g, transform.translation, &walk.path))
+            });
         if stale || goal.is_none() {
             walk.path.clear();
             walk.planned_for = None;
@@ -894,7 +1578,7 @@ pub fn guard_move(
         let (_, _, _, _, mut walk, transform) = guards
             .get_mut(entity)
             .expect("the queue holds guards of this query");
-        let walk_found = match grid {
+        let walk_found = match grid_at(transform.translation) {
             None => Some((plan_walk(None, transform.translation, goal), goal)),
             Some(grid) => planner.plan(grid, entity, transform.translation, goal),
         };
@@ -906,38 +1590,6 @@ pub fn guard_move(
             // Searching from where he stands: he waits there.
             walk.path.clear();
         }
-    }
-    for (entity, mut brain, info, intent, mut walk, mut transform) in &mut guards {
-        walk.searching = planner.searches.contains_key(&entity);
-        let feet = transform.translation;
-        let down = brain.0.state.is_incapacitated();
-        let new_feet = follow_path(feet, &mut walk.path, intent.speed * dt);
-        let step = new_feet - feet;
-        let moving = step.length() > 1e-4;
-        let yaw = transform.rotation.to_euler(EulerRot::YXZ).0;
-        let look_dir = intent
-            .face
-            .map(|f| f - new_feet)
-            .filter(|d| d.xz().length() > 0.05)
-            .or_else(|| moving.then_some(step));
-        let new_yaw = look_dir.map_or(yaw, |d| turn_towards(yaw, yaw_towards(d), TURN_RATE * dt));
-        if !down {
-            transform.translation = new_feet;
-            transform.rotation = Quat::from_rotation_y(new_yaw);
-        }
-        if let Some(grid) = grid {
-            extend_trail(grid, &mut walk.trail, transform.translation);
-        }
-        let target_stride = if moving {
-            (intent.speed / 2.0).clamp(0.4, 1.0)
-        } else {
-            0.0
-        };
-        walk.stride += (target_stride - walk.stride).clamp(-4.0 * dt, 4.0 * dt);
-        walk.phase = model::advance_phase(walk.phase, intent.speed, dt, info.peg_leg());
-        walk.look_time = if moving { 0.0 } else { walk.look_time + dt };
-        brain.0.pos = v3(eye_of(transform.translation, info));
-        brain.0.facing = v3(transform.rotation * Vec3::NEG_Z);
     }
 }
 
@@ -1004,6 +1656,7 @@ pub struct GuardsPlugin;
 impl Plugin for GuardsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CatchCooldown>()
+            .init_resource::<PlayerFooting>()
             .init_resource::<AlarmCalls>()
             .init_resource::<CaughtLineIndex>()
             .add_message::<GuardEvent>()
@@ -1012,6 +1665,12 @@ impl Plugin for GuardsPlugin {
             .add_systems(
                 crate::level::LevelBuild,
                 (spawn_guards, spawn_mission_guards).after(crate::level::SpawnLevel),
+            )
+            .add_systems(
+                FixedUpdate,
+                keep_player_clear
+                    .after(simulate_player)
+                    .before(StealthUpdate),
             )
             .add_systems(
                 FixedUpdate,

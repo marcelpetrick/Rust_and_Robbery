@@ -14,11 +14,12 @@ use super::dress::LANTERN_LIGHT;
 use super::paint::{GuardPaint, LANTERN_GLOW, Paint, refine_paints};
 use super::pose::{
     NECK_FORWARD, Pose, PoseInput, about_waist, body_sway, chest_scale, look_angles, pose,
-    side_index, upper_body,
+    side_index, upper_body, weapon_arm,
 };
 use super::{HIP, Limb, Look, WAIST, eye_height, scale};
 use crate::guards::{
-    Carried, GuardBody, GuardBrain, GuardInfo, GuardWalk, LimbPivot, animate_guards,
+    ARM_RAISE_TIME, Carried, FOLLOW_THROUGH, GuardBody, GuardBrain, GuardInfo, GuardWalk,
+    LimbPivot, animate_guards,
 };
 use crate::level::mesh::to_mesh;
 use bevy::light::NotShadowCaster;
@@ -167,7 +168,7 @@ pub fn pose_guards(
                 .0
                 .last_known
                 .map(|k| look_angles(eye, root.rotation, Vec3::new(k.x, k.y, k.z)));
-            let p = pose(&PoseInput {
+            let mut p = pose(&PoseInput {
                 phase: walk.phase,
                 stride: walk.stride,
                 slump: body.slump,
@@ -179,6 +180,7 @@ pub fn pose_guards(
                 peg: look.peg,
                 bored: body.bored,
             });
+            p.weapon = weapon_arm(walk.arm / ARM_RAISE_TIME, walk.blow / FOLLOW_THROUGH);
             let (offset, roll) = body_sway(&p, HIP * s);
             let slumped = body_t.rotation;
             body_t.translation += slumped * offset;
@@ -225,10 +227,15 @@ pub fn pose_limb(pivot: &LimbPivot, t: &mut Transform, p: &Pose, waist: f32, s: 
             };
             let lift = Vec3::Y * 0.004 * p.breath * s;
             t.translation = about_waist(pivot.rest + lift, waist, upper);
-            t.rotation = upper
-                * t.rotation
-                * Quat::from_rotation_x(p.arms_forward)
-                * Quat::from_rotation_z(side.sign() * p.arms_out);
+            let out = Quat::from_rotation_z(side.sign() * p.arms_out);
+            let walking = t.rotation * Quat::from_rotation_x(p.arms_forward) * out;
+            let arm = if side == super::Side::Right {
+                let weapon = Quat::from_rotation_x(p.weapon.shoulder) * out;
+                walking.slerp(weapon, p.weapon.weight)
+            } else {
+                walking
+            };
+            t.rotation = upper * arm;
         }
         Limb::LeftLeg | Limb::RightLeg => {
             let i = usize::from(pivot.limb != Limb::LeftLeg);
@@ -244,7 +251,15 @@ pub fn joint_transform(joint: &GuardJoint, p: &Pose) -> Transform {
         Joint::Chest => t
             .with_rotation(upper_body(p))
             .with_scale(chest_scale(p.breath)),
-        Joint::Elbow(side) => t.with_rotation(Quat::from_rotation_x(p.elbows[side_index(side)])),
+        Joint::Elbow(side) => {
+            let walking = p.elbows[side_index(side)];
+            let bend = if side == super::Side::Right {
+                walking + (p.weapon.elbow - walking) * p.weapon.weight
+            } else {
+                walking
+            };
+            t.with_rotation(Quat::from_rotation_x(bend))
+        }
         Joint::Knee(side) => t.with_rotation(Quat::from_rotation_x(-p.knees[side_index(side)])),
     }
 }
@@ -484,6 +499,7 @@ mod tests {
             glance: 0.0,
             legs: [Quat::IDENTITY; 2],
             arms_forward: 0.0,
+            weapon: crate::guards::model::pose::WeaponArm::default(),
         };
         let body = Entity::PLACEHOLDER;
         let at = |joint: Joint| joint_transform(&GuardJoint { joint, rest, body }, &p);
@@ -498,6 +514,33 @@ mod tests {
         let e = at(Joint::Elbow(Side::Right));
         assert!(e.rotation.abs_diff_eq(Quat::from_rotation_x(0.6), 1e-6));
         assert_eq!(e.scale, Vec3::ONE);
+        // A quarter raised weapon arm bends the right elbow a quarter of the
+        // way to its own bend; the left elbow keeps the walk.
+        let armed = Pose {
+            weapon: crate::guards::model::pose::WeaponArm {
+                weight: 0.25,
+                shoulder: 1.0,
+                elbow: 1.4,
+            },
+            ..p
+        };
+        let elbow = |side| {
+            joint_transform(
+                &GuardJoint {
+                    joint: Joint::Elbow(side),
+                    rest,
+                    body,
+                },
+                &armed,
+            )
+        };
+        let right = elbow(Side::Right).rotation;
+        assert!(
+            right.abs_diff_eq(Quat::from_rotation_x(0.8), 1e-6),
+            "{right}"
+        );
+        let left = elbow(Side::Left).rotation;
+        assert!(left.abs_diff_eq(Quat::from_rotation_x(0.5), 1e-6), "{left}");
         let k = at(Joint::Knee(Side::Left));
         assert!(k.rotation.abs_diff_eq(Quat::from_rotation_x(-0.3), 1e-6));
     }

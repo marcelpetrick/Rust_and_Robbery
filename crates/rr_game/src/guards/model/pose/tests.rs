@@ -479,3 +479,42 @@ fn the_body_rolls_about_the_hips_not_the_feet() {
     assert_eq!(offset, Vec3::ZERO);
     assert_eq!(turn, Quat::IDENTITY);
 }
+
+#[test]
+fn the_weapon_arm_rises_shows_the_contact_and_follows_through() {
+    // Down, half up (eased) and up, with no blow following through.
+    assert_eq!(weapon_arm(0.0, 0.0).weight, 0.0);
+    assert!((weapon_arm(0.5, 0.0).weight - 0.5).abs() < 1e-6);
+    // Eased: a quarter of the way up shows 0.15625 of the raised arm.
+    assert!((weapon_arm(0.25, 0.0).weight - 0.156_25).abs() < 1e-6);
+    let up = weapon_arm(1.0, 0.0);
+    assert_eq!(
+        up,
+        WeaponArm {
+            weight: 1.0,
+            shoulder: ARM_RAISED,
+            elbow: ELBOW_RAISED,
+        }
+    );
+    // The frame the blow lands: the contact pose, whatever the arm was.
+    let contact = WeaponArm {
+        weight: 1.0,
+        shoulder: ARM_CONTACT,
+        elbow: ELBOW_CONTACT,
+    };
+    assert_eq!(weapon_arm(0.0, 1.0), contact);
+    // Half through the follow-through, half of it is left over the walk.
+    assert_eq!(
+        weapon_arm(1.0, 0.5),
+        WeaponArm {
+            weight: 0.5,
+            ..contact
+        }
+    );
+    // Raised, the upper arm points up and the hand is cocked back; at the
+    // contact it points ahead at chest height.
+    let points = |a: f32| Quat::from_rotation_x(a) * Vec3::NEG_Y;
+    assert!(points(ARM_RAISED).y > 0.75, "{}", points(ARM_RAISED));
+    assert!(points(ARM_RAISED + ELBOW_RAISED).z > 0.6);
+    assert!(points(ARM_CONTACT + ELBOW_CONTACT).z < -0.99);
+}

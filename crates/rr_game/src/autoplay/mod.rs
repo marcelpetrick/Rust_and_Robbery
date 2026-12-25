@@ -1013,7 +1013,7 @@ pub fn drive(world: &mut World) {
         };
         let bot = &mut *bot;
         let control = {
-            let nav = world.get_resource::<Nav>().map(|n| &n.0);
+            let nav = world.get_resource::<Nav>().map(Nav::ground);
             tick(task, &view, &mut bot.memory, nav)
         };
         if let Task::Crouch(down) = task {

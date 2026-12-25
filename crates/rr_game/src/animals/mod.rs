@@ -494,7 +494,7 @@ pub fn animal_move(
             if moved_goal {
                 walk.path = nav
                     .as_ref()
-                    .and_then(|n| n.0.find_path(feet, g))
+                    .and_then(|n| n.ground().find_path(feet, g))
                     .unwrap_or_default();
                 walk.planned_for = Some(g);
                 walk.repath = REPATH_SECONDS;

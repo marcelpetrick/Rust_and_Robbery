@@ -126,11 +126,11 @@ game's global volume like every other sound. The option `--no-music` turns all o
 
 **View level:** C4 level 3, components. **Scope:** crate `rr_core`: every module except `animal` (see [the animal design](design/animals.md)), and the 9 files of `campaign`. Arrows to and from `animal` are left out.
 **Purpose:** show which rule modules depend on which, and how the campaign data is built from them.
-**How to read:** the view is drawn as five diagrams, 3a to 3e, so that each one stays readable. Each diagram draws only the arrows that its scope line names, and every arrow of the view is drawn exactly once: 67 in all. A module can appear in more than one diagram. The table after the diagrams describes each module.
+**How to read:** the view is drawn as five diagrams, 3a to 3e, so that each one stays readable. Each diagram draws only the arrows that its scope line names, and every arrow of the view is drawn exactly once: 70 in all. A module can appear in more than one diagram. The table after the diagrams describes each module.
 
 ### 3a Rules: light, noise, guards, items and plants
 
-**View level:** C4 level 3, components. **Scope:** the rule modules `light`, `stealth`, `ai`, `inventory`, `health`, `chest` and `foliage`, and the arrows between them. Their uses of `math` and `rng` are in 3b.
+**View level:** C4 level 3, components. **Scope:** the rule modules `light`, `stealth`, `ai`, `body`, `inventory`, `health`, `chest` and `foliage`, and the arrows between them. Their uses of `math` and `rng` are in 3b.
 **Purpose:** show which rule module reads which.
 
 ```mermaid
@@ -142,6 +142,7 @@ flowchart TB
     foliage[foliage<br/>trees, bushes, cover, rustle]
     inv[inventory<br/>items, stacks, slots]
     light[light<br/>light sources, occlusion, douse]
+    body[body<br/>body radius, stand-off, reach, right of way]
 
     stealth -->|blocks sight and sound with Occlusion| light
     stealth -->|takes the chest lid creak loudness from| chest
@@ -149,6 +150,8 @@ flowchart TB
     stealth -->|reads the nocked ArrowKind for the fire arrow light from| inv
     ai -->|hears NoiseEvent from| stealth
     ai -->|takes ArrowKind hits from| inv
+    ai -->|takes the blow reach and the body contact from| body
+    body -->|names the guards it moves by GuardId from| ai
     health -->|reads food heal amounts from| inv
     chest -->|makes ChestLid NoiseEvent with| stealth
     chest -->|moves items into| inv
@@ -157,7 +160,7 @@ flowchart TB
     classDef state fill:#713C36,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
     classDef rule fill:#555D43,stroke:#2E3324,color:#F3EBDD,stroke-width:2px
     class ai,health,chest,inv state
-    class stealth,foliage,light rule
+    class stealth,foliage,light,body rule
     linkStyle default stroke:#77736B,stroke-width:2px
 ```
 
@@ -173,6 +176,7 @@ flowchart LR
     stealth[stealth<br/>visibility, noise, hearing]
     ai[ai, ai::bark and ai::peg<br/>guard moods, senses, voice lines, peg legs]
     bow[bow<br/>draw, hold, fatigue]
+    body[body<br/>body radius, stand-off, reach, right of way]
     chest[chest<br/>lid, lock, tap or hold, taking]
     foliage[foliage<br/>trees, bushes, cover, rustle]
     save[save<br/>versioned JSON save format]
@@ -186,6 +190,7 @@ flowchart LR
     stealth -->|uses vectors and clamping from| math
     ai -->|uses vectors and clamping from| math
     bow -->|uses clamping from| math
+    body -->|measures ground distance and height with vectors from| math
     chest -->|uses positions from| math
     foliage -->|uses vectors from| math
     save -->|stores positions as vectors from| math
@@ -201,7 +206,7 @@ flowchart LR
     classDef state fill:#713C36,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
     classDef store fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
     classDef data fill:#8A7346,stroke:#4D392C,color:#FFFFFF,stroke-width:2px
-    class light,stealth,bow,foliage rule
+    class light,stealth,bow,foliage,body rule
     class math,rng helper
     class ai,chest state
     class save store
@@ -345,6 +350,7 @@ flowchart TB
 | `light` | Candles, torches, braziers and the moon; illumination at a point; occlusion by boxes; `extinguish` and `douse_near`; saved lit states. |
 | `stealth` | Visibility from light, stance, motion and clothing, with the light of a fire arrow on the string (`carried_light`); footstep and landing loudness per surface (carpet, grass, earth, straw, wood, stone, gravel); board creaks; loudness of falling things, of a yanked chest lid and of a rustle; perceived loudness with distance and walls. |
 | `ai` | Guard moods from Routine to Guarded, senses, suspicion, patrols, search, alarms, and hits by arrows, sword and blackjack. `ai::bark` picks voice lines. `ai::peg` picks the peg-legged guards of a mission from their names and whether they walk a route, and sets their slower pace. |
+| `body` | The bodies of guards and the thief (WISH-057): body radius 0.3 m, contact 0.6 m, the 1.0 m stand-off of a pursuing guard, the reach of a blow by ground distance and height, a step that stops at or slides round a body, and the right of way of two guards who meet in a narrow passage. |
 | `bow` | Draw, hold, release, fatigue and sway. |
 | `inventory` | Item kinds, stack limits, the three equipment slots and item descriptions. |
 | `health` | 100 hit points, injury levels, food, falls, stamina and death messages. |
@@ -723,7 +729,7 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `mist` | World | Low ground mist: each mist patch of the layout becomes one fog volume. | level, player, textures | — |
 | `graphics` | World | The graphics presets (`--quality low/medium/high/ultra`, WISH-033): ambient occlusion, anti-aliasing, shadow filtering and sizes, contact shadows, colour grading and vignette on the right one of the two cameras; the nearest torches and braziers get shadow maps, and only the moon gets the moon settings. Maps each preset to the profile's `GraphicsPreset` (WISH-084). See [the graphics design](design/graphics.md). | level, player, viewmodel | settings |
 | `collision` | World | Axis-aligned boxes, the player capsule and sweep tests. | — | — |
-| `nav` | World | Grid navigation and A* path finding for walking characters. | collision | — |
+| `nav` | World | Grid navigation and A* path finding for walking characters. A grid built for an upper floor blocks the cells over a lower floor that have no floor of their own (BUG-005). | collision | — |
 | `bridge` | World | Conversions between engine types and the engine-free types of `rr_core`. | collision, level, player | light, math, stealth |
 | `input` | Player | The 33 actions, their default keys (the arrow kinds on 4 to 8), and the per-frame action state. | — | inventory |
 | `player` | Player | Mouse look, walking, crouching, jumping, mantling, ladders, pause and cursor capture; `player::motor` holds the movement rules. Sends `FootstepMessage` and `LandedMessage`; turns pressed actions into `GameCommand`s, among them the arrow kind to nock. | collision, flow, input, level, screens | inventory |
@@ -734,7 +740,7 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `equipment` | Player | Equipment in hand: slots and arrows, the arrow keys, the bow's draw and release, blackjack and sword blows that act at their moment of contact, and eating. Hands the light of a fire arrow on the string to `stealth` (`CarriedLight`). | arrows, bridge, guards, hud, input, interact, level, player, sfx, stealth, viewmodel, vitals | ai, bow, health, inventory, rng, stealth |
 | `arrows` | Player | Arrows in flight: gravity, a swept segment against the level, guards and targets, and what each arrow kind does on impact. A fire arrow burns in flight and for 8 s after it sticks, unless a water splash puts it out; while it burns its light goes to `stealth` (`BurningArrows`). | bridge, collision, guards, interact, level, player, sfx, stealth | ai, inventory, stealth |
 | `viewmodel` | Player | First-person models of the bow, blackjack and sword, their poses, and arrow meshes; `viewmodel::blow` times each blow (wind-up, contact, recovery) and `viewmodel::swing` poses it, with the sword's trail and the small kick of the view; the bow's limbs bend with the draw and ring after a shot. | arrows, cli, equipment, interact, level, models, player, stealth, textures | inventory |
-| `guards` | Guards and animals | Guards: bodies (`guards::model`), senses, the `rr_core::ai` brain, walking, catching and the alarm horn. Paths come from `nav::PathSearch`, one planning turn per tick in the order of the requests, and a guard rebuilds the walk grid only when the walkable cells change (0.5.2). | arrows, bridge, collision, hud, level, mission_level, models, nav, player, sfx, stealth, textures, vitals | ai, campaign, health, light, math, stealth |
+| `guards` | Guards and animals | Guards: bodies (`guards::model`), senses, the `rr_core::ai` brain, walking, catching and the alarm horn. Paths come from `nav::PathSearch`, one planning turn per tick in the order of the requests, on the walk grid of the guard's own floor (`Nav`, one grid per floor a conscious guard stands on, BUG-005); the grids are rebuilt only when the walkable cells change (0.5.2). Each step keeps the guard's body clear of the thief and of other guards with the `rr_core::body` rules: the bump, being held, stepping round and giving way in a narrow passage (WISH-057). A pursuing guard within 2 m raises his right arm in 0.2 s and strikes only with it up; `guards::model::pose` shows it raised, at the contact and following through. `keep_player_clear` cuts the thief's own step at a standing guard's body; in the air he counts at the height of his last ground contact, on a ladder where he hangs (`PlayerFooting`, also used for the guards' steps and the reach), and a landing inside a guard ends at the nearest free spot beside him. | arrows, bridge, collision, hud, level, mission_level, models, nav, player, sfx, stealth, textures, vitals | ai, animal, body, campaign, health, light, math, stealth |
 | `animals` | Guards and animals | Cats and dogs: spawns the animals of the level from `rr_core::campaign::animals`, builds each tick's perception, runs the `rr_core::animal` brain, walks the animals on the guards' nav grid, sends hiss, scream, growl and bark as `Noise`, throws meat on G, shows the first-encounter notes. `animals::model` builds the bodies. See [the animal design](design/animals.md#9-in-the-game). | bridge, collision, falls, guards, hud, input, interact, level, mission_level, models, player, sfx, stealth, textures | animal, campaign, inventory, journal, light, math, stealth |
 | `falls` | Guards and animals | The `Impact` message for anything that falls, its `Noise` for guards, and the watcher that turns a guard going down into an impact. | bridge, guards, level, stealth | stealth |
 | `audio` | Sound | Synthesized sound and the harp music: see [section 4.1](#41-sound-and-noise-path). | animals, bridge, falls, flow, guards, hud, interact, level, menu, player, sfx, stealth | ai, animal, rng, stealth |

@@ -332,7 +332,7 @@ fn quicksave_and_quickload_restore_the_world() {
     // cells than the next frames may expand, his goal pinned to its far end.
     // One frame first, so the restart's level no longer rebuilds the grid.
     run(&mut app, 1);
-    app.insert_resource(Nav(winding_yard()));
+    app.insert_resource(Nav::new(winding_yard()));
     app.world_mut().get_mut::<Transform>(g).unwrap().translation = Vec3::new(1.0, 0.0, 0.7);
     app.insert_resource(PinnedGoal(g, Vec3::new(59.0, 0.0, 59.3)))
         .add_systems(FixedUpdate, pin_goal.after(guard_think).before(guard_move));
@@ -1014,4 +1014,119 @@ fn published_v0_7_0_saves_load_in_the_game_and_play_goes_on() {
         );
         fs::remove_dir_all(&dir).unwrap();
     }
+}
+
+#[test]
+fn a_guard_next_to_a_loaded_player_raises_his_arm_before_the_catch() {
+    use crate::guards::{ARM_RAISE_TIME, LimbPivot, model::Limb};
+    let mut app = game_app();
+    let g = gerald(&mut app);
+    let gf = app.world().get::<Transform>(g).unwrap().translation;
+    let p = gf + Vec3::new(-1.0, 0.0, 0.0);
+    place(&mut app, p, gf + Vec3::Y * 1.6);
+    app.world_mut().spawn((
+        Transform::from_translation(p + Vec3::new(0.0, 1.2, 0.5)),
+        crate::level::GameLight {
+            id: 99,
+            kind: crate::level::blueprint::LightKind::Brazier,
+            radius: 9.0,
+            intensity: 1.0,
+            lit: true,
+        },
+    ));
+    {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+        b.0.patrol = vec![rr_core::math::V3::new(gf.x, gf.y, gf.z)];
+        b.0.state = AwarenessState::Pursuit;
+        b.0.suspicion = 1.0;
+        b.0.last_known = Some(rr_core::math::V3::new(p.x, p.y, p.z));
+    }
+    // He raises his arm, strikes and raises it again; the save is taken
+    // with his arm up.
+    run(&mut app, 45);
+    assert!(
+        app.world().get::<GuardWalk>(g).unwrap().arm >= ARM_RAISE_TIME - 1e-4,
+        "his arm is up when the game is saved"
+    );
+    let save = capture(app.world_mut());
+    apply(app.world_mut(), &save);
+    let arm_up = |app: &mut App| {
+        let world = app.world_mut();
+        world
+            .query::<(&LimbPivot, &Transform)>()
+            .iter(world)
+            .find(|(l, _)| l.limb == Limb::RightArm)
+            .map(|(_, t)| (t.rotation * Vec3::NEG_Y).y > 0.5)
+            .unwrap()
+    };
+    let hp = |app: &App| app.world().resource::<crate::vitals::PlayerHealth>().0.hp;
+    let loaded = hp(&app);
+    let mut raised_before = false;
+    let mut blow = None;
+    for frame in 1..=60_usize {
+        let up = arm_up(&mut app);
+        run(&mut app, 1);
+        if app.world().get::<GuardWalk>(g).unwrap().blow > 0.0 {
+            raised_before = up;
+            blow = Some(frame);
+            break;
+        }
+        assert!((hp(&app) - loaded).abs() < 1e-4, "hurt on frame {frame}");
+    }
+    // A load sets the shared cooldown to 0; the arm still takes 0.2 s
+    // (12 steps), and the damage reaches the health one step later.
+    assert_eq!(blow, Some(12), "the first blow after the load");
+    assert!(raised_before, "the arm was up before the blow");
+    run(&mut app, 1);
+    assert!(hp(&app) < loaded, "the blow hurts");
+}
+
+#[test]
+fn pieter_loaded_from_0_7_0_walks_past_his_old_first_post() {
+    // The 0.7.0 warehouse save holds Pieter's first post as 0.7.0 had it,
+    // at (10.75, 4, −4.75) between his desk and the walls: the grid of his
+    // floor has no free cell there. Awake, he still walks his round.
+    let (mission, json) = V0_7_0_QUICKSAVES[2];
+    let mut save = SaveGame::from_json(json).unwrap();
+    let pieter = save.guards.iter_mut().find(|g| g.id == GuardId(5)).unwrap();
+    assert_eq!(pieter.state, AwarenessState::Unconscious);
+    pieter.state = AwarenessState::Routine;
+    pieter.suspicion = 0.0;
+    let old = pieter.patrol[0];
+    assert_eq!(old, rr_core::math::V3::new(10.75, 4.0, -4.75));
+    assert_eq!(pieter.patrol_index, 0);
+    let (mut app, dir) = save_app("v0_7_0_pieter");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(quicksave_name(mission)), save.to_json().unwrap()).unwrap();
+    crate::flow::start_mission(app.world_mut(), mission);
+    run(&mut app, 2);
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 1);
+    *app.world_mut().resource_mut::<crate::player::Phase>() = crate::player::Phase::Dead;
+    run(&mut app, 3);
+    let e = app
+        .world_mut()
+        .query::<(Entity, &GuardBrain)>()
+        .iter(app.world())
+        .find(|(_, b)| b.0.id == GuardId(5))
+        .map(|(e, _)| e)
+        .unwrap();
+    let feet = app.world().get::<Transform>(e).unwrap().translation;
+    assert!((feet.y - 4.0).abs() < 1e-3, "upstairs: {feet}");
+    let grid = app.world().resource::<Nav>().at(feet.y).unwrap().clone();
+    assert!(!grid.walkable_at(vec3(old)), "no free cell at the old post");
+    // His first post now lies on the nearest cell he can walk to.
+    let post = app.world().get::<GuardBrain>(e).unwrap().0.patrol[0];
+    assert!(grid.walkable_at(vec3(post)), "moved to {post:?}");
+    assert!((post - old).len() < 2.0, "{post:?}");
+    let mut passed = false;
+    for _ in 0..60 * 30 {
+        run(&mut app, 1);
+        if app.world().get::<GuardBrain>(e).unwrap().0.patrol_index == 1 {
+            passed = true;
+            break;
+        }
+    }
+    assert!(passed, "he passes his first post within 30 s");
+    fs::remove_dir_all(&dir).unwrap();
 }

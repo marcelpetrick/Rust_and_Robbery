@@ -290,6 +290,8 @@ pub fn advance_lessons(
             if info.name == "Gerald" {
                 g.0.patrol = layout.gate_patrol.iter().map(|p| v3(*p)).collect();
                 g.0.patrol_index = 0;
+                // A wait at a post of the old round does not count here.
+                g.0.wait_timer = 0.0;
             }
         }
     }

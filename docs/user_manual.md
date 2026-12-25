@@ -389,9 +389,19 @@ flowchart LR
 | Suspicious | Stops and looks around. | "Probably rats. Big rats. Rats with boots." |
 | Investigating | Walks to where the noise or glimpse was. | "Whoever's there, I'm armed. Mostly with opinions." |
 | Alerted | Raises the alarm. Nearby guards hear the call. | "Intruder! Everyone panic in an orderly fashion!" |
-| Pursuit | Runs at you. Catches you within about 1.6 m. | "There you are! Stop being there!" |
+| Pursuit | Runs at you, stops about 1 m away and strikes from arm's length: 1.25 m on level ground, 1.6 m when you stand a step above or below him. Within 2 m he raises his arm first; the blow comes 0.2 s later at the earliest. | "There you are! Stop being there!" |
 | Searching | Checks where you were last seen, then a few spots nearby. | "Where'd they go? Where does anyone go?" |
 | Guarded | Stays watchful for a while, then goes back to work. | "Must've been the wind. The wind that wears boots." |
+
+### Guards have bodies
+
+- You cannot walk through a guard who stands. You stop when your bodies touch, 0.6 m from his middle to yours. A guard
+  who lies on the floor, or whom you carry, does not stop you, and neither does a guard on another floor.
+- A jump does not carry you over a guard, and it does not take you out of his reach. While you jump, fall or climb onto
+  a ledge, you count at the height where you last stood. On a ladder you count where you hang.
+- If you drop onto a guard, you land beside him: on the side you came from if there is room, else at the nearest free
+  spot.
+- A guard who walks into you feels you, even in the dark, unless a wall stands between you.
 
 ### How guards look
 

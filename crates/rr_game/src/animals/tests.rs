@@ -402,7 +402,7 @@ fn walk_of(app: &App, e: Entity) -> AnimalWalk {
 }
 
 fn open_nav() -> Nav {
-    Nav(crate::nav::NavGrid::build(
+    Nav::new(crate::nav::NavGrid::build(
         Vec2::new(-10.0, -10.0),
         Vec2::new(10.0, 10.0),
         0.5,
