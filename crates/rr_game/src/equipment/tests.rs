@@ -85,13 +85,60 @@ fn aim_and_reach_geometry() {
     assert!(is_behind(Vec3::ZERO, Vec3::Z, Vec3::new(0.0, 0.0, -1.0)));
     assert!(!is_behind(Vec3::ZERO, Vec3::Z, Vec3::new(0.0, 0.0, 1.0)));
     assert!(!is_behind(Vec3::ZERO, Vec3::Z, Vec3::new(1.0, 0.0, 0.0)));
-    assert!(in_reach(Vec3::ZERO, Vec3::NEG_Z, Vec3::new(0.0, 0.0, -1.5)));
-    assert!(!in_reach(
-        Vec3::ZERO,
-        Vec3::NEG_Z,
-        Vec3::new(0.0, 0.0, -2.5)
-    ));
-    assert!(!in_reach(Vec3::ZERO, Vec3::NEG_Z, Vec3::new(1.5, 0.0, 0.0)));
+}
+
+#[test]
+fn each_stroke_is_judged_as_its_own_strike() {
+    use rr_core::arc::Strike;
+    for from_right in [true, false] {
+        assert_eq!(
+            strike(Stroke::Slash { from_right }),
+            Strike::Slash { from_right }
+        );
+        assert_eq!(strike(Stroke::Thrust { from_right }), Strike::Thrust);
+    }
+    assert_eq!(strike(Stroke::Cosh), Strike::Cosh);
+}
+
+#[test]
+fn the_phase_runs_over_the_fast_part_and_stands_while_the_cut_waits() {
+    let close = |a: f32, b: f32| assert!((a - b).abs() < 1e-5, "{a} vs {b}");
+    // A tapped cut reaches the start of its arc after the 0.12 s wind-up.
+    let start = Blow::start(Equip::Sword, true).unwrap();
+    let mut tapped = start;
+    tapped.advance(0.12, false);
+    let (before, after) = phases(&start, &tapped);
+    close(before, -0.8);
+    close(after, 0.0);
+    // Held, it waits at the top: the blade stands still just short of the
+    // edge where the cut begins, so a body over that edge is not met yet.
+    let mut wound = start;
+    wound.advance(0.2, true);
+    let (from, top) = phases(&start, &wound);
+    close(from, -0.8);
+    assert_eq!(top, WOUND_UP);
+    let mut waits = wound;
+    waits.advance(0.05, true);
+    assert_eq!(phases(&wound, &waits), (WOUND_UP, WOUND_UP));
+    // Let go, it starts just below 0, so the edge where it starts counts.
+    let mut cut = waits;
+    cut.advance(0.03, false);
+    let (before, after) = phases(&waits, &cut);
+    assert_eq!(before, WOUND_UP);
+    close(after, 0.2);
+    // Held on to 0.3 s it turns into a thrust; both ends count as thrust,
+    // from the top of the wind-up.
+    let mut thrust = waits;
+    thrust.advance(0.1, true);
+    assert!(matches!(thrust.stroke, Stroke::Thrust { .. }));
+    let (before, after) = phases(&waits, &thrust);
+    close(before, -0.75);
+    close(after, -1.0 / 3.0);
+    // The cosh lands at the end of its strike, 0.23 s after the press.
+    let cosh = Blow::start(Equip::Blackjack, true).unwrap();
+    let mut struck = cosh;
+    struck.advance(0.23, false);
+    close(phases(&cosh, &struck).1, 1.0);
 }
 
 fn arm(app: &mut App, inv: Inventory) {
@@ -188,16 +235,27 @@ fn a_leaning_player_strikes_from_the_leaned_eye() {
         dummy + Vec3::Y * 1.2,
     );
     let lean = lean_right(&mut app);
-    // The dummy stands at the right edge of the leaned blow's reach, where
-    // a blow from the upright eye would miss it.
-    let chest = lean.eye + lean.forward + lean.right * 1.15;
-    assert!(in_reach(lean.eye, lean.forward, chest));
-    assert!(!in_reach(lean.upright, lean.forward, chest));
+    // The dummy stands 0.7 m ahead and 0.6 m right of the leaned eye: 41°
+    // right and 0.92 m away, inside the cosh's 30° and the 19° its body
+    // reaches beyond that (Q72). From the upright eye, 0.35 m to the left,
+    // it lies 54° right and 1.18 m away, in reach but beyond 30° and 15°.
+    let ahead = lean.forward.with_y(0.0).normalize();
+    let eye = lean.eye.with_y(0.0);
+    let feet = eye + ahead * 0.7 + lean.right * 0.6;
+    let bearing = |from: Vec3| (feet - from.with_y(0.0)).angle_between(ahead).to_degrees();
+    let edge = |from: Vec3| {
+        let ground = (feet - from).xz().length();
+        assert!(ground < 1.5, "in the cosh's reach: {ground}");
+        30.0 + (rr_core::body::BODY_RADIUS / ground).asin().to_degrees()
+    };
+    let (leaned, upright) = (bearing(lean.eye), bearing(lean.upright));
+    assert!(leaned < edge(lean.eye) - 5.0, "{leaned}");
+    assert!(upright > edge(lean.upright) + 5.0, "{upright}");
     app.world_mut()
         .query_filtered::<&mut Transform, With<Dummy>>()
         .single_mut(app.world_mut())
         .unwrap()
-        .translation = chest - Vec3::Y * 1.2;
+        .translation = feet;
     command(&mut app, GameCommand::Primary);
     // Reach is judged at the contact, from the eye leaned then.
     run(&mut app, 22);
@@ -1335,4 +1393,751 @@ fn a_loosed_fire_arrows_light_sticks_lights_around_and_burns_down() {
     );
     assert_eq!(glow(&mut app), 0);
     assert!(app.world().get_entity(arrow).is_ok());
+}
+
+// ---- The arc of a blow (WISH-067; combat design 4.2 and 4.3) ----
+
+/// Where the arc tests stand in the yard: open ground north of the gate
+/// path, clear of the braziers.
+const SPOT: Vec3 = Vec3::new(9.0, 0.0, 6.0);
+
+/// Takes every guard out of the level, so that a test sets its own scene.
+fn no_guards(app: &mut App) {
+    let guards: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<Entity, With<crate::guards::GuardBrain>>()
+        .iter(app.world())
+        .collect();
+    for g in guards {
+        app.world_mut().despawn(g);
+    }
+}
+
+/// A guard who stands where he is put and faces along `facing`: a brain, a
+/// name and a place, and nothing that walks him or thinks for him.
+fn post(app: &mut App, feet: Vec3, facing: Vec3, state: AwarenessState) -> Entity {
+    let mut brain = rr_core::ai::Guard::new(
+        rr_core::ai::GuardId(90),
+        crate::bridge::v3(feet),
+        Vec::new(),
+        7,
+    );
+    brain.state = state;
+    brain.facing = crate::bridge::v3(facing.normalize());
+    let info = crate::guards::GuardInfo {
+        name: "Kunz".to_string(),
+        voice: crate::hud::VoiceId::Trainee,
+        body: crate::guards::model::GERALD,
+        peg: None,
+    };
+    app.world_mut()
+        .spawn((
+            crate::guards::GuardBrain(brain),
+            info,
+            Transform::from_translation(feet),
+        ))
+        .id()
+}
+
+/// A point `metres` from `SPOT` on the ground, `degrees` right of north.
+fn bearing(degrees: f32, metres: f32) -> Vec3 {
+    let a = degrees.to_radians();
+    SPOT + Vec3::new(a.sin(), 0.0, -a.cos()) * metres
+}
+
+/// A yard with no guard, the player at `SPOT` looking north with `selected`
+/// in hand.
+fn arc_scene(selected: Equip) -> App {
+    let mut app = game_app();
+    no_guards(&mut app);
+    arm(&mut app, melee_kit(selected));
+    place(&mut app, SPOT, SPOT + Vec3::new(0.0, 1.5, -5.0));
+    run(&mut app, 2);
+    app
+}
+
+/// Holds the attack for 0.4 s, long enough for a thrust, then lets go and
+/// lets the thrust run out.
+fn thrust(app: &mut App) {
+    hold_primary(app, true);
+    run(app, 24);
+    assert_eq!(
+        stroke_now(app).map(Stroke::weapon),
+        Some(Equip::Sword),
+        "a blow is under way"
+    );
+    assert!(matches!(stroke_now(app), Some(Stroke::Thrust { .. })));
+    run(app, 16);
+    hold_primary(app, false);
+    run(app, 30);
+}
+
+#[test]
+fn a_cut_lands_on_each_guard_when_the_blade_passes_him() {
+    // The first cut comes from the right: the blade passes 40° right at
+    // 10 % of its arc (0.135 s) and 40° left at 90 % (0.255 s), not both
+    // at the key pose. Frame 1 presses, so frame n ends (n - 1) / 60 s
+    // into the blow: frames 10 and 17.
+    for (degrees, frame) in [(40.0, 10), (-40.0, 17)] {
+        let mut app = arc_scene(Equip::Sword);
+        let g = post(
+            &mut app,
+            bearing(degrees, 1.2),
+            Vec3::NEG_Z,
+            AwarenessState::Routine,
+        );
+        command(&mut app, GameCommand::Primary);
+        let cut = frames_until(&mut app, 40, |app| {
+            brain(app, g).state == AwarenessState::Dead
+        });
+        assert_eq!(cut, frame, "{degrees}°");
+    }
+}
+
+#[test]
+fn one_cut_hits_one_guard_even_with_two_in_its_arc() {
+    let mut app = arc_scene(Equip::Sword);
+    let right = post(
+        &mut app,
+        bearing(30.0, 1.2),
+        Vec3::NEG_Z,
+        AwarenessState::Routine,
+    );
+    let left = post(
+        &mut app,
+        bearing(-30.0, 1.2),
+        Vec3::NEG_Z,
+        AwarenessState::Routine,
+    );
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 40);
+    assert_eq!(brain(&app, right).state, AwarenessState::Dead);
+    assert_eq!(brain(&app, left).wounds, 0);
+    assert_eq!(app.world().resource::<Mission>().0.kills, 1);
+}
+
+#[test]
+fn a_turn_across_north_during_a_cut_sweeps_only_what_the_blade_crosses() {
+    // The view turns right by 0.02 rad a frame and passes north between
+    // frames 10 and 11, while the blade sweeps. The yaw wraps there from
+    // just above 0 to just below a full circle; that is a small turn, not
+    // a circle that would carry the guard behind the player past the blade.
+    let mut app = arc_scene(Equip::Sword);
+    let behind = post(
+        &mut app,
+        bearing(180.0, 1.0),
+        Vec3::Z,
+        AwarenessState::Routine,
+    );
+    app.world_mut().resource_mut::<PlayerState>().yaw = 0.21;
+    command(&mut app, GameCommand::Primary);
+    for _ in 0..40 {
+        look_right(&mut app, 0.02);
+        run(&mut app, 1);
+    }
+    let yaw = app.world().resource::<PlayerState>().yaw;
+    assert!((yaw - (std::f32::consts::TAU - 0.59)).abs() < 1e-3, "{yaw}");
+    assert_eq!(brain(&app, behind).wounds, 0);
+    assert_eq!(brain(&app, behind).state, AwarenessState::Routine);
+}
+
+/// Turns the view `radians` to the right in the next frame, as the mouse
+/// would.
+fn look_right(app: &mut App, radians: f32) {
+    let sensitivity = app
+        .world()
+        .resource::<crate::input::InputBindings>()
+        .mouse_sensitivity;
+    app.world_mut().resource_mut::<VirtualInput>().look = Vec2::new(radians / sensitivity, 0.0);
+}
+
+#[test]
+fn a_flick_of_more_than_half_a_circle_in_one_frame_turns_the_way_the_mouse_went() {
+    // In the middle of a cut from the right the view flicks 190° in one
+    // frame. Flicked left, the view sweeps across a guard 100° left, and he
+    // meets the blade, which sweeps right to left, in front. Flicked right,
+    // the view turns away from him round the back, and he ends 70° right,
+    // outside the arc: untouched. Read the short way round (170° the other
+    // way), both would come out the other way.
+    for (degrees, cut) in [(-190.0_f32, true), (190.0, false)] {
+        let mut app = arc_scene(Equip::Sword);
+        let g = post(
+            &mut app,
+            bearing(-100.0, 1.2),
+            Vec3::NEG_Z,
+            AwarenessState::Routine,
+        );
+        command(&mut app, GameCommand::Primary);
+        // Frame 13 runs from 0.183 s to 0.2 s into the blow: the blade
+        // crosses the view centre then.
+        run(&mut app, 12);
+        assert_eq!(brain(&app, g).wounds, 0, "{degrees}: not before the flick");
+        look_right(&mut app, degrees.to_radians());
+        run(&mut app, 1);
+        let turn = app.world().resource::<PlayerState>().turn;
+        assert!((turn - degrees.to_radians()).abs() < 1e-4, "{turn}");
+        run(&mut app, 30);
+        let hit = brain(&app, g).state == AwarenessState::Dead;
+        assert_eq!(hit, cut, "flicked {degrees}°");
+    }
+}
+
+#[test]
+fn a_blow_that_crosses_a_body_hits_it() {
+    // Q72: a guard counts when any part of his body is in the arc. Each
+    // guard's centre stands outside the arc, his body over its edge. A
+    // thrust (15° either side) meets a guard 18° right at 0.8 m. The first
+    // cut (50° either side, from the right) meets a guard 60° right at
+    // 0.7 m as it starts, and one 60° left as it ends. A guard 80° right
+    // at 0.7 m keeps his whole body outside.
+    let mut app = arc_scene(Equip::Sword);
+    let g = post(
+        &mut app,
+        bearing(18.0, 0.8),
+        Vec3::NEG_Z,
+        AwarenessState::Alerted,
+    );
+    thrust(&mut app);
+    assert_eq!(brain(&app, g).wounds, 1, "thrust at 18°");
+    for (degrees, wounds) in [(60.0_f32, 1), (-60.0, 1), (80.0, 0)] {
+        let mut app = arc_scene(Equip::Sword);
+        let g = post(
+            &mut app,
+            bearing(degrees, 0.7),
+            Vec3::NEG_Z,
+            AwarenessState::Alerted,
+        );
+        command(&mut app, GameCommand::Primary);
+        run(&mut app, 40);
+        assert_eq!(brain(&app, g).wounds, wounds, "cut at {degrees}°");
+    }
+}
+
+#[test]
+fn a_cut_held_wound_up_meets_nobody_until_it_is_let_go() {
+    // Held, the sword waits at the top of its wind-up, at the edge where the
+    // first cut (from the right) begins. A guard 60° right at 0.7 m reaches
+    // over that edge (Q72), and one 50.003° right at 1.0 m stands a hair
+    // beyond it, within the tolerance of the edge. The blade meets each only
+    // once it moves: not while it waits, and at once when it is let go.
+    for (degrees, ground) in [(60.0, 0.7), (50.003, 1.0)] {
+        let mut app = arc_scene(Equip::Sword);
+        let g = post(
+            &mut app,
+            bearing(degrees, ground),
+            Vec3::NEG_Z,
+            AwarenessState::Alerted,
+        );
+        hold_primary(&mut app, true);
+        run(&mut app, 12);
+        assert_eq!(
+            stroke_now(&app),
+            Some(Stroke::Slash { from_right: true }),
+            "wound up on the right"
+        );
+        assert_eq!(brain(&app, g).wounds, 0, "held 0.2 s, {degrees}°");
+        hold_primary(&mut app, false);
+        run(&mut app, 30);
+        assert_eq!(brain(&app, g).wounds, 1, "let go, {degrees}°");
+        // Held on into a thrust, the blow is not spent on him while it
+        // waits: the lunge meets the guard straight ahead.
+        let mut app = arc_scene(Equip::Sword);
+        let side = post(
+            &mut app,
+            bearing(degrees, ground),
+            Vec3::NEG_Z,
+            AwarenessState::Alerted,
+        );
+        let ahead = post(
+            &mut app,
+            bearing(0.0, 1.2),
+            Vec3::NEG_Z,
+            AwarenessState::Alerted,
+        );
+        thrust(&mut app);
+        assert_eq!(brain(&app, ahead).wounds, 1, "the guard ahead, {degrees}°");
+        assert_eq!(brain(&app, side).wounds, 0, "the guard beside, {degrees}°");
+    }
+}
+
+#[test]
+fn a_thrust_between_two_guards_hits_the_nearer() {
+    // Neither shields the other (10° either side of the view); the nearer
+    // takes the thrust whichever came into the world first.
+    for near_first in [false, true] {
+        let mut app = arc_scene(Equip::Sword);
+        let (near_at, far_at) = (bearing(-10.0, 1.0), bearing(10.0, 1.5));
+        let (near, far) = if near_first {
+            let near = post(&mut app, near_at, Vec3::NEG_Z, AwarenessState::Alerted);
+            (
+                near,
+                post(&mut app, far_at, Vec3::NEG_Z, AwarenessState::Alerted),
+            )
+        } else {
+            let far = post(&mut app, far_at, Vec3::NEG_Z, AwarenessState::Alerted);
+            (
+                post(&mut app, near_at, Vec3::NEG_Z, AwarenessState::Alerted),
+                far,
+            )
+        };
+        thrust(&mut app);
+        assert_eq!(brain(&app, near).wounds, 1, "near first: {near_first}");
+        assert_eq!(brain(&app, far).wounds, 0, "near first: {near_first}");
+    }
+}
+
+#[test]
+fn a_sweep_passes_a_dummy_while_a_guard_stands_in_the_arc() {
+    // The cut passes the dummy (straight ahead) before the guard 30° to
+    // the left; with the guard in reach the dummy is spared and he is cut.
+    // A guard beyond the 1.6 m reach (1.7 m) spares nobody: the dummy takes
+    // the cut and he is not touched.
+    for (metres, guard_cut) in [(1.3, true), (1.7, false)] {
+        let mut app = game_app();
+        no_guards(&mut app);
+        let dummy = app.world().resource::<LevelLayout>().dummy;
+        arm(&mut app, melee_kit(Equip::Sword));
+        let me = dummy + Vec3::new(0.0, 0.0, 1.2);
+        place(&mut app, me, dummy + Vec3::Y * 1.2);
+        run(&mut app, 2);
+        let a = (-30.0_f32).to_radians();
+        let g = post(
+            &mut app,
+            me + Vec3::new(a.sin(), 0.0, -a.cos()) * metres,
+            Vec3::NEG_Z,
+            AwarenessState::Alerted,
+        );
+        command(&mut app, GameCommand::Primary);
+        run(&mut app, 40);
+        assert_eq!(brain(&app, g).wounds, u8::from(guard_cut), "{metres} m");
+        assert_eq!(
+            dummy_now(&mut app).cuts,
+            u32::from(!guard_cut),
+            "{metres} m"
+        );
+    }
+}
+
+#[test]
+fn a_blow_through_a_wall_misses() {
+    // A wall between the eye and the guard stops the cut. A low wall
+    // that leaves the line to his eye free does not.
+    for (top, cut) in [(3.0, false), (0.9, true)] {
+        let mut app = arc_scene(Equip::Sword);
+        let g = post(
+            &mut app,
+            bearing(0.0, 1.2),
+            Vec3::NEG_Z,
+            AwarenessState::Alerted,
+        );
+        app.world_mut()
+            .resource_mut::<crate::level::StaticWorld>()
+            .collision
+            .boxes
+            .push(crate::collision::Aabb {
+                min: SPOT + Vec3::new(-1.0, 0.0, -0.65),
+                max: SPOT + Vec3::new(1.0, top, -0.55),
+            });
+        run(&mut app, 2);
+        command(&mut app, GameCommand::Primary);
+        run(&mut app, 40);
+        assert_eq!(brain(&app, g).wounds, u8::from(cut), "wall {top} m high");
+    }
+}
+
+#[test]
+fn a_door_shut_during_the_wind_up_stops_the_blow() {
+    // The shed door stands open; the player coshes a guard inside from
+    // the doorway. Left open, he goes down. Shut while the cosh is raised,
+    // the leaf takes the blow.
+    for shut in [false, true] {
+        let mut app = telling_app();
+        no_guards(&mut app);
+        arm(&mut app, melee_kit(Equip::Blackjack));
+        let set_door = |app: &mut App, open: bool| {
+            app.world_mut()
+                .query::<&mut crate::interact::Door>()
+                .single_mut(app.world_mut())
+                .unwrap()
+                .open = open;
+        };
+        set_door(&mut app, true);
+        run(&mut app, 90);
+        let inside = Vec3::new(-16.4, 0.0, -9.5);
+        let g = post(&mut app, inside, Vec3::NEG_Z, AwarenessState::Routine);
+        place(
+            &mut app,
+            Vec3::new(-16.4, 0.0, -8.1),
+            inside + Vec3::Y * 1.2,
+        );
+        run(&mut app, 2);
+        command(&mut app, GameCommand::Primary);
+        run(&mut app, 3);
+        if shut {
+            set_door(&mut app, false);
+        }
+        run(&mut app, 30);
+        let expected = if shut {
+            AwarenessState::Routine
+        } else {
+            AwarenessState::Unconscious
+        };
+        assert_eq!(brain(&app, g).state, expected, "shut: {shut}");
+        assert_eq!(
+            app.world().resource::<Mission>().0.knockouts,
+            u32::from(!shut)
+        );
+    }
+}
+
+#[test]
+fn unconscious_dead_and_carried_guards_are_never_in_the_arc() {
+    // An unconscious guard right in front of a standing one does not take
+    // the cut and does not shield him; a dead one and a carried one are
+    // passed over too.
+    let mut app = arc_scene(Equip::Sword);
+    let out = post(
+        &mut app,
+        bearing(0.0, 0.8),
+        Vec3::NEG_Z,
+        AwarenessState::Unconscious,
+    );
+    let dead = post(
+        &mut app,
+        bearing(25.0, 1.0),
+        Vec3::NEG_Z,
+        AwarenessState::Dead,
+    );
+    // The carried guard is awake and rides on the player's shoulder, 0.25 m
+    // to the right. The filter on `Carried` keeps him out of the targets:
+    // the arc is never even asked about him.
+    let carried = post(
+        &mut app,
+        bearing(35.0, 1.0),
+        Vec3::NEG_Z,
+        AwarenessState::Routine,
+    );
+    app.world_mut()
+        .entity_mut(carried)
+        .insert(crate::guards::Carried);
+    let up = post(
+        &mut app,
+        bearing(0.0, 1.4),
+        Vec3::NEG_Z,
+        AwarenessState::Routine,
+    );
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 40);
+    assert_eq!(brain(&app, up).state, AwarenessState::Dead);
+    assert_eq!(brain(&app, out).state, AwarenessState::Unconscious);
+    assert_eq!(brain(&app, carried).state, AwarenessState::Routine);
+    assert_eq!(brain(&app, carried).wounds, 0);
+    let seen = &app.world().resource::<LastFrame>().feet;
+    assert!(
+        !seen.contains_key(&carried),
+        "the carried guard is no target"
+    );
+    assert!(seen.contains_key(&up), "the standing guard is one");
+    assert_eq!(brain(&app, dead).wounds, 0);
+    assert_eq!(app.world().resource::<Mission>().0.kills, 1);
+}
+
+#[test]
+fn a_sleeper_in_bed_is_in_the_arc() {
+    let mut app = game_app();
+    app.world_mut()
+        .write_message(crate::flow::FlowRequest::Start(
+            rr_core::campaign::MissionId::Warehouse,
+        ));
+    run(&mut app, 2);
+    let (g, feet, facing) = app
+        .world_mut()
+        .query::<(
+            Entity,
+            &crate::guards::GuardInfo,
+            &crate::guards::GuardBrain,
+            &Transform,
+        )>()
+        .iter(app.world())
+        .find(|(_, info, ..)| info.name == "Ewald")
+        .map(|(e, _, b, t)| (e, t.translation, crate::bridge::vec3(b.0.facing)))
+        .expect("Ewald sleeps in his hut");
+    let b = brain(&app, g);
+    assert!(
+        (b.params.view_distance - crate::guards::SLEEPER_VIEW).abs() < f32::EPSILON,
+        "asleep"
+    );
+    assert_eq!(b.state, AwarenessState::Routine);
+    arm(&mut app, melee_kit(Equip::Sword));
+    let me = feet + facing.with_y(0.0).normalize() * 1.2;
+    place(&mut app, me, feet + Vec3::Y * 1.2);
+    run(&mut app, 2);
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 40);
+    assert_eq!(brain(&app, g).state, AwarenessState::Dead);
+    assert_eq!(app.world().resource::<Mission>().0.kills, 1);
+}
+
+#[test]
+fn a_thrust_and_a_slash_wound_alike() {
+    // At 1.5 m both wound an alert guard once and do not kill him. At
+    // 1.7 m only the thrust reaches: its lunge adds 15 cm to the 1.6 m.
+    for (metres, slash_reaches) in [(1.5, true), (1.7, false)] {
+        let mut app = arc_scene(Equip::Sword);
+        let g = post(
+            &mut app,
+            bearing(0.0, metres),
+            Vec3::NEG_Z,
+            AwarenessState::Alerted,
+        );
+        command(&mut app, GameCommand::Primary);
+        run(&mut app, 40);
+        assert_eq!(
+            brain(&app, g).wounds,
+            u8::from(slash_reaches),
+            "slash at {metres} m"
+        );
+        let mut app = arc_scene(Equip::Sword);
+        let g = post(
+            &mut app,
+            bearing(0.0, metres),
+            Vec3::NEG_Z,
+            AwarenessState::Alerted,
+        );
+        thrust(&mut app);
+        let b = brain(&app, g);
+        assert_eq!(b.wounds, 1, "thrust at {metres} m");
+        assert!(!b.state.is_incapacitated(), "{:?}", b.state);
+    }
+}
+
+/// Patrol pace of the cosh table of combat design 4.2, in m/s.
+const PATROL_PACE: f32 = 1.4;
+
+/// Coshes a guard who walks north at `PATROL_PACE` away from a player who
+/// follows at `follow` m/s, the attack pressed `press` metres behind him
+/// (eye to feet, on the ground). Both move by script, evenly with time.
+/// True when he goes down.
+fn cosh_behind_a_patrol(press: f32, follow: f32, crouched: bool) -> bool {
+    let mut app = arc_scene(Equip::Blackjack);
+    if crouched {
+        app.world_mut()
+            .resource_mut::<VirtualInput>()
+            .set(Action::Crouch, true);
+        run(&mut app, 60);
+        assert_eq!(
+            app.world().resource::<PlayerState>().stance(),
+            crate::player::motor::Stance::Crouching
+        );
+    }
+    let start = SPOT + Vec3::new(0.0, 0.0, -press);
+    let g = post(&mut app, start, Vec3::NEG_Z, AwarenessState::Routine);
+    command(&mut app, GameCommand::Primary);
+    for k in 0..30 {
+        let t = k as f32 / 60.0;
+        let me = SPOT + Vec3::new(0.0, 0.0, -follow * t);
+        {
+            let mut s = app.world_mut().resource_mut::<PlayerState>();
+            s.body.position = me;
+            s.previous = me;
+        }
+        let feet = start + Vec3::new(0.0, 0.0, -PATROL_PACE * t);
+        app.world_mut().get_mut::<Transform>(g).unwrap().translation = feet;
+        app.world_mut()
+            .get_mut::<crate::guards::GuardBrain>(g)
+            .unwrap()
+            .0
+            .pos = crate::bridge::v3(feet);
+        run(&mut app, 1);
+    }
+    brain(&app, g).state == AwarenessState::Unconscious
+}
+
+#[test]
+fn a_crouched_player_following_a_walking_patrol_coshes_him() {
+    assert!(cosh_behind_a_patrol(1.5, 1.6, true));
+}
+
+#[test]
+fn the_cosh_behind_a_walking_patrol_lands_from_the_press_distances_of_the_table() {
+    // The cosh lands 0.23 s after the press and reaches 1.5 m: the press
+    // must come within 1.5 - (1.4 - follow) x 0.23 m. Each row is hit
+    // 0.01 m inside that and missed 0.01 m beyond it.
+    for (follow, crouched, table) in [(0.0, false, 1.18), (1.6, true, 1.55), (3.0, false, 1.87)] {
+        let limit = 1.5 - (PATROL_PACE - follow) * 0.23;
+        assert!((limit - table).abs() < 0.005, "{limit} against {table}");
+        assert!(
+            cosh_behind_a_patrol(limit - 0.01, follow, crouched),
+            "{follow} m/s inside"
+        );
+        assert!(
+            !cosh_behind_a_patrol(limit + 0.01, follow, crouched),
+            "{follow} m/s beyond"
+        );
+    }
+}
+
+/// Whether a guard at `guard` below a player standing where he is now
+/// reaches him, by the rule of the guard's blow (`rr_core::body`) and the
+/// guard's sight line to the player's eye or chest.
+fn guard_reaches(app: &App, guard: Vec3) -> bool {
+    use crate::bridge::v3;
+    use rr_core::light::Occlusion;
+    let state = *app.world().resource::<PlayerState>();
+    let occ = &app.world().resource::<crate::stealth::Occluders>().0;
+    let eye = guard + Vec3::Y * crate::guards::model::eye_height(&crate::guards::model::GERALD);
+    let me = state.position();
+    let ground = me.xz().distance(guard.xz());
+    let seen = !occ.blocked(v3(eye), v3(me + Vec3::Y * state.eye_height))
+        || !occ.blocked(v3(eye), v3(crate::stealth::chest(&state)));
+    rr_core::body::GUARD_BLOW.reaches(ground, me.y - guard.y) && seen
+}
+
+/// On a top at `me`, cuts at guards standing on the floor `metres` east of
+/// the player, one after another, and checks each against the guard's own
+/// reach: the player's cut lands exactly where the guard's blow would.
+/// Returns the distances at which both reach.
+fn reach_alike(app: &mut App, me: Vec3, crouched: bool, floor: f32) -> Vec<f32> {
+    arm(app, melee_kit(Equip::Sword));
+    no_guards(app);
+    app.world_mut()
+        .resource_mut::<VirtualInput>()
+        .set(Action::Crouch, crouched);
+    place(app, me, me + Vec3::new(5.0, 0.0, 0.0));
+    run(app, 60);
+    place(app, me, me + Vec3::new(5.0, -1.0, 0.0));
+    run(app, 2);
+    let mut reached = Vec::new();
+    for metres in [1.2, 1.55, 1.65, 1.8] {
+        let feet = Vec3::new(me.x + metres, floor, me.z);
+        let expected = guard_reaches(app, feet);
+        let g = post(app, feet, Vec3::NEG_Z, AwarenessState::Alerted);
+        command(app, GameCommand::Primary);
+        run(app, 40);
+        assert_eq!(
+            brain(app, g).wounds,
+            u8::from(expected),
+            "{metres} m, crouched {crouched}"
+        );
+        if expected {
+            reached.push(metres);
+        }
+        app.world_mut().despawn(g);
+        run(app, 2);
+    }
+    reached
+}
+
+#[test]
+fn a_player_on_the_hall_crates_and_the_guard_below_reach_alike() {
+    // The tea chests of the warehouse hall: 1.5 m high, x -8 to -5.
+    for crouched in [false, true] {
+        let mut app = game_app();
+        app.world_mut()
+            .write_message(crate::flow::FlowRequest::Start(
+                rr_core::campaign::MissionId::Warehouse,
+            ));
+        run(&mut app, 2);
+        let reached = reach_alike(&mut app, Vec3::new(-5.4, 1.5, -0.5), crouched, 0.0);
+        assert_eq!(reached, vec![1.2, 1.55], "crouched {crouched}");
+    }
+}
+
+#[test]
+fn a_player_on_a_table_and_the_guard_beside_it_reach_alike() {
+    // The shed table of the yard: 0.8 m high, x -19.1 to -18.1.
+    let mut app = game_app();
+    let reached = reach_alike(&mut app, Vec3::new(-18.6, 0.8, -12.8), false, 0.0);
+    assert_eq!(reached, vec![1.2, 1.55]);
+}
+
+// ---- What a hit sounds and looks like (WISH-067; combat design 10, 11) ----
+
+#[test]
+fn a_sword_hit_plays_the_blade_hit_once() {
+    // A cut on a guard in reach rings once, whether it wounds or kills
+    // him; a cut that falls short, a cut into the straw dummy and a cosh
+    // play no blade hit.
+    let blade_hits = |app: &mut App| {
+        sounds_over(app, 40)
+            .iter()
+            .filter(|(_, s)| *s == SoundId::BladeHit)
+            .count()
+    };
+    for (metres, state, rings, after) in [
+        (1.2, AwarenessState::Alerted, 1, AwarenessState::Alerted),
+        (1.2, AwarenessState::Routine, 1, AwarenessState::Dead),
+        (1.7, AwarenessState::Alerted, 0, AwarenessState::Alerted),
+    ] {
+        let mut app = arc_scene(Equip::Sword);
+        let g = post(&mut app, bearing(0.0, metres), Vec3::NEG_Z, state);
+        command(&mut app, GameCommand::Primary);
+        assert_eq!(blade_hits(&mut app), rings, "{metres} m, {state:?}");
+        assert_eq!(brain(&app, g).state, after, "{metres} m, {state:?}");
+    }
+    let mut app = swordsman();
+    no_guards(&mut app);
+    command(&mut app, GameCommand::Primary);
+    assert_eq!(blade_hits(&mut app), 0, "the dummy");
+    assert_eq!(dummy_now(&mut app).cuts, 1);
+    let mut app = arc_scene(Equip::Blackjack);
+    let g = post(
+        &mut app,
+        bearing(0.0, 1.2),
+        Vec3::NEG_Z,
+        AwarenessState::Routine,
+    );
+    command(&mut app, GameCommand::Primary);
+    let heard = sounds_over(&mut app, 40);
+    assert!(
+        heard.iter().all(|(_, s)| *s != SoundId::BladeHit),
+        "{heard:?}"
+    );
+    assert_eq!(brain(&app, g).state, AwarenessState::Unconscious);
+}
+
+/// Frames during which `guard` flinches over the next `frames` frames,
+/// and the largest weight of his flinch.
+fn flinch_frames(app: &mut App, guard: Entity, frames: usize) -> (usize, f32) {
+    let (mut count, mut most) = (0, 0.0_f32);
+    for _ in 0..frames {
+        run(app, 1);
+        if let Some(f) = app.world().get::<crate::flinch::Flinch>(guard) {
+            count += 1;
+            most = most.max(f.weight());
+        }
+    }
+    (count, most)
+}
+
+#[test]
+fn a_wound_plays_a_flinch_of_a_quarter_second() {
+    // An alert guard survives the first cut and flinches for 0.25 s: 15
+    // frames at 60 fps, give or take the frame that starts it.
+    let mut app = arc_scene(Equip::Sword);
+    let g = post(
+        &mut app,
+        bearing(0.0, 1.2),
+        Vec3::NEG_Z,
+        AwarenessState::Alerted,
+    );
+    command(&mut app, GameCommand::Primary);
+    let (frames, most) = flinch_frames(&mut app, g, 60);
+    assert_eq!(brain(&app, g).wounds, 1);
+    // The frame of the wound and fourteen more: the fifteenth step of
+    // 1/60 s reaches 0.25 s and ends it.
+    assert_eq!(frames, 15);
+    assert!((most - 1.0).abs() < 0.05, "{most}");
+    assert!(app.world().get::<crate::flinch::Flinch>(g).is_none());
+    // A cut that kills plays today's fall, not a flinch.
+    let mut app = arc_scene(Equip::Sword);
+    let g = post(
+        &mut app,
+        bearing(0.0, 1.2),
+        Vec3::NEG_Z,
+        AwarenessState::Routine,
+    );
+    command(&mut app, GameCommand::Primary);
+    assert_eq!(flinch_frames(&mut app, g, 60).0, 0);
+    assert_eq!(brain(&app, g).state, AwarenessState::Dead);
 }

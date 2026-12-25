@@ -33,6 +33,9 @@ Q68 to Q70 come from [plan v0.9.0](plans/v0.9.0.md#5-open-questions): how the re
 releases, the quiet frame-rate run, and the blackjack's reach. Q71 comes from the fix of BUG-006, Q73 from BUG-008 and Q74 from its fix (both decided GO on 2026-12-25). Each proposed **GO** holds unless you change it, so the
 plan and the wish list already follow it.
 
+Q72 comes from the review of the blows that land (stream A of plan v0.9.0). It is decided as proposed on the same word
+of the owner, and you can change it like the others.
+
 ## Q1. First-person gloved hands
 
 You see your own hands in leather gloves: they hold the bow, draw the string, grip the sword, pinch candles and
@@ -623,15 +626,22 @@ stretched in the swing so you see it reach that far
 A patrol walks on at 1.4 m/s during those 0.23 s. So, to knock out a patrol who walks away from you, you must press
 within:
 
-| You | 0.8.0 (1.5 m, ±30°) | Today (±53°) |
-|---|---|---|
-| stand still | 1.18 m | 1.85 m |
-| follow him crouched | 1.55 m | 1.87 m |
-| walk after him | 1.87 m | 1.85 m |
+| You | 0.8.0 (1.5 m, ±30°) | Today (±53°) | 0.8.1 (±53°, at the blow) |
+|---|---|---|---|
+| stand still | 1.18 m | 1.85 m | 1.53 m |
+| follow him crouched | 1.55 m | 1.87 m | 1.92 m |
+| walk after him | 1.87 m | 1.85 m | 2.22 m |
+| guard standing at his post | 1.50 m | 1.85 m | 1.85 m |
 
 Walking after him works as today. Following crouched, you must come about a third of a metre closer, which takes about
 1.6 s more behind him. Standing still, you must let him come about two thirds of a metre closer. The same reach from
 standing still would need a 2.2 m blackjack.
+
+Added on 2026-12-25, after the review of the blows that land: "today" above is v0.7.0, which hit at the press. Since
+0.8.0 the blow lands 0.23 s after the press, and 0.8.1, which you play now, judges its 1.9 m cone (1.85 m on the
+ground standing, 1.87 m crouched) at that moment. The last column shows it. Against 0.8.1 every row is about 0.35 m
+shorter, so the blackjack from behind gets harder in 0.9.0: a crouched follower needs about 1.8 s more behind the
+patrol. The 0.8.0 column now ships with 0.9.0 (Q67), and its arc grows by the guard's body (Q72).
 
 The scripted run through the training yard strikes the straw dummy from 1.0 to 1.6 m away. With 1.5 m, its stop moves
 0.2 m closer (0.8 to 1.4 m), so every blow lands with 0.1 m to spare. The study of the swept blow (S4) measures the reach
@@ -838,6 +848,42 @@ changes how guards move in the houses:
 - Answer: **GO** (decided 2026-12-25, on the owner's word): guards use the inner doors from
   0.9.0. Other choices: let only Bruno's round use the library door and keep chases out of the side rooms (a new rule
   for doors), or keep 0.8.0 as it is.
+
+## Q72. A blow that crosses a body hits it (2026-12-25)
+
+The new blows of 0.9.0 hit a guard only when his middle lies in the blow's arc: ±50° for a cut, ±15° for a thrust and
+±30° for the blackjack. Close in front of you a guard is wide, so his body can fill the crosshair or the blade's way
+while his middle lies outside the arc. Then a thrust missed a lone guard 0.8 m away at 15° to 22°, and a cut missed one
+0.6 to 0.8 m away at 52° to 75°. The wide cone of 0.8.1 (±53°) hit both.
+
+Proposal: a blow hits a guard when any part of his body lies in the arc. His body reaches 0.3 m to each side of his
+middle, so the arc grows on both sides by the angle those 0.3 m cover:
+
+| Distance on the ground | 0.6 m | 0.8 m | 1.0 m | 1.2 m | 1.5 m |
+|---|---|---|---|---|---|
+| The arc grows by | 30.0° | 22.0° | 17.5° | 14.5° | 11.5° |
+| Cut (±50°) | ±80.0° | ±72.0° | ±67.5° | ±64.5° | ±61.5° |
+| Thrust (±15°) | ±45.0° | ±37.0° | ±32.5° | ±29.5° | ±26.5° |
+| Blackjack (±30°) | ±60.0° | ±52.0° | ±47.5° | ±44.5° | ±41.5° |
+
+The reach stays as agreed and is still measured on the ground from your middle to his: 1.6 m for a cut, 1.75 m for a
+thrust, 1.5 m for the blackjack. So a guard whose middle stands 1.65 m away is out of a cut's reach, although his body
+comes within 1.35 m. The first guard the blade
+meets still takes the blow, and a guard in front still shields the one behind him. A guard whose middle lies beyond the
+edge of a cut, with his body reaching over it, is met while the blade stands at that edge: at the start of the cut or at
+its end. The same holds for the straw dummy.
+
+Two limits came from the second review of the blows that land (2026-12-25):
+
+- Close in, the arc grows by no more than 30°, as much as for a guard 0.6 m away, where two bodies touch. Leaning
+  brings your eye nearer than that to a guard beside you; without the limit a cut or the blackjack would hit him behind
+  your shoulder.
+- A thrust or the blackjack takes a guard whose middle lies in the arc before a nearer guard whose body only reaches
+  over its edge. So a knock-out aimed at the guard under the crosshair does not land on the face of the guard beside
+  him, who would then be startled. Of two guards who only reach over the edge, the nearer takes it.
+
+- Answer: **GO** (decided 2026-12-25, on the owner's word to answer open questions). Other choice: keep the arc for the
+  middle only, so that a blow which visibly crosses a guard at close range can miss.
 
 ## Q73. The doors that only a link crosses open (2026-12-25)
 
