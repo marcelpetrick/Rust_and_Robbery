@@ -3,8 +3,9 @@
 # Melee swings: study and fix list
 
 Status: 2026-12-14. Study for the owner's wish of 2026-12-14 (question Q40, notes under WISH-034, WISH-058 and
-WISH-067 in `docs/decisions/0002-owner-wishes.md`). The fixes are built in v0.8.0 "the fight", test first, and pass a
-clip review before they merge.
+WISH-067 in `docs/decisions/0002-owner-wishes.md`). X2 and X3 are built in v0.8.0 (V2), merged before their
+clip review, which is not done yet. X1 and X4 to X9 are built in v0.9.0 "the fight, part 2", test first, and pass a clip
+review before they merge ([plan v0.8.0](../../plans/v0.8.0.md), D17).
 
 ## 1. Question
 
@@ -76,7 +77,7 @@ Blackjack strike, frames 40 to 100 (every third frame):
 Our design already uses key poses blended by pure functions of time (`viewmodel/swing.rs`). That fits the procedural
 approach above; it needs hands, better keys and a better curve, not a new system.
 
-## 5. Fix list for v0.8.0
+## 5. Fix list (X2 and X3 in v0.8.0, the rest in v0.9.0)
 
 Each fix is test first: a pure-function test that fails on today's poses, then the change, then a clip review of the
 recorded frames (the method of section 2) against this list.
