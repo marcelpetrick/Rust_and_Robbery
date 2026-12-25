@@ -10,9 +10,10 @@
 //!
 //! A sword or blackjack blow lands where its arc meets a body
 //! ([`rr_core::arc`], combat design 4.2): a slash on the first guard
-//! the blade meets, a thrust or a cosh at its contact on the nearest guard
-//! whose body lies in its arc, a dummy only while no guard is in reach
-//! there, never through a wall and on one target only.
+//! the blade meets, a thrust or a cosh at its contact on a guard whose
+//! body lies in its arc (one whose centre lies in the arc first, then the
+//! nearest), a dummy only while no guard is in reach there, never through
+//! a wall and on one target only.
 
 use crate::arrows::Arrow;
 use crate::bridge::v3;
@@ -28,7 +29,7 @@ use crate::viewmodel::blow::{Blow, SLASH_WIND_UP, Stroke};
 use crate::vitals::PlayerHealth;
 use bevy::prelude::*;
 use rr_core::ai::{HitOutcome, hit_by_sword, knock_out};
-use rr_core::arc::{Attacker, Kind, State, Strike, Target, first_hit};
+use rr_core::arc::{Attacker, Kind, State, Strike, Target, WOUND_UP, first_hit};
 use rr_core::bow::BowState;
 use rr_core::inventory::{ArrowKind, Equip, FoodKind, Inventory, InventoryError, ItemKind};
 use rr_core::light::Occlusion;
@@ -250,21 +251,20 @@ fn waiting(blow: &Blow) -> bool {
 /// The phase of the fast part of a blow (0 where it begins, 1 where it
 /// ends) at the start and at the end of one step from `before` to
 /// `after`, both by the stroke after the step: a slash that turned into a
-/// thrust counts as a thrust from the top of its wind-up. A blade that
-/// waits wound up stands just below 0, where the cut has not begun: it
-/// meets no target on the edge where the cut begins until it is let go,
-/// and then it passes it.
+/// thrust counts as a thrust from the top of its wind-up. A slash that
+/// waits wound up stands at [`WOUND_UP`], just below 0, where the cut has
+/// not begun: it meets no target on the edge where the cut begins until it
+/// is let go, and then it passes it.
 pub fn phases(before: &Blow, after: &Blow) -> (f32, f32) {
     let stroke = after.stroke;
-    let at = |blow: &Blow| {
-        if waiting(blow) {
-            SLASH_WIND_UP.next_down()
+    let phase = |blow: &Blow| {
+        if waiting(blow) && matches!(stroke, Stroke::Slash { .. }) {
+            WOUND_UP
         } else {
-            blow.t
+            (blow.t - stroke.fast_start()) / stroke.fast_length()
         }
     };
-    let phase = |t: f32| (t - stroke.fast_start()) / stroke.fast_length();
-    (phase(at(before)), phase(at(after)))
+    (phase(before), phase(after))
 }
 
 /// Where the eye and every body a blow can meet stood at the end of the

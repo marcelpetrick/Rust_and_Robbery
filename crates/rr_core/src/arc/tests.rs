@@ -295,6 +295,18 @@ fn a_wound_up_blade_hits_nobody_the_view_carries_past_its_edge() {
     assert_eq!(whole_back(RIGHT, &guards), None);
 }
 
+#[test]
+fn a_wound_up_blade_stands_clear_of_the_edge_where_the_cut_begins() {
+    // A guard a hair beyond that edge, within its tolerance, is met when the
+    // cut is let go, not when the wind-up brings the blade to wait.
+    for bearing in [50.0, 50.003, 50.0055] {
+        let guards = [guard(bearing, 1.0)];
+        let hit = |before, after| first_hit(RIGHT, before, after, &me(), &guards, &open);
+        assert_eq!(hit(-0.8, WOUND_UP), None, "wound up, {bearing}");
+        assert_eq!(hit(WOUND_UP, 0.2), Some(0), "let go, {bearing}");
+    }
+}
+
 /// The whole blow run backwards in one long step.
 fn whole_back(strike: Strike, targets: &[Target]) -> Option<usize> {
     first_hit(strike, 2.0, -1.0, &me(), targets, &open)
@@ -572,6 +584,65 @@ fn a_guard_in_front_shields_the_one_behind_him() {
         let half = strike.half_arc();
         let past = [guard(half - 2.0, 1.45), guard(half + 3.0, 0.7)];
         assert_eq!(whole(strike, &past), Some(1), "{strike:?}");
+    }
+}
+
+#[test]
+fn a_guard_behind_the_shoulder_line_shields_nobody() {
+    // A guard shields a farther target only while his own body lies in the
+    // arc. One 0.6 m away, 29 degrees beyond a target 1.1 m away, covers
+    // the line to it (0.29 m from his centre), but his body ends at the rim
+    // of the arc (30 degrees beyond the edge): he takes no blow, whatever
+    // it was meant for.
+    let cases = [
+        (RIGHT, 65.0),
+        (LEFT, 65.0),
+        (Strike::Thrust, 30.0),
+        (Strike::Cosh, 45.0),
+    ];
+    for (strike, bearing) in cases {
+        let behind = guard(bearing + 29.0, 0.6);
+        assert_eq!(whole(strike, &[guard(bearing, 1.1)]), Some(0), "{strike:?}");
+        assert_eq!(whole(strike, &[behind]), None, "{strike:?}");
+        for target in [guard(bearing, 1.1), dummy(bearing, 1.1)] {
+            assert_eq!(whole(strike, &[target, behind]), Some(0), "{strike:?}");
+        }
+    }
+    // Leaning 0.35 m right towards a guard 0.6 m from the feet, 100 degrees
+    // right, puts him 0.26 m from the eye, 113 degrees right: he covers the
+    // line to a guard 1.1 m from the eye at 65 or 40 degrees, and takes
+    // neither the cut nor the cosh meant for him.
+    let eye = V3::new(0.35, 1.62, 0.0);
+    let from_eye = |bearing: f32, ground: f32| {
+        let b = bearing.to_radians();
+        still(V3::new(eye.x + ground * b.sin(), 0.0, -ground * b.cos()))
+    };
+    let leaned = guard(100.0, 0.6);
+    for (strike, bearing) in [
+        (RIGHT, 65.0),
+        (LEFT, 65.0),
+        (RIGHT, 40.0),
+        (Strike::Cosh, 40.0),
+    ] {
+        let targets = [from_eye(bearing, 1.1), leaned];
+        let hit = first_hit(strike, -1.0, 2.0, &eye_at(eye), &targets, &open);
+        assert_eq!(hit, Some(0), "{strike:?} at {bearing}");
+    }
+}
+
+#[test]
+fn a_guard_out_of_reach_shields_nobody() {
+    // A guard on the floor above, 2 m up, covers the line to one 1.5 m away
+    // on the ground, but no blow reaches his feet: the one behind takes it.
+    let b = 10.0_f32.to_radians();
+    let above = still(V3::new(0.8 * b.sin(), 2.0, -0.8 * b.cos()));
+    for strike in ALL {
+        assert_eq!(whole(strike, &[above]), None, "{strike:?}");
+        assert_eq!(
+            whole(strike, &[guard(10.0, 1.5), above]),
+            Some(0),
+            "{strike:?}"
+        );
     }
 }
 

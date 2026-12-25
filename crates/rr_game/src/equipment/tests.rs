@@ -114,16 +114,17 @@ fn the_phase_runs_over_the_fast_part_and_stands_while_the_cut_waits() {
     // edge where the cut begins, so a body over that edge is not met yet.
     let mut wound = start;
     wound.advance(0.2, true);
-    let top = phases(&start, &wound).1;
-    assert!(top < 0.0 && top > -1e-5, "{top}");
+    let (from, top) = phases(&start, &wound);
+    close(from, -0.8);
+    assert_eq!(top, WOUND_UP);
     let mut waits = wound;
     waits.advance(0.05, true);
-    assert_eq!(phases(&wound, &waits), (top, top));
+    assert_eq!(phases(&wound, &waits), (WOUND_UP, WOUND_UP));
     // Let go, it starts just below 0, so the edge where it starts counts.
     let mut cut = waits;
     cut.advance(0.03, false);
     let (before, after) = phases(&waits, &cut);
-    assert!(before < 0.0 && before > -1e-5, "{before}");
+    assert_eq!(before, WOUND_UP);
     close(after, 0.2);
     // Held on to 0.3 s it turns into a thrust; both ends count as thrust,
     // from the top of the wind-up.
@@ -1616,44 +1617,47 @@ fn a_blow_that_crosses_a_body_hits_it() {
 fn a_cut_held_wound_up_meets_nobody_until_it_is_let_go() {
     // Held, the sword waits at the top of its wind-up, at the edge where the
     // first cut (from the right) begins. A guard 60° right at 0.7 m reaches
-    // over that edge (Q72), but the blade meets him only once it moves: not
-    // while it waits, and at once when it is let go.
-    let mut app = arc_scene(Equip::Sword);
-    let g = post(
-        &mut app,
-        bearing(60.0, 0.7),
-        Vec3::NEG_Z,
-        AwarenessState::Alerted,
-    );
-    hold_primary(&mut app, true);
-    run(&mut app, 12);
-    assert_eq!(
-        stroke_now(&app),
-        Some(Stroke::Slash { from_right: true }),
-        "wound up on the right"
-    );
-    assert_eq!(brain(&app, g).wounds, 0, "held 0.2 s");
-    hold_primary(&mut app, false);
-    run(&mut app, 30);
-    assert_eq!(brain(&app, g).wounds, 1, "let go");
-    // Held on into a thrust, the blow is not spent on him while it waits:
-    // the lunge meets the guard straight ahead.
-    let mut app = arc_scene(Equip::Sword);
-    let side = post(
-        &mut app,
-        bearing(60.0, 0.7),
-        Vec3::NEG_Z,
-        AwarenessState::Alerted,
-    );
-    let ahead = post(
-        &mut app,
-        bearing(0.0, 1.2),
-        Vec3::NEG_Z,
-        AwarenessState::Alerted,
-    );
-    thrust(&mut app);
-    assert_eq!(brain(&app, ahead).wounds, 1, "the guard ahead");
-    assert_eq!(brain(&app, side).wounds, 0, "the guard beside");
+    // over that edge (Q72), and one 50.003° right at 1.0 m stands a hair
+    // beyond it, within the tolerance of the edge. The blade meets each only
+    // once it moves: not while it waits, and at once when it is let go.
+    for (degrees, ground) in [(60.0, 0.7), (50.003, 1.0)] {
+        let mut app = arc_scene(Equip::Sword);
+        let g = post(
+            &mut app,
+            bearing(degrees, ground),
+            Vec3::NEG_Z,
+            AwarenessState::Alerted,
+        );
+        hold_primary(&mut app, true);
+        run(&mut app, 12);
+        assert_eq!(
+            stroke_now(&app),
+            Some(Stroke::Slash { from_right: true }),
+            "wound up on the right"
+        );
+        assert_eq!(brain(&app, g).wounds, 0, "held 0.2 s, {degrees}°");
+        hold_primary(&mut app, false);
+        run(&mut app, 30);
+        assert_eq!(brain(&app, g).wounds, 1, "let go, {degrees}°");
+        // Held on into a thrust, the blow is not spent on him while it
+        // waits: the lunge meets the guard straight ahead.
+        let mut app = arc_scene(Equip::Sword);
+        let side = post(
+            &mut app,
+            bearing(degrees, ground),
+            Vec3::NEG_Z,
+            AwarenessState::Alerted,
+        );
+        let ahead = post(
+            &mut app,
+            bearing(0.0, 1.2),
+            Vec3::NEG_Z,
+            AwarenessState::Alerted,
+        );
+        thrust(&mut app);
+        assert_eq!(brain(&app, ahead).wounds, 1, "the guard ahead, {degrees}°");
+        assert_eq!(brain(&app, side).wounds, 0, "the guard beside, {degrees}°");
+    }
 }
 
 #[test]

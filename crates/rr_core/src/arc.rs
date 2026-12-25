@@ -37,8 +37,9 @@
 //! - **A body in the way.** A guard whose body (a column of
 //!   [`BODY_RADIUS`] on the ground) covers the line from the eye to a
 //!   farther target shields it: at that moment the blow lands on him
-//!   instead, the nearest such guard, even with his centre just outside
-//!   the arc. A dummy shields only another dummy.
+//!   instead, the nearest such guard whose body lies in the arc, in
+//!   reach, even with his centre just outside the arc. A dummy shields
+//!   only another dummy.
 //!
 //! "In reach" means within the reach of the height rule of [`crate::body`],
 //! measured on the ground from the attacker's eye to the target's feet,
@@ -95,6 +96,15 @@ const CONTACT: f32 = 1.0;
 /// A reach or a bearing (in radians) this little beyond its edge still
 /// counts as on the edge: rounding must not decide a hit.
 const EDGE: f32 = 1.0e-4;
+/// The phase at which a slash waits wound up, held at the top of its
+/// wind-up: below the edge where the cut begins by more than ten times
+/// the tolerance of that edge, so the waiting blade meets no target there
+/// until it is let go, and then it passes it.
+pub const WOUND_UP: f32 = -1.0e-3;
+
+// The waiting blade stands well clear of the tolerance at the edge.
+const _: () = assert!(WOUND_UP < -10.0 * EDGE / (2.0 * SLASH_HALF_ARC.to_radians()));
+
 /// The largest turn of the view in one frame, in radians either way: two
 /// full circles.
 pub const MAX_TURN: f32 = 2.0 * TAU;
@@ -554,14 +564,17 @@ impl Frame<'_> {
     }
 
     /// Who takes a blow meant for `c` at the fraction `s`: the nearest body
-    /// in reach that covers the line to `c` (a guard, or for a dummy also a
-    /// dummy), or `c` itself.
+    /// in reach and in the arc that covers the line to `c` (a guard, or for
+    /// a dummy also a dummy), or `c` itself.
     fn shield(&self, c: &Candidate, s: f32) -> usize {
         let line = self.offset(c, s);
         self.candidates
             .iter()
             .filter(|g| {
-                (g.guard || !c.guard) && covers(self.offset(g, s), line) && self.reachable(g, s)
+                (g.guard || !c.guard)
+                    && covers(self.offset(g, s), line)
+                    && self.reachable(g, s)
+                    && self.in_arc(g, s)
             })
             .map(|g| (self.offset(g, s).len(), g.index))
             .min_by(|a, b| a.0.total_cmp(&b.0))

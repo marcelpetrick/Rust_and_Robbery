@@ -152,9 +152,10 @@ each level-ground number from the tip within 5 cm stays open until then.
   | Thrust (±15°) | ±45.0° | ±37.0° | ±32.5° | ±29.5° | ±26.5° | ±25.8° | ±24.9° |
   | Cosh (±30°) | ±60.0° | ±52.0° | ±47.5° | ±44.5° | ±41.5° | out of reach | out of reach |
 
-  A body nearer than 0.6 m adds 30°, as at 0.6 m (second hit review, #2). Leaning brings the eye that close to a guard
-  69° to 111° to the side. Without the cap a body 0.3 m away would add 90°, and a cut or a cosh would hit a guard
-  behind the shoulder line, although the part of his body inside the wider arc lies within √(d² − 0.09) m of the eye
+  A body nearer than 0.6 m adds 30°, as at 0.6 m (second hit review, #2). Leaning brings the eye that close (nearer than
+  0.6 m) to a guard 17° to 163° to the side, and within 0.3 m of one 69° to 111° to the side (third hit review, #3).
+  Without the cap a body 0.3 m away would add 90°, and a cut or a cosh would hit a guard behind the shoulder line,
+  although the part of his body inside the wider arc lies within √(d² − 0.09) m of the eye
   (0 m at 0.3 m, 0.18 m at 0.35 m), where no blade goes. When a slash meets a target whose body lies in the arc: one whose bearing lies inside the arc is met
   when the blade passes its bearing, as below. One whose bearing lies beyond an edge, with its body reaching over that
   edge, is met while the blade stands at that edge: at the starting edge in the frame whose phase rises through 0, at
@@ -196,9 +197,12 @@ each level-ground number from the tip within 5 cm stays open until then.
   the arc is hit when the blade passes him there; one carried out before the blade arrives is not.
   - The blade moves only while the phase rises. A blade held wound up, or running back, hits nobody, however the view
     turns. Held, it waits just below phase 0, where the cut has not begun, so a guard whose body reaches over the
-    starting edge is met when the cut starts, not in the frame that ends the wind-up (second hit review, #1). The phase
-    rises from below 0 into the sweep, so a guard on the starting edge is hit in the frame that brings the blade to
-    that edge.
+    starting edge is met when the cut starts, not in the frame that ends the wind-up (second hit review, #1). It waits
+    at phase −0.001 (`arc::WOUND_UP`), more than ten times further below 0 than the tolerance of 10⁻⁴ rad at the edge
+    (5.7 · 10⁻⁵ in phase for a slash), so a guard a hair beyond the edge (50° to 50.0057°) is not met there either
+    (third hit review, #2). Tests: `a_wound_up_blade_stands_clear_of_the_edge_where_the_cut_begins` (`arc`),
+    `a_cut_held_wound_up_meets_nobody_until_it_is_let_go` (`equipment`). The phase rises from below 0 into the sweep,
+    so a guard on the starting edge is hit in the frame that brings the blade to that edge.
   - A frame may turn the view by up to two full circles either way (a flick during a stall). The signed turn tells a
     turn of 190° right from one of 170° left. The game keeps the turn of each frame as the mouse made it
     (`PlayerState::turn`), not rebuilt from the view's yaw, which is kept within one circle (review of the blows that
@@ -244,13 +248,16 @@ each level-ground number from the tip within 5 cm stays open until then.
   10 µs (50 µs for the turning sweeps).
 - **A body in the way** (coordinator, 2026-12-25, after the review of `72d693e`). A guard whose body (a column of
   0.3 m radius, `body::BODY_RADIUS`) covers the line from the attacker's eye to a farther target shields that target.
-  The nearer guard takes the blow at the moment the blade reaches the farther one, even with his own centre just
-  outside the arc. Of several such guards the nearest takes it. The shield must himself be in reach, with a free line
-  (a guard on the floor above shields nobody). Two guards side by side, whose bodies leave the line free, are hit in
-  the order the blade meets them. Assumptions, open for the owner: a dummy shields only another dummy, never a guard;
+  The nearer guard takes the blow at the moment the blade reaches the farther one, while his own body lies in the arc,
+  even with his centre just outside it. Of several such guards the nearest takes it. The shield must himself be in
+  reach, with a free line (a guard on the floor above shields nobody). A guard whose body lies outside the arc shields
+  nobody: a guard behind the shoulder line, however near a lean brings him to the eye, takes no blow meant for one in
+  front (third hit review, #1). Two guards side by side, whose bodies leave the line free, are hit in the order the
+  blade meets them. Assumptions, open for the owner: a dummy shields only another dummy, never a guard;
   of two targets met at the same moment the nearer counts first. This replaces the 0.01° rule of the first fix pass,
   which let a slash reach a guard standing just behind another one. Tests:
-  `a_guard_in_front_shields_the_one_behind_him` (two in a row),
+  `a_guard_in_front_shields_the_one_behind_him` (two in a row), `a_guard_behind_the_shoulder_line_shields_nobody`,
+  `a_guard_out_of_reach_shields_nobody`,
   `two_guards_side_by_side_are_hit_in_the_order_the_blade_meets_them`,
   `two_guards_at_one_bearing_give_the_hit_to_the_nearer`.
   Tests of the arc: `the_first_guard_in_the_arc_takes_the_hit_at_30_60_and_144_fps`,
