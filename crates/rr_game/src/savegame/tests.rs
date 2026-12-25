@@ -960,18 +960,49 @@ const V0_7_0_QUICKSAVES: [(MissionId, &str); 3] = [
 const V0_7_0_PROFILE: &str =
     include_str!("../../../rr_core/tests/fixtures/save-0.7.0/profile.json");
 
+/// The 0.8.0 fixtures of `rr_core`, written by the code of tag v0.8.0.
+const V0_8_0_QUICKSAVES: [(MissionId, &str); 3] = [
+    (
+        MissionId::Tutorial,
+        include_str!("../../../rr_core/tests/fixtures/save-0.8.0/quicksave-tutorial.json"),
+    ),
+    (
+        MissionId::Mansion,
+        include_str!("../../../rr_core/tests/fixtures/save-0.8.0/quicksave-mansion.json"),
+    ),
+    (
+        MissionId::Warehouse,
+        include_str!("../../../rr_core/tests/fixtures/save-0.8.0/quicksave-warehouse.json"),
+    ),
+];
+const V0_8_0_PROFILE: &str =
+    include_str!("../../../rr_core/tests/fixtures/save-0.8.0/profile.json");
+
 #[test]
 fn published_v0_7_0_saves_load_in_the_game_and_play_goes_on() {
     // WISH-081, D9 of plan v0.8.0: a player who comes from 0.7.0 keeps
     // the career and each quickload, and the game runs on from there.
-    for (mission, json) in V0_7_0_QUICKSAVES {
-        let (mut app, dir) = save_app(&format!("v0_7_0_{mission}"));
+    published_saves_load_in_the_game("v0_7_0", V0_7_0_QUICKSAVES, V0_7_0_PROFILE);
+}
+
+#[test]
+fn published_v0_8_0_saves_load_in_the_game_and_play_goes_on() {
+    // WISH-081, C3 of plan v0.9.0: the same for a player who comes from
+    // 0.8.0.
+    published_saves_load_in_the_game("v0_8_0", V0_8_0_QUICKSAVES, V0_8_0_PROFILE);
+}
+
+/// Loads each quicksave of a published release with its profile, in the
+/// game, and plays five seconds on from there.
+fn published_saves_load_in_the_game(tag: &str, quicksaves: [(MissionId, &str); 3], profile: &str) {
+    for (mission, json) in quicksaves {
+        let (mut app, dir) = save_app(&format!("{tag}_{mission}"));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join(quicksave_name(mission)), json).unwrap();
-        fs::write(dir.join(crate::flow::PROFILE_FILE), V0_7_0_PROFILE).unwrap();
+        fs::write(dir.join(crate::flow::PROFILE_FILE), profile).unwrap();
         assert_eq!(
             crate::flow::load_profile(&dir),
-            rr_core::campaign::Profile::from_json(V0_7_0_PROFILE).unwrap()
+            rr_core::campaign::Profile::from_json(profile).unwrap()
         );
         assert!(!dir.join(crate::flow::BAD_PROFILE_FILE).exists());
         crate::flow::start_mission(app.world_mut(), mission);

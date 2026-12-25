@@ -416,6 +416,15 @@ mod tests {
     const V0_7_0_WAREHOUSE: &str =
         include_str!("../tests/fixtures/save-0.7.0/quicksave-warehouse.json");
 
+    /// One 0.8.0 quicksave of each level, written by the code of tag
+    /// v0.8.0 (see the fixture folder's README).
+    const V0_8_0_TUTORIAL: &str =
+        include_str!("../tests/fixtures/save-0.8.0/quicksave-tutorial.json");
+    const V0_8_0_MANSION: &str =
+        include_str!("../tests/fixtures/save-0.8.0/quicksave-mansion.json");
+    const V0_8_0_WAREHOUSE: &str =
+        include_str!("../tests/fixtures/save-0.8.0/quicksave-warehouse.json");
+
     fn chest<'a>(save: &'a SaveGame, id: &str) -> &'a Chest {
         save.world.chests.iter().find(|c| c.id == id).unwrap()
     }
@@ -447,14 +456,29 @@ mod tests {
 
     #[test]
     fn published_v0_7_0_quicksaves_round_trip() {
+        round_trip("0.7.0", [V0_7_0_TUTORIAL, V0_7_0_MANSION, V0_7_0_WAREHOUSE]);
+    }
+
+    #[test]
+    fn published_v0_8_0_quicksaves_round_trip() {
+        round_trip("0.8.0", [V0_8_0_TUTORIAL, V0_8_0_MANSION, V0_8_0_WAREHOUSE]);
+    }
+
+    /// The quicksaves of the yard, the mansion and the warehouse that
+    /// `release` wrote load as written and save again byte for byte.
+    fn round_trip(release: &str, [yard, mansion, warehouse]: [&str; 3]) {
         let fixtures = [
-            (MissionId::Tutorial, V0_7_0_TUTORIAL),
-            (MissionId::Mansion, V0_7_0_MANSION),
-            (MissionId::Warehouse, V0_7_0_WAREHOUSE),
+            (MissionId::Tutorial, yard),
+            (MissionId::Mansion, mansion),
+            (MissionId::Warehouse, warehouse),
         ];
         for (mission, json) in fixtures {
             let loaded = SaveGame::from_json(json);
-            assert_eq!(loaded.as_ref().err(), None, "0.7.0 {mission:?} quicksave");
+            assert_eq!(
+                loaded.as_ref().err(),
+                None,
+                "{release} {mission:?} quicksave"
+            );
             let save = loaded.unwrap();
             assert_eq!(save.mission_id, mission);
             assert_eq!(save.version, 4);
@@ -468,9 +492,21 @@ mod tests {
 
     #[test]
     fn published_v0_7_0_quicksaves_keep_what_was_done() {
+        keep_what_was_done([V0_7_0_TUTORIAL, V0_7_0_MANSION, V0_7_0_WAREHOUSE]);
+    }
+
+    #[test]
+    fn published_v0_8_0_quicksaves_keep_what_was_done() {
+        keep_what_was_done([V0_8_0_TUTORIAL, V0_8_0_MANSION, V0_8_0_WAREHOUSE]);
+    }
+
+    /// Checks the state that the fixture makers of 0.7.0 and 0.8.0 play
+    /// to (each fixture folder's README) in the yard, mansion and
+    /// warehouse quicksaves.
+    fn keep_what_was_done([yard, mansion, warehouse]: [&str; 3]) {
         // The yard: Benedikt's chest emptied, the shed door open, the
         // candle pinched, both targets hit, Gerald off his first post.
-        let yard = SaveGame::from_json(V0_7_0_TUTORIAL).unwrap();
+        let yard = SaveGame::from_json(yard).unwrap();
         assert_eq!(chest(&yard, "shed_chest").state, ChestState::Open);
         assert_eq!(chest(&yard, "shed_chest").contents, Vec::<ItemKind>::new());
         assert_eq!(yard.world.open_doors, BTreeSet::from(["shed".to_owned()]));
@@ -486,7 +522,7 @@ mod tests {
         assert!((yard.guards[0].pos - yard.guards[0].patrol[0]).len() > 5.0);
         // The mansion: the strongbox open with the ring taken, its key
         // carried, the desk candle out, Henrike knocked out.
-        let mansion = SaveGame::from_json(V0_7_0_MANSION).unwrap();
+        let mansion = SaveGame::from_json(mansion).unwrap();
         let strongbox = chest(&mansion, "study_strongbox");
         assert_eq!(strongbox.state, ChestState::Open);
         assert_eq!(strongbox.contents.len(), 1);
@@ -509,7 +545,7 @@ mod tests {
         assert!(mansion.world.encounters.met_cat);
         // The warehouse: the toll chest open with the tolls taken, the
         // office candle out, Pieter knocked out, the dog met.
-        let warehouse = SaveGame::from_json(V0_7_0_WAREHOUSE).unwrap();
+        let warehouse = SaveGame::from_json(warehouse).unwrap();
         let toll = chest(&warehouse, "toll_chest");
         assert_eq!(toll.state, ChestState::Open);
         assert_eq!(toll.contents.len(), 1);
