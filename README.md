@@ -251,22 +251,23 @@ Each one is an owner wish in [the wish list](docs/decisions/0002-owner-wishes.md
 
 - Weapon swings that connect: the blow lands where the blade or club meets the guard (WISH-067, v0.9.0).
 - Gloved hands on your weapons (WISH-058, v0.9.0).
-- Guards who attack with a wind-up you can see coming, in a rethought combat system (WISH-068, v0.9.0).
-- Arrows that stick where they hit, so you can pick them up again (WISH-073, v0.9.0).
-- One arrow no longer kills every unaware guard: a head shot does, a body shot wounds (WISH-072, v0.9.0).
-- Fallen guards that lie where they fell, in different poses (WISH-066, v0.9.0).
-- Lock picking as a small game, with pins that click and scrape (WISH-069, v0.10.0).
-- A satchel you open to choose what to eat and when (WISH-076, v0.10.0).
-- A main menu on a drawn town map (WISH-070, v0.11.0).
+- Guards who attack with a wind-up you can see coming, in a rethought combat system (WISH-068, v0.11.0).
+- Arrows that stick where they hit, so you can pick them up again (WISH-073, v0.10.0).
+- One arrow no longer kills every unaware guard: a head shot does, a body shot wounds (WISH-072, v0.10.0).
+- Fallen guards that lie where they fell, in different poses (WISH-066, v0.11.0).
+- Lock picking as a small game, with pins that click and scrape (WISH-069, v0.12.0).
+- A satchel you open to choose what to eat and when (WISH-076, v0.12.0).
+- A main menu on a drawn town map (WISH-070, v0.13.0).
 - Slopes, bumps and hollows outside (WISH-077, later).
-- A textured dog, and a look of its own for every key and mission item (WISH-074, WISH-075, v0.10.0).
+- A textured dog, and a look of its own for every key and mission item (WISH-074, WISH-075, v0.12.0).
 
 Version 0.8.0 "the fight" brings sword and blackjack swings with a wind-up, keys for each arrow kind, a glowing fire
 arrow, a bow string that meets the arrow, guards with bodies who strike from arm's length and a Graphics page in the
-menu. Next comes v0.9.0 "the fight, part 2" (swings that connect, gloved hands, guard attacks, arrows that wound and
-stay), then the satchel (v0.10.0), the night (v0.11.0) and the houses (v0.12.0).
-[Plan v0.8.0 "the fight"](plans/v0.8.0.md) lists the next steps and outlines v0.9.0, and [the project plan](docs/plan.md)
-lists every planned release.
+menu. Next comes v0.9.0 "the fight, part 2" (blows that land where the swing meets the guard, gloved hands on the grips,
+diagonal cuts with a hit stop, fire arrows in the warehouse), then arrows that wound and stay with guards on the stairs
+(v0.10.0), guard attacks and varied falls (v0.11.0), the satchel (v0.12.0), the night (v0.13.0) and the houses (v0.14.0).
+[Plan v0.9.0 "the fight, part 2"](plans/v0.9.0.md) lists the next steps, and [the project plan](docs/plan.md) lists
+every planned release.
 
 ## Documentation
 
