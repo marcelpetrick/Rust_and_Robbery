@@ -82,14 +82,29 @@ fn the_string_draws_back_with_power() {
     assert!(nock(0.0).abs_diff_eq(Vec3::new(0.0, ARROW_RISE, BRACE), 1e-6));
     assert!(nock(-1.0).abs_diff_eq(nock(0.0), 1e-6));
     assert!(nock(2.0).abs_diff_eq(Vec3::new(0.0, ARROW_RISE, BRACE + DRAW_LENGTH), 1e-6));
-    assert!(arrow_seat(1.0).abs_diff_eq(
-        Vec3::new(
-            -ARROW_SIDE,
-            ARROW_RISE,
-            BRACE + DRAW_LENGTH - shapes::ARROW_HALF
-        ),
-        1e-6
-    ));
+    // The nocked arrow: its nock on the string, its shaft across the shelf
+    // beside the grip, its odd vane (+Y of the arrow) pointing away from
+    // the bow. It points outwards by 13.1 degrees at rest and 3.6 at full
+    // draw.
+    let tail = Vec3::Z * shapes::ARROW_HALF;
+    let crossing = Vec3::new(-ARROW_SIDE, ARROW_RISE, 0.0);
+    for (power, degrees) in [(0.0, 13.134), (1.0, 3.641)] {
+        let arrow = nocked_arrow(power);
+        assert!(arrow.transform_point(tail).abs_diff_eq(nock(power), 1e-6));
+        let reach = nock(power).distance(crossing);
+        let over = arrow.transform_point(tail - Vec3::Z * reach);
+        assert!(over.abs_diff_eq(crossing, 1e-5), "{over}");
+        assert!(
+            (arrow.rotation * Vec3::Y).abs_diff_eq(Vec3::Y, 1e-6),
+            "upright"
+        );
+        let out = arrow.rotation * nocked_vanes().rotation * Vec3::Y;
+        assert!(out.x < -0.97 && out.y.abs() < 1e-6, "{out}");
+        let ahead = arrow.rotation * Vec3::NEG_Z;
+        let yaw = (-ahead.x).asin().to_degrees();
+        assert!((yaw - degrees).abs() < 0.01, "{yaw}");
+        assert_eq!(arrow.scale, Vec3::ONE);
+    }
     // The braced string is straight: the nocking point lies on the line
     // between the tips.
     let (top, bottom) = (shapes::tip(true), shapes::tip(false));
@@ -161,7 +176,8 @@ fn nothing_in_hand_comes_near_the_near_plane() {
                         .map(|q| Vec3::from_array(*q)),
                 );
                 assert!(nearest(&bow, pose) > CLEARANCE, "bow at {secs} {power}");
-                let seated: Vec<Vec3> = arrow.iter().map(|p| *p + arrow_seat(power)).collect();
+                let seat = nocked_arrow(power);
+                let seated: Vec<Vec3> = arrow.iter().map(|p| seat.transform_point(*p)).collect();
                 assert!(nearest(&seated, pose) > CLEARANCE, "arrow at {power}");
                 let string = [
                     shapes::bent_tip(true, bend),
@@ -211,7 +227,7 @@ fn weapons_sit_where_the_hand_holds_them() {
     assert!(top.x > bow.translation.x, "the bow is canted inwards");
     for power in samples() {
         let drawn = bow_pose(&bow_view(power, 1.3, -1.0));
-        let head = arrow_seat(power) + Vec3::Z * (SHAFT_FRONT - HEAD_LENGTH);
+        let head = nocked_arrow(power).transform_point(Vec3::Z * (SHAFT_FRONT - HEAD_LENGTH));
         assert!(
             in_view(drawn.transform_point(nock(power))),
             "nock at {power}"
@@ -391,4 +407,272 @@ fn the_fill_lamp_follows_the_light_and_the_bow_sways() {
     let mut sap = swing::blackjack_pose(view.blow.as_ref());
     sap.translation += swing::idle_sway(1.0);
     assert_eq!(held_pose(Equip::Blackjack, &view), sap);
+}
+
+/// Parts that should touch may be this far apart: 5 mm.
+const TOUCH: f32 = 0.005;
+/// A string without an arrow is straight: its middle lies at most this far
+/// from the line between the limb tips.
+const STRAIGHT: f32 = 0.001;
+/// Around the nock the string sits in the arrow's slot, so the string
+/// check skips the arrow there.
+const NOCK_SLOT: f32 = 0.012;
+/// Largest gap between two points spread over a surface for the checks.
+const SPACING: f32 = 0.003;
+
+/// Every way the bow is held: each tenth of the draw while swaying and
+/// trembling, every hundredth of a second of the snap and ring after a
+/// release (slack, the arrow gone), and a new draw while the limbs still
+/// ring. Crouching and leaning move the camera, not the bow in it.
+fn bow_states() -> Vec<HeldView> {
+    let mut out = Vec::new();
+    for i in 0..=10 {
+        for secs in [0.0, 0.7, 1.9] {
+            out.push(bow_view(i as f32 / 10.0, secs, -1.0));
+        }
+    }
+    for k in 0..=60 {
+        out.push(bow_view(0.0, 1.3, k as f32 * 0.01));
+    }
+    for since in [0.36, 0.42, 0.5] {
+        for i in 1..=10 {
+            out.push(bow_view(i as f32 / 10.0, 2.2, since));
+        }
+    }
+    out
+}
+
+/// Distance of `p` from the segment `a`..`b`, and where along it (0..=1)
+/// the nearest point lies.
+fn to_segment(p: Vec3, a: Vec3, b: Vec3) -> (f32, f32) {
+    let span = b - a;
+    let along = ((p - a).dot(span) / span.length_squared().max(1e-12)).clamp(0.0, 1.0);
+    (p.distance(a + span * along), along)
+}
+
+/// The two ends of a bar placed by [`bar_between`].
+fn bar_ends(bar: Transform) -> (Vec3, Vec3) {
+    let half = bar.rotation * Vec3::Y * bar.scale.y * 0.5;
+    (bar.translation - half, bar.translation + half)
+}
+
+/// Points over every triangle of a mesh, at most [`SPACING`] apart, so a
+/// long thin part such as the shaft cannot pass through a check between
+/// its vertices.
+fn surface_points(data: &crate::level::mesh::MeshData) -> Vec<Vec3> {
+    let at = |i: u32| Vec3::from_array(data.positions[i as usize]);
+    data.indices
+        .chunks(3)
+        .flat_map(|t| {
+            let (a, b, c) = (at(t[0]), at(t[1]), at(t[2]));
+            let edge = a.distance(b).max(b.distance(c)).max(c.distance(a));
+            let n = (edge / SPACING).ceil().max(1.0) as u32;
+            (0..=n).flat_map(move |i| {
+                (0..=n - i).map(move |j| {
+                    a + (b - a) * (i as f32 / n as f32) + (c - a) * (j as f32 / n as f32)
+                })
+            })
+        })
+        .collect()
+}
+
+/// How deep `p` lies inside the limbs bent along `line` (positive:
+/// inside), from the limb's centre line and its half thickness there.
+fn depth_in_limbs(p: Vec3, line: &[Vec3]) -> f32 {
+    let q = Vec3::new(p.x / shapes::LIMB_WIDTH, p.y, p.z);
+    let mut run = vec![0.0_f32];
+    for w in line.windows(2) {
+        run.push(run[run.len() - 1] + w[0].distance(w[1]));
+    }
+    let total = run[run.len() - 1];
+    line.windows(2)
+        .enumerate()
+        .map(|(i, w)| {
+            let (d, k) = to_segment(q, w[0], w[1]);
+            shapes::limb_radius((run[i] + (run[i + 1] - run[i]) * k) / total) - d
+        })
+        .fold(f32::MIN, f32::max)
+}
+
+/// Lowest and highest corner of the pieces of `model` made of `mat`.
+fn bounds_of(model: &crate::models::Model, mat: crate::textures::Mat) -> (Vec3, Vec3) {
+    model
+        .pieces
+        .iter()
+        .filter(|(m, _)| *m == mat)
+        .flat_map(|(_, d)| d.positions.iter().map(|q| Vec3::from_array(*q)))
+        .fold((Vec3::MAX, Vec3::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)))
+}
+
+/// The arrow's surface with its vanes turned as on the string, the shelf's
+/// corners and the grip wrap's half size.
+struct BowParts {
+    arrow: Vec<Vec3>,
+    shelf: (Vec3, Vec3),
+    wrap: Vec3,
+}
+
+impl BowParts {
+    fn new() -> Self {
+        use crate::textures::Mat;
+        let turn = nocked_vanes();
+        let mut arrow: Vec<Vec3> = shapes::arrow_body()
+            .pieces
+            .iter()
+            .flat_map(|(_, d)| surface_points(d))
+            .collect();
+        arrow.extend(
+            surface_points(&shapes::arrow_vanes())
+                .into_iter()
+                .map(|p| turn.transform_point(p)),
+        );
+        let grip = shapes::bow_grip();
+        Self {
+            arrow,
+            shelf: bounds_of(&grip, Mat::LeatherDark),
+            wrap: bounds_of(&grip, Mat::Leather).1,
+        }
+    }
+}
+
+/// The worst of each measure over every state the bow is held in.
+#[derive(Debug, Default)]
+struct BowFit {
+    /// Gap between an end of the string and its limb tip.
+    tip_gap: f32,
+    /// Gap between the middle of the string and the arrow's nock.
+    nock_gap: f32,
+    /// How far the middle of a string without an arrow lies off the line
+    /// between the tips.
+    slack_bend: f32,
+    /// How deep the arrow reaches into the limbs, the grip wrap and the
+    /// shelf, and the string into the arrow away from its nock.
+    in_limbs: f32,
+    in_grip: f32,
+    in_shelf: f32,
+    in_string: f32,
+    /// How far the shaft lies off the top of the shelf where it crosses
+    /// the grip, or beside the shelf.
+    off_shelf: f32,
+    /// States with and without an arrow on the string.
+    nocked: u32,
+    slack: u32,
+}
+
+/// Measures the string of one state: its ends against the limb tips, its
+/// thickness, the meeting of its halves; a string without an arrow must
+/// be straight. Gives the two halves, each from its tip to the nock.
+fn fit_string(view: &HeldView, line: &[Vec3], fit: &mut BowFit) -> [(Vec3, Vec3); 2] {
+    use crate::viewmodel::string_half;
+    let pose = bow_pose(view);
+    let tips = [line[line.len() - 1], line[0]];
+    let halves = [true, false].map(|upper| {
+        let half = string_half(upper, view);
+        assert_eq!((half.scale.x, half.scale.z), (1.0, 1.0), "one thickness");
+        bar_ends(half)
+    });
+    for ((from, _), tip) in halves.iter().zip(tips) {
+        let gap = pose
+            .transform_point(*from)
+            .distance(pose.transform_point(tip));
+        fit.tip_gap = fit.tip_gap.max(gap);
+    }
+    // A half that points almost straight down turns with a rounding error
+    // of up to 0.2 mm, so the halves meet within half a millimetre.
+    let joint = halves[0].1.distance(halves[1].1);
+    assert!(joint < 0.0005, "the halves meet: {joint} in {view:?}");
+    if !crate::equipment::arrow_on_string(true, view.since_release) {
+        fit.slack += 1;
+        let (off, _) = to_segment(halves[0].1, tips[0], tips[1]);
+        fit.slack_bend = fit.slack_bend.max(off);
+    }
+    halves
+}
+
+/// Measures the nocked arrow of one state against the string, the limbs
+/// bent along `line`, the grip wrap and the shelf.
+fn fit_arrow(
+    view: &HeldView,
+    line: &[Vec3],
+    halves: &[(Vec3, Vec3); 2],
+    parts: &BowParts,
+    fit: &mut BowFit,
+) {
+    fit.nocked += 1;
+    let pose = bow_pose(view);
+    let seat = nocked_arrow(view.power);
+    let notch = seat.transform_point(Vec3::Z * shapes::ARROW_HALF);
+    for (_, middle) in halves {
+        let gap = pose
+            .transform_point(notch)
+            .distance(pose.transform_point(*middle));
+        fit.nock_gap = fit.nock_gap.max(gap);
+    }
+    let (shelf_lo, shelf_hi) = parts.shelf;
+    for p in parts.arrow.iter().map(|p| seat.transform_point(*p)) {
+        fit.in_limbs = fit.in_limbs.max(depth_in_limbs(p, line));
+        if p.y.abs() < parts.wrap.y {
+            let e = Vec2::new(p.x / parts.wrap.x, p.z / parts.wrap.z).length();
+            fit.in_grip = fit.in_grip.max(1.0 - e);
+        }
+        let inside = (p - shelf_lo)
+            .min_element()
+            .min((shelf_hi - p).min_element());
+        fit.in_shelf = fit.in_shelf.max(inside);
+        if p.distance(notch) > NOCK_SLOT {
+            for (a, b) in halves {
+                let (d, _) = to_segment(p, *a, *b);
+                fit.in_string = fit.in_string.max(crate::viewmodel::STRING_RADIUS - d);
+            }
+        }
+    }
+    // The shaft crosses the grip on top of the shelf.
+    let front = seat.transform_point(Vec3::Z * shapes::SHAFT_FRONT);
+    let over = notch.lerp(front, (notch.z - shapes::SHELF.z) / (notch.z - front.z));
+    let lift = over.y - 0.0043 - shelf_hi.y;
+    let beside = (shelf_lo.x - over.x).max(over.x - shelf_hi.x);
+    fit.off_shelf = fit.off_shelf.max(lift.abs()).max(beside);
+}
+
+#[test]
+fn the_string_meets_both_tips_and_the_nock_at_every_draw() {
+    let parts = BowParts::new();
+    let mut fit = BowFit::default();
+    for view in bow_states() {
+        let line = shapes::bent_bow_line(crate::viewmodel::bow_bend(&view));
+        let halves = fit_string(&view, &line, &mut fit);
+        if crate::equipment::arrow_on_string(true, view.since_release) {
+            fit_arrow(&view, &line, &halves, &parts, &mut fit);
+        }
+    }
+    assert!(fit.nocked > 40 && fit.slack > 30, "{fit:?}");
+    assert!(
+        fit.tip_gap <= TOUCH,
+        "string ends off the limb tips: {fit:?}"
+    );
+    assert!(fit.nock_gap <= TOUCH, "string middle off the nock: {fit:?}");
+    assert!(
+        fit.slack_bend <= STRAIGHT,
+        "a string without an arrow bends: {fit:?}"
+    );
+    assert!(
+        fit.in_limbs <= 0.0,
+        "the arrow cuts through the limbs: {fit:?}"
+    );
+    assert!(
+        fit.in_grip <= 0.0,
+        "the arrow cuts through the grip: {fit:?}"
+    );
+    assert!(
+        fit.in_shelf <= 0.0,
+        "the arrow cuts through the shelf: {fit:?}"
+    );
+    assert!(
+        fit.in_string <= 0.0,
+        "the arrow cuts through the string: {fit:?}"
+    );
+    assert!(
+        fit.off_shelf <= 0.001,
+        "the arrow is off the shelf: {fit:?}"
+    );
 }

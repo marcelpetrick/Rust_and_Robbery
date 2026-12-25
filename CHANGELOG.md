@@ -63,6 +63,12 @@ hand-written section of this file is put above them.
   a thin, faint streak behind the outer third of the blade instead of a milky sheet to the edge of the screen: it fades
   to nothing towards the hilt and at its tail, lasts only for the fast part of the blow, and is lit like the blade and
   only adds light, so it darkens with the blade at night instead of glowing (WISH-034, X3).
+- **bow:** The string meets both limb tips and the nock of the arrow at every draw, also while the limbs ring after a
+  shot (WISH-054). The arrow's nock sits in the middle of the string, and its shaft lies on the arrow shelf beside the
+  grip. Before, the nock hung 14 mm beside the string and the shaft ran through the limb. So the arrow now points a
+  little outwards: 13° at rest, 3.6° at full draw. Its odd vane points away from the bow. The shelf moved out under the
+  shaft. The fletching of every arrow is 6.5 cm long instead of 11 cm, so at rest it stays behind the grip. A string
+  without an arrow stays straight while it rings.
 - **app:** A player who quits in the first seconds after a cold start no longer crashes the game (BUG-004). A player's
   quit now waits for the graphics card like every quit: until the shaders it is building are done, at most 600 frames.
   After a cold start the game ended 10 to 13 s after the quit in the study. Before, a player's wait gave up after 60

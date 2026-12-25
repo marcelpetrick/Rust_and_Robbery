@@ -436,8 +436,14 @@ fn a_pinned_bow_stays_at_full_draw() {
         .query_filtered::<(&Transform, &Visibility), With<NockedArrow>>()
         .single(app.world())
         .unwrap();
-    assert_eq!(arrow.translation, arrow_seat(1.0));
+    assert_eq!(*arrow, nocked_arrow(1.0));
     assert_eq!(*vis, Visibility::Inherited);
+    let vanes = *app
+        .world_mut()
+        .query_filtered::<&Transform, With<NockedVanes>>()
+        .single(app.world())
+        .unwrap();
+    assert_eq!(vanes, nocked_vanes());
 }
 
 fn shown_view(app: &App) -> HeldView {

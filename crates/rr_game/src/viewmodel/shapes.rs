@@ -45,13 +45,25 @@ pub const GRIP_HALF: f32 = 0.07;
 pub const FLEX_BACK: f32 = 0.07;
 /// How far the limb tips come in towards the grip at full draw.
 pub const FLEX_IN: f32 = 0.035;
+/// How much wider the limbs are side to side than front to back.
+pub const LIMB_WIDTH: f32 = 1.45;
 /// Height of the nocked arrow above the middle of the grip: it rests on
 /// the shelf, where it can be seen, not inside the grip wrap.
 pub const ARROW_RISE: f32 = GRIP_HALF + 0.0125;
-/// Centre of the arrow shelf on the top left of the grip.
-pub const SHELF: Vec3 = Vec3::new(-0.009, GRIP_HALF + 0.004, 0.0);
+/// How far left of the middle of the grip the nocked arrow crosses it: the
+/// limb there reaches 21.5 mm to each side, the shaft 4.3 mm round its
+/// middle, and about 2 mm keep them apart.
+pub const ARROW_SIDE: f32 = 0.028;
+/// Centre of the arrow shelf on the top left of the grip, under the shaft
+/// and reaching back into the limb.
+pub const SHELF: Vec3 = Vec3::new(3.0e-3 - ARROW_SIDE, GRIP_HALF + 0.004, 0.0);
 /// Distance of an arrow's nock behind its centre.
 pub const ARROW_HALF: f32 = 0.38;
+/// Gap between an arrow's nock and the back of its fletching.
+pub const VANE_GAP: f32 = 0.025;
+/// Length of the fletching: short enough that it stays behind the grip
+/// while the arrow is nocked on the slack string.
+pub const VANE_LENGTH: f32 = 0.065;
 /// Where the shaft meets the head, in front of the centre.
 pub const SHAFT_FRONT: f32 = -0.33;
 /// Length of an arrow head.
@@ -395,17 +407,19 @@ pub fn bow_line() -> Vec<Vec3> {
     bent_bow_line(0.0)
 }
 
+/// Front-to-back half thickness of the limbs at `t` along the bow line
+/// (0 at the lower tip, 1 at the upper tip): thick at the grip, slender
+/// at the tips. Side to side they are [`LIMB_WIDTH`] times as wide.
+pub fn limb_radius(t: f32) -> f32 {
+    0.0055 + 0.0105 * (1.0 - (2.0 * t - 1.0).abs()).powf(0.7)
+}
+
 /// The oak limbs bent by `bend`: flat and wide, thick at the grip and
 /// slender at the tips. Rebuilt while the string is drawn.
 pub fn bow_limbs(bend: f32) -> MeshData {
-    let mut limbs = tube(
-        &bent_bow_line(bend),
-        |t| 0.0055 + 0.0105 * (1.0 - (2.0 * t - 1.0).abs()).powf(0.7),
-        10,
-        true,
-    );
+    let mut limbs = tube(&bent_bow_line(bend), limb_radius, 10, true);
     scale_uvs(&mut limbs, 0.1, 0.8);
-    transformed(&limbs, Mat4::from_scale(Vec3::new(1.45, 1.0, 1.0)))
+    transformed(&limbs, Mat4::from_scale(Vec3::new(LIMB_WIDTH, 1.0, 1.0)))
 }
 
 /// A dark horn nock for a limb tip, centred on the origin.
@@ -422,7 +436,7 @@ pub fn bow_grip() -> Model {
         Mat::Leather,
         &transformed(&grip, Mat4::from_scale(Vec3::new(1.4, 1.0, 1.0))),
     );
-    let shelf = rounded_box(Vec3::new(0.011, 0.004, 0.022), 0.003, 2, 0.05);
+    let shelf = rounded_box(Vec3::new(0.012, 0.004, 0.022), 0.003, 2, 0.05);
     m.add(Mat::LeatherDark, &moved(&shelf, SHELF));
     m
 }
@@ -478,8 +492,8 @@ pub fn arrow_body() -> Model {
 /// The three fletching vanes of an arrow, a third of a turn apart, near
 /// its nock. They get the colour of the arrow kind.
 pub fn arrow_vanes() -> MeshData {
-    let back = ARROW_HALF - 0.025;
-    let front = back - 0.11;
+    let back = ARROW_HALF - VANE_GAP;
+    let front = back - VANE_LENGTH;
     let outline = [
         p(front, 0.003),
         p(back, 0.003),
