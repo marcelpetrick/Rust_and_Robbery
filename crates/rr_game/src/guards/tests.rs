@@ -2238,6 +2238,107 @@ fn a_guard_upstairs_walks_round_his_own_furniture_and_never_steps_off_his_floor(
     assert!(laps >= 2, "he keeps walking his round: {laps} laps in 40 s");
 }
 
+/// Slams a door at `at` for three frames: loud enough to wake a sleeper.
+fn slam_at(app: &mut App, at: Vec3) {
+    for _ in 0..3 {
+        app.world_mut().write_message(Noise(NoiseEvent {
+            pos: v3(at),
+            loudness: 1.8,
+            kind: NoiseKind::Door,
+        }));
+        app.update();
+    }
+}
+
+/// True when `p` lies over the open hall of the mansion: between the hall
+/// walls and south of the gallery, where the upper floor has no boards.
+fn over_the_open_hall(p: Vec3) -> bool {
+    (-3.0..=3.0).contains(&p.x) && p.z > -4.5
+}
+
+#[test]
+fn a_woken_sleeper_upstairs_walks_round_his_bed_and_never_over_the_open_hall() {
+    use rr_core::campaign::MissionId;
+    let mut app = mission_guard_app(MissionId::Mansion);
+    let fuchs = guard_named(&mut app, "Albrecht Fuchs");
+    let boxes = app
+        .world()
+        .resource::<StaticWorld>()
+        .collision
+        .boxes
+        .clone();
+    let start = feet(&app, fuchs);
+    assert!(
+        (start.y - 3.5).abs() < 1e-4,
+        "Fuchs sleeps upstairs: {start}"
+    );
+    // His bed, upstairs. A door slams behind it, between the bed and the
+    // north wall: the straight line from his post crosses the bed, and the
+    // library below has nothing under that line, so only the grid of his
+    // floor takes him round it.
+    let bed = Aabb {
+        min: Vec3::new(-10.0, 3.5, -6.0),
+        max: Vec3::new(-8.0, 4.1, -3.0),
+    };
+    assert!(boxes.contains(&bed));
+    let behind = Vec3::new(-9.0, 3.5, -6.75);
+    let interior = app.world().resource::<LevelLayout>().interior;
+    let upper = floor_nav(interior, &boxes, 3.5);
+    assert!(upper.walkable_at(behind), "free behind the bed");
+    assert_eq!(
+        upper.nearest_reachable(start, behind),
+        upper.cell_of(behind)
+    );
+    let crosses = crate::arrows::segment_aabb(start + Vec3::Y * 0.4, behind + Vec3::Y * 0.4, &bed);
+    assert!(crosses.is_some(), "the straight line crosses the bed");
+    let ground = floor_nav(interior, &boxes, 0.0);
+    assert!(
+        ground.line_walkable(start, behind),
+        "nothing below the line"
+    );
+    *app.world_mut().resource_mut::<Phase>() = Phase::Dead;
+    slam_at(&mut app, behind);
+    let woken = brain(&app, fuchs);
+    assert_eq!(woken.state, AwarenessState::Investigating, "{woken:?}");
+    assert!(
+        (woken.params.view_distance - 18.0).abs() < f32::EPSILON,
+        "awake"
+    );
+    // The doorway of his bedroom has no free cell on either grid: he cannot
+    // leave the room, and its walls keep him off the open hall.
+    let gallery = Vec3::new(0.0, 3.5, -6.0);
+    for grid in [&upper, &ground] {
+        assert!(grid.walkable_at(gallery), "free in the gallery and hall");
+        let reach = grid.nearest_reachable(start, gallery);
+        assert_ne!(reach, grid.cell_of(gallery), "shut in his bedroom");
+    }
+    // He walks round the bed there and back. Only the grid of his floor
+    // keeps him out of his bed.
+    let trail = walk_unseen(&mut app, fuchs, 60 * 40);
+    for &p in &trail {
+        let nearest = Vec2::new(
+            p.x.clamp(bed.min.x, bed.max.x),
+            p.z.clamp(bed.min.z, bed.max.z),
+        );
+        let clear = p.xz().distance(nearest);
+        assert!(
+            clear > NAV_RADIUS - 0.05,
+            "walked into his bed at {p}: {clear} m"
+        );
+        assert!(on_a_floor(&boxes, p), "stepped off his floor at {p}");
+        assert!(!over_the_open_hall(p), "walked over the open hall at {p}");
+    }
+    let near = trail
+        .iter()
+        .map(|p| p.xz().distance(behind.xz()))
+        .fold(f32::INFINITY, f32::min);
+    assert!(near < 0.8, "he goes to look behind the bed: {near} m");
+    let back = brain(&app, fuchs);
+    assert_eq!(back.state, AwarenessState::Routine, "{back:?}");
+    let home = feet(&app, fuchs);
+    assert!(home.distance(start) < 0.6, "back at his post: {home}");
+}
+
 #[test]
 fn a_hall_guard_never_stands_over_the_cellar_stairs_well() {
     use rr_core::campaign::MissionId;
