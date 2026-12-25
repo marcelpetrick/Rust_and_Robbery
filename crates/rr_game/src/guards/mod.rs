@@ -838,6 +838,7 @@ pub fn guard_think(
         p.player_rise = footing.contact.y - transform.translation.y;
         p.bumped = walk.bump > 0.0 && phase.is_playing();
         p.held_for = walk.held_for;
+        skip_other_floors(&mut brain.0, transform.translation.y);
         let out = tick(&mut brain.0, &p, dt);
         wake(&mut brain.0);
         *intent = intent_from(&out);
@@ -1242,6 +1243,54 @@ pub fn place_apart(feet: Vec3, facing: Vec3, player: Vec3, in_wall: impl Fn(Vec3
         .unwrap_or(feet)
 }
 
+/// Moves the round of a guard in Routine with his feet at height `floor`
+/// on past a post that lies on another floor (more than [`NAV_LOW`] above
+/// or below): guards keep the height they start at, so he could never reach
+/// it and would stand for good. A guard with no post on his floor keeps his
+/// round as it is.
+pub fn skip_other_floors(g: &mut Guard, floor: f32) {
+    let on_floor = |p: &V3| (p.y - floor).abs() <= NAV_LOW;
+    let len = g.patrol.len();
+    if g.state != AwarenessState::Routine || len == 0 {
+        return;
+    }
+    // The index may come from a save: wrap it as the brain does.
+    let current = g.patrol_index % len;
+    if on_floor(&g.patrol[current]) {
+        return;
+    }
+    if let Some(next) = (1..len)
+        .map(|k| (current + k) % len)
+        .find(|&i| on_floor(&g.patrol[i]))
+    {
+        g.patrol_index = next;
+        g.wait_timer = 0.0;
+    }
+}
+
+/// Moves each post of `patrol` on the floor of a guard with his feet at
+/// `feet` (within [`NAV_LOW`] of their height) that he cannot reach on
+/// `grid` to the centre of the nearest cell he can reach, at the post's
+/// height; there he arrives and walks on instead of standing for good. A
+/// post from an old save can lie where the grid of his floor has no free
+/// cell (0.7.0 kept Pieter's first post between his desk and the walls),
+/// and Bruno's post in the library lies behind a door too narrow for the
+/// grid. Posts on other floors, and posts with no reachable cell, stay.
+pub fn settle_posts(grid: &NavGrid, feet: Vec3, patrol: &mut [V3]) {
+    for post in patrol
+        .iter_mut()
+        .filter(|p| (p.y - feet.y).abs() <= NAV_LOW)
+    {
+        let at = vec3(*post);
+        let Some(cell) = grid.nearest_reachable(feet, at) else {
+            continue;
+        };
+        if grid.cell_of(at) != Some(cell) {
+            *post = v3(grid.center_of(cell).with_y(at.y));
+        }
+    }
+}
+
 /// Where a guard means to walk on the ground, as a unit vector: towards
 /// the next point of his path while his brain wants him to walk, zero
 /// while he stands.
@@ -1350,10 +1399,14 @@ pub fn guard_move(
         dt,
         &mut guards,
     );
+    // A box in the way, or the floor gone from under his feet (a well).
     let in_wall = |p: Vec3| {
         world
             .as_deref()
             .is_some_and(|w| w.collision.overlaps(p + Vec3::Y * NAV_LOW, GUARD_CAPSULE))
+            || grids
+                .and_then(|n| n.at(p.y))
+                .is_some_and(|g| g.over_hole(p))
     };
     // The thief's body, at the height of his last ground contact.
     let thief = player.as_deref().map(|p| {
@@ -1373,6 +1426,10 @@ pub fn guard_move(
             if let (Some(p), false) = (thief, down) {
                 let facing = transform.rotation * Vec3::NEG_Z;
                 transform.translation = place_apart(transform.translation, facing, p, in_wall);
+            }
+            let feet = transform.translation;
+            if let (Some(grid), false) = (grids.and_then(|n| n.at(feet.y)), down) {
+                settle_posts(grid, feet, &mut brain.0.patrol);
             }
         }
         let feet = transform.translation;

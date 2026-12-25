@@ -509,6 +509,18 @@ fn update_suspicion(g: &mut Guard, p: &Perception, sight: f32, heard: Option<(V3
     g.suspicion = clamp01(s);
 }
 
+/// An investigating guard whose last known point a glimpse moved away
+/// from where he stands (`looked_for` before it) walks there and starts
+/// his look around afresh; a glimpse within reach of where he stands lets
+/// his look run on. Other states keep their wait (a patrol post's).
+fn follow_glimpse(g: &mut Guard, looked_for: Option<V3>) {
+    let moved =
+        g.last_known != looked_for && g.last_known.is_some_and(|lk| !arrived(g.pos, lk, 0.0));
+    if moved && g.state == AwarenessState::Investigating {
+        g.wait_timer = 0.0;
+    }
+}
+
 /// Routine, Suspicious, Investigating and Guarded.
 fn calm(
     g: &mut Guard,
@@ -528,7 +540,9 @@ fn calm(
             ..GuardOutput::default()
         };
     }
+    let looked_for = g.last_known;
     update_suspicion(g, p, sight, heard, dt);
+    follow_glimpse(g, looked_for);
     if g.suspicion >= CONFIRMED_AT {
         enter(g, AwarenessState::Alerted);
         return GuardOutput {

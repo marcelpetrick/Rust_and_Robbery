@@ -57,6 +57,16 @@ hand-written section of this file is put above them.
 - **guards:** A guard upstairs plans his path on a grid of his own floor (BUG-005). He no longer walks through his own
   furniture or over the stairwell of the floor below. His wall check counts from his own feet.
 - **levels:** Pieter's first post in the warehouse moves 2 m, out of a corner his desk closes off.
+- **guards:** No guard stands still for good at a post he cannot reach (WISH-057, BUG-005). Bruno, Ottilie and Lorenz
+  skip their post on another floor and walk the posts of their own floor. Before, each stood still for good below that
+  post, and Ottilie stood at the foot of the servants' stair. A post on his own floor that a guard cannot reach counts
+  at the nearest place he can reach. This covers Bruno's post in the library, behind a door too narrow for guards, and
+  Pieter's old first post in a 0.7.0 save, where he stopped for good.
+- **guards:** A guard who looks around after a glimpse walks to a new glimpse and starts to look around again there.
+  Before, he went on standing where he was until his look was over. In the tutorial, a wait from Gerald's old round no
+  longer makes him skip the first post of the gate round.
+- **guards:** A guard whose step the thief cuts short no longer slides over a hole in his floor, such as the well of
+  the cellar stair.
 
 ### Documentation
 
@@ -111,6 +121,8 @@ hand-written section of this file is put above them.
   byte, with its open chests, doused candles, knocked-out guards and carried loot. The profile keeps its finished
   yard and its 203 crowns and reads the `high` preset. The game loads each quicksave with F9 and plays on for five
   seconds.
+- **saves:** A post that a guard cannot reach moves to the nearest place he can reach when the level starts or loads.
+  A later save holds the moved post. Pieter's old first post in a 0.7.0 warehouse save moves about 1.9 m.
 
 ## 0.7.0 - 2026-12-24
 

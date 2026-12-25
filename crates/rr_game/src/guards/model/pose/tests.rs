@@ -485,6 +485,8 @@ fn the_weapon_arm_rises_shows_the_contact_and_follows_through() {
     // Down, half up (eased) and up, with no blow following through.
     assert_eq!(weapon_arm(0.0, 0.0).weight, 0.0);
     assert!((weapon_arm(0.5, 0.0).weight - 0.5).abs() < 1e-6);
+    // Eased: a quarter of the way up shows 0.15625 of the raised arm.
+    assert!((weapon_arm(0.25, 0.0).weight - 0.156_25).abs() < 1e-6);
     let up = weapon_arm(1.0, 0.0);
     assert_eq!(
         up,

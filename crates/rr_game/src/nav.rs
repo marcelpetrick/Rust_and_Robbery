@@ -148,6 +148,9 @@ pub struct NavGrid {
     floor: Option<f32>,
     /// Blocked flags, row by row.
     blocked: Vec<bool>,
+    /// Flags of the cells over a hole in the floor, indexed like `blocked`
+    /// (all false without a floor).
+    holes: Vec<bool>,
     /// Connected region for each free cell, indexed like `blocked`.
     regions: Vec<usize>,
 }
@@ -213,6 +216,7 @@ impl NavGrid {
             high_y,
             floor,
             blocked: vec![false; width * height],
+            holes: vec![false; width * height],
             regions: vec![0; width * height],
         };
         grid.rebuild(boxes);
@@ -285,8 +289,8 @@ impl NavGrid {
             }
         }
         if let Some(floor) = self.floor {
-            let holes = self.holes(boxes, floor);
-            for (blocked, hole) in self.blocked.iter_mut().zip(holes) {
+            self.holes = self.holes(boxes, floor);
+            for (blocked, hole) in self.blocked.iter_mut().zip(&self.holes) {
                 *blocked |= hole;
             }
         }
@@ -345,6 +349,13 @@ impl NavGrid {
         self.cell_of(p).is_some_and(|c| self.is_walkable(c))
     }
 
+    /// True when the cell under `p` lies over a hole in the floor of this
+    /// grid (see [`NavGrid::build_floor`]); false outside the grid.
+    pub fn over_hole(&self, p: Vec3) -> bool {
+        self.cell_of(p)
+            .is_some_and(|(col, row)| self.holes[row * self.width + col])
+    }
+
     /// Labels connected free cells. Legal diagonal steps have both side
     /// cells free, so cardinal connectivity answers the same question.
     fn label_regions(&mut self) {
@@ -377,6 +388,21 @@ impl NavGrid {
     /// `p`), searching outward ring by ring; `None` if the grid has no
     /// walkable cell. Points outside the grid are clamped first.
     pub fn nearest_walkable(&self, p: Vec3) -> Option<Cell> {
+        self.nearest_where(p, |c| self.is_walkable(c))
+    }
+
+    /// Like [`NavGrid::nearest_walkable`], but only among the cells a
+    /// walker at `from` can reach: the connected part of the grid that
+    /// holds the walkable cell nearest to `from`.
+    pub fn nearest_reachable(&self, from: Vec3, p: Vec3) -> Option<Cell> {
+        let region = |(x, z): Cell| self.regions[z * self.width + x];
+        let home = region(self.nearest_walkable(from)?);
+        self.nearest_where(p, |c| self.is_walkable(c) && region(c) == home)
+    }
+
+    /// The cell nearest to `p` among those that are `ok` (see
+    /// [`NavGrid::nearest_walkable`]).
+    fn nearest_where(&self, p: Vec3, ok: impl Fn(Cell) -> bool) -> Option<Cell> {
         let start_col = floor_to_index((p.x - self.origin.x) / self.cell).min(self.width - 1);
         let start_row = floor_to_index((p.z - self.origin.y) / self.cell).min(self.height - 1);
         let target = Vec2::new(p.x, p.z);
@@ -390,7 +416,7 @@ impl NavGrid {
             for row in start_row.saturating_sub(ring)..=(start_row + ring).min(self.height - 1) {
                 for col in start_col.saturating_sub(ring)..=(start_col + ring).min(self.width - 1) {
                     let on_ring = start_col.abs_diff(col).max(start_row.abs_diff(row)) == ring;
-                    if !on_ring || !self.is_walkable((col, row)) {
+                    if !on_ring || !ok((col, row)) {
                         continue;
                     }
                     let c = self.center_of((col, row));
@@ -874,6 +900,23 @@ mod tests {
     }
 
     #[test]
+    fn nearest_reachable_stays_in_the_walkers_part_of_the_grid() {
+        let grid = grid_from(&["..#..", "..#..", "..#.."]);
+        // Across the wall lies the nearer cell; from the west it is not his.
+        let p = at(2.6, 1.5);
+        assert_eq!(grid.nearest_walkable(p), Some((3, 1)));
+        assert_eq!(grid.nearest_reachable(at(0.5, 0.5), p), Some((1, 1)));
+        assert_eq!(grid.nearest_reachable(at(4.5, 2.5), p), Some((3, 1)));
+        // A walker on the wall belongs to the part nearest to him.
+        assert_eq!(
+            grid.nearest_reachable(at(2.4, 0.5), at(4.9, 0.5)),
+            Some((1, 0))
+        );
+        let walled = grid_from(&["##", "##"]);
+        assert_eq!(walled.nearest_reachable(at(0.5, 0.5), at(1.5, 1.5)), None);
+    }
+
+    #[test]
     fn nearest_walkable_is_none_when_everything_is_blocked() {
         let grid = grid_from(&["##", "##"]);
         assert_eq!(grid.nearest_walkable(at(0.5, 0.5)), None);
@@ -1240,6 +1283,15 @@ mod tests {
         assert!(!free(&up, 4.25), "over the hole");
         assert!(!free(&up, 7.75), "over the hole");
         assert!(free(&up, 8.25), "open ground with nothing below");
+        // Only the hole counts as one: not the desk, not the open ground,
+        // not a point beside the grid.
+        let hole = |g: &NavGrid, x: f32| g.over_hole(Vec3::new(x, 0.0, 1.0));
+        assert!(hole(&up, 4.25));
+        assert!(hole(&up, 7.75));
+        assert!(!hole(&up, 1.25));
+        assert!(!hole(&up, 0.75));
+        assert!(!hole(&up, 8.25));
+        assert!(!hole(&up, 10.5));
         // The ground floor: the crate blocks, the desk above does not.
         let down = build(0.0, &boxes);
         assert!(free(&down, 1.25), "under the desk");
@@ -1249,10 +1301,13 @@ mod tests {
         let plain = NavGrid::build(Vec2::ZERO, Vec2::new(10.0, 2.0), 0.5, &boxes, 0.0, 4.3, 5.8);
         assert_eq!(plain.floor(), None);
         assert!(free(&plain, 6.0));
+        assert!(!hole(&plain, 6.0));
+        assert!(!hole(&down, 6.0));
         // Taking the upper floor away makes the whole span a hole there.
         let mut changing = up.clone();
         assert!(changing.rebuild(&[ground, desk, crate_box]));
         assert!(!free(&changing, 0.75));
+        assert!(hole(&changing, 0.75));
         assert!(!changing.rebuild(&[ground, desk, crate_box]), "no change");
     }
 

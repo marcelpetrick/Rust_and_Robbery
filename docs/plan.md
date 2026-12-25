@@ -75,7 +75,11 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-24 11:44 (Berlin): the plan of v0.8.0 ("the fight") is [plans/v0.8.0.md](../plans/v0.8.0.md),
+State on 2026-12-25 02:17 (Berlin): `wip/reach2` (R1, the guard side and the raised arm; R2, the thief's body) is
+reviewed, and its eight findings are fixed in the branch ([review record](reviews/v0.8.0-guards.md)). It waits for its
+merge into `rc/v0.8.0`.
+
+On 2026-12-24 11:44 (Berlin): the plan of v0.8.0 ("the fight") is [plans/v0.8.0.md](../plans/v0.8.0.md),
 revision 3, after red team passes 1 and 2, ready for its studies. The fight comes in two steps (questions
 Q56, Q57, Q58 and Q60, each a proposed GO that holds unless the owner changes it): v0.8.0 brings the swings, the bow
 fix, guards at arm's length and blows that connect; v0.9.0 "the fight, part 2" brings the guard attacks, arrows that
@@ -132,7 +136,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | The new look tuned until it is beautiful | WISH-083 (owner 2026-12-23) | `wip/look` | Merged; [review record](reviews/v0.7.0-look.md); release v0.7.0 |
 | Sound plays again: the synthesized sounds reach the audio player (0.4.0 and 0.5.0 were silent) | WISH-021 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`bd76fe5`); the release build is heard (S4 at `502d7e1`; 0.7.0 on `rr_silent` on 2026-12-24); listening review open; release v0.5.1 |
 | Missions start with the best gear; the yard keeps its bow lesson | WISH-056 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`e723cbf`), reviewed; release v0.5.1 |
-| No body overlap; guards strike from arm's length | WISH-057 (owner 2026-12-12) | `wip/reach2` | In progress: guard side and raised arm (R1) and the thief's body (R2) built on `wip/reach2`, not reviewed; release v0.8.0; first build on `wip/reach` (Q21) |
+| No body overlap; guards strike from arm's length | WISH-057 (owner 2026-12-12) | `wip/reach2` | In progress: guard side and raised arm (R1) and the thief's body (R2) built on `wip/reach2`, reviewed and fixed in the branch ([review record](reviews/v0.8.0-guards.md)); release v0.8.0; first build on `wip/reach` (Q21) |
 | First-person gloved hands | WISH-058 (owner 2026-12-12) | — | Planned; release v0.10.0; the hands on the weapon grips in v0.8.0 (Q58) |
 | Weapon sway while walking, turning and breathing | WISH-059 (owner 2026-12-12) | — | Planned; release v0.10.0 |
 | HUD in parchment and ink | WISH-060 (owner 2026-12-12) | — | Planned; release v0.11.0 |

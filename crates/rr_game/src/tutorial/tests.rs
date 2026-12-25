@@ -507,3 +507,36 @@ fn only_alarms_count_as_alarms() {
     run(&mut app, 1);
     assert_eq!(app.world().resource::<Mission>().0.alarms_raised, 1);
 }
+
+#[test]
+fn gerald_waiting_at_a_post_when_the_lesson_ends_walks_to_the_first_gate_post() {
+    let mut app = game_app();
+    app.world_mut().resource_mut::<Tutorial>().0.step_index = 6;
+    let g = app
+        .world_mut()
+        .query_filtered::<Entity, With<GuardBrain>>()
+        .single(app.world())
+        .unwrap();
+    // He has waited at a post of his round for a second.
+    app.world_mut()
+        .get_mut::<GuardBrain>(g)
+        .unwrap()
+        .0
+        .wait_timer = 1.0;
+    place(
+        &mut app,
+        Vec3::new(15.5, 0.0, -12.5),
+        Vec3::new(15.5, 1.0, -14.0),
+    );
+    run(&mut app, 2);
+    assert_eq!(step(&app), Some(TutorialStep::PickUpBow));
+    let gate = app.world().resource::<LevelLayout>().gate_patrol[0];
+    let brain = &app.world().get::<GuardBrain>(g).unwrap().0;
+    let away = Vec3::new(brain.pos.x - gate.x, 0.0, brain.pos.z - gate.z).length();
+    assert!(away > 1.0, "far from it: {away} m");
+    // His wait was for the old post: he walks to the gate's first post.
+    assert_eq!(brain.patrol_index, 0);
+    assert_eq!(brain.wait_timer, 0.0);
+    let intent = app.world().get::<crate::guards::GuardIntent>(g).unwrap();
+    assert_eq!(intent.goal, Some(gate));
+}

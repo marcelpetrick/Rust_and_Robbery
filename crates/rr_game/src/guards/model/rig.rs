@@ -514,6 +514,33 @@ mod tests {
         let e = at(Joint::Elbow(Side::Right));
         assert!(e.rotation.abs_diff_eq(Quat::from_rotation_x(0.6), 1e-6));
         assert_eq!(e.scale, Vec3::ONE);
+        // A quarter raised weapon arm bends the right elbow a quarter of the
+        // way to its own bend; the left elbow keeps the walk.
+        let armed = Pose {
+            weapon: crate::guards::model::pose::WeaponArm {
+                weight: 0.25,
+                shoulder: 1.0,
+                elbow: 1.4,
+            },
+            ..p
+        };
+        let elbow = |side| {
+            joint_transform(
+                &GuardJoint {
+                    joint: Joint::Elbow(side),
+                    rest,
+                    body,
+                },
+                &armed,
+            )
+        };
+        let right = elbow(Side::Right).rotation;
+        assert!(
+            right.abs_diff_eq(Quat::from_rotation_x(0.8), 1e-6),
+            "{right}"
+        );
+        let left = elbow(Side::Left).rotation;
+        assert!(left.abs_diff_eq(Quat::from_rotation_x(0.5), 1e-6), "{left}");
         let k = at(Joint::Knee(Side::Left));
         assert!(k.rotation.abs_diff_eq(Quat::from_rotation_x(-0.3), 1e-6));
     }

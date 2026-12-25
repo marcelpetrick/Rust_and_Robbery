@@ -1493,6 +1493,98 @@ fn walls_count_only_where_they_block_a_guard() {
 /// A 30 m square cut into a winding corridor by walls every 1.5 m, each
 /// open at alternate ends: a reachable route that needs more cells than one
 /// frame's budget.
+#[test]
+fn a_guard_in_routine_skips_the_posts_on_other_floors() {
+    let post = |x: f32, y: f32| V3::new(x, y, 0.0);
+    let round = vec![
+        post(0.0, 0.0),
+        post(1.0, 4.0),
+        post(2.0, 0.2),
+        post(3.0, -3.0),
+    ];
+    let mut g = Guard::new(GuardId(1), V3::ZERO, round.clone(), 7);
+    // On his floor (within 0.3 m): he keeps his post and his wait.
+    g.patrol_index = 4;
+    g.wait_timer = 1.0;
+    skip_other_floors(&mut g, 0.0);
+    assert_eq!((g.patrol_index, g.wait_timer), (4, 1.0));
+    // Off his floor: on to the next post of his floor, a new wait.
+    g.patrol_index = 1;
+    skip_other_floors(&mut g, 0.0);
+    assert_eq!((g.patrol_index, g.wait_timer), (2, 0.0));
+    // Past the end it wraps round to the first post.
+    g.patrol_index = 3;
+    skip_other_floors(&mut g, 0.0);
+    assert_eq!(g.patrol_index, 0);
+    // Upstairs only the second post is his: he keeps to it.
+    g.patrol_index = 3;
+    skip_other_floors(&mut g, 4.0);
+    assert_eq!(g.patrol_index, 1);
+    // No post on his floor: the round stays as it is.
+    g.patrol_index = 2;
+    g.wait_timer = 1.0;
+    skip_other_floors(&mut g, 8.0);
+    assert_eq!((g.patrol_index, g.wait_timer), (2, 1.0));
+    // Out of Routine his round waits, and so does his look around.
+    g.state = AwarenessState::Investigating;
+    skip_other_floors(&mut g, 0.0);
+    assert_eq!((g.patrol_index, g.wait_timer), (2, 1.0));
+    // A guard with no round has nothing to skip.
+    let mut sentry = Guard::new(GuardId(2), V3::ZERO, Vec::new(), 7);
+    skip_other_floors(&mut sentry, 0.0);
+    assert_eq!(sentry.patrol_index, 0);
+}
+
+#[test]
+fn settle_posts_moves_the_posts_of_his_floor_he_cannot_reach_to_a_cell_he_reaches() {
+    // Cells of 1 m; a wall fills the third column, west and east are apart.
+    let wall = Aabb {
+        min: Vec3::new(2.0, 0.0, 0.0),
+        max: Vec3::new(3.0, 3.0, 3.0),
+    };
+    let build = |boxes: &[Aabb]| {
+        NavGrid::build(
+            Vec2::ZERO,
+            Vec2::new(4.0, 3.0),
+            1.0,
+            boxes,
+            0.0,
+            NAV_LOW,
+            NAV_HIGH,
+        )
+    };
+    let grid = build(&[wall]);
+    let feet = Vec3::new(0.5, 0.0, 0.5);
+    let mut patrol = vec![
+        // In the wall, nearer to the east cell than to the west one.
+        V3::new(2.6, 0.2, 1.5),
+        // Free, but on the far side of the wall: out of his reach.
+        V3::new(3.5, 0.0, 0.5),
+        // Free and on his side: it stays.
+        V3::new(0.6, 0.0, 2.4),
+        // In the wall, but on another floor: it stays.
+        V3::new(2.6, 4.0, 1.5),
+    ];
+    settle_posts(&grid, feet, &mut patrol);
+    assert_eq!(
+        patrol,
+        vec![
+            V3::new(1.5, 0.2, 1.5),
+            V3::new(1.5, 0.0, 0.5),
+            V3::new(0.6, 0.0, 2.4),
+            V3::new(2.6, 4.0, 1.5),
+        ]
+    );
+    // With no free cell at all, a post stays where it was.
+    let solid = build(&[Aabb {
+        min: Vec3::new(-1.0, 0.0, -1.0),
+        max: Vec3::new(5.0, 3.0, 4.0),
+    }]);
+    let mut lost = vec![V3::new(2.6, 0.0, 1.5)];
+    settle_posts(&solid, feet, &mut lost);
+    assert_eq!(lost, vec![V3::new(2.6, 0.0, 1.5)]);
+}
+
 fn winding_yard() -> NavGrid {
     use crate::collision::Aabb;
     let yard = Aabb {
@@ -1935,11 +2027,12 @@ pub(crate) fn mission_guard_app(id: rr_core::campaign::MissionId) -> App {
 }
 
 /// The study question of the guard bodies: patrols keep moving. Every guard
-/// whose posts all lie on the floor he starts on walks his round in both
-/// missions for a minute: he reaches at least two new posts, never stands
-/// still longer than his wait at a post allows, and stays a body away from
-/// every guard on his floor. (Bruno, Ottilie and Lorenz have posts on other
-/// floors; their rounds are not part of this rule.)
+/// with at least two posts on the floor he starts on walks his round in
+/// both missions for a minute: he reaches at least two new posts and never
+/// stands still longer than his wait at a post allows. Bruno, Ottilie and
+/// Lorenz also have a post on another floor; they skip it. (Bodies apart:
+/// `two_guards_a_metre_apart_do_not_overlap` and the passage tests; the
+/// rounds watched here never meet.)
 #[test]
 fn every_guard_whose_posts_share_his_floor_keeps_walking_his_round() {
     use rr_core::campaign::MissionId;
@@ -1952,15 +2045,20 @@ fn every_guard_whose_posts_share_his_floor_keeps_walking_his_round() {
         let rounds: Vec<(Entity, String)> = query
             .iter(app.world())
             .filter(|(_, b, _, t)| {
-                b.0.patrol.len() > 1
-                    && b.0
-                        .patrol
-                        .iter()
-                        .all(|p| (p.y - t.translation.y).abs() < 0.05)
+                let own = |p: &&V3| (p.y - t.translation.y).abs() < 0.05;
+                b.0.patrol.iter().filter(own).count() > 1
             })
             .map(|(e, _, i, _)| (e, i.name.clone()))
             .collect();
         assert!(rounds.len() >= 3, "{id:?}: too few rounds to watch");
+        for name in ["Bruno", "Ottilie", "Lorenz"] {
+            let watched = rounds.iter().any(|(_, n)| n == name);
+            let in_mission = match name {
+                "Lorenz" => id == MissionId::Warehouse,
+                _ => id == MissionId::Mansion,
+            };
+            assert_eq!(watched, in_mission, "{id:?}: {name}");
+        }
         let mut posts = vec![0usize; rounds.len()];
         let mut index: Vec<usize> = rounds
             .iter()
@@ -1972,7 +2070,7 @@ fn every_guard_whose_posts_share_his_floor_keeps_walking_his_round() {
         for _ in 0..60 * 60 {
             app.update();
             let now: Vec<Vec3> = rounds.iter().map(|(e, _)| feet(&app, *e)).collect();
-            for (i, (entity, name)) in rounds.iter().enumerate() {
+            for (i, (entity, _)) in rounds.iter().enumerate() {
                 let at = brain(&app, *entity).patrol_index;
                 if at != index[i] {
                     posts[i] += 1;
@@ -1984,15 +2082,6 @@ fn every_guard_whose_posts_share_his_floor_keeps_walking_his_round() {
                     0
                 };
                 longest[i] = longest[i].max(still[i]);
-                for (j, other) in now.iter().enumerate() {
-                    if i != j && (now[i].y - other.y).abs() < 1.0 {
-                        let gap = now[i].xz().distance(other.xz());
-                        assert!(
-                            gap >= rr_core::body::BODY_CONTACT - 0.005,
-                            "{name} overlaps a guard: {gap}"
-                        );
-                    }
-                }
             }
             last = now;
         }
@@ -2052,12 +2141,26 @@ fn a_guard_upstairs_walks_round_his_own_furniture_and_never_steps_off_his_floor(
         (start.y - 4.0).abs() < 1e-4,
         "Pieter starts upstairs: {start}"
     );
-    // The office desk, upstairs, between his two posts.
+    // The office desk, upstairs. His round runs from its west end to his
+    // post south-east of it: the straight line between the two crosses the
+    // desk, so only the grid of his floor takes him round it.
     let desk = Aabb {
         min: Vec3::new(8.0, 4.0, -6.0),
         max: Vec3::new(10.5, 4.8, -5.0),
     };
     assert!(boxes.contains(&desk));
+    let round = [Vec3::new(7.25, 4.0, -5.25), Vec3::new(10.75, 4.0, -6.75)];
+    let interior = app.world().resource::<LevelLayout>().interior;
+    let grid = floor_nav(interior, &boxes, 4.0);
+    assert!(round.iter().all(|&p| grid.walkable_at(p)), "free posts");
+    let crosses =
+        crate::arrows::segment_aabb(round[0] + Vec3::Y * 0.4, round[1] + Vec3::Y * 0.4, &desk);
+    assert!(crosses.is_some(), "the straight line crosses the desk");
+    {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(pieter).unwrap();
+        b.0.patrol = round.iter().map(|&p| v3(p)).collect();
+        b.0.patrol_index = 0;
+    }
     *app.world_mut().resource_mut::<Phase>() = Phase::Dead;
     let mut laps = 0;
     let mut index = brain(&app, pieter).patrol_index;
@@ -2402,6 +2505,69 @@ fn a_guard_step_cut_short_into_a_wall_is_not_taken() {
         max: Vec3::new(5.0, 0.05, 5.0),
     };
     assert_eq!(step(vec![rug]).0, slid);
+}
+
+#[test]
+fn a_guard_step_cut_short_over_a_hole_is_not_taken() {
+    use bevy::ecs::system::RunSystemOnce;
+    // Floor west of x = 0.25 is a well down to a cellar 3 m below; east of
+    // it lies the floor. Gerald walks north along the edge and the player
+    // stands in his way, as in the wall test above.
+    let well = Aabb {
+        min: Vec3::new(-5.0, -3.2, -10.0),
+        max: Vec3::new(0.25, -3.0, 10.0),
+    };
+    let floor = Aabb {
+        min: Vec3::new(0.25, -0.2, -10.0),
+        max: Vec3::new(5.0, 0.0, 10.0),
+    };
+    let interior = Aabb {
+        min: Vec3::new(-5.0, -3.2, -10.0),
+        max: Vec3::new(5.0, 3.0, 10.0),
+    };
+    let from = Vec3::new(0.31, 0.0, 0.0);
+    let goal = Vec3::new(0.31, 0.0, -5.0);
+    let step = |with_well: bool| {
+        let boxes = if with_well {
+            vec![well, floor]
+        } else {
+            vec![floor]
+        };
+        let mut app = guard_app();
+        let g = gerald_entity(&mut app);
+        place_player(&mut app, Vec3::new(0.8, 0.0, -0.45));
+        app.insert_resource(Nav::new(floor_nav(interior, &boxes, 0.0)));
+        app.insert_resource(StaticWorld {
+            collision: crate::collision::CollisionWorld::new(boxes),
+            ..StaticWorld::default()
+        });
+        let mut e = app.world_mut().entity_mut(g);
+        e.get_mut::<Transform>().unwrap().translation = from;
+        *e.get_mut::<GuardIntent>().unwrap() = GuardIntent {
+            goal: Some(goal),
+            speed: 18.0,
+            face: None,
+        };
+        let mut route = e.get_mut::<GuardWalk>().unwrap();
+        route.path = vec![goal];
+        route.planned_for = Some(goal);
+        route.repath = 10.0;
+        route.placed = true;
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f64(1.0 / 60.0));
+        app.world_mut().run_system_once(guard_move).unwrap();
+        let grid = app.world().resource::<Nav>().ground().clone();
+        (feet(&app, g), grid)
+    };
+    // On a whole floor the step slides round the player's edge, westwards.
+    let (slid, grid) = step(false);
+    assert!(slid.x < 0.25 && slid.z < 0.0, "{slid}");
+    assert!(grid.walkable_at(from) && grid.walkable_at(slid));
+    // With the well there, that slide would end over it: not taken.
+    let (stayed, grid) = step(true);
+    assert!(grid.walkable_at(from) && !grid.walkable_at(slid));
+    assert_eq!(stayed, from);
 }
 
 #[test]
@@ -2948,10 +3114,11 @@ fn a_guard_who_cannot_follow_in_a_passage_stands() {
 }
 
 #[test]
-fn a_step_that_two_guards_cut_keeps_clear_of_both_and_names_the_first() {
-    // A guard ahead cuts the step and the step round him swings it into a
-    // guard beside the path, whichever way it turns: both cut the step, and
-    // the first one is the one he deals with.
+fn a_step_that_two_guards_cut_keeps_clear_of_all_of_them() {
+    // A guard ahead cuts the step to a fifth of its way, so he steps round
+    // him, and the step round swings it into a guard beside the path,
+    // whichever way it turns: both cut the step, and the end keeps clear of
+    // every guard.
     let me = Walker {
         entity: Entity::from_raw_u32(1).unwrap(),
         id: GuardId(1),
@@ -2966,14 +3133,18 @@ fn a_step_that_two_guards_cut_keeps_clear_of_both_and_names_the_first() {
         heading: Vec3::ZERO,
         hunting: false,
     };
-    let others = [me, at(2, 0.65, 0.0), at(3, 0.1, 0.62), at(4, 0.1, -0.62)];
+    let others = [me, at(2, 0.62, 0.0), at(3, 0.1, 0.62), at(4, 0.1, -0.62)];
     let walked = Vec3::new(0.1, 0.0, 0.0);
     let round_one = body_step(&me, walked, None, &others[..2], |_| false);
+    assert!(
+        round_one.end.z.abs() > 0.05,
+        "steps round guard 2: {round_one:?}"
+    );
     let stepped = body_step(&me, walked, None, &others, |_| false);
     assert_ne!(stepped.end, round_one.end, "a second guard cut the step");
     assert!(stepped.held, "a guard who stands holds him: {stepped:?}");
     assert_eq!(stepped.gives_way_to, None);
-    for other in &others[2..] {
+    for other in &others[1..] {
         let gap = stepped.end.xz().distance(other.feet.xz());
         assert!(
             gap >= rr_core::body::BODY_CONTACT - 1e-3,
@@ -3470,6 +3641,14 @@ fn struck_on_a_tread(up: f32, away: f32) -> bool {
     let p = app.world().resource::<PlayerState>().position();
     assert!((p.y - gf.y - up).abs() < 0.01, "stands on the tread: {p}");
     assert!((ground_gap(&app, g) - away).abs() < 1e-4, "{away}");
+    // A guard who loses sight of him searches: still pursuing, he sees him,
+    // so only the reach decides.
+    let state = brain(&app, g).state;
+    assert_eq!(
+        state,
+        AwarenessState::Pursuit,
+        "sees him {up} m up, {away} m away"
+    );
     health(&app) < 100.0
 }
 
@@ -3479,8 +3658,9 @@ fn a_guard_at_the_foot_of_a_stair_strikes_up_to_1_6_m_away_and_1_6_m_up() {
     assert!(struck_on_a_tread(0.6, 1.59), "0.6 m up, 1.59 m away");
     assert!(!struck_on_a_tread(0.6, 1.61), "0.6 m up, 1.61 m away");
     assert!(struck_on_a_tread(1.59, 1.59), "1.59 m up, 1.59 m away");
-    // Higher than 1.6 m is out of every reach, even close by.
-    assert!(!struck_on_a_tread(1.7, 1.0), "1.7 m up, 1.0 m away");
+    // Higher than 1.6 m is out of every reach, also where he sees him and
+    // 1.59 m up would be struck.
+    assert!(!struck_on_a_tread(1.7, 1.59), "1.7 m up, 1.59 m away");
     // Below the band (a first tread) his own reach of 1.25 m holds.
     assert!(!struck_on_a_tread(0.2, 1.4), "0.2 m up, 1.4 m away");
     assert!(struck_on_a_tread(0.2, 1.2), "0.2 m up, 1.2 m away");

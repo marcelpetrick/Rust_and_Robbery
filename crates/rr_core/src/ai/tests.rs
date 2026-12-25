@@ -1382,3 +1382,63 @@ fn a_guard_who_began_to_wait_at_his_post_waits_on_when_no_longer_held() {
         "then walks to his next post"
     );
 }
+
+#[test]
+fn a_guard_looking_around_walks_to_a_new_glimpse_and_starts_his_look_again() {
+    // He has looked around at the spot for 2 s.
+    let mut g = guard_in(AwarenessState::Investigating, Some(V3::ZERO));
+    g.suspicion = 0.7;
+    run(&mut g, &quiet(), 20, DT);
+    close(g.wait_timer, 2.0);
+    // A dim glimpse 3 m ahead: too faint to alert him, but he walks there.
+    let glimpse = ahead(3.0);
+    let out = tick(&mut g, &seeing(glimpse, 0.05), DT);
+    assert_eq!(g.state, AwarenessState::Investigating);
+    assert_eq!(g.last_known, Some(glimpse));
+    assert_eq!(out.desired_move, Some(glimpse), "walks to the glimpse");
+    close(g.wait_timer, 0.0);
+    // There he looks around for the full 4 s again.
+    g.pos = glimpse;
+    run(&mut g, &quiet(), 39, DT);
+    assert_eq!(g.state, AwarenessState::Investigating);
+    // The 40th tick of 0.1 s may round just below 4 s.
+    run(&mut g, &quiet(), 2, DT);
+    assert_eq!(g.state, AwarenessState::Routine);
+}
+
+#[test]
+fn a_glimpse_where_he_stands_does_not_restart_his_look() {
+    let mut g = guard_in(AwarenessState::Investigating, Some(V3::ZERO));
+    g.suspicion = 0.7;
+    run(&mut g, &quiet(), 20, DT);
+    // A glimpse within the arrival radius: he looks on, the clock runs on.
+    let out = tick(&mut g, &seeing(ahead(0.4), 0.05), DT);
+    assert_eq!(g.last_known, Some(ahead(0.4)));
+    assert_eq!(out.desired_move, None);
+    close(g.wait_timer, 2.1);
+}
+
+#[test]
+fn a_glimpse_does_not_cut_a_patrol_wait_short() {
+    // Waiting at his post in Routine, a faint glimpse moves his last known
+    // point but not his post: his wait runs on.
+    let post = ahead(0.0);
+    let mut g = Guard::new(GuardId(1), V3::ZERO, vec![post, ahead(-5.0)], 7);
+    run(&mut g, &quiet(), 5, DT);
+    close(g.wait_timer, 0.5);
+    tick(&mut g, &seeing(ahead(3.0), 0.05), DT);
+    assert_eq!(g.state, AwarenessState::Routine);
+    close(g.wait_timer, 0.6);
+}
+
+#[test]
+fn a_held_guard_looking_around_short_of_the_spot_finishes_his_look() {
+    // Held by another guard for 3 s, 3 m short of the spot, he counts as
+    // there: his look runs on and ends after 4 s, though he never reached it.
+    let mut g = guard_in(AwarenessState::Investigating, Some(ahead(3.0)));
+    g.suspicion = 0.7;
+    run(&mut g, &held_for(HELD_WAIT), 39, DT);
+    assert_eq!(g.state, AwarenessState::Investigating);
+    run(&mut g, &held_for(HELD_WAIT), 2, DT);
+    assert_eq!(g.state, AwarenessState::Routine);
+}

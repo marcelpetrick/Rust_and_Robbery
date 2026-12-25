@@ -1046,3 +1046,53 @@ fn a_guard_next_to_a_loaded_player_raises_his_arm_before_the_catch() {
     run(&mut app, 1);
     assert!(hp(&app) < loaded, "the blow hurts");
 }
+
+#[test]
+fn pieter_loaded_from_0_7_0_walks_past_his_old_first_post() {
+    // The 0.7.0 warehouse save holds Pieter's first post as 0.7.0 had it,
+    // at (10.75, 4, −4.75) between his desk and the walls: the grid of his
+    // floor has no free cell there. Awake, he still walks his round.
+    let (mission, json) = V0_7_0_QUICKSAVES[2];
+    let mut save = SaveGame::from_json(json).unwrap();
+    let pieter = save.guards.iter_mut().find(|g| g.id == GuardId(5)).unwrap();
+    assert_eq!(pieter.state, AwarenessState::Unconscious);
+    pieter.state = AwarenessState::Routine;
+    pieter.suspicion = 0.0;
+    let old = pieter.patrol[0];
+    assert_eq!(old, rr_core::math::V3::new(10.75, 4.0, -4.75));
+    assert_eq!(pieter.patrol_index, 0);
+    let (mut app, dir) = save_app("v0_7_0_pieter");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(quicksave_name(mission)), save.to_json().unwrap()).unwrap();
+    crate::flow::start_mission(app.world_mut(), mission);
+    run(&mut app, 2);
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 1);
+    *app.world_mut().resource_mut::<crate::player::Phase>() = crate::player::Phase::Dead;
+    run(&mut app, 3);
+    let e = app
+        .world_mut()
+        .query::<(Entity, &GuardBrain)>()
+        .iter(app.world())
+        .find(|(_, b)| b.0.id == GuardId(5))
+        .map(|(e, _)| e)
+        .unwrap();
+    let feet = app.world().get::<Transform>(e).unwrap().translation;
+    assert!((feet.y - 4.0).abs() < 1e-3, "upstairs: {feet}");
+    let grid = app.world().resource::<Nav>().at(feet.y).unwrap().clone();
+    assert!(!grid.walkable_at(vec3(old)), "no free cell at the old post");
+    // His first post now lies on the nearest cell he can walk to.
+    let post = app.world().get::<GuardBrain>(e).unwrap().0.patrol[0];
+    assert!(grid.walkable_at(vec3(post)), "moved to {post:?}");
+    assert!((post - old).len() < 2.0, "{post:?}");
+    let mut passed = false;
+    for _ in 0..60 * 30 {
+        run(&mut app, 1);
+        if app.world().get::<GuardBrain>(e).unwrap().0.patrol_index == 1 {
+            passed = true;
+            break;
+        }
+    }
+    assert!(passed, "he passes his first post within 30 s");
+    fs::remove_dir_all(&dir).unwrap();
+}
