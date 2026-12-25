@@ -297,9 +297,10 @@ fn drawing_brings_the_string_back_to_the_cheek() {
     assert!(along.angle_between(Vec3::NEG_Z) < 0.1_f32.to_radians());
     let up = full.rotation * Vec3::Y;
     assert!((up.x.atan2(up.y) + DRAWN_CANT).abs() < 0.01, "{up}");
-    // The bow comes in towards the middle and lowers a little, so the
-    // arrow comes up to the eye line; the nock ends close to the eye, low
-    // and to the left, like a hand at the cheek.
+    // The grip comes in towards the middle and lowers a little. The nock
+    // ends close to the eye, low and to the left, like a hand beside the
+    // cheek: further left than at rest, which keeps the crosshair free and
+    // the arrow in line with the shot.
     assert!(full.translation.x > slack.translation.x);
     assert!(full.translation.y < slack.translation.y);
     let cheek = full.transform_point(nock(1.0));
@@ -316,23 +317,34 @@ fn drawing_brings_the_string_back_to_the_cheek() {
 }
 
 #[test]
-fn the_bow_never_covers_the_crosshair() {
-    // At every draw, limbs and grip pass the middle of the picture on the
-    // left, a tenth of its half height or more away, so the target shows.
-    for power in samples() {
+fn a_steady_bow_never_covers_the_crosshair() {
+    // At every draw of a steady bow, limbs and grip pass the middle of the
+    // picture on the left, a tenth of its half height or more away, so the
+    // target shows. Tired arms may sway the limb over it.
+    let mut solid = vertices(&shapes::bow_grip());
+    for bend in [0.0, 1.0] {
+        let limbs = shapes::bow_limbs(bend).positions;
+        solid.extend(limbs.iter().map(|q| Vec3::from_array(*q)));
+    }
+    let mut before: Option<Quat> = None;
+    for power in (0..=200).map(|i| i as f32 / 200.0) {
         let pose = bow_pose(&HeldView {
             power,
             ..HeldView::default()
         });
-        for bend in [0.0, 1.0] {
-            for (i, p) in shapes::bent_bow_line(bend).iter().enumerate() {
-                let edge = pose.transform_point(*p + Vec3::X * 0.0215);
-                let s = screen_point(edge).unwrap();
-                if s.y.abs() < 0.12 {
-                    let away = -s.x * VIEW_ASPECT;
-                    assert!(away > 0.1, "power {power}, point {i}: {away}");
-                }
-            }
+        let beside: Vec<f32> = solid
+            .iter()
+            .map(|p| screen_point(pose.transform_point(*p)).unwrap())
+            .filter(|s| s.y.abs() < 0.12)
+            .map(|s| -s.x * VIEW_ASPECT)
+            .collect();
+        assert!(!beside.is_empty());
+        let away = beside.iter().copied().fold(f32::MAX, f32::min);
+        assert!(away > 0.1, "power {power}: {away}");
+        // The bow turns and leans evenly on the way: no jump at any draw.
+        if let Some(last) = before.replace(pose.rotation) {
+            let turned = last.angle_between(pose.rotation).to_degrees();
+            assert!(turned < 1.0, "power {power}: {turned}");
         }
     }
 }

@@ -32,9 +32,9 @@ pub const DRAW_LENGTH: f32 = 0.32;
 /// The bow leans its top towards the middle of the view (radians).
 pub const BOW_CANT: f32 = -0.28;
 /// Where the bow grip goes at full draw: in towards the line of sight and
-/// a little lower, so the arrow lies just under the eye and the string
-/// comes back to the cheek, but far enough left to leave the crosshair and
-/// the target free.
+/// a little lower, but far enough left to leave the crosshair and the
+/// target free. The string comes back beside the cheek, and the arrow lies
+/// left of the eye, in line with the shot.
 pub const BOW_DRAWN: Vec3 = Vec3::new(-0.085, -0.1, -0.6);
 /// Cant of the bow at full draw: more upright for the aim.
 pub const DRAWN_CANT: f32 = -0.16;
