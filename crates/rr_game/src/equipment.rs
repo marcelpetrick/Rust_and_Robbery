@@ -7,27 +7,39 @@
 //! follows the sway, which grows while a full draw is held. The cancel
 //! button eases the string back, and it stays slack until attack is let go. The blackjack knocks out a guard (or tips
 //! the straw dummy) only from behind.
+//!
+//! A sword or blackjack blow lands where its arc meets a body
+//! ([`rr_core::arc`], combat design 4.2): a slash on the first guard
+//! whose bearing the blade passes, a thrust or a cosh at its contact on
+//! the nearest guard in its arc, a dummy only while no guard is in reach
+//! there, never through a wall and on one target only.
 
 use crate::arrows::Arrow;
 use crate::bridge::v3;
-use crate::guards::{Carried, GuardBrain, GuardInfo};
+use crate::guards::{Carried, GuardBrain, GuardInfo, PlayerFooting, eye_of};
 use crate::input::{Action, ActionState};
 use crate::interact::{Dummy, Mission, Notify, PlayerInventory, view_forward};
 use crate::level::StaticWorld;
 use crate::player::{GameCommand, Overlay, Phase, PlayerState, aim_eye};
 use crate::sfx::{Sfx, SoundId};
-use crate::stealth::{CarriedLight, StealthUpdate};
-use crate::viewmodel::blow::Blow;
+use crate::stealth::{CarriedLight, Occluders, StealthUpdate};
+use crate::viewmodel::blow::{Blow, SLASH_WIND_UP, Stroke};
 use crate::vitals::PlayerHealth;
 use bevy::prelude::*;
 use rr_core::ai::{HitOutcome, hit_by_sword, knock_out};
+use rr_core::arc::{Attacker, Kind, State, Strike, Target, first_hit};
 use rr_core::bow::BowState;
 use rr_core::inventory::{ArrowKind, Equip, FoodKind, Inventory, InventoryError, ItemKind};
+use rr_core::light::Occlusion;
+use rr_core::math::V3;
 use rr_core::rng::SplitMix64;
 use rr_core::stealth::carried_light;
+use std::collections::HashMap;
+use std::f32::consts::{PI, TAU};
 
-/// Reach of a blackjack or sword blow in metres.
-pub const MELEE_REACH: f32 = 1.9;
+/// Height of a guard's chest above his feet, and of the dummy's: a blow
+/// needs a free line from the eye to the target's eye or chest.
+pub const CHEST: f32 = 1.2;
 /// Fewest seconds between the starts of two blows.
 pub const SWING_TIME: f32 = 0.55;
 /// Arrow speed at no draw.
@@ -66,6 +78,8 @@ pub struct Hands {
     pub held_off: bool,
     /// The blow in progress; its contact is when the rules act.
     pub blow: Option<Blow>,
+    /// The blow in progress has landed: one blow hits one target.
+    pub struck: bool,
     /// The next sword cut comes from the right (cuts alternate).
     pub next_from_right: bool,
     /// Seconds since the string was last let go (negative: never).
@@ -79,6 +93,7 @@ impl Default for Hands {
             swing: 0.0,
             held_off: false,
             blow: None,
+            struck: false,
             next_from_right: true,
             since_release: -1.0,
         }
@@ -218,10 +233,62 @@ pub fn is_behind(pos: Vec3, facing: Vec3, attacker: Vec3) -> bool {
     facing.with_y(0.0).normalize_or_zero().dot(to_attacker) < -0.2
 }
 
-/// True when `target` is within reach and in front of the eye.
-pub fn in_reach(eye: Vec3, forward: Vec3, target: Vec3) -> bool {
-    let d = target - eye;
-    d.length() <= MELEE_REACH && d.normalize_or_zero().dot(forward) > 0.6
+/// The kind of blow the arc rule judges for a stroke.
+pub fn strike(stroke: Stroke) -> Strike {
+    match stroke {
+        Stroke::Slash { from_right } => Strike::Slash { from_right },
+        Stroke::Thrust { .. } => Strike::Thrust,
+        Stroke::Cosh => Strike::Cosh,
+    }
+}
+
+/// True while a slash waits wound up at the top of its wind-up.
+fn waiting(blow: &Blow) -> bool {
+    blow.hold.is_some() && blow.t >= SLASH_WIND_UP
+}
+
+/// The phase of the fast part of a blow (0 where it begins, 1 where it
+/// ends) at the start and at the end of one step from `before` to
+/// `after`, both by the stroke after the step: a slash that turned into a
+/// thrust counts as a thrust from the top of its wind-up. A blade that
+/// waits wound up stands still; let go, it starts just below 0, so a
+/// target on the edge where the cut begins is passed.
+pub fn phases(before: &Blow, after: &Blow) -> (f32, f32) {
+    let stroke = after.stroke;
+    let start = if waiting(before) && !waiting(after) {
+        SLASH_WIND_UP.next_down()
+    } else {
+        before.t
+    };
+    let phase = |t: f32| (t - stroke.fast_start()) / stroke.fast_length();
+    (phase(start), phase(after.t))
+}
+
+/// The turn of the view to the right from yaw `before` to yaw `after`
+/// (yaw grows to the left), the short way round: the view keeps its yaw
+/// within one circle, so a turn of more than half a circle in one frame
+/// reads as the shorter turn the other way.
+pub fn turn_right(before: f32, after: f32) -> f32 {
+    -((after - before + PI).rem_euclid(TAU) - PI)
+}
+
+/// Where the eye, the view and every body a blow can meet stood at the
+/// end of the last frame: each frame of a blow starts there.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct LastFrame {
+    /// The eye and the view's yaw; `None` before the first frame.
+    pub view: Option<(Vec3, f32)>,
+    /// The feet of each guard and dummy.
+    pub feet: HashMap<Entity, Vec3>,
+}
+
+/// What a blow lands on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hit {
+    /// A guard, servant or sleeper.
+    Guard(Entity),
+    /// The straw dummy.
+    Dummy(Entity),
 }
 
 /// Slot, arrow and food commands.
@@ -362,9 +429,9 @@ pub fn use_bow(
 }
 
 /// Starts, moves on and lands blackjack and sword blows. A blow starts on
-/// the attack press and acts on guards and dummies only at its contact
-/// moment, when the weapon is seen to meet them; reach and "from behind"
-/// are judged then. Switching weapons, a load or the end of play drops a
+/// the attack press; each frame of it asks the arc rule whether the weapon
+/// met a guard or a dummy, until it lands once. "From behind" is judged
+/// when it lands. Switching weapons, a load or the end of play drops a
 /// blow in progress; a paused game holds it.
 #[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn melee(
@@ -377,7 +444,8 @@ pub fn melee(
     world: Res<StaticWorld>,
     inventory: Res<PlayerInventory>,
     mut hands: ResMut<Hands>,
-    targets: MeleeTargets,
+    mut last: ResMut<LastFrame>,
+    mut targets: MeleeTargets,
     mut sfx: MessageWriter<Sfx>,
 ) {
     let pressed = cmds.read().any(|c| *c == GameCommand::Primary);
@@ -385,22 +453,38 @@ pub fn melee(
         return;
     }
     let selected = inventory.0.selected;
+    let eye = aim_eye(&state, &world.collision);
     hands.swing = (hands.swing - time.delta_secs()).max(0.0);
     if let Some(mut blow) = hands.blow {
         if !phase.is_playing() || selected != Some(blow.stroke.weapon()) {
             hands.blow = None;
         } else {
+            let start = blow;
             let moments = blow.advance(time.delta_secs(), actions.held(Action::Primary));
             hands.blow = (!blow.done()).then_some(blow);
             if moments.fast && blow.stroke.weapon() == Equip::Sword {
                 sfx.write(Sfx::ui(SoundId::SwordSwing));
             }
-            if moments.contact {
-                let eye = aim_eye(&state, &world.collision);
-                land_blow(blow.stroke.weapon(), eye, &state, targets, &mut sfx);
+            let (before, after) = phases(&start, &blow);
+            let (eye_before, yaw_before) = last.view.unwrap_or((eye, state.yaw));
+            let attacker = Attacker {
+                eye_before: v3(eye_before),
+                eye: v3(eye),
+                feet: targets.footing.contact.y,
+                facing: v3(view_forward(state.yaw, state.pitch)),
+                turn: turn_right(yaw_before, state.yaw),
+            };
+            let hit = (!hands.struck)
+                .then(|| targets.meet(strike(blow.stroke), before, after, &attacker, &last.feet))
+                .flatten();
+            if let Some(hit) = hit {
+                hands.struck = true;
+                land_blow(blow.stroke.weapon(), hit, &state, &mut targets, &mut sfx);
             }
         }
     }
+    last.view = Some((eye, state.yaw));
+    last.feet = targets.feet();
     let Some(weapon @ (Equip::Blackjack | Equip::Sword)) = selected else {
         return;
     };
@@ -413,6 +497,7 @@ pub fn melee(
         hands.next_from_right = !from_right;
     }
     hands.blow = Blow::start(weapon, from_right);
+    hands.struck = false;
 }
 
 /// Everything a blow can land on, and what it changes.
@@ -425,81 +510,133 @@ pub struct MeleeTargets<'w, 's> {
         'w,
         's,
         (
+            Entity,
             &'static mut GuardBrain,
             &'static GuardInfo,
             &'static Transform,
         ),
         Without<Carried>,
     >,
-    dummies: Query<'w, 's, (&'static mut Dummy, &'static Transform), Without<GuardBrain>>,
+    dummies: Query<'w, 's, (Entity, &'static mut Dummy, &'static Transform), Without<GuardBrain>>,
+    footing: Res<'w, PlayerFooting>,
+    occluders: Res<'w, Occluders>,
     mission: ResMut<'w, Mission>,
     notify: MessageWriter<'w, Notify>,
 }
 
-/// The moment of contact: the first guard in reach takes the blow, else
-/// every straw dummy in reach does. The rules are the same as ever.
+impl MeleeTargets<'_, '_> {
+    /// Where every guard and dummy stands now.
+    fn feet(&self) -> HashMap<Entity, Vec3> {
+        self.guards
+            .iter()
+            .map(|(e, .., at)| (e, at.translation))
+            .chain(self.dummies.iter().map(|(e, _, at)| (e, at.translation)))
+            .collect()
+    }
+
+    /// What the blow meets between phase `before` and `after` of this
+    /// frame, with each body starting from where `last` saw it. Carried
+    /// guards are not asked at all; animals never.
+    fn meet(
+        &self,
+        strike: Strike,
+        before: f32,
+        after: f32,
+        attacker: &Attacker,
+        last: &HashMap<Entity, Vec3>,
+    ) -> Option<Hit> {
+        let target = |e: Entity, feet: Vec3, eye: f32, kind: Kind, down: bool| Target {
+            feet_before: v3(last.get(&e).copied().unwrap_or(feet)),
+            feet: v3(feet),
+            eye,
+            chest: CHEST,
+            kind,
+            state: if down { State::Down } else { State::Up },
+        };
+        let (hits, bodies): (Vec<Hit>, Vec<Target>) = self
+            .guards
+            .iter()
+            .map(|(e, brain, info, at)| {
+                let feet = at.translation;
+                let eye = eye_of(Vec3::ZERO, info).y;
+                let down = brain.0.state.is_incapacitated();
+                (Hit::Guard(e), target(e, feet, eye, Kind::Guard, down))
+            })
+            .chain(self.dummies.iter().map(|(e, dummy, at)| {
+                let feet = at.translation;
+                (
+                    Hit::Dummy(e),
+                    target(e, feet, CHEST, Kind::Dummy, dummy.down),
+                )
+            }))
+            .unzip();
+        let occluders = &self.occluders.0;
+        let free = |from: V3, to: V3| !occluders.blocked(from, to);
+        first_hit(strike, before, after, attacker, &bodies, &free).map(|i| hits[i])
+    }
+}
+
+/// The blow lands on `hit`; the rules are the same as ever.
 fn land_blow(
     weapon: Equip,
-    eye: Vec3,
+    hit: Hit,
     state: &PlayerState,
-    mut t: MeleeTargets,
+    t: &mut MeleeTargets,
     sfx: &mut MessageWriter<Sfx>,
 ) {
-    let forward = view_forward(state.yaw, state.pitch);
     let me = state.position();
-    for (mut brain, info, at) in &mut t.guards {
-        let body = at.translation + Vec3::Y * 1.2;
-        if !in_reach(eye, forward, body) || brain.0.state.is_incapacitated() {
-            continue;
-        }
-        if weapon == Equip::Blackjack {
-            let behind = is_behind(at.translation, crate::bridge::vec3(brain.0.facing), me);
-            if behind && knock_out(&mut brain.0) {
-                t.mission.0.record_knockout();
-                // The fall itself is heard: `falls::watch_collapses` sends
-                // the body's impact, as loud as the floor makes it.
-                sfx.write(Sfx::at(SoundId::BlackjackThud, body));
-                t.notify
-                    .write(Notify(format!("{} has a lovely nap.", info.name)));
-            } else {
-                // From behind, only a braced guard refuses: alerted and
-                // facing where he last saw trouble (`knock_out`).
-                let refusal = if behind {
-                    "He was braced for it. Bad timing, good neck."
+    match hit {
+        Hit::Guard(e) => {
+            // The arc found him in this query, in this system: he is there.
+            let (_, mut brain, info, at) = t.guards.get_mut(e).expect("the arc's guard");
+            let body = at.translation + Vec3::Y * CHEST;
+            if weapon == Equip::Blackjack {
+                let behind = is_behind(at.translation, crate::bridge::vec3(brain.0.facing), me);
+                if behind && knock_out(&mut brain.0) {
+                    t.mission.0.record_knockout();
+                    // The fall itself is heard: `falls::watch_collapses`
+                    // sends the body's impact, as loud as the floor makes it.
+                    sfx.write(Sfx::at(SoundId::BlackjackThud, body));
+                    t.notify
+                        .write(Notify(format!("{} has a lovely nap.", info.name)));
                 } else {
-                    "Never the front. He saw that coming."
-                };
-                t.notify.write(Notify(refusal.to_string()));
-                // A clumsy bonk startles like a splash: the guard turns to look.
-                rr_core::ai::hit_by_arrow(&mut brain.0, ArrowKind::Water, v3(me));
+                    // From behind, only a braced guard refuses: alerted and
+                    // facing where he last saw trouble (`knock_out`).
+                    let refusal = if behind {
+                        "He was braced for it. Bad timing, good neck."
+                    } else {
+                        "Never the front. He saw that coming."
+                    };
+                    t.notify.write(Notify(refusal.to_string()));
+                    // A clumsy bonk startles like a splash: the guard turns
+                    // to look.
+                    rr_core::ai::hit_by_arrow(&mut brain.0, ArrowKind::Water, v3(me));
+                }
+            } else if hit_by_sword(&mut brain.0, v3(me)) == HitOutcome::Killed {
+                t.mission.0.record_kill();
             }
-        } else if hit_by_sword(&mut brain.0, v3(me)) == HitOutcome::Killed {
-            t.mission.0.record_kill();
         }
-        return;
-    }
-    for (mut dummy, at) in &mut t.dummies {
-        let body = at.translation + Vec3::Y * 1.2;
-        if dummy.down || !in_reach(eye, forward, body) {
-            continue;
-        }
-        dummy.wobble = 0.6;
-        if weapon == Equip::Sword {
-            dummy.cuts += 1;
-            t.notify.write(Notify(
-                "Straw everywhere. The dummy forgives you.".to_string(),
-            ));
-            continue;
-        }
-        sfx.write(Sfx::at(SoundId::BlackjackThud, body));
-        // The dummy faces south (+Z) like the target range's archers.
-        if is_behind(at.translation, Vec3::Z, me) {
-            dummy.down = true;
-            t.notify
-                .write(Notify("The dummy has a lovely nap.".to_string()));
-        } else {
-            t.notify
-                .write(Notify("Never the front. Go round behind it.".to_string()));
+        Hit::Dummy(e) => {
+            let (_, mut dummy, at) = t.dummies.get_mut(e).expect("the arc's dummy");
+            let body = at.translation + Vec3::Y * CHEST;
+            dummy.wobble = 0.6;
+            if weapon == Equip::Sword {
+                dummy.cuts += 1;
+                t.notify.write(Notify(
+                    "Straw everywhere. The dummy forgives you.".to_string(),
+                ));
+                return;
+            }
+            sfx.write(Sfx::at(SoundId::BlackjackThud, body));
+            // The dummy faces south (+Z) like the target range's archers.
+            if is_behind(at.translation, Vec3::Z, me) {
+                dummy.down = true;
+                t.notify
+                    .write(Notify("The dummy has a lovely nap.".to_string()));
+            } else {
+                t.notify
+                    .write(Notify("Never the front. Go round behind it.".to_string()));
+            }
         }
     }
 }
@@ -529,6 +666,7 @@ pub struct EquipmentPlugin;
 impl Plugin for EquipmentPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Hands>()
+            .init_resource::<LastFrame>()
             .init_resource::<AimRng>()
             .init_resource::<CarriedLight>()
             .add_systems(

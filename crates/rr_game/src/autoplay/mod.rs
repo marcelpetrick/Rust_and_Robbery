@@ -775,9 +775,10 @@ pub fn tutorial(layout: &LevelLayout) -> Vec<Task> {
         Task::Until(Cond::Notice("Quicksaved.")),
         Task::Press(Action::QuickLoad),
         Task::Until(Cond::Notice(RELOADED)),
-        // The dummy, from behind.
+        // The dummy, from behind: 1.1 m from it, so the cosh (1.5 m)
+        // reaches it wherever the bot stops (combat design 4.2, Q61).
         Task::Press(Action::Slot1),
-        go(5.0, -13.3, Gait::Walk),
+        go(5.0, -13.1, Gait::Walk),
         Task::Melee {
             at: layout.dummy + Vec3::Y * 1.2,
             until: Cond::DummyDown,
