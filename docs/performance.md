@@ -622,3 +622,43 @@ The release program is 134,035,168 bytes (0.5.2: 119,258,840). The texture folde
 are built into the program.
 
 Follow-up: repeat P7 on a quiet machine by the full method of the graphics design, section 5.
+
+## P8: before the 0.8.0 bump (2026-12-25)
+
+WISH-046, plan v0.8.0. The runs that were due after every five commits since P7 were not made; P8 covers all of them.
+
+| Item | Value |
+|---|---|
+| Measured commit | `b83a62d` on `rc/v0.8.0`, release build, SHA-256 `a3d6f9d8…4f09`, against the published 0.7.0 Linux program, SHA-256 `7150aefa…2eb1` |
+| Machine | as P7, busy: load average 13 to 103 in the first series, 7.5 to 13 in the second. 2026-12-25, 04:44 to 05:13 Berlin |
+| Method | as P7: `--quality high --uncapped --offscreen`, 600 frames, old and new in turn; median of each build |
+
+### Frame rates against 0.7.0
+
+| View | 0.7.0 | 0.8.0 | Pairs |
+|---|---|---|---|
+| yard, first series | 25.0 | 20.6 | 5, ratios 76 to 115 % |
+| yard, second series, calmer | 30.0 | 31.4 | 10, ratios 93 to 115 % |
+| warehouse | 20.0 | 21.1 | 5, ratios 79 to 130 % |
+| kitchen | 22.0 | 20.6 | 5, ratios 86 to 106 %, median 102.7 % |
+| mansion (reference only) | 22.6 | 25.5 | 5, ratios 96 to 113 % |
+
+No slowdown is shown. The first yard series looked slower, so ten more pairs were run, with the order changed in every
+second pair; the new build was faster in seven of them. The spread is still too wide to prove the 3 % rule. The quiet run (question Q48)
+stays open: the machine was never quiet, and 60 FPS at `high` stays the goal of a later release.
+
+### Start-up and size
+
+A 120-frame run in the yard with the quit wait: 0.7.0 3.72 s, 0.8.0 4.05 s (medians of five pairs; differences +0.48,
+−0.20, −0.02, +0.68 and −0.34 s, median −0.02 s). No difference is shown. The program is 133,942,008 bytes (0.7.0:
+134,024,616).
+
+### Where the CPU time goes
+
+The hot entries are those of P7. Game code takes 2.6 % (yard), 3.4 % (warehouse), 4.6 % (kitchen) and 5.2 % (mansion).
+Its largest entry is again the light ray test `Aabb::blocks_segment` with 0.07 to 0.51 %. The path smoothing of
+the walk grids (`NavGrid::smooth`) takes 0.35 % in the mansion.
+
+The warehouse now has three walk grids. In a whole headless autoplay of that mission, which opens doors, building the
+grids is not among the twelve largest game entries (0.28 % and more); `NavGrid::smooth` takes 0.45 % and
+`guard_move` 0.35 %. The time of one rebuild was not measured alone.
