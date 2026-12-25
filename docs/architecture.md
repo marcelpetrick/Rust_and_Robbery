@@ -538,11 +538,13 @@ flowchart TB
     mlevel -->|uses MistPatch of| mist
     mlevel -->|uses Aabb of| collision
     mlevel -->|marks stains and rubble with FineDetail of| graphics
+    mlevel -->|uses the type conversions of| bridge
     level -->|uses PropKind, ModelLibrary, spawn_prop and more of| models
     level -->|uses Mat, GameMaterials, BuildMaterials and value_noise of| textures
     level -->|uses MistPatch of| mist
     level -->|uses FineDetail of| graphics
     level -->|uses Aabb and CollisionWorld of| collision
+    level -->|weathers the yard with spawn_weathering, wear and Look of| mlevel
     level -->|uses vec3 of| bridge
     models -->|uses MeshData, to_mesh, GameLight and more of| level
     models -->|uses Mat, GameMaterials, make_image and more of| textures
@@ -725,8 +727,8 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `tutorial` | Flow | Old Benedikt's lessons in order, their checks, hints with the player's real keys, the objectives panel and mission statistics. | bridge, collision, guards, hud, input, interact, level, player | journal, mission |
 | `savegame` | Flow | Quicksave (F5), quickload (F9) and restart: one `rr_core` `SaveGame` per mission (`quicksave-<mission>.json`), written atomically through a temporary file; reads the old `quicksave.json` too. The save folder rule of WISH-081: `platform_dir`, `has_saves`, `save_root` and `startup_save_root` choose the folder; `SaveRootState` and `save_dir_for_write` make the platform folder at the first write of a quicksave or a profile and fall back to `saves` when it cannot be made, with the reason on stderr (`cli::stderr_line`). | animals, audio, bridge, chests, cli, equipment, falls, flow, guards, hud, input, interact, journal, level, map, mission_level, player, screens, text, textures, tutorial, vitals | ai, animal, campaign, chest, light, save, stealth |
 | `about` | Flow | The About page (WISH-028): what the game is built with, and opening the project page in the system browser (`xdg-open`, `open` on macOS, `cmd /C start` on Windows), in a normal windowed run only. | — | — |
-| `level` | World | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights; the flame flicker and the small dance of each flame light (each lamp is a steady `GameLight` entity that the rules read, with the rendered light as its child; only the child flickers and moves); the plants of every level and the `FoliageCover` of each bush and loose hedge. `sync_static_world` copies the collision boxes into the `StaticWorld` in `PreUpdate`; `interact` runs it again in each fixed tick after `swing_doors` and before `GuardUpdate`, so guards plan around a door that moved in the same tick (0.5.2). The yard's kerb stones are `graphics::FineDetail`, which `low` hides (WISH-083). | bridge, collision, graphics, mist, models, player, textures | campaign, foliage |
-| `mission_level` | World | Mission levels built from the `rr_core::campaign` layouts: conversion, dressing, look, scene and the weathering of the walls (`mission_level::wear`, WISH-089), drawn only. | collision, graphics, level, mist, models, player, textures | campaign, light, math |
+| `level` | World | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights; the flame flicker and the small dance of each flame light (each lamp is a steady `GameLight` entity that the rules read, with the rendered light as its child; only the child flickers and moves); the plants of every level and the `FoliageCover` of each bush and loose hedge. `sync_static_world` copies the collision boxes into the `StaticWorld` in `PreUpdate`; `interact` runs it again in each fixed tick after `swing_doors` and before `GuardUpdate`, so guards plan around a door that moved in the same tick (0.5.2). The yard's kerb stones are `graphics::FineDetail`, which `low` hides (WISH-083). | bridge, collision, graphics, mission_level, mist, models, player, textures | campaign, foliage |
+| `mission_level` | World | Mission levels built from the `rr_core::campaign` layouts: conversion, dressing, look, scene and the weathering of the walls (`mission_level::wear`, WISH-089), drawn only. | bridge, collision, graphics, level, mist, models, player, textures | campaign, foliage, light, math |
 | `models` | World | Procedural models: mesh building blocks, props, pickups, furniture, fixtures, foliage and flames. | bridge, interact, level, stealth, textures | foliage, inventory, rng |
 | `textures` | World | Procedural textures (`noise`, `patterns`, `craft`, the rust grades of `wear` and the wall stains of `stain`, WISH-088 and WISH-089), the CC0 photo scans (`scanned`, WISH-029 and WISH-038; `TextureSource` picks scans or `--generated-textures`) and the material set. | — | — |
 | `sky` | World | The night sky: a dark dome, a seeded star field and the moon. | level, player, textures | rng |
