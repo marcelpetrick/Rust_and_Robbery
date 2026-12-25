@@ -466,13 +466,47 @@ fn the_view_steps_with_a_thrust_stops_short_of_a_wall_and_comes_back() {
             .query_filtered::<&Transform, With<PlayerCamera>>()
             .single(app.world())
             .unwrap();
-        let stepped = app.world().resource::<step::ViewStep>().0;
+        let stepped = app.world().resource::<step::ViewStep>().offset.length();
         (eye, rules, shown, stepped)
     };
     let mut app = pinned_app(Equip::Sword, Pose::Thrust);
+    // Into the air the view does not step.
+    run(&mut app, 30);
+    assert_eq!(seen(&mut app).3, 0.0);
+    // A standing guard 1.9 m ahead is in reach with the margin, so the view
+    // steps; a guard knocked out 0.6 m ahead is no limit to it.
+    let (eye, _, shown, _) = seen(&mut app);
+    let ahead = step::level_ahead(shown.rotation).unwrap();
+    let ground = Vec3::new(eye.translation.x, 0.0, eye.translation.z);
+    let guard = |state: rr_core::ai::AwarenessState, feet: Vec3| {
+        let mut brain = rr_core::ai::Guard::new(
+            rr_core::ai::GuardId(90),
+            crate::bridge::v3(feet),
+            Vec::new(),
+            1,
+        );
+        brain.state = state;
+        (
+            crate::guards::GuardBrain(brain),
+            Transform::from_translation(feet),
+        )
+    };
+    let standing = app
+        .world_mut()
+        .spawn(guard(
+            rr_core::ai::AwarenessState::Routine,
+            ground + ahead * 1.9,
+        ))
+        .id();
+    let downed = app
+        .world_mut()
+        .spawn(guard(
+            rr_core::ai::AwarenessState::Unconscious,
+            ground + ahead * 0.6,
+        ))
+        .id();
     run(&mut app, 30);
     let (eye, rules, shown, stepped) = seen(&mut app);
-    let ahead = step::level_ahead(shown.rotation).unwrap();
     let thrust = step::step_length(Stroke::Thrust { from_right: true });
     assert!(stepped > 0.1 && stepped <= thrust + 1e-5, "{stepped}");
     assert!(
@@ -528,6 +562,22 @@ fn the_view_steps_with_a_thrust_stops_short_of_a_wall_and_comes_back() {
     let (_, _, _, stepped) = seen(&mut app);
     assert!((stepped - thrust).abs() < 1e-4, "{stepped}");
     app.world_mut().despawn(dummy);
+    // Woken, the guard 0.6 m ahead stops the view 0.2 m short of his body.
+    app.world_mut()
+        .get_mut::<crate::guards::GuardBrain>(downed)
+        .unwrap()
+        .0
+        .state = rr_core::ai::AwarenessState::Suspicious;
+    run(&mut app, 1);
+    let (eye, _, _, stepped) = seen(&mut app);
+    let guard_feet = *app.world().get::<Transform>(downed).unwrap();
+    let room = step::step_room(eye.translation, ahead, &[], &[guard_feet.translation]);
+    assert!(
+        (stepped - room).abs() < 1e-4 && room < 0.11,
+        "{stepped} {room}"
+    );
+    app.world_mut().despawn(downed);
+    app.world_mut().despawn(standing);
     // Back at rest the step eases away, one frame at a time.
     app.insert_resource(pin(Equip::Sword, Pose::Rest));
     run(&mut app, 30);

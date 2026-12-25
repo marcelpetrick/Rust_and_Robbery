@@ -285,7 +285,13 @@ fn the_blade_edges_and_the_fittings_can_take_a_second_metal() {
     for q in &edges.positions {
         assert!(q[0].abs() >= flat_sides(q[1]) - 1e-6, "{q:?}");
     }
-    // The sword takes its edges and its fittings from named metals.
-    let sword = sword();
-    assert!(sword.uses(EDGE_METAL) && sword.uses(FITTING_METAL));
+    // The sword takes its edges and its fittings from named metals: the
+    // edges once, and the quillons, two knobs, the block, two ferrules and
+    // the pommel's wheel.
+    let parts = crate::models::tests::added_parts(sword);
+    assert!(parts.contains(&(EDGE_METAL, blade_edges())));
+    assert!(parts.contains(&(Mat::Silver, blade_flats())));
+    let fittings = parts.iter().filter(|(m, _)| *m == FITTING_METAL).count();
+    assert_eq!(fittings, 7);
+    assert_ne!(EDGE_METAL, FITTING_METAL);
 }

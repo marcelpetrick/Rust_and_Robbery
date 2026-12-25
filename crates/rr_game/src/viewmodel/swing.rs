@@ -134,8 +134,8 @@ pub fn through(from: Key, mid: Key, to: Key, s: f32) -> Key {
 }
 
 /// Eased progress through a phase `t` seconds into `len`: slow, fast in
-/// the middle, slow.
-fn ease(t: f32, len: f32) -> f32 {
+/// the middle, slow (smoothstep, 3u² − 2u³).
+pub fn ease(t: f32, len: f32) -> f32 {
     let u = (t / len).clamp(0.0, 1.0);
     u * u * (3.0 - 2.0 * u)
 }

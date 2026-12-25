@@ -107,7 +107,8 @@ What does it cost at the near plane, for X5 and for X6?
 contact time, with a level view: the sword's point or the end of the sap. The view's step forward at that moment is
 added to it. The rules measure their reach the same way: on level ground, from the eye. Run
 `cargo test -p rr_game --lib -- --nocapture reach_and_tip_agree_within_5_cm every_blow_stays_within_the_arms_reach a_thrust_drives_the_point_to_the_middle`
-to print every figure below. The reach numbers are constants in `viewmodel::step` (`SLASH_REACH`, `THRUST_REACH`, `COSH_REACH`).
+to print every figure below. The reach numbers are the rules' own: `viewmodel::step::reach` reads them from
+`rr_core::arc` (`Strike::reach`), so a change to the rules shows in the test at once.
 
 **S4 not reproduced.** S4 of plan v0.8.0 gave 1.41 m, 1.47 m and 0.90 m for the 0.8.0 poses. With the measure above,
 the same poses give 1.395 m, 1.467 m and 0.758 m. The contact keys did not change between 0.8.0 and this study. The
@@ -122,15 +123,26 @@ cause is not known.
    contact the lean peaks at 0.197 m. `viewmodel::swing::tests::every_blow_stays_within_the_arms_reach` checks 200
    moments of every blow.
 2. Then the view. The step makes up what the arm cannot reach. It grows from the end of the wind-up (from the start
-   of a cosh) to the contact, and it eases back by the end of the blow. Only the camera moves: the eye that the rules
+   of a cosh) to the contact, and it eases back by the end of the blow. The view steps only when there is something
+   to hit: when the step starts, a standing guard, a sleeper or a dummy must lie in the blow's arc within its reach
+   plus 0.3 m, with a free line. The arc's own rule (`rr_core::arc::first_hit`) judges that, with every target
+   brought 0.3 m nearer on its bearing. The answer holds to the end of the blow. A miss into the air never moves the
+   camera. Reason: comfort. A lurch at nothing is the move that is most likely to make a player feel sick, and it
+   shows nothing that the player needs. A pinned pose for screenshots has no start, so it asks every frame: a
+   picture of a step needs a guard or a dummy in front. Only the camera moves: the eye that the rules
    aim, strike and reach from stays where it is. The other readers of the camera's place are the sky, the mist, the
    choice of the lamps that cast shadows and the sound listener. None of them is a rule of play.
-3. Comfort cap. The step moves at most 3.0 m/s (`STEP_TOP_SPEED`). That is the walking speed (`walk_speed`) and the
-   speed at which the eye drops into a crouch. The game already moves the camera this fast when a key is pressed. The
-   eased curve peaks at 1.5 times its mean speed. So the longest step is 3.0 m/s × the shorter of rise time and fall
-   time ÷ 1.5.
-4. Walls and bodies. Every collision box is widened by 0.2 m across (`STEP_CLEARANCE`), and every standing body by
-   0.2 m round its 0.3 m radius. A ray along the level view gives the free distance to the first widened box or body,
+3. Comfort cap. The camera itself moves at most 3.0 m/s (`STEP_TOP_SPEED`) during a step. That is the walking speed
+   (`walk_speed`) and the speed at which the eye drops into a crouch. The game already moves the camera this fast
+   when a key is pressed. The eased curve peaks at 1.5 times its mean speed. So the longest step is 3.0 m/s × the
+   shorter of rise time and fall time ÷ 1.5. The step is kept as a place in the world (`ViewStep::offset`), and each
+   frame it moves at most 3.0 m/s × the frame time towards where the blow wants it. So a turn of the view does not
+   swing a stepped camera round, and a step that must shrink eases back. Only when the camera would otherwise come
+   nearer than the clearance to a box, a door leaf or a body does it move back faster.
+4. Walls and bodies. Every collision box is widened by 0.2 m across (`STEP_CLEARANCE`) and by 0.1 m in height
+   (`STEP_HEADROOM`), and every standing body by 0.2 m round its 0.3 m radius. A crate top 2 cm below the crouched eye
+   therefore stops the step too. A door's collider jumps to the end of its swing at once, so the step also checks
+   every door leaf where it stands now, as a box turned with the leaf. A ray along the level view gives the free distance to the first widened box or body,
    and the step stops there. So the view stays 0.2 m across from a wall it meets at a slant, and from a corner beside
    its path. The world camera's near plane is 0.05 m. When a blow is dropped, the step eases back at the same top
    speed.
@@ -157,12 +169,29 @@ is the known limit of question Q70. A softer cap at the lean speed of 1.75 m/s w
   (`viewmodel::swing::tests::the_blackjack_lands_low_in_the_middle_third`).
 - X6: the hand pulls back 2.5 cm from the right wind-up and 7.5 cm from the left one. The point ends 0.07 across from
   the middle. It goes 0.285 m further forward than at rest by the pose alone and 0.488 m with the step. The check
-  counts the step as the camera nudge of X6. Without the step the 35 cm of X6 is not met (`viewmodel::swing::tests::a_thrust_pulls_back_before_the_lunge`, `viewmodel::swing::tests::a_thrust_drives_the_point_to_the_middle`).
+  counts the step as the camera nudge of X6. Without the step the 35 cm of X6 is not met, so a thrust into the air,
+  which does not step, shows only the 0.285 m of the pose (`viewmodel::swing::tests::a_thrust_pulls_back_before_the_lunge`, `viewmodel::swing::tests::a_thrust_drives_the_point_to_the_middle`).
+- Reach: `viewmodel::swing::tests::reach_and_tip_agree_within_5_cm` (the name and module of combat design section 13)
+  prints the table above and checks each blow against the reach of `rr_core::arc`.
+- Speed: `viewmodel::step::tests::the_view_step_stays_at_or_below_4_m_per_s` (the name of V3 in plan v0.9.0) checks
+  the eased step against the 3.0 m/s cap, which is below D17's 4.0 m/s, and that it is nearly still at its start, at
+  the contact and at its end. In the game's step system,
+  `a_turn_during_a_cosh_moves_the_camera_no_faster_than_the_top_speed`,
+  `turning_towards_a_near_wall_brings_the_view_back_gently` and
+  `looking_straight_down_eases_the_view_back_and_steps_no_more` check the camera's real movement;
+  `a_box_that_appears_in_the_way_pushes_the_view_back_at_once` checks the one faster move.
+- Something to hit: `a_miss_into_the_air_never_moves_the_camera` and
+  `only_a_body_within_the_reach_and_the_arc_lets_the_view_step` (both in `viewmodel::step::tests`) cover the reach plus
+  0.3 m, the arc, dummies and guards that lie down, and a guard behind a wall.
 - Walls: `viewmodel::step::tests::the_view_step_never_passes_a_collision_box` puts a wall, a door and a crate 0.4 m
   ahead and a guard 0.6 m ahead. It also covers a wall at four slants, a crate corner 5 cm beside the path, and a grid
-  of posts round the path. `viewmodel::tests::the_view_steps_with_a_thrust_stops_short_of_a_wall_and_comes_back`
-  runs the same check in the game, with a wall and with a training dummy that stands and then lies down.
+  of posts round the path. `a_crate_top_just_below_the_crouched_eye_stops_the_step` and
+  `a_swinging_door_leaf_stops_the_step` cover the headroom and the door leaf.
+  `viewmodel::tests::the_view_steps_with_a_thrust_stops_short_of_a_wall_and_comes_back` runs the same check in the
+  game: no step into the air, then a step towards a standing guard, past a guard who is knocked out, short of a wall,
+  short of a training dummy that stands and then lies down, and short of the guard once he wakes.
 
-**Decision.** Keep the arm-first poses and the 3.0 m/s cap. The slash and the thrust show their reach exactly; the cosh
+**Decision.** Keep the arm-first poses and the 3.0 m/s cap, now on the camera's real movement. Step only when there
+is something to hit (swing review, 2026-12-25; plan v0.9.0, D17). The slash and the thrust show their reach exactly; the cosh
 keeps a gap of 3.1 cm (Q70). The far ends are not yet checked on a rendered picture: the clip review of section 2 does
 that.

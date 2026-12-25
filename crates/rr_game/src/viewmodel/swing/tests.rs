@@ -468,3 +468,67 @@ fn keys_are_built_the_same_at_run_time() {
         }
     );
 }
+
+#[test]
+fn reach_and_tip_agree_within_5_cm() {
+    // On level ground the far end of the weapon at contact, plus the step
+    // of the view, shows the reach of the rules (combat design 4.2; S3).
+    // The reach is the one of `rr_core::arc`.
+    use rr_core::arc::Strike;
+    use step::{
+        EASE_PEAK, MOST_STEP, longest_step, reach, seen_reach, step_length, step_times, tip,
+        tip_reach,
+    };
+    for stroke in all_strokes() {
+        let seen = seen_reach(stroke);
+        let (start, contact, end) = step_times(stroke);
+        let peak = EASE_PEAK * step_length(stroke) / (contact - start).min(end - contact);
+        let screen = screen_point(tip(stroke)).unwrap();
+        eprintln!(
+            "{stroke:?}: reach {} m, far end {:.4} m, step {:.4} m, seen {:.4} m, gap {:.4} m, \
+             step peak {peak:.2} m/s, far end on screen ({:.3}, {:.3})",
+            reach(stroke),
+            tip_reach(stroke),
+            step_length(stroke),
+            seen,
+            reach(stroke) - seen,
+            screen.x,
+            screen.y
+        );
+        assert!(
+            (seen - reach(stroke)).abs() <= 0.05,
+            "{stroke:?} shows {seen} m of {} m",
+            reach(stroke)
+        );
+        assert!(step_length(stroke) <= MOST_STEP);
+    }
+    // Each blow takes the reach of its kind in the rules.
+    for (stroke, strike) in [
+        (
+            Stroke::Slash { from_right: true },
+            Strike::Slash { from_right: true },
+        ),
+        (
+            Stroke::Slash { from_right: false },
+            Strike::Slash { from_right: false },
+        ),
+        (Stroke::Thrust { from_right: true }, Strike::Thrust),
+        (LEFT_THRUST, Strike::Thrust),
+        (Stroke::Cosh, Strike::Cosh),
+    ] {
+        assert_eq!(step::strike(stroke), strike);
+        assert_eq!(reach(stroke).to_bits(), strike.reach().to_bits());
+    }
+    // Cuts and thrusts close the gap; only the cosh keeps a small one,
+    // where comfort caps its step (Q70).
+    for stroke in [
+        Stroke::Slash { from_right: true },
+        Stroke::Thrust { from_right: false },
+    ] {
+        assert!(
+            (seen_reach(stroke) - reach(stroke)).abs() < 1e-4,
+            "{stroke:?}"
+        );
+    }
+    assert!((step_length(Stroke::Cosh) - longest_step(Stroke::Cosh)).abs() < 1e-6);
+}
