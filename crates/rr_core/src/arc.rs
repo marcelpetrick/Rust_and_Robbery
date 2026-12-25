@@ -12,18 +12,25 @@
 //! the end. Reach, height and the free line are judged at the moment the
 //! blow meets the target.
 //!
+//! - **A body in the arc** (Q72). A target counts when any part of its
+//!   body (a column of [`BODY_RADIUS`] on the ground) lies in the arc: for
+//!   a target `d` metres away on the ground the half arc grows by
+//!   asin(min(1, [`BODY_RADIUS`] / d)) on both sides.
 //! - **Slash.** The blade sweeps the arc from one edge (phase 0) to the
 //!   other (phase 1): from 50° right of the view to 50° left, or back. A
-//!   target is hit at the moment the blade passes its bearing while the
-//!   bearing is inside the arc. A target that the turning view or its own
-//!   walk carries into the arc, or out of it, counts only if the blade
-//!   passes it while it is inside. Of the targets passed in one frame the
-//!   first passed wins. A dummy is hit only while no guard stands in the
-//!   arc and in reach at that moment.
+//!   target whose bearing lies inside the arc is hit at the moment the
+//!   blade passes its bearing. A target whose bearing lies beyond an edge,
+//!   with its body reaching over that edge, is hit while the blade stands
+//!   at that edge: at the starting edge in the frame whose phase rises
+//!   through 0, at the far edge in the frame whose phase rises through 1.
+//!   A target that the turning view or its own walk carries into the arc,
+//!   or out of it, counts only if the blade meets it while it is inside.
+//!   Of the targets met in one frame the first met wins. A dummy is hit
+//!   only while no guard's body lies in the arc, in reach, at that moment.
 //! - **Thrust and cosh** do not sweep: they land at the moment the phase
 //!   passes 1 (the end of the lunge or of the strike), on the nearest guard
-//!   in the arc and in reach at that moment, or, with no guard there, on
-//!   the nearest dummy.
+//!   whose body lies in the arc, in reach, at that moment, or, with no
+//!   guard there, on the nearest dummy.
 //! - **A body in the way.** A guard whose body (a column of
 //!   [`BODY_RADIUS`] on the ground) covers the line from the eye to a
 //!   farther target shields it: at that moment the blow lands on him
@@ -55,8 +62,10 @@
 //! can differ between frame rates only for a target near an edge of the arc
 //! or of the reach at that moment, for a target whose bearing runs faster
 //! than the blade within one frame (it can pass the blade and back between
-//! two frame ends), or for two targets met in the same frame. The tests
-//! bound the first two; combat design 4.2 gives the figures.
+//! two frame ends), or for two targets met in the same frame. A target over
+//! an edge is judged from where the eye, its feet and the view stand when
+//! the blade reaches that edge, so only an uneven phase moves that moment.
+//! The tests bound the first two; combat design 4.2 gives the figures.
 
 use crate::body::{BAND_REACH, BODY_RADIUS, Reach};
 use crate::math::{EPSILON, V3};
@@ -145,17 +154,37 @@ impl Strike {
         self.half_arc().to_radians() + EDGE
     }
 
+    /// `bearing` radians right of the view, counted the way the blade
+    /// sweeps: from minus half the arc at its start to plus half at its end.
+    fn towards(self, bearing: f32) -> f32 {
+        if self == (Self::Slash { from_right: true }) {
+            -bearing
+        } else {
+            bearing
+        }
+    }
+
     /// The phase at which a slash meets a target at `bearing` radians right
     /// of the view: 0 and 1 at the edges of the arc, below 0 and above 1
     /// beyond them.
     fn passage(self, bearing: f32) -> f32 {
-        let towards = if self == (Self::Slash { from_right: true }) {
-            -bearing
-        } else {
-            bearing
-        };
-        f32::midpoint(1.0, towards / self.half_arc().to_radians())
+        f32::midpoint(1.0, self.towards(bearing) / self.half_arc().to_radians())
     }
+
+    /// Radians by which `bearing` lies beyond the edge of a slash's arc
+    /// where the phase is `edge` (0: the starting edge, 1: the far edge);
+    /// negative on the inner side of it.
+    fn beyond(self, bearing: f32, edge: f32) -> f32 {
+        let side = 2.0 * edge - 1.0;
+        side * self.towards(bearing) - self.half_arc().to_radians()
+    }
+}
+
+/// Radians that a body `ground` metres away on the ground reaches to
+/// either side of its centre, seen from the eye: asin([`BODY_RADIUS`] / d),
+/// and a quarter circle for a body nearer than its radius.
+fn widening(ground: f32) -> f32 {
+    (BODY_RADIUS / ground).min(1.0).asin()
 }
 
 /// What a target is.
@@ -335,6 +364,7 @@ pub fn first_hit(
         before,
         after,
         attacker,
+        view,
         candidates: &candidates,
         free,
     };
@@ -371,6 +401,7 @@ struct Frame<'a> {
     before: f32,
     after: f32,
     attacker: &'a Attacker,
+    view: Option<View>,
     candidates: &'a [Candidate<'a>],
     free: &'a dyn Fn(V3, V3) -> bool,
 }
@@ -386,9 +417,16 @@ impl Frame<'_> {
         (c.feet(s) - self.eye(s)).horizontal()
     }
 
-    /// Whether `c` lies in the arc at the fraction `s` of the frame.
+    /// Radians that `c`'s body reaches to either side of its centre at
+    /// the fraction `s` of the frame.
+    fn widening(&self, c: &Candidate, s: f32) -> f32 {
+        widening(self.offset(c, s).len())
+    }
+
+    /// Whether any part of `c`'s body lies in the arc at the fraction `s`
+    /// of the frame.
     fn in_arc(&self, c: &Candidate, s: f32) -> bool {
-        wrap(c.bearing(s)).abs() <= self.strike.half()
+        wrap(c.bearing(s)).abs() <= self.strike.half() + self.widening(c, s)
     }
 
     /// Whether `c` is in reach at the fraction `s` of the frame: within
@@ -405,12 +443,18 @@ impl Frame<'_> {
             && (seen(c.target.eye) || seen(c.target.chest))
     }
 
-    /// The first fraction of the frame at which the blade passes `c`
-    /// inside the arc, or `None`.
+    /// The first fraction of the frame at which the blade meets `c`, or
+    /// `None`: where it passes `c`'s bearing inside the arc, or where it
+    /// stands at an edge that `c`'s body reaches over.
     fn crossing(&self, c: &Candidate) -> Option<f32> {
         WINDOWS
             .iter()
             .filter_map(|&centre| self.crossing_near(c, centre))
+            .chain(
+                [0.0, 1.0]
+                    .into_iter()
+                    .filter_map(|edge| self.over_edge(c, edge)),
+            )
             .min_by(f32::total_cmp)
     }
 
@@ -427,8 +471,30 @@ impl Frame<'_> {
         ((from + (to - from) * s).abs() <= self.strike.half()).then_some(s)
     }
 
-    /// The slash: the first target the blade passes in this frame in reach.
-    /// A dummy counts only while no guard stands in the arc and in reach.
+    /// Radians from the view to `c` at the fraction `s` of the frame, from
+    /// -π to π, from where the eye, the feet and the view stand then; 0 for
+    /// a target without a bearing or a view without a heading.
+    fn bearing_at(&self, c: &Candidate, s: f32) -> f32 {
+        match (self.view, direction(self.offset(c, s))) {
+            (Some(view), Some(to)) => wrap(to - view.start - view.turn * s),
+            _ => 0.0,
+        }
+    }
+
+    /// The fraction at which the phase rises through `edge` (0: the
+    /// blade stands at the starting edge, 1: at the far edge), if `c`'s
+    /// bearing then lies beyond that edge and its body reaches over it.
+    fn over_edge(&self, c: &Candidate, edge: f32) -> Option<f32> {
+        if self.before >= edge || edge > self.after {
+            return None;
+        }
+        let s = (edge - self.before) / (self.after - self.before);
+        let beyond = self.strike.beyond(self.bearing_at(c, s), edge);
+        (beyond > 0.0 && beyond <= self.widening(c, s) + EDGE).then_some(s)
+    }
+
+    /// The slash: the first target the blade meets in this frame in reach.
+    /// A dummy counts only while no guard's body lies in the arc, in reach.
     fn sweep(&self) -> Option<usize> {
         let mut passed: Vec<(f32, f32, &Candidate)> = self
             .candidates
@@ -449,8 +515,8 @@ impl Frame<'_> {
             .map(|(s, _, c)| self.shield(c, s))
     }
 
-    /// The thrust and the cosh: at the contact, the nearest guard in the
-    /// arc and in reach, or with none there the nearest dummy.
+    /// The thrust and the cosh: at the contact, the nearest guard whose
+    /// body lies in the arc, in reach, or with none there the nearest dummy.
     fn contact(&self) -> Option<usize> {
         if self.before >= CONTACT || CONTACT > self.after {
             return None;

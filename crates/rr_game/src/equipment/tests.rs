@@ -138,17 +138,6 @@ fn the_phase_runs_over_the_fast_part_and_stands_while_the_cut_waits() {
     close(phases(&cosh, &struck).1, 1.0);
 }
 
-#[test]
-fn the_turn_of_the_view_counts_right_and_takes_the_short_way() {
-    let close = |a: f32, b: f32| assert!((a - b).abs() < 1e-5, "{a} vs {b}");
-    // Yaw grows to the left.
-    close(turn_right(1.0, 1.5), -0.5);
-    close(turn_right(1.5, 1.0), 0.5);
-    // Across north the yaw wraps; the turn stays small.
-    close(turn_right(0.01, std::f32::consts::TAU - 0.01), 0.02);
-    close(turn_right(std::f32::consts::TAU - 0.01, 0.01), -0.02);
-}
-
 fn arm(app: &mut App, inv: Inventory) {
     app.world_mut().resource_mut::<PlayerInventory>().0 = inv;
 }
@@ -243,15 +232,22 @@ fn a_leaning_player_strikes_from_the_leaned_eye() {
         dummy + Vec3::Y * 1.2,
     );
     let lean = lean_right(&mut app);
-    // The dummy stands 1.2 m ahead and 0.6 m right of the leaned eye:
-    // 27° right, inside the cosh's 30°. From the upright eye, 0.35 m to
-    // the left, it lies 38° right, outside.
+    // The dummy stands 0.7 m ahead and 0.6 m right of the leaned eye: 41°
+    // right and 0.92 m away, inside the cosh's 30° and the 19° its body
+    // reaches beyond that (Q72). From the upright eye, 0.35 m to the left,
+    // it lies 54° right and 1.18 m away, in reach but beyond 30° and 15°.
     let ahead = lean.forward.with_y(0.0).normalize();
     let eye = lean.eye.with_y(0.0);
-    let feet = eye + ahead * 1.2 + lean.right * 0.6;
+    let feet = eye + ahead * 0.7 + lean.right * 0.6;
     let bearing = |from: Vec3| (feet - from.with_y(0.0)).angle_between(ahead).to_degrees();
-    assert!(bearing(lean.eye) < 30.0, "{}", bearing(lean.eye));
-    assert!(bearing(lean.upright) > 30.0, "{}", bearing(lean.upright));
+    let edge = |from: Vec3| {
+        let ground = (feet - from).xz().length();
+        assert!(ground < 1.5, "in the cosh's reach: {ground}");
+        30.0 + (rr_core::body::BODY_RADIUS / ground).asin().to_degrees()
+    };
+    let (leaned, upright) = (bearing(lean.eye), bearing(lean.upright));
+    assert!(leaned < edge(lean.eye) - 5.0, "{leaned}");
+    assert!(upright > edge(lean.upright) + 5.0, "{upright}");
     app.world_mut()
         .query_filtered::<&mut Transform, With<Dummy>>()
         .single_mut(app.world_mut())
@@ -1530,14 +1526,88 @@ fn a_turn_across_north_during_a_cut_sweeps_only_what_the_blade_crosses() {
         Vec3::Z,
         AwarenessState::Routine,
     );
+    app.world_mut().resource_mut::<PlayerState>().yaw = 0.21;
     command(&mut app, GameCommand::Primary);
-    for k in 0..40 {
-        let yaw = (0.01 + 0.02 * (10.0 - k as f32)).rem_euclid(std::f32::consts::TAU);
-        app.world_mut().resource_mut::<PlayerState>().yaw = yaw;
+    for _ in 0..40 {
+        look_right(&mut app, 0.02);
         run(&mut app, 1);
     }
+    let yaw = app.world().resource::<PlayerState>().yaw;
+    assert!((yaw - (std::f32::consts::TAU - 0.59)).abs() < 1e-3, "{yaw}");
     assert_eq!(brain(&app, behind).wounds, 0);
     assert_eq!(brain(&app, behind).state, AwarenessState::Routine);
+}
+
+/// Turns the view `radians` to the right in the next frame, as the mouse
+/// would.
+fn look_right(app: &mut App, radians: f32) {
+    let sensitivity = app
+        .world()
+        .resource::<crate::input::InputBindings>()
+        .mouse_sensitivity;
+    app.world_mut().resource_mut::<VirtualInput>().look = Vec2::new(radians / sensitivity, 0.0);
+}
+
+#[test]
+fn a_flick_of_more_than_half_a_circle_in_one_frame_turns_the_way_the_mouse_went() {
+    // In the middle of a cut from the right the view flicks 190° in one
+    // frame. Flicked left, the view sweeps across a guard 100° left, and he
+    // meets the blade, which sweeps right to left, in front. Flicked right,
+    // the view turns away from him round the back, and he ends 70° right,
+    // outside the arc: untouched. Read the short way round (170° the other
+    // way), both would come out the other way.
+    for (degrees, cut) in [(-190.0_f32, true), (190.0, false)] {
+        let mut app = arc_scene(Equip::Sword);
+        let g = post(
+            &mut app,
+            bearing(-100.0, 1.2),
+            Vec3::NEG_Z,
+            AwarenessState::Routine,
+        );
+        command(&mut app, GameCommand::Primary);
+        // Frame 13 runs from 0.183 s to 0.2 s into the blow: the blade
+        // crosses the view centre then.
+        run(&mut app, 12);
+        assert_eq!(brain(&app, g).wounds, 0, "{degrees}: not before the flick");
+        look_right(&mut app, degrees.to_radians());
+        run(&mut app, 1);
+        let turn = app.world().resource::<PlayerState>().turn;
+        assert!((turn - degrees.to_radians()).abs() < 1e-4, "{turn}");
+        run(&mut app, 30);
+        let hit = brain(&app, g).state == AwarenessState::Dead;
+        assert_eq!(hit, cut, "flicked {degrees}°");
+    }
+}
+
+#[test]
+fn a_blow_that_crosses_a_body_hits_it() {
+    // Q72: a guard counts when any part of his body is in the arc. Each
+    // guard's centre stands outside the arc, his body over its edge. A
+    // thrust (15° either side) meets a guard 18° right at 0.8 m. The first
+    // cut (50° either side, from the right) meets a guard 60° right at
+    // 0.7 m as it starts, and one 60° left as it ends. A guard 80° right
+    // at 0.7 m keeps his whole body outside.
+    let mut app = arc_scene(Equip::Sword);
+    let g = post(
+        &mut app,
+        bearing(18.0, 0.8),
+        Vec3::NEG_Z,
+        AwarenessState::Alerted,
+    );
+    thrust(&mut app);
+    assert_eq!(brain(&app, g).wounds, 1, "thrust at 18°");
+    for (degrees, wounds) in [(60.0_f32, 1), (-60.0, 1), (80.0, 0)] {
+        let mut app = arc_scene(Equip::Sword);
+        let g = post(
+            &mut app,
+            bearing(degrees, 0.7),
+            Vec3::NEG_Z,
+            AwarenessState::Alerted,
+        );
+        command(&mut app, GameCommand::Primary);
+        run(&mut app, 40);
+        assert_eq!(brain(&app, g).wounds, wounds, "cut at {degrees}°");
+    }
 }
 
 #[test]
@@ -1688,11 +1758,14 @@ fn unconscious_dead_and_carried_guards_are_never_in_the_arc() {
         Vec3::NEG_Z,
         AwarenessState::Dead,
     );
+    // The carried guard is awake and rides on the player's shoulder, 0.25 m
+    // to the right, where his body fills the start of the cut: only the
+    // filter on `Carried` keeps him out of the arc.
     let carried = post(
         &mut app,
         bearing(35.0, 1.0),
         Vec3::NEG_Z,
-        AwarenessState::Unconscious,
+        AwarenessState::Routine,
     );
     app.world_mut()
         .entity_mut(carried)
@@ -1707,7 +1780,8 @@ fn unconscious_dead_and_carried_guards_are_never_in_the_arc() {
     run(&mut app, 40);
     assert_eq!(brain(&app, up).state, AwarenessState::Dead);
     assert_eq!(brain(&app, out).state, AwarenessState::Unconscious);
-    assert_eq!(brain(&app, carried).state, AwarenessState::Unconscious);
+    assert_eq!(brain(&app, carried).state, AwarenessState::Routine);
+    assert_eq!(brain(&app, carried).wounds, 0);
     assert_eq!(brain(&app, dead).wounds, 0);
     assert_eq!(app.world().resource::<Mission>().0.kills, 1);
 }

@@ -10,8 +10,8 @@
 //!
 //! A sword or blackjack blow lands where its arc meets a body
 //! ([`rr_core::arc`], combat design 4.2): a slash on the first guard
-//! whose bearing the blade passes, a thrust or a cosh at its contact on
-//! the nearest guard in its arc, a dummy only while no guard is in reach
+//! the blade meets, a thrust or a cosh at its contact on the nearest guard
+//! whose body lies in its arc, a dummy only while no guard is in reach
 //! there, never through a wall and on one target only.
 
 use crate::arrows::Arrow;
@@ -36,7 +36,6 @@ use rr_core::math::V3;
 use rr_core::rng::SplitMix64;
 use rr_core::stealth::carried_light;
 use std::collections::HashMap;
-use std::f32::consts::{PI, TAU};
 
 /// Height of a guard's chest above his feet, and of the dummy's: a blow
 /// needs a free line from the eye to the target's eye or chest.
@@ -265,20 +264,14 @@ pub fn phases(before: &Blow, after: &Blow) -> (f32, f32) {
     (phase(start), phase(after.t))
 }
 
-/// The turn of the view to the right from yaw `before` to yaw `after`
-/// (yaw grows to the left), the short way round: the view keeps its yaw
-/// within one circle, so a turn of more than half a circle in one frame
-/// reads as the shorter turn the other way.
-pub fn turn_right(before: f32, after: f32) -> f32 {
-    -((after - before + PI).rem_euclid(TAU) - PI)
-}
-
-/// Where the eye, the view and every body a blow can meet stood at the
-/// end of the last frame: each frame of a blow starts there.
+/// Where the eye and every body a blow can meet stood at the end of the
+/// last frame: each frame of a blow starts there. The view's turn comes
+/// whole from the look of the frame ([`PlayerState::turn`]), so a flick
+/// of more than half a circle keeps its way.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct LastFrame {
-    /// The eye and the view's yaw; `None` before the first frame.
-    pub view: Option<(Vec3, f32)>,
+    /// The eye; `None` before the first frame.
+    pub eye: Option<Vec3>,
     /// The feet of each guard and dummy.
     pub feet: HashMap<Entity, Vec3>,
 }
@@ -467,13 +460,12 @@ pub fn melee(
                 sfx.write(Sfx::ui(SoundId::SwordSwing));
             }
             let (before, after) = phases(&start, &blow);
-            let (eye_before, yaw_before) = last.view.unwrap_or((eye, state.yaw));
             let attacker = Attacker {
-                eye_before: v3(eye_before),
+                eye_before: v3(last.eye.unwrap_or(eye)),
                 eye: v3(eye),
                 feet: targets.footing.contact.y,
                 facing: v3(view_forward(state.yaw, state.pitch)),
-                turn: turn_right(yaw_before, state.yaw),
+                turn: state.turn,
             };
             let hit = (!hands.struck)
                 .then(|| targets.meet(strike(blow.stroke), before, after, &attacker, &last.feet))
@@ -484,7 +476,7 @@ pub fn melee(
             }
         }
     }
-    last.view = Some((eye, state.yaw));
+    last.eye = Some(eye);
     last.feet = targets.feet();
     let Some(weapon @ (Equip::Blackjack | Equip::Sword)) = selected else {
         return;
