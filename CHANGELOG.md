@@ -4,7 +4,9 @@ All notable changes are listed here. The format follows Conventional Commits.
 The release job writes the GitHub release notes from the commits with `scripts/release_notes.py`; from 0.5.0 on, the
 hand-written section of this file is put above them.
 
-## Unreleased
+## 0.8.0 - 2026-12-25
+
+The fight, part 1: blows you can see coming, a bow that looks right and guards who keep their distance.
 
 ### Features
 

@@ -18,8 +18,8 @@ flowchart LR
     r52 --> rh[v0.6.0 the harp: harp music, maintenance]:::done
     rh --> r61[v0.6.1 a clean quit]:::done
     r61 --> r6[v0.7.0 the look: presets, scanned textures]:::done
-    r6 --> r7[v0.8.0 the fight: weapons, reach, graphics menu]:::active
-    r7 --> r8[v0.9.0 the fight, part 2: swings that connect, guard attacks, arrows]:::next
+    r6 --> r7[v0.8.0 the fight: weapons, reach, graphics menu]:::done
+    r7 --> r8[v0.9.0 the fight, part 2: swings that connect, guard attacks, arrows]:::active
     r8 --> r9[v0.10.0 the satchel: items, hands]:::next
     r9 --> r10[v0.11.0 the night: dark, moon, menu map]:::next
     r10 --> r11[v0.12.0 the houses, mission 3]:::next
@@ -75,7 +75,7 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-25 05:36 (Berlin): v0.8.0 ("the fight") ships with what is built, with the bow string fix
+State on 2026-12-25 06:25 (Berlin): v0.8.0 ("the fight") ships with what is built, with the bow string fix
 ([plan v0.8.0](../plans/v0.8.0.md), revision 7, decision D17, amended 2026-12-25; Q67 puts the cut to the owner). Merged into `rc/v0.8.0`: the ported weapons, the
 lower sword at rest and its thin trail, the tests that load 0.7.0 saves, the graphics preset in the menu (WISH-084,
 Q50), the notice about old saves (WISH-085, Q52), the fix of a quit during a cold start (BUG-004,
@@ -179,9 +179,9 @@ no healing while the world is paused.
 
 ## Next
 
-1. Finish the release of v0.8.0 by the checklist of [plan v0.8.0](../plans/v0.8.0.md): the batch pipeline, the quiet
-   frame-rate run, the sound check, the bump, and the pictures and the bow clip from the release build, looked at before
-   the tag (P8 and red team pass 3 done on 2026-12-25).
+1. Finish the release of v0.8.0 by the checklist of [plan v0.8.0](../plans/v0.8.0.md): CI on the bump, the tag
+   and the gallery row. Then start v0.9.0 with its plan and the quiet frame-rate run (Q48), which no quiet hour allowed
+   before 0.8.0.
 2. Mutation testing after 0.8.0 is published, and only when the owner says "now we do mutation testing" (Q53).
 
 ## Open questions

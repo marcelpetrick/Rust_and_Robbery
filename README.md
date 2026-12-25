@@ -29,7 +29,7 @@ You are a thief. You do not fight your way in. You stay in the dark, listen, and
 ## A night in pictures
 
 Every gameplay picture on this page is a frame of the running game at `--quality ultra`, with the on-screen texts hidden
-(`--no-hud`, new after 0.7.0). Nothing is painted over. Click one for its full size. The [user manual](docs/user_manual.md#gameplay-pictures) says how to take them yourself.
+(`--no-hud`). Nothing is painted over. Click one for its full size. The [user manual](docs/user_manual.md#gameplay-pictures) says how to take them yourself.
 
 **The front door is the hard way in.** Bruno walks the hall with his lantern. His boots are loud. Yours had better not be.
 
@@ -215,7 +215,7 @@ Useful command-line options:
 | `--no-music` | Play without the harp music. |
 | `--generated-textures` | Use only the generated textures instead of the photo-scanned ones (for comparison screenshots). |
 | `--quality <low\|medium\|high\|ultra>` | Graphics preset for this run only (default: the one chosen on the menu's Graphics page, else `high`); see the [user manual](docs/user_manual.md#graphics-quality). |
-| `--no-hud` | New after 0.7.0. Hide the overlay of the playing game for clean pictures: FPS counter, status line, light gem, crosshair, lesson line, objectives list, notices, prompts, subtitles, journal note and debug text. Menus and the pause, journal and map pages stay. Works in a window too. Not with `--headless`. |
+| `--no-hud` | Hide the overlay of the playing game for clean pictures: FPS counter, status line, light gem, crosshair, lesson line, objectives list, notices, prompts, subtitles, journal note and debug text. Menus and the pause, journal and map pages stay. Works in a window too. Not with `--headless`. |
 | `--uncapped` | For timed `--offscreen` runs: no 60 FPS cap and a wait for the GPU after each frame. The `render:` line at the end gives the frame rate. In a window it changes nothing. Not with `--screenshot`. |
 | `--version`, `-V` | Print which build this is and quit. |
 
