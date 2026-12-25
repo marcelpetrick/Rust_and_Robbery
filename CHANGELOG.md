@@ -8,61 +8,39 @@ hand-written section of this file is put above them.
 
 ### Features
 
-- **cli:** New option `--no-hud` hides the overlay of the playing game for clean pictures (WISH-082): FPS counter,
-  status line, light gem, crosshair, lesson line, objectives list, notices, prompts, subtitles and the journal note. The
-  game rules, the `--script` report, menus and the pause, journal and map pages stay as they are. It works in a window
-  and with `--screenshot`, `--record` and `--offscreen`; `--headless` refuses it, as it refuses `--quality`.
-- **media:** `scripts/play_pictures.sh` takes the README pictures with `--no-hud --quality ultra` unless
-  `RR_PICTURE_OPTIONS` names other options (WISH-082).
-- **media:** Five new README scenes from real play (WISH-082): the mansion court with the lit house and Gustav's
-  lantern, the hall with Bruno walking away below the gallery torches, the warehouse hall with its brazier and Lorenz
-  walking past, the quay with the moon, the torch at Ewald's hut and Ewald standing, and Gustav at the gate between two
-  burning torches. `play-patrol` and `play-warehouse` are gone; the kitchen picture moves to the pantry door, where
-  Ottilie crosses before the hearth without noticing the thief. Each scene has a headless check. A listed picture now
-  counts wherever it stands in the README, not only in a table.
-- **media:** `./localPipeline.sh clips` records with `--no-hud --quality ultra` unless `RR_CLIP_OPTIONS` names other
-  options, and takes three clips of single scenes from `docs/media/scripts/clips.txt`: Bruno passing in the hall, a
-  knock-out and a snuffed candle (WISH-001, WISH-082). A headless test keeps every standing guard out of the camera.
-- **menu:** A new main-menu entry **Graphics** lists the four presets with one line each on what they do and marks
-  the one in use (WISH-084). Enter switches at once and saves the choice with the campaign profile, so the next start
-  uses it too. A profile from 0.7.0 loads unchanged with `high`; an unknown value reads as `high` and keeps the
-  career. `--quality` still wins for one run and is not saved. `--menu graphics` opens the page.
-- **menu:** When the game uses the system's data folder and an old `saves` folder still holds saves, the main menu
-  says which folder is used and which one is left alone (WISH-085). It names the old folder with its whole path, so a
-  player who starts the game from a launcher can find it. Long folder names are shortened at the front.
-- **audio:** The bow has new sounds (WISH-035): three short creaks of the draw, each higher than the one before, a
-  new shot with the whoosh of the arrow, and the dull slap of a dry fire. The creaks and the slap are softer than the
-  shot (DEC-SND-012).
+- **weapons:** Sword and blackjack blows have a wind-up and land when the weapon meets the target, not on the key
+  press: a cut 0.195 s after a click, a cosh 0.23 s after the press (WISH-034). Cuts alternate sides, and holding the
+  attack key for 0.3 s turns a cut into a thrust. Reach and cone stay as in 0.7.0. A cosh from the front only startles
+  a guard, and he hunts you. The sword rests lower and to the right, clear of the crosshair, and a fast cut leaves a
+  thin, faint streak behind the point that darkens with the blade at night (X2, X3). `--pose` takes `windup`,
+  `swing` and `thrust`.
+- **bow:** The drawn bow comes in towards the cheek, its limbs bend with the draw and ring after the shot, and tired
+  arms tremble when you hold it too long (WISH-035). The arrow rests on a leather shelf above the grip. A release with
+  too little draw dry fires: a slap, and the arrow stays on the string. The next arrow is on the string 0.35 s after a
+  shot. `--pose halfdraw` shows the bow half drawn.
+- **audio:** The bow sounds new (WISH-035): three creaks of the draw, each higher than the one before, a shot with the
+  whoosh of the arrow, and the dull slap of a dry fire (DEC-SND-012). The groan now marks an arm tiring at full draw.
 - **weapons:** Keys 4 to 8 choose the arrow kind (broadhead, water, fire, blunt, poison) and take the bow in hand
-  (WISH-035). A new arrow goes onto a slack string, so a draw in progress starts over. An empty kind is refused with a
-  short note, and without a bow the choice waits for one. The keys can be rebound on the Controls page, and input
-  scripts name them `broadhead-arrow` to `poison-arrow`.
-- **weapons:** Sword and blackjack blows now land when the weapon is seen to meet the target, not on the key press
-  (WISH-034): a cut lands 0.195 s after a quick click, a cosh 0.23 s after the press. Reach and "from behind" are judged
-  at that moment, from the leaned eye, with today's reach and cone. Sword cuts alternate sides, and holding the attack
-  key for 0.3 s turns the cut into a thrust (contact 0.51 s after the press). A cut leaves a short fading trail and
-  kicks the view a little. Switching weapons, a load or the end of the mission drops a blow; a paused game holds it.
-  A cosh from the front gives the guard time to see it coming: it only startles him, and he hunts the player.
-  `--pose` takes `windup`, `swing` and `thrust` for pictures of each blow.
-- **bow:** The drawn bow comes in towards the cheek, its limbs bend with the draw and ring after the shot, the bow
-  jumps forward out of the hand, and tired arms tremble when it is held too long (WISH-035). The nocked arrow rests on
-  a leather shelf above the grip. A draw creaks three times, higher each time; the groan now marks the arm tiring at
-  full draw. A release with too little draw dry fires: a slap, and the arrow stays on the string. After a shot the
-  next arrow is on the string 0.35 s later, also while the bow is put away, and a new draw waits until it is there.
-  `--pose halfdraw` shows the bow half drawn.
-- **weapons:** A fire arrow burns (WISH-035). On the string it glows and lights the archer a little (0.12, a third of a
-  candle): in the dark a crouched archer with a burning arrow is more than four times as easy to see, and the light gem still
-  reads dark. In flight and for 8 s after it sticks it lights what is around it, up to 2 m for the rules; a water splash
-  puts it out at once.
+  (WISH-035). An empty kind is refused with a short note. The keys can be rebound on the Controls page, and input
+  scripts call them `broadhead-arrow` to `poison-arrow`. No level holds fire or poison arrows yet.
+- **weapons:** A fire arrow burns (WISH-035). On the string it glows and lights you a little: in the dark a crouched
+  archer with a burning arrow is more than four times as easy to see, though the light gem still reads dark. In flight
+  and for 8 s after it sticks it lights what is around it, and a water splash puts it out. No level holds one yet.
+- **menu:** A new main-menu page **Graphics** lists the four presets with one line each and marks the one in use
+  (WISH-084). Enter switches at once and saves the choice with the campaign profile. A 0.7.0 profile loads with
+  `high`. `--quality` still wins for one run and is not saved; `--menu graphics` opens the page.
+- **menu:** When the game uses the system's data folder and an old `saves` folder still holds saves, the main menu
+  names both folders, the old one with its whole path (WISH-085).
+- **cli:** `--no-hud` hides the overlay of the playing game for clean pictures (WISH-082). Rules, menus and the pause,
+  journal and map pages stay; `--headless` refuses it, as it refuses `--quality`.
+- **media:** The README pictures and clips are taken at `--quality ultra` without the HUD, unless
+  `RR_PICTURE_OPTIONS` or `RR_CLIP_OPTIONS` names other options (WISH-001, WISH-082). Five new scenes come from real
+  play: the lit mansion court, Bruno in the hall, the warehouse brazier, the quay under the moon and Gustav at the gate.
+  The clips show Bruno passing, a knock-out and a snuffed candle. Each scene has a headless check.
 - **script:** The `report` line of an input script ends with `| quality <preset> | saves notice <text or none>`.
 
 ### Fixes
 
-- **viewmodel:** The sword at rest hangs lower and further right, its point forward: the point stays below 60 % of the
-  picture height and the blade keeps clear of the crosshair and the middle third (WISH-034, X2). The trail of a cut is
-  a thin, faint streak behind the outer third of the blade instead of a milky sheet to the edge of the screen: it fades
-  to nothing towards the hilt and at its tail, lasts only for the fast part of the blow, and is lit like the blade and
-  only adds light, so it darkens with the blade at night instead of glowing (WISH-034, X3).
 - **app:** A player who quits in the first seconds after a cold start no longer crashes the game (BUG-004). A player's
   quit now waits for the graphics card like every quit: until the shaders it is building are done, at most 600 frames.
   After a cold start the game ended 10 to 13 s after the quit in the study. Before, a player's wait gave up after 60
@@ -70,57 +48,29 @@ hand-written section of this file is put above them.
 
 ### Documentation
 
-- **design:** The combat design is written (`docs/design/combat.md`, WISH-068): swing timing, reach measured on the
-  ground, guards at arm's length for 0.8.0; guard attacks with a wind-up, blocking, arrows that wound and difficulty in
-  numbers for 0.9.0, each rule with its test. Revision 2 works in the first review of the design
-  (`docs/reviews/v0.8.0-combat-design.md`): no blow through walls, a blow reaches feet up to 1.6 m above or below, a guard notices a
-  hidden player he bumps into, wounds no longer cancel a guard's blow, guards run after a player who backs away and a
-  drawn bow slows you, and blocking runs out of stamina. New owner questions Q61 to Q63 each carry a proposed answer.
-  Revision 3 works in the second review: a guard who bumps into you knows you are there in every state; guards give
-  way in narrow doors; a guard takes one wound per blow of his and cannot be knocked out mid-fight. Q63 now names the
-  archer loop that free sprint leaves open. Revision 4 sets the height rule: with your feet 0.3 to 1.6 m above or below
-  a guard's, your sword and his blow both reach 1.6 m (the blackjack 1.3 m), so height gives neither side the longer
-  reach, and a guard at the foot of a stair reaches up it. A recount of every top and stair names what stays out of
-  reach: the middle of the warehouse tea chests, of the dining table and of the yard's tunnel roof, and the high treads
-  of each stair, all smaller than in 0.7.0 for a standing player. Revision 5 works in the third review and settles the
-  rules of 0.8.0: a guard who bumps into you knows you are there for a second after the last bump; guards who meet
-  head-on in a narrow passage give way to the one who hunts, and one who catches up follows; a jump does not carry you
-  through a guard; a blow hits one target and needs a clear line eye to eye or eye to chest, as a guard's does. The
-  blackjack reaches 1.5 m in an arc of ±30°: walking after a patrol you strike from as far as in 0.7.0, crouched or
-  standing still from nearer (Q61 is reworded with these figures). Guards upstairs who plan on the ground floor's grid
-  are recorded as BUG-005. The numbers of 0.9.0 get their own study.
-- **reviews:** The study of Q51 is recorded: a quit in a minimised window ends within about 1 s on KDE, so no time limit
-  is built; a limit of 2 s made the game crash during a cold start.
-- **plan:** The plan of 0.8.0 "the fight" is written (`plans/v0.8.0.md`) and revised after its first two reviews: weapons
-  that swing and connect, guards who keep arm's length and the bow fix, after a combat design and its review. The fight
-  comes in two steps: 0.9.0 "the fight, part 2" brings guard attacks with a wind-up, arrows that wound and stay, and
-  varied falls. The satchel moves to 0.10.0, the night to 0.11.0 and the houses to 0.12.0. New owner questions Q56 to
-  Q58 and Q60 each carry a proposed answer.
-- **readme:** A new front page: the mansion first, then a night in pictures, what you do there and four clips. The
-  pictures load as small copies and link to the full size (WISH-082).
-- **readme:** "Coming next" names the release of each planned item, and the README points to the plan of 0.8.0.
-- **questions:** The owner's answers to questions Q42 to Q55 are recorded. The recorded sound check (WISH-021) may now
-  run on a silent output, so nothing plays on the speakers.
-- **reviews:** The sound check of 0.7.0 (WISH-021) is recorded: the silent output reads nothing without the game and
-  carries the game's sound during an autoplay run. The release steps now name that silent output.
-- **manual:** Choosing a preset in the menu takes effect at once and shows as soon as a level is on screen; the menu
-  itself looks the same. The manual shows the Graphics page (`docs/screenshots/graphics.png`).
-- **review:** The branch review of the Graphics page and the old-saves notice is recorded in
-  `docs/reviews/v0.8.0-menu.md` (WISH-084, WISH-085).
+- **design:** The combat design (`docs/design/combat.md`, WISH-068) is written and passed three reviews: the rules of
+  0.8.0 are settled, and the numbers of 0.9.0 get their own study.
+- **plan:** The plan of 0.8.0 "the fight" (`plans/v0.8.0.md`) splits the fight in two: 0.8.0 brings the weapons, the
+  bow string fix and guards at arm's length; 0.9.0 brings blows that connect, guard attacks and arrows that wound.
+- **reviews:** New records: the study of a quit in a minimised window (no time limit needed), the 0.7.0 sound check on
+  a silent output, and the reviews of the Graphics page, the weapons, the swept-arc study and the merges of 0.8.0.
+- **readme:** A new front page with the mansion, a night in pictures and four clips (WISH-082). "Coming next" names
+  the release of each item, and the controls list the arrow keys and the thrust.
+- **questions:** The owner's answers to Q42 to Q55 are recorded; Q56 to Q58, Q60 to Q63 and Q65 carry proposed answers.
+- **manual:** The manual shows the Graphics page and says that a chosen preset takes effect at once.
 
 ### Build
 
+- **toolchain:** Rust 1.101.0; building from source now needs Rust 1.101 or newer (`rust-version`, ENG-002). Every
+  pin was checked again; katex 0.19.1 is deferred (`docs/maintenance-deferrals.md`).
 - **e2e:** The rendered smoke runs also draw the Graphics page (`graphics.png`, E2E-021). A game test checks
   that `--quality` wins over the saved preset (WISH-084).
 
 ### Compatibility
 
 - **saves:** Quicksaves and profiles of 0.7.0 load unchanged; quicksaves stay at version 4 (WISH-081, plan v0.8.0 D9).
-  Tests read one quicksave of each level and one profile that the code of 0.7.0 wrote
-  (`crates/rr_core/tests/fixtures/save-0.7.0`). Each quicksave loads as it was written and is saved again byte for
-  byte, with its open chests, doused candles, knocked-out guards and carried loot. The profile keeps its finished
-  yard and its 203 crowns and reads the `high` preset. The game loads each quicksave with F9 and plays on for five
-  seconds.
+  Tests load one quicksave of each level and one profile written by 0.7.0, check that nothing done is lost, and play
+  on for five seconds.
 
 ## 0.7.0 - 2026-12-24
 

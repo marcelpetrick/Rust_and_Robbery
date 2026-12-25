@@ -75,16 +75,17 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-25 01:45 (Berlin): v0.8.0 ("the fight") ships with what is built
-([plan v0.8.0](../plans/v0.8.0.md), decision D17, 2026-12-24). Merged into `rc/v0.8.0`: the ported weapons, the lower
-sword at rest and its thin trail, the tests that load 0.7.0 saves, the graphics preset in the menu (WISH-084, Q50), the
-notice about old saves (WISH-085, Q52), the fix of a quit during a cold start (BUG-004,
-[study record](reviews/v0.8.0-quit.md)) and the maintenance cycle. Guards at arm's length and BUG-005 are built on
-`wip/reach2`, which is reviewed and merged next. The second step, v0.9.0 "the fight, part 2", brings the gloved hands on
-the weapon grips, the bow string fix, the remaining swing fixes, blows that connect, the guard attacks, arrows that
-wound and stay, and varied falls. The satchel stays at v0.10.0, the night at v0.11.0 and the houses at
-v0.12.0 (notes in [decision record 0002](decisions/0002-owner-wishes.md)). The studies S1, S2, S4 and S5 are done, and S3
-runs with the build on `wip/reach2`; the rule of S4 waits on `study/arc` with two review findings ([record](reviews/v0.8.0-arc-study.md)). The README pictures
+State on 2026-12-25 03:01 (Berlin): v0.8.0 ("the fight") ships with what is built, plus the bow string fix
+([plan v0.8.0](../plans/v0.8.0.md), decision D17, amended 2026-12-25). Merged into `rc/v0.8.0`: the ported weapons, the
+lower sword at rest and its thin trail, the tests that load 0.7.0 saves, the graphics preset in the menu (WISH-084,
+Q50), the notice about old saves (WISH-085, Q52), the fix of a quit during a cold start (BUG-004,
+[study record](reviews/v0.8.0-quit.md)) and the maintenance cycle; their merges are reviewed
+([record](reviews/v0.8.0-merges.md)). Guards at arm's length and BUG-005 are built on `wip/reach2`, reviewed and
+fixed there, and merged next. The bow string fix (WISH-054) is being built on `wip/bowstring`. The second step, v0.9.0
+"the fight, part 2", brings the gloved hands on the weapon grips, the remaining swing fixes, blows that connect, the
+guard attacks, arrows that wound and stay, and varied falls. The satchel stays at v0.10.0, the night at v0.11.0 and the houses at
+v0.12.0 (notes in [decision record 0002](decisions/0002-owner-wishes.md)). The studies S1, S2, S4 and S5 are done; S3 (built on
+`wip/reach2`) is done but for the recount of the upstairs tops; the rule of S4 waits on `study/arc` with two review findings ([record](reviews/v0.8.0-arc-study.md)). The README pictures
 were taken again at `ultra` without the HUD and published first, from `wip/photo` (WISH-082). The 0.7.0 sound check
 (WISH-021) on the silent output `rr_silent` is recorded: silent without the game, heard with it
 ([release record](reviews/v0.7.0-release.md)).
@@ -126,14 +127,14 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Moon drifts slowly, nicer moon and sky, moonlight shadows follow | WISH-051 (owner 2026-12-12) | — | Planned; release v0.11.0 |
 | Night ambience: owls, crickets, wind, birds | WISH-052 (owner 2026-12-12) | `wip/sound2` (night part) | Planned; release v0.11.0 |
 | Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | Planned; weapons and arrows in v0.9.0 (plan v0.8.0, D17), pickups and tools in v0.10.0 (Q57) |
-| Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | — | Planned; release v0.9.0 (plan v0.8.0, D17) |
+| Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/bowstring` | In progress: being built test first (V5); release v0.8.0 (plan v0.8.0, D17 as amended on 2026-12-25); the clip review needs a GPU |
 | Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.7.0; each release adds its row |
 | Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1 to P7 and the one-line records P5a to P5f in `docs/performance.md` (P6 and P7 on a busy machine: builds compared in pairs only); next runs after each merge; hot-spot fixes come in the release whose run finds them |
 | README pictures show gameplay, not menus | WISH-082 (owner 2026-12-14) | `wip/media`, then `rc/v0.7.0` (C13) | Release v0.7.0: eight scenes. For v0.8.0: eleven scenes with headless checks (a drawn bow replaces the arrow in flight, Q46), taken at `ultra` without the HUD from the release build, merged and published first (D15 of plan v0.8.0) |
 | The new look tuned until it is beautiful | WISH-083 (owner 2026-12-23) | `wip/look` | Merged; [review record](reviews/v0.7.0-look.md); release v0.7.0 |
 | Sound plays again: the synthesized sounds reach the audio player (0.4.0 and 0.5.0 were silent) | WISH-021 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`bd76fe5`); the release build is heard (S4 at `502d7e1`; 0.7.0 on `rr_silent` on 2026-12-24); listening review open; release v0.5.1 |
 | Missions start with the best gear; the yard keeps its bow lesson | WISH-056 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`e723cbf`), reviewed; release v0.5.1 |
-| No body overlap; guards strike from arm's length | WISH-057 (owner 2026-12-12) | `wip/reach`, rebuilt on `wip/reach2` | Planned; release v0.8.0; first build committed on `wip/reach`, not reviewed (Q21) |
+| No body overlap; guards strike from arm's length | WISH-057 (owner 2026-12-12) | `wip/reach`, rebuilt on `wip/reach2` | In progress: rebuilt on `wip/reach2` (study S3, R1, R2), reviewed and fixed in the branch, not merged; release v0.8.0 |
 | First-person gloved hands | WISH-058 (owner 2026-12-12) | — | Planned; release v0.10.0; the hands on the weapon grips in v0.9.0 (Q58; plan v0.8.0, D17) |
 | Weapon sway while walking, turning and breathing | WISH-059 (owner 2026-12-12) | — | Planned; release v0.10.0 |
 | HUD in parchment and ink | WISH-060 (owner 2026-12-12) | — | Planned; release v0.11.0 |
@@ -170,8 +171,8 @@ no healing while the world is paused.
 
 ## Next
 
-1. Review `wip/reach2` and merge it, then finish the release of v0.8.0 by the checklist of
-   [plan v0.8.0](../plans/v0.8.0.md).
+1. Merge `wip/reach2` (reviewed and fixed in the branch) and, after its review, `wip/bowstring` (WISH-054), then
+   finish the release of v0.8.0 by the checklist of [plan v0.8.0](../plans/v0.8.0.md).
 2. Mutation testing after 0.8.0 is published, and only when the owner says "now we do mutation testing" (Q53).
 
 ## Open questions

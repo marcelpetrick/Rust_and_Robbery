@@ -33,3 +33,4 @@ A review record is the written result of one independent review of one stream br
 | v0.8.0 | Graphics page and old-saves notice (WISH-084, WISH-085) | [v0.8.0-menu.md](v0.8.0-menu.md) |
 | v0.8.0 | Weapons: blows, bow and arrow keys (WISH-034, WISH-035) | [v0.8.0-weapons.md](v0.8.0-weapons.md) |
 | v0.8.0 | The swept arc (WISH-067, study S4), not merged | [v0.8.0-arc-study.md](v0.8.0-arc-study.md) |
+| v0.8.0 | The merges of the swing fix, the maintenance cycle and the weapons port, and the 0.7.0 save tests | [v0.8.0-merges.md](v0.8.0-merges.md) |

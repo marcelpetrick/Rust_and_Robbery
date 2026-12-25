@@ -126,7 +126,7 @@ game's global volume like every other sound. The option `--no-music` turns all o
 
 **View level:** C4 level 3, components. **Scope:** crate `rr_core`: every module except `animal` (see [the animal design](design/animals.md)), and the 9 files of `campaign`. Arrows to and from `animal` are left out.
 **Purpose:** show which rule modules depend on which, and how the campaign data is built from them.
-**How to read:** the view is drawn as five diagrams, 3a to 3e, so that each one stays readable. Each diagram draws only the arrows that its scope line names, and every arrow of the view is drawn exactly once: 66 in all. A module can appear in more than one diagram. The table after the diagrams describes each module.
+**How to read:** the view is drawn as five diagrams, 3a to 3e, so that each one stays readable. Each diagram draws only the arrows that its scope line names, and every arrow of the view is drawn exactly once: 67 in all. A module can appear in more than one diagram. The table after the diagrams describes each module.
 
 ### 3a Rules: light, noise, guards, items and plants
 
@@ -146,6 +146,7 @@ flowchart TB
     stealth -->|blocks sight and sound with Occlusion| light
     stealth -->|takes the chest lid creak loudness from| chest
     stealth -->|takes the leaf rustle loudness from| foliage
+    stealth -->|reads the nocked ArrowKind for the fire arrow light from| inv
     ai -->|hears NoiseEvent from| stealth
     ai -->|takes ArrowKind hits from| inv
     health -->|reads food heal amounts from| inv
@@ -342,7 +343,7 @@ flowchart TB
 | Component | Responsibility |
 |---|---|
 | `light` | Candles, torches, braziers and the moon; illumination at a point; occlusion by boxes; `extinguish` and `douse_near`; saved lit states. |
-| `stealth` | Visibility from light, stance, motion and clothing; footstep and landing loudness per surface (carpet, grass, earth, straw, wood, stone, gravel); board creaks; loudness of falling things, of a yanked chest lid and of a rustle; perceived loudness with distance and walls. |
+| `stealth` | Visibility from light, stance, motion and clothing, with the light of a fire arrow on the string (`carried_light`); footstep and landing loudness per surface (carpet, grass, earth, straw, wood, stone, gravel); board creaks; loudness of falling things, of a yanked chest lid and of a rustle; perceived loudness with distance and walls. |
 | `ai` | Guard moods from Routine to Guarded, senses, suspicion, patrols, search, alarms, and hits by arrows, sword and blackjack. `ai::bark` picks voice lines. `ai::peg` picks the peg-legged guards of a mission from their names and whether they walk a route, and sets their slower pace. |
 | `bow` | Draw, hold, release, fatigue and sway. |
 | `inventory` | Item kinds, stack limits, the three equipment slots and item descriptions. |
