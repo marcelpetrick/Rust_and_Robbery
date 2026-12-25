@@ -178,6 +178,10 @@ pub struct Body {
     /// Just put here (a level start or a load): the next step looks whether
     /// it stands on the ground, which is no landing.
     pub placed: bool,
+    /// Height of the feet where the last hold on a ladder ended, until the
+    /// body stands or climbs again. Coming down at most a step below it is
+    /// stepping off, not a landing (BUG-007).
+    pub let_go: Option<f32>,
 }
 
 impl Body {
@@ -192,6 +196,7 @@ impl Body {
             mantle: None,
             motion: Motion::Idle,
             placed: true,
+            let_go: None,
         }
     }
 
@@ -316,6 +321,7 @@ pub fn step(
     let center = body.position + Vec3::Y * (capsule.height * 0.5);
     let ladder = ladder_at(ladders, center);
     let was_grounded = body.grounded;
+    let was_climbing = body.climbing;
 
     if input.jump
         && (body.grounded || ladder.is_some())
@@ -359,11 +365,16 @@ pub fn step(
         } else {
             params.air_accel
         };
-        let horizontal = approach(
-            Vec3::new(body.velocity.x, 0.0, body.velocity.z),
-            target,
-            accel * dt,
-        );
+        // At the top of a climb he steps off at his own pace.
+        let horizontal = if was_climbing && body.velocity.y > 0.0 {
+            target
+        } else {
+            approach(
+                Vec3::new(body.velocity.x, 0.0, body.velocity.z),
+                target,
+                accel * dt,
+            )
+        };
         body.velocity.x = horizontal.x;
         body.velocity.z = horizontal.z;
         if input.jump && body.grounded {
@@ -374,6 +385,12 @@ pub fn step(
             // Kick away from the ladder.
             body.velocity = -forward * 2.0 + Vec3::Y * 1.5;
         } else {
+            if was_climbing {
+                // The hold ends (at the top, or off the side): the climb's
+                // speed does not throw him up (BUG-007).
+                body.velocity.y = body.velocity.y.min(0.0);
+                body.let_go = Some(body.position.y);
+            }
             body.velocity.y -= params.gravity * dt;
         }
     }
@@ -406,11 +423,17 @@ pub fn step(
     }
     if grounded {
         velocity.y = 0.0;
-        if !was_grounded && !body.climbing {
+        let stepped_off = body
+            .let_go
+            .is_some_and(|y| y - position.y <= params.step_height);
+        if !was_grounded && !body.climbing && !stepped_off {
             events.landed = Some(fall_speed.max(0.0));
         }
     }
 
+    if grounded || body.climbing {
+        body.let_go = None;
+    }
     body.position = position;
     body.velocity = velocity;
     body.grounded = grounded;
@@ -925,6 +948,63 @@ mod tests {
         assert!(near(body.position.y, 4.0, 0.02), "{}", body.position);
         assert!(body.position.z < -1.2, "{}", body.position);
         assert!(body.grounded);
+    }
+
+    #[test]
+    fn a_climb_that_ends_on_top_steps_off_without_a_landing() {
+        // BUG-007: the hold ends when the body's centre leaves the top of
+        // the ladder, 0.125 m above the platform, after a last climbing
+        // step of at most 2 m/s for 1/60 s. The climb's speed does not
+        // carry on upwards: he steps onto the platform without a landing.
+        // (Before the fix he rose to 4.33 m and landed at 2.58 m/s.)
+        let (world, ladders) = ladder_world();
+        let p = MoveParams::default();
+        let mut body = Body::at(Vec3::new(0.0, 0.0, -0.69));
+        let mut landings = Vec::new();
+        let mut peak = f32::MIN;
+        for _ in 0..240 {
+            let e = step(&mut body, &forward_input(), &world, &ladders, &p, DT);
+            landings.extend(e.landed);
+            peak = peak.max(body.position.y);
+            if body.grounded && body.position.z < -1.2 {
+                break;
+            }
+        }
+        assert_eq!(landings, Vec::<f32>::new());
+        assert!(peak < 4.125 + 2.0 * DT, "rose to {peak}");
+        assert!(near(body.position.y, 4.0, 0.02), "{}", body.position);
+        assert!(body.grounded && body.position.z < -1.2, "{}", body.position);
+    }
+
+    #[test]
+    fn a_hold_let_go_high_above_the_ground_still_lands() {
+        // Sideways off the ladder 2 m up: nothing to step onto, so he
+        // falls and lands at the speed of a 2 m fall.
+        let (world, ladders) = ladder_world();
+        let p = MoveParams::default();
+        let mut body = Body::at(Vec3::new(0.0, 2.0, -0.69));
+        step(&mut body, &MoveInput::default(), &world, &ladders, &p, DT);
+        assert!(body.climbing);
+        let right = MoveInput {
+            axis: Vec2::X,
+            ..MoveInput::default()
+        };
+        let mut landings = Vec::new();
+        for _ in 0..240 {
+            let e = step(&mut body, &right, &world, &ladders, &p, DT);
+            landings.extend(e.landed);
+            if body.grounded {
+                break;
+            }
+        }
+        assert_eq!(landings.len(), 1, "{landings:?}");
+        let fall = (2.0 * p.gravity * 2.0_f32).sqrt();
+        assert!(
+            (landings[0] - fall).abs() < 0.3,
+            "{} against {fall}",
+            landings[0]
+        );
+        assert!(near(body.position.y, 0.0, 0.02), "{}", body.position);
     }
 
     #[test]

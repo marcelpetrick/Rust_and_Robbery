@@ -827,8 +827,8 @@ changes how guards move in the houses:
   climbs out without a stop. It raises 1 alarm in both: Pieter, 2 m away at the end of his beat, hears the last step of
   the climb down by the office floor and then sees the thief at the lit desk. A step on the office floor carries about
   3.3 m, and the foot of the rope lies within that of nearly all of Pieter's beat, so a run without an alarm needs
-  several timed waits; the autoplay does not try. A finding for later: at the top of a rope, the step off throws the
-  thief up and he lands loudly, while a jump over the edge is silent (the same in 0.8.0).
+  several timed waits; the autoplay does not try. At the top of a rope, a ladder, a pipe or a tree, the step off
+  threw the thief up and he landed loudly (since 0.1.0); this is fixed in 0.9.0 (BUG-007).
 - Rounds that do not change: Ottilie and Pieter keep to their rooms on their rounds (Ottilie about 10.8 s, Pieter about
   11.5 s, as in 0.8.0), and Lorenz, Matthias and the guards outdoors have no inner door on their rounds.
 - A quicksave from 0.8.0 or 0.7.0 sends each guard on the round of the level data, found by his id, so Bruno walks

@@ -1609,3 +1609,57 @@ fn fixtures_dress_the_beds_the_kitchen_and_the_skylight() {
     let foot = at + Quat::from_rotation_y(yaw) * v(-fixtures::ROPE_WRAP, -length, 0.0);
     assert!(warehouse.ladders.iter().any(|l| l.contains(foot)), "{foot}");
 }
+
+#[test]
+fn every_climb_of_the_missions_ends_on_top_without_a_landing() {
+    // BUG-007: up the ivy, the walnut tree, the drainpipe and the
+    // skylight rope with forward held. Each hold ends with the feet a
+    // little above the top; the thief steps on without being thrown up
+    // and without a landing, so no guard hears a thump.
+    let climbs = [
+        (MissionId::Mansion, v(-20.0, 0.0, 23.4), 0.0, 3.5),
+        (MissionId::Mansion, v(6.5, 0.0, -14.2), PI, 3.5),
+        (MissionId::Warehouse, v(-13.0, 0.0, 0.25), -FRAC_PI_2, 8.0),
+        (MissionId::Warehouse, v(7.6, 4.0, -8.0), FRAC_PI_2, 8.0),
+    ];
+    for (id, start, yaw, top) in climbs {
+        let s = scene(id);
+        let mut w = Walker::new(&s, start);
+        let mut landings = Vec::new();
+        let mut peak = f32::MIN;
+        // Forward until he stands on top.
+        let on_top = |b: &Body| b.grounded && (b.position.y - top).abs() < 0.05;
+        for _ in 0..(10.0 / DT) as usize {
+            let e = step(
+                &mut w.body,
+                &forward(yaw),
+                &w.world,
+                &w.ladders,
+                &w.params,
+                DT,
+            );
+            landings.extend(e.landed);
+            peak = peak.max(w.body.position.y);
+            if on_top(&w.body) {
+                break;
+            }
+        }
+        assert!(
+            on_top(&w.body),
+            "{id} {start}: ended at {}",
+            w.body.position
+        );
+        // He stands there, on the top and not on the lip of the climb.
+        w.idle(0.5);
+        assert!(on_top(&w.body), "{id} {start}: slid to {}", w.body.position);
+        assert!(
+            !w.ladders
+                .iter()
+                .any(|l| l.bounds.contains(w.body.position + Vec3::Y)),
+            "{id} {start}: still on the hold at {}",
+            w.body.position
+        );
+        assert_eq!(landings, Vec::<f32>::new(), "{id} {start}");
+        assert!(peak < top + 0.2, "{id} {start}: rose to {peak}");
+    }
+}
