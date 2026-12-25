@@ -11,6 +11,9 @@ On 2026-12-24 `Cargo.lock` took the newer transitive crates `thiserror` 2.0.24, 
 Later that day every direct crate, cargo tool, Python tool, npm tool, GitHub Action, actionlint, shellcheck, uv,
 Node.js and Rust itself was checked again. Rust 1.101.0 had just come out and was taken. The rest stayed, with the
 open deferrals below. `cargo update` and the Node.js and Python locks had no newer compatible version.
+On 2026-12-25 all of them were checked again, each against its own registry: every direct version is the latest stable
+release except the open deferrals below. `Cargo.lock` took the newer transitive crates `cc` 1.16.0, `inventory` 0.3.29,
+`pxfm` 0.2.4 and the `wasm-bindgen` family (0.2.131). The Node.js and Python locks had nothing newer.
 
 ## Rust crates
 
@@ -109,6 +112,6 @@ See [maintenance deferrals](maintenance-deferrals.md):
 - DEF-002, open: `rodio` stays at 0.22.2 (latest stable 0.23.0), because Bevy 0.20.1 builds 0.22.2 and the sink tests
   need Bevy's own `rodio` types. It moves with the next Bevy release.
 - DEF-003, open: `puppeteer` stays at 25.19.0 (latest stable 26.3.0), because `mermaid-cli` 12.2.0 accepts only version 25.
-- DEF-004, open: the `katex` override stays at 0.18.10 (latest stable 0.19.1), because `mermaid-cli` 12.2.0 asks for
-  `^0.18.10`. 0.19.1 would add a second copy, and 0.18.11 is marked deprecated by its authors.
+- DEF-004, open: the `katex` override stays at 0.18.10 (latest stable 0.19.2), because `mermaid-cli` 12.2.0 asks for
+  `^0.18.10`. 0.19.2 would add a second copy, and 0.18.11 is marked deprecated by its authors.
 - DEF-001, closed on 2026-12-12: the `ttf-parser` advisory. The window title-bar font stack is no longer built.
