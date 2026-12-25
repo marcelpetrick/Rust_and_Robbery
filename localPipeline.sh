@@ -32,7 +32,8 @@ ACTIONLINT_VERSION="1.7.12"
 ACTIONLINT_SHA256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
 # The Node.js tools (markdownlint-cli2, mermaid-cli, puppeteer) are locked in
 # tools/node/package-lock.json, the Python tools (Ruff, Black, yamllint) with
-# hashes in tools/python/requirements.txt. The tools stage installs exactly
+# hashes in tools/python/requirements.txt, and the SBOM validators with
+# hashes in tools/sbom/requirements.txt. The tools stage installs exactly
 # those trees under target/tools.
 # Branch coverage needs the unstable `-Z coverage-options=branch` flag. The
 # coverage stage alone enables it on the pinned stable compiler with
@@ -85,7 +86,10 @@ stage_tools() {
     command -v uv >/dev/null || { echo "uv is required (https://docs.astral.sh/uv/)"; exit 1; }
     command -v npm >/dev/null || { echo "Node.js with npm is required"; exit 1; }
     install_node_tools
-    install_python_tools
+    install_python_lock "$ROOT/tools/python/requirements.txt" "$PYTHON_DIR"
+    # The python stage tests the SBOM validators; release_assets.sh uses the
+    # same folder.
+    install_python_lock "$ROOT/tools/sbom/requirements.txt" "$TOOLS_DIR/sbom"
     cargo fetch --locked
 }
 
@@ -136,16 +140,17 @@ install_node_tools() {
     cp "$lock" "$NODE_DIR/.installed-lock"
 }
 
-# Installs the hashed Python lock into a virtual environment.
-install_python_tools() {
-    local lock="$ROOT/tools/python/requirements.txt"
-    if cmp -s "$lock" "$PYTHON_DIR/.installed-lock"; then
+# install_python_lock <lock> <folder>: installs a hashed Python lock into a
+# virtual environment, unless that folder already holds this lock.
+install_python_lock() {
+    local lock="$1" dir="$2"
+    if cmp -s "$lock" "$dir/.installed-lock"; then
         return 0
     fi
-    rm -rf "$PYTHON_DIR"
-    uv venv --quiet "$PYTHON_DIR"
-    uv pip sync --quiet --python "$PYTHON_DIR/bin/python" --require-hashes "$lock"
-    cp "$lock" "$PYTHON_DIR/.installed-lock"
+    rm -rf "$dir"
+    uv venv --quiet "$dir"
+    uv pip sync --quiet --python "$dir/bin/python" --require-hashes "$lock"
+    cp "$lock" "$dir/.installed-lock"
 }
 
 stage_fmt() {

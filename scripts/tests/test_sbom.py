@@ -6,6 +6,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import re
 import struct
 import subprocess
 import sys
@@ -150,7 +151,7 @@ def cyclonedx(root):
                 "version": "1.0.230",
                 "description": "A serialization framework",
                 "hashes": [{"alg": "SHA-256", "content": SHA_A}],
-                "licenses": [{"expression": "MIT  or  Apache-2.0"}],
+                "licenses": [{"expression": "MIT  OR  Apache-2.0"}],
                 "purl": "pkg:cargo/serde@1.0.230",
                 "externalReferences": [
                     {"type": "website", "url": "https://serde.rs"},
@@ -163,7 +164,7 @@ def cyclonedx(root):
                 "name": "zune-jpeg",
                 "version": "0.5.19",
                 "hashes": [{"alg": "SHA-256", "content": SHA_B}],
-                "licenses": [{"expression": "MIT/Apache-2.0"}],
+                "licenses": [{"expression": "MIT OR Apache-2.0"}],
                 "purl": "pkg:cargo/zune-jpeg@0.5.19",
             },
         ],
@@ -176,6 +177,47 @@ def cyclonedx(root):
     }
 
 
+def metadata():
+    """cargo metadata of the fixture: the game links rr_core, serde and
+    zune-jpeg; cc is only a build dependency."""
+    normal = [{"kind": None, "target": None}]
+    packages = [
+        ("rr_game", "0.8.0"),
+        ("rr_core", "0.8.0"),
+        ("serde", "1.0.230"),
+        ("zune-jpeg", "0.5.19"),
+        ("cc", "1.15.0"),
+    ]
+    edges = {
+        "rr_game 0.8.0": [
+            ("rr_core 0.8.0", normal),
+            ("zune-jpeg 0.5.19", normal),
+            ("cc 1.15.0", [{"kind": "build", "target": None}]),
+        ],
+        "rr_core 0.8.0": [("serde 1.0.230", normal)],
+    }
+    return {
+        "packages": [
+            {"id": f"{name} {version}", "name": name, "version": version}
+            for name, version in packages
+        ],
+        "workspace_members": ["rr_game 0.8.0", "rr_core 0.8.0"],
+        "resolve": {
+            "nodes": [
+                {
+                    "id": f"{name} {version}",
+                    "deps": [
+                        {"pkg": pkg, "dep_kinds": kinds}
+                        for pkg, kinds in edges.get(f"{name} {version}", [])
+                    ],
+                }
+                for name, version in packages
+            ]
+        },
+    }
+
+
+LINKED = {("serde", "1.0.230"), ("zune-jpeg", "0.5.19")}
 NAMESPACE = "https://example.invalid/releases/v0.8.1"
 
 
@@ -186,35 +228,17 @@ def derive(root):
 
 
 class Licences(unittest.TestCase):
-    def test_spaces_and_operators_are_normalised(self):
+    def test_spaces_are_normalised(self):
         self.assertEqual(
-            sbom.normalise_licence("MIT  or  Apache-2.0"), "MIT OR Apache-2.0"
+            sbom.normalise_licence(" Apache-2.0  OR  MIT "), "Apache-2.0 OR MIT"
         )
-        self.assertEqual(
-            sbom.normalise_licence(" Zlib and ( MIT OR Apache-2.0 ) "),
-            "Zlib AND (MIT OR Apache-2.0)",
-        )
+        self.assertEqual(sbom.normalise_licence("GPL-3.0-or-later"), "GPL-3.0-or-later")
 
-    def test_a_cargo_slash_list_means_or(self):
-        self.assertEqual(sbom.normalise_licence("MIT/Apache-2.0"), "MIT OR Apache-2.0")
-        self.assertEqual(
-            sbom.normalise_licence("Zlib AND MIT/Apache-2.0"),
-            "Zlib AND (MIT OR Apache-2.0)",
-        )
-
-    def test_exceptions_plus_and_references_are_kept(self):
-        for text in (
-            "Apache-2.0 WITH LLVM-exception OR MIT",
-            "GPL-2.0+",
-            "LicenseRef-Proprietary-1",
-            "(MIT OR Apache-2.0) AND Unicode-3.0",
-        ):
-            with self.subTest(text=text):
-                self.assertEqual(sbom.normalise_licence(text), text)
-
-    def test_broken_expressions_are_refused(self):
-        for text in ("", "MIT OR", "(MIT", "MIT)", "MIT Apache-2.0", "AND MIT", "M!T"):
-            with self.subTest(text=text), self.assertRaises(ValueError):
+    def test_an_empty_licence_is_refused(self):
+        for text in ("", "  ", None):
+            with self.subTest(text=text), self.assertRaisesRegex(
+                ValueError, "no licence"
+            ):
                 sbom.normalise_licence(text)
 
     def test_a_record_spelling_maps_or_fails(self):
@@ -370,30 +394,6 @@ class Complete(unittest.TestCase):
             ["Tool: cargo-cyclonedx-0.5.10", "Tool: rust_and_robbery-sbom.py"],
         )
 
-    def test_the_tool_object_form_of_cyclonedx_1_5_is_kept(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = make_tree(tmp)
-            raw = cyclonedx(root)
-            raw["metadata"]["tools"] = {
-                "components": [
-                    {
-                        "type": "application",
-                        "name": "cargo-cyclonedx",
-                        "version": "0.5.10",
-                    }
-                ]
-            }
-            complete = sbom.complete(raw, root)
-            spdx = sbom.to_spdx(complete, "x", NAMESPACE)
-        self.assertEqual(
-            complete["metadata"]["tools"]["components"][1],
-            {"type": "application", "name": "rust_and_robbery-sbom.py"},
-        )
-        self.assertEqual(
-            spdx["creationInfo"]["creators"],
-            ["Tool: cargo-cyclonedx-0.5.10", "Tool: rust_and_robbery-sbom.py"],
-        )
-
     def test_assets_join_the_parts_and_the_graph(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_tree(tmp)
@@ -420,19 +420,21 @@ class Complete(unittest.TestCase):
             root = make_tree(tmp)
             doc = cyclonedx(root)
             doc["components"][1]["licenses"].append({"license": {"id": "MIT"}})
-            with self.assertRaisesRegex(ValueError, "serde"):
+            with self.assertRaisesRegex(
+                ValueError, "^serde@1.0.230: not one licence expression$"
+            ):
                 sbom.complete(doc, root)
 
-    def test_a_licence_id_or_name_becomes_an_expression(self):
+    def test_a_licence_that_is_not_an_expression_is_refused(self):
+        # cargo-cyclonedx 0.5.10 writes only expressions.
         with tempfile.TemporaryDirectory() as tmp:
             root = make_tree(tmp)
             doc = cyclonedx(root)
-            doc["components"][1]["licenses"] = [{"license": {"id": "MIT"}}]
-            doc["components"][2]["licenses"] = [{"license": {"name": "Zlib"}}]
-            complete = sbom.complete(doc, root)
-        by_name = {c["name"]: c for c in complete["components"]}
-        self.assertEqual(by_name["serde"]["licenses"], [{"expression": "MIT"}])
-        self.assertEqual(by_name["zune-jpeg"]["licenses"], [{"expression": "Zlib"}])
+            doc["components"][2]["licenses"] = [{"license": {"id": "Zlib"}}]
+            with self.assertRaisesRegex(
+                ValueError, "^zune-jpeg@0.5.19: not one licence expression$"
+            ):
+                sbom.complete(doc, root)
 
 
 class Spdx(unittest.TestCase):
@@ -535,7 +537,7 @@ class Spdx(unittest.TestCase):
         self.assertEqual(len(self.spdx["packages"]), 6 + 7)
 
     def test_the_check_passes_on_a_derived_pair(self):
-        self.assertEqual(sbom.check(self.cdx, self.spdx, self.root), [])
+        self.assertEqual(sbom.check(self.cdx, self.spdx, self.root, LINKED), [])
 
     def test_utf8_is_written_as_text(self):
         out = Path(self.tmp.name) / "x.spdx.json"
@@ -555,98 +557,287 @@ class Check(unittest.TestCase):
         self.tmp.cleanup()
 
     def errors(self, cdx=None, spdx=None):
-        return "\n".join(sbom.check(cdx or self.cdx, spdx or self.spdx, self.root))
+        return "\n".join(self.error_list(cdx, spdx))
+
+    def error_list(self, cdx=None, spdx=None, linked=LINKED):
+        return sbom.check(cdx or self.cdx, spdx or self.spdx, self.root, linked)
+
+    def test_the_linked_crates_come_from_cargo_metadata(self):
+        self.assertEqual(sbom.linked_crates(metadata(), "rr_game"), LINKED)
+
+    def test_a_linked_crate_missing_from_both_files(self):
+        cdx, spdx = copy.deepcopy(self.cdx), copy.deepcopy(self.spdx)
+        ref = INDEX + "serde@1.0.230"
+        cdx["components"] = [c for c in cdx["components"] if c["bom-ref"] != ref]
+        cdx["dependencies"] = [d for d in cdx["dependencies"] if d["ref"] != ref]
+        for entry in cdx["dependencies"]:
+            entry["dependsOn"] = [r for r in entry["dependsOn"] if r != ref]
+        gone = next(p["SPDXID"] for p in spdx["packages"] if p["name"] == "serde")
+        spdx["packages"] = [p for p in spdx["packages"] if p["SPDXID"] != gone]
+        spdx["relationships"] = [
+            r for r in spdx["relationships"] if gone not in r.values()
+        ]
+        self.assertEqual(
+            self.error_list(cdx, spdx),
+            ["CycloneDX: the program links serde 1.0.230, which is not listed"],
+        )
+
+    def test_a_listed_crate_the_program_does_not_link(self):
+        self.assertEqual(
+            self.error_list(linked={("serde", "1.0.230")}),
+            ["CycloneDX: zune-jpeg 0.5.19 is listed, but the program does not link it"],
+        )
+
+    def test_the_document_describes_another_package(self):
+        serde = next(p["SPDXID"] for p in self.spdx["packages"] if p["name"] == "serde")
+        moved = copy.deepcopy(self.spdx)
+        moved["relationships"][0]["relatedSpdxElement"] = serde
+        second = copy.deepcopy(self.spdx)
+        second["relationships"].append(
+            {
+                "spdxElementId": "SPDXRef-DOCUMENT",
+                "relationshipType": "DESCRIBES",
+                "relatedSpdxElement": serde,
+            }
+        )
+        for spdx in (moved, second):
+            with self.subTest(describes=len(spdx["relationships"])):
+                self.assertEqual(
+                    self.error_list(spdx=spdx),
+                    [
+                        "SPDX: the document must DESCRIBE the program rr_game 0.8.0 alone"
+                    ],
+                )
+
+    def test_a_stale_asset_in_both_files(self):
+        # The pair agrees, but the texture on disk is not the one listed.
+        cdx, spdx = copy.deepcopy(self.cdx), copy.deepcopy(self.spdx)
+        part = next(c for c in cdx["components"] if c["name"] == "oak_color.jpg")
+        part["hashes"] = [{"alg": "SHA-256", "content": SHA_B}]
+        package = next(p for p in spdx["packages"] if p["name"] == "oak_color.jpg")
+        package["checksums"] = [{"algorithm": "SHA256", "checksumValue": SHA_B}]
+        self.assertEqual(
+            self.error_list(cdx, spdx),
+            ["CycloneDX: oak_color.jpg differs from the file or its record"],
+        )
+
+    def test_an_asset_the_program_does_not_depend_on(self):
+        # Both files drop the edge from the game to one texture.
+        cdx, spdx = copy.deepcopy(self.cdx), copy.deepcopy(self.spdx)
+        ref = f"file:{sbom.TEXTURE_DIR}/oak_color.jpg"
+        game = cdx["metadata"]["component"]["bom-ref"]
+        entry = next(d for d in cdx["dependencies"] if d["ref"] == game)
+        entry["dependsOn"].remove(ref)
+        ids = {p["name"]: p["SPDXID"] for p in spdx["packages"]}
+        spdx["relationships"] = [
+            r
+            for r in spdx["relationships"]
+            if not (
+                r["relationshipType"] == "DEPENDS_ON"
+                and r["relatedSpdxElement"] == ids["oak_color.jpg"]
+            )
+        ]
+        self.assertEqual(
+            self.error_list(cdx, spdx),
+            ["CycloneDX: the program does not depend on oak_color.jpg"],
+        )
 
     def test_a_part_missing_in_spdx(self):
         spdx = copy.deepcopy(self.spdx)
         gone = next(p for p in spdx["packages"] if p["name"] == "serde")
         spdx["packages"].remove(gone)
-        self.assertIn("serde", self.errors(spdx=spdx))
+        self.assertIn(
+            "part only in the CycloneDX file: serde 1.0.230", self.error_list(spdx=spdx)
+        )
 
     def test_a_part_that_differs(self):
         spdx = copy.deepcopy(self.spdx)
         next(p for p in spdx["packages"] if p["name"] == "serde")["versionInfo"] = "9"
-        self.assertIn("serde", self.errors(spdx=spdx))
+        errors = self.error_list(spdx=spdx)
+        self.assertIn("part only in the CycloneDX file: serde 1.0.230", errors)
+        self.assertIn("part only in the SPDX file: serde 9", errors)
 
     def test_a_part_whose_kind_differs(self):
         spdx = copy.deepcopy(self.spdx)
         package = next(p for p in spdx["packages"] if p["name"] == "rust_and_robbery")
         package["primaryPackagePurpose"] = "LIBRARY"
-        self.assertIn("rust_and_robbery", self.errors(spdx=spdx))
-
-    def test_a_dangling_relationship_end(self):
-        spdx = copy.deepcopy(self.spdx)
-        spdx["relationships"].append(
-            {
-                "spdxElementId": "SPDXRef-DOCUMENT",
-                "relationshipType": "DESCRIBES",
-                "relatedSpdxElement": "SPDXRef-nothing",
-            }
+        self.assertIn(
+            "part only in the SPDX file: rust_and_robbery 0.8.0",
+            self.error_list(spdx=spdx),
         )
-        self.assertIn("SPDXRef-nothing", self.errors(spdx=spdx))
+
+    def test_a_dependency_on_a_part_that_does_not_exist(self):
+        # A dangling SPDX relationship end is a test of sbom_validate.py.
         cdx = copy.deepcopy(self.cdx)
         cdx["dependencies"][0]["dependsOn"].append("nowhere")
-        self.assertIn("nowhere", self.errors(cdx=cdx))
+        self.assertEqual(
+            self.error_list(cdx=cdx),
+            ["CycloneDX: dependency on 'nowhere', which is not a part"],
+        )
 
     def test_a_lost_dependency_edge(self):
         spdx = copy.deepcopy(self.spdx)
         spdx["relationships"] = [
             r for r in spdx["relationships"] if r["relationshipType"] != "DEPENDS_ON"
         ]
-        self.assertIn("DEPENDS_ON", self.errors(spdx=spdx))
+        self.assertIn(
+            "DEPENDS_ON missing in the SPDX file: rr_core 0.8.0 -> serde 1.0.230",
+            self.error_list(spdx=spdx),
+        )
 
-    def test_an_invalid_or_missing_licence(self):
-        cdx = copy.deepcopy(self.cdx)
-        cdx["components"][1]["licenses"] = [{"expression": "MIT OR"}]
-        self.assertIn("serde", self.errors(cdx=cdx))
+    def test_a_missing_or_badly_spaced_licence(self):
+        # Whether an expression is valid is a test of sbom_validate.py.
         cdx = copy.deepcopy(self.cdx)
         del cdx["components"][1]["licenses"]
-        self.assertIn("serde", self.errors(cdx=cdx))
+        self.assertIn(
+            "CycloneDX: serde@1.0.230: no single licence", self.error_list(cdx=cdx)
+        )
+        cdx = copy.deepcopy(self.cdx)
+        cdx["components"][1]["licenses"] = [{"expression": "MIT  OR Apache-2.0"}]
+        self.assertIn(
+            "CycloneDX: serde@1.0.230: licence 'MIT  OR Apache-2.0' is not written "
+            "as 'MIT OR Apache-2.0'",
+            self.error_list(cdx=cdx),
+        )
         spdx = copy.deepcopy(self.spdx)
         next(p for p in spdx["packages"] if p["name"] == "serde")[
             "licenseDeclared"
         ] = "MIT  OR Apache-2.0"
-        self.assertIn("serde", self.errors(spdx=spdx))
-
-    def test_duplicate_or_invalid_ids(self):
-        spdx = copy.deepcopy(self.spdx)
-        spdx["packages"][1]["SPDXID"] = spdx["packages"][0]["SPDXID"]
-        self.assertIn("SPDXID", self.errors(spdx=spdx))
-        spdx = copy.deepcopy(self.spdx)
-        spdx["packages"][0]["SPDXID"] = "SPDXRef-a_b"
-        self.assertIn("SPDXRef-a_b", self.errors(spdx=spdx))
+        self.assertIn(
+            "part only in the SPDX file: serde 1.0.230", self.error_list(spdx=spdx)
+        )
 
     def test_a_missing_asset_or_hash(self):
         cdx = copy.deepcopy(self.cdx)
         cdx["components"] = [
             c for c in cdx["components"] if c["name"] != "oak_color.jpg"
         ]
-        self.assertIn("oak_color.jpg", self.errors(cdx=cdx))
+        self.assertIn(
+            "CycloneDX: the bundled file oak_color.jpg is missing",
+            self.error_list(cdx=cdx),
+        )
         cdx = copy.deepcopy(self.cdx)
         del next(c for c in cdx["components"] if c["name"] == "serde")["hashes"]
-        self.assertIn("serde", self.errors(cdx=cdx))
+        self.assertIn("CycloneDX: serde@1.0.230: no SHA-256", self.error_list(cdx=cdx))
 
     def test_a_build_path_left_in_a_file(self):
         spdx = copy.deepcopy(self.spdx)
         spdx["packages"][0]["comment"] = f"built in {self.root}"
-        self.assertIn("build path", self.errors(spdx=spdx))
+        self.assertIn(
+            f"SPDX: build path {self.root} in the file", self.error_list(spdx=spdx)
+        )
+        cdx = copy.deepcopy(self.cdx)
+        cdx["components"][1]["description"] = "from file:///x"
+        self.assertIn(
+            "CycloneDX: build path 'file://' in the file", self.error_list(cdx=cdx)
+        )
 
-    def test_a_broken_document_head(self):
-        for key, value in (
-            ("spdxVersion", "SPDX-2.2"),
-            ("documentNamespace", "no-uri"),
-            ("dataLicense", "MIT"),
-        ):
-            with self.subTest(key=key):
-                spdx = copy.deepcopy(self.spdx)
-                spdx[key] = value
-                self.assertIn(key, self.errors(spdx=spdx))
+    def test_a_package_whose_files_were_analysed(self):
+        # spdx-tools accepts filesAnalyzed true without files; the twin of a
+        # CycloneDX part never has them.
         spdx = copy.deepcopy(self.spdx)
-        spdx["creationInfo"]["created"] = "2026-12-25T09:05:47.81Z"
-        self.assertIn("created", self.errors(spdx=spdx))
+        next(p for p in spdx["packages"] if p["name"] == "serde")[
+            "filesAnalyzed"
+        ] = True
+        self.assertEqual(
+            self.error_list(spdx=spdx),
+            ["SPDX: serde 1.0.230: filesAnalyzed must be false"],
+        )
+
+    def test_a_file_without_the_program_stops_the_check(self):
+        cdx = copy.deepcopy(self.cdx)
+        del cdx["metadata"]["component"]
+        self.assertEqual(
+            self.error_list(cdx=cdx)[-1], "CycloneDX: no metadata.component"
+        )
+
+    def test_a_wrong_cyclonedx_head(self):
+        # The SPDX head is a test of sbom_validate.py.
         cdx = copy.deepcopy(self.cdx)
         cdx["specVersion"] = "1.4"
-        self.assertIn("specVersion", self.errors(cdx=cdx))
+        self.assertIn(
+            "CycloneDX: bomFormat must be CycloneDX and specVersion 1.5",
+            self.error_list(cdx=cdx),
+        )
+
+
+def include_targets(sources):
+    """The files the include_bytes! lines of the Rust sources name, and the
+    lines that cannot be read. A concat! with one $name is expanded with every
+    "value" of a call of its macro_rules! in the same file."""
+    found, unread = set(), []
+    for source in sources:
+        text = source.read_text(encoding="utf-8")
+        for match in re.finditer(r"include_bytes!\(", text):
+            depth, end = 1, match.end()
+            while depth:
+                depth += {"(": 1, ")": -1}.get(text[end], 0)
+                end += 1
+            argument = " ".join(text[match.end() : end - 1].split())
+            literal = re.fullmatch(r'"([^"]+)"', argument)
+            joined = re.fullmatch(
+                r'concat!\(((?:"[^"]*"|\$\w+)(?:, (?:"[^"]*"|\$\w+))*)\)', argument
+            )
+            paths = []
+            if literal:
+                paths = [literal[1]]
+            elif joined:
+                pieces = joined[1].split(", ")
+                macro = re.findall(r"macro_rules! (\w+)", text[: match.start()])
+                values = (
+                    re.findall(rf'\b{macro[-1]}!\("([^"]+)"\)', text) if macro else []
+                )
+                if sum(piece.startswith("$") for piece in pieces) == 1:
+                    paths = [
+                        "".join(
+                            v if p.startswith("$") else p.strip('"') for p in pieces
+                        )
+                        for v in values
+                    ]
+            if not paths:
+                line = text.count("\n", 0, match.start()) + 1
+                unread.append(f"{source.name}:{line}: {argument}")
+            for path in paths:
+                found.add((source.parent / path).resolve())
+    return found, unread
+
+
+class BuiltInFiles(unittest.TestCase):
+    """Every file the code builds in with include_bytes! is a bundled part."""
+
+    def test_every_include_bytes_target_is_a_bundled_part(self):
+        found, unread = include_targets(sorted(ROOT.glob("crates/*/src/**/*.rs")))
+        self.assertEqual(unread, [])
+        listed = {
+            (ROOT / part["bom-ref"][len("file:") :]).resolve()
+            for part in sbom.bundled_parts(ROOT)
+        }
+        self.assertEqual(
+            sorted(p.relative_to(ROOT).as_posix() for p in found),
+            sorted(p.relative_to(ROOT).as_posix() for p in listed),
+        )
+
+    def test_literal_and_macro_forms_are_read_and_others_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "src" / "a.rs"
+            source.parent.mkdir()
+            source.write_text(
+                'const F: &[u8] = include_bytes!("../x/f.ttf");\n'
+                "macro_rules! files {\n"
+                '    ($name:literal) => { include_bytes!(concat!("../t/", $name, ".jpg")) };\n'
+                "}\n"
+                'const A: &[u8] = files!("a");\n'
+                'const B: &[u8] = files!("b");\n'
+                'const C: &[u8] = include_bytes!(env!("OUT"));\n',
+                encoding="utf-8",
+            )
+            found, unread = include_targets([source])
+            root = Path(tmp).resolve()
+        self.assertEqual(
+            sorted(p.relative_to(root).as_posix() for p in found),
+            ["t/a.jpg", "t/b.jpg", "x/f.ttf"],
+        )
+        self.assertEqual(unread, ['a.rs:7: env!("OUT")'])
 
 
 class CommandLine(unittest.TestCase):
@@ -666,10 +857,12 @@ class CommandLine(unittest.TestCase):
             cdx = Path(tmp) / "x-sbom.cdx.json"
             spdx = Path(tmp) / "x-sbom.spdx.json"
             raw.write_text(json.dumps(cyclonedx(root)), encoding="utf-8")
+            meta = Path(tmp) / "metadata.json"
+            meta.write_text(json.dumps(metadata()), encoding="utf-8")
             steps = (
                 ("complete", "--root", root, raw, cdx),
                 ("spdx", "--namespace-base", NAMESPACE, cdx, spdx),
-                ("check", "--root", root, cdx, spdx),
+                ("check", "--root", root, "--metadata", meta, cdx, spdx),
             )
             results = [self.run_script(*step) for step in steps]
             for result in results:
@@ -679,7 +872,9 @@ class CommandLine(unittest.TestCase):
             broken = json.loads(spdx.read_text(encoding="utf-8"))
             broken["packages"].pop()
             spdx.write_text(json.dumps(broken), encoding="utf-8")
-            failed = self.run_script("check", "--root", root, cdx, spdx)
+            failed = self.run_script(
+                "check", "--root", root, "--metadata", meta, cdx, spdx
+            )
         self.assertEqual(failed.returncode, 1)
         self.assertIn("sbom check:", failed.stderr)
 

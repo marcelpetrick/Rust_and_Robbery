@@ -78,7 +78,7 @@ GitHub Actions are pinned by exact version tag in `.github/workflows/`.
 |---|---|---|---|
 | `tools/node/` | `package.json` | `package-lock.json` | `target/tools/node`, with `npm ci --ignore-scripts` |
 | `tools/python/` | `requirements.in` | `requirements.txt` | `target/tools/python`, with `uv pip sync --require-hashes` |
-| `tools/sbom/` | `requirements.in` | `requirements.txt` | `target/tools/sbom`, with `uv pip sync --require-hashes`; installed by `scripts/release_assets.sh`, not by the `tools` stage |
+| `tools/sbom/` | `requirements.in` | `requirements.txt` | `target/tools/sbom`, with `uv pip sync --require-hashes`; `scripts/release_assets.sh` installs the same folder when it is missing or old |
 
 `package.json` has one entry under `overrides`: `katex` 0.18.10 for `micromark-extension-math`, which asks for 0.16. Versions up to 0.18.1 have the advisory GHSA-238p-pmpm-9mq7. A test checks the lock file. Remove the entry when `micromark-extension-math` asks for a fixed version.
 
@@ -92,7 +92,15 @@ Update a tool:
    Renew the lock of the SBOM validators for every Python from 3.12 (the CI runners) up:
    `uv pip compile tools/sbom/requirements.in --universal --python-version 3.12 --generate-hashes --upgrade --custom-compile-command "see docs/dependencies.md" --output-file tools/sbom/requirements.txt`.
 4. Run `./localPipeline.sh tools python yaml markdown mermaid`. Done when the last line is `PIPELINE PASSED`.
-   After a change in `tools/sbom/`, also run `scripts/release_assets.sh` as in [the user manual](user_manual.md#check-the-parts-list-sbom). Done when it prints `release assets: N files in dist/SHA256SUMS.txt`.
+   After a change in `tools/sbom/`, also make the release assets once with two empty stand-in archives:
+
+   ```sh
+   mkdir -p dist
+   touch dist/rust_and_robbery-v0.0.0-x86_64-unknown-linux-gnu.tar.gz dist/rust_and_robbery-v0.0.0-x86_64-pc-windows-msvc.zip
+   scripts/release_assets.sh v0.0.0 HEAD
+   ```
+
+   Done when it prints `release assets: 7 files in dist/SHA256SUMS.txt`. Then delete `dist/` and `RELEASE_NOTES.md`.
 
 ## Deferred updates
 

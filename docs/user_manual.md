@@ -66,9 +66,19 @@ Each release has archives for Linux and Windows, a checksum file and, for each s
 
 ### Check the parts list (SBOM)
 
-An SBOM (software bill of materials) lists every part built into the program: each Rust library for that system, the
-two fonts and every photo-scanned texture, with its version, licence, source and SHA-256 checksum. Each system has the
-same list in two standard formats. Take the one your tool reads:
+An SBOM (software bill of materials) lists the parts built into the program: each Rust library the program uses on
+that system, the two fonts and every photo-scanned texture, with its version, licence, source and SHA-256 checksum.
+Three kinds of parts are not listed:
+
+- the libraries that only build scripts use (small programs that run before the game is compiled), for example `cc` and
+  `pkg-config`;
+- the Rust standard library, which every Rust program contains;
+- the system libraries the game loads when it starts, for example the sound and graphics drivers.
+
+The macro libraries (for example `serde_derive`) also run only while the game is compiled, but they are listed, with the
+libraries they use, as in the licence notices of the game.
+
+Each system has the same list in two standard formats. Take the one your tool reads:
 
 | File | Format | Take it for |
 |---|---|---|

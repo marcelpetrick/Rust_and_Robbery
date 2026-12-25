@@ -50,10 +50,19 @@ def cyclonedx_errors(path):
     licensing = get_spdx_licensing()
     for part in parts:
         for name, expression in expressions(part):
-            info = licensing.validate(expression, strict=True)
-            if info.errors:
-                errors.append(f"CycloneDX licence of {name}: {'; '.join(info.errors)}")
+            problems = licence_errors(licensing, expression)
+            if problems:
+                errors.append(f"CycloneDX licence of {name}: {'; '.join(problems)}")
     return errors
+
+
+def licence_errors(licensing, expression):
+    """Why an expression is not valid; license-expression 30.4.4 raises on
+    some broken ones (for example "MIT OR") instead of listing the error."""
+    try:
+        return licensing.validate(expression, strict=True).errors
+    except AttributeError:
+        return [f"{expression!r} is not a valid SPDX expression"]
 
 
 def spdx_errors(path):

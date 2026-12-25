@@ -181,8 +181,28 @@ class Workflows(unittest.TestCase):
             "scripts/sbom_validate.py",
             "tools/sbom/requirements.txt",
             "--require-hashes",
+            # Build-time crates are not built into the program (finding #4).
+            "--no-build-deps",
+            # The crates the program links, to compare with (finding #3).
+            '--filter-platform "$target"',
+            'scripts/sbom.py check --root "$root" --metadata',
         ):
             self.assertIn(needle, script)
+        # Every file in dist/ is summed, so no second loop over the SBOMs.
+        self.assertNotIn("SHA256SUMS.txt lacks", script)
+
+    def test_the_tools_stage_installs_the_sbom_validators(self):
+        # The python stage runs their tests; release_assets.sh reuses the
+        # same folder and marker.
+        pipeline = read("localPipeline.sh")
+        tools = re.search(r"(?ms)^stage_tools\(\) \{\n.*?^\}\n", pipeline).group(0)
+        self.assertIn(
+            'install_python_lock "$ROOT/tools/sbom/requirements.txt" "$TOOLS_DIR/sbom"',
+            tools,
+        )
+        assets = read("scripts/release_assets.sh")
+        self.assertIn('validators="$root/target/tools/sbom"', assets)
+        self.assertIn('"$validators/.installed-lock"', assets)
 
     def test_ci_requires_rendered_frames(self):
         ci = read(".github/workflows/ci.yml")
@@ -254,6 +274,40 @@ class NodeToolInstall(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertNotIn("installed", done.stdout)
         self.assertIn("browser of puppeteer is missing", done.stderr)
+
+
+class PythonLockInstall(unittest.TestCase):
+    """install_python_lock with a fake uv: a lock is installed once."""
+
+    def test_a_lock_is_installed_once_and_again_when_it_changes(self):
+        text = read("localPipeline.sh")
+        function = re.search(r"(?ms)^install_python_lock\(\) \{\n.*?^\}\n", text).group(
+            0
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            shell = f"""
+                set -euo pipefail
+                uv() {{ echo "uv $1"; mkdir -p {tmp}/env/bin; }}
+                {function}
+                echo 'a==1' >{tmp}/lock.txt
+                install_python_lock {tmp}/lock.txt {tmp}/env
+                install_python_lock {tmp}/lock.txt {tmp}/env
+                echo 'a==2' >{tmp}/lock.txt
+                install_python_lock {tmp}/lock.txt {tmp}/env
+                cat {tmp}/env/.installed-lock
+            """
+            done = subprocess.run(
+                ["bash", "-c", shell],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(
+            done.stdout.split("\n"),
+            ["uv venv", "uv pip", "uv venv", "uv pip", "a==2", ""],
+        )
 
 
 class RenderSwitch(unittest.TestCase):

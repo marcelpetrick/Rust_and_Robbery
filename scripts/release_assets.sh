@@ -39,7 +39,8 @@ done
 if ! grep -q -- "$CARGO_CYCLONEDX_VERSION" <<<"$(cargo cyclonedx --version 2>/dev/null)"; then
     cargo install --locked --root "$root/target/tools" cargo-cyclonedx --version "$CARGO_CYCLONEDX_VERSION"
 fi
-# The validators of the official formats, from the hashed lock in tools/sbom.
+# The validators of the official formats, from the hashed lock in tools/sbom
+# (the tools stage of localPipeline.sh installs the same folder).
 validators="$root/target/tools/sbom"
 lock="$root/tools/sbom/requirements.txt"
 if ! cmp -s "$lock" "$validators/.installed-lock"; then
@@ -49,13 +50,19 @@ if ! cmp -s "$lock" "$validators/.installed-lock"; then
     uv pip sync --quiet --python "$validators/bin/python" --require-hashes "$lock"
     cp "$lock" "$validators/.installed-lock"
 fi
+work="$root/target/release-assets"
+mkdir -p "$work"
 for target in "${TARGETS[@]}"; do
-    cargo cyclonedx --format json --spec-version 1.5 --target "$target" --target-in-filename
+    # Only the crates built into the program: build scripts and their
+    # crates run on the build machine and are left out.
+    cargo cyclonedx --format json --spec-version 1.5 --target "$target" --target-in-filename --no-build-deps
+    # The crates the program links on this target, for the check.
+    cargo metadata --format-version 1 --locked --filter-platform "$target" >"$work/metadata-$target.json"
     sbom="dist/rust_and_robbery-${label}-${target}-sbom"
     # Adds the fonts and scanned textures, removes the build folder.
     python3 -I scripts/sbom.py complete --root "$root" "crates/rr_game/rr_game_${target}.cdx.json" "$sbom.cdx.json"
     python3 -I scripts/sbom.py spdx --namespace-base "$NAMESPACE_BASE/$label" "$sbom.cdx.json" "$sbom.spdx.json"
-    python3 -I scripts/sbom.py check --root "$root" "$sbom.cdx.json" "$sbom.spdx.json"
+    python3 -I scripts/sbom.py check --root "$root" --metadata "$work/metadata-$target.json" "$sbom.cdx.json" "$sbom.spdx.json"
     "$validators/bin/python" -I scripts/sbom_validate.py "$sbom.cdx.json" "$sbom.spdx.json"
 done
 
@@ -69,11 +76,5 @@ for f in dist/*; do
     [[ -f "$f" && "$f" != dist/SHA256SUMS.txt ]] && files+=("${f#dist/}")
 done
 (cd dist && sha256sum -- "${files[@]}" >SHA256SUMS.txt && sha256sum -c --quiet SHA256SUMS.txt)
-for target in "${TARGETS[@]}"; do
-    for kind in cdx spdx; do
-        grep -qxF -- "$(cd dist && sha256sum -- "rust_and_robbery-${label}-${target}-sbom.${kind}.json")" dist/SHA256SUMS.txt ||
-            { echo "release assets: SHA256SUMS.txt lacks the $kind SBOM of $target" >&2; exit 1; }
-    done
-done
 cat dist/SHA256SUMS.txt
 echo "release assets: ${#files[@]} files in dist/SHA256SUMS.txt"

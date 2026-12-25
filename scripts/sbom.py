@@ -9,15 +9,22 @@ parts. It uses only the Python standard library.
   sbom.py complete --root DIR RAW.cdx.json OUT.cdx.json
       Adds the files built into the program (the fonts of FONT_DIR and the
       scanned textures of TEXTURE_DIR, read from the files and their
-      SOURCES.md records), writes every licence as a normalised SPDX
-      expression and replaces the build folder in every reference.
+      SOURCES.md records), writes every licence expression with single
+      spaces and replaces the build folder in every reference.
   sbom.py spdx --namespace-base URL IN.cdx.json OUT.spdx.json
       Writes the SPDX 2.3 JSON twin of a completed CycloneDX file. Unknown
       data reads NOASSERTION; nothing is guessed.
-  sbom.py check --root DIR IN.cdx.json IN.spdx.json
+  sbom.py check --root DIR --metadata META.json IN.cdx.json IN.spdx.json
       Fails (exit 1) on a broken or incomplete pair: a part missing on one
-      side, a relationship end that does not exist, an invalid licence, a
-      missing hash or bundled file, or a build folder left in a file.
+      side or different, a crate the program links (by META.json, the
+      output of cargo metadata --filter-platform for the target) missing or
+      one it does not link listed, a dependency on a part that does not
+      exist, a document that does not DESCRIBE the program, an SPDX package
+      with filesAnalyzed not false, a licence missing or not written with
+      single spaces, a missing hash, a bundled file missing, stale or not a
+      dependency of the program, or a build folder left in a file. The
+      format rules (schema, licence list, SPDX IDs and relationship ends)
+      are checked by sbom_validate.py.
 
 Done when each step prints its "sbom <step>:" line and exits 0.
 """
@@ -25,6 +32,7 @@ Done when each step prints its "sbom <step>:" line and exits 0.
 import argparse
 import copy
 import hashlib
+import importlib.util
 import json
 import re
 import struct
@@ -61,107 +69,19 @@ SHA256 = re.compile(r"^[0-9a-f]{64}$")
 UUID = re.compile(
     r"^urn:uuid:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
 )
-SPDX_ID = re.compile(r"^SPDXRef-[A-Za-z0-9.-]+$")
-LICENCE_ID = re.compile(
-    r"^(?:(?:DocumentRef-[A-Za-z0-9.-]+:)?LicenseRef-[A-Za-z0-9.-]+"
-    r"|[A-Za-z0-9][A-Za-z0-9.-]*\+?)$"
-)
-EXCEPTION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]*$")
-OPERATORS = ("AND", "OR", "WITH")
 
 
-# ---- Licence expressions ---------------------------------------------------
-
-
-def licence_tokens(text):
-    """The tokens of an expression; a cargo list "A/B" becomes "(A OR B)"."""
-    tokens = []
-    for token in re.findall(r"\(|\)|[^\s()]+", text):
-        if "/" in token and token != "/":
-            names = token.split("/")
-            if not all(names):
-                raise ValueError(f"licence {text!r}: empty name in {token!r}")
-            tokens += ["(", *" OR ".join(names).split(" "), ")"]
-        else:
-            tokens.append(token.upper() if token.upper() in OPERATORS else token)
-    return tokens
-
-
-class LicenceParser:
-    """Reads an SPDX expression into a tree: or, and, with and id nodes."""
-
-    def __init__(self, text):
-        self.text = text
-        self.tokens = licence_tokens(text)
-        self.at = 0
-
-    def fail(self, why):
-        raise ValueError(f"licence {self.text!r}: {why}")
-
-    def peek(self):
-        return self.tokens[self.at] if self.at < len(self.tokens) else None
-
-    def take(self):
-        token = self.peek()
-        if token is None:
-            self.fail("ends too early")
-        self.at += 1
-        return token
-
-    def parse(self):
-        tree = self.expression()
-        if self.peek() is not None:
-            self.fail(f"unexpected {self.peek()!r}")
-        return tree
-
-    def expression(self):
-        terms = [self.conjunction()]
-        while self.peek() == "OR":
-            self.take()
-            terms.append(self.conjunction())
-        return terms[0] if len(terms) == 1 else ("or", terms)
-
-    def conjunction(self):
-        terms = [self.term()]
-        while self.peek() == "AND":
-            self.take()
-            terms.append(self.term())
-        return terms[0] if len(terms) == 1 else ("and", terms)
-
-    def term(self):
-        token = self.take()
-        if token == "(":
-            tree = self.expression()
-            if self.take() != ")":
-                self.fail("missing ')'")
-            return tree
-        if token in OPERATORS or token == ")" or not LICENCE_ID.match(token):
-            self.fail(f"{token!r} is not a licence identifier")
-        if self.peek() == "WITH":
-            self.take()
-            exception = self.take()
-            if not EXCEPTION_ID.match(exception) or exception in OPERATORS:
-                self.fail(f"{exception!r} is not an exception identifier")
-            return ("with", token, exception)
-        return ("id", token)
-
-
-def licence_text(tree, inside_and=False):
-    kind = tree[0]
-    if kind == "id":
-        return tree[1]
-    if kind == "with":
-        return f"{tree[1]} WITH {tree[2]}"
-    if kind == "and":
-        return " AND ".join(licence_text(term, True) for term in tree[1])
-    text = " OR ".join(licence_text(term) for term in tree[1])
-    return f"({text})" if inside_and else text
+# ---- Licences --------------------------------------------------------------
 
 
 def normalise_licence(text):
-    """A valid SPDX expression in one spelling: single spaces, upper-case
-    operators, brackets only where AND would bind an OR. Raises ValueError."""
-    return licence_text(LicenceParser(text).parse())
+    """A licence expression with single spaces. cargo-cyclonedx writes valid
+    SPDX expressions, but keeps the spacing of Cargo.toml; sbom_validate.py
+    checks the expression itself. Raises ValueError on an empty one."""
+    normal = " ".join(str(text or "").split())
+    if not normal:
+        raise ValueError("no licence")
+    return normal
 
 
 def record_licence(text):
@@ -378,15 +298,9 @@ def part_label(part):
 
 
 def part_licence(part):
-    """The licence expression of a part as written, or None."""
+    """The licence expression of a part with one licence entry, or None."""
     entries = part.get("licenses") or []
-    if len(entries) != 1:
-        return None
-    entry = entries[0]
-    if "expression" in entry:
-        return entry["expression"]
-    licence = entry.get("license", {})
-    return licence.get("id") or licence.get("name")
+    return entries[0].get("expression") if len(entries) == 1 else None
 
 
 def part_sha256(part):
@@ -417,12 +331,9 @@ def relative_refs(value, roots):
         return [relative_refs(item, roots) for item in value]
     if isinstance(value, str):
         for root in roots:
-            for prefix, short in (
-                (f"path+file://{root}/", "path+file:"),
-                (f"path+file://{root}#", "path+file:.#"),
-            ):
-                if value.startswith(prefix):
-                    return short + value[len(prefix) :]
+            prefix = f"path+file://{root}/"
+            if value.startswith(prefix):
+                return "path+file:" + value[len(prefix) :]
     return value
 
 
@@ -435,23 +346,16 @@ def complete(raw, root):
             # A local crate has no registry, and its purl only names the folder.
             part.pop("purl", None)
         if "licenses" in part:
-            if len(part["licenses"]) != 1:
-                raise ValueError(f"{part_label(part)}: more than one licence entry")
-            part["licenses"] = [
-                {"expression": normalise_licence(part_licence(part) or "")}
-            ]
+            if part_licence(part) is None:
+                raise ValueError(f"{part_label(part)}: not one licence expression")
+            part["licenses"] = [{"expression": normalise_licence(part_licence(part))}]
     refs = {part.get("bom-ref") for part, _ in all_parts(cdx)}
     bundled = bundled_parts(root)
     for part in bundled:
         if part["bom-ref"] in refs:
             raise ValueError(f"{part['bom-ref']} is already listed")
     cdx.setdefault("components", []).extend(bundled)
-    tools = cdx["metadata"].setdefault("tools", [])
-    tool = {"name": TOOL_NAME}
-    if isinstance(tools, dict):
-        tools.setdefault("components", []).append({"type": "application", **tool})
-    else:
-        tools.append(tool)
+    cdx["metadata"].setdefault("tools", []).append({"name": TOOL_NAME})
     root_ref = cdx["metadata"]["component"]["bom-ref"]
     dependencies = cdx.setdefault("dependencies", [])
     entry = next((d for d in dependencies if d.get("ref") == root_ref), None)
@@ -534,8 +438,6 @@ def spdx_package(part, spdx_id):
 
 def cyclonedx_tools(cdx):
     tools = cdx.get("metadata", {}).get("tools", [])
-    if isinstance(tools, dict):
-        tools = tools.get("components", [])
     return [
         (
             f"Tool: {tool['name']}-{tool['version']}"
@@ -603,14 +505,45 @@ def to_spdx(cdx, name, namespace_base):
 
 
 def licence_problem(text):
-    """Why a licence expression is not valid and normalised, or None."""
-    if not text:
-        return "no licence"
+    """Why a licence is missing or not written with single spaces, or None."""
     try:
         normal = normalise_licence(text)
     except ValueError as error:
         return str(error)
     return None if normal == text else f"licence {text!r} is not written as {normal!r}"
+
+
+def load_script(name):
+    """A module of this folder; python3 -I does not put it on the path."""
+    path = Path(__file__).resolve().parent / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def linked_crates(meta, package):
+    """(name, version) of every crate package links, by the same rule as
+    the licence notices: normal dependencies, without workspace members."""
+    licences = load_script("third_party_licenses")
+    return {(p["name"], p["version"]) for p in licences.linked_packages(meta, package)}
+
+
+def check_crates(cdx, linked):
+    """The listed crates (parts from a registry) against the linked ones."""
+    listed = {
+        (part.get("name"), part.get("version"))
+        for part, _ in all_parts(cdx)
+        if part.get("type") != "file"
+        and not str(part.get("bom-ref", "")).startswith("path+file:")
+    }
+    return [
+        f"CycloneDX: the program links {name} {version}, which is not listed"
+        for name, version in sorted(linked - listed)
+    ] + [
+        f"CycloneDX: {name} {version} is listed, but the program does not link it"
+        for name, version in sorted(listed - linked)
+    ]
 
 
 def build_path_problems(text, root, which):
@@ -684,70 +617,6 @@ def check_cyclonedx(cdx, root):
             errors.append(f"CycloneDX: the program does not depend on {want['name']}")
     return errors + build_path_problems(
         json.dumps(cdx, ensure_ascii=False), root, "CycloneDX"
-    )
-
-
-def check_spdx(spdx, root):
-    errors = []
-    for key, want in (
-        ("spdxVersion", "SPDX-2.3"),
-        ("dataLicense", "CC0-1.0"),
-        ("SPDXID", "SPDXRef-DOCUMENT"),
-    ):
-        if spdx.get(key) != want:
-            errors.append(f"SPDX: {key} must be {want}")
-    if not spdx.get("name"):
-        errors.append("SPDX: the document has no name")
-    if not re.match(r"^https?://[^\s#]+$", spdx.get("documentNamespace", "")):
-        errors.append("SPDX: documentNamespace is not an absolute URI without '#'")
-    info = spdx.get("creationInfo", {})
-    if not re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", info.get("created", "")):
-        errors.append("SPDX: creationInfo created is not YYYY-MM-DDThh:mm:ssZ")
-    creators = info.get("creators") or []
-    if not creators or not all(
-        re.match(r"^(Person|Organization|Tool): \S", c) for c in creators
-    ):
-        errors.append("SPDX: creationInfo creators are missing or malformed")
-    packages = spdx.get("packages", [])
-    ids = Counter(package.get("SPDXID") for package in packages)
-    for spdx_id, count in ids.items():
-        if count > 1:
-            errors.append(f"SPDX: SPDXID {spdx_id} is not unique")
-        if not SPDX_ID.match(spdx_id or ""):
-            errors.append(f"SPDX: SPDXID {spdx_id} is not valid")
-    for package in packages:
-        label = f"{package.get('name')}@{package.get('versionInfo', '-')}"
-        declared = package.get("licenseDeclared")
-        problem = licence_problem(declared) if declared != NOASSERTION else None
-        if problem:
-            errors.append(f"SPDX: {label}: {problem}")
-        if (
-            not package.get("downloadLocation")
-            or package.get("filesAnalyzed") is not False
-        ):
-            errors.append(
-                f"SPDX: {label}: needs downloadLocation and filesAnalyzed false"
-            )
-        for checksum in package.get("checksums", []):
-            if checksum.get("algorithm") != "SHA256" or not SHA256.match(
-                checksum.get("checksumValue", "")
-            ):
-                errors.append(f"SPDX: {label}: bad checksum")
-    known = set(ids) | {"SPDXRef-DOCUMENT"}
-    describes = []
-    for relation in spdx.get("relationships", []):
-        for end in (relation.get("spdxElementId"), relation.get("relatedSpdxElement")):
-            if end not in known:
-                errors.append(f"SPDX: relationship end {end} does not exist")
-        if (
-            relation.get("spdxElementId") == "SPDXRef-DOCUMENT"
-            and relation.get("relationshipType") == "DESCRIBES"
-        ):
-            describes.append(relation)
-    if len(describes) != 1:
-        errors.append("SPDX: the document must DESCRIBE exactly one package")
-    return errors + build_path_problems(
-        json.dumps(spdx, ensure_ascii=False), root, "SPDX"
     )
 
 
@@ -840,12 +709,38 @@ def check_pair(cdx, spdx):
         f"{kind} only in the SPDX file: {show(a)} -> {show(b)}"
         for kind, a, b in sorted(have - want, key=str)
     ]
+    root = cdx_key(parts[0][0])
+    described = [
+        by_id.get(r.get("relatedSpdxElement"))
+        for r in spdx.get("relationships", [])
+        if r.get("spdxElementId") == "SPDXRef-DOCUMENT"
+        and r.get("relationshipType") == "DESCRIBES"
+    ]
+    if described != [root]:
+        errors.append(
+            f"SPDX: the document must DESCRIBE the program {show(root)} alone"
+        )
     return errors
 
 
-def check(cdx, spdx, root):
-    """Every problem of a CycloneDX and SPDX pair; empty when both are sound."""
-    return check_cyclonedx(cdx, root) + check_spdx(spdx, root) + check_pair(cdx, spdx)
+def check(cdx, spdx, root, linked):
+    """Every problem of a CycloneDX and SPDX pair; empty when both are sound.
+    linked holds (name, version) of every crate the program links."""
+    errors = check_cyclonedx(cdx, root)
+    if errors and errors[-1] == "CycloneDX: no metadata.component":
+        return errors
+    return (
+        errors
+        + check_crates(cdx, linked)
+        + [
+            f"SPDX: {package.get('name')} {package.get('versionInfo', '')}: "
+            "filesAnalyzed must be false"
+            for package in spdx.get("packages", [])
+            if package.get("filesAnalyzed") is not False
+        ]
+        + build_path_problems(json.dumps(spdx, ensure_ascii=False), root, "SPDX")
+        + check_pair(cdx, spdx)
+    )
 
 
 # ---- Command line ----------------------------------------------------------
@@ -882,6 +777,7 @@ def main(argv=None):
     step.add_argument("out", type=Path)
     step = steps.add_parser("check")
     step.add_argument("--root", required=True, type=Path)
+    step.add_argument("--metadata", required=True, type=Path)
     step.add_argument("cdx", type=Path)
     step.add_argument("spdx", type=Path)
     args = parser.parse_args(argv)
@@ -903,7 +799,9 @@ def main(argv=None):
             )
         else:
             cdx, spdx = read_json(args.cdx), read_json(args.spdx)
-            errors = check(cdx, spdx, args.root)
+            program = cdx["metadata"]["component"]["name"]
+            linked = linked_crates(read_json(args.metadata), program)
+            errors = check(cdx, spdx, args.root, linked)
             for error in errors:
                 print(f"sbom check: {error}", file=sys.stderr)
             if errors:

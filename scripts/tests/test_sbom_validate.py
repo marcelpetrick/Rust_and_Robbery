@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Tests of sbom_validate.py: the official validators pass a sound pair and
 fail each kind of broken file. They need the pinned environment of
-tools/sbom (made by scripts/release_assets.sh); without it they are skipped."""
+tools/sbom, which the tools stage of localPipeline.sh installs. Without it
+they are skipped, but under CI (CI set) they fail instead."""
 
 import copy
 import importlib.util
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -27,8 +29,34 @@ def load(name):
 fixtures = load("test_sbom")
 
 
-@unittest.skipUnless(PYTHON.exists(), "the environment of tools/sbom is not installed")
+def need_validators(python=PYTHON, environ=os.environ):
+    """Skips where the environment of tools/sbom is missing, fails under CI."""
+    if python.exists():
+        return
+    if environ.get("CI"):
+        raise AssertionError(f"{python} is missing: run ./localPipeline.sh tools")
+    raise unittest.SkipTest("the environment of tools/sbom is not installed")
+
+
+class MissingValidators(unittest.TestCase):
+    def test_an_installed_environment_runs_the_tests(self):
+        self.assertIsNone(need_validators(Path(__file__), {"CI": "true"}))
+
+    def test_a_missing_environment_fails_under_ci(self):
+        with self.assertRaisesRegex(AssertionError, "localPipeline.sh tools"):
+            need_validators(Path("/nonexistent/python"), {"CI": "true"})
+
+    def test_a_missing_environment_is_skipped_elsewhere(self):
+        for environ in ({}, {"CI": ""}):
+            with self.subTest(environ=environ), self.assertRaises(unittest.SkipTest):
+                need_validators(Path("/nonexistent/python"), environ)
+
+
 class Validators(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        need_validators()
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = fixtures.make_tree(self.tmp.name)
@@ -69,6 +97,19 @@ class Validators(unittest.TestCase):
         cdx["components"][1]["licenses"] = [{"expression": "MIT OR Foo-Bar-Licence"}]
         self.assertFails(self.validate(cdx=cdx), "Foo-Bar-Licence")
 
+    def test_a_broken_licence_expression_in_cyclonedx(self):
+        # license-expression 30.4.4 raises on some of these instead of
+        # reporting them; each still gets its line.
+        cdx = copy.deepcopy(self.cdx)
+        broken = ("MIT OR", "M!T", "MIT/Apache-2.0", "(MIT")
+        for part, text in zip(cdx["components"][3:7], broken):
+            part["licenses"] = [{"expression": text}]
+        result = self.validate(cdx=cdx)
+        for part in cdx["components"][3:7]:
+            with self.subTest(part=part["name"]):
+                self.assertFails(result, f"CycloneDX licence of {part['name']}: ")
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_an_unknown_licence_in_spdx(self):
         spdx = copy.deepcopy(self.spdx)
         spdx["packages"][1]["licenseDeclared"] = "Foo-Bar-Licence"
@@ -89,6 +130,33 @@ class Validators(unittest.TestCase):
             }
         )
         self.assertFails(self.validate(spdx=spdx), "SPDXRef-none")
+
+    def test_broken_spdx_rules(self):
+        # sbom.py check leaves the SPDX format rules to spdx-tools.
+        spdx = copy.deepcopy(self.spdx)
+        spdx["dataLicense"] = "MIT"
+        spdx["documentNamespace"] = "no-uri"
+        spdx["packages"][1]["SPDXID"] = spdx["packages"][0]["SPDXID"]
+        spdx["packages"][2]["SPDXID"] = "SPDXRef-a_b"
+        spdx["packages"][4]["checksums"][0]["checksumValue"] = "xyz"
+        result = self.validate(spdx=spdx)
+        for message in (
+            'data_license must be "CC0-1.0"',
+            "document_namespace must be a valid URI",
+            "every spdx_id must be unique",
+            "but is: SPDXRef-a_b",
+            "64 lowercase hexadecimal digits",
+        ):
+            with self.subTest(message=message):
+                self.assertFails(result, message)
+
+    def test_a_wrong_spdx_version_or_time(self):
+        spdx = copy.deepcopy(self.spdx)
+        spdx["spdxVersion"] = "SPDX-2.2"
+        self.assertFails(self.validate(spdx=spdx), "SPDX version SPDX-2.2")
+        spdx = copy.deepcopy(self.spdx)
+        spdx["creationInfo"]["created"] = "2026-12-25T09:05:47.81Z"
+        self.assertFails(self.validate(spdx=spdx), "does not match format")
 
     def test_wrong_arguments(self):
         result = subprocess.run(
