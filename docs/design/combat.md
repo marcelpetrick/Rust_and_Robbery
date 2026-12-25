@@ -143,7 +143,25 @@ each level-ground number from the tip within 5 cm stays open until then.
   so a guard at 50° on the side where the arc starts is hit up to 0.0975 s before the key pose, one straight ahead
   0.0225 s before it, and one at 50° on the far side up to 0.0525 s after it. S4 measures the real bearing times on the
   speed curve. The thrust (±15°) and the cosh (±30°) do not sweep: they hit at their contact.
-  Tests: `the_first_guard_in_the_arc_takes_the_hit_at_30_60_and_144_fps`, `a_guard_outside_the_arc_is_not_hit`,
+- **A turning view** (arc study review, #2 and #3, 2026-12-25). The player may turn while the blade sweeps. Every
+  bearing is taken with the view of its moment: a slash hits a target when the blade passes the target's bearing as
+  seen at that moment, while both lie inside the arc; a thrust or a cosh takes the view of its contact. The game gives
+  the phase and the view at both ends of each frame, and the rule takes both as running evenly within the frame. So a
+  guard whom the turning view carries into the arc is hit when the blade passes him there, and one carried out before
+  the blade arrives is not. Two targets of one kind within 0.01° of each other count as one bearing whichever frame
+  the blade passes them in, and the nearer takes the hit. With the blade at an even pace and a steady turn every frame
+  rate hits the same target, and while the blade outruns the turn a target is passed in one frame only, so nobody is
+  hit twice. On a curve that is not even within a frame, a guard whom the view carries across an edge of the arc while
+  the blade is there may be judged differently at different frame rates; such a guard stands within one frame's turn
+  of that edge (at most 10° at 300°/s and 30 fps). Where the turn outruns a slowing blade, a guard could be passed
+  twice; one blow still hits one target, because the game stops asking after a hit. The sweep of turns from 0 to
+  300°/s both ways, both cuts and 30, 60 and 144 fps finds no missed guard, no double hit and no hit without a
+  crossing on the even pace (2000 crossings on the reference run), and on the eased test curve no double hit and 53
+  edge cases in 21 600 runs. Tests: `a_turning_view_misses_no_guard_the_blade_crosses_and_hits_none_twice`,
+  `on_an_eased_sweep_frame_rates_differ_only_near_the_edges_of_the_arc`,
+  `two_guards_at_one_bearing_give_the_hit_to_the_nearer_wherever_a_frame_ends`.
+  Tests of the arc: `the_first_guard_in_the_arc_takes_the_hit_at_30_60_and_144_fps`,
+  `a_guard_outside_the_arc_is_not_hit`,
   `reach_and_tip_agree_within_5_cm` (on level ground: the feet less than 0.3 m apart, pass 3, #3),
   `a_slash_lands_when_the_blade_passes_the_targets_bearing`, `a_thrust_between_two_guards_hits_the_nearer`,
   `a_sweep_passes_a_dummy_while_a_guard_stands_in_the_arc`.

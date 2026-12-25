@@ -39,7 +39,8 @@ fn me() -> Attacker {
     Attacker {
         eye: V3::new(0.0, 1.62, 0.0),
         feet: 0.0,
-        facing: V3::FORWARD,
+        facing_before: V3::FORWARD,
+        facing_after: V3::FORWARD,
     }
 }
 
@@ -80,6 +81,21 @@ fn whole(strike: Strike, targets: &[Target]) -> Option<usize> {
     first_hit(strike, -1.0, 2.0, &me(), targets, &open)
 }
 
+/// The blow from 0.1 s to 0.3 s after the press in one long frame, while
+/// the view turns right at `turn` degrees a second from north.
+fn turning_whole(strike: Strike, turn: f32, targets: &[Target]) -> Option<usize> {
+    let phase = match strike {
+        Strike::Slash { .. } => even,
+        Strike::Thrust | Strike::Cosh => cosh_phase,
+    };
+    let attacker = Attacker {
+        facing_before: heading(turn * 0.1),
+        facing_after: heading(turn * 0.3),
+        ..me()
+    };
+    first_hit(strike, phase(0.1), phase(0.3), &attacker, targets, &open)
+}
+
 /// Phase of a slash `t` seconds after the press, at an even pace.
 fn even(t: f32) -> f32 {
     (t - WIND_UP) / ARC
@@ -101,12 +117,14 @@ fn cosh_phase(t: f32) -> f32 {
     (t - RAISE) / STRIKE
 }
 
-/// Steps a blow through frames of the given lengths, repeated, and returns
-/// the target hit with the phases of the frame that hit it.
+/// Steps a blow through frames of the given lengths, repeated, while the
+/// view turns right at `turn` degrees a second from north, and returns the
+/// target hit with the phases of the frame that hit it.
 fn play(
     strike: Strike,
     frames: &[f32],
     phase: fn(f32) -> f32,
+    turn: f32,
     targets: &[Target],
 ) -> Option<(usize, f32, f32)> {
     let (mut t, mut k) = (0.0, 0);
@@ -114,8 +132,13 @@ fn play(
         let dt = frames[k % frames.len()];
         k += 1;
         let (before, after) = (phase(t), phase(t + dt));
+        let attacker = Attacker {
+            facing_before: heading(turn * t),
+            facing_after: heading(turn * (t + dt)),
+            ..me()
+        };
         t += dt;
-        if let Some(i) = first_hit(strike, before, after, &me(), targets, &open) {
+        if let Some(i) = first_hit(strike, before, after, &attacker, targets, &open) {
             return Some((i, before, after));
         }
     }
@@ -159,7 +182,7 @@ fn the_first_guard_in_the_arc_takes_the_hit_at_30_60_and_144_fps() {
         let u = passage(strike, spots[expected].0);
         for (rate, frames) in rates() {
             for (curve, phase) in [("even", even as fn(f32) -> f32), ("eased", eased)] {
-                let (hit, before, after) = play(strike, &frames, phase, &guards)
+                let (hit, before, after) = play(strike, &frames, phase, 0.0, &guards)
                     .unwrap_or_else(|| panic!("{strike:?} {spots:?} {rate} {curve}: no hit"));
                 assert_eq!(hit, expected, "{strike:?} {spots:?} {rate} {curve}");
                 assert!(
@@ -191,22 +214,30 @@ fn every_frame_rate_hits_what_one_long_step_hits() {
                 t
             })
             .collect();
-        let expected = whole(strike, &targets);
+        // A steady turn on an even phase is exact within one long frame.
+        let turn = if rng.below(2) == 0 {
+            0.0
+        } else {
+            rng.range_f32(-300.0, 300.0)
+        };
+        let expected = turning_whole(strike, turn, &targets);
         if expected.is_some() {
             hits += 1;
         } else {
             misses += 1;
         }
+        // An eased sweep is exact only while the view holds still.
         let curves: [fn(f32) -> f32; 2] = match strike {
-            Strike::Slash { .. } => [even, eased],
+            Strike::Slash { .. } if turn == 0.0 => [even, eased],
+            Strike::Slash { .. } => [even, even],
             Strike::Thrust | Strike::Cosh => [cosh_phase, cosh_phase],
         };
         for (rate, frames) in rates() {
             for phase in curves {
-                let got = play(strike, &frames, phase, &targets).map(|h| h.0);
+                let got = play(strike, &frames, phase, turn, &targets).map(|h| h.0);
                 assert_eq!(
                     got, expected,
-                    "scene {scene} {strike:?} {rate}: {targets:?}"
+                    "scene {scene} {strike:?} turn {turn} {rate}: {targets:?}"
                 );
             }
         }
@@ -315,6 +346,31 @@ fn two_guards_at_one_bearing_give_the_hit_to_the_nearer() {
 }
 
 #[test]
+fn two_guards_at_one_bearing_give_the_hit_to_the_nearer_wherever_a_frame_ends() {
+    // From the right the blade passes 20 degrees 0.004 % of its arc before
+    // 19.996 degrees: within SAME_BEARING, so one bearing.
+    let pair = [guard(20.0, 1.5), guard(19.996, 1.0)];
+    let (far, near) = (passage(RIGHT, 20.0), passage(RIGHT, 19.996));
+    assert!(
+        near - far > 3.0e-5 && near - far < SAME_BEARING,
+        "{far} {near}"
+    );
+    for split in [far - 1.0e-5, f32::midpoint(far, near), near + 1.0e-5] {
+        let first = first_hit(RIGHT, -1.0, split, &me(), &pair, &open);
+        let second = first_hit(RIGHT, split, 2.0, &me(), &pair, &open);
+        assert_eq!(first.or(second), Some(1), "frame ends at {split}");
+    }
+    // Further apart than SAME_BEARING, the blade meets the farther first.
+    let apart = [guard(20.0, 1.5), guard(19.98, 1.0)];
+    assert_eq!(whole(RIGHT, &apart), Some(0));
+    assert_eq!(whole(LEFT, &apart), Some(1));
+    // Of a guard and a dummy at one bearing, the guard.
+    let mixed = [guard(20.0, 1.5), dummy(19.996, 1.0)];
+    assert_eq!(whole(RIGHT, &mixed), Some(0));
+    assert_eq!(whole(LEFT, &mixed), Some(0));
+}
+
+#[test]
 fn a_thrust_between_two_guards_hits_the_nearer() {
     let pair = [guard(10.0, 1.7), guard(-10.0, 1.2)];
     assert_eq!(whole(Strike::Thrust, &pair), Some(1));
@@ -335,11 +391,11 @@ fn a_thrust_between_two_guards_hits_the_nearer() {
 fn a_sweep_passes_a_dummy_while_a_guard_stands_in_the_arc() {
     let guarded = [dummy(10.0, 1.0), guard(-30.0, 1.3)];
     for (rate, frames) in rates() {
-        let right = play(RIGHT, &frames, even, &guarded).map(|h| h.0);
+        let right = play(RIGHT, &frames, even, 0.0, &guarded).map(|h| h.0);
         assert_eq!(right, Some(1), "{rate}: the blade passes the dummy first");
-        let left = play(LEFT, &frames, even, &guarded).map(|h| h.0);
+        let left = play(LEFT, &frames, even, 0.0, &guarded).map(|h| h.0);
         assert_eq!(left, Some(1), "{rate}: the guard comes first");
-        let alone = play(RIGHT, &frames, even, &guarded[..1]).map(|h| h.0);
+        let alone = play(RIGHT, &frames, even, 0.0, &guarded[..1]).map(|h| h.0);
         assert_eq!(alone, Some(0), "{rate}: no guard, the dummy");
     }
     let mut down = guard(-30.0, 1.0);
@@ -439,6 +495,50 @@ fn a_free_line_to_the_eye_or_the_chest_is_enough() {
 }
 
 #[test]
+fn rounding_at_the_edge_of_the_reach_and_the_height_band_still_counts() {
+    let (inside, beyond) = (EDGE / 2.0, EDGE * 2.0);
+    for strike in ALL {
+        let reach = strike.reach();
+        assert_eq!(
+            whole(strike, &[ahead(reach + inside, 0.0)]),
+            Some(0),
+            "{strike:?}"
+        );
+        assert_eq!(
+            whole(strike, &[ahead(reach + beyond, 0.0)]),
+            None,
+            "{strike:?}"
+        );
+        for side in [1.0, -1.0] {
+            let rise = side * (BAND_HIGH + inside);
+            assert_eq!(
+                whole(strike, &[ahead(0.5, rise)]),
+                Some(0),
+                "{strike:?} {rise}"
+            );
+            let rise = side * (BAND_HIGH + beyond);
+            assert_eq!(
+                whole(strike, &[ahead(0.5, rise)]),
+                None,
+                "{strike:?} {rise}"
+            );
+        }
+    }
+    // A hair below 0.3 m of height is in the band: the thrust reaches 1.6 m
+    // there, not its own 1.75 m.
+    for side in [1.0, -1.0] {
+        let rise = side * (BAND_LOW - inside);
+        assert_eq!(whole(Strike::Thrust, &[ahead(1.7, rise)]), None, "{rise}");
+        let rise = side * (BAND_LOW - beyond);
+        assert_eq!(
+            whole(Strike::Thrust, &[ahead(1.7, rise)]),
+            Some(0),
+            "{rise}"
+        );
+    }
+}
+
+#[test]
 fn a_target_behind_is_never_hit() {
     let behind = [
         guard(180.0, 0.8),
@@ -458,9 +558,15 @@ fn a_target_at_zero_distance_counts_as_straight_ahead() {
         V3::new(-0.6, -0.3, -0.8),
         V3::new(0.6, 0.2, 0.8),
     ] {
-        let attacker = Attacker { facing, ..me() };
+        let attacker = Attacker {
+            facing_before: facing,
+            facing_after: facing,
+            ..me()
+        };
+        // A hair behind the eye: seen from the eye, straight behind, but
+        // too close to have a bearing.
         let inside = [Target {
-            feet: V3::new(0.0, 0.0, 0.0),
+            feet: V3::new(0.0, 0.0, 0.5 * EPSILON),
             ..guard(0.0, 0.0)
         }];
         let hit =
@@ -479,7 +585,8 @@ fn the_bearing_follows_the_view_on_the_ground() {
     let attacker = Attacker {
         eye: V3::new(2.0, 1.62, 3.0),
         feet: 0.0,
-        facing: V3::new(1.0, -0.5, 0.0),
+        facing_before: V3::new(1.0, -0.5, 0.0),
+        facing_after: V3::new(1.0, -0.5, 0.0),
     };
     let b = 40.0_f32.to_radians();
     let east = Target {
@@ -512,6 +619,38 @@ fn the_bearing_follows_the_view_on_the_ground() {
             "{strike:?}: north is 90 degrees left"
         );
     }
+}
+
+#[test]
+fn a_view_straight_up_or_down_takes_its_heading_from_the_other_end_of_the_frame() {
+    let east = [Target {
+        feet: V3::new(1.2, 0.0, 0.0),
+        ..guard(0.0, 0.0)
+    }];
+    let thrust = |facing_before, facing_after| {
+        let attacker = Attacker {
+            facing_before,
+            facing_after,
+            ..me()
+        };
+        first_hit(Strike::Thrust, 0.9, 1.1, &attacker, &east, &open)
+    };
+    // Straight up or down all frame long: every target counts as ahead.
+    assert_eq!(thrust(V3::UP, V3::UP.scale(-1.0)), Some(0));
+    // Otherwise the end with a heading gives it, without a turn.
+    let looking_east = heading(90.0);
+    assert_eq!(thrust(V3::UP, looking_east), Some(0));
+    assert_eq!(thrust(looking_east, V3::UP), Some(0));
+    assert_eq!(
+        thrust(V3::UP, V3::FORWARD),
+        None,
+        "east is 90 degrees right"
+    );
+    assert_eq!(
+        thrust(V3::FORWARD, V3::UP),
+        None,
+        "east is 90 degrees right"
+    );
 }
 
 #[test]
@@ -619,7 +758,8 @@ fn cosh_behind(speed: f32, press: f32, frames: &[f32]) -> bool {
         let player = Attacker {
             eye: V3::new(0.0, 0.88, -speed * t),
             feet: 0.0,
-            facing: V3::FORWARD,
+            facing_before: V3::FORWARD,
+            facing_after: V3::FORWARD,
         };
         let patrol = Target {
             feet: V3::new(0.0, 0.0, -press - PATROL * t),
@@ -659,13 +799,197 @@ fn the_cosh_behind_a_walking_patrol_lands_within_one_frame_of_the_table() {
     }
 }
 
-#[test]
-fn tmp_literal_table() {
-    for (speed, table) in [(0.0, 1.18), (1.6, 1.55), (3.0, 1.87)] {
-        for (rate, frames) in rates() {
-            let inside = cosh_behind(speed, table - 0.01, &frames);
-            let beyond = cosh_behind(speed, table + 0.01, &frames);
-            println!("LITERAL speed {speed} table {table} {rate}: hit at -0.01 {inside}, hit at +0.01 {beyond}");
+/// A view on the ground, `degrees` right of north.
+fn heading(degrees: f32) -> V3 {
+    let r = degrees.to_radians();
+    V3::new(r.sin(), 0.0, -r.cos())
+}
+
+/// The blade's lead over a target in phase: negative before the blade
+/// reaches the target's bearing, positive once it has passed it.
+fn lead(strike: Strike, phase: f32, bearing: f32) -> f32 {
+    let side = if strike == RIGHT { 1.0 } else { -1.0 };
+    phase - (1.0 - side * bearing / 50.0) / 2.0
+}
+
+/// A bearing in degrees, wrapped to -180 to 180.
+fn wrapped(degrees: f32) -> f32 {
+    (degrees + 180.0).rem_euclid(360.0) - 180.0
+}
+
+/// One slash at a still guard `distance` away and `bearing` degrees right
+/// of north, while the view turns right at `turn` degrees a second from
+/// north.
+#[derive(Debug, Clone, Copy)]
+struct Turning {
+    strike: Strike,
+    phase: fn(f32) -> f32,
+    turn: f32,
+    bearing: f32,
+}
+
+impl Turning {
+    /// The guard's bearing from the view at time `t`.
+    fn bearing_at(self, t: f32) -> f32 {
+        wrapped(self.bearing - self.turn * t)
+    }
+
+    /// The phases at which the blade passes the guard while the blade is
+    /// in its arc (with the rule's tolerance at its edges), found on a grid
+    /// of 50 µs, each crossing placed by straight interpolation, apart from
+    /// the rule.
+    fn crossings(self) -> Vec<f32> {
+        let gap = |t: f32| lead(self.strike, (self.phase)(t), self.bearing_at(t));
+        let tolerance = EDGE / (2.0 * 50.0_f32.to_radians());
+        let mut found = Vec::new();
+        let step = 5.0e-5;
+        // The arc lies between 0.12 s and 0.27 s on both curves.
+        let first = 0.11;
+        let mut k = 0;
+        let mut t = first;
+        while t < 0.28 {
+            k += 1;
+            let next = first + k as f32 * step;
+            let (start, end) = (gap(t), gap(next));
+            if start < 0.0 && end >= 0.0 {
+                let s = start / (start - end);
+                let (from, to) = ((self.phase)(t), (self.phase)(next));
+                let u = from + s * (to - from);
+                // A real crossing lies in the arc, near the bearing it
+                // crosses; the jump of a guard behind from -180 to 180
+                // degrees is none.
+                if (-tolerance..=1.0 + tolerance).contains(&u)
+                    && self.bearing_at(t + s * step).abs() < 90.0
+                {
+                    found.push(u);
+                }
+            }
+            t = next;
+        }
+        found
+    }
+
+    /// Plays the slash through frames of `dt` seconds, asking on after a
+    /// hit, and returns the phase at the end of every frame that hit.
+    fn hits(self, dt: f32) -> Vec<f32> {
+        let guards = [Target {
+            feet: V3::new(
+                1.2 * self.bearing.to_radians().sin(),
+                0.0,
+                -1.2 * self.bearing.to_radians().cos(),
+            ),
+            ..guard(0.0, 0.0)
+        }];
+        let mut found = Vec::new();
+        let mut k = 0;
+        loop {
+            let (t, next) = (k as f32 * dt, (k + 1) as f32 * dt);
+            if t > 0.6 {
+                return found;
+            }
+            k += 1;
+            let attacker = Attacker {
+                facing_before: heading(self.turn * t),
+                facing_after: heading(self.turn * next),
+                ..me()
+            };
+            let (before, after) = ((self.phase)(t), (self.phase)(next));
+            if first_hit(self.strike, before, after, &attacker, &guards, &open).is_some() {
+                found.push(after);
+            }
         }
     }
+}
+
+/// Every scene of the sweep: both cuts, both curves, turns of 0 to 300
+/// degrees a second both ways, guards all round the player.
+fn turning_scenes(curve: fn(f32) -> f32) -> Vec<Turning> {
+    let mut scenes = Vec::new();
+    for strike in [RIGHT, LEFT] {
+        for step in -12..=12 {
+            for b in 0..144 {
+                scenes.push(Turning {
+                    strike,
+                    phase: curve,
+                    turn: step as f32 * 25.0,
+                    bearing: -180.0 + 0.37 + b as f32 * 2.5,
+                });
+            }
+        }
+    }
+    scenes
+}
+
+#[test]
+fn a_turning_view_misses_no_guard_the_blade_crosses_and_hits_none_twice() {
+    let (mut crossed, mut entered) = (0, 0);
+    let (mut missed, mut twice, mut extra) = (0, 0, 0);
+    for scene in turning_scenes(even) {
+        let truth = scene.crossings();
+        assert!(truth.len() <= 1, "{scene:?}: {truth:?}");
+        crossed += truth.len();
+        let start = scene.bearing_at(WIND_UP).abs() > 50.0;
+        let end = scene.bearing_at(WIND_UP + ARC).abs() > 50.0;
+        if !truth.is_empty() && (start || end) {
+            entered += 1;
+        }
+        for fps in [30.0, 60.0, 144.0] {
+            let hits = scene.hits(1.0 / fps);
+            match (truth.len(), hits.len()) {
+                (1, 0) => missed += 1,
+                (0, 1) => extra += 1,
+                (t, h) if h > t => twice += 1,
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(
+        (missed, twice, extra),
+        (0, 0, 0),
+        "missed, hit twice, hit without a crossing; of {crossed} crossings"
+    );
+    // Not empty: about 2000 crossings (2000 on the reference run), a fifth
+    // of them by a guard whom the view carries into the arc or out of it.
+    assert!(
+        crossed > 1900 && entered > 400,
+        "{crossed} crossed, {entered} entered or left the arc"
+    );
+}
+
+#[test]
+fn on_an_eased_sweep_frame_rates_differ_only_near_the_edges_of_the_arc() {
+    // The rule takes the phase as even within a frame. On a curve that is
+    // slow at both edges, a guard the turning view carries across an edge
+    // of the arc while the blade is there may be judged one way at one
+    // frame rate and the other way at another. Every such guard lies
+    // within the turn of one frame of that edge when the blade is there.
+    let (mut crossed, mut missed, mut twice, mut extra) = (0, 0, 0, 0);
+    for scene in turning_scenes(eased) {
+        let truth = scene.crossings();
+        crossed += truth.len();
+        let side = if scene.strike == RIGHT { 1.0 } else { -1.0 };
+        let off_edge = (scene.bearing_at(WIND_UP) - side * 50.0)
+            .abs()
+            .min((scene.bearing_at(WIND_UP + ARC) + side * 50.0).abs());
+        for fps in [30.0, 60.0, 144.0] {
+            let hits = scene.hits(1.0 / fps);
+            match (truth.len(), hits.len()) {
+                (1, 0) => missed += 1,
+                (0, 1) => extra += 1,
+                (t, h) if h > t => twice += 1,
+                _ => continue,
+            }
+            assert!(
+                off_edge <= scene.turn.abs() / fps,
+                "{scene:?} at {fps} fps: {off_edge} degrees off the edge, crossed at {truth:?}, hit at {hits:?}"
+            );
+        }
+    }
+    // Nobody twice; the rest are few (53 of 21 600 runs on the reference
+    // run), each within the bound above.
+    assert_eq!(twice, 0, "hit twice");
+    assert!(
+        crossed > 1900 && missed + extra <= 80,
+        "{crossed} crossed, {missed} missed, {extra} hit without a crossing"
+    );
 }
