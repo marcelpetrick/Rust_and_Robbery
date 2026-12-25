@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Validators of the release SBOMs (scripts/release_assets.sh), exact versions.
+# The hashed lock is requirements.txt; docs/dependencies.md says how to renew it.
+cyclonedx-python-lib[json-validation]==11.14.0
+license-expression==30.4.4
+spdx-tools==0.8.5
