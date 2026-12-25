@@ -1389,11 +1389,12 @@ fn the_signs_of_age_only_draw() {
             .filter(|st| s.wear.decals.iter().any(|d| d.stain == *st))
             .count();
         assert!(chips > 0 && stones > 0 && stains >= 7, "{id}");
-        // Every stain and crack is one mesh with one material, so the
-        // stains blend in the order the plan lays them.
-        assert_eq!(wear.iter().filter(|w| w.4 && w.5).count(), stones + 1);
+        // The stains and cracks of one face and a few metres are one mesh
+        // with one material, so they blend in the order the plan lays them.
+        let pieces = crate::mission_level::wear::stain_pieces(&s.wear).len();
+        assert_eq!(wear.iter().filter(|w| w.4 && w.5).count(), stones + pieces);
         assert_eq!(wear.iter().filter(|w| !w.4 && !w.5).count(), chips);
-        assert_eq!(wear.len(), chips + stones + 1);
+        assert_eq!(wear.len(), chips + stones + pieces);
         // The boxes drawn in pieces lose their own mesh: one fewer each. A
         // crumbled wall still blocks with its whole box.
         let drawn = world
@@ -1407,6 +1408,21 @@ fn the_signs_of_age_only_draw() {
             "{id}"
         );
         assert!(drawn <= boxes - in_pieces + s.props.len() + s.lights.len() * 4);
+        // No box drawn in pieces is drawn whole as well (the two would
+        // fight for the same pixels).
+        let whole: Vec<Vec3> = world
+            .query_filtered::<&Transform, (With<Mesh3d>, With<MissionGeometry>, Without<MissionWear>)>()
+            .iter(world)
+            .map(|t| t.translation)
+            .collect();
+        for c in s.wear.drawn_in_pieces() {
+            let centre = s.boxes[c.index].center;
+            assert!(
+                !whole.iter().any(|t| t.abs_diff_eq(centre, 1e-5)),
+                "{id}: box {} is drawn whole too",
+                c.index
+            );
+        }
         // Collision stays exactly what the scene's boxes and doors say.
         let snapshot = &app.world().resource::<StaticWorld>().collision.boxes;
         for c in s.colliders() {

@@ -5,9 +5,10 @@
 //! of fallen plaster with the stones or laths behind, cracks, missing
 //! stones and stones of a later repair.
 //!
-//! Every stain lives in one cell of one atlas, so the whole weathering of a
-//! level is one mesh with one material, drawn in the order of its quads:
-//! soft stains never change their order when the camera moves. Each cell
+//! Every stain lives in one cell of one atlas, so the weathering of a face
+//! is drawn with one material, a few metres of it to a mesh, in the order
+//! of its quads: soft stains of one piece never change their order when
+//! the camera moves. Each cell
 //! shows a fixed piece of wall ([`Stain::cell_metres`]), so its stones,
 //! cracks and edges keep their real size. Cells keep a clear border, so
 //! the mipmaps do not bleed into a neighbour.
@@ -25,9 +26,10 @@ use bevy::prelude::*;
 /// Edge of the atlas in pixels at full texture quality.
 pub const ATLAS_EDGE: u32 = 1024;
 
-/// Depth bias of the weathering, on top of the few millimetres it floats
-/// in front of the wall.
-pub const DEPTH_BIAS: f32 = 4.0;
+/// Depth bias of the weathering: none. The few millimetres it floats in
+/// front of the wall keep it off the wall, and a bias would also sort it
+/// as if it lay nearer the camera than the flames and glints in front.
+pub const DEPTH_BIAS: f32 = 0.0;
 
 /// Perceptual roughness of every stain: dull, like the stone under it.
 pub const ROUGHNESS: f32 = 0.88;

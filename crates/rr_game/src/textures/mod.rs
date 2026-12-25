@@ -600,8 +600,6 @@ pub fn add_scans(
 /// the sRGB tint its material puts on them.
 pub type RustBase = (Source, Decoded, Decoded, Rgb);
 
-/// The grades of rust painted over a surface: the blade's steel only
-/// gets the light grade (see [`Mat::wear`]), iron and mail all three.
 /// `m` with its maps stretched over the blade: the blade's texture
 /// window ([`wear::BLADE_UV`]) shows the whole blade map.
 pub fn blade_material(m: StandardMaterial) -> StandardMaterial {
@@ -631,6 +629,8 @@ pub fn rust_pattern(source: Source) -> wear::Pattern {
     }
 }
 
+/// The grades of rust painted over a surface: the blade's steel only
+/// gets the light grade (see [`Mat::wear`]), iron and mail all three.
 pub fn rust_grades(source: Source) -> &'static [Wear] {
     match source {
         Source::Painted(TextureKind::Silver) => &[Wear::Light],
@@ -827,6 +827,9 @@ pub fn build_materials(
         bases.extend(scanned_rust_bases(&loaded));
         add_scans(&mut palette, &mut images, loaded);
     }
+    // Rust only what some metal is drawn with: no painted iron beside the
+    // iron and mail scans.
+    bases.retain(|b| Metal::ALL.iter().any(|m| palette.source(*m) == b.0));
     add_worn(
         &mut palette,
         &mut images,
@@ -1014,6 +1017,30 @@ mod tests {
         assert!(band(&[1, 4, 7, 10], 0.0, 0.15) < band(&edges, 0.0, 0.15));
         // Steel stays steel: never a brown coat.
         assert!(amount.iter().filter(|&&a| a > 0.5).count() * 10 < w * h);
+        // On the map the game builds, 512 px over the painted silver's 256:
+        // where the rust is at least one half, the metalness is at most half.
+        let flat = |px: [u8; 4]| Decoded {
+            size: 256,
+            rgba: px.repeat(256 * 256),
+        };
+        let built = wear::rusted_with(
+            flat([200, 200, 205, 255]),
+            flat([255, 60, 255, 255]),
+            (Wear::Light, wear::Pattern::Blade),
+            seed,
+            [1.0; 3],
+            wear::BLADE_EDGE,
+        );
+        assert_eq!(built.size, 512);
+        let half = built
+            .orm
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|o| o[2] <= 127)
+            .count();
+        let share = half as f32 / (512 * 512) as f32;
+        assert!((0.0115..0.0125).contains(&share), "{share}");
     }
 
     #[test]
@@ -1049,28 +1076,55 @@ mod tests {
 
     #[test]
     fn the_wear_textures_fit_their_budget_at_ultra() {
-        // With mips a map costs a third more than its first level.
-        let bytes = |edge: u32| u64::from(edge * edge * 4) * 4 / 3;
-        let sources = [
-            Source::Scanned(Scan::Iron),
-            Source::Scanned(Scan::Chainmail),
-            Source::Painted(TextureKind::Iron),
-            Source::Painted(TextureKind::Silver),
-        ];
-        // Colour and roughness for every grade of every source, at the
-        // largest texture size, plus the weathering atlas.
-        let rust: u64 = sources
-            .iter()
-            .map(|s| 2 * bytes(rust_edge(*s)) * rust_grades(*s).len() as u64)
+        // The images a full-size palette with the scans really builds:
+        // the rust maps of every source and grade and the weathering atlas,
+        // each with its mips.
+        let app = palette_app_at(TextureSource::Scanned, TextureSettings::FULL_SIZE);
+        let palette = app.world().resource::<GameMaterials>();
+        let images = app.world().resource::<Assets<Image>>();
+        let mats = app.world().resource::<Assets<StandardMaterial>>();
+        let bytes = |h: &Handle<Image>| {
+            images
+                .get(h)
+                .and_then(|i| i.data.as_ref())
+                .map_or(0, |d| d.len() as u64)
+        };
+        let width = |h: &Handle<Image>| images.get(h).map(Image::width);
+        let rust: u64 = palette
+            .worn
+            .values()
+            .map(|m| bytes(&m.albedo) + bytes(&m.orm))
             .sum();
-        let total = rust + bytes(stain::ATLAS_EDGE);
-        assert_eq!(rust_edge(Source::Painted(TextureKind::Silver)), 512);
-        assert_eq!(rust_edge(Source::Scanned(Scan::Iron)), 256);
-        assert!(total <= 16 * 1024 * 1024, "{total} bytes");
+        let atlas = mats
+            .get(&palette.weathering)
+            .and_then(|m| m.base_color_texture.as_ref())
+            .map_or(0, bytes);
+        let blade = &palette.worn[&(Source::Painted(TextureKind::Silver), Wear::Light)];
+        assert_eq!(width(&blade.albedo), Some(wear::BLADE_EDGE));
+        assert_eq!(width(&blade.orm), Some(wear::BLADE_EDGE));
+        let iron = &palette.worn[&(Source::Scanned(Scan::Iron), Wear::Light)];
+        assert_eq!(width(&iron.albedo), Some(wear::WORN_EDGE));
         assert!(
-            total > 12 * 1024 * 1024,
-            "{total} bytes: the sum counts every map"
+            palette
+                .worn
+                .keys()
+                .all(|(s, _)| *s != Source::Painted(TextureKind::Iron)),
+            "no painted iron rust beside the scans"
         );
+        // Six pairs of tiling maps, the blade's pair and the atlas.
+        let chain = |edge: u64| {
+            (0..u64::BITS)
+                .map(|k| edge >> k)
+                .take_while(|&e| e > 0)
+                .map(|e| e * e * 4)
+                .sum::<u64>()
+        };
+        assert_eq!(rust, 12 * chain(256) + 2 * chain(512));
+        // The atlas too is painted at most at the full texture size.
+        let atlas_edge = stain::ATLAS_EDGE.min(TextureSettings::FULL_SIZE);
+        assert_eq!(atlas, chain(u64::from(atlas_edge)));
+        let total = rust + atlas;
+        assert!(total <= 16 * 1024 * 1024, "{total} bytes");
     }
 
     #[test]
@@ -1398,11 +1452,15 @@ mod tests {
     }
 
     fn palette_app(source: TextureSource) -> App {
+        palette_app_at(source, 16)
+    }
+
+    fn palette_app_at(source: TextureSource, max_size: u32) -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Image>()
             .init_asset::<StandardMaterial>()
-            .insert_resource(TextureSettings { max_size: 16 })
+            .insert_resource(TextureSettings { max_size })
             .insert_resource(source)
             .add_plugins(TexturePlugin);
         app.update();
@@ -1663,14 +1721,15 @@ mod tests {
             let app = palette_app(source);
             let palette = app.world().resource::<GameMaterials>();
             let scanned = source == TextureSource::Scanned;
-            let mut want: Vec<(Source, Wear)> = Wear::RUSTY
-                .map(|w| (Source::Painted(TextureKind::Iron), w))
-                .to_vec();
-            want.push((Source::Painted(TextureKind::Silver), Wear::Light));
+            let mut want = vec![(Source::Painted(TextureKind::Silver), Wear::Light)];
+            // The painted iron rusts only when a metal is drawn with it:
+            // with both iron scans loaded, none is.
             if scanned {
                 for scan in [Scan::Iron, Scan::Chainmail] {
                     want.extend(Wear::RUSTY.map(|w| (Source::Scanned(scan), w)));
                 }
+            } else {
+                want.extend(Wear::RUSTY.map(|w| (Source::Painted(TextureKind::Iron), w)));
             }
             let mut have: Vec<_> = palette.worn.keys().copied().collect();
             have.sort_by_key(|k| format!("{k:?}"));

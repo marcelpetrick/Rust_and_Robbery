@@ -482,18 +482,21 @@ mod tests {
         // A rich house keeps its gear oiled; a village watch does not.
         assert!(!WEARS[Tier::Professional as usize].contains(&Wear::Heavy));
         assert!(!WEARS[Tier::Watchman as usize].contains(&Wear::Clean));
-        // The grade is a new pick: the looks of every seed are unchanged.
-        let a = look_for(Tier::Militia, 3);
-        assert_eq!(
-            Look {
-                wear: Wear::Clean,
-                ..a
-            },
-            Look {
-                wear: Wear::Clean,
-                ..look_for(Tier::Militia, 3)
+        // The grade is a new pick: every other part of the look of every
+        // seed is what it was before the grade came (pinned on the text of
+        // the looks without it).
+        let mut hash = crate::textures::wear::fnv1a(b"looks");
+        for tier in Tier::ALL {
+            for seed in 0..32 {
+                let look = format!("{:?}", look_for(tier, seed));
+                let (before, grade) = look.rsplit_once(", wear: ").unwrap();
+                assert!(grade.ends_with(" }"), "{look}");
+                for byte in before.bytes() {
+                    hash = (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193);
+                }
             }
-        );
+        }
+        assert_eq!(hash, 3_147_074_454);
         assert_eq!(GERALD.wear, Wear::Light, "a trainee's new kit");
         assert_eq!(OTTOKAR.wear, Wear::Worn, "the sergeant's old kit");
         assert_eq!(WATCHMAN.wear, Wear::Heavy);

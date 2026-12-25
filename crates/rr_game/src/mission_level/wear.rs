@@ -191,13 +191,14 @@ pub struct Site<'a> {
 impl<'a> Site<'a> {
     /// The site of a mission scene.
     pub fn of(scene: &'a MissionScene) -> Self {
+        // Each model is built once, for its bounds.
         let mut models = HashMap::new();
-        let mut covers: Vec<Aabb> = scene
+        let props: Vec<Option<Aabb>> = scene
             .props
             .iter()
-            .filter_map(|p| prop_bounds(p, &mut models))
-            .map(|b| grown(&b, 0.25))
+            .map(|p| prop_bounds(p, &mut models))
             .collect();
+        let mut covers: Vec<Aabb> = props.iter().flatten().map(|b| grown(b, 0.25)).collect();
         for d in &scene.doors {
             covers.push(door_swing(&d.opening));
             for leaf in &d.leaves {
@@ -207,7 +208,7 @@ impl<'a> Site<'a> {
         }
         Self {
             boxes: &scene.boxes,
-            clear: keep_clear(scene),
+            clear: keep_clear(scene, &props),
             covers,
             openings: scene
                 .doors
@@ -266,9 +267,9 @@ pub fn blueprint_boxes(bp: &crate::level::blueprint::Blueprint) -> Vec<SceneBox>
 }
 
 /// The site of a blueprint whose boxes are `boxes` (see
-/// [`blueprint_boxes`]): rubble keeps clear of its doors, ladders, props
-/// and plants; stains keep out from behind its props, bushes, hedges and
-/// door leaves, shut or open.
+/// [`blueprint_boxes`]): rubble keeps clear of its doors, ladders, props,
+/// plants, item spots, targets and dummy; stains keep out from behind its
+/// props, bushes, hedges and door leaves, shut or open.
 pub fn blueprint_site<'a>(
     bp: &crate::level::blueprint::Blueprint,
     boxes: &'a [SceneBox],
@@ -297,7 +298,7 @@ pub fn blueprint_site<'a>(
             Prop::Model { kind, at, yaw } => model_bounds(kind, at, yaw, &mut models),
         };
         covers.push(grown(&b, 0.25));
-        clear.push(around(b.center(), 0.5));
+        clear.push(prop_clear(&b, b.center()));
     }
     for plant in &bp.plants {
         let at = crate::bridge::vec3(plant.pos);
@@ -319,11 +320,30 @@ pub fn blueprint_site<'a>(
         openings.push(shut);
     }
     clear.extend(bp.ladders.iter().map(|l| grown(&l.volume, 0.5)));
+    // The item spots, the archery targets and the training dummy.
+    let layout = &bp.layout;
+    let spots = layout.spots.iter().map(|s| s.1);
+    let marks = spots
+        .chain(layout.targets.iter().copied())
+        .chain([layout.dummy]);
+    clear.extend(marks.map(|p| around(p, 0.6)));
     Site {
         boxes,
         clear,
         covers,
         openings,
+    }
+}
+
+/// The footprint rubble keeps clear of around a prop whose bounds are
+/// `b`: the bounds grown by 0.25 m, and at least a 0.5 m square around
+/// `at`.
+pub fn prop_clear(b: &Aabb, at: Vec3) -> Aabb {
+    let square = Aabb::from_center(at, Vec3::new(0.5, 2.0, 0.5));
+    let wide = grown(b, 0.25);
+    Aabb {
+        min: square.min.min(wide.min),
+        max: square.max.max(wide.max),
     }
 }
 
@@ -425,6 +445,61 @@ fn prop_bounds(
     }
 }
 
+/// The mesh of the pieces of one box drawn in pieces, in world space, its
+/// texture tiled every `tile` metres. A face that one other piece covers
+/// whole lies inside the box and is left out.
+pub fn pieces_mesh(pieces: &[Aabb], tile: f32) -> MeshData {
+    let mut out = MeshData::default();
+    for (i, p) in pieces.iter().enumerate() {
+        let (c, half) = (p.center(), (p.max - p.min) * 0.5);
+        let piece = crate::level::mesh::box_data(half, c, tile);
+        for face in 0..piece.positions.len() / 4 {
+            let normal = Vec3::from_array(piece.normals[face * 4]);
+            if covered(pieces, i, normal) {
+                continue;
+            }
+            let base = out.positions.len() as u32;
+            for v in face * 4..face * 4 + 4 {
+                out.positions
+                    .push((Vec3::from_array(piece.positions[v]) + c).to_array());
+                out.normals.push(piece.normals[v]);
+                out.uvs.push(piece.uvs[v]);
+                out.tangents.push(piece.tangents[v]);
+            }
+            let first = face as u32 * 4;
+            out.indices.extend(
+                piece.indices[face * 6..face * 6 + 6]
+                    .iter()
+                    .map(|i| i - first + base),
+            );
+        }
+    }
+    out
+}
+
+/// The face of `pieces[i]` that looks along the axis `normal` lies flat
+/// against another piece that covers it whole.
+fn covered(pieces: &[Aabb], i: usize, normal: Vec3) -> bool {
+    let a = pieces[i];
+    let k = if normal.x.abs() > 0.5 {
+        0
+    } else if normal.y.abs() > 0.5 {
+        1
+    } else {
+        2
+    };
+    let up = normal[k] > 0.0;
+    let plane = if up { a.max[k] } else { a.min[k] };
+    pieces.iter().enumerate().any(|(j, b)| {
+        let touch = if up { b.min[k] } else { b.max[k] };
+        j != i
+            && (touch - plane).abs() < EPS
+            && (0..3)
+                .filter(|&m| m != k)
+                .all(|m| b.min[m] <= a.min[m] + EPS && b.max[m] >= a.max[m] - EPS)
+    })
+}
+
 /// One mesh of quads for `decals` and strips for `cracks`, in the order
 /// given, each showing its cell of the atlas; and the vertex colours that
 /// bring each stain's tone and strength on walls of `tones`.
@@ -517,16 +592,68 @@ fn crack_strip(c: &Crack, tones: &Tones, m: &mut MeshData, colours: &mut Vec<[f3
     }
 }
 
-/// The mesh of every stain and crack of `w`, coloured for walls of
-/// `tones`, if there is any.
-pub fn stain_mesh(w: &Weathering, tones: &Tones) -> Option<Mesh> {
-    let (data, colours) = decal_mesh(&w.decals, &w.cracks, tones);
-    if data.indices.is_empty() {
-        return None;
+/// Edge of the cells the stains of a face are split into, in metres.
+pub const STAIN_CELL: f32 = 4.0;
+
+/// The stains and cracks drawn as one mesh: indices into the lists of a
+/// [`Weathering`], in the order of the plan.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StainPiece {
+    /// Indices into [`Weathering::decals`].
+    pub decals: Vec<usize>,
+    /// Indices into [`Weathering::cracks`].
+    pub cracks: Vec<usize>,
+}
+
+/// Which piece a stain belongs to: its face (normal, and the plane in
+/// millimetres along it, from a point `out` metres in front of the face)
+/// and its cell of [`STAIN_CELL`] metres along the face and up.
+fn piece_key(p: Vec3, normal: Vec3, out: f32) -> (i32, i32, i32, i32, i32) {
+    let plane = ((p.dot(normal) - out) * 1000.0).round() as i32;
+    let along = if normal.z.abs() > 0.5 { p.x } else { p.z };
+    (
+        normal.x.round() as i32,
+        normal.z.round() as i32,
+        plane,
+        (along / STAIN_CELL).floor() as i32,
+        (p.y / STAIN_CELL).floor() as i32,
+    )
+}
+
+/// The stains and cracks of `w` split by face and by cells of
+/// [`STAIN_CELL`] metres along it, each by its middle. A mesh is sorted
+/// against flames and glints by the middle of its bounds, so a small
+/// piece on its wall sorts about where its stains are; inside a piece the
+/// stains keep the order of the plan.
+pub fn stain_pieces(w: &Weathering) -> Vec<StainPiece> {
+    let layer = |s: Stain| OFFSET + LAYER * f32::from(s as u8);
+    let mut pieces: std::collections::BTreeMap<_, StainPiece> = std::collections::BTreeMap::new();
+    for (i, d) in w.decals.iter().enumerate() {
+        let key = piece_key(d.center, d.normal, layer(d.stain));
+        pieces.entry(key).or_default().decals.push(i);
     }
-    let mut mesh = crate::level::mesh::to_mesh(data);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colours);
-    Some(mesh)
+    for (i, c) in w.cracks.iter().enumerate() {
+        let mid = (c.points[0] + c.points[c.points.len() - 1]) * 0.5;
+        let key = piece_key(mid, c.normal, layer(Stain::Crack));
+        pieces.entry(key).or_default().cracks.push(i);
+    }
+    pieces.into_values().collect()
+}
+
+/// One mesh for every piece of the stains and cracks of `w` (see
+/// [`stain_pieces`]), coloured for walls of `tones`.
+pub fn stain_meshes(w: &Weathering, tones: &Tones) -> Vec<Mesh> {
+    stain_pieces(w)
+        .iter()
+        .map(|p| {
+            let decals: Vec<Decal> = p.decals.iter().map(|&i| w.decals[i]).collect();
+            let cracks: Vec<Crack> = p.cracks.iter().map(|&i| w.cracks[i].clone()).collect();
+            let (data, colours) = decal_mesh(&decals, &cracks, tones);
+            let mut mesh = crate::level::mesh::to_mesh(data);
+            mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colours);
+            mesh
+        })
+        .collect()
 }
 
 /// The seed of a level's weathering, from its name.
@@ -535,8 +662,9 @@ pub fn seed_of(name: &str) -> u32 {
 }
 
 /// Footprints the rubble keeps clear of: door openings, ladders, items and
-/// props, each with room around it.
-pub fn keep_clear(scene: &MissionScene) -> Vec<Aabb> {
+/// props (their whole bounds, see [`prop_clear`]), each with room around
+/// it. `props` holds the bounds of each prop of the scene, in order.
+pub fn keep_clear(scene: &MissionScene, props: &[Option<Aabb>]) -> Vec<Aabb> {
     let around = |c: Vec3, r: f32| Aabb::from_center(c, Vec3::new(r, 2.0, r));
     let doors = scene.doors.iter().map(|d| {
         let s = d.opening.max - d.opening.min;
@@ -545,12 +673,13 @@ pub fn keep_clear(scene: &MissionScene) -> Vec<Aabb> {
     });
     let ladders = scene.ladders.iter().map(|l| grown(l, 0.5));
     let items = scene.items.iter().map(|i| around(to_vec(i.pos), 0.6));
-    let props = scene.props.iter().filter_map(|p| match *p {
-        SceneProp::Model { at, .. } | SceneProp::Fabric { at, .. } => Some(around(at, 0.5)),
-        SceneProp::Cylinder { center, radius, .. } | SceneProp::Ball { center, radius, .. } => {
-            Some(around(center, radius + 0.2))
-        }
-        SceneProp::Flame { .. } | SceneProp::Gable { .. } => None,
+    let props = scene.props.iter().zip(props).filter_map(|(p, b)| {
+        let at = match *p {
+            SceneProp::Model { at, .. } | SceneProp::Fabric { at, .. } => at,
+            SceneProp::Cylinder { center, .. } | SceneProp::Ball { center, .. } => center,
+            SceneProp::Flame { .. } | SceneProp::Gable { .. } => return None,
+        };
+        b.map(|b| prop_clear(&b, at))
     });
     doors.chain(ladders).chain(items).chain(props).collect()
 }
@@ -1508,7 +1637,7 @@ fn rubble_of(
     host: &Host,
     dice: &Dice,
     clear: &[Aabb],
-    crumbles: &[(usize, f32)],
+    crumbles: &[(usize, f32, f32)],
     out: &mut Vec<Rubble>,
 ) {
     if host.look != Look::Stone {
@@ -1517,7 +1646,7 @@ fn rubble_of(
     let under: Vec<f32> = crumbles
         .iter()
         .filter(|c| c.0 == host.index)
-        .map(|c| c.1)
+        .map(|c| f32::midpoint(c.1, c.2))
         .collect();
     for (k, l, width) in slots(host, SLOT) {
         let Some(floor) = host.floor_at(l) else {
@@ -1644,7 +1773,37 @@ fn carve(whole: Aabb, bites: &[Aabb], along_x: bool) -> Vec<Aabb> {
         out.push(band(l0, end));
     }
     out.retain(|p| (p.max - p.min).min_element() > EPS);
-    out
+    merged(out)
+}
+
+/// `pieces` with every two that share a whole face joined into one box:
+/// the same volume in fewer boxes, so fewer triangles.
+fn merged(mut pieces: Vec<Aabb>) -> Vec<Aabb> {
+    let same = |a: f32, b: f32| (a - b).abs() < EPS;
+    let joins = |a: &Aabb, b: &Aabb| {
+        (0..3).any(|k| {
+            let flush = (0..3)
+                .filter(|&m| m != k)
+                .all(|m| same(a.min[m], b.min[m]) && same(a.max[m], b.max[m]));
+            flush && (same(a.max[k], b.min[k]) || same(b.max[k], a.min[k]))
+        })
+    };
+    let mut i = 0;
+    while i < pieces.len() {
+        match (i + 1..pieces.len()).find(|&j| joins(&pieces[i], &pieces[j])) {
+            Some(j) => {
+                let b = pieces.remove(j);
+                pieces[i] = Aabb {
+                    min: pieces[i].min.min(b.min),
+                    max: pieces[i].max.max(b.max),
+                };
+                // The bigger box may now join one before it.
+                i = 0;
+            }
+            None => i += 1,
+        }
+    }
+    pieces
 }
 
 /// The colliding stone walls whose tops crumble: outdoor, at most 1 m
@@ -1652,15 +1811,16 @@ fn carve(whole: Aabb, bites: &[Aabb], along_x: bool) -> Vec<Aabb> {
 /// [`NOTCH_ABOVE`] below the deepest notch. Each crumbled stretch loses the
 /// stones of its top course along their joints, here and there the stone
 /// below too, never deeper than [`NOTCH_DEPTH`]; the cap over the stretch
-/// is gone. Returns the notched walls, the cuts out of their caps and the
-/// middle of each stretch (for the rubble under it).
+/// is gone. Returns the notched walls, the cuts out of their caps and each
+/// crumbled stretch: the wall's index and where the stretch starts and
+/// ends along it (the rubble lies under its middle).
 #[allow(clippy::many_single_char_names, clippy::similar_names)] // Faces, spans and stones: a, b, l, n, r, s.
 fn crumbled(
     boxes: &[SceneBox],
     all: &[Solid],
     clear: &[Aabb],
     seed: u32,
-) -> (Vec<Chipped>, Vec<(usize, Aabb)>, Vec<(usize, f32)>) {
+) -> (Vec<Chipped>, Vec<(usize, Aabb)>, Vec<(usize, f32, f32)>) {
     let colliders: Vec<Aabb> = boxes
         .iter()
         .filter(|b| b.collide)
@@ -1698,11 +1858,6 @@ fn crumbled(
                 })
             })
         };
-        let sigma = if along_x { 1.0 } else { -1.0 };
-        let span = |s: &Stone| {
-            let (a, b) = (s.u0 * sigma, s.u1 * sigma);
-            (a.min(b), a.max(b))
-        };
         let across = |lo: f32, hi: f32, y0: f32, grow: f32| {
             super::scene::aabb(
                 Face::of(&whole, along_x, -1.0).at(lo, y0, grow),
@@ -1729,32 +1884,46 @@ fn crumbled(
             {
                 continue;
             }
-            let mut l = a;
-            let mut n = 0;
-            while l < b - 0.02 {
-                let s = stones::stone_at((l + 0.001) * sigma, top - 0.001);
-                let (s0, s1) = span(&s);
-                let (lo, hi) = (s0.max(a), s1.min(b));
-                let inner = lo > a + 1e-3 && hi < b - 1e-3;
-                if n == 0 || r(8 + n * 2) > 0.2 {
-                    let mut y0 = s.y0;
-                    if top - y0 < 0.04 {
-                        let below = stones::over(&s, -1.0);
-                        if top - below.y0 <= NOTCH_DEPTH {
-                            y0 = below.y0;
+            // Each face loses the stones of its own top course: the texture
+            // runs the other way along the back face, so its joints lie
+            // elsewhere. Each bite reaches from that face to the middle.
+            for (side, first) in [(1.0, 0), (-1.0, 256)] {
+                let sigma = if along_x { side } else { -side };
+                let span = |s: &Stone| {
+                    let (p, q) = (s.u0 * sigma, s.u1 * sigma);
+                    (p.min(q), p.max(q))
+                };
+                let half = |lo: f32, hi: f32, y0: f32| {
+                    let f = Face::of(&whole, along_x, side);
+                    super::scene::aabb(f.at(lo, y0, -thin * 0.5), f.at(hi, top + 0.02, 0.01))
+                };
+                let mut l = a;
+                let mut n = first;
+                while l < b - 0.02 {
+                    let s = stones::stone_at((l + 0.001) * sigma, top - 0.001);
+                    let (s0, s1) = span(&s);
+                    let (lo, hi) = (s0.max(a), s1.min(b));
+                    let inner = lo > a + 1e-3 && hi < b - 1e-3;
+                    if n == first || r(8 + n * 2) > 0.2 {
+                        let mut y0 = s.y0;
+                        if top - y0 < 0.04 {
+                            let below = stones::over(&s, -1.0);
+                            if top - below.y0 <= NOTCH_DEPTH {
+                                y0 = below.y0;
+                            }
+                        }
+                        bites.push(half(lo, hi, y0));
+                        if inner && r(9 + n * 2) < 0.45 {
+                            let below = stones::stone_at(f32::midpoint(lo, hi) * sigma, y0 - 0.002);
+                            let (b0, b1) = span(&below);
+                            if top - below.y0 <= NOTCH_DEPTH {
+                                bites.push(half(b0.max(a), b1.min(b), below.y0));
+                            }
                         }
                     }
-                    bites.push(across(lo, hi, y0, 0.01));
-                    if inner && r(9 + n * 2) < 0.45 {
-                        let below = stones::stone_at(f32::midpoint(lo, hi) * sigma, y0 - 0.002);
-                        let (b0, b1) = span(&below);
-                        if top - below.y0 <= NOTCH_DEPTH {
-                            bites.push(across(b0.max(a), b1.min(b), below.y0, 0.01));
-                        }
-                    }
+                    l = hi.max(l + 0.01);
+                    n += 1;
                 }
-                l = hi.max(l + 0.01);
-                n += 1;
             }
             // The cap over the stretch fell with it.
             let gone = across(a, b, top - 0.3, 0.3);
@@ -1763,7 +1932,7 @@ fn crumbled(
                     cuts.push((i, gone));
                 }
             }
-            spots.push((index, mid));
+            spots.push((index, a, b));
         }
         if !bites.is_empty() {
             notched.push(Chipped {

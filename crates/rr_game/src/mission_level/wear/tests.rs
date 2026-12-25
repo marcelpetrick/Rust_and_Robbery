@@ -468,12 +468,15 @@ fn the_yard_ages_like_the_missions() {
 }
 
 /// Triangles the weathering adds to a level: two per stain quad and per
-/// piece of a crack, ten per stone (its bottom is never drawn), twelve
-/// per piece of a box drawn in pieces, less the twelve of each whole box
+/// piece of a crack, ten per stone (its bottom is never drawn), those of
+/// the mesh of each box drawn in pieces, less the twelve of the whole box
 /// it replaces.
 fn wear_triangles(w: &Weathering) -> usize {
     let cracks: usize = w.cracks.iter().map(|c| 2 * (c.points.len() - 1)).sum();
-    let pieces: usize = w.drawn_in_pieces().map(|c| 12 * c.pieces.len() - 12).sum();
+    let pieces: usize = w
+        .drawn_in_pieces()
+        .map(|c| pieces_mesh(&c.pieces, 1.0).indices.len() / 3 - 12)
+        .sum();
     2 * w.decals.len() + cracks + 10 * w.rubble.len() + pieces
 }
 
@@ -570,9 +573,57 @@ fn the_wear_adds_at_most_five_percent_triangles_to_every_level() {
 }
 
 #[test]
+fn a_piece_face_against_another_piece_is_not_drawn() {
+    let tris = |pieces: &[Aabb]| pieces_mesh(pieces, 1.0).indices.len() / 3;
+    let lone = aabb(v(0.0, 0.0, 0.0), v(1.0, 1.0, 1.0));
+    assert_eq!(tris(&[lone]), 12);
+    let m = pieces_mesh(&[lone], 1.0);
+    assert!(m.positions.contains(&[1.0, 1.0, 1.0]), "in world space");
+    assert_eq!(m.positions.len(), 24);
+    // Two equal boxes side by side: the face between them goes, twice.
+    let next = aabb(v(1.0, 0.0, 0.0), v(2.0, 1.0, 1.0));
+    assert_eq!(tris(&[lone, next]), 20);
+    // A small box on a big one: only the small one's bottom is hidden.
+    let big = aabb(v(0.0, 0.0, 0.0), v(2.0, 2.0, 2.0));
+    let small = aabb(v(0.5, 2.0, 0.5), v(1.5, 3.0, 1.5));
+    assert_eq!(tris(&[big, small]), 22);
+    let top = pieces_mesh(&[big, small], 1.0);
+    let facing = |y: f32| top.normals.iter().filter(|n| n[1] * y > 0.5).count();
+    assert_eq!(facing(1.0), 8, "both tops");
+    assert_eq!(facing(-1.0), 4, "the big box's bottom only");
+    assert!(
+        top.indices
+            .iter()
+            .all(|&i| (i as usize) < top.positions.len())
+    );
+}
+
+#[test]
+fn every_rubble_stone_lies_clear_of_the_props_and_items_of_the_missions() {
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let s = scene(id);
+        let mut models = HashMap::new();
+        let props: Vec<Aabb> = s
+            .props
+            .iter()
+            .filter_map(|p| prop_bounds(p, &mut models))
+            .collect();
+        assert!(!s.wear.rubble.is_empty(), "{id}");
+        for r in &s.wear.rubble {
+            let b = r.bounds();
+            assert!(!props.iter().any(|p| overlaps_xz(p, &b)), "{id}: {r:?}");
+            for i in &s.items {
+                let p = crate::mission_level::convert::to_vec(i.pos);
+                assert!(!grown(&b, 0.15).contains_xz(p), "{id}: {r:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn rubble_keeps_clear_of_doors_ladders_items_and_props() {
     let s = scene(MissionId::Warehouse);
-    let clear = keep_clear(&s);
+    let clear = Site::of(&s).clear;
     for d in &s.doors {
         assert!(
             clear.iter().any(|c| c.contains(d.opening.center())),
@@ -730,6 +781,7 @@ fn every_long_wall_ages_with_quiet_parts_left() {
             aged * 4 >= long * 3,
             "{id}: {aged} of {long} long walls aged"
         );
+        // On average over the long walls, not on each one.
         let share = covered / length;
         assert!(
             (0.3..0.9).contains(&share),
@@ -1683,4 +1735,178 @@ fn elevations_of_the_weathered_walls() {
             );
         }
     }
+}
+
+/// The plane of the face a stain lies on (signed, in millimetres along
+/// its normal), from a point of the stain `out` metres in front of it.
+fn plane_of(p: Vec3, normal: Vec3, out: f32) -> f32 {
+    p.dot(normal) - out
+}
+
+#[test]
+fn the_stains_are_drawn_in_pieces_of_one_face_and_a_few_metres() {
+    let bp = crate::level::blueprint::practice_yard();
+    let boxes = blueprint_boxes(&bp);
+    let yard = plan(&blueprint_site(&bp, &boxes), seed_of(&bp.layout.name));
+    let levels = [
+        ("mansion", scene(MissionId::Mansion).wear, 225),
+        ("warehouse", scene(MissionId::Warehouse).wear, 49),
+        ("yard", yard, 211),
+    ];
+    let out = |s: Stain| OFFSET + LAYER * f32::from(s as u8);
+    for (name, w, count) in &levels {
+        let pieces = stain_pieces(w);
+        // One draw call each (see docs/design/wear.md).
+        assert_eq!(pieces.len(), *count, "{name}");
+        assert!(pieces.len() <= 256, "{name}");
+        let mut decals: Vec<usize> = pieces.iter().flat_map(|p| p.decals.clone()).collect();
+        let mut cracks: Vec<usize> = pieces.iter().flat_map(|p| p.cracks.clone()).collect();
+        decals.sort_unstable();
+        cracks.sort_unstable();
+        assert_eq!(decals, (0..w.decals.len()).collect::<Vec<_>>(), "{name}");
+        assert_eq!(cracks, (0..w.cracks.len()).collect::<Vec<_>>(), "{name}");
+        for p in &pieces {
+            // The order of the plan inside a piece: washes first, cracks last.
+            assert!(p.decals.windows(2).all(|i| i[0] < i[1]), "{name}");
+            assert!(p.cracks.windows(2).all(|i| i[0] < i[1]), "{name}");
+            // One face, and a few metres of it: the middle of every stain
+            // and crack lies in one cell along the face and up.
+            let spots: Vec<(Vec3, Vec3, f32)> = p
+                .decals
+                .iter()
+                .map(|&i| {
+                    let d = &w.decals[i];
+                    (d.center, d.normal, out(d.stain))
+                })
+                .chain(p.cracks.iter().map(|&i| {
+                    let c = &w.cracks[i];
+                    let mid = (c.points[0] + c.points[c.points.len() - 1]) * 0.5;
+                    (mid, c.normal, out(Stain::Crack))
+                }))
+                .collect();
+            let (c0, n0, o0) = spots[0];
+            let along = |c: Vec3| if n0.z.abs() > 0.5 { c.x } else { c.z };
+            let (mut lo, mut hi) = (Vec2::MAX, Vec2::MIN);
+            for &(c, n, o) in &spots {
+                assert!(n.abs_diff_eq(n0, 1e-6), "{name}: one face");
+                assert!(
+                    (plane_of(c, n, o) - plane_of(c0, n0, o0)).abs() < 1e-4,
+                    "{name}: one plane"
+                );
+                lo = lo.min(Vec2::new(along(c), c.y));
+                hi = hi.max(Vec2::new(along(c), c.y));
+            }
+            assert!(
+                (hi - lo).max_element() <= STAIN_CELL,
+                "{name}: {lo} to {hi}"
+            );
+        }
+    }
+}
+
+#[test]
+fn rubble_keeps_clear_of_the_whole_of_a_wide_prop_and_of_the_yard_spots() {
+    use crate::level::blueprint::Prop;
+    let mut bp = crate::level::blueprint::practice_yard();
+    let boxes = blueprint_boxes(&bp);
+    let site = blueprint_site(&bp, &boxes);
+    let layout = &bp.layout;
+    let spots = layout.spots.iter().map(|s| s.1);
+    for p in spots
+        .chain(layout.targets.iter().copied())
+        .chain([layout.dummy])
+    {
+        assert!(site.clear.iter().any(|c| c.contains_xz(p)), "{p}");
+    }
+    let seed = seed_of(&bp.layout.name);
+    let stone = plan(&site, seed).rubble[0];
+    // A long table whose middle stands 1.2 m from the stone, one end over it.
+    let kind = PropKind::Table {
+        size: v(3.0, 0.8, 0.8),
+        seed: 0,
+    };
+    let at = v(
+        stone.center.x + 1.2,
+        stone.center.y - stone.half.y,
+        stone.center.z,
+    );
+    let table = model_bounds(kind, at, 0.0, &mut HashMap::new());
+    assert!(overlaps_xz(&table, &stone.bounds()), "{table:?}");
+    bp.props.push(Prop::Model { kind, at, yaw: 0.0 });
+    let w = plan(&blueprint_site(&bp, &boxes), seed);
+    assert_ne!(w.rubble.len(), 0);
+    for r in &w.rubble {
+        assert!(!overlaps_xz(&table, &r.bounds()), "{r:?} under the table");
+    }
+}
+
+/// The ends of every notch along face `sign` of a notched wall, seen 1 cm
+/// inside that face just under the top.
+fn notch_ends(whole: &Aabb, pieces: &[Aabb], sign: f32) -> Vec<f32> {
+    let s = whole.max - whole.min;
+    let face = Face::of(whole, s.x >= s.z, sign);
+    let gone = |l: f32| {
+        let p = face.at(l, whole.max.y - 0.005, -0.01);
+        !pieces.iter().any(|x| x.contains(p))
+    };
+    let step = 0.002;
+    let n = ((face.l1 - face.l0) / step) as i32;
+    let mut was = gone(face.l0 + step * 0.5);
+    let mut ends = Vec::new();
+    for i in 1..n {
+        let l = face.l0 + step * (i as f32 + 0.5);
+        if gone(l) != was {
+            was = !was;
+            ends.push(l - step * 0.5);
+        }
+    }
+    ends
+}
+
+/// `l` lies on a head joint of the stones of face `sign` (whose texture
+/// runs with or against `l`) within the top 0.2 m.
+fn on_joint(whole: &Aabb, sign: f32, l: f32) -> bool {
+    let s = whole.max - whole.min;
+    let sigma = if s.x >= s.z { sign } else { -sign };
+    (0..6).any(|k| {
+        let st = stones::stone_at(l * sigma, whole.max.y - 0.005 - 0.04 * k as f32);
+        (st.u0 * sigma - l).abs() < 0.006 || (st.u1 * sigma - l).abs() < 0.006
+    })
+}
+
+#[test]
+fn a_crumbled_top_follows_the_stones_of_each_face() {
+    let bp = crate::level::blueprint::practice_yard();
+    let yard_boxes = blueprint_boxes(&bp);
+    let yard = plan(&blueprint_site(&bp, &yard_boxes), seed_of(&bp.layout.name));
+    let yard_clear = blueprint_site(&bp, &yard_boxes).clear;
+    let wall = yard_wall(Look::Stone);
+    let alone = plan(&site(&wall), 7);
+    let mut checked = 0;
+    for (boxes, w, clear, seed) in [
+        (&wall[..], &alone, Vec::new(), 7),
+        (&yard_boxes[..], &yard, yard_clear, seed_of(&bp.layout.name)),
+    ] {
+        let all: Vec<Solid> = boxes.iter().map(Solid::of).collect();
+        let (_, _, stretches) = crumbled(boxes, &all, &clear, seed);
+        for c in &w.notched {
+            let whole = boxes[c.index].aabb();
+            for sign in [-1.0f32, 1.0] {
+                for e in notch_ends(&whole, &c.pieces, sign) {
+                    // On a joint of this face's own stones, or where a
+                    // crumbled stretch starts or ends.
+                    let stretch_end = stretches.iter().any(|&(i, a, b)| {
+                        i == c.index && ((e - a).abs() < 0.004 || (e - b).abs() < 0.004)
+                    });
+                    assert!(
+                        on_joint(&whole, sign, e) || stretch_end,
+                        "box {}: a notch on face {sign} ends at {e}, on no joint",
+                        c.index
+                    );
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert!(checked > 20, "{checked}");
 }

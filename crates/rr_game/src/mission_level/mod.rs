@@ -347,8 +347,9 @@ pub fn spawn_mission_level(
 /// pieces (chipped caps and plinths, crumbled wall tops) at every preset,
 /// the stains and the rubble as [`FineDetail`]. `paint` gives the
 /// material and texture tile of a look. One merged mesh per look, and one
-/// for every stain and crack, keeps the draw calls few. None of it
-/// collides. Every entity carries `tag`.
+/// for the stains and cracks of each face and few metres (see
+/// [`wear::stain_pieces`]), keeps the draw calls few. None of it collides.
+/// Every entity carries `tag`.
 pub fn spawn_weathering(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -361,24 +362,18 @@ pub fn spawn_weathering(
 ) {
     for look in Look::ALL {
         let mut chips = MeshData::default();
-        let pieces = wear
+        let worn: Vec<_> = wear
             .drawn_in_pieces()
             .filter(|c| boxes[c.index].look == Some(look))
-            .flat_map(|c| &c.pieces);
+            .collect();
         let mut stones = MeshData::default();
         let rubble: Vec<_> = wear.rubble.iter().filter(|r| r.look == look).collect();
-        let mut pieces = pieces.peekable();
-        if pieces.peek().is_none() && rubble.is_empty() {
+        if worn.is_empty() && rubble.is_empty() {
             continue;
         }
         let (material, tile) = paint(look);
-        for p in pieces {
-            let (c, half) = (p.center(), (p.max - p.min) * 0.5);
-            let mut piece = box_data(half, c, tile);
-            for v in &mut piece.positions {
-                *v = (Vec3::from_array(*v) + c).to_array();
-            }
-            append(&mut chips, &piece);
+        for c in worn {
+            append(&mut chips, &wear::pieces_mesh(&c.pieces, tile));
         }
         for r in rubble {
             let m = Mat4::from_rotation_translation(Quat::from_rotation_y(r.yaw), r.center);
@@ -406,12 +401,12 @@ pub fn spawn_weathering(
             ));
         }
     }
-    if let Some(stains) = wear::stain_mesh(wear, &painted.tones) {
+    for stains in wear::stain_meshes(wear, &painted.tones) {
         commands.spawn((
             Mesh3d(meshes.add(stains)),
             MeshMaterial3d(painted.weathering.clone()),
             Transform::IDENTITY,
-            tag,
+            tag.clone(),
             FineDetail,
             NotShadowCaster,
         ));

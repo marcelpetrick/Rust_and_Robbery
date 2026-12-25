@@ -203,6 +203,9 @@ pub enum Metal {
 }
 
 impl Metal {
+    /// Every metal.
+    pub const ALL: [Self; 3] = [Self::Iron, Self::Mail, Self::Steel];
+
     /// The surface this metal is drawn with when its scan is loaded (if
     /// it has one), and the painted surface otherwise.
     pub fn sources(self) -> (Option<Scan>, TextureKind) {
@@ -264,7 +267,10 @@ pub fn rusted(
 }
 
 /// [`rusted`] with the rust laid out by `pattern`; the blade's rust
-/// grows with its grade's density.
+/// grows with its grade's density. The blade's map is painted at `edge`
+/// itself, over its base enlarged when that is smaller, so its freckles
+/// keep their size whatever the base; the tiling flecks keep to the
+/// smaller of the two maps.
 pub fn rusted_with(
     albedo: Decoded,
     orm: Decoded,
@@ -273,9 +279,13 @@ pub fn rusted_with(
     tint: Rgb,
     edge: u32,
 ) -> RustedMaps {
-    let size = edge.min(albedo.size).min(orm.size).max(1);
-    let mut albedo = shrink(albedo, size).rgba;
-    let mut orm = shrink(orm, size).rgba;
+    let size = match pattern {
+        Pattern::Blade => edge,
+        Pattern::Flecks => edge.min(albedo.size).min(orm.size),
+    }
+    .max(1);
+    let mut albedo = fitted(albedo, size).rgba;
+    let mut orm = fitted(orm, size).rgba;
     let mean = mean_luma(&albedo).max(1e-3);
     let n = size as usize;
     for (i, (c, o)) in albedo
@@ -307,6 +317,46 @@ pub fn rusted_with(
         o[2] = to_byte(f32::from(o[2]) / 255.0 * (1.0 - amount));
     }
     RustedMaps { size, albedo, orm }
+}
+
+/// `map` at twice its edge: each new pixel takes three quarters of the
+/// old pixel it lies in and one quarter of the next one across and down,
+/// wrapping round the tile.
+fn doubled(map: &Decoded) -> Decoded {
+    let n = map.size as usize;
+    // The two old pixels a new one lies between, and the first one's share.
+    let pair = |i: usize| {
+        if i % 2 == 0 {
+            ((i / 2 + n - 1) % n, i / 2, 0.25)
+        } else {
+            (i / 2, (i / 2 + 1) % n, 0.75)
+        }
+    };
+    let mut rgba = Vec::with_capacity(n * n * 16);
+    for y in 0..2 * n {
+        let (y0, y1, fy) = pair(y);
+        for x in 0..2 * n {
+            let (x0, x1, fx) = pair(x);
+            for k in 0..4 {
+                let at = |px: usize, py: usize| f32::from(map.rgba[(py * n + px) * 4 + k]);
+                let top = at(x0, y0) * fx + at(x1, y0) * (1.0 - fx);
+                let bottom = at(x0, y1) * fx + at(x1, y1) * (1.0 - fx);
+                rgba.push((top * fy + bottom * (1.0 - fy)).round() as u8);
+            }
+        }
+    }
+    Decoded {
+        size: map.size * 2,
+        rgba,
+    }
+}
+
+/// `map` enlarged (see [`doubled`]) or shrunk to `size` pixels.
+fn fitted(mut map: Decoded, size: u32) -> Decoded {
+    while map.size < size {
+        map = doubled(&map);
+    }
+    shrink(map, size)
 }
 
 /// Luma (`0..=1`) of one sRGB pixel.
@@ -482,6 +532,65 @@ mod tests {
         let clean = rusted(albedo, orm, Wear::Clean, 5, [1.0; 3], 4);
         assert_eq!(clean.albedo, [10, 20, 30, 255].repeat(16));
         assert_eq!(clean.orm, [1, 2, 3, 255].repeat(16));
+    }
+
+    #[test]
+    fn the_blade_map_is_painted_at_its_own_size_over_a_smaller_base() {
+        let steel = [180, 180, 185, 255];
+        let (albedo, orm) = flat_maps(256, steel, [255, 60, 255, 255]);
+        let blade = |edge: u32| {
+            rusted_with(
+                albedo.clone(),
+                orm.clone(),
+                (Wear::Light, Pattern::Blade),
+                5,
+                [1.0; 3],
+                edge,
+            )
+        };
+        let maps = blade(BLADE_EDGE);
+        assert_eq!(maps.size, BLADE_EDGE);
+        assert_eq!(maps.albedo.len(), (BLADE_EDGE * BLADE_EDGE * 4) as usize);
+        assert_eq!(maps.orm.len(), (BLADE_EDGE * BLADE_EDGE * 4) as usize);
+        // The enlarged base is the base: bare steel keeps its colour.
+        let bare = maps
+            .albedo
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|c| **c == steel)
+            .count();
+        assert!(bare * 10 > (BLADE_EDGE * BLADE_EDGE * 8) as usize, "{bare}");
+        // Never past the texture setting; the tiling flecks keep to the
+        // smaller map.
+        assert_eq!(blade(16).size, 16);
+        let flecks = rusted_with(
+            albedo,
+            orm,
+            (Wear::Light, Pattern::Flecks),
+            5,
+            [1.0; 3],
+            512,
+        );
+        assert_eq!(flecks.size, 256);
+    }
+
+    #[test]
+    fn a_doubled_map_blends_its_neighbours_and_wraps_round_the_tile() {
+        // Two columns, black and 200 red: each new pixel takes three
+        // quarters of its own old pixel and one quarter of the next one.
+        let px = |r: u8| [r, 0, 0, 255];
+        let map = Decoded {
+            size: 2,
+            rgba: [px(0), px(200), px(0), px(200)].concat(),
+        };
+        let big = doubled(&map);
+        assert_eq!(big.size, 4);
+        let reds: Vec<u8> = big.rgba.as_chunks::<4>().0.iter().map(|p| p[0]).collect();
+        assert_eq!(reds, [50, 50, 150, 150].repeat(4));
+        assert!(big.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+        assert_eq!(fitted(map.clone(), 8).size, 8);
+        assert_eq!(fitted(map, 1).size, 1);
     }
 
     #[test]

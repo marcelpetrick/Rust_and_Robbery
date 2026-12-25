@@ -194,7 +194,9 @@ fn the_material_blends_and_never_shines_like_metal() {
     assert_eq!(m.alpha_mode, AlphaMode::Blend);
     assert!(m.metallic.abs() < f32::EPSILON);
     assert!((m.perceptual_roughness - ROUGHNESS).abs() < f32::EPSILON);
-    assert!(m.depth_bias > 0.0);
+    // No sort bias: a bias would sort a piece of stains as if it lay
+    // nearer the camera than a flame or a glint in front of its wall.
+    assert!(m.depth_bias.abs() < f32::EPSILON);
 }
 
 /// Writes RGBA pixels as a PNG.
