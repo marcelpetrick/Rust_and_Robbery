@@ -30,6 +30,7 @@ pub mod input;
 pub mod interact;
 pub mod journal;
 pub mod level;
+pub mod link_doors;
 pub mod map;
 pub mod menu;
 pub mod mission_level;
@@ -81,6 +82,7 @@ impl Plugin for GamePlugin {
         .add_plugins((
             interact::InteractPlugin,
             chests::ChestPlugin,
+            link_doors::LinkDoorsPlugin,
             equipment::EquipmentPlugin,
             arrows::ArrowsPlugin,
             viewmodel::ViewModelPlugin,

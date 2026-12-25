@@ -515,6 +515,9 @@ pub fn capture(world: &mut World) -> SaveGame {
         world.resource::<ExploredMap>().encode(),
     );
     changes.chests = boxes;
+    changes
+        .open_doors
+        .extend(crate::link_doors::open_link_doors(world));
     changes.meat = crate::animals::capture_meat(world);
     changes.encounters = world.resource::<crate::animals::Encounters>().0;
     let animals = crate::animals::capture_animals(world);
@@ -669,6 +672,7 @@ pub fn apply(world: &mut World, save: &SaveGame) {
         };
     }
     crate::flow::reset_key_doors(world);
+    crate::link_doors::restore_link_doors(world, &save.world.open_doors);
     crate::animals::restore(
         world,
         &save.animals,

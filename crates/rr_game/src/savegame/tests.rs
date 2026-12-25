@@ -1287,3 +1287,48 @@ fn a_guard_with_no_round_in_the_level_data_keeps_the_round_of_the_save() {
     apply(app.world_mut(), &save);
     assert_eq!(app.world().get::<GuardBrain>(g).unwrap().0.patrol, gate);
 }
+
+#[test]
+fn a_v0_8_0_mansion_save_loads_with_every_link_door_shut() {
+    // BUG-008: saves keep an opened link door among the open doors. A save
+    // of 0.8.0 names none, so a load shuts every link door again, as they
+    // always were in 0.8.0, whatever the thief had opened before the load.
+    let (mission, json) = V0_8_0_QUICKSAVES[1];
+    let saved = SaveGame::from_json(json).unwrap();
+    assert_eq!(saved.world.open_doors, BTreeSet::new());
+    let (mut app, dir) = save_app("v0_8_0_link_doors");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(quicksave_name(mission)), json).unwrap();
+    crate::flow::start_mission(app.world_mut(), mission);
+    run(&mut app, 2);
+    let all: BTreeSet<String> = ["front_gate", "front_door", "kitchen_door", "garden_doors"]
+        .map(String::from)
+        .into();
+    crate::link_doors::restore_link_doors(app.world_mut(), &all);
+    assert_eq!(crate::link_doors::open_link_doors(app.world_mut()), all);
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 2);
+    assert_eq!(
+        crate::link_doors::open_link_doors(app.world_mut()),
+        BTreeSet::new()
+    );
+    let shut = app
+        .world_mut()
+        .query_filtered::<&crate::link_doors::LinkDoor, With<Collider>>()
+        .iter(app.world())
+        .count();
+    assert_eq!(shut, 4);
+    // The thief stands where the save put him, clear of every shut leaf.
+    let feet = app.world().resource::<PlayerState>().position();
+    assert!(feet.distance(vec3(saved.player.pos)) < 0.05, "{feet}");
+    let body = crate::collision::Aabb::from_center(feet + Vec3::Y * 0.9, Vec3::new(0.3, 0.85, 0.3));
+    for leaf in app
+        .world_mut()
+        .query::<&crate::link_doors::LinkDoor>()
+        .iter(app.world())
+    {
+        let b = leaf.blocker;
+        let apart = body.max.cmplt(b.min).any() || body.min.cmpgt(b.max).any();
+        assert!(apart, "{} at {feet}", leaf.piece.id);
+    }
+}

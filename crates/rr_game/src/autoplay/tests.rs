@@ -28,6 +28,7 @@ fn sighting(x: f32, facing_x: f32, alert: bool) -> Sighting {
         feet: Vec3::new(x, 0.0, 0.0),
         facing: Vec3::new(facing_x, 0.0, 0.0),
         alert,
+        calm: !alert,
     }
 }
 
@@ -74,7 +75,7 @@ fn no_plant_stands_on_a_ground_waypoint_or_a_straight_ground_leg() {
             }
             None => yard.clone(),
         };
-        let plan = plan_for(id, &layout);
+        let plan = plan_for(id, None, &layout);
         let legs = ground_legs(&plan);
         let points = ground_waypoints(&plan);
         counts.push((legs.len(), points.len()));
@@ -326,7 +327,7 @@ fn result_lines_name_the_mission_and_the_outcome() {
 #[test]
 fn every_level_has_its_own_plan() {
     let yard = crate::level::blueprint::practice_yard().layout;
-    let tutorial = plan_for(MissionId::Tutorial, &yard);
+    let tutorial = plan_for(MissionId::Tutorial, None, &yard);
     assert_eq!(tutorial.first(), Some(&Task::Wait(20)));
     for id in [MissionId::Mansion, MissionId::Warehouse] {
         let layout = rr_core::campaign::layout(id).unwrap();
@@ -334,7 +335,7 @@ fn every_level_has_its_own_plan() {
             crate::mission_level::dress::Theme::for_mission(id),
             &layout,
         );
-        let plan = plan_for(id, &scene.layout);
+        let plan = plan_for(id, None, &scene.layout);
         assert!(plan.len() > 20, "{id}: {}", plan.len());
         // The target is taken on the way, at its real spot.
         let target = layout
@@ -378,7 +379,7 @@ fn the_bot_plans_for_the_job_started_from_the_menu() {
     assert_eq!(bot.mission, Some(MissionId::Mansion));
     assert_eq!(
         bot.plan,
-        plan_for(MissionId::Mansion, world.resource::<LevelLayout>())
+        plan_for(MissionId::Mansion, None, world.resource::<LevelLayout>())
     );
     assert!((1..=5).contains(&bot.frames), "{}", bot.frames);
     assert_eq!(bot.lesson, None, "no lesson log outside the tutorial");
@@ -526,7 +527,7 @@ fn the_warehouse_plan_feeds_the_dog_first() {
         crate::mission_level::dress::Theme::for_mission(id),
         &rr_core::campaign::layout(id).unwrap(),
     );
-    let plan = plan_for(id, &scene.layout);
+    let plan = plan_for(id, None, &scene.layout);
     assert!(
         matches!(plan[0], Task::Use { label: "meat", .. }),
         "{:?}",
@@ -576,4 +577,44 @@ fn a_walk_without_a_grid_heads_straight_for_the_goal() {
     let mut there = view();
     there.feet = to + Vec3::new(0.1, 0.0, 0.0);
     assert!(tick(task, &there, &mut mem, None).done);
+}
+
+#[test]
+fn calm_waits_for_a_guard_back_on_his_round() {
+    let mut v = view();
+    let calm = Cond::Calm("Ottilie");
+    assert!(holds(calm, &v), "a guard the bot cannot see is calm");
+    let mut looking = sighting(1.0, 1.0, false);
+    looking.calm = false;
+    v.guards = vec![("Ottilie".to_string(), looking)];
+    assert!(!holds(calm, &v), "investigating");
+    v.guards[0].1.calm = true;
+    assert!(holds(calm, &v));
+    // Only the named guard counts.
+    v.guards
+        .push(("Konrad".to_string(), sighting(0.0, 1.0, true)));
+    assert!(holds(calm, &v));
+    assert!(!holds(Cond::Calm("Konrad"), &v));
+}
+
+#[test]
+fn looking_waits_for_a_guard_who_heard_something_but_hunts_nobody() {
+    let mut v = view();
+    let looking = Cond::Looking("Ottilie");
+    assert!(
+        !holds(looking, &v),
+        "a guard the bot cannot see looks for nothing"
+    );
+    let mut ottilie = sighting(1.0, 1.0, false);
+    v.guards = vec![("Ottilie".to_string(), ottilie)];
+    assert!(!holds(looking, &v), "on her round");
+    ottilie.calm = false;
+    v.guards[0].1 = ottilie;
+    assert!(holds(looking, &v), "investigating");
+    v.guards[0].1.alert = true;
+    assert!(!holds(looking, &v), "hunting");
+    // Only the named guard counts.
+    v.guards.push(("Konrad".to_string(), ottilie));
+    assert!(!holds(looking, &v));
+    assert!(holds(Cond::Looking("Konrad"), &v));
 }

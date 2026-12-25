@@ -4266,11 +4266,20 @@ fn every_open_doorway_of_every_level_lets_a_guard_through_both_ways() {
             let floor = door.opening.min.y;
             let grid = floor_nav(interior, &boxes, floor);
             match door.access {
-                // A linked door stays shut: only the thief crosses it.
+                // A linked door stays shut until the thief opens it
+                // (BUG-008); then guards walk through it, as through a door
+                // opened with a key.
                 DoorAccess::Link => {
                     let o = door.opening;
                     let centre = o.center().with_y(floor);
                     assert!(!grid.walkable_at(centre), "{id:?} {} is shut", door.id);
+                    let leaf = door.blocker.unwrap();
+                    let open: Vec<Aabb> = boxes.iter().copied().filter(|b| *b != leaf).collect();
+                    assert_eq!(open.len() + 1, boxes.len(), "{id:?} {}", door.id);
+                    let grid = floor_nav(interior, &open, floor);
+                    let name = format!("{id:?} {} (opened)", door.id);
+                    checked.push(name.clone());
+                    problems.extend(doorway_problems(&name, &grid, &open, door.opening));
                 }
                 DoorAccess::Open | DoorAccess::Key(_) => {
                     checked.push(format!("{id:?} {}", door.id));
@@ -4296,6 +4305,7 @@ fn every_open_doorway_of_every_level_lets_a_guard_through_both_ways() {
     assert_eq!(
         checked,
         [
+            "Mansion front_gate (opened)",
             "Mansion service_gate",
             "Mansion yard_arch",
             "Mansion library_door",
@@ -4303,6 +4313,9 @@ fn every_open_doorway_of_every_level_lets_a_guard_through_both_ways() {
             "Mansion steward_door",
             "Mansion kitchen_hall_door",
             "Mansion pantry_door",
+            "Mansion front_door (opened)",
+            "Mansion kitchen_door (opened)",
+            "Mansion garden_doors (opened)",
             "Mansion bedroom_door",
             "Mansion guest_door",
             "Mansion study_door",

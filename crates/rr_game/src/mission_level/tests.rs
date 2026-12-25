@@ -10,6 +10,7 @@ use super::convert::{
 use super::dress::{Facade, Theme, WallStyle};
 use super::scene::{MissionScene, SceneProp, aabb, overlaps, v};
 use super::*;
+use crate::collision::Aabb;
 use crate::collision::{CollisionWorld, SKIN};
 use crate::level::blueprint::{LevelLayout, LightKind, SurfaceKind, surface_at};
 use crate::level::{LevelPlugin, StaticWorld};
@@ -1661,5 +1662,136 @@ fn every_climb_of_the_missions_ends_on_top_without_a_landing() {
         );
         assert_eq!(landings, Vec::<f32>::new(), "{id} {start}");
         assert!(peak < top + 0.2, "{id} {start}: rose to {peak}");
+    }
+}
+
+/// Walks the thief along `link` from `from` to `to` with the real player
+/// motor, against the real colliders of the level. A link door's leaf is
+/// taken away only when the game's rule lets him open it from `from`. The
+/// input suits the piece: forward towards the far end for doors, stairs
+/// and climbs, crouched for a hatch, and a crouched jump onto the sill for
+/// a window.
+/// Returns where he ended and whether he arrived: on the ground at the far
+/// end's height, at most 0.3 m short of it along the link.
+fn walk_link(s: &MissionScene, piece: &Piece, link: &Link, from: Vec3, to: Vec3) -> (bool, Vec3) {
+    let door = s.doors.iter().find(|d| d.id == piece.id);
+    let opened = door
+        .and_then(|d| d.blocker)
+        .filter(|_| crate::link_doors::may_open(piece, link, from));
+    let colliders: Vec<Aabb> = s
+        .colliders()
+        .into_iter()
+        .filter(|c| {
+            opened
+                .is_none_or(|o| !(c.min.abs_diff_eq(o.min, 1e-4) && c.max.abs_diff_eq(o.max, 1e-4)))
+        })
+        .collect();
+    let mut w = Walker {
+        world: CollisionWorld::new(colliders),
+        ladders: ladders(s),
+        params: MoveParams::default(),
+        body: Body::at(from + Vec3::Y * 0.05),
+    };
+    w.idle(0.3);
+    let flat = v(to.x - from.x, 0.0, to.z - from.z);
+    let window = piece.kind == PieceKind::Window;
+    // The coal chute is a crawl: its mouth is lower than a standing thief.
+    let low = window || piece.kind == PieceKind::Hatch;
+    // A hatch is dropped through from its middle: a thief whose body still
+    // touches its rim does not fall.
+    let drop = piece.kind == PieceKind::Hatch && to.y < from.y - 1.0;
+    let mut via = drop.then(|| {
+        v(
+            f32::midpoint(piece.min.x, piece.max.x),
+            from.y,
+            f32::midpoint(piece.min.z, piece.max.z),
+        )
+    });
+    for i in 0..(12.0 / DT) as usize {
+        let here = w.body.position;
+        if via.is_some_and(|m| here.xz().distance(m.xz()) < 0.1 || here.y < from.y - 1.0) {
+            via = None;
+        }
+        let (axis, yaw) = match via {
+            Some(m) => (Vec2::Y * 0.5, yaw_towards(here, m)),
+            None if here.y < from.y - 1.0 || !drop => (Vec2::Y, yaw_towards(from, to)),
+            // Over the middle of the hatch, waiting to drop.
+            None => (Vec2::ZERO, 0.0),
+        };
+        w.tick(MoveInput {
+            axis,
+            yaw,
+            crouch: low,
+            jump: window && i % 45 == 2,
+            ..MoveInput::default()
+        });
+        let b = &w.body;
+        if b.grounded
+            && (b.position.y - to.y).abs() < 0.1
+            && (b.position - from).dot(flat.normalize()) > flat.length() - 0.3
+        {
+            return (true, b.position);
+        }
+    }
+    (false, w.body.position)
+}
+
+#[test]
+fn every_link_of_every_designed_route_walks_against_the_real_colliders() {
+    // BUG-008: the route check of the level data (`rr_core::campaign::nav`)
+    // counts a link as one step from end to end, even through a door that
+    // the game keeps shut. Here the thief walks each link of each route with
+    // the real player motor against the real colliders, both ways where the
+    // link is two-way, and opens a link door only as the game lets him.
+    let mut walked = Vec::new();
+    let mut stuck = Vec::new();
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let layout = campaign::layout(id).unwrap();
+        let s = scene(id);
+        for route in &layout.routes {
+            for link_id in &route.links {
+                let link = layout.links.iter().find(|k| k.id == *link_id).unwrap();
+                let piece = layout.piece(link_id).unwrap();
+                let (a, b) = (to_v(link.from), to_v(link.to));
+                let ways = if link.one_way {
+                    vec![(a, b)]
+                } else {
+                    vec![(a, b), (b, a)]
+                };
+                for (from, to) in ways {
+                    let (arrived, at) = walk_link(&s, piece, link, from, to);
+                    let name = format!("{id} {} {link_id} {from} -> {to}", route.id);
+                    if arrived {
+                        walked.push(name);
+                    } else {
+                        stuck.push(format!("{name}: stuck at {at}"));
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(stuck, Vec::<String>::new(), "walked: {walked:#?}");
+    // 3 mansion routes with 3, 2 and 5 links (two one-way) and 2 warehouse
+    // routes with 2 and 1 links, all two-way.
+    assert_eq!(walked.len(), 2 * 3 + 2 * 2 + 2 * 3 + 2 + 2 * 2 + 2);
+}
+
+#[test]
+fn a_one_way_link_door_stays_shut_from_its_far_side() {
+    // The front door and the garden doors are barred and bolted from
+    // inside: from the court or the garden the thief cannot open them and
+    // does not get through.
+    let layout = campaign::layout(MissionId::Mansion).unwrap();
+    let s = scene(MissionId::Mansion);
+    for id in ["front_door", "garden_doors"] {
+        let link = layout.links.iter().find(|k| k.id == id).unwrap();
+        let piece = layout.piece(id).unwrap();
+        let (from, to) = (to_v(link.to), to_v(link.from));
+        let (arrived, at) = walk_link(&s, piece, link, from, to);
+        assert!(!arrived, "{id}: got in to {at}");
+        assert!(
+            (at - from).dot((to - from).normalize()) < 0.3,
+            "{id}: stopped at {at}, past the leaf"
+        );
     }
 }

@@ -116,6 +116,12 @@ pub enum Cond {
     LightOut(Vec3),
     /// This notice is on screen.
     Notice(&'static str),
+    /// The named guard walks his round: not suspicious, investigating or
+    /// hunting anyone. A guard the bot cannot see counts as calm.
+    Calm(&'static str),
+    /// The named guard heard or saw something and looks into it, but
+    /// hunts nobody. A guard the bot cannot see looks for nothing.
+    Looking(&'static str),
     /// The training dummy lies on the ground.
     DummyDown,
 }
@@ -210,6 +216,8 @@ pub struct Sighting {
     pub facing: Vec3,
     /// Hunting the player.
     pub alert: bool,
+    /// Walking his round, with nothing on his mind.
+    pub calm: bool,
 }
 
 /// What the bot sees this frame.
@@ -402,6 +410,16 @@ pub fn holds(cond: Cond, view: &View) -> bool {
         Cond::TargetsHit(n) => view.targets_hit >= n,
         Cond::LightOut(at) => !view.lit.iter().any(|p| p.distance(at) < 0.5),
         Cond::Notice(text) => view.notice.as_deref() == Some(text),
+        Cond::Calm(name) => view
+            .guards
+            .iter()
+            .find(|(n, _)| n == name)
+            .is_none_or(|(_, g)| g.calm),
+        Cond::Looking(name) => view
+            .guards
+            .iter()
+            .find(|(n, _)| n == name)
+            .is_some_and(|(_, g)| !g.calm && !g.alert),
         Cond::DummyDown => view.dummy_down,
     }
 }
@@ -625,12 +643,21 @@ fn gerald(east: bool, past: f32) -> Cond {
     }
 }
 
-/// The plan of a level: the yard lessons or a mission route.
-pub fn plan_for(mission: MissionId, layout: &LevelLayout) -> Vec<Task> {
-    match mission {
-        MissionId::Tutorial => tutorial(layout),
-        MissionId::Mansion => routes::mansion(layout),
-        MissionId::Warehouse => routes::warehouse(layout),
+/// The documented route the bot takes through a mission, by its id in
+/// the level data (`RouteDef::id`); `None` takes the level's quiet route,
+/// the one the built game plays with `--autoplay`. The tests set it to
+/// play the other routes of the mission design.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AutoplayRoute(pub Option<&'static str>);
+
+/// The plan of a level: the yard lessons or a mission route. A route the
+/// mission has no plan for falls back to its quiet route.
+pub fn plan_for(mission: MissionId, route: Option<&str>, layout: &LevelLayout) -> Vec<Task> {
+    match (mission, route) {
+        (MissionId::Tutorial, _) => tutorial(layout),
+        (MissionId::Mansion, Some("service_kitchen")) => routes::kitchen_door(layout),
+        (MissionId::Mansion, _) => routes::mansion(layout),
+        (MissionId::Warehouse, _) => routes::warehouse(layout),
     }
 }
 
@@ -875,6 +902,7 @@ pub fn look_around(world: &mut World) -> View {
                     feet: eye - (crate::guards::eye_of(Vec3::ZERO, info)),
                     facing: crate::bridge::vec3(brain.0.facing),
                     alert: brain.0.state.is_alert(),
+                    calm: brain.0.state == rr_core::ai::AwarenessState::Routine,
                 },
             )
         })
@@ -993,7 +1021,11 @@ pub fn drive(world: &mut World) {
             // A new job (for example one picked in the menu after a first
             // frame in the default level): start over with its plan.
             *bot = Autoplay {
-                plan: plan_for(mission, world.resource::<LevelLayout>()),
+                plan: plan_for(
+                    mission,
+                    world.resource::<AutoplayRoute>().0,
+                    world.resource::<LevelLayout>(),
+                ),
                 mission: Some(mission),
                 ..Autoplay::default()
             };
@@ -1048,6 +1080,7 @@ pub struct AutoplayPlugin;
 impl Plugin for AutoplayPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Autoplay>()
+            .init_resource::<AutoplayRoute>()
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
                 1.0 / 60.0,
             )))

@@ -610,6 +610,18 @@ You can see it worked: the lid is up and the notice line names what you took. De
 
 ![Fuchs's strongbox in the study, open, with the ring and the purse](screenshots/chest-strongbox.png)
 
+### Doors without a key
+
+Some doors in the Merchant's Mansion have no lock at all. They are latched, barred or bolted instead. Look at one and the prompt tells you which:
+
+- `F: Open the kitchen door (on the latch)`: it opens from either side. "Left on the latch for the cat. The cat will get the blame."
+- `F: Open the front gate (it groans)`: it opens from either side, and Gustav hears it.
+- `F: Open the front door (barred from the inside)` and `F: Open the garden doors (bolted from the inside)`: from outside you only learn that you are on the wrong side. From inside, F lifts the bar or draws the bolts, and you can leave that way.
+
+Opening one makes the noise of a door, so a guard nearby comes to look. An opened door stays open, and guards may walk through it too. A quicksave keeps it open; a restart shuts it again.
+
+You can see it worked: the door is gone from the doorway and the notice line says what you did.
+
 ## 9. Map and journal
 
 ### Map
@@ -645,7 +657,7 @@ Press **Tab** to see the lessons (in the tutorial) and the tasks at a glance in 
 1. Press **F5** to quicksave.
 2. Press **F9** to load the quicksave.
 
-A save holds your position and view, your health, your inventory and stance, every guard, which lights are on, which items you took, every treasure chest (open, shut, locked and what is still inside), every cat and dog with its mood, the meat on the floor, which animal notes you have seen, the mission state, the tutorial progress and the time. A load never makes an animal hiss or bark by itself. It makes no landing sound when you saved on the ground; when you saved in the air, you fall and land as usual. A treasure chest that you saved in the first moment of holding the key is shut after the load.
+A save holds your position and view, your health, your inventory and stance, every guard, which lights are on, which items you took, which latched, barred or bolted doors you opened, every treasure chest (open, shut, locked and what is still inside), every cat and dog with its mood, the meat on the floor, which animal notes you have seen, the mission state, the tutorial progress and the time. A load never makes an animal hiss or bark by itself. It makes no landing sound when you saved on the ground; when you saved in the air, you fall and land as usual. A treasure chest that you saved in the first moment of holding the key is shut after the load.
 
 If the explored map in a save does not fit the level, the game starts with an unexplored map. Everything else in the save loads.
 
