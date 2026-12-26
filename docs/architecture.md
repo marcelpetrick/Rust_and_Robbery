@@ -4,7 +4,7 @@ This page describes how Rust & Robbery is built. It uses the C4 model:
 context first, then containers, then one component view per crate.
 Each diagram is an editable Mermaid block. The pipeline renders every block (`./localPipeline.sh mermaid`).
 
-**Checked against:** the source tree at commit `ab19cb2` on `rc/v0.5.1`, the content of release 0.5.1 (the version number is raised in the release commit), with `Cargo.toml` and `Cargo.lock` of that commit and the Bevy 0.20.1 sources. The table "Every import of `rr_game`" and views 4f and 4.1a were checked again against `2ca8a33` on 2026-12-22 (0.5.2 code); `scripts/tests/test_docs.py` (`test_architecture_import_table_matches_code`) compares that table with the imports outside tests on every run. The harp parts ("How the harp plays" in section 2, the `cli`, `bootstrap` and `audio` rows of view 4, views 4h and 4.1) were checked against the merge of `wip/harp` into `rc/harp` on 2026-12-23. The quit wait parts (view 4a, the `cli` and `bootstrap` rows of view 4) were checked against `wip/quit` on top of `d9f4a40` on 2026-12-23.
+**Checked against:** the source tree at commit `ab19cb2` on `rc/v0.5.1`, the content of release 0.5.1 (the version number is raised in the release commit), with `Cargo.toml` and `Cargo.lock` of that commit and the Bevy 0.20.1 sources. The table "Every import of `rr_game`" and views 4f and 4.1a were checked again against `2ca8a33` on 2026-12-22 (0.5.2 code); `scripts/tests/test_docs.py` (`test_architecture_import_table_matches_code`) compares that table with the imports outside tests on every run. The harp parts ("How the harp plays" in section 2, the `cli`, `bootstrap` and `audio` rows of view 4, views 4h and 4.1) were checked against the merge of `wip/harp` into `rc/harp` on 2026-12-23. The quit wait parts (view 4a, the `cli` and `bootstrap` rows of view 4) were checked against `wip/quit` on top of `d9f4a40` on 2026-12-23. The count of `rr_game` modules that call `rr_core`, view 3a, the `textures` row and the `audio::synth` row were checked again against `43087d9` on `rc/v0.9.0` on 2026-12-26 (0.9.0 code before the release commit).
 Every component node is a module in that tree. In the diagrams of views 3 and 4 (3a to 3e, 4a to 4h), every arrow is a `use` import or a call in that tree, unless the arrow is dotted and its label says otherwise. A label "uses A, B and more of" names items that the module imports; "and more" means that it imports further items. View 4.1 (4.1a to 4.1d) states its own arrow rule.
 **Update rule:** when a module is added, removed or renamed, update the component view of its crate in the same commit (WISH-011).
 
@@ -98,7 +98,7 @@ flowchart TB
 | Container | Responsibility |
 |---|---|
 | `rr_core` | Light field, visibility and hearing, the guard brain and barks, the animal brain, the bow, the arc of a melee blow, inventory, health and injuries, chests, foliage, mission and tutorial state, the menu and journal texts, the save format, and the campaign: mission order, briefings, the starting kit of each mission, profile, level layouts, chests and plants. It has no engine dependency (only `serde` and `serde_json`), so all rules run in plain unit tests. |
-| `rr_game` | Window and render setup, command line, procedural textures, meshes and models, the tutorial yard and the mission levels, the first-person controller with box collision, guards and animals, items and chests, synthesized sound, menus, journal, map, HUD, saves and the scripted player. It calls `rr_core` from 28 of its modules (table of view 4). |
+| `rr_game` | Window and render setup, command line, procedural textures, meshes and models, the tutorial yard and the mission levels, the first-person controller with box collision, guards and animals, items and chests, synthesized sound, menus, journal, map, HUD, saves and the scripted player. It calls `rr_core` from 30 of its modules (table of view 4). |
 | Bevy | The engine: window (`winit`, X11 and Wayland), renderer, input, UI and the plugin schedule; `bevy_audio` plays sound. Only the Bevy features listed in `Cargo.toml` are built (WISH-031). |
 | rodio and cpal | The audio output under `bevy_audio` (`Cargo.lock`: `bevy_audio` needs `rodio` 0.22.2, which needs `cpal` 0.17.3). `cpal` opens the system's sound device (ALSA on Linux). |
 | Save folder | Chosen at start-up (WISH-081, `savegame::startup_save_root`): the folder given with `--save-dir`; else an existing `saves` folder in the working directory while the platform folder holds no save; else the platform data folder (`%APPDATA%\rust_and_robbery\saves` on Windows, `$XDG_DATA_HOME/rust_and_robbery/saves` or `~/.local/share/rust_and_robbery/saves` elsewhere), made at the first save, with `saves` as the fallback when it cannot be made; else `saves`. The game prints the folder it uses to stderr. `profile.json` holds the campaign profile (`flow`); `quicksave-<mission>.json` holds one `rr_core::save` save of version 4 per mission (`savegame`). Both are written through a temporary file and a rename. A damaged profile is copied to `profile.json.bad`. |
@@ -126,11 +126,11 @@ game's global volume like every other sound. The option `--no-music` turns all o
 
 **View level:** C4 level 3, components. **Scope:** crate `rr_core`: every module except `animal` (see [the animal design](design/animals.md)), and the 9 files of `campaign`. Arrows to and from `animal` are left out.
 **Purpose:** show which rule modules depend on which, and how the campaign data is built from them.
-**How to read:** the view is drawn as five diagrams, 3a to 3e, so that each one stays readable. Each diagram draws only the arrows that its scope line names, and every arrow of the view is drawn exactly once: 71 in all. A module can appear in more than one diagram. The table after the diagrams describes each module.
+**How to read:** the view is drawn as five diagrams, 3a to 3e, so that each one stays readable. Each diagram draws only the arrows that its scope line names, and every arrow of the view is drawn exactly once: 72 in all. A module can appear in more than one diagram. The table after the diagrams describes each module.
 
 ### 3a Rules: light, noise, guards, items and plants
 
-**View level:** C4 level 3, components. **Scope:** the rule modules `light`, `stealth`, `ai`, `body`, `inventory`, `health`, `chest` and `foliage`, and the arrows between them. Their uses of `math` and `rng` are in 3b.
+**View level:** C4 level 3, components. **Scope:** the rule modules `light`, `stealth`, `ai`, `body`, `arc`, `inventory`, `health`, `chest` and `foliage`, and the arrows between them. Their uses of `math` and `rng` are in 3b.
 **Purpose:** show which rule module reads which.
 
 ```mermaid
@@ -143,6 +143,7 @@ flowchart TB
     inv[inventory<br/>items, stacks, slots]
     light[light<br/>light sources, occlusion, douse]
     body[body<br/>body radius, stand-off, reach, right of way]
+    arc[arc<br/>which target a blow hits]
 
     stealth -->|blocks sight and sound with Occlusion| light
     stealth -->|takes the chest lid creak loudness from| chest
@@ -157,10 +158,11 @@ flowchart TB
     chest -->|moves items into| inv
     foliage -->|gives trunks and hedges Aabb boxes from| light
     foliage -->|reads Stance and MotionState from| stealth
+    arc -->|takes the body radius, the contact and the reach of a blow from| body
     classDef state fill:#713C36,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
     classDef rule fill:#555D43,stroke:#2E3324,color:#F3EBDD,stroke-width:2px
     class ai,health,chest,inv state
-    class stealth,foliage,light,body rule
+    class stealth,foliage,light,body,arc rule
     linkStyle default stroke:#77736B,stroke-width:2px
 ```
 
@@ -732,7 +734,7 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `level` | World | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights; the flame flicker and the small dance of each flame light (each lamp is a steady `GameLight` entity that the rules read, with the rendered light as its child; only the child flickers and moves); the plants of every level and the `FoliageCover` of each bush and loose hedge. `sync_static_world` copies the collision boxes into the `StaticWorld` in `PreUpdate`; `interact` runs it again in each fixed tick after `swing_doors` and before `GuardUpdate`, so guards plan around a door that moved in the same tick (0.5.2). The yard's kerb stones are `graphics::FineDetail`, which `low` hides (WISH-083). | bridge, collision, graphics, mission_level, mist, models, player, textures | campaign, foliage |
 | `mission_level` | World | Mission levels built from the `rr_core::campaign` layouts: conversion, dressing, look, scene and the weathering of the walls (`mission_level::wear`, WISH-089), drawn only. | bridge, collision, graphics, level, mist, models, player, textures | campaign, foliage, light, math |
 | `models` | World | Procedural models: mesh building blocks, props, pickups, furniture, fixtures, foliage and flames. | bridge, interact, level, stealth, textures | foliage, inventory, rng |
-| `textures` | World | Procedural textures (`noise`, `patterns`, `craft`, the rust grades of `wear` and the wall stains of `stain`, WISH-088 and WISH-089), the CC0 photo scans (`scanned`, WISH-029 and WISH-038; `TextureSource` picks scans or `--generated-textures`) and the material set. | — | — |
+| `textures` | World | Procedural textures (`noise`, `patterns`, `craft`, the rust grades of `wear`, the wall stains of `stain` and the stone joints of the limestone scan in `stones`, WISH-088 and WISH-089), the CC0 photo scans (`scanned`, WISH-029 and WISH-038; `TextureSource` picks scans or `--generated-textures`) and the material set. | — | — |
 | `sky` | World | The night sky: a dark dome, a seeded star field and the moon. | level, player, textures | rng |
 | `mist` | World | Low ground mist: each mist patch of the layout becomes one fog volume. | level, player, textures | — |
 | `graphics` | World | The graphics presets (`--quality low/medium/high/ultra`, WISH-033): ambient occlusion, anti-aliasing, shadow filtering and sizes, contact shadows, colour grading and vignette on the right one of the two cameras; the nearest torches and braziers get shadow maps, and only the moon gets the moon settings. Maps each preset to the profile's `GraphicsPreset` (WISH-084). See [the graphics design](design/graphics.md). | level, player, viewmodel | settings |
@@ -939,7 +941,7 @@ flowchart TB
 | `audio::mix` | Bus levels for steps, effects, voices and menu sounds (gated RMS, not LUFS), the two harp levels (`MUSIC_DB`, `JOB_MUSIC_DB`), peak ceiling, distance gain, loudness-to-volume curves. |
 | `audio::music` | The harp (WISH-071): renders its two loops on a thread of its own, starts and ends them with the screen, fades them out while a guard or a dog is alarmed (at most 0.1 s of fade per frame), and sets their volume under Bevy's `GlobalVolume`. It sends no `Noise`. `MusicLevel` holds the levels, so tests read them without a sound device. |
 | `audio::variety` | Take picking without repeats, pitch and level jitter. |
-| `audio::synth` | All recipes. `synth/steps.rs` holds the eight floor models, dropped things, board creak, peg-leg tock, meat slap and chest lid; `synth/chest.rs` the fast and slow lid creak and the lock rattle; `synth/menu.rs` the tavern menu sounds; `synth/leaves.rs` the leaf rustle; `synth/animals.rs` the hiss, scream, meow, purr, bark, growl, chew and whine, three takes each on the Effects bus; `synth/tune.rs` the score of the harp tune and `synth/harp.rs` the harp that plays it into a seamless loop. |
+| `audio::synth` | All recipes. `synth/steps.rs` holds the eight floor models, dropped things, board creak, peg-leg tock, meat slap and chest lid; `synth/chest.rs` the fast and slow lid creak and the lock rattle; `synth/bow.rs` the draw creaks, the shot and the dry fire of the bow; `synth/blade.rs` the hit of a sword on a guard; `synth/menu.rs` the tavern menu sounds; `synth/leaves.rs` the leaf rustle; `synth/animals.rs` the hiss, scream, meow, purr, bark, growl, chew and whine, three takes each on the Effects bus; `synth/tune.rs` the score of the harp tune and `synth/harp.rs` the harp that plays it into a seamless loop. |
 | `animals` (sound side) | Each animal emote becomes an `Sfx` at the animal and a caption subtitle; hiss, scream, growl and bark also become a `Noise` that guards hear in the same fixed tick. |
 | Bevy audio, rodio and cpal | `add_audio_source` adds the asset store and the playback systems for `SynthSound` (`bevy_audio-0.20.1/src/lib.rs`). Bevy plays each `AudioPlayer` through rodio; rodio uses cpal to reach the sound device. |
 
