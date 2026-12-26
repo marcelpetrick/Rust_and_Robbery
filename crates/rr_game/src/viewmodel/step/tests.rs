@@ -949,6 +949,7 @@ fn a_door_that_swings_shut_limits_the_step_by_its_leaf_not_its_collider() {
         },
         crate::level::Collider {
             half_extents: (shut.max - shut.min) * 0.5,
+            stuff: crate::level::blueprint::Stuff::Wood,
         },
         Transform::from_translation(shut.center()),
     ));
@@ -1029,6 +1030,7 @@ fn a_leaf_still_opening_hides_what_stands_behind_it() {
             },
             crate::level::Collider {
                 half_extents: (open.max - open.min) * 0.5,
+                stuff: crate::level::blueprint::Stuff::Wood,
             },
             Transform::from_translation(open.center()),
         ));

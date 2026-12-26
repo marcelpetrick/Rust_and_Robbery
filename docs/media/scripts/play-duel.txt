@@ -10,5 +10,5 @@
 162 release forward
 193 press attack
 210 hold back
-227 press attack
+229 press attack
 245 release back

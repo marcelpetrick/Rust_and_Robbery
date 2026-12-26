@@ -646,6 +646,8 @@ mod tests {
         ));
     }
 
+    // `docs/traceability.md` cites this test (AI-007, ART-004); `rr_core`
+    // keeps a copy in `ai::tests` for its own coverage of `Tier`.
     #[test]
     fn tiers_decide_the_gear() {
         assert_eq!(

@@ -37,6 +37,7 @@ fn slab(a: Vec3, b: Vec3, look: Look, collide: bool) -> SceneBox {
         rotation: bevy::math::Quat::IDENTITY,
         look: Some(look),
         collide,
+        stuff: look.stuff(),
         casts_shadow: true,
     }
 }
@@ -246,6 +247,7 @@ fn a_turned_brace_takes_only_the_room_it_needs() {
         rotation: Quat::from_rotation_x(std::f32::consts::FRAC_PI_4),
         look: Some(Look::Timber),
         collide: false,
+        stuff: Look::Timber.stuff(),
         casts_shadow: true,
     };
     let b = bounds(&brace);

@@ -1322,6 +1322,7 @@ fn a_worn_box_without_rubble_spawns_its_pieces_alone() {
         rotation: Quat::IDENTITY,
         look: Some(Look::StoneTrim),
         collide: false,
+        stuff: Look::StoneTrim.stuff(),
         casts_shadow: true,
     }];
     let w = wear::Weathering {

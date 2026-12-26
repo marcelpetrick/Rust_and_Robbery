@@ -58,6 +58,140 @@ impl SurfaceKind {
             Self::Gravel => 7,
         }
     }
+    /// What an arrow meets on a floor of this surface.
+    pub fn stuff(self) -> Stuff {
+        match self {
+            Self::Earth => Stuff::Earth,
+            Self::Cobble => Stuff::Cobble,
+            Self::Wood => Stuff::Wood,
+            Self::Straw => Stuff::Straw,
+            Self::Stone => Stuff::Stone,
+            Self::Grass => Stuff::Grass,
+            Self::Carpet => Stuff::Carpet,
+            Self::Gravel => Stuff::Gravel,
+        }
+    }
+}
+
+/// What a surface is made of, as an arrow meets it (D10 of plan v0.10.0):
+/// every [`super::Collider`] carries one. Wood, carpet, earth, grass,
+/// straw, foliage and cloth keep an arrow; the rest drop it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Stuff {
+    /// Boards, beams, furniture, bark, the oak wainscot.
+    Wood,
+    /// Carpet, rugs, tapestries and banners.
+    Carpet,
+    /// Packed earth.
+    Earth,
+    /// Lawn.
+    Grass,
+    /// Straw and the straw targets.
+    Straw,
+    /// Ivy, hedges and turnips.
+    Foliage,
+    /// Sacks, linen and blankets.
+    Cloth,
+    /// Ashlar, flags, plinths and caps.
+    Stone,
+    /// Lime plaster.
+    Plaster,
+    /// Cobbles.
+    Cobble,
+    /// Raked gravel.
+    Gravel,
+    /// Fired clay: roof tiles, slate and pots.
+    Clay,
+    /// Window glass.
+    Glass,
+    /// Lead sheet and drainpipes.
+    Lead,
+    /// Iron and brass.
+    Metal,
+    /// Harbour water.
+    Water,
+    /// Nothing drawn, or mostly open space: the invisible walls at the edge
+    /// of a level, the quay edge, the guard beside a rope, and the boxes of
+    /// the railings, the banisters and the rampart's railing. An arrow drops
+    /// onto what lies below it, or is gone; a dropped arrow never lies on
+    /// one.
+    Air,
+}
+
+impl Stuff {
+    /// Every material, in a stable order.
+    pub const ALL: [Self; 17] = [
+        Self::Wood,
+        Self::Carpet,
+        Self::Earth,
+        Self::Grass,
+        Self::Straw,
+        Self::Foliage,
+        Self::Cloth,
+        Self::Stone,
+        Self::Plaster,
+        Self::Cobble,
+        Self::Gravel,
+        Self::Clay,
+        Self::Glass,
+        Self::Lead,
+        Self::Metal,
+        Self::Water,
+        Self::Air,
+    ];
+
+    /// True when an arrow that hits it stays in it.
+    pub fn keeps(self) -> bool {
+        match self {
+            Self::Wood
+            | Self::Carpet
+            | Self::Earth
+            | Self::Grass
+            | Self::Straw
+            | Self::Foliage
+            | Self::Cloth => true,
+            Self::Stone
+            | Self::Plaster
+            | Self::Cobble
+            | Self::Gravel
+            | Self::Clay
+            | Self::Glass
+            | Self::Lead
+            | Self::Metal
+            | Self::Water
+            | Self::Air => false,
+        }
+    }
+
+    /// What a yard box drawn in `mat` is made of.
+    pub fn of_mat(mat: Mat) -> Self {
+        match mat {
+            Mat::Limestone | Mat::StoneTrim => Self::Stone,
+            Mat::Plaster => Self::Plaster,
+            Mat::Oak | Mat::OakDark | Mat::Bark | Mat::BirchBark => Self::Wood,
+            Mat::Cobble => Self::Cobble,
+            Mat::Ground => Self::Earth,
+            Mat::Straw => Self::Straw,
+            Mat::Iron | Mat::RustyIron | Mat::Silver | Mat::Brass | Mat::Blade => Self::Metal,
+            Mat::Linen
+            | Mat::TargetPaint
+            | Mat::Leather
+            | Mat::LeatherDark
+            | Mat::Quilt
+            | Mat::Wool
+            | Mat::Cloth
+            | Mat::Felt
+            | Mat::Bedding
+            | Mat::Cord
+            | Mat::Rope
+            | Mat::Wax
+            | Mat::Crust
+            | Mat::Apple
+            | Mat::Cheese => Self::Cloth,
+            Mat::Leaves | Mat::LeavesDark | Mat::LeavesLight | Mat::Needles => Self::Foliage,
+            Mat::Flame | Mat::Ember => Self::Air,
+        }
+    }
 }
 
 /// The kinds of light in the yard.
@@ -301,13 +435,22 @@ impl LevelLayout {
     }
 }
 
+/// An invisible collision box and what is drawn in it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Blocker {
+    /// The box.
+    pub aabb: Aabb,
+    /// What the model drawn in it is made of.
+    pub stuff: Stuff,
+}
+
 /// Everything needed to build a level.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Blueprint {
     /// Boxes, decorative or solid.
     pub solids: Vec<Solid>,
-    /// Invisible collision boxes.
-    pub blockers: Vec<Aabb>,
+    /// Invisible collision boxes and what is drawn in each.
+    pub blockers: Vec<Blocker>,
     /// Round props.
     pub props: Vec<Prop>,
     /// Lights.
@@ -332,7 +475,7 @@ impl Blueprint {
             .iter()
             .filter(|s| s.collide)
             .map(Solid::aabb)
-            .chain(self.blockers.iter().copied())
+            .chain(self.blockers.iter().map(|b| b.aabb))
             .chain(self.trunks())
             .collect()
     }
@@ -373,7 +516,7 @@ fn corners(min: Vec3, max: Vec3) -> (Vec3, Vec3) {
 #[derive(Debug, Default)]
 struct Builder {
     solids: Vec<Solid>,
-    blockers: Vec<Aabb>,
+    blockers: Vec<Blocker>,
     props: Vec<Prop>,
     lights: Vec<LightSpec>,
     ladders: Vec<LadderSpec>,
@@ -381,6 +524,15 @@ struct Builder {
 }
 
 impl Builder {
+    /// An invisible box that blocks; `stuff` is what is drawn in it, or
+    /// `Air` where that is mostly open space (a railing).
+    fn blocker(&mut self, min: Vec3, max: Vec3, stuff: Stuff) {
+        self.blockers.push(Blocker {
+            aabb: Aabb { min, max },
+            stuff,
+        });
+    }
+
     fn block(&mut self, min: Vec3, max: Vec3, mat: Mat) {
         let (center, half) = corners(min, max);
         self.solids.push(Solid {
@@ -418,7 +570,7 @@ impl Builder {
             .solids
             .iter()
             .map(Solid::aabb)
-            .chain(self.blockers.iter().copied())
+            .chain(self.blockers.iter().map(|b| b.aabb))
             .chain(trunks)
             .collect();
         for k in kerb_strips(&paving, &obstacles, YARD_INTERIOR) {
@@ -569,10 +721,11 @@ impl Builder {
     fn brazier(&mut self, ground: Vec3) {
         let seed = self.lights.len() as u32;
         self.model(PropKind::Brazier { height: 0.98, seed }, ground, 0.0);
-        self.blockers.push(Aabb {
-            min: ground + v(-0.42, 0.0, -0.42),
-            max: ground + v(0.42, 1.0, 0.42),
-        });
+        self.blocker(
+            ground + v(-0.42, 0.0, -0.42),
+            ground + v(0.42, 1.0, 0.42),
+            Stuff::Metal,
+        );
         // The light sits above the rim and the flame stays on the coals. The
         // bowl casts no shadow (PropKind::casts_shadow): from this light it
         // would throw a dark disc of about 1.3 m radius on the ground.
@@ -593,7 +746,7 @@ impl Builder {
     /// Furniture filling `min..max`: an invisible blocker and the model
     /// `kind` (made from the local size) facing `front`.
     fn furniture(&mut self, min: Vec3, max: Vec3, front: Vec3, kind: impl Fn(Vec3) -> PropKind) {
-        self.blockers.push(Aabb { min, max });
+        self.blocker(min, max, Stuff::Wood);
         let (size, origin, yaw) = fit(min, max, front);
         self.model(kind(size), origin, yaw);
     }
@@ -618,10 +771,11 @@ impl Builder {
             ground,
             seed as f32,
         );
-        self.blockers.push(Aabb {
-            min: ground + v(-0.33, 0.0, -0.33),
-            max: ground + v(0.33, 0.9, 0.33),
-        });
+        self.blocker(
+            ground + v(-0.33, 0.0, -0.33),
+            ground + v(0.33, 0.9, 0.33),
+            Stuff::Wood,
+        );
     }
 
     /// A straw archery butt whose painted face is `z_front` at `x`;
@@ -629,10 +783,7 @@ impl Builder {
     fn target(&mut self, x: f32, z_front: f32) -> Vec3 {
         let foot = v(x, 0.0, z_front - BUTT_HALF.z);
         for (lo, hi) in butt_boxes() {
-            self.blockers.push(Aabb {
-                min: foot + lo,
-                max: foot + hi,
-            });
+            self.blocker(foot + lo, foot + hi, Stuff::Straw);
         }
         self.model(PropKind::ArcheryButt { seed: x as u32 }, foot, 0.0);
         foot + BUTT_FACE
@@ -971,10 +1122,7 @@ fn hideout(b: &mut Builder) {
         Quat::from_rotation_x(angle),
         Mat::OakDark,
     );
-    b.blockers.push(Aabb {
-        min: v(x0, h, z0),
-        max: v(x1, h + 0.3, z1),
-    });
+    b.blocker(v(x0, h, z0), v(x1, h + 0.3, z1), Stuff::Wood);
     // Interior: plank floor, table with a candle, bench, chest, straw bed.
     b.deco(v(x0, 0.0, z0), v(x1 - 0.2, 0.02, z1 - 0.2), Mat::Oak);
     b.zone(SurfaceKind::Wood, v(x0, -0.1, z0), v(x1, 0.5, z1));
@@ -1036,10 +1184,8 @@ fn rampart(b: &mut Builder) {
     // Railing with a gap at the ladder head.
     for (za, zb) in [(-8.0, -0.6), (0.6, 4.0)] {
         b.block(v(17.62, 4.85, za), v(17.72, 4.95, zb), Mat::OakDark);
-        b.blockers.push(Aabb {
-            min: v(17.62, 4.0, za),
-            max: v(17.72, 4.85, zb),
-        });
+        // Air: five posts over 7.4 m, so an arrow drops at the foot.
+        b.blocker(v(17.62, 4.0, za), v(17.72, 4.85, zb), Stuff::Air);
         let mut z = za;
         while z <= zb + 1e-3 {
             b.deco(
@@ -1111,10 +1257,7 @@ fn yard_dressing(b: &mut Builder) -> Vec3 {
         let shift = if i % 2 == 0 { 0.0 } else { 0.08 };
         b.lying_cylinder(v(x, y, -12.0 + shift), 0.13, 2.2, along_z, Mat::OakDark);
     }
-    b.blockers.push(Aabb {
-        min: v(-11.8, 0.0, -13.1),
-        max: v(-10.9, 0.55, -10.9),
-    });
+    b.blocker(v(-11.8, 0.0, -13.1), v(-10.9, 0.55, -10.9), Stuff::Wood);
     b.barrel(v(-10.6, 0.0, -8.0));
     // Water trough by the gate.
     b.block(v(-6.0, 0.0, 12.2), v(-3.6, 0.7, 13.2), Mat::StoneTrim);
@@ -1478,7 +1621,7 @@ mod tests {
                         && b.min.y < KERB_HEIGHT
                         && b.contains_xz(p)
                 })
-                && !bp.blockers.iter().any(|b| b.contains_xz(p))
+                && !bp.blockers.iter().any(|b| b.aabb.contains_xz(p))
                 && !bp.trunks().any(|t| t.contains_xz(p))
         };
         let mut checked = 0;

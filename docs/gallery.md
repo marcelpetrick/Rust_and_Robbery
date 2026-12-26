@@ -35,6 +35,15 @@ Do these steps on a machine with a graphics card, once the release is published.
    and the one-line summary from [the changelog](../CHANGELOG.md).
 7. Check the page: `./localPipeline.sh tools markdown` ends with `PIPELINE PASSED`.
 
+## v0.9.1 - published 2026-12-26
+
+[Release v0.9.1](https://github.com/marcelpetrick/Rust_and_Robbery/releases/tag/v0.9.1)
+
+What changed: the fight, part 2. Blows land where the swing meets the guard, gloved hands hold the weapons, and the old
+town shows its age: worn walls and a little rust. v0.9.0 was tagged but never published, so it has no picture.
+
+![Practice yard in v0.9.1: the yard wall has crumbled at its top and shows darker, repaired stones, moss and damp lie at its foot, and the brazier burns before the gate](gallery/v0.9.1-yard.png)
+
 ## v0.8.1 - published 2026-12-25
 
 [Release v0.8.1](https://github.com/marcelpetrick/Rust_and_Robbery/releases/tag/v0.8.1)

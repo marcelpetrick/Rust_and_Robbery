@@ -309,6 +309,8 @@ fn throw_world() -> (StaticWorld, AabbOccluders) {
         collision: CollisionWorld::new(vec![floor, step, wall_box]),
         ladders: Vec::new(),
         zones: Vec::new(),
+        stuff: Vec::new(),
+        coverings: Vec::new(),
     };
     let occ = wall(Vec3::new(-10.0, 0.0, -7.0), Vec3::new(10.0, 3.0, -6.0));
     (world, occ)
@@ -343,6 +345,8 @@ fn meat_over_a_drop_falls_to_the_feet_height_without_a_floor() {
         collision: CollisionWorld::new(Vec::new()),
         ladders: Vec::new(),
         zones: Vec::new(),
+        stuff: Vec::new(),
+        coverings: Vec::new(),
     };
     let to = landing_point(
         Vec3::new(1.0, 2.0, 0.0),

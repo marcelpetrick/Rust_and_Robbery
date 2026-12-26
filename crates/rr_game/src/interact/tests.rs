@@ -828,6 +828,7 @@ fn a_wall_between_the_eye_and_the_loot_hides_the_prompt() {
             Transform::from_translation(feet + Vec3::new(0.0, 1.05, 1.0)),
             Collider {
                 half_extents: Vec3::new(0.5, 1.05, 0.035),
+                stuff: crate::level::blueprint::Stuff::Wood,
             },
         ))
         .id();

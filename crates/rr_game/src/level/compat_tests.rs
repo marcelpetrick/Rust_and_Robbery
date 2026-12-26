@@ -71,7 +71,7 @@ fn colliders(id: MissionId) -> Vec<(&'static str, Aabb)> {
         let solid = bp.solids.iter().filter(|s| s.collide).map(Solid::aabb);
         let doors = bp.doors.iter().map(|d| ("door", d.bounds(0.0)));
         solid
-            .chain(bp.blockers.iter().copied())
+            .chain(bp.blockers.iter().map(|b| b.aabb))
             .map(|b| ("scenery", b))
             .chain(doors)
             .collect::<Vec<_>>()

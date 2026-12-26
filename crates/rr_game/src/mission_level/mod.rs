@@ -25,8 +25,9 @@ pub mod wear;
 
 use crate::collision::Aabb;
 use crate::graphics::FineDetail;
-use crate::level::blueprint::Blueprint;
+use crate::level::blueprint::{Blueprint, Stuff};
 use crate::level::mesh::{MeshData, box_data, to_mesh};
+use crate::level::stuff::{Coverings, coverings};
 use crate::level::{
     Collider, Flame, GameLight, Ladder, LevelBlueprint, LevelBuild, SpawnLevel, SurfaceZone,
     game_light, spawn_level, with_tangents,
@@ -326,6 +327,7 @@ pub fn spawn_mission_level(
                 Transform::from_translation(leaf.center()),
                 Collider {
                     half_extents: (leaf.max - leaf.min) * 0.5,
+                    stuff: Stuff::Wood,
                 },
             )),
             None => e.insert(Transform::from_translation(d.opening.center())),
@@ -343,6 +345,7 @@ pub fn spawn_mission_level(
             );
         }
     }
+    commands.spawn((Coverings(coverings(&scene.boxes)), MissionGeometry));
     for w in &scene.windows {
         commands.spawn((
             MissionWindow { id: w.id },
@@ -468,6 +471,7 @@ fn spawn_box(
     if b.collide {
         e.insert(Collider {
             half_extents: b.half,
+            stuff: b.stuff,
         });
     }
     if !b.casts_shadow {

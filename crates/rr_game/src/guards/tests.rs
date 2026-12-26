@@ -425,6 +425,32 @@ fn a_wounded_guard_gives_way_at_three_quarters_pace() {
     let peg = Some(PegSide::Left);
     assert!((give_way_pace(&g, peg) - peg_leg_pace(1.05, peg)).abs() < 1e-6);
     assert!(peg_leg_pace(1.05, peg) < 1.05);
+    // In the game: the guard who gives way in a door (as in
+    // `a_guard_who_gives_way_goes_on_after_3_s_at_most`) steps at most his
+    // pace × 20 ms a frame while he gives way, and that much when free.
+    for (points, pace) in [(0_u8, 1.4_f32), (2, 1.05)] {
+        let mut app = passage_app(&door_wall());
+        let east = Vec3::new(4.0, 0.0, DOOR_Z);
+        let west = Vec3::new(-4.0, 0.0, DOOR_Z);
+        walker(&mut app, 1, Vec3::new(-0.8, 0.0, DOOR_Z), east, 0.05);
+        let b = walker(&mut app, 2, Vec3::new(1.5, 0.0, DOOR_Z), west, 1.4);
+        app.world_mut().get_mut::<GuardBrain>(b).unwrap().0.points = points;
+        let giving = |app: &App| app.world().get::<GuardWalk>(b).unwrap().give_way.is_some();
+        let mut steps = Vec::new();
+        for _ in 0..300 {
+            let (before, was) = (feet(&app, b), giving(&app));
+            app.update();
+            if was && giving(&app) {
+                steps.push(feet(&app, b).xz().distance(before.xz()));
+            }
+        }
+        let longest = steps.iter().copied().fold(0.0_f32, f32::max);
+        assert!(steps.len() > 100, "{points} points: he gave way");
+        assert!(
+            (longest - pace * 0.02).abs() < 1e-4,
+            "{points} points: {longest} m a frame"
+        );
+    }
 }
 
 #[test]

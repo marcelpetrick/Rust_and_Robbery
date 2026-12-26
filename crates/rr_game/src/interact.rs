@@ -15,7 +15,7 @@ use crate::guards::{
     Carried, GuardBrain, GuardInfo, carried_body_point, follow_moved_body, lying_body_point,
 };
 use crate::input::{Action, InputBindings};
-use crate::level::blueprint::{DoorSpec, LevelLayout, LightKind};
+use crate::level::blueprint::{DoorSpec, LevelLayout, LightKind, Stuff};
 use crate::level::{Collider, GameLight, LevelBlueprint, StaticWorld, with_tangents};
 use crate::models::{ModelLibrary, PropKind, attach_model};
 use crate::player::motor::{forward_from_yaw, right_from_yaw};
@@ -543,6 +543,7 @@ pub fn spawn_interactables(
             Transform::from_translation(b.center()),
             Collider {
                 half_extents: (b.max - b.min) * 0.5,
+                stuff: Stuff::Wood,
             },
         ));
         // The leaf turns about its centre's entity; its plank model hangs

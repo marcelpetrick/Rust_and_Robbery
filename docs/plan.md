@@ -83,9 +83,13 @@ never published.
 | Release v0.7.0 (the look: graphics presets, photo-scanned textures, saves in the data folder) | WISH-029, WISH-033, WISH-038, WISH-081, WISH-083 | Tag `v0.7.0` |
 | Release v0.8.0 (the fight: swings with a wind-up, arrow keys, bow string fix, guards at arm's length, Graphics page) | WISH-034, WISH-035, WISH-054, WISH-057, WISH-084 | Tag `v0.8.0` |
 | Release v0.8.1 (the parts list: SBOMs on the release page) | WISH-087 | Tag `v0.8.1` |
-| Release v0.9.1 (the fight, part 2: blows that land, gloved hands, diagonal cuts, rust and old walls, guards through narrow doors, fire arrows, floors that sound the same at every launch; v0.9.0 was tagged, not published) | WISH-034, WISH-035, WISH-067, BUG-002, BUG-006 to BUG-010; parts of WISH-053 and WISH-058; WISH-088, WISH-089 | Tag `v0.9.0` on `bcc2170`: its release run stopped at the gate, nothing was published. The version is raised to 0.9.1; the tag `v0.9.1` follows green CI ([plan v0.9.0](../plans/v0.9.0.md), section 14) |
+| Release v0.9.1 (the fight, part 2: blows that land, gloved hands, diagonal cuts, rust and old walls, guards through narrow doors, fire arrows, floors that sound the same at every launch; v0.9.0 was tagged, not published) | WISH-034, WISH-035, WISH-067, BUG-002, BUG-006 to BUG-010; parts of WISH-053 and WISH-058; WISH-088, WISH-089 | Tag `v0.9.0` on `bcc2170`: its release run stopped at the gate, nothing was published. Published as `v0.9.1` on 2026-12-26 ([plan v0.9.0](../plans/v0.9.0.md), section 14) |
 
 ## In progress
+
+State on 2026-12-26 13:05 (Berlin): v0.9.1 ("the fight, part 2") is the latest published release: every job of its release
+run 51938581578 passed, Windows included, the seven files match `SHA256SUMS.txt`, and the page starts with the changelog
+section. v0.10.0 is being built on `rc/v0.10.0`.
 
 State on 2026-12-26 10:15 (Berlin): tag `v0.9.0` was pushed at 09:40 and is tagged, not published. Its release run
 51916853249 stopped at the gate, because on Windows the Kitchen Door journey
@@ -127,7 +131,7 @@ sword blow (Q62) and guards who walk stairs; v0.11.0 "the fight, part 4" with gu
 bow that slows you (Q63) and varied falls. The satchel moves to v0.12.0, the night to v0.13.0 and the houses to v0.14.0
 (note in [decision record 0002](decisions/0002-owner-wishes.md)).
 
-State on 2026-12-25 15:30 (Berlin): v0.8.1 ("the parts list") is the latest published release ([plan v0.8.1](../plans/v0.8.1.md)):
+State on 2026-12-25 15:30 (Berlin): v0.8.1 ("the parts list") is published ([plan v0.8.1](../plans/v0.8.1.md)):
 the SBOMs in SPDX and CycloneDX on every release page (WISH-087), reviewed and fixed
 ([review record](reviews/v0.8.1-sbom.md)); the game does not change.
 
@@ -192,7 +196,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Night ambience: owls, crickets, wind, birds | WISH-052 (owner 2026-12-12) | `wip/sound2` (night part) | Planned; release v0.13.0 |
 | Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | In progress: weapons and arrows in v0.9.0 (plan v0.8.0, D17), released with v0.9.1: the look list written ([weapons record](reviews/v0.9.0-weapons.md)), the clips of the hit stop and the duel accepted, the clips of draw, aim and shot open; pickups and tools in v0.12.0 (Q57) |
 | Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/bowstring` | Merged into `rc/v0.8.0` on 2026-12-25 (V5, `40d97ce`; review fixes `b83a62d`, [review record](reviews/v0.8.0-bow.md)); pictures and a clip of a full draw and shot looked at on a GPU; done for release v0.8.0; taken again from the release build before the tag; the hands of the defect come with WISH-058 in v0.9.1 |
-| Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.8.1; each release adds its row |
+| Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.9.1; each release adds its row |
 | Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1 to P9 and the one-line records P5a to P5f in `docs/performance.md` (P6 to P9 on a busy machine: builds compared in pairs only); the runs due between P7 and P8 were missed, and P8 names that; next runs every five commits on the integration branch; hot-spot fixes come in the release whose run finds them |
 | README pictures show gameplay, not menus | WISH-082 (owner 2026-12-14) | `wip/media`, then `rc/v0.7.0` (C13) | Release v0.7.0: eight scenes. For v0.8.0: eleven scenes with headless checks (a drawn bow replaces the arrow in flight, Q46), taken at `ultra` without the HUD from the release build, merged and published first (D15 of plan v0.8.0). For v0.9.1: twelve scenes (the sword duel at the gate added), the duel picture and clip accepted on a GPU; all are taken again with 0.9.0; five menu pictures and the small main menu show the version line, so the pictures are taken again with 0.9.1 (open) |
 | The new look tuned until it is beautiful | WISH-083 (owner 2026-12-23) | `wip/look` | Merged; [review record](reviews/v0.7.0-look.md); release v0.7.0 |
@@ -239,14 +243,10 @@ no healing while the world is paused.
 
 ## Next
 
-1. Publish v0.9.1 by [plan v0.9.0](../plans/v0.9.0.md), section 14 and rows 15 to 17: commit the fix of BUG-010, run
-   `./localPipeline.sh` and the sound check on the build with the fix, commit the release of 0.9.1, take the pictures
-   and clips again with 0.9.1 (the menu pictures show the version line), push, wait for green CI with Windows, tag
-   `v0.9.1`, put the changelog section on the page and add the gallery row.
-2. Build the streams of [plan v0.10.0](../plans/v0.10.0.md) ("the fight, part 3") in the order of its D3: its red team
+1. Build the streams of [plan v0.10.0](../plans/v0.10.0.md) ("the fight, part 3") in the order of its D3: its red team
    is closed and its studies T1 and T2 are done; T5, the quiet frame-rate run of Q48 and Q69, runs when the computer is
    quiet.
-3. Mutation testing only when the owner says "now we do mutation testing" (Q53).
+2. Mutation testing only when the owner says "now we do mutation testing" (Q53).
 
 ## Open questions
 
