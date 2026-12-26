@@ -21,6 +21,7 @@ fn solid(a: Vec3, b: Vec3, look: Look) -> SceneBox {
         rotation: Quat::IDENTITY,
         look: Some(look),
         collide: true,
+        stuff: look.stuff(),
         casts_shadow: true,
     }
 }

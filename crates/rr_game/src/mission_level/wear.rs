@@ -250,25 +250,28 @@ pub fn look_of(mat: crate::textures::Mat) -> Look {
 /// the look of its material (same index), then every blocker and tree
 /// trunk as a box that only collides.
 pub fn blueprint_boxes(bp: &crate::level::blueprint::Blueprint) -> Vec<SceneBox> {
+    use crate::level::blueprint::Stuff;
     let solids = bp.solids.iter().map(|s| SceneBox {
         center: s.center,
         half: s.half,
         rotation: s.rotation,
         look: Some(look_of(s.mat)),
         collide: s.collide,
+        stuff: Stuff::of_mat(s.mat),
         casts_shadow: s.casts_shadow,
     });
     let hidden = bp
         .blockers
         .iter()
-        .copied()
-        .chain(bp.trunks())
-        .map(|b| SceneBox {
+        .map(|b| (b.aabb, b.stuff))
+        .chain(bp.trunks().map(|t| (t, Stuff::Wood)))
+        .map(|(b, stuff)| SceneBox {
             center: b.center(),
             half: (b.max - b.min) * 0.5,
             rotation: Quat::IDENTITY,
             look: None,
             collide: true,
+            stuff,
             casts_shadow: false,
         });
     solids.chain(hidden).collect()

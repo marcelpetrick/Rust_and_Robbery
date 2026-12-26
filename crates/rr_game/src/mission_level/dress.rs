@@ -12,6 +12,7 @@ use super::convert::{Ctx, Face, piece_box};
 use super::look::Look;
 use super::scene::{Builder, EPS, SceneProp, aabb, subtract_all, v};
 use crate::collision::Aabb;
+use crate::level::blueprint::Stuff;
 use crate::models::PropKind;
 use crate::models::fixtures::{Fabric, shelf_tops};
 use crate::models::furniture::{fit, lengthwise, seed_at};
@@ -388,14 +389,14 @@ pub fn solid(b: &mut Builder, theme: Theme, p: &Piece) {
         (Theme::Warehouse, "tea_chests" | "dye_crates" | "loft_crate") => crate_stack(b, &bx),
         // The toll chest is a treasure chest (crate::chests) standing in
         // this box; only its collision stays here.
-        (Theme::Warehouse, "strongbox") => b.blocker(bx.min, bx.max),
+        (Theme::Warehouse, "strongbox") => b.blocker(bx.min, bx.max, Stuff::Wood),
         _ => wooden_crate(b, &bx),
     }
 }
 
 /// A crate standing in its box.
 pub fn wooden_crate(b: &mut Builder, bx: &Aabb) {
-    b.blocker(bx.min, bx.max);
+    b.blocker(bx.min, bx.max, Stuff::Wood);
     let (size, origin, yaw) = fit(bx.min, bx.max, lengthwise(bx.min, bx.max));
     let seed = seed_at(bx.min);
     b.model(
@@ -412,7 +413,7 @@ pub fn wooden_crate(b: &mut Builder, bx: &Aabb) {
 /// A stack of crates filling a box, flat on top, light and dark oak in
 /// turn.
 fn crate_stack(b: &mut Builder, bx: &Aabb) {
-    b.blocker(bx.min, bx.max);
+    b.blocker(bx.min, bx.max, Stuff::Wood);
     let size = bx.max - bx.min;
     let nx = (size.x / 1.0).round().max(1.0) as usize;
     let nz = (size.z / 1.0).round().max(1.0) as usize;
@@ -449,7 +450,7 @@ pub fn front_towards_centre(bx: &Aabb) -> Vec3 {
 
 /// An iron-bound chest, its lock towards the room.
 fn chest(b: &mut Builder, bx: &Aabb) {
-    b.blocker(bx.min, bx.max);
+    b.blocker(bx.min, bx.max, Stuff::Wood);
     let (size, origin, yaw) = fit(bx.min, bx.max, front_towards_centre(bx));
     b.model(
         PropKind::Chest {
@@ -463,7 +464,7 @@ fn chest(b: &mut Builder, bx: &Aabb) {
 
 /// A garden bench with a back rail along its far side.
 fn bench(b: &mut Builder, bx: &Aabb) {
-    b.blocker(bx.min, bx.max);
+    b.blocker(bx.min, bx.max, Stuff::Wood);
     let (size, origin, yaw) = fit(bx.min, bx.max, lengthwise(bx.min, bx.max));
     b.model(
         PropKind::Bench {
@@ -478,7 +479,7 @@ fn bench(b: &mut Builder, bx: &Aabb) {
 
 /// The dog's kennel with a pitched roof.
 fn kennel(b: &mut Builder, bx: &Aabb) {
-    b.blocker(bx.min, bx.max);
+    b.blocker(bx.min, bx.max, Stuff::Wood);
     let eaves = bx.min.y + (bx.max.y - bx.min.y) * 0.7;
     b.deco(bx.min, v(bx.max.x, eaves, bx.max.z), Look::OakDark);
     let c = bx.center();
@@ -499,7 +500,7 @@ fn kennel(b: &mut Builder, bx: &Aabb) {
 
 /// A clay pot with a shrub.
 fn flowerpot(b: &mut Builder, bx: &Aabb) {
-    b.blocker(bx.min, bx.max);
+    b.blocker(bx.min, bx.max, Stuff::Clay);
     let c = bx.center();
     let r = (bx.max.x - bx.min.x) * 0.5;
     let h = bx.max.y - bx.min.y;
@@ -514,7 +515,7 @@ fn flowerpot(b: &mut Builder, bx: &Aabb) {
 
 /// Wine racks: a frame with bottle ends.
 fn wine_rack(b: &mut Builder, bx: &Aabb) {
-    b.blocker(bx.min, bx.max);
+    b.blocker(bx.min, bx.max, Stuff::Wood);
     b.deco(bx.min, v(bx.max.x, bx.max.y, bx.min.z + 0.1), Look::OakDark);
     let rows = ((bx.max.y - bx.min.y) / 0.4).floor() as usize;
     for r in 0..=rows {
@@ -549,7 +550,7 @@ fn wine_rack(b: &mut Builder, bx: &Aabb) {
 
 /// Barrels standing in a box.
 fn barrels(b: &mut Builder, bx: &Aabb) {
-    b.blocker(bx.min, bx.max);
+    b.blocker(bx.min, bx.max, Stuff::Wood);
     let size = bx.max - bx.min;
     let nx = (size.x / 1.0).round().max(1.0) as usize;
     let nz = (size.z / 1.0).round().max(1.0) as usize;
@@ -582,7 +583,7 @@ fn barrel(b: &mut Builder, ground: Vec3, r: f32, h: f32) {
 
 /// A bookcase against the wall nearest its back, open towards the room.
 fn bookcase(b: &mut Builder, bx: &Aabb) {
-    b.blocker(bx.min, bx.max);
+    b.blocker(bx.min, bx.max, Stuff::Wood);
     let (size, origin, yaw) = fit(bx.min, bx.max, front_towards_centre(bx));
     b.model(
         PropKind::Bookcase {
@@ -596,7 +597,7 @@ fn bookcase(b: &mut Builder, bx: &Aabb) {
 
 /// A table: boards on legs with aprons, long side along the box.
 fn table(b: &mut Builder, bx: &Aabb) {
-    b.blocker(bx.min, bx.max);
+    b.blocker(bx.min, bx.max, Stuff::Wood);
     let (size, origin, yaw) = fit(bx.min, bx.max, lengthwise(bx.min, bx.max));
     b.model(
         PropKind::Table {
@@ -610,7 +611,7 @@ fn table(b: &mut Builder, bx: &Aabb) {
 
 /// A pedestal desk with drawers and a leather top.
 fn desk(b: &mut Builder, bx: &Aabb) {
-    b.blocker(bx.min, bx.max);
+    b.blocker(bx.min, bx.max, Stuff::Wood);
     let (size, origin, yaw) = fit(bx.min, bx.max, lengthwise(bx.min, bx.max));
     b.model(
         PropKind::Desk {
@@ -624,7 +625,7 @@ fn desk(b: &mut Builder, bx: &Aabb) {
 
 /// A raised kitchen hearth under a plastered hood.
 fn hearth(b: &mut Builder, bx: &Aabb) {
-    b.blocker(bx.min, bx.max);
+    b.blocker(bx.min, bx.max, Stuff::Stone);
     let c = bx.center();
     let stone = bx.min.y + 0.65;
     b.deco(bx.min, v(bx.max.x, stone, bx.max.z), Look::StoneTrim);
@@ -668,7 +669,7 @@ fn hearth(b: &mut Builder, bx: &Aabb) {
 /// A four-poster bed with its head on the low-Z side (`head_min`) or the
 /// high-Z side: the bed model, its blanket and its canopy.
 fn bed(b: &mut Builder, bx: &Aabb, head_min: bool) {
-    b.blocker(bx.min, bx.max);
+    b.blocker(bx.min, bx.max, Stuff::Wood);
     let foot = if head_min { Vec3::Z } else { Vec3::NEG_Z };
     let (size, origin, yaw) = fit(bx.min, bx.max, foot);
     let seed = seed_at(bx.min);
@@ -691,7 +692,7 @@ fn chair(b: &mut Builder, seat_center: Vec3, towards: Vec3) {
     let s = 0.22;
     let lo = v(seat_center.x - s, seat_center.y, seat_center.z - s);
     let hi = v(seat_center.x + s, seat_center.y + 0.46, seat_center.z + s);
-    b.blocker(lo, hi);
+    b.blocker(lo, hi, Stuff::Wood);
     b.deco(v(lo.x, hi.y - 0.05, lo.z), hi, Look::Oak);
     for (x, z) in [
         (lo.x, lo.z),
@@ -922,7 +923,7 @@ fn garden(b: &mut Builder) {
         (v(-24.9, 0.0, -24.95), v(24.9, 1.3, -24.25)),
         (v(-24.95, 0.0, -24.25), v(-24.25, 1.3, -9.0)),
     ] {
-        b.blocker(lo, hi);
+        b.blocker(lo, hi, Stuff::Foliage);
         hedge_row(b, lo, hi);
     }
     // Flower beds along the north front, clear of the garden doors.
@@ -952,7 +953,7 @@ fn garden(b: &mut Builder) {
     }
     b.solid(v(-1.4, 0.0, 8.0), v(1.4, 0.15, 8.6), Look::StoneTrim);
     // Woodpile in the service yard.
-    b.blocker(v(24.0, 0.0, 0.0), v(25.0, 1.2, 4.0));
+    b.blocker(v(24.0, 0.0, 0.0), v(25.0, 1.2, 4.0), Stuff::Wood);
     for (i, y) in [0.2, 0.2, 0.2, 0.55, 0.55, 0.9].into_iter().enumerate() {
         let x = 24.2 + 0.3 * (i % 3) as f32 + if y > 0.5 { 0.15 } else { 0.0 };
         b.rod(v(x, y, 0.1), v(x, y, 3.9), 0.17, Look::OakDark);
@@ -1007,7 +1008,7 @@ fn street(b: &mut Builder) {
     }
     // Mother Wrenna's turnip cart.
     let (lo, hi) = (v(-25.4, 0.0, 25.2), v(-23.7, 1.1, 27.8));
-    b.blocker(lo, hi);
+    b.blocker(lo, hi, Stuff::Wood);
     b.deco(v(lo.x, 0.5, lo.z), v(hi.x, 0.62, hi.z), Look::OakDark);
     for (x0, x1) in [(lo.x, lo.x + 0.06), (hi.x - 0.06, hi.x)] {
         b.deco(v(x0, 0.62, lo.z), v(x1, 0.95, hi.z), Look::Oak);
@@ -1060,7 +1061,7 @@ fn street(b: &mut Builder) {
 /// Furniture of the mansion rooms that the layout leaves out.
 fn rooms(b: &mut Builder) {
     // Cellar: casks along the west wall.
-    b.blocker(v(-11.5, -3.0, -4.6), v(-10.3, -2.1, 2.6));
+    b.blocker(v(-11.5, -3.0, -4.6), v(-10.3, -2.1, 2.6), Stuff::Wood);
     let along_x = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
     for z in [-4.0, -2.8, -1.6, -0.4, 0.8, 2.0] {
         b.props.push(SceneProp::Cylinder {
@@ -1103,7 +1104,7 @@ fn rooms(b: &mut Builder) {
     chair(b, v(9.0, 0.0, -3.65), Vec3::NEG_Z);
     // Kitchen: a rack of pots and pans hanging over the table.
     let (lo, hi) = (v(11.1, 0.0, 4.6), v(11.5, 1.9, 6.4));
-    b.blocker(lo, hi);
+    b.blocker(lo, hi, Stuff::Wood);
     let (size, origin, yaw) = fit(lo, hi, Vec3::NEG_X);
     b.model(
         PropKind::Shelf {
@@ -1151,7 +1152,7 @@ fn warehouse(b: &mut Builder) {
     b.deco(v(-80.0, -1.4, 22.0), v(80.0, -1.0, 90.0), Look::Water);
     b.deco(v(-20.0, -1.4, 22.0), v(20.0, 0.0, 22.08), Look::Stone);
     b.solid(v(-17.0, 0.0, 21.75), v(20.0, 0.16, 22.08), Look::StoneTrim);
-    b.blocker(v(-20.0, -1.0, 22.08), v(20.0, 3.0, 22.4));
+    b.blocker(v(-20.0, -1.0, 22.08), v(20.0, 3.0, 22.4), Stuff::Air);
     // Steps down to the boat and the boat itself.
     for i in 0..4 {
         let y = -0.25 * (i + 1) as f32;
@@ -1164,14 +1165,14 @@ fn warehouse(b: &mut Builder) {
     b.beam(v(-19.5, -0.6, 25.0), v(-17.5, -0.6, 25.0), 0.1, Look::Oak);
     // Bollards.
     for x in [-12.0, -4.0, 6.0, 14.0] {
-        b.blocker(v(x - 0.2, 0.0, 21.2), v(x + 0.2, 0.75, 21.6));
+        b.blocker(v(x - 0.2, 0.0, 21.2), v(x + 0.2, 0.75, 21.6), Stuff::Metal);
         b.post(v(x, 0.0, 21.4), 0.18, 0.7, Look::Iron);
         b.ball(v(x, 0.72, 21.4), 0.2, v(1.0, 0.5, 1.0), Look::Iron);
     }
     // Cargo on the quay.
     crate_stack(b, &aabb(v(-9.5, 0.0, 8.2), v(-6.5, 1.2, 9.4)));
     for x in [5.0, 5.8] {
-        b.blocker(v(x - 0.35, 0.0, 8.25), v(x + 0.35, 0.9, 8.95));
+        b.blocker(v(x - 0.35, 0.0, 8.25), v(x + 0.35, 0.9, 8.95), Stuff::Wood);
         barrel(b, v(x, 0.0, 8.6), 0.34, 0.9);
     }
     // Neighbours: closing the level on the north, west and east.
@@ -1201,7 +1202,7 @@ fn warehouse(b: &mut Builder) {
     crate_stack(b, &aabb(v(9.5, 0.0, -10.5), v(11.4, 2.0, -7.5)));
     crate_stack(b, &aabb(v(10.0, 0.0, -2.5), v(11.4, 1.5, 0.0)));
     crate_stack(b, &aabb(v(-8.5, 0.0, -11.4), v(-5.5, 1.8, -10.2)));
-    b.blocker(v(-4.0, 0.0, -11.4), v(-1.5, 0.9, -10.5));
+    b.blocker(v(-4.0, 0.0, -11.4), v(-1.5, 0.9, -10.5), Stuff::Cloth);
     for (i, x) in [-3.7, -3.1, -2.5, -1.9].into_iter().enumerate() {
         b.ball(v(x, 0.3, -11.0), 0.35, v(0.9, 0.85, 1.2), Look::Canvas);
         if i % 2 == 0 {
@@ -1209,11 +1210,15 @@ fn warehouse(b: &mut Builder) {
         }
     }
     for (x, z) in [(8.6, 5.8), (9.4, 6.5)] {
-        b.blocker(v(x - 0.35, 0.0, z - 0.35), v(x + 0.35, 1.0, z + 0.35));
+        b.blocker(
+            v(x - 0.35, 0.0, z - 0.35),
+            v(x + 0.35, 1.0, z + 0.35),
+            Stuff::Wood,
+        );
         barrel(b, v(x, 0.0, z), 0.34, 1.0);
     }
     // Loft: sacks of grain.
-    b.blocker(v(-11.4, 4.0, -11.4), v(-9.2, 4.7, -10.4));
+    b.blocker(v(-11.4, 4.0, -11.4), v(-9.2, 4.7, -10.4), Stuff::Cloth);
     for x in [-11.0, -10.3, -9.6] {
         b.ball(v(x, 4.35, -10.9), 0.38, v(0.9, 0.9, 1.3), Look::Canvas);
     }
@@ -1238,7 +1243,11 @@ fn warehouse(b: &mut Builder) {
     b.deco(v(-6.5, 9.3, 1.5), v(-5.5, 9.45, 2.5), Look::StoneTrim);
     // Alley: a couple of barrels at the dead end.
     for (x, z) in [(-19.4, -13.4), (-18.6, -13.4)] {
-        b.blocker(v(x - 0.35, 0.0, z - 0.35), v(x + 0.35, 0.95, z + 0.35));
+        b.blocker(
+            v(x - 0.35, 0.0, z - 0.35),
+            v(x + 0.35, 0.95, z + 0.35),
+            Stuff::Wood,
+        );
         barrel(b, v(x, 0.0, z), 0.34, 0.95);
     }
 }

@@ -7,6 +7,7 @@
 //! floors, plaster, timber, paving, earth and straw use the photo-scanned
 //! maps instead when they are loaded ([`Look::scan_finish`]).
 
+use crate::level::blueprint::Stuff;
 use crate::textures::patterns::TextureKind;
 use crate::textures::scanned::scanned_material;
 use crate::textures::{Mat, Scan, SurfaceImages};
@@ -370,6 +371,38 @@ impl Look {
 /// as a curtain, so that on average it glows as brightly as the flat glow
 /// it replaces (WISH-083).
 pub const WINDOW_CURTAIN_GAIN: f32 = 3.28;
+
+impl Look {
+    /// What a box of this look is made of, as an arrow meets it (D10 of
+    /// plan v0.10.0). A flame or the coals of a fire is nothing to hit.
+    pub fn stuff(self) -> Stuff {
+        match self {
+            Self::Stone | Self::StoneTrim | Self::Flagstone => Stuff::Stone,
+            Self::Plaster => Stuff::Plaster,
+            Self::Oak
+            | Self::OakDark
+            | Self::Timber
+            | Self::Bark
+            | Self::BookRed
+            | Self::BookGreen
+            | Self::BookBrown => Stuff::Wood,
+            Self::Cobble => Stuff::Cobble,
+            Self::Earth => Stuff::Earth,
+            Self::Grass => Stuff::Grass,
+            Self::Gravel => Stuff::Gravel,
+            Self::Carpet | Self::CarpetBorder => Stuff::Carpet,
+            Self::Linen | Self::Blanket | Self::Canvas => Stuff::Cloth,
+            Self::RoofTile | Self::Slate | Self::Terracotta => Stuff::Clay,
+            Self::Lead => Stuff::Lead,
+            Self::Iron | Self::Brass => Stuff::Metal,
+            Self::Foliage | Self::Turnip => Stuff::Foliage,
+            Self::Straw => Stuff::Straw,
+            Self::Water => Stuff::Water,
+            Self::WindowLit | Self::WindowDark => Stuff::Glass,
+            Self::Flame | Self::Ember => Stuff::Air,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

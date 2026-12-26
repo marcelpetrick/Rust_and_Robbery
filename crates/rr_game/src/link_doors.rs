@@ -17,6 +17,7 @@ use crate::arrows::Arrow;
 use crate::collision::Aabb;
 use crate::hud::Notify;
 use crate::interact::{Candidate, Focus};
+use crate::level::blueprint::Stuff;
 use crate::level::{Collider, LevelBuild, SpawnLevel};
 use crate::mission_level::scene::SceneDoor;
 use crate::mission_level::{DoorLeaf, MissionDoor, MissionLevel};
@@ -230,6 +231,7 @@ pub fn restore_link_doors(world: &mut World, open: &BTreeSet<String>) {
         } else {
             door.insert(Collider {
                 half_extents: (blocker.max - blocker.min) * 0.5,
+                stuff: Stuff::Wood,
             });
         }
         let look = if opened {

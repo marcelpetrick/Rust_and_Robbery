@@ -14,6 +14,7 @@ use crate::bridge;
 use crate::hud::Notify;
 use crate::input::{Action, ActionState};
 use crate::interact::{Focus, Mission, PlayerInventory};
+use crate::level::blueprint::Stuff;
 use crate::level::{Collider, LevelBuild, SpawnLevel};
 use crate::mission_level::SelectedMission;
 use crate::models::furniture::{chest_parts, seed_at};
@@ -298,6 +299,7 @@ pub fn spawn_chests(
                 Visibility::default(),
                 Collider {
                     half_extents: size * 0.5,
+                    stuff: Stuff::Wood,
                 },
                 TreasureChest {
                     chest,
