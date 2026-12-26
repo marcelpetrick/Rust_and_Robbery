@@ -83,6 +83,11 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
+State on 2026-12-26 04:27 (Berlin): the fire arrows (F1, WISH-035) are built on `wip/fire`: two bundles with 7 fire arrows
+in the warehouse. Their review found one MEDIUM and three LOW problems; all four are fixed on the branch, with a larger
+halo on `low` and a warehouse roof that reads as old lead ([review record](reviews/v0.9.0-fire-arrows.md)). Open: the
+larger halo and the new roof seen on a GPU, and the merge into `rc/v0.9.0`.
+
 State on 2026-12-26 02:04 (Berlin): the gloved hands, the diagonal cuts, the drawn blackjack at contact, the thrust to
 the middle and the view step of stream B (V1, V3, WISH-058, WISH-034) are merged into `rc/v0.9.0` (`43087d9`), so
 the reach-and-tip check of WISH-067 exists (`viewmodel::swing::tests::reach_and_tip_agree_within_5_cm`). Open for
@@ -154,7 +159,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Maintenance cycle: dependencies, security, documents, badges; three review rounds | WISH-079 (owner 2026-12-12) | `wip/docs1` and the review branches | Review round 1 fixes merged (`5de214f`, `c446537`, `c0cbf2d`, `1146c67`); review round 2 fixes merged (`1e0cd6c`); review rounds 1 to 3 done, no HIGH or MEDIUM open ([record](reviews/v0.6.0-review-rounds.md)); review round 4 done; profile run P6 recorded; published in v0.6.0; the mutation gate waits for the owner |
 | Photo-scanned CC0 textures (ambientCG) | WISH-029 (owner 2026-12-11) | `wip/textures` | Merged; release v0.7.0 |
 | Five more CC0 texture sets: wool, linen, iron, chainmail, rope | WISH-038 (owner 2026-12-11) | `wip/textures2` | Merged; release v0.7.0 |
-| Sword and blackjack swings, refined bow, draw sound, arrows on 4 to 8, glowing fire arrow | WISH-034, WISH-035 (owner 2026-12-12; swings with hands 2026-12-14, Q40) | `wip/weapons2`, `wip/swing` | Merged: the port and the fixes X2 and X3, release v0.8.0; the fixes X1 and X4 to X6 of the swing study ([melee swings](design/melee-swings.md)) merged into `rc/v0.9.0` (`43087d9`), X7 to X9 (V4) open, release v0.9.0 (plan v0.8.0, D17, Q67); the pose pictures of the sword and the bow looked at on a GPU on 2026-12-25 (the blackjack's poses open); the fire arrow's glow on screen in v0.9.0 (Q65) |
+| Sword and blackjack swings, refined bow, draw sound, arrows on 4 to 8, glowing fire arrow | WISH-034, WISH-035 (owner 2026-12-12; swings with hands 2026-12-14, Q40) | `wip/weapons2`, `wip/swing` | Merged: the port and the fixes X2 and X3, release v0.8.0; the fixes X1 and X4 to X6 of the swing study ([melee swings](design/melee-swings.md)) merged into `rc/v0.9.0` (`43087d9`), X7 to X9 (V4) open, release v0.9.0 (plan v0.8.0, D17, Q67); the pose pictures of the sword and the bow looked at on a GPU on 2026-12-25 (the blackjack's poses open); the fire arrows in the warehouse (F1, Q65) built on `wip/fire`, their glow looked at on a GPU on 2026-12-26 |
 | Graphics presets: ambient occlusion, anti-aliasing, soft shadows, grading, torch flicker | WISH-033 | `wip/graphics` | Merged; frame rates measured ([graphics design, section 7](design/graphics.md#7-results)); release v0.7.0 |
 | Sound v2: natural steps, hits, owls, night ambience, spatial reverb | WISH-032 | `wip/sound2` | Plan written, red team next; release v0.13.0 |
 | Particles, audio engine, physics, CI hardening | WISH-031 | — | Planned; release v0.12.0 |

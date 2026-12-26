@@ -142,12 +142,13 @@ impl Look {
             | Self::BookGreen
             | Self::BookBrown
             | Self::Canvas
-            | Self::Turnip => Some(TextureKind::Plaster),
+            | Self::Turnip
+            | Self::Lead => Some(TextureKind::Plaster),
             Self::Oak | Self::OakDark | Self::Timber | Self::Bark => Some(TextureKind::Oak),
             Self::Cobble | Self::Gravel => Some(TextureKind::Cobble),
             Self::Earth | Self::Grass | Self::Foliage => Some(TextureKind::Ground),
             Self::Straw => Some(TextureKind::Straw),
-            Self::Iron | Self::Lead => Some(TextureKind::Iron),
+            Self::Iron => Some(TextureKind::Iron),
             Self::Brass
             | Self::Water
             | Self::WindowLit
@@ -163,7 +164,7 @@ impl Look {
             Self::Gravel | Self::BookRed | Self::BookGreen | Self::BookBrown => 0.5,
             Self::RoofTile | Self::Slate | Self::Bark => 0.8,
             Self::Carpet | Self::CarpetBorder | Self::Turnip => 1.0,
-            Self::Flagstone | Self::Lead => 3.0,
+            Self::Flagstone => 3.0,
             Self::Foliage => 1.5,
             other => other.texture().map_or(1.0, TextureKind::world_size),
         }
@@ -185,7 +186,8 @@ impl Look {
             Self::Blanket => Color::srgb(0.32, 0.12, 0.2),
             Self::RoofTile => Color::srgb(0.62, 0.34, 0.25),
             Self::Slate => Color::srgb(0.42, 0.45, 0.52),
-            Self::Lead => Color::srgb(0.62, 0.65, 0.7),
+            // Cools the warm painted plaster to a pale grey.
+            Self::Lead => Color::srgb(0.82, 0.87, 1.0),
             Self::Brass => Color::srgb(0.82, 0.62, 0.28),
             Self::Foliage => Color::srgb(0.32, 0.5, 0.27),
             Self::Bark => Color::srgb(0.55, 0.5, 0.45),
@@ -212,6 +214,12 @@ impl Look {
             Self::WindowLit => LinearRgba::rgb(1.6, 0.85, 0.32),
             _ => LinearRgba::BLACK,
         }
+    }
+
+    /// True for a look drawn without the relief of its texture: lead lies
+    /// in flat sheets, and the plaster's relief would ripple across a roof.
+    fn flat(self) -> bool {
+        self == Self::Lead
     }
 
     /// Perceptual roughness of an untextured look.
@@ -338,7 +346,7 @@ impl Look {
         StandardMaterial {
             base_color: self.tint(),
             base_color_texture: maps.map(|m| m.albedo.clone()),
-            normal_map_texture: maps.map(|m| m.normal.clone()),
+            normal_map_texture: maps.filter(|_| !self.flat()).map(|m| m.normal.clone()),
             metallic_roughness_texture: maps.map(|m| m.orm.clone()),
             occlusion_texture: maps.map(|m| m.orm.clone()),
             perceptual_roughness: if maps.is_some() {
@@ -506,6 +514,48 @@ mod tests {
         assert!((0.08..=0.13).contains(&earth), "earth {earth}");
         let plaster = of(Look::Plaster);
         assert!((0.28..=0.38).contains(&plaster), "plaster {plaster}");
+    }
+
+    #[test]
+    fn lead_is_a_flat_pale_worn_grey() {
+        // The painted plaster's mottling and stains, in a cool grey, read
+        // as weathered lead at its own scale; without a normal map the
+        // sheets lie flat, and the plaster has no metal in it.
+        assert_eq!(Look::Lead.texture(), Some(TextureKind::Plaster));
+        assert_eq!(Look::Lead.scan_finish(), None);
+        assert!((Look::Lead.tile() - TextureKind::Plaster.world_size()).abs() < 1e-6);
+        let surface = SurfaceImages {
+            albedo: Handle::default(),
+            normal: Handle::default(),
+            orm: Handle::default(),
+        };
+        let images: HashMap<_, _> = TextureKind::ALL
+            .into_iter()
+            .map(|k| (k, surface.clone()))
+            .collect();
+        let lead = Look::Lead.material(&images);
+        assert!(lead.base_color_texture.is_some());
+        assert!(lead.metallic_roughness_texture.is_some());
+        assert!(lead.normal_map_texture.is_none());
+        for look in Look::ALL.into_iter().filter(|l| *l != Look::Lead) {
+            assert_eq!(
+                look.material(&images).normal_map_texture.is_some(),
+                look.texture().is_some(),
+                "{look:?}"
+            );
+        }
+        let maps = crate::textures::patterns::paint(TextureKind::Plaster);
+        assert!(maps.orm.as_chunks::<4>().0.iter().all(|p| p[2] == 0));
+        // Pale, grey and a little cool.
+        let mean = painted_plaster_mean();
+        let t = Look::Lead.tint().to_linear();
+        let c = [mean.red * t.red, mean.green * t.green, mean.blue * t.blue];
+        let lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        assert!((0.18..=0.26).contains(&lum), "{lum}");
+        let spread =
+            c.iter().copied().fold(f32::MIN, f32::max) - c.iter().copied().fold(f32::MAX, f32::min);
+        assert!(spread <= 0.12 * lum, "grey: {c:?}");
+        assert!(c[2] >= c[0], "cool: {c:?}");
     }
 
     #[test]

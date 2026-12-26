@@ -19,6 +19,7 @@
 pub mod convert;
 pub mod dress;
 pub mod look;
+pub mod roof;
 pub mod scene;
 pub mod wear;
 
@@ -98,6 +99,11 @@ pub struct ExtractionZone {
 /// carries a [`Collider`], [`Ladder`], [`SurfaceZone`] or [`GameLight`].
 #[derive(Component, Debug, Clone, Copy, Default)]
 pub struct MissionWear;
+
+/// Marks the rolled seams of a lead roof. They only draw, like
+/// [`MissionWear`], but show on every preset.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct LeadSeams;
 
 /// Marks every entity spawned for a mission level.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -246,6 +252,17 @@ pub fn spawn_mission_level(
             let bare = SceneBox { look: None, ..*b };
             spawn_box(&mut commands, &mut meshes, &looks, &bare, MissionGeometry);
         }
+    }
+    if !scene.seams.is_empty() {
+        let rolls = roof::seams_mesh(&scene.seams, Look::Lead.tile());
+        commands.spawn((
+            Mesh3d(meshes.add(to_mesh(rolls))),
+            MeshMaterial3d(looks[&Look::Lead].clone()),
+            Transform::IDENTITY,
+            NotShadowCaster,
+            LeadSeams,
+            MissionGeometry,
+        ));
     }
     let paint = |look: Look| (looks[&look].clone(), look.tile());
     spawn_weathering(

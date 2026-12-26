@@ -18,6 +18,7 @@
 
 use super::dress::{self, Theme, WallStyle};
 use super::look::Look;
+use super::roof;
 use super::scene::{
     Builder, EPS, MissionScene, SceneDoor, SceneLeaf, SceneLight, SceneWindow, aabb, overlaps,
     overlaps_xz, subtract_all, touches_xz, v,
@@ -453,11 +454,18 @@ pub fn build_scene(theme: Theme, layout: &Layout) -> MissionScene {
         extraction,
         layout: level,
         wear: Weathering::default(),
+        seams: Vec::new(),
     };
-    scene.wear = {
+    let (worn, seams) = {
         let site = wear::Site::of(&scene);
-        wear::plan(&site, wear::seed_of(&scene.layout.name))
+        let items: Vec<Vec3> = scene.items.iter().map(|i| to_vec(i.pos)).collect();
+        (
+            wear::plan(&site, wear::seed_of(&scene.layout.name)),
+            roof::plan(&scene.boxes, &site.covers, &items),
+        )
     };
+    scene.wear = worn;
+    scene.seams = seams;
     scene
 }
 

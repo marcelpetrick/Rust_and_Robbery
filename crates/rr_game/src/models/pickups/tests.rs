@@ -2,7 +2,12 @@
 //! Tests of pickup models and the focus glint.
 
 use super::*;
+use crate::graphics::GraphicsQuality;
+use crate::interact::pickup_for;
+use crate::level::GameLight;
+use crate::stealth::LightFieldRes;
 use crate::testing::{game_app, run};
+use rr_core::inventory::ArrowKind;
 
 #[test]
 fn every_pickup_has_a_fitting_prop() {
@@ -11,50 +16,68 @@ fn every_pickup_has_a_fitting_prop() {
         value: 5,
     };
     let s = |id: &str| id_seed(id);
+    let prop = |kind: &PickupKind, id: &str| pickup_look(kind, id);
     assert_eq!(
-        pickup_prop(&loot, "silver_goblet"),
-        PropKind::Goblet {
+        prop(&loot, "silver_goblet"),
+        PickupLook::Prop(PropKind::Goblet {
             seed: s("silver_goblet")
-        }
+        })
     );
     assert_eq!(
-        pickup_prop(&loot, "lucky_spoon"),
-        PropKind::Spoon {
+        prop(&loot, "lucky_spoon"),
+        PickupLook::Prop(PropKind::Spoon {
             seed: s("lucky_spoon")
-        }
+        })
     );
     assert_eq!(
-        pickup_prop(&loot, "coin_purse"),
-        PropKind::CoinPurse {
+        prop(&loot, "coin_purse"),
+        PickupLook::Prop(PropKind::CoinPurse {
             seed: s("coin_purse")
-        }
+        })
     );
     assert_eq!(
-        pickup_prop(&loot, "vase"),
-        PropKind::Jar { seed: s("vase") }
+        prop(&loot, "vase"),
+        PickupLook::Prop(PropKind::Jar { seed: s("vase") })
     );
     let food = |f| PickupKind::Food(f);
     assert_eq!(
-        pickup_prop(&food(FoodKind::Apple), "apple"),
-        PropKind::Apple { seed: s("apple") }
+        prop(&food(FoodKind::Apple), "apple"),
+        PickupLook::Prop(PropKind::Apple { seed: s("apple") })
     );
     assert_eq!(
-        pickup_prop(&food(FoodKind::Cheese), "cheese"),
-        PropKind::Cheese { seed: s("cheese") }
+        prop(&food(FoodKind::Cheese), "cheese"),
+        PickupLook::Prop(PropKind::Cheese { seed: s("cheese") })
     );
     assert_eq!(
-        pickup_prop(&food(FoodKind::Bread), "bread"),
-        PropKind::Bread { seed: s("bread") }
+        prop(&food(FoodKind::Bread), "bread"),
+        PickupLook::Prop(PropKind::Bread { seed: s("bread") })
     );
     assert_eq!(
-        pickup_prop(&PickupKind::Bow, "bow"),
-        PropKind::Bow { seed: s("bow") }
+        prop(&PickupKind::Bow, "bow"),
+        PickupLook::Prop(PropKind::Bow { seed: s("bow") })
     );
     assert_eq!(
-        pickup_prop(&PickupKind::Quiver, "quiver"),
-        PropKind::Quiver { seed: s("quiver") }
+        prop(&PickupKind::Quiver, "quiver"),
+        PickupLook::Prop(PropKind::Quiver { seed: s("quiver") })
     );
-    assert_eq!(pickup_prop(&PickupKind::Meat, "ham_hock"), PropKind::Meat);
+    assert_eq!(
+        prop(&PickupKind::Meat, "ham_hock"),
+        PickupLook::Prop(PropKind::Meat)
+    );
+    // A bundle of arrows is built here, not taken from the props.
+    let arrows = PickupKind::Arrows {
+        kind: ArrowKind::Fire,
+        count: 3,
+        name: "Signal Arrows".to_string(),
+    };
+    assert_eq!(
+        prop(&arrows, "signal_arrows"),
+        PickupLook::Bundle {
+            kind: ArrowKind::Fire,
+            count: 3,
+            seed: s("signal_arrows")
+        }
+    );
     // Seeds are stable and depend on every character, Unicode included.
     assert_eq!(id_seed(""), 17);
     assert_eq!(id_seed("a"), 17 * 31 + 97);
@@ -338,5 +361,216 @@ fn a_glint_shows_even_when_its_shared_light_is_gone() {
             .resource::<Assets<StandardMaterial>>()
             .get(&look)
             .is_none()
+    );
+}
+
+#[test]
+fn a_bundle_of_fire_arrows_has_pitch_wraps_and_a_smouldering_slow_match() {
+    let fire = arrow_bundle(4, true, 7);
+    let plain = arrow_bundle(4, false, 7);
+    for (m, what) in [(&fire, "fire"), (&plain, "plain")] {
+        for mat in [Mat::Oak, Mat::Iron, Mat::Linen, Mat::Cord] {
+            assert!(m.uses(mat), "{what}: {mat:?}");
+        }
+        let (lo, hi) = m.bounds();
+        assert!(lo.y >= -1e-4, "{what} rests on the floor: {lo}");
+        assert!(hi.y < 0.03, "{what} lies flat: {hi}");
+        let length = hi.x - lo.x;
+        assert!(
+            (length - BUNDLE_ARROW_LENGTH).abs() < 0.01,
+            "{what}: {length} m long"
+        );
+    }
+    // Only fire arrows carry the pitch wraps and the slow match.
+    assert!(fire.uses(Mat::LeatherDark) && fire.uses(Mat::Ember));
+    assert!(!plain.uses(Mat::LeatherDark) && !plain.uses(Mat::Ember));
+    // The match smoulders where its light hangs.
+    let ember = &fire
+        .pieces
+        .iter()
+        .find(|(m, _)| *m == Mat::Ember)
+        .unwrap()
+        .1;
+    let ember = Model {
+        pieces: vec![(Mat::Ember, ember.clone())],
+    };
+    let (lo, hi) = ember.bounds();
+    assert!(
+        ((lo + hi) * 0.5).abs_diff_eq(MATCH_EMBER, 1e-3),
+        "{lo} {hi}"
+    );
+    assert!(lo.y >= -1e-4);
+    // A small thing: a few hundred triangles (WISH-047 budgets props).
+    assert!(fire.triangles() < 1500, "{}", fire.triangles());
+    assert!(plain.triangles() < fire.triangles());
+    // More arrows make a wider bundle; the same seed the same bundle.
+    let width = |m: &Model| m.bounds().1.z - m.bounds().0.z;
+    assert!(width(&arrow_bundle(3, false, 7)) < width(&plain));
+    assert_eq!(arrow_bundle(4, true, 7), fire);
+    assert_ne!(arrow_bundle(4, true, 8), fire);
+}
+
+#[test]
+fn the_slow_match_light_is_drawn_on_every_preset_but_low() {
+    assert!(match_light_on(None), "the default preset is high");
+    for q in [
+        GraphicsQuality::Medium,
+        GraphicsQuality::High,
+        GraphicsQuality::Ultra,
+    ] {
+        assert!(match_light_on(Some(q)), "{q:?}");
+    }
+    assert!(!match_light_on(Some(GraphicsQuality::Low)));
+    for i in 0..200 {
+        let lm = match_lumens(i as f32 * 0.05, 3);
+        assert!(
+            (0.84 * MATCH_LUMENS..=1.06 * MATCH_LUMENS).contains(&lm),
+            "{lm}"
+        );
+    }
+    assert!((MATCH_LUMENS - 25.0).abs() < f32::EPSILON);
+    assert!((MATCH_RANGE - 1.2).abs() < f32::EPSILON);
+}
+
+#[test]
+fn the_halo_grows_on_the_low_preset_where_no_light_is_drawn() {
+    for q in [
+        None,
+        Some(GraphicsQuality::Medium),
+        Some(GraphicsQuality::High),
+        Some(GraphicsQuality::Ultra),
+    ] {
+        assert_eq!(match_halo(q), MATCH_HALO, "{q:?}");
+    }
+    assert_eq!(match_halo(Some(GraphicsQuality::Low)), MATCH_HALO_LOW);
+    // About 4 cm wide on low and still squat; 2 cm on the others.
+    assert_eq!(MATCH_HALO_LOW, Vec3::new(0.04, 0.03, 0.04));
+    assert_eq!(MATCH_HALO, Vec3::new(0.02, 0.025, 0.02));
+}
+
+/// Scale and visibility of the one slow match's halo in the level.
+fn match_halo_of(app: &mut App) -> (Vec3, Visibility) {
+    let world = app.world_mut();
+    world
+        .query_filtered::<(&Transform, &Visibility), With<MatchHalo>>()
+        .single(world)
+        .map(|(t, v)| (t.scale, *v))
+        .unwrap()
+}
+
+/// The drawn light of the one slow match in the level.
+fn match_light(app: &mut App) -> (PointLight, Visibility) {
+    let world = app.world_mut();
+    world
+        .query::<(&MatchLight, &PointLight, &Visibility)>()
+        .single(world)
+        .map(|(_, l, v)| (*l, *v))
+        .unwrap()
+}
+
+#[test]
+fn a_fire_arrow_bundle_glows_but_lights_nothing_for_the_rules() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    let at = Vec3::new(-6.0, 0.0, 14.0);
+    let lamps = |app: &mut App| {
+        let world = app.world_mut();
+        world.query::<&GameLight>().iter(world).count()
+    };
+    let before = lamps(&mut app);
+    let field = app.world().resource::<LightFieldRes>().0.clone();
+    let bundle = app
+        .world_mut()
+        .spawn((
+            Pickup {
+                id: "signal_arrows".to_string(),
+                kind: pickup_for("signal_arrows").unwrap(),
+            },
+            Transform::from_translation(at),
+        ))
+        .id();
+    run(&mut app, 3);
+    // A model with its glowing end, a glint for the focus, no twinkle:
+    // arrows are no valuables.
+    let holder = app.world().get::<Children>(bundle).unwrap()[0];
+    // Six meshes (oak, iron, linen, cord, pitch, ember), the halo, the
+    // light and the glint.
+    assert_eq!(app.world().get::<Children>(holder).unwrap().len(), 9);
+    assert_eq!(match_halo_of(&mut app), (MATCH_HALO, Visibility::Inherited));
+    let world = app.world_mut();
+    assert!(
+        world
+            .query::<&Glint>()
+            .iter(world)
+            .any(|g| g.pickup == bundle)
+    );
+    assert!(
+        !world
+            .query::<&Sparkle>()
+            .iter(world)
+            .any(|s| s.pickup == bundle)
+    );
+    // Its drawn light: warm, small, without a shadow map.
+    let (light, vis) = match_light(&mut app);
+    assert_eq!(vis, Visibility::Inherited);
+    assert!(!light.shadow_maps_enabled);
+    assert!((light.range - MATCH_RANGE).abs() < f32::EPSILON);
+    assert!(light.intensity >= 0.84 * MATCH_LUMENS && light.intensity <= 1.06 * MATCH_LUMENS);
+    assert_eq!(light.color, MATCH_COLOR);
+    // No lamp for the rules: the light field and the gem are unchanged.
+    assert_eq!(lamps(&mut app), before);
+    let now = &app.world().resource::<LightFieldRes>().0;
+    assert_eq!(now.sources.len(), field.sources.len());
+    let occ = rr_core::light::NoOcclusion;
+    let p = crate::bridge::v3(at + Vec3::Y * 0.1);
+    assert!((now.illumination_dyn(p, &occ) - field.illumination_dyn(p, &occ)).abs() < 1e-6);
+    // The low preset keeps the glowing end and puts out the light, also
+    // when the preset changes during play.
+    // The halo stays and grows, so the ember still shows from afar.
+    app.insert_resource(GraphicsQuality::Low);
+    run(&mut app, 1);
+    assert_eq!(match_light(&mut app).1, Visibility::Hidden);
+    assert_eq!(
+        match_halo_of(&mut app),
+        (MATCH_HALO_LOW, Visibility::Inherited)
+    );
+    app.insert_resource(GraphicsQuality::High);
+    run(&mut app, 1);
+    assert_eq!(match_light(&mut app).1, Visibility::Inherited);
+    assert_eq!(match_halo_of(&mut app), (MATCH_HALO, Visibility::Inherited));
+}
+
+#[test]
+fn a_bundle_of_other_arrows_has_no_slow_match_and_no_light() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    let bundle = app
+        .world_mut()
+        .spawn((
+            Pickup {
+                id: "spare_arrows".to_string(),
+                kind: PickupKind::Arrows {
+                    kind: ArrowKind::Broadhead,
+                    count: 3,
+                    name: "Spare Arrows".to_string(),
+                },
+            },
+            Transform::from_xyz(-6.0, 0.0, 14.0),
+        ))
+        .id();
+    run(&mut app, 2);
+    let holder = app.world().get::<Children>(bundle).unwrap()[0];
+    let parts = app.world().get::<Children>(holder).unwrap().len();
+    // One mesh for each of oak, iron, linen and cord, and the glint.
+    assert_eq!(parts, 5);
+    let world = app.world_mut();
+    assert_eq!(world.query::<&MatchLight>().iter(world).count(), 0);
+    assert_eq!(
+        world
+            .query::<&PointLight>()
+            .iter(world)
+            .filter(|l| l.color == MATCH_COLOR)
+            .count(),
+        0
     );
 }

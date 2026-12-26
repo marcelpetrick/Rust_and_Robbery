@@ -7,6 +7,7 @@
 //! turns it into entities, so the tests can check the geometry directly.
 
 use super::look::Look;
+use super::roof::Seam;
 use super::wear::Weathering;
 use crate::collision::Aabb;
 use crate::level::blueprint::{LevelLayout, LightKind, SurfaceKind, ZoneSpec};
@@ -301,6 +302,8 @@ pub struct MissionScene {
     pub layout: LevelLayout,
     /// Signs of age on the walls; drawn only (WISH-089).
     pub wear: Weathering,
+    /// Rolled seams of the lead roofs; drawn only.
+    pub seams: Vec<Seam>,
 }
 
 impl MissionScene {

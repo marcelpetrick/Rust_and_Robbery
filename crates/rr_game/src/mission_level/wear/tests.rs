@@ -540,7 +540,13 @@ fn the_wear_adds_at_most_five_percent_triangles_to_every_level() {
         );
         let level = level_triangles(&s.boxes, &models) + round;
         let wear = wear_triangles(&s.wear);
-        assert!(wear * 20 <= level, "{id}: {wear} of {level}");
+        // The rolls of the lead roof count against the same budget.
+        let rolls = s.seams.len() * crate::mission_level::roof::SEAM_TRIANGLES;
+        assert_eq!(rolls > 0, id == MissionId::Warehouse, "{id}");
+        assert!(
+            (wear + rolls) * 20 <= level,
+            "{id}: {wear} and {rolls} of {level}"
+        );
         assert!(wear > 1000, "{id}: {wear}");
     }
     let bp = crate::level::blueprint::practice_yard();
