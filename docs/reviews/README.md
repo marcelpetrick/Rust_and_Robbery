@@ -38,3 +38,5 @@ A review record is the written result of one independent review of one stream br
 | v0.8.0 | The bow string, the aim of the drawn arrow and the free crosshair (WISH-054) | [v0.8.0-bow.md](v0.8.0-bow.md) |
 | v0.8.0 | The release candidate: findings and their resolution | [v0.8.0-release.md](v0.8.0-release.md) |
 | v0.8.1 | SPDX and CycloneDX parts lists (WISH-087) | [v0.8.1-sbom.md](v0.8.1-sbom.md) |
+| v0.9.0 | Blows that land, the hit sound and the flinch (WISH-067) | [v0.9.0-hits.md](v0.9.0-hits.md) |
+| v0.9.0 | Rusty metal and old walls (WISH-088, WISH-089) | [v0.9.0-wear.md](v0.9.0-wear.md) |

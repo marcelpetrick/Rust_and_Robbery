@@ -78,6 +78,11 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
+State on 2026-12-26 01:28 (Berlin): the blows that land (K1a to K1c, WISH-067) and the rust and old walls (stream E,
+WISH-088 and WISH-089) are in `rc/v0.9.0`, with their review records ([hits](reviews/v0.9.0-hits.md),
+[wear](reviews/v0.9.0-wear.md)). Open for them: V3 (the drawn blackjack and the reach-and-tip check), a review of the
+last two fix commits, pictures and frame time.
+
 State on 2026-12-25 20:39 (Berlin): [plan v0.9.0 "the fight, part 2"](../plans/v0.9.0.md) is at revision 2, with
 red team pass 1 worked in and the numbers of the wear study S6 copied in. v0.9.0 brings blows that land where
 the swing meets the guard (K1, WISH-067), gloved hands on the weapon grips (V1), the remaining swing fixes (V3, V4),
@@ -171,7 +176,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Weathered, lived-in houses: furniture, laundry, clutter, worn floors, soot | WISH-064 (owner 2026-12-12) | — | Planned; release v0.14.0; the wear of walls moved to WISH-089 (plan v0.9.0, D15) |
 | Medieval houses with nooks and crannies | WISH-065 (owner 2026-12-12) | — | Planned; release v0.14.0 |
 | Fallen guards lie where they fell, in varied falls | WISH-066 (owner 2026-12-12) | — | Planned; release v0.11.0 "the fight, part 4" (Q68) |
-| Weapon swings that connect | WISH-067 (owner 2026-12-12) | `study/arc` | Planned; release v0.9.0 (plan v0.8.0, D17); the rule of study S4 is built, not merged |
+| Weapon swings that connect | WISH-067 (owner 2026-12-12) | `wip/arc` | In progress: merged into `rc/v0.9.0` (K1a to K1c, [review record](reviews/v0.9.0-hits.md)); the reach-and-tip check waits for V3; release v0.9.0 |
 | Combat system rethought, realistic guard attacks | WISH-068 (owner 2026-12-12) | — | Design done (0.8.0 rules settled); guard attacks in v0.11.0 (Q68) |
 | Lock picking as a small game | WISH-069 (owner 2026-12-12) | — | Planned; release v0.12.0 |
 | Main menu on a parchment town map in book letters | WISH-070 (owner 2026-12-12) | — | Planned; release v0.13.0 |
@@ -191,8 +196,8 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Main menu notice about an old `./saves` folder left alone | WISH-085 (owner 2026-12-24, Q52) | `wip/menu` | Merged into `rc/v0.8.0`; release v0.8.0; branch review fixed ([review record](reviews/v0.8.0-menu.md)) |
 | Guards walk stairs to their posts on another floor | WISH-086 (Q66, 2026-12-25) | — | Planned; release v0.10.0 "the fight, part 3" (Q68) |
 | SBOMs in SPDX and CycloneDX on every release page | WISH-087 (owner 2026-12-25) | `rc/v0.8.1` | Done, published with v0.8.1 on 2026-12-25 (`7f39e18`, `ba9b82b`); reviewed and fixed ([review record](reviews/v0.8.1-sbom.md)); changelog 0.8.1 ([plan v0.8.1](../plans/v0.8.1.md)) |
-| Worn metal: slightly rusty weapons, helmets and fittings, not new gear for every guard | WISH-088 (owner 2026-12-25) | `wip/wear` | In progress: built, not merged; second look pass done (the blade's own rust map); picture review open; release v0.9.0 ([wear design](design/wear.md)) |
-| Old walls: chipped stones, cracks, damp, rust streaks, fallen plaster, rubble, moss; drawn only | WISH-089 (owner 2026-12-25) | `wip/wear` | In progress: built, not merged, the missions and the practice yard; second look pass done; frame time runs and picture review open; release v0.9.0 ([wear design](design/wear.md)) |
+| Worn metal: slightly rusty weapons, helmets and fittings, not new gear for every guard | WISH-088 (owner 2026-12-25) | `wip/wear` | In progress: merged into `rc/v0.9.0` ([review record](reviews/v0.9.0-wear.md), [wear design](design/wear.md)); not every listed picture is named as accepted; release v0.9.0 |
+| Old walls: chipped stones, cracks, damp, rust streaks, fallen plaster, rubble, moss; drawn only | WISH-089 (owner 2026-12-25) | `wip/wear` | In progress: merged into `rc/v0.9.0` ([review record](reviews/v0.9.0-wear.md), [wear design](design/wear.md)); frame time runs open; release v0.9.0 |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).
 
