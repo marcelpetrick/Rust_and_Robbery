@@ -475,7 +475,7 @@ fn wear_triangles(w: &Weathering) -> usize {
     let cracks: usize = w.cracks.iter().map(|c| 2 * (c.points.len() - 1)).sum();
     let pieces: usize = w
         .drawn_in_pieces()
-        .map(|c| pieces_mesh(&c.pieces, 1.0).indices.len() / 3 - 12)
+        .map(|c| pieces_mesh(&c.pieces, 1.0, false).indices.len() / 3 - 12)
         .sum();
     2 * w.decals.len() + cracks + 10 * w.rubble.len() + pieces
 }
@@ -574,10 +574,10 @@ fn the_wear_adds_at_most_five_percent_triangles_to_every_level() {
 
 #[test]
 fn a_piece_face_against_another_piece_is_not_drawn() {
-    let tris = |pieces: &[Aabb]| pieces_mesh(pieces, 1.0).indices.len() / 3;
+    let tris = |pieces: &[Aabb]| pieces_mesh(pieces, 1.0, false).indices.len() / 3;
     let lone = aabb(v(0.0, 0.0, 0.0), v(1.0, 1.0, 1.0));
     assert_eq!(tris(&[lone]), 12);
-    let m = pieces_mesh(&[lone], 1.0);
+    let m = pieces_mesh(&[lone], 1.0, false);
     assert!(m.positions.contains(&[1.0, 1.0, 1.0]), "in world space");
     assert_eq!(m.positions.len(), 24);
     // Two equal boxes side by side: the face between them goes, twice.
@@ -587,7 +587,7 @@ fn a_piece_face_against_another_piece_is_not_drawn() {
     let big = aabb(v(0.0, 0.0, 0.0), v(2.0, 2.0, 2.0));
     let small = aabb(v(0.5, 2.0, 0.5), v(1.5, 3.0, 1.5));
     assert_eq!(tris(&[big, small]), 22);
-    let top = pieces_mesh(&[big, small], 1.0);
+    let top = pieces_mesh(&[big, small], 1.0, false);
     let facing = |y: f32| top.normals.iter().filter(|n| n[1] * y > 0.5).count();
     assert_eq!(facing(1.0), 8, "both tops");
     assert_eq!(facing(-1.0), 4, "the big box's bottom only");
@@ -596,6 +596,24 @@ fn a_piece_face_against_another_piece_is_not_drawn() {
             .iter()
             .all(|&i| (i as usize) < top.positions.len())
     );
+    // After the faces are numbered again every triangle still turns out.
+    for mesh in [&m, &top, &pieces_mesh(&[lone, next], 1.0, false)] {
+        assert!(outward(mesh));
+    }
+    // The check sees a triangle turned inwards.
+    let mut inward = top.clone();
+    inward.indices[3..6].swap(1, 2);
+    assert!(!outward(&inward));
+}
+
+/// Every triangle of `mesh` turns its front (its corners anticlockwise)
+/// along the normal of its first corner.
+fn outward(mesh: &MeshData) -> bool {
+    mesh.indices.chunks(3).all(|t| {
+        let p = |i: u32| Vec3::from_array(mesh.positions[i as usize]);
+        let n = Vec3::from_array(mesh.normals[t[0] as usize]);
+        (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0])).dot(n) > 0.0
+    })
 }
 
 #[test]
@@ -1145,6 +1163,7 @@ fn stains_never_cover_a_chipped_bite() {
         w.chipped.iter().any(|c| c.index == 4),
         "the plinth is chipped"
     );
+    assert!(no_stain_over_a_bite("test wall", &boxes, &w) > 0);
     let on_plinth = w
         .decals
         .iter()
@@ -1158,6 +1177,73 @@ fn stains_never_cover_a_chipped_bite() {
             .filter(|d| d.stain == Stain::Damp && (d.center.z - 0.5).abs() < 0.02)
             .all(|d| d.center.y - d.up.y >= 0.6)
     );
+}
+
+/// Asserts that every stain and crack on a box drawn in pieces lies on what
+/// is left of it: points every 2 cm over each stain and along each crack,
+/// 2 cm behind it, lie in a piece. Returns how many lie on such boxes.
+fn no_stain_over_a_bite(name: &str, boxes: &[SceneBox], w: &Weathering) -> usize {
+    let grid = |d: &Decal| -> Vec<Vec3> {
+        let steps = |r: Vec3| (r.length() / 0.01).ceil().max(1.0) as i32;
+        let (nx, ny) = (steps(d.right), steps(d.up));
+        let at = |i: i32, n: i32| i as f32 / n as f32 * 2.0 - 1.0;
+        (0..=nx)
+            .flat_map(|i| (0..=ny).map(move |j| (i, j)))
+            .map(|(i, j)| d.center + d.right * at(i, nx) + d.up * at(j, ny))
+            .collect()
+    };
+    let along = |c: &Crack| -> Vec<Vec3> {
+        let mut out = Vec::new();
+        for s in c.points.windows(2) {
+            let n = ((s[1] - s[0]).length() / 0.02).ceil().max(1.0) as i32;
+            out.extend((0..=n).map(|k| s[0].lerp(s[1], k as f32 / n as f32)));
+        }
+        out
+    };
+    let stains = w
+        .decals
+        .iter()
+        .map(|d| (format!("{:?} {:?}", d.stain, d.center), d.normal, grid(d)))
+        .chain(
+            w.cracks
+                .iter()
+                .map(|c| (format!("crack {:?}", c.points[0]), c.normal, along(c))),
+        );
+    let mut on = 0;
+    for (what, n, points) in stains {
+        for c in w.drawn_in_pieces() {
+            let whole = boxes[c.index].aabb();
+            if !whole.contains(points[0] - n * 0.02) {
+                continue;
+            }
+            on += 1;
+            for p in &points {
+                let inside = *p - n * 0.02;
+                assert!(
+                    !whole.contains(inside) || c.pieces.iter().any(|x| x.contains(inside)),
+                    "{name}: {what} lies over a bite of box {} at {p}",
+                    c.index
+                );
+            }
+        }
+    }
+    on
+}
+
+#[test]
+fn no_stain_of_a_level_covers_a_bite() {
+    let bp = crate::level::blueprint::practice_yard();
+    let yard_boxes = blueprint_boxes(&bp);
+    let yard = plan(&blueprint_site(&bp, &yard_boxes), seed_of(&bp.layout.name));
+    let (mansion, warehouse) = (scene(MissionId::Mansion), scene(MissionId::Warehouse));
+    for (name, boxes, w) in [
+        ("mansion", &mansion.boxes[..], &mansion.wear),
+        ("warehouse", &warehouse.boxes[..], &warehouse.wear),
+        ("yard", &yard_boxes[..], &yard),
+    ] {
+        let on = no_stain_over_a_bite(name, boxes, w);
+        assert!(on > 0, "{name}: no stain on a box drawn in pieces");
+    }
 }
 
 /// The host of the yard wall's south face (normal +Z).
@@ -1909,4 +1995,166 @@ fn a_crumbled_top_follows_the_stones_of_each_face() {
         }
     }
     assert!(checked > 20, "{checked}");
+}
+
+/// The stone (the texture's U in metres) that `mesh` shows at `at` along
+/// the wall, on the face in the middle of the wall that looks towards face
+/// `sign` and holds the point `find` (along the wall, height).
+fn middle_u(whole: &Aabb, mesh: &MeshData, sign: f32, find: (f32, f32), at: f32) -> Option<f32> {
+    let s = whole.max - whole.min;
+    let along_x = s.x >= s.z;
+    let (k, a) = if along_x { (2, 0) } else { (0, 2) };
+    let mid = f32::midpoint(whole.min[k], whole.max[k]);
+    let normal = Face::of(whole, along_x, sign).normal();
+    (0..mesh.positions.len() / 4).find_map(|q| {
+        let ps: Vec<Vec3> = (0..4)
+            .map(|i| Vec3::from_array(mesh.positions[q * 4 + i]))
+            .collect();
+        let n = Vec3::from_array(mesh.normals[q * 4]);
+        let lo = ps.iter().fold(Vec3::MAX, |m, p| m.min(*p));
+        let hi = ps.iter().fold(Vec3::MIN, |m, p| m.max(*p));
+        let holds = n.abs_diff_eq(normal, 1e-6)
+            && ps.iter().all(|p| (p[k] - mid).abs() < 1e-3)
+            && (lo[a]..=hi[a]).contains(&find.0)
+            && (lo.y..=hi.y).contains(&find.1);
+        holds.then(|| {
+            let i0 = (0..4)
+                .min_by(|&i, &j| ps[i][a].total_cmp(&ps[j][a]))
+                .unwrap();
+            let i1 = (0..4)
+                .max_by(|&i, &j| ps[i][a].total_cmp(&ps[j][a]))
+                .unwrap();
+            let (u0, u1) = (mesh.uvs[q * 4 + i0][0], mesh.uvs[q * 4 + i1][0]);
+            let f = (at - ps[i0][a]) / (ps[i1][a] - ps[i0][a]);
+            u0 + (u1 - u0) * f
+        })
+    })
+}
+
+/// The steps of the far half of a notched wall that show through a notch
+/// of its near half on face `sign`: where the far half ends 1 cm behind the
+/// middle while 1 cm in front of it the near half is gone on both sides.
+/// Each is where it lies along the wall, its height, and a point along the
+/// wall on its high side; at heights in the top 0.2 m.
+fn steps_behind_notches(whole: &Aabb, pieces: &[Aabb], sign: f32) -> Vec<(f32, f32, f32)> {
+    let s = whole.max - whole.min;
+    let along_x = s.x >= s.z;
+    let face = Face::of(whole, along_x, sign);
+    let half = 0.5 * if along_x { s.z } else { s.x };
+    let solid = |l: f32, y: f32, out: f32| pieces.iter().any(|x| x.contains(face.at(l, y, out)));
+    let step = 0.002;
+    let n = ((face.l1 - face.l0) / step) as i32;
+    let mut out = Vec::new();
+    for k in 0..5 {
+        let y = whole.max.y - 0.005 - 0.04 * k as f32;
+        let far = |l: f32| solid(l, y, -half - 0.01);
+        let near = |l: f32| solid(l, y, -half + 0.01);
+        for i in 1..n {
+            let (l0, l1) = (
+                face.l0 + step * (i as f32 - 0.5),
+                face.l0 + step * (i as f32 + 0.5),
+            );
+            if far(l0) != far(l1) && !near(l0) && !near(l1) {
+                out.push((l1 - step * 0.5, y, if far(l0) { l0 } else { l1 }));
+            }
+        }
+    }
+    out
+}
+
+/// `u` (metres of the texture) lies on a head joint of the stones in the
+/// top 0.2 m of a wall whose top is `top`.
+fn on_a_joint(u: f32, top: f32) -> bool {
+    (0..6).any(|k| {
+        let st = stones::stone_at(u, top - 0.005 - 0.04 * k as f32);
+        (st.u0 - u).abs() < 0.006 || (st.u1 - u).abs() < 0.006
+    })
+}
+
+#[test]
+fn the_middle_of_a_notched_wall_shows_the_stones_of_its_far_half() {
+    let bp = crate::level::blueprint::practice_yard();
+    let yard_boxes = blueprint_boxes(&bp);
+    let yard = plan(&blueprint_site(&bp, &yard_boxes), seed_of(&bp.layout.name));
+    let wall = yard_wall(Look::Stone);
+    let alone = plan(&site(&wall), 7);
+    let mansion = scene(MissionId::Mansion);
+    let tile = 1.5;
+    for (name, boxes, w, least) in [
+        ("test wall", &wall[..], &alone, 40),
+        ("yard", &yard_boxes[..], &yard, 60),
+        ("mansion", &mansion.boxes[..], &mansion.wear, 90),
+    ] {
+        let mut checked = 0;
+        for c in &w.notched {
+            let whole = boxes[c.index].aabb();
+            let mesh = pieces_mesh(&c.pieces, tile, true);
+            assert!(outward(&mesh), "{name}: box {}", c.index);
+            for sign in [-1.0f32, 1.0] {
+                for (e, y, high) in steps_behind_notches(&whole, &c.pieces, sign) {
+                    let u = middle_u(&whole, &mesh, sign, (high, y), e).unwrap_or_else(|| {
+                        panic!(
+                            "{name}: box {} shows no middle face at {high}, {y}",
+                            c.index
+                        )
+                    });
+                    assert!(
+                        on_a_joint(u * tile, whole.max.y),
+                        "{name}: box {}, face {sign}: the far half steps at {e} (height {y}) \
+                         where the middle shows stone {} mid-stone",
+                        c.index,
+                        u * tile
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked >= least, "{name}: {checked}");
+    }
+}
+
+#[test]
+fn only_the_middle_of_a_notched_wall_turns_its_texture() {
+    let whole = aabb(v(0.0, 0.0, 0.0), v(4.0, 2.0, 0.6));
+    let bites = [
+        aabb(v(1.0, 1.8, 0.3), v(2.0, 2.02, 0.61)),
+        aabb(v(1.5, 1.8, -0.01), v(2.5, 2.02, 0.3)),
+    ];
+    let pieces = carve(whole, &bites, true);
+    let swap = |p: Vec3| v(p.z, p.y, p.x);
+    let turned: Vec<Aabb> = pieces
+        .iter()
+        .map(|p| Aabb {
+            min: swap(p.min),
+            max: swap(p.max),
+        })
+        .collect();
+    let tile = 1.5;
+    for (pieces, k) in [(&pieces, 2), (&turned, 0)] {
+        let plain = pieces_mesh(pieces, tile, false);
+        let worn = pieces_mesh(pieces, tile, true);
+        assert_eq!(plain.positions, worn.positions);
+        assert_eq!(plain.normals, worn.normals);
+        assert_eq!(plain.indices, worn.indices);
+        let mut middle = [0, 0];
+        for i in 0..plain.positions.len() {
+            let p = Vec3::from_array(plain.positions[i]);
+            let n = Vec3::from_array(plain.normals[i]);
+            let (a, b) = (plain.uvs[i], worn.uvs[i]);
+            let (s, t) = (plain.tangents[i], worn.tangents[i]);
+            // A plain piece runs its texture along its own face, in metres.
+            assert!((a[0] - p.dot(Vec3::new(s[0], s[1], s[2])) / tile).abs() < 1e-5);
+            if n[k].abs() > 0.5 && (p[k] - 0.3).abs() < 1e-5 {
+                middle[usize::from(n[k] > 0.0)] += 1;
+                assert_eq!(b, [-a[0], a[1]]);
+                assert_eq!(t, s.map(|x| -x));
+                // The painted "up" (w * cross(N, T)) stays where it was.
+                let up = |q: [f32; 4]| n.cross(Vec3::new(q[0], q[1], q[2])) * q[3];
+                assert!(up(s).abs_diff_eq(up(t), 1e-6));
+            } else {
+                assert_eq!((a, s), (b, t), "{p} {n}");
+            }
+        }
+        assert!(middle[0] >= 4 && middle[1] >= 4, "{middle:?}");
+    }
 }

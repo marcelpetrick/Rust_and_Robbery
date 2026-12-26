@@ -55,7 +55,7 @@ stones, octagon medallions for fallen plaster, hard dark blobs for damp and moss
 | Missing stone | limestone, high on the wall, one roll in five per 1.6 m, 1 to 3 together | whole stones of the scan plus a 25 mm broken rim | lit recess 0.5 to 0.6 of the tone with a shaded top, never black |
 | Fallen plaster | plaster faces: under timber beams, at a free end, or free | 1.0 to 1.6 m wide, outline from a union of blobs with noise | stones at wall scale or laths behind, damp rim, thin plaster edge |
 | Crack | limestone: down the joints from a stone; plaster: from the corners of door and window heads and from beam ends | at most 2 m long, 30 mm strip | dark core, lighter upper lip, broken |
-| Crumbled top | outdoor colliding limestone walls at most 1 m thick under open sky, a roll per 4 m | 0.9 to 2.3 m stretches; each face loses the stones of its own top course along their joints (the texture runs the other way along the back face, so its joints lie elsewhere), each bite reaching to the middle of the wall, here and there the stone below, at most 0.2 m deep | the cap over the stretch is gone; rubble below |
+| Crumbled top | outdoor colliding limestone walls at most 1 m thick under open sky, a roll per 4 m | 0.9 to 2.3 m stretches; each face loses the stones of its own top course along their joints (the texture runs the other way along the back face, so its joints lie elsewhere), each bite reaching to the middle of the wall, here and there the stone below, at most 0.2 m deep; a face in the middle of the wall, seen through a notch of the near half, shows the stones of the far half (its texture runs the far face's way), so the far half's steps also end on joints (`wear::pieces_mesh`) | the cap over the stretch is gone; rubble below |
 | Chipped trim | caps and plinths (never colliding) | bites of 0.16 to 0.38 m | as before |
 | Rubble | the foot of outdoor stone walls, one roll in six per 1.6 m, always under a crumbled top | 2 to 4 stones, at most 0.08 m high | stone and trim |
 
@@ -69,8 +69,9 @@ long (about 0.33 m) and short (about 0.17 m) in turn.
   seed gives the same look. A shader would be simpler to tune but cannot be proven without a GPU.
 - Blended stains do not write depth. Bevy sorts each blended mesh by the middle of its bounds plus the material's
   depth bias, here none. A piece of one face and a few metres therefore sorts about where its stains lie, so a
-  torch flame or a glint in front of the wall is rarely drawn first and then dimmed by the stains behind it (see
-  Limits); inside a piece the stains keep the order of the plan.
+  torch flame or a glint in front of the wall is sorted against the stains of its own few metres of wall, not
+  against the middle of the whole face. It can still be drawn first and then dimmed by the stains behind it; how
+  often is not measured (see Limits). Inside a piece the stains keep the order of the plan.
 - The rules read only `StaticWorld` (built from `Collider` components), ladders, zones and `GameLight`; guard sight
   is `guards::can_see` over the collider boxes. The wear never spawns any of those, and the planner only borrows the
   boxes.
@@ -87,8 +88,9 @@ long (about 0.33 m) and short (about 0.17 m) in turn.
   sees through a notch, the guards' sight (over the colliders) cannot differ from at eye height. Walls lower than
   2.4 m (the warehouse quay) therefore keep their tops.
 - In the plan: only boxes that never collide are chipped; no stain overlaps any box or lies behind a prop or a door
-  leaf, shut or open; every rubble stone rests on one floor, reaches at most 0.08 m above it, overlaps no box and keeps
-  clear of door openings with their swing, ladders, items, the yard's item spots, targets and dummy, and props: their
+  leaf, shut or open; no stain or crack covers a bite of a box drawn in pieces, anywhere on its rectangle (checked
+  every 2 cm over every stain of the three levels, `no_stain_of_a_level_covers_a_bite`); every rubble stone rests
+  on one floor, reaches at most 0.08 m above it, overlaps no box and keeps clear of door openings with their swing, ladders, items, the yard's item spots, targets and dummy, and props: their
   whole bounds grown by 0.25 m, and at least a 0.5 m square round each (`mission_level::wear::tests`).
 
 ## Cost
@@ -131,4 +133,9 @@ long (about 0.33 m) and short (about 0.17 m) in turn.
   at 512 px, so the game's stains are softer than the sheets.
 - Pieces of stains bound the error of the sort to about half a cell, they do not remove it: looking along a wall,
   a flame near the far end of a piece can still be drawn before the stains behind it, and two neighbouring pieces
-  that overlap blend in an order that depends on the view. Not verified (no GPU).
+  that overlap blend in an order that depends on the view. The single mesh before had no such pairs. Pairs of
+  stains or cracks on one face whose rectangles overlap but lie in different pieces: mansion 229 (133 of them of
+  different kinds), warehouse 34 (20), yard 245 (144). 18 of these pairs hold a missing stone, 12 a repair, 2 fallen
+  plaster and 3 a crack; the rest are washes, damp, moss, rain marks and corners. The cells sit at fixed heights,
+  every 4 m from y = 0, so the line at 4 m cuts through the walls of upper storeys. Cutting cells only at gaps
+  that no stain spans is an option, not tried: it could leave cells much longer than 4 m. Not verified (no GPU).

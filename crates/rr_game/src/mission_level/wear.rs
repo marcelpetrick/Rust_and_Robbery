@@ -447,8 +447,13 @@ fn prop_bounds(
 
 /// The mesh of the pieces of one box drawn in pieces, in world space, its
 /// texture tiled every `tile` metres. A face that one other piece covers
-/// whole lies inside the box and is left out.
-pub fn pieces_mesh(pieces: &[Aabb], tile: f32) -> MeshData {
+/// whole lies inside the box and is left out. Each half of a `notched`
+/// wall loses the stones of its own face (see `crumbled`), so a face in
+/// the middle of the wall, seen through a notch of the near half, belongs
+/// to the far half: its texture runs the far face's way (U and the tangent
+/// turned), and the far half's steps land on its joints.
+pub fn pieces_mesh(pieces: &[Aabb], tile: f32, notched: bool) -> MeshData {
+    let middle = notched.then(|| thin_axis(pieces));
     let mut out = MeshData::default();
     for (i, p) in pieces.iter().enumerate() {
         let (c, half) = (p.center(), (p.max - p.min) * 0.5);
@@ -458,13 +463,23 @@ pub fn pieces_mesh(pieces: &[Aabb], tile: f32) -> MeshData {
             if covered(pieces, i, normal) {
                 continue;
             }
+            let turn = middle.is_some_and(|(k, lo, hi)| {
+                let plane = piece.positions[face * 4][k] + c[k];
+                normal[k].abs() > 0.5 && plane > lo + EPS && plane < hi - EPS
+            });
             let base = out.positions.len() as u32;
             for v in face * 4..face * 4 + 4 {
                 out.positions
                     .push((Vec3::from_array(piece.positions[v]) + c).to_array());
                 out.normals.push(piece.normals[v]);
-                out.uvs.push(piece.uvs[v]);
-                out.tangents.push(piece.tangents[v]);
+                let ([u, w], t) = (piece.uvs[v], piece.tangents[v]);
+                if turn {
+                    out.uvs.push([-u, w]);
+                    out.tangents.push(t.map(|x| -x));
+                } else {
+                    out.uvs.push([u, w]);
+                    out.tangents.push(t);
+                }
             }
             let first = face as u32 * 4;
             out.indices.extend(
@@ -475,6 +490,16 @@ pub fn pieces_mesh(pieces: &[Aabb], tile: f32) -> MeshData {
         }
     }
     out
+}
+
+/// The thin axis of the box that `pieces` fill (0 for X, 2 for Z), and
+/// where the box starts and ends along it.
+fn thin_axis(pieces: &[Aabb]) -> (usize, f32, f32) {
+    let (lo, hi) = pieces.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| {
+        (lo.min(p.min), hi.max(p.max))
+    });
+    let k = if hi.x - lo.x >= hi.z - lo.z { 2 } else { 0 };
+    (k, lo[k], hi[k])
 }
 
 /// The face of `pieces[i]` that looks along the axis `normal` lies flat
@@ -862,18 +887,18 @@ impl Host {
 
     /// The thin box `b` drawn on the face is clear of every box near it,
     /// of the props and door leaves in front of it and of the bites taken
-    /// out of a box drawn in pieces.
-    fn clear_at(&self, b: &Aabb, corners: &[Vec3]) -> bool {
+    /// out of a box drawn in pieces: its whole rectangle, 2 cm behind it,
+    /// lies in the pieces.
+    fn clear_at(&self, b: &Aabb) -> bool {
         let n = self.face.normal();
         let shadow = Aabb {
             min: b.min.min(b.min + n * SHADOW),
             max: b.max.max(b.max + n * SHADOW),
         };
         let whole = self.pieces.as_ref().is_none_or(|pieces| {
-            corners.iter().all(|&c| {
-                let inside = c - n * 0.02;
-                pieces.iter().any(|piece| piece.contains(inside))
-            })
+            let flat = (b.max - b.min) * 0.5 * (Vec3::ONE - n.abs()) + n.abs() * 0.001;
+            let behind = Aabb::from_center(b.center() - n * 0.02, flat);
+            subtract_all(behind, pieces).is_empty()
         });
         whole
             && !self.near.iter().any(|x| x.hits(b))
@@ -908,9 +933,7 @@ impl Host {
             shade: paint.shade,
             alpha: paint.alpha,
         };
-        let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
-            .map(|(sx, sy)| d.center + d.right * sx + d.up * sy);
-        self.clear_at(&d.bounds(), &corners).then_some(d)
+        self.clear_at(&d.bounds()).then_some(d)
     }
 
     /// [`Host::decal`], or else the same stain smaller or moved along the
@@ -971,7 +994,7 @@ impl Host {
                 min: b.min.min(b.max),
                 max: b.max.max(b.min),
             };
-            self.clear_at(&b, w)
+            self.clear_at(&b)
         });
         clear.then(|| Crack {
             points,
