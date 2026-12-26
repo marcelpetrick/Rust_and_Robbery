@@ -825,13 +825,15 @@ impl Plugin for SavePlugin {
             .add_systems(crate::level::LevelBuilt, take_snapshot)
             // After the screens' choices, so a restart or a load picked in the
             // pause menu is done in the same frame and cannot swallow the
-            // next choice.
+            // next choice. After this frame's flinches have started, so a
+            // load drops them all (a wound and a load in one frame).
             .add_systems(
                 Update,
                 (queue_save_ops, perform_save_ops)
                     .chain()
                     .after(crate::screens::pause_choices)
-                    .after(crate::screens::end_input),
+                    .after(crate::screens::end_input)
+                    .after(crate::flinch::start_flinches),
             );
     }
 }

@@ -22,6 +22,7 @@ use crate::guards::{Carried, GuardBrain, GuardInfo, PlayerFooting, Sighting, eye
 use crate::input::{Action, ActionState};
 use crate::interact::{Door, Dummy, Mission, Notify, PlayerInventory, view_forward};
 use crate::level::StaticWorld;
+use crate::player::motor::Body;
 use crate::player::{DRAWN_BOW_SPEED, GameCommand, Overlay, Phase, PlayerState, SpeedCap, aim_eye};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::{CarriedLight, StealthUpdate};
@@ -349,19 +350,35 @@ pub fn choose_equipment(
     }
 }
 
-/// The cap on the player's step while the bow is in `bow`: drawing or held
-/// drawn, [`DRAWN_BOW_SPEED`]; slack, none (combat design 4.6, Q81).
-pub fn bow_cap(bow: BowState) -> Option<f32> {
-    match bow {
-        BowState::Idle => None,
-        BowState::Drawing { .. } | BowState::Held { .. } => Some(DRAWN_BOW_SPEED),
-    }
+/// The cap on the player's step with the bow in `bow`, `since_release`
+/// seconds after the last shot: [`DRAWN_BOW_SPEED`] while it is drawing or
+/// held drawn, and while the next arrow is nocked, the [`RENOCK`] after a
+/// shot, with the bow in hand or put away (Q84); otherwise none (combat
+/// design 4.6, Q81).
+pub fn bow_cap(bow: BowState, since_release: f32) -> Option<f32> {
+    let nocking = (0.0..RENOCK).contains(&since_release);
+    (nocking || bow != BowState::Idle).then_some(DRAWN_BOW_SPEED)
+}
+
+/// Whether the string may be drawn with the bow in `bow` and the player's
+/// body in `body`: a draw under way goes on anywhere, also when he leaves
+/// the ground; a new one waits until he stands or holds a ladder, so not in
+/// the air or while he pulls himself up onto a ledge (combat design 4.6).
+pub fn may_draw(bow: BowState, body: &Body) -> bool {
+    bow != BowState::Idle || body.grounded || body.climbing
+}
+
+/// Sets the player's [`SpeedCap`] from the bow on every frame, after
+/// [`use_bow`] (see [`bow_cap`]): also with the bow put away, paused or out
+/// of play, where the bow is slack and only the nock can cap the step.
+pub fn cap_the_step(hands: Res<Hands>, mut cap: ResMut<SpeedCap>) {
+    cap.0 = bow_cap(hands.bow, hands.since_release);
 }
 
 /// Draws and looses the bow. A draw starts only while an arrow is on the
-/// string, so not during the [`RENOCK`] wait after a shot. Sets the
-/// player's [`SpeedCap`] from the bow on every frame (drawn: the crouch
-/// speed; slack, put away, paused or out of play: none).
+/// string, so not during the [`RENOCK`] wait after a shot, and only where
+/// [`may_draw`] lets it: a press in the air waits, and the draw starts once
+/// he stands if the button is still held.
 #[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn use_bow(
     mut commands: Commands,
@@ -375,7 +392,6 @@ pub fn use_bow(
     mut health: ResMut<PlayerHealth>,
     mut hands: ResMut<Hands>,
     mut rng: ResMut<AimRng>,
-    mut cap: ResMut<SpeedCap>,
     mut sfx: MessageWriter<Sfx>,
 ) {
     // The next arrow comes out of the quiver even with the bow put away.
@@ -384,7 +400,6 @@ pub fn use_bow(
     }
     if inventory.0.selected != Some(Equip::Bow) || paused.is_paused() || !phase.is_playing() {
         hands.bow.cancel();
-        cap.0 = bow_cap(hands.bow);
         // Stamina comes back with any item in hand (in a menu time stands).
         health.0.regen_stamina(time.delta_secs());
         return;
@@ -395,11 +410,11 @@ pub fn use_bow(
     // A new draw waits until the next arrow is on the string.
     let holding = actions.held(Action::Primary)
         && arrow_on_string(has_arrow, hands.since_release)
-        && !hands.held_off;
+        && !hands.held_off
+        && may_draw(hands.bow, &state.body);
     let drain = hands
         .bow
         .update(time.delta_secs(), holding, health.0.stamina);
-    cap.0 = bow_cap(hands.bow);
     if drain > 0.0 {
         health.0.drain_stamina(drain);
     } else if !holding {
@@ -415,7 +430,6 @@ pub fn use_bow(
         return;
     }
     let released = hands.bow.release();
-    cap.0 = bow_cap(hands.bow);
     let Some(shot) = released else {
         // Too little draw: the string slaps the empty air and the arrow
         // stays on the string.
@@ -741,7 +755,14 @@ impl Plugin for EquipmentPlugin {
             .init_resource::<CarriedLight>()
             .add_systems(
                 Update,
-                (choose_equipment, use_bow, melee, show_equipment).chain(),
+                (
+                    choose_equipment,
+                    use_bow,
+                    cap_the_step,
+                    melee,
+                    show_equipment,
+                )
+                    .chain(),
             )
             .add_systems(FixedUpdate, carry_light.before(StealthUpdate));
     }

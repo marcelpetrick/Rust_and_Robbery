@@ -45,7 +45,8 @@ decided as proposed. You can change each answer here.
 Q80 to Q82 come from [plan v0.10.0](plans/v0.10.0.md#5-open-questions). The proposed **GO** of Q80 and Q81 holds unless
 you change it; Q82 is decided on your word to answer open questions, and you can change it too. Q82 moves the guards
 who walk stairs to 0.11.0, so Q80 applies from then. Q83 comes from study T1 of the same plan and is decided the same
-way; you can change it too.
+way; you can change it too. Q84 comes from the review of the drawn bow in the same plan and is decided the same way;
+you can change it too.
 
 ## Q1. First-person gloved hands
 
@@ -1103,3 +1104,22 @@ dies.
   ([plan v0.10.0](plans/v0.10.0.md), D5, commit A2).
 - Other choice: Q62 to the letter: a sleeper cut from the front within 1.0 m is wounded, even in the dark; from 1.0 to
   1.6 m, or from behind, he dies.
+
+## Q84. Does the slow bow also hold while you nock the next arrow? (2026-12-26)
+
+A review of the drawn bow found that the slowing ends the moment you loose. During the 0.35 s while the next arrow comes
+onto the string you can sprint again. Draw for 0.45 s, loose, sprint while you nock, and again: by the review's count
+you back away at about 3 m/s and loose more than one arrow a second. A wounded guard runs 2.85 m/s at most, so he never
+catches you, and you shoot him down.
+
+Proposal: the slowing also holds for the 0.35 s after a shot, until the next arrow is on the string, also if you put the
+bow away. Then a wounded guard catches a player who shoots as fast as he can while he backs away. Only a sprint with the
+bow slack between shots still gains ground, and that costs shots.
+
+- Answer: **GO** (decided 2026-12-26, on your word to answer open questions; you can change it). Built in 0.10.0
+  ([plan v0.10.0](plans/v0.10.0.md), D18, as a fix of commit B1).
+- Other choice: the slowing ends with the shot. Then a player who shoots and sprints outruns a wounded guard until the
+  guard's run at a drawn bow comes in 0.11.0.
+- Note: the same review closed three more gaps of the drawn bow without a new rule. The string is not drawn in the air,
+  and a jump with a drawn bow leaves at 1.6 m/s. With a drawn bow you never run: your steps, how well you are seen and
+  the word on screen are those of a walk. On a ladder 1.6 m/s is your whole speed.

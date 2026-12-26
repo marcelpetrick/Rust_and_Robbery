@@ -113,14 +113,19 @@ pub const DRAWN_BOW_SPEED: f32 = 1.6;
 
 /// Upper bound in m/s on every speed of the player's step (walk, sprint,
 /// crouch and climb), applied after the [`SpeedFactor`], so a player who is
-/// slower stays slower; `None` leaves the speeds free. Set each frame by
-/// [`crate::equipment::use_bow`]: a drawn bow caps the step at
-/// [`DRAWN_BOW_SPEED`].
+/// slower stays slower; `None` leaves the speeds free. The motor holds the
+/// real speed to it at once on the ground and at a take-off, and the whole
+/// speed on a ladder, but brakes nothing in the air
+/// ([`MoveParams::speed_cap`]). While it is set the sprint key does not
+/// run. Set each frame by [`crate::equipment::cap_the_step`]: a drawn bow,
+/// and the nock after a shot, cap the step at [`DRAWN_BOW_SPEED`].
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq)]
 pub struct SpeedCap(pub Option<f32>);
 
 /// Movement tuning with walk, sprint and crouch speed scaled by `factor`,
-/// then walk, sprint, crouch and climb speed held to `cap`.
+/// then walk, sprint, crouch and climb speed held to `cap`, and the
+/// motor's [`MoveParams::speed_cap`] set to it, so the real speed is held
+/// too, not only the speed aimed for.
 pub fn scaled_params(params: &MoveParams, factor: f32, cap: Option<f32>) -> MoveParams {
     let limit = cap.unwrap_or(f32::INFINITY);
     MoveParams {
@@ -128,6 +133,7 @@ pub fn scaled_params(params: &MoveParams, factor: f32, cap: Option<f32>) -> Move
         sprint_speed: (params.sprint_speed * factor).min(limit),
         crouch_speed: (params.crouch_speed * factor).min(limit),
         climb_speed: params.climb_speed.min(limit),
+        speed_cap: limit,
         ..*params
     }
 }
@@ -481,7 +487,9 @@ pub fn simulate_player(
         yaw: state.yaw,
         jump: intent.jump,
         crouch: intent.crouch,
-        sprint: intent.sprint,
+        // With the cap set nobody runs: the step, its sound and the word on
+        // screen are the walk's.
+        sprint: intent.sprint && cap.0.is_none(),
     };
     intent.jump = false;
     let mut body = state.body;
@@ -932,6 +940,10 @@ mod tests {
         assert!(near(capped.crouch_speed, 1.6, 1e-6));
         assert!(near(capped.climb_speed, 1.6, 1e-6));
         assert!(near(capped.jump_speed, p.jump_speed, 1e-6));
+        // The motor holds the real speed to the cap too, not only the
+        // speed it aims for; without a cap there is no bound.
+        assert_eq!(capped.speed_cap, 1.6);
+        assert_eq!(half.speed_cap, f32::INFINITY);
         let slow = scaled_params(&p, 0.5, Some(DRAWN_BOW_SPEED));
         assert!(near(slow.walk_speed, 1.5, 1e-6));
         assert!(near(slow.sprint_speed, 1.6, 1e-6));

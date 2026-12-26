@@ -77,6 +77,12 @@ pub struct MoveParams {
     pub climb_speed: f32,
     /// Distance below the feet within which the body snaps to the ground.
     pub snap_distance: f32,
+    /// Upper bound in m/s on the body's speed where it has a hold: its
+    /// ground speed on the ground and at a take-off from it, its whole
+    /// speed on a ladder and the ground speed of a kick off it. In the air
+    /// it is left alone, so a leap is never braked mid-flight. Infinite:
+    /// no bound (a drawn bow sets one, see `crate::player::SpeedCap`).
+    pub speed_cap: f32,
 }
 
 impl Default for MoveParams {
@@ -99,6 +105,7 @@ impl Default for MoveParams {
             mantle_time: 0.55,
             climb_speed: 2.0,
             snap_distance: 0.2,
+            speed_cap: f32::INFINITY,
         }
     }
 }
@@ -240,6 +247,13 @@ pub fn approach(current: Vec3, target: Vec3, max_delta: f32) -> Vec3 {
     }
 }
 
+/// `v` with its part over the ground at most `cap` long; its height part
+/// stays.
+pub fn cap_ground(v: Vec3, cap: f32) -> Vec3 {
+    let ground = Vec2::new(v.x, v.z).clamp_length_max(cap);
+    Vec3::new(ground.x, v.y, ground.y)
+}
+
 /// Classifies motion from the body's state and horizontal speed.
 pub fn classify_motion(body: &Body, sprinting: bool) -> Motion {
     if body.mantle.is_some() {
@@ -330,6 +344,11 @@ pub fn step(
     let ladder = ladder_at(ladders, center);
     let was_grounded = body.grounded;
     let was_climbing = body.climbing;
+    if body.grounded {
+        // The cap holds at once where he stands, and so for a take-off
+        // from there too; in the air his speed is left alone.
+        body.velocity = cap_ground(body.velocity, params.speed_cap);
+    }
 
     if input.jump
         && (body.grounded || ladder.is_some())
@@ -360,7 +379,8 @@ pub fn step(
         // top), back descends straight down; sideways input still nudges.
         let push = forward * axis.y.max(0.0) + right * axis.x;
         let horizontal = push * (params.crouch_speed * 0.5);
-        body.velocity = Vec3::new(horizontal.x, axis.y * params.climb_speed, horizontal.z);
+        body.velocity = Vec3::new(horizontal.x, axis.y * params.climb_speed, horizontal.z)
+            .clamp_length_max(params.speed_cap);
     } else {
         let max_speed = match (body.stance, input.sprint) {
             (Stance::Crouching, _) => params.crouch_speed,
@@ -393,7 +413,7 @@ pub fn step(
             events.jumped = true;
         } else if ladder.is_some() && input.jump {
             // Kick away from the ladder.
-            body.velocity = -forward * 2.0 + Vec3::Y * 1.5;
+            body.velocity = cap_ground(-forward * 2.0, params.speed_cap) + Vec3::Y * 1.5;
         } else {
             if was_climbing {
                 // The hold ends (at the top, or off the side): the climb's
@@ -1190,6 +1210,130 @@ mod tests {
         };
         let e = step(&mut body, &jump, &world, &ladders, &p, DT);
         assert!(e.mantled);
+    }
+
+    /// The default tuning with every speed held to `cap`, as a drawn bow
+    /// holds it.
+    fn capped(cap: f32) -> MoveParams {
+        let p = MoveParams::default();
+        MoveParams {
+            walk_speed: p.walk_speed.min(cap),
+            sprint_speed: p.sprint_speed.min(cap),
+            crouch_speed: p.crouch_speed.min(cap),
+            climb_speed: p.climb_speed.min(cap),
+            speed_cap: cap,
+            ..p
+        }
+    }
+
+    fn ground_speed(v: Vec3) -> f32 {
+        Vec2::new(v.x, v.z).length()
+    }
+
+    #[test]
+    fn a_speed_cap_holds_at_once_where_the_body_has_a_hold() {
+        assert_eq!(MoveParams::default().speed_cap, f32::INFINITY);
+        let world = flat_world();
+        let cap = capped(1.6);
+        let sprint = MoveInput {
+            sprint: true,
+            ..forward_input()
+        };
+        // On the ground the sprint of 5.5 m/s falls to 1.6 in one step.
+        let mut body = Body::at(Vec3::ZERO);
+        settle(&mut body, &world, &sprint, 60);
+        let before = body.position;
+        step(&mut body, &sprint, &world, &[], &cap, DT);
+        assert!(near(body.horizontal_speed(), 1.6, 1e-4), "{body:?}");
+        assert!(near(ground_speed(body.position - before) / DT, 1.6, 1e-3));
+        // A take-off from a sprint leaves at 1.6 m/s, with the full jump.
+        settle(&mut body, &world, &sprint, 60);
+        let leap = MoveInput {
+            jump: true,
+            ..sprint
+        };
+        let e = step(&mut body, &leap, &world, &[], &cap, DT);
+        assert!(e.jumped);
+        assert!(near(body.horizontal_speed(), 1.6, 1e-4), "{body:?}");
+        assert!(body.velocity.y > 4.4);
+        // In the air nothing brakes: a sprint leap taken without the cap
+        // keeps its speed but for the air's slow pull (6 m/s² x 1/60 s).
+        settle(&mut body, &world, &sprint, 60);
+        step(&mut body, &leap, &world, &[], &MoveParams::default(), DT);
+        assert!(!body.grounded);
+        step(&mut body, &sprint, &world, &[], &cap, DT);
+        assert!(!body.grounded);
+        assert!(near(body.horizontal_speed(), 5.4, 1e-4), "{body:?}");
+        // Without a cap, nothing changes: the sprint stays 5.5 m/s.
+        let mut free = Body::at(Vec3::ZERO);
+        settle(&mut free, &world, &sprint, 60);
+        assert!(near(free.horizontal_speed(), 5.5, 1e-4));
+    }
+
+    /// Metres per second the body moves in one step with `input`.
+    fn moved(
+        body: &mut Body,
+        input: &MoveInput,
+        world: &CollisionWorld,
+        ladders: &[LadderVolume],
+        params: &MoveParams,
+    ) -> Vec3 {
+        let before = body.position;
+        step(body, input, world, ladders, params, DT);
+        (body.position - before) / DT
+    }
+
+    #[test]
+    fn a_speed_cap_holds_the_whole_speed_on_a_ladder_and_its_kick() {
+        let cap = capped(1.6);
+        let uncapped = MoveParams {
+            speed_cap: f32::INFINITY,
+            ..cap
+        };
+        // Climbing leans into the rungs at half the crouch speed. On a
+        // ladder with nothing behind it, and climb and crouch speed held to
+        // 1.6, that makes 1.79 m/s (0.8 forwards, 1.6 up); the cap holds
+        // the whole of it to 1.6.
+        let open = vec![LadderVolume {
+            bounds: Aabb::from_center(Vec3::new(0.0, 3.0, 0.0), Vec3::new(0.5, 3.0, 0.5)),
+        }];
+        let world = flat_world();
+        let lean = 1.6_f32.hypot(0.8);
+        let mut free = Body::at(Vec3::new(0.0, 2.0, 0.0));
+        let v = moved(&mut free, &forward_input(), &world, &open, &uncapped);
+        assert!(free.climbing);
+        assert!(near(v.length(), lean, 1e-3), "{v}");
+        let mut body = Body::at(Vec3::new(0.0, 2.0, 0.0));
+        let v = moved(&mut body, &forward_input(), &world, &open, &cap);
+        assert!(body.climbing);
+        assert!(near(v.length(), 1.6, 1e-3), "{v}");
+        assert!(near(v.y, 1.6 * 1.6 / lean, 1e-3), "{v}");
+        // Sideways and up at once is no faster.
+        let up_right = MoveInput {
+            axis: Vec2::new(1.0, 1.0),
+            ..MoveInput::default()
+        };
+        let v = moved(&mut body, &up_right, &world, &open, &cap);
+        assert!(body.climbing);
+        assert!(v.length() <= 1.6 + 1e-3, "{v}");
+        // Against a wall the lean goes into the wall, and he rises at
+        // 1.43 m/s instead of 1.6.
+        let (world, ladders) = ladder_world();
+        let mut body = Body::at(Vec3::new(0.0, 2.0, -0.69));
+        step(&mut body, &MoveInput::default(), &world, &ladders, &cap, DT);
+        let v = moved(&mut body, &forward_input(), &world, &ladders, &cap);
+        assert!(body.climbing);
+        assert!(near(v.y, 1.6 * 1.6 / lean, 1e-3), "{v}");
+        // The kick away leaves at 1.6 m/s over the ground, not 2.0.
+        let jump = MoveInput {
+            jump: true,
+            ..MoveInput::default()
+        };
+        step(&mut body, &MoveInput::default(), &world, &ladders, &cap, DT);
+        step(&mut body, &jump, &world, &ladders, &cap, DT);
+        assert!(!body.climbing);
+        assert!(near(ground_speed(body.velocity), 1.6, 1e-4), "{body:?}");
+        assert!(body.velocity.z > 0.0 && body.velocity.y > 0.0);
     }
 
     #[test]

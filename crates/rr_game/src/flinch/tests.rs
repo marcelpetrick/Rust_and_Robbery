@@ -74,6 +74,28 @@ fn a_load_drops_a_flinch_under_way() {
 }
 
 #[test]
+fn a_wound_and_a_load_in_the_same_frame_leave_no_flinch() {
+    // An arrow's wound in a fixed step and a quickload later in the same
+    // frame: the flinch starts before the load, which drops it, so the
+    // loaded guard does not jolt.
+    let mut app = game_app();
+    let guard = app
+        .world_mut()
+        .query_filtered::<Entity, With<crate::guards::GuardBrain>>()
+        .iter(app.world())
+        .next()
+        .unwrap();
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 3);
+    app.world_mut().resource_mut::<Mission>().0.kills = 5;
+    app.world_mut().write_message(Wounded(guard));
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 1);
+    assert_eq!(app.world().resource::<Mission>().0.kills, 0, "the load ran");
+    assert_eq!(app.world().get::<Flinch>(guard), None);
+}
+
+#[test]
 fn a_paused_game_holds_a_flinch() {
     let mut app = game_app();
     let guard = app.world_mut().spawn(Transform::default()).id();

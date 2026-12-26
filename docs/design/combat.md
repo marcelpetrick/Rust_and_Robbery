@@ -418,6 +418,29 @@ sprinting backwards at 5.5 × 1.6 / 3.0 = 2.93 m/s would still outrun a wounded 
 ("while the player holds a drawn bow within 4 m"). N1 (finding 9): the archer loop of section 12 was computed with this
 meaning; if only a bow held at full draw counted, the loop would be 0.2 s shorter.
 
+Review of B1 (2026-12-26, [record](../reviews/v0.10.0-bow.md)): the cap must hold the speed the player has, not only the
+speed he aims for, and it must hold for the shot's whole cycle. So:
+
+- **Real speed.** On the ground the speed falls to 1.6 m/s at once, and a jump with the cap set leaves at 1.6 m/s at most.
+  Nothing brakes in the air: a leap over a gap must not end short.
+- **No draw in the air.** The string is not drawn while the player is in the air or pulls himself up onto a ledge. A
+  press there waits, and the draw starts once he stands or holds a ladder, if the button is still held. A draw begun on
+  the ground goes on when he walks off an edge or jumps.
+- **The nock (Q84).** The cap also holds for the 0.35 s after a shot while the next arrow comes onto the string
+  (`RENOCK`), with the bow in hand or put away. Without it, draw 0.45 s, loose and sprint while nocking gave about 3 m/s.
+- **Nobody runs.** With the cap set the sprint key is ignored: motion, footsteps, visibility and the word on screen are
+  the walk's, or the sneak's when crouched. A player slowed by injury or load moves at his walk pace, up to the cap.
+- **Ladder.** On a ladder 1.6 m/s is the whole speed, the lean into the rungs included; against a wall he rises at
+  1.6 × 1.6 / 1.79 = 1.43 m/s. A kick off the ladder leaves at 1.6 m/s over the ground.
+
+In the game the review's two loops back away at 1.69 m/s (sprint back, jump, draw on landing, loose in the air) and
+1.59 m/s (draw, loose, sprint while nocking), and a wounded guard strikes after 2.92 s and 1.42 s from 3 m. Tests:
+`a_drawn_bow_slows_the_player_to_crouch_speed`, `a_wounded_guard_catches_a_player_who_backs_away_with_a_drawn_bow` and,
+new, a_wounded_guard_catches_an_archer_who_kites_him, a_press_in_the_air_draws_once_he_stands,
+the_cap_holds_while_the_next_arrow_is_nocked and nobody_runs_with_a_drawn_bow (`equipment`), and
+a_speed_cap_holds_at_once_where_the_body_has_a_hold and a_speed_cap_holds_the_whole_speed_on_a_ladder_and_its_kick
+(`player::motor`).
+
 ## 5. Guards at arm's length (0.8.0, WISH-057, R1 and R2)
 
 In 0.8.0 the height and wall rules of this section hold for the guard's blow. The player's blow follows them with K1
