@@ -662,3 +662,36 @@ the walk grids (`NavGrid::smooth`) takes 0.35 % in the mansion.
 The warehouse now has three walk grids. In a whole headless autoplay of that mission, which opens doors, building the
 grids is not among the twelve largest game entries (0.28 % and more); `NavGrid::smooth` takes 0.45 % and
 `guard_move` 0.35 %. The time of one rebuild was not measured alone.
+
+## P9: before the 0.9.0 bump (2026-12-26)
+
+WISH-046, plan v0.9.0. P9 covers the hits, the hands, the rust, the old walls and the doors in one run; the runs that
+were due after every five commits (P9 to P11 of the plan) were not made one by one.
+
+| Item | Value |
+|---|---|
+| Measured commit | `cb86670` on `rc/v0.9.0`, release build, SHA-256 `877bc017…6d18`, against a release build of tag `v0.8.1` on the same machine, SHA-256 `667c2df4…f1a3`. The first table measures the older `12b9811`, which has the walls and the hits but not yet the hands and the doors |
+| Machine | as P7, very busy: load average 22 to 42 on 20 threads, 2026-12-26, 01:55 to 03:37 Berlin |
+| Method | as P8, `--quality high --uncapped --offscreen`, but 300 frames (240 after the warm-up); old and new in turn; median of each build |
+
+### Frame rates against 0.8.1
+
+| View | 0.8.1 | `12b9811` | Pairs |
+|---|---|---|---|
+| yard | 18.2 | 20.4 | 3, ratios 88 to 112 % |
+| mansion, front | 18.6 | 15.3 | 3, ratios 81 to 120 % |
+| mansion, hall | 13.9 | 12.3 | 3, ratios 88 to 102 % |
+| warehouse | 12.9 | 14.1 | 3, ratios 103 to 109 % |
+
+The front of the mansion has the most new stains (225 draw calls), so it was measured again with `cb86670`, ten pairs,
+the order changed in every second pair: 0.8.1 18.2, new 18.0; ratios 77 to 130 %, median 98 %. No slowdown is shown,
+but the spread is too wide to prove the 3 % rule. The quiet run (questions Q48 and Q69) stays open: the machine was
+never quiet.
+
+### Start-up and size
+
+A 120-frame run in the yard with the quit wait, five pairs: 0.8.1 6.98 s, new 7.23 s (medians; differences −0.23,
++1.28, +1.24, −2.12 and +0.29 s, median +0.29 s). The spread is larger than the difference. The program is
+134,854,696 bytes (0.8.1: 133,942,048).
+
+The share of the game code in the CPU time was not measured again.
