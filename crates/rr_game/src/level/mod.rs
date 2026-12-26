@@ -23,12 +23,14 @@ pub mod mesh;
 
 use crate::collision::{Aabb, CollisionWorld};
 use crate::graphics::FineDetail;
+use crate::mission_level::look::Look;
+use crate::mission_level::{MissionWear, spawn_weathering, wear};
 use crate::models::flame::FlameLook;
 use crate::models::foliage::prop_kind;
 use crate::models::{ModelLibrary, spawn_prop as spawn_model};
 use crate::player::motor::LadderVolume;
 use crate::textures::noise::value_noise;
-use crate::textures::{BuildMaterials, GameMaterials};
+use crate::textures::{BuildMaterials, GameMaterials, Mat};
 use bevy::ecs::observer::Observer;
 use bevy::ecs::resource::IsResource;
 use bevy::ecs::schedule::ScheduleLabel;
@@ -215,6 +217,16 @@ pub fn moon_direction() -> Vec3 {
     -towards_moon
 }
 
+/// The material a worn piece or a fallen stone of the yard is drawn in:
+/// its wall's, as [`wear::blueprint_boxes`] gave it a look.
+fn wear_mat(look: Look) -> Mat {
+    match look {
+        Look::StoneTrim => Mat::StoneTrim,
+        Look::Plaster => Mat::Plaster,
+        _ => Mat::Limestone,
+    }
+}
+
 /// Spawns every entity of the level.
 pub fn spawn_level(
     mut commands: Commands,
@@ -224,7 +236,26 @@ pub fn spawn_level(
     mut library: ResMut<ModelLibrary>,
 ) {
     let bp = &level.0;
-    for s in &bp.solids {
+    // The signs of age (WISH-089), planned like a mission's.
+    let boxes = wear::blueprint_boxes(bp);
+    let weathering = wear::plan(
+        &wear::blueprint_site(bp, &boxes),
+        wear::seed_of(&bp.layout.name),
+    );
+    let in_pieces: HashSet<usize> = weathering.drawn_in_pieces().map(|c| c.index).collect();
+    for (i, s) in bp.solids.iter().enumerate() {
+        if in_pieces.contains(&i) {
+            // Drawn in pieces below; a crumbled wall still blocks whole.
+            if s.collide {
+                commands.spawn((
+                    Transform::from_translation(s.center).with_rotation(s.rotation),
+                    Collider {
+                        half_extents: s.half,
+                    },
+                ));
+            }
+            continue;
+        }
         let origin = if s.rotation == Quat::IDENTITY {
             s.center
         } else {
@@ -252,6 +283,14 @@ pub fn spawn_level(
             e.insert(FineDetail);
         }
     }
+    let paint = |look: Look| (palette.get(wear_mat(look)), wear_mat(look).world_size());
+    spawn_weathering(
+        &mut commands,
+        &mut meshes,
+        (&paint, &palette),
+        (&boxes, &weathering),
+        MissionWear,
+    );
     for b in &bp.blockers {
         commands.spawn((
             Transform::from_translation(b.center()),
@@ -585,6 +624,37 @@ mod tests {
     use crate::textures::{TexturePlugin, TextureSettings};
     use blueprint::LevelLayout;
 
+    /// The solids of `bp` that the weathering draws in pieces.
+    fn in_pieces(bp: &blueprint::Blueprint) -> HashSet<usize> {
+        let boxes = wear::blueprint_boxes(bp);
+        let w = wear::plan(
+            &wear::blueprint_site(bp, &boxes),
+            wear::seed_of(&bp.layout.name),
+        );
+        w.drawn_in_pieces().map(|c| c.index).collect()
+    }
+
+    #[test]
+    fn the_yard_draws_its_worn_pieces_in_their_walls_materials() {
+        assert_eq!(wear_mat(Look::StoneTrim), Mat::StoneTrim);
+        assert_eq!(wear_mat(Look::Plaster), Mat::Plaster);
+        assert_eq!(wear_mat(Look::Stone), Mat::Limestone);
+        // Every worn box and fallen stone of the yard is one of these.
+        let bp = practice_yard_copy();
+        let boxes = wear::blueprint_boxes(&bp);
+        let w = wear::plan(
+            &wear::blueprint_site(&bp, &boxes),
+            wear::seed_of(&bp.layout.name),
+        );
+        let looks = w
+            .drawn_in_pieces()
+            .filter_map(|c| boxes[c.index].look)
+            .chain(w.rubble.iter().map(|r| r.look));
+        for look in looks {
+            assert!(matches!(look, Look::Stone | Look::StoneTrim), "{look:?}");
+        }
+    }
+
     fn headless() -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
@@ -726,6 +796,26 @@ mod tests {
         }
         let snapshot = world.resource::<StaticWorld>();
         assert_eq!(snapshot.collision.boxes.len(), bp.colliders().len());
+        // Every straight colliding solid blocks as its whole box, the walls
+        // the weathering draws in pieces too.
+        let pieces = in_pieces(&bp);
+        let mut whole_walls = 0;
+        for (i, s) in bp.solids.iter().enumerate() {
+            if !s.collide || s.rotation != Quat::IDENTITY {
+                continue;
+            }
+            let b = s.aabb();
+            assert!(
+                snapshot
+                    .collision
+                    .boxes
+                    .iter()
+                    .any(|c| c.min.abs_diff_eq(b.min, 1e-5) && c.max.abs_diff_eq(b.max, 1e-5)),
+                "{s:?} lost its collider"
+            );
+            whole_walls += usize::from(pieces.contains(&i));
+        }
+        assert!(whole_walls > 0, "a weathered wall is among them");
         assert_eq!(snapshot.ladders.len(), 1);
         assert_eq!(snapshot.zones.len(), bp.zones.len());
         let ladder = snapshot.ladders[0].bounds;
@@ -858,7 +948,18 @@ mod tests {
             .collect();
         let fittings = bp.solids.iter().filter(|s| !s.casts_shadow).count();
         assert!(fittings > 0);
-        for s in &bp.solids {
+        let pieces = in_pieces(&bp);
+        assert!(!pieces.is_empty(), "some yard walls are weathered");
+        for (i, s) in bp.solids.iter().enumerate() {
+            if pieces.contains(&i) {
+                // Drawn in pieces by the weathering, which keeps the shadow.
+                assert!(s.casts_shadow, "{s:?}");
+                assert!(
+                    !spawned.iter().any(|(at, _)| *at == s.center),
+                    "{s:?} drawn whole"
+                );
+                continue;
+            }
             assert!(
                 spawned.contains(&(s.center, !s.casts_shadow)),
                 "{s:?} spawned with the wrong shadow flag"
@@ -874,14 +975,33 @@ mod tests {
         let bp = practice_yard_copy();
         let world = app.world_mut();
         let spawned: Vec<(Vec3, bool)> = world
-            .query_filtered::<(&Transform, Has<FineDetail>), (With<Mesh3d>, Without<ChildOf>)>()
+            .query_filtered::<(&Transform, Has<FineDetail>), (
+                With<Mesh3d>,
+                Without<ChildOf>,
+                Without<MissionWear>,
+            )>()
             .iter(world)
             .map(|(t, flag)| (t.translation, flag))
             .collect();
         let fine: Vec<&blueprint::Solid> = bp.solids.iter().filter(|s| s.fine_detail).collect();
         assert_eq!(fine.len(), 18, "the yard's kerb stones");
         assert_eq!(spawned.iter().filter(|(_, flag)| *flag).count(), fine.len());
-        for s in &bp.solids {
+        // The stains and the fallen stones are fine detail too.
+        let wear: Vec<bool> = world
+            .query_filtered::<Has<FineDetail>, (With<Mesh3d>, With<MissionWear>)>()
+            .iter(world)
+            .collect();
+        assert!(wear.iter().filter(|f| **f).count() >= 1, "{wear:?}");
+        assert!(
+            wear.iter().any(|f| !f),
+            "the pieces of a worn wall: {wear:?}"
+        );
+        let pieces = in_pieces(&bp);
+        for (i, s) in bp.solids.iter().enumerate() {
+            if pieces.contains(&i) {
+                assert!(!s.fine_detail, "{s:?}");
+                continue;
+            }
             assert!(
                 spawned.contains(&(s.center, s.fine_detail)),
                 "{s:?} spawned with the wrong detail flag"

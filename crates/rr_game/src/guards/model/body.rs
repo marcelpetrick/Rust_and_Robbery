@@ -177,6 +177,10 @@ pub struct Paints {
     /// Eyebrows: the hair, a shade lighter (a hood hides the hair, never
     /// the brows).
     pub brows: Paint,
+    /// Helmet, plates, hilt and lantern, rusted to the look's grade.
+    pub iron: Paint,
+    /// Mail, rusted to the look's grade.
+    pub mail: Paint,
 }
 
 fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
@@ -195,6 +199,8 @@ pub fn paints(look: &Look) -> Paints {
         shirt: Paint::dyed(Mat::Cloth, LINEN),
         lips: Paint::dyed(Mat::Wax, mix(look.skin, LIP_TINT, 0.25)),
         brows: Paint::dyed(Mat::Felt, mix(look.hair, look.skin, 0.15)),
+        iron: Paint::Iron(look.wear),
+        mail: Paint::Mail(look.wear),
     }
 }
 
@@ -360,8 +366,13 @@ fn hips(look: &Look, p: &Paints) -> Outfit {
     if look.tier.armoured() {
         // The mail hides the gambeson skirt, the surcoat most of the mail.
         o.add(
-            Paint::Mail,
-            &drape(&[top(0.006), hem(0.68, 0.01)], 0.01, 12, Paint::Mail.tile()),
+            Paint::Mail(look.wear),
+            &drape(
+                &[top(0.006), hem(0.68, 0.01)],
+                0.01,
+                12,
+                Paint::Mail(look.wear).tile(),
+            ),
         );
         let mut coat = drape(
             &[top(0.014), hem(0.72, 0.03)],
@@ -651,7 +662,7 @@ fn upper_arm(look: &Look, p: &Paints, side: Side) -> Outfit {
     }
     o.add(cloth, &sleeve);
     if look.tier.armoured() {
-        dress::pauldron(&mut o, side, 0.058 + k);
+        dress::pauldron(&mut o, look, side, 0.058 + k);
     }
     o
 }
@@ -831,10 +842,10 @@ fn forearm(look: &Look, p: &Paints, side: Side) -> Outfit {
     let grip = look.lantern && side == Side::Left;
     hand(&mut o, skin, side, grip);
     if look.tier.armoured() {
-        dress::vambrace(&mut o);
+        dress::vambrace(&mut o, look);
     }
     if grip {
-        dress::lantern(&mut o);
+        dress::lantern(&mut o, look);
     }
     o
 }

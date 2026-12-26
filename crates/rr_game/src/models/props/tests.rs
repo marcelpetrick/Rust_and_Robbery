@@ -64,8 +64,11 @@ fn stands_torches_and_braziers_have_their_proportions() {
         (lo.y + 0.5).abs() < 1e-5 && hi.y < 0.01 && hi.y > -0.01,
         "{lo} {hi}"
     );
-    assert!(t.uses(Mat::Ember) && t.uses(Mat::OakDark) && t.uses(Mat::Iron));
+    // Torches and braziers burn outdoors and in damp halls: worn iron.
+    assert!(t.uses(Mat::Ember) && t.uses(Mat::OakDark) && t.uses(Mat::RustyIron));
+    assert!(!t.uses(Mat::Iron));
     let b = brazier(1.0, 4);
+    assert!(b.uses(Mat::RustyIron) && !b.uses(Mat::Iron));
     let (lo, hi) = b.bounds();
     assert!(lo.y > -0.02 && lo.y < 0.0, "feet on the ground: {lo}");
     assert!(hi.y > 1.0 && hi.y < 1.12, "coals heap above the rim: {hi}");
@@ -207,7 +210,7 @@ fn torches_have_a_socket_a_wound_rag_and_a_blunt_head() {
             assert_outward(d);
         }
         // The iron socket sits where the wall brackets hold the handle.
-        let iron = piece(&t, Mat::Iron);
+        let iron = piece(&t, Mat::RustyIron);
         let socket = iron
             .positions
             .iter()

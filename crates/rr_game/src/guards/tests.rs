@@ -394,6 +394,25 @@ fn every_mission_has_a_peg_legged_guard_who_walks() {
 }
 
 #[test]
+fn mission_guards_rust_by_their_names() {
+    use crate::textures::Wear;
+    use rr_core::campaign::{MissionId, layout};
+    let mut grades = Vec::new();
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let level = layout(id).expect("a mission has a layout");
+        for (i, def) in level.guards.iter().enumerate() {
+            let (info, _, _) = mission_guard(def, MISSION_GUARD_SEED + i as u64, None);
+            assert_eq!(info.body.wear, Wear::for_name(def.name), "{}", def.name);
+            assert_eq!(info.look().wear, info.body.wear);
+            grades.push(info.body.wear);
+        }
+    }
+    // Not brand new gear for all: the guards of the two jobs differ.
+    let kinds = Wear::ALL.iter().filter(|w| grades.contains(w)).count();
+    assert!(kinds >= 3, "{grades:?}");
+}
+
+#[test]
 fn a_guard_walks_for_the_peg_rule_when_his_route_has_two_points() {
     use rr_core::ai::peg::{name_seed, roll_peg_leg};
     // Names the dice give no peg leg, so only the fallback can hand one out.

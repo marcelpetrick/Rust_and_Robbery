@@ -11,7 +11,7 @@ use rr_game::guards::model::paint::GuardPaint;
 use rr_game::mission_level::SelectedMission;
 use rr_game::player::PlayerCamera;
 use rr_game::savegame::SaveDir;
-use rr_game::textures::TextureSource;
+use rr_game::textures::{GameMaterials, Mat, TextureSource};
 use std::time::Duration;
 
 fn level_app(id: MissionId, source: TextureSource) -> App {
@@ -56,14 +56,17 @@ fn check(app: &mut App, label: &str) -> Counts {
     )>();
     let meshes = world.resource::<Assets<Mesh>>();
     let materials = world.resource::<Assets<StandardMaterial>>();
+    // The blade's rust map covers only the blade's part of its mesh, so
+    // its material has a UV window whatever the textures (WISH-088).
+    let blade = world.resource::<GameMaterials>().get(Mat::Blade);
     let mut counts = Counts {
         mapped: 0,
         scanned: 0,
         guards: 0,
         scanned_guards: 0,
     };
-    for (mesh, material, guard) in query.iter(world) {
-        let material = materials.get(&material.0).expect("material exists");
+    for (mesh, handle, guard) in query.iter(world) {
+        let material = materials.get(&handle.0).expect("material exists");
         if material.normal_map_texture.is_none() {
             continue;
         }
@@ -76,7 +79,7 @@ fn check(app: &mut App, label: &str) -> Counts {
             mesh.attribute(Mesh::ATTRIBUTE_TANGENT).is_some(),
             "{label}: a normal-mapped mesh has no tangents"
         );
-        let scan = material.uv_transform != bevy::math::Affine2::IDENTITY;
+        let scan = material.uv_transform != bevy::math::Affine2::IDENTITY && handle.0 != blade;
         counts.mapped += 1;
         counts.scanned += usize::from(scan);
         counts.guards += usize::from(guard.is_some());

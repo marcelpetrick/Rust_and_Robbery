@@ -17,6 +17,7 @@ pub mod pose;
 pub mod rig;
 pub mod shape;
 
+use crate::textures::Wear;
 use bevy::math::{Quat, Vec3};
 
 /// Group of parts that move together.
@@ -178,6 +179,9 @@ pub struct Look {
     pub lantern: bool,
     /// The leg that is a wooden peg below the knee, if any (WISH-030).
     pub peg: Option<Side>,
+    /// How rusty his helmet, plates, hilt, lantern and mail are
+    /// (WISH-088).
+    pub wear: Wear,
 }
 
 /// Gerald: a tall, thin, nervous trainee of the town militia, lost in a
@@ -196,6 +200,7 @@ pub const GERALD: Look = Look {
     tier: Tier::Militia,
     lantern: false,
     peg: None,
+    wear: Wear::Light,
 };
 
 /// Sergeant Ottokar: short, broad, grey-bearded, kettle hat and a faded
@@ -214,6 +219,7 @@ pub const OTTOKAR: Look = Look {
     tier: Tier::Professional,
     lantern: true,
     peg: None,
+    wear: Wear::Worn,
 };
 
 /// A village watchman: a linen shirt, a brown wool vest, a cap and a club.
@@ -231,6 +237,7 @@ pub const WATCHMAN: Look = Look {
     tier: Tier::Watchman,
     lantern: true,
     peg: None,
+    wear: Wear::Heavy,
 };
 
 /// A town militiaman: natural gambeson and an iron kettle hat.
@@ -248,6 +255,7 @@ pub const MILITIA: Look = Look {
     tier: Tier::Militia,
     lantern: false,
     peg: None,
+    wear: Wear::Worn,
 };
 
 /// A professional guard of a rich house: bascinet, mail and a woad-blue
@@ -266,6 +274,7 @@ pub const PROFESSIONAL: Look = Look {
     tier: Tier::Professional,
     lantern: false,
     peg: None,
+    wear: Wear::Clean,
 };
 
 /// Heights a hired guard may have.
@@ -301,6 +310,15 @@ const TUNICS: [[f32; 3]; 4] = [
 const GAMBESONS: [[f32; 3]; 3] = [[0.55, 0.5, 0.39], [0.5, 0.43, 0.3], [0.4, 0.38, 0.33]];
 /// Hose colours.
 const HOSES: [[f32; 3]; 3] = [[0.22, 0.2, 0.18], [0.28, 0.25, 0.2], [0.2, 0.21, 0.24]];
+
+/// The rust grades a tier's guards may have (WISH-088), in the order of
+/// [`Tier::ALL`]: a village watch lets its iron go, a rich house keeps it
+/// oiled.
+pub const WEARS: [[Wear; 4]; 3] = [
+    [Wear::Light, Wear::Worn, Wear::Heavy, Wear::Heavy],
+    [Wear::Light, Wear::Worn, Wear::Worn, Wear::Heavy],
+    [Wear::Clean, Wear::Clean, Wear::Light, Wear::Worn],
+];
 
 /// A well-mixed number from a seed and a salt (one table pick each).
 fn mix(seed: u32, salt: u32) -> u32 {
@@ -340,6 +358,7 @@ pub fn look_for(tier: Tier, seed: u32) -> Look {
         tier,
         lantern: tier == Tier::Watchman || mix(seed, 11).is_multiple_of(4),
         peg: None,
+        wear: pick(&WEARS[tier as usize], seed, 12),
     }
 }
 
@@ -447,6 +466,42 @@ mod tests {
 
     fn near(a: f32, b: f32, tol: f32) -> bool {
         (a - b).abs() <= tol
+    }
+
+    #[test]
+    fn hired_guards_rust_by_tier_and_seed() {
+        use crate::textures::Wear;
+        for tier in Tier::ALL {
+            let grades: Vec<Wear> = (0..64).map(|s| look_for(tier, s).wear).collect();
+            assert_eq!(look_for(tier, 9).wear, grades[9], "fixed per guard");
+            let kinds = Wear::ALL.iter().filter(|w| grades.contains(w)).count();
+            assert!(kinds >= 3, "{tier:?}: {grades:?}");
+            let table = &WEARS[tier as usize];
+            assert!(grades.iter().all(|g| table.contains(g)), "{tier:?}");
+        }
+        // A rich house keeps its gear oiled; a village watch does not.
+        assert!(!WEARS[Tier::Professional as usize].contains(&Wear::Heavy));
+        assert!(!WEARS[Tier::Watchman as usize].contains(&Wear::Clean));
+        // The grade is a new pick: every other part of the look of every
+        // seed is what it was before the grade came (pinned on the text of
+        // the looks without it).
+        let mut hash = crate::textures::wear::fnv1a(b"looks");
+        for tier in Tier::ALL {
+            for seed in 0..32 {
+                let look = format!("{:?}", look_for(tier, seed));
+                let (before, grade) = look.rsplit_once(", wear: ").unwrap();
+                assert!(grade.ends_with(" }"), "{look}");
+                for byte in before.bytes() {
+                    hash = (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193);
+                }
+            }
+        }
+        assert_eq!(hash, 3_147_074_454);
+        assert_eq!(GERALD.wear, Wear::Light, "a trainee's new kit");
+        assert_eq!(OTTOKAR.wear, Wear::Worn, "the sergeant's old kit");
+        assert_eq!(WATCHMAN.wear, Wear::Heavy);
+        assert_eq!(MILITIA.wear, Wear::Worn);
+        assert_eq!(PROFESSIONAL.wear, Wear::Clean);
     }
 
     #[test]

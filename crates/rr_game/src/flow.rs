@@ -321,6 +321,7 @@ pub fn start_mission(world: &mut World, id: MissionId) {
     world.insert_resource(IdleRecovery::default());
     world.insert_resource(DeathCause::default());
     world.insert_resource(Hands::default());
+    world.insert_resource(crate::viewmodel::step::ViewStep::default());
     world.insert_resource(crate::chests::HeldChest::default());
     world.insert_resource(CatchCooldown::default());
     world.insert_resource(AlarmCalls::default());

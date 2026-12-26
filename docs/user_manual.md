@@ -967,6 +967,9 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
    `--pose` holds the weapon still at one moment of its movement. `rest`: no movement. `windup`: the end of the
    wind-up (sword 0.12 s, blackjack 0.16 s into the blow). `swing`: the moment of the hit (sword cut 0.195 s,
    blackjack 0.23 s). `thrust` (sword only): the hit of a thrust, 0.33 s into the blow, not counting the hold.
+   `cut-right-0` to `cut-right-100` and `cut-left-0` to `cut-left-100` (sword only, in steps of 25): a cut from the right
+   or the left held that many per cent of the way through its fast arc, which takes 0.15 s after the 0.12 s wind-up;
+   `cut-right-0` is `windup`, `cut-right-50` is `swing`.
    `halfdraw` (bow only): half drawn. `draw` (bow only): fully drawn. The cut also shows the thin streak behind the
    point; in a thrust it is hardly seen, because the point moves along the blade. `scripts/e2e_render.sh ./target/release/rust_and_robbery` takes every pose in one go and saves
    the pictures in `target/reports/render` (`sword`, `sword-windup`, `sword-swing`, `sword-thrust`,

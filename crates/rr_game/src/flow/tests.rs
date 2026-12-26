@@ -250,7 +250,17 @@ fn a_new_mission_leaves_the_old_map_notice_and_smoke_behind() {
         .id();
     app.world_mut()
         .spawn((SmokePuff { index: 0 }, ChildOf(wisp)));
+    let stepped = crate::viewmodel::step::ViewStep {
+        offset: Vec3::NEG_Z * 0.4,
+        seen: None,
+    };
+    app.insert_resource(stepped);
     start_mission(app.world_mut(), MissionId::Mansion);
+    assert_eq!(
+        *app.world().resource::<crate::viewmodel::step::ViewStep>(),
+        crate::viewmodel::step::ViewStep::default(),
+        "the view starts unstepped"
+    );
     assert!(!app.world().resource::<crate::map::MapShown>().0);
     assert_eq!(
         *app.world().resource::<crate::hud::Notice>(),

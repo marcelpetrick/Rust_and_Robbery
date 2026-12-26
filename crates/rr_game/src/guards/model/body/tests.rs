@@ -181,12 +181,44 @@ fn eyes_sit_where_the_guard_sees_from() {
 }
 
 #[test]
+fn the_wear_grade_paints_the_iron_and_changes_no_shape() {
+    use crate::textures::Wear;
+    for look in looks() {
+        let clean = Look {
+            wear: Wear::Clean,
+            ..look
+        };
+        for wear in Wear::ALL {
+            let worn = Look { wear, ..look };
+            let p = paints(&worn);
+            assert_eq!(p.iron, Paint::Iron(wear));
+            assert_eq!(p.mail, Paint::Mail(wear));
+            for seg in Segment::ALL {
+                let a = segment(&clean, seg);
+                let b = segment(&worn, seg);
+                assert_eq!(a.pieces.len(), b.pieces.len(), "{seg:?}");
+                for ((pa, da), (pb, db)) in a.pieces.iter().zip(&b.pieces) {
+                    assert_eq!(da, db, "{seg:?}: same mesh");
+                    let regraded = match pa {
+                        Paint::Iron(_) => Paint::Iron(wear),
+                        Paint::Mail(_) => Paint::Mail(wear),
+                        other => *other,
+                    };
+                    assert_eq!(*pb, regraded, "{seg:?}");
+                }
+                // Every bit of a guard's iron carries his grade.
+                assert!(!b.uses(Paint::Plain(Mat::Iron)), "{seg:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn tiers_wear_their_gear() {
     let leather = Paint::Plain(Mat::Leather);
-    let mail = Paint::Mail;
-    let iron = Paint::Plain(Mat::Iron);
     for look in looks() {
         let p = paints(&look);
+        let (mail, iron) = (p.mail, p.iron);
         let hips = segment(&look, Segment::Hips);
         let chest = segment(&look, Segment::Chest);
         let arm = segment(&look, Segment::UpperArm(Side::Right));
@@ -227,13 +259,13 @@ fn headgear_beards_and_hair_follow_the_look() {
     for look in looks() {
         let p = paints(&look);
         let head = segment(&look, Segment::Head);
-        let uses_iron = head.uses(Paint::Plain(Mat::Iron));
+        let uses_iron = head.uses(p.iron);
         assert_eq!(
             uses_iron,
             matches!(look.helmet, Helmet::Kettle | Helmet::Bascinet),
             "{look:?}"
         );
-        assert_eq!(head.uses(Paint::Mail), look.helmet == Helmet::Bascinet);
+        assert_eq!(head.uses(p.mail), look.helmet == Helmet::Bascinet);
         assert_eq!(
             head.uses(p.tunic),
             look.hood || look.helmet == Helmet::Cap,
@@ -606,7 +638,8 @@ fn peg_legs_stand_on_an_iron_tip_with_a_strapped_cup() {
         let peg = segment(&look, Segment::Shin(side));
         let leg = segment(&look, Segment::Shin(other));
         let oak = Paint::Plain(Mat::Oak);
-        let iron = Paint::Plain(Mat::Iron);
+        // The ferrule is the guard's iron, rusted to his grade (WISH-088).
+        let iron = paints(&look).iron;
         let leather = Paint::Plain(Mat::Leather);
         assert!(peg.uses(oak) && peg.uses(iron) && peg.uses(leather));
         assert!(!leg.uses(oak));

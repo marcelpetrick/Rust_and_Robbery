@@ -879,9 +879,22 @@ fn a_quickload_drops_a_blow_in_progress() {
     command(&mut app, GameCommand::Primary);
     run(&mut app, 3);
     assert!(app.world().resource::<Hands>().blow.is_some());
+    // The view stands stepped forward; the load puts it back at the eye at
+    // once.
+    app.insert_resource(crate::viewmodel::step::ViewStep {
+        offset: Vec3::NEG_Z * 0.4,
+        seen: None,
+    });
     command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 1);
+    assert_eq!(
+        app.world()
+            .resource::<crate::viewmodel::step::ViewStep>()
+            .offset,
+        Vec3::ZERO
+    );
     // Past the cut's contact (0.195 s after the press).
-    run(&mut app, 22);
+    run(&mut app, 21);
     assert!(app.world().resource::<Hands>().blow.is_none());
     let cuts = app
         .world_mut()
