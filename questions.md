@@ -26,11 +26,11 @@ enjoy" answer it.
 ## Decided for 0.8.0 and 0.9.0 (2026-12-25)
 
 The owner wrote on 2026-12-25: "move forward where questions are" and "answer them yourself. make a pretty, nice to play
-game", "appealing to the user" (typing slips corrected). So Q56 to Q58 and Q60 to Q70 are decided as proposed. You can
+game", "appealing to the user" (typing slips corrected). So Q56 to Q58 and Q60 to Q71 are decided as proposed. You can
 still change any answer here.
 
 Q68 to Q70 come from [plan v0.9.0](plans/v0.9.0.md#5-open-questions): how the rest of the fight is cut into
-releases, the quiet frame-rate run, and the blackjack's reach. Each proposed **GO** holds unless you change it, so the
+releases, the quiet frame-rate run, and the blackjack's reach. Q71 comes from the fix of BUG-006, Q73 from BUG-008 and Q74 from its fix (both decided GO on 2026-12-25). Each proposed **GO** holds unless you change it, so the
 plan and the wish list already follow it.
 
 Q72 comes from the review of the blows that land (stream A of plan v0.9.0). It is decided as proposed on the same word
@@ -800,6 +800,55 @@ if a gap is left.
 - Answer: **GO** (decided 2026-12-25, on the owner's word). Other choice: the cosh reaches only as far as its head is seen, and the yard stop moves
   closer to match.
 
+## Q71. Guards walk through the narrow doors (2026-12-25)
+
+Every inner door of the two missions is 1.0 m wide. Until now no guard could walk through one: the walk grid had no
+free cell in such a doorway (BUG-006, the same since 0.7.0). From 0.9.0 guards pass these doors in both directions. The
+fix moves the cells of the walk grid by half a cell; walls, furniture and the guard's body keep the same distance. This
+changes how guards move in the houses:
+
+- **Bruno (mansion)** walks into the library to his post again, as [the mission design](docs/design/missions.md) always
+  planned. His round takes about 33 s instead of 23 s; about 10 s of it are in the library. In 0.8.0 his library post
+  counted beside the library door, in the hall (Q64). On the front-gate route, take the love letters while he is in the
+  hall. That timing is not checked in a game run.
+- **A search or a chase crosses the rooms of the ground floor.** Until now the library, the dining room, the steward's
+  room and the kitchen were safe from a guard in the hall, and the cook could not leave the kitchen. Now Bruno can follow
+  you into every one of these rooms, and Ottilie can follow you from the kitchen into the hall, and through the pantry
+  into the steward's room.
+- **Rooms with one way out.** The dining room and the guest room have one doorway a guard can use. Caught inside,
+  hide in the dark until the search ends. The library has a second way out since BUG-008 (Q73): from inside, F draws
+  the bolts of its garden doors. Once they are open, guards walk through them too. Measured at nine alarm spots with the thief out of play: searching guards stood in these
+  doorways at most 1.9 s at a time and 4.7 s in all, and were back on their rounds within 90 s. Two guards who meet
+  head-on in a doorway both cross and give way at most 3.0 s. The worst case, about 40 s (a search of 25 s and 15 s on
+  guard), comes from reading the code, not from a game run.
+- **Albrecht Fuchs**, once awake, can leave his bedroom: to the gallery and the guest room, and into the study and the
+  maids' room once you hold the study key, which opens both doors. Until now he stayed in his bedroom. The Walnut Tree
+  route does not take that key.
+- **Pieter (warehouse)** can follow you out of the office into the loft once you hold the office key, which opens the
+  office door. The Dirty Skylight route does not take that key. But the gap between his desk and the south wall is open
+  to him again, as in 0.7.0, and his search now reaches it.
+- **Gaps behind furniture.** Some gaps of 1.0 m between furniture and a wall open too, so a search reaches them: behind
+  the steward's desk, west of the library shelves, beside the servants' stair, a strip of the cellar, by the kennel,
+  beside the study shelf, behind the tea chests in the warehouse hall, and behind Pieter's desk.
+- **The Dirty Skylight run of the autoplay changed.** It raised 2 alarms in the 0.8.0 test run. The scripted player now
+  acts at a fixed place in each frame, so the test run and the built game play the same run; before, the built game
+  counted 2 alarms where the tests counted 1. The run no longer hangs on the rope in Pieter's view: it backs off the
+  foot of the rope, waits on the dark office floor until Pieter walks his round again and Matthias walks west, then
+  climbs out without a stop. It raises 1 alarm in both: Pieter, 2 m away at the end of his beat, hears the last step of
+  the climb down by the office floor and then sees the thief at the lit desk. A step on the office floor carries about
+  3.3 m, and the foot of the rope lies within that of nearly all of Pieter's beat, so a run without an alarm needs
+  several timed waits; the autoplay does not try. At the top of a rope, a ladder, a pipe or a tree, the step off
+  threw the thief up and he landed loudly (since 0.1.0); this is fixed in 0.9.0 (BUG-007).
+- Rounds that do not change: Ottilie and Pieter keep to their rooms on their rounds (Ottilie about 10.8 s, Pieter about
+  11.5 s, as in 0.8.0), and Lorenz, Matthias and the guards outdoors have no inner door on their rounds.
+- A quicksave from 0.8.0 or 0.7.0 sends each guard on the round of the level data, found by his id, so Bruno walks
+  into the library again after such a load. A guard whose round is not in the level data, such as Gerald past the
+  gate of the yard, keeps the round of the save.
+
+- Answer: **GO** (decided 2026-12-25, on the owner's word): guards use the inner doors from
+  0.9.0. Other choices: let only Bruno's round use the library door and keep chases out of the side rooms (a new rule
+  for doors), or keep 0.8.0 as it is.
+
 ## Q72. A blow that crosses a body hits it (2026-12-25)
 
 The new blows of 0.9.0 hit a guard only when his middle lies in the blow's arc: ±50° for a cut, ±15° for a thrust and
@@ -835,3 +884,57 @@ Two limits came from the second review of the blows that land (2026-12-25):
 
 - Answer: **GO** (decided 2026-12-25, on the owner's word to answer open questions). Other choice: keep the arc for the
   middle only, so that a blow which visibly crosses a guard at close range can miss.
+
+## Q73. The doors that only a link crosses open (2026-12-25)
+
+Four doors of the mansion are marked in the level data as crossed only by a link: the front gate, the front door, the
+kitchen door and the library's garden doors. In the game each one is a shut door that nobody can open, and nothing on
+screen says so (BUG-008, the same since 0.2.0). So two routes of [the mission design](docs/design/missions.md) cannot be
+played: The Kitchen Door stops at the kitchen door, and Gustav's Gate stops at the front gate and cannot leave by the
+front door. The Walnut Tree route and the warehouse are not affected.
+
+Proposal: you open such a door with the use key from the side the design allows. A notice says what you did, and the
+door stays open until a restart, like a door opened with a key.
+
+- The kitchen door opens from both sides: it is left on the latch for the cat.
+- The front door and the garden doors open from inside only: they are barred and bolted.
+- The front gate opens from both sides, as Gustav's gate. It groans, so Gustav comes to look. Getting past him quietly
+  is a question of its own (Q74).
+- Guards may walk through a link door once you have opened it, as through a door opened with a key.
+- Looking at such a door shows what it is, in the style of key doors and chests: "Open the kitchen door (on the latch)",
+  or "Open the front door (barred from the inside)" on the far side of a one-way door. Opening it shows a notice, for
+  example "Left on the latch for the cat. The cat will get the blame.", and makes the noise of a door.
+- A save keeps an opened link door open. Its id goes into the list of open doors that saves already have
+  (`open_doors`), so the save version stays 4. A save of 0.8.0 or earlier names no link door, so all four load shut.
+  0.8.x reads that list only for the yard's swinging doors, so it ignores the new ids (read from the code of
+  `v0.8.0`, `savegame.rs` line 618; not tried with a 0.8.x build).
+
+- Answer: **GO** (2026-12-25, on the owner's word to answer open questions), with two changes to the first proposal: a
+  save keeps an opened link door open instead of shutting it on a load, and each such door tells the player what it is
+  and gives a notice after opening. Built for 0.9.0 on `wip/doors`.
+- Other choices: keep the doors shut and take the two routes out of the mission design; or let the thief pass only by
+  the link, as a step through a door that is never seen open.
+
+## Q74. A quiet way past Gustav (2026-12-25)
+
+Since BUG-008 is fixed, the front gate opens, and Gustav's Gate can be walked through the real doors. But no quiet way
+past Gustav is known. He stands 1.25 m inside the gate, and a crouched step on the cobbles reaches him within about
+4.6 m. A noise thrown far down the street does not reach him through the wall; a blunt arrow into the court turns him
+for about 5 s, but he does not walk over to look. In a study on 2026-12-25 he raised the alarm in all seven tries:
+three sneaks through the gate after an arrow into the court, and four approaches from behind for the cosh. The mission
+design promises "Gustav is distracted by anything, including weather".
+
+Proposal: Gustav walks over to look at a noise he hears, as other guards do, instead of only turning to it: a blunt
+arrow into the court then sends him a few metres from the gate, and the thief slips through behind him. Built test
+first, with a game test that passes him without an alarm, for 0.9.0 after the door work.
+
+- Answer: **GO** (2026-12-25, on the owner's word to answer open questions), built for 0.9.0 on `wip/doors` as BUG-009,
+  with one change to the proposal: only a lure sends him, and not as far as he likes. A lure is a blunt arrow that lands,
+  a thrown or dropped thing or a door, heard in the open on his floor while he is on his round. He walks at most 8 m from
+  his posts, looks around for 4 s and goes back; on the way back, until he is on his round again, a lure only turns him
+  (while he still looks around, a noise moves his look, as for every guard, never beyond the 8 m). Matthias, the
+  warehouse sentry, follows the same rule on the roof. A study before the fix corrected the question in one point: an
+  arrow within about 8 m of Gustav already sent him to look; one 8.3 to 11.4 m off only turned him. Checked by the game
+  test `a_blunt_arrow_into_the_court_draws_gustav_off_and_the_thief_slips_past`, red before the fix.
+- Other choices: a softer strip of ground by the gate (earth instead of cobbles); or leave him as he is and tell in the
+  mission design that the cosh, after an alarm, is the way in.

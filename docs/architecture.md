@@ -4,7 +4,7 @@ This page describes how Rust & Robbery is built. It uses the C4 model:
 context first, then containers, then one component view per crate.
 Each diagram is an editable Mermaid block. The pipeline renders every block (`./localPipeline.sh mermaid`).
 
-**Checked against:** the source tree at commit `ab19cb2` on `rc/v0.5.1`, the content of release 0.5.1 (the version number is raised in the release commit), with `Cargo.toml` and `Cargo.lock` of that commit and the Bevy 0.20.1 sources. The table "Every import of `rr_game`" and views 4f and 4.1a were checked again against `2ca8a33` on 2026-12-22 (0.5.2 code); `scripts/tests/test_docs.py` (`test_architecture_import_table_matches_code`) compares that table with the imports outside tests on every run. The harp parts ("How the harp plays" in section 2, the `cli`, `bootstrap` and `audio` rows of view 4, views 4h and 4.1) were checked against the merge of `wip/harp` into `rc/harp` on 2026-12-23. The quit wait parts (view 4a, the `cli` and `bootstrap` rows of view 4) were checked against `wip/quit` on top of `d9f4a40` on 2026-12-23.
+**Checked against:** the source tree at commit `ab19cb2` on `rc/v0.5.1`, the content of release 0.5.1 (the version number is raised in the release commit), with `Cargo.toml` and `Cargo.lock` of that commit and the Bevy 0.20.1 sources. The table "Every import of `rr_game`" and views 4f and 4.1a were checked again against `2ca8a33` on 2026-12-22 (0.5.2 code); `scripts/tests/test_docs.py` (`test_architecture_import_table_matches_code`) compares that table with the imports outside tests on every run. The harp parts ("How the harp plays" in section 2, the `cli`, `bootstrap` and `audio` rows of view 4, views 4h and 4.1) were checked against the merge of `wip/harp` into `rc/harp` on 2026-12-23. The quit wait parts (view 4a, the `cli` and `bootstrap` rows of view 4) were checked against `wip/quit` on top of `d9f4a40` on 2026-12-23. The count of `rr_game` modules that call `rr_core`, view 3a, the `textures` row and the `audio::synth` row were checked again against `43087d9` on `rc/v0.9.0` on 2026-12-26 (0.9.0 code before the release commit).
 Every component node is a module in that tree. In the diagrams of views 3 and 4 (3a to 3e, 4a to 4h), every arrow is a `use` import or a call in that tree, unless the arrow is dotted and its label says otherwise. A label "uses A, B and more of" names items that the module imports; "and more" means that it imports further items. View 4.1 (4.1a to 4.1d) states its own arrow rule.
 **Update rule:** when a module is added, removed or renamed, update the component view of its crate in the same commit (WISH-011).
 
@@ -98,7 +98,7 @@ flowchart TB
 | Container | Responsibility |
 |---|---|
 | `rr_core` | Light field, visibility and hearing, the guard brain and barks, the animal brain, the bow, the arc of a melee blow, inventory, health and injuries, chests, foliage, mission and tutorial state, the menu and journal texts, the save format, and the campaign: mission order, briefings, the starting kit of each mission, profile, level layouts, chests and plants. It has no engine dependency (only `serde` and `serde_json`), so all rules run in plain unit tests. |
-| `rr_game` | Window and render setup, command line, procedural textures, meshes and models, the tutorial yard and the mission levels, the first-person controller with box collision, guards and animals, items and chests, synthesized sound, menus, journal, map, HUD, saves and the scripted player. It calls `rr_core` from 28 of its modules (table of view 4). |
+| `rr_game` | Window and render setup, command line, procedural textures, meshes and models, the tutorial yard and the mission levels, the first-person controller with box collision, guards and animals, items and chests, synthesized sound, menus, journal, map, HUD, saves and the scripted player. It calls `rr_core` from 30 of its modules (table of view 4). |
 | Bevy | The engine: window (`winit`, X11 and Wayland), renderer, input, UI and the plugin schedule; `bevy_audio` plays sound. Only the Bevy features listed in `Cargo.toml` are built (WISH-031). |
 | rodio and cpal | The audio output under `bevy_audio` (`Cargo.lock`: `bevy_audio` needs `rodio` 0.22.2, which needs `cpal` 0.17.3). `cpal` opens the system's sound device (ALSA on Linux). |
 | Save folder | Chosen at start-up (WISH-081, `savegame::startup_save_root`): the folder given with `--save-dir`; else an existing `saves` folder in the working directory while the platform folder holds no save; else the platform data folder (`%APPDATA%\rust_and_robbery\saves` on Windows, `$XDG_DATA_HOME/rust_and_robbery/saves` or `~/.local/share/rust_and_robbery/saves` elsewhere), made at the first save, with `saves` as the fallback when it cannot be made; else `saves`. The game prints the folder it uses to stderr. `profile.json` holds the campaign profile (`flow`); `quicksave-<mission>.json` holds one `rr_core::save` save of version 4 per mission (`savegame`). Both are written through a temporary file and a rename. A damaged profile is copied to `profile.json.bad`. |
@@ -124,13 +124,13 @@ game's global volume like every other sound. The option `--no-music` turns all o
 
 ## 3. Components of `rr_core`
 
-**View level:** C4 level 3, components. **Scope:** crate `rr_core`: every module except `animal` (see [the animal design](design/animals.md)), and the 9 files of `campaign`. Arrows to and from `animal` are left out.
+**View level:** C4 level 3, components. **Scope:** crate `rr_core`: every module except `animal` (see [the animal design](design/animals.md)), and the 10 files of `campaign`. Arrows to and from `animal` are left out.
 **Purpose:** show which rule modules depend on which, and how the campaign data is built from them.
-**How to read:** the view is drawn as five diagrams, 3a to 3e, so that each one stays readable. Each diagram draws only the arrows that its scope line names, and every arrow of the view is drawn exactly once: 71 in all. A module can appear in more than one diagram. The table after the diagrams describes each module.
+**How to read:** the view is drawn as five diagrams, 3a to 3e, so that each one stays readable. Each diagram draws only the arrows that its scope line names, and every arrow of the view is drawn exactly once: 72 in all. A module can appear in more than one diagram. The table after the diagrams describes each module.
 
 ### 3a Rules: light, noise, guards, items and plants
 
-**View level:** C4 level 3, components. **Scope:** the rule modules `light`, `stealth`, `ai`, `body`, `inventory`, `health`, `chest` and `foliage`, and the arrows between them. Their uses of `math` and `rng` are in 3b.
+**View level:** C4 level 3, components. **Scope:** the rule modules `light`, `stealth`, `ai`, `body`, `arc`, `inventory`, `health`, `chest` and `foliage`, and the arrows between them. Their uses of `math` and `rng` are in 3b.
 **Purpose:** show which rule module reads which.
 
 ```mermaid
@@ -143,6 +143,7 @@ flowchart TB
     inv[inventory<br/>items, stacks, slots]
     light[light<br/>light sources, occlusion, douse]
     body[body<br/>body radius, stand-off, reach, right of way]
+    arc[arc<br/>which target a blow hits]
 
     stealth -->|blocks sight and sound with Occlusion| light
     stealth -->|takes the chest lid creak loudness from| chest
@@ -157,10 +158,11 @@ flowchart TB
     chest -->|moves items into| inv
     foliage -->|gives trunks and hedges Aabb boxes from| light
     foliage -->|reads Stance and MotionState from| stealth
+    arc -->|takes the body radius, the contact and the reach of a blow from| body
     classDef state fill:#713C36,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
     classDef rule fill:#555D43,stroke:#2E3324,color:#F3EBDD,stroke-width:2px
     class ai,health,chest,inv state
-    class stealth,foliage,light,body rule
+    class stealth,foliage,light,body,arc rule
     linkStyle default stroke:#77736B,stroke-width:2px
 ```
 
@@ -183,6 +185,7 @@ flowchart LR
     save[save<br/>versioned JSON save format]
     cmod[campaign mod<br/>mission order, briefings, outcome, starting kit]
     cchests[campaign::chests<br/>chests per level]
+    cdoors[campaign::doors<br/>who may open a link door, its words]
     layout[campaign::layout<br/>boxes, links, lights, people]
     nav[campaign::nav<br/>reachability grid]
     rng[rng<br/>seeded SplitMix64]
@@ -198,6 +201,7 @@ flowchart LR
     save -->|stores positions as vectors from| math
     cmod -->|places the yard cat with a position from| math
     cchests -->|places chests with positions from| math
+    cdoors -->|tells the side of a door with positions from| math
     layout -->|uses positions from| math
     nav -->|uses positions from| math
     stealth -->|draws the seeded board creak roll from| rng
@@ -212,7 +216,7 @@ flowchart LR
     class math,rng helper
     class ai,chest state
     class save store
-    class cmod,cchests,layout,nav data
+    class cmod,cchests,cdoors,layout,nav data
     linkStyle default stroke:#77736B,stroke-width:2px
 ```
 
@@ -351,7 +355,7 @@ flowchart TB
 |---|---|
 | `light` | Candles, torches, braziers and the moon; illumination at a point; occlusion by boxes; `extinguish` and `douse_near`; saved lit states. |
 | `stealth` | Visibility from light, stance, motion and clothing, with the light of a fire arrow on the string (`carried_light`); footstep and landing loudness per surface (carpet, grass, earth, straw, wood, stone, gravel); board creaks; loudness of falling things, of a yanked chest lid and of a rustle; perceived loudness with distance and walls. |
-| `ai` | Guard moods from Routine to Guarded, senses, suspicion, patrols, search, alarms, and hits by arrows, sword and blackjack. `ai::bark` picks voice lines. `ai::peg` picks the peg-legged guards of a mission from their names and whether they walk a route, and sets their slower pace. |
+| `ai` | Guard moods from Routine to Guarded, senses, suspicion, patrols, search, alarms, and hits by arrows, sword and blackjack. A sentry on his round walks over to look at a lure on his floor, judged by the floor under it (`Perception::lure_floor`), and stays within `LURE_LEASH` of his posts while calm (`tethered`, BUG-009). `ai::bark` picks voice lines. `ai::peg` picks the peg-legged guards of a mission from their names and whether they walk a route, and sets their slower pace. |
 | `body` | The bodies of guards and the thief (WISH-057): body radius 0.3 m, contact 0.6 m, the 1.0 m stand-off of a pursuing guard, the reach of a blow by ground distance and height, a step that stops at or slides round a body, and the right of way of two guards who meet in a narrow passage. |
 | `bow` | Draw, hold, release, fatigue and sway. |
 | `arc` | Which target a melee blow of the player hits, frame by frame (WISH-067, [combat design](design/combat.md) 4.2): a target counts when any part of its body lies in the arc (Q72); the slash sweeps its arc and hits the first target whose bearing the blade passes, or a body over an edge while the blade stands there; the thrust and the cosh hit at their contact, a target whose centre lies in the arc first, then the nearest; reach on the ground with the height band, a free line to the eye or the chest, a dummy only with no guard in the arc. Called by `rr_game::equipment` each frame of a blow (K1b). |
@@ -365,11 +369,11 @@ flowchart TB
 | `settings` | Player settings kept in the profile: the graphics preset (`GraphicsPreset`, WISH-084), read leniently so a damaged value falls back to `high`. |
 | `journal` | The thief's journal (WISH-015): from the running mission state, the task to do now, its hint with the player's keys (passed in by name), the lessons, tasks and extras with their marks, and the loot line. |
 | `math`, `rng` | Small vector maths and a seeded random number generator, so every rule is deterministic. |
-| `campaign` | Mission order and briefings (`mod`); the starting kit of each mission (`starting_inventory`, 0.5.1, WISH-056: the yard keeps its old kit, the jobs start with the bow, the sword, the blackjack and 20 broadhead, 20 water and 20 blunt arrows); the profile with progress, pay-outs and best runs; level layouts and their constructors; the reachability checker; the mansion and warehouse levels; the treasure chests of every level (`chests`) and where trees and bushes grow (`foliage`, through `plants`). |
+| `campaign` | Mission order and briefings (`mod`); who may open a door that only a link crosses, from which side, and the words the game shows for it (`doors`, BUG-008); the starting kit of each mission (`starting_inventory`, 0.5.1, WISH-056: the yard keeps its old kit, the jobs start with the bow, the sword, the blackjack and 20 broadhead, 20 water and 20 blunt arrows); the profile with progress, pay-outs and best runs; level layouts and their constructors, with the floor under a point (`Layout::floor_under`); the reachability checker; the mansion and warehouse levels; the treasure chests of every level (`chests`) and where trees and bushes grow (`foliage`, through `plants`). |
 
 ## 4. Components of `rr_game`
 
-**View level:** C4 level 3, components. **Scope:** crate `rr_game`: the binary entry point, its build script and all 41 modules, in seven groups: start-up and automated runs (4a); flow, menus and saves (4c); world (4d); player and items (4e, 4f); guards, animals and falls (4g); sound (4h and [4.1](#41-sound-and-noise-path)); on-screen display (4e).
+**View level:** C4 level 3, components. **Scope:** crate `rr_game`: the binary entry point, its build script and all 42 modules, in seven groups: start-up and automated runs (4a); flow, menus and saves (4c); world (4d); player and items (4e, 4f); guards, animals and falls (4g); sound (4h and [4.1](#41-sound-and-noise-path)); on-screen display (4e).
 **Purpose:** show how the binary starts the app and which plugin reads which other module.
 **How to read:** the view is drawn as eight diagrams, so that each one stays readable. 4a shows the start-up path. 4b shows the six plugin groups that `GamePlugin` registers, each as one box that names its modules, and the main links between them. 4h uses the same group boxes. An arrow to or from a group box stands for imports of at least one module in that group. 4c to 4g show the modules inside the groups and the imports between them; each diagram says which imports it draws. Together the diagrams draw the start-up path, the plugin registration, the calls into `rr_core` and Bevy that this page explains, the main links between groups and the imports inside the groups. The table after the diagrams lists every import of every module, so a missing arrow does not mean that there is no import.
 
@@ -385,7 +389,7 @@ flowchart TB
     cli[cli<br/>options, capture plan, quit wait rule]
     version[version<br/>which build runs]
     boot[bootstrap<br/>engine plugins, camera, screenshots, quit wait]
-    lib[GamePlugin in lib.rs<br/>adds the 30 gameplay plugins]
+    lib[GamePlugin in lib.rs<br/>adds the 31 gameplay plugins]
     autoplay[autoplay<br/>scripted player and routes]
     script[script<br/>timed input for end-to-end runs]
     input[input<br/>bindings, action state]
@@ -434,11 +438,11 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    lib[GamePlugin in lib.rs<br/>adds the 30 gameplay plugins]
+    lib[GamePlugin in lib.rs<br/>adds the 31 gameplay plugins]
     g_flow[Flow, menus and saves<br/>flow, menu, screens, journal,<br/>tutorial, savegame, about]
     g_screen[On-screen display<br/>hud, map, debug_overlay, text]
     g_npc[Guards, animals and falls<br/>guards, animals, falls, flinch]
-    g_play[Player and items<br/>input, player, vitals, stealth, interact,<br/>chests, equipment, arrows, viewmodel]
+    g_play[Player and items<br/>input, player, vitals, stealth, interact,<br/>chests, link_doors, equipment, arrows, viewmodel]
     g_world[World<br/>level, mission_level, models, textures,<br/>sky, mist, graphics, collision, nav, bridge]
     g_sound[Sound<br/>audio, sfx]
     core[[rr_core<br/>rules, campaign, save format]]
@@ -604,7 +608,7 @@ flowchart TB
 
 ### 4f Items and combat
 
-**View level:** C4 level 3, components. **Scope:** `interact`, `chests`, `equipment`, `arrows` and `viewmodel` of the group "Player and items", with `stealth`. Every import between these six modules is drawn. Their uses of `input`, `level`, `player` and `vitals` are in the table.
+**View level:** C4 level 3, components. **Scope:** `interact`, `chests`, `link_doors`, `equipment`, `arrows` and `viewmodel` of the group "Player and items", with `stealth`. Every import between these seven modules is drawn. Their uses of `input`, `level`, `player` and `vitals` are in the table.
 **Purpose:** show how loot, chests, weapons and arrows share the inventory and make noise.
 
 ```mermaid
@@ -613,6 +617,7 @@ flowchart TB
     equipment[equipment<br/>bow, sword, blackjack]
     arrows[arrows<br/>arrows in flight]
     chests[chests<br/>treasure chests]
+    linkdoors[link_doors<br/>doors a link crosses]
     interact[interact<br/>loot, doors, bodies, inventory]
     stealth[stealth<br/>light field, noise]
 
@@ -628,13 +633,16 @@ flowchart TB
     interact -->|uses segment_aabb of| arrows
     interact -->|uses Noise and Occluders of| stealth
     chests -->|uses Noise of| stealth
+    linkdoors -->|uses Candidate and Focus of| interact
+    interact -->|uses LinkDoor and link_door_candidates of| linkdoors
+    linkdoors -->|uses Noise of| stealth
     arrows -->|uses Noise, BurningArrows and StealthUpdate of| stealth
     equipment -->|uses CarriedLight and StealthUpdate of| stealth
     viewmodel -->|uses PlayerExposure of| stealth
     classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef module fill:#4D392C,stroke:#CF9751,color:#F3EBDD,stroke-width:2px
     class viewmodel support
-    class equipment,arrows,chests,interact,stealth module
+    class equipment,arrows,chests,linkdoors,interact,stealth module
     linkStyle default stroke:#77736B,stroke-width:2px
 ```
 
@@ -682,7 +690,7 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    g_play[Player and items<br/>input, player, vitals, stealth, interact,<br/>chests, equipment, arrows, viewmodel]
+    g_play[Player and items<br/>input, player, vitals, stealth, interact,<br/>chests, link_doors, equipment, arrows, viewmodel]
     g_npc[Guards, animals and falls<br/>guards, animals, falls, flinch]
     sfx[sfx<br/>Sfx requests]
     audio[audio<br/>synthesized sound and music]
@@ -708,7 +716,7 @@ flowchart TB
 ### Every import of `rr_game`
 
 Every arrow of the diagrams 4a to 4h is in the table: the "Uses in `rr_game`" column lists, for each module, the modules of the
-crate it imports (`use crate::…` or a `crate::` path, outside tests and comments). `GamePlugin` registers 30
+crate it imports (`use crate::…` or a `crate::` path, outside tests and comments). `GamePlugin` registers 31
 plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, `script`, `sfx`, `text` and
 `version` add none through it (`bootstrap` adds the autoplay and script plugins itself).
 
@@ -719,36 +727,37 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `version` | Start-up | The version line, for example `Rust & Robbery 0.2.0 (7edf218, release)`, for the terminal, the log, the menu corner and the credits (WISH-025). | — | — |
 | `cli` | Start-up | The command-line flags (`--screenshot`, `--frames`, `--spawn`, `--offscreen`, `--save-dir`, `--headless`, `--autoplay`, `--mission`, `--equip`, `--pose`, `--menu`, `--open-chests`, `--script`, `--record`, `--record-every`, `--no-music`, `--quality`, `--no-hud`, `--uncapped`, `--generated-textures`, `--version`), the frame-by-frame capture decision, which frames a recorded run saves, how a run paces its frames (the 60 FPS offscreen cap, or none and a wait for the GPU with `--offscreen --uncapped`; in a window `--uncapped` changes nothing), the `render:` frame-rate line, and the exit wait rule of BUG-003 (`quit_wait_step`, its stderr line, the exit code a held quit keeps, its cap and which pictures hold it, `picture_pending`, and what a held frame does before the next one, `held_frame_wait`: a pause in an uncapped offscreen run, a wake-up of the window loop when no window is left, or nothing). It carries the save folder chosen at start-up (`save_root`); without one, `resolved_save_root` keeps `--save-dir` or `saves` as given. `write_line` writes one line and ignores a failed write; `stderr_line` and `stdout_line` use it, so a closed stderr or stdout does not end the game with exit code 101 as `eprintln!` or `println!` would. | graphics, savegame, script | campaign, inventory |
 | `bootstrap` | Start-up | The thin GPU layer: Bevy's default plugins (with Bevy's audio plugin) for a window or an offscreen target, or the headless engine; camera, fog, bloom, screenshot driver; with `--offscreen --uncapped`, no frame cap and a render-world system that waits for the GPU after each frame; prints the `render:` frame-rate line when an automated rendered run ends; every line it prints goes through `cli::stdout_line` or `cli::stderr_line`, so a closed stdout or stderr does not stop the game; adds `GamePlugin` after the engine plugins, and the autoplay and script plugins when asked. It holds every quit (the frame limit, a screenshot taken, the bot's verdict, a script `exit`, the menu's Quit, a closed window) until a render-world system reports that no shader pipeline is waiting and every requested picture is saved (BUG-003), at most 600 frames, a player's quit in a window included (BUG-004); a picture that can no longer arrive does not hold the quit; on the first held frame it lets go of every scripted key and stops the script and the bot, and Bevy's exit check for a closed window runs no more; after each held frame it pauses, wakes the window loop or does nothing, as `held_frame_wait` in `cli` decides; a headless app quits at once. Excluded from coverage (see `docs/coverage.md`). | about, audio, autoplay, chests, cli, debug_overlay, flow, guards, hud, input, level, mission_level, player, savegame, script, textures, version, viewmodel | — |
-| `GamePlugin` in `lib.rs` | Start-up | Adds the 30 gameplay plugins, from input to the menu and the graphics presets. `add_headless_engine` gives tests and `--headless` runs the engine parts without window, renderer or audio output. | input, textures, level, sky, mist, models, mission_level, player, vitals, stealth, guards, falls, animals, interact, chests, equipment, flinch, arrows, viewmodel, tutorial, journal, map, screens, savegame, audio, debug_overlay, hud, flow, menu, graphics (their plugins) | — |
+| `GamePlugin` in `lib.rs` | Start-up | Adds the 31 gameplay plugins, from input to the menu and the graphics presets. `add_headless_engine` gives tests and `--headless` runs the engine parts without window, renderer or audio output. | input, textures, level, sky, mist, models, mission_level, player, vitals, stealth, guards, falls, animals, interact, chests, link_doors, equipment, flinch, arrows, viewmodel, tutorial, journal, map, screens, savegame, audio, debug_overlay, hud, flow, menu, graphics (their plugins) | — |
 | `script` | Start-up | Input scripts for end-to-end runs (`--script`): parses timed commands and plays them through the action layer and the menu keys; prints state reports with `cli::stdout_line`, with the graphics preset in use and the old-saves notice. | cli, flow, graphics, hud, input, journal, menu, mission_level, player, savegame | campaign, menu |
-| `autoplay` | Start-up | The scripted player (`--autoplay`): the tutorial lessons and the mission routes (`autoplay::routes`), played through the action layer; its lines go to stdout through `cli::stdout_line`. | arrows, bridge, cli, flow, guards, hud, input, interact, level, mission_level, nav, player, script, tutorial | campaign, inventory, mission |
+| `autoplay` | Start-up | The scripted player (`--autoplay`): the tutorial lessons and the mission routes (`autoplay::routes`), played through the action layer; its lines go to stdout through `cli::stdout_line`. It acts at a fixed place in each frame, `drive` in `PreUpdate` after `level::sync_static_world` and before `input::ReadInput`, so the tests and the built game, which adds the frame time diagnostics, play the same run. Tests set `AutoplayRoute` to play another route of the mission design: The Kitchen Door in the mansion (BUG-008). | arrows, bridge, cli, flow, guards, hud, input, interact, level, mission_level, nav, player, script, tutorial | ai, campaign, inventory, mission |
 | `flow` | Flow | Which screen is up, the campaign profile (`profile.json` in the save folder) and the moves between menu, briefing, mission and debrief. `prepare_run` starts a run: the mission state, the tutorial and the starting kit from `rr_core::campaign::starting_inventory` (0.5.1, WISH-056). | animals, arrows, chests, cli, collision, equipment, graphics, guards, hud, interact, journal, level, map, mission_level, models, player, savegame, tutorial, viewmodel, vitals | campaign, inventory, menu, mission, settings |
 | `menu` | Flow | The main menu, the job board and the briefing on screen (`art`, `fonts`, `view`); the two fonts are compiled into the binary from `crates/rr_game/assets/fonts`. Sends `MenuSound` for the tavern menu sounds. Shows the Graphics page (WISH-084) and the notice about an old save folder (WISH-085). | about, flow, input, journal, savegame, screens, text, textures, version | campaign, journal, menu, mission, settings |
 | `screens` | Flow | Full-screen overlays in the level: the pause menu, the death screen and the mission summary with its debrief. | flow, hud, input, interact, menu, player, tutorial, vitals | menu, mission |
 | `journal` | Flow | The journal on J (WISH-015): draws its parchment card while the single `Overlay` state (none, pause menu or journal; in `player`) is the journal, which pauses the game like the pause menu, and shows "Journal updated (J)" when an entry is ticked. | flow, hud, input, interact, menu, mission_level, player, screens, tutorial | campaign, journal, mission |
 | `tutorial` | Flow | Old Benedikt's lessons in order, their checks, hints with the player's real keys, the objectives panel and mission statistics. | bridge, collision, guards, hud, input, interact, level, player | journal, mission |
-| `savegame` | Flow | Quicksave (F5), quickload (F9) and restart: one `rr_core` `SaveGame` per mission (`quicksave-<mission>.json`), written atomically through a temporary file; reads the old `quicksave.json` too. The save folder rule of WISH-081: `platform_dir`, `has_saves`, `save_root` and `startup_save_root` choose the folder; `SaveRootState` and `save_dir_for_write` make the platform folder at the first write of a quicksave or a profile and fall back to `saves` when it cannot be made, with the reason on stderr (`cli::stderr_line`). | animals, audio, bridge, chests, cli, equipment, falls, flinch, flow, guards, hud, input, interact, journal, level, map, mission_level, player, screens, text, textures, tutorial, viewmodel, vitals | ai, animal, campaign, chest, light, save, stealth |
+| `savegame` | Flow | Quicksave (F5), quickload (F9) and restart: one `rr_core` `SaveGame` per mission (`quicksave-<mission>.json`), written atomically through a temporary file; reads the old `quicksave.json` too. A load gives each guard the round of the level data with his id and keeps the rest of his saved brain (`loaded_round`, BUG-006). The save folder rule of WISH-081: `platform_dir`, `has_saves`, `save_root` and `startup_save_root` choose the folder; `SaveRootState` and `save_dir_for_write` make the platform folder at the first write of a quicksave or a profile and fall back to `saves` when it cannot be made, with the reason on stderr (`cli::stderr_line`). | animals, audio, bridge, chests, cli, equipment, falls, flinch, flow, guards, hud, input, interact, journal, level, link_doors, map, mission_level, player, screens, text, textures, tutorial, viewmodel, vitals | ai, animal, campaign, chest, light, math, save, stealth |
 | `about` | Flow | The About page (WISH-028): what the game is built with, and opening the project page in the system browser (`xdg-open`, `open` on macOS, `cmd /C start` on Windows), in a normal windowed run only. | — | — |
 | `level` | World | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights; the flame flicker and the small dance of each flame light (each lamp is a steady `GameLight` entity that the rules read, with the rendered light as its child; only the child flickers and moves); the plants of every level and the `FoliageCover` of each bush and loose hedge. `sync_static_world` copies the collision boxes into the `StaticWorld` in `PreUpdate`; `interact` runs it again in each fixed tick after `swing_doors` and before `GuardUpdate`, so guards plan around a door that moved in the same tick (0.5.2). The yard's kerb stones are `graphics::FineDetail`, which `low` hides (WISH-083). | bridge, collision, graphics, mission_level, mist, models, player, textures | campaign, foliage |
 | `mission_level` | World | Mission levels built from the `rr_core::campaign` layouts: conversion, dressing, look, scene and the weathering of the walls (`mission_level::wear`, WISH-089), drawn only. | bridge, collision, graphics, level, mist, models, player, textures | campaign, foliage, light, math |
 | `models` | World | Procedural models: mesh building blocks, props, pickups, furniture, fixtures, foliage and flames. | bridge, interact, level, stealth, textures | foliage, inventory, rng |
-| `textures` | World | Procedural textures (`noise`, `patterns`, `craft`, the rust grades of `wear` and the wall stains of `stain`, WISH-088 and WISH-089), the CC0 photo scans (`scanned`, WISH-029 and WISH-038; `TextureSource` picks scans or `--generated-textures`) and the material set. | — | — |
+| `textures` | World | Procedural textures (`noise`, `patterns`, `craft`, the rust grades of `wear`, the wall stains of `stain` and the stone joints of the limestone scan in `stones`, WISH-088 and WISH-089), the CC0 photo scans (`scanned`, WISH-029 and WISH-038; `TextureSource` picks scans or `--generated-textures`) and the material set. | — | — |
 | `sky` | World | The night sky: a dark dome, a seeded star field and the moon. | level, player, textures | rng |
 | `mist` | World | Low ground mist: each mist patch of the layout becomes one fog volume. | level, player, textures | — |
 | `graphics` | World | The graphics presets (`--quality low/medium/high/ultra`, WISH-033): ambient occlusion, anti-aliasing, shadow filtering and sizes, contact shadows, colour grading and vignette on the right one of the two cameras; the nearest torches and braziers get shadow maps, and only the moon gets the moon settings. Maps each preset to the profile's `GraphicsPreset` (WISH-084). See [the graphics design](design/graphics.md). | level, player, viewmodel | settings |
 | `collision` | World | Axis-aligned boxes, the player capsule and sweep tests. | — | — |
-| `nav` | World | Grid navigation and A* path finding for walking characters. A grid built for an upper floor blocks the cells over a lower floor that have no floor of their own (BUG-005). | collision | — |
+| `nav` | World | Grid navigation and A* path finding for walking characters. A grid built for an upper floor blocks the cells over a lower floor that have no floor of their own (BUG-005); a cell counts as such a hole when any of its corners, 1 mm inside, lies over the lower floor (`CORNER_INSET`, BUG-006). | collision | — |
 | `bridge` | World | Conversions between engine types and the engine-free types of `rr_core`. | collision, level, player | light, math, stealth |
 | `input` | Player | The 33 actions, their default keys (the arrow kinds on 4 to 8), and the per-frame action state. | — | inventory |
-| `player` | Player | Mouse look, walking, crouching, jumping, mantling, ladders, pause and cursor capture; `player::motor` holds the movement rules. Sends `FootstepMessage` and `LandedMessage`; turns pressed actions into `GameCommand`s, among them the arrow kind to nock. | collision, flow, input, level, screens | inventory |
+| `player` | Player | Mouse look, walking, crouching, jumping, mantling, ladders, pause and cursor capture; `player::motor` holds the movement rules; a hold on a ladder that ends without a jump keeps no upward speed, and a step down of at most 0.35 m from where it ended is no landing (BUG-007). Sends `FootstepMessage` and `LandedMessage`; turns pressed actions into `GameCommand`s, among them the arrow kind to nock. | collision, flow, input, level, screens | inventory |
 | `vitals` | Player | Player health: fall damage, damage from guards, eating and death, with `rr_core::health`. | player | health |
 | `stealth` | Player | The stealth bridge: rebuilds the `rr_core` light field each tick, with the burning fire arrows that `arrows` hands over (`BurningArrows`), adds the light the player carries (`CarriedLight`, written by `equipment`), turns steps, board creaks, landings and rustles into `Noise`, and scales the player's visibility by the `FoliageCover` the feet are in. | bridge, level, player | foliage, light, stealth |
-| `interact` | Player | The interact key: loot, food, the bow and quiver, candles, doors and unconscious bodies; holds the player's inventory, which starts as the tutorial kit and is the one place that says which keys the player has (doors and chests ask it; a save from before that gets its keys from the collected items). Sets the `SpeedFactor` of the player from injury and a carried body. Tells the guards who watch a body lifted or put down where it went, so they keep it as the same body. | arrows, bridge, chests, collision, falls, guards, hud, input, level, models, player, sfx, stealth, textures, vitals | campaign, chest, inventory, math, mission, stealth |
+| `interact` | Player | The interact key: loot, food, the bow and quiver, candles, doors and unconscious bodies; holds the player's inventory, which starts as the tutorial kit and is the one place that says which keys the player has (doors and chests ask it; a save from before that gets its keys from the collected items). Sets the `SpeedFactor` of the player from injury and a carried body. Tells the guards who watch a body lifted or put down where it went, so they keep it as the same body. | arrows, bridge, chests, collision, falls, guards, hud, input, level, link_doors, models, player, sfx, stealth, textures, vitals | campaign, chest, inventory, math, mission, stealth |
 | `chests` | Player | Spawns the treasure chests of the level, turns F into chest presses, moves the lid, sends the `Noise` of a yanked lid and asks for creak, rattle and coin sounds. | bridge, hud, input, interact, level, mission_level, models, player, sfx, stealth, textures | campaign, chest, inventory |
+| `link_doors` | Player | The doors that only a link crosses (BUG-008): the mansion's front gate, front door, kitchen door and garden doors. Tags each shut one, shows its prompt (open it, or barred or bolted from the inside), and on F from a side its link allows takes the leaf's box away, hides the leaf, shows a notice and sends the `Noise` of a door. Saves keep an opened one among the open doors; a load or a restart puts each back as the save says (`open_link_doors`, `restore_link_doors`). | bridge, collision, hud, interact, level, mission_level, player, sfx, stealth | campaign, stealth |
 | `equipment` | Player | Equipment in hand: slots and arrows, the arrow keys, the bow's draw and release, blackjack and sword blows that land where their arc meets a body (`rr_core::arc`: one target, never through a wall, a body counts when any part of it lies in the arc), and eating. A sword wound sends `Wounded` to `flinch`. Hands the light of a fire arrow on the string to `stealth` (`CarriedLight`). | arrows, bridge, flinch, guards, hud, input, interact, level, player, sfx, stealth, viewmodel, vitals | ai, arc, bow, health, inventory, light, math, rng, stealth |
 | `arrows` | Player | Arrows in flight: gravity, a swept segment against the level, guards and targets, and what each arrow kind does on impact. A fire arrow burns in flight and for 8 s after it sticks, unless a water splash puts it out; while it burns its light goes to `stealth` (`BurningArrows`). | bridge, collision, guards, interact, level, player, sfx, stealth | ai, inventory, stealth |
 | `viewmodel` | Player | First-person models of the bow, blackjack and sword, their poses, and arrow meshes; `viewmodel::blow` times each blow (wind-up, contact, recovery) and `viewmodel::swing` poses it, with the sword's trail and the small kick of the view; the bow's limbs bend with the draw and ring after a shot; gloved hands and sleeves hold each weapon (`viewmodel::hands` holds the skeleton of each hand; `viewmodel::glove` builds each hand once at start-up as one closed leather skin from a distance field, meshed by `viewmodel::skin`), and `viewmodel::step` steps the view forward with a blow that has something to hit, judged by `rr_core::arc`. | arrows, bridge, cli, collision, equipment, graphics, guards, interact, level, models, player, stealth, textures | arc, body, inventory, light, math |
-| `guards` | Guards and animals | Guards: bodies (`guards::model`), senses, the `rr_core::ai` brain, walking, catching and the alarm horn. Paths come from `nav::PathSearch`, one planning turn per tick in the order of the requests, on the walk grid of the guard's own floor (`Nav`, one grid per floor a conscious guard stands on, BUG-005); the grids are rebuilt only when the walkable cells change (0.5.2). Each step keeps the guard's body clear of the thief and of other guards with the `rr_core::body` rules: the bump, being held, stepping round and giving way in a narrow passage (WISH-057). A pursuing guard within 2 m raises his right arm in 0.2 s and strikes only with it up; `guards::model::pose` shows it raised, at the contact and following through. `keep_player_clear` cuts the thief's own step at a standing guard's body; in the air he counts at the height of his last ground contact, on a ladder where he hangs (`PlayerFooting`, also used for the guards' steps and the reach), and a landing inside a guard ends at the nearest free spot beside him. | arrows, bridge, collision, flinch, hud, level, mission_level, models, nav, player, sfx, stealth, textures, vitals | ai, animal, body, campaign, health, light, math, stealth |
+| `guards` | Guards and animals | Guards: bodies (`guards::model`), senses, the `rr_core::ai` brain, walking, catching and the alarm horn. Paths come from `nav::PathSearch`, one planning turn per tick in the order of the requests, on the walk grid of the guard's own floor (`Nav`, one grid per floor a conscious guard stands on, BUG-005); the cells are centred on the quarter-metre lattice, so a doorway 1.0 m wide keeps a free row (`nav_extent`, BUG-006), and `settle_posts` fits a guard's posts to the grid of his floor when he is placed; the grids are rebuilt only when the walkable cells change (0.5.2). Each step keeps the guard's body clear of the thief and of other guards with the `rr_core::body` rules: the bump, being held, stepping round and giving way in a narrow passage (WISH-057). A pursuing guard within 2 m raises his right arm in 0.2 s and strikes only with it up; `guards::model::pose` shows it raised, at the contact and following through. A guard of the level's role `Sentry` carries the `Sentry` component, and `perceive` reports the loudest lure each guard hears in the open (`heard_lure`, BUG-009); for a sentry the floor under it comes from the level data (`lure_floor`). `keep_player_clear` cuts the thief's own step at a standing guard's body; in the air he counts at the height of his last ground contact, on a ladder where he hangs (`PlayerFooting`, also used for the guards' steps and the reach), and a landing inside a guard ends at the nearest free spot beside him. | arrows, bridge, collision, flinch, hud, level, mission_level, models, nav, player, sfx, stealth, textures, vitals | ai, animal, body, campaign, health, light, math, stealth |
 | `animals` | Guards and animals | Cats and dogs: spawns the animals of the level from `rr_core::campaign::animals`, builds each tick's perception, runs the `rr_core::animal` brain, walks the animals on the guards' nav grid, sends hiss, scream, growl and bark as `Noise`, throws meat on G, shows the first-encounter notes. `animals::model` builds the bodies. See [the animal design](design/animals.md#9-in-the-game). | bridge, collision, falls, guards, hud, input, interact, level, mission_level, models, player, sfx, stealth, textures | animal, campaign, inventory, journal, light, math, stealth |
 | `falls` | Guards and animals | The `Impact` message for anything that falls, its `Noise` for guards, and the watcher that turns a guard going down into an impact. | bridge, guards, level, stealth | stealth |
 | `flinch` | Guards and animals | The flinch of a wounded guard (WISH-067): a `Wounded` message from a sword wound that leaves him standing starts 0.25 s of jolting back and easing in, which `guards::model::pose` draws. A look only: held in `rr_game`, not saved, dropped by a load, held by a pause. | equipment | — |
@@ -779,6 +788,7 @@ flowchart TB
     interact[interact<br/>loot, doors, bodies]
     arrows[arrows<br/>arrows in flight]
     chests[chests<br/>lids, lock rattle, coins]
+    linkdoors[link_doors<br/>doors a link crosses]
     falls[falls<br/>Impact, collapse watcher]
     animals[animals<br/>hiss, scream, growl, bark, meat]
     noise{{Noise}}
@@ -792,6 +802,7 @@ flowchart TB
     interact -->|writes| noise
     arrows -->|writes| noise
     chests -->|writes for a yanked lid| noise
+    linkdoors -->|writes a door's noise when one opens| noise
     falls -->|writes| noise
     animals -->|writes hiss, scream, growl, bark| noise
     noise -->|heard by| guards
@@ -806,7 +817,7 @@ flowchart TB
     classDef rule fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
     class player,interact,arrows,guards module
     class steps,noise message
-    class stealth,chests,falls,animals support
+    class stealth,chests,linkdoors,falls,animals support
     class rules,chestrules rule
     linkStyle default stroke:#77736B,stroke-width:2px
 ```
@@ -822,6 +833,7 @@ flowchart TB
     equipment[equipment<br/>bow, blows]
     arrows[arrows<br/>arrows in flight]
     chests[chests<br/>lids, lock rattle, coins]
+    linkdoors[link_doors<br/>doors a link crosses]
     animals[animals<br/>hiss, scream, growl, bark, meat]
     guards[guards<br/>hear Noise, walk cycle, alarm horn]
     falls[falls<br/>Impact, collapse watcher]
@@ -833,6 +845,7 @@ flowchart TB
     equipment -->|writes| sfxmsg
     arrows -->|writes| sfxmsg
     chests -->|writes creak, rattle, coins| sfxmsg
+    linkdoors -->|writes a door creak or a rattle| sfxmsg
     animals -->|writes animal sounds| sfxmsg
     guards -->|writes the alarm horn| sfxmsg
     sfxmsg -->|read by| audio
@@ -845,7 +858,7 @@ flowchart TB
     classDef support fill:#A19A87,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     classDef message fill:#CF9751,stroke:#4D392C,color:#1E1A16,stroke-width:2px
     class interact,equipment,arrows,guards,audio module
-    class chests,animals,falls support
+    class chests,linkdoors,animals,falls support
     class sfxmsg,impact message
     linkStyle default stroke:#77736B,stroke-width:2px
 ```
@@ -939,7 +952,7 @@ flowchart TB
 | `audio::mix` | Bus levels for steps, effects, voices and menu sounds (gated RMS, not LUFS), the two harp levels (`MUSIC_DB`, `JOB_MUSIC_DB`), peak ceiling, distance gain, loudness-to-volume curves. |
 | `audio::music` | The harp (WISH-071): renders its two loops on a thread of its own, starts and ends them with the screen, fades them out while a guard or a dog is alarmed (at most 0.1 s of fade per frame), and sets their volume under Bevy's `GlobalVolume`. It sends no `Noise`. `MusicLevel` holds the levels, so tests read them without a sound device. |
 | `audio::variety` | Take picking without repeats, pitch and level jitter. |
-| `audio::synth` | All recipes. `synth/steps.rs` holds the eight floor models, dropped things, board creak, peg-leg tock, meat slap and chest lid; `synth/chest.rs` the fast and slow lid creak and the lock rattle; `synth/menu.rs` the tavern menu sounds; `synth/leaves.rs` the leaf rustle; `synth/animals.rs` the hiss, scream, meow, purr, bark, growl, chew and whine, three takes each on the Effects bus; `synth/tune.rs` the score of the harp tune and `synth/harp.rs` the harp that plays it into a seamless loop. |
+| `audio::synth` | All recipes. `synth/steps.rs` holds the eight floor models, dropped things, board creak, peg-leg tock, meat slap and chest lid; `synth/chest.rs` the fast and slow lid creak and the lock rattle; `synth/bow.rs` the draw creaks, the shot and the dry fire of the bow; `synth/blade.rs` the hit of a sword on a guard; `synth/menu.rs` the tavern menu sounds; `synth/leaves.rs` the leaf rustle; `synth/animals.rs` the hiss, scream, meow, purr, bark, growl, chew and whine, three takes each on the Effects bus; `synth/tune.rs` the score of the harp tune and `synth/harp.rs` the harp that plays it into a seamless loop. |
 | `animals` (sound side) | Each animal emote becomes an `Sfx` at the animal and a caption subtitle; hiss, scream, growl and bark also become a `Noise` that guards hear in the same fixed tick. |
 | Bevy audio, rodio and cpal | `add_audio_source` adds the asset store and the playback systems for `SynthSound` (`bevy_audio-0.20.1/src/lib.rs`). Bevy plays each `AudioPlayer` through rodio; rodio uses cpal to reach the sound device. |
 

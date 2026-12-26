@@ -10,6 +10,7 @@
 
 mod build;
 pub mod chests;
+pub mod doors;
 mod foliage;
 pub mod layout;
 mod mansion;

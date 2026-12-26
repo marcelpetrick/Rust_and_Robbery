@@ -20,7 +20,7 @@
 # lights may not have settled in a rendered run.
 #
 # name          | frame | the report of the frame shows                              | game options
-play-shadow     | 600   | at 9.47,0.00,20.92; phase playing; bark none               | --autoplay --mission warehouse
+play-shadow     | 600   | at 9.44,0.00,20.92; phase playing; bark none               | --autoplay --mission warehouse
 play-spotted    | 160   | bark "Gustav: There you are! Stop being there!"            | --mission mansion --spawn -9,0,19,275,4
 play-knockout   | 320   | notice "Henrike has a lovely nap."                         | --mission mansion --equip blackjack --spawn -22.2,0,-20.25,270,-22
 play-bow        | 220   | at 0.25,0.00,13.20; phase playing; bark none               | --mission mansion --equip bow --spawn 0.25,0,13.2,184,3

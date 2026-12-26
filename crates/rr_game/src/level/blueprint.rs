@@ -1844,11 +1844,15 @@ mod tests {
             yaw: -std::f32::consts::FRAC_PI_2,
             ..MoveInput::default()
         };
+        // BUG-007: stepping off the top does not throw him up.
+        let peak = std::cell::Cell::new(f32::MIN);
         let body = walk(&bp, start, east, 8.0, |b| {
+            peak.set(peak.get().max(b.position.y));
             b.grounded && b.position.y > 3.9 && b.position.x > 18.0
         });
         assert!((body.position.y - 4.0).abs() < 0.05, "{}", body.position);
         assert!(body.position.x > 18.0);
+        assert!(peak.get() < 4.2, "rose to {}", peak.get());
     }
 
     #[test]

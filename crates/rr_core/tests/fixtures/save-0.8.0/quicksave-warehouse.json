@@ -1,0 +1,560 @@
+{
+  "version": 4,
+  "mission_id": "warehouse",
+  "player": {
+    "pos": {
+      "x": 6.490921,
+      "y": 4.001,
+      "z": -9.085994
+    },
+    "yaw": 5.6448994,
+    "pitch": -0.4366274,
+    "health": {
+      "hp": 100.0,
+      "max": 100.0,
+      "injury": "Healthy",
+      "stamina": 1.0,
+      "last_cause": null
+    },
+    "inventory": {
+      "bow": true,
+      "blackjack": true,
+      "sword": true,
+      "arrows": [
+        20,
+        20,
+        0,
+        20,
+        0
+      ],
+      "food": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "loot": [
+        {
+          "name": "Harbour Toll Seal",
+          "value": 150
+        },
+        {
+          "name": "Brass Astrolabe",
+          "value": 80
+        },
+        {
+          "name": "Harbour Tolls",
+          "value": 45
+        }
+      ],
+      "keys": [],
+      "quest_items": [],
+      "meat": 0,
+      "selected": "Blackjack",
+      "arrow_kind": "Broadhead"
+    },
+    "stance": "Standing"
+  },
+  "guards": [
+    {
+      "id": 1,
+      "pos": {
+        "x": 9.25,
+        "y": 1.7173334,
+        "z": 14.25
+      },
+      "facing": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": -1.0
+      },
+      "state": "Routine",
+      "suspicion": 0.0,
+      "last_known": null,
+      "patrol": [
+        {
+          "x": 9.25,
+          "y": 0.0,
+          "z": 14.25
+        }
+      ],
+      "patrol_index": 0,
+      "wait_timer": 0.74999994,
+      "state_timer": 77.38538,
+      "search_points": [],
+      "search_index": 0,
+      "poison_timer": null,
+      "wounds": 0,
+      "known_bodies": [],
+      "pending_bark": null,
+      "pending_shout": false,
+      "params": {
+        "view_distance": 1.0,
+        "fov_deg": 110.0,
+        "hearing_threshold": 0.12,
+        "suspicion_rise": 1.2,
+        "suspicion_decay": 0.08,
+        "reaction_delay": 0.6,
+        "search_duration": 25.0,
+        "alert_call_radius": 15.0,
+        "walk_speed": 1.4,
+        "run_speed": 3.8,
+        "patrol_wait": 2.0
+      },
+      "rng": {
+        "state": 1592590336
+      }
+    },
+    {
+      "id": 2,
+      "pos": {
+        "x": 11.612872,
+        "y": 1.568,
+        "z": 10.25
+      },
+      "facing": {
+        "x": 0.99999994,
+        "y": 0.0,
+        "z": 1.4901161e-7
+      },
+      "state": "Routine",
+      "suspicion": 0.0,
+      "last_known": {
+        "x": 5.6075506,
+        "y": 0.881,
+        "z": 20.900846
+      },
+      "patrol": [
+        {
+          "x": -14.25,
+          "y": 0.0,
+          "z": 10.25
+        },
+        {
+          "x": 16.25,
+          "y": 0.0,
+          "z": 10.25
+        }
+      ],
+      "patrol_index": 1,
+      "wait_timer": 0.0,
+      "state_timer": 77.38538,
+      "search_points": [],
+      "search_index": 0,
+      "poison_timer": null,
+      "wounds": 0,
+      "known_bodies": [],
+      "pending_bark": null,
+      "pending_shout": false,
+      "params": {
+        "view_distance": 18.0,
+        "fov_deg": 110.0,
+        "hearing_threshold": 0.12,
+        "suspicion_rise": 1.2,
+        "suspicion_decay": 0.08,
+        "reaction_delay": 0.6,
+        "search_duration": 25.0,
+        "alert_call_radius": 15.0,
+        "walk_speed": 1.4,
+        "run_speed": 3.8,
+        "patrol_wait": 2.0
+      },
+      "rng": {
+        "state": 1592590337
+      }
+    },
+    {
+      "id": 3,
+      "pos": {
+        "x": -8.386241,
+        "y": 1.568,
+        "z": 3.0194948
+      },
+      "facing": {
+        "x": 0.9967117,
+        "y": 0.0,
+        "z": 0.081029326
+      },
+      "state": "Routine",
+      "suspicion": 0.0,
+      "last_known": null,
+      "patrol": [
+        {
+          "x": 6.75,
+          "y": 0.0,
+          "z": 4.25
+        },
+        {
+          "x": -6.25,
+          "y": 0.0,
+          "z": 4.25
+        },
+        {
+          "x": -10.25,
+          "y": 0.0,
+          "z": 2.75
+        },
+        {
+          "x": -10.25,
+          "y": 4.0,
+          "z": -4.75
+        },
+        {
+          "x": 2.75,
+          "y": 4.0,
+          "z": -6.25
+        }
+      ],
+      "patrol_index": 0,
+      "wait_timer": 0.0,
+      "state_timer": 77.38538,
+      "search_points": [],
+      "search_index": 0,
+      "poison_timer": null,
+      "wounds": 0,
+      "known_bodies": [],
+      "pending_bark": null,
+      "pending_shout": false,
+      "params": {
+        "view_distance": 18.0,
+        "fov_deg": 110.0,
+        "hearing_threshold": 0.12,
+        "suspicion_rise": 1.2,
+        "suspicion_decay": 0.08,
+        "reaction_delay": 0.6,
+        "search_duration": 25.0,
+        "alert_call_radius": 15.0,
+        "walk_speed": 1.4,
+        "run_speed": 3.8,
+        "patrol_wait": 2.0
+      },
+      "rng": {
+        "state": 1592590338
+      }
+    },
+    {
+      "id": 4,
+      "pos": {
+        "x": 6.9486456,
+        "y": 9.568,
+        "z": -7.003915
+      },
+      "facing": {
+        "x": 0.9506188,
+        "y": 0.0,
+        "z": 0.3103607
+      },
+      "state": "Searching",
+      "suspicion": 1.0,
+      "last_known": {
+        "x": 6.6873646,
+        "y": 5.7173333,
+        "z": -8.603084
+      },
+      "patrol": [
+        {
+          "x": -4.25,
+          "y": 8.0,
+          "z": -4.25
+        },
+        {
+          "x": 2.25,
+          "y": 8.0,
+          "z": -4.25
+        }
+      ],
+      "patrol_index": 0,
+      "wait_timer": 0.0,
+      "state_timer": 8.4000435,
+      "search_points": [
+        {
+          "x": 6.6873646,
+          "y": 5.7173333,
+          "z": -8.603084
+        },
+        {
+          "x": 3.6607125,
+          "y": 5.7173333,
+          "z": -7.8081417
+        },
+        {
+          "x": 9.70045,
+          "y": 5.7173333,
+          "z": -6.320161
+        },
+        {
+          "x": 5.6091137,
+          "y": 5.7173333,
+          "z": -13.551996
+        }
+      ],
+      "search_index": 2,
+      "poison_timer": null,
+      "wounds": 0,
+      "known_bodies": [],
+      "pending_bark": null,
+      "pending_shout": false,
+      "params": {
+        "view_distance": 18.0,
+        "fov_deg": 110.0,
+        "hearing_threshold": 0.12,
+        "suspicion_rise": 1.2,
+        "suspicion_decay": 0.08,
+        "reaction_delay": 0.6,
+        "search_duration": 25.0,
+        "alert_call_radius": 15.0,
+        "walk_speed": 1.4,
+        "run_speed": 3.8,
+        "patrol_wait": 2.0
+      },
+      "rng": {
+        "state": 6018027442016773270
+      }
+    },
+    {
+      "id": 5,
+      "pos": {
+        "x": 7.0271587,
+        "y": 5.7173333,
+        "z": -9.8088
+      },
+      "facing": {
+        "x": 0.59581965,
+        "y": 0.0,
+        "z": -0.8031182
+      },
+      "state": "Unconscious",
+      "suspicion": 0.0,
+      "last_known": {
+        "x": 5.89762,
+        "y": 4.001,
+        "z": -8.500276
+      },
+      "patrol": [
+        {
+          "x": 10.75,
+          "y": 4.0,
+          "z": -6.75
+        },
+        {
+          "x": 5.25,
+          "y": 4.0,
+          "z": -9.75
+        }
+      ],
+      "patrol_index": 1,
+      "wait_timer": 0.0,
+      "state_timer": 0.0,
+      "search_points": [
+        {
+          "x": 5.89762,
+          "y": 4.001,
+          "z": -8.500276
+        },
+        {
+          "x": 7.320871,
+          "y": 4.001,
+          "z": -10.204688
+        },
+        {
+          "x": 8.997038,
+          "y": 4.001,
+          "z": -9.058899
+        },
+        {
+          "x": 10.818719,
+          "y": 4.001,
+          "z": -8.042492
+        },
+        {
+          "x": 9.583957,
+          "y": 4.881,
+          "z": -8.352396
+        },
+        {
+          "x": 8.642562,
+          "y": 4.881,
+          "z": -5.4361677
+        },
+        {
+          "x": 7.2145047,
+          "y": 4.881,
+          "z": -9.343096
+        },
+        {
+          "x": 12.034947,
+          "y": 4.881,
+          "z": -12.347586
+        }
+      ],
+      "search_index": 1,
+      "poison_timer": null,
+      "wounds": 0,
+      "known_bodies": [],
+      "pending_bark": null,
+      "pending_shout": false,
+      "params": {
+        "view_distance": 18.0,
+        "fov_deg": 110.0,
+        "hearing_threshold": 0.12,
+        "suspicion_rise": 1.2,
+        "suspicion_decay": 0.08,
+        "reaction_delay": 0.6,
+        "search_duration": 25.0,
+        "alert_call_radius": 15.0,
+        "walk_speed": 1.4,
+        "run_speed": 3.8,
+        "patrol_wait": 2.0
+      },
+      "rng": {
+        "state": 3962023814092432871
+      }
+    }
+  ],
+  "animals": [
+    {
+      "id": 1,
+      "name": "Anchor",
+      "pos": {
+        "x": 11.958362,
+        "y": 0.0,
+        "z": 17.197697
+      },
+      "facing": {
+        "x": -0.9710002,
+        "y": 0.0,
+        "z": 0.23907861
+      },
+      "home": {
+        "x": 12.75,
+        "y": 0.0,
+        "z": 16.25
+      },
+      "state": {
+        "Dog": "Patrolling"
+      },
+      "agitation": 0.0,
+      "target": {
+        "x": 11.66741,
+        "y": 0.0,
+        "z": 17.269321
+      },
+      "state_timer": 25.083122,
+      "wait_timer": 2.3666651,
+      "still_timer": 0.0,
+      "last_known": null,
+      "ignored_meat": [],
+      "known_bodies": [],
+      "rng": {
+        "state": 4990025626634044731
+      }
+    }
+  ],
+  "lights": [
+    [
+      1,
+      true
+    ],
+    [
+      2,
+      true
+    ],
+    [
+      3,
+      true
+    ],
+    [
+      4,
+      true
+    ],
+    [
+      5,
+      true
+    ],
+    [
+      6,
+      false
+    ],
+    [
+      7,
+      true
+    ],
+    [
+      8,
+      true
+    ]
+  ],
+  "collected": [
+    "brass_astrolabe",
+    "salt_beef",
+    "toll_seal"
+  ],
+  "mission": {
+    "objectives": [
+      {
+        "id": "toll_seal",
+        "text": "Steal the Harbour Toll Seal from the guild office.",
+        "optional": false,
+        "done": true
+      },
+      {
+        "id": "escape",
+        "text": "Reach the rowing boat at the quay steps.",
+        "optional": false,
+        "done": false
+      },
+      {
+        "id": "smuggling_ledger",
+        "text": "Find the guild's second ledger, the one nobody shows the tax men.",
+        "optional": true,
+        "done": false
+      },
+      {
+        "id": "no_alarm",
+        "text": "Leave without anyone raising the alarm.",
+        "optional": true,
+        "done": false
+      }
+    ],
+    "loot_target": 250,
+    "loot_collected": 275,
+    "alarms_raised": 1,
+    "knockouts": 1,
+    "kills": 0,
+    "elapsed": 77.38538
+  },
+  "tutorial": {
+    "step_index": 11
+  },
+  "time": 77.38538,
+  "world": {
+    "open_doors": [],
+    "targets_hit": [],
+    "doused_by_player": true,
+    "dummy_down": false,
+    "lesson_spoiled": false,
+    "carried": null,
+    "explored_map": "000000000000fffff0000cfffff7000effffff100effffff300fffffff300fffffff700fffffff700fffffff300fffffff300ff108ff100ff100ff000ff100ef000ff10083008ff10000008ff10000008ff10000008ff10000008ff00000008ff00000008ff00000008ff00000008ff00000008ff00000008ff00000008ff00000008ff00000008ff00000008ff00000008ff00000008ff00000008ff00000008fffffff778fffffffff8fffffffff8fffffffff8fffffffff8fffffffff8fffffffff0fffffffff",
+    "chests": [
+      {
+        "id": "toll_chest",
+        "state": "Open",
+        "contents": [
+          {
+            "Loot": {
+              "name": "Captain's Gold Tooth",
+              "value": 20
+            }
+          }
+        ],
+        "creak": 1.1,
+        "picked": true
+      }
+    ],
+    "meat": [],
+    "encounters": {
+      "met_cat": false,
+      "met_dog": true
+    }
+  }
+}

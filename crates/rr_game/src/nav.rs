@@ -62,6 +62,11 @@ const DIRECTIONS: [(isize, isize); 8] = [
 /// floor up (see [`NavGrid::build_floor`]).
 pub const FLOOR_TOLERANCE: f32 = 0.05;
 
+/// How far inside a cell its corners are looked at for a hole in the floor
+/// (see [`NavGrid::build_floor`]): a box edge on a cell edge counts for
+/// the cell on its own side only.
+pub const CORNER_INSET: f32 = 0.001;
+
 /// A guard searches at most this many cells for a disconnected goal.
 pub const UNREACHABLE_EXPANSIONS: usize = 1_024;
 
@@ -148,8 +153,8 @@ pub struct NavGrid {
     floor: Option<f32>,
     /// Blocked flags, row by row.
     blocked: Vec<bool>,
-    /// Flags of the cells over a hole in the floor, indexed like `blocked`
-    /// (all false without a floor).
+    /// Flags of the cells with a corner over a hole in the floor, indexed
+    /// like `blocked` (all false without a floor).
     holes: Vec<bool>,
     /// Connected region for each free cell, indexed like `blocked`.
     regions: Vec<usize>,
@@ -177,9 +182,11 @@ impl NavGrid {
     /// Builds a grid for walkers on the floor at height `floor`, like
     /// [`NavGrid::build`] with boxes counted from `floor + step` up to
     /// `floor + headroom`. A cell is also blocked over a hole in that floor:
-    /// its centre lies over a box whose top is lower than the floor (by more
-    /// than [`FLOOR_TOLERANCE`]) and over no box whose top is level with it.
-    /// Open ground with nothing below it is walkable, as in [`NavGrid::build`].
+    /// one of its corners ([`CORNER_INSET`] inside it) lies over a box whose
+    /// top is lower than the floor (by more than [`FLOOR_TOLERANCE`]) and
+    /// over no box whose top is level with it. So wherever in a free cell a
+    /// walker stands, there is floor under him. Open ground with nothing
+    /// below it is walkable, as in [`NavGrid::build`].
     #[allow(clippy::too_many_arguments)] // The grid, the walker and his floor.
     pub fn build_floor(
         min: Vec2,
@@ -301,41 +308,54 @@ impl NavGrid {
         changed
     }
 
-    /// For each cell, whether its centre lies over a hole in the floor at
-    /// `floor`: over a box whose top is lower and over none whose top is
-    /// level with it (see [`NavGrid::build_floor`]).
+    /// For each cell, whether one of its corners ([`CORNER_INSET`] inside
+    /// it) lies over a hole in the floor at `floor`: over a box whose top is
+    /// lower and over none whose top is level with it (see
+    /// [`NavGrid::build_floor`]).
     fn holes(&self, boxes: &[Aabb], floor: f32) -> Vec<bool> {
-        let mut below = vec![false; self.blocked.len()];
-        let mut level = vec![false; self.blocked.len()];
-        for b in boxes {
-            let marks = if (b.max.y - floor).abs() <= FLOOR_TOLERANCE {
-                &mut level
-            } else if b.max.y < floor {
-                &mut below
-            } else {
-                continue;
-            };
-            let (cols, rows) = self.centres_within(b);
-            for row in rows {
-                for col in cols.clone() {
-                    marks[row * self.width + col] = true;
+        let (near, far) = (CORNER_INSET, self.cell - CORNER_INSET);
+        let mut holes = vec![false; self.blocked.len()];
+        for (x, z) in [(near, near), (far, near), (near, far), (far, far)] {
+            let mut below = vec![false; self.blocked.len()];
+            let mut level = vec![false; self.blocked.len()];
+            for b in boxes {
+                let marks = if (b.max.y - floor).abs() <= FLOOR_TOLERANCE {
+                    &mut level
+                } else if b.max.y < floor {
+                    &mut below
+                } else {
+                    continue;
+                };
+                let (cols, rows) = self.points_within(b, Vec2::new(x, z));
+                for row in rows {
+                    for col in cols.clone() {
+                        marks[row * self.width + col] = true;
+                    }
                 }
             }
+            for ((hole, b), l) in holes.iter_mut().zip(below).zip(level) {
+                *hole |= b && !l;
+            }
         }
-        below.iter().zip(level).map(|(b, l)| *b && !l).collect()
+        holes
     }
 
-    /// Columns and rows of the cells whose centres lie inside `b` (x and z).
-    fn centres_within(&self, b: &Aabb) -> (std::ops::Range<usize>, std::ops::Range<usize>) {
+    /// Columns and rows of the cells whose point `at` (x and z from the
+    /// cell's smallest corner) lies inside `b` (x and z).
+    fn points_within(
+        &self,
+        b: &Aabb,
+        at: Vec2,
+    ) -> (std::ops::Range<usize>, std::ops::Range<usize>) {
         let span = |lo: f32, hi: f32, origin: f32, count: usize| {
-            // Centres sit at origin + (i + 0.5) * cell.
-            let first = ((lo - origin) / self.cell - 0.5).ceil().max(0.0);
-            let last = ((hi - origin) / self.cell - 0.5).floor() + 1.0;
+            // The points sit at origin + i * cell.
+            let first = ((lo - origin) / self.cell).ceil().max(0.0);
+            let last = ((hi - origin) / self.cell).floor() + 1.0;
             floor_to_index(first).min(count)..floor_to_index(last.max(0.0)).min(count)
         };
         (
-            span(b.min.x, b.max.x, self.origin.x, self.width),
-            span(b.min.z, b.max.z, self.origin.y, self.height),
+            span(b.min.x - at.x, b.max.x - at.x, self.origin.x, self.width),
+            span(b.min.z - at.y, b.max.z - at.y, self.origin.y, self.height),
         )
     }
 
@@ -349,8 +369,8 @@ impl NavGrid {
         self.cell_of(p).is_some_and(|c| self.is_walkable(c))
     }
 
-    /// True when the cell under `p` lies over a hole in the floor of this
-    /// grid (see [`NavGrid::build_floor`]); false outside the grid.
+    /// True when the cell under `p` has a corner over a hole in the floor of
+    /// this grid (see [`NavGrid::build_floor`]); false outside the grid.
     pub fn over_hole(&self, p: Vec3) -> bool {
         self.cell_of(p)
             .is_some_and(|(col, row)| self.holes[row * self.width + col])
@@ -1312,14 +1332,52 @@ mod tests {
     }
 
     #[test]
+    fn a_cell_with_one_corner_over_a_hole_is_blocked() {
+        // Quarter-metre cells centred on the quarter-metre lattice (x from
+        // -0.125). West of x 0.25 a well down to a cellar; east of it the
+        // floor; south of z 1 the floor runs over the well as well.
+        let cellar = wall_box(Vec3::new(-2.0, -3.2, 0.0), Vec3::new(2.0, -3.0, 2.0));
+        let floor = wall_box(Vec3::new(0.25, -0.2, 0.0), Vec3::new(2.0, 0.0, 2.0));
+        let bridge = wall_box(Vec3::new(-2.0, -0.2, 1.0), Vec3::new(0.25, 0.0, 2.0));
+        let grid = NavGrid::build_floor(
+            Vec2::new(-0.125, -0.125),
+            Vec2::new(1.875, 1.875),
+            0.25,
+            &[cellar, floor, bridge],
+            0.0,
+            0.0,
+            0.3,
+            1.8,
+        );
+        let hole = |x: f32, z: f32| grid.over_hole(Vec3::new(x, 0.0, z));
+        // The cell centred on the edge (x 0.125 to 0.375): two corners lie
+        // over the well, so the whole cell counts as the hole.
+        assert!(hole(0.25, 0.5) && !grid.walkable_at(Vec3::new(0.25, 0.0, 0.5)));
+        assert!(hole(0.0, 0.5), "wholly over the well");
+        // Every corner on the floor: free, though the cellar lies below.
+        assert!(!hole(0.5, 0.5) && grid.walkable_at(Vec3::new(0.5, 0.0, 0.5)));
+        // The row centred on z 1 (z 0.875 to 1.125): its north corners lie
+        // over the well, its south ones over the floor that bridges it.
+        assert!(hole(0.0, 1.0));
+        // Wholly on the bridge: free.
+        assert!(!hole(0.0, 1.25));
+    }
+
+    #[test]
     fn a_box_counts_for_the_cells_whose_centres_it_covers() {
         let grid = NavGrid::build(Vec2::ZERO, Vec2::new(4.0, 4.0), 1.0, &[], 0.0, 0.3, 1.8);
-        let cells = |min: Vec3, max: Vec3| grid.centres_within(&wall_box(min, max));
+        let cells =
+            |min: Vec3, max: Vec3| grid.points_within(&wall_box(min, max), Vec2::splat(0.5));
         // Centres at 0.5, 1.5, 2.5 and 3.5.
         assert_eq!(cells(at(0.4, 0.4), at(1.6, 1.4)), (0..2, 0..1));
         assert_eq!(cells(at(0.6, 0.6), at(1.4, 1.4)), (1..1, 1..1), "none");
         // Partly or wholly outside the grid: clamped to it.
         assert_eq!(cells(at(-5.0, 3.0), at(0.5, 9.0)), (0..1, 3..4));
         assert_eq!(cells(at(9.0, -9.0), at(12.0, -5.0)), (4..4, 0..0));
+        // The far corner of each cell, a millimetre inside it: a box up to
+        // x 2 holds that corner of the first two columns only.
+        let far = Vec2::splat(1.0 - CORNER_INSET);
+        let corners = grid.points_within(&wall_box(at(0.0, 0.0), at(2.0, 1.0)), far);
+        assert_eq!(corners, (0..2, 0..1));
     }
 }
