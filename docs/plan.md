@@ -90,8 +90,8 @@ the version is raised and the release texts are written. It brings blows that la
 old, worn walls (WISH-088, WISH-089), guards who pass 1.0 m doorways, the climb, door and sentry fixes (BUG-006 to
 BUG-009), fire arrows in the warehouse (Q65) and the BUG-002 check. Each stream has its review record in
 [reviews](reviews/README.md). The pictures and clips of the hit stop and the duel were accepted on a GPU on 2026-12-26.
-Open: the sound check, CI, the retake of every picture and clip with 0.9.0, the tag, and the manual checks named in the
-rows of WISH-053, WISH-058, WISH-088 and WISH-089. The quiet frame-rate run was not possible (Q69). The rest of the
+The sound check passed, and every picture and clip was taken again with 0.9.0. Open: CI, the tag, and the manual
+checks named in the rows of WISH-053, WISH-058, WISH-088 and WISH-089. The quiet frame-rate run was not possible (Q69). The rest of the
 fight follows in two releases (D1, Q68): v0.10.0 "the fight, part 3" with arrows that wound and stay, who dies from one
 sword blow (Q62) and guards who walk stairs; v0.11.0 "the fight, part 4" with guard attacks, sword stamina, the drawn
 bow that slows you (Q63) and varied falls. The satchel moves to v0.12.0, the night to v0.13.0 and the houses to v0.14.0
