@@ -599,11 +599,24 @@ fn a_floor_zone_counts_only_at_its_floor() {
     let (_, own, met) = shoot(&app, v(0.0, 2.0, 12.0), v(0.0, -1.0, 12.0));
     assert_eq!((own, met), (Stuff::Earth, Stuff::Cobble));
     assert_eq!(zone_under(&app, v(19.0, 6.0, -4.0)), (4.0, Some(3.8)));
+    // The oak block by the archery butts stands inside the straw's zone,
+    // 0.45 m above its floor, and reads its own wood, not straw.
+    let (h, own, met) = shoot(&app, v(15.6, 2.0, -14.0), v(15.6, -1.0, -14.0));
+    assert_eq!((own, met), (Stuff::Wood, Stuff::Wood));
+    let zones = &app.world().resource::<StaticWorld>().zones;
+    assert!(
+        zones.iter().any(|z| z.bounds.contains(h.point)),
+        "{}",
+        h.point
+    );
+    assert_eq!(zone_under(&app, v(15.6, 2.0, -14.0)), (0.35, None));
     let app = level(MissionId::Mansion);
     let (_, own, met) = shoot(&app, v(-7.0, 2.0, -12.0), v(-7.0, -1.0, -12.0));
     assert_eq!((own, met), (Stuff::Grass, Stuff::Gravel));
-    // A dining chair's seat and a step halfway up the stairs read their
-    // own wood, though the stairs' zone covers the whole flight.
+    // A dining chair's seat reads its own wood; it stands above the top of
+    // the carpet's zone (0.45 m), so no zone holds it. A step halfway up the
+    // stairs reads its own wood too, though the stairs' zone covers the
+    // whole flight.
     let (h, own, met) = shoot(&app, v(-7.5, 2.0, 2.55), v(-7.5, -1.0, 2.55));
     assert_eq!((own, met), (Stuff::Wood, Stuff::Wood));
     assert!((h.point.y - 0.46).abs() < 1e-4, "{}", h.point);
