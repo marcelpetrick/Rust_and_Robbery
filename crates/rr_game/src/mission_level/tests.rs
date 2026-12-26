@@ -1268,6 +1268,8 @@ fn the_plugin_spawns_each_mission() {
         let snapshot = app.world().resource::<StaticWorld>();
         assert_eq!(snapshot.collision.boxes.len(), s.colliders().len() + trunks);
         assert_eq!(snapshot.ladders.len(), s.ladders.len());
+        // The later of two overlapping zones is the floor: scene order.
+        assert_eq!(snapshot.zones, s.zones);
         // Markers sit where the layout says.
         let world = app.world_mut();
         for (zone, t) in world.query::<(&ExtractionZone, &Transform)>().iter(world) {
