@@ -37,7 +37,7 @@ pub use pose::{
 };
 pub use shapes::{LIMB_TIP, bent_tip, tip};
 
-use self::blow::{Blow, COSH_RAISE, SLASH_WIND_UP, Stroke};
+use self::blow::{Blow, COSH_RAISE, SLASH_WIND_UP, Shown, Stroke};
 use self::swing::TrailEdge;
 use crate::cli::{LaunchOptions, Pose};
 use crate::equipment::Hands;
@@ -215,10 +215,13 @@ impl ViewModelPin {
         if self.pose.is_some() { still } else { actual }
     }
 
-    /// What the hands are doing, as shown at `secs`.
+    /// What the hands are doing, as drawn at `secs`: the blow as
+    /// [`Hands::shown`] draws it, eased in from the last one unless a pose
+    /// is pinned.
     pub fn view(&self, hands: &Hands, secs: f32) -> HeldView {
         HeldView {
-            blow: self.blow(hands.blow),
+            blow: self.blow(hands.shown.blow),
+            from: hands.shown.from.filter(|_| self.pose.is_none()),
             secs,
             sway: hands.bow.sway(),
             power: self.power(hands.bow.draw_power()),
@@ -263,12 +266,16 @@ pub fn string_half(upper: bool, view: &HeldView) -> Transform {
     )
 }
 
-/// The small turn of the view while a blow lands: none without a blow.
-pub fn kick_rotation(blow: Option<&Blow>) -> Quat {
-    blow.map_or(Quat::IDENTITY, |b| {
-        let k = swing::kick(b.stroke, b.t);
-        Quat::from_euler(EulerRot::YXZ, k.y, k.x, 0.0)
-    })
+/// The small turn of the view while a drawn blow lands: none without
+/// one. It stands with the drawing in a hit stop, and a blow started while
+/// the last one still comes back eases it out.
+pub fn kick_rotation(shown: &Shown) -> Quat {
+    let at = |b: Option<&Blow>| b.map_or(Vec2::ZERO, |b| swing::kick(b.stroke, b.t));
+    let now = at(shown.blow.as_ref());
+    let k = shown.from.map_or(now, |(old, age)| {
+        at(Some(&old)).lerp(now, swing::ease(age, blow::BLEND))
+    });
+    Quat::from_euler(EulerRot::YXZ, k.y, k.x, 0.0)
 }
 
 /// The sword trail as a ribbon: one quad between each pair of edges, from
@@ -825,7 +832,7 @@ pub fn draw_trail(
     mut trails: Query<(&Mesh3d, &mut Visibility), With<SwordTrail>>,
 ) {
     let edges = pin
-        .blow(hands.blow)
+        .blow(hands.shown.blow)
         .filter(|_| inventory.0.selected == Some(Equip::Sword))
         .map_or_else(Vec::new, |b| swing::trail(b.stroke, b.t));
     let shown = edges.len() >= 2;
@@ -840,7 +847,7 @@ pub fn draw_trail(
 /// Kicks the view a little while a blow lands. It only turns what the
 /// camera shows this frame: the aim itself never moves.
 pub fn kick_camera(hands: Res<Hands>, mut cameras: Query<&mut Transform, With<PlayerCamera>>) {
-    let kick = kick_rotation(hands.blow.as_ref());
+    let kick = kick_rotation(&hands.shown);
     for mut t in &mut cameras {
         t.rotation *= kick;
     }
@@ -927,7 +934,9 @@ impl Plugin for ViewModelPlugin {
                     fire::animate_fire,
                     fire::quench_arrow_fires,
                 )
-                    .chain(),
+                    .chain()
+                    // The frame in which a blow lands shows it landing.
+                    .after(crate::equipment::melee),
             )
             .add_systems(
                 PostUpdate,

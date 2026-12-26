@@ -5,7 +5,9 @@
 Status: 2026-12-14. Study for the owner's wish of 2026-12-14 (question Q40, notes under WISH-034, WISH-058 and
 WISH-067 in `docs/decisions/0002-owner-wishes.md`). X2 and X3 are built in v0.8.0 (V2), merged before their
 clip review, which is not done yet. X1 and X4 to X9 are built in v0.9.0 "the fight, part 2", test first, and pass a clip
-review before they merge ([plan v0.8.0](../../plans/v0.8.0.md), D17).
+review before they merge ([plan v0.8.0](../../plans/v0.8.0.md), D17). 2026-12-26: X1, X4 to X6 and X8 and X9 are
+built, X7 for the control (its speed curve is overtaken by section 8); the still pictures are accepted, the clips are
+not taken yet.
 
 ## 1. Question
 
@@ -90,9 +92,9 @@ recorded frames (the method of section 2) against this list.
 | X4 | Diagonal cuts: the first cut runs from high right to low left, the next from low left to high right, and so on. | The tip's screen path of each cut has a vertical extent of at least half its horizontal extent; consecutive cuts mirror each other. Built in v0.9.0 (V3): `viewmodel::swing::tests::cuts_run_diagonally_and_each_retraces_the_last`. | F4 |
 | X5 | Blackjack: the strike ends with the head of the blackjack in the lower middle third of the screen at contact, then a short bounce. | Project the head at the contact time: it lies inside the middle third horizontally and the lower half vertically. Built in v0.9.0 (V3): `viewmodel::swing::tests::the_blackjack_lands_low_in_the_middle_third`. | F5 |
 | X6 | Thrust: a short pull back (no more than 8 cm), then the point travels to the middle of the screen and forward at least 35 cm; a small forward nudge of the camera (no shake). | At contact the point lies within 10 % of the screen centre and at least 35 cm further forward than at rest. Built in v0.9.0 (V3), the camera nudge being the view step of section 6: `viewmodel::swing::tests::a_thrust_pulls_back_before_the_lunge`, `viewmodel::swing::tests::a_thrust_drives_the_point_to_the_middle`. | F6 |
-| X7 | Speed curve: the fastest moment of each cut at 60 to 70 % of the arc; contact at that moment. Control returns at the end of the follow-through; the recovery to rest can be cut short by a new blow. | Sample the tip speed: its maximum lies between 0.6 and 0.7 of the arc time; a second blow started during the recovery begins from the current pose (no jump). | F8 |
-| X8 | Hit stop: on a hit against a guard or the straw dummy, the viewmodel holds still for 4 frames (about 65 ms); the camera kick stays as small as today. | A pure function of the hit time gives a frozen pose for 4 frames and the normal pose after. | §4 |
-| X9 | Keep the quick wind-up (F7) and the timing totals (F8): no blow gets longer than today. | The sum of each blow's phases stays at or under today's sum. | F7, F8 |
+| X7 | Speed curve: the fastest moment of each cut at 60 to 70 % of the arc; contact at that moment. Control returns at the end of the follow-through; the recovery to rest can be cut short by a new blow. | Sample the tip speed: its maximum lies between 0.6 and 0.7 of the arc time; a second blow started during the recovery begins from the current pose (no jump). Built in v0.9.0 (V4) for the control: a blow may start 0.55 s after the last one began, even while that one comes back, and eases in over 0.1 s from where the weapon is drawn: `viewmodel::tests::a_blow_started_during_the_recovery_starts_from_the_current_pose`, `equipment::tests::a_press_during_a_thrust_recovery_strikes_once_the_gate_is_open`. Proposed to be overtaken for the speed curve by section 8 (plan v0.9.0, D7 amended; decided 2026-12-26 on the owner's word to answer open questions): the cut's key pose stays at 50 % of the arc, where the rule's evenly sweeping blade crosses the view centre; the point is fastest at 0.37 of the arc time on a cut from the right and at 0.64 from the left (sampled at 1000 moments with `swing::tip_speed`, 2026-12-26). | F8 |
+| X8 | Hit stop: on a hit against a guard or the straw dummy, the viewmodel holds still for 4 frames (about 65 ms); the camera kick stays as small as today. | A pure function of the hit time gives a frozen pose for 4 frames and the normal pose after. Built in v0.9.0 (V4) as 65 ms of game time at any frame rate, not as frames: from the frame in which the blow lands on a body the drawn weapon and the view's kick stand still, while the rules, the gate, the guards and the sound run on (`viewmodel::blow::Shown`). A miss or a blow that a wall stops has none; a new blow ends what is left of it: `viewmodel::blow::tests::the_hit_stop_lasts_65_ms_at_any_frame_rate` (30, 60 and 144 fps), `viewmodel::blow::tests::the_hit_stop_holds_the_pose_but_not_the_rules`, `viewmodel::blow::tests::a_hit_stop_never_stacks_and_a_new_blow_ends_it`, `equipment::tests::the_hit_stop_starts_on_a_body_never_on_a_miss_or_a_wall`, `equipment::tests::a_press_at_the_gate_is_not_delayed_by_a_hit_stop`, `viewmodel::tests::the_drawn_sword_and_the_kick_stand_still_while_a_hit_stops`. Not seen in a clip. | §4 |
+| X9 | Keep the quick wind-up (F7) and the timing totals (F8): no blow gets longer than today. | The sum of each blow's phases stays at or under today's sum. Built in v0.9.0 (V4): the thrust's recovery is 0.22 s, so no blow is longer than the gate of 0.55 s between two blows (slash 0.52 s, thrust 0.55 s, cosh 0.51 s): `viewmodel::blow::tests::the_phases_have_the_planned_lengths`, `viewmodel::blow::tests::no_blow_is_longer_than_the_gate_and_none_acts_after_it`. | F7, F8 |
 
 Done when every test of X1 to X9 passes, the three sheets of section 2 are recorded again from the fixed build, and the
 review of the new sheets finds none of F1 to F6.
@@ -286,8 +288,10 @@ budget, grip and string tests pass. The look after this change is not verified b
 it. The nock must be in view only up to a draw of 0.7, not over the whole draw. At full draw the nock must lie just
 below the lower edge, from −1.0 to −1.15, not just above it. The arrow head stays in view at every draw.
 
-**Not yet checked.** The looks were judged on flat-shaded test renders without textures or light. The cloth, the
-worn leather and the seams that catch the light still need the real pictures.
+**Checked on pictures (2026-12-26).** The looks were first judged on flat-shaded test renders without textures or
+light. Pictures of the bow at three draws, the sword and the blackjack, with the gloves, sleeves and bracer, were then
+looked at on a GPU (1920x1080, `ultra`) and accepted ([swing record](../reviews/v0.9.0-swing.md), section 4). Not
+seen yet: the hands moving through a blow in a clip.
 
 ## 8. The drawn cut and the arc of the rule (third swing review, 2026-12-26)
 
@@ -329,5 +333,5 @@ done
 ```
 
 Done when the ten pictures exist. `cut-right-0` is the same pose as `windup` and `cut-right-50` the same as `swing`.
-The look of these poses is not yet verified by a picture.
-
+The ten pictures were looked at on a GPU on 2026-12-26 (1920x1080, `ultra`) and accepted, with pictures of the bow
+at three draws, the sword and the blackjack ([swing record](../reviews/v0.9.0-swing.md), section 4).

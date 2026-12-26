@@ -504,9 +504,10 @@ Your hands start empty. Press a number key to take a tool in hand.
   with the point instead. A thrust lands about half a second after the press and does what a cut does.
 - The blackjack goes up over your shoulder and comes down. From the front the guard sees it coming while it goes up:
   the blow only startles him, and he comes looking for you.
-- The next blow can start 0.55 seconds after the last one began, and only when the last one is over. A cut and the
-  blackjack are over by then. A thrust, or a cut you held before you let go, can take longer: a click before it is
-  over is lost.
+- The next blow can start 0.55 seconds after the last one began. A click before then is lost. If the last blow is
+  still coming back, the new one starts from where the weapon is.
+- When a blow lands on a guard or the straw dummy, the weapon in your hand stops for a moment (65 milliseconds). The
+  world does not stop, and the next blow is not delayed. A miss, or a blow that hits a wall, does not stop.
 - Switch weapons during a blow and the blow is lost. In the pause menu the blow waits.
 
 You know it worked when the straw dummy in the yard wobbles a moment after your click.

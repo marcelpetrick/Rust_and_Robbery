@@ -20,7 +20,7 @@
 //! in viewmodel camera space (see [`super::pose`]).
 
 use super::blow::{
-    Blow, COSH_BOUNCE, COSH_RAISE, COSH_RECOVER, COSH_STRIKE, SLASH_ARC, SLASH_RECOVER,
+    BLEND, Blow, COSH_BOUNCE, COSH_RAISE, COSH_RECOVER, COSH_STRIKE, SLASH_ARC, SLASH_RECOVER,
     SLASH_WIND_UP, Stroke, THRUST_LUNGE, THRUST_PULL, THRUST_RECOVER,
 };
 use super::pose::{BLACKJACK_REST, SWORD_REST};
@@ -266,16 +266,31 @@ pub fn blackjack_key(t: f32) -> Key {
     )
 }
 
+/// Key of the sword during `blow`, or at rest without one.
+pub fn sword_at(blow: Option<&Blow>) -> Key {
+    blow.map_or(SWORD_KEY, |b| sword_key(b.stroke, b.t))
+}
+
+/// Key of the blackjack during `blow`, or at rest without one.
+pub fn blackjack_at(blow: Option<&Blow>) -> Key {
+    blow.map_or(BLACKJACK_KEY, |b| blackjack_key(b.t))
+}
+
 /// Pose of the sword during `blow`, or at rest without one.
 pub fn sword_pose(blow: Option<&Blow>) -> Transform {
-    blow.map_or(SWORD_KEY, |b| sword_key(b.stroke, b.t))
-        .transform()
+    sword_at(blow).transform()
 }
 
 /// Pose of the blackjack during `blow`, or at rest without one.
 pub fn blackjack_pose(blow: Option<&Blow>) -> Transform {
-    blow.map_or(BLACKJACK_KEY, |b| blackjack_key(b.t))
-        .transform()
+    blackjack_at(blow).transform()
+}
+
+/// `now`, eased in over [`BLEND`] from `from`: where the last drawn blow
+/// stood when this one began, `age` seconds ago. So a blow started while
+/// the last one still comes back starts from where the weapon is.
+pub fn eased_in(now: Key, from: Option<(Key, f32)>) -> Key {
+    from.map_or(now, |(old, age)| mix(old, now, ease(age, BLEND)))
 }
 
 /// A slow breathing sway of a weapon at rest, in metres.

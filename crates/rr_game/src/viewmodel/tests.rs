@@ -817,7 +817,11 @@ fn a_cut_swings_the_sword_lays_a_trail_and_kicks_the_view() {
     let mut app = pinned_app(Equip::Sword, Pose::Rest);
     app.world_mut().resource_mut::<ViewModelPin>().pose = None;
     let blow = Blow::at(Stroke::Slash { from_right: true }, 0.2);
-    app.world_mut().resource_mut::<Hands>().blow = Some(blow);
+    {
+        let mut hands = app.world_mut().resource_mut::<Hands>();
+        hands.blow = Some(blow);
+        hands.shown.start(Some(blow));
+    }
     *app.world_mut().resource_mut::<crate::player::Overlay>() = crate::player::Overlay::Pause;
     run(&mut app, 1);
     assert!(trail_shown(&mut app));
@@ -837,10 +841,10 @@ fn a_cut_swings_the_sword_lays_a_trail_and_kicks_the_view() {
     let state = *app.world().resource::<crate::player::PlayerState>();
     let world = app.world().resource::<crate::level::StaticWorld>();
     let plain = crate::player::camera_transform(&state, &world.collision, 0.0).rotation;
-    let kicked = plain * kick_rotation(Some(&blow));
+    let kicked = plain * kick_rotation(&app.world().resource::<Hands>().shown);
     assert!(camera.angle_between(kicked) < 1e-3, "{camera:?} {kicked:?}");
     assert!(camera.angle_between(plain) > 0.005, "the view kicks");
-    assert_eq!(kick_rotation(None), Quat::IDENTITY);
+    assert_eq!(kick_rotation(&Shown::default()), Quat::IDENTITY);
     // A cut with the sword out of hand leaves no trail.
     app.world_mut().resource_mut::<PlayerInventory>().0.selected = Some(Equip::Blackjack);
     run(&mut app, 1);
@@ -1254,4 +1258,155 @@ fn the_gloves_show_one_skin_from_the_frame_they_are_spawned() {
         let (on, off) = if fine { (8, 4) } else { (4, 8) };
         assert_eq!((shown, hidden), (on, off), "{quality:?}");
     }
+}
+
+#[test]
+fn a_blow_started_during_the_recovery_starts_from_the_current_pose() {
+    use self::blow::BLEND;
+    let frame = 1.0 / 144.0;
+    let view = |s: &Shown| HeldView {
+        blow: s.blow,
+        from: s.from,
+        ..HeldView::default()
+    };
+    for (equip, old) in [
+        (
+            Equip::Sword,
+            Blow::at(Stroke::Thrust { from_right: true }, 0.4),
+        ),
+        (
+            Equip::Sword,
+            Blow::at(Stroke::Slash { from_right: true }, 0.4),
+        ),
+        (Equip::Blackjack, Blow::at(Stroke::Cosh, 0.45)),
+    ] {
+        // The old blow stands just after a hit, its kick still showing.
+        let mut shown = Shown {
+            blow: Some(old),
+            ..Shown::default()
+        };
+        let before = held_pose(equip, &view(&shown));
+        let kick_before = kick_rotation(&shown);
+        let mut rule = Blow::start(equip, false).unwrap();
+        shown.start(Some(rule));
+        assert_eq!(
+            held_pose(equip, &view(&shown)),
+            before,
+            "{equip:?}: no jump"
+        );
+        assert_eq!(kick_rotation(&shown), kick_before, "{equip:?}");
+        // While it eases in, the hand moves no faster than at the
+        // fastest moment of the new blow's own wind-up.
+        let mut last = before.translation;
+        let mut fastest = 0.0_f32;
+        let mut frames = 0;
+        while shown.from.is_some() {
+            rule.advance(frame, false);
+            shown.follow(Some(&rule), frame);
+            let now = held_pose(equip, &view(&shown)).translation;
+            fastest = fastest.max(now.distance(last) / frame);
+            last = now;
+            frames += 1;
+        }
+        assert_eq!(frames, (BLEND / frame).ceil() as usize, "{equip:?}");
+        let own = |t: f32| {
+            held_pose(
+                equip,
+                &HeldView {
+                    blow: Some(Blow::at(rule.stroke, t)),
+                    ..HeldView::default()
+                },
+            )
+            .translation
+        };
+        let wind_up = (1..=144)
+            .map(|i| own(i as f32 * frame).distance(own((i - 1) as f32 * frame)) / frame)
+            .take_while(|_| true)
+            .take((rule.stroke.fast_start() / frame) as usize)
+            .fold(0.0_f32, f32::max);
+        assert!(
+            fastest <= wind_up * 1.5,
+            "{equip:?}: {fastest} m/s, wind-up {wind_up} m/s"
+        );
+        // Then it is the new blow alone, and so is the kick.
+        assert_eq!(shown.from, None);
+        assert_eq!(
+            held_pose(equip, &view(&shown)),
+            held_pose(
+                equip,
+                &HeldView {
+                    blow: Some(rule),
+                    ..HeldView::default()
+                }
+            )
+        );
+        assert_eq!(kick_rotation(&shown), Quat::IDENTITY, "{equip:?}");
+    }
+    // A pinned pose never eases: it shows its own pose at once.
+    let mut hands = Hands::default();
+    hands.shown.start(Some(Blow::at(Stroke::Cosh, 0.4)));
+    hands.shown.start(Blow::start(Equip::Blackjack, true));
+    assert!(hands.shown.from.is_some());
+    assert_eq!(
+        ViewModelPin::default().view(&hands, 0.0).from,
+        hands.shown.from
+    );
+    assert_eq!(
+        pin(Equip::Blackjack, Pose::Swing).view(&hands, 0.0).from,
+        None
+    );
+}
+
+#[test]
+fn the_drawn_sword_and_the_kick_stand_still_while_a_hit_stops() {
+    use self::blow::HIT_STOP;
+    // A cut into the training dummy, unpinned: from the frame it lands the
+    // drawn sword and the view's kick stand for 65 ms while the rules'
+    // blow runs on.
+    let mut app = pinned_app(Equip::Sword, Pose::Rest);
+    app.world_mut().resource_mut::<ViewModelPin>().pose = None;
+    let dummy = app
+        .world()
+        .resource::<crate::level::blueprint::LevelLayout>()
+        .dummy;
+    crate::testing::place(
+        &mut app,
+        dummy + Vec3::new(0.0, 0.0, 1.2),
+        dummy + Vec3::Y * 1.2,
+    );
+    run(&mut app, 2);
+    let root = root_of(&mut app, Equip::Sword);
+    crate::testing::command(&mut app, crate::player::GameCommand::Primary);
+    let mut frames = Vec::new();
+    for _ in 0..40 {
+        run(&mut app, 1);
+        let hands = *app.world().resource::<Hands>();
+        let view = shown_view(&app);
+        assert_eq!(view.blow, hands.shown.blow);
+        assert_eq!(
+            app.world().get::<Transform>(root),
+            Some(&held_pose(Equip::Sword, &view))
+        );
+        frames.push(hands);
+    }
+    let landed = frames
+        .iter()
+        .position(|h| h.shown.landed)
+        .expect("the cut lands");
+    let drawn = frames[landed].shown.blow.unwrap();
+    assert_eq!(
+        Some(drawn),
+        frames[landed].blow,
+        "the frame that lands shows it"
+    );
+    let still = (HIT_STOP * 60.0).floor() as usize;
+    for h in &frames[landed + 1..=landed + still] {
+        assert_eq!(h.shown.blow, Some(drawn), "the drawing stands");
+        assert_eq!(
+            kick_rotation(&h.shown),
+            kick_rotation(&frames[landed].shown)
+        );
+        assert!(h.blow.unwrap().t > drawn.t, "the rules run on");
+    }
+    assert!(frames[landed + still + 1].shown.blow.unwrap().t > drawn.t);
 }

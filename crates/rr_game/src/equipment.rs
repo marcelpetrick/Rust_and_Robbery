@@ -25,7 +25,7 @@ use crate::level::StaticWorld;
 use crate::player::{GameCommand, Overlay, Phase, PlayerState, aim_eye};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::{CarriedLight, Occluders, StealthUpdate};
-use crate::viewmodel::blow::{Blow, SLASH_WIND_UP, Stroke};
+use crate::viewmodel::blow::{Blow, SLASH_WIND_UP, Shown, Stroke};
 use crate::vitals::PlayerHealth;
 use bevy::prelude::*;
 use rr_core::ai::{HitOutcome, hit_by_sword, knock_out};
@@ -77,8 +77,11 @@ pub struct Hands {
     pub swing: f32,
     /// The draw was cancelled; the bow stays slack until attack is let go.
     pub held_off: bool,
-    /// The blow in progress; its contact is when the rules act.
+    /// The blow in progress, as the rules judge it.
     pub blow: Option<Blow>,
+    /// The blow as drawn: held still for a moment when it lands on a body,
+    /// and so ending up to that moment after the rules' blow.
+    pub shown: Shown,
     /// The guard or dummy the blow in progress has landed on, once it has:
     /// one blow hits one target.
     pub struck: Option<Entity>,
@@ -95,6 +98,7 @@ impl Default for Hands {
             swing: 0.0,
             held_off: false,
             blow: None,
+            shown: Shown::default(),
             struck: None,
             next_from_right: true,
             since_release: -1.0,
@@ -427,10 +431,13 @@ pub fn use_bow(
 }
 
 /// Starts, moves on and lands blackjack and sword blows. A blow starts on
-/// the attack press; each frame of it asks the arc rule whether the weapon
-/// met a guard or a dummy, until it lands once. "From behind" is judged
-/// when it lands. Switching weapons, a load or the end of play drops a
-/// blow in progress; a paused game holds it.
+/// the attack press once [`SWING_TIME`] has passed since the last one
+/// began, even while that one still comes back; each frame of it asks the
+/// arc rule whether the weapon met a guard or a dummy, until it lands
+/// once. "From behind" is judged when it lands. The drawn blow follows,
+/// and stands still for a moment from the frame the blow lands on a body.
+/// Switching weapons, a load or the end of play drops a blow in progress
+/// and its drawing; a paused game holds both.
 #[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn melee(
     time: Res<Time>,
@@ -452,14 +459,19 @@ pub fn melee(
     }
     let selected = inventory.0.selected;
     let eye = aim_eye(&state, &world.collision);
-    hands.swing = (hands.swing - time.delta_secs()).max(0.0);
+    let dt = time.delta_secs();
+    hands.swing = (hands.swing - dt).max(0.0);
+    let kept = |b: &Blow| phase.is_playing() && selected == Some(b.stroke.weapon());
+    if hands.shown.blow.is_some_and(|b| !kept(&b)) {
+        hands.shown = Shown::default();
+    }
     if let Some(mut blow) = hands.blow {
-        if !phase.is_playing() || selected != Some(blow.stroke.weapon()) {
-            hands.blow = None;
-        } else {
+        if kept(&blow) {
             let start = blow;
-            let moments = blow.advance(time.delta_secs(), actions.held(Action::Primary));
+            let moments = blow.advance(dt, actions.held(Action::Primary));
             hands.blow = (!blow.done()).then_some(blow);
+            let rules = hands.blow;
+            hands.shown.follow(rules.as_ref(), dt);
             if moments.fast && blow.stroke.weapon() == Equip::Sword {
                 sfx.write(Sfx::ui(SoundId::SwordSwing));
             }
@@ -478,16 +490,23 @@ pub fn melee(
                 hands.struck = Some(match hit {
                     Hit::Guard(e) | Hit::Dummy(e) => e,
                 });
+                hands.shown.land();
                 land_blow(blow.stroke.weapon(), hit, &state, &mut targets, &mut sfx);
             }
+        } else {
+            hands.blow = None;
         }
+    } else {
+        hands.shown.follow(None, dt);
     }
     last.eye = Some(eye);
     last.feet = targets.feet();
     let Some(weapon @ (Equip::Blackjack | Equip::Sword)) = selected else {
         return;
     };
-    if !pressed || hands.swing > 0.0 || hands.blow.is_some() || !phase.is_playing() {
+    // The gate alone decides: by then the last blow only comes back
+    // (`viewmodel::blow`), and the new one starts from where it is drawn.
+    if !pressed || hands.swing > 0.0 || !phase.is_playing() {
         return;
     }
     hands.swing = SWING_TIME;
@@ -496,6 +515,8 @@ pub fn melee(
         hands.next_from_right = !from_right;
     }
     hands.blow = Blow::start(weapon, from_right);
+    let started = hands.blow;
+    hands.shown.start(started);
     hands.struck = None;
 }
 

@@ -1043,6 +1043,10 @@ fn switching_weapons_mid_blow_drops_it() {
     command(&mut app, GameCommand::SelectSlot(1));
     run(&mut app, 30);
     assert_eq!(stroke_now(&app), None);
+    assert_eq!(
+        app.world().resource::<Hands>().shown,
+        crate::viewmodel::blow::Shown::default()
+    );
     let d = dummy_now(&mut app);
     assert_eq!(d.cuts, 0, "the cut never landed");
     assert!(d.wobble.abs() < f32::EPSILON);
@@ -1080,7 +1084,7 @@ fn a_second_press_waits_for_the_blow_and_its_cooldown() {
     );
     run(&mut app, 40);
     assert_eq!(dummy_now(&mut app).cuts, 1, "one press, one cut");
-    // A press while the arm is still coming back is lost.
+    // A press before the gate opens is lost.
     app.world_mut().resource_mut::<Hands>().swing = 0.3;
     command(&mut app, GameCommand::Primary);
     run(&mut app, 1);
@@ -1097,25 +1101,210 @@ fn a_second_press_waits_for_the_blow_and_its_cooldown() {
 }
 
 #[test]
-fn a_press_during_a_thrust_is_lost_even_after_the_cooldown() {
+fn a_press_during_a_thrust_recovery_strikes_once_the_gate_is_open() {
+    // Early control (X7 of the swing study): the 0.55 s from the start of
+    // the last blow are the only wait. A thrust held for its 0.3 s is
+    // still coming back then, and a press cuts at once, from where the
+    // drawn sword stands.
     let mut app = swordsman();
     hold_primary(&mut app, true);
     run(&mut app, 25);
     assert_eq!(stroke_now(&app), Some(Stroke::Thrust { from_right: true }));
     hold_primary(&mut app, false);
-    // 0.6 s after the press: the cooldown is over, the thrust has landed
-    // and is still coming back.
+    // 0.6 s after the press: the gate is open, the thrust has landed and
+    // is still coming back.
     run(&mut app, 11);
     assert!(app.world().resource::<Hands>().swing.abs() < f32::EPSILON);
     assert_eq!(stroke_now(&app), Some(Stroke::Thrust { from_right: true }));
     assert_eq!(dummy_now(&mut app).cuts, 1);
     command(&mut app, GameCommand::Primary);
     run(&mut app, 1);
-    assert_eq!(stroke_now(&app), Some(Stroke::Thrust { from_right: true }));
-    assert!(!app.world().resource::<Hands>().next_from_right);
+    assert_eq!(stroke_now(&app), Some(Stroke::Slash { from_right: false }));
+    let hands = *app.world().resource::<Hands>();
+    assert!(hands.next_from_right);
+    assert!((hands.swing - SWING_TIME).abs() < f32::EPSILON);
+    assert!(
+        matches!(hands.shown.from, Some((b, _)) if b.stroke == Stroke::Thrust { from_right: true }),
+        "{:?}",
+        hands.shown
+    );
     run(&mut app, 40);
-    assert_eq!(stroke_now(&app), None);
-    assert_eq!(dummy_now(&mut app).cuts, 1, "the press was lost");
+    assert_eq!(dummy_now(&mut app).cuts, 2, "the second blow landed");
+}
+
+/// Presses the attack once and, over the next `frames` frames, how far
+/// the drawn blow runs behind the rules' one (0 without a blow) and
+/// whether the rules' blow is still under way.
+fn lag_over(app: &mut App, frames: usize) -> Vec<(f32, bool)> {
+    command(app, GameCommand::Primary);
+    (0..frames)
+        .map(|_| {
+            run(app, 1);
+            let hands = app.world().resource::<Hands>();
+            let lag = match (hands.blow, hands.shown.blow) {
+                (Some(rule), Some(drawn)) => rule.t - drawn.t,
+                _ => 0.0,
+            };
+            (lag, hands.blow.is_some())
+        })
+        .collect()
+}
+
+#[test]
+fn the_hit_stop_starts_on_a_body_never_on_a_miss_or_a_wall() {
+    use crate::viewmodel::blow::HIT_STOP;
+    let frame = 1.0 / 60.0;
+    // A cut that wounds a guard: the drawing stands from the frame that
+    // lands, for 65 ms, and the rules' blow ends when it would anyway.
+    let mut app = arc_scene(Equip::Sword);
+    let g = post(
+        &mut app,
+        bearing(0.0, 1.2),
+        Vec3::NEG_Z,
+        AwarenessState::Alerted,
+    );
+    command(&mut app, GameCommand::Primary);
+    let mut lags = Vec::new();
+    let mut landed = None;
+    let mut hit_under_way = 0;
+    for n in 0..40 {
+        run(&mut app, 1);
+        let hands = app.world().resource::<Hands>();
+        hit_under_way += usize::from(hands.blow.is_some());
+        lags.push(
+            hands
+                .blow
+                .zip(hands.shown.blow)
+                .map_or(0.0, |(r, s)| r.t - s.t),
+        );
+        if landed.is_none() && brain(&app, g).wounds == 1 {
+            landed = Some(n);
+        }
+    }
+    let n = landed.expect("the cut wounds him");
+    assert!(lags[..=n].iter().all(|l| *l == 0.0), "{lags:?}");
+    assert!((lags[n + 3] - 3.0 * frame).abs() < 1e-4, "{lags:?}");
+    assert!((lags[n + 4] - HIT_STOP).abs() < 1e-4, "{lags:?}");
+    assert!((lags[n + 10] - HIT_STOP).abs() < 1e-4, "{lags:?}");
+    // The straw dummy stops the drawing too.
+    let mut app = swordsman();
+    no_guards(&mut app);
+    let dummy = lag_over(&mut app, 30);
+    assert_eq!(dummy_now(&mut app).cuts, 1);
+    assert!(
+        dummy.iter().any(|(l, _)| (l - HIT_STOP).abs() < 1e-4),
+        "{dummy:?}"
+    );
+    // A cut that falls short and one into a wall stop nothing.
+    let mut app = arc_scene(Equip::Sword);
+    post(
+        &mut app,
+        bearing(0.0, 1.7),
+        Vec3::NEG_Z,
+        AwarenessState::Alerted,
+    );
+    let short = lag_over(&mut app, 40);
+    assert!(short.iter().all(|(l, _)| *l == 0.0), "{short:?}");
+    let mut app = arc_scene(Equip::Sword);
+    let g = post(
+        &mut app,
+        bearing(0.0, 1.2),
+        Vec3::NEG_Z,
+        AwarenessState::Alerted,
+    );
+    app.world_mut()
+        .resource_mut::<crate::level::StaticWorld>()
+        .collision
+        .boxes
+        .push(crate::collision::Aabb {
+            min: SPOT + Vec3::new(-1.0, 0.0, -0.65),
+            max: SPOT + Vec3::new(1.0, 3.0, -0.55),
+        });
+    run(&mut app, 2);
+    let walled = lag_over(&mut app, 40);
+    assert_eq!(brain(&app, g).wounds, 0);
+    assert!(walled.iter().all(|(l, _)| *l == 0.0), "{walled:?}");
+    // The rules' blow ends on the same frame, hit or miss.
+    let under_way = |run: &[(f32, bool)]| run.iter().filter(|(_, on)| *on).count();
+    assert_eq!(under_way(&short), hit_under_way);
+    assert_eq!(under_way(&walled), hit_under_way);
+}
+
+#[test]
+fn a_press_at_the_gate_is_not_delayed_by_a_hit_stop() {
+    use crate::viewmodel::blow::HIT_STOP;
+    // A held thrust lands on the dummy 0.51 s after the press; its stop
+    // runs to 0.575 s. The gate opens at 0.55 s, and a press then cuts in
+    // that very frame.
+    let frame = 1.0 / 60.0;
+    let mut app = swordsman();
+    hold_primary(&mut app, true);
+    run(&mut app, 25);
+    hold_primary(&mut app, false);
+    assert_eq!(stroke_now(&app), Some(Stroke::Thrust { from_right: true }));
+    let mut stopped = false;
+    for _ in 0..30 {
+        let before = *app.world().resource::<Hands>();
+        command(&mut app, GameCommand::Primary);
+        run(&mut app, 1);
+        if stroke_now(&app) == Some(Stroke::Slash { from_right: false }) {
+            assert!(before.swing <= frame + 1e-6, "{before:?}");
+            stopped = before.shown.landed && before.shown.held < HIT_STOP;
+            break;
+        }
+        assert!(before.swing > frame, "a press with the gate open was lost");
+    }
+    assert!(stopped, "the stop still ran when the gate opened");
+    assert_eq!(app.world().resource::<Hands>().shown.held, 0.0);
+}
+
+#[test]
+fn a_drawn_blow_outliving_its_rules_holds_in_a_pause_and_ends_with_play() {
+    use crate::viewmodel::blow::Shown;
+    // A cut into the dummy: its drawing ends 65 ms after the rules' blow.
+    let left_over = |app: &mut App| {
+        command(app, GameCommand::Primary);
+        let n = frames_until(app, 60, |app| {
+            let hands = app.world().resource::<Hands>();
+            hands.blow.is_none() && hands.shown.blow.is_some()
+        });
+        assert!(n < 60, "the drawing outlives the rules");
+    };
+    let mut app = swordsman();
+    left_over(&mut app);
+    let drawn = app.world().resource::<Hands>().shown;
+    *app.world_mut().resource_mut::<crate::player::Overlay>() = crate::player::Overlay::Pause;
+    run(&mut app, 3);
+    assert_eq!(
+        app.world().resource::<Hands>().shown,
+        drawn,
+        "a pause holds it"
+    );
+    *app.world_mut().resource_mut::<crate::player::Overlay>() = crate::player::Overlay::None;
+    run(&mut app, 10);
+    assert_eq!(
+        app.world().resource::<Hands>().shown.blow,
+        None,
+        "it ran out"
+    );
+    let mut app = swordsman();
+    left_over(&mut app);
+    command(&mut app, GameCommand::SelectSlot(1));
+    run(&mut app, 1);
+    assert_eq!(
+        app.world().resource::<Hands>().shown,
+        Shown::default(),
+        "a switch"
+    );
+    let mut app = swordsman();
+    left_over(&mut app);
+    *app.world_mut().resource_mut::<Phase>() = Phase::Complete;
+    run(&mut app, 1);
+    assert_eq!(
+        app.world().resource::<Hands>().shown,
+        Shown::default(),
+        "play ends"
+    );
 }
 
 #[test]

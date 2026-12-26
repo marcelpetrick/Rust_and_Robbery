@@ -10,9 +10,15 @@
 //! has one blow, a cosh from above: raise, a short sharp strike, a small
 //! bounce and back.
 //!
-//! [`Stroke::contact`] is the moment the damage rules act on and the
-//! moment the pose functions in [`super::swing`] reach their peak, so what
-//! the player sees and what the guard feels happen together.
+//! [`Stroke::contact`] is the key pose of a blow: the moment the pose
+//! functions in [`super::swing`] reach their peak and the view kicks. A
+//! cut lands on each body when its blade passes him (`rr_core::arc`), a
+//! thrust or a cosh at its contact.
+//!
+//! [`Shown`] is the blow as drawn. It follows the blow of the rules, but
+//! stands still for [`HIT_STOP`] once the blow lands on a body, and a blow
+//! started while the last one still comes back eases in from where the
+//! drawn weapon stood. Only the drawn weapon and the view's kick read it.
 
 use rr_core::inventory::Equip;
 
@@ -34,8 +40,9 @@ pub const SLASH_RECOVER: f32 = 0.25;
 pub const THRUST_PULL: f32 = 0.09;
 /// Seconds of the lunge; the point is furthest out at its end.
 pub const THRUST_LUNGE: f32 = 0.12;
-/// Seconds back to rest after a thrust.
-pub const THRUST_RECOVER: f32 = 0.26;
+/// Seconds back to rest after a thrust: the whole thrust takes no longer
+/// than the gate between two blows (X9 of the swing study).
+pub const THRUST_RECOVER: f32 = 0.22;
 /// Seconds to raise the blackjack.
 pub const COSH_RAISE: f32 = 0.16;
 /// Seconds of the downward strike; it lands at the end.
@@ -211,6 +218,87 @@ fn crossed(before: f32, after: f32, mark: f32) -> bool {
     before < mark && mark <= after
 }
 
+/// Seconds the drawn weapon and the view's kick stand still when a blow
+/// lands on a body (X8 of the swing study): four frames at 60 fps, and as
+/// long at any other frame rate.
+pub const HIT_STOP: f32 = 0.065;
+/// Seconds over which a blow started while the last one still comes back
+/// eases in from where the drawn weapon stood (X7 of the swing study).
+pub const BLEND: f32 = 0.1;
+// The ease-in is over before the fast part of any blow begins, so every
+// contact pose stays as drawn.
+const _: () = assert!(BLEND < SLASH_WIND_UP && BLEND < COSH_RAISE);
+
+/// The blow as drawn. It follows the blow of the rules, but stands still
+/// for [`HIT_STOP`] from the frame in which the blow lands on a body, and
+/// so ends up to that much after the rules' blow, on its own clock. A
+/// blow started while the drawn one still comes back eases in from where
+/// that one stood. Nothing but the drawn weapon and the view's kick reads
+/// it: the rules, the gate between blows, the guards, the sound and the
+/// saves run on as if there were no stop.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Shown {
+    /// The blow to draw, if any.
+    pub blow: Option<Blow>,
+    /// Seconds the drawing has stood still for the hit so far.
+    pub held: f32,
+    /// The blow has landed on a body: the stop runs until [`HIT_STOP`] is
+    /// held.
+    pub landed: bool,
+    /// The drawn blow this one started from, as it stood then, and the
+    /// seconds since; gone after [`BLEND`].
+    pub from: Option<(Blow, f32)>,
+}
+
+impl Shown {
+    /// A new blow starts (`None`: nothing to draw). It starts unheld, and
+    /// from the drawn blow still under way, if any; what was left of that
+    /// one's stop is dropped, so a stop never delays the next blow.
+    pub fn start(&mut self, blow: Option<Blow>) {
+        *self = Self {
+            blow,
+            held: 0.0,
+            landed: false,
+            from: self.blow.map(|old| (old, 0.0)),
+        };
+    }
+
+    /// The blow landed on a body in this frame: from the next frame on the
+    /// drawing stands still. A blow lands once; landing again adds nothing.
+    pub fn land(&mut self) {
+        self.landed = true;
+    }
+
+    /// Moves the drawing on by `dt` seconds, after the rules have moved
+    /// their blow to `rule` (`None` once it is back at rest).
+    pub fn follow(&mut self, rule: Option<&Blow>, dt: f32) {
+        let dt = dt.max(0.0);
+        let left = if self.landed {
+            HIT_STOP - self.held
+        } else {
+            0.0
+        };
+        let stood = left.clamp(0.0, dt);
+        self.held += stood;
+        self.from = self
+            .from
+            .map(|(old, age)| (old, age + dt))
+            .filter(|(_, age)| *age < BLEND);
+        // Until it lands the drawing is the rules' blow; from then on it
+        // runs on its own clock, which stands while the stop runs.
+        self.blow = match rule {
+            Some(now) if self.held <= 0.0 => Some(*now),
+            _ => self
+                .blow
+                .map(|b| Blow {
+                    t: b.t + (dt - stood),
+                    ..b
+                })
+                .filter(|b| !b.done()),
+        };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,7 +339,7 @@ mod tests {
         close(thrust.fast_start(), 0.21);
         close(thrust.fast_length(), 0.12);
         close(thrust.contact(), 0.33);
-        close(thrust.length(), 0.59);
+        close(thrust.length(), 0.55);
         close(Stroke::Cosh.fast_start(), 0.16);
         close(Stroke::Cosh.fast_length(), 0.07);
         close(Stroke::Cosh.contact(), 0.23);
@@ -319,7 +407,7 @@ mod tests {
         // A thrust from 0.3 s: pull back to 0.39 s, contact at 0.51 s.
         assert_eq!(fast, vec![24]);
         assert_eq!(contact, vec![31]);
-        assert_eq!(end, 47);
+        assert_eq!(end, 44);
     }
 
     #[test]
@@ -406,5 +494,202 @@ mod tests {
         // A step ending exactly on a moment counts it.
         let mut exact = Blow::at(Stroke::Cosh, 0.0);
         assert!(exact.advance(Stroke::Cosh.contact(), false).contact);
+    }
+
+    #[test]
+    fn no_blow_is_longer_than_the_gate_and_none_acts_after_it() {
+        use crate::equipment::SWING_TIME;
+        let strokes = [
+            Stroke::Slash { from_right: true },
+            Stroke::Slash { from_right: false },
+            Stroke::Thrust { from_right: true },
+            Stroke::Thrust { from_right: false },
+            Stroke::Cosh,
+        ];
+        for stroke in strokes {
+            assert!(stroke.length() <= SWING_TIME, "{stroke:?}");
+        }
+        close(Stroke::Thrust { from_right: true }.length(), SWING_TIME);
+        // The last moment the rules act on a blow: a thrust held until it
+        // turns, at its contact. A cut let go just before ends its arc
+        // sooner. So when the gate opens, the last blow only comes back.
+        let thrust = THRUST_HOLD + THRUST_PULL + THRUST_LUNGE;
+        close(thrust, 0.51);
+        assert!(thrust < SWING_TIME);
+        assert!(THRUST_HOLD + SLASH_ARC < thrust);
+        // The ease-in of a new blow is over before any fast part begins.
+        for stroke in strokes {
+            assert!(BLEND < stroke.fast_start(), "{stroke:?}");
+        }
+    }
+
+    /// A cosh played at `fps`, landing on a body in the first frame whose
+    /// end reaches `hit` seconds (none when `hit` is `None`): per frame
+    /// the time of the rules' blow and of the drawn one, until both end.
+    fn stop_run(fps: f32, hit: Option<f32>) -> Vec<(Option<f32>, Option<f32>)> {
+        let dt = 1.0 / fps;
+        let mut rule = Blow::start(Equip::Blackjack, true);
+        let mut shown = Shown::default();
+        shown.start(rule);
+        let mut out = Vec::new();
+        while rule.is_some() || shown.blow.is_some() {
+            if let Some(mut b) = rule {
+                b.advance(dt, false);
+                rule = (!b.done()).then_some(b);
+                shown.follow(rule.as_ref(), dt);
+                if hit.is_some_and(|h| b.t >= h) && !shown.landed {
+                    shown.land();
+                }
+            } else {
+                shown.follow(None, dt);
+            }
+            out.push((rule.map(|b| b.t), shown.blow.map(|b| b.t)));
+            assert!(out.len() < 1000, "the blow never ended");
+        }
+        out
+    }
+
+    #[test]
+    fn the_hit_stop_lasts_65_ms_at_any_frame_rate() {
+        close(HIT_STOP, 0.065);
+        for fps in [30.0_f32, 60.0, 144.0] {
+            let dt = 1.0 / fps;
+            let frames = stop_run(fps, Some(Stroke::Cosh.contact()));
+            let landed = frames
+                .iter()
+                .position(|(rule, _)| rule.is_some_and(|t| t >= Stroke::Cosh.contact()))
+                .unwrap();
+            let (rule_at, shown_at) = frames[landed];
+            // The frame that lands shows where the blow stands at its end.
+            assert_eq!(rule_at, shown_at, "{fps} fps");
+            let pose = shown_at.unwrap();
+            // Every frame that ends within the stop shows that same pose.
+            let whole = (HIT_STOP / dt).floor() as usize;
+            for k in 1..=whole {
+                assert_eq!(frames[landed + k].1, Some(pose), "{fps} fps, frame {k}");
+            }
+            // The next frame moves on by what is left of it after the stop.
+            let next = frames[landed + whole + 1].1.unwrap();
+            assert!(
+                (next - pose - ((whole + 1) as f32 * dt - HIT_STOP)).abs() < 1e-5,
+                "{fps} fps: {next} after {pose}"
+            );
+            // From then on the drawing runs 65 ms behind the rules.
+            let (rule_later, shown_later) = frames[landed + whole + 2];
+            assert!(
+                (rule_later.unwrap() - shown_later.unwrap() - HIT_STOP).abs() < 1e-5,
+                "{fps} fps"
+            );
+            // And it comes to rest 65 ms after them, within a frame.
+            let rule_end = frames.iter().position(|(r, _)| r.is_none()).unwrap();
+            let shown_end = frames.iter().position(|(_, s)| s.is_none()).unwrap();
+            let late = (shown_end - rule_end) as f32 * dt;
+            assert!((late - HIT_STOP).abs() < dt, "{fps} fps: {late}");
+        }
+    }
+
+    #[test]
+    fn the_hit_stop_holds_the_pose_but_not_the_rules() {
+        for fps in [30.0_f32, 60.0, 144.0] {
+            let missed = stop_run(fps, None);
+            let landed = stop_run(fps, Some(0.2));
+            // The rules' blow runs alike, hit or miss: same moments, same end.
+            let rules = |run: &[(Option<f32>, Option<f32>)]| -> Vec<f32> {
+                run.iter().filter_map(|(r, _)| *r).collect()
+            };
+            assert_eq!(rules(&missed), rules(&landed), "{fps} fps");
+            // A miss draws exactly the blow of the rules.
+            for (rule, shown) in &missed {
+                if rule.is_some() {
+                    assert_eq!(rule, shown, "{fps} fps");
+                }
+            }
+            // A hit draws it at most 65 ms late, never early.
+            for (rule, shown) in &landed {
+                if let (Some(r), Some(s)) = (rule, shown) {
+                    assert!(*s <= *r, "{fps} fps");
+                    assert!(*r - *s <= HIT_STOP + 1e-5, "{fps} fps");
+                }
+            }
+            assert!(
+                landed.len() > missed.len(),
+                "{fps} fps: the drawing ends later"
+            );
+        }
+    }
+
+    #[test]
+    fn a_hit_stop_never_stacks_and_a_new_blow_ends_it() {
+        let dt = 1.0 / 60.0;
+        let mut rule = Blow::at(Stroke::Cosh, Stroke::Cosh.contact());
+        let mut shown = Shown::default();
+        shown.start(Some(rule));
+        shown.land();
+        for _ in 0..10 {
+            rule.advance(dt, false);
+            shown.follow(Some(&rule), dt);
+            // Landing again changes nothing: one blow, one stop.
+            shown.land();
+        }
+        close(shown.held, HIT_STOP);
+        close(rule.t - shown.blow.unwrap().t, HIT_STOP);
+        // A new blow in the middle of a stop starts at once, unheld.
+        let mut fresh = Shown::default();
+        fresh.start(Some(Blow::at(Stroke::Cosh, 0.3)));
+        fresh.land();
+        let mut old = Blow::at(Stroke::Cosh, 0.3);
+        old.advance(dt, false);
+        fresh.follow(Some(&old), dt);
+        let next = Blow::start(Equip::Blackjack, true);
+        fresh.start(next);
+        assert_eq!(fresh.blow, next);
+        assert_eq!(fresh.held, 0.0);
+        assert!(!fresh.landed);
+        assert_eq!(fresh.from, Some((Blow::at(Stroke::Cosh, 0.3), 0.0)));
+        let mut moved = next.unwrap();
+        moved.advance(dt, false);
+        fresh.follow(Some(&moved), dt);
+        assert_eq!(fresh.blow, Some(moved));
+    }
+
+    #[test]
+    fn the_drawn_blow_eases_in_from_the_last_and_ends_with_it() {
+        let dt = 1.0 / 60.0;
+        // Nothing drawn: a new blow starts from rest.
+        let mut shown = Shown::default();
+        shown.start(Blow::start(Equip::Sword, true));
+        assert_eq!(shown.from, None);
+        // A blow still coming back: the new one starts from where it stood
+        // and lets go of it after the ease-in.
+        let old = Blow::at(Stroke::Thrust { from_right: true }, 0.5);
+        let mut shown = Shown {
+            blow: Some(old),
+            ..Shown::default()
+        };
+        let mut rule = Blow::start(Equip::Sword, false).unwrap();
+        shown.start(Some(rule));
+        let mut ages = Vec::new();
+        for _ in 0..10 {
+            rule.advance(dt, false);
+            shown.follow(Some(&rule), dt);
+            ages.push(shown.from);
+        }
+        assert_eq!(ages[0].map(|(b, _)| b), Some(old));
+        close(ages[0].unwrap().1, dt);
+        let held = ages.iter().filter(|a| a.is_some()).count();
+        assert_eq!(held, 5, "0.1 s at 60 fps");
+        // Back at rest the rules let go; the drawing follows on its own
+        // clock until it, too, is back, and a negative step never runs it
+        // backwards.
+        let mut tail = Shown {
+            blow: Some(Blow::at(Stroke::Cosh, Stroke::Cosh.length() - 0.03)),
+            ..Shown::default()
+        };
+        tail.follow(None, -1.0);
+        close(tail.blow.unwrap().t, Stroke::Cosh.length() - 0.03);
+        tail.follow(None, 0.02);
+        close(tail.blow.unwrap().t, Stroke::Cosh.length() - 0.01);
+        tail.follow(None, 0.02);
+        assert_eq!(tail.blow, None);
     }
 }

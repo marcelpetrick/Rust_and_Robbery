@@ -40,3 +40,5 @@ A review record is the written result of one independent review of one stream br
 | v0.8.1 | SPDX and CycloneDX parts lists (WISH-087) | [v0.8.1-sbom.md](v0.8.1-sbom.md) |
 | v0.9.0 | Blows that land, the hit sound and the flinch (WISH-067) | [v0.9.0-hits.md](v0.9.0-hits.md) |
 | v0.9.0 | Rusty metal and old walls (WISH-088, WISH-089) | [v0.9.0-wear.md](v0.9.0-wear.md) |
+| v0.9.0 | Hands on the grips, cuts and gloves (WISH-034, WISH-058) | [v0.9.0-swing.md](v0.9.0-swing.md) |
+| v0.9.0 | The weapons look list and BUG-002 (WISH-053, BUG-002) | [v0.9.0-weapons.md](v0.9.0-weapons.md) |
