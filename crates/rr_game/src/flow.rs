@@ -287,9 +287,11 @@ pub fn open_start_screen(
 
 /// Removes the loose things that are not part of a level build: pickups
 /// (a quickload puts them back), arrows, meat on the floor or in the air
-/// and smoke from a candle just put out. A mission start and a load both
-/// clear them here.
+/// and smoke from a candle just put out, and starts the count of arrows
+/// that hit something again at 0 (`arrows::ShotCount`, not saved). A
+/// mission start and a load both clear them here.
 pub fn clear_loose(world: &mut World) {
+    world.insert_resource(crate::arrows::ShotCount::default());
     let loose: Vec<Entity> = world
         .query_filtered::<Entity, Or<(
             With<Pickup>,

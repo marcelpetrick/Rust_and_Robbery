@@ -18,7 +18,7 @@
 use crate::arrows::Arrow;
 use crate::bridge::v3;
 use crate::flinch::Wounded;
-use crate::guards::{Carried, GuardBrain, GuardInfo, PlayerFooting, Sighting, eye_of};
+use crate::guards::{Carried, GuardBrain, GuardInfo, LastSight, PlayerFooting, eye_of};
 use crate::input::{Action, ActionState};
 use crate::interact::{Door, Dummy, Mission, Notify, PlayerInventory, view_forward};
 use crate::level::StaticWorld;
@@ -574,7 +574,7 @@ pub struct MeleeTargets<'w, 's> {
             &'static mut GuardBrain,
             &'static GuardInfo,
             &'static Transform,
-            &'static Sighting,
+            &'static LastSight,
         ),
         Without<Carried>,
     >,

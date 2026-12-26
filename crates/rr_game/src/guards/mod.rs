@@ -99,7 +99,7 @@ pub const CAUGHT_LINES: [&str; 4] = [
 
 /// The guard brain from `rr_core`.
 #[derive(Component, Debug, Clone, PartialEq)]
-#[require(Sighting)]
+#[require(LastSight)]
 pub struct GuardBrain(pub Guard);
 
 /// What the guard saw of the player on his last fixed tick
@@ -107,7 +107,7 @@ pub struct GuardBrain(pub Guard);
 /// contact. Unseen while he is down. Not saved: a load sets it unseen until
 /// his next tick.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
-pub struct Sighting(pub Sight);
+pub struct LastSight(pub Sight);
 
 /// A guard who stands at a post (the level data's [`GuardRole::Sentry`]):
 /// he walks over to look at a lure and keeps near his posts (Q74). The
@@ -883,7 +883,7 @@ pub fn guard_think(
             &mut GuardWalk,
             &Transform,
             Has<Sentry>,
-            &mut Sighting,
+            &mut LastSight,
         ),
         Without<Carried>,
     >,

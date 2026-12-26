@@ -708,7 +708,7 @@ Guards get wound points instead of a count; an alert guard falls at 6.
 **Built** for 0.10.0 (plan v0.10.0, A1 to A3; the heading keeps its old release number, because other pages link to
 it). `ai::Guard.points` replaces the count. The constants of `rr_core::ai` are
 `LETHAL_POINTS` 6, `SLASH_POINTS` 3, `MAIL_SLASH_POINTS` 2, `THRUST_POINTS` 3, `BODY_ARROW_POINTS` 2, `WOUNDING_DRAW`
-0.75 and `WOUNDED_PACE` 0.75. `ai::Sight` is the sighting strength and whether a bump gave it; `guards::Sighting`
+0.75 and `WOUNDED_PACE` 0.75. `ai::Sight` is the sighting strength and whether a bump gave it; `guards::LastSight`
 holds it for each guard, written by `guard_think` on each fixed tick. `BEHIND_DOT` is −0.2. `ai::SLEEPER_VIEW` is 1.0 m, and
 `ai::Guard::asleep` is true while a guard has those eyes. "Behind" is a rule of the blade only: an arrow in the back of
 a bumped guard who is not hunting glances off below 0.75 of a draw and wounds at 0.75 or more. A bumped guard is

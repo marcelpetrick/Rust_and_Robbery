@@ -25,7 +25,7 @@ use crate::chests::{HeldChest, TreasureChest, restored, starting_chests};
 use crate::equipment::Hands;
 use crate::falls::DownGuards;
 use crate::guards::{
-    AlarmCalls, Carried, CatchCooldown, GuardBrain, GuardInfo, GuardIntent, GuardWalk, Sighting,
+    AlarmCalls, Carried, CatchCooldown, GuardBrain, GuardInfo, GuardIntent, GuardWalk, LastSight,
     model,
 };
 use crate::hud::{SubtitleLine, Subtitles};
@@ -610,7 +610,7 @@ pub fn apply(world: &mut World, save: &SaveGame) {
             GuardIntent::default(),
             GuardWalk::default(),
             // What he saw before the load is gone; his next tick looks again.
-            Sighting::default(),
+            LastSight::default(),
             Transform::from_translation(feet).with_rotation(Quat::from_rotation_y(yaw)),
         ));
         if carried_id == Some(id) {
