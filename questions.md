@@ -1123,3 +1123,22 @@ bow slack between shots still gains ground, and that costs shots.
 - Note: the same review closed three more gaps of the drawn bow without a new rule. The string is not drawn in the air,
   and a jump with a drawn bow leaves at 1.6 m/s. With a drawn bow you never run: your steps, how well you are seen and
   the word on screen are those of a walk. On a ladder 1.6 m/s is your whole speed.
+
+## Q85. How do you see and hear that an arrow broke? (2026-12-26)
+
+From 0.10.0 one arrow in four that drops off stone breaks. A review of that change found that a broken arrow gives no
+sign: it makes the same sound as any arrow on stone and is gone on the spot, like an arrow that flies over the edge of
+the level. In 0.9.1 an arrow on stone stayed in view for a minute. Once you can pick arrows up, you would lose arrows
+without knowing why.
+
+Proposal: a broken arrow snaps. You hear a dry wooden snap at the hit, made by the game's own sound generator like
+every other sound, and you see four to six small wooden splinters spring off the wall and fall towards the floor. They are
+gone after half a second. At most two breaks show their splinters at once. No guard hears the snap, because the
+arrow's impact has already made its noise there. The splinters give no light and are not saved. An arrow lost at the
+edge of the level or in water gives neither.
+
+- Answer: **GO** (decided 2026-12-26, on your word to answer open questions; you can change it). Built in 0.10.0
+  ([plan v0.10.0](plans/v0.10.0.md), D10, as a fix of commit B3a).
+- Other choice: no sign; a broken arrow is simply gone, and the manual says that one arrow in four breaks on stone.
+- Note: the same review fixed two more things without a new rule. A fire arrow never breaks: it burns on where it
+  lies, as D10 says. A dropped arrow lies along the wall it fell from, so its head and its flame stay out of the wall.

@@ -1057,6 +1057,20 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   mission railing drops; the open room under tables, chairs and benches and the open sides of four-poster beds stay
   solid, so an arrow there stays in the face of the box, in the air. A dropped arrow lies on the top of the box itself.
   In a test that builds a `StaticWorld` by hand, a box without a material counts as not `Air`.
+- **Broken and lying arrows** (plan v0.10.0, D10, review fixes of the arrow side of B3a; [Q85](../../questions.md),
+  decided 2026-12-26 on the owner's word to answer open questions). A fire arrow never breaks: it lies and burns for
+  8 s where it lies. A dropped arrow lies flat along the face it dropped from (`arrows::lying`): off a wall along the
+  wall, the way its flight went along it, and after a square hit to the left of the wall's outward normal seen from
+  above; off a floor, a ceiling or a guard it points where it flew. It slides along its own line until its point and
+  its nock keep 0.01 m from every box that is not `Air`, so its head and the flame of a fire arrow stay in front of the
+  wall, also in a corner; in a gap shorter than an arrow it lies in the middle. A broken arrow snaps: a dry wooden snap
+  at the hit (`SoundId::ArrowSnap`, rendered by the game like every sound, 0.22 s, peak 0.6) and four to six wooden
+  splinters, seeded by the impact's number, that spring off the face, fall towards the floor below and are gone after
+  0.5 s (`arrows::splinters`). At most two breaks show splinters at once. The snap is no noise for the guards, the
+  splinters give no light and are not saved. An arrow lost at the level's edge or a water arrow that bursts gives
+  neither. Tests: a_fire_arrow_never_breaks_off_stone, a_dropped_arrow_lies_along_the_wall_out_of_it,
+  a_dropped_arrow_stays_out_of_the_wall_and_the_corner, a_broken_arrow_snaps_and_splinters, only_a_broken_arrow_snaps,
+  at_most_two_breaks_show_their_splinters, an_arrow_snap_is_short_dry_and_bright.
 - 0.11.0 saves the rest of the fight (fight state and timer, pause, the keep-away point, the parry after a melee wound),
   the token holders (up to two, N1), the block and the fall pose, so it raises `SAVE_VERSION` to 6. The place a guard
   walks to round the player (6.3, N1) is derived from the guards in the fight and is not saved.

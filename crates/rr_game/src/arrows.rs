@@ -13,7 +13,9 @@
 //! ([`stuff::drop_point`]), or is gone when nothing below catches it; one
 //! in four of those that met something hard breaks ([`stuff::breaks`],
 //! seeded by the level's name and the [`ShotCount`]); the level's edge and
-//! the railings (`Air`) never break one. Blunt arrows thud loudly and never stick: they
+//! the railings (`Air`) never break one, and a fire arrow never breaks. A
+//! dropped arrow lies along the face it fell from ([`lying`]); a broken one
+//! snaps and throws a few splinters ([`splinters`], Q85). Blunt arrows thud loudly and never stick: they
 //! drop from every material, and off a guard at his feet. So does a
 //! broadhead that glances off a guard; neither breaks there. The drop makes
 //! no second noise: the impact's noise has already sounded at the hit.
@@ -42,6 +44,9 @@ use bevy::prelude::*;
 use rr_core::ai::{HitOutcome, HitZone, hit_by_arrow};
 use rr_core::inventory::ArrowKind;
 use rr_core::stealth::{FIRE_ARROW_LIGHT, NoiseEvent, NoiseKind};
+
+pub mod lying;
+pub mod splinters;
 
 /// Gravity in m/s².
 pub const GRAVITY: f32 = 9.81;
@@ -105,13 +110,14 @@ pub enum Rest {
 /// the drop point, unless nothing caught it there or it breaks. It breaks
 /// when `roll` says so ([`stuff::breaks`]) and what it met is hard: a
 /// material that does not keep, other than `Air` (the level's edge, a
-/// railing) and `Water`.
+/// railing) and `Water`. A fire arrow never breaks: it burns on where it
+/// lies.
 pub fn rest_in_level(kind: ArrowKind, met: Option<Stuff>, lies: Option<Vec3>, roll: bool) -> Rest {
     let keeps = met.is_none_or(Stuff::keeps);
     let hard = met.is_some_and(|m| !m.keeps() && !matches!(m, Stuff::Air | Stuff::Water));
     match lies {
         _ if keeps && kind != ArrowKind::Blunt => Rest::Stuck,
-        Some(at) if !(hard && roll) => Rest::Lies(at),
+        Some(at) if !(hard && roll) || kind == ArrowKind::Fire => Rest::Lies(at),
         _ => Rest::Gone,
     }
 }
@@ -404,6 +410,8 @@ pub fn fly_arrows(
         t.translation = point;
         let number = shots.0;
         shots.0 += 1;
+        // The face of a level box it met, and where an arrow off it lies.
+        let mut face = None;
         let rest = match hit.thing {
             HitThing::Guard(g, zone) => {
                 let (mut outcome, mut below) = (HitOutcome::NoEffect, None);
@@ -444,6 +452,7 @@ pub fn fly_arrows(
                 }
                 let met = met_at(&world, &h);
                 let lies = stuff::drop_point(&world.collision.boxes, &world.stuff, &h);
+                face = Some((h.normal, lies));
                 let roll = stuff::breaks(seed_of(&level.0.layout.name), number);
                 rest_in_level(arrow.kind, met, lies, roll)
             }
@@ -475,12 +484,17 @@ pub fn fly_arrows(
                 sfx.write(Sfx::at(SoundId::ArrowImpact, point));
             }
         }
+        // Gone although something below would catch it: it broke there.
+        if let (Rest::Gone, Some((normal, Some(below)))) = (rest, face) {
+            splinters::snap(&mut commands, &mut sfx, point, normal, below.y, number);
+        }
         // The noise has sounded at the hit; where it comes to rest is silent.
         match rest {
             Rest::Stuck => {}
             Rest::Lies(at) => {
-                t.translation = at;
-                t.rotation = lying_rotation(vel);
+                let normal = face.map(|(n, _)| n);
+                (t.translation, t.rotation) =
+                    lying::pose(&world.collision.boxes, &world.stuff, at, vel, normal);
             }
             Rest::Gone => {
                 commands.entity(e).despawn();
@@ -537,6 +551,10 @@ impl Plugin for ArrowsPlugin {
                     .chain()
                     .after(crate::player::simulate_player)
                     .before(crate::stealth::StealthUpdate),
+            )
+            .add_systems(
+                Update,
+                (splinters::spring_splinters, splinters::fly_splinters).chain(),
             );
     }
 }
@@ -1337,8 +1355,10 @@ mod tests {
             "{}",
             t.translation
         );
-        // Flat, pointing where it flew.
-        assert!((t.rotation * Vec3::NEG_Z).abs_diff_eq(Vec3::Z, 1e-3));
+        // Flat, along the wall: after a square hit, to the left of the
+        // face's normal seen from above (`lying::direction`).
+        let along = t.rotation * Vec3::NEG_Z;
+        assert!(along.abs_diff_eq(Vec3::NEG_X, 1e-3), "{along}");
         // A broadhead stays in the wainscot where it hit.
         let broadhead = shoot(&mut app, ArrowKind::Broadhead, WAINSCOT, Vec3::Z);
         let (a, t) = rest_of(&app, broadhead).expect("it stays");
@@ -1354,7 +1374,7 @@ mod tests {
         set_count(&mut app, MANSION_WHOLE);
         let fire = shoot(&mut app, ArrowKind::Fire, PLASTER, Vec3::Z);
         let (a, t) = rest_of(&app, fire).expect("it lies");
-        assert!(a.stuck && a.age < 0.2, "{a:?}");
+        assert!(a.stuck && a.age < 0.15, "{a:?}");
         assert!(
             t.translation.abs_diff_eq(ON_THE_FLOOR, 1e-3),
             "{}",
@@ -1374,6 +1394,198 @@ mod tests {
         run(&mut app, 70);
         assert!(lights(&app).is_empty(), "burnt out");
         assert!(rest_of(&app, fire).is_some(), "it still lies there");
+    }
+
+    #[test]
+    fn a_fire_arrow_never_breaks_off_stone() {
+        // At an impact number whose drop breaks a broadhead off the
+        // plaster, a fire arrow lies on the floor and burns (finding #1 of
+        // the review of B3a).
+        use rr_core::campaign::MissionId;
+        let mut app = mission(MissionId::Mansion);
+        set_count(&mut app, MANSION_BREAKS);
+        let fire = shoot(&mut app, ArrowKind::Fire, PLASTER, Vec3::Z);
+        let (a, t) = rest_of(&app, fire).expect("it lies, unbroken");
+        assert!(a.stuck && a.age < 0.15, "{a:?}");
+        assert!(
+            t.translation.abs_diff_eq(ON_THE_FLOOR, 1e-3),
+            "{}",
+            t.translation
+        );
+        let burning = app.world().resource::<BurningArrows>().0.clone();
+        assert_eq!(burning.len(), 1, "it burns");
+        assert_eq!(count(&app), MANSION_BREAKS + 1);
+    }
+
+    #[test]
+    fn a_dropped_arrow_lies_along_the_wall_out_of_it() {
+        // Off the plaster a fire arrow lies along the wall, its point and
+        // its flame 0.1 m in front of it (finding #3 of the review of B3a).
+        use rr_core::campaign::MissionId;
+        let mut app = mission(MissionId::Mansion);
+        set_count(&mut app, MANSION_WHOLE);
+        let fire = shoot(&mut app, ArrowKind::Fire, PLASTER, Vec3::Z);
+        let (_, t) = rest_of(&app, fire).expect("it lies");
+        let along = t.rotation * Vec3::NEG_Z;
+        assert!(along.abs_diff_eq(Vec3::NEG_X, 1e-3), "{along}");
+        let flame = t.translation + t.rotation * crate::viewmodel::fire::FIRE_TIP;
+        let tip = t.translation + t.rotation * (Vec3::NEG_Z * lying::TIP);
+        for p in [flame, tip] {
+            assert!((p.z - ON_THE_FLOOR.z).abs() < 1e-3, "{p}");
+        }
+        // Shot at a slant, it lies the way it flew along the wall.
+        set_count(&mut app, MANSION_WHOLE);
+        let slant = Vec3::new(0.28, 0.0, 0.96);
+        let arrow = shoot(&mut app, ArrowKind::Broadhead, PLASTER, slant);
+        let (_, t) = rest_of(&app, arrow).expect("it lies");
+        let along = t.rotation * Vec3::NEG_Z;
+        assert!(along.abs_diff_eq(Vec3::X, 1e-3), "{along}");
+        assert!((t.translation.z - ON_THE_FLOOR.z).abs() < 1e-3, "{t:?}");
+    }
+
+    /// Every sound asked for.
+    #[derive(Resource, Default)]
+    struct Played(Vec<Sfx>);
+
+    /// The mansion as the game builds it, with every noise and sound
+    /// recorded, at impact number `n`.
+    fn mansion_heard(n: u32) -> App {
+        let mut app = listening_app();
+        app.init_resource::<Played>().add_systems(
+            Last,
+            |mut s: MessageReader<Sfx>, mut p: ResMut<Played>| {
+                p.0.extend(s.read().copied());
+            },
+        );
+        crate::flow::start_mission(app.world_mut(), rr_core::campaign::MissionId::Mansion);
+        run(&mut app, 3);
+        set_count(&mut app, n);
+        app.world_mut().resource_mut::<Heard>().0.clear();
+        app.world_mut().resource_mut::<Played>().0.clear();
+        app
+    }
+
+    fn snaps(app: &App) -> Vec<Vec3> {
+        app.world()
+            .resource::<Played>()
+            .0
+            .iter()
+            .filter(|s| s.sound == SoundId::ArrowSnap)
+            .filter_map(|s| s.at)
+            .collect()
+    }
+
+    /// The breaks that show splinters, by seed, and the splinters' places.
+    fn splinters_seen(app: &mut App) -> (Vec<u32>, Vec<Vec3>) {
+        let world = app.world_mut();
+        let mut seeds: Vec<u32> = world
+            .query::<&splinters::Splinters>()
+            .iter(world)
+            .map(|s| s.seed)
+            .collect();
+        seeds.sort_unstable();
+        let places = world
+            .query_filtered::<&GlobalTransform, With<splinters::Splinter>>()
+            .iter(world)
+            .map(GlobalTransform::translation)
+            .collect();
+        (seeds, places)
+    }
+
+    #[test]
+    fn a_broken_arrow_snaps_and_splinters() {
+        // Q85: a broadhead that breaks off the plaster snaps, once, where it
+        // hit, and four to six splinters spring off the wall and fall to
+        // the floor; half a second later they are gone. The guards hear the
+        // impact only.
+        let mut app = mansion_heard(MANSION_BREAKS);
+        let arrow = shoot(&mut app, ArrowKind::Broadhead, PLASTER, Vec3::Z);
+        assert!(rest_of(&app, arrow).is_none(), "it broke");
+        let at = snaps(&app);
+        assert_eq!(at.len(), 1, "{at:?}");
+        assert!((at[0].z - 7.5).abs() < 1e-3 && at[0].y > 5.0, "{at:?}");
+        let impacts = app.world().resource::<Played>().0.iter();
+        assert_eq!(
+            impacts.filter(|s| s.sound == SoundId::ArrowImpact).count(),
+            1
+        );
+        assert_eq!(app.world().resource::<Heard>().0.len(), 1, "one noise");
+        let (seeds, places) = splinters_seen(&mut app);
+        assert_eq!(seeds, vec![MANSION_BREAKS]);
+        assert!((4..=6).contains(&places.len()), "{places:?}");
+        for p in &places {
+            assert!(p.z < 7.5 && p.y >= ON_THE_FLOOR.y - 1e-4, "{p}");
+            assert!(p.distance(at[0]) < 1.0, "{p}");
+        }
+        assert!(
+            app.world().resource::<BurningArrows>().0.is_empty(),
+            "no light"
+        );
+        run(&mut app, 30);
+        let (seeds, places) = splinters_seen(&mut app);
+        assert!(
+            seeds.is_empty() && places.is_empty(),
+            "{seeds:?} {places:?}"
+        );
+        assert_eq!(snaps(&app).len(), 1);
+    }
+
+    #[test]
+    fn only_a_broken_arrow_snaps() {
+        // Whole off the plaster, at the level's edge, into the railing, a
+        // fire arrow and a water arrow at an impact number that breaks:
+        // no snap and no splinters.
+        let none = |app: &mut App, what: &str| {
+            assert_eq!(snaps(app), Vec::<Vec3>::new(), "{what}");
+            assert_eq!(splinters_seen(app).0, Vec::<u32>::new(), "{what}");
+        };
+        let mut app = mansion_heard(MANSION_WHOLE);
+        shoot(&mut app, ArrowKind::Broadhead, PLASTER, Vec3::Z);
+        none(&mut app, "whole");
+        for kind in [ArrowKind::Fire, ArrowKind::Water] {
+            let mut app = mansion_heard(MANSION_BREAKS);
+            shoot(&mut app, kind, PLASTER, Vec3::Z);
+            none(&mut app, &format!("{kind:?}"));
+        }
+        let mut app = mansion_heard(MANSION_BREAKS);
+        shoot(
+            &mut app,
+            ArrowKind::Broadhead,
+            Vec3::new(1.0, 4.0, -6.0),
+            Vec3::Z,
+        );
+        none(&mut app, "railing");
+        let mut app = mansion_heard(MANSION_BREAKS);
+        loose(
+            &mut app,
+            ArrowKind::Broadhead,
+            Vec3::new(20.0, 5.0, 0.0),
+            Vec3::X * 30.0,
+        );
+        run(&mut app, 60);
+        assert_eq!(count(&app), MANSION_BREAKS + 1, "it hit the edge");
+        none(&mut app, "edge");
+    }
+
+    #[test]
+    fn at_most_two_breaks_show_their_splinters() {
+        // Three arrows break off the plaster within a third of a second
+        // (impacts 0, 3 and 6 break in the mansion): the oldest splinters
+        // go when the third break comes.
+        let mut app = mansion_heard(0);
+        for n in [0, 3, 6] {
+            set_count(&mut app, n);
+            loose(&mut app, ArrowKind::Broadhead, PLASTER, Vec3::Z * 30.0);
+            run(&mut app, 7);
+        }
+        assert_eq!(snaps(&app).len(), 3);
+        let (seeds, places) = splinters_seen(&mut app);
+        assert_eq!(seeds, vec![3, 6]);
+        assert!(
+            places.len() <= 2 * splinters::MOST as usize,
+            "{}",
+            places.len()
+        );
     }
 
     /// Counts every `falls::Impact`.
@@ -1557,6 +1769,8 @@ mod tests {
         );
         assert_eq!(rest_in_level(Blunt, stone, Some(p), true), Rest::Gone);
         assert_eq!(rest_in_level(Fire, stone, None, false), Rest::Gone);
+        // A fire arrow never breaks: it burns on where it lies (D10).
+        assert_eq!(rest_in_level(Fire, stone, Some(p), true), Rest::Lies(p));
         // The edge, a railing and water never break it.
         for soft in [Stuff::Air, Stuff::Water] {
             assert_eq!(

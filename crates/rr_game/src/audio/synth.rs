@@ -24,6 +24,7 @@ mod harp;
 mod harp_tests;
 mod leaves;
 mod menu;
+mod snap;
 mod steps;
 mod tune;
 
@@ -616,6 +617,8 @@ pub enum Sfx {
     ArrowImpactStone,
     /// Arrow hitting straw: a muffled thup.
     ArrowImpactStraw,
+    /// Arrow breaking on stone: a dry wooden snap (Q85).
+    ArrowSnap,
     /// Water arrow bursting.
     WaterSplash,
     /// A flame doused: a noisy hiss whose high band dies first.
@@ -716,6 +719,7 @@ impl Sfx {
         Sfx::ArrowImpactWood,
         Sfx::ArrowImpactStone,
         Sfx::ArrowImpactStraw,
+        Sfx::ArrowSnap,
         Sfx::WaterSplash,
         Sfx::Hiss,
         Sfx::DoorCreak,
@@ -794,6 +798,7 @@ pub fn synth(sfx: Sfx, seed: u32) -> Pcm {
         Sfx::ArrowImpactWood => (arrow_wood(rng), 0.75),
         Sfx::ArrowImpactStone => (arrow_stone(rng), 0.7),
         Sfx::ArrowImpactStraw => (arrow_straw(rng), 0.55),
+        Sfx::ArrowSnap => (snap::snap(rng), 0.6),
         Sfx::WaterSplash => (water_splash(rng), 0.7),
         Sfx::Hiss => (hiss(rng), 0.6),
         Sfx::DoorCreak => (door_creak(rng), 0.5),
@@ -1973,8 +1978,9 @@ mod tests {
 
     #[test]
     fn sfx_all_lists_every_effect_once() {
-        assert_eq!(Sfx::ALL.len(), 67);
-        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 67);
+        assert_eq!(Sfx::ALL.len(), 68);
+        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 68);
+        assert!(Sfx::ALL.contains(&Sfx::ArrowSnap));
         assert!(Sfx::ALL.contains(&Sfx::BladeHit));
         assert_eq!(Floor::ALL.iter().collect::<HashSet<_>>().len(), 8);
         for floor in Floor::ALL {
@@ -2066,6 +2072,41 @@ mod tests {
     }
 
     #[test]
+    fn an_arrow_snap_is_short_dry_and_bright() {
+        // Q85: an arrow that breaks on stone snaps like a dry stick. Checked
+        // by numbers, not by ear: it peaks at once and never clips, lasts
+        // 0.22 s with nearly all of it in the first 60 ms (no ring, no
+        // skitter), and is brighter than an arrow into wood.
+        for seed in 0..6 {
+            let pcm = synth(Sfx::ArrowSnap, seed);
+            let s = &pcm.samples;
+            assert_eq!(s.len(), secs(0.22), "seed {seed}");
+            assert!(
+                (pcm.peak() - 0.6).abs() < 1e-6,
+                "seed {seed}: {}",
+                pcm.peak()
+            );
+            assert!(s.iter().all(|x| x.is_finite() && x.abs() <= 0.6 + 1e-6));
+            let loudest = s
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+                .map(|(i, _)| i)
+                .unwrap();
+            assert!(loudest < secs(0.015), "seed {seed}: loudest at {loudest}");
+            let energy = |part: &[f32]| part.iter().map(|x| x * x).sum::<f32>();
+            let early = energy(&s[..secs(0.06)]) / energy(s);
+            assert!(early > 0.95, "seed {seed}: {early}");
+        }
+        let mean = |sfx: Sfx, measure: fn(&[f32]) -> f32| {
+            (0..6).map(|s| measure(&synth(sfx, s).samples)).sum::<f32>() / 6.0
+        };
+        let snap = mean(Sfx::ArrowSnap, brightness);
+        let wood = mean(Sfx::ArrowImpactWood, brightness);
+        assert!(snap > wood * 1.5, "snap {snap} wood {wood}");
+    }
+
+    #[test]
     fn a_blade_hit_is_short_sharp_and_dry() {
         // Decision 0003 checks the character by analysis, not by ear. A
         // blade on a padded coat hits at once, is over within a third of a
@@ -2125,6 +2166,7 @@ mod tests {
             (Sfx::ArrowImpactWood, 9_923),
             (Sfx::ArrowImpactStone, 7_718),
             (Sfx::ArrowImpactStraw, 6_615),
+            (Sfx::ArrowSnap, 4_851),
             (Sfx::WaterSplash, 13_230),
             (Sfx::Hiss, 28_665),
             (Sfx::DoorCreak, 27_563),
@@ -2697,6 +2739,7 @@ mod tests {
             (Sfx::ArrowImpactWood, 0.07956, 0.01250),
             (Sfx::ArrowImpactStone, 0.03690, 0.30915),
             (Sfx::ArrowImpactStraw, 0.07773, 0.17264),
+            (Sfx::ArrowSnap, 0.04181, 0.11668),
             (Sfx::WaterSplash, 0.08932, 0.13802),
             (Sfx::Hiss, 0.07907, 0.34753),
             (Sfx::DoorCreak, 0.08593, 0.13562),
