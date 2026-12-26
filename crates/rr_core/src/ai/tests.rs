@@ -1634,6 +1634,36 @@ fn a_quick_shot_glances_off_an_investigating_guard_who_sees_the_player() {
 }
 
 #[test]
+fn behind_is_a_rule_of_the_blade_only() {
+    // A bump lets a guard who is not hunting feel the player all round, and
+    // a blade in his back still kills him. An arrow does not ask where it
+    // came from: a quick broadhead in his back glances off, in either zone.
+    for zone in [HitZone::Head, HitZone::Body] {
+        let mut g = guard_in(AwarenessState::Suspicious, None);
+        let power = bow::MIN_RELEASE_POWER;
+        assert_eq!(
+            hit_by_arrow(
+                &mut g,
+                ArrowKind::Broadhead,
+                zone,
+                power,
+                behind(4.0),
+                BUMPED
+            ),
+            HitOutcome::Startled,
+            "{zone:?}"
+        );
+        assert_eq!((g.points, g.state), (0, AwarenessState::Investigating));
+        assert_eq!(g.last_known, Some(behind(4.0)));
+    }
+    let mut g = guard_in(AwarenessState::Suspicious, None);
+    assert_eq!(
+        hit_by_sword(&mut g, SwordBlow::Slash, Tier::Militia, behind(0.6), BUMPED),
+        HitOutcome::Killed
+    );
+}
+
+#[test]
 fn a_sleeper_who_is_not_bumped_counts_as_unaware() {
     // Q83: within his 1.0 m a sleeper sees a thief faintly even in the
     // dark (study T1: 0.4908 lit, 0.0117 dark, 0.509 m from eye to eye).

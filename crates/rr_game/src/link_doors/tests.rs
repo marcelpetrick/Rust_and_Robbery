@@ -667,6 +667,7 @@ fn a_blunt_arrow_into_the_court_draws_gustav_off_and_the_thief_slips_past() {
                 kind: rr_core::inventory::ArrowKind::Blunt,
                 stuck: false,
                 age: 0.0,
+                power: crate::arrows::FULL_DRAW,
             },
             Transform::from_translation(eye),
         ));
@@ -861,6 +862,7 @@ fn a_blunt_arrow_on_the_court_wall_above_his_head_draws_gustav_off() {
             kind: rr_core::inventory::ArrowKind::Blunt,
             stuck: false,
             age: 0.0,
+            power: crate::arrows::FULL_DRAW,
         },
         Transform::from_translation(from),
     ));
@@ -885,6 +887,7 @@ fn stick(app: &mut App, kind: rr_core::inventory::ArrowKind, at: Vec3) -> Entity
                 kind,
                 stuck: true,
                 age: 0.0,
+                power: crate::arrows::FULL_DRAW,
             },
             Transform::from_translation(at),
         ))
@@ -942,6 +945,7 @@ fn an_arrow_counts_as_stuck_in_the_leaves_within_5_cm_of_the_shut_box() {
         kind: ArrowKind::Broadhead,
         stuck,
         age: 0.0,
+        power: crate::arrows::FULL_DRAW,
     };
     assert!(stuck_in(&blocker, &arrow(true), Vec3::new(0.5, 1.0, 0.05)));
     assert!(stuck_in(&blocker, &arrow(true), Vec3::new(0.5, 1.0, 0.14)));

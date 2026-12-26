@@ -2978,3 +2978,151 @@ fn a_wounded_guard_catches_a_player_who_backs_away_with_a_drawn_bow() {
     );
     assert_eq!(sprinting, walking, "sprinting back");
 }
+
+// ---- the draw power and the sight an arrow carries to a guard ----
+
+/// Holds the attack for `frames` steps and lets go: the power of the
+/// arrow that left the bow.
+fn loose_after(app: &mut App, frames: usize) -> f32 {
+    hold_primary(app, true);
+    run(app, frames);
+    hold_primary(app, false);
+    run(app, 1);
+    app.world_mut()
+        .query::<&crate::arrows::Arrow>()
+        .iter(app.world())
+        .map(|a| a.power)
+        .next()
+        .expect("an arrow left the bow")
+}
+
+/// Where the player aims at a guard of the trainee's height whose feet are
+/// at `feet`: the middle of his body.
+fn chest_at(feet: Vec3) -> Vec3 {
+    feet + Vec3::Y * crate::arrows::BODY_CENTRE * crate::guards::model::GERALD.height
+        / crate::arrows::STANDARD_HEIGHT
+}
+
+#[test]
+fn a_quick_shot_glances_off_an_alert_guard_in_the_game() {
+    // The draw power travels with the arrow from the bow to the guard: after
+    // 12 steps of draw (0.2 s, power 1/3) a broadhead in the body glances
+    // off an alert guard; after a full draw it wounds him.
+    for (frames, power, points) in [
+        (12, 1.0 / 3.0, 0),
+        (40, crate::arrows::FULL_DRAW, rr_core::ai::BODY_ARROW_POINTS),
+    ] {
+        let mut app = archer();
+        let feet = bearing(0.0, 4.0);
+        let g = post(&mut app, feet, Vec3::Z, AwarenessState::Alerted);
+        place(&mut app, SPOT, chest_at(feet));
+        run(&mut app, 1);
+        let loosed = loose_after(&mut app, frames);
+        assert!((loosed - power).abs() < 1e-3, "{frames} steps: {loosed}");
+        run(&mut app, 30);
+        assert_eq!(arrows_in_flight(&mut app), 0, "{frames} steps: it met him");
+        let b = brain(&app, g);
+        assert_eq!(
+            (b.state, b.points),
+            (AwarenessState::Alerted, points),
+            "{frames} steps"
+        );
+    }
+}
+
+/// Each fixed tick in which an arrow met a guard: the brains just before
+/// and just after the arrows flew.
+#[derive(Resource, Default)]
+struct ArrowContacts {
+    before: Vec<Snap>,
+    arrows: usize,
+    hits: Vec<(Snap, Snap)>,
+}
+
+fn arrow_snap_before(
+    mut c: ResMut<ArrowContacts>,
+    q: Query<(&crate::guards::GuardBrain, &crate::guards::Sighting)>,
+    arrows: Query<(), With<crate::arrows::Arrow>>,
+) {
+    c.before = snaps(&q);
+    c.arrows = arrows.iter().count();
+}
+
+fn arrow_snap_after(
+    mut c: ResMut<ArrowContacts>,
+    q: Query<(&crate::guards::GuardBrain, &crate::guards::Sighting)>,
+    arrows: Query<(), With<crate::arrows::Arrow>>,
+) {
+    let before = std::mem::take(&mut c.before);
+    if arrows.iter().count() < c.arrows {
+        c.hits.extend(before.into_iter().zip(snaps(&q)));
+    }
+}
+
+/// Pins the sight with `pin`, holds the guards still and watches each
+/// arrow that meets one.
+fn watch_arrows(app: &mut App, pin: Pin) {
+    app.insert_resource(pin)
+        .init_resource::<ArrowContacts>()
+        .add_systems(
+            FixedUpdate,
+            (
+                pin_sight
+                    .after(crate::stealth::StealthUpdate)
+                    .before(crate::guards::GuardUpdate),
+                hold_still
+                    .after(crate::guards::guard_think)
+                    .before(crate::guards::guard_move),
+                arrow_snap_before.before(crate::arrows::fly_arrows),
+                arrow_snap_after
+                    .after(crate::arrows::fly_arrows)
+                    .before(crate::stealth::StealthUpdate),
+            ),
+        );
+}
+
+/// A quick shot (12 steps of draw) at the body of a thinking guard 4 m
+/// north who investigates, facing `facing`, with the player at
+/// visibility 0.25: the brain as the arrow met him and just after.
+fn quick_shot_at_an_investigating_guard(facing: Vec3) -> (Snap, Snap) {
+    let mut app = archer();
+    watch_arrows(
+        &mut app,
+        Pin {
+            visibility: 0.25,
+            bump: false,
+        },
+    );
+    let feet = bearing(0.0, 4.0);
+    thinker(&mut app, 4.0, facing, AwarenessState::Investigating);
+    place(&mut app, SPOT, chest_at(feet));
+    // He thinks for a while before the draw, so his sight is his own.
+    run(&mut app, 6);
+    assert!(loose_after(&mut app, 12) < rr_core::ai::WOUNDING_DRAW);
+    run(&mut app, 30);
+    let hits = &app.world().resource::<ArrowContacts>().hits;
+    assert_eq!(hits.len(), 1, "one arrow, one hit: {hits:?}");
+    hits[0]
+}
+
+#[test]
+fn a_quick_shot_glances_off_an_investigating_guard_in_the_game() {
+    // `fly_arrows` reads what he saw on his last tick: facing the player
+    // of visibility 0.25 from 4 m he sees him at 0.3889, and the quick
+    // broadhead glances off.
+    let (at, after) = quick_shot_at_an_investigating_guard(Vec3::Z);
+    assert_eq!(at.state, AwarenessState::Investigating);
+    assert_sight(at.sight, 0.388_856_68, false);
+    assert_eq!(
+        (after.state, after.points),
+        (AwarenessState::Investigating, 0)
+    );
+    // His back to the player, he sees nothing: the same shot wounds him.
+    let (at, after) = quick_shot_at_an_investigating_guard(Vec3::NEG_Z);
+    assert_eq!(at.state, AwarenessState::Investigating);
+    assert_sight(at.sight, 0.0, false);
+    assert_eq!(
+        (after.state, after.points),
+        (AwarenessState::Alerted, rr_core::ai::BODY_ARROW_POINTS)
+    );
+}

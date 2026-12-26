@@ -4643,6 +4643,7 @@ fn a_blunt_arrow_on_the_warehouse_roof_draws_matthias_over() {
             kind: rr_core::inventory::ArrowKind::Blunt,
             stuck: false,
             age: 0.0,
+            power: crate::arrows::FULL_DRAW,
         },
         Transform::from_translation(crate::bridge::vec3(spot) + Vec3::Y * 0.6),
     ));

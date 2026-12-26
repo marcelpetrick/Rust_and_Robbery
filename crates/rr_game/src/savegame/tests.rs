@@ -933,6 +933,7 @@ fn smoke_and_flying_arrows_do_not_outlive_a_load() {
         kind: ArrowKind::Water,
         stuck: false,
         age: 0.0,
+        power: crate::arrows::FULL_DRAW,
     };
     app.world_mut().spawn((arrow, Transform::default()));
     let world = app.world_mut();

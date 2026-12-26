@@ -438,6 +438,7 @@ pub fn use_bow(
             kind,
             stuck: false,
             age: 0.0,
+            power: shot.power,
         },
         Transform::from_translation(eye + forward * 0.3)
             .with_rotation(crate::arrows::arrow_rotation(vel)),

@@ -284,6 +284,7 @@ fn starting_a_mission_swaps_the_level_and_its_rules() {
             kind: rr_core::inventory::ArrowKind::Broadhead,
             stuck: true,
             age: 0.0,
+            power: crate::arrows::FULL_DRAW,
         })
         .id();
     request(&mut app, FlowRequest::Start(MissionId::Mansion));

@@ -2,6 +2,11 @@
 //! Arrows in flight: gravity, a swept segment against the level, guards,
 //! the dummy and the straw targets, and what each arrow kind does on impact.
 //!
+//! Each guard has a body and a head sphere, at heights that scale with his
+//! own ([`guard_spheres`]). An arrow carries the draw power it left the bow
+//! with to the hit rule, and a wound that leaves the guard standing sends
+//! [`Wounded`], so he flinches as from a sword (combat design, section 8).
+//!
 //! Broadheads stick where they land. Blunt arrows thud loudly and drop.
 //! Water arrows burst and put out flames within [`DOUSE_RADIUS`] of the
 //! splash, both the rendered light and the gameplay light field (which is
@@ -15,7 +20,8 @@
 
 use crate::bridge::v3;
 use crate::collision::Aabb;
-use crate::guards::{Carried, GuardBrain, Sighting};
+use crate::flinch::Wounded;
+use crate::guards::{Carried, GuardBrain, GuardInfo, Sighting};
 use crate::interact::{Dummy, Mission, StrawTarget, YardState};
 use crate::level::blueprint::LightKind;
 use crate::level::{GameLight, StaticWorld};
@@ -57,6 +63,11 @@ pub struct Arrow {
     pub stuck: bool,
     /// Seconds since it was loosed.
     pub age: f32,
+    /// Draw power the bow loosed it at, from
+    /// [`rr_core::bow::MIN_RELEASE_POWER`] to [`FULL_DRAW`]: below
+    /// [`rr_core::ai::WOUNDING_DRAW`] a broadhead or fire arrow glances off a
+    /// guard who is not unaware (combat design, section 8).
+    pub power: f32,
 }
 
 /// Marks a fire arrow that water has put out.
@@ -84,6 +95,23 @@ pub fn arrow_light(index: u32, arrow: &Arrow, doused: bool) -> Option<GameLight>
         lit: true,
     })
 }
+
+/// Height in metres of the guard the hit spheres are measured on; each
+/// guard's sphere heights scale with his own height.
+pub const STANDARD_HEIGHT: f32 = 1.80;
+/// Height of the body sphere's centre above the feet of a guard of
+/// [`STANDARD_HEIGHT`].
+pub const BODY_CENTRE: f32 = 1.15;
+/// Radius of the body sphere, the same for every guard.
+pub const BODY_RADIUS: f32 = 0.32;
+/// Height of the head sphere's centre above the feet of a guard of
+/// [`STANDARD_HEIGHT`].
+pub const HEAD_CENTRE: f32 = 1.65;
+/// Radius of the head sphere, the same for every guard.
+pub const HEAD_RADIUS: f32 = 0.16;
+/// Height of both spheres' centres above the ground under a guard who lies
+/// knocked out or dead.
+pub const LYING_CENTRE: f32 = 0.25;
 
 /// Something an arrow hit.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -180,6 +208,34 @@ pub fn first_hit(
     })
 }
 
+/// The body and the head sphere of `guard`, who stands on `feet` and is
+/// `height` tall, or lies there when `lying` (combat design, section 8).
+pub fn guard_spheres(
+    guard: Entity,
+    feet: Vec3,
+    height: f32,
+    lying: bool,
+) -> [(HitThing, Vec3, f32); 2] {
+    let scale = height / STANDARD_HEIGHT;
+    let (body, head) = if lying {
+        (LYING_CENTRE, LYING_CENTRE)
+    } else {
+        (BODY_CENTRE * scale, HEAD_CENTRE * scale)
+    };
+    [
+        (
+            HitThing::Guard(guard, HitZone::Body),
+            feet + Vec3::Y * body,
+            BODY_RADIUS,
+        ),
+        (
+            HitThing::Guard(guard, HitZone::Head),
+            feet + Vec3::Y * head,
+            HEAD_RADIUS,
+        ),
+    ]
+}
+
 /// Index of the straw target whose face is hit at `point`.
 pub fn target_at(point: Vec3, targets: &[StrawTarget]) -> Option<usize> {
     targets
@@ -219,7 +275,13 @@ pub fn fly_arrows(
     world: Res<StaticWorld>,
     mut arrows: Query<(Entity, &mut Arrow, &mut Transform, Has<Doused>)>,
     mut guards: Query<
-        (Entity, &mut GuardBrain, &Transform, &Sighting),
+        (
+            Entity,
+            &mut GuardBrain,
+            &Transform,
+            &Sighting,
+            Option<&GuardInfo>,
+        ),
         (Without<Arrow>, Without<Carried>),
     >,
     mut dummies: Query<(Entity, &mut Dummy, &Transform), (Without<Arrow>, Without<GuardBrain>)>,
@@ -232,29 +294,17 @@ pub fn fly_arrows(
     mut mission: ResMut<Mission>,
     mut noise: MessageWriter<Noise>,
     mut sfx: MessageWriter<Sfx>,
+    mut wounded: MessageWriter<Wounded>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
     let mut spheres: Vec<(HitThing, Vec3, f32)> = Vec::new();
-    for (e, brain, t, _) in &guards {
+    for (e, brain, t, _, info) in &guards {
+        let height = info.map_or(STANDARD_HEIGHT, |i| i.body.height);
         let lying = brain.0.state.is_incapacitated();
-        let (chest, head) = if lying {
-            (Vec3::Y * 0.25, Vec3::Y * 0.25)
-        } else {
-            (Vec3::Y * 1.15, Vec3::Y * 1.65)
-        };
-        spheres.push((
-            HitThing::Guard(e, HitZone::Body),
-            t.translation + chest,
-            0.32,
-        ));
-        spheres.push((
-            HitThing::Guard(e, HitZone::Head),
-            t.translation + head,
-            0.16,
-        ));
+        spheres.extend(guard_spheres(e, t.translation, height, lying));
     }
     for (e, d, t) in &dummies {
         if !d.down {
@@ -287,22 +337,25 @@ pub fn fly_arrows(
         t.translation = point;
         match hit.thing {
             HitThing::Guard(g, zone) => {
-                if let Ok((_, mut brain, _, sighting)) = guards.get_mut(g) {
+                if let Ok((_, mut brain, _, sighting, _)) = guards.get_mut(g) {
                     let shooter = point - vel.normalize_or_zero() * 10.0;
-                    // Every arrow counts as fully drawn until it carries
-                    // its draw power from the bow; what he saw of the player
-                    // on his last tick decides whether he is unaware.
+                    // The draw power came with the arrow from the bow; what
+                    // he saw of the player on his last tick decides whether
+                    // he is unaware.
                     let outcome = hit_by_arrow(
                         &mut brain.0,
                         arrow.kind,
                         zone,
-                        FULL_DRAW,
+                        arrow.power,
                         v3(shooter),
                         sighting.0,
                     );
                     match outcome {
                         HitOutcome::Killed => mission.0.record_kill(),
                         HitOutcome::KnockedOut => mission.0.record_knockout(),
+                        HitOutcome::Wounded => {
+                            wounded.write(Wounded(g));
+                        }
                         _ => {}
                     }
                 }
@@ -419,6 +472,11 @@ mod tests {
     }
 
     fn loose(app: &mut App, kind: ArrowKind, at: Vec3, vel: Vec3) -> Entity {
+        loose_drawn(app, kind, at, vel, FULL_DRAW)
+    }
+
+    /// An arrow of `kind` flying from `at` with `vel`, loosed at `power`.
+    fn loose_drawn(app: &mut App, kind: ArrowKind, at: Vec3, vel: Vec3, power: f32) -> Entity {
         app.world_mut()
             .spawn((
                 Arrow {
@@ -426,6 +484,7 @@ mod tests {
                     kind,
                     stuck: false,
                     age: 0.0,
+                    power,
                 },
                 Transform::from_translation(at),
             ))
@@ -589,6 +648,7 @@ mod tests {
                         kind: ArrowKind::Broadhead,
                         stuck: true,
                         age,
+                        power: FULL_DRAW,
                     },
                     Transform::from_xyz(0.0, 1.0, 0.0),
                 ))
@@ -650,6 +710,7 @@ mod tests {
             kind: ArrowKind::Fire,
             stuck,
             age,
+            power: FULL_DRAW,
         }
     }
 
@@ -779,6 +840,7 @@ mod tests {
             kind: ArrowKind::Water,
             stuck: false,
             age: 0.0,
+            power: FULL_DRAW,
         };
         let splash = put(&mut app, water, spot + Vec3::Y * 0.5);
         run(&mut app, 6);
@@ -916,5 +978,175 @@ mod tests {
         let v = Vec3::new(1.0, 0.0, 0.0);
         assert!((arrow_rotation(v) * Vec3::NEG_Z).abs_diff_eq(Vec3::X, 1e-5));
         assert_eq!(arrow_rotation(Vec3::ZERO), Quat::IDENTITY);
+    }
+
+    fn close(got: f32, want: f32) -> bool {
+        (got - want).abs() < 1e-5
+    }
+
+    /// Frames out of the next `frames` in which guard `g` flinches, and how
+    /// far back he was jolted at most.
+    fn flinching(app: &mut App, g: Entity, frames: usize) -> (usize, f32) {
+        let (mut count, mut most) = (0, 0.0_f32);
+        for _ in 0..frames {
+            run(app, 1);
+            if let Some(f) = app.world().get::<crate::flinch::Flinch>(g) {
+                count += 1;
+                most = most.max(f.weight());
+            }
+        }
+        (count, most)
+    }
+
+    #[test]
+    fn the_head_sphere_scales_with_the_guards_height() {
+        let e = Entity::from_raw_u32(3).unwrap();
+        let feet = Vec3::new(1.0, 0.5, -2.0);
+        let at = |sphere: (HitThing, Vec3, f32)| sphere.1.y - feet.y;
+        // A guard of 1.80 m: the body 1.15 m up, the head 1.65 m.
+        let [body, head] = guard_spheres(e, feet, STANDARD_HEIGHT, false);
+        assert_eq!(body.0, HitThing::Guard(e, HitZone::Body));
+        assert_eq!(head.0, HitThing::Guard(e, HitZone::Head));
+        assert!(body.1.xz() == feet.xz() && head.1.xz() == feet.xz());
+        assert!(close(at(body), 1.15) && close(at(head), 1.65));
+        assert!(close(body.2, 0.32) && close(head.2, 0.16));
+        // Ottokar, 1.68 m: his head point at 1.54 m; the radii stay.
+        let [body, head] = guard_spheres(e, feet, 1.68, false);
+        assert!(close(at(head), 1.54), "{}", at(head));
+        assert!(close(at(body), 1.15 * 1.68 / 1.8), "{}", at(body));
+        assert!(close(body.2, 0.32) && close(head.2, 0.16));
+        // Gerald, 1.84 m.
+        let [body, head] = guard_spheres(e, feet, 1.84, false);
+        assert!(close(at(head), 1.65 * 1.84 / 1.8) && close(at(body), 1.15 * 1.84 / 1.8));
+        // Lying, both at 0.25 m whatever his height.
+        for height in [1.68, 1.84] {
+            let [body, head] = guard_spheres(e, feet, height, true);
+            assert!(close(at(body), 0.25) && close(at(head), 0.25), "{height}");
+            assert!(close(body.2, 0.32) && close(head.2, 0.16));
+        }
+        // In the yard, Gerald in Ottokar's body: an arrow at 1.42 m meets
+        // his head (1.38 to 1.70 m) above his body (up to 1.39 m) and kills
+        // him; one at 1.78 m flies over him.
+        let ottokar = |app: &mut App| {
+            let (g, _) = gerald(app);
+            app.world_mut()
+                .get_mut::<crate::guards::GuardInfo>(g)
+                .unwrap()
+                .body = crate::guards::model::OTTOKAR;
+        };
+        let mut app = game_app();
+        ottokar(&mut app);
+        let (g, _) = shoot_gerald_at(&mut app, ArrowKind::Broadhead, 1.42);
+        assert_eq!(state(&app, g), AwarenessState::Dead);
+        let mut app = game_app();
+        ottokar(&mut app);
+        let (g, arrow) = shoot_gerald_at(&mut app, ArrowKind::Broadhead, 1.78);
+        let brain = &app.world().get::<GuardBrain>(g).unwrap().0;
+        assert_eq!(brain.points, 0);
+        assert!(!brain.state.is_incapacitated());
+        assert!(app.world().get_entity(arrow).is_ok(), "it flew on");
+        // A guard without a look (only test scenes spawn one) counts as
+        // 1.80 m tall: the same arrow at 1.78 m meets his head.
+        let mut app = game_app();
+        let (g, _) = gerald(&mut app);
+        app.world_mut()
+            .entity_mut(g)
+            .remove::<crate::guards::GuardInfo>();
+        let (g, _) = shoot_gerald_at(&mut app, ArrowKind::Broadhead, 1.78);
+        assert_eq!(state(&app, g), AwarenessState::Dead);
+    }
+
+    #[test]
+    fn an_arrow_at_the_knees_flies_on() {
+        // Nothing below the body sphere is hit: 0.5 m up, the arrow passes
+        // Gerald (1.84 m, body sphere from 0.86 m up) and flies on.
+        let mut app = game_app();
+        let (_, at) = gerald(&mut app);
+        let (g, arrow) = shoot_gerald_at(&mut app, ArrowKind::Broadhead, 0.5);
+        let brain = &app.world().get::<GuardBrain>(g).unwrap().0;
+        assert_eq!(brain.points, 0);
+        assert!(!brain.state.is_incapacitated());
+        let past = app.world().get::<Transform>(arrow).unwrap().translation;
+        assert!(past.x < at.x - BODY_RADIUS, "{past} vs {at}");
+        assert_eq!((app.world().resource::<Mission>().0.kills), 0);
+    }
+
+    #[test]
+    fn an_arrow_from_the_north_turns_the_guard_north() {
+        // Gerald walks his round east and west. A broadhead from the north
+        // in his body wounds him, and he turns to where it came from.
+        let mut app = game_app();
+        let (g, at) = gerald(&mut app);
+        let facing = |app: &App| app.world().get::<GuardBrain>(g).unwrap().0.facing;
+        assert!(facing(&app).z.abs() < 0.5, "{:?}", facing(&app));
+        let chest = at + Vec3::Y * 1.15;
+        loose(
+            &mut app,
+            ArrowKind::Broadhead,
+            chest + Vec3::NEG_Z * 0.6,
+            Vec3::Z * 30.0,
+        );
+        run(&mut app, 4);
+        let brain = app.world().get::<GuardBrain>(g).unwrap().0.clone();
+        assert_eq!(brain.points, rr_core::ai::BODY_ARROW_POINTS);
+        assert_eq!(brain.state, AwarenessState::Alerted);
+        let known = brain.last_known.expect("he knows where it came from");
+        assert!(known.z < at.z - 5.0, "{known:?}");
+        run(&mut app, 60);
+        let f = facing(&app);
+        assert!(f.z < -0.9, "he faces north: {f:?}");
+        let body = app.world().get::<Transform>(g).unwrap().rotation;
+        let north = Quat::from_rotation_y(crate::guards::yaw_towards(Vec3::NEG_Z));
+        assert!(body.angle_between(north) < 0.3, "{body:?}");
+    }
+
+    #[test]
+    fn an_arrow_wound_plays_a_flinch() {
+        // A body hit that leaves him standing plays the sword's flinch of
+        // 0.25 s: the frame of the wound and fourteen more.
+        let mut app = game_app();
+        let (g, at) = gerald(&mut app);
+        let chest = at + Vec3::Y * 1.15;
+        loose(
+            &mut app,
+            ArrowKind::Broadhead,
+            chest + Vec3::X * 0.6,
+            Vec3::NEG_X * 30.0,
+        );
+        let (frames, most) = flinching(&mut app, g, 60);
+        let brain = &app.world().get::<GuardBrain>(g).unwrap().0;
+        assert_eq!(brain.points, rr_core::ai::BODY_ARROW_POINTS);
+        assert!(!brain.state.is_incapacitated(), "{:?}", brain.state);
+        assert_eq!(frames, 15);
+        assert!((most - 1.0).abs() < 0.05, "{most}");
+        // A head hit that kills plays the fall, not a flinch.
+        let mut app = game_app();
+        let (g, at) = gerald(&mut app);
+        let head = at + Vec3::Y * 1.65;
+        loose(
+            &mut app,
+            ArrowKind::Broadhead,
+            head + Vec3::X * 0.6,
+            Vec3::NEG_X * 30.0,
+        );
+        assert_eq!(flinching(&mut app, g, 60).0, 0);
+        assert_eq!(state(&app, g), AwarenessState::Dead);
+        // A quick arrow that glances off an alert guard only startles him.
+        let mut app = game_app();
+        let (g, at) = gerald(&mut app);
+        app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.state = AwarenessState::Alerted;
+        loose_drawn(
+            &mut app,
+            ArrowKind::Broadhead,
+            chest_of(at) + Vec3::X * 0.6,
+            Vec3::NEG_X * 30.0,
+            rr_core::bow::MIN_RELEASE_POWER,
+        );
+        assert_eq!(flinching(&mut app, g, 60).0, 0);
+        assert_eq!(app.world().get::<GuardBrain>(g).unwrap().0.points, 0);
+    }
+
+    fn chest_of(feet: Vec3) -> Vec3 {
+        feet + Vec3::Y * 1.15
     }
 }

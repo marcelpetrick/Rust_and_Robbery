@@ -185,6 +185,7 @@ fn the_selected_model_shows_and_arrows_get_meshes() {
                     kind,
                     stuck: true,
                     age: 0.0,
+                    power: crate::arrows::FULL_DRAW,
                 },
                 Transform::default(),
                 ArrowLook,
@@ -267,6 +268,7 @@ fn fire_arrows_in_flight_carry_their_glow_until_it_burns_down_or_is_doused() {
                     kind: ArrowKind::Fire,
                     stuck,
                     age: 0.0,
+                    power: crate::arrows::FULL_DRAW,
                 },
                 Transform::from_translation(at),
                 ArrowLook,
@@ -912,6 +914,7 @@ fn without_a_palette_nothing_is_built() {
                 kind: ArrowKind::Blunt,
                 stuck: false,
                 age: 0.0,
+                power: crate::arrows::FULL_DRAW,
             },
             ArrowLook,
         ))
