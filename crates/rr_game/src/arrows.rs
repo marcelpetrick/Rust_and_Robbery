@@ -7,14 +7,23 @@
 //! with to the hit rule, and a wound that leaves the guard standing sends
 //! [`Wounded`], so he flinches as from a sword (combat design, section 8).
 //!
-//! Broadheads stick where they land. Blunt arrows thud loudly and drop.
+//! A broadhead sticks where the level keeps it: in wood, earth, straw and
+//! the other materials of [`Stuff::keeps`]. From stone, plaster, metal and
+//! the rest it drops at once and lies on the highest box below the face
+//! ([`stuff::drop_point`]), or is gone when nothing below catches it; one
+//! in four of those that met something hard breaks ([`stuff::breaks`],
+//! seeded by the level's name and the [`ShotCount`]); the level's edge and
+//! the railings (`Air`) never break one. Blunt arrows thud loudly and never stick: they
+//! drop from every material, and off a guard at his feet. So does a
+//! broadhead that glances off a guard; neither breaks there. The drop makes
+//! no second noise: the impact's noise has already sounded at the hit.
 //! Water arrows burst and put out flames within [`DOUSE_RADIUS`] of the
 //! splash, both the rendered light and the gameplay light field (which is
 //! rebuilt from the same [`GameLight`] entities).
 //!
 //! A fire arrow burns in flight and for [`FIRE_BURN_AFTER_STICKING`] seconds
-//! after it sticks; a water splash within [`DOUSE_RADIUS`] puts it out at
-//! once ([`Doused`]). While it burns it adds its own light to the light
+//! after it sticks or comes to lie; a water splash within [`DOUSE_RADIUS`]
+//! puts it out at once ([`Doused`]). While it burns it adds its own light to the light
 //! field ([`arrow_light`], handed over in [`BurningArrows`]), so guards
 //! see a thief standing near it.
 
@@ -23,8 +32,10 @@ use crate::collision::Aabb;
 use crate::flinch::Wounded;
 use crate::guards::{Carried, GuardBrain, GuardInfo, LastSight};
 use crate::interact::{Dummy, Mission, StrawTarget, YardState};
-use crate::level::blueprint::LightKind;
-use crate::level::{GameLight, StaticWorld};
+use crate::level::blueprint::{LightKind, Stuff};
+use crate::level::stuff::{self, DROP_OUT};
+use crate::level::{GameLight, LevelBlueprint, StaticWorld};
+use crate::mission_level::wear::seed_of;
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::{BurningArrows, Noise};
 use bevy::prelude::*;
@@ -68,6 +79,77 @@ pub struct Arrow {
     /// [`rr_core::ai::WOUNDING_DRAW`] a broadhead or fire arrow glances off a
     /// guard who is not unaware (combat design, section 8).
     pub power: f32,
+}
+
+/// The count of arrows that have hit something since the mission started
+/// or was loaded (D10 of plan v0.10.0). It numbers each impact, so the
+/// impact of number `n` seeds whether an arrow that drops there breaks
+/// ([`stuff::breaks`]). Not saved: a start and a load set it to 0.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ShotCount(pub u32);
+
+/// Where an arrow comes to rest after its impact.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Rest {
+    /// It stays stuck where it hit.
+    Stuck,
+    /// It lies at this point.
+    Lies(Vec3),
+    /// It is gone.
+    Gone,
+}
+
+/// Where an arrow of `kind` that hit the level and met `met` there comes
+/// to rest: stuck where the material keeps it, unless it is blunt (a box
+/// without a material keeps, as every box did before D10); else at `lies`,
+/// the drop point, unless nothing caught it there or it breaks. It breaks
+/// when `roll` says so ([`stuff::breaks`]) and what it met is hard: a
+/// material that does not keep, other than `Air` (the level's edge, a
+/// railing) and `Water`.
+pub fn rest_in_level(kind: ArrowKind, met: Option<Stuff>, lies: Option<Vec3>, roll: bool) -> Rest {
+    let keeps = met.is_none_or(Stuff::keeps);
+    let hard = met.is_some_and(|m| !m.keeps() && !matches!(m, Stuff::Air | Stuff::Water));
+    match lies {
+        _ if keeps && kind != ArrowKind::Blunt => Rest::Stuck,
+        Some(at) if !(hard && roll) => Rest::Lies(at),
+        _ => Rest::Gone,
+    }
+}
+
+/// Where an arrow of `kind` that hit a guard with `outcome` comes to
+/// rest: a blunt arrow, and a broadhead that glanced off him, lie at
+/// `below`, the point under the hit, unbroken; every other arrow is gone
+/// (a fire arrow is used up, and until arrows stay in guards so is the
+/// rest).
+pub fn rest_on_guard(kind: ArrowKind, outcome: HitOutcome, below: Option<Vec3>) -> Rest {
+    match (kind, outcome, below) {
+        (ArrowKind::Blunt, _, Some(at))
+        | (ArrowKind::Broadhead, HitOutcome::Startled, Some(at)) => Rest::Lies(at),
+        _ => Rest::Gone,
+    }
+}
+
+/// What an arrow meets at `hit` on the level ([`stuff::material_at`]), or
+/// `None` on a box without a material, which only a world built by hand
+/// in a test has.
+pub fn met_at(world: &StaticWorld, hit: &stuff::Hit) -> Option<Stuff> {
+    world.stuff.get(hit.index).map(|own| {
+        let top = world.collision.boxes[hit.index].max.y;
+        stuff::material_at(
+            &world.zones,
+            &world.coverings,
+            *own,
+            top,
+            hit.point,
+            hit.normal,
+        )
+    })
+}
+
+/// The rotation of an arrow that lies after a flight with velocity `vel`:
+/// flat, pointing where it flew.
+pub fn lying_rotation(vel: Vec3) -> Quat {
+    arrow_rotation(vel.with_y(0.0))
 }
 
 /// Marks a fire arrow that water has put out.
@@ -116,8 +198,8 @@ pub const LYING_CENTRE: f32 = 0.25;
 /// Something an arrow hit.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum HitThing {
-    /// A level box.
-    World,
+    /// A level box, where and how the flight met it.
+    World(stuff::Hit),
     /// A guard, in the head or the body.
     Guard(Entity, HitZone),
     /// The training dummy.
@@ -150,7 +232,9 @@ pub fn segment_sphere(a: Vec3, b: Vec3, center: Vec3, radius: f32) -> Option<f32
         .filter(|t| *t <= 1.0)
 }
 
-/// First hit along the segment among level boxes and sphere targets. A
+/// First hit along the segment among level boxes, made of `stuff` (same
+/// index; of boxes met at the same distance one that is not `Air` wins,
+/// [`stuff::first_hit`]), and sphere targets. A
 /// guard whose body the segment meets first counts as hit in the head when
 /// the same segment meets his head too (combat design, section 8); the
 /// hit stays where the flight met him first.
@@ -158,18 +242,20 @@ pub fn first_hit(
     a: Vec3,
     b: Vec3,
     boxes: &[Aabb],
+    stuff: &[Stuff],
     spheres: &[(HitThing, Vec3, f32)],
 ) -> Option<Hit> {
-    let walls = boxes.iter().filter_map(|bx| {
-        segment_aabb(a, b, bx).map(|t| Hit {
-            t,
-            thing: HitThing::World,
-        })
+    let walls = stuff::first_hit(a, b, boxes, stuff).map(|h| Hit {
+        t: h.t,
+        thing: HitThing::World(h),
     });
     let bodies = spheres
         .iter()
         .filter_map(|(thing, c, r)| segment_sphere(a, b, *c, *r).map(|t| Hit { t, thing: *thing }));
-    let first = walls.chain(bodies).min_by(|x, y| x.t.total_cmp(&y.t))?;
+    let first = walls
+        .into_iter()
+        .chain(bodies)
+        .min_by(|x, y| x.t.total_cmp(&y.t))?;
     let HitThing::Guard(guard, HitZone::Body) = first.thing else {
         return Some(first);
     };
@@ -271,6 +357,8 @@ pub fn fly_arrows(
     >,
     mut yard: ResMut<YardState>,
     mut mission: ResMut<Mission>,
+    level: Res<LevelBlueprint>,
+    mut shots: ResMut<ShotCount>,
     mut noise: MessageWriter<Noise>,
     mut sfx: MessageWriter<Sfx>,
     mut wounded: MessageWriter<Wounded>,
@@ -304,7 +392,7 @@ pub fn fly_arrows(
         let vel = arrow.vel - Vec3::Y * GRAVITY * dt;
         let to = from + vel * dt;
         arrow.vel = vel;
-        let Some(hit) = first_hit(from, to, &world.collision.boxes, &spheres) else {
+        let Some(hit) = first_hit(from, to, &world.collision.boxes, &world.stuff, &spheres) else {
             t.translation = to;
             t.rotation = arrow_rotation(vel);
             if to.y < -5.0 {
@@ -314,14 +402,17 @@ pub fn fly_arrows(
         };
         let point = from.lerp(to, hit.t);
         t.translation = point;
-        match hit.thing {
+        let number = shots.0;
+        shots.0 += 1;
+        let rest = match hit.thing {
             HitThing::Guard(g, zone) => {
-                if let Ok((_, mut brain, _, sighting, _)) = guards.get_mut(g) {
+                let (mut outcome, mut below) = (HitOutcome::NoEffect, None);
+                if let Ok((_, mut brain, feet, sighting, _)) = guards.get_mut(g) {
                     let shooter = point - vel.normalize_or_zero() * 10.0;
                     // The draw power came with the arrow from the bow; what
                     // he saw of the player on his last tick decides whether
                     // he is unaware.
-                    let outcome = hit_by_arrow(
+                    outcome = hit_by_arrow(
                         &mut brain.0,
                         arrow.kind,
                         zone,
@@ -337,19 +428,26 @@ pub fn fly_arrows(
                         }
                         _ => {}
                     }
+                    below = below_guard(&world, feet.translation, point);
                 }
+                rest_on_guard(arrow.kind, outcome, below)
             }
             HitThing::Dummy(d) => {
                 if let Ok((_, mut dummy, _)) = dummies.get_mut(d) {
                     dummy.wobble = 0.6;
                 }
+                Rest::Gone
             }
-            HitThing::World => {
+            HitThing::World(h) => {
                 if let Some(i) = target_at(point, &target_list) {
                     yard.targets_hit.insert(i);
                 }
+                let met = met_at(&world, &h);
+                let lies = stuff::drop_point(&world.collision.boxes, &world.stuff, &h);
+                let roll = stuff::breaks(seed_of(&level.0.layout.name), number);
+                rest_in_level(arrow.kind, met, lies, roll)
             }
-        }
+        };
         match arrow.kind {
             ArrowKind::Water => {
                 let out = doused_by_splash(point, lights.iter().map(|(lt, l)| (lt.translation, l)));
@@ -362,6 +460,7 @@ pub fn fly_arrows(
                 sfx.write(Sfx::at(SoundId::Hiss, point));
                 splashes.push(point);
                 commands.entity(e).despawn();
+                continue;
             }
             ArrowKind::Blunt => {
                 noise.write(Noise(NoiseEvent {
@@ -370,18 +469,26 @@ pub fn fly_arrows(
                     kind: NoiseKind::ArrowImpact,
                 }));
                 sfx.write(Sfx::at(SoundId::ArrowImpact, point));
-                commands.entity(e).despawn();
             }
             _ => {
                 noise.write(Noise(NoiseEvent::new(NoiseKind::ArrowImpact, v3(point))));
                 sfx.write(Sfx::at(SoundId::ArrowImpact, point));
-                arrow.stuck = true;
-                arrow.age = 0.0;
-                if matches!(hit.thing, HitThing::Guard(..) | HitThing::Dummy(_)) {
-                    commands.entity(e).despawn();
-                }
             }
         }
+        // The noise has sounded at the hit; where it comes to rest is silent.
+        match rest {
+            Rest::Stuck => {}
+            Rest::Lies(at) => {
+                t.translation = at;
+                t.rotation = lying_rotation(vel);
+            }
+            Rest::Gone => {
+                commands.entity(e).despawn();
+                continue;
+            }
+        }
+        arrow.stuck = true;
+        arrow.age = 0.0;
     }
     for (e, arrow, t, doused) in &arrows {
         if arrow_burns(arrow, doused)
@@ -393,6 +500,13 @@ pub fn fly_arrows(
             commands.entity(e).try_insert(Doused);
         }
     }
+}
+
+/// The point under a hit on a guard who stands on `feet`: on the highest
+/// box below a point [`DROP_OUT`] out from his middle, past `point`.
+pub fn below_guard(world: &StaticWorld, feet: Vec3, point: Vec3) -> Option<Vec3> {
+    let out = (point - feet).with_y(0.0).normalize_or_zero();
+    stuff::rest_below(&world.collision.boxes, &world.stuff, point + out * DROP_OUT)
 }
 
 /// Hands the light of every burning arrow to the light field, where the
@@ -415,13 +529,15 @@ pub struct ArrowsPlugin;
 
 impl Plugin for ArrowsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<BurningArrows>().add_systems(
-            FixedUpdate,
-            (fly_arrows, publish_arrow_lights)
-                .chain()
-                .after(crate::player::simulate_player)
-                .before(crate::stealth::StealthUpdate),
-        );
+        app.init_resource::<BurningArrows>()
+            .init_resource::<ShotCount>()
+            .add_systems(
+                FixedUpdate,
+                (fly_arrows, publish_arrow_lights)
+                    .chain()
+                    .after(crate::player::simulate_player)
+                    .before(crate::stealth::StealthUpdate),
+            );
     }
 }
 
@@ -547,18 +663,18 @@ mod tests {
         ];
         // Rising steeply through his chest into his head in one step.
         let (a, b) = (Vec3::new(0.0, 0.7, -1.6), Vec3::new(0.0, 1.8, -2.0));
-        let hit = first_hit(a, b, &[], &spheres).unwrap();
+        let hit = first_hit(a, b, &[], &[], &spheres).unwrap();
         assert_eq!(hit.thing, HitThing::Guard(e, HitZone::Head));
         // Its point stays where the flight met him first: in the body.
         let body = segment_sphere(a, b, spheres[0].1, spheres[0].2).unwrap();
         assert!((hit.t - body).abs() < 1e-6, "{} vs {body}", hit.t);
         // A step that ends in his chest is a body hit.
         let short = a.lerp(b, body + 0.05);
-        let hit = first_hit(a, short, &[], &spheres).unwrap();
+        let hit = first_hit(a, short, &[], &[], &spheres).unwrap();
         assert_eq!(hit.thing, HitThing::Guard(e, HitZone::Body));
         // Another guard's head in the same step does not count.
         let far = (Vec3::new(0.0, 1.15, -1.0), Vec3::new(0.0, 1.0, -7.0));
-        let hit = first_hit(far.0, far.1, &[], &spheres).unwrap();
+        let hit = first_hit(far.0, far.1, &[], &[], &spheres).unwrap();
         assert_eq!(hit.thing, HitThing::Guard(e, HitZone::Body));
     }
 
@@ -569,7 +685,11 @@ mod tests {
         assert_eq!(state(&app, g), AwarenessState::Unconscious);
         let m = &app.world().resource::<Mission>().0;
         assert_eq!((m.kills, m.knockouts), (0, 1));
-        assert!(app.world().get_entity(arrow).is_err());
+        // A blunt arrow never sticks: it lies at his feet.
+        let a = *app.world().get::<Arrow>(arrow).expect("it lies");
+        let p = app.world().get::<Transform>(arrow).unwrap().translation;
+        let (_, feet) = gerald(&mut app);
+        assert!(a.stuck && (p.y - feet.y).abs() < 1e-3, "{p} vs {feet}");
         let thuds: Vec<f32> = app
             .world()
             .resource::<Heard>()
@@ -903,14 +1023,36 @@ mod tests {
         let a = Vec3::ZERO;
         let b = Vec3::new(0.0, 0.0, -6.0);
         assert_eq!(
-            first_hit(a, b, &[wall], &near).unwrap().thing,
+            first_hit(a, b, &[wall], &[], &near).unwrap().thing,
             HitThing::Guard(e, HitZone::Body)
         );
         let far = [(HitThing::Dummy(e), Vec3::new(0.0, 0.0, -5.8), 0.3)];
-        let hit = first_hit(a, b, &[wall], &far).unwrap();
-        assert_eq!(hit.thing, HitThing::World);
+        let hit = first_hit(a, b, &[wall], &[], &far).unwrap();
+        let HitThing::World(h) = hit.thing else {
+            panic!("{hit:?}");
+        };
+        assert_eq!((h.index, h.normal), (0, Vec3::Z));
         assert!((hit.t - 4.0 / 6.0).abs() < 1e-6);
-        assert_eq!(first_hit(a, Vec3::new(0.0, 0.0, -1.0), &[wall], &far), None);
+        // Of two boxes met in one plane the one that is not Air counts, in
+        // either order: the edge of a level and a house front.
+        let edge = Aabb {
+            max: Vec3::new(2.0, 2.0, -4.0),
+            ..wall
+        };
+        for (boxes, stuff, want) in [
+            ([edge, wall], [Stuff::Air, Stuff::Stone], 1),
+            ([wall, edge], [Stuff::Stone, Stuff::Air], 0),
+        ] {
+            let hit = first_hit(a, b, &boxes, &stuff, &[]).unwrap();
+            let HitThing::World(h) = hit.thing else {
+                panic!("{hit:?}");
+            };
+            assert_eq!(h.index, want);
+        }
+        assert_eq!(
+            first_hit(a, Vec3::new(0.0, 0.0, -1.0), &[wall], &[], &far),
+            None
+        );
     }
 
     #[test]
@@ -957,6 +1099,11 @@ mod tests {
         let v = Vec3::new(1.0, 0.0, 0.0);
         assert!((arrow_rotation(v) * Vec3::NEG_Z).abs_diff_eq(Vec3::X, 1e-5));
         assert_eq!(arrow_rotation(Vec3::ZERO), Quat::IDENTITY);
+        // One that lies points flat where it flew, and along -Z when it
+        // came straight down.
+        let lying = lying_rotation(Vec3::new(3.0, -4.0, 0.0)) * Vec3::NEG_Z;
+        assert!(lying.abs_diff_eq(Vec3::X, 1e-5), "{lying}");
+        assert_eq!(lying_rotation(Vec3::NEG_Y), Quat::IDENTITY);
     }
 
     fn close(got: f32, want: f32) -> bool {
@@ -1127,5 +1274,386 @@ mod tests {
 
     fn chest_of(feet: Vec3) -> Vec3 {
         feet + Vec3::Y * 1.15
+    }
+
+    // ---- where an arrow comes to rest (D10 of plan v0.10.0, B3a) ----
+
+    /// A mission level as the game builds it.
+    fn mission(id: rr_core::campaign::MissionId) -> App {
+        let mut app = game_app();
+        crate::flow::start_mission(app.world_mut(), id);
+        run(&mut app, 3);
+        app
+    }
+
+    /// Impact numbers whose drop off stone breaks, and one whose drop does
+    /// not, by the seed of each level's name: in the mansion impacts 0, 3,
+    /// 6, 10 and 15 of the first 16 break; in the yard 4, 11 and 12 (T2).
+    const MANSION_BREAKS: u32 = 0;
+    const MANSION_WHOLE: u32 = 1;
+    const YARD_BREAKS: u32 = 4;
+
+    fn set_count(app: &mut App, n: u32) {
+        app.world_mut().resource_mut::<ShotCount>().0 = n;
+    }
+
+    fn count(app: &App) -> u32 {
+        app.world().resource::<ShotCount>().0
+    }
+
+    /// Looses an arrow of `kind` from `from` at 30 m/s along `dir` and
+    /// lets it land.
+    fn shoot(app: &mut App, kind: ArrowKind, from: Vec3, dir: Vec3) -> Entity {
+        let arrow = loose(app, kind, from, dir * 30.0);
+        run(app, 12);
+        arrow
+    }
+
+    /// The arrow and where it is, if it is still there.
+    fn rest_of(app: &App, arrow: Entity) -> Option<(Arrow, Transform)> {
+        let a = *app.world().get::<Arrow>(arrow)?;
+        Some((a, *app.world().get::<Transform>(arrow)?))
+    }
+
+    /// In the mansion's guest room upstairs: the oak wainscot on the
+    /// outer wall, 4.0 m up, and the plaster above its rail.
+    const WAINSCOT: Vec3 = Vec3::new(-7.0, 4.0, 5.0);
+    const PLASTER: Vec3 = Vec3::new(-7.0, 5.2, 5.0);
+    /// Where an arrow that drops from that wall lies: on the upper floor,
+    /// 0.1 m in front of the wall.
+    const ON_THE_FLOOR: Vec3 = Vec3::new(-7.0, 3.5, 7.4);
+
+    #[test]
+    fn a_blunt_arrow_drops_from_wood() {
+        use rr_core::campaign::MissionId;
+        // Even at an impact number whose drop would break off stone.
+        let mut app = mission(MissionId::Mansion);
+        set_count(&mut app, MANSION_BREAKS);
+        let blunt = shoot(&mut app, ArrowKind::Blunt, WAINSCOT, Vec3::Z);
+        let (a, t) = rest_of(&app, blunt).expect("it lies, unbroken");
+        assert!(a.stuck);
+        assert!(
+            t.translation.abs_diff_eq(ON_THE_FLOOR, 1e-3),
+            "{}",
+            t.translation
+        );
+        // Flat, pointing where it flew.
+        assert!((t.rotation * Vec3::NEG_Z).abs_diff_eq(Vec3::Z, 1e-3));
+        // A broadhead stays in the wainscot where it hit.
+        let broadhead = shoot(&mut app, ArrowKind::Broadhead, WAINSCOT, Vec3::Z);
+        let (a, t) = rest_of(&app, broadhead).expect("it stays");
+        assert!(a.stuck);
+        let p = t.translation;
+        assert!((p.z - 7.5).abs() < 1e-3 && p.y > 3.9 && p.y < 4.0, "{p}");
+    }
+
+    #[test]
+    fn a_fire_arrow_that_drops_from_stone_burns_where_it_lies() {
+        use rr_core::campaign::MissionId;
+        let mut app = mission(MissionId::Mansion);
+        set_count(&mut app, MANSION_WHOLE);
+        let fire = shoot(&mut app, ArrowKind::Fire, PLASTER, Vec3::Z);
+        let (a, t) = rest_of(&app, fire).expect("it lies");
+        assert!(a.stuck && a.age < 0.2, "{a:?}");
+        assert!(
+            t.translation.abs_diff_eq(ON_THE_FLOOR, 1e-3),
+            "{}",
+            t.translation
+        );
+        // Its light lies with it, and burns out after 8 s.
+        let lights = |app: &App| app.world().resource::<BurningArrows>().0.clone();
+        let burning = lights(&app);
+        assert_eq!(burning.len(), 1);
+        assert!(
+            burning[0].0.abs_diff_eq(ON_THE_FLOOR, 1e-3),
+            "{:?}",
+            burning[0]
+        );
+        run(&mut app, 430);
+        assert_eq!(lights(&app).len(), 1, "it burns on");
+        run(&mut app, 70);
+        assert!(lights(&app).is_empty(), "burnt out");
+        assert!(rest_of(&app, fire).is_some(), "it still lies there");
+    }
+
+    /// Counts every `falls::Impact`.
+    #[derive(Resource, Default)]
+    struct Fell(usize);
+
+    #[test]
+    fn a_dropped_arrow_makes_no_second_noise() {
+        use rr_core::campaign::MissionId;
+        for (kind, loudness) in [
+            (
+                ArrowKind::Broadhead,
+                NoiseEvent::new(NoiseKind::ArrowImpact, rr_core::math::V3::ZERO).loudness,
+            ),
+            (ArrowKind::Blunt, BLUNT_LOUDNESS),
+        ] {
+            let mut app = listening_app();
+            app.init_resource::<Fell>().add_systems(
+                Last,
+                |mut i: MessageReader<crate::falls::Impact>, mut f: ResMut<Fell>| {
+                    f.0 += i.read().count();
+                },
+            );
+            crate::flow::start_mission(app.world_mut(), MissionId::Mansion);
+            run(&mut app, 3);
+            set_count(&mut app, MANSION_WHOLE);
+            app.world_mut().resource_mut::<Heard>().0.clear();
+            let arrow = shoot(&mut app, kind, PLASTER, Vec3::Z);
+            let (_, t) = rest_of(&app, arrow).expect("it lies");
+            assert!(t.translation.abs_diff_eq(ON_THE_FLOOR, 1e-3), "{kind:?}");
+            // One noise, at the hit on the wall, none where it lies.
+            let heard: Vec<(Vec3, f32)> = app
+                .world()
+                .resource::<Heard>()
+                .0
+                .iter()
+                .filter(|n| n.kind == NoiseKind::ArrowImpact)
+                .map(|n| (crate::bridge::vec3(n.pos), n.loudness))
+                .collect();
+            assert_eq!(heard.len(), 1, "{kind:?}: {heard:?}");
+            let (at, loud) = heard[0];
+            assert!((at.z - 7.5).abs() < 1e-3 && at.y > 5.0, "{kind:?}: {at}");
+            assert!((loud - loudness).abs() < 1e-6, "{kind:?}: {loud}");
+            assert_eq!(app.world().resource::<Fell>().0, 0, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_glancing_arrow_drops_at_his_feet_unbroken() {
+        // A quick broadhead glances off an alert Gerald and lies on the
+        // ground 0.1 m out from where it met him, even at an impact number
+        // whose drop would break off stone.
+        let mut app = game_app();
+        set_count(&mut app, YARD_BREAKS);
+        let (g, at) = gerald(&mut app);
+        app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.state = AwarenessState::Alerted;
+        let arrow = loose_drawn(
+            &mut app,
+            ArrowKind::Broadhead,
+            chest_of(at) + Vec3::X * 0.6,
+            Vec3::NEG_X * 30.0,
+            rr_core::bow::MIN_RELEASE_POWER,
+        );
+        run(&mut app, 4);
+        assert_eq!(app.world().get::<GuardBrain>(g).unwrap().0.points, 0);
+        let (a, t) = rest_of(&app, arrow).expect("it lies at his feet");
+        assert!(a.stuck);
+        let now = app.world().get::<Transform>(g).unwrap().translation;
+        let p = t.translation;
+        assert!((p.y - at.y).abs() < 1e-3, "{p} vs {at}");
+        let out = (p - now).xz().length();
+        assert!(
+            out > BODY_RADIUS && out < BODY_RADIUS + DROP_OUT + 0.05,
+            "{p} vs {now}"
+        );
+        // A quick fire arrow glancing off him is used up.
+        let fire = loose_drawn(
+            &mut app,
+            ArrowKind::Fire,
+            chest_of(now) + Vec3::X * 0.6,
+            Vec3::NEG_X * 30.0,
+            rr_core::bow::MIN_RELEASE_POWER,
+        );
+        run(&mut app, 4);
+        assert_eq!(app.world().get::<GuardBrain>(g).unwrap().0.points, 0);
+        assert!(rest_of(&app, fire).is_none());
+    }
+
+    #[test]
+    fn one_dropped_arrow_in_four_breaks_by_the_count() {
+        use rr_core::campaign::MissionId;
+        let mut app = mission(MissionId::Mansion);
+        set_count(&mut app, MANSION_BREAKS);
+        let gone = shoot(&mut app, ArrowKind::Broadhead, PLASTER, Vec3::Z);
+        assert!(rest_of(&app, gone).is_none(), "it broke");
+        assert_eq!(count(&app), MANSION_BREAKS + 1);
+        set_count(&mut app, MANSION_WHOLE);
+        let kept = shoot(&mut app, ArrowKind::Broadhead, PLASTER, Vec3::Z);
+        let (_, t) = rest_of(&app, kept).expect("it lies");
+        assert!(
+            t.translation.abs_diff_eq(ON_THE_FLOOR, 1e-3),
+            "{}",
+            t.translation
+        );
+        assert_eq!(count(&app), MANSION_WHOLE + 1);
+        // At the same impact number an arrow into the gallery's railing
+        // (Air) lies on the landing at its foot, unbroken: only hard
+        // materials break an arrow.
+        set_count(&mut app, MANSION_BREAKS);
+        let railing = shoot(
+            &mut app,
+            ArrowKind::Broadhead,
+            Vec3::new(1.0, 4.0, -6.0),
+            Vec3::Z,
+        );
+        let (_, t) = rest_of(&app, railing).expect("it lies at the railing's foot");
+        assert!(
+            t.translation.abs_diff_eq(Vec3::new(1.0, 3.5, -4.69), 1e-3),
+            "{}",
+            t.translation
+        );
+    }
+
+    #[test]
+    fn the_count_of_arrows_starts_at_0_at_a_mission_start_and_a_load() {
+        use crate::player::GameCommand;
+        use crate::testing::command;
+        use rr_core::campaign::MissionId;
+        let mut app = mission(MissionId::Mansion);
+        assert_eq!(count(&app), 0);
+        // Every impact counts: in wood and off plaster.
+        shoot(&mut app, ArrowKind::Broadhead, WAINSCOT, Vec3::Z);
+        shoot(&mut app, ArrowKind::Blunt, PLASTER, Vec3::Z);
+        assert_eq!(count(&app), 2);
+        command(&mut app, GameCommand::QuickSave);
+        run(&mut app, 1);
+        shoot(&mut app, ArrowKind::Broadhead, WAINSCOT, Vec3::Z);
+        assert_eq!(count(&app), 3);
+        command(&mut app, GameCommand::QuickLoad);
+        run(&mut app, 3);
+        assert_eq!(count(&app), 0, "a load");
+        set_count(&mut app, 5);
+        crate::flow::start_mission(app.world_mut(), MissionId::Warehouse);
+        assert_eq!(count(&app), 0, "a start");
+    }
+
+    #[test]
+    fn an_arrow_at_the_edge_of_the_level_is_gone_at_once() {
+        // Over the mansion's east wall the level's edge stops it, and nothing
+        // below catches it: gone at the edge, long before it would have
+        // fallen out of the world.
+        use rr_core::campaign::MissionId;
+        let mut app = mission(MissionId::Mansion);
+        let arrow = loose(
+            &mut app,
+            ArrowKind::Broadhead,
+            Vec3::new(20.0, 5.0, 0.0),
+            Vec3::X * 30.0,
+        );
+        run(&mut app, 60);
+        assert!(rest_of(&app, arrow).is_none());
+        assert_eq!(count(&app), 1, "it hit the edge");
+    }
+
+    #[test]
+    fn where_an_arrow_comes_to_rest() {
+        use ArrowKind::{Blunt, Broadhead, Fire, Poison, Water};
+        let p = Vec3::new(1.0, 2.0, 3.0);
+        // In the level: what keeps it holds it, unless it is blunt; a box
+        // without a material keeps.
+        let (wood, stone) = (Some(Stuff::Wood), Some(Stuff::Stone));
+        assert_eq!(rest_in_level(Broadhead, wood, Some(p), false), Rest::Stuck);
+        assert_eq!(rest_in_level(Fire, None, None, true), Rest::Stuck);
+        assert_eq!(rest_in_level(Blunt, wood, Some(p), true), Rest::Lies(p));
+        assert_eq!(rest_in_level(Blunt, None, None, false), Rest::Gone);
+        // Off what does not keep it lies at the drop point, unless nothing
+        // catches it or the roll breaks it on something hard.
+        assert_eq!(
+            rest_in_level(Broadhead, stone, Some(p), false),
+            Rest::Lies(p)
+        );
+        assert_eq!(rest_in_level(Blunt, stone, Some(p), true), Rest::Gone);
+        assert_eq!(rest_in_level(Fire, stone, None, false), Rest::Gone);
+        // The edge, a railing and water never break it.
+        for soft in [Stuff::Air, Stuff::Water] {
+            assert_eq!(
+                rest_in_level(Broadhead, Some(soft), Some(p), true),
+                Rest::Lies(p),
+                "{soft:?}"
+            );
+        }
+        assert_eq!(
+            rest_in_level(Broadhead, Some(Stuff::Air), None, true),
+            Rest::Gone
+        );
+        // On a guard: a blunt arrow and a broadhead that glances off lie
+        // below; every other arrow is gone.
+        assert_eq!(
+            rest_on_guard(Blunt, HitOutcome::KnockedOut, Some(p)),
+            Rest::Lies(p)
+        );
+        assert_eq!(rest_on_guard(Blunt, HitOutcome::Startled, None), Rest::Gone);
+        assert_eq!(
+            rest_on_guard(Broadhead, HitOutcome::Startled, Some(p)),
+            Rest::Lies(p)
+        );
+        assert_eq!(
+            rest_on_guard(Broadhead, HitOutcome::Wounded, Some(p)),
+            Rest::Gone
+        );
+        assert_eq!(
+            rest_on_guard(Broadhead, HitOutcome::Killed, Some(p)),
+            Rest::Gone
+        );
+        assert_eq!(
+            rest_on_guard(Fire, HitOutcome::Startled, Some(p)),
+            Rest::Gone
+        );
+        assert_eq!(
+            rest_on_guard(Poison, HitOutcome::Poisoned, Some(p)),
+            Rest::Gone
+        );
+        assert_eq!(
+            rest_on_guard(Water, HitOutcome::Startled, Some(p)),
+            Rest::Gone
+        );
+    }
+
+    #[test]
+    fn the_material_at_the_hit_decides_and_a_box_without_one_keeps() {
+        let wall = Aabb {
+            min: Vec3::new(-1.0, 0.0, -1.0),
+            max: Vec3::new(1.0, 3.0, 0.0),
+        };
+        let ground = Aabb {
+            min: Vec3::new(-5.0, -1.0, -5.0),
+            max: Vec3::new(5.0, 0.0, 5.0),
+        };
+        let mut world = StaticWorld {
+            collision: crate::collision::CollisionWorld {
+                boxes: vec![wall, ground],
+            },
+            ..StaticWorld::default()
+        };
+        let face = |y: f32| stuff::Hit {
+            index: 0,
+            t: 0.5,
+            point: Vec3::new(0.0, y, 0.0),
+            normal: Vec3::Z,
+        };
+        // Built by hand, without materials: none, which keeps, as before D10.
+        assert_eq!(met_at(&world, &face(1.0)), None);
+        world.stuff = vec![Stuff::Stone, Stuff::Earth];
+        assert_eq!(met_at(&world, &face(1.0)), Some(Stuff::Stone));
+        // An oak board on the stone counts where it covers.
+        world.coverings = vec![stuff::Covering {
+            aabb: Aabb {
+                min: Vec3::new(-1.0, 0.0, 0.0),
+                max: Vec3::new(1.0, 1.2, 0.02),
+            },
+            stuff: Stuff::Wood,
+        }];
+        assert_eq!(met_at(&world, &face(1.0)), Some(Stuff::Wood));
+        assert_eq!(met_at(&world, &face(2.0)), Some(Stuff::Stone));
+        // Under a hit on a guard who stands on the ground at the origin:
+        // 0.1 m out from where it met him, on the ground.
+        let feet = Vec3::ZERO;
+        let met = Vec3::new(0.32, 1.15, 0.0);
+        let below = below_guard(&world, feet, met).expect("on the ground");
+        assert!(
+            below.abs_diff_eq(Vec3::new(0.42, 0.0, 0.0), 1e-5),
+            "{below}"
+        );
+        // Straight above his middle it lies at his feet.
+        let top = below_guard(&world, feet, Vec3::Y * 1.81).expect("at his feet");
+        assert!(top.abs_diff_eq(Vec3::ZERO, 1e-5), "{top}");
+        // With nothing below, it is gone.
+        assert_eq!(
+            below_guard(&world, Vec3::X * 9.0, Vec3::new(9.3, 1.0, 0.0)),
+            None
+        );
     }
 }

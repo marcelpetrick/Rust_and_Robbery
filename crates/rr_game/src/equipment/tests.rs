@@ -568,7 +568,32 @@ fn arrows_in_flight(app: &mut App) -> usize {
     app.world_mut()
         .query::<&crate::arrows::Arrow>()
         .iter(app.world())
+        .filter(|a| !a.stuck)
         .count()
+}
+
+/// Every arrow there is, in flight, stuck or lying.
+fn arrows_there(app: &mut App) -> usize {
+    app.world_mut()
+        .query::<&crate::arrows::Arrow>()
+        .iter(app.world())
+        .count()
+}
+
+/// Where each arrow that has come to rest lies, relative to `feet`.
+fn arrows_at_rest(app: &mut App, feet: Vec3) -> Vec<Vec3> {
+    app.world_mut()
+        .query::<(&crate::arrows::Arrow, &Transform)>()
+        .iter(app.world())
+        .filter(|(a, _)| a.stuck)
+        .map(|(_, t)| t.translation - feet)
+        .collect()
+}
+
+/// True when `at`, relative to a guard's feet, lies on his floor within
+/// 0.6 m of his middle: where an arrow that glanced off him comes down.
+fn at_his_feet(at: Vec3) -> bool {
+    at.y.abs() < 1e-3 && at.xz().length() < 0.6
 }
 
 fn gerald(app: &mut App) -> (Entity, Vec3) {
@@ -631,7 +656,7 @@ fn pausing_eases_the_drawn_bow() {
     // Letting go in the menu looses nothing.
     hold_primary(&mut app, false);
     run(&mut app, 2);
-    assert_eq!(arrows_in_flight(&mut app), 0);
+    assert_eq!(arrows_there(&mut app), 0);
 }
 
 #[test]
@@ -646,7 +671,7 @@ fn an_empty_quiver_draws_nothing() {
     assert_eq!(app.world().resource::<Hands>().bow, BowState::Idle);
     hold_primary(&mut app, false);
     run(&mut app, 2);
-    assert_eq!(arrows_in_flight(&mut app), 0);
+    assert_eq!(arrows_there(&mut app), 0);
 }
 
 #[test]
@@ -685,7 +710,7 @@ fn a_bow_emptied_while_drawn_shoots_nothing() {
     app.world_mut().resource_mut::<PlayerInventory>().0.arrows = [0; 5];
     hold_primary(&mut app, false);
     run(&mut app, 2);
-    assert_eq!(arrows_in_flight(&mut app), 0);
+    assert_eq!(arrows_there(&mut app), 0);
     assert_eq!(app.world().resource::<Hands>().bow, BowState::Idle);
 }
 
@@ -3057,9 +3082,14 @@ fn a_quick_shot_glances_off_an_alert_guard_in_the_game() {
     // The draw power travels with the arrow from the bow to the guard: after
     // 12 steps of draw (0.2 s, power 1/3) a broadhead in the body glances
     // off an alert guard; after a full draw it wounds him.
-    for (frames, power, points) in [
-        (12, 1.0 / 3.0, 0),
-        (40, crate::arrows::FULL_DRAW, rr_core::ai::BODY_ARROW_POINTS),
+    for (frames, power, points, lying) in [
+        (12, 1.0 / 3.0, 0, 1),
+        (
+            40,
+            crate::arrows::FULL_DRAW,
+            rr_core::ai::BODY_ARROW_POINTS,
+            0,
+        ),
     ] {
         let mut app = archer();
         let feet = bearing(0.0, 4.0);
@@ -3070,6 +3100,13 @@ fn a_quick_shot_glances_off_an_alert_guard_in_the_game() {
         assert!((loosed - power).abs() < 1e-3, "{frames} steps: {loosed}");
         run(&mut app, 30);
         assert_eq!(arrows_in_flight(&mut app), 0, "{frames} steps: it met him");
+        // A glancing arrow lies at his feet; a wound leaves none.
+        let rest = arrows_at_rest(&mut app, feet);
+        assert_eq!(rest.len(), lying, "{frames} steps: {rest:?}");
+        assert!(
+            rest.iter().all(|r| at_his_feet(*r)),
+            "{frames} steps: {rest:?}"
+        );
         let b = brain(&app, g);
         assert_eq!(
             (b.state, b.points),
@@ -3091,19 +3128,19 @@ struct ArrowContacts {
 fn arrow_snap_before(
     mut c: ResMut<ArrowContacts>,
     q: Query<(&crate::guards::GuardBrain, &crate::guards::LastSight)>,
-    arrows: Query<(), With<crate::arrows::Arrow>>,
+    arrows: Query<&crate::arrows::Arrow>,
 ) {
     c.before = snaps(&q);
-    c.arrows = arrows.iter().count();
+    c.arrows = arrows.iter().filter(|a| !a.stuck).count();
 }
 
 fn arrow_snap_after(
     mut c: ResMut<ArrowContacts>,
     q: Query<(&crate::guards::GuardBrain, &crate::guards::LastSight)>,
-    arrows: Query<(), With<crate::arrows::Arrow>>,
+    arrows: Query<&crate::arrows::Arrow>,
 ) {
     let before = std::mem::take(&mut c.before);
-    if arrows.iter().count() < c.arrows {
+    if arrows.iter().filter(|a| !a.stuck).count() < c.arrows {
         c.hits.extend(before.into_iter().zip(snaps(&q)));
     }
 }
@@ -3132,8 +3169,9 @@ fn watch_arrows(app: &mut App, pin: Pin) {
 
 /// A quick shot (12 steps of draw) at the body of a thinking guard 4 m
 /// north who investigates, facing `facing`, with the player at
-/// visibility 0.25: the brain as the arrow met him and just after.
-fn quick_shot_at_an_investigating_guard(facing: Vec3) -> (Snap, Snap) {
+/// visibility 0.25: the brain as the arrow met him and just after, and
+/// where the arrows at rest lie, relative to his feet.
+fn quick_shot_at_an_investigating_guard(facing: Vec3) -> (Snap, Snap, Vec<Vec3>) {
     let mut app = archer();
     watch_arrows(
         &mut app,
@@ -3151,7 +3189,8 @@ fn quick_shot_at_an_investigating_guard(facing: Vec3) -> (Snap, Snap) {
     run(&mut app, 30);
     let hits = &app.world().resource::<ArrowContacts>().hits;
     assert_eq!(hits.len(), 1, "one arrow, one hit: {hits:?}");
-    hits[0]
+    let (at, after) = hits[0];
+    (at, after, arrows_at_rest(&mut app, feet))
 }
 
 #[test]
@@ -3159,21 +3198,25 @@ fn a_quick_shot_glances_off_an_investigating_guard_in_the_game() {
     // `fly_arrows` reads what he saw on his last tick: facing the player
     // of visibility 0.25 from 4 m he sees him at 0.3889, and the quick
     // broadhead glances off.
-    let (at, after) = quick_shot_at_an_investigating_guard(Vec3::Z);
+    let (at, after, rest) = quick_shot_at_an_investigating_guard(Vec3::Z);
     assert_eq!(at.state, AwarenessState::Investigating);
     assert_sight(at.sight, 0.388_856_68, false);
     assert_eq!(
         (after.state, after.points),
         (AwarenessState::Investigating, 0)
     );
+    // It met him and glanced off: it lies at his feet, not somewhere past
+    // him.
+    assert!(rest.len() == 1 && at_his_feet(rest[0]), "{rest:?}");
     // His back to the player, he sees nothing: the same shot wounds him.
-    let (at, after) = quick_shot_at_an_investigating_guard(Vec3::NEG_Z);
+    let (at, after, rest) = quick_shot_at_an_investigating_guard(Vec3::NEG_Z);
     assert_eq!(at.state, AwarenessState::Investigating);
     assert_sight(at.sight, 0.0, false);
     assert_eq!(
         (after.state, after.points),
         (AwarenessState::Alerted, rr_core::ai::BODY_ARROW_POINTS)
     );
+    assert!(rest.is_empty(), "{rest:?}");
 }
 
 #[test]

@@ -211,7 +211,12 @@ pub fn drop_point(boxes: &[Aabb], stuff: &[Stuff], hit: &Hit) -> Option<Vec3> {
     if hit.normal.y > 0.5 && !is_air(stuff, hit.index) {
         return Some(hit.point);
     }
-    let p = hit.point + hit.normal * DROP_OUT;
+    rest_below(boxes, stuff, hit.point + hit.normal * DROP_OUT)
+}
+
+/// Where something dropped at `p` lies: on the top of the highest box
+/// below it that is not `Air`, or `None` when there is none.
+pub fn rest_below(boxes: &[Aabb], stuff: &[Stuff], p: Vec3) -> Option<Vec3> {
     boxes
         .iter()
         .enumerate()
