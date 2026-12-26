@@ -84,8 +84,9 @@ pub const LETHAL_WOUNDS: u8 = 2;
 /// to look at something (Q74): a spot farther off sends him this far
 /// towards it (see [`tethered`]).
 pub const LURE_LEASH: f32 = 8.0;
-/// Largest height difference (metres) between a lure and the sentry's post
-/// nearest to it that still counts as his floor: less than a storey.
+/// Largest height difference (metres) between the floor under a lure (see
+/// [`Perception::lure_floor`]) and the sentry's post nearest to it that
+/// still counts as his floor: less than a storey.
 pub const LURE_RISE: f32 = 2.0;
 
 /// What a guard currently believes and does.
@@ -288,6 +289,10 @@ pub struct Perception {
     /// ([`crate::stealth::NoiseKind::is_lure`]), at or above his hearing
     /// threshold, with nothing solid between. Only a sentry acts on it.
     pub lure: Option<V3>,
+    /// Height of the floor under [`Perception::lure`], when the level knows
+    /// one there: a lure on a wall counts on the floor beside the wall. With
+    /// none, the lure's own height counts.
+    pub lure_floor: Option<f32>,
 }
 
 /// What the guard wants to do this tick.
@@ -642,13 +647,14 @@ fn on_round(posts: &[V3], pos: V3) -> bool {
         .any(|(a, b)| flat_to_walk(pos, *a, *b) <= ARRIVE_RADIUS)
 }
 
-/// A sentry on his round who heard a lure on his floor walks over to look
-/// (Q74), as a guard does whose suspicion reaches [`INVESTIGATE_AT`]. Off
+/// A sentry on his round who heard a lure on his floor (judged by the
+/// floor under it, [`Perception::lure_floor`]) walks over to look (Q74), as a guard does whose suspicion reaches [`INVESTIGATE_AT`]. Off
 /// his round, on the way back from the last lure, a lure only turns him.
 fn follow_lure(g: &mut Guard, p: &Perception) -> Option<GuardOutput> {
     let lure = p.lure.filter(|_| p.sentry)?;
     let post = nearest_post(&g.patrol, lure)?;
-    if !on_round(&g.patrol, g.pos) || (lure.y - post.y).abs() > LURE_RISE {
+    let floor = p.lure_floor.unwrap_or(lure.y);
+    if !on_round(&g.patrol, g.pos) || (floor - post.y).abs() > LURE_RISE {
         return None;
     }
     g.last_known = Some(lure);

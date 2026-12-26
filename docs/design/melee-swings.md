@@ -330,4 +330,3 @@ done
 
 Done when the ten pictures exist. `cut-right-0` is the same pose as `windup` and `cut-right-50` the same as `swing`.
 The look of these poses is not yet verified by a picture.
-

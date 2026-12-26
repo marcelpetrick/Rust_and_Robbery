@@ -526,18 +526,54 @@ fn off_post(app: &mut App) -> f32 {
         .fold(f32::INFINITY, f32::min)
 }
 
-/// Runs `frames` updates and keeps the farthest Gustav has been from his
-/// posts in `far`.
-fn watch(app: &mut App, frames: usize, far: &mut f32) {
+/// One frame of a run past Gustav, after the update.
+#[derive(Debug, Clone, Copy)]
+struct Sample {
+    /// Gustav's feet.
+    gustav: Vec3,
+    /// What Gustav does.
+    state: rr_core::ai::AwarenessState,
+    /// Gustav stands looking: at a post, or around at a spot.
+    waiting: bool,
+    /// An arrow still flies.
+    arrow: bool,
+    /// The thief's feet.
+    thief: Vec3,
+}
+
+/// What a run past Gustav saw: the farthest he has been from his posts and
+/// every frame.
+#[derive(Debug, Default)]
+struct Track {
+    far: f32,
+    frames: Vec<Sample>,
+}
+
+/// Runs `frames` updates and keeps each frame in `track`.
+fn watch(app: &mut App, frames: usize, track: &mut Track) {
     for _ in 0..frames {
         app.update();
-        *far = far.max(off_post(app));
+        track.far = track.far.max(off_post(app));
+        let (at, brain) = gustav(app);
+        let arrow = app
+            .world_mut()
+            .query::<&crate::arrows::Arrow>()
+            .iter(app.world())
+            .next()
+            .is_some();
+        track.frames.push(Sample {
+            gustav: at,
+            state: brain.state,
+            waiting: brain.wait_timer > 0.0,
+            arrow,
+            thief: feet(app),
+        });
     }
 }
 
 /// Creeps the thief towards `to` with the crouch key held all the way, for
 /// at most `seconds`. True once his feet are within 0.3 m of it across.
-fn creep(app: &mut App, to: Vec3, seconds: f32, far: &mut f32) -> bool {
+fn creep(app: &mut App, to: Vec3, seconds: f32, track: &mut Track) -> bool {
     for _ in 0..(seconds * 60.0) as usize {
         let feet = feet(app);
         if feet.xz().distance(to.xz()) < 0.3 {
@@ -551,7 +587,7 @@ fn creep(app: &mut App, to: Vec3, seconds: f32, far: &mut f32) -> bool {
         let mut keys = app.world_mut().resource_mut::<VirtualInput>();
         keys.set(Action::Forward, true);
         keys.set(Action::Crouch, true);
-        watch(app, 1, far);
+        watch(app, 1, track);
     }
     false
 }
@@ -582,9 +618,11 @@ fn a_blunt_arrow_into_the_court_draws_gustav_off_and_the_thief_slips_past() {
     // it there. He walks over to look, at most
     // 8 m from his posts, and the thief creeps through the gate behind him
     // and down the coal chute. Gustav goes back to his posts. Tried once
-    // from each post.
+    // from each post. The step times of the mission design (route 3) are
+    // checked in windows, counted from the moment the arrow leaves the bow.
     let lure = Vec3::new(-8.0, 0.0, 15.0);
     let hide = Vec3::new(6.0, 0.0, 25.0);
+    let chute = Vec3::new(6.5, 0.0, 9.0);
     let (street, court) = ends("front_gate");
     for west in [true, false] {
         let mut app = level(MissionId::Mansion);
@@ -602,7 +640,7 @@ fn a_blunt_arrow_into_the_court_draws_gustav_off_and_the_thief_slips_past() {
             .resource_mut::<VirtualInput>()
             .set(Action::Crouch, true);
         run(&mut app, 30);
-        let mut far = 0.0_f32;
+        let mut track = Track::default();
         let mut frames = 0;
         let at_post = |app: &mut App| {
             let (_, b) = gustav(app);
@@ -612,9 +650,15 @@ fn a_blunt_arrow_into_the_court_draws_gustav_off_and_the_thief_slips_past() {
         };
         while !at_post(&mut app) {
             assert!(frames < 600, "he never stood at the post (west: {west})");
-            watch(&mut app, 1, &mut far);
+            watch(&mut app, 1, &mut track);
             frames += 1;
         }
+        let (_, brain) = gustav(&mut app);
+        let posts: Vec<Vec3> = brain
+            .patrol
+            .iter()
+            .map(|p| crate::bridge::vec3(*p))
+            .collect();
         let state = *app.world().resource::<PlayerState>();
         let eye = state.position() + Vec3::Y * state.eye_height;
         app.world_mut().spawn((
@@ -626,6 +670,7 @@ fn a_blunt_arrow_into_the_court_draws_gustav_off_and_the_thief_slips_past() {
             },
             Transform::from_translation(eye),
         ));
+        let shot = track.frames.len();
         let mut waited = 0;
         while gustav(&mut app).0.xz().distance(court.xz()) < 5.0 {
             let (at, b) = gustav(&mut app);
@@ -634,7 +679,7 @@ fn a_blunt_arrow_into_the_court_draws_gustav_off_and_the_thief_slips_past() {
                 "Gustav never left the gate (west: {west}): {at} {:?}",
                 b.state
             );
-            watch(&mut app, 1, &mut far);
+            watch(&mut app, 1, &mut track);
             waited += 1;
         }
         for leg in [
@@ -642,22 +687,22 @@ fn a_blunt_arrow_into_the_court_draws_gustav_off_and_the_thief_slips_past() {
             court,
             Vec3::new(4.0, 0.0, 16.0),
             Vec3::new(6.5, 0.0, 10.0),
-            Vec3::new(6.5, 0.0, 9.0),
+            chute,
         ] {
             assert!(
-                creep(&mut app, leg, 12.0, &mut far),
+                creep(&mut app, leg, 12.0, &mut track),
                 "{leg} (west: {west}): {}",
                 feet(&app)
             );
         }
-        watch(&mut app, 90, &mut far);
+        watch(&mut app, 90, &mut track);
         let (_, cellar) = ends("coal_chute");
         assert!(
             (feet(&app).y - cellar.y).abs() < 0.1,
             "down the chute: {}",
             feet(&app)
         );
-        watch(&mut app, 600, &mut far);
+        watch(&mut app, 600, &mut track);
         let mission = &app.world().resource::<crate::interact::Mission>().0;
         assert_eq!(mission.alarms_raised, 0, "west: {west}");
         let (at, b) = gustav(&mut app);
@@ -667,10 +712,168 @@ fn a_blunt_arrow_into_the_court_draws_gustav_off_and_the_thief_slips_past() {
             "back at a post: {at}"
         );
         assert!(
-            far > 6.0 && far <= rr_core::ai::LURE_LEASH + 0.2,
-            "farthest from his posts: {far} (west: {west})"
+            track.far > 6.0 && track.far <= rr_core::ai::LURE_LEASH + 0.2,
+            "farthest from his posts: {} (west: {west})",
+            track.far
         );
+        let steps = route_three_steps(&track.frames[shot..], &posts, court, chute);
+        check_route_three(&steps, west);
     }
+}
+
+/// The step times of route 3 (mission design), in seconds from the shot,
+/// read from the frames after it.
+#[derive(Debug)]
+struct RouteThree {
+    /// The arrow lands.
+    lands: f32,
+    /// Gustav sets off to look.
+    sets_off: f32,
+    /// He is 5 m from the gate.
+    five_metres: f32,
+    /// He looks around at his spot, from and to.
+    looks: (f32, f32),
+    /// Where he looks around.
+    spot: Vec3,
+    /// His pace from the gate to the spot, in m/s.
+    pace: f32,
+    /// The thief passes the gate into the court.
+    thief_in: f32,
+    /// The thief reaches the coal chute.
+    thief_at_chute: f32,
+    /// Gustav is back on his round.
+    back: f32,
+}
+
+/// Checks the step times of route 3 in windows around the times measured
+/// from either post (west, east): the arrow lands after 3.93 s and he sets
+/// off at once, at 1.19 m/s, to (-6.8, 0, 15.8); he is 5 m from the gate
+/// after 7.97 s or 7.27 s and looks around for 4 s from 11.32 s or 10.58 s;
+/// the thief passes the gate after 12.55 s or 11.85 s, while he looks
+/// around, and reaches the coal chute after 21.0 s or 20.3 s, before he is
+/// back on his round after 22.2 s or 20.48 s.
+fn check_route_three(s: &RouteThree, west: bool) {
+    let within = |what: &str, value: f32, low: f32, high: f32| {
+        assert!(
+            (low..=high).contains(&value),
+            "{what}: {value} not in {low}..{high} (west: {west}): {s:?}"
+        );
+    };
+    within("lands", s.lands, 3.6, 4.2);
+    within("sets off after landing", s.sets_off - s.lands, 0.0, 0.1);
+    within("pace", s.pace, 1.1, 1.3);
+    within(
+        "spot off (-6.8, 15.8)",
+        s.spot.xz().distance(Vec2::new(-6.8, 15.8)),
+        0.0,
+        0.3,
+    );
+    within("5 m from the gate", s.five_metres, 7.0, 8.3);
+    within("looks from", s.looks.0, 10.3, 11.6);
+    within("looks for", s.looks.1 - s.looks.0, 3.9, 4.1);
+    within("thief through the gate", s.thief_in, 11.5, 13.0);
+    within("thief at the chute", s.thief_at_chute, 20.0, 21.5);
+    within("back on his round", s.back, 20.2, 22.6);
+    assert!(
+        s.looks.0 < s.thief_in && s.thief_in < s.looks.1,
+        "the thief passes while he looks around: {s:?}"
+    );
+    assert!(
+        s.thief_at_chute < s.back,
+        "the thief is at the chute before he is back: {s:?}"
+    );
+}
+
+/// Reads [`RouteThree`] from `frames`, the first frame 1/60 s after the
+/// shot. Gustav's round runs between `posts`.
+fn route_three_steps(frames: &[Sample], posts: &[Vec3], gate: Vec3, chute: Vec3) -> RouteThree {
+    use rr_core::ai::AwarenessState::{Investigating, Routine};
+    let time = |i: usize| (i + 1) as f32 / 60.0;
+    let first = |from: usize, test: &dyn Fn(&Sample) -> bool| {
+        from + frames[from..]
+            .iter()
+            .position(test)
+            .expect("never happened")
+    };
+    let lands = first(0, &|s| !s.arrow);
+    let sets_off = first(0, &|s| s.state == Investigating);
+    let five = first(0, &|s| s.gustav.xz().distance(gate.xz()) >= 5.0);
+    let look = first(sets_off, &|s| s.state == Investigating && s.waiting);
+    let looked = first(look, &|s| s.state != Investigating);
+    let thief_in = first(0, &|s| s.thief.z < gate.z);
+    let at_chute = first(0, &|s| s.thief.xz().distance(chute.xz()) < 0.3);
+    let round = |p: Vec3| {
+        let (a, b) = (posts[0].xz(), posts[1].xz());
+        let t = ((p.xz() - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+        p.xz().distance(a + (b - a) * t)
+    };
+    let back = first(looked, &|s| {
+        s.state == Routine && round(s.gustav) <= rr_core::ai::ARRIVE_RADIUS
+    });
+    let walked: f32 = frames[sets_off..look]
+        .windows(2)
+        .map(|w| w[0].gustav.xz().distance(w[1].gustav.xz()))
+        .sum();
+    RouteThree {
+        lands: time(lands),
+        sets_off: time(sets_off),
+        five_metres: time(five),
+        looks: (time(look), time(looked)),
+        spot: frames[look].gustav,
+        pace: walked / (time(look) - time(sets_off)),
+        thief_in: time(thief_in),
+        thief_at_chute: time(at_chute),
+        back: time(back),
+    }
+}
+
+#[test]
+fn a_blunt_arrow_on_the_court_wall_above_his_head_draws_gustav_off() {
+    // The floor of a lure is the floor under the impact: an arrow that
+    // strikes the court face of the south wall 2.8 m up lies on Gustav's
+    // floor and sends him to look, though it is more than 2 m above his
+    // feet. It strikes 9.4 m from his eyes, beyond the reach at which the
+    // noise alone sends a guard. Before the fix he only turned to it.
+    let mut app = level(MissionId::Mansion);
+    place(
+        &mut app,
+        Vec3::new(20.0, 0.0, 28.0),
+        Vec3::new(20.0, 1.5, 30.0),
+    );
+    let mut track = Track::default();
+    let mut frames = 0;
+    loop {
+        let (_, b) = gustav(&mut app);
+        if b.state == rr_core::ai::AwarenessState::Routine
+            && b.wait_timer > 0.0
+            && b.patrol_index == 0
+        {
+            break;
+        }
+        assert!(frames < 900, "he never stood at his west post");
+        watch(&mut app, 1, &mut track);
+        frames += 1;
+    }
+    let from = Vec3::new(-10.0, 2.8, 19.0);
+    app.world_mut().spawn((
+        crate::arrows::Arrow {
+            vel: Vec3::new(0.0, 0.0, 30.0),
+            kind: rr_core::inventory::ArrowKind::Blunt,
+            stuck: false,
+            age: 0.0,
+        },
+        Transform::from_translation(from),
+    ));
+    let (mut heard, mut investigated) = (false, false);
+    for _ in 0..600 {
+        watch(&mut app, 1, &mut track);
+        let state = gustav(&mut app).1.state;
+        heard |= state != rr_core::ai::AwarenessState::Routine;
+        investigated |= state == rr_core::ai::AwarenessState::Investigating;
+    }
+    assert!(heard, "he heard it");
+    assert!(investigated, "he only turned to it");
+    assert!(track.far > 5.0, "farthest from his posts: {}", track.far);
 }
 
 #[test]

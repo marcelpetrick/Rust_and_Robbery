@@ -53,8 +53,8 @@ Each release has archives for Linux and Windows, a checksum file and, for each s
 
 1. Open the [latest release](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest).
 2. Download the archive for your system:
-   - Linux: `rust_and_robbery-<version>-x86_64-unknown-linux-gnu.tar.gz`
-   - Windows: `rust_and_robbery-<version>-x86_64-pc-windows-msvc.zip`
+   - Linux: `rust_and_robbery-v<version>-x86_64-unknown-linux-gnu.tar.gz`
+   - Windows: `rust_and_robbery-v<version>-x86_64-pc-windows-msvc.zip`
 3. Download `SHA256SUMS.txt` into the same folder.
 4. Check the download.
    - Linux: run `sha256sum -c SHA256SUMS.txt --ignore-missing`.
@@ -82,8 +82,8 @@ Each system has the same list in two standard formats. Take the one your tool re
 
 | File | Format | Take it for |
 |---|---|---|
-| `rust_and_robbery-<version>-<system>-sbom.spdx.json` | SPDX 2.3 (JSON) | Licence checks and tools that ask for SPDX. |
-| `rust_and_robbery-<version>-<system>-sbom.cdx.json` | CycloneDX 1.5 (JSON) | Security scanners that look up known flaws, for example OWASP Dependency-Track. |
+| `rust_and_robbery-v<version>-<system>-sbom.spdx.json` | SPDX 2.3 (JSON) | Licence checks and tools that ask for SPDX. |
+| `rust_and_robbery-v<version>-<system>-sbom.cdx.json` | CycloneDX 1.5 (JSON) | Security scanners that look up known flaws, for example OWASP Dependency-Track. |
 
 `<system>` is `x86_64-unknown-linux-gnu` (Linux) or `x86_64-pc-windows-msvc` (Windows). Both files of one system name
 the same parts. The release pipeline checks this, and checks both files against the official format rules, before it
@@ -197,7 +197,7 @@ guard debug overlay (F3).
 | Sprint (hold) | Left Shift or Right Shift |
 | Lean left (hold) | Q |
 | Lean right (hold) | E |
-| Interact: pick up, use a door, climb a ladder, pinch out a candle, open a chest (tap: fast and loud, hold: slow and quiet) | F |
+| Interact: pick up, use a door, pinch out a candle, open a chest (tap: fast and loud, hold: slow and quiet) | F |
 | Primary weapon action (click to cut or cosh, hold to thrust with the sword; hold to draw the bow, release to shoot) | Left mouse button |
 | Ease a drawn bow without shooting | Right mouse button |
 | Equipment slot 1: blackjack | 1 |
@@ -228,6 +228,20 @@ Look options, as shipped:
 - Vertical look is not inverted.
 - Crouch is held, not toggled. Let go of the key and you stand up again, if there is room.
 
+### Climbing
+
+Ladders, knotted ropes, ivy, drainpipes and climbable trees all work the same way. There is no climb key.
+
+1. Walk into it with **W** and keep walking. You climb 2 m a second. **S** takes you down. **A** and **D** move you a
+   little to the side.
+2. Let go of the keys and you hang where you are.
+3. At the top, keep walking. You step off onto the top without a landing noise.
+4. **Space** pulls you up onto a ledge in front of you. With no ledge there, Space kicks you off and you fall.
+
+To mantle, face a ledge up to 1.6 m above your feet and press **Space**. You are up in about half a second.
+
+You can see it worked: the status line says `climbing`, or `climbing up` while you mantle.
+
 ## 4. The screen
 
 The screen stays almost empty. Everything on it has a job.
@@ -248,7 +262,7 @@ The status line changes as you move. Examples:
 - `Crouching, sneaking | Health 100/100 (unhurt) | Blackjack` — you are low and slow. Good.
 - `Standing, running | Health 100/100 (unhurt) | Sword` — you are loud. Less good.
 - `Crouching, still (no headroom) | Health 100/100 (unhurt) | Hands empty` — something is above your head. You cannot stand up here.
-- `Standing, still | Health 70/100 (bruised) | Bow: Broadhead x20` — you took a hit. The words are unhurt, bruised, wounded and badly hurt.
+- `Standing, still | Health 66/100 (bruised) | Bow: Broadhead x20` — you took a hit. The words are unhurt, bruised, wounded and badly hurt.
 
 **Pictures without the HUD.** To take clean pictures of the game, start it with `--no-hud`:
 run `./rust_and_robbery --no-hud`. The FPS counter, the dot in the centre, the light gem, the subtitles, the status line,
@@ -347,13 +361,16 @@ Other sounds guards can hear:
 | Sound | Loudness |
 |---|---|
 | A door | 0.5 |
-| An arrow hitting something | 0.7 |
+| An arrow hitting something (broadhead, fire, poison) | 0.7 |
+| A blunt arrow landing | 1.1 |
 | A thrown object landing | 0.8 |
 | A body dropped on the floor, or a guard collapsing | About 1.3 on boards, 1.5 on stone, 0.45 on a rug |
 | Anything else that falls | Louder when it is heavier, falls faster or hits a harder floor |
 | A shout | 2.0 |
 | You landing from a jump | Louder the faster you land |
 | You moving through a bush or loose hedge | 0.375 a step, like a crouched step on gravel; 0.675 when running |
+
+A water arrow only hisses. Guards do not hear it.
 
 Sound gets weaker with distance. At 4 m a guard hears half of it. A wall in between leaves about a third.
 
@@ -420,7 +437,7 @@ flowchart LR
 | Suspicious | Stops and looks around. | "Probably rats. Big rats. Rats with boots." |
 | Investigating | Walks to where the noise or glimpse was. | "Whoever's there, I'm armed. Mostly with opinions." |
 | Alerted | Raises the alarm. Nearby guards hear the call. | "Intruder! Everyone panic in an orderly fashion!" |
-| Pursuit | Runs at you, stops about 1 m away and strikes from arm's length: 1.25 m on level ground, 1.6 m when you stand a step above or below him. Within 2 m he raises his arm first; the blow comes 0.2 s later at the earliest. | "There you are! Stop being there!" |
+| Pursuit | Runs at you, stops about 1 m away and strikes from arm's length: 1.25 m on level ground, 1.6 m when your feet are 0.3 to 1.6 m higher or lower than his. Further up or down he cannot reach you. Within 2 m he raises his arm first; the blow comes 0.2 s later at the earliest. Each blow costs you 34 health, and all guards together strike at most once every 1.5 seconds. | "There you are! Stop being there!" |
 | Searching | Checks where you were last seen, then a few spots nearby. | "Where'd they go? Where does anyone go?" |
 | Guarded | Stays watchful for a while, then goes back to work. | "Must've been the wind. The wind that wears boots." |
 
@@ -433,6 +450,7 @@ flowchart LR
 - If you drop onto a guard, or climb down a ladder onto one, you land beside him: on the side you came from if there
   is room, else at the nearest free spot.
 - A guard who walks into you feels you, even in the dark, unless a wall stands between you.
+- Guards walk through open doorways, even narrow ones 1 m wide. A locked door stops them until you open it.
 
 ### How guards look
 
@@ -463,7 +481,7 @@ You can check it: stand still in a dark spot near a stone floor and listen. A to
 - A guard who finds a knocked-out or dead colleague becomes Alerted at once. "Man down! Well, man lying down. Same thing."
 - A guard who sees you carry a body raises the alarm once. Then the guard runs after you, even while you keep walking with the body.
 - A sleeping guard sees only 1 m. A noise that the guard notices wakes the guard, who then sees as far as every other guard.
-- A sentry stands at a post: Gustav at the mansion gate, Matthias on the warehouse roof. A lure that a sentry hears in the open sends the sentry over to look: a blunt arrow that lands, a thrown or dropped thing, or a door. The sentry walks at most 8 m from the post, looks around for 4 seconds and walks back. A noise from beyond a wall or from another floor only turns the sentry. On the way back, a second lure far away only turns the sentry too. A noise while the sentry still looks around draws the look there, but never more than 8 m from the post.
+- A sentry stands at a post: Gustav at the mansion gate, Matthias on the warehouse roof. A lure that a sentry hears in the open sends the sentry over to look: a blunt arrow that lands, a thrown or dropped thing, or a door. The sentry walks at most 8 m from the post, looks around for 4 seconds and walks back. A noise from beyond a wall or from another floor only turns the sentry. An arrow that strikes a wall counts on the floor beside that wall. On the way back, a second lure far away only turns the sentry too. A noise while the sentry still looks around draws the look there, but never more than 8 m from the post.
 
 ### How to recover
 
@@ -495,12 +513,15 @@ Your hands start empty. Press a number key to take a tool in hand.
 
 ### The sword and the blackjack
 
-- Click the **left mouse button** to strike. The blow lands a moment after the click, when you see the weapon meet
-  the target: a sword cut about 0.2 seconds after a quick click, the blackjack 0.23 seconds after it. Whether the
-  guard is in reach, and whether you stand behind him, counts at that moment, not at the click.
+You see your own hands on the grip, in worn leather gloves.
+
+- Click the **left mouse button** to strike. The blow lands a moment after the click, where you see the weapon meet
+  the target. A sword cut sweeps across the view and hits a guard when the blade passes him: 0.12 to 0.27 seconds
+  after a quick click, about 0.2 seconds for a guard straight ahead. The blackjack lands 0.23 seconds after the click.
+  Whether the guard is in reach, and whether you stand behind him, counts at that moment, not at the click.
 - At rest the sword hangs low on the right with its point forward, so the middle of the view stays free.
-- The sword cuts from the right, then from the left, and so on. The fast part of a cut leaves a thin, faint streak
-  behind the point.
+- The sword cuts diagonally: from high on the right down to the low left, then back up the same line, and so on. The
+  fast part of a cut leaves a thin, faint streak behind the point.
 - Hold the button down: the sword waits wound up and cuts when you let go. Hold it for 0.3 seconds and it thrusts
   with the point instead. A thrust lands about half a second after the press and does what a cut does.
 - The blackjack goes up over your shoulder and comes down. From the front the guard sees it coming while it goes up:
@@ -509,6 +530,27 @@ Your hands start empty. Press a number key to take a tool in hand.
   blackjack are over by then. A thrust, or a cut you held before you let go, can take longer: a click before it is
   over is lost.
 - Switch weapons during a blow and the blow is lost. In the pause menu the blow waits.
+
+How far a blow reaches:
+
+| Blow | Reach on level ground | Arc |
+|---|---|---|
+| Sword cut | 1.6 m | 50° to each side |
+| Sword thrust | 1.75 m | 15° to each side |
+| Blackjack | 1.5 m | 30° to each side |
+
+- The reach counts along the ground, from your middle to the guard's. With your feet 0.3 to 1.6 m higher or lower
+  than his, a cut and a thrust reach 1.6 m and the blackjack 1.5 m. Further apart, no blow reaches.
+- A guard counts when any part of his body is in the arc. Close in, that widens the arc by up to 30°.
+- One blow hits one guard: the first one the cut meets. A thrust or a blackjack takes the guard under the dot first.
+  A guard in front shields the one behind him.
+- A blow does not go through a wall or a shut door. It passes over a guard who lies on the floor, a body you carry,
+  and cats and dogs. A sleeper in bed can be hit. The straw dummy is hit only when no guard is in reach.
+- A sword that hits a guard rings out. A guard who lives through a sword blow jolts back for a quarter of a second.
+  It does not stop him.
+- When a blow has a target in its arc and reach, your view steps forward with it and back again: about half a metre
+  with the blackjack, less with the sword. It never steps into a wall or a door, and a blow into the air does not move
+  the view. Only the view moves: the reach still counts from where you stand.
 
 You know it worked when the straw dummy in the yard wobbles a moment after your click.
 
@@ -586,7 +628,9 @@ Injuries slow you down:
 ### Loot, keys and mission items
 
 - **Loot** has a value in crowns. Missions ask for a loot total.
-- **Keys** open locked doors and chests. "Opens a door. Which door? That's the fun part."
+- **Keys** open locked doors and chests. "Opens a door. Which door? That's the fun part." A locked door opens as soon
+  as you take its key, wherever you are, without a sound; the notice says "The key turns. The door gives." From then on
+  guards can walk through it too.
 - **Mission items** are what the job is about. "Important. Do not sell, lose, or eat."
 - The prompt names the thing and its value, for example `F: Take Benedikt's lucky spoon - 5 crowns`. The item you look at glints softly. Valuable loot twinkles now and then, but only where light falls on it.
 - Your hand does not go through walls. When a wall or a closed door stands between your eyes and a thing, you see no prompt. Open the door or walk around the wall.
@@ -735,7 +779,7 @@ The keys below are the defaults. The game always shows your own keys.
 2. **Sprint.** Hold Shift while you walk.
 3. **Crouch through the tunnel.** Hold Ctrl to crouch, then walk under the low beam into the tunnel.
 4. **Jump onto the crates.** Press Space next to the crates.
-5. **Climb the ladder to the rampart.** Walk into the ladder with W and keep walking.
+5. **Climb the ladder to the rampart.** Walk into the ladder with W and keep walking. At the top, keep walking: you step onto the rampart.
 6. **Pinch out the candle.** Stand next to the candle and press F. Watch your light gem go dim.
 7. **Sneak past Gerald.** Go down the ladder and get behind the archery butts without being seen. Hold Ctrl to crouch and keep to the dark. If Gerald notices you, Benedikt tells you to climb back to the rampart and try again.
 8. **Take the bow.** Walk to the bow and press F.
@@ -807,7 +851,7 @@ Albrecht Fuchs, cloth merchant, keeps a Silver Reliquary Box in his upstairs stu
 | Find the Embarrassing Love Letters hidden in the library. | Optional |
 | Leave without anyone raising the alarm. | Optional |
 
-Loot target: 300 crowns. There are three ways in: up a walnut tree, through the kitchen door, or past Gustav at the front gate. "Gustav is distracted by anything, including weather."
+Loot target: 300 crowns. There are three ways in: up the ivy and the walnut tree to the study window, through the kitchen door, or past Gustav at the front gate. The kitchen door and the front gate open with F, but each makes the noise of a door, and the gate groans. "Gustav is distracted by anything, including weather." In truth he leaves his post only for a noise he hears in the open, such as a blunt arrow that lands in the court, and he never goes more than 8 m from it. Inside, Bruno's round takes him into the library for about 10 of every 33 seconds: take the letters while he is in the hall.
 
 ### Mission 2: The Guild Warehouse
 
@@ -820,7 +864,7 @@ The Harbour Guild keeps the Harbour Toll Seal in its office above the warehouse 
 | Find the guild's second ledger, the one nobody shows the tax men. | Optional |
 | Leave without anyone raising the alarm. | Optional |
 
-Loot target: 250 crowns. Climb the drainpipe to a skylight, or borrow the loading door key from old Ewald while he sleeps.
+Loot target: 250 crowns. Climb the drainpipe to a skylight, or borrow the loading door key from old Ewald while he sleeps. Matthias keeps watch on the roof. A noise on the roof, such as a blunt arrow, draws him over to look, up to 8 m from his post: keep such noises away from the skylight.
 
 The full designs, with maps and routes, are in [Mission design](design/missions.md). It contains spoilers.
 
@@ -874,7 +918,7 @@ The first time you see a cat, and the first time you see a dog, Benedikt explain
 - **Noise draws a guard; it cannot convict you.** A blunt arrow against a far wall moves a guard out of your way.
 - **Save before a risky move.** F5 is cheaper than a bandage.
 - **Do not draw the bow early.** Your arms tire after 3 seconds at full draw.
-- **The sword is a last resort.** One or two hits can end you as well as them.
+- **The sword is a last resort.** Three guard blows end you from full health, fewer when you are hurt.
 - **Feed the dog before it smells you.** Meat thrown early buys 45 quiet seconds. Meat thrown at a barking dog still works, but the guards are already on their way.
 - **Never run past a cat.** Walk wide, or stand still and let it get bored of you.
 
@@ -965,13 +1009,16 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
 
 4. `--offscreen` draws without a window; leave it out to watch. A display or a GPU is still needed.
    `--pose` holds the weapon still at one moment of its movement. `rest`: no movement. `windup`: the end of the
-   wind-up (sword 0.12 s, blackjack 0.16 s into the blow). `swing`: the moment of the hit (sword cut 0.195 s,
-   blackjack 0.23 s). `thrust` (sword only): the hit of a thrust, 0.33 s into the blow, not counting the hold.
+   wind-up (sword 0.12 s, blackjack 0.16 s into the blow). `swing`: the contact pose, where a cut hits a guard straight
+   ahead (sword cut 0.195 s, blackjack 0.23 s). `thrust` (sword only): the hit of a thrust, 0.33 s into the blow, not
+   counting the hold.
    `cut-right-0` to `cut-right-100` and `cut-left-0` to `cut-left-100` (sword only, in steps of 25): a cut from the right
    or the left held that many per cent of the way through its fast arc, which takes 0.15 s after the 0.12 s wind-up;
    `cut-right-0` is `windup`, `cut-right-50` is `swing`.
    `halfdraw` (bow only): half drawn. `draw` (bow only): fully drawn. The cut also shows the thin streak behind the
-   point; in a thrust it is hardly seen, because the point moves along the blade. `scripts/e2e_render.sh ./target/release/rust_and_robbery` takes every pose in one go and saves
+   point; in a thrust it is hardly seen, because the point moves along the blade.
+   `scripts/e2e_render.sh ./target/release/rust_and_robbery` takes the eight poses below in one go (not the `cut-`
+   poses) and saves
    the pictures in `target/reports/render` (`sword`, `sword-windup`, `sword-swing`, `sword-thrust`,
    `blackjack-windup`, `blackjack-swing`, `bow-halfdraw`, `bow-draw`).
 5. Done: each PNG exists and the game has exited with code 0. Look at every picture before you commit it.

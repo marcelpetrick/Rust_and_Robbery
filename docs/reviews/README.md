@@ -32,7 +32,7 @@ A review record is the written result of one independent review of one stream br
 | v0.8.0 | Study of a quit while the window is minimised (Q51), and one quit wait for a player too (BUG-004) | [v0.8.0-quit.md](v0.8.0-quit.md) |
 | v0.8.0 | Graphics page and old-saves notice (WISH-084, WISH-085) | [v0.8.0-menu.md](v0.8.0-menu.md) |
 | v0.8.0 | Weapons: blows, bow and arrow keys (WISH-034, WISH-035) | [v0.8.0-weapons.md](v0.8.0-weapons.md) |
-| v0.8.0 | The swept arc (WISH-067, study S4), not merged | [v0.8.0-arc-study.md](v0.8.0-arc-study.md) |
+| v0.8.0 | The swept arc (WISH-067, study S4), merged into `rc/v0.9.0` with K1a | [v0.8.0-arc-study.md](v0.8.0-arc-study.md) |
 | v0.8.0 | The merges of the swing fix, the maintenance cycle and the weapons port, and the 0.7.0 save tests | [v0.8.0-merges.md](v0.8.0-merges.md) |
 | v0.8.0 | Guards at arm's length and a walk grid per floor (WISH-057, BUG-005) | [v0.8.0-guards.md](v0.8.0-guards.md) |
 | v0.8.0 | The bow string, the aim of the drawn arrow and the free crosshair (WISH-054) | [v0.8.0-bow.md](v0.8.0-bow.md) |
@@ -40,3 +40,4 @@ A review record is the written result of one independent review of one stream br
 | v0.8.1 | SPDX and CycloneDX parts lists (WISH-087) | [v0.8.1-sbom.md](v0.8.1-sbom.md) |
 | v0.9.0 | Blows that land, the hit sound and the flinch (WISH-067) | [v0.9.0-hits.md](v0.9.0-hits.md) |
 | v0.9.0 | Rusty metal and old walls (WISH-088, WISH-089) | [v0.9.0-wear.md](v0.9.0-wear.md) |
+| v0.9.0 | The doors: doorways 1.0 m wide, climbs that end on top, the link doors and a way past Gustav (BUG-006 to BUG-009, WISH-081) | [v0.9.0-doors.md](v0.9.0-doors.md) |

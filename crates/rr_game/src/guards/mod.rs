@@ -22,6 +22,7 @@ use crate::collision::{Aabb, Capsule};
 use crate::hud::{SubtitleLine, Subtitles, VoiceId, reading_time};
 use crate::level::StaticWorld;
 use crate::level::blueprint::LevelLayout;
+use crate::mission_level::MissionLevel;
 use crate::nav::{NavGrid, PathSearch};
 use crate::player::{MoveTuning, Phase, PlayerState, simulate_player};
 use crate::sfx::{Sfx, SoundId};
@@ -575,6 +576,16 @@ pub fn heard_lure(guard: &Guard, noises: &[NoiseEvent], occ: &dyn Occlusion) -> 
         .map(|(pos, _)| pos)
 }
 
+/// Height of the floor under `lure` in the mission level `level` (see
+/// [`Layout::floor_under`]): a lure on a wall counts on the floor beside the
+/// wall. None with no lure, outside a mission or with no floor under it.
+///
+/// [`Layout::floor_under`]: rr_core::campaign::layout::Layout::floor_under
+pub fn lure_floor(level: Option<&MissionLevel>, lure: Option<V3>) -> Option<f32> {
+    let lure = lure?;
+    rr_core::campaign::layout(level?.mission)?.floor_under(lure)
+}
+
 /// Converts a brain output into a walking intent on the ground.
 pub fn intent_from(out: &GuardOutput) -> GuardIntent {
     GuardIntent {
@@ -857,6 +868,7 @@ pub fn guard_think(
         Without<Carried>,
     >,
     carried: Query<&GuardBrain, With<Carried>>,
+    level: Option<Res<MissionLevel>>,
     mut subtitles: ResMut<Subtitles>,
     mut events: MessageWriter<GuardEvent>,
     mut sfx: MessageWriter<Sfx>,
@@ -902,6 +914,7 @@ pub fn guard_think(
         p.bumped = walk.bump > 0.0 && phase.is_playing();
         p.held_for = walk.held_for;
         p.sentry = sentry;
+        p.lure_floor = lure_floor(level.as_deref(), p.lure.filter(|_| sentry));
         skip_other_floors(&mut brain.0, transform.translation.y);
         let out = tick(&mut brain.0, &p, dt);
         wake(&mut brain.0);
