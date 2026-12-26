@@ -20,19 +20,19 @@ use crate::bridge::v3;
 use crate::flinch::Wounded;
 use crate::guards::{Carried, GuardBrain, GuardInfo, PlayerFooting, eye_of};
 use crate::input::{Action, ActionState};
-use crate::interact::{Dummy, Mission, Notify, PlayerInventory, view_forward};
+use crate::interact::{Door, Dummy, Mission, Notify, PlayerInventory, view_forward};
 use crate::level::StaticWorld;
 use crate::player::{GameCommand, Overlay, Phase, PlayerState, aim_eye};
 use crate::sfx::{Sfx, SoundId};
-use crate::stealth::{CarriedLight, Occluders, StealthUpdate};
+use crate::stealth::{CarriedLight, StealthUpdate};
 use crate::viewmodel::blow::{Blow, SLASH_WIND_UP, Shown, Stroke};
+use crate::viewmodel::step::BlowLine;
 use crate::vitals::PlayerHealth;
 use bevy::prelude::*;
 use rr_core::ai::{HitOutcome, hit_by_sword, knock_out};
 use rr_core::arc::{Attacker, Kind, State, Strike, Target, WOUND_UP, first_hit};
 use rr_core::bow::BowState;
 use rr_core::inventory::{ArrowKind, Equip, FoodKind, Inventory, InventoryError, ItemKind};
-use rr_core::light::Occlusion;
 use rr_core::math::V3;
 use rr_core::rng::SplitMix64;
 use rr_core::stealth::carried_light;
@@ -484,7 +484,16 @@ pub fn melee(
                 turn: state.turn,
             };
             let hit = (hands.struck.is_none())
-                .then(|| targets.meet(strike(blow.stroke), before, after, &attacker, &last.feet))
+                .then(|| {
+                    let line = targets.line(&world);
+                    targets.meet(
+                        strike(blow.stroke),
+                        (before, after),
+                        &attacker,
+                        &last.feet,
+                        &line,
+                    )
+                })
                 .flatten();
             if let Some(hit) = hit {
                 hands.struck = Some(match hit {
@@ -539,7 +548,7 @@ pub struct MeleeTargets<'w, 's> {
     >,
     dummies: Query<'w, 's, (Entity, &'static mut Dummy, &'static Transform), Without<GuardBrain>>,
     footing: Res<'w, PlayerFooting>,
-    occluders: Res<'w, Occluders>,
+    doors: Query<'w, 's, &'static Door>,
     mission: ResMut<'w, Mission>,
     notify: MessageWriter<'w, Notify>,
     wounded: MessageWriter<'w, Wounded>,
@@ -555,16 +564,23 @@ impl MeleeTargets<'_, '_> {
             .collect()
     }
 
+    /// What cuts the line of a blow in `world`: its boxes, each door where
+    /// it is seen ([`BlowLine`], the same test as the view step's).
+    fn line(&self, world: &StaticWorld) -> BlowLine {
+        let doors: Vec<&Door> = self.doors.iter().collect();
+        BlowLine::new(&world.collision.boxes, &doors)
+    }
+
     /// What the blow meets between phase `before` and `after` of this
-    /// frame, with each body starting from where `last` saw it. Carried
-    /// guards are not asked at all; animals never.
+    /// frame, with each body starting from where `last` saw it, along
+    /// `line`. Carried guards are not asked at all; animals never.
     fn meet(
         &self,
         strike: Strike,
-        before: f32,
-        after: f32,
+        (before, after): (f32, f32),
         attacker: &Attacker,
         last: &HashMap<Entity, Vec3>,
+        line: &BlowLine,
     ) -> Option<Hit> {
         let target = |e: Entity, feet: Vec3, eye: f32, kind: Kind, down: bool| Target {
             feet_before: v3(last.get(&e).copied().unwrap_or(feet)),
@@ -591,8 +607,7 @@ impl MeleeTargets<'_, '_> {
                 )
             }))
             .unzip();
-        let occluders = &self.occluders.0;
-        let free = |from: V3, to: V3| !occluders.blocked(from, to);
+        let free = |from: V3, to: V3| line.free(from, to);
         first_hit(strike, before, after, attacker, &bodies, &free).map(|i| hits[i])
     }
 }

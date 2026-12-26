@@ -170,6 +170,14 @@ impl Weathering {
     pub fn drawn_in_pieces(&self) -> impl Iterator<Item = &Chipped> {
         self.chipped.iter().chain(&self.notched)
     }
+
+    /// The mesh of `c`, one of the boxes drawn in pieces, its texture
+    /// tiled every `tile` metres ([`pieces_mesh`]): the middle faces turn
+    /// their texture when `c` is a notched wall.
+    pub fn mesh_of(&self, c: &Chipped, tile: f32) -> MeshData {
+        let notched = self.notched.iter().any(|n| n.index == c.index);
+        pieces_mesh(&c.pieces, tile, notched)
+    }
 }
 
 /// What the planner reads from a level.

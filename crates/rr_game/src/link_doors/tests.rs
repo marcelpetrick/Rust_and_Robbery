@@ -876,6 +876,93 @@ fn a_blunt_arrow_on_the_court_wall_above_his_head_draws_gustav_off() {
     assert!(track.far > 5.0, "farthest from his posts: {}", track.far);
 }
 
+/// Sticks an arrow of `kind` at `at`, as one that landed there.
+fn stick(app: &mut App, kind: rr_core::inventory::ArrowKind, at: Vec3) -> Entity {
+    app.world_mut()
+        .spawn((
+            crate::arrows::Arrow {
+                vel: Vec3::NEG_Z,
+                kind,
+                stuck: true,
+                age: 0.0,
+            },
+            Transform::from_translation(at),
+        ))
+        .id()
+}
+
+#[test]
+fn arrows_stuck_in_a_link_door_go_with_its_leaves() {
+    // Final review, #4: an opened link door hides its leaves, so the arrows
+    // stuck in them go too, a burning one with its light. An arrow stuck 4 cm
+    // off the leaf's box goes with it; one stuck 2.5 m higher up stays. A barred door that does not open keeps its arrows.
+    use rr_core::inventory::ArrowKind;
+    let mut app = level(MissionId::Mansion);
+    let (_, d) = door(&mut app, "kitchen_door");
+    let size = d.blocker.max - d.blocker.min;
+    let thin = if size.x < size.z { Vec3::X } else { Vec3::Z };
+    let face = d.blocker.center() + thin * (thin.dot(size) * 0.5 + 0.04);
+    let fire = stick(&mut app, ArrowKind::Fire, d.blocker.center());
+    let broadhead = stick(&mut app, ArrowKind::Broadhead, face);
+    let beside = stick(&mut app, ArrowKind::Broadhead, face + Vec3::Y * 2.5);
+    let (_, barred) = door(&mut app, "front_door");
+    let kept = stick(&mut app, ArrowKind::Broadhead, barred.blocker.center());
+    run(&mut app, 2);
+    let burning = |app: &App| {
+        app.world()
+            .resource::<crate::stealth::BurningArrows>()
+            .0
+            .len()
+    };
+    assert_eq!(burning(&app), 1, "the fire arrow burns");
+    stand(&mut app, "front_door", false);
+    press(&mut app);
+    assert!(shut(&mut app, "front_door"));
+    stand(&mut app, "kitchen_door", true);
+    press(&mut app);
+    assert!(!shut(&mut app, "kitchen_door"));
+    run(&mut app, 2);
+    let there = |app: &App, e: Entity| app.world().get_entity(e).is_ok();
+    assert!(!there(&app, fire), "the fire arrow in the leaf");
+    assert!(!there(&app, broadhead), "the broadhead on the leaf's face");
+    assert!(there(&app, beside), "the arrow above the door");
+    assert!(there(&app, kept), "the arrow in the barred door");
+    assert_eq!(burning(&app), 0, "its light is gone");
+}
+
+#[test]
+fn an_arrow_counts_as_stuck_in_the_leaves_within_5_cm_of_the_shut_box() {
+    use rr_core::inventory::ArrowKind;
+    let blocker = Aabb {
+        min: Vec3::new(0.0, 0.0, 0.0),
+        max: Vec3::new(1.0, 2.0, 0.1),
+    };
+    let arrow = |stuck: bool| crate::arrows::Arrow {
+        vel: Vec3::NEG_Z,
+        kind: ArrowKind::Broadhead,
+        stuck,
+        age: 0.0,
+    };
+    assert!(stuck_in(&blocker, &arrow(true), Vec3::new(0.5, 1.0, 0.05)));
+    assert!(stuck_in(&blocker, &arrow(true), Vec3::new(0.5, 1.0, 0.14)));
+    assert!(stuck_in(
+        &blocker,
+        &arrow(true),
+        Vec3::new(-0.04, 2.04, -0.04)
+    ));
+    assert!(!stuck_in(&blocker, &arrow(true), Vec3::new(0.5, 1.0, 0.16)));
+    assert!(!stuck_in(
+        &blocker,
+        &arrow(true),
+        Vec3::new(1.06, 1.0, 0.05)
+    ));
+    assert!(!stuck_in(
+        &blocker,
+        &arrow(false),
+        Vec3::new(0.5, 1.0, 0.05)
+    ));
+}
+
 #[test]
 fn guards_may_walk_through_an_opened_link_door_until_a_load_shuts_it() {
     // As through a door opened with a key: the walk grids follow the

@@ -125,6 +125,11 @@ long (about 0.33 m) and short (about 0.17 m) in turn.
 
 ## Limits
 
+- Arrows meet a crumbled wall at its collider, the whole box (`arrows::fly_arrows`), not at the stones that are
+  drawn: an arrow shot into a notch of a wall top stops at the old top and hangs in the air, up to 0.2 m above the
+  stone below it (the deepest bite). This is accepted for 0.9.0 (final release review, #9): the notches lie at least
+  2.2 m above every floor, so the arrow only looks wrong there; the light of a burning one sits at most 0.2 m
+  higher than it would. A fix would give arrows the box under the deepest bite of each notch.
 - With `--generated-textures` the painted limestone has another stone layout (2.0 m, four courses), so missing
   stones and repairs do not line up with its joints there.
 - Rendered pictures were made by sheets that lay the atlas over the scans at world scale (`target/wear_sheets`,

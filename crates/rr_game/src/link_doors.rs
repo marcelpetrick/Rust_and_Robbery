@@ -4,14 +4,16 @@
 //! The mansion's front gate, front door, kitchen door and garden doors are
 //! shut in the level data ([`DoorAccess::Link`]). The thief opens one with
 //! the use key from a side its link allows (`rr_core::campaign::doors`):
-//! the leaf goes, the door stops blocking, a notice says what he did, and
-//! every guard in earshot hears a door. Looking at one shows what it is,
-//! like a locked chest does. It stays open until a restart, or a load of a
-//! save in which it was shut: saves keep it among the open doors
-//! (`WorldState::open_doors`), which 0.8 releases read for the yard's
-//! swinging doors only. Guards walk through it once it is open, as through
-//! a door opened with a key, because their walk grids follow the colliders.
+//! the leaf goes, with the arrows stuck in it, the door stops blocking, a
+//! notice says what he did, and every guard in earshot hears a door.
+//! Looking at one shows what it is, like a locked chest does. It stays
+//! open until a restart, or a load of a save in which it was shut: saves
+//! keep it among the open doors (`WorldState::open_doors`), which 0.8
+//! releases read for the yard's swinging doors only. Guards walk through
+//! it once it is open, as through a door opened with a key, because their
+//! walk grids follow the colliders.
 
+use crate::arrows::Arrow;
 use crate::collision::Aabb;
 use crate::hud::Notify;
 use crate::interact::{Candidate, Focus};
@@ -31,6 +33,20 @@ use std::collections::BTreeSet;
 const GRAB_MIN: f32 = 0.7;
 /// Largest radius, so that a wide gate is not used from afar.
 const GRAB_MAX: f32 = 1.0;
+/// How far round a link door's shut box an arrow still sticks in its
+/// leaves: an arrow stops where its tip meets the box.
+pub const STUCK_REACH: f32 = 0.05;
+
+/// True when `arrow`, at `at`, is stuck in the leaves of a link door
+/// whose shut box is `blocker`: within [`STUCK_REACH`] of that box. An
+/// arrow in flight is never stuck there.
+pub fn stuck_in(blocker: &Aabb, arrow: &Arrow, at: Vec3) -> bool {
+    let grown = Aabb {
+        min: blocker.min - Vec3::splat(STUCK_REACH),
+        max: blocker.max + Vec3::splat(STUCK_REACH),
+    };
+    arrow.stuck && grown.contains(at)
+}
 
 /// True when the thief, with his feet at `feet`, opens `door` by using
 /// it: a door with the access [`DoorAccess::Link`], used from a side its
@@ -137,6 +153,7 @@ pub fn use_link_doors(
     state: Res<PlayerState>,
     mut doors: Query<(&mut MissionDoor, &LinkDoor), With<Collider>>,
     leaves: Query<(Entity, &DoorLeaf)>,
+    arrows: Query<(Entity, &Arrow, &Transform)>,
     mut notify: MessageWriter<Notify>,
     mut noise: MessageWriter<Noise>,
     mut sfx: MessageWriter<Sfx>,
@@ -161,6 +178,14 @@ pub fn use_link_doors(
     // root was spawned with.
     for (leaf, _) in leaves.iter().filter(|(_, l)| l.door == door.id) {
         commands.entity(leaf).insert(Visibility::Hidden);
+    }
+    // The arrows stuck in the leaves go with them, a burning one with its
+    // light.
+    for (arrow, ..) in arrows
+        .iter()
+        .filter(|(_, a, t)| stuck_in(&tag.blocker, a, t.translation))
+    {
+        commands.entity(arrow).despawn();
     }
     notify.write(Notify(words.opened.to_string()));
     noise.write(Noise(NoiseEvent::new(

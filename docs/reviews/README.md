@@ -43,3 +43,4 @@ A review record is the written result of one independent review of one stream br
 | v0.9.0 | Hands on the grips, cuts and gloves (WISH-034, WISH-058) | [v0.9.0-swing.md](v0.9.0-swing.md) |
 | v0.9.0 | The weapons look list and BUG-002 (WISH-053, BUG-002) | [v0.9.0-weapons.md](v0.9.0-weapons.md) |
 | v0.9.0 | The doors: doorways 1.0 m wide, climbs that end on top, the link doors and a way past Gustav (BUG-006 to BUG-009, WISH-081) | [v0.9.0-doors.md](v0.9.0-doors.md) |
+| v0.9.0 | The release candidate: findings and their resolution | [v0.9.0-release.md](v0.9.0-release.md) |

@@ -85,6 +85,8 @@ jobs:
   windows:
     name: Build and test (Windows)
     runs-on: windows-2025
+    # About twice its usual 45 minutes; a hung test stops here.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: Swatinem/rust-cache@v2.9.3
