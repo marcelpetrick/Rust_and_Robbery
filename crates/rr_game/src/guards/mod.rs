@@ -1443,6 +1443,12 @@ fn walkers_by_id(guards: &GuardQuery) -> (Vec<Entity>, Vec<Walker>) {
     (all.into_iter().map(|(_, e)| e).collect(), walkers)
 }
 
+/// Pace of a guard who steps back to give way to another: his walk,
+/// slowed by his wounds ([`rr_core::ai::pace`]) and his peg leg.
+pub fn give_way_pace(guard: &Guard, peg: Option<PegSide>) -> f32 {
+    peg_leg_pace(guard.params.walk_speed * rr_core::ai::pace(guard), peg)
+}
+
 /// The guards that [`guard_move`] walks.
 type GuardQuery<'w, 's> = Query<
     'w,
@@ -1528,7 +1534,7 @@ pub fn guard_move(
         let feet = transform.translation;
         keep_giving_way(&mut walk, feet, &walkers, dt);
         let speed = if walk.give_way.is_some() {
-            peg_leg_pace(brain.0.params.walk_speed, info.peg)
+            give_way_pace(&brain.0, info.peg)
         } else {
             intent.speed
         };

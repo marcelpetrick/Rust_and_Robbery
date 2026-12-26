@@ -453,6 +453,7 @@ pub fn yard_world(
         chests: Vec::new(),
         meat: Vec::new(),
         encounters: rr_core::animal::FirstEncounters::default(),
+        stuck_arrows: Vec::new(),
     }
 }
 

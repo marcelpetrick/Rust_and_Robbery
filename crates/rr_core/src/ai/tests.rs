@@ -2,6 +2,7 @@
 //! Tests for the guard brain. Each state-diagram edge has at least one test.
 
 use super::*;
+use crate::bow;
 use crate::math::tests::{close, close_v};
 use crate::stealth::NoiseKind;
 
@@ -989,7 +990,7 @@ fn ally_call_brings_nearby_guards_only() {
 #[test]
 fn a_pending_hurt_line_waits_for_a_free_tick() {
     let mut g = guard();
-    hit_by_arrow(&mut g, ArrowKind::Water, ahead(12.0));
+    body_hit(&mut g, ArrowKind::Water, ahead(12.0));
     let hurt = g.pending_bark;
     assert!(is_kind(hurt, Bark::Hurt));
     // An ally calls in the next tick: that line comes first.
@@ -1092,13 +1093,90 @@ fn cannot_knock_out_the_already_down() {
 
 // ---- arrows and swords ----------------------------------------------------
 
+/// A full draw: what the game passes until the arrow carries its power.
+const FULL: f32 = 1.0;
+
+/// A broadhead or fire arrow of `kind` in the body at full draw.
+fn body_hit(g: &mut Guard, kind: ArrowKind, from: V3) -> HitOutcome {
+    hit_by_arrow(g, kind, HitZone::Body, FULL, from)
+}
+
+/// A slash on an alert or unaware guard of `tier`.
+fn slash(g: &mut Guard, tier: Tier) -> HitOutcome {
+    hit_by_sword(g, SwordBlow::Slash, tier, ahead(1.0))
+}
+
+#[test]
+fn tiers_decide_the_gear() {
+    assert_eq!(
+        Tier::ALL.map(|t| (t.gambeson(), t.gloves(), t.sword(), t.boots(), t.armoured())),
+        [
+            (false, false, false, false, false),
+            (true, true, true, true, false),
+            (true, true, true, true, true),
+        ]
+    );
+}
+
 #[test]
 fn broadhead_and_fire_kill_unaware_guards() {
+    // A head hit, at any draw power.
+    for kind in [ArrowKind::Broadhead, ArrowKind::Fire] {
+        for power in [bow::MIN_RELEASE_POWER, FULL] {
+            let mut g = guard();
+            assert_eq!(
+                hit_by_arrow(&mut g, kind, HitZone::Head, power, ahead(10.0)),
+                HitOutcome::Killed,
+                "{kind:?} at {power}"
+            );
+            assert_eq!(g.state, AwarenessState::Dead);
+            assert_eq!(tick(&mut g, &quiet(), DT), GuardOutput::default());
+        }
+    }
+}
+
+#[test]
+fn a_head_hit_kills_an_unaware_guard() {
+    for state in [
+        AwarenessState::Routine,
+        AwarenessState::Suspicious,
+        AwarenessState::Investigating,
+        AwarenessState::Guarded,
+    ] {
+        let mut g = guard_in(state, None);
+        assert_eq!(
+            hit_by_arrow(
+                &mut g,
+                ArrowKind::Broadhead,
+                HitZone::Head,
+                bow::MIN_RELEASE_POWER,
+                ahead(10.0)
+            ),
+            HitOutcome::Killed,
+            "{state:?}"
+        );
+        assert_eq!(g.points, 0, "{state:?}: a kill counts no points");
+    }
+}
+
+#[test]
+fn a_body_hit_wounds_and_alerts_an_unaware_guard() {
     for kind in [ArrowKind::Broadhead, ArrowKind::Fire] {
         let mut g = guard();
-        assert_eq!(hit_by_arrow(&mut g, kind, ahead(10.0)), HitOutcome::Killed);
-        assert_eq!(g.state, AwarenessState::Dead);
-        assert_eq!(tick(&mut g, &quiet(), DT), GuardOutput::default());
+        let from = V3::new(-6.0, 0.0, 2.0);
+        // Even a quick shot: an unaware guard keeps his rule at any power.
+        assert_eq!(
+            hit_by_arrow(&mut g, kind, HitZone::Body, bow::MIN_RELEASE_POWER, from),
+            HitOutcome::Wounded,
+            "{kind:?}"
+        );
+        assert_eq!(g.points, BODY_ARROW_POINTS);
+        assert_eq!(g.state, AwarenessState::Alerted);
+        assert_eq!(g.last_known, Some(from), "he turns to the arrow");
+        close(g.suspicion, 1.0);
+        let out = tick(&mut g, &quiet(), DT);
+        assert!(is_kind(out.bark, Bark::Hurt));
+        assert!(out.shout_alert);
     }
 }
 
@@ -1107,12 +1185,12 @@ fn alert_guard_survives_one_wound_and_shouts() {
     let mut g = guard_in(AwarenessState::Searching, Some(ahead(3.0)));
     let from = V3::new(7.0, 0.0, 0.0);
     assert_eq!(
-        hit_by_arrow(&mut g, ArrowKind::Broadhead, from),
+        body_hit(&mut g, ArrowKind::Broadhead, from),
         HitOutcome::Wounded
     );
     assert_eq!(g.state, AwarenessState::Alerted);
     assert_eq!(g.last_known, Some(from));
-    assert_eq!(g.wounds, 1);
+    assert_eq!(g.points, 2);
     let out = tick(&mut g, &quiet(), DT);
     assert!(is_kind(out.bark, Bark::Hurt));
     assert!(out.shout_alert);
@@ -1120,32 +1198,174 @@ fn alert_guard_survives_one_wound_and_shouts() {
     let out = tick(&mut g, &quiet(), DT);
     assert_eq!(out.bark, None);
     assert!(!out.shout_alert);
+}
+
+#[test]
+fn an_alert_guard_survives_two_body_hits_and_falls_to_the_third() {
+    for kind in [ArrowKind::Broadhead, ArrowKind::Fire] {
+        let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(3.0)));
+        assert_eq!(body_hit(&mut g, kind, ahead(9.0)), HitOutcome::Wounded);
+        assert_eq!((g.points, g.state), (2, AwarenessState::Pursuit));
+        assert_eq!(body_hit(&mut g, kind, ahead(9.0)), HitOutcome::Wounded);
+        assert_eq!((g.points, g.state), (4, AwarenessState::Pursuit));
+        assert_eq!(body_hit(&mut g, kind, ahead(9.0)), HitOutcome::Killed);
+        assert_eq!((g.points, g.state), (6, AwarenessState::Dead));
+    }
+}
+
+#[test]
+fn a_head_hit_at_three_quarters_draw_kills_an_alert_guard() {
+    for kind in [ArrowKind::Broadhead, ArrowKind::Fire] {
+        let mut g = guard_in(AwarenessState::Alerted, Some(ahead(3.0)));
+        assert_eq!(
+            hit_by_arrow(&mut g, kind, HitZone::Head, WOUNDING_DRAW, ahead(9.0)),
+            HitOutcome::Killed,
+            "{kind:?}"
+        );
+        assert_eq!((g.points, g.state), (0, AwarenessState::Dead));
+    }
+}
+
+#[test]
+fn a_quick_head_shot_glances_off_an_alert_guard() {
+    let mut g = guard_in(AwarenessState::Searching, Some(ahead(3.0)));
+    let from = V3::new(0.0, 0.0, 8.0);
     assert_eq!(
-        hit_by_arrow(&mut g, ArrowKind::Fire, from),
-        HitOutcome::Killed
+        hit_by_arrow(&mut g, ArrowKind::Broadhead, HitZone::Head, 0.74, from),
+        HitOutcome::Startled
     );
-    assert_eq!(g.state, AwarenessState::Dead);
+    assert_eq!(g.points, 0);
+    assert_eq!(g.state, AwarenessState::Searching);
+    assert_eq!(g.last_known, Some(from));
+    assert!(is_kind(g.pending_bark, Bark::Hurt));
+}
+
+#[test]
+fn an_arrow_below_three_quarters_draw_glances_off() {
+    let below = WOUNDING_DRAW - 1e-4;
+    for kind in [ArrowKind::Broadhead, ArrowKind::Fire] {
+        for zone in [HitZone::Head, HitZone::Body] {
+            let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(3.0)));
+            assert_eq!(
+                hit_by_arrow(&mut g, kind, zone, below, ahead(9.0)),
+                HitOutcome::Startled,
+                "{kind:?} {zone:?}"
+            );
+            assert_eq!((g.points, g.state), (0, AwarenessState::Pursuit));
+        }
+        // At three quarters it bites.
+        let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(3.0)));
+        assert_eq!(
+            hit_by_arrow(&mut g, kind, HitZone::Body, WOUNDING_DRAW, ahead(9.0)),
+            HitOutcome::Wounded
+        );
+        assert_eq!(g.points, BODY_ARROW_POINTS);
+    }
+}
+
+#[test]
+fn mail_turns_a_slash_but_not_a_thrust() {
+    let alert = || guard_in(AwarenessState::Alerted, Some(ahead(1.0)));
+    // Without mail two slashes fell him, with mail three.
+    for (tier, falls_at) in [
+        (Tier::Watchman, 2),
+        (Tier::Militia, 2),
+        (Tier::Professional, 3),
+    ] {
+        let mut g = alert();
+        let step = if tier.armoured() {
+            MAIL_SLASH_POINTS
+        } else {
+            SLASH_POINTS
+        };
+        for blow in 1..falls_at {
+            assert_eq!(slash(&mut g, tier), HitOutcome::Wounded, "{tier:?} {blow}");
+            assert_eq!(g.points, step * blow, "{tier:?} {blow}");
+        }
+        assert_eq!(slash(&mut g, tier), HitOutcome::Killed, "{tier:?}");
+        assert_eq!(g.state, AwarenessState::Dead);
+    }
+    // A thrust gives three points through mail too: two fell any guard.
+    for tier in Tier::ALL {
+        let mut g = alert();
+        assert_eq!(
+            hit_by_sword(&mut g, SwordBlow::Thrust, tier, ahead(1.0)),
+            HitOutcome::Wounded
+        );
+        assert_eq!(g.points, THRUST_POINTS, "{tier:?}");
+        assert_eq!(
+            hit_by_sword(&mut g, SwordBlow::Thrust, tier, ahead(1.0)),
+            HitOutcome::Killed
+        );
+    }
+}
+
+#[test]
+fn a_wounded_guard_moves_slower() {
+    let chase = |points: u8| {
+        let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(3.0)));
+        g.points = points;
+        tick(&mut g, &seeing(ahead(8.0), 1.0), DT).speed
+    };
+    close(chase(0), 3.8);
+    close(chase(1), 2.85);
+    close(chase(4), 2.85);
+    let patrol = |points: u8| {
+        let mut g = Guard::new(GuardId(1), V3::ZERO, vec![ahead(10.0)], 7);
+        g.points = points;
+        tick(&mut g, &quiet(), DT).speed
+    };
+    close(patrol(0), 1.4);
+    close(patrol(2), 1.05);
+    let mut g = guard();
+    close(pace(&g), 1.0);
+    g.points = 3;
+    close(pace(&g), WOUNDED_PACE);
 }
 
 #[test]
 fn wounded_pursuer_keeps_chasing() {
     let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(3.0)));
-    assert_eq!(hit_by_sword(&mut g, ahead(1.0)), HitOutcome::Wounded);
+    assert_eq!(slash(&mut g, Tier::Militia), HitOutcome::Wounded);
     assert_eq!(g.state, AwarenessState::Pursuit);
 }
 
 #[test]
 fn sword_kills_unaware_and_ignores_the_dead() {
+    for blow in [SwordBlow::Slash, SwordBlow::Thrust] {
+        let mut g = guard();
+        assert_eq!(
+            hit_by_sword(&mut g, blow, Tier::Professional, ahead(1.0)),
+            HitOutcome::Killed
+        );
+        assert_eq!(
+            hit_by_sword(&mut g, blow, Tier::Professional, ahead(1.0)),
+            HitOutcome::NoEffect
+        );
+    }
+}
+
+#[test]
+fn a_startle_turns_the_guard_and_spares_those_who_are_down() {
     let mut g = guard();
-    assert_eq!(hit_by_sword(&mut g, ahead(1.0)), HitOutcome::Killed);
-    assert_eq!(hit_by_sword(&mut g, ahead(1.0)), HitOutcome::NoEffect);
+    let from = V3::new(0.0, 0.0, 1.0);
+    assert_eq!(startle(&mut g, from), HitOutcome::Startled);
+    assert_eq!(g.state, AwarenessState::Investigating);
+    assert_eq!(g.last_known, Some(from));
+    assert_eq!(g.points, 0);
+    for state in [AwarenessState::Unconscious, AwarenessState::Dead] {
+        let mut g = Guard { state, ..guard() };
+        let before = g.clone();
+        assert_eq!(startle(&mut g, from), HitOutcome::NoEffect);
+        assert_eq!(g, before);
+    }
 }
 
 #[test]
 fn blunt_arrow_knocks_out_unaware_but_never_kills() {
     let mut g = guard();
     assert_eq!(
-        hit_by_arrow(&mut g, ArrowKind::Blunt, ahead(10.0)),
+        body_hit(&mut g, ArrowKind::Blunt, ahead(10.0)),
         HitOutcome::KnockedOut
     );
     assert_eq!(g.state, AwarenessState::Unconscious);
@@ -1153,11 +1373,12 @@ fn blunt_arrow_knocks_out_unaware_but_never_kills() {
     let mut alert = guard_in(AwarenessState::Pursuit, Some(ahead(2.0)));
     let from = V3::new(0.0, 0.0, 9.0);
     assert_eq!(
-        hit_by_arrow(&mut alert, ArrowKind::Blunt, from),
+        hit_by_arrow(&mut alert, ArrowKind::Blunt, HitZone::Head, FULL, from),
         HitOutcome::Startled
     );
     assert_eq!(alert.state, AwarenessState::Pursuit);
     assert_eq!(alert.last_known, Some(from));
+    assert_eq!(alert.points, 0);
     assert!(is_kind(alert.pending_bark, Bark::Hurt));
 }
 
@@ -1166,7 +1387,7 @@ fn water_arrow_startles_into_investigation() {
     let mut g = guard();
     let from = V3::new(0.0, 0.0, 12.0);
     assert_eq!(
-        hit_by_arrow(&mut g, ArrowKind::Water, from),
+        body_hit(&mut g, ArrowKind::Water, from),
         HitOutcome::Startled
     );
     assert_eq!(g.state, AwarenessState::Investigating);
@@ -1182,7 +1403,7 @@ fn water_arrow_startles_into_investigation() {
 fn water_arrow_keeps_higher_suspicion() {
     let mut g = guard_in(AwarenessState::Investigating, Some(ahead(1.0)));
     g.suspicion = 0.8;
-    hit_by_arrow(&mut g, ArrowKind::Water, ahead(4.0));
+    body_hit(&mut g, ArrowKind::Water, ahead(4.0));
     close(g.suspicion, 0.8);
 }
 
@@ -1191,7 +1412,7 @@ fn poison_acts_after_a_delay() {
     let mut g = guard();
     let from = V3::new(5.0, 0.0, 5.0);
     assert_eq!(
-        hit_by_arrow(&mut g, ArrowKind::Poison, from),
+        body_hit(&mut g, ArrowKind::Poison, from),
         HitOutcome::Poisoned
     );
     assert_eq!(g.state, AwarenessState::Alerted);
@@ -1203,7 +1424,7 @@ fn poison_acts_after_a_delay() {
     assert!(!g.state.is_incapacitated());
     close(g.poison_timer.unwrap(), 1.0);
     // A second dart does not reset the clock.
-    hit_by_arrow(&mut g, ArrowKind::Poison, from);
+    body_hit(&mut g, ArrowKind::Poison, from);
     close(g.poison_timer.unwrap(), 1.0);
     let out = tick(&mut g, &quiet(), 1.0);
     assert_eq!(g.state, AwarenessState::Dead);
@@ -1214,7 +1435,7 @@ fn poison_acts_after_a_delay() {
 #[test]
 fn poisoned_pursuer_keeps_chasing() {
     let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(3.0)));
-    hit_by_arrow(&mut g, ArrowKind::Poison, ahead(3.0));
+    body_hit(&mut g, ArrowKind::Poison, ahead(3.0));
     assert_eq!(g.state, AwarenessState::Pursuit);
     close(g.poison_timer.unwrap(), POISON_DELAY);
 }
@@ -1222,41 +1443,56 @@ fn poisoned_pursuer_keeps_chasing() {
 #[test]
 fn nothing_affects_the_dead() {
     for kind in ArrowKind::ALL {
-        let mut g = Guard {
-            state: AwarenessState::Dead,
-            ..guard()
-        };
-        let before = g.clone();
-        assert_eq!(hit_by_arrow(&mut g, kind, ahead(1.0)), HitOutcome::NoEffect);
-        assert_eq!(g, before);
+        for zone in [HitZone::Head, HitZone::Body] {
+            let mut g = Guard {
+                state: AwarenessState::Dead,
+                ..guard()
+            };
+            let before = g.clone();
+            assert_eq!(
+                hit_by_arrow(&mut g, kind, zone, FULL, ahead(1.0)),
+                HitOutcome::NoEffect
+            );
+            assert_eq!(g, before);
+        }
     }
 }
 
 #[test]
 fn only_lethal_hits_affect_the_unconscious() {
-    for kind in [ArrowKind::Water, ArrowKind::Blunt, ArrowKind::Poison] {
-        let mut g = Guard {
-            state: AwarenessState::Unconscious,
-            ..guard()
-        };
-        let before = g.clone();
-        assert_eq!(hit_by_arrow(&mut g, kind, ahead(1.0)), HitOutcome::NoEffect);
-        assert_eq!(g, before);
-    }
-    for kind in [ArrowKind::Broadhead, ArrowKind::Fire] {
-        let mut g = Guard {
-            state: AwarenessState::Unconscious,
-            ..guard()
-        };
-        assert_eq!(hit_by_arrow(&mut g, kind, ahead(1.0)), HitOutcome::Killed);
-        assert_eq!(g.state, AwarenessState::Dead);
-    }
-    let mut g = Guard {
+    let down = || Guard {
         state: AwarenessState::Unconscious,
         ..guard()
     };
-    assert_eq!(hit_by_sword(&mut g, ahead(1.0)), HitOutcome::Killed);
-    assert_eq!(g.state, AwarenessState::Dead);
+    for kind in [ArrowKind::Water, ArrowKind::Blunt, ArrowKind::Poison] {
+        let mut g = down();
+        let before = g.clone();
+        assert_eq!(body_hit(&mut g, kind, ahead(1.0)), HitOutcome::NoEffect);
+        assert_eq!(g, before);
+    }
+    // In either zone and at any draw power: he lies still, so he is
+    // unaware whatever else holds.
+    for kind in [ArrowKind::Broadhead, ArrowKind::Fire] {
+        for zone in [HitZone::Head, HitZone::Body] {
+            for power in [bow::MIN_RELEASE_POWER, FULL] {
+                let mut g = down();
+                assert_eq!(
+                    hit_by_arrow(&mut g, kind, zone, power, ahead(1.0)),
+                    HitOutcome::Killed,
+                    "{kind:?} {zone:?} {power}"
+                );
+                assert_eq!(g.state, AwarenessState::Dead);
+            }
+        }
+    }
+    for blow in [SwordBlow::Slash, SwordBlow::Thrust] {
+        let mut g = down();
+        assert_eq!(
+            hit_by_sword(&mut g, blow, Tier::Professional, ahead(1.0)),
+            HitOutcome::Killed
+        );
+        assert_eq!(g.state, AwarenessState::Dead);
+    }
 }
 
 // ---- determinism and persistence -------------------------------------------
@@ -1284,7 +1520,7 @@ fn same_seed_same_story() {
 #[test]
 fn guard_round_trips_through_json() {
     let mut g = Guard::new(GuardId(3), V3::new(1.0, 0.0, 2.0), vec![ahead(4.0)], 77);
-    hit_by_arrow(&mut g, ArrowKind::Poison, ahead(3.0));
+    body_hit(&mut g, ArrowKind::Poison, ahead(3.0));
     g.known_bodies.push(V3::new(5.0, 0.0, 5.0));
     let json = serde_json::to_string(&g).unwrap();
     let back: Guard = serde_json::from_str(&json).unwrap();

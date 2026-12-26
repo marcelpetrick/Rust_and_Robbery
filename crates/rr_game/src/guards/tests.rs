@@ -394,6 +394,40 @@ fn every_mission_has_a_peg_legged_guard_who_walks() {
 }
 
 #[test]
+fn each_guard_gets_the_tier_of_his_role() {
+    use model::Tier;
+    let def = |role| GuardDef {
+        id: GuardId(9),
+        name: "Kaspar",
+        role,
+        route: vec![rr_core::math::V3::ZERO],
+    };
+    for (role, tier) in [
+        (GuardRole::Sentry, Tier::Professional),
+        (GuardRole::Patrol, Tier::Professional),
+        (GuardRole::Servant, Tier::Militia),
+        (GuardRole::Sleeper, Tier::Militia),
+    ] {
+        let (info, _, _) = mission_guard(&def(role), 7, None);
+        assert_eq!(info.body.tier, tier, "{role:?}");
+        assert_eq!(info.look().tier, tier, "{role:?}");
+    }
+    // Gerald, the yard's trainee.
+    assert_eq!(gerald(&practice_yard().layout).0.body.tier, Tier::Militia);
+}
+
+#[test]
+fn a_wounded_guard_gives_way_at_three_quarters_pace() {
+    let mut g = Guard::new(GuardId(1), rr_core::math::V3::ZERO, Vec::new(), 7);
+    assert!((give_way_pace(&g, None) - 1.4).abs() < 1e-6);
+    g.points = 2;
+    assert!((give_way_pace(&g, None) - 1.05).abs() < 1e-6);
+    let peg = Some(PegSide::Left);
+    assert!((give_way_pace(&g, peg) - peg_leg_pace(1.05, peg)).abs() < 1e-6);
+    assert!(peg_leg_pace(1.05, peg) < 1.05);
+}
+
+#[test]
 fn mission_guards_rust_by_their_names() {
     use crate::textures::Wear;
     use rr_core::campaign::{MissionId, layout};

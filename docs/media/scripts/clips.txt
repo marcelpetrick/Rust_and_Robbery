@@ -10,4 +10,4 @@
 pass       | play-hall     | 252   | 540
 knockout   | play-knockout | 102   | 420
 douse      | play-candle   | 102   | 252
-duel       | play-duel     | 144   | 267
+duel       | play-duel     | 144   | 300

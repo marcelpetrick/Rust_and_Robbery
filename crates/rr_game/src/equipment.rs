@@ -29,7 +29,7 @@ use crate::viewmodel::blow::{Blow, SLASH_WIND_UP, Shown, Stroke};
 use crate::viewmodel::step::BlowLine;
 use crate::vitals::PlayerHealth;
 use bevy::prelude::*;
-use rr_core::ai::{HitOutcome, hit_by_sword, knock_out};
+use rr_core::ai::{HitOutcome, SwordBlow, hit_by_sword, knock_out, startle};
 use rr_core::arc::{Attacker, Kind, State, Strike, Target, WOUND_UP, first_hit};
 use rr_core::bow::BowState;
 use rr_core::inventory::{ArrowKind, Equip, FoodKind, Inventory, InventoryError, ItemKind};
@@ -500,7 +500,7 @@ pub fn melee(
                     Hit::Guard(e) | Hit::Dummy(e) => e,
                 });
                 hands.shown.land();
-                land_blow(blow.stroke.weapon(), hit, &state, &mut targets, &mut sfx);
+                land_blow(blow.stroke, hit, &state, &mut targets, &mut sfx);
             }
         } else {
             hands.blow = None;
@@ -612,15 +612,16 @@ impl MeleeTargets<'_, '_> {
     }
 }
 
-/// The blow lands on `hit`; the rules are the same as ever.
+/// The `stroke` lands on `hit`; the rules are those of `rr_core::ai`.
 fn land_blow(
-    weapon: Equip,
+    stroke: Stroke,
     hit: Hit,
     state: &PlayerState,
     t: &mut MeleeTargets,
     sfx: &mut MessageWriter<Sfx>,
 ) {
     let me = state.position();
+    let weapon = stroke.weapon();
     match hit {
         Hit::Guard(e) => {
             // The arc found him in this query, in this system: he is there.
@@ -646,13 +647,19 @@ fn land_blow(
                     t.notify.write(Notify(refusal.to_string()));
                     // A clumsy bonk startles like a splash: the guard turns
                     // to look.
-                    rr_core::ai::hit_by_arrow(&mut brain.0, ArrowKind::Water, v3(me));
+                    startle(&mut brain.0, v3(me));
                 }
             } else {
                 sfx.write(Sfx::at(SoundId::BladeHit, body));
                 // The arc offers only guards on their feet, and a cut kills
-                // or wounds each of them (`rr_core::ai`).
-                if hit_by_sword(&mut brain.0, v3(me)) == HitOutcome::Killed {
+                // or wounds each of them (`rr_core::ai`); mail, read from the
+                // kit he is drawn in, turns part of a slash.
+                let blow = if matches!(stroke, Stroke::Thrust { .. }) {
+                    SwordBlow::Thrust
+                } else {
+                    SwordBlow::Slash
+                };
+                if hit_by_sword(&mut brain.0, blow, info.body.tier, v3(me)) == HitOutcome::Killed {
                     t.mission.0.record_kill();
                 } else {
                     t.wounded.write(Wounded(e));

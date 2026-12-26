@@ -8,7 +8,7 @@ use crate::stealth::Noise;
 use crate::testing::{command, game_app, lean_right, place, run};
 use crate::text::tests::assert_font_safe;
 use crate::viewmodel::blow::Stroke;
-use rr_core::ai::AwarenessState;
+use rr_core::ai::{AwarenessState, MAIL_SLASH_POINTS, SLASH_POINTS, THRUST_POINTS};
 use rr_core::health::Health;
 use rr_core::inventory::InventoryError;
 use rr_core::stealth::{NoiseEvent, NoiseKind};
@@ -804,10 +804,10 @@ fn the_sword_wounds_an_alert_guard_and_kills_him_with_the_second_blow() {
     place(&mut app, at + Vec3::new(1.2, 0.0, 0.0), at + Vec3::Y * 1.2);
     command(&mut app, GameCommand::Primary);
     run(&mut app, 1);
-    assert_eq!(brain(&app, g).wounds, 0, "nothing lands at the press");
+    assert_eq!(brain(&app, g).points, 0, "nothing lands at the press");
     run(&mut app, 21);
     let b = brain(&app, g);
-    assert_eq!(b.wounds, 1);
+    assert_eq!(b.points, SLASH_POINTS);
     assert!(!b.state.is_incapacitated(), "{:?}", b.state);
     assert_eq!(app.world().resource::<Mission>().0.kills, 0);
     run(&mut app, 40);
@@ -1179,7 +1179,7 @@ fn the_hit_stop_starts_on_a_body_never_on_a_miss_or_a_wall() {
                 .zip(hands.shown.blow)
                 .map_or(0.0, |(r, s)| r.t - s.t),
         );
-        if landed.is_none() && brain(&app, g).wounds == 1 {
+        if landed.is_none() && brain(&app, g).points == SLASH_POINTS {
             landed = Some(n);
         }
     }
@@ -1224,7 +1224,7 @@ fn the_hit_stop_starts_on_a_body_never_on_a_miss_or_a_wall() {
         });
     run(&mut app, 2);
     let walled = lag_over(&mut app, 40);
-    assert_eq!(brain(&app, g).wounds, 0);
+    assert_eq!(brain(&app, g).points, 0);
     assert!(walled.iter().all(|(l, _)| *l == 0.0), "{walled:?}");
     // The rules' blow ends on the same frame, hit or miss.
     let under_way = |run: &[(f32, bool)]| run.iter().filter(|(_, on)| *on).count();
@@ -1605,8 +1605,20 @@ fn no_guards(app: &mut App) {
 }
 
 /// A guard who stands where he is put and faces along `facing`: a brain, a
-/// name and a place, and nothing that walks him or thinks for him.
+/// name and a place, and nothing that walks him or thinks for him. He wears
+/// the trainee's kit (militia, no mail).
 fn post(app: &mut App, feet: Vec3, facing: Vec3, state: AwarenessState) -> Entity {
+    post_in(app, feet, facing, state, crate::guards::model::GERALD)
+}
+
+/// A guard as [`post`] puts him, in `body`.
+fn post_in(
+    app: &mut App,
+    feet: Vec3,
+    facing: Vec3,
+    state: AwarenessState,
+    body: crate::guards::model::Look,
+) -> Entity {
     let mut brain = rr_core::ai::Guard::new(
         rr_core::ai::GuardId(90),
         crate::bridge::v3(feet),
@@ -1618,7 +1630,7 @@ fn post(app: &mut App, feet: Vec3, facing: Vec3, state: AwarenessState) -> Entit
     let info = crate::guards::GuardInfo {
         name: "Kunz".to_string(),
         voice: crate::hud::VoiceId::Trainee,
-        body: crate::guards::model::GERALD,
+        body,
         peg: None,
     };
     app.world_mut()
@@ -1703,7 +1715,7 @@ fn one_cut_hits_one_guard_even_with_two_in_its_arc() {
     command(&mut app, GameCommand::Primary);
     run(&mut app, 40);
     assert_eq!(brain(&app, right).state, AwarenessState::Dead);
-    assert_eq!(brain(&app, left).wounds, 0);
+    assert_eq!(brain(&app, left).points, 0);
     assert_eq!(app.world().resource::<Mission>().0.kills, 1);
 }
 
@@ -1728,7 +1740,7 @@ fn a_turn_across_north_during_a_cut_sweeps_only_what_the_blade_crosses() {
     }
     let yaw = app.world().resource::<PlayerState>().yaw;
     assert!((yaw - (std::f32::consts::TAU - 0.59)).abs() < 1e-3, "{yaw}");
-    assert_eq!(brain(&app, behind).wounds, 0);
+    assert_eq!(brain(&app, behind).points, 0);
     assert_eq!(brain(&app, behind).state, AwarenessState::Routine);
 }
 
@@ -1762,7 +1774,7 @@ fn a_flick_of_more_than_half_a_circle_in_one_frame_turns_the_way_the_mouse_went(
         // Frame 13 runs from 0.183 s to 0.2 s into the blow: the blade
         // crosses the view centre then.
         run(&mut app, 12);
-        assert_eq!(brain(&app, g).wounds, 0, "{degrees}: not before the flick");
+        assert_eq!(brain(&app, g).points, 0, "{degrees}: not before the flick");
         look_right(&mut app, degrees.to_radians());
         run(&mut app, 1);
         let turn = app.world().resource::<PlayerState>().turn;
@@ -1789,8 +1801,8 @@ fn a_blow_that_crosses_a_body_hits_it() {
         AwarenessState::Alerted,
     );
     thrust(&mut app);
-    assert_eq!(brain(&app, g).wounds, 1, "thrust at 18°");
-    for (degrees, wounds) in [(60.0_f32, 1), (-60.0, 1), (80.0, 0)] {
+    assert_eq!(brain(&app, g).points, THRUST_POINTS, "thrust at 18°");
+    for (degrees, points) in [(60.0_f32, SLASH_POINTS), (-60.0, SLASH_POINTS), (80.0, 0)] {
         let mut app = arc_scene(Equip::Sword);
         let g = post(
             &mut app,
@@ -1800,7 +1812,7 @@ fn a_blow_that_crosses_a_body_hits_it() {
         );
         command(&mut app, GameCommand::Primary);
         run(&mut app, 40);
-        assert_eq!(brain(&app, g).wounds, wounds, "cut at {degrees}°");
+        assert_eq!(brain(&app, g).points, points, "cut at {degrees}°");
     }
 }
 
@@ -1826,10 +1838,10 @@ fn a_cut_held_wound_up_meets_nobody_until_it_is_let_go() {
             Some(Stroke::Slash { from_right: true }),
             "wound up on the right"
         );
-        assert_eq!(brain(&app, g).wounds, 0, "held 0.2 s, {degrees}°");
+        assert_eq!(brain(&app, g).points, 0, "held 0.2 s, {degrees}°");
         hold_primary(&mut app, false);
         run(&mut app, 30);
-        assert_eq!(brain(&app, g).wounds, 1, "let go, {degrees}°");
+        assert_eq!(brain(&app, g).points, SLASH_POINTS, "let go, {degrees}°");
         // Held on into a thrust, the blow is not spent on him while it
         // waits: the lunge meets the guard straight ahead.
         let mut app = arc_scene(Equip::Sword);
@@ -1846,8 +1858,12 @@ fn a_cut_held_wound_up_meets_nobody_until_it_is_let_go() {
             AwarenessState::Alerted,
         );
         thrust(&mut app);
-        assert_eq!(brain(&app, ahead).wounds, 1, "the guard ahead, {degrees}°");
-        assert_eq!(brain(&app, side).wounds, 0, "the guard beside, {degrees}°");
+        assert_eq!(
+            brain(&app, ahead).points,
+            SLASH_POINTS,
+            "the guard ahead, {degrees}°"
+        );
+        assert_eq!(brain(&app, side).points, 0, "the guard beside, {degrees}°");
     }
 }
 
@@ -1872,8 +1888,12 @@ fn a_thrust_between_two_guards_hits_the_nearer() {
             )
         };
         thrust(&mut app);
-        assert_eq!(brain(&app, near).wounds, 1, "near first: {near_first}");
-        assert_eq!(brain(&app, far).wounds, 0, "near first: {near_first}");
+        assert_eq!(
+            brain(&app, near).points,
+            SLASH_POINTS,
+            "near first: {near_first}"
+        );
+        assert_eq!(brain(&app, far).points, 0, "near first: {near_first}");
     }
 }
 
@@ -1900,7 +1920,11 @@ fn a_sweep_passes_a_dummy_while_a_guard_stands_in_the_arc() {
         );
         command(&mut app, GameCommand::Primary);
         run(&mut app, 40);
-        assert_eq!(brain(&app, g).wounds, u8::from(guard_cut), "{metres} m");
+        assert_eq!(
+            brain(&app, g).points,
+            SLASH_POINTS * u8::from(guard_cut),
+            "{metres} m"
+        );
         assert_eq!(
             dummy_now(&mut app).cuts,
             u32::from(!guard_cut),
@@ -1932,7 +1956,11 @@ fn a_blow_through_a_wall_misses() {
         run(&mut app, 2);
         command(&mut app, GameCommand::Primary);
         run(&mut app, 40);
-        assert_eq!(brain(&app, g).wounds, u8::from(cut), "wall {top} m high");
+        assert_eq!(
+            brain(&app, g).points,
+            SLASH_POINTS * u8::from(cut),
+            "wall {top} m high"
+        );
     }
 }
 
@@ -2022,8 +2050,8 @@ fn a_cut_as_the_door_opens_meets_the_leaf_where_it_is_drawn() {
             .t;
         assert!(door > 0.99, "the door is open by now: {door}");
         assert_eq!(
-            brain(&app, g).wounds,
-            u8::from(opened_before),
+            brain(&app, g).points,
+            SLASH_POINTS * u8::from(opened_before),
             "opened before: {opened_before}"
         );
     }
@@ -2070,14 +2098,14 @@ fn unconscious_dead_and_carried_guards_are_never_in_the_arc() {
     assert_eq!(brain(&app, up).state, AwarenessState::Dead);
     assert_eq!(brain(&app, out).state, AwarenessState::Unconscious);
     assert_eq!(brain(&app, carried).state, AwarenessState::Routine);
-    assert_eq!(brain(&app, carried).wounds, 0);
+    assert_eq!(brain(&app, carried).points, 0);
     let seen = &app.world().resource::<LastFrame>().feet;
     assert!(
         !seen.contains_key(&carried),
         "the carried guard is no target"
     );
     assert!(seen.contains_key(&up), "the standing guard is one");
-    assert_eq!(brain(&app, dead).wounds, 0);
+    assert_eq!(brain(&app, dead).points, 0);
     assert_eq!(app.world().resource::<Mission>().0.kills, 1);
 }
 
@@ -2119,8 +2147,9 @@ fn a_sleeper_in_bed_is_in_the_arc() {
 
 #[test]
 fn a_thrust_and_a_slash_wound_alike() {
-    // At 1.5 m both wound an alert guard once and do not kill him. At
-    // 1.7 m only the thrust reaches: its lunge adds 15 cm to the 1.6 m.
+    // At 1.5 m both give an alert guard without mail three points and do
+    // not kill him. At 1.7 m only the thrust reaches: its lunge adds 15 cm
+    // to the 1.6 m.
     for (metres, slash_reaches) in [(1.5, true), (1.7, false)] {
         let mut app = arc_scene(Equip::Sword);
         let g = post(
@@ -2132,8 +2161,8 @@ fn a_thrust_and_a_slash_wound_alike() {
         command(&mut app, GameCommand::Primary);
         run(&mut app, 40);
         assert_eq!(
-            brain(&app, g).wounds,
-            u8::from(slash_reaches),
+            brain(&app, g).points,
+            SLASH_POINTS * u8::from(slash_reaches),
             "slash at {metres} m"
         );
         let mut app = arc_scene(Equip::Sword);
@@ -2145,9 +2174,38 @@ fn a_thrust_and_a_slash_wound_alike() {
         );
         thrust(&mut app);
         let b = brain(&app, g);
-        assert_eq!(b.wounds, 1, "thrust at {metres} m");
+        assert_eq!(b.points, THRUST_POINTS, "thrust at {metres} m");
         assert!(!b.state.is_incapacitated(), "{:?}", b.state);
     }
+}
+
+#[test]
+fn a_slash_on_mail_gives_two_points_and_a_thrust_three() {
+    // A sentry's kit (the sergeant's, with mail): the tier comes from the
+    // look the guard is drawn in.
+    let sentry = crate::guards::model::OTTOKAR;
+    assert!(sentry.tier.armoured());
+    let mut app = arc_scene(Equip::Sword);
+    let g = post_in(
+        &mut app,
+        bearing(0.0, 1.5),
+        Vec3::NEG_Z,
+        AwarenessState::Alerted,
+        sentry,
+    );
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 40);
+    assert_eq!(brain(&app, g).points, MAIL_SLASH_POINTS);
+    let mut app = arc_scene(Equip::Sword);
+    let g = post_in(
+        &mut app,
+        bearing(0.0, 1.5),
+        Vec3::NEG_Z,
+        AwarenessState::Alerted,
+        sentry,
+    );
+    thrust(&mut app);
+    assert_eq!(brain(&app, g).points, THRUST_POINTS);
 }
 
 /// Patrol pace of the cosh table of combat design 4.2, in m/s.
@@ -2254,8 +2312,8 @@ fn reach_alike(app: &mut App, me: Vec3, crouched: bool, floor: f32) -> Vec<f32> 
         command(app, GameCommand::Primary);
         run(app, 40);
         assert_eq!(
-            brain(app, g).wounds,
-            u8::from(expected),
+            brain(app, g).points,
+            SLASH_POINTS * u8::from(expected),
             "{metres} m, crouched {crouched}"
         );
         if expected {
@@ -2362,7 +2420,7 @@ fn a_wound_plays_a_flinch_of_a_quarter_second() {
     );
     command(&mut app, GameCommand::Primary);
     let (frames, most) = flinch_frames(&mut app, g, 60);
-    assert_eq!(brain(&app, g).wounds, 1);
+    assert_eq!(brain(&app, g).points, SLASH_POINTS);
     // The frame of the wound and fourteen more: the fifteenth step of
     // 1/60 s reaches 0.25 s and ends it.
     assert_eq!(frames, 15);

@@ -22,7 +22,7 @@ use crate::level::{GameLight, StaticWorld};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::{BurningArrows, Noise};
 use bevy::prelude::*;
-use rr_core::ai::{HitOutcome, hit_by_arrow};
+use rr_core::ai::{HitOutcome, HitZone, hit_by_arrow};
 use rr_core::inventory::ArrowKind;
 use rr_core::stealth::{FIRE_ARROW_LIGHT, NoiseEvent, NoiseKind};
 
@@ -43,6 +43,8 @@ pub const FIRE_BURN_AFTER_STICKING: f32 = 8.0;
 pub const FIRE_ARROW_REACH: f32 = 2.0;
 /// First light-field id of a burning arrow; level lights stay far below.
 pub const ARROW_LIGHT_IDS: u32 = 0x4000_0000;
+/// Draw power of a bow at full draw.
+pub const FULL_DRAW: f32 = 1.0;
 
 /// An arrow, flying or stuck.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -88,8 +90,8 @@ pub fn arrow_light(index: u32, arrow: &Arrow, doused: bool) -> Option<GameLight>
 pub enum HitThing {
     /// A level box.
     World,
-    /// A guard.
-    Guard(Entity),
+    /// A guard, in the head or the body.
+    Guard(Entity, HitZone),
     /// The training dummy.
     Dummy(Entity),
 }
@@ -141,7 +143,10 @@ pub fn segment_sphere(a: Vec3, b: Vec3, center: Vec3, radius: f32) -> Option<f32
         .filter(|t| *t <= 1.0)
 }
 
-/// First hit along the segment among level boxes and sphere targets.
+/// First hit along the segment among level boxes and sphere targets. A
+/// guard whose body the segment meets first counts as hit in the head when
+/// the same segment meets his head too (combat design, section 8); the
+/// hit stays where the flight met him first.
 pub fn first_hit(
     a: Vec3,
     b: Vec3,
@@ -157,7 +162,22 @@ pub fn first_hit(
     let bodies = spheres
         .iter()
         .filter_map(|(thing, c, r)| segment_sphere(a, b, *c, *r).map(|t| Hit { t, thing: *thing }));
-    walls.chain(bodies).min_by(|x, y| x.t.total_cmp(&y.t))
+    let first = walls.chain(bodies).min_by(|x, y| x.t.total_cmp(&y.t))?;
+    let HitThing::Guard(guard, HitZone::Body) = first.thing else {
+        return Some(first);
+    };
+    let head = HitThing::Guard(guard, HitZone::Head);
+    let both = spheres
+        .iter()
+        .any(|(thing, c, r)| *thing == head && segment_sphere(a, b, *c, *r).is_some());
+    Some(if both {
+        Hit {
+            thing: head,
+            ..first
+        }
+    } else {
+        first
+    })
 }
 
 /// Index of the straw target whose face is hit at `point`.
@@ -222,8 +242,16 @@ pub fn fly_arrows(
         } else {
             (Vec3::Y * 1.15, Vec3::Y * 1.65)
         };
-        spheres.push((HitThing::Guard(e), t.translation + chest, 0.32));
-        spheres.push((HitThing::Guard(e), t.translation + head, 0.16));
+        spheres.push((
+            HitThing::Guard(e, HitZone::Body),
+            t.translation + chest,
+            0.32,
+        ));
+        spheres.push((
+            HitThing::Guard(e, HitZone::Head),
+            t.translation + head,
+            0.16,
+        ));
     }
     for (e, d, t) in &dummies {
         if !d.down {
@@ -255,10 +283,12 @@ pub fn fly_arrows(
         let point = from.lerp(to, hit.t);
         t.translation = point;
         match hit.thing {
-            HitThing::Guard(g) => {
+            HitThing::Guard(g, zone) => {
                 if let Ok((_, mut brain, _)) = guards.get_mut(g) {
                     let shooter = point - vel.normalize_or_zero() * 10.0;
-                    match hit_by_arrow(&mut brain.0, arrow.kind, v3(shooter)) {
+                    // Every arrow counts as fully drawn until it carries
+                    // its draw power from the bow.
+                    match hit_by_arrow(&mut brain.0, arrow.kind, zone, FULL_DRAW, v3(shooter)) {
                         HitOutcome::Killed => mission.0.record_kill(),
                         HitOutcome::KnockedOut => mission.0.record_knockout(),
                         _ => {}
@@ -303,7 +333,7 @@ pub fn fly_arrows(
                 sfx.write(Sfx::at(SoundId::ArrowImpact, point));
                 arrow.stuck = true;
                 arrow.age = 0.0;
-                if matches!(hit.thing, HitThing::Guard(_) | HitThing::Dummy(_)) {
+                if matches!(hit.thing, HitThing::Guard(..) | HitThing::Dummy(_)) {
                     commands.entity(e).despawn();
                 }
             }
@@ -402,9 +432,15 @@ mod tests {
     /// Looses an arrow of `kind` from 0.6 m east of Gerald's chest
     /// straight at him and lets it land.
     fn shoot_gerald(app: &mut App, kind: ArrowKind) -> (Entity, Entity) {
+        shoot_gerald_at(app, kind, 1.15)
+    }
+
+    /// Looses an arrow of `kind` from 0.6 m east of Gerald, `height` above
+    /// his feet, straight at him and lets it land.
+    fn shoot_gerald_at(app: &mut App, kind: ArrowKind, height: f32) -> (Entity, Entity) {
         let (g, at) = gerald(app);
-        let chest = at + Vec3::Y * 1.15;
-        let arrow = loose(app, kind, chest + Vec3::X * 0.6, Vec3::NEG_X * 30.0);
+        let aim = at + Vec3::Y * height;
+        let arrow = loose(app, kind, aim + Vec3::X * 0.6, Vec3::NEG_X * 30.0);
         run(app, 4);
         (g, arrow)
     }
@@ -415,13 +451,65 @@ mod tests {
 
     #[test]
     fn a_broadhead_kills_an_unaware_guard_and_goes_down_with_him() {
+        // In the head (1.65 m above his feet): a head hit kills.
         let mut app = game_app();
-        let (g, arrow) = shoot_gerald(&mut app, ArrowKind::Broadhead);
+        let (g, arrow) = shoot_gerald_at(&mut app, ArrowKind::Broadhead, 1.65);
         assert_eq!(state(&app, g), AwarenessState::Dead);
         let m = &app.world().resource::<Mission>().0;
         assert_eq!((m.kills, m.knockouts), (1, 0));
         // An arrow in a body is not left stuck in the air.
         assert!(app.world().get_entity(arrow).is_err());
+    }
+
+    #[test]
+    fn a_broadhead_in_the_body_wounds_an_unaware_guard() {
+        let mut app = game_app();
+        let (g, arrow) = shoot_gerald(&mut app, ArrowKind::Broadhead);
+        let brain = &app.world().get::<GuardBrain>(g).unwrap().0;
+        assert_eq!(brain.state, AwarenessState::Alerted);
+        assert_eq!(brain.points, rr_core::ai::BODY_ARROW_POINTS);
+        let m = &app.world().resource::<Mission>().0;
+        assert_eq!((m.kills, m.knockouts), (0, 0));
+        assert!(app.world().get_entity(arrow).is_err());
+    }
+
+    #[test]
+    fn an_arrow_that_meets_body_and_head_in_one_step_takes_the_head() {
+        let e = Entity::from_raw_u32(3).unwrap();
+        let other = Entity::from_raw_u32(4).unwrap();
+        let feet = Vec3::new(0.0, 0.0, -2.0);
+        let spheres = [
+            (
+                HitThing::Guard(e, HitZone::Body),
+                feet + Vec3::Y * 1.15,
+                0.32,
+            ),
+            (
+                HitThing::Guard(e, HitZone::Head),
+                feet + Vec3::Y * 1.65,
+                0.16,
+            ),
+            (
+                HitThing::Guard(other, HitZone::Head),
+                Vec3::new(0.0, 1.0, -6.0),
+                0.16,
+            ),
+        ];
+        // Rising steeply through his chest into his head in one step.
+        let (a, b) = (Vec3::new(0.0, 0.7, -1.6), Vec3::new(0.0, 1.8, -2.0));
+        let hit = first_hit(a, b, &[], &spheres).unwrap();
+        assert_eq!(hit.thing, HitThing::Guard(e, HitZone::Head));
+        // Its point stays where the flight met him first: in the body.
+        let body = segment_sphere(a, b, spheres[0].1, spheres[0].2).unwrap();
+        assert!((hit.t - body).abs() < 1e-6, "{} vs {body}", hit.t);
+        // A step that ends in his chest is a body hit.
+        let short = a.lerp(b, body + 0.05);
+        let hit = first_hit(a, short, &[], &spheres).unwrap();
+        assert_eq!(hit.thing, HitThing::Guard(e, HitZone::Body));
+        // Another guard's head in the same step does not count.
+        let far = (Vec3::new(0.0, 1.15, -1.0), Vec3::new(0.0, 1.0, -7.0));
+        let hit = first_hit(far.0, far.1, &[], &spheres).unwrap();
+        assert_eq!(hit.thing, HitThing::Guard(e, HitZone::Body));
     }
 
     #[test]
@@ -754,12 +842,16 @@ mod tests {
             max: Vec3::new(1.0, 1.0, -4.0),
         };
         let e = Entity::from_raw_u32(3).unwrap();
-        let near = [(HitThing::Guard(e), Vec3::new(0.0, 0.0, -2.0), 0.3)];
+        let near = [(
+            HitThing::Guard(e, HitZone::Body),
+            Vec3::new(0.0, 0.0, -2.0),
+            0.3,
+        )];
         let a = Vec3::ZERO;
         let b = Vec3::new(0.0, 0.0, -6.0);
         assert_eq!(
             first_hit(a, b, &[wall], &near).unwrap().thing,
-            HitThing::Guard(e)
+            HitThing::Guard(e, HitZone::Body)
         );
         let far = [(HitThing::Dummy(e), Vec3::new(0.0, 0.0, -5.8), 0.3)];
         let hit = first_hit(a, b, &[wall], &far).unwrap();

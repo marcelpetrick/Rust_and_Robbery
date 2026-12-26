@@ -14,7 +14,7 @@
 //! picked inside them.
 
 use bevy::prelude::*;
-use rr_core::ai::AwarenessState;
+use rr_core::ai::{AwarenessState, LETHAL_POINTS, MAIL_SLASH_POINTS};
 use rr_core::light::{Aabb, AabbOccluders, Occlusion};
 use rr_game::arrows::Arrow;
 use rr_game::bridge::{v3, vec3};
@@ -169,8 +169,8 @@ struct Seen {
     /// Where the top of his head is up the picture (-1 the bottom edge, 1
     /// the top), when it is in the picture; his face is then in it too.
     head: Option<f32>,
-    /// Wounds he has taken while alert.
-    wounds: u8,
+    /// Wound points he has taken.
+    points: u8,
     /// How far back a wound jolts him now (0 when he does not flinch).
     flinch: f32,
     /// The thief is inside his view cone.
@@ -274,7 +274,7 @@ fn shot(world: &mut World) -> Shot {
                 x: 0.0,
                 whole: false,
                 head: None,
-                wounds: brain.0.wounds,
+                points: brain.0.points,
                 flinch: flinches.get(&e).copied().unwrap_or(0.0),
                 looking: facing >= cone,
                 facing,
@@ -497,7 +497,8 @@ fn event(name: &str, now: &Shot, before: &Shot) -> Result<(), String> {
                 })
         }
         // A sword cut from the right stands still in its hit stop on Gustav,
-        // who saw the thief coming: awake, wounded once and jolting back,
+        // who saw the thief coming: awake, wounded once (a slash on his
+        // mail) and jolting back,
         // facing the thief 1.3 to 1.8 m off, his head in the picture, both
         // gate torches burning, and the thief unhurt.
         "play-duel" => {
@@ -510,7 +511,7 @@ fn event(name: &str, now: &Shot, before: &Shot) -> Result<(), String> {
                 && now.guards.iter().any(|g| {
                     g.name == "Gustav"
                         && g.state.is_alert()
-                        && g.wounds == 1
+                        && g.points == MAIL_SLASH_POINTS
                         && g.flinch > 0.0
                         && g.head.is_some()
                         && g.looking
@@ -847,7 +848,7 @@ fn guard(name: &str) -> Seen {
         x: 0.0,
         whole: true,
         head: Some(0.5),
-        wounds: 0,
+        points: 0,
         flinch: 0.0,
         looking: false,
         facing: 0.0,
@@ -1762,7 +1763,7 @@ fn the_duel_needs_a_right_cut_in_its_hit_stop_and_gustav_flinching_close() {
     let torches = MANSION_GATE_TORCHES.map(|id| lamp(id, LightKind::Torch, true));
     let gustav = Seen {
         state: AwarenessState::Alerted,
-        wounds: 1,
+        points: MAIL_SLASH_POINTS,
         flinch: 1.0,
         distance: 1.5,
         whole: false,
@@ -1856,14 +1857,14 @@ fn the_duel_needs_a_right_cut_in_its_hit_stop_and_gustav_flinching_close() {
         (
             "not wounded",
             with(Seen {
-                wounds: 0,
+                points: 0,
                 ..gustav.clone()
             }),
         ),
         (
             "wounded twice",
             with(Seen {
-                wounds: 2,
+                points: 2 * MAIL_SLASH_POINTS,
                 ..gustav.clone()
             }),
         ),
@@ -1922,7 +1923,7 @@ const DUEL_AFTER: std::ops::RangeInclusive<u32> = 54..=72;
 const DUEL_SPAN: std::ops::RangeInclusive<u32> = 120..=300;
 
 /// A cut that landed in a headless run: its frame, whether it came from
-/// the right, and Gustav's state and wounds right after it.
+/// the right, and Gustav's state and wound points right after it.
 type Landing = (u32, Option<bool>, AwarenessState, u8);
 
 #[test]
@@ -1975,7 +1976,7 @@ fn the_duel_clip_holds_both_cuts_and_a_second_of_the_fall() {
                 Some(Stroke::Slash { from_right }) => Some(from_right),
                 _ => None,
             };
-            landings.push((frame, side, brain.state, brain.wounds));
+            landings.push((frame, side, brain.state, brain.points));
         }
         was_landed = hands.shown.landed;
         // Once he lies on the ground, the picture still holds him.
@@ -1984,24 +1985,42 @@ fn the_duel_clip_holds_both_cuts_and_a_second_of_the_fall() {
         }
     }
     let _ = std::fs::remove_dir_all(dir);
-    println!("duel: blows begin on {began:?}, land on {landings:?}; the clip is {first}..={end}");
+    println!(
+        "duel: blows begin on {began:?}, land on {landings:?}; the thief is hurt on {hurt:?}; the clip is {first}..={end}"
+    );
     assert_eq!(hurt, None, "duel: Gustav catches the thief");
+    // Gustav, a sentry, wears mail: each slash gives him two points, and
+    // he falls at six (combat design, section 8).
     let [
-        (cut, from_right, state, wounds),
-        (fell, from_left, dead, both),
+        (cut, from_right, state, points),
+        (second, from_left, still, both),
+        (fell, right_again, dead, all),
     ] = landings[..]
     else {
-        panic!("duel: two cuts land, not {landings:?}");
+        panic!("duel: three cuts land, not {landings:?}");
     };
-    assert_eq!((from_right, wounds), (Some(true), 1), "duel: the first cut");
+    assert_eq!(
+        (from_right, points),
+        (Some(true), MAIL_SLASH_POINTS),
+        "duel: the first cut"
+    );
     assert!(
         state.is_alert(),
         "duel: Gustav stays on his feet after the first cut"
     );
     assert_eq!(
-        (from_left, dead, both),
-        (Some(false), AwarenessState::Dead, 2),
+        (from_left, both),
+        (Some(false), 2 * MAIL_SLASH_POINTS),
         "duel: the second cut"
+    );
+    assert!(
+        still.is_alert(),
+        "duel: Gustav stays on his feet after the second cut"
+    );
+    assert_eq!(
+        (right_again, dead, all),
+        (Some(true), AwarenessState::Dead, LETHAL_POINTS),
+        "duel: the third cut"
     );
     let lead = began.first().expect("a blow").checked_sub(first);
     assert!(
@@ -2009,8 +2028,8 @@ fn the_duel_clip_holds_both_cuts_and_a_second_of_the_fall() {
         "duel: the clip starts just before the first blow"
     );
     assert!(
-        cut <= row.frame && row.frame < fell,
-        "duel: the picture lies between the cuts"
+        cut <= row.frame && row.frame < second,
+        "duel: the picture lies between the first two cuts"
     );
     assert!(
         DUEL_AFTER.contains(&(end - fell)),
