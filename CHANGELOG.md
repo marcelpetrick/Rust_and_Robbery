@@ -46,6 +46,9 @@ hand-written section of this file is put above them.
   Only the picture holds; the rules run on. After a thrust or a held cut you strike again sooner: a click 0.55 s after
   the last blow began now strikes while the weapon still comes back, instead of being lost, and the new blow starts
   from where the weapon is. The thrust comes back in 0.22 s instead of 0.26 s.
+- **media:** A sword fight at the mansion gate joins the README pictures and clips (WISH-082, WISH-001): Gustav sees
+  the thief coming, a cut from the right makes him flinch, and a cut from the left fells him before he can strike. The
+  scene and its clip have headless checks.
 
 ### Fixes
 

@@ -53,7 +53,15 @@ Every gameplay picture on this page is a frame of the running game at `--quality
 | [![A candle on the rampart, just pinched out, and the dark around it](docs/screenshots/small/play-candle.jpg)](docs/screenshots/play-candle.png) | [![The tavern main menu: a table by candlelight and the menu on parchment](docs/screenshots/small/main-menu.jpg)](docs/screenshots/main-menu.png) |
 | Pinch out a candle. The dark is yours again. | It all starts at a tavern table. |
 
+**And when it comes to blades.** Gustav saw the thief coming. It did not help him much.
+
+[![At the mansion gate, between its two burning torches, a sword cut from the right meets Gustav, and he jolts back](docs/screenshots/small/play-duel.jpg)](docs/screenshots/play-duel.png)
+
 ## The game in motion
+
+![The thief walks up to Gustav at the mansion gate, cuts him from the right and from the left, and Gustav falls between the gate torches](docs/media/duel.gif)
+
+Two cuts at the gate. The first one makes him angry, the second one makes him lie down.
 
 | | |
 |---|---|

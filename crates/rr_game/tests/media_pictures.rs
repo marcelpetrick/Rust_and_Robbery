@@ -19,6 +19,7 @@ use rr_core::light::{Aabb, AabbOccluders, Occlusion};
 use rr_game::arrows::Arrow;
 use rr_game::bridge::{v3, vec3};
 use rr_game::equipment::Hands;
+use rr_game::flinch::Flinch;
 use rr_game::guards::model::rig::GuardLantern;
 use rr_game::guards::{GuardBody, GuardBrain, GuardInfo};
 use rr_game::hud::{Notice, Subtitles};
@@ -28,6 +29,8 @@ use rr_game::mission_level::SelectedMission;
 use rr_game::player::motor::Stance;
 use rr_game::player::{PlayerCamera, PlayerState};
 use rr_game::stealth::{Occluders, PlayerExposure};
+use rr_game::viewmodel::blow::{HIT_STOP, Stroke};
+use rr_game::vitals::PlayerHealth;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -72,6 +75,10 @@ const MANSION_HALL_TORCHES: [u32; 2] = [6, 13];
 const WAREHOUSE_SHED_TORCH: u32 = 2;
 /// Slump below which a guard stands upright (`0` standing, `1` lying).
 const UPRIGHT: f32 = 0.01;
+/// Nearest and farthest a guard stands from the eye in the duel picture,
+/// in metres: near enough for the blade, far enough for his face.
+const DUEL_NEAR: f32 = 1.3;
+const DUEL_FAR: f32 = 1.8;
 
 /// The folder of the picture list and the input scripts.
 fn scenes() -> PathBuf {
@@ -79,7 +86,7 @@ fn scenes() -> PathBuf {
 }
 
 /// The scenes of WISH-082, in the order of the list; each has a test below.
-const SCENES: [&str; 11] = [
+const SCENES: [&str; 12] = [
     "play-shadow",
     "play-spotted",
     "play-knockout",
@@ -91,6 +98,7 @@ const SCENES: [&str; 11] = [
     "play-brazier",
     "play-quay",
     "play-gate",
+    "play-duel",
 ];
 
 /// One row of the picture list.
@@ -158,6 +166,13 @@ struct Seen {
     x: f32,
     /// His soles and the top of his head are both in the picture.
     whole: bool,
+    /// Where the top of his head is up the picture (-1 the bottom edge, 1
+    /// the top), when it is in the picture; his face is then in it too.
+    head: Option<f32>,
+    /// Wounds he has taken while alert.
+    wounds: u8,
+    /// How far back a wound jolts him now (0 when he does not flinch).
+    flinch: f32,
     /// The thief is inside his view cone.
     looking: bool,
     /// Cosine of the angle between where he faces and the thief: 1 facing
@@ -192,6 +207,11 @@ struct Shot {
     lights: Vec<Lamp>,
     /// The moon is in the picture, not behind a roof.
     moon: bool,
+    /// The thief's health as a share of full health (1 when unhurt).
+    health: f32,
+    /// A sword cut stands still in its hit stop: `Some(true)` for a cut
+    /// from the right, `Some(false)` for one from the left.
+    cut: Option<bool>,
 }
 
 fn shot(world: &mut World) -> Shot {
@@ -219,6 +239,11 @@ fn shot(world: &mut World) -> Shot {
         .iter(world)
         .filter(|(_, light)| light.intensity > 0.0)
         .map(|(lamp, _)| lamp)
+        .collect();
+    let flinches: HashMap<Entity, f32> = world
+        .query::<(Entity, &Flinch)>()
+        .iter(world)
+        .map(|(e, flinch)| (e, flinch.weight()))
         .collect();
     let mut carrying = HashSet::new();
     for lamp in burning {
@@ -248,6 +273,9 @@ fn shot(world: &mut World) -> Shot {
                 distance: 0.0,
                 x: 0.0,
                 whole: false,
+                head: None,
+                wounds: brain.0.wounds,
+                flinch: flinches.get(&e).copied().unwrap_or(0.0),
                 looking: facing >= cone,
                 facing,
             };
@@ -264,12 +292,13 @@ fn shot(world: &mut World) -> Shot {
     let guards = all_guards
         .into_iter()
         .filter_map(|(seen, [soles, chest, head])| {
-            let whole =
-                in_view(&camera, walls, soles).is_some() && in_view(&camera, walls, head).is_some();
+            let head = in_view(&camera, walls, head).map(|(_, y, _)| y);
+            let whole = in_view(&camera, walls, soles).is_some() && head.is_some();
             in_view(&camera, walls, chest).map(|(x, _, distance)| Seen {
                 distance,
                 x,
                 whole,
+                head,
                 ..seen
             })
         })
@@ -292,6 +321,14 @@ fn shot(world: &mut World) -> Shot {
         camera.translation - moon_direction() * MOON_REACH,
     )
     .is_some();
+    let hands = world.resource::<Hands>();
+    let cut = match hands.shown.blow.map(|b| b.stroke) {
+        Some(Stroke::Slash { from_right }) if hands.shown.landed && hands.shown.held < HIT_STOP => {
+            Some(from_right)
+        }
+        _ => None,
+    };
+    let health = &world.resource::<PlayerHealth>().0;
     Shot {
         mission: world.resource::<SelectedMission>().0.to_string(),
         feet: state.position(),
@@ -307,6 +344,8 @@ fn shot(world: &mut World) -> Shot {
         arrows,
         lights,
         moon,
+        health: health.hp / health.max,
+        cut,
     }
 }
 
@@ -457,6 +496,27 @@ fn event(name: &str, now: &Shot, before: &Shot) -> Result<(), String> {
                             .is_some_and(|(a, b)| a.x.min(b.x) < g.x && g.x < a.x.max(b.x))
                 })
         }
+        // A sword cut from the right stands still in its hit stop on Gustav,
+        // who saw the thief coming: awake, wounded once and jolting back,
+        // facing the thief 1.3 to 1.8 m off, his head in the picture, both
+        // gate torches burning, and the thief unhurt.
+        "play-duel" => {
+            now.mission == "mansion"
+                && now.health >= 1.0
+                && now.cut == Some(true)
+                && MANSION_GATE_TORCHES
+                    .iter()
+                    .all(|&id| lit(now, id).is_some())
+                && now.guards.iter().any(|g| {
+                    g.name == "Gustav"
+                        && g.state.is_alert()
+                        && g.wounds == 1
+                        && g.flinch > 0.0
+                        && g.head.is_some()
+                        && g.looking
+                        && (DUEL_NEAR..=DUEL_FAR).contains(&g.distance)
+                })
+        }
         other => return Err(format!("no check for the picture {other}")),
     };
     if ok { Ok(()) } else { Err(format!("{now:?}")) }
@@ -582,7 +642,7 @@ fn check(name: &str) {
 }
 
 #[test]
-fn the_list_holds_the_eleven_scenes_each_with_its_test() {
+fn the_list_holds_the_twelve_scenes_each_with_its_test() {
     let text = std::fs::read_to_string(scenes().join("pictures.txt")).expect("the picture list");
     let names: Vec<String> = rows(&text).into_iter().map(|r| r.name).collect();
     assert_eq!(names, SCENES);
@@ -643,6 +703,11 @@ fn play_gate_shows_its_scene() {
     check("play-gate");
 }
 
+#[test]
+fn play_duel_shows_its_scene() {
+    check("play-duel");
+}
+
 /// Standing guards stay this far from the thief on the ground in a clip, in
 /// metres: nearer, the camera would look into a body.
 const CLIP_CLEARANCE: f32 = 0.9;
@@ -671,7 +736,7 @@ fn clips_keep_guards_out_of_the_camera() {
     let read = |name: &str| std::fs::read_to_string(scenes().join(name)).expect("a scene list");
     let pictures = rows(&read("pictures.txt"));
     let clips = clip_rows(&read("clips.txt"));
-    assert_eq!(clips.len(), 3);
+    assert_eq!(clips.len(), 4);
     for (name, picture, first, end) in clips {
         assert!(
             rr_game::cli::SCREENSHOT_FRAME < first && first < end,
@@ -764,6 +829,8 @@ fn empty() -> Shot {
         arrows: 0,
         lights: Vec::new(),
         moon: false,
+        health: 1.0,
+        cut: None,
     }
 }
 
@@ -779,6 +846,9 @@ fn guard(name: &str) -> Seen {
         distance: 7.0,
         x: 0.0,
         whole: true,
+        head: Some(0.5),
+        wounds: 0,
+        flinch: 0.0,
         looking: false,
         facing: 0.0,
     }
@@ -1684,5 +1754,276 @@ fn a_point_is_in_view_only_in_front_inside_the_frame_and_not_behind_a_wall() {
     assert!(
         in_view(&camera, &walled, Vec3::new(0.0, 1.6, -2.0)).is_some(),
         "before the wall"
+    );
+}
+
+#[test]
+fn the_duel_needs_a_right_cut_in_its_hit_stop_and_gustav_flinching_close() {
+    let torches = MANSION_GATE_TORCHES.map(|id| lamp(id, LightKind::Torch, true));
+    let gustav = Seen {
+        state: AwarenessState::Alerted,
+        wounds: 1,
+        flinch: 1.0,
+        distance: 1.5,
+        whole: false,
+        looking: true,
+        facing: 1.0,
+        ..guard("Gustav")
+    };
+    let duel = Shot {
+        mission: "mansion".into(),
+        cut: Some(true),
+        lights: torches.to_vec(),
+        guards: vec![gustav.clone()],
+        ..empty()
+    };
+    let with = |g: Seen| Shot {
+        guards: vec![g],
+        ..duel.clone()
+    };
+    for fine in [
+        with(Seen {
+            distance: DUEL_NEAR,
+            ..gustav.clone()
+        }),
+        with(Seen {
+            distance: DUEL_FAR,
+            ..gustav.clone()
+        }),
+        with(Seen {
+            state: AwarenessState::Pursuit,
+            ..gustav.clone()
+        }),
+    ] {
+        assert_eq!(event("play-duel", &fine, &fine), Ok(()));
+    }
+    let cases = [
+        (
+            "another mission",
+            Shot {
+                mission: "warehouse".into(),
+                ..duel.clone()
+            },
+        ),
+        (
+            "no blade in a hit stop",
+            Shot {
+                cut: None,
+                ..duel.clone()
+            },
+        ),
+        (
+            "the cut from the left",
+            Shot {
+                cut: Some(false),
+                ..duel.clone()
+            },
+        ),
+        (
+            "the thief is hurt",
+            Shot {
+                health: 0.66,
+                ..duel.clone()
+            },
+        ),
+        (
+            "one gate torch is out",
+            Shot {
+                lights: vec![
+                    torches[0],
+                    Lamp {
+                        lit: false,
+                        ..torches[1]
+                    },
+                ],
+                ..duel.clone()
+            },
+        ),
+        (
+            "calm",
+            with(Seen {
+                state: AwarenessState::Routine,
+                ..gustav.clone()
+            }),
+        ),
+        (
+            "dead",
+            with(Seen {
+                state: AwarenessState::Dead,
+                ..gustav.clone()
+            }),
+        ),
+        (
+            "not wounded",
+            with(Seen {
+                wounds: 0,
+                ..gustav.clone()
+            }),
+        ),
+        (
+            "wounded twice",
+            with(Seen {
+                wounds: 2,
+                ..gustav.clone()
+            }),
+        ),
+        (
+            "he does not flinch",
+            with(Seen {
+                flinch: 0.0,
+                ..gustav.clone()
+            }),
+        ),
+        (
+            "his head is cut off at the edge",
+            with(Seen {
+                head: None,
+                ..gustav.clone()
+            }),
+        ),
+        (
+            "he looks away",
+            with(Seen {
+                looking: false,
+                ..gustav.clone()
+            }),
+        ),
+        (
+            "too close",
+            with(Seen {
+                distance: 1.29,
+                ..gustav.clone()
+            }),
+        ),
+        (
+            "too far",
+            with(Seen {
+                distance: 1.81,
+                ..gustav.clone()
+            }),
+        ),
+        (
+            "another guard",
+            with(Seen {
+                name: "Henrike".into(),
+                ..gustav.clone()
+            }),
+        ),
+    ]
+    .map(|(why, shot)| (why, shot.clone(), shot));
+    assert_breaks("play-duel", (&duel, &duel), &cases);
+}
+
+/// Most frames from the first frame of the duel clip to its first blow.
+const DUEL_LEAD: u32 = 30;
+/// Frames the duel clip runs on after the last cut lands: about a second.
+const DUEL_AFTER: std::ops::RangeInclusive<u32> = 54..=72;
+/// Frames of the duel clip: two to five seconds.
+const DUEL_SPAN: std::ops::RangeInclusive<u32> = 120..=300;
+
+/// A cut that landed in a headless run: its frame, whether it came from
+/// the right, and Gustav's state and wounds right after it.
+type Landing = (u32, Option<bool>, AwarenessState, u8);
+
+#[test]
+fn the_duel_clip_holds_both_cuts_and_a_second_of_the_fall() {
+    let read = |name: &str| std::fs::read_to_string(scenes().join(name)).expect("a scene list");
+    let pictures = rows(&read("pictures.txt"));
+    let (_, picture, first, end) = clip_rows(&read("clips.txt"))
+        .into_iter()
+        .find(|c| c.0 == "duel")
+        .expect("a clip duel");
+    let row = pictures
+        .iter()
+        .find(|r| r.name == picture)
+        .unwrap_or_else(|| panic!("duel: no row {picture}"));
+    let (mut app, dir) = start(row);
+    let mut began = Vec::new();
+    let mut landings: Vec<Landing> = Vec::new();
+    let mut last_t: Option<f32> = None;
+    let mut was_landed = false;
+    let mut hurt = None;
+    let mut slump = 0.0;
+    let mut lying_out_of_view = Vec::new();
+    for frame in 1..=end {
+        app.update();
+        let world = app.world_mut();
+        let hands = *world.resource::<Hands>();
+        let health = &world.resource::<PlayerHealth>().0;
+        if health.hp < health.max && hurt.is_none() {
+            hurt = Some(frame);
+        }
+        let (gustav, brain) = world
+            .query::<(Entity, &GuardBrain, &GuardInfo)>()
+            .iter(world)
+            .find(|(_, _, info)| info.name == "Gustav")
+            .map(|(e, brain, _)| (e, brain.0.clone()))
+            .expect("Gustav");
+        slump = world
+            .query::<(&ChildOf, &GuardBody)>()
+            .iter(world)
+            .find(|(parent, _)| parent.parent() == gustav)
+            .map_or(0.0, |(_, body)| body.slump);
+        // A blow begins when one appears or the clock of the blow starts over.
+        let t = hands.blow.map(|b| b.t);
+        if t.is_some_and(|t| last_t.is_none_or(|last| t < last)) {
+            began.push(frame);
+        }
+        last_t = t;
+        if hands.shown.landed && !was_landed {
+            let side = match hands.shown.blow.map(|b| b.stroke) {
+                Some(Stroke::Slash { from_right }) => Some(from_right),
+                _ => None,
+            };
+            landings.push((frame, side, brain.state, brain.wounds));
+        }
+        was_landed = hands.shown.landed;
+        // Once he lies on the ground, the picture still holds him.
+        if slump >= LYING && !shot(world).guards.iter().any(|g| g.name == "Gustav") {
+            lying_out_of_view.push(frame);
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+    println!("duel: blows begin on {began:?}, land on {landings:?}; the clip is {first}..={end}");
+    assert_eq!(hurt, None, "duel: Gustav catches the thief");
+    let [
+        (cut, from_right, state, wounds),
+        (fell, from_left, dead, both),
+    ] = landings[..]
+    else {
+        panic!("duel: two cuts land, not {landings:?}");
+    };
+    assert_eq!((from_right, wounds), (Some(true), 1), "duel: the first cut");
+    assert!(
+        state.is_alert(),
+        "duel: Gustav stays on his feet after the first cut"
+    );
+    assert_eq!(
+        (from_left, dead, both),
+        (Some(false), AwarenessState::Dead, 2),
+        "duel: the second cut"
+    );
+    let lead = began.first().expect("a blow").checked_sub(first);
+    assert!(
+        lead.is_some_and(|lead| 0 < lead && lead <= DUEL_LEAD),
+        "duel: the clip starts just before the first blow"
+    );
+    assert!(
+        cut <= row.frame && row.frame < fell,
+        "duel: the picture lies between the cuts"
+    );
+    assert!(
+        DUEL_AFTER.contains(&(end - fell)),
+        "duel: the clip runs about a second after the last cut"
+    );
+    assert!(
+        DUEL_SPAN.contains(&(end - first)),
+        "duel: the clip lasts two to five seconds"
+    );
+    assert!(slump >= LYING, "duel: Gustav lies on the ground at the end");
+    assert_eq!(
+        lying_out_of_view,
+        Vec::<u32>::new(),
+        "duel: Gustav lies outside the picture on these frames"
     );
 }

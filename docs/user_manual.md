@@ -555,6 +555,12 @@ How far a blow reaches:
 
 You know it worked when the straw dummy in the yard wobbles a moment after your click.
 
+A fight at the mansion gate: Gustav sees the thief coming and stares. The first cut, from the right, wounds him and he
+jolts back. The second, from the left, fells him before he raises his weapon. The picture is the moment the first cut
+lands; the [clip](media/duel.gif) shows both.
+
+![At the mansion gate, between its two burning torches, a sword cut from the right meets Gustav, and he jolts back](screenshots/play-duel.png)
+
 ### The bow
 
 1. Press **3**. The bow is in your hands.
@@ -1029,7 +1035,7 @@ The game takes its own screenshots. It waits 90 frames for the scene to settle, 
 
 ### Gameplay pictures
 
-The README shows eleven pictures from real play, named `docs/screenshots/play-*.png`.
+The README shows twelve pictures from real play, named `docs/screenshots/play-*.png`.
 Each one comes from a short scripted run, not from a held pose. Make them on a machine with a GPU and ffmpeg:
 
 ```sh
@@ -1055,7 +1061,7 @@ Each one comes from a short scripted run, not from a held pose. Make them on a m
    `scripts/play_pictures.sh target/release/rust_and_robbery docs/screenshots play-candle play-bow`.
    The script does not remake the small copies; `./localPipeline.sh pictures` does, also for `main-menu.png`.
 
-The eleven scenes, in the order of the list:
+The twelve scenes, in the order of the list:
 
 | Name | Scene |
 |---|---|
@@ -1070,6 +1076,7 @@ The eleven scenes, in the order of the list:
 | `play-brazier` | The warehouse hall with its burning brazier; Lorenz walks past it on his round without looking at the thief. |
 | `play-quay` | The quay at night: the moon over the warehouse roof, the torch at Ewald's hut and Ewald standing beside it. |
 | `play-gate` | Gustav at the mansion gate between its two burning torches, lantern in hand, looking along the wall, not at the thief. |
+| `play-duel` | The thief walks up to Gustav at the mansion gate with the sword. He sees it coming; a cut from the right lands, and he jolts back. |
 
 To change a frame or a spawn, edit its row in `pictures.txt`, nowhere else. Then check the scene without a GPU:
 
@@ -1081,7 +1088,7 @@ The test plays each scene headless and prints the frames in which its event is o
 It fails when the frame of a row lies outside its window, or when the report of that frame does not show the texts
 of the row.
 
-Done: the script prints `play_pictures: 11 pictures taken` and the stage prints `PIPELINE PASSED`.
+Done: the script prints `play_pictures: 12 pictures taken` and the stage prints `PIPELINE PASSED`.
 Look at every picture before you commit it.
 
 ### Clips
@@ -1096,7 +1103,7 @@ The run gets `--no-hud --quality ultra`. Set `RR_CLIP_OPTIONS` to replace both, 
 with the HUD.
 
 The stage records every 6th frame of one rendered autoplay run, cuts the run at the lesson
-changes that the scripted player prints, and writes three clips to `docs/media/`. Three more clips play a scene of the
+changes that the scripted player prints, and writes three clips to `docs/media/`. Four more clips play a scene of the
 picture list; `docs/media/scripts/clips.txt` names the scene, the first and the end frame of each:
 
 - [Sneaking past Gerald](media/sneak.gif) (`docs/media/sneak.gif`)
@@ -1105,10 +1112,11 @@ picture list; `docs/media/scripts/clips.txt` names the scene, the first and the 
 - [Leaving the yard and completing the tutorial](media/complete.gif) (`docs/media/complete.gif`)
 - [Bruno walks past the thief in the mansion hall](media/pass.gif) (`docs/media/pass.gif`, scene `play-hall`)
 - [A knock-out from behind](media/knockout.gif) (`docs/media/knockout.gif`, scene `play-knockout`)
+- [Two sword cuts at the mansion gate](media/duel.gif) (`docs/media/duel.gif`, scene `play-duel`)
 
 A busy clip is made smaller until it is under 3 MB: first 96 and 64 instead of 128 colours at 480 pixels wide, then 64
 and 48 colours at 440 pixels wide.
-Done: the stage lists the six files, each under 3 MB, and prints `PIPELINE PASSED`.
+Done: the stage lists the seven files, each under 3 MB, and prints `PIPELINE PASSED`.
 
 ### Checks
 

@@ -375,9 +375,9 @@ class StubRuns(unittest.TestCase):
 
 
 class PictureList(unittest.TestCase):
-    """The committed list: the eleven scenes of WISH-082, each with a script."""
+    """The committed list: the twelve scenes of WISH-082, each with a script."""
 
-    def test_the_eleven_scenes_of_wish_082_are_listed(self):
+    def test_the_twelve_scenes_of_wish_082_are_listed(self):
         rows = list_rows(LIST.read_text(encoding="utf-8"))
         self.assertEqual(
             [r[0] for r in rows],
@@ -393,6 +393,7 @@ class PictureList(unittest.TestCase):
                 "play-brazier",
                 "play-quay",
                 "play-gate",
+                "play-duel",
             ],
         )
         step = re.compile(

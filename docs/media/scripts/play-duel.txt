@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# A sword fight at the mansion gate: the thief walks up to Gustav between the
+# gate torches, and he sees it coming. While he stands and stares, a cut from
+# the right lands and he jolts back; a cut from the left fells him before he
+# can strike, and the thief stands over him.
+100 hold forward
+158 press attack
+162 release forward
+193 press attack
