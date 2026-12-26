@@ -4,10 +4,15 @@ All notable changes are listed here. The format follows Conventional Commits.
 The release job writes the GitHub release notes from the commits with `scripts/release_notes.py`; from 0.5.0 on, the
 hand-written section of this file is put above them.
 
-## 0.9.0 - 2026-12-26
+## 0.9.1 - 2026-12-26
 
 The fight, part 2: blows that land where the swing meets the guard, hands you can see and an old town that shows its
-age.
+age. This is the first published build of "the fight, part 2". Version 0.9.0 was tagged but never published: its
+release run stopped when a test on Windows failed once, so it has no release page and no files. 0.9.1 brings
+everything 0.9.0 lists, below, and one more fix: each floor now sounds the same at every launch, where before an
+overlapping floor could sound, and be heard by guards, as another floor from one launch to the next (BUG-010). On the
+release page, the list of commits under this section starts after tag v0.9.0; the lists below cover all of 0.9.0
+and 0.9.1.
 
 ### Features
 
@@ -56,6 +61,11 @@ age.
 
 ### Fixes
 
+- **levels:** Each floor sounds the same at every launch and every load (BUG-010). Where two floors overlap, as the
+  gravel paths over the cobbles and the grass of the mansion court, the wooden stair area over the kitchen's stone and
+  the wooden floor over the hall's stone, the floor under your feet could change from one launch to the next, and so
+  could how loud your steps were to the guards. In every version since 0.2.0. `--autoplay` runs now give the same
+  result each time.
 - **weapons:** A blow no longer reaches through a wall or a shut door, and a door shut during the wind-up stops it
   (WISH-067). In 0.8.1 a blow went to any guard in a cone of 1.9 m and ±53°, and one blow could knock every straw
   dummy in reach.
@@ -78,14 +88,14 @@ age.
 ### Documentation
 
 - **design:** The wear design (`docs/design/wear.md`) sets the rust and the wear of each material, item and wall,
-  with their budgets. The swing study and the combat design hold the contact poses, the view step and the arc of 0.9.0.
+  with their budgets. The swing study and the combat design hold the contact poses, the view step and the arc of this release.
 - **reviews:** New records: the blows that land, the swing and the hit stop, the weapons in hand, the doors, climbs
   and sentries, the fire arrows, the rusty metal and old walls, and the release candidate.
 - **plan:** The plan of 0.9.0 "the fight, part 2" (`plans/v0.9.0.md`) splits the rest of the fight: arrows that
   wound and stay in 0.10.0, guard attacks and falls in 0.11.0 (Q68).
 - **questions:** Q56 to Q58 and Q60 to Q75 are decided.
 - **manual:** The manual gives the reach and arc of each blow, the hit sound, the flinch and the view step, how to
-  climb, and the guards' new ways through the mansion. The README describes the game of 0.9.0.
+  climb, and the guards' new ways through the mansion. The README describes the game of 0.9.1.
 
 ### Maintenance
 
@@ -99,7 +109,7 @@ age.
 - **saves:** Quicksaves stay at version 4 and gain no field; an opened mansion door goes into the list of open doors
   that a save already has. Quicksaves and profiles of 0.8.0 and 0.8.1 load: tests load one quicksave of each level and
   one profile written by 0.8.0. After such a load every guard of the two jobs walks the round of the level data, so
-  Bruno goes to his library post again, and the four mansion doors are shut. Whether 0.8.1 loads a save of 0.9.0 is not
+  Bruno goes to his library post again, and the four mansion doors are shut. Whether 0.8.1 loads a save of 0.9.1 is not
   tested.
 
 ### Known limits
@@ -110,7 +120,7 @@ age.
 - **weapons:** The blackjack you see stops 3.5 cm short of its reach (Q70). Standing 0.3 to 1.6 m higher than a guard,
   a blow can land up to about 1 m beyond the tip you see ([combat design](docs/design/combat.md), section 15).
 - **guards:** A guard wounded by an arrow does not flinch yet.
-- **performance:** The quiet frame-rate run (Q48) was not possible, so 0.9.0 ships without it and the run moves to
+- **performance:** The quiet frame-rate run (Q48) was not possible, so 0.9.1 ships without it and the run moves to
   0.10.0 (Q69). Profiling run P9, on a very busy computer, shows no clear slowdown against 0.8.1, but its spread is
   too wide to measure what the hands and the wear cost in frame time. The counted limits hold: the wear takes 8.0 MiB
   of texture memory at `ultra` (limit 16 MiB) and adds at most 4.8 % triangles to a level (limit 5 %).
@@ -118,6 +128,12 @@ age.
 - **fight:** The numbers of wounds, guard attacks and falls come later: who dies from one blow and arrows that wound in
   0.10.0, guard attacks with a wind-up, parries and blocks, and varied falls in 0.11.0 (Q68). Until then a sword hit
   kills an unaware guard and wounds an alert one, and a guard strikes, as in 0.8.1.
+
+## 0.9.0 - 2026-12-26
+
+Tagged, not published. The release run of tag v0.9.0 stopped at its gate when a test on Windows failed once, so
+0.9.0 has no release page and no files. Everything it was to bring is in [0.9.1](#091---2026-12-26), with the fix of
+BUG-010.
 
 ## 0.8.1 - 2026-12-25
 
