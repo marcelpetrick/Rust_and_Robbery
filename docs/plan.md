@@ -21,8 +21,8 @@ flowchart LR
     r6 --> r7[v0.8.0 the fight: weapons, reach, graphics menu]:::done
     r7 --> r81[v0.8.1 the parts list: SBOMs]:::done
     r81 --> r8[v0.9.0 the fight, part 2: blows that land, hands, rust and old walls]:::done
-    r8 --> r8b[v0.10.0 the fight, part 3: arrows that wound and stay, stairs]:::active
-    r8b --> r8c[v0.11.0 the fight, part 4: guard attacks, falls]:::next
+    r8 --> r8b[v0.10.0 the fight, part 3: arrows that wound and stay]:::active
+    r8b --> r8c[v0.11.0 the fight, part 4: stairs, guard attacks, falls]:::next
     r8c --> r9[v0.12.0 the satchel: items, hands]:::next
     r9 --> r10[v0.13.0 the night: dark, moon, menu map]:::next
     r10 --> r11[v0.14.0 the houses, mission 3]:::next
@@ -83,6 +83,15 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 | Release v0.9.0 (the fight, part 2: blows that land, gloved hands, diagonal cuts, rust and old walls, guards through narrow doors, fire arrows) | WISH-034, WISH-035, WISH-067, BUG-002, BUG-006 to BUG-009; parts of WISH-053 and WISH-058; WISH-088, WISH-089 | The version is raised; the tag `v0.9.0` follows green CI ([plan v0.9.0](../plans/v0.9.0.md)) |
 
 ## In progress
+
+State on 2026-12-26 08:49 (Berlin): v0.10.0 ("the fight, part 3") is planned in [plan v0.10.0](../plans/v0.10.0.md),
+revision 2, after red team pass 1; pass 2 comes next, and the release starts after the tag of v0.9.0. It brings arrows
+that wound by where they hit and by the draw (WISH-072), who dies from one sword blow (Q62, kept by Q78), shot arrows
+that stay and can be picked up (WISH-073), the drawn bow that slows you (Q63, moved by Q81) and `SAVE_VERSION` 5, which
+loads version 4 saves: about 11 commits. Guards who walk stairs (WISH-086) move to v0.11.0 (Q82, decided GO on the owner's word).
+Study N1 of plan v0.9.0, the numbers of wounds, guard attacks and falls, is merged into `rc/v0.10.0` in the work tree
+([record](reviews/v0.9.0-numbers.md); combat design revision 6); its owner questions are Q76 to Q79, decided on
+2026-12-26.
 
 State on 2026-12-26 06:33 (Berlin): v0.9.0 ("the fight, part 2") is prepared by [plan v0.9.0](../plans/v0.9.0.md), revision 2:
 the version is raised and the release texts are written. It brings blows that land where the swing meets the guard
@@ -179,11 +188,11 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Medieval houses with nooks and crannies | WISH-065 (owner 2026-12-12) | — | Planned; release v0.14.0 |
 | Fallen guards lie where they fell, in varied falls | WISH-066 (owner 2026-12-12) | — | Planned; release v0.11.0 "the fight, part 4" (Q68) |
 | Weapon swings that connect | WISH-067 (owner 2026-12-12) | `wip/arc` | Done: merged into `rc/v0.9.0` (K1a to K1c, [review record](reviews/v0.9.0-hits.md)); the reach-and-tip check came with V3 (`43087d9`); release v0.9.0 |
-| Combat system rethought, realistic guard attacks | WISH-068 (owner 2026-12-12) | — | Design done (0.8.0 rules settled); guard attacks in v0.11.0 (Q68) |
+| Combat system rethought, realistic guard attacks | WISH-068 (owner 2026-12-12) | `wip/numbers` | Design done (0.8.0 rules settled); numbers checked by study N1 (combat design revision 6, [record](reviews/v0.9.0-numbers.md), merged into `rc/v0.10.0`; Q77, Q79); guard attacks in v0.11.0 (Q68) |
 | Lock picking as a small game | WISH-069 (owner 2026-12-12) | — | Planned; release v0.12.0 |
 | Main menu on a parchment town map in book letters | WISH-070 (owner 2026-12-12) | — | Planned; release v0.13.0 |
-| Arrows wound; only a head shot kills an unaware guard | WISH-072 (owner 2026-12-12) | — | Planned; release v0.10.0 "the fight, part 3" (Q68) |
-| Shot arrows stay and can be picked up | WISH-073 (owner 2026-12-12) | — | Planned; release v0.10.0 "the fight, part 3" (Q68) |
+| Arrows wound; only a head shot kills an unaware guard | WISH-072 (owner 2026-12-12) | `wip/wounds`, `wip/arrows` (planned) | Planned in [plan v0.10.0](../plans/v0.10.0.md); numbers checked by study N1; Q76 keeps "a head shot kills", also for a fighting guard; release v0.10.0 "the fight, part 3" |
+| Shot arrows stay and can be picked up | WISH-073 (owner 2026-12-12) | `wip/arrows` (planned) | Planned in [plan v0.10.0](../plans/v0.10.0.md); release v0.10.0 "the fight, part 3" |
 | A textured dog | WISH-074 (owner 2026-12-12) | — | Planned; release v0.12.0 |
 | Every item has its own model; a key is a key | WISH-075 (owner 2026-12-12) | — | Planned; release v0.12.0 |
 | A satchel to open; the player chooses what to eat | WISH-076 (owner 2026-12-12) | — | Planned; release v0.12.0 |
@@ -196,7 +205,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | A player who quits during a cold start no longer crashes the game | BUG-004 (study of Q51, 2026-12-24) | `wip/quit2` | Merged into `rc/v0.8.0` ([study record](reviews/v0.8.0-quit.md)); release v0.8.0 |
 | Graphics page in the main menu; the preset is saved with the profile | WISH-084 (owner 2026-12-24, Q50) | `wip/menu` | Merged into `rc/v0.8.0`; release v0.8.0; branch review fixed ([review record](reviews/v0.8.0-menu.md)) |
 | Main menu notice about an old `./saves` folder left alone | WISH-085 (owner 2026-12-24, Q52) | `wip/menu` | Merged into `rc/v0.8.0`; release v0.8.0; branch review fixed ([review record](reviews/v0.8.0-menu.md)) |
-| Guards walk stairs to their posts on another floor | WISH-086 (Q66, 2026-12-25) | — | Planned; release v0.10.0 "the fight, part 3" (Q68) |
+| Guards walk stairs to their posts on another floor | WISH-086 (Q66, 2026-12-25) | — | Planned for v0.11.0 "the fight, part 4", before keep away (Q82, [plan v0.10.0](../plans/v0.10.0.md), revision 2), with the Kitchen Door and Ewald's Nail timed in a game run; hunting guards stay on their floor (Q80) |
 | SBOMs in SPDX and CycloneDX on every release page | WISH-087 (owner 2026-12-25) | `rc/v0.8.1` | Done, published with v0.8.1 on 2026-12-25 (`7f39e18`, `ba9b82b`); reviewed and fixed ([review record](reviews/v0.8.1-sbom.md)); changelog 0.8.1 ([plan v0.8.1](../plans/v0.8.1.md)) |
 | Worn metal: slightly rusty weapons, helmets and fittings, not new gear for every guard | WISH-088 (owner 2026-12-25) | `wip/wear` | Built on `rc/v0.9.0` (changelog, 0.9.0); reviewed and fixed ([review record](reviews/v0.9.0-wear.md), [wear design](design/wear.md)); the rust in hand (VR) is done by the merges, the sword looked at again on 2026-12-26; not every listed picture is named as accepted (open); release v0.9.0 |
 | Old walls: chipped stones, cracks, damp, rust streaks, fallen plaster, rubble, moss; drawn only | WISH-089 (owner 2026-12-25) | `wip/wear` | Built on `rc/v0.9.0` (changelog, 0.9.0); reviewed and fixed ([review record](reviews/v0.9.0-wear.md), [wear design](design/wear.md)); frame time not measured on a quiet computer (Q69; the run moves to v0.10.0); release v0.9.0 |
@@ -211,7 +220,8 @@ no healing while the world is paused.
 
 1. Finish v0.9.0 by the checklist of [plan v0.9.0](../plans/v0.9.0.md): the sound check, CI, the pictures and clips
    retaken with 0.9.0, the tag and the gallery row.
-2. Plan v0.10.0 ("the fight, part 3"), with the quiet frame-rate run (Q48, Q69), which 0.9.0 ships without.
+2. Red-team [plan v0.10.0](../plans/v0.10.0.md) ("the fight, part 3"), run its studies T1, T2 and T5 (T5 is the
+   quiet frame-rate run of Q48 and Q69), then build its streams.
 3. Mutation testing only when the owner says "now we do mutation testing" (Q53).
 
 ## Open questions
@@ -222,5 +232,9 @@ Those that shape v0.9.0: Q61 (the blackjack reaches 1.5 m at ±30°, and the yar
 fire arrows in the warehouse), Q67 (what moved from 0.8.0 to 0.9.0), Q68 (the rest of the fight in two more releases),
 Q69 (0.9.0 ships without the quiet frame-rate run), Q70 (the blackjack's reach and what you see), Q71, Q73 and Q74
 (guards and mansion doors), Q72 (a blow that crosses a body hits it) and Q75 (the cut keeps its key pose at 50 % of its
-arc). Q62 (who dies from one sword blow) waits for v0.10.0 and Q63 (a drawn bow slows you) for v0.11.0.
+arc). Q62 (who dies from one sword blow) and Q63 (a drawn bow slows you, moved by Q81) wait for v0.10.0. Q76 to Q79,
+from study N1, are decided on 2026-12-26 on the same word: a head shot kills, also a fighting guard (Q76, the owner's
+words kept); the archer loop stays a known limit (Q77); Q62 stays as agreed (Q78); the corridor is accepted and the wall
+case measured in v0.11.0 (Q79). Q80 (hunting guards stay on their floor once guards walk stairs), Q81 (the drawn bow slows you from v0.10.0) are proposed GO;
+Q82 (guards walk stairs from v0.11.0) is decided GO on the same word.
 New owner inputs go into [decision record 0002](decisions/0002-owner-wishes.md) first.

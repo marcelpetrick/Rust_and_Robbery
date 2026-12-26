@@ -37,6 +37,15 @@ Q72 comes from the review of the blows that land (stream A of plan v0.9.0). It i
 of the owner, and you can change it like the others. Q75 comes from the review of the hit stop (V4 of plan v0.9.0) and
 is decided the same way on 2026-12-26.
 
+Q76 to Q79 come from the study of the fight's numbers (N1 of plan v0.9.0,
+[record](docs/reviews/v0.9.0-numbers.md), section 9) and are answered on 2026-12-26 on your word to answer open
+questions (2026-12-25). Q76 keeps your own words, so its proposal is written down as the other choice; Q77 to Q79 are
+decided as proposed. You can change each answer here.
+
+Q80 to Q82 come from [plan v0.10.0](plans/v0.10.0.md#5-open-questions). The proposed **GO** of Q80 and Q81 holds unless
+you change it; Q82 is decided on your word to answer open questions, and you can change it too. Q82 moves the guards
+who walk stairs to 0.11.0, so Q80 applies from then.
+
 ## Q1. First-person gloved hands
 
 You see your own hands in leather gloves: they hold the bow, draw the string, grip the sword, pinch candles and
@@ -665,6 +674,8 @@ This changes agreed behaviour ([combat design, section 8](docs/design/combat.md#
 - Note (2026-12-25, [plan v0.9.0](plans/v0.9.0.md), revision 2, D1): this rule comes in **0.10.0** with the wound points
   (WISH-072), not in 0.9.0, because it needs the guard's sight at the moment of the blow. 0.9.0 keeps today's rule.
   The answer stands.
+- Note (2026-12-26): Q78 asks whether a guard who sees you only faintly in the dark counts as not seeing you. Decided
+  GO: no, this answer stands as agreed. It is built in [plan v0.10.0](plans/v0.10.0.md).
 
 ## Q63. Sprint stays free; a drawn bow slows you (2026-12-24)
 
@@ -672,7 +683,7 @@ Today sprinting costs no stamina; only the bow uses it. The combat design keeps 
 (5.5 m/s against a guard's 3.8 m/s). But today you can also walk backwards at full pace with a drawn bow and shoot a
 guard who walks after you. Proposal for 0.9.0: within 2 m a guard runs after a player who backs off, he follows a step
 while he winds up and strikes, and a drawn bow slows you to crouching speed (1.6 m/s), so walking backwards and shooting
-no longer wins a fight for free ([combat design, section 4.6](docs/design/combat.md#46-moving-with-a-drawn-bow-090)).
+no longer wins a fight for free ([combat design, section 4.6](docs/design/combat.md#46-moving-with-a-drawn-bow-0100)).
 This changes how the bow handles.
 
 Free sprint still leaves one loop open (corrected 2026-12-24 after the second review of the design): you draw while you
@@ -687,6 +698,8 @@ without being caught; the guard's parry closes that in 0.9.0 ([combat design, se
 - Note (2026-12-25, [plan v0.9.0](plans/v0.9.0.md), revision 2, D1): the drawn bow that slows you, the guard who
   follows a player who backs off and the decision on the archer loop come in **0.11.0** with the guard attacks (WISH-068), not in
   0.9.0. Sprint stays free. The answer stands.
+- Note (2026-12-26): the study of the numbers came back with the archer loop as Q77. Decided GO: it stays a known
+  limit, with no new rule. Q81 proposes that the drawn bow slows you from 0.10.0, one release earlier.
 
 ## Q64. Pieter's first post moves 2 m (2026-12-24)
 
@@ -780,6 +793,8 @@ Q66; both move to 0.10.0, because their numbers are not yet checked and they cha
 
 - Answer: **GO** (decided 2026-12-25, on the owner's word). Other choice: one release 0.10.0 with all of it (about 24 commits, published later), the
   satchel 0.11.0.
+- Note (2026-12-26): Q82 proposes that guards who walk stairs (WISH-086) come in 0.11.0, not 0.10.0. The rest of this
+  answer stands.
 
 ## Q69. The quiet frame-rate run, if the computer is never quiet (2026-12-25)
 
@@ -957,3 +972,109 @@ blow hits. A quick click reaches the key pose 0.195 s after the press.
 - Other choice: the key pose at 65 % of the arc (0.2175 s after a quick click), as X7 planned. The drawn point would
   then stand about 0.2 of the half picture away from the blade that hits, and it needs `SLASH_CONTACT` 0.65 and a new
   bound in section 8 of the swing study.
+
+## Q76. Does a head shot drop a guard who is already fighting you? (2026-12-26)
+
+Your words for WISH-072: "a head shot kills". From 0.10.0 an arrow in the head kills every guard, also one who is
+hunting or fighting you, as long as a broadhead or fire arrow leaves the bow at three quarters of a full draw or more
+(0.45 s of the 0.6 s draw). A quicker shot at a guard who already knows about you glances off and only startles him; a
+guard who has not noticed you dies from a head shot at any draw ([combat design](docs/design/combat.md), section 8).
+
+The study of the numbers found one weakness: the bow is steady, so a player who aims well can hit the heads of two or
+three guards who run at him from 10 m before they reach him. Three guards are then not death for an archer, as they are
+for a swordsman.
+
+Proposal of the study (not taken): a head shot kills a guard who has not noticed you; a guard who is hunting you takes
+4 points from it, so two head hits, or a head and a body hit, drop him. Then three guards who come at an archer reach
+him.
+
+- Answer: **GO** for your own words (decided 2026-12-26, on your word to answer open questions): a head shot kills,
+  also a guard who is fighting, with the draw rule above. The weakness stays a known limit in the combat design
+  (sections 8 and 15).
+- Other choice: the proposal above (4 points from a head shot on a hunting guard).
+
+## Q77. The archer loop stays open (2026-12-26)
+
+Sprinting stays free (Q63). So once guards attack (0.11.0), a player can draw while he backs off, shoot, and sprint out
+of a lone guard's reach before his blow lands: one arrow about every 1.0 to 1.4 s. Three body hits drop the guard; that
+takes 12 to 16 m of open floor and makes three shouts, which call every guard within 15 m.
+
+Proposal: keep it as a known limit and add no rule. A lone guard may be beaten this way; closing the loop would need a
+sprint that costs stamina, and then running away would work less well.
+
+- Answer: **GO** (decided 2026-12-26, on your word to answer open questions).
+- Other choice: sprinting costs stamina, which closes the loop and makes running away harder.
+
+## Q78. Does a guard who barely sees you count as not seeing you? (2026-12-26)
+
+You agreed in Q62 that a sword blow from the front only wounds a guard who sees you, even faintly. In the dark a guard
+who faces a crouched player sees him very faintly and only bumps into him after about 22 s; under Q62 a frontal blow
+then wounds him, and he shouts. A threshold (a faint sighting counts as unseen) would let that blow kill, but it would
+also let a guard who is looking into a noise, or who was just startled, die from the front, which Q62 was made to stop.
+
+Proposal: keep Q62 as agreed. A blade in the back still kills.
+
+- Answer: **GO** (decided 2026-12-26, on your word to answer open questions). Built in 0.10.0
+  ([plan v0.10.0](plans/v0.10.0.md)).
+- Other choice: a faint sighting (strength below 0.2) counts as unseen.
+
+## Q79. Is a wall at your back an answer to three guards? (2026-12-26)
+
+From 0.11.0 guards take places round you in a fight: two stand opposite each other, three about a third of a circle
+apart. In a corridor with room behind you they cannot, so they stay in front of you, and an average player who steps
+back beats three of them in about half of the modelled fights. With your back right against a wall you cannot step back
+at all; that case was not modelled.
+
+Proposal: accept the corridor as the player's answer to a crowd, and measure the wall case in the game once guards
+attack (0.11.0), deciding then.
+
+- Answer: **GO** (decided 2026-12-26, on your word to answer open questions).
+- Other choice: model the wall case now, before guards attack, and decide before 0.11.0 is planned.
+
+## Q80. Do guards follow you up and down stairs in a chase? (2026-12-26)
+
+From 0.10.0 guards walk stairs on their rounds (WISH-086): Bruno crosses the gallery again, Ottilie goes down to the
+cellar and Lorenz walks the loft. Your wish asks for rounds only. A guard who also chases you up a stair takes away
+today's way out of a fight, running up a stair; and the guards' answer to a player they cannot reach (they call for help
+and back off out of sight) comes only in 0.11.0.
+
+Proposal: in 0.10.0 guards use stairs on their rounds and on the way back to them. A guard who hunts you stays on his
+floor and stops at the foot or the top of the stair, as today. Chases across floors are decided with the guard attacks
+in 0.11.0.
+
+- Answer: **GO** (proposed 2026-12-26; holds unless you change it).
+- Other choice: hunting guards follow you up and down stairs from 0.10.0.
+- Note (2026-12-26, [plan v0.10.0](plans/v0.10.0.md), revision 2): with Q82 guards walk stairs from 0.11.0, so this
+  answer applies from 0.11.0. The answer stands.
+
+## Q81. The drawn bow slows you from 0.10.0 (2026-12-26)
+
+You agreed in Q63 that a drawn bow slows you to crouching speed (1.6 m/s), and the plan of 0.9.0 put that into 0.11.0.
+From 0.10.0 a guard wounded by an arrow or a cut is slower (WISH-072): at most 2.85 m/s instead of 3.8 m/s. Without the
+slow bow, a player who walks backwards at 3.0 m/s with a drawn bow stays ahead of a wounded guard for ever and shoots
+him down.
+
+Proposal: the slow bow comes in 0.10.0, together with the slower wounded guard. The guard who runs at you while you
+hold a drawn bow near him comes with the guard attacks in 0.11.0.
+
+- Answer: **GO** (proposed 2026-12-26; holds unless you change it).
+- Other choice: keep the slow bow in 0.11.0, and the wounded guard keeps his full speed until then.
+- Note (2026-12-26, [plan v0.10.0](plans/v0.10.0.md), revision 2): 1.6 m/s is the most you move with a drawn bow, at a
+  sprint and on a ladder too, in any direction. A check of the plan found that a sprint backwards would otherwise still
+  reach 2.9 m/s. The answer stands.
+
+## Q82. Guards walk stairs in 0.11.0, not 0.10.0 (2026-12-26)
+
+In Q66 and Q68 guards who walk stairs to their posts (WISH-086) were put into 0.10.0. The plan for 0.10.0 then counted
+about 16 commits, twice your cadence of a release after about every tenth commit. A check of the plan found that the
+stairs are the least ready part: today a guard's floor is known only by the height of his feet, so a guard on a stair
+would stand on no floor, and three autoplay routes near the moved posts would need new timing.
+
+Proposal: 0.10.0 brings the arrows that wound and stay, the wound points, who dies from one sword blow, and the drawn
+bow that slows you (about 11 commits). Guards who walk stairs come in 0.11.0, built there before the guards' answer to a
+player they cannot reach, which needs the walk grid of each floor anyway. Three small clean-ups that nobody sees, and
+the boards and beams under the warehouse roof, move with them. Nothing you asked for in your own words moves.
+
+- Answer: **GO** (decided 2026-12-26, on your word to answer open questions of 2026-12-25; you can change it).
+- Other choice: keep the stairs in 0.10.0 (about 16 commits, two more studies and a commit that times the routes
+  again).
