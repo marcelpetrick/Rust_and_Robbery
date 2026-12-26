@@ -24,6 +24,7 @@ use crate::graphics::GraphicsQuality;
 use crate::guards::{AlarmCalls, CatchCooldown, Nav};
 use crate::hud::{Notify, Subtitles};
 use crate::interact::{Mission, Pickup, PlayerInventory, YardState, tutorial_mission};
+use crate::level::blueprint::Stuff;
 use crate::level::{Collider, LevelBlueprint, LevelBuild, SpawnLevel, build_level, clear_level};
 use crate::map::ExploredMap;
 use crate::mission_level::{DoorLeaf, MissionDoor, MissionLevel, SelectedMission, select_level};
@@ -512,6 +513,7 @@ pub fn reset_key_doors(world: &mut World) {
                 let locked = !inventory.has_key(&KeyId(key.to_string()));
                 let collider = Collider {
                     half_extents: (b.max - b.min) * 0.5,
+                    stuff: Stuff::Wood,
                 };
                 (d.id, locked.then_some(collider))
             }),

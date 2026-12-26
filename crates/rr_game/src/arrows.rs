@@ -107,28 +107,7 @@ pub struct Hit {
 
 /// Fraction along `a`→`b` where the segment enters `b`ox, if it does.
 pub fn segment_aabb(a: Vec3, b: Vec3, aabb: &Aabb) -> Option<f32> {
-    let d = b - a;
-    let mut t0 = 0.0f32;
-    let mut t1 = 1.0f32;
-    for axis in 0..3 {
-        let (o, dir, lo, hi) = (a[axis], d[axis], aabb.min[axis], aabb.max[axis]);
-        if dir.abs() < 1e-9 {
-            if o < lo || o > hi {
-                return None;
-            }
-            continue;
-        }
-        let (mut near, mut far) = ((lo - o) / dir, (hi - o) / dir);
-        if near > far {
-            std::mem::swap(&mut near, &mut far);
-        }
-        t0 = t0.max(near);
-        t1 = t1.min(far);
-        if t0 > t1 {
-            return None;
-        }
-    }
-    Some(t0)
+    crate::level::stuff::face_hit(a, b, aabb).map(|(t, _)| t)
 }
 
 /// Fraction along `a`→`b` where the segment enters a sphere, if it does.

@@ -20,6 +20,7 @@ pub mod blueprint;
 #[cfg(test)]
 mod compat_tests;
 pub mod mesh;
+pub mod stuff;
 
 use crate::collision::{Aabb, CollisionWorld};
 use crate::graphics::FineDetail;
@@ -38,7 +39,7 @@ use bevy::light::{
     CascadeShadowConfig, CascadeShadowConfigBuilder, GlobalAmbientLight, NotShadowCaster,
 };
 use bevy::prelude::*;
-use blueprint::{Blueprint, LightKind, Prop, SurfaceKind, ZoneSpec};
+use blueprint::{Blueprint, LightKind, Prop, Stuff, SurfaceKind, ZoneSpec};
 use rr_core::foliage::{Cover, Plant};
 use std::collections::HashSet;
 
@@ -47,6 +48,8 @@ use std::collections::HashSet;
 pub struct Collider {
     /// Half size along each axis.
     pub half_extents: Vec3,
+    /// What the box is made of, as an arrow meets it (D10).
+    pub stuff: Stuff,
 }
 
 /// A climbable volume centred on the entity's translation.
@@ -157,6 +160,10 @@ pub struct StaticWorld {
     pub ladders: Vec<LadderVolume>,
     /// Floor zones in spawn order.
     pub zones: Vec<ZoneSpec>,
+    /// What each box of `collision` is made of, same index (D10).
+    pub stuff: Vec<Stuff>,
+    /// The drawn coverings over the colliders' faces (see [`stuff`]).
+    pub coverings: Vec<stuff::Covering>,
 }
 
 /// Noise cells per second of the fast flame flutter. Value noise turns
@@ -251,6 +258,7 @@ pub fn spawn_level(
                     Transform::from_translation(s.center).with_rotation(s.rotation),
                     Collider {
                         half_extents: s.half,
+                        stuff: Stuff::of_mat(s.mat),
                     },
                 ));
             }
@@ -274,6 +282,7 @@ pub fn spawn_level(
         if s.collide {
             e.insert(Collider {
                 half_extents: s.half,
+                stuff: Stuff::of_mat(s.mat),
             });
         }
         if !s.casts_shadow {
@@ -293,9 +302,10 @@ pub fn spawn_level(
     );
     for b in &bp.blockers {
         commands.spawn((
-            Transform::from_translation(b.center()),
+            Transform::from_translation(b.aabb.center()),
             Collider {
-                half_extents: (b.max - b.min) * 0.5,
+                half_extents: (b.aabb.max - b.aabb.min) * 0.5,
+                stuff: b.stuff,
             },
         ));
     }
@@ -310,6 +320,7 @@ pub fn spawn_level(
             Transform::from_translation(trunk.center()),
             Collider {
                 half_extents: (trunk.max - trunk.min) * 0.5,
+                stuff: Stuff::Wood,
             },
         ));
     }
@@ -338,6 +349,11 @@ pub fn spawn_level(
             surface: z.surface,
             aabb: z.bounds,
         });
+    }
+    // A mission empties the blueprint and spawns its own coverings.
+    let list = stuff::coverings(&boxes);
+    if !list.is_empty() {
+        commands.spawn(stuff::Coverings(list));
     }
     spawn_moonlight(&mut commands);
     commands.insert_resource(bp.layout.clone());
@@ -468,6 +484,7 @@ pub fn sync_static_world(
     colliders: Query<(Ref<Collider>, Ref<Transform>)>,
     ladders: Query<(Ref<Ladder>, Ref<Transform>)>,
     zones: Query<Ref<SurfaceZone>>,
+    coverings: Query<Ref<stuff::Coverings>>,
     mut removed_colliders: RemovedComponents<Collider>,
     mut world: ResMut<StaticWorld>,
 ) {
@@ -479,7 +496,8 @@ pub fn sync_static_world(
         || ladders
             .iter()
             .any(|(l, t)| l.is_changed() || t.is_changed())
-        || zones.iter().any(|z| z.is_changed());
+        || zones.iter().any(|z| z.is_changed())
+        || coverings.iter().any(|c| c.is_changed());
     if !changed {
         return;
     }
@@ -489,6 +507,8 @@ pub fn sync_static_world(
             .map(|(c, t)| Aabb::from_center(t.translation, c.half_extents))
             .collect(),
     );
+    world.stuff = colliders.iter().map(|(c, _)| c.stuff).collect();
+    world.coverings = coverings.iter().flat_map(|c| c.0.clone()).collect();
     world.ladders = ladders
         .iter()
         .map(|(l, t)| LadderVolume {
@@ -1112,6 +1132,7 @@ mod tests {
         // build, the first and one after a clear.
         const N: usize = 40;
         let cell = |i: usize| Vec3::new(i as f32, 100.0, 0.0);
+        let stuff_of = |i: usize| Stuff::ALL[i % Stuff::ALL.len()];
         let mut app = headless();
         app.add_systems(LevelBuild, move |mut commands: Commands| {
             for i in 0..N {
@@ -1123,6 +1144,7 @@ mod tests {
                     Transform::from_translation(cell(i)),
                     Collider {
                         half_extents: Vec3::splat(0.5),
+                        stuff: stuff_of(i),
                     },
                 ));
             }
@@ -1136,21 +1158,24 @@ mod tests {
                 .map(|z| z.bounds.center())
                 .filter(|c| c.y > 50.0)
                 .collect();
-            let boxes: Vec<Vec3> = w
+            // Each box keeps its material at its own index.
+            let boxes: Vec<(Vec3, Stuff)> = w
                 .collision
                 .boxes
                 .iter()
                 .map(Aabb::center)
-                .filter(|c| c.y > 50.0)
+                .zip(w.stuff.iter().copied())
+                .filter(|(c, _)| c.y > 50.0)
                 .collect();
             (zones, boxes)
         };
+        let made: Vec<(Vec3, Stuff)> = (0..N).map(|i| (cell(i), stuff_of(i))).collect();
         app.update();
-        assert_eq!(order(app.world()), (spawned.clone(), spawned.clone()));
+        assert_eq!(order(app.world()), (spawned.clone(), made.clone()));
         clear_level(app.world_mut());
         build_level(app.world_mut());
         app.update();
-        assert_eq!(order(app.world()), (spawned.clone(), spawned));
+        assert_eq!(order(app.world()), (spawned, made));
     }
 
     #[test]
@@ -1194,6 +1219,23 @@ mod tests {
         let ladders = &app.world().resource::<StaticWorld>().ladders;
         assert_eq!(ladders.len(), 1);
         assert_eq!(ladders[0].bounds, wanted);
+    }
+
+    #[test]
+    fn a_covering_change_triggers_a_rebuild() {
+        let mut app = headless();
+        app.update();
+        let built = app.world().resource::<StaticWorld>().coverings.clone();
+        assert!(!built.is_empty(), "the yard has coverings");
+        app.world_mut()
+            .resource_mut::<StaticWorld>()
+            .coverings
+            .clear();
+        let mut q = app.world_mut().query::<&mut stuff::Coverings>();
+        let mut list = q.single_mut(app.world_mut()).unwrap();
+        list.0.truncate(1);
+        app.update();
+        assert_eq!(app.world().resource::<StaticWorld>().coverings, built[..1]);
     }
 
     #[test]

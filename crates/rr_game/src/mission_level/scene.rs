@@ -10,7 +10,7 @@ use super::look::Look;
 use super::roof::Seam;
 use super::wear::Weathering;
 use crate::collision::Aabb;
-use crate::level::blueprint::{LevelLayout, LightKind, SurfaceKind, ZoneSpec};
+use crate::level::blueprint::{LevelLayout, LightKind, Stuff, SurfaceKind, ZoneSpec};
 use crate::models::PropKind;
 use crate::models::fixtures::Fabric;
 use bevy::math::{Quat, Vec3};
@@ -131,6 +131,9 @@ pub struct SceneBox {
     pub look: Option<Look>,
     /// Blocks the player.
     pub collide: bool,
+    /// What the box is made of: its look's, or for an invisible blocker
+    /// what is drawn in it (D10 of plan v0.10.0).
+    pub stuff: Stuff,
     /// Casts shadows; false for the fittings of a lamp (see
     /// [`Builder::fittings`]).
     pub casts_shadow: bool,
@@ -344,7 +347,7 @@ pub struct Builder {
 }
 
 impl Builder {
-    fn push(&mut self, a: Vec3, b: Vec3, look: Option<Look>, collide: bool) {
+    fn push(&mut self, a: Vec3, b: Vec3, look: Option<Look>, collide: bool, stuff: Stuff) {
         let bounds = aabb(a, b);
         self.boxes.push(SceneBox {
             center: bounds.center(),
@@ -352,6 +355,7 @@ impl Builder {
             rotation: Quat::IDENTITY,
             look,
             collide,
+            stuff,
             casts_shadow: !self.fitting,
         });
     }
@@ -367,17 +371,18 @@ impl Builder {
 
     /// A visible box that blocks the player.
     pub fn solid(&mut self, a: Vec3, b: Vec3, look: Look) {
-        self.push(a, b, Some(look), true);
+        self.push(a, b, Some(look), true, look.stuff());
     }
 
     /// A visible box that does not block.
     pub fn deco(&mut self, a: Vec3, b: Vec3, look: Look) {
-        self.push(a, b, Some(look), false);
+        self.push(a, b, Some(look), false, look.stuff());
     }
 
-    /// An invisible box that blocks.
-    pub fn blocker(&mut self, a: Vec3, b: Vec3) {
-        self.push(a, b, None, true);
+    /// An invisible box that blocks; `stuff` is what is drawn in it, or
+    /// `Air` where that is mostly open space (a railing).
+    pub fn blocker(&mut self, a: Vec3, b: Vec3, stuff: Stuff) {
+        self.push(a, b, None, true, stuff);
     }
 
     /// A rotated decorative box.
@@ -388,6 +393,7 @@ impl Builder {
             rotation,
             look: Some(look),
             collide: false,
+            stuff: look.stuff(),
             casts_shadow: !self.fitting,
         });
     }
@@ -534,7 +540,7 @@ mod tests {
         let mut b = Builder::default();
         b.solid(v(1.0, 1.0, 1.0), v(0.0, 0.0, 0.0), Look::Stone);
         b.deco(v(0.0, 1.0, 0.0), v(1.0, 1.1, 1.0), Look::Oak);
-        b.blocker(v(5.0, 0.0, 0.0), v(6.0, 1.0, 1.0));
+        b.blocker(v(5.0, 0.0, 0.0), v(6.0, 1.0, 1.0), Stuff::Air);
         b.beam(v(0.0, 0.0, 0.0), v(0.0, 3.0, 4.0), 0.2, Look::Timber);
         b.post(Vec3::ZERO, 0.1, 2.0, Look::Iron);
         b.rod(Vec3::ZERO, v(1.0, 0.0, 0.0), 0.1, Look::Iron);
@@ -549,6 +555,8 @@ mod tests {
             intensity: 0.5,
         });
         assert_eq!(b.colliders().len(), 2);
+        let stuff: Vec<Stuff> = b.boxes.iter().map(|x| x.stuff).collect();
+        assert_eq!(stuff, [Stuff::Stone, Stuff::Wood, Stuff::Air, Stuff::Wood]);
         assert_eq!(b.boxes[0].aabb().min, Vec3::ZERO);
         assert!((b.boxes[3].half.z - 2.5).abs() < 1e-5);
         assert_eq!(b.props.len(), 5);

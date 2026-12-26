@@ -25,7 +25,7 @@ use super::scene::{
 };
 use super::wear::{self, Weathering};
 use crate::collision::Aabb;
-use crate::level::blueprint::{LevelLayout, LightKind, SurfaceKind};
+use crate::level::blueprint::{LevelLayout, LightKind, Stuff, SurfaceKind};
 use crate::mist::MistPatch;
 use crate::models::PropKind;
 use crate::models::furniture::seed_at;
@@ -797,6 +797,8 @@ fn stairs(b: &mut Builder, theme: Theme, ctx: &Ctx) {
                 let drop = top_below(&colliders, beside + Vec3::Y * body.step_height)
                     .is_some_and(|h| step_top - h > 1.0);
                 if drop && !held {
+                    // Air: the rail and the posts are mostly open space,
+                    // so an arrow drops onto the step.
                     b.blocker(
                         point(at(i as f32), step_top, side + into * 0.01),
                         point(
@@ -804,6 +806,7 @@ fn stairs(b: &mut Builder, theme: Theme, ctx: &Ctx) {
                             step_top + RAIL_HEIGHT,
                             side + into * 0.09,
                         ),
+                        Stuff::Air,
                     );
                 }
             }
@@ -934,6 +937,7 @@ fn rope(b: &mut Builder, hole: &Aabb, l: &Link) {
     b.blocker(
         point(rim, low.y + 2.0, mid - 0.45),
         point(rim + sign * 0.1, hole.min.y, mid + 0.45),
+        Stuff::Air,
     );
     // The glass lid, propped open on the far side.
     let far = if along_x {
@@ -985,7 +989,7 @@ fn trees(b: &mut Builder, ctx: &Ctx) {
             }
             None => (bx.max.y, centre - v(0.0, 0.0, radius + 0.75), centre),
         };
-        b.blocker(bx.min, v(bx.max.x, fork, bx.max.z));
+        b.blocker(bx.min, v(bx.max.x, fork, bx.max.z), Stuff::Wood);
         b.post(
             v(centre.x, bx.min.y, centre.z),
             radius,
@@ -1067,7 +1071,7 @@ fn bough(b: &mut Builder, ctx: &Ctx, trunk: &Aabb, fork: f32, high: Vec3) {
             v(centre.x + half, fork, end),
         )
     };
-    b.blocker(lo, hi);
+    b.blocker(lo, hi, Stuff::Wood);
     let mid_low = (lo + hi) * 0.5 - v(0.0, 0.12, 0.0);
     let dir = if along_x { Vec3::X } else { Vec3::Z };
     b.rod(
@@ -1152,7 +1156,7 @@ fn climbables(b: &mut Builder, ctx: &Ctx) {
                 l += 0.55;
             }
         } else {
-            b.blocker(bx.min, bx.max);
+            b.blocker(bx.min, bx.max, Stuff::Lead);
             let pipe = face.at(f32::midpoint(face.l0, face.l1), 0.0, -0.1);
             let (px, pz) = (pipe.x, pipe.z);
             b.rod(v(px, bx.min.y, pz), v(px, bx.max.y, pz), 0.07, Look::Lead);
@@ -1415,7 +1419,9 @@ fn railings(b: &mut Builder, ctx: &Ctx, parts: &[(Aabb, Surface)]) {
                 );
                 let blocker_a = face.at(a, top, -0.09);
                 let blocker_c = face.at(c, top + RAIL_HEIGHT, -0.01);
-                b.blocker(blocker_a, blocker_c);
+                // Air: between the balusters is open space, so an arrow
+                // drops onto the floor on the shooter's side.
+                b.blocker(blocker_a, blocker_c, Stuff::Air);
                 let n = ((c - a) / 0.3).round().max(1.0) as usize;
                 for i in 0..=n {
                     let l = (a + (c - a) * i as f32 / n as f32).clamp(a + 0.03, c - 0.03);
@@ -1556,6 +1562,7 @@ pub(super) fn brazier_mount(b: &mut Builder, colliders: &[Aabb], light: Vec3) ->
     b.blocker(
         v(flame.x - 0.42, floor, flame.z - 0.42),
         v(flame.x + 0.42, bowl + 0.1, flame.z + 0.42),
+        Stuff::Metal,
     );
     flame
 }
@@ -1596,8 +1603,13 @@ fn boundary(b: &mut Builder, layout: &Layout) {
     let lo = to_vec(layout.bounds.min);
     let hi = to_vec(layout.bounds.max) + v(0.0, 6.0, 0.0);
     let t = 1.0;
-    b.blocker(v(lo.x - t, lo.y, lo.z - t), v(lo.x, hi.y, hi.z + t));
-    b.blocker(v(hi.x, lo.y, lo.z - t), v(hi.x + t, hi.y, hi.z + t));
-    b.blocker(v(lo.x, lo.y, lo.z - t), v(hi.x, hi.y, lo.z));
-    b.blocker(v(lo.x, lo.y, hi.z), v(hi.x, hi.y, hi.z + t));
+    let edge = [
+        (v(lo.x - t, lo.y, lo.z - t), v(lo.x, hi.y, hi.z + t)),
+        (v(hi.x, lo.y, lo.z - t), v(hi.x + t, hi.y, hi.z + t)),
+        (v(lo.x, lo.y, lo.z - t), v(hi.x, hi.y, lo.z)),
+        (v(lo.x, lo.y, hi.z), v(hi.x, hi.y, hi.z + t)),
+    ];
+    for (a, c) in edge {
+        b.blocker(a, c, Stuff::Air);
+    }
 }
