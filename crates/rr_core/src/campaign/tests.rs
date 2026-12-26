@@ -404,7 +404,111 @@ fn warehouse_items_and_values() {
         .sum();
     assert_eq!(loot, 550);
     assert_eq!(l.items_with(ItemRole::Key).count(), 2);
-    assert_eq!(l.items.len(), 12);
+    assert_eq!(l.items.len(), 14);
+}
+
+/// The warehouse's bundles of arrows: id, kind and count.
+fn arrow_bundles(l: &Layout) -> Vec<(&'static str, crate::inventory::ArrowKind, u32)> {
+    l.items
+        .iter()
+        .filter_map(|i| match i.role {
+            ItemRole::Arrows { kind, count } => Some((i.id, kind, count)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// True when `route` of `l` reaches the item `id`: the item stands in for
+/// the target, which `check_route` follows.
+fn route_reaches(l: &Layout, route: &str, id: &str) -> bool {
+    let mut l = l.clone();
+    for item in &mut l.items {
+        if item.role == ItemRole::Target {
+            item.role = ItemRole::Loot;
+        }
+        if item.id == id {
+            item.role = ItemRole::Target;
+        }
+    }
+    let grid = NavGrid::new(&l);
+    check_route(&l, &grid, l.route(route).unwrap()).target
+}
+
+#[test]
+fn the_warehouse_hides_two_bundles_of_fire_arrows() {
+    use crate::inventory::{ARROW_STACK_LIMIT, ArrowKind::Fire};
+    let l = real_layout(MissionId::Warehouse);
+    assert_eq!(
+        arrow_bundles(&l),
+        vec![("signal_arrows", Fire, 3), ("lookouts_arrows", Fire, 4)]
+    );
+    let total: u32 = arrow_bundles(&l).iter().map(|b| b.2).sum();
+    assert!(total <= ARROW_STACK_LIMIT, "{total}");
+    // Arrows are no loot: they add nothing to the loot of a route.
+    assert!(
+        arrow_bundles(&l)
+            .iter()
+            .all(|b| l.item(b.0).unwrap().value == 0)
+    );
+    // The signal arrows lie on the quay against the chandlery's wall,
+    // straight ahead of the spawn, a short detour from either route.
+    let signal = l.item("signal_arrows").unwrap();
+    assert_eq!(signal.pos, p(19.25, 0.0, 8.5));
+    assert!(
+        l.piece("quay")
+            .unwrap()
+            .covers_xz(signal.pos.x, signal.pos.z)
+    );
+    assert!((signal.pos - l.spawn).len() < 13.0);
+    assert!(route_reaches(&l, "roof_skylight", "signal_arrows"));
+    assert!(route_reaches(&l, "loading_door", "signal_arrows"));
+    // Sigrun turns 3.5 m from them: a guard is near.
+    let sigrun = &l.guards[1];
+    assert_eq!(sigrun.name, "Sigrun");
+    let turn = (sigrun.route[1] - signal.pos).len();
+    assert!((turn - 3.47).abs() < 0.01, "{turn}");
+    // The lookout's arrows lie on the roof, in its south-east corner, off
+    // the roof route's way from the drainpipe to the skylight, and only
+    // the roof route gets there.
+    let lookout = l.item("lookouts_arrows").unwrap();
+    assert_eq!(lookout.pos, p(10.25, 8.0, 6.25));
+    assert!(
+        l.piece("roof")
+            .unwrap()
+            .covers_xz(lookout.pos.x, lookout.pos.z)
+    );
+    assert!(route_reaches(&l, "roof_skylight", "lookouts_arrows"));
+    assert!(!route_reaches(&l, "loading_door", "lookouts_arrows"));
+    let way = [l.links[0].to, l.links[1].from];
+    assert_eq!((l.links[0].id, l.links[1].id), ("drainpipe", "skylight"));
+    let off = (0..=20)
+        .map(|i| {
+            let t = i as f32 / 20.0;
+            (way[0] + (way[1] - way[0]) * t - lookout.pos).len()
+        })
+        .fold(f32::INFINITY, f32::min);
+    assert!(off > 14.0, "{off}");
+    // Matthias keeps his lookout on the same roof.
+    let matthias = &l.guards[3];
+    assert_eq!(matthias.name, "Matthias");
+    assert!(
+        matthias
+            .route
+            .iter()
+            .all(|w| (w.y - lookout.pos.y).abs() < 1e-6)
+    );
+    // Both lie in the dark, so their own glow is what shows them.
+    for (id, ..) in arrow_bundles(&l) {
+        let at = l.item(id).unwrap().pos;
+        for light in &l.lights {
+            let gap = (light.pos - at).len();
+            assert!(
+                gap > light.radius,
+                "{id} lies {gap} m from light {}",
+                light.id.0
+            );
+        }
+    }
 }
 
 #[test]

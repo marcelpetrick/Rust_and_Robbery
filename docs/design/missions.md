@@ -365,6 +365,38 @@ Loot target: 250 crowns.
 
 Total loot value (target included): 550 crowns.
 
+### Fire arrows
+
+From 0.9.0 two bundles of fire arrows lie in the warehouse (question Q65; study S4 of [plan v0.9.0](../../plans/v0.9.0.md)).
+Each is a world item with an id of its own and the arrow role (`ItemRole::Arrows`). Taking one puts its arrows into the
+quiver, up to 20 of a kind; arrows that do not fit are left behind with the string. In the warehouse that cannot
+happen: the mission kit holds no fire arrows, and the two bundles hold 7. Fire arrows are no loot: they add nothing to
+the loot of a route.
+
+| Id | Item | Arrows | Where | Position (x, y, z) | Description |
+|---|---|---|---|---|---|
+| `signal_arrows` | Signal Arrows | 3 | Quay, against the chandlery's wall | 19.25, 0.0, 8.5 | Pitch-wrapped, for the guild's lookout. The chandler's boy left them against the wall with the match still smouldering and the bill tucked under it. |
+| `lookouts_arrows` | Matthias's Fire Arrows | 4 | Roof, south-east corner | 10.25, 8.0, 6.25 | For warning the quay of fire. Matthias has never seen a fire. He has seen a great many gulls. |
+
+Why there, and why so few:
+
+- **Signal arrows (they teach the glow).** The chandlery next door sells ship's stores. The guild bought signal arrows
+  there for its roof lookout, and the chandler's boy left them against the wall with the slow match smouldering. They
+  lie 12.3 m ahead of the spawn, in the first view of the job and out of every light's reach, so the warm glow is what
+  shows them. Both routes start west along the quay; the arrows are a short detour north from either. A use is near: Sigrun turns 3.5 m away at the east end of her round, and the dark alley
+  and the roof lie ahead, where a burning arrow is the only light the thief can bring. It shows the thief too.
+- **Matthias's fire arrows (a reward off the route).** The lookout keeps his own signal arrows at the far end of the
+  roof, away from where he stands. The roof route goes from the drainpipe to the skylight; the bundle lies more than
+  14 m off that way, in the dark above the quay. Only the roof route gets there. A use is near: from the roof edge the
+  thief looks down on Sigrun's round, Ewald's hut and Anchor, and Matthias stands on the same roof.
+- **The glow.** Each bundle has a slow match: a coil of cord that smoulders at one end, kept alight so a signal can be
+  lit at once. The glowing end and a small warm halo show on every preset. From the medium preset up, a small light
+  (25 lm, 1.2 m, no shadow map) also warms the ground around it. That light is drawn only. It is no lamp of the level,
+  so the light gem, the guards and the saves never see it. A fire arrow on the string burns as before
+  ([combat design](combat.md), section 11).
+- **The count.** 7 arrows, 3 and 4: few enough to stay a treat, enough to see the glow on the string, light the dark
+  twice and keep some for later.
+
 ### Layout
 
 Level bounds: x -20 to 20, y -1 to 14, z -16 to 24. Floors: ground 0.0 m, upper 4.0 m, roof 8.0 m.
@@ -381,6 +413,7 @@ Level bounds: x -20 to 20, y -1 to 14, z -16 to 24. Floors: ground 0.0 m, upper 
  z=0   |  (x -12.5)  | tea chests  brazier  foreman desk  |           |
  z=7.5 |             +-------[loading door]---------------+           |
  z=8   +-------------+------------------------------------+-----------+
+       |                                                signal arrows |
        | QUAY (stone)            torch       Ewald's hut  key  dog    |
        |                                     (10..14, 12..15)  spawn  |
  z=22  | boat steps (x -20..-17)                                      |
@@ -389,6 +422,8 @@ Level bounds: x -20 to 20, y -1 to 14, z -16 to 24. Floors: ground 0.0 m, upper 
 ```
 
 The roof slab covers the whole building (x -12 to 12, z -12 to 8) at 8.0 m. The skylight is the only hole in it.
+Matthias's fire arrows lie on the roof above the hall's south-east corner (not drawn); the signal arrows lie on the
+quay against the chandlery's wall. See [Fire arrows](#fire-arrows).
 
 #### Rooms and floors
 
@@ -456,8 +491,8 @@ The alley beyond the mouth and the roof are dark. The guild refuses to pay for l
 | `roof_skylight` | The Dirty Skylight | drainpipe, skylight | none | 330 | yes | yes |
 | `loading_door` | Ewald's Nail | warehouse stair | loading door key, office key | 550 | yes | no |
 
-1. **The Dirty Skylight (roof route).** Walk west along the quay behind Sigrun and turn into the alley. Climb the drainpipe to the roof. Keep the roof ridge between you and Matthias, and lift the skylight. Drop into the office while Pieter is at the strongbox end, take the seal, the astrolabe and the bribes, and climb back out. Ewald's flask on the quay makes 330 crowns. This is the intended no-kill and no-knockout route. It never sees the hall, so the ledger and the hall cargo stay out of reach.
-2. **Ewald's Nail (loading door route).** Calm Anchor, then take the key from the nail beside the sleeping Ewald. Open the loading door when Sigrun is at the far end. Take the office key and the purse from the foreman's desk while Lorenz is upstairs, climb the stair to the loft, find the ledger, and open the office door. Leave the same way. In 0.8.0 Lorenz never goes upstairs (Q66): his first post is beside the desk and his third at the foot of the stair, so take the key and the purse while he stands at the stair, keep clear of his walk back, and climb while he is at his desk. Lorenz passes his desk on every round and the hall is lit by the brazier, so this route is no-kill but not claimed as no-knockout.
+1. **The Dirty Skylight (roof route).** Walk west along the quay behind Sigrun and turn into the alley. Climb the drainpipe to the roof. Keep the roof ridge between you and Matthias, and lift the skylight. Drop into the office while Pieter is at the strongbox end, take the seal, the astrolabe and the bribes, and climb back out. Ewald's flask on the quay makes 330 crowns. The signal arrows lie a short detour north of the spawn, against the chandlery's wall; Matthias's fire arrows wait in the far corner of the roof. This is the intended no-kill and no-knockout route. It never sees the hall, so the ledger and the hall cargo stay out of reach.
+2. **Ewald's Nail (loading door route).** Fetch the signal arrows from the chandlery's wall if you like, calm Anchor, then take the key from the nail beside the sleeping Ewald. Open the loading door when Sigrun is at the far end. Take the office key and the purse from the foreman's desk while Lorenz is upstairs, climb the stair to the loft, find the ledger, and open the office door. Leave the same way. In 0.8.0 Lorenz never goes upstairs (Q66): his first post is beside the desk and his third at the foot of the stair, so take the key and the purse while he stands at the stair, keep clear of his walk back, and climb while he is at his desk. Lorenz passes his desk on every round and the hall is lit by the brazier, so this route is no-kill but not claimed as no-knockout.
 
 Purpose of the diagram: show how the areas connect and which way each link works. Labels name the link, the key or the hazard.
 
@@ -471,6 +506,8 @@ flowchart TD
     roof[Roof<br/>Matthias]
     hall[Hall<br/>Lorenz, office key]
     loft[Loft<br/>other ledger]
+    signal[Signal arrows<br/>slow match]
+    lookout[Matthias's fire arrows<br/>far corner]
     office[(Office<br/>Harbour Toll Seal, Pieter)]
     spawn <-->|walk west| quay
     quay <-->|past Anchor| hut
@@ -481,6 +518,8 @@ flowchart TD
     quay <-->|loading door key| hall
     hall <-->|warehouse stair| loft
     loft <-->|office key| office
+    quay <-->|chandlery wall| signal
+    roof <-->|across the dark roof| lookout
     classDef outside fill:#555D43,stroke:#2E3324,color:#F3EBDD,stroke-width:2px
     classDef inside fill:#4D392C,stroke:#2A1F18,color:#F3EBDD,stroke-width:2px
     classDef keyroom fill:#8A7346,stroke:#4D392C,color:#FFFFFF,stroke-width:2px
@@ -489,7 +528,7 @@ flowchart TD
     classDef upper fill:#40566A,stroke:#26333F,color:#F3EBDD,stroke-width:2px
     class quay,alley outside
     class hall inside
-    class hut keyroom
+    class hut,signal,lookout keyroom
     class roof,loft upper
     class office target
     class spawn,boat exit

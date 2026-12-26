@@ -117,6 +117,7 @@ fn lights() -> Vec<LightDef> {
 }
 
 fn items() -> Vec<ItemDef> {
+    use crate::inventory::ArrowKind::Fire;
     use ItemRole::{Bait, Key, Loot, Optional, Target};
     vec![
         item(
@@ -214,6 +215,30 @@ fn items() -> Vec<ItemDef> {
             10,
             Loot,
             [14.25, GROUND, 15.25],
+        ),
+        // Fire arrows (Q65, study S4 of plan v0.9.0): one bundle in the
+        // first view of the job to teach the glow, one off the roof route.
+        item(
+            "signal_arrows",
+            "Signal Arrows",
+            "Pitch-wrapped, for the guild's lookout. The chandler's boy left them against the wall with the match still smouldering and the bill tucked under it.",
+            0,
+            ItemRole::Arrows {
+                kind: Fire,
+                count: 3,
+            },
+            [19.25, GROUND, 8.5],
+        ),
+        item(
+            "lookouts_arrows",
+            "Matthias's Fire Arrows",
+            "For warning the quay of fire. Matthias has never seen a fire. He has seen a great many gulls.",
+            0,
+            ItemRole::Arrows {
+                kind: Fire,
+                count: 4,
+            },
+            [10.25, ROOF, 6.25],
         ),
     ]
 }

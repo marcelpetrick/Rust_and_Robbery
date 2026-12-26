@@ -17,6 +17,7 @@
 //!   walls it overlaps.
 
 use crate::ai::GuardId;
+use crate::inventory::ArrowKind;
 use crate::light::{Aabb, LightId, LightKind};
 use crate::math::V3;
 
@@ -243,6 +244,13 @@ pub enum ItemRole {
     Key,
     /// A piece of meat for a dog. Worth nothing, except to the dog.
     Bait,
+    /// A bundle of `count` arrows of one kind, taken into the quiver.
+    Arrows {
+        /// The kind of every arrow in the bundle.
+        kind: ArrowKind,
+        /// How many arrows the bundle holds.
+        count: u32,
+    },
 }
 
 /// An item lying in the level.

@@ -99,6 +99,99 @@ fn meat_for_the_dogs_is_taken_as_meat_up_to_a_full_satchel() {
 }
 
 #[test]
+fn the_warehouse_bundles_are_fire_arrows_for_the_quiver() {
+    let signal = pickup_for("signal_arrows").unwrap();
+    assert_eq!(
+        signal,
+        PickupKind::Arrows {
+            kind: ArrowKind::Fire,
+            count: 3,
+            name: "Signal Arrows".to_string(),
+        }
+    );
+    assert_eq!(signal.label(), "Take Signal Arrows - 3 arrows");
+    let lookout = pickup_for("lookouts_arrows").unwrap();
+    assert_eq!(lookout.label(), "Take Matthias's Fire Arrows - 4 arrows");
+    let one = PickupKind::Arrows {
+        kind: ArrowKind::Water,
+        count: 1,
+        name: "Ein Pfeil 🏹".to_string(),
+    };
+    assert_eq!(one.label(), "Take Ein Pfeil 🏹 - 1 arrow");
+    for kind in [signal, lookout] {
+        assert_font_safe(&kind.label());
+        assert_font_safe(&take(&mut Inventory::new(), &kind).unwrap());
+    }
+}
+
+#[test]
+fn a_picked_up_fire_arrow_bundle_adds_its_arrows_up_to_20() {
+    let bundle = pickup_for("lookouts_arrows").unwrap();
+    let fire = ArrowKind::Fire.index();
+    let mut inv = Inventory::new();
+    assert_eq!(
+        take(&mut inv, &bundle).unwrap(),
+        format!("Took 4 fire arrows. {FIRE_ARROW_HINT}")
+    );
+    assert_eq!(inv.arrows, [0, 0, 4, 0, 0]);
+    assert_eq!(inv.loot, Vec::new(), "arrows are no loot");
+    // Near a full quiver only what fits goes in.
+    inv.arrows[fire] = 18;
+    assert_eq!(
+        take(&mut inv, &bundle).unwrap(),
+        format!("Took 2 of 4 fire arrows; the quiver is full. {FIRE_ARROW_HINT}")
+    );
+    assert_eq!(inv.arrows[fire], rr_core::inventory::ARROW_STACK_LIMIT);
+    assert_eq!(inv.arrows[fire], 20);
+    // A full quiver refuses the bundle, and nothing changes.
+    let before = inv.clone();
+    assert_eq!(
+        take(&mut inv, &bundle),
+        Err("No room: you carry 20 fire arrows already".to_string())
+    );
+    assert_eq!(inv, before);
+    // Other kinds get no word about fire.
+    let water = PickupKind::Arrows {
+        kind: ArrowKind::Water,
+        count: 1,
+        name: "a water arrow".to_string(),
+    };
+    assert_eq!(take(&mut inv, &water).unwrap(), "Took 1 water arrow");
+    assert_eq!(arrow_hint(ArrowKind::Water), None);
+    assert_eq!(arrow_hint(ArrowKind::Fire), Some(FIRE_ARROW_HINT));
+}
+
+#[test]
+fn the_fire_arrows_lie_on_the_quay_and_the_roof_without_a_plinth() {
+    // A mission item that floats gets a small shelf or plinth, which would
+    // change the colliders and the walk grid: these rest on wide floors.
+    let mut app = game_app();
+    crate::flow::start_mission(app.world_mut(), MissionId::Warehouse);
+    run(&mut app, 2);
+    let boxes = app
+        .world()
+        .resource::<StaticWorld>()
+        .collision
+        .boxes
+        .clone();
+    let layout = rr_core::campaign::layout(MissionId::Warehouse).unwrap();
+    for id in ["signal_arrows", "lookouts_arrows"] {
+        let p = crate::bridge::vec3(layout.item(id).unwrap().pos);
+        let under: Vec<&Aabb> = boxes
+            .iter()
+            .filter(|b| (b.max.y - p.y).abs() < 0.02 && b.contains_xz(p))
+            .collect();
+        assert!(!under.is_empty(), "{id} rests on something");
+        // A plinth is 0.4 m square and a shelf at most 0.95 m deep; the
+        // roof around the skylight is cut into strips 3 m wide and more.
+        for b in under {
+            let size = b.max - b.min;
+            assert!(size.x >= 3.0 && size.z >= 3.0, "{id} rests on {b:?}");
+        }
+    }
+}
+
+#[test]
 fn taking_the_strongbox_key_puts_it_in_the_inventory() {
     let id = KeyId("strongbox_key".to_string());
     let key = pickup_for("strongbox_key").unwrap();
@@ -668,6 +761,14 @@ fn a_refused_pickup_stays_where_it_is() {
         ),
         (PickupKind::Bow, "No: you already have one"),
         (PickupKind::Quiver, "No room: your quiver is full"),
+        (
+            PickupKind::Arrows {
+                kind: ArrowKind::Fire,
+                count: 3,
+                name: "Signal Arrows".to_string(),
+            },
+            "No room: you carry 20 fire arrows already",
+        ),
     ];
     let feet = Vec3::new(18.4, 4.0, -5.6);
     for (kind, refusal) in cases {
@@ -898,7 +999,7 @@ fn out_of_use(app: &mut App) -> (usize, Vec<String>) {
 #[test]
 fn everything_usable_in_the_shipped_levels_has_a_free_line_to_the_eye() {
     // Usable things with every chest and door shut, and with all of them open.
-    let counts = [[14, 16], [26, 30], [22, 24]];
+    let counts = [[14, 16], [26, 30], [24, 26]];
     for (mission, counts) in MissionId::ALL.into_iter().zip(counts) {
         for (open, count) in [false, true].into_iter().zip(counts) {
             let mut app = game_app();

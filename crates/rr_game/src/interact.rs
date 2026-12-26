@@ -27,7 +27,7 @@ use crate::vitals::PlayerHealth;
 use bevy::prelude::*;
 use rr_core::campaign::MissionId;
 use rr_core::campaign::layout::ItemRole;
-use rr_core::inventory::{ArrowKind, FoodKind, Inventory, ItemKind, KeyId};
+use rr_core::inventory::{ARROW_STACK_LIMIT, ArrowKind, FoodKind, Inventory, ItemKind, KeyId};
 use rr_core::math::V3;
 use rr_core::mission::MissionState;
 use rr_core::stealth::{NoiseEvent, NoiseKind};
@@ -35,6 +35,8 @@ use std::collections::BTreeSet;
 
 /// What the HUD says when the player pockets a piece of meat.
 pub const MEAT_TAKEN: &str = "Meat for the dog. Not for you. Probably not for anyone.";
+/// What the HUD adds when fire arrows go into the quiver.
+pub const FIRE_ARROW_HINT: &str = "Lit on the string, one shows you the dark, and the dark you.";
 /// Farthest reach of a hand in metres.
 pub const REACH: f32 = 2.3;
 /// How far a thing's own box may differ from its collider: rounding only.
@@ -75,6 +77,15 @@ pub enum PickupKind {
     Quiver,
     /// A piece of meat for a dog.
     Meat,
+    /// A bundle of arrows of one kind for the quiver.
+    Arrows {
+        /// The kind of every arrow in it.
+        kind: ArrowKind,
+        /// How many arrows it holds.
+        count: u32,
+        /// Shown name.
+        name: String,
+    },
 }
 
 impl PickupKind {
@@ -89,6 +100,8 @@ impl PickupKind {
             Self::Bow => "Take the bow".to_string(),
             Self::Quiver => "Take the quiver".to_string(),
             Self::Meat => "Take the meat".to_string(),
+            Self::Arrows { name, count: 1, .. } => format!("Take {name} - 1 arrow"),
+            Self::Arrows { name, count, .. } => format!("Take {name} - {count} arrows"),
         }
     }
 }
@@ -112,8 +125,8 @@ pub fn pickup_for(id: &str) -> Option<PickupKind> {
 }
 
 /// An item of a campaign mission as a pickup: meat for the dogs is meat,
-/// a key is a key, everything else is taken as loot worth its value
-/// (documents are worth nothing).
+/// a key is a key, a bundle of arrows goes into the quiver, everything
+/// else is taken as loot worth its value (documents are worth nothing).
 pub fn mission_pickup(id: &str) -> Option<PickupKind> {
     MissionId::ALL
         .into_iter()
@@ -125,11 +138,44 @@ pub fn mission_pickup(id: &str) -> Option<PickupKind> {
                 id: KeyId(item.id.to_string()),
                 name: item.name.to_string(),
             },
+            ItemRole::Arrows { kind, count } => PickupKind::Arrows {
+                kind,
+                count,
+                name: item.name.to_string(),
+            },
             _ => PickupKind::Loot {
                 name: item.name.to_string(),
                 value: item.value,
             },
         })
+}
+
+/// What the HUD adds when arrows of `kind` are taken, if anything.
+pub fn arrow_hint(kind: ArrowKind) -> Option<&'static str> {
+    (kind == ArrowKind::Fire).then_some(FIRE_ARROW_HINT)
+}
+
+/// Puts up to `count` arrows of `kind` into the quiver. Arrows that do not
+/// fit are left behind.
+fn take_arrows(inventory: &mut Inventory, kind: ArrowKind, count: u32) -> Result<String, String> {
+    let word = kind.word();
+    let added = inventory.add_arrows(kind, count);
+    if added == 0 {
+        return Err(format!(
+            "No room: you carry {ARROW_STACK_LIMIT} {word} arrows already"
+        ));
+    }
+    let took = if added < count {
+        format!("Took {added} of {count} {word} arrows; the quiver is full")
+    } else if added == 1 {
+        format!("Took 1 {word} arrow")
+    } else {
+        format!("Took {added} {word} arrows")
+    };
+    Ok(match arrow_hint(kind) {
+        Some(hint) => format!("{took}. {hint}"),
+        None => took,
+    })
 }
 
 /// Mission objective completed by taking the item at `id`, if any.
@@ -191,6 +237,7 @@ pub fn take(inventory: &mut Inventory, kind: &PickupKind) -> Result<String, Stri
             Ok(()) => Ok(MEAT_TAKEN.to_string()),
             Err(e) => Err(format!("No room: {e}")),
         },
+        PickupKind::Arrows { kind, count, .. } => take_arrows(inventory, *kind, *count),
     }
 }
 
@@ -424,6 +471,11 @@ fn pickup_bundle(
             meshes.add(Cylinder::new(0.07, 0.6)),
             tint(materials, 0.3, 0.2, 0.12, 0.0),
             Vec3::new(0.0, 0.07, 0.0),
+        ),
+        (PickupKind::Arrows { .. }, _) => (
+            meshes.add(Cuboid::new(0.8, 0.02, 0.08)),
+            tint(materials, 0.45, 0.32, 0.2, 0.0),
+            Vec3::new(0.0, 0.01, 0.0),
         ),
     }
 }
@@ -995,6 +1047,9 @@ impl Plugin for InteractPlugin {
                 Update,
                 (update_focus, show_prompt, interact, animate_dummy).chain(),
             )
+            // The slow match of a fire-arrow bundle: a pickup's look, kept
+            // here with the pickups it belongs to.
+            .add_systems(Update, crate::models::pickups::glow_slow_matches)
             .add_systems(
                 FixedUpdate,
                 (

@@ -1288,6 +1288,84 @@ fn a_guard_with_no_round_in_the_level_data_keeps_the_round_of_the_save() {
     assert_eq!(app.world().get::<GuardBrain>(g).unwrap().0.patrol, gate);
 }
 
+/// Ids of the pickups lying in the level.
+fn pickups_lying(app: &mut App) -> BTreeSet<String> {
+    app.world_mut()
+        .query::<&Pickup>()
+        .iter(app.world())
+        .map(|p| p.id.clone())
+        .collect()
+}
+
+#[test]
+fn a_v0_8_0_warehouse_save_loads_with_the_fire_arrows_in_place() {
+    // S4 and F1 of plan v0.9.0: 0.8.0 had no fire arrows in the warehouse,
+    // so its save names neither bundle; after the load both lie where the
+    // level puts them, and the thief carries the fire arrows of the save.
+    let (mission, json) = V0_8_0_QUICKSAVES[2];
+    let saved = SaveGame::from_json(json).unwrap();
+    assert_eq!(saved.player.inventory.arrows[ArrowKind::Fire.index()], 0);
+    let (mut app, dir) = save_app("v0_8_0_fire_arrows");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(quicksave_name(mission)), json).unwrap();
+    crate::flow::start_mission(app.world_mut(), mission);
+    run(&mut app, 2);
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 2);
+    let lying = pickups_lying(&mut app);
+    for id in ["signal_arrows", "lookouts_arrows"] {
+        assert!(lying.contains(id), "{id} in {lying:?}");
+        assert!(!saved.collected.iter().any(|c| c == id), "{id}");
+    }
+    let carried = &app.world().resource::<PlayerInventory>().0;
+    assert_eq!(carried.arrows, saved.player.inventory.arrows);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_taken_fire_arrow_bundle_stays_taken_through_a_quicksave() {
+    let (mut app, dir) = save_app("fire_arrows_taken");
+    crate::flow::start_mission(app.world_mut(), MissionId::Warehouse);
+    run(&mut app, 2);
+    let at = app
+        .world_mut()
+        .query::<(&Pickup, &Transform)>()
+        .iter(app.world())
+        .find(|(p, _)| p.id == "signal_arrows")
+        .map(|(_, t)| t.translation)
+        .unwrap();
+    place(&mut app, Vec3::new(19.25, 0.0, 9.6), at);
+    run(&mut app, 2);
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    assert!(!pickups_lying(&mut app).contains("signal_arrows"));
+    // Its glow went with it: only the lookout's slow match still smoulders.
+    let matches = app
+        .world_mut()
+        .query::<&crate::models::pickups::MatchLight>()
+        .iter(app.world())
+        .count();
+    assert_eq!(matches, 1);
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 2);
+    let saved = read_quicksave(&dir, MissionId::Warehouse).unwrap();
+    assert_eq!(saved.collected, vec!["signal_arrows".to_string()]);
+    assert_eq!(saved.player.inventory.arrows[ArrowKind::Fire.index()], 3);
+    // The same version and fields as before: 0.8.0 reads it as it is.
+    assert_eq!(saved.version, rr_core::save::SAVE_VERSION);
+    assert_eq!(rr_core::save::SAVE_VERSION, 4);
+    // The arrows are spent and the bundle taken when the save is loaded.
+    app.world_mut().resource_mut::<PlayerInventory>().0.arrows[ArrowKind::Fire.index()] = 0;
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 2);
+    let lying = pickups_lying(&mut app);
+    assert!(!lying.contains("signal_arrows"), "{lying:?}");
+    assert!(lying.contains("lookouts_arrows"), "{lying:?}");
+    let carried = &app.world().resource::<PlayerInventory>().0;
+    assert_eq!(carried.arrows[ArrowKind::Fire.index()], 3);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn a_v0_8_0_mansion_save_loads_with_every_link_door_shut() {
     // BUG-008: saves keep an opened link door among the open doors. A save
