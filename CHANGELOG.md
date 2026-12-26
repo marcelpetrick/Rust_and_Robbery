@@ -37,8 +37,11 @@ hand-written section of this file is put above them.
   yard show washes, damp at the foot, moss, rain runs, cracks, repairs, missing stones, fallen plaster, chipped caps
   and crumbled tops, with rubble below. It is all paint and stone: no collider, walk path, light or line of sight
   changes. `--quality low` leaves out the stains and the rubble.
-- **levels:** A few bundles of fire arrows lie in the guild warehouse, waiting to be found (WISH-035, Q65). Poison
-  arrows are still not placed.
+- **levels:** Two bundles of fire arrows lie in the guild warehouse, seven arrows in all: three on the quay by the
+  chandlery's wall, four on the roof (WISH-035, Q65). A smouldering slow match shows where each lies. Poison arrows
+  are still not placed.
+- **levels:** The warehouse roof looks like old lead: flat, pale grey sheets with rolled seams, where it looked like
+  rippling water before. It is only drawn: footing and paths are as before.
 - **weapons:** A blow that hits holds still for a moment before it follows through, so you feel it land (WISH-034).
   Only the picture holds; the rules run on.
 

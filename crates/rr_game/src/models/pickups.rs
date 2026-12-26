@@ -166,6 +166,23 @@ pub const MATCH_RANGE: f32 = 1.2;
 pub const MATCH_COLOR: Color = Color::srgb(1.0, 0.45, 0.16);
 /// Size of the warm halo over the smouldering end.
 pub const MATCH_HALO: Vec3 = Vec3::new(0.02, 0.025, 0.02);
+/// Size of the halo on the low preset, which draws no light: twice as
+/// wide and still squat, so the ember shows from the start of the
+/// warehouse, 12 m away, and does not read as a flame.
+pub const MATCH_HALO_LOW: Vec3 = Vec3::new(0.04, 0.03, 0.04);
+
+/// The warm halo over the smouldering end of a slow match.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MatchHalo;
+
+/// Size of the halo for `quality`: larger where the light is not drawn.
+pub fn match_halo(quality: Option<GraphicsQuality>) -> Vec3 {
+    if match_light_on(quality) {
+        MATCH_HALO
+    } else {
+        MATCH_HALO_LOW
+    }
+}
 
 /// The drawn light of a slow match. It is a render light only, never a
 /// `GameLight`: the light field, the light gem and the guards never see
@@ -177,7 +194,7 @@ pub struct MatchLight {
 }
 
 /// True when the slow match's light is drawn: on every preset but low,
-/// which keeps only the glowing end and its halo. Without a preset the
+/// which keeps only the glowing end and a larger halo. Without a preset the
 /// default (high) holds.
 pub fn match_light_on(quality: Option<GraphicsQuality>) -> bool {
     quality != Some(GraphicsQuality::Low)
@@ -420,7 +437,9 @@ fn attach_bundle(
             Mesh3d(flames.tongue.clone()),
             MeshMaterial3d(flames.fire.clone()),
             Transform::from_translation(MATCH_EMBER).with_scale(MATCH_HALO),
+            Visibility::Inherited,
             NotShadowCaster,
+            MatchHalo,
             ChildOf(holder),
         ));
         commands.spawn((
@@ -441,13 +460,22 @@ fn attach_bundle(
 }
 
 /// Lets the drawn light of each slow match smoulder, and puts it out on
-/// the low preset, also when the preset changes during play.
+/// the low preset, where the halo grows instead, also when the preset
+/// changes during play.
 pub fn glow_slow_matches(
     time: Res<Time>,
     quality: Option<Res<GraphicsQuality>>,
     mut lights: Query<(&MatchLight, &mut PointLight, &mut Visibility)>,
+    mut halos: Query<&mut Transform, With<MatchHalo>>,
 ) {
-    let on = match_light_on(quality.map(|q| *q));
+    let quality = quality.map(|q| *q);
+    let size = match_halo(quality);
+    for mut t in &mut halos {
+        if t.scale != size {
+            t.scale = size;
+        }
+    }
+    let on = match_light_on(quality);
     let wanted = if on {
         Visibility::Inherited
     } else {

@@ -156,7 +156,7 @@ pub fn arrow_hint(kind: ArrowKind) -> Option<&'static str> {
 }
 
 /// Puts up to `count` arrows of `kind` into the quiver. Arrows that do not
-/// fit are left behind.
+/// fit are lost: the bundle is taken whole.
 fn take_arrows(inventory: &mut Inventory, kind: ArrowKind, count: u32) -> Result<String, String> {
     let word = kind.word();
     let added = inventory.add_arrows(kind, count);

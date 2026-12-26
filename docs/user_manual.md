@@ -579,7 +579,7 @@ The quiver holds up to 20 arrows of each kind. Arrows you shoot are gone. A job 
 |---|---|---|
 | Broadhead | Lethal. An unaware guard dies. An alert guard survives one hit, not two. | "A broadhead arrow. Solves problems permanently. Mind the mess." |
 | Water | Puts out flames where it lands. Startles a guard it hits. | "Water arrow. Puts out torches, candles and the ambitions of fire." |
-| Fire | No level holds one yet; it comes with a later release. By the rules it wounds like a broadhead and sets nothing else alight. It burns on the string, in flight and for 8 seconds after it sticks, and its light shows you. | "Fire arrow. A torch with delusions of flight. Handle with regret." |
+| Fire | Two bundles lie in the guild warehouse: 3 arrows on the quay by the chandlery's wall, 4 on the roof. You carry up to 20 of a kind; arrows that do not fit are lost. By the rules it wounds like a broadhead and sets nothing else alight. It burns on the string, in flight and for 8 seconds after it sticks, and its light shows you. | "Fire arrow. A torch with delusions of flight. Handle with regret." |
 | Blunt | Knocks out an unaware guard. Only startles an alert one. Also a distraction. | "Blunt arrow. Says 'excuse me' at ninety paces. Very firmly." |
 | Poison | Not in the game yet: no level has one. By the rules the guard is alerted at once and dies after 5 seconds. | "Poison arrow. Slow, unkind and frowned upon by everyone." |
 

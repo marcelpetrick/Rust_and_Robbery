@@ -392,8 +392,10 @@ fn lamp_fittings_spawn_without_shadow() {
                 With<bevy::light::NotShadowCaster>,
                 With<MissionGeometry>,
                 Without<ChildOf>,
-                // Stains and rubble are counted by the_signs_of_age_only_draw.
+                // Stains and rubble are counted by the_signs_of_age_only_draw,
+                // the rolls of the lead roof by the_rolls_of_the_lead_roof_only_draw.
                 Without<MissionWear>,
+                Without<LeadSeams>,
             )>()
             .iter(world)
             .count();
@@ -1351,6 +1353,62 @@ fn a_worn_box_without_rubble_spawns_its_pieces_alone() {
     // One mesh of pieces that casts its shadow: no stones, no stains.
     assert_eq!(spawned, vec![(false, false)]);
     assert_eq!(meshes.len(), 1);
+}
+
+#[test]
+fn the_rolls_of_the_lead_roof_only_draw() {
+    use crate::graphics::FineDetail;
+    use crate::mission_level::roof::SEAM_TRIANGLES;
+    use bevy::light::NotShadowCaster;
+    let mut app = headless(MissionId::Warehouse);
+    let s = app.world().resource::<MissionLevel>().scene.clone();
+    assert_ne!(s.seams, vec![]);
+    let world = app.world_mut();
+    let rolls: Vec<_> = world
+        .query_filtered::<(
+            (Has<Collider>, Has<Ladder>, Has<SurfaceZone>, Has<GameLight>),
+            (Has<FineDetail>, Has<NotShadowCaster>, Has<MissionGeometry>),
+            &Mesh3d,
+            &MeshMaterial3d<StandardMaterial>,
+        ), With<LeadSeams>>()
+        .iter(world)
+        .map(|(rules, look, mesh, mat)| (rules, look, mesh.0.clone(), mat.0.clone()))
+        .collect();
+    assert_eq!(rolls.len(), 1, "one mesh for every roll");
+    let (rules, look, mesh, mat) = &rolls[0];
+    assert_eq!(
+        *rules,
+        (false, false, false, false),
+        "never collides, climbs, sounds or lights"
+    );
+    assert_eq!(
+        *look,
+        (false, true, true),
+        "on every preset, without a shadow"
+    );
+    let tris = world
+        .resource::<Assets<Mesh>>()
+        .get(mesh)
+        .and_then(|m| m.indices().map(|i| i.len() / 3))
+        .unwrap();
+    assert_eq!(tris, SEAM_TRIANGLES * s.seams.len());
+    // In the lead of the roof they lie on.
+    let roof = s
+        .boxes
+        .iter()
+        .find(|b| b.look == Some(Look::Lead) && b.collide)
+        .unwrap()
+        .center;
+    let sheets: Vec<_> = world
+        .query_filtered::<(&Transform, &MeshMaterial3d<StandardMaterial>), With<Collider>>()
+        .iter(world)
+        .filter(|(t, _)| t.translation == roof)
+        .map(|(_, m)| m.0.clone())
+        .collect();
+    assert_eq!(sheets, vec![mat.clone()]);
+    // The mansion has no lead roof, so no rolls.
+    let mut mansion = headless(MissionId::Mansion);
+    assert_eq!(count::<LeadSeams>(&mut mansion), 0);
 }
 
 #[test]

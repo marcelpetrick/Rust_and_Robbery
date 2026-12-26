@@ -432,6 +432,32 @@ fn the_slow_match_light_is_drawn_on_every_preset_but_low() {
     assert!((MATCH_RANGE - 1.2).abs() < f32::EPSILON);
 }
 
+#[test]
+fn the_halo_grows_on_the_low_preset_where_no_light_is_drawn() {
+    for q in [
+        None,
+        Some(GraphicsQuality::Medium),
+        Some(GraphicsQuality::High),
+        Some(GraphicsQuality::Ultra),
+    ] {
+        assert_eq!(match_halo(q), MATCH_HALO, "{q:?}");
+    }
+    assert_eq!(match_halo(Some(GraphicsQuality::Low)), MATCH_HALO_LOW);
+    // About 4 cm wide on low and still squat; 2 cm on the others.
+    assert_eq!(MATCH_HALO_LOW, Vec3::new(0.04, 0.03, 0.04));
+    assert_eq!(MATCH_HALO, Vec3::new(0.02, 0.025, 0.02));
+}
+
+/// Scale and visibility of the one slow match's halo in the level.
+fn match_halo_of(app: &mut App) -> (Vec3, Visibility) {
+    let world = app.world_mut();
+    world
+        .query_filtered::<(&Transform, &Visibility), With<MatchHalo>>()
+        .single(world)
+        .map(|(t, v)| (t.scale, *v))
+        .unwrap()
+}
+
 /// The drawn light of the one slow match in the level.
 fn match_light(app: &mut App) -> (PointLight, Visibility) {
     let world = app.world_mut();
@@ -467,7 +493,10 @@ fn a_fire_arrow_bundle_glows_but_lights_nothing_for_the_rules() {
     // A model with its glowing end, a glint for the focus, no twinkle:
     // arrows are no valuables.
     let holder = app.world().get::<Children>(bundle).unwrap()[0];
-    assert!(app.world().get::<Children>(holder).unwrap().len() >= 6);
+    // Six meshes (oak, iron, linen, cord, pitch, ember), the halo, the
+    // light and the glint.
+    assert_eq!(app.world().get::<Children>(holder).unwrap().len(), 9);
+    assert_eq!(match_halo_of(&mut app), (MATCH_HALO, Visibility::Inherited));
     let world = app.world_mut();
     assert!(
         world
@@ -497,12 +526,18 @@ fn a_fire_arrow_bundle_glows_but_lights_nothing_for_the_rules() {
     assert!((now.illumination_dyn(p, &occ) - field.illumination_dyn(p, &occ)).abs() < 1e-6);
     // The low preset keeps the glowing end and puts out the light, also
     // when the preset changes during play.
+    // The halo stays and grows, so the ember still shows from afar.
     app.insert_resource(GraphicsQuality::Low);
     run(&mut app, 1);
     assert_eq!(match_light(&mut app).1, Visibility::Hidden);
+    assert_eq!(
+        match_halo_of(&mut app),
+        (MATCH_HALO_LOW, Visibility::Inherited)
+    );
     app.insert_resource(GraphicsQuality::High);
     run(&mut app, 1);
     assert_eq!(match_light(&mut app).1, Visibility::Inherited);
+    assert_eq!(match_halo_of(&mut app), (MATCH_HALO, Visibility::Inherited));
 }
 
 #[test]

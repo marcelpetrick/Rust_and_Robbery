@@ -369,9 +369,9 @@ Total loot value (target included): 550 crowns.
 
 From 0.9.0 two bundles of fire arrows lie in the warehouse (question Q65; study S4 of [plan v0.9.0](../../plans/v0.9.0.md)).
 Each is a world item with an id of its own and the arrow role (`ItemRole::Arrows`). Taking one puts its arrows into the
-quiver, up to 20 of a kind; arrows that do not fit are left behind with the string. In the warehouse that cannot
-happen: the mission kit holds no fire arrows, and the two bundles hold 7. Fire arrows are no loot: they add nothing to
-the loot of a route.
+quiver, up to 20 of a kind; the bundle is taken whole, so arrows that do not fit are lost with the string. In the
+warehouse that cannot happen: the mission kit holds no fire arrows, and the two bundles hold 7. Fire arrows are no
+loot: they add nothing to the loot of a route.
 
 | Id | Item | Arrows | Where | Position (x, y, z) | Description |
 |---|---|---|---|---|---|
@@ -390,7 +390,8 @@ Why there, and why so few:
   14 m off that way, in the dark above the quay. Only the roof route gets there. A use is near: from the roof edge the
   thief looks down on Sigrun's round, Ewald's hut and Anchor, and Matthias stands on the same roof.
 - **The glow.** Each bundle has a slow match: a coil of cord that smoulders at one end, kept alight so a signal can be
-  lit at once. The glowing end and a small warm halo show on every preset. From the medium preset up, a small light
+  lit at once. The glowing end and a small warm halo show on every preset: 2 cm wide, and 4 cm on the low preset, which
+  draws no light, so the ember still shows from the start, 12 m away. From the medium preset up, a small light
   (25 lm, 1.2 m, no shadow map) also warms the ground around it. That light is drawn only. It is no lamp of the level,
   so the light gem, the guards and the saves never see it. A fire arrow on the string burns as before
   ([combat design](combat.md), section 11).
@@ -422,6 +423,7 @@ Level bounds: x -20 to 20, y -1 to 14, z -16 to 24. Floors: ground 0.0 m, upper 
 ```
 
 The roof slab covers the whole building (x -12 to 12, z -12 to 8) at 8.0 m. The skylight is the only hole in it.
+It is old lead: flat pale grey sheets with rolled seams 0.69 m apart, drawn only (`mission_level::roof`).
 Matthias's fire arrows lie on the roof above the hall's south-east corner (not drawn); the signal arrows lie on the
 quay against the chandlery's wall. See [Fire arrows](#fire-arrows).
 
@@ -491,7 +493,7 @@ The alley beyond the mouth and the roof are dark. The guild refuses to pay for l
 | `roof_skylight` | The Dirty Skylight | drainpipe, skylight | none | 330 | yes | yes |
 | `loading_door` | Ewald's Nail | warehouse stair | loading door key, office key | 550 | yes | no |
 
-1. **The Dirty Skylight (roof route).** Walk west along the quay behind Sigrun and turn into the alley. Climb the drainpipe to the roof. Keep the roof ridge between you and Matthias, and lift the skylight. Drop into the office while Pieter is at the strongbox end, take the seal, the astrolabe and the bribes, and climb back out. Ewald's flask on the quay makes 330 crowns. The signal arrows lie a short detour north of the spawn, against the chandlery's wall; Matthias's fire arrows wait in the far corner of the roof. This is the intended no-kill and no-knockout route. It never sees the hall, so the ledger and the hall cargo stay out of reach. From 0.9.0 a blunt arrow or a thrown thing on the west of the roof, 8 to 11 m from Matthias, draws him away from the skylight, and one east of the skylight draws him to it (BUG-009). The route makes no such noise itself, so it plays as before: the warehouse autoplay run, which walks this route, keeps its one alarm. This is the intended no-kill and no-knockout route. It never sees the hall, so the ledger and the hall cargo stay out of reach.
+1. **The Dirty Skylight (roof route).** Walk west along the quay behind Sigrun and turn into the alley. Climb the drainpipe to the roof. Keep the roof ridge between you and Matthias, and lift the skylight. Drop into the office while Pieter is at the strongbox end, take the seal, the astrolabe and the bribes, and climb back out. Ewald's flask on the quay makes 330 crowns. The signal arrows lie a short detour north of the spawn, against the chandlery's wall; Matthias's fire arrows wait in the far corner of the roof. From 0.9.0 a blunt arrow or a thrown thing on the west of the roof, 8 to 11 m from Matthias, draws him away from the skylight, and one east of the skylight draws him to it (BUG-009). The route makes no such noise itself, so it plays as before: the warehouse autoplay run, which walks this route, keeps its one alarm. This is the intended no-kill and no-knockout route. It never sees the hall, so the ledger and the hall cargo stay out of reach.
 2. **Ewald's Nail (loading door route).** Fetch the signal arrows from the chandlery's wall if you like, calm Anchor, then take the key from the nail beside the sleeping Ewald. Open the loading door when Sigrun is at the far end. Take the office key and the purse from the foreman's desk while Lorenz is upstairs, climb the stair to the loft, find the ledger, and open the office door. Leave the same way. In 0.8.0 Lorenz never goes upstairs (Q66): his first post is beside the desk and his third at the foot of the stair, so take the key and the purse while he stands at the stair, keep clear of his walk back, and climb while he is at his desk. Lorenz passes his desk on every round and the hall is lit by the brazier, so this route is no-kill but not claimed as no-knockout.
 
 Purpose of the diagram: show how the areas connect and which way each link works. Labels name the link, the key or the hazard.
