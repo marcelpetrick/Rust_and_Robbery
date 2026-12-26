@@ -22,7 +22,7 @@ use crate::guards::{Carried, GuardBrain, GuardInfo, PlayerFooting, Sighting, eye
 use crate::input::{Action, ActionState};
 use crate::interact::{Door, Dummy, Mission, Notify, PlayerInventory, view_forward};
 use crate::level::StaticWorld;
-use crate::player::{GameCommand, Overlay, Phase, PlayerState, aim_eye};
+use crate::player::{DRAWN_BOW_SPEED, GameCommand, Overlay, Phase, PlayerState, SpeedCap, aim_eye};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::{CarriedLight, StealthUpdate};
 use crate::viewmodel::blow::{Blow, SLASH_WIND_UP, Shown, Stroke};
@@ -349,8 +349,19 @@ pub fn choose_equipment(
     }
 }
 
+/// The cap on the player's step while the bow is in `bow`: drawing or held
+/// drawn, [`DRAWN_BOW_SPEED`]; slack, none (combat design 4.6, Q81).
+pub fn bow_cap(bow: BowState) -> Option<f32> {
+    match bow {
+        BowState::Idle => None,
+        BowState::Drawing { .. } | BowState::Held { .. } => Some(DRAWN_BOW_SPEED),
+    }
+}
+
 /// Draws and looses the bow. A draw starts only while an arrow is on the
-/// string, so not during the [`RENOCK`] wait after a shot.
+/// string, so not during the [`RENOCK`] wait after a shot. Sets the
+/// player's [`SpeedCap`] from the bow on every frame (drawn: the crouch
+/// speed; slack, put away, paused or out of play: none).
 #[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn use_bow(
     mut commands: Commands,
@@ -364,6 +375,7 @@ pub fn use_bow(
     mut health: ResMut<PlayerHealth>,
     mut hands: ResMut<Hands>,
     mut rng: ResMut<AimRng>,
+    mut cap: ResMut<SpeedCap>,
     mut sfx: MessageWriter<Sfx>,
 ) {
     // The next arrow comes out of the quiver even with the bow put away.
@@ -372,6 +384,7 @@ pub fn use_bow(
     }
     if inventory.0.selected != Some(Equip::Bow) || paused.is_paused() || !phase.is_playing() {
         hands.bow.cancel();
+        cap.0 = bow_cap(hands.bow);
         // Stamina comes back with any item in hand (in a menu time stands).
         health.0.regen_stamina(time.delta_secs());
         return;
@@ -386,6 +399,7 @@ pub fn use_bow(
     let drain = hands
         .bow
         .update(time.delta_secs(), holding, health.0.stamina);
+    cap.0 = bow_cap(hands.bow);
     if drain > 0.0 {
         health.0.drain_stamina(drain);
     } else if !holding {
@@ -400,7 +414,9 @@ pub fn use_bow(
     if !actions.just_released(Action::Primary) || hands.bow == BowState::Idle {
         return;
     }
-    let Some(shot) = hands.bow.release() else {
+    let released = hands.bow.release();
+    cap.0 = bow_cap(hands.bow);
+    let Some(shot) = released else {
         // Too little draw: the string slaps the empty air and the arrow
         // stays on the string.
         sfx.write(Sfx::ui(SoundId::BowDryFire));

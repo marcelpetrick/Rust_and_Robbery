@@ -2790,3 +2790,191 @@ fn the_first_blow_after_a_load_reads_the_last_fixed_tick() {
         );
     }
 }
+
+// ---- moving with a drawn bow (design 4.6, Q63, Q81) ----
+
+/// Ground speed and climbing rate of the player's last fixed step, in m/s.
+fn step_speed(app: &App) -> (f32, f32) {
+    let s = app.world().resource::<PlayerState>();
+    let step = (s.position() - s.previous) * 60.0;
+    (step.xz().length(), step.y)
+}
+
+/// Holds `keys` for 0.5 s to settle into the pace, then 0.5 s more: the
+/// fastest ground speed and climbing rate of those last 30 steps.
+fn top_speed(app: &mut App, keys: &[Action]) -> (f32, f32) {
+    let set = |app: &mut App, down: bool| {
+        let mut input = app.world_mut().resource_mut::<VirtualInput>();
+        for k in keys {
+            input.set(*k, down);
+        }
+    };
+    set(app, true);
+    run(app, 30);
+    let mut top = (0.0_f32, 0.0_f32);
+    for _ in 0..30 {
+        run(app, 1);
+        let (ground, climb) = step_speed(app);
+        top = (top.0.max(ground), top.1.max(climb));
+    }
+    set(app, false);
+    top
+}
+
+/// The bow in hand with twenty broadheads, the player at `SPOT` looking
+/// north, no guard in the yard.
+fn archer() -> App {
+    let mut app = arc_scene(Equip::Bow);
+    app.world_mut().resource_mut::<PlayerInventory>().0.arrows[ArrowKind::Broadhead.index()] = 20;
+    app
+}
+
+/// Puts the player back at `SPOT`, looking north, standing still.
+fn back_to_spot(app: &mut App) {
+    place(app, SPOT, SPOT + Vec3::new(0.0, 1.5, -5.0));
+    run(app, 1);
+}
+
+fn bow_drawn(app: &App) -> bool {
+    matches!(
+        app.world().resource::<Hands>().bow,
+        BowState::Drawing { .. } | BowState::Held { .. }
+    )
+}
+
+#[test]
+fn a_drawn_bow_slows_the_player_to_crouch_speed() {
+    let close = |got: f32, want: f32, what: &str| {
+        assert!((got - want).abs() < 1e-3, "{what}: {got}, not {want}");
+    };
+    assert_eq!(bow_cap(BowState::Idle), None);
+    assert_eq!(bow_cap(BowState::Drawing { t: 0.1 }), Some(1.6));
+    assert_eq!(bow_cap(BowState::Held { t: 2.0 }), Some(1.6));
+    let mut app = archer();
+    // Without a draw he walks at 3.0 m/s, backwards too.
+    close(
+        top_speed(&mut app, &[Action::Back]).0,
+        3.0,
+        "walking back, bow slack",
+    );
+    // Drawn, every pace is held to the crouch speed of 1.6 m/s.
+    back_to_spot(&mut app);
+    hold_primary(&mut app, true);
+    run(&mut app, 2);
+    assert!(bow_drawn(&app));
+    close(
+        top_speed(&mut app, &[Action::Forward]).0,
+        1.6,
+        "walking forwards",
+    );
+    back_to_spot(&mut app);
+    close(top_speed(&mut app, &[Action::Back]).0, 1.6, "walking back");
+    back_to_spot(&mut app);
+    let sprint = top_speed(&mut app, &[Action::Back, Action::Sprint]).0;
+    close(sprint, 1.6, "sprinting back");
+    back_to_spot(&mut app);
+    let crouched = top_speed(&mut app, &[Action::Back, Action::Crouch]).0;
+    close(crouched, 1.6, "crouched");
+    // On the rampart's ladder he climbs at 1.6 m/s, not 2.0.
+    place(
+        &mut app,
+        Vec3::new(16.6, 0.0, 0.0),
+        Vec3::new(20.0, 1.6, 0.0),
+    );
+    close(top_speed(&mut app, &[Action::Forward]).1, 1.6, "climbing");
+    // A badly hurt player who is slower stays slower: crouched at
+    // 1.6 x 0.6 = 0.96 m/s; walking he would make 1.8 m/s and is held to 1.6.
+    app.world_mut()
+        .resource_mut::<crate::vitals::PlayerHealth>()
+        .0
+        .damage(85.0, rr_core::health::DamageCause::Fall);
+    back_to_spot(&mut app);
+    let hurt = top_speed(&mut app, &[Action::Back, Action::Crouch]).0;
+    close(hurt, 0.96, "hurt and crouched");
+    back_to_spot(&mut app);
+    close(
+        top_speed(&mut app, &[Action::Back]).0,
+        1.6,
+        "hurt and walking",
+    );
+    app.world_mut()
+        .resource_mut::<crate::vitals::PlayerHealth>()
+        .0 = rr_core::health::Health::new(100.0);
+    assert!(bow_drawn(&app), "the draw held all along");
+    // Loosed, he walks at full speed again.
+    hold_primary(&mut app, false);
+    run(&mut app, 2);
+    assert!(!bow_drawn(&app));
+    back_to_spot(&mut app);
+    close(
+        top_speed(&mut app, &[Action::Back]).0,
+        3.0,
+        "after the shot",
+    );
+    // Drawn again and put away for the sword: full speed again.
+    hold_primary(&mut app, true);
+    run(&mut app, 30);
+    assert!(bow_drawn(&app));
+    select(&mut app, Equip::Sword);
+    run(&mut app, 2);
+    assert!(!bow_drawn(&app));
+    back_to_spot(&mut app);
+    close(top_speed(&mut app, &[Action::Back]).0, 3.0, "bow put away");
+    hold_primary(&mut app, false);
+}
+
+/// Seconds until the wounded guard 3 m north of a player who backs away
+/// south with a drawn bow (sprinting if `sprint`) strikes him, within 2.5 s.
+fn caught_backing_away(sprint: bool) -> Option<f32> {
+    let mut app = archer();
+    app.insert_resource(Pin {
+        visibility: 0.5,
+        bump: false,
+    })
+    .add_systems(
+        FixedUpdate,
+        pin_sight
+            .after(crate::stealth::StealthUpdate)
+            .before(crate::guards::GuardUpdate),
+    );
+    let g = thinker(&mut app, 3.0, Vec3::Z, AwarenessState::Pursuit);
+    {
+        let mut b = app
+            .world_mut()
+            .get_mut::<crate::guards::GuardBrain>(g)
+            .unwrap();
+        b.0.suspicion = 1.0;
+        b.0.last_known = Some(crate::bridge::v3(SPOT));
+        b.0.points = rr_core::ai::BODY_ARROW_POINTS;
+    }
+    hold_primary(&mut app, true);
+    let mut input = app.world_mut().resource_mut::<VirtualInput>();
+    input.set(Action::Back, true);
+    input.set(Action::Sprint, sprint);
+    for frame in 1..=150_u16 {
+        run(&mut app, 1);
+        assert!(
+            bow_drawn(&app) || frame < 3,
+            "frame {frame}: the bow is drawn"
+        );
+        assert!(rr_core::ai::pace(&brain(&app, g)) < 1.0, "he is wounded");
+        if app.world().get::<crate::guards::GuardWalk>(g).unwrap().blow > 0.0 {
+            return Some(f32::from(frame) / 60.0);
+        }
+    }
+    None
+}
+
+#[test]
+fn a_wounded_guard_catches_a_player_who_backs_away_with_a_drawn_bow() {
+    // He runs at 3.8 x 0.75 = 2.85 m/s; a drawn bow holds the player to
+    // 1.6 m/s, walking or sprinting backwards, so he closes in.
+    let walking = caught_backing_away(false);
+    let sprinting = caught_backing_away(true);
+    // From 3 m he strikes after 85 steps (1.42 s), sprint or not.
+    assert!(
+        walking.is_some_and(|t| t < 1.5),
+        "walking back: {walking:?}"
+    );
+    assert_eq!(sprinting, walking, "sprinting back");
+}
