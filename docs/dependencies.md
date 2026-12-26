@@ -69,6 +69,8 @@ all crates are pinned.
 | mermaid-cli | 12.2.0 | mermaid | Renders every diagram. Locked in `tools/node/`. |
 | puppeteer | 25.19.0 | mermaid | Apache-2.0. The browser driver that mermaid-cli needs as a peer package. It downloads the browser build that belongs to this version. Locked in `tools/node/`. |
 | shellcheck | system package | shell | Shell lint. |
+| Python | 3.11 or newer, system package | e2e, coverage, python, markdown, release | Runs the scripts in `scripts/` and their tests; `tomllib` needs 3.11. CI uses the Python of the runner. |
+| curl | system package | actions | Downloads actionlint. |
 | perf | system package (7.3.4) | none (profiling runs by hand, `docs/performance.md`) | Linux profiler (GPL-2.0), a tool only: never linked or shipped. Records use `perf report --stdio`. |
 
 GitHub Actions are pinned by exact version tag in `.github/workflows/`.

@@ -113,10 +113,16 @@ Missions pay for loot and tasks. They pay nothing for knockouts or kills.
 
 - Use water arrows on flames and blunt arrows as distractions. A noise draws a guard away. It never proves you are there.
 - Knock out a guard from behind and carry the body out of sight. Put it down on a rug: that is quieter than stone.
-- Swing the sword or the blackjack. Each blow winds up first and lands a moment after the click; hold the button and
-  the sword thrusts.
+- Swing the sword or the blackjack. Each blow winds up first and lands where the swing meets the guard, never through
+  a wall. Cuts go diagonally; hold the button and the sword thrusts. A sword hit rings out, and the guard flinches.
+- See your own gloved hands on every grip, and your view lean in with a blow that has a target.
 - Guards have bodies. They step round you and each other. A hunting guard stops about a metre off, raises his arm and
   strikes. A guard who walks into you while you hide notices you.
+- Guards walk through narrow doorways, so a search can follow you into the next room. A sentry leaves his post to
+  look at a noise in the open, but never more than 8 m. A blunt arrow can draw Gustav away from the gate.
+- Lift a latch, a bar or a bolt to open a mansion door from the right side. Opening one makes a noise.
+- Look closely: the town is old. Guards' helmets, buckles and mail have rust, and walls show damp, moss, cracks and
+  crumbled tops.
 - Put an arrow kind on the bow with keys 4 to 8. The string meets the arrow at every draw, and the drawn arrow points
   where you aim.
 - Pick low, medium, high or ultra on the Graphics page of the main menu. The choice takes effect at once and is saved.
@@ -140,14 +146,15 @@ Versions 0.4.0 and 0.5.0 played no sound by mistake; 0.5.1 fixes that.
 
 1. Open the [latest release](https://github.com/marcelpetrick/Rust_and_Robbery/releases/latest).
 2. Download the archive for your system and `SHA256SUMS.txt` into the same folder:
-   - Linux: `rust_and_robbery-<version>-x86_64-unknown-linux-gnu.tar.gz`
-   - Windows: `rust_and_robbery-<version>-x86_64-pc-windows-msvc.zip`
+   - Linux: `rust_and_robbery-v<version>-x86_64-unknown-linux-gnu.tar.gz`
+   - Windows: `rust_and_robbery-v<version>-x86_64-pc-windows-msvc.zip`
 3. Check the download.
    - Linux: run `sha256sum -c SHA256SUMS.txt --ignore-missing`. You see `OK` after the archive name.
    - Windows (PowerShell): run `Get-FileHash -Algorithm SHA256 <archive>.zip`.
      The hash is the same as the line for that file in `SHA256SUMS.txt`.
    - If the check fails, delete the archive and download it again. Do not run it.
-4. Unpack the archive. You get a folder with the game, the README and the license.
+4. Unpack the archive. You get a folder with the game, the README, the license and a `licenses` folder with the
+   notices of the fonts and libraries.
 5. Run the game: `./rust_and_robbery` on Linux, or double-click `rust_and_robbery.exe` on Windows.
    The window opens at the tavern main menu. Press **Enter** for **New game**, read the briefing,
    and press **Enter** again. You stand in the practice yard at night.
@@ -185,7 +192,7 @@ You need:
 
 - [rustup](https://rustup.rs/). It installs the pinned toolchain from `rust-toolchain.toml` by itself.
 - On Linux, the system libraries for audio, input and windowing:
-  `sudo apt-get install libasound2-dev libwayland-dev libxkbcommon-dev`.
+  `sudo apt-get install build-essential pkg-config libasound2-dev libwayland-dev libxkbcommon-dev`.
 
 Steps:
 
@@ -234,7 +241,8 @@ It stops at the first failure. When everything passes, the last line is `PIPELIN
 
 Run one stage only, for example the unit and integration tests: `./localPipeline.sh test`.
 
-Extra prerequisites for the full pipeline: `shellcheck`, [uv](https://docs.astral.sh/uv/) and Node.js with `npm`.
+Extra prerequisites for the full pipeline: Python 3.11 or newer (`python3`), `curl`, `shellcheck`,
+[uv](https://docs.astral.sh/uv/) and Node.js with `npm`.
 The E2E stage (`./localPipeline.sh e2e`) runs the end-to-end journeys in the built game, headless
 (no window, no GPU): the tutorial, both missions, the main menu, the journal, saves and command-line errors.
 See the [end-to-end plan](docs/testing/e2e-plan.md).
@@ -249,8 +257,6 @@ Any other value of `RR_E2E_RENDER` stops the stage.
 These are plans for the next releases. They are **not in the game yet**.
 Each one is an owner wish in [the wish list](docs/decisions/0002-owner-wishes.md).
 
-- Weapon swings that connect: the blow lands where the blade or club meets the guard (WISH-067, v0.9.0).
-- Gloved hands on your weapons (WISH-058, v0.9.0).
 - Guards who attack with a wind-up you can see coming, in a rethought combat system (WISH-068, v0.11.0).
 - Arrows that stick where they hit, so you can pick them up again (WISH-073, v0.10.0).
 - One arrow no longer kills every unaware guard: a head shot does, a body shot wounds (WISH-072, v0.10.0).
@@ -264,9 +270,11 @@ Each one is an owner wish in [the wish list](docs/decisions/0002-owner-wishes.md
 Version 0.8.0 "the fight" brings sword and blackjack swings with a wind-up, keys for each arrow kind, a glowing fire
 arrow, a bow string that meets the arrow, guards with bodies who strike from arm's length and a Graphics page in the
 menu. Version 0.8.1 adds the parts lists (SBOMs) in SPDX and CycloneDX to the release page
-([plan v0.8.1](plans/v0.8.1.md)); the game is unchanged. Next comes v0.9.0 "the fight, part 2" (blows that land where the swing meets the guard, gloved hands on the grips,
-diagonal cuts with a hit stop, fire arrows in the warehouse), then arrows that wound and stay with guards on the stairs
-(v0.10.0), guard attacks and varied falls (v0.11.0), the satchel (v0.12.0), the night (v0.13.0) and the houses (v0.14.0).
+([plan v0.8.1](plans/v0.8.1.md)); the game is unchanged. Version 0.9.0 "the fight, part 2" is being finished: blows
+that land where the swing meets the guard, gloved hands on the grips, diagonal cuts with a hit stop, rusty metal and
+old walls, guards who pass narrow doors and fire arrows in the warehouse. Then come arrows that wound and stay, with
+guards on the stairs (v0.10.0), guard attacks and varied falls (v0.11.0), the satchel (v0.12.0), the night (v0.13.0)
+and the houses (v0.14.0).
 [Plan v0.9.0 "the fight, part 2"](plans/v0.9.0.md) lists the next steps, and [the project plan](docs/plan.md) lists
 every planned release.
 
@@ -279,9 +287,15 @@ every planned release.
 - [Decisions: project inputs](docs/decisions/0001-project-inputs.md)
 - [Decisions: owner wishes](docs/decisions/0002-owner-wishes.md)
 - [Plan and milestones](docs/plan.md)
+- Design notes: [story](docs/design/story.md), [missions](docs/design/missions.md), [combat](docs/design/combat.md),
+  [melee swings](docs/design/melee-swings.md), [wear](docs/design/wear.md), [graphics](docs/design/graphics.md)
+- [Review records](docs/reviews/README.md)
+- [End-to-end test plan](docs/testing/e2e-plan.md)
+- [Coverage and mutation policy](docs/coverage.md)
 - [Release gallery: how the game looked at each release](docs/gallery.md)
 - [Performance records](docs/performance.md)
 - [Dependencies and tools](docs/dependencies.md)
+- [Maintenance deferrals](docs/maintenance-deferrals.md)
 - [Asset provenance](docs/provenance.md)
 - [Changelog](CHANGELOG.md)
 
