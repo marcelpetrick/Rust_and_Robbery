@@ -110,9 +110,11 @@ pub enum Stuff {
     Metal,
     /// Harbour water.
     Water,
-    /// Nothing drawn: the invisible walls at the edge of a level, the quay
-    /// edge and the guard beside a rope. An arrow drops onto what lies
-    /// below it, or is gone.
+    /// Nothing drawn, or mostly open space: the invisible walls at the edge
+    /// of a level, the quay edge, the guard beside a rope, and the boxes of
+    /// the railings, the banisters and the rampart's railing. An arrow drops
+    /// onto what lies below it, or is gone; a dropped arrow never lies on
+    /// one.
     Air,
 }
 
@@ -522,7 +524,8 @@ struct Builder {
 }
 
 impl Builder {
-    /// An invisible box that blocks; `stuff` is what is drawn in it.
+    /// An invisible box that blocks; `stuff` is what is drawn in it, or
+    /// `Air` where that is mostly open space (a railing).
     fn blocker(&mut self, min: Vec3, max: Vec3, stuff: Stuff) {
         self.blockers.push(Blocker {
             aabb: Aabb { min, max },
@@ -1181,7 +1184,8 @@ fn rampart(b: &mut Builder) {
     // Railing with a gap at the ladder head.
     for (za, zb) in [(-8.0, -0.6), (0.6, 4.0)] {
         b.block(v(17.62, 4.85, za), v(17.72, 4.95, zb), Mat::OakDark);
-        b.blocker(v(17.62, 4.0, za), v(17.72, 4.85, zb), Stuff::Wood);
+        // Air: five posts over 7.4 m, so an arrow drops at the foot.
+        b.blocker(v(17.62, 4.0, za), v(17.72, 4.85, zb), Stuff::Air);
         let mut z = za;
         while z <= zb + 1e-3 {
             b.deco(

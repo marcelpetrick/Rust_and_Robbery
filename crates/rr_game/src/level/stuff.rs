@@ -4,11 +4,12 @@
 //!
 //! Every [`super::Collider`] carries a [`Stuff`]. At a hit the material
 //! is read in this order: on a top face, the floor zone that holds the
-//! point, else the box's own; on any other face, the outermost drawn box
+//! point when the top lies near the zone's floor side ([`floor_zone`]),
+//! else the box's own; on any other face, the outermost drawn box
 //! over it that does not block (wainscot, half-timber beams, rugs,
 //! tapestries, frames: the [`Covering`]s built with the level), else the
-//! box's own. Nothing drawn covers the edge of a level, so an `Air` box
-//! stays `Air`.
+//! box's own. An `Air` box stays `Air` on every face, also where a drawn
+//! rail lies on a railing's box: an arrow there drops too.
 //!
 //! An arrow that does not stay lies at once on the top of the highest box
 //! below a point [`DROP_OUT`] in front of the face it hit; on a top face it
@@ -44,6 +45,10 @@ pub const PROUD: f32 = 0.004;
 pub const DROP_OUT: f32 = 0.1;
 /// Two hits closer than this (m) along the flight are at the same distance.
 pub const TIE: f32 = 1e-4;
+/// How far (m) above a zone's floor side a top may lie and still read the
+/// zone: floors do (their zones start 0.1 to 0.2 m below them), a chair
+/// seat or a table does not.
+pub const ZONE_FLOOR: f32 = 0.2;
 
 /// The boxes among `boxes` that cover a collider: drawn, unrotated, not
 /// blocking, made of something, and lying on a face of a box that blocks.
@@ -98,23 +103,31 @@ pub fn covering_at(coverings: &[Covering], point: Vec3, normal: Vec3) -> Option<
         .map(|(_, stuff)| stuff)
 }
 
+/// The floor zone a top face at `point` reads, for a box whose top is
+/// `top`: the last zone that holds the point and whose floor side lies
+/// at most [`ZONE_FLOOR`] below that top (with 1 mm for rounding).
+pub fn floor_zone(zones: &[ZoneSpec], top: f32, point: Vec3) -> Option<&ZoneSpec> {
+    zones
+        .iter()
+        .rev()
+        .find(|z| z.bounds.contains(point) && top <= z.bounds.min.y + ZONE_FLOOR + 1e-3)
+}
+
 /// What an arrow meets at `point` on the face with outward normal
-/// `normal` of a box made of `own` (see the module text for the order).
+/// `normal` of a box made of `own` whose top is `top` (see the module
+/// text for the order).
 pub fn material_at(
     zones: &[ZoneSpec],
     coverings: &[Covering],
     own: Stuff,
+    top: f32,
     point: Vec3,
     normal: Vec3,
 ) -> Stuff {
     if own == Stuff::Air {
         Stuff::Air
     } else if normal.y > 0.5 {
-        zones
-            .iter()
-            .rev()
-            .find(|z| z.bounds.contains(point))
-            .map_or(own, |z| z.surface.stuff())
+        floor_zone(zones, top, point).map_or(own, |z| z.surface.stuff())
     } else {
         covering_at(coverings, point, normal).unwrap_or(own)
     }
@@ -139,7 +152,7 @@ pub struct Hit {
 pub fn face_hit(from: Vec3, to: Vec3, aabb: &Aabb) -> Option<(f32, Vec3)> {
     let span = to - from;
     let (mut enter, mut leave) = (0.0f32, 1.0f32);
-    let mut normal = -span.normalize_or_zero();
+    let mut normal = None;
     for axis in 0..3 {
         let (start, step) = (from[axis], span[axis]);
         let (lo, hi) = (aabb.min[axis], aabb.max[axis]);
@@ -153,15 +166,16 @@ pub fn face_hit(from: Vec3, to: Vec3, aabb: &Aabb) -> Option<(f32, Vec3)> {
         let (near, far) = (at_lo.min(at_hi), at_lo.max(at_hi));
         if near > enter {
             enter = near;
-            normal = Vec3::ZERO;
-            normal[axis] = -step.signum();
+            let mut n = Vec3::ZERO;
+            n[axis] = -step.signum();
+            normal = Some(n);
         }
         leave = leave.min(far);
         if enter > leave {
             return None;
         }
     }
-    Some((enter, normal))
+    Some((enter, normal.unwrap_or_else(|| -span.normalize_or_zero())))
 }
 
 /// The first of `boxes` along `a`→`b`. Of boxes hit at the same distance

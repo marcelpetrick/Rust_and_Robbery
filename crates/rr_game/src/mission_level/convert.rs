@@ -797,6 +797,8 @@ fn stairs(b: &mut Builder, theme: Theme, ctx: &Ctx) {
                 let drop = top_below(&colliders, beside + Vec3::Y * body.step_height)
                     .is_some_and(|h| step_top - h > 1.0);
                 if drop && !held {
+                    // Air: the rail and the posts are mostly open space,
+                    // so an arrow drops onto the step.
                     b.blocker(
                         point(at(i as f32), step_top, side + into * 0.01),
                         point(
@@ -804,7 +806,7 @@ fn stairs(b: &mut Builder, theme: Theme, ctx: &Ctx) {
                             step_top + RAIL_HEIGHT,
                             side + into * 0.09,
                         ),
-                        Stuff::Wood,
+                        Stuff::Air,
                     );
                 }
             }
@@ -1417,7 +1419,9 @@ fn railings(b: &mut Builder, ctx: &Ctx, parts: &[(Aabb, Surface)]) {
                 );
                 let blocker_a = face.at(a, top, -0.09);
                 let blocker_c = face.at(c, top + RAIL_HEIGHT, -0.01);
-                b.blocker(blocker_a, blocker_c, Stuff::Wood);
+                // Air: between the balusters is open space, so an arrow
+                // drops onto the floor on the shooter's side.
+                b.blocker(blocker_a, blocker_c, Stuff::Air);
                 let n = ((c - a) / 0.3).round().max(1.0) as usize;
                 for i in 0..=n {
                     let l = (a + (c - a) * i as f32 / n as f32).clamp(a + 0.03, c - 0.03);

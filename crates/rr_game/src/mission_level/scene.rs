@@ -379,7 +379,8 @@ impl Builder {
         self.push(a, b, Some(look), false, look.stuff());
     }
 
-    /// An invisible box that blocks; `stuff` is what is drawn in it.
+    /// An invisible box that blocks; `stuff` is what is drawn in it, or
+    /// `Air` where that is mostly open space (a railing).
     pub fn blocker(&mut self, a: Vec3, b: Vec3, stuff: Stuff) {
         self.push(a, b, None, true, stuff);
     }
