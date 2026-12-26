@@ -564,7 +564,9 @@ pub struct LevelEntity;
 /// Entities that are neither children, resources nor observers.
 type Roots = (Without<ChildOf>, Without<IsResource>, Without<Observer>);
 
-fn roots(world: &mut World) -> HashSet<Entity> {
+/// The root entities in the order the world holds them, which is the same
+/// on every run.
+fn roots(world: &mut World) -> Vec<Entity> {
     world
         .query_filtered::<Entity, Roots>()
         .iter(world)
@@ -572,11 +574,19 @@ fn roots(world: &mut World) -> HashSet<Entity> {
 }
 
 /// Runs [`LevelBuild`], tags the new root entities with [`LevelEntity`]
-/// and runs [`LevelBuilt`].
+/// and runs [`LevelBuilt`]. Tagging moves each root to new storage, so
+/// the roots are tagged in the order the world holds them: entities of one
+/// kind stay in spawn order, queries list colliders and floor zones the
+/// same way on every run, and the later of two overlapping zones is the
+/// floor. All zones are of one kind; colliders are not (doors carry more),
+/// so only colliders of one kind are in spawn order.
 pub fn build_level(world: &mut World) {
-    let before = roots(world);
+    let before: HashSet<Entity> = roots(world).into_iter().collect();
     world.run_schedule(LevelBuild);
-    let spawned: Vec<Entity> = roots(world).difference(&before).copied().collect();
+    let spawned: Vec<Entity> = roots(world)
+        .into_iter()
+        .filter(|e| !before.contains(e))
+        .collect();
     for entity in spawned {
         world.entity_mut(entity).insert(LevelEntity);
     }
@@ -817,7 +827,8 @@ mod tests {
         }
         assert!(whole_walls > 0, "a weathered wall is among them");
         assert_eq!(snapshot.ladders.len(), 1);
-        assert_eq!(snapshot.zones.len(), bp.zones.len());
+        // The later of two overlapping zones is the floor: blueprint order.
+        assert_eq!(snapshot.zones, bp.zones);
         let ladder = snapshot.ladders[0].bounds;
         assert!(ladder.min.abs_diff_eq(bp.ladders[0].volume.min, 1e-5));
         assert!(ladder.max.abs_diff_eq(bp.ladders[0].volume.max, 1e-5));
@@ -1092,6 +1103,54 @@ mod tests {
         build_level(world);
         assert_eq!(world.resource::<Built>().0, 2);
         assert_eq!(world.query::<&GameLight>().iter(world).count(), lights);
+    }
+
+    #[test]
+    fn a_build_keeps_its_zones_and_colliders_in_spawn_order() {
+        // Later zones win where they overlap, and the player slides along
+        // the boxes in their order: both lists must be the same on every
+        // build, the first and one after a clear.
+        const N: usize = 40;
+        let cell = |i: usize| Vec3::new(i as f32, 100.0, 0.0);
+        let mut app = headless();
+        app.add_systems(LevelBuild, move |mut commands: Commands| {
+            for i in 0..N {
+                commands.spawn(SurfaceZone {
+                    surface: SurfaceKind::Wood,
+                    aabb: Aabb::from_center(cell(i), Vec3::splat(0.5)),
+                });
+                commands.spawn((
+                    Transform::from_translation(cell(i)),
+                    Collider {
+                        half_extents: Vec3::splat(0.5),
+                    },
+                ));
+            }
+        });
+        let spawned: Vec<Vec3> = (0..N).map(cell).collect();
+        let order = |world: &World| {
+            let w = world.resource::<StaticWorld>();
+            let zones: Vec<Vec3> = w
+                .zones
+                .iter()
+                .map(|z| z.bounds.center())
+                .filter(|c| c.y > 50.0)
+                .collect();
+            let boxes: Vec<Vec3> = w
+                .collision
+                .boxes
+                .iter()
+                .map(Aabb::center)
+                .filter(|c| c.y > 50.0)
+                .collect();
+            (zones, boxes)
+        };
+        app.update();
+        assert_eq!(order(app.world()), (spawned.clone(), spawned.clone()));
+        clear_level(app.world_mut());
+        build_level(app.world_mut());
+        app.update();
+        assert_eq!(order(app.world()), (spawned.clone(), spawned));
     }
 
     #[test]
