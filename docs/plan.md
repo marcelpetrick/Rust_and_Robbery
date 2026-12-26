@@ -87,13 +87,22 @@ never published.
 
 ## In progress
 
-State on 2026-12-26 15:43 (Berlin): v0.10.0 ("the fight, part 3") is being built on `rc/v0.10.0`; nothing of it is
-released. Built and merged ([plan v0.10.0](../plans/v0.10.0.md), section 7): wound points, mail and the slower wounded
-guard, saved as version 5 (A1); a guard who sees you is wounded, not killed, by a blade from the front (A2); lines of his
-own for a sword wound (A3) ([record](reviews/v0.10.0-wounds.md)); and the material half of B3a, what every surface is
-made of and where a dropped arrow lies, which no arrow uses yet ([record](reviews/v0.10.0-arrows.md)). Open: the slow
-drawn bow (B1), the arrow zones, draw power and flinch (B2), the arrows that drop, stay and are picked up (B3a, B3b,
-B4), maintenance, the release texts and pictures, the profiling runs and the looks on a GPU.
+State on 2026-12-26 19:55 (Berlin): work on v0.10.0 ("the fight, part 3") is paused; nothing of it is released. The newest
+release is 0.9.1. Merged into `rc/v0.10.0` ([plan v0.10.0](../plans/v0.10.0.md), section 7): wound points, mail and the
+slower wounded guard (A1), a guard who sees you is wounded, not killed, from the front (A2), sword lines (A3)
+([record](reviews/v0.10.0-wounds.md)), and the material of every surface ([record](reviews/v0.10.0-arrows.md)).
+
+Committed on work branches, not merged into `rc/v0.10.0` yet:
+
+- `wip/arrows` (`69688d3`): the slow drawn bow (B1), zones, draw power and flinch (B2), arrows that drop from stone (B3a)
+  and arrows that stay, also in guards and in saves (B3b).
+- `wip/stuff` (`48143e6`): the review fixes of B1 and B2 (Q84), and the snap and splinters of a broken arrow (Q85).
+- `wip/stay` (`7f38f7a`): both branches above, joined.
+
+Begun, not committed and not fully tested: picking up arrows (B4); the fixes of the review of B3b, with an arrow that slips
+out beside a fallen guard (Q86) and no snap for a poison arrow; an arrow that floats above walled stairs, and splinters that
+outlive a load. Next: finish these three, review B4, merge, then the documents of B1 to B4, profiling, the full pipeline
+with coverage, maintenance, release texts and pictures.
 
 State on 2026-12-26 13:05 (Berlin): v0.9.1 ("the fight, part 2") is the latest published release: every job of its release
 run 51938581578 passed, Windows included, the seven files match `SHA256SUMS.txt`, and the page starts with the changelog
