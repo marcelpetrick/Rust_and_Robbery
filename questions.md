@@ -34,7 +34,8 @@ releases, the quiet frame-rate run, and the blackjack's reach. Q71 comes from th
 plan and the wish list already follow it.
 
 Q72 comes from the review of the blows that land (stream A of plan v0.9.0). It is decided as proposed on the same word
-of the owner, and you can change it like the others.
+of the owner, and you can change it like the others. Q75 comes from the review of the hit stop (V4 of plan v0.9.0) and
+is decided the same way on 2026-12-26.
 
 ## Q1. First-person gloved hands
 
@@ -938,3 +939,21 @@ first, with a game test that passes him without an alarm, for 0.9.0 after the do
   test `a_blunt_arrow_into_the_court_draws_gustav_off_and_the_thief_slips_past`, red before the fix.
 - Other choices: a softer strip of ground by the gate (earth instead of cobbles); or leave him as he is and tell in the
   mission design that the cosh, after an alarm, is the way in.
+
+## Q75. Where the cut is fastest (2026-12-26)
+
+Q67 moved the speed curve of the swings to 0.9.0. The swing study (X7) asks for the fastest moment of each cut at 60
+to 70 % of its arc, with the contact at that moment. Since 0.9.0 a cut lands on each body when the blade of the rules
+passes him, and that blade sweeps the arc at an even pace ([combat design](docs/design/combat.md), section 4.2). The
+drawn cut follows that blade (section 8 of the [swing study](docs/design/melee-swings.md)), so its key pose stands at
+50 % of the arc, where the blade crosses the middle of the view. Measured on the drawn cut, its point is fastest at
+0.37 of the arc time on a cut from the right and at 0.64 on a cut from the left. So the agreed check of X7 (0.6 to 0.7)
+is not met.
+
+Proposal: the cut keeps its key pose and its rule blade at 50 % of the arc, because the drawn blade is then where the
+blow hits. A quick click reaches the key pose 0.195 s after the press.
+
+- Answer: **GO** (decided 2026-12-26, on the owner's word to answer open questions). You can change it like the others.
+- Other choice: the key pose at 65 % of the arc (0.2175 s after a quick click), as X7 planned. The drawn point would
+  then stand about 0.2 of the half picture away from the blade that hits, and it needs `SLASH_CONTACT` 0.65 and a new
+  bound in section 8 of the swing study.

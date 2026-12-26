@@ -83,17 +83,11 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-26 04:27 (Berlin): the fire arrows (F1, WISH-035) are built on `wip/fire`: two bundles with 7 fire arrows
-in the warehouse. Their review found one MEDIUM and three LOW problems; all four are fixed on the branch, with a larger
-halo on `low` and a warehouse roof that reads as old lead ([review record](reviews/v0.9.0-fire-arrows.md)). Open: the
-larger halo and the new roof seen on a GPU, and the merge into `rc/v0.9.0`.
-
-State on 2026-12-26 02:04 (Berlin): the gloved hands, the diagonal cuts, the drawn blackjack at contact, the thrust to
-the middle and the view step of stream B (V1, V3, WISH-058, WISH-034) are merged into `rc/v0.9.0` (`43087d9`), so
-the reach-and-tip check of WISH-067 exists (`viewmodel::swing::tests::reach_and_tip_agree_within_5_cm`). Open for
-v0.9.0: stream C on `wip/doors` (C3, G1 and the doors and sentry fixes BUG-007 to BUG-009), the fire arrows (F1),
-the hit stop (V4), the weapons look list (W1), a review record of stream B, the profiling runs, pictures and frame
-time; then B1 and B2.
+State on 2026-12-26 05:22 (Berlin): all streams of v0.9.0 are merged into `rc/v0.9.0`: the hits (K1), the old walls
+and the rust (R1, R2, VR), the hands and cuts (V1, V3), the hit stop and early control (V4), the weapons look list (W1),
+the doors and climbs (C3, G1, BUG-006 to BUG-009) and the fire arrows (F1). Each has its review record in
+[reviews](reviews/README.md), and the pictures of all but the hit stop were accepted on a GPU. Open: the fixes of the
+review of the whole branch, the clips and pictures of the release, then B1 and B2.
 
 State on 2026-12-26 01:28 (Berlin): the blows that land (K1a to K1c, WISH-067) and the rust and old walls (stream E,
 WISH-088 and WISH-089) are in `rc/v0.9.0`, with their review records ([hits](reviews/v0.9.0-hits.md),
@@ -159,7 +153,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Maintenance cycle: dependencies, security, documents, badges; three review rounds | WISH-079 (owner 2026-12-12) | `wip/docs1` and the review branches | Review round 1 fixes merged (`5de214f`, `c446537`, `c0cbf2d`, `1146c67`); review round 2 fixes merged (`1e0cd6c`); review rounds 1 to 3 done, no HIGH or MEDIUM open ([record](reviews/v0.6.0-review-rounds.md)); review round 4 done; profile run P6 recorded; published in v0.6.0; the mutation gate waits for the owner |
 | Photo-scanned CC0 textures (ambientCG) | WISH-029 (owner 2026-12-11) | `wip/textures` | Merged; release v0.7.0 |
 | Five more CC0 texture sets: wool, linen, iron, chainmail, rope | WISH-038 (owner 2026-12-11) | `wip/textures2` | Merged; release v0.7.0 |
-| Sword and blackjack swings, refined bow, draw sound, arrows on 4 to 8, glowing fire arrow | WISH-034, WISH-035 (owner 2026-12-12; swings with hands 2026-12-14, Q40) | `wip/weapons2`, `wip/swing` | Merged: the port and the fixes X2 and X3, release v0.8.0; the fixes X1 and X4 to X6 of the swing study ([melee swings](design/melee-swings.md)) merged into `rc/v0.9.0` (`43087d9`), X7 to X9 (V4) open, release v0.9.0 (plan v0.8.0, D17, Q67); the pose pictures of the sword and the bow looked at on a GPU on 2026-12-25 (the blackjack's poses open); the fire arrows in the warehouse (F1, Q65) built on `wip/fire`, their glow looked at on a GPU on 2026-12-26 |
+| Sword and blackjack swings, refined bow, draw sound, arrows on 4 to 8, glowing fire arrow | WISH-034, WISH-035 (owner 2026-12-12; swings with hands 2026-12-14, Q40) | `wip/weapons2`, `wip/swing` | Merged: the port and the fixes X2 and X3, release v0.8.0; the fixes X1 and X4 to X9 of the swing study ([melee swings](design/melee-swings.md)) in v0.9.0 (plan v0.8.0, D17, Q67); the pose pictures of the sword and the bow looked at on a GPU on 2026-12-25; X1 and X4 to X6 merged into `rc/v0.9.0` on 2026-12-26 ([review record](reviews/v0.9.0-swing.md)), the pictures of the blackjack, the bow and the ten cut poses accepted on a GPU on 2026-12-26; X8, X9 and the control of X7 merged on 2026-12-26, the speed curve of X7 overtaken (plan v0.9.0, D7); clips open; the fire arrows in the warehouse (F1, Q65) merged, their glow accepted on a GPU on 2026-12-26 |
 | Graphics presets: ambient occlusion, anti-aliasing, soft shadows, grading, torch flicker | WISH-033 | `wip/graphics` | Merged; frame rates measured ([graphics design, section 7](design/graphics.md#7-results)); release v0.7.0 |
 | Sound v2: natural steps, hits, owls, night ambience, spatial reverb | WISH-032 | `wip/sound2` | Plan written, red team next; release v0.13.0 |
 | Particles, audio engine, physics, CI hardening | WISH-031 | — | Planned; release v0.12.0 |
@@ -176,7 +170,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Fire arrows set straw alight; the fire dies down | WISH-050 (owner 2026-12-12) | — | Planned; release after v0.14.0 |
 | Moon drifts slowly, nicer moon and sky, moonlight shadows follow | WISH-051 (owner 2026-12-12) | — | Planned; release v0.13.0 |
 | Night ambience: owls, crickets, wind, birds | WISH-052 (owner 2026-12-12) | `wip/sound2` (night part) | Planned; release v0.13.0 |
-| Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | Planned; weapons and arrows in v0.9.0 (plan v0.8.0, D17), pickups and tools in v0.12.0 (Q57) |
+| Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | In progress: weapons and arrows in v0.9.0 (plan v0.8.0, D17): the look list written ([weapons record](reviews/v0.9.0-weapons.md), on `wip/feel`), the clips open; pickups and tools in v0.12.0 (Q57) |
 | Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/bowstring` | Merged into `rc/v0.8.0` on 2026-12-25 (V5, `40d97ce`; review fixes `b83a62d`, [review record](reviews/v0.8.0-bow.md)); pictures and a clip of a full draw and shot looked at on a GPU; done for release v0.8.0; taken again from the release build before the tag; the hands of the defect come with WISH-058 in v0.9.0 |
 | Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.8.1; each release adds its row |
 | Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1 to P9 and the one-line records P5a to P5f in `docs/performance.md` (P6 to P9 on a busy machine: builds compared in pairs only); the runs due between P7 and P8 were missed, and P8 names that; next runs every five commits on the integration branch; hot-spot fixes come in the release whose run finds them |
@@ -185,7 +179,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Sound plays again: the synthesized sounds reach the audio player (0.4.0 and 0.5.0 were silent) | WISH-021 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`bd76fe5`); the release build is heard (S4 at `502d7e1`; 0.7.0 on `rr_silent` on 2026-12-24); listening review open; release v0.5.1 |
 | Missions start with the best gear; the yard keeps its bow lesson | WISH-056 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`e723cbf`), reviewed; release v0.5.1 |
 | No body overlap; guards strike from arm's length | WISH-057 (owner 2026-12-12) | `wip/reach`, rebuilt on `wip/reach2` | Merged into `rc/v0.8.0` on 2026-12-25: guard side and raised arm (R1) and the thief's body (R2) (study S3), reviewed and fixed in the branch ([review record](reviews/v0.8.0-guards.md)); a let-go of a ladder inside a guard lands beside him (release candidate review, #4); release v0.8.0; first build on `wip/reach` (Q21) |
-| First-person gloved hands | WISH-058 (owner 2026-12-12) | `wip/swing` | The hands on the weapon grips merged into `rc/v0.9.0` (`43087d9`, V1), release v0.9.0; the rest of the wish in v0.12.0 (Q58; plan v0.8.0, D17) |
+| First-person gloved hands | WISH-058 (owner 2026-12-12) | `wip/swing` | In progress: the hands on the weapon grips merged into `rc/v0.9.0` on 2026-12-26 ([review record](reviews/v0.9.0-swing.md)), pictures accepted on a GPU; candles and chests in release v0.12.0 (Q58; plan v0.8.0, D17) |
 | Weapon sway while walking, turning and breathing | WISH-059 (owner 2026-12-12) | — | Planned; release v0.12.0 |
 | HUD in parchment and ink | WISH-060 (owner 2026-12-12) | — | Planned; release v0.13.0 |
 | Town horizon: rooftops, a church tower, lit windows | WISH-061 (owner 2026-12-12) | — | Planned; release v0.13.0 |
@@ -214,7 +208,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Main menu notice about an old `./saves` folder left alone | WISH-085 (owner 2026-12-24, Q52) | `wip/menu` | Merged into `rc/v0.8.0`; release v0.8.0; branch review fixed ([review record](reviews/v0.8.0-menu.md)) |
 | Guards walk stairs to their posts on another floor | WISH-086 (Q66, 2026-12-25) | — | Planned; release v0.10.0 "the fight, part 3" (Q68) |
 | SBOMs in SPDX and CycloneDX on every release page | WISH-087 (owner 2026-12-25) | `rc/v0.8.1` | Done, published with v0.8.1 on 2026-12-25 (`7f39e18`, `ba9b82b`); reviewed and fixed ([review record](reviews/v0.8.1-sbom.md)); changelog 0.8.1 ([plan v0.8.1](../plans/v0.8.1.md)) |
-| Worn metal: slightly rusty weapons, helmets and fittings, not new gear for every guard | WISH-088 (owner 2026-12-25) | `wip/wear` | In progress: merged into `rc/v0.9.0` ([review record](reviews/v0.9.0-wear.md), [wear design](design/wear.md)); not every listed picture is named as accepted; release v0.9.0 |
+| Worn metal: slightly rusty weapons, helmets and fittings, not new gear for every guard | WISH-088 (owner 2026-12-25) | `wip/wear` | In progress: merged into `rc/v0.9.0` ([review record](reviews/v0.9.0-wear.md), [wear design](design/wear.md)); not every listed picture is named as accepted; the rust in hand (VR) is done by the merges, the sword looked at again on 2026-12-26; release v0.9.0 |
 | Old walls: chipped stones, cracks, damp, rust streaks, fallen plaster, rubble, moss; drawn only | WISH-089 (owner 2026-12-25) | `wip/wear` | In progress: merged into `rc/v0.9.0` ([review record](reviews/v0.9.0-wear.md), [wear design](design/wear.md)); frame time runs open; release v0.9.0 |
 
 Review records of the merged streams (reviewed commit, findings, fixes, checks): [docs/reviews](reviews/README.md).

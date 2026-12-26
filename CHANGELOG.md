@@ -43,7 +43,9 @@ hand-written section of this file is put above them.
 - **levels:** The warehouse roof looks like old lead: flat, pale grey sheets with rolled seams, where it looked like
   rippling water before. It is only drawn: footing and paths are as before.
 - **weapons:** A blow that hits holds still for a moment before it follows through, so you feel it land (WISH-034).
-  Only the picture holds; the rules run on.
+  Only the picture holds; the rules run on. After a thrust or a held cut you strike again sooner: a click 0.55 s after
+  the last blow began now strikes while the weapon still comes back, instead of being lost, and the new blow starts
+  from where the weapon is. The thrust comes back in 0.22 s instead of 0.26 s.
 
 ### Fixes
 
@@ -72,7 +74,7 @@ hand-written section of this file is put above them.
 - **reviews:** New records: the blows that land and the rusty metal and old walls.
 - **plan:** The plan of 0.9.0 "the fight, part 2" (`plans/v0.9.0.md`) splits the rest of the fight: arrows that
   wound and stay in 0.10.0, guard attacks and falls in 0.11.0 (Q68).
-- **questions:** Q56 to Q58 and Q60 to Q74 are decided.
+- **questions:** Q56 to Q58 and Q60 to Q75 are decided.
 - **manual:** The manual gives the reach and arc of each blow, the hit sound, the flinch and the view step, how to
   climb, and the guards' new ways through the mansion. The README describes the game of 0.9.0.
 

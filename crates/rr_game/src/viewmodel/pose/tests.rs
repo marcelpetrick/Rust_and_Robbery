@@ -69,6 +69,7 @@ fn blow_views() -> Vec<(Equip, HeldView)> {
 fn bow_view(power: f32, secs: f32, since_release: f32) -> HeldView {
     HeldView {
         blow: None,
+        from: None,
         secs,
         sway: 1.0,
         power,
@@ -428,6 +429,7 @@ fn the_fill_lamp_follows_the_light_and_the_bow_sways() {
     );
     let view = HeldView {
         blow: Some(Blow::at(Stroke::Cosh, 0.2)),
+        from: None,
         secs: 1.0,
         sway: 0.5,
         power: 0.4,

@@ -153,6 +153,9 @@ pub fn string_nock(power: f32, ring: f32) -> Vec3 {
 pub struct HeldView {
     /// The blow in progress, if any.
     pub blow: Option<Blow>,
+    /// The drawn blow this one eases in from, and the seconds since it
+    /// began (see [`super::blow::Shown`]).
+    pub from: Option<(Blow, f32)>,
     /// Seconds since start, for slow movements.
     pub secs: f32,
     /// Aim sway of the bow.
@@ -192,13 +195,16 @@ fn aim_turn() -> Quat {
     Quat::from_rotation_arc(along, Vec3::NEG_Z)
 }
 
-/// Pose of a weapon's root for what the hands are doing.
+/// Pose of a weapon's root for what the hands are doing: a blow eases in
+/// from where the last one stood.
 pub fn held_pose(equip: Equip, view: &HeldView) -> Transform {
-    let mut pose = match equip {
+    let at = match equip {
         Equip::Bow => return bow_pose(view),
-        Equip::Blackjack => swing::blackjack_pose(view.blow.as_ref()),
-        Equip::Sword => swing::sword_pose(view.blow.as_ref()),
+        Equip::Blackjack => swing::blackjack_at,
+        Equip::Sword => swing::sword_at,
     };
+    let from = view.from.map(|(old, age)| (at(Some(&old)), age));
+    let mut pose = swing::eased_in(at(view.blow.as_ref()), from).transform();
     pose.translation += swing::idle_sway(view.secs);
     pose
 }
