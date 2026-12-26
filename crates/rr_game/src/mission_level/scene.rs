@@ -7,6 +7,7 @@
 //! turns it into entities, so the tests can check the geometry directly.
 
 use super::look::Look;
+use super::wear::Weathering;
 use crate::collision::Aabb;
 use crate::level::blueprint::{LevelLayout, LightKind, SurfaceKind, ZoneSpec};
 use crate::models::PropKind;
@@ -298,6 +299,8 @@ pub struct MissionScene {
     pub extraction: Aabb,
     /// Points of interest for the rest of the game.
     pub layout: LevelLayout,
+    /// Signs of age on the walls; drawn only (WISH-089).
+    pub wear: Weathering,
 }
 
 impl MissionScene {

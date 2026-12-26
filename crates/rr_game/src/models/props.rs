@@ -254,7 +254,7 @@ pub fn torch(seed: u32) -> Model {
         ],
         16,
     );
-    m.add_fitted(Mat::Iron, &socket);
+    m.add_fitted(Mat::RustyIron, &socket);
     let mut outline = vec![p(0.0, -0.15)];
     outline.extend((0..=10).map(|k| {
         let y = -0.15 + 0.15 * k as f32 / 10.0;
@@ -275,7 +275,7 @@ pub fn torch(seed: u32) -> Model {
         ],
         16,
     );
-    m.add_fitted(Mat::Iron, &collar);
+    m.add_fitted(Mat::RustyIron, &collar);
     // A pitch-soaked rag wound round the head: a sleeve whose radius steps
     // out along a spiral, so each turn overlaps the one below.
     let rag_profile: Vec<Vec2> = (0..=6)
@@ -357,9 +357,9 @@ pub fn brazier(height: f32, seed: u32) -> Model {
         32,
         |a, v| 1.0 + 0.012 * (ring_noise(a + v * 6.0, 7, seed ^ 0xB0) - 0.5),
     );
-    m.add_fitted(Mat::Iron, &bowl);
+    m.add_fitted(Mat::RustyIron, &bowl);
     m.add_fitted_loop(
-        Mat::Iron,
+        Mat::RustyIron,
         &tube_loop(&circle(0.428, height - 0.012, 40), |_| 0.016, 8),
     );
     // Three legs, held by a ring where they pass its height.
@@ -367,9 +367,9 @@ pub fn brazier(height: f32, seed: u32) -> Model {
     for k in 0..3 {
         let a = k as f32 / 3.0 * TAU + FRAC_PI_2;
         let path = brazier_leg(a, bottom);
-        m.add_fitted(Mat::Iron, &tube(&path, |t| 0.026 - 0.007 * t, 8, true));
+        m.add_fitted(Mat::RustyIron, &tube(&path, |t| 0.026 - 0.007 * t, 8, true));
         m.add_fitted(
-            Mat::Iron,
+            Mat::RustyIron,
             &moved(
                 &ellipsoid(Vec3::new(0.038, 0.03, 0.038), 4, 10),
                 path[path.len() - 1],
@@ -381,7 +381,7 @@ pub fn brazier(height: f32, seed: u32) -> Model {
         .min_by(|x, y| (x.y - ring_y).abs().total_cmp(&(y.y - ring_y).abs()))
         .map_or(0.0, |q| q.x);
     m.add_fitted_loop(
-        Mat::Iron,
+        Mat::RustyIron,
         &tube_loop(&circle(reach, ring_y, 36), |_| 0.011, 6),
     );
     // The glowing bed: a low dome in the middle of the bowl, under the

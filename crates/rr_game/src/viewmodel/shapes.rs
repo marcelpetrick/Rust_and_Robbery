@@ -211,7 +211,7 @@ pub fn blade() -> MeshData {
 /// pommel.
 pub fn sword() -> Model {
     let mut m = Model::default();
-    m.add(Mat::Silver, &blade());
+    m.add(Mat::Blade, &blade());
     let quillons = tube(
         &crate::models::geom::bezier(
             Vec3::new(-0.105, GUARD_Y + 0.016, 0.0),
