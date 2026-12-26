@@ -44,3 +44,4 @@ A review record is the written result of one independent review of one stream br
 | v0.9.0 | The weapons look list and BUG-002 (WISH-053, BUG-002) | [v0.9.0-weapons.md](v0.9.0-weapons.md) |
 | v0.9.0 | The doors: doorways 1.0 m wide, climbs that end on top, the link doors and a way past Gustav (BUG-006 to BUG-009, WISH-081) | [v0.9.0-doors.md](v0.9.0-doors.md) |
 | v0.9.0 | Fire arrows to find in the warehouse, and a lead roof that looks like lead (WISH-035, WPN-006) | [v0.9.0-fire-arrows.md](v0.9.0-fire-arrows.md) |
+| v0.9.0 | The release candidate: findings and their resolution | [v0.9.0-release.md](v0.9.0-release.md) |

@@ -1982,6 +1982,54 @@ fn a_door_shut_during_the_wind_up_stops_the_blow() {
 }
 
 #[test]
+fn a_cut_as_the_door_opens_meets_the_leaf_where_it_is_drawn() {
+    // Final review, #3: a guard stands 0.5 m behind the shut shed door. The
+    // thief opens it and cuts at once. The door's collider jumps to the open
+    // end, but at the cut's contact the leaf has swung only about a third of
+    // the way and still stands in the line: the cut meets the leaf. With the
+    // door opened long before, the same cut wounds him.
+    for opened_before in [true, false] {
+        let mut app = telling_app();
+        no_guards(&mut app);
+        arm(&mut app, melee_kit(Equip::Sword));
+        let set_door = |app: &mut App, open: bool| {
+            app.world_mut()
+                .query::<&mut crate::interact::Door>()
+                .single_mut(app.world_mut())
+                .unwrap()
+                .open = open;
+        };
+        if opened_before {
+            set_door(&mut app, true);
+            run(&mut app, 90);
+        }
+        let inside = Vec3::new(-16.4, 0.0, -9.5);
+        let g = post(&mut app, inside, Vec3::NEG_Z, AwarenessState::Alerted);
+        place(
+            &mut app,
+            Vec3::new(-16.4, 0.0, -8.1),
+            inside + Vec3::Y * 1.2,
+        );
+        run(&mut app, 2);
+        set_door(&mut app, true);
+        command(&mut app, GameCommand::Primary);
+        run(&mut app, 40);
+        let door = app
+            .world_mut()
+            .query::<&crate::interact::Door>()
+            .single(app.world())
+            .unwrap()
+            .t;
+        assert!(door > 0.99, "the door is open by now: {door}");
+        assert_eq!(
+            brain(&app, g).wounds,
+            u8::from(opened_before),
+            "opened before: {opened_before}"
+        );
+    }
+}
+
+#[test]
 fn unconscious_dead_and_carried_guards_are_never_in_the_arc() {
     // An unconscious guard right in front of a standing one does not take
     // the cut and does not shield him; a dead one and a carried one are

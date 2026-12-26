@@ -128,7 +128,8 @@ cause is not known.
    of a cosh) to the contact, and it eases back by the end of the blow. The view steps only when there is something
    to hit: when the step starts, a standing guard, a sleeper or a dummy must lie in the blow's arc within its reach,
    with a free line. The arc's own rule (`rr_core::arc::first_hit`) judges that, with heights counted from the last
-   ground contact (`PlayerFooting`), as for the hit itself. The step keeps its target by the same arc: a body counts
+   ground contact (`PlayerFooting`), each guard's own eyes and the line test of the hit itself
+   (`viewmodel::step::BlowLine`, final release review of 0.9.0, #2 and #3). The step keeps its target by the same arc: a body counts
    while any part of it lies in the arc, its centre within the half arc plus asin(0.3 m / d), d no less than 0.6 m
    (Q72, `rr_core::arc::Strike::body_in_arc`, which the rule uses too). So a body that the rule finds only by its rim
    is kept, and the step does not turn back on the next frame (third swing review, #2). The step decides in the frame

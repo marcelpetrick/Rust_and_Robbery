@@ -258,7 +258,8 @@ impl Plugin for StealthPlugin {
                 )
                     .chain()
                     .in_set(StealthUpdate)
-                    .after(simulate_player),
+                    .after(simulate_player)
+                    .after(crate::level::sync_static_world),
             );
     }
 }
@@ -623,5 +624,26 @@ mod tests {
             (lit - (before + fire).min(1.0)).abs() < 1e-5,
             "{before} -> {lit}"
         );
+    }
+
+    #[test]
+    fn the_occluders_follow_a_door_in_the_tick_it_swings() {
+        // Final review: the occluders are copied from the level's boxes after
+        // the fixed tick has moved a swinging door's box, so sight and sound
+        // in that tick already meet the door where it now blocks.
+        let mut app = crate::testing::game_app();
+        app.world_mut()
+            .query::<&mut crate::interact::Door>()
+            .single_mut(app.world_mut())
+            .unwrap()
+            .open = true;
+        for frame in 0..10 {
+            app.update();
+            let world = &app.world().resource::<StaticWorld>().collision.boxes;
+            assert!(
+                app.world().resource::<Occluders>().0 == bridge::occluders(world),
+                "frame {frame}: the occluders lag the level's boxes"
+            );
+        }
     }
 }

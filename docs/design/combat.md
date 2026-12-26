@@ -321,10 +321,11 @@ each level-ground number from the tip within 5 cm stays open until then.
   sides reach alike (guard review of 0.8.0, #7).
 - **No blow through a wall.** At contact the blow needs a free line from the attacker's eye to the target's eye or to
   the target's chest (a guard's chest 1.2 m above his feet, the player's chest as `stealth` takes it today; a dummy has
-  only its chest). Free means that no collision box of the level cuts the line: the occluders of `stealth`
-  (`sync_occluders`: every collision box, so walls, closed doors, furniture, crates and the top either side stands on).
-  This is the test today's catch already makes (`guards::perceive`), and the eye-to-eye line is the same line both
-  ways, so a player on a top and a guard below reach each other alike (pass 3, #10): from a crouched player on a 1.5 m
+  only its chest). Free means that no collision box of the level cuts the line: walls, closed doors, furniture, crates
+  and the top either side stands on. A swinging door counts where it is seen (final release review of 0.9.0, #3): a
+  door that is open or opening by its leaf where it is drawn, a door that is shut or told to shut by its shut box at
+  once (`viewmodel::step::BlowLine`, which the view step uses too). The guard's catch makes the same test over the
+  occluders of `stealth` (`guards::perceive`), and the eye-to-eye line is the same line both ways, so a player on a top and a guard below reach each other alike (pass 3, #10): from a crouched player on a 1.5 m
   top to a guard 1.6 m away, the line to the guard's chest crosses the near edge of the top at 1.42 m (blocked), the
   line to his eye at 1.72 m or higher (free). Unconscious and dead guards (`is_incapacitated`), carried guards and animals
   are never in the arc; a sleeper in his bed is (today's code already skips incapacitated and carried guards). This holds for the player from 0.9.0 (K1) and for a guard's blow from 0.8.0 (section 5:
