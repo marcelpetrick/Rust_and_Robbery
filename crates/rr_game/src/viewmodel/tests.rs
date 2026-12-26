@@ -49,6 +49,7 @@ fn pin(equip: Equip, pose: Pose) -> ViewModelPin {
 
 #[test]
 fn the_pin_follows_the_command_line() {
+    use crate::cli::CutAt;
     let none = ViewModelPin::default();
     let actual = Blow::start(Equip::Sword, false);
     assert_eq!(none.blow(actual), actual);
@@ -81,7 +82,25 @@ fn the_pin_follows_the_command_line() {
     assert!(power(Pose::Rest).abs() < f32::EPSILON);
     assert!((power(Pose::HalfDraw) - 0.5).abs() < f32::EPSILON);
     assert!((power(Pose::Draw) - 1.0).abs() < f32::EPSILON);
-    for pose in [Pose::Windup, Pose::Swing, Pose::Thrust] {
+    // A cut pose holds a cut from its side that far through the fast arc:
+    // its start is the wind-up, its middle the contact.
+    let left = Stroke::Slash { from_right: false };
+    let moment = |from_right, at| sword(Pose::Cut { from_right, at });
+    assert_eq!(moment(true, CutAt::Start), sword(Pose::Windup));
+    assert_eq!(moment(true, CutAt::Half), sword(Pose::Swing));
+    assert_eq!(
+        moment(false, CutAt::ThreeQuarters),
+        Some(Blow::at(left, SLASH_WIND_UP + 0.75 * blow::SLASH_ARC))
+    );
+    assert_eq!(
+        moment(false, CutAt::End),
+        Some(Blow::at(left, SLASH_WIND_UP + blow::SLASH_ARC))
+    );
+    let cut_pose = Pose::Cut {
+        from_right: false,
+        at: CutAt::Quarter,
+    };
+    for pose in [Pose::Windup, Pose::Swing, Pose::Thrust, cut_pose] {
         assert!(pin(Equip::Sword, pose).power(0.7).abs() < f32::EPSILON);
     }
     assert!((pin(Equip::Bow, Pose::Draw).steady(0.3, -1.0) + 1.0).abs() < f32::EPSILON);
@@ -341,6 +360,25 @@ fn everything_in_hand_is_rigid_and_on_the_viewmodel_layer() {
         let world = app.world();
         let parts = descendants(world, root);
         assert!(parts.len() >= 3, "{equip:?}");
+        // A gloved hand holds every weapon: the fine leather and its
+        // stitches as fine detail, and the plain leather for the low preset.
+        let gloves: Vec<Entity> = parts
+            .iter()
+            .copied()
+            .filter(|e| world.get::<Glove>(*e).is_some())
+            .collect();
+        let hands = if equip == Equip::Bow { 2 } else { 1 };
+        assert_eq!(gloves.len(), 3 * hands, "{equip:?} gloves");
+        let fine = gloves
+            .iter()
+            .filter(|e| world.get::<FineDetail>(**e).is_some())
+            .count();
+        assert_eq!(fine, 2 * hands, "{equip:?} fine leather and stitches");
+        let plain = gloves
+            .iter()
+            .filter(|e| world.get::<crate::graphics::PlainDetail>(**e).is_some())
+            .count();
+        assert_eq!(plain, hands, "{equip:?} plain leather");
         for e in &parts {
             if world.get::<Mesh3d>(*e).is_some() {
                 assert_eq!(world.get::<RenderLayers>(*e), Some(&viewmodel_layers()));
@@ -348,7 +386,9 @@ fn everything_in_hand_is_rigid_and_on_the_viewmodel_layer() {
             }
         }
         // Every mesh hung directly on the root moves with it unchanged,
-        // except the string and the horns, which follow the bending limbs.
+        // gloves included, except the string and the horns, which follow
+        // the bending limbs. The draw hand is no mesh: its glove hangs on
+        // it and it follows the nock.
         for e in world.get::<Children>(root).unwrap().to_vec() {
             if world.get::<Mesh3d>(e).is_some()
                 && world.get::<BowString>(e).is_none()
@@ -368,6 +408,206 @@ fn everything_in_hand_is_rigid_and_on_the_viewmodel_layer() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].0, viewmodel_layers());
     assert!(app.world().get::<PlayerCamera>(found[0].1).is_some());
+    // The sleeves hang on the camera, on the viewmodel layer, without
+    // shadows: two bars for each arm, two arms for the bow.
+    let mut bars = app
+        .world_mut()
+        .query::<(&ArmBar, &RenderLayers, &ChildOf, Has<NotShadowCaster>)>();
+    let found: Vec<(ArmBar, bool)> = bars
+        .iter(app.world())
+        .map(|(b, l, c, flat)| {
+            assert_eq!(*l, viewmodel_layers());
+            assert!(app.world().get::<PlayerCamera>(c.parent()).is_some());
+            (*b, flat)
+        })
+        .collect();
+    assert_eq!(found.len(), 8);
+    assert!(found.iter().all(|(_, flat)| *flat));
+    for (equip, arms) in [(Equip::Bow, 2), (Equip::Blackjack, 1), (Equip::Sword, 1)] {
+        let n = found.iter().filter(|(b, _)| b.equip == equip).count();
+        assert_eq!(n, 2 * arms, "{equip:?}");
+    }
+}
+
+#[test]
+fn the_arms_follow_the_weapon_in_hand_and_the_draw_hand_the_nock() {
+    for (equip, pose) in [
+        (Equip::Sword, Pose::Swing),
+        (Equip::Blackjack, Pose::Windup),
+        (Equip::Bow, Pose::Draw),
+        (Equip::Bow, Pose::HalfDraw),
+    ] {
+        let mut app = pinned_app(equip, pose);
+        run(&mut app, 2);
+        let view = shown_view(&app);
+        let expected = hands::arms(equip, held_pose(equip, &view), &view);
+        let bars: Vec<(ArmBar, Transform, Visibility)> = app
+            .world_mut()
+            .query::<(&ArmBar, &Transform, &Visibility)>()
+            .iter(app.world())
+            .map(|(b, t, v)| (*b, *t, *v))
+            .collect();
+        for (bar, t, vis) in bars {
+            if bar.equip == equip {
+                assert_eq!(vis, Visibility::Inherited, "{bar:?}");
+                assert_eq!(t, expected[bar.arm].1[bar.bar], "{bar:?}");
+            } else {
+                assert_eq!(vis, Visibility::Hidden, "{bar:?} with {equip:?}");
+            }
+        }
+        let draw = *app
+            .world_mut()
+            .query_filtered::<&Transform, With<DrawHand>>()
+            .single(app.world())
+            .unwrap();
+        assert_eq!(draw, hands::draw_hand(view.power));
+    }
+    // With nothing in hand no arm shows.
+    let mut app = game_app();
+    run(&mut app, 2);
+    let shown = app
+        .world_mut()
+        .query_filtered::<&Visibility, With<ArmBar>>()
+        .iter(app.world())
+        .filter(|v| **v != Visibility::Hidden)
+        .count();
+    assert_eq!(shown, 0);
+}
+
+#[test]
+fn the_view_steps_with_a_thrust_stops_short_of_a_wall_and_comes_back() {
+    use crate::level::StaticWorld;
+    use crate::player::{PlayerState, aim_eye, camera_transform};
+    // The camera as the player's eye puts it, and as it is shown.
+    let seen = |app: &mut App| {
+        let state = *app.world().resource::<PlayerState>();
+        let world = app.world().resource::<StaticWorld>().collision.clone();
+        let alpha = app.world().resource::<Time<Fixed>>().overstep_fraction();
+        let eye = camera_transform(&state, &world, alpha);
+        let rules = aim_eye(&state, &world);
+        let shown = *app
+            .world_mut()
+            .query_filtered::<&Transform, With<PlayerCamera>>()
+            .single(app.world())
+            .unwrap();
+        let stepped = app.world().resource::<step::ViewStep>().offset.length();
+        (eye, rules, shown, stepped)
+    };
+    let mut app = pinned_app(Equip::Sword, Pose::Thrust);
+    // Into the air the view does not step.
+    run(&mut app, 30);
+    assert_eq!(seen(&mut app).3, 0.0);
+    // A standing guard 1.7 m ahead is in the thrust's reach, so the view
+    // steps; a guard knocked out 0.6 m ahead is no limit to it.
+    let (eye, _, shown, _) = seen(&mut app);
+    let ahead = step::level_ahead(shown.rotation).unwrap();
+    let ground = Vec3::new(eye.translation.x, 0.0, eye.translation.z);
+    let guard = |state: rr_core::ai::AwarenessState, feet: Vec3| {
+        let mut brain = rr_core::ai::Guard::new(
+            rr_core::ai::GuardId(90),
+            crate::bridge::v3(feet),
+            Vec::new(),
+            1,
+        );
+        brain.state = state;
+        (
+            crate::guards::GuardBrain(brain),
+            Transform::from_translation(feet),
+        )
+    };
+    let standing = app
+        .world_mut()
+        .spawn(guard(
+            rr_core::ai::AwarenessState::Routine,
+            ground + ahead * 1.7,
+        ))
+        .id();
+    let downed = app
+        .world_mut()
+        .spawn(guard(
+            rr_core::ai::AwarenessState::Unconscious,
+            ground + ahead * 0.6,
+        ))
+        .id();
+    run(&mut app, 30);
+    let (eye, rules, shown, stepped) = seen(&mut app);
+    let thrust = step::step_length(Stroke::Thrust { from_right: true });
+    assert!(stepped > 0.1 && stepped <= thrust + 1e-5, "{stepped}");
+    assert!(
+        shown
+            .translation
+            .abs_diff_eq(eye.translation + ahead * stepped, 1e-4)
+    );
+    // The eye the rules aim and strike from stays where it was.
+    assert!(rules.abs_diff_eq(eye.translation, 1e-4));
+    // A wall 0.3 m ahead: the view backs off to 0.2 m short of it.
+    let wall = eye.translation + ahead * 0.4;
+    app.world_mut()
+        .resource_mut::<StaticWorld>()
+        .collision
+        .boxes
+        .push(crate::collision::Aabb::from_center(
+            wall,
+            Vec3::new(0.1, 1.0, 0.1),
+        ));
+    run(&mut app, 1);
+    let (eye, _, shown, stepped) = seen(&mut app);
+    assert!(stepped <= 0.1 + 1e-4, "{stepped}");
+    assert!(
+        shown
+            .translation
+            .abs_diff_eq(eye.translation + ahead * stepped, 1e-4)
+    );
+    app.world_mut()
+        .resource_mut::<StaticWorld>()
+        .collision
+        .boxes
+        .pop();
+    // A dummy standing 0.6 m ahead stops the view 0.2 m short of its body;
+    // knocked down, it no longer does.
+    let feet = Vec3::new(eye.translation.x, 0.0, eye.translation.z) + ahead * 0.6;
+    let dummy = app
+        .world_mut()
+        .spawn((
+            crate::interact::Dummy::default(),
+            Transform::from_translation(feet),
+        ))
+        .id();
+    run(&mut app, 1);
+    let (eye, _, _, stepped) = seen(&mut app);
+    let room = step::step_room(eye.translation, ahead, &[], &[feet]);
+    assert!(room < thrust && (room - 0.1).abs() < 0.01, "{room}");
+    assert!((stepped - room).abs() < 1e-4, "{stepped}");
+    app.world_mut()
+        .get_mut::<crate::interact::Dummy>(dummy)
+        .unwrap()
+        .down = true;
+    run(&mut app, 10);
+    let (_, _, _, stepped) = seen(&mut app);
+    assert!((stepped - thrust).abs() < 1e-4, "{stepped}");
+    app.world_mut().despawn(dummy);
+    // Woken, the guard 0.6 m ahead stops the view 0.2 m short of his body.
+    app.world_mut()
+        .get_mut::<crate::guards::GuardBrain>(downed)
+        .unwrap()
+        .0
+        .state = rr_core::ai::AwarenessState::Suspicious;
+    run(&mut app, 1);
+    let (eye, _, _, stepped) = seen(&mut app);
+    let guard_feet = *app.world().get::<Transform>(downed).unwrap();
+    let room = step::step_room(eye.translation, ahead, &[], &[guard_feet.translation]);
+    assert!(
+        (stepped - room).abs() < 1e-4 && room < 0.11,
+        "{stepped} {room}"
+    );
+    app.world_mut().despawn(downed);
+    app.world_mut().despawn(standing);
+    // Back at rest the step eases away, one frame at a time.
+    app.insert_resource(pin(Equip::Sword, Pose::Rest));
+    run(&mut app, 30);
+    let (eye, _, shown, stepped) = seen(&mut app);
+    assert_eq!(stepped, 0.0);
+    assert!(shown.translation.abs_diff_eq(eye.translation, 1e-5));
 }
 
 #[test]
@@ -729,4 +969,289 @@ fn the_limbs_ring_after_a_shot_and_settle() {
     run(&mut app, 60);
     assert!(limbs(&mut app).abs() <= BEND_STEP, "settled");
     assert_eq!(nocked(&mut app), Visibility::Inherited);
+}
+
+#[test]
+fn the_string_is_a_thin_cord_served_at_the_nock() {
+    // Picture review of v0.9.0: about 2.5 mm thick, the serving a little
+    // thicker over the last 7 % towards the nock (+0.5).
+    const {
+        assert!((2.0 * STRING_RADIUS - 0.0025).abs() < 1e-6);
+        assert!(SERVING_RADIUS > STRING_RADIUS && SERVING_RADIUS < 2.0 * STRING_RADIUS);
+    }
+    let mesh = string_half_mesh();
+    let mut seen = (false, false);
+    for p in &mesh.positions {
+        let r = Vec2::new(p[0], p[2]).length();
+        if r < 1e-6 {
+            continue;
+        }
+        if p[1] > 0.5 - SERVING_SHARE + 1e-4 {
+            assert!((r - SERVING_RADIUS).abs() < 1e-6, "{p:?}");
+            seen.0 = true;
+        } else if p[1] < 0.5 - SERVING_SHARE - 0.01 + 1e-4 {
+            assert!((r - STRING_RADIUS).abs() < 1e-6, "{p:?}");
+            seen.1 = true;
+        }
+    }
+    assert_eq!(seen, (true, true));
+}
+
+#[test]
+fn the_bow_arm_carries_its_bracer() {
+    let mut app = pinned_app(Equip::Bow, Pose::Rest);
+    run(&mut app, 2);
+    // The sleeves carry nothing; the bracer has a holder of its own under
+    // the camera, unscaled, shown with the bow only.
+    let bars: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<Entity, With<ArmBar>>()
+        .iter(app.world())
+        .collect();
+    for e in bars {
+        assert_eq!(descendants(app.world(), e), Vec::<Entity>::new());
+    }
+    let (holder, pose, shown) = app
+        .world_mut()
+        .query_filtered::<(Entity, &Transform, &Visibility), With<Bracer>>()
+        .single(app.world())
+        .map(|(e, t, v)| (e, *t, *v))
+        .unwrap();
+    assert_eq!(pose.scale, Vec3::ONE);
+    assert_eq!(shown, Visibility::Inherited);
+    let parts = descendants(app.world(), holder);
+    assert_eq!(parts.len(), 4);
+    for c in parts {
+        assert_eq!(
+            app.world().get::<RenderLayers>(c),
+            Some(&viewmodel_layers())
+        );
+        assert_eq!(app.world().get::<Transform>(c), Some(&Transform::IDENTITY));
+    }
+    let bracer = bracer_model();
+    for mat in [Mat::Leather, Mat::LeatherDark, Mat::Iron, Mat::Cord] {
+        assert!(bracer.uses(mat), "{mat:?}");
+    }
+    app.world_mut().resource_mut::<PlayerInventory>().0.selected = Some(Equip::Sword);
+    run(&mut app, 1);
+    let shown = *app
+        .world_mut()
+        .query_filtered::<&Visibility, With<Bracer>>()
+        .single(app.world())
+        .unwrap();
+    assert_eq!(shown, Visibility::Hidden);
+}
+
+/// Vertices of every mesh under the camera drawn with `mat`, outside the
+/// weapon models and the gloves, in the world.
+fn loose_parts_seen(app: &mut App, mat: Mat) -> Vec<Vec3> {
+    let wanted = app.world().resource::<GameMaterials>().get(mat);
+    let camera = app
+        .world_mut()
+        .query_filtered::<Entity, With<PlayerCamera>>()
+        .single(app.world())
+        .unwrap();
+    let under: std::collections::HashSet<Entity> =
+        descendants(app.world(), camera).into_iter().collect();
+    let held: std::collections::HashSet<Entity> = app
+        .world_mut()
+        .query_filtered::<Entity, With<ViewModel>>()
+        .iter(app.world())
+        .collect::<Vec<_>>()
+        .into_iter()
+        .flat_map(|root| descendants(app.world(), root))
+        .collect();
+    let parts: Vec<(Handle<Mesh>, GlobalTransform)> = app
+        .world_mut()
+        .query_filtered::<(
+            Entity,
+            &Mesh3d,
+            &MeshMaterial3d<StandardMaterial>,
+            &GlobalTransform,
+        ), Without<Glove>>()
+        .iter(app.world())
+        .filter(|(e, _, m, _)| m.0 == wanted && under.contains(e) && !held.contains(e))
+        .map(|(_, mesh, _, g)| (mesh.0.clone(), *g))
+        .collect();
+    let meshes = app.world().resource::<Assets<Mesh>>();
+    parts
+        .into_iter()
+        .flat_map(|(mesh, g)| {
+            let Some(bevy::mesh::VertexAttributeValues::Float32x3(ps)) = meshes
+                .get(&mesh)
+                .and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION))
+            else {
+                return Vec::new();
+            };
+            ps.iter()
+                .map(|p| g.transform_point(Vec3::from_array(*p)))
+                .collect()
+        })
+        .collect()
+}
+
+/// The two groups of `points` along `axis` (split at the middle of their
+/// range), each with its length along it.
+fn two_lengths(points: &[Vec3], axis: Vec3) -> [f32; 2] {
+    let along: Vec<f32> = points.iter().map(|p| p.dot(axis)).collect();
+    let (lo, hi) = along
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(l, h), a| (l.min(*a), h.max(*a)));
+    let mid = f32::midpoint(lo, hi);
+    let span = |keep: &dyn Fn(f32) -> bool| {
+        let (l, h) = along
+            .iter()
+            .filter(|a| keep(**a))
+            .fold((f32::MAX, f32::MIN), |(l, h), a| (l.min(*a), h.max(*a)));
+        h - l
+    };
+    [span(&|a| a < mid), span(&|a| a >= mid)]
+}
+
+#[test]
+fn the_bracer_keeps_its_size_in_the_world() {
+    // Review 2, #1: the bracer hung under the forearm sleeve, which is
+    // stretched to the forearm's length, so every size along the arm shrank
+    // to about a quarter. Measured in the world, each strap is 12 mm wide
+    // and each buckle 18 mm tall along the arm, at rest and fully drawn.
+    for pose in [Pose::Rest, Pose::Draw] {
+        let mut app = pinned_app(Equip::Bow, pose);
+        run(&mut app, 2);
+        let forearm = app
+            .world_mut()
+            .query::<(&ArmBar, &GlobalTransform)>()
+            .iter(app.world())
+            .find(|(b, _)| {
+                **b == ArmBar {
+                    equip: Equip::Bow,
+                    arm: 0,
+                    bar: 0,
+                }
+            })
+            .map(|(_, g)| g.affine().transform_vector3(Vec3::Y).normalize())
+            .unwrap();
+        let straps = loose_parts_seen(&mut app, Mat::LeatherDark);
+        for width in two_lengths(&straps, forearm) {
+            assert!(
+                (width - 0.012).abs() < 0.0003,
+                "{pose:?}: a strap {width} m wide"
+            );
+        }
+        let buckles = loose_parts_seen(&mut app, Mat::Iron);
+        for height in two_lengths(&buckles, forearm) {
+            assert!(
+                (height - 0.018).abs() < 0.001,
+                "{pose:?}: a buckle {height} m tall"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_cut_that_kills_as_it_begins_still_steps_at_30_and_60_fps() {
+    // Review 3, #5: the step decides in the frame the cut begins, after
+    // the blow of that frame has landed. A guard whose body reaches over
+    // the edge where the cut begins is struck in that very frame; the step
+    // still aims at him, though he is dead by then.
+    use crate::player::{GameCommand, PlayerState};
+    use crate::testing::{command, place};
+    for fps in [30.0, 60.0] {
+        let mut app = game_app();
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_secs_f64(1.0 / fps),
+        ));
+        {
+            let mut inventory = app.world_mut().resource_mut::<PlayerInventory>();
+            inventory.0.sword = true;
+            inventory.0.selected = Some(Equip::Sword);
+        }
+        let (guard, at) = app
+            .world_mut()
+            .query::<(Entity, &crate::guards::GuardBrain, &Transform)>()
+            .iter(app.world())
+            .map(|(e, _, t)| (e, t.translation))
+            .next()
+            .unwrap();
+        // From behind him, 1.2 m east, with the guard 55° right of the
+        // view: the cut from the right begins at 50°, and his body reaches
+        // 14.5° beyond his centre (Q72).
+        let feet = Vec3::new(at.x + 1.2, at.y, at.z);
+        let height = app.world().resource::<PlayerState>().eye_height;
+        let a = 55_f32.to_radians();
+        let look = Vec3::new(-a.cos(), 0.0, a.sin());
+        place(&mut app, feet, feet + Vec3::Y * height + look * 3.0);
+        command(&mut app, GameCommand::Primary);
+        let mut aim = None;
+        for _ in 0..20 {
+            run(&mut app, 1);
+            let brain = &app
+                .world()
+                .get::<crate::guards::GuardBrain>(guard)
+                .unwrap()
+                .0;
+            if brain.state.is_incapacitated() {
+                aim = app.world().resource::<step::ViewStep>().seen.map(|s| s.aim);
+                break;
+            }
+        }
+        assert!(
+            matches!(aim, Some(step::Aim::At { target, .. }) if target == guard),
+            "{fps} fps: {aim:?}"
+        );
+        run(&mut app, 2);
+        let stepped = app.world().resource::<step::ViewStep>().offset.length();
+        assert!(stepped > 0.0, "{fps} fps");
+    }
+}
+
+#[test]
+fn the_gloves_show_one_skin_from_the_frame_they_are_spawned() {
+    // Review 3, #6: each glove piece comes with the visibility of the
+    // preset in use, so the fine and the plain skin never show together,
+    // not even before the preset is applied.
+    use crate::graphics::{GraphicsQuality, PlainDetail, settings};
+    for quality in GraphicsQuality::ALL {
+        let mut app = game_app();
+        app.insert_resource(quality);
+        let camera = app
+            .world_mut()
+            .spawn((PlayerCamera, Transform::default()))
+            .id();
+        app.world_mut().run_system_once(spawn_viewmodels).unwrap();
+        let fine = settings(quality).fine_detail;
+        let world = app.world();
+        // Review 3, #4: the leather is tinted for the mean colour of the
+        // leather texture the palette holds.
+        let tint = glove::leather_tint(glove::leather_mean(world.resource::<GameMaterials>()));
+        let materials = world.resource::<Assets<StandardMaterial>>();
+        let (mut shown, mut hidden) = (0, 0);
+        for part in descendants(world, camera) {
+            if world.get::<Glove>(part).is_none() {
+                continue;
+            }
+            let plain = world.get::<PlainDetail>(part).is_some();
+            if plain {
+                let leather = &world
+                    .get::<MeshMaterial3d<StandardMaterial>>(part)
+                    .unwrap()
+                    .0;
+                assert_eq!(materials.get(leather).unwrap().base_color, tint);
+            }
+            let expected = if fine == plain {
+                hidden += 1;
+                Visibility::Hidden
+            } else {
+                shown += 1;
+                Visibility::Inherited
+            };
+            assert_eq!(
+                world.get::<Visibility>(part),
+                Some(&expected),
+                "{quality:?}"
+            );
+        }
+        // Four hands: each a fine leather with its stitches and a plain one.
+        let (on, off) = if fine { (8, 4) } else { (4, 8) };
+        assert_eq!((shown, hidden), (on, off), "{quality:?}");
+    }
 }

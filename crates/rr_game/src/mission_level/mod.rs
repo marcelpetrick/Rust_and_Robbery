@@ -20,8 +20,10 @@ pub mod convert;
 pub mod dress;
 pub mod look;
 pub mod scene;
+pub mod wear;
 
 use crate::collision::Aabb;
+use crate::graphics::FineDetail;
 use crate::level::blueprint::Blueprint;
 use crate::level::mesh::{MeshData, box_data, to_mesh};
 use crate::level::{
@@ -29,15 +31,16 @@ use crate::level::{
     game_light, spawn_level, with_tangents,
 };
 use crate::models::flame::FlameLook;
+use crate::models::geom::{append, transformed};
 use crate::models::{ModelLibrary, spawn_prop as spawn_model};
-use crate::textures::GameMaterials;
+use crate::textures::{GameMaterials, Mat};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use look::Look;
 use rr_core::campaign::layout::DoorAccess;
 use rr_core::campaign::{self, MissionId};
 use scene::{MissionScene, SceneBox, SceneProp};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The mission whose level is built at startup.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,6 +93,11 @@ pub struct ExtractionZone {
     /// The zone.
     pub aabb: Aabb,
 }
+
+/// Marks the signs of age on the walls (WISH-089). They only draw: none
+/// carries a [`Collider`], [`Ladder`], [`SurfaceZone`] or [`GameLight`].
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct MissionWear;
 
 /// Marks every entity spawned for a mission level.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -201,13 +209,18 @@ fn palette(
 ) -> HashMap<Look, Handle<StandardMaterial>> {
     Look::ALL
         .into_iter()
-        .map(|l| {
-            (
-                l,
-                materials.add(l.material_with(&painted.images, &painted.scans)),
-            )
-        })
+        .map(|l| (l, materials.add(look_material(l, painted))))
         .collect()
+}
+
+/// The material of a look from the whole palette: the ironwork of the
+/// missions (bars, straps, brackets) is the worn outdoor iron (WISH-088),
+/// every other look as [`Look::material_with`] makes it.
+pub fn look_material(look: Look, painted: &GameMaterials) -> StandardMaterial {
+    match look {
+        Look::Iron => painted.material(Mat::RustyIron),
+        _ => look.material_with(&painted.images, &painted.scans),
+    }
 }
 
 /// Spawns the entities of the mission level, if one was selected.
@@ -224,9 +237,24 @@ pub fn spawn_mission_level(
     };
     let scene = &level.scene;
     let looks = palette(&mut materials, &painted);
-    for b in &scene.boxes {
-        spawn_box(&mut commands, &mut meshes, &looks, b, MissionGeometry);
+    let in_pieces: HashSet<usize> = scene.wear.drawn_in_pieces().map(|c| c.index).collect();
+    for (i, b) in scene.boxes.iter().enumerate() {
+        if !in_pieces.contains(&i) {
+            spawn_box(&mut commands, &mut meshes, &looks, b, MissionGeometry);
+        } else if b.collide {
+            // A crumbled wall is drawn in pieces; it still blocks whole.
+            let bare = SceneBox { look: None, ..*b };
+            spawn_box(&mut commands, &mut meshes, &looks, &bare, MissionGeometry);
+        }
     }
+    let paint = |look: Look| (looks[&look].clone(), look.tile());
+    spawn_weathering(
+        &mut commands,
+        &mut meshes,
+        (&paint, &painted),
+        (&scene.boxes, &scene.wear),
+        (MissionGeometry, MissionWear),
+    );
     for prop in &scene.props {
         spawn_prop(
             &mut commands,
@@ -312,6 +340,90 @@ pub fn spawn_mission_level(
         Transform::from_translation(scene.extraction.center()),
         MissionGeometry,
     ));
+}
+
+/// Spawns the signs of age (WISH-089) of a level whose boxes are
+/// `boxes`, shared by the missions and the yard: the boxes drawn in
+/// pieces (chipped caps and plinths, crumbled wall tops) at every preset,
+/// the stains and the rubble as [`FineDetail`]. `paint` gives the
+/// material and texture tile of a look. One merged mesh per look, and one
+/// for the stains and cracks of each face and few metres (see
+/// [`wear::stain_pieces`]), keeps the draw calls few. None of it collides.
+/// Every entity carries `tag`.
+pub fn spawn_weathering(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    (paint, painted): (
+        &dyn Fn(Look) -> (Handle<StandardMaterial>, f32),
+        &GameMaterials,
+    ),
+    (boxes, wear): (&[SceneBox], &wear::Weathering),
+    tag: impl Bundle + Clone,
+) {
+    for look in Look::ALL {
+        let mut chips = MeshData::default();
+        let worn: Vec<_> = wear
+            .drawn_in_pieces()
+            .filter(|c| boxes[c.index].look == Some(look))
+            .collect();
+        let mut stones = MeshData::default();
+        let rubble: Vec<_> = wear.rubble.iter().filter(|r| r.look == look).collect();
+        if worn.is_empty() && rubble.is_empty() {
+            continue;
+        }
+        let (material, tile) = paint(look);
+        for c in worn {
+            let notched = wear.notched.iter().any(|n| n.index == c.index);
+            append(&mut chips, &wear::pieces_mesh(&c.pieces, tile, notched));
+        }
+        for r in rubble {
+            let m = Mat4::from_rotation_translation(Quat::from_rotation_y(r.yaw), r.center);
+            append(
+                &mut stones,
+                &transformed(&lying(box_data(r.half, r.center, tile)), m),
+            );
+        }
+        if !chips.indices.is_empty() {
+            commands.spawn((
+                Mesh3d(meshes.add(to_mesh(chips))),
+                MeshMaterial3d(material.clone()),
+                Transform::IDENTITY,
+                tag.clone(),
+            ));
+        }
+        if !stones.indices.is_empty() {
+            commands.spawn((
+                Mesh3d(meshes.add(to_mesh(stones))),
+                MeshMaterial3d(material),
+                Transform::IDENTITY,
+                tag.clone(),
+                FineDetail,
+                NotShadowCaster,
+            ));
+        }
+    }
+    for stains in wear::stain_meshes(wear, &painted.tones) {
+        commands.spawn((
+            Mesh3d(meshes.add(stains)),
+            MeshMaterial3d(painted.weathering.clone()),
+            Transform::IDENTITY,
+            tag.clone(),
+            FineDetail,
+            NotShadowCaster,
+        ));
+    }
+}
+
+/// A box mesh without its bottom face, for a stone that lies on the floor.
+fn lying(mut b: MeshData) -> MeshData {
+    // The bottom is the last of the six faces: four corners, two triangles.
+    let keep = b.positions.len() - 4;
+    b.positions.truncate(keep);
+    b.normals.truncate(keep);
+    b.uvs.truncate(keep);
+    b.tangents.truncate(keep);
+    b.indices.truncate(b.indices.len() - 6);
+    b
 }
 
 /// Spawns one box: a mesh unless invisible, a collider if it blocks.

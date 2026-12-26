@@ -11,7 +11,7 @@
 use super::shape::Tile;
 use crate::textures::patterns::{TextureKind, to_byte};
 use crate::textures::scanned::scanned_material;
-use crate::textures::{GameMaterials, Mat, Scan, SurfaceImages, material_for};
+use crate::textures::{GameMaterials, Mat, Metal, Scan, SurfaceImages, Wear, material_for};
 use bevy::asset::uuid::Uuid;
 use bevy::color::LinearRgba;
 use bevy::prelude::*;
@@ -25,8 +25,12 @@ pub enum Paint {
     /// The texture of a palette material, dyed to this sRGB colour on
     /// average.
     Dyed(Mat, [u8; 3]),
-    /// Riveted mail: iron with a fine ring relief.
-    Mail,
+    /// A guard's iron (helmet, plates, hilt, lantern), rusted to his
+    /// grade (WISH-088).
+    Iron(Wear),
+    /// Riveted mail: iron with a fine ring relief, rusted to the guard's
+    /// grade (WISH-088).
+    Mail(Wear),
     /// Eyes and the line of the mouth.
     Eye,
     /// Lantern panes of scraped horn, lit from inside.
@@ -52,6 +56,7 @@ impl Paint {
     /// for every other paint, whose texture meets itself only there.
     pub fn tile(self) -> Tile {
         match self {
+            Self::Iron(_) => Self::Plain(Mat::Iron).tile(),
             Self::Plain(m) | Self::Dyed(m, _) => {
                 let halves = 0.5 / m.scan_repeat();
                 let step = if (halves - halves.round()).abs() < 1e-4 {
@@ -64,7 +69,7 @@ impl Paint {
                     step,
                 }
             }
-            Self::Mail => Tile::from(MAIL_TILE),
+            Self::Mail(_) => Tile::from(MAIL_TILE),
             Self::Eye | Self::Horn => Tile::from(1.0),
         }
     }
@@ -76,7 +81,8 @@ impl Paint {
     pub fn seam(self) -> f32 {
         match self {
             Self::Plain(m) | Self::Dyed(m, _) => m.scan_repeat(),
-            Self::Mail => Scan::Chainmail
+            Self::Iron(_) => Mat::Iron.scan_repeat(),
+            Self::Mail(_) => Scan::Chainmail
                 .feature_size()
                 .map_or(1.0, |ring| ring / MAIL_TILE),
             Self::Eye | Self::Horn => 1.0,
@@ -93,7 +99,8 @@ impl Paint {
                 [base[0] * t.red, base[1] * t.green, base[2] * t.blue]
             }
             Self::Dyed(_, rgb) => rgb.map(|b| f32::from(b) / 255.0),
-            Self::Mail => mean_albedo(Mat::Iron).map(|c| c * 0.8),
+            Self::Iron(_) => Self::Plain(Mat::Iron).swatch(),
+            Self::Mail(_) => mean_albedo(Mat::Iron).map(|c| c * 0.8),
             Self::Eye => [0.05, 0.045, 0.04],
             Self::Horn => LANTERN_GLOW,
         }
@@ -111,11 +118,12 @@ impl Paint {
     ) -> StandardMaterial {
         match self {
             Self::Plain(m) => material_for(m, images),
+            Self::Iron(_) => material_for(Mat::Iron, images),
             Self::Dyed(m, _) => StandardMaterial {
                 base_color: dye(m, self.swatch()),
                 ..material_for(m, images)
             },
-            Self::Mail => StandardMaterial {
+            Self::Mail(_) => StandardMaterial {
                 base_color: Color::srgb(0.8, 0.8, 0.82),
                 normal_map_texture: images.get(&TextureKind::Quilt).map(|q| q.normal.clone()),
                 ..material_for(Mat::Iron, images)
@@ -141,11 +149,15 @@ impl Paint {
     /// [`Self::material`], but a material with a loaded scan (leather,
     /// oiled leather, quilting, oak, wool, linen, iron) uses the scan, and a
     /// dyed scan is dyed against the scan's own average colour. Mail wears
-    /// the chainmail scan when it is loaded, untinted and metallic; eyes and
-    /// horn keep their own look.
+    /// the chainmail scan when it is loaded, untinted and metallic; a
+    /// guard's iron and mail show the rust of his grade (WISH-088); eyes
+    /// and horn keep their own look.
     pub fn material_in(self, palette: &GameMaterials) -> StandardMaterial {
         match self {
             Self::Plain(m) => palette.material(m),
+            Self::Iron(wear) => {
+                palette.rusted(palette.unworn(Mat::Iron), palette.source(Metal::Iron), wear)
+            }
             Self::Dyed(m, _) => match palette.scan_mean(m) {
                 Some(mean) => StandardMaterial {
                     base_color: dye_over(mean, self.swatch()),
@@ -153,16 +165,19 @@ impl Paint {
                 },
                 None => self.material(&palette.images),
             },
-            Self::Mail => match palette.scans.get(&Scan::Chainmail) {
-                Some(maps) => scanned_material(
-                    Color::WHITE,
-                    self.tile().size,
-                    Scan::Chainmail.world_size(),
-                    Scan::Chainmail.finish().metallic_factor(),
-                    maps,
-                ),
-                None => self.material(&palette.images),
-            },
+            Self::Mail(wear) => {
+                let base = match palette.scans.get(&Scan::Chainmail) {
+                    Some(maps) => scanned_material(
+                        Color::WHITE,
+                        self.tile().size,
+                        Scan::Chainmail.world_size(),
+                        Scan::Chainmail.finish().metallic_factor(),
+                        maps,
+                    ),
+                    None => self.material(&palette.images),
+                };
+                palette.rusted(base, palette.source(Metal::Mail), wear)
+            }
             Self::Eye | Self::Horn => self.material(&palette.images),
         }
     }
@@ -255,8 +270,8 @@ pub fn refine_paints(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::textures::Scan;
     use crate::textures::scanned::{decode, mean_srgb};
+    use crate::textures::{Scan, Source};
 
     fn close(a: [f32; 3], b: [f32; 3], tol: f32) -> bool {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() <= tol)
@@ -317,7 +332,7 @@ mod tests {
                 "{mat:?}"
             );
         }
-        assert_eq!(Paint::Mail.tile(), tile(0.05, 1.0));
+        assert_eq!(Paint::Mail(Wear::Clean).tile(), tile(0.05, 1.0));
         assert_eq!(Paint::Eye.tile(), tile(1.0, 1.0));
         assert_eq!(Paint::Horn.tile(), tile(1.0, 1.0));
     }
@@ -329,7 +344,7 @@ mod tests {
         assert!((Paint::Plain(Mat::Leather).seam() - 0.5).abs() < 1e-6);
         assert!((Paint::Plain(Mat::Wax).seam() - 1.0).abs() < 1e-6);
         // One ring column of the chainmail scan: six to a mail tile.
-        assert!((Paint::Mail.seam() - 1.0 / 6.0).abs() < 1e-5);
+        assert!((Paint::Mail(Wear::Clean).seam() - 1.0 / 6.0).abs() < 1e-5);
         assert!((Paint::Eye.seam() - 1.0).abs() < 1e-6);
         assert!((Paint::Horn.seam() - 1.0).abs() < 1e-6);
     }
@@ -347,7 +362,7 @@ mod tests {
             [leather[0] * 0.42, leather[1] * 0.4, leather[2] * 0.4],
             1e-3
         ));
-        let mail = Paint::Mail.swatch();
+        let mail = Paint::Mail(Wear::Clean).swatch();
         let iron = mean_albedo(Mat::Iron);
         assert!(close(mail, iron.map(|c| c * 0.8), 1e-6));
         assert_eq!(Paint::Eye.swatch(), [0.05, 0.045, 0.04]);
@@ -393,7 +408,7 @@ mod tests {
                 Paint::dyed(Mat::Quilt, [0.5, 0.45, 0.35]).swatch()
             )
         );
-        let mail = Paint::Mail.material(&imgs);
+        let mail = Paint::Mail(Wear::Clean).material(&imgs);
         assert_eq!(mail.base_color_texture, Some(iron.albedo.clone()));
         assert_eq!(mail.normal_map_texture, Some(quilt.normal.clone()));
         assert_eq!(mail.base_color, Color::srgb(0.8, 0.8, 0.82));
@@ -471,7 +486,7 @@ mod tests {
         for paint in [
             hose,
             Paint::Plain(Mat::Iron),
-            Paint::Mail,
+            Paint::Mail(Wear::Clean),
             Paint::Eye,
             Paint::Horn,
             gambeson,
@@ -484,7 +499,7 @@ mod tests {
         }
         // With only the leather and quilt scans loaded, the wool hose and
         // the mail stay painted; eyes and horn never wear a scan.
-        for paint in [hose, Paint::Mail, Paint::Eye, Paint::Horn] {
+        for paint in [hose, Paint::Mail(Wear::Clean), Paint::Eye, Paint::Horn] {
             assert_eq!(
                 format!("{:?}", paint.material_in(&palette)),
                 format!("{:?}", paint.material(&palette.images)),
@@ -581,7 +596,7 @@ mod tests {
     fn mail_wears_the_chainmail_scan_when_it_is_loaded() {
         let palette = scanned_palette(&[(Scan::Chainmail, [0.33, 0.33, 0.34])]);
         let maps = &palette.scans[&Scan::Chainmail];
-        let m = Paint::Mail.material_in(&palette);
+        let m = Paint::Mail(Wear::Clean).material_in(&palette);
         assert_eq!(m.base_color_texture, Some(maps.albedo.clone()));
         assert_eq!(m.normal_map_texture, Some(maps.normal.clone()));
         assert_eq!(m.metallic_roughness_texture, Some(maps.orm.clone()));
@@ -612,6 +627,74 @@ mod tests {
     }
 
     #[test]
+    fn a_guards_iron_and_mail_show_his_rust() {
+        let mut palette = scanned_palette(&[(Scan::Iron, [0.5; 3]), (Scan::Chainmail, [0.33; 3])]);
+        let worn = |n: u128, normal: &Handle<Image>| SurfaceImages {
+            albedo: Handle::Uuid(Uuid::from_u128(n), default()),
+            normal: normal.clone(),
+            orm: Handle::Uuid(Uuid::from_u128(n + 1), default()),
+        };
+        let iron_normal = palette.scans[&Scan::Iron].normal.clone();
+        let mail_normal = palette.scans[&Scan::Chainmail].normal.clone();
+        for (k, wear) in Wear::RUSTY.into_iter().enumerate() {
+            let n = 5000 + 10 * k as u128;
+            palette
+                .worn
+                .insert((Source::Scanned(Scan::Iron), wear), worn(n, &iron_normal));
+            palette.worn.insert(
+                (Source::Scanned(Scan::Chainmail), wear),
+                worn(n + 5, &mail_normal),
+            );
+        }
+        for wear in Wear::RUSTY {
+            let iron = Paint::Iron(wear).material_in(&palette);
+            let maps = &palette.worn[&(Source::Scanned(Scan::Iron), wear)];
+            assert_eq!(
+                iron.base_color_texture,
+                Some(maps.albedo.clone()),
+                "{wear:?}"
+            );
+            assert_eq!(iron.metallic_roughness_texture, Some(maps.orm.clone()));
+            assert_eq!(iron.normal_map_texture, Some(iron_normal.clone()));
+            assert_eq!(iron.base_color, Mat::Iron.scan_tint());
+            let mail = Paint::Mail(wear).material_in(&palette);
+            let maps = &palette.worn[&(Source::Scanned(Scan::Chainmail), wear)];
+            assert_eq!(mail.base_color_texture, Some(maps.albedo.clone()));
+            assert_eq!(
+                mail.uv_transform,
+                Paint::Mail(Wear::Clean).material_in(&palette).uv_transform
+            );
+        }
+        // A clean guard shows the bare scans.
+        let clean = Paint::Iron(Wear::Clean).material_in(&palette);
+        assert_eq!(
+            clean.base_color_texture,
+            Some(palette.scans[&Scan::Iron].albedo.clone())
+        );
+        let clean_mail = Paint::Mail(Wear::Clean).material_in(&palette);
+        assert_eq!(
+            clean_mail.base_color_texture,
+            Some(palette.scans[&Scan::Chainmail].albedo.clone())
+        );
+        // Shape and size follow the iron; one shared material per grade.
+        for wear in Wear::ALL {
+            assert_eq!(Paint::Iron(wear).tile(), Paint::Plain(Mat::Iron).tile());
+            assert!((Paint::Iron(wear).seam() - Mat::Iron.scan_repeat()).abs() < 1e-6);
+            assert_eq!(Paint::Iron(wear).swatch(), Paint::Plain(Mat::Iron).swatch());
+            assert_eq!(Paint::Mail(wear).tile(), Paint::Mail(Wear::Clean).tile());
+            assert_eq!(
+                format!("{:?}", Paint::Iron(wear).material(&palette.images)),
+                format!("{:?}", Paint::Plain(Mat::Iron).material(&palette.images))
+            );
+        }
+        let handles: HashSet<_> = Wear::ALL
+            .into_iter()
+            .flat_map(|w| [Paint::Iron(w).handle(), Paint::Mail(w).handle()])
+            .collect();
+        assert_eq!(handles.len(), 8);
+    }
+
+    #[test]
     fn handles_are_stable_and_distinct() {
         assert_eq!(
             uuid_for(""),
@@ -620,7 +703,7 @@ mod tests {
         assert_eq!(uuid_for("a"), uuid_for("a"));
         assert_ne!(uuid_for("a"), uuid_for("b"));
         assert_eq!(Paint::Eye.handle(), Paint::Eye.handle());
-        assert_ne!(Paint::Eye.handle(), Paint::Mail.handle());
+        assert_ne!(Paint::Eye.handle(), Paint::Mail(Wear::Clean).handle());
         assert_ne!(
             Paint::dyed(Mat::Wool, [0.1; 3]).handle(),
             Paint::dyed(Mat::Wool, [0.2; 3]).handle()

@@ -30,8 +30,9 @@ fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
 
-fn iron() -> Paint {
-    Paint::Plain(Mat::Iron)
+/// The guard's iron, rusted to his grade (WISH-088).
+fn iron(look: &Look) -> Paint {
+    Paint::Iron(look.wear)
 }
 
 /// Buckle, pouch and the sword (or a watchman's club) on a belt of half
@@ -40,7 +41,7 @@ pub fn belt_kit(o: &mut Outfit, look: &Look, bx: f32, front: f32) {
     let fitting = if look.tier.armoured() {
         Paint::Plain(Mat::Brass)
     } else {
-        iron()
+        iron(look)
     };
     o.add_fitted(
         fitting,
@@ -56,7 +57,7 @@ pub fn belt_kit(o: &mut Outfit, look: &Look, bx: f32, front: f32) {
         &pebble(v(0.054, 0.026, 0.027), pouch + v(0.0, 0.04, -0.002), 3, 6),
     );
     if look.tier.sword() {
-        sword(o, bx, fitting);
+        sword(o, bx, fitting, iron(look));
     } else {
         // A cudgel hanging from a thong at the right side, thick at the
         // striking end.
@@ -78,7 +79,7 @@ pub fn belt_kit(o: &mut Outfit, look: &Look, bx: f32, front: f32) {
 }
 
 /// A sword in its scabbard on the left hip, hilt forward and up.
-fn sword(o: &mut Outfit, bx: f32, fitting: Paint) {
+fn sword(o: &mut Outfit, bx: f32, fitting: Paint, iron: Paint) {
     let dark = Paint::Plain(Mat::LeatherDark);
     let mouth = v(-bx - 0.02, 0.97, -0.05);
     let tip = v(-bx - 0.07, 0.22, 0.24);
@@ -94,7 +95,7 @@ fn sword(o: &mut Outfit, bx: f32, fitting: Paint) {
     );
     let across = up.cross(Vec3::X).normalize();
     o.add_fitted(
-        iron(),
+        iron,
         &strand(
             &[mouth - across * 0.09, mouth + across * 0.09],
             |t| 0.009 + 0.004 * (2.0 * t - 1.0).powi(2),
@@ -135,8 +136,8 @@ pub fn headgear(o: &mut Outfit, look: &Look, p: &Paints) {
                 (0.0, 0.333),
             ];
             o.add(
-                iron(),
-                &turned_fine(&size(&kettle), at, iron().tile(), HELMET_SIDES),
+                iron(look),
+                &turned_fine(&size(&kettle), at, iron(look).tile(), HELMET_SIDES),
             );
         }
         Helmet::Bascinet => {
@@ -150,13 +151,13 @@ pub fn headgear(o: &mut Outfit, look: &Look, p: &Paints) {
                 (0.028, 0.342),
                 (0.0, 0.352),
             ];
-            let mut b = turned_fine(&skull, at, iron().tile(), HELMET_SIDES);
+            let mut b = turned_fine(&skull, at, iron(look).tile(), HELMET_SIDES);
             // Open the face from the brow down.
             clamp_height(&mut b, |q| {
                 let f = frontness(q, at);
                 (0.1 + 0.112 * f * f, 1.0)
             });
-            o.add(iron(), &b);
+            o.add(iron(look), &b);
             // A mail curtain over neck and shoulders, cut under the chin.
             let mut mail = drape(
                 &[
@@ -175,13 +176,13 @@ pub fn headgear(o: &mut Outfit, look: &Look, p: &Paints) {
                 ],
                 0.008,
                 16,
-                Paint::Mail.tile(),
+                Paint::Mail(look.wear).tile(),
             );
             // In front the curtain drops under the chin.
             clamp_height(&mut mail, |q| {
                 (-1.0, 0.158 - 0.1 * smoothstep(0.45, 0.75, frontness(q, at)))
             });
-            o.add(Paint::Mail, &mail);
+            o.add(Paint::Mail(look.wear), &mail);
         }
     }
 }
@@ -244,7 +245,7 @@ fn hood(o: &mut Outfit, look: &Look, p: &Paints) {
 }
 
 /// An iron plate over the shoulder of an upper arm of radius `r`.
-pub fn pauldron(o: &mut Outfit, side: Side, r: f32) {
+pub fn pauldron(o: &mut Outfit, look: &Look, side: Side, r: f32) {
     let mut plate = pebble(
         v(r + 0.026, 0.07, r + 0.022),
         v(side.sign() * 0.012, 0.0, 0.0),
@@ -252,13 +253,13 @@ pub fn pauldron(o: &mut Outfit, side: Side, r: f32) {
         8,
     );
     clamp_height(&mut plate, |_| (-0.035, 1.0));
-    o.add_fitted(iron(), &plate);
+    o.add_fitted(iron(look), &plate);
 }
 
 /// An iron plate around the forearm, its edges turned.
-pub fn vambrace(o: &mut Outfit) {
+pub fn vambrace(o: &mut Outfit, look: &Look) {
     o.add(
-        iron(),
+        iron(look),
         &loft(
             &rings(
                 &[
@@ -272,16 +273,16 @@ pub fn vambrace(o: &mut Outfit) {
                 0.0,
             ),
             10,
-            iron().tile(),
+            iron(look).tile(),
         ),
     );
 }
 
 /// A horn lantern hanging from the hand by its ring.
-pub fn lantern(o: &mut Outfit) {
+pub fn lantern(o: &mut Outfit, look: &Look) {
     let c = LANTERN_LIGHT;
     let base = [(0.0, -0.075), (0.07, -0.075), (0.07, -0.06), (0.0, -0.06)];
-    o.add(iron(), &turned_fine(&base, c, iron().tile(), 8));
+    o.add(iron(look), &turned_fine(&base, c, iron(look).tile(), 8));
     let panes = [(0.058, -0.062), (0.058, 0.062)];
     o.add(Paint::Horn, &turned_fine(&panes, c, 1.0, 8));
     let roof = [
@@ -291,17 +292,17 @@ pub fn lantern(o: &mut Outfit) {
         (0.012, 0.112),
         (0.0, 0.112),
     ];
-    o.add(iron(), &turned_fine(&roof, c, iron().tile(), 8));
+    o.add(iron(look), &turned_fine(&roof, c, iron(look).tile(), 8));
     for k in 0..4 {
         let a = std::f32::consts::FRAC_PI_4 + FRAC_PI_2 * k as f32;
         let post = c + v(a.cos() * 0.062, 0.0, a.sin() * 0.062);
         o.add(
-            iron(),
+            iron(look),
             &strand(
                 &[post - v(0.0, 0.07, 0.0), post + v(0.0, 0.066, 0.0)],
                 |_| 0.006,
                 3,
-                iron().tile(),
+                iron(look).tile(),
             ),
         );
     }
@@ -311,7 +312,7 @@ pub fn lantern(o: &mut Outfit) {
         c + v(0.022, 0.11, 0.0),
         4,
     );
-    o.add(iron(), &strand(&ring, |_| 0.005, 3, iron().tile()));
+    o.add(iron(look), &strand(&ring, |_| 0.005, 3, iron(look).tile()));
 }
 
 /// Rings of a foot from the heel to the toes: `[along, half width, half
@@ -416,11 +417,11 @@ pub fn peg_leg(o: &mut Outfit, look: &Look) {
         (0.0, SOLE + 0.05),
     ];
     o.add(
-        iron(),
-        &turned_fine(&ferrule, Vec3::ZERO, iron().tile(), TURNED_SIDES),
+        iron(look),
+        &turned_fine(&ferrule, Vec3::ZERO, iron(look).tile(), TURNED_SIDES),
     );
     if look.tier.armoured() {
-        knee_cop(o);
+        knee_cop(o, look);
     }
 }
 
@@ -475,10 +476,10 @@ pub fn peg_strap(o: &mut Outfit) {
 }
 
 /// An iron cop over the knee, in the frame of a shin.
-fn knee_cop(o: &mut Outfit) {
+fn knee_cop(o: &mut Outfit, look: &Look) {
     let mut cop = pebble(v(0.052, 0.058, 0.03), v(0.0, 0.0, -0.045), 3, 8);
     clamp_height(&mut cop, |_| (-0.04, 1.0));
-    o.add_fitted(iron(), &cop);
+    o.add_fitted(iron(look), &cop);
 }
 
 /// Boots with a turned-down cuff, or shoes and cloth leg wraps, and an
@@ -547,7 +548,7 @@ pub fn footwear(o: &mut Outfit, look: &Look) {
     o.add(shoe, &foot(shoe.tile()));
     o.add(dark, &sole(0.012, 1.0));
     if look.tier.armoured() {
-        knee_cop(o);
+        knee_cop(o, look);
     }
 }
 

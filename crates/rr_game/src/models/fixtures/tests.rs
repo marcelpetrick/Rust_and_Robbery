@@ -434,7 +434,9 @@ fn door_leaves_stay_inside_their_slab() {
         check(&m);
         inside(&m, v(-0.6, 0.0, -t * 0.5), v(0.6, 2.15, t * 0.5));
         assert!(m.triangles() <= 3000, "{}", m.triangles());
-        assert!(m.uses(Mat::Oak) && m.uses(Mat::Iron) && m.uses(Mat::OakDark));
+        // Hinges, studs and rings of a door weather: worn iron.
+        assert!(m.uses(Mat::Oak) && m.uses(Mat::RustyIron) && m.uses(Mat::OakDark));
+        assert!(!m.uses(Mat::Iron));
     }
     let wide = door_leaf(v(2.4, 3.0, 0.1), true, 4);
     check(&wide);
@@ -448,7 +450,7 @@ fn hinges_and_rings_sit_on_the_right_edges() {
     let iron = |m: &Model| -> Vec<Vec3> {
         m.pieces
             .iter()
-            .filter(|(x, _)| *x == Mat::Iron)
+            .filter(|(x, _)| *x == Mat::RustyIron)
             .flat_map(|(_, d)| d.positions.iter().map(|p| Vec3::from_array(*p)))
             .collect()
     };

@@ -62,7 +62,9 @@ fn the_blade_tapers_into_a_sharp_point() {
 fn the_sword_is_one_piece_about_the_hand() {
     let m = sword();
     check(&m);
-    assert!(m.uses(Mat::Silver) && m.uses(Mat::Iron) && m.uses(Mat::LeatherDark));
+    assert!(m.uses(Mat::Blade) && m.uses(Mat::Iron) && m.uses(Mat::LeatherDark));
+    // The blade has its own lightly rusted steel; goblets keep the silver.
+    assert!(!m.uses(Mat::Silver));
     let (lo, hi) = m.bounds();
     assert!(close(hi.y, SWORD_POINT), "{hi}");
     assert!(close(lo.y, -0.098 - 0.0235), "{lo}");
@@ -199,6 +201,14 @@ fn drawing_bends_the_limbs_most_at_the_tips() {
 }
 
 #[test]
+fn the_arrow_head_is_lightly_rusted_iron() {
+    use crate::textures::{Metal, Wear};
+    // Held, flying and stuck arrows all use this body (WISH-088).
+    assert!(arrow_body().uses(Mat::Iron));
+    assert_eq!(Mat::Iron.wear(), Some((Metal::Iron, Wear::Light)));
+}
+
+#[test]
 fn arrows_point_along_minus_z() {
     let body = arrow_body();
     check(&body);
@@ -259,4 +269,39 @@ fn grips_are_wrapped_and_uvs_scale() {
     let m = sword();
     let count: usize = m.pieces.iter().map(|(_, d)| d.positions.len()).sum();
     assert_eq!(vertices(&m).len(), count);
+}
+
+#[test]
+fn the_blade_edges_and_the_fittings_can_take_a_second_metal() {
+    let (all, flats, edges) = (blade(), blade_flats(), blade_edges());
+    let triangles = |d: &MeshData| d.indices.len() / 3;
+    assert!(triangles(&edges) > 0);
+    assert_eq!(triangles(&flats) + triangles(&edges), triangles(&all));
+    assert_eq!(
+        flats.positions.len() + edges.positions.len(),
+        all.positions.len()
+    );
+    // In every row of the blade the edges lie outside the flats (the root
+    // cap, facing down, closes the whole section and is left out).
+    let flat_sides = |y: f32| {
+        flats
+            .positions
+            .iter()
+            .zip(&flats.normals)
+            .filter(|(q, n)| (q[1] - y).abs() < 1e-7 && n[1] > -0.5)
+            .map(|(q, _)| q[0].abs())
+            .fold(0.0_f32, f32::max)
+    };
+    for q in &edges.positions {
+        assert!(q[0].abs() >= flat_sides(q[1]) - 1e-6, "{q:?}");
+    }
+    // The sword takes its edges and its fittings from named metals: the
+    // edges once, and the quillons, two knobs, the block, two ferrules and
+    // the pommel's wheel.
+    let parts = crate::models::tests::added_parts(sword);
+    assert!(parts.contains(&(EDGE_METAL, blade_edges())));
+    assert!(parts.contains(&(Mat::Blade, blade_flats())));
+    let fittings = parts.iter().filter(|(m, _)| *m == FITTING_METAL).count();
+    assert_eq!(fittings, 7);
+    assert_ne!(EDGE_METAL, FITTING_METAL);
 }

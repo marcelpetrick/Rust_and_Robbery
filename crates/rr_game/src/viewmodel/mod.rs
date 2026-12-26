@@ -19,8 +19,12 @@
 pub mod blow;
 pub mod camera;
 pub mod fire;
+pub mod glove;
+pub mod hands;
 pub mod pose;
 pub mod shapes;
+pub mod skin;
+pub mod step;
 pub mod swing;
 
 pub use camera::{
@@ -37,8 +41,9 @@ use self::blow::{Blow, COSH_RAISE, SLASH_WIND_UP, Stroke};
 use self::swing::TrailEdge;
 use crate::cli::{LaunchOptions, Pose};
 use crate::equipment::Hands;
+use crate::graphics::{FineDetail, GraphicsQuality, PlainDetail, detail_visibility};
 use crate::interact::PlayerInventory;
-use crate::level::mesh::to_mesh;
+use crate::level::mesh::{MeshData, to_mesh};
 use crate::level::with_tangents;
 use crate::models::Model;
 use crate::player::{PlayerCamera, follow_camera};
@@ -52,8 +57,13 @@ use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use rr_core::inventory::{ArrowKind, Equip, Inventory};
 
-/// Radius of the bow string.
-pub const STRING_RADIUS: f32 = 0.0022;
+/// Radius of the bow string: a cord 2.5 mm thick.
+pub const STRING_RADIUS: f32 = 0.00125;
+/// Radius of the serving, the wrapping round the string where the fingers
+/// draw and the arrow is nocked.
+pub const SERVING_RADIUS: f32 = 0.0016;
+/// Share of each string half, from the nock, that the serving covers.
+pub const SERVING_SHARE: f32 = 0.07;
 /// The limbs are rebuilt when their bend changes by more than this.
 pub const BEND_STEP: f32 = 0.002;
 /// Colour of the sword trail (its opacity comes from each edge): a dull
@@ -97,10 +107,36 @@ pub struct NockedFire;
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SwordTrail;
 
+/// A piece of a gloved hand.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Glove;
+
+/// The right hand on the bow string, which follows the nock.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DrawHand;
+
+/// One bar of a sleeved arm: the weapon it shows with, which of its arms
+/// (0 holds the weapon, 1 draws the bow) and which bar (0 the forearm, 1
+/// the upper arm).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArmBar {
+    /// The weapon in hand.
+    pub equip: Equip,
+    /// Which arm.
+    pub arm: usize,
+    /// Which bar of it.
+    pub bar: usize,
+}
+
 /// The fletching of the nocked arrow, with the material of every arrow
 /// kind (by [`ArrowKind::index`]) so it shows the kind that will fly.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct NockedVanes(pub Vec<Handle<StandardMaterial>>);
+
+/// The holder of the bracer on the bow arm: posed with the forearm but
+/// never stretched with its sleeve (see [`hands::bracer_pose`]).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bracer;
 
 /// The fill lamp that lights what is in hand.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -153,6 +189,13 @@ impl ViewModelPin {
                 let thrust = Stroke::Thrust { from_right: true };
                 at(thrust, thrust.contact())
             }
+            Pose::Cut {
+                from_right,
+                at: moment,
+            } => {
+                let cut = Stroke::Slash { from_right };
+                at(cut, cut.fast_start() + cut.fast_length() * moment.phase())
+            }
         }
     }
 
@@ -162,7 +205,7 @@ impl ViewModelPin {
             None => actual,
             Some(Pose::HalfDraw) => 0.5,
             Some(Pose::Draw) => 1.0,
-            Some(Pose::Rest | Pose::Windup | Pose::Swing | Pose::Thrust) => 0.0,
+            Some(Pose::Rest | Pose::Windup | Pose::Swing | Pose::Thrust | Pose::Cut { .. }) => 0.0,
         }
     }
 
@@ -188,6 +231,27 @@ impl ViewModelPin {
 /// How far the limbs bend: with the draw, plus the ring after a shot.
 pub fn bow_bend(view: &HeldView) -> f32 {
     view.power + limb_ring(view.since_release)
+}
+
+/// One half of the string as a bar of unit length along +Y, from its limb
+/// tip at -0.5 to the nock at 0.5: the thin cord, and the thicker serving
+/// along the last [`SERVING_SHARE`].
+pub fn string_half_mesh() -> MeshData {
+    let start = 0.5 - SERVING_SHARE;
+    let path = [-0.5, start - 0.01, start, 0.5].map(|y| Vec3::Y * y);
+    let served = SERVING_SHARE / (1.0 + 1e-3);
+    crate::models::geom::tube(
+        &path,
+        move |t| {
+            if t >= 1.0 - served {
+                SERVING_RADIUS
+            } else {
+                STRING_RADIUS
+            }
+        },
+        8,
+        true,
+    )
 }
 
 /// One half of the string (the upper or the lower), from its bent limb tip
@@ -370,7 +434,7 @@ fn held_part(
 pub fn spawn_viewmodels(
     mut commands: Commands,
     cameras: Query<Entity, Added<PlayerCamera>>,
-    palette: Option<Res<GameMaterials>>,
+    (palette, quality): (Option<Res<GameMaterials>>, Option<Res<GraphicsQuality>>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut arrows: ResMut<ArrowAssets>,
@@ -412,7 +476,7 @@ pub fn spawn_viewmodels(
             NoFrustumCulling,
         ));
         let horn = meshes.add(with_tangents(to_mesh(shapes::horn())));
-        let bar = meshes.add(with_tangents(Cylinder::new(STRING_RADIUS, 1.0).into()));
+        let bar = meshes.add(to_mesh(string_half_mesh()));
         for upper in [true, false] {
             commands.spawn((
                 held_part(
@@ -473,7 +537,147 @@ pub fn spawn_viewmodels(
             Visibility::Hidden,
         ));
         commands.spawn((fill_light(), ChildOf(camera)));
+        let held = [
+            (Equip::Bow, roots[0]),
+            (Equip::Blackjack, roots[1]),
+            (Equip::Sword, roots[2]),
+        ];
+        spawn_hands(
+            &mut commands,
+            &palette,
+            (&mut meshes, &mut materials),
+            camera,
+            (&held, quality.as_deref().copied().unwrap_or_default()),
+        );
     }
+}
+
+/// The two materials of a glove, its leather and its stitches, and the
+/// preset the gloves are spawned at.
+struct GloveLook {
+    leather: Handle<StandardMaterial>,
+    cord: Handle<StandardMaterial>,
+    quality: GraphicsQuality,
+}
+
+/// Spawns a glove's pieces under `parent`: the fine leather and its
+/// stitches, which the low preset hides, and the plain leather, which
+/// only the low preset shows. Each piece starts with the visibility of the
+/// preset in use, so the two skins never show together, not even before
+/// [`crate::graphics::apply_fine_detail`] has seen them.
+fn spawn_glove(
+    commands: &mut Commands,
+    hand: &glove::Hand,
+    look: &GloveLook,
+    meshes: &mut Assets<Mesh>,
+    parent: Entity,
+) {
+    let fine = [
+        (glove::leather_mesh(&hand.fine), &look.leather),
+        (to_mesh(hand.stitches.clone()), &look.cord),
+    ];
+    for (mesh, material) in fine {
+        commands.spawn((
+            held_part(
+                meshes.add(mesh),
+                material.clone(),
+                Transform::IDENTITY,
+                parent,
+            ),
+            Glove,
+            FineDetail,
+            detail_visibility(look.quality, false),
+        ));
+    }
+    commands.spawn((
+        held_part(
+            meshes.add(glove::leather_mesh(&hand.plain)),
+            look.leather.clone(),
+            Transform::IDENTITY,
+            parent,
+        ),
+        Glove,
+        PlainDetail,
+        detail_visibility(look.quality, true),
+    ));
+}
+
+/// Builds a glove on every weapon's grip, the draw hand on the bow string
+/// and the sleeved arms under the camera, hidden until posed.
+fn spawn_hands(
+    commands: &mut Commands,
+    palette: &GameMaterials,
+    (meshes, materials): (&mut Assets<Mesh>, &mut Assets<StandardMaterial>),
+    camera: Entity,
+    (roots, quality): (&[(Equip, Entity)], GraphicsQuality),
+) {
+    let scan = materials
+        .get(&palette.get(Mat::Leather))
+        .cloned()
+        .unwrap_or_default();
+    let look = GloveLook {
+        leather: materials.add(glove::glove_material(&scan, glove::leather_mean(palette))),
+        cord: palette.get(Mat::Cord),
+        quality,
+    };
+    for (equip, root) in roots {
+        spawn_glove(commands, glove::held_glove(*equip), &look, meshes, *root);
+        if *equip == Equip::Bow {
+            let draw = commands
+                .spawn((
+                    DrawHand,
+                    hands::draw_hand(0.0),
+                    Visibility::Inherited,
+                    ChildOf(*root),
+                ))
+                .id();
+            spawn_glove(commands, &glove::gloves().draw, &look, meshes, draw);
+        }
+    }
+    let (fore, upper) = (hands::FOREARM_RADII, hands::UPPER_RADII);
+    let bars = [
+        meshes.add(to_mesh(hands::sleeve(fore.0, fore.1, 12))),
+        meshes.add(to_mesh(hands::sleeve(upper.0, upper.1, 12))),
+    ];
+    let wool = palette.get(Mat::Wool);
+    for (equip, count) in [(Equip::Bow, 2), (Equip::Blackjack, 1), (Equip::Sword, 1)] {
+        for arm in 0..count {
+            for (bar, mesh) in bars.iter().enumerate() {
+                commands.spawn((
+                    held_part(mesh.clone(), wool.clone(), Transform::IDENTITY, camera),
+                    ArmBar { equip, arm, bar },
+                    Visibility::Hidden,
+                ));
+            }
+        }
+    }
+    let bracer = commands
+        .spawn((
+            Bracer,
+            Transform::IDENTITY,
+            Visibility::Hidden,
+            ChildOf(camera),
+        ))
+        .id();
+    for (mesh, material) in model_parts(&bracer_model(), palette, meshes) {
+        commands.spawn(held_part(mesh, material, Transform::IDENTITY, bracer));
+    }
+}
+
+/// The bracer on the bow arm's forearm, in metres: a leather shell laced
+/// on the inner side, dark straps and iron buckles.
+pub fn bracer_model() -> Model {
+    let parts = hands::bracer(
+        hands::FOREARM,
+        hands::FOREARM_RADII.0,
+        hands::FOREARM_RADII.1,
+    );
+    let mut m = Model::default();
+    m.add_fitted(Mat::Leather, &parts.shell);
+    m.add(Mat::LeatherDark, &parts.straps);
+    m.add(Mat::Iron, &parts.buckles);
+    m.add(Mat::Cord, &parts.laces);
+    m
 }
 
 /// Hands the pinned weapon over once.
@@ -532,6 +736,53 @@ pub fn pose_viewmodels(
         if material.0 != *wanted {
             material.0 = wanted.clone();
         }
+    }
+}
+
+/// Bends the sleeved arms to the hands of the weapon in hand, keeps the
+/// draw hand on the nock and the bracer on the bow arm's forearm.
+#[allow(clippy::type_complexity)] // Sleeves, the draw hand and the bracer.
+pub fn pose_hands(
+    time: Res<Time>,
+    inventory: Res<PlayerInventory>,
+    held: Res<Hands>,
+    pin: Res<ViewModelPin>,
+    mut bars: Query<(&ArmBar, &mut Transform, &mut Visibility)>,
+    mut draw: Query<&mut Transform, (With<DrawHand>, Without<ArmBar>)>,
+    mut bracers: Query<
+        (&mut Transform, &mut Visibility),
+        (With<Bracer>, Without<ArmBar>, Without<DrawHand>),
+    >,
+) {
+    let selected = inventory.0.selected;
+    let view = pin.view(&held, time.elapsed_secs());
+    let arms = selected.map(|equip| hands::arms(equip, held_pose(equip, &view), &view));
+    let bracer = arms
+        .as_ref()
+        .filter(|_| selected == Some(Equip::Bow))
+        .map(|all| {
+            let back = held_pose(Equip::Bow, &view).rotation * Vec3::Z;
+            hands::bracer_pose(&all[0].1[0], back)
+        });
+    for (mut t, mut vis) in &mut bracers {
+        set_visible(&mut vis, bracer.is_some());
+        if let Some(pose) = bracer {
+            *t = pose;
+        }
+    }
+    for (bar, mut t, mut vis) in &mut bars {
+        let posed = arms
+            .as_ref()
+            .filter(|_| selected == Some(bar.equip))
+            .and_then(|all| all.get(bar.arm))
+            .map(|(_, pair)| pair[bar.bar]);
+        set_visible(&mut vis, posed.is_some());
+        if let Some(pose) = posed {
+            *t = pose;
+        }
+    }
+    for mut t in &mut draw {
+        *t = hands::draw_hand(view.power);
     }
 }
 
@@ -659,12 +910,16 @@ impl Plugin for ViewModelPlugin {
         app.init_resource::<ArrowAssets>()
             .init_resource::<fire::FireAssets>()
             .init_resource::<ViewModelPin>()
+            .init_resource::<step::ViewStep>()
+            .init_resource::<glove::GloveSource>()
+            .add_systems(Startup, glove::build_gloves)
             .add_systems(
                 Update,
                 (
                     apply_pin,
                     spawn_viewmodels,
                     pose_viewmodels,
+                    pose_hands,
                     pose_bow,
                     draw_trail,
                     light_viewmodels,
@@ -676,7 +931,8 @@ impl Plugin for ViewModelPlugin {
             )
             .add_systems(
                 PostUpdate,
-                kick_camera
+                (kick_camera, step::step_view)
+                    .chain()
                     .after(follow_camera)
                     .before(TransformSystems::Propagate),
             );

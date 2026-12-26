@@ -228,8 +228,11 @@ fn weapons_sit_where_the_hand_holds_them() {
     for power in samples() {
         let drawn = bow_pose(&bow_view(power, 1.3, -1.0));
         let head = nocked_arrow(power).transform_point(Vec3::Z * (SHAFT_FRONT - HEAD_LENGTH));
+        // Near full draw the nock and the hand on it go out at the lower
+        // left corner, but for the finger tips on the string (picture
+        // review of v0.9.0); the arrow head stays in view all the way.
         assert!(
-            in_view(drawn.transform_point(nock(power))),
+            power > 0.7 || in_view(drawn.transform_point(nock(power))),
             "nock at {power}"
         );
         assert!(
@@ -297,18 +300,20 @@ fn drawing_brings_the_string_back_to_the_cheek() {
     assert!(along.angle_between(Vec3::NEG_Z) < 0.1_f32.to_radians());
     let up = full.rotation * Vec3::Y;
     assert!((up.x.atan2(up.y) + DRAWN_CANT).abs() < 0.01, "{up}");
-    // The grip comes in towards the middle and lowers a little. The nock
-    // ends close to the eye, low and to the left, like a hand beside the
-    // cheek: further left than at rest, which keeps the crosshair free and
-    // the arrow in line with the shot.
+    // The grip comes in towards the middle and lowers. The nock ends close
+    // to the eye, in the lower left corner, like a hand beside the cheek:
+    // further left than at rest, which keeps the crosshair free and the
+    // arrow in line with the shot, and just below the lower edge, so that
+    // of the draw hand only the hooked fingers and part of the glove show
+    // at the edge (picture review of v0.9.0).
     assert!(full.translation.x > slack.translation.x);
     assert!(full.translation.y < slack.translation.y);
     let cheek = full.transform_point(nock(1.0));
     assert!(-cheek.z < 0.3, "{cheek}");
     assert!(-cheek.z > CLEARANCE, "{cheek}");
     let s = screen_point(cheek).unwrap();
-    assert!(s.x < 0.0 && s.x > -0.75, "{s}");
-    assert!(s.y < 0.0, "{s}");
+    assert!(s.x < -0.8 && s.x > -1.0, "{s}");
+    assert!(s.y < -1.0 && s.y > -1.15, "{s}");
     let rest_nock = slack.transform_point(nock(0.0));
     assert!(
         cheek.z > rest_nock.z + 0.25,
