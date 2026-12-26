@@ -677,7 +677,13 @@ Guards get wound points instead of a count; an alert guard falls at 6.
 the hit (a sighting strength of 0, as agreed in Q62; section 4.3). A blade in the back (dot < −0.2) kills a guard who is not
 hunting even if he sees the player, which he can only because he bumped into him (`sees_player` gives a bumped guard
 1.0 in any direction); a hunting guard takes the points of the "alert" column from every side, from behind too, as
-today (plan v0.10.0, D5). Test: `a_hunting_guard_cut_from_behind_takes_points`. A guard who is not hunting but sees the player is wounded like an alert guard: he is alerted, shouts and
+today (plan v0.10.0, D5). Test: `a_hunting_guard_cut_from_behind_takes_points`. A sleeper sees 1.0 m with his eyes shut
+(`SLEEPER_VIEW`), so a thief within 1.0 m of his face gives him a faint sighting even in the dark (study T1 of plan
+v0.10.0: 0.0117 at 0.509 m from eye to eye in the dark); a sleeper who is neither bumped nor hunting counts as unaware
+whatever his sighting strength, so a sword kills him from every side and an arrow treats him as unaware. "Sees you" in
+Q62 means a guard who is awake ([Q83](../../questions.md), decided 2026-12-26 on the owner's word to answer open
+questions; plan v0.10.0, D5). A sleeper who has just bumped into the player counts as bumped: wounded from the front,
+killed from behind. Test: `a_sleeper_who_is_not_bumped_counts_as_unaware`. A guard who is not hunting but sees the player is wounded like an alert guard: he is alerted, shouts and
 takes the points of the "alert" column. Reason (pass 1, #6): today a guard who investigates and stares at the player, or
 who was just startled by a refused blackjack, dies from a sword blow from the front, which makes the silent frontal kill
 the fastest way in, against PRD-007. This changes agreed behaviour, so Q62 asks the owner. The same meaning holds for
