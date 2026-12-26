@@ -815,9 +815,9 @@ changes how guards move in the houses:
   room and the kitchen were safe from a guard in the hall, and the cook could not leave the kitchen. Now Bruno can follow
   you into every one of these rooms, and Ottilie can follow you from the kitchen into the hall, and through the pantry
   into the steward's room.
-- **Rooms with one way out.** The dining room, the library and the guest room have one doorway a guard can use. The
-  library's garden doors stay shut, to the thief as well (older than 0.9.0). Caught inside, hide in the dark
-  until the search ends. Measured at nine alarm spots with the thief out of play: searching guards stood in these
+- **Rooms with one way out.** The dining room and the guest room have one doorway a guard can use. Caught inside,
+  hide in the dark until the search ends. The library has a second way out since BUG-008 (Q73): from inside, F draws
+  the bolts of its garden doors. Once they are open, guards walk through them too. Measured at nine alarm spots with the thief out of play: searching guards stood in these
   doorways at most 1.9 s at a time and 4.7 s in all, and were back on their rounds within 90 s. Two guards who meet
   head-on in a doorway both cross and give way at most 3.0 s. The worst case, about 40 s (a search of 25 s and 15 s on
   guard), comes from reading the code, not from a game run.
@@ -918,7 +918,7 @@ door stays open until a restart, like a door opened with a key.
 ## Q74. A quiet way past Gustav (2026-12-25)
 
 Since BUG-008 is fixed, the front gate opens, and Gustav's Gate can be walked through the real doors. But no quiet way
-past Gustav is known. He stands 1.2 m inside the gate, and a crouched step on the cobbles reaches him within about
+past Gustav is known. He stands 1.25 m inside the gate, and a crouched step on the cobbles reaches him within about
 4.6 m. A noise thrown far down the street does not reach him through the wall; a blunt arrow into the court turns him
 for about 5 s, but he does not walk over to look. In a study on 2026-12-25 he raised the alarm in all seven tries:
 three sneaks through the gate after an arrow into the court, and four approaches from behind for the cosh. The mission

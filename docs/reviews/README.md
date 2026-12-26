@@ -38,3 +38,4 @@ A review record is the written result of one independent review of one stream br
 | v0.8.0 | The bow string, the aim of the drawn arrow and the free crosshair (WISH-054) | [v0.8.0-bow.md](v0.8.0-bow.md) |
 | v0.8.0 | The release candidate: findings and their resolution | [v0.8.0-release.md](v0.8.0-release.md) |
 | v0.8.1 | SPDX and CycloneDX parts lists (WISH-087) | [v0.8.1-sbom.md](v0.8.1-sbom.md) |
+| v0.9.0 | The doors: doorways 1.0 m wide, climbs that end on top, the link doors and a way past Gustav (BUG-006 to BUG-009, WISH-081) | [v0.9.0-doors.md](v0.9.0-doors.md) |

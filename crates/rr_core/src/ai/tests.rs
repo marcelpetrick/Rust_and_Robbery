@@ -1620,6 +1620,28 @@ fn a_sentry_only_turns_to_a_noise_he_cannot_follow() {
 }
 
 #[test]
+fn the_floor_under_a_lure_decides_whether_it_is_on_his_floor() {
+    // A lure 3 m up a wall over his floor sends him; one 0.5 m above his
+    // feet but over a floor 3.5 m up only turns him. With no floor known,
+    // the lure's own height counts.
+    let high = V3::new(-4.0, 3.0, 0.0);
+    let with_floor = |floor: Option<f32>, pos: V3| {
+        let mut g = sentry();
+        let p = Perception {
+            lure_floor: floor,
+            ..lure_at(pos, 0.15, true)
+        };
+        tick(&mut g, &p, DT);
+        g.state
+    };
+    assert_eq!(with_floor(Some(0.0), high), AwarenessState::Investigating);
+    assert_eq!(with_floor(None, high), AwarenessState::Suspicious);
+    let low = V3::new(-4.0, 0.5, 0.0);
+    assert_eq!(with_floor(Some(3.5), low), AwarenessState::Suspicious);
+    assert_eq!(with_floor(None, low), AwarenessState::Investigating);
+}
+
+#[test]
 fn a_suspicious_sentry_at_his_post_follows_a_lure_too() {
     // He turned to a noise 3 s ago and has nearly calmed down: a lure now
     // adds 0.35 and leaves him below 0.6, yet at his post he walks over.

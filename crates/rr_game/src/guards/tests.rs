@@ -4542,6 +4542,21 @@ fn a_lure_is_heard_in_the_open_at_or_above_the_threshold() {
 }
 
 #[test]
+fn the_floor_under_a_lure_comes_from_the_mission_level() {
+    // 2.8 m up the court face of the mansion's south wall: on the court.
+    let on_wall = V3::new(-10.0, 2.8, 21.5);
+    assert_eq!(lure_floor(None, Some(on_wall)), None, "no mission");
+    let mut app = crate::testing::game_app();
+    crate::flow::start_mission(app.world_mut(), rr_core::campaign::MissionId::Mansion);
+    crate::testing::run(&mut app, 1);
+    let level = app.world().resource::<crate::mission_level::MissionLevel>();
+    assert_eq!(lure_floor(Some(level), None), None, "no lure");
+    assert_eq!(lure_floor(Some(level), Some(on_wall)), Some(0.0));
+    let past_the_street = V3::new(0.0, 0.0, 31.0);
+    assert_eq!(lure_floor(Some(level), Some(past_the_street)), None);
+}
+
+#[test]
 fn the_sentries_of_the_campaign_are_gustav_and_matthias() {
     for (mission, names) in [
         (rr_core::campaign::MissionId::Mansion, ["Gustav"]),
