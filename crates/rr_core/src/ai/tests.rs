@@ -1112,6 +1112,10 @@ fn slash(g: &mut Guard, tier: Tier) -> HitOutcome {
     hit_by_sword(g, SwordBlow::Slash, tier, ahead(1.0), UNSEEN)
 }
 
+// The same test as `guards::model::tests::tiers_decide_the_gear` in the
+// game, on purpose: this copy keeps the coverage of `Tier` complete when
+// this crate is measured alone, and the game copy is the one that
+// `docs/traceability.md` cites (AI-007, ART-004), so it keeps its place.
 #[test]
 fn tiers_decide_the_gear() {
     assert_eq!(
@@ -1231,15 +1235,9 @@ fn an_alert_guard_survives_two_body_hits_and_falls_to_the_third() {
 fn a_head_hit_at_three_quarters_draw_kills_an_alert_guard() {
     for kind in [ArrowKind::Broadhead, ArrowKind::Fire] {
         let mut g = guard_in(AwarenessState::Alerted, Some(ahead(3.0)));
+        // The number itself, not the constant: the rule is three quarters.
         assert_eq!(
-            hit_by_arrow(
-                &mut g,
-                kind,
-                HitZone::Head,
-                WOUNDING_DRAW,
-                ahead(9.0),
-                UNSEEN
-            ),
+            hit_by_arrow(&mut g, kind, HitZone::Head, 0.75, ahead(9.0), UNSEEN),
             HitOutcome::Killed,
             "{kind:?}"
         );

@@ -1860,7 +1860,7 @@ fn a_cut_held_wound_up_meets_nobody_until_it_is_let_go() {
         thrust(&mut app);
         assert_eq!(
             brain(&app, ahead).points,
-            SLASH_POINTS,
+            THRUST_POINTS,
             "the guard ahead, {degrees}°"
         );
         assert_eq!(brain(&app, side).points, 0, "the guard beside, {degrees}°");
@@ -1890,7 +1890,7 @@ fn a_thrust_between_two_guards_hits_the_nearer() {
         thrust(&mut app);
         assert_eq!(
             brain(&app, near).points,
-            SLASH_POINTS,
+            THRUST_POINTS,
             "near first: {near_first}"
         );
         assert_eq!(brain(&app, far).points, 0, "near first: {near_first}");

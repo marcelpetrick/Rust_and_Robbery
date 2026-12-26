@@ -1043,7 +1043,9 @@ fn alarm(g: &mut Guard) {
     }
 }
 
-/// Adds `points` to a guard who is not unaware: he falls at
+/// Adds `points` to a guard on his feet, aware of the blow or not (a
+/// blade that finds him unaware kills him before this, but an arrow in the
+/// body of an unaware guard comes here too): he falls at
 /// [`LETHAL_POINTS`], otherwise he raises the alarm towards `from`.
 fn take_points(g: &mut Guard, points: u8, from: V3) -> HitOutcome {
     g.points = g.points.saturating_add(points);
