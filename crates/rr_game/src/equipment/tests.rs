@@ -2601,6 +2601,34 @@ fn thinker(app: &mut App, metres: f32, facing: Vec3, state: AwarenessState) -> E
         .id()
 }
 
+/// A real sleeper as the level makes one (`GuardRole::Sleeper`: the
+/// trainee's kit and eyes that reach 1 m), `metres` north of the player at
+/// `SPOT`, in bed and facing him. He thinks; nothing walks him.
+fn sleeper(app: &mut App, metres: f32) -> Entity {
+    let def = rr_core::campaign::layout::GuardDef {
+        id: rr_core::ai::GuardId(91),
+        name: "Ewald",
+        role: rr_core::campaign::layout::GuardRole::Sleeper,
+        route: vec![crate::bridge::v3(bearing(0.0, metres))],
+    };
+    let (info, mut brain, feet) = crate::guards::mission_guard(&def, 7, None);
+    assert!(brain.asleep());
+    brain.facing = crate::bridge::v3(Vec3::Z);
+    app.world_mut()
+        .spawn((
+            crate::guards::GuardBrain(brain),
+            info,
+            crate::guards::GuardIntent::default(),
+            crate::guards::GuardWalk {
+                placed: true,
+                ..Default::default()
+            },
+            Transform::from_translation(feet)
+                .with_rotation(Quat::from_rotation_y(crate::guards::yaw_towards(Vec3::Z))),
+        ))
+        .id()
+}
+
 /// What one blow met and left: the brain at contact and just after it.
 fn the_contact(app: &App) -> (Snap, Snap) {
     let c = &app.world().resource::<Contacts>().changes;
@@ -2614,21 +2642,42 @@ const RATES: [f64; 3] = [10.0, 30.0, 144.0];
 /// One slash at a thinking guard `metres` north, at each of [`RATES`]:
 /// the brain at contact and just after it, the same at every rate.
 fn slash_at_each_rate(pin: Pin, metres: f32, facing: Vec3, state: AwarenessState) -> (Snap, Snap) {
-    let cuts: Vec<(Snap, Snap)> = RATES
+    let (pressed, cut) = slash_after_each_rate(pin, 0.1, |app| thinker(app, metres, facing, state));
+    assert!(
+        pressed.iter().all(|s| s.state == state),
+        "before the press: {pressed:?}"
+    );
+    cut
+}
+
+/// One slash, at each of [`RATES`], at the guard `spawn` puts into the
+/// scene, pressed after `wait` seconds: his brain at the press at each
+/// rate, and the brain at contact and just after it, the same at every
+/// rate.
+fn slash_after_each_rate(
+    pin: Pin,
+    wait: f64,
+    spawn: impl Fn(&mut App) -> Entity,
+) -> (Vec<Snap>, (Snap, Snap)) {
+    let (pressed, cuts): (Vec<Snap>, Vec<(Snap, Snap)>) = RATES
         .iter()
         .map(|&fps| {
             let mut app = arc_scene(Equip::Sword);
             watch(&mut app, pin);
-            let g = thinker(&mut app, metres, facing, state);
-            run_for(&mut app, fps, 0.1);
-            assert_eq!(brain(&app, g).state, state, "{fps} fps: before the press");
+            let g = spawn(&mut app);
+            run_for(&mut app, fps, wait);
+            let pressed = Snap {
+                state: brain(&app, g).state,
+                points: brain(&app, g).points,
+                sight: app.world().get::<crate::guards::Sighting>(g).unwrap().0,
+            };
             command(&mut app, GameCommand::Primary);
             run_for(&mut app, fps, 0.6);
-            the_contact(&app)
+            (pressed, the_contact(&app))
         })
-        .collect();
+        .unzip();
     assert!(cuts.iter().all(|c| *c == cuts[0]), "{cuts:?}");
-    cuts[0]
+    (pressed, cuts[0])
 }
 
 /// `sight`, compared to `strength` within a millionth.
@@ -2789,4 +2838,40 @@ fn the_first_blow_after_a_load_reads_the_last_fixed_tick() {
             "{fps} fps"
         );
     }
+}
+
+#[test]
+fn a_real_sleeper_dies_from_a_cut_in_bed_and_is_only_wounded_once_awake() {
+    // Q83 through the game: a sleeper as the level makes him, thinking in
+    // `guard_think`, cut by `land_blow`. Lit faintly 0.6 m from his face,
+    // inside the 1 m his closed eyes reach, he sees the player but sleeps
+    // on for 1.3 s: the cut at once kills him.
+    let faint = Pin {
+        visibility: 0.25,
+        bump: false,
+    };
+    let (pressed, (at, after)) = slash_after_each_rate(faint, 0.1, |app| sleeper(app, 0.6));
+    assert!(
+        pressed.iter().all(|s| s.state == AwarenessState::Routine),
+        "{pressed:?}"
+    );
+    assert_eq!(at.state, AwarenessState::Routine);
+    assert_sight(at.sight, 0.196_157_93, false);
+    assert_eq!((after.state, after.points), (AwarenessState::Dead, 0));
+    // The same light: once he has woken, he sees as far as any guard and
+    // is suspicious, not hunting, and a cut from the front only wounds him
+    // (Q62).
+    let (pressed, (at, after)) = slash_after_each_rate(faint, 1.4, |app| sleeper(app, 0.6));
+    assert!(
+        pressed
+            .iter()
+            .all(|s| s.state == AwarenessState::Suspicious),
+        "{pressed:?}"
+    );
+    assert_eq!(at.state, AwarenessState::Suspicious);
+    assert_sight(at.sight, 0.483_119_88, false);
+    assert_eq!(
+        (after.state, after.points),
+        (AwarenessState::Alerted, SLASH_POINTS)
+    );
 }

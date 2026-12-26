@@ -82,10 +82,10 @@ const HURT: &[&str] = &[
 /// As many lines as [`HURT`], so that a guard's seeded generator picks the
 /// same place in either list.
 const CUT: &[&str] = &[
-    "Ow! Nobody mentioned swords!",
+    "Ow! That's sharp, that is!",
     "Hey! I only just had this tunic mended!",
     "Right. Now it's personal.",
-    "Ow! I wasn't ready! Do that again— no, don't!",
+    "Ow! Wait, wait! I wasn't ready!",
 ];
 
 /// A guard voice line: the situation plus which of its lines to use.
@@ -210,11 +210,15 @@ mod tests {
         assert_eq!(Bark::Hurt(2).variant(), 2);
         // Wraps: Hurt has 4 lines, so 6 is line 2.
         assert_eq!(Bark::Hurt(6).line(), "Ow! Rude!");
-        assert_eq!(Bark::Cut(0).line(), "Ow! Nobody mentioned swords!");
+        // Each line reads right after any cut, the first as well as a
+        // second one.
+        assert_eq!(Bark::Cut(0).line(), "Ow! That's sharp, that is!");
         assert_eq!(
             Bark::Cut(5).line(),
             "Hey! I only just had this tunic mended!"
         );
+        assert_eq!(Bark::Cut(2).line(), "Right. Now it's personal.");
+        assert_eq!(Bark::Cut(3).line(), "Ow! Wait, wait! I wasn't ready!");
         // The same count as the hurt lines: a seeded run picks the same
         // place in either list.
         assert_eq!(Bark::Cut(0).lines().len(), Bark::Hurt(0).lines().len());
