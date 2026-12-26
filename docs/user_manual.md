@@ -481,7 +481,7 @@ You can check it: stand still in a dark spot near a stone floor and listen. A to
 - A guard who finds a knocked-out or dead colleague becomes Alerted at once. "Man down! Well, man lying down. Same thing."
 - A guard who sees you carry a body raises the alarm once. Then the guard runs after you, even while you keep walking with the body.
 - A sleeping guard sees only 1 m. A noise that the guard notices wakes the guard, who then sees as far as every other guard.
-- A sentry stands at a post: Gustav at the mansion gate, Matthias on the warehouse roof. A lure that a sentry hears in the open sends the sentry over to look: a blunt arrow that lands, a thrown or dropped thing, or a door. The sentry walks at most 8 m from the post, looks around for 4 seconds and walks back. A noise from beyond a wall or from another floor only turns the sentry. An arrow that strikes a wall counts on the floor beside that wall. On the way back, a second lure far away only turns the sentry too. A noise while the sentry still looks around draws the look there, but never more than 8 m from the post.
+- A sentry stands at a post: Gustav at the mansion gate, Matthias on the warehouse roof. A lure that a sentry hears in the open sends the sentry over to look: a blunt arrow that lands, a thrown or dropped thing, or a door. The sentry walks at most 8 m from the post, looks around for 4 seconds and walks back. A noise from beyond a wall or from another floor is no lure: the sentry takes it like any other noise. An arrow that strikes a wall counts on the floor beside that wall. On the way back, a second lure far away only turns the sentry. A noise while the sentry still looks around draws the look there, but never more than 8 m from the post.
 
 ### How to recover
 
@@ -543,15 +543,15 @@ How far a blow reaches:
 - The reach counts along the ground, from your middle to the guard's. With your feet 0.3 to 1.6 m higher or lower
   than his, a cut and a thrust reach 1.6 m and the blackjack 1.5 m. Further apart, no blow reaches.
 - A guard counts when any part of his body is in the arc. Close in, that widens the arc by up to 30°.
-- One blow hits one guard: the first one the cut meets. A thrust or a blackjack takes the guard under the dot first.
-  A guard in front shields the one behind him.
+- One blow hits one guard: the first one the cut meets. A thrust or a blackjack takes a guard whose middle is in its
+  arc before a nearer one who only reaches over its edge. A guard in front shields the one behind him.
 - A blow does not go through a wall or a shut door. It passes over a guard who lies on the floor, a body you carry,
   and cats and dogs. A sleeper in bed can be hit. The straw dummy is hit only when no guard is in reach.
 - A sword that hits a guard rings out. A guard who lives through a sword blow jolts back for a quarter of a second.
   It does not stop him.
 - When a blow has a target in its arc and reach, your view steps forward with it and back again: about half a metre
-  with the blackjack, less with the sword. It never steps into a wall or a door, and a blow into the air does not move
-  the view. Only the view moves: the reach still counts from where you stand.
+  with the blackjack, less with the sword. It never steps into a wall or a door, and a blow into the air does not step
+  the view forward. Only the view moves: the reach still counts from where you stand.
 
 You know it worked when the straw dummy in the yard wobbles a moment after your click.
 
@@ -951,7 +951,7 @@ An old copy of the game can look just like a new one. Check which build you star
 1. In a terminal, run `./rust_and_robbery --version` (Windows: `rust_and_robbery.exe --version`).
    You see one line in the form `Rust & Robbery <version> (<commit>, release)`, and the game does not start.
 2. Read the line.
-   - `<version>` is the game version, for example `0.8.1`.
+   - `<version>` is the game version, for example `0.9.0`.
    - `<commit>` is the short ID of the commit (the saved state of the source code) the program was built from, seven characters such as `a1b2c3d`.
      `-dirty` after it means the source code had changes that were not committed. Changes to other files, such as the documentation, do not count. `unknown` means it was built without git.
    - `release` is the fast build that releases use. `debug` is a slower build for developers.

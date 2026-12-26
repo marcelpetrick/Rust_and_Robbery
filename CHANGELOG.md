@@ -4,7 +4,10 @@ All notable changes are listed here. The format follows Conventional Commits.
 The release job writes the GitHub release notes from the commits with `scripts/release_notes.py`; from 0.5.0 on, the
 hand-written section of this file is put above them.
 
-## Unreleased
+## 0.9.0 - 2026-12-26
+
+The fight, part 2: blows that land where the swing meets the guard, hands you can see and an old town that shows its
+age.
 
 ### Features
 
@@ -12,31 +15,32 @@ hand-written section of this file is put above them.
   sweeps 50° to each side and reaches 1.6 m on the ground, a thrust 15° and 1.75 m, the blackjack 30° and 1.5 m. A cut
   hits a guard when the blade passes him, 0.12 to 0.27 s after a quick click; the blackjack still lands 0.23 s after
   the press. A guard counts when any part of his body is in the arc, so a blow that crosses him close in hits him
-  (Q72). A nearer guard in the arc takes the blow meant for the one behind him, and a thrust or a cosh takes the guard
-  under the crosshair first. A sleeper in bed can be hit; a guard who lies on the floor, a carried body and animals
-  cannot. With feet 0.3 to 1.6 m apart in height, a cut and a thrust reach 1.6 m; further apart, no blow reaches.
+  (Q72). A nearer guard in the arc takes the blow meant for the one behind him, and a thrust or a cosh takes a guard
+  whose middle is in its arc before a nearer one who only reaches over its edge. A sleeper in bed can be hit; a guard
+  who lies on the floor, a carried body and animals cannot. With feet 0.3 to 1.6 m apart in height, a cut and a thrust
+  reach 1.6 m; further apart, no blow reaches.
 - **weapons:** The blackjack from behind needs you closer: it reaches 1.5 m on the ground at the blow instead of
   1.85 m, so behind a walking patrol you press about 0.35 m closer than in 0.8.1 (Q61;
   [combat design](docs/design/combat.md), section 4.2). `--autoplay` coshes the yard's dummy from 0.2 m nearer.
 - **audio:** A sword that hits a guard sounds like it: a tick of steel, a dull thump and a rustle of cloth (WISH-067).
   A guard who lives through a sword blow jolts back for a quarter second. The jolt is a look only: he walks, sees and
   strikes as before.
-- **hands:** You see your hands: worn leather gloves with stitches and creases, folded wool sleeves and a laced bracer,
-  on every grip of the sword, the blackjack and the bow, the right hand at the nock (WISH-058). `--quality low` draws
-  a plainer glove. The bow string is thinner, 2.5 mm instead of 4.4 mm.
+- **hands:** You see your hands: worn leather gloves with stitches and creases and folded wool sleeves on every grip
+  of the sword, the blackjack and the bow, with a laced bracer on the bow arm and the right hand at the nock
+  (WISH-058). `--quality low` draws a plainer glove. The bow string is thinner, 2.5 mm instead of 4.4 mm.
 - **weapons:** Sword cuts are diagonal: from high on the right down to the low left, then back up the same line
   (WISH-034). The blackjack is seen low in the middle of the view when it lands, and a thrust ends with the point in
   the middle. When a blow has a guard, a sleeper or the dummy in its arc and reach, the view steps forward with it and
   back after it: about 0.46 m with the blackjack, 0.2 m with a thrust and 0.08 m with a cut, no faster than you walk
-  (3 m/s). It keeps 0.2 m clear of walls, doors and bodies; near one it steps less or eases back faster. A blow into
-  the air never moves the view. So the tip you see meets the guard where the blow
-  lands. `--pose` takes `cut-right-0` to `cut-right-100` and `cut-left-0` to `cut-left-100`, in steps of 25.
-- **look:** An old town shows its age (WISH-088, WISH-089). Buckles, sword and club fittings, helmets, plates,
-  lanterns and mail of the guards carry light rust, more on watchmen than on professionals, and each guard looks the
-  same on every load. Your own blade and fittings have a touch of it too. The walls of both jobs and of the practice
-  yard show washes, damp at the foot, moss, rain runs, cracks, repairs, missing stones, fallen plaster, chipped caps
-  and crumbled tops, with rubble below. It is all paint and stone: no collider, walk path, light or line of sight
-  changes. `--quality low` leaves out the stains and the rubble.
+  (3 m/s). It keeps 0.2 m clear of walls, doors and bodies; near one it steps less or eases back faster. A blow into the
+  air never steps the view forward. So the tip you see meets the guard where the blow lands. `--pose` takes
+  `cut-right-0` to `cut-right-100` and `cut-left-0` to `cut-left-100`, in steps of 25.
+- **look:** An old town shows its age (WISH-088, WISH-089). Helmets, plates, lanterns, mail and swords of the guards,
+  and the buckles of the unarmed, can carry light rust. How much follows from each guard's name: some are clean, some
+  well worn, and each looks the same on every load. Your own blade and fittings have a touch of it too. The walls of
+  both jobs and of the practice yard show washes, damp at the foot, moss, rain runs, cracks, repairs, missing stones,
+  fallen plaster, chipped caps and crumbled tops, with rubble below. It is all paint and stone: no collider, walk path,
+  light or line of sight changes. `--quality low` leaves out the stains and the rubble.
 - **levels:** Two bundles of fire arrows lie in the guild warehouse, seven arrows in all: three on the quay by the
   chandlery's wall, four on the roof (WISH-035, Q65). A smouldering slow match shows where each lies. Poison arrows
   are still not placed.
@@ -57,8 +61,9 @@ hand-written section of this file is put above them.
   dummy in reach.
 - **guards:** Guards walk through doorways 1.0 m wide (BUG-006, Q71). In the mansion Bruno walks into the library to
   his post again: his round takes about 33 s, about 10 s of it in the library. Fuchs, once awake, can leave his
-  bedroom, and a search or a chase can take Ottilie out of the kitchen and Pieter into the warehouse loft. Each
-  guard's round comes from the level data, also after a load.
+  bedroom, and a search or a chase can take Ottilie out of the kitchen. Once you hold the warehouse office key, which
+  opens the office door, it can take Pieter into the loft. Each mission guard's round comes from the level data, also
+  after a load.
 - **player:** A climb that ends on top no longer throws you up into the air: you step off onto the top, with no
   landing (BUG-007).
 - **mission:** Four mansion doors that only a route crosses can be opened (BUG-008, Q73). The kitchen door, on the
@@ -67,14 +72,15 @@ hand-written section of this file is put above them.
   a save keeps it open. So the Kitchen Door route can be played: a game test plays it without an alarm.
 - **guards:** A sentry walks over to a lure he hears in the open on his floor: an arrow that lands, a thrown or dropped
   thing, or a door (BUG-009, Q74). Gustav at the mansion gate and Matthias on the warehouse roof go at most 8 m from
-  their posts, look around for 4 s and walk back. A noise from beyond a wall only turns them. So Gustav can be passed
-  without an alarm.
+  their posts, look around for 4 s and walk back. So Gustav can be passed without an alarm. A noise from beyond a wall
+  or from another floor is no lure: they take it like any other noise.
 
 ### Documentation
 
 - **design:** The wear design (`docs/design/wear.md`) sets the rust and the wear of each material, item and wall,
   with their budgets. The swing study and the combat design hold the contact poses, the view step and the arc of 0.9.0.
-- **reviews:** New records: the blows that land and the rusty metal and old walls.
+- **reviews:** New records: the blows that land, the swing and the hit stop, the weapons in hand, the doors, climbs
+  and sentries, the fire arrows, the rusty metal and old walls, and the release candidate.
 - **plan:** The plan of 0.9.0 "the fight, part 2" (`plans/v0.9.0.md`) splits the rest of the fight: arrows that
   wound and stay in 0.10.0, guard attacks and falls in 0.11.0 (Q68).
 - **questions:** Q56 to Q58 and Q60 to Q75 are decided.
@@ -92,8 +98,9 @@ hand-written section of this file is put above them.
 
 - **saves:** Quicksaves stay at version 4 and gain no field; an opened mansion door goes into the list of open doors
   that a save already has. Quicksaves and profiles of 0.8.0 and 0.8.1 load: tests load one quicksave of each level and
-  one profile written by 0.8.0. After such a load every guard walks the round of the level data, so Bruno goes to his
-  library post again, and the four mansion doors are shut. Whether 0.8.1 loads a save of 0.9.0 is not tested.
+  one profile written by 0.8.0. After such a load every guard of the two jobs walks the round of the level data, so
+  Bruno goes to his library post again, and the four mansion doors are shut. Whether 0.8.1 loads a save of 0.9.0 is not
+  tested.
 
 ### Known limits
 
@@ -103,9 +110,10 @@ hand-written section of this file is put above them.
 - **weapons:** The blackjack you see stops 3.5 cm short of its reach (Q70). Standing 0.3 to 1.6 m higher than a guard,
   a blow can land up to about 1 m beyond the tip you see ([combat design](docs/design/combat.md), section 15).
 - **guards:** A guard wounded by an arrow does not flinch yet.
-- **performance:** No frame-rate run on a quiet computer yet (Q48, Q69), so what the hands and the wear cost in frame
-  time is not measured. The counted limits hold: the wear takes 8.0 MiB of texture memory at `ultra` (limit 16 MiB)
-  and adds at most 4.8 % triangles to a level (limit 5 %).
+- **performance:** The quiet frame-rate run (Q48) was not possible, so 0.9.0 ships without it and the run moves to
+  0.10.0 (Q69). Profiling run P9, on a very busy computer, shows no clear slowdown against 0.8.1, but its spread is
+  too wide to measure what the hands and the wear cost in frame time. The counted limits hold: the wear takes 8.0 MiB
+  of texture memory at `ultra` (limit 16 MiB) and adds at most 4.8 % triangles to a level (limit 5 %).
 - **look:** Stains that overlap across two pieces of a wall can blend in an order that changes with the view.
 - **fight:** The numbers of wounds, guard attacks and falls come later: who dies from one blow and arrows that wound in
   0.10.0, guard attacks with a wind-up, parries and blocks, and varied falls in 0.11.0 (Q68). Until then a sword hit
