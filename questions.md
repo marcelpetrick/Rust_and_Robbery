@@ -44,7 +44,8 @@ decided as proposed. You can change each answer here.
 
 Q80 to Q82 come from [plan v0.10.0](plans/v0.10.0.md#5-open-questions). The proposed **GO** of Q80 and Q81 holds unless
 you change it; Q82 is decided on your word to answer open questions, and you can change it too. Q82 moves the guards
-who walk stairs to 0.11.0, so Q80 applies from then.
+who walk stairs to 0.11.0, so Q80 applies from then. Q83 comes from study T1 of the same plan and is decided the same
+way; you can change it too.
 
 ## Q1. First-person gloved hands
 
@@ -676,6 +677,9 @@ This changes agreed behaviour ([combat design, section 8](docs/design/combat.md#
   The answer stands.
 - Note (2026-12-26): Q78 asks whether a guard who sees you only faintly in the dark counts as not seeing you. Decided
   GO: no, this answer stands as agreed. It is built in [plan v0.10.0](plans/v0.10.0.md).
+- Note (2026-12-26, [plan v0.10.0](plans/v0.10.0.md), revision 5): "sees you" here means a guard who is awake. A
+  sleeper who is neither bumped nor hunting counts as not seeing you, so a sword kills him from every side (Q83). The
+  answer stands.
 
 ## Q63. Sprint stays free; a drawn bow slows you (2026-12-24)
 
@@ -1080,3 +1084,22 @@ the boards and beams under the warehouse roof, move with them. Nothing you asked
   again).
 - Note (2026-12-26, [plan v0.10.0](plans/v0.10.0.md), revision 3): the plan came in one commit with the numbers study,
   so 0.10.0 counts 10 commits, not about 11. The answer stands.
+- Note (2026-12-26, [plan v0.10.0](plans/v0.10.0.md), revision 5): the arrows that stay are split into two commits
+  after study T2, so 0.10.0 counts 11 commits. The answer stands.
+
+## Q83. Does a sleeper see you with his eyes shut? (2026-12-26)
+
+A sleeper sees 1.0 m with his eyes shut. Study T1 of [plan v0.10.0](plans/v0.10.0.md#5-open-questions) measured what
+Q62 does to him when you cut him from the front. Within 1.0 m from eye to eye he sees you faintly, even in the dark, so
+under Q62 the blow only wounds him: he wakes and shouts. From 1.0 m to the sword's reach of 1.6 m he sees nothing and
+dies. A hand's breadth would decide whether a sleeper wakes up screaming.
+
+Proposal: a sleeper who is neither bumped nor hunting counts as not seeing you, whatever he sees, so a sword kills him
+from every side, and an arrow treats him as a guard who has not noticed you. "Sees you" in Q62 means a guard who is
+awake. A sleeper you have just bumped into counts as awake for this rule: from the front he is wounded, from behind he
+dies.
+
+- Answer: **GO** (decided 2026-12-26, on your word to answer open questions; you can change it). Built in 0.10.0
+  ([plan v0.10.0](plans/v0.10.0.md), D5, commit A2).
+- Other choice: Q62 to the letter: a sleeper cut from the front within 1.0 m is wounded, even in the dark; from 1.0 to
+  1.6 m, or from behind, he dies.

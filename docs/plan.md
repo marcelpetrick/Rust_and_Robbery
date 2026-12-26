@@ -84,6 +84,13 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
+State on 2026-12-26 10:12 (Berlin): [plan v0.10.0](../plans/v0.10.0.md) is at revision 5. Its red team closed after
+pass 3, and the studies T1 and T2 are done: a blow reads the guard's sighting strength of the last fixed tick from a
+component that is not saved, and every collider of the three levels has a material that keeps or drops an arrow. The
+arrows that stay are split into two commits, so the release counts 11 commits. Q83 (a sleeper who is neither bumped
+nor hunting counts as unaware, so a sword kills him from every side) is decided GO on the owner's word. Stream A starts
+with A1; T5 waits for a quiet computer.
+
 State on 2026-12-26 09:13 (Berlin): v0.10.0 ("the fight, part 3") is planned in [plan v0.10.0](../plans/v0.10.0.md),
 revision 3, after red team pass 2; pass 3 comes next. v0.9.0 is tagged. It brings arrows
 that wound by where they hit and by the draw (WISH-072), who dies from one sword blow (Q62, kept by Q78), shot arrows
@@ -220,8 +227,9 @@ no healing while the world is paused.
 
 1. Finish v0.9.0 by the checklist of [plan v0.9.0](../plans/v0.9.0.md): the sound check, CI, the pictures and clips
    retaken with 0.9.0, the tag and the gallery row.
-2. Red-team [plan v0.10.0](../plans/v0.10.0.md) ("the fight, part 3"), run its studies T1, T2 and T5 (T5 is the
-   quiet frame-rate run of Q48 and Q69), then build its streams.
+2. Build the streams of [plan v0.10.0](../plans/v0.10.0.md) ("the fight, part 3") in the order of its D3: its red team
+   is closed and its studies T1 and T2 are done; T5, the quiet frame-rate run of Q48 and Q69, runs when the computer is
+   quiet.
 3. Mutation testing only when the owner says "now we do mutation testing" (Q53).
 
 ## Open questions
@@ -236,5 +244,6 @@ arc). Q62 (who dies from one sword blow) and Q63 (a drawn bow slows you, moved b
 from study N1, are decided on 2026-12-26 on the same word: a head shot kills, also a fighting guard (Q76, the owner's
 words kept); the archer loop stays a known limit (Q77); Q62 stays as agreed (Q78); the corridor is accepted and the wall
 case measured in v0.11.0 (Q79). Q80 (hunting guards stay on their floor once guards walk stairs), Q81 (the drawn bow slows you from v0.10.0) are proposed GO;
-Q82 (guards walk stairs from v0.11.0) is decided GO on the same word.
+Q82 (guards walk stairs from v0.11.0) and Q83 (a sleeper who is neither bumped nor hunting counts as unaware) are
+decided GO on the same word.
 New owner inputs go into [decision record 0002](decisions/0002-owner-wishes.md) first.
