@@ -5,6 +5,8 @@ use super::*;
 use crate::viewmodel::blow::SLASH_WIND_UP;
 use crate::viewmodel::pose::tests::{CLEARANCE, in_view, screen_point};
 use crate::viewmodel::shapes::SAP_END;
+use crate::viewmodel::{hands, step};
+use rr_core::inventory::Equip;
 
 const STROKES: [Stroke; 3] = [
     Stroke::Slash { from_right: true },
@@ -166,16 +168,128 @@ fn cuts_come_from_alternate_sides_with_the_wrist_rolled() {
 }
 
 #[test]
+fn cuts_run_diagonally_and_each_retraces_the_last() {
+    // X4 of the swing study: the cut from the right runs from high right
+    // to low left, the cut from the left back from low left to high right
+    // along the same path, and each path is at least half as tall as it is
+    // wide.
+    let path = |stroke: Stroke| -> Vec<Vec2> {
+        (0..=60)
+            .map(|i| {
+                let t = SLASH_WIND_UP + SLASH_ARC * i as f32 / 60.0;
+                let p = key_at(stroke, t)
+                    .transform()
+                    .transform_point(Vec3::Y * SWORD_POINT);
+                screen_point(p).unwrap()
+            })
+            .collect()
+    };
+    let right = path(Stroke::Slash { from_right: true });
+    let left = path(Stroke::Slash { from_right: false });
+    for (name, cut) in [("from the right", &right), ("from the left", &left)] {
+        let (lo, hi) = cut.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), s| {
+            (lo.min(*s), hi.max(*s))
+        });
+        let extent = hi - lo;
+        assert!(extent.y >= 0.5 * extent.x, "{name}: {extent}");
+    }
+    let (start, end) = (right[0], right[60]);
+    assert!(start.x > 0.3 && start.y > 0.3, "starts high right: {start}");
+    assert!(end.x < -0.3 && end.y < -0.3, "ends low left: {end}");
+    for (a, b) in right.iter().zip(left.iter().rev()) {
+        assert!(a.abs_diff_eq(*b, 1e-3), "{a} against {b}");
+    }
+}
+
+#[test]
 fn a_thrust_pulls_back_before_the_lunge() {
-    let stroke = Stroke::Thrust { from_right: true };
-    let hand = |t| key_at(stroke, t).pos.z;
-    assert!(
-        hand(stroke.fast_start()) > SWORD_REST.z + 0.1,
-        "pulled back"
-    );
-    assert!(hand(stroke.contact()) < SWORD_REST.z - 0.1, "lunged out");
-    assert!(same_key(key_at(stroke, stroke.fast_start()), THRUST_READY));
-    assert!(same_key(key_at(stroke, stroke.contact()), THRUST_OUT));
+    // X6 of the swing study: a short pull back of at most 8 cm from the
+    // end of either wind-up, then a lunge far out.
+    for stroke in [Stroke::Thrust { from_right: true }, LEFT_THRUST] {
+        let hand = |t| key_at(stroke, t).pos.z;
+        let pulled = hand(stroke.fast_start()) - hand(SLASH_WIND_UP);
+        assert!(
+            (0.02..=0.08).contains(&pulled),
+            "{stroke:?} pulls back {pulled} m"
+        );
+        assert!(hand(stroke.contact()) < SWORD_REST.z - 0.1, "lunged out");
+        assert!(same_key(key_at(stroke, stroke.fast_start()), THRUST_READY));
+        assert!(same_key(key_at(stroke, stroke.contact()), THRUST_OUT));
+    }
+}
+
+#[test]
+fn a_thrust_drives_the_point_to_the_middle() {
+    // X6 of the swing study: at contact the point lies within 10 % of the
+    // middle of the picture and at least 35 cm further forward than at
+    // rest. The view's step forward (the camera nudge of X6) counts
+    // towards the 35 cm; the pose alone gives less.
+    let rest_point = SWORD_KEY.transform().transform_point(Vec3::Y * SWORD_POINT);
+    for stroke in [Stroke::Thrust { from_right: true }, LEFT_THRUST] {
+        let point = key_at(stroke, stroke.contact())
+            .transform()
+            .transform_point(Vec3::Y * SWORD_POINT);
+        let s = screen_point(point).unwrap();
+        assert!(s.abs().max_element() <= 0.1, "{stroke:?} ends at {s}");
+        let by_pose = rest_point.z - point.z;
+        let forward = by_pose + step::step_length(stroke);
+        eprintln!(
+            "{stroke:?}: the point goes {by_pose:.3} m forward by the pose, {forward:.3} m with the step"
+        );
+        assert!(forward >= 0.35, "{stroke:?} drives {forward} m forward");
+        assert!(by_pose > 0.2, "{stroke:?}: the pose alone {by_pose} m");
+    }
+}
+
+#[test]
+fn every_blow_stays_within_the_arms_reach() {
+    // The poses stretch the arm (study S3) but never past it: at 200
+    // moments of every blow the hand is within the upper arm and the
+    // forearm of a shoulder that leans at most LEAN_FORWARD.
+    let reach = hands::UPPER_ARM + hands::FOREARM;
+    for stroke in all_strokes() {
+        let equip = if stroke == Stroke::Cosh {
+            Equip::Blackjack
+        } else {
+            Equip::Sword
+        };
+        let at_contact = key_at(stroke, stroke.contact())
+            .transform()
+            .transform_point(hands::weapon_cuff_mouth(equip));
+        let lean = hands::lean_needed(hands::shoulder(false), at_contact);
+        let mut most = lean;
+        for i in 0..=200 {
+            let t = stroke.length() * i as f32 / 200.0;
+            let hand = key_at(stroke, t)
+                .transform()
+                .transform_point(hands::weapon_cuff_mouth(equip));
+            let rest = hands::shoulder(false);
+            let lean = hands::lean_needed(rest, hand);
+            let top = rest - Vec3::Z * lean;
+            assert!(
+                lean <= hands::LEAN_FORWARD,
+                "{stroke:?} at {t} leans {lean}"
+            );
+            assert!(top.distance(hand) <= reach + 1e-4, "{stroke:?} at {t}");
+            most = most.max(lean);
+        }
+        eprintln!(
+            "{stroke:?}: the shoulder leans {:.3} m at contact, {most:.3} m at most",
+            hands::lean_needed(hands::shoulder(false), at_contact)
+        );
+    }
+}
+
+#[test]
+fn the_blackjack_lands_low_in_the_middle_third() {
+    // X5 of the swing study: at contact the head of the blackjack lies in
+    // the middle third of the picture across and in its lower half.
+    let hit = blackjack_key(Stroke::Cosh.contact()).transform();
+    for along in [SAP_END, SAP_END - 0.04] {
+        let s = screen_point(hit.transform_point(Vec3::Y * along)).unwrap();
+        assert!(s.x.abs() <= 1.0 / 3.0, "{s}");
+        assert!((-1.0..0.0).contains(&s.y), "{s}");
+    }
 }
 
 #[test]
@@ -231,17 +345,17 @@ fn the_trail_follows_the_point_through_the_fast_part_only() {
     let stroke = Stroke::Slash { from_right: true };
     let end = stroke.fast_start() + stroke.fast_length();
     assert_eq!(trail(stroke, end + 0.001), vec![], "it does not linger");
-    // The slow ends of the arc stay bare: the tip must move fast.
-    assert!(tip_speed(stroke, stroke.fast_start() + 0.004) < TRAIL_SPEED);
-    assert_eq!(trail(stroke, stroke.fast_start() + 0.004), vec![]);
-    // Both samples lie inside the cut, but the point is still too slow, so
-    // only the speed check keeps the trail bare.
-    let left = Stroke::Slash { from_right: false };
-    let early = left.fast_start() + 0.009;
-    assert!(early - TRAIL_STEP > left.fast_start());
-    let speed = tip_speed(left, early);
-    assert!(speed < TRAIL_SPEED, "{speed}");
-    assert_eq!(trail(left, early), vec![], "too slow early in the cut");
+    // The cut leaves its wind-up at half its mean speed, so the point keeps
+    // with the blade of the rules (review 3, #3) and is fast from the
+    // start. The trail still waits until two of its samples lie inside the
+    // cut, a sample step in.
+    let start = stroke.fast_start();
+    for side in [stroke, Stroke::Slash { from_right: false }] {
+        let speed = tip_speed(side, start + 0.004);
+        assert!(speed >= TRAIL_SPEED, "{side:?}: {speed}");
+        assert_eq!(trail(side, start + 0.004), vec![], "{side:?}: one sample");
+        assert_eq!(trail(side, start + TRAIL_STEP + 0.004).len(), 2, "{side:?}");
+    }
     // At the start of the lunge the point of a thrust only creeps.
     let creep = 0.219;
     assert!(creep - TRAIL_STEP > LEFT_THRUST.fast_start());
@@ -358,4 +472,119 @@ fn keys_are_built_the_same_at_run_time() {
             roll: 0.5,
         }
     );
+}
+
+#[test]
+fn reach_and_tip_agree_within_5_cm() {
+    // On level ground the far end of the weapon at contact, plus the step
+    // of the view, shows the reach of the rules (combat design 4.2; S3).
+    // The reach is the one of `rr_core::arc`.
+    use rr_core::arc::Strike;
+    use step::{
+        EASE_PEAK, MOST_STEP, longest_step, reach, seen_reach, step_length, step_times, tip,
+        tip_reach,
+    };
+    for stroke in all_strokes() {
+        let seen = seen_reach(stroke);
+        let (start, contact, end) = step_times(stroke);
+        let peak = EASE_PEAK * step_length(stroke) / (contact - start).min(end - contact);
+        let screen = screen_point(tip(stroke)).unwrap();
+        eprintln!(
+            "{stroke:?}: reach {} m, far end {:.4} m, step {:.4} m, seen {:.4} m, gap {:.4} m, \
+             step peak {peak:.2} m/s, far end on screen ({:.3}, {:.3})",
+            reach(stroke),
+            tip_reach(stroke),
+            step_length(stroke),
+            seen,
+            reach(stroke) - seen,
+            screen.x,
+            screen.y
+        );
+        assert!(
+            (seen - reach(stroke)).abs() <= 0.05,
+            "{stroke:?} shows {seen} m of {} m",
+            reach(stroke)
+        );
+        assert!(step_length(stroke) <= MOST_STEP);
+    }
+    // Each blow takes the reach of its kind in the rules.
+    for (stroke, strike) in [
+        (
+            Stroke::Slash { from_right: true },
+            Strike::Slash { from_right: true },
+        ),
+        (
+            Stroke::Slash { from_right: false },
+            Strike::Slash { from_right: false },
+        ),
+        (Stroke::Thrust { from_right: true }, Strike::Thrust),
+        (LEFT_THRUST, Strike::Thrust),
+        (Stroke::Cosh, Strike::Cosh),
+    ] {
+        assert_eq!(step::strike(stroke), strike);
+        assert_eq!(reach(stroke).to_bits(), strike.reach().to_bits());
+    }
+    // Cuts and thrusts close the gap; only the cosh keeps a small one,
+    // where comfort caps its step (Q70).
+    for stroke in [
+        Stroke::Slash { from_right: true },
+        Stroke::Thrust { from_right: false },
+    ] {
+        assert!(
+            (seen_reach(stroke) - reach(stroke)).abs() < 1e-4,
+            "{stroke:?}"
+        );
+    }
+    assert!((step_length(Stroke::Cosh) - longest_step(Stroke::Cosh)).abs() < 1e-6);
+}
+
+#[test]
+fn the_drawn_cut_sweeps_the_arc_of_the_rule() {
+    // Review 3, #3: the point shows where the rule's blade stands. The
+    // blade sweeps the arc evenly in the phase of the fast part, from one
+    // edge (phase 0) to the other (phase 1), and a body whose centre lies
+    // in the arc is hit as the blade passes its bearing. At that moment
+    // the drawn point lies within 0.12 half pictures of the body across
+    // the picture. A body that only reaches over an edge (Q72) is hit
+    // while the blade stands at that edge, so the point then stands at
+    // the edge too, short of the body's centre.
+    let world_half = (crate::bootstrap::WORLD_FOV_DEGREES.to_radians() * 0.5).tan() * 16.0 / 9.0;
+    let across = |bearing: f32| bearing.tan() / world_half;
+    for stroke in [
+        Stroke::Slash { from_right: true },
+        Stroke::Slash { from_right: false },
+    ] {
+        let side = if stroke == (Stroke::Slash { from_right: true }) {
+            1.0
+        } else {
+            -1.0
+        };
+        let half = step::strike(stroke).half_arc().to_radians();
+        let mut worst = 0.0_f32;
+        let mut ends = Vec::new();
+        for i in 0..=200 {
+            let phase = i as f32 / 200.0;
+            let t = stroke.fast_start() + phase * stroke.fast_length();
+            let point = key_at(stroke, t)
+                .transform()
+                .transform_point(Vec3::Y * SWORD_POINT);
+            let shown = screen_point(point).unwrap().x;
+            let met = across(side * half * (1.0 - 2.0 * phase));
+            let gap = (shown - met).abs();
+            if i % 200 == 0 {
+                ends.push(screen_point(point).unwrap());
+            }
+            assert!(
+                gap <= 0.12,
+                "{stroke:?} at phase {phase}: point at {shown}, body at {met}"
+            );
+            worst = worst.max(gap);
+        }
+        // The edges show at about 0.92 of the half picture.
+        assert!((across(half) - 0.92).abs() < 0.01, "{}", across(half));
+        eprintln!(
+            "{stroke:?}: the point stays within {worst:.3} of the blade, from {:.3} to {:.3}",
+            ends[0], ends[1]
+        );
+    }
 }

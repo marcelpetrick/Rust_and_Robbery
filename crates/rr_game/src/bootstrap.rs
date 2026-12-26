@@ -72,6 +72,8 @@ use std::time::{Duration, Instant};
 
 /// Render size in pixels (window or offscreen image).
 pub const RESOLUTION: (u32, u32) = (1600, 900);
+/// Vertical field of view of the player's camera on the world, in degrees.
+pub const WORLD_FOV_DEGREES: f32 = 72.0;
 
 /// The automated run, if any, and how far it got.
 #[derive(Resource, Debug, Clone, Default)]
@@ -302,7 +304,7 @@ fn spawn_camera(
         Camera3d::default(),
         PlayerCamera,
         Projection::from(PerspectiveProjection {
-            fov: 72.0_f32.to_radians(),
+            fov: WORLD_FOV_DEGREES.to_radians(),
             near: 0.05,
             ..default()
         }),

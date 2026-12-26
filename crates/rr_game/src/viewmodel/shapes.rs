@@ -153,10 +153,33 @@ fn edge_normal(a: Vec2, b: Vec2) -> Option<Vec3> {
         .map(|n| Vec3::new(n.x, 0.0, n.y))
 }
 
+/// The facets of [`blade_outline`] that make the two edge bevels.
+pub const EDGE_FACETS: [usize; 4] = [0, 5, 6, 11];
+/// The metal of the blade's edge bevels. It is the blade's own steel; a
+/// second metal (rust, say) goes on the edges by changing only this.
+pub const EDGE_METAL: Mat = Mat::Blade;
+/// The metal of the sword's fittings: guard, ferrules and pommel.
+pub const FITTING_METAL: Mat = Mat::Iron;
+
 /// The sword blade: a tapering bevelled section with a fuller on each face,
 /// closed at its root inside the guard and ending in a sharp point. Each
 /// facet has its own vertices, so the bevels catch the light crisply.
 pub fn blade() -> MeshData {
+    blade_facets(|_| true, true)
+}
+
+/// The blade's flats and fullers with the root cap, without the edges.
+pub fn blade_flats() -> MeshData {
+    blade_facets(|k| !EDGE_FACETS.contains(&k), true)
+}
+
+/// The blade's two edge bevels alone.
+pub fn blade_edges() -> MeshData {
+    blade_facets(|k| EDGE_FACETS.contains(&k), false)
+}
+
+/// The facets of the blade that `keep` picks, and the root cap if `cap`.
+fn blade_facets(keep: impl Fn(usize) -> bool, cap: bool) -> MeshData {
     let y0 = GUARD_Y - 0.01;
     let length = SWORD_POINT - y0;
     let rows: Vec<(f32, [Vec2; 12])> = (0..=BLADE_ROWS)
@@ -167,7 +190,7 @@ pub fn blade() -> MeshData {
         })
         .collect();
     let mut data = MeshData::default();
-    for k in 0..12 {
+    for k in (0..12).filter(|k| keep(*k)) {
         let next = (k + 1) % 12;
         let base = data.positions.len() as u32;
         let mut normal = Vec3::Z;
@@ -187,6 +210,10 @@ pub fn blade() -> MeshData {
             let (b0, a1, b1) = (a0 + 1, a0 + 2, a0 + 3);
             data.indices.extend_from_slice(&[a0, b1, b0, a0, a1, b1]);
         }
+    }
+    if !cap {
+        compute_tangents(&mut data);
+        return data;
     }
     let centre = data.positions.len() as u32;
     data.positions.push([0.0, y0, 0.0]);
@@ -211,7 +238,8 @@ pub fn blade() -> MeshData {
 /// pommel.
 pub fn sword() -> Model {
     let mut m = Model::default();
-    m.add(Mat::Blade, &blade());
+    m.add(Mat::Blade, &blade_flats());
+    m.add(EDGE_METAL, &blade_edges());
     let quillons = tube(
         &crate::models::geom::bezier(
             Vec3::new(-0.105, GUARD_Y + 0.016, 0.0),
@@ -223,11 +251,11 @@ pub fn sword() -> Model {
         8,
         true,
     );
-    m.add_fitted(Mat::Iron, &quillons);
+    m.add_fitted(FITTING_METAL, &quillons);
     for side in [-1.0, 1.0] {
         let knob = ellipsoid(Vec3::new(0.0105, 0.0105, 0.0105), 6, 10);
         m.add_fitted(
-            Mat::Iron,
+            FITTING_METAL,
             &moved(&knob, Vec3::new(side * 0.107, GUARD_Y + 0.017, 0.0)),
         );
     }
@@ -235,9 +263,9 @@ pub fn sword() -> Model {
         Vec3::new(0.021, 0.011, 0.012),
         0.004,
         2,
-        Mat::Iron.world_size(),
+        FITTING_METAL.world_size(),
     );
-    m.add(Mat::Iron, &moved(&block, Vec3::new(0.0, GUARD_Y, 0.0)));
+    m.add(FITTING_METAL, &moved(&block, Vec3::new(0.0, GUARD_Y, 0.0)));
     m.add(
         Mat::LeatherDark,
         &wrapped_grip(0.0145, -0.072, GUARD_Y - 0.01, 3.5),
@@ -253,7 +281,7 @@ pub fn sword() -> Model {
             ],
             14,
         );
-        m.add_fitted(Mat::Iron, &ferrule);
+        m.add_fitted(FITTING_METAL, &ferrule);
     }
     let wheel = lathe(
         &[
@@ -269,7 +297,7 @@ pub fn sword() -> Model {
         18,
     );
     m.add_fitted(
-        Mat::Iron,
+        FITTING_METAL,
         &transformed(
             &wheel,
             Mat4::from_translation(Vec3::new(0.0, -0.098, 0.0)) * Mat4::from_rotation_z(FRAC_PI_2),

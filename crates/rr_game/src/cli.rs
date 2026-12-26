@@ -27,10 +27,12 @@
 //! - `--equip <bow|sword|blackjack>`: put this weapon in hand at the start
 //!   (the bow comes with one arrow if the quiver is empty). Meant for
 //!   screenshots of the weapons in hand.
-//! - `--pose <rest|windup|swing|thrust|halfdraw|draw>`: hold the weapon in
-//!   this pose for the whole run: at rest; wound up, at the contact of a cut
-//!   or of a thrust (sword or blackjack, thrust only with the sword); half or
-//!   fully drawn (bow). Needs `--equip`.
+//! - `--pose <rest|windup|swing|thrust|cut-<left|right>-<0|25|50|75|100>|halfdraw|draw>`:
+//!   hold the weapon in this pose for the whole run: at rest; wound up, at
+//!   the contact of a cut or of a thrust (sword or blackjack, thrust only
+//!   with the sword); a cut from the left or the right that far through its
+//!   fast arc, in per cent (sword only); half or fully drawn (bow). Needs
+//!   `--equip`.
 //! - `--menu [main|jobs|controls|graphics|credits|about|briefing|pause|journal]`: open
 //!   a menu screen even in an automated run (for menu screenshots); `pause`
 //!   opens the pause menu over the level, `journal` the journal. Without
@@ -93,7 +95,7 @@ use std::time::Duration;
 pub const USAGE: &str = "usage: rust_and_robbery [--screenshot <path>] [--frames <n>] \
 [--spawn x,y,z,yaw[,pitch]] [--offscreen] [--save-dir <dir>] [--autoplay] [--headless] \
 [--mission tutorial|mansion|warehouse] [--equip bow|sword|blackjack] \
-[--pose rest|windup|swing|thrust|halfdraw|draw] [--menu [main|jobs|controls|graphics|credits|about|briefing|pause|journal]] \
+[--pose rest|windup|swing|thrust|cut-<left|right>-<0|25|50|75|100>|halfdraw|draw] [--menu [main|jobs|controls|graphics|credits|about|briefing|pause|journal]] \
 [--open-chests] [--script <file>] [--record <dir>] [--record-every <n>] [--no-music] \
 [--quality low|medium|high|ultra] [--no-hud] [--uncapped] [--generated-textures] [--version]";
 
@@ -147,6 +149,13 @@ pub enum Pose {
     Swing,
     /// The sword at the contact of a thrust.
     Thrust,
+    /// The sword part of the way through the fast arc of a cut.
+    Cut {
+        /// The cut starts on the right.
+        from_right: bool,
+        /// How far through its fast arc.
+        at: CutAt,
+    },
     /// The bow half drawn.
     HalfDraw,
     /// The bow at full draw.
@@ -161,11 +170,68 @@ impl Pose {
             Self::Windup => "windup",
             Self::Swing => "swing",
             Self::Thrust => "thrust",
+            Self::Cut { from_right, at } => CUT_NAMES[usize::from(from_right)][at as usize],
             Self::HalfDraw => "halfdraw",
             Self::Draw => "draw",
         }
     }
 }
+
+/// A moment of the fast arc of a cut, for the cut poses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CutAt {
+    /// Its start, where the wind-up ends.
+    Start,
+    /// A quarter of the way through.
+    Quarter,
+    /// Half way: the contact.
+    Half,
+    /// Three quarters of the way through.
+    ThreeQuarters,
+    /// Its end, where the follow-through begins.
+    End,
+}
+
+impl CutAt {
+    /// Every moment, in order.
+    pub const ALL: [Self; 5] = [
+        Self::Start,
+        Self::Quarter,
+        Self::Half,
+        Self::ThreeQuarters,
+        Self::End,
+    ];
+
+    /// How far through the fast arc: 0 at its start, 1 at its end.
+    pub fn phase(self) -> f32 {
+        match self {
+            Self::Start => 0.0,
+            Self::Quarter => 0.25,
+            Self::Half => 0.5,
+            Self::ThreeQuarters => 0.75,
+            Self::End => 1.0,
+        }
+    }
+}
+
+/// The names of the cut poses: from the left, then from the right, each
+/// in the order of [`CutAt::ALL`].
+const CUT_NAMES: [[&str; 5]; 2] = [
+    [
+        "cut-left-0",
+        "cut-left-25",
+        "cut-left-50",
+        "cut-left-75",
+        "cut-left-100",
+    ],
+    [
+        "cut-right-0",
+        "cut-right-25",
+        "cut-right-50",
+        "cut-right-75",
+        "cut-right-100",
+    ],
+];
 
 /// The menu screen a launch opens with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -575,9 +641,16 @@ pub fn parse_pose(text: &str) -> Result<Pose, String> {
         "thrust" => Ok(Pose::Thrust),
         "halfdraw" => Ok(Pose::HalfDraw),
         "draw" => Ok(Pose::Draw),
-        _ => Err(format!(
-            "--pose: unknown pose {text:?} (expected rest, windup, swing, thrust, halfdraw or draw)"
-        )),
+        _ => [false, true]
+            .into_iter()
+            .flat_map(|from_right| CutAt::ALL.map(|at| Pose::Cut { from_right, at }))
+            .find(|pose| pose.name() == text)
+            .ok_or_else(|| {
+                format!(
+                    "--pose: unknown pose {text:?} (expected rest, windup, swing, thrust, \
+                     cut-left-0 to cut-right-100, halfdraw or draw)"
+                )
+            }),
     }
 }
 
@@ -586,7 +659,8 @@ pub fn parse_pose(text: &str) -> Result<Pose, String> {
 /// # Errors
 ///
 /// A pose needs `--equip`; only the bow draws, only the sword and the
-/// blackjack wind up and swing, and only the sword thrusts.
+/// blackjack wind up and swing, and only the sword thrusts and holds a
+/// moment of a cut.
 pub fn check_pose(equip: Option<Equip>, pose: Option<Pose>) -> Result<(), String> {
     match (equip, pose) {
         (None, Some(_)) => Err("--pose needs --equip".to_string()),
@@ -594,8 +668,8 @@ pub fn check_pose(equip: Option<Equip>, pose: Option<Pose>) -> Result<(), String
             "--pose {} needs --equip sword or blackjack",
             p.name()
         )),
-        (Some(Equip::Bow | Equip::Blackjack), Some(Pose::Thrust)) => {
-            Err("--pose thrust needs --equip sword".to_string())
+        (Some(Equip::Bow | Equip::Blackjack), Some(p @ (Pose::Thrust | Pose::Cut { .. }))) => {
+            Err(format!("--pose {} needs --equip sword", p.name()))
         }
         (Some(Equip::Sword | Equip::Blackjack), Some(p @ (Pose::HalfDraw | Pose::Draw))) => {
             Err(format!("--pose {} needs --equip bow", p.name()))
@@ -1486,6 +1560,18 @@ mod tests {
             assert_eq!(o.pose, Some(expected), "{weapon} {pose}");
             assert_eq!(expected.name(), pose);
         }
+        // A cut from either side at five moments of its fast arc.
+        for (side, from_right) in [("left", false), ("right", true)] {
+            for (percent, at) in [0, 25, 50, 75, 100].into_iter().zip(CutAt::ALL) {
+                let name = format!("cut-{side}-{percent}");
+                let o = parse(args(&["--equip", "sword", "--pose", &name])).unwrap();
+                assert_eq!(o.pose, Some(Pose::Cut { from_right, at }), "{name}");
+                assert_eq!(o.pose.unwrap().name(), name);
+                assert!(
+                    (at.phase() - f32::from(u8::try_from(percent).unwrap()) / 100.0).abs() < 1e-6
+                );
+            }
+        }
     }
 
     #[test]
@@ -1512,10 +1598,12 @@ mod tests {
         assert_eq!(
             parse(args(&["--equip", "sword", "--pose", "schwüng 🗡"])),
             Err(
-                "--pose: unknown pose \"schwüng 🗡\" (expected rest, windup, swing, thrust, halfdraw or draw)"
+                "--pose: unknown pose \"schwüng 🗡\" (expected rest, windup, swing, thrust, \
+                 cut-left-0 to cut-right-100, halfdraw or draw)"
                     .to_string()
             )
         );
+        assert!(parse(args(&["--equip", "sword", "--pose", "cut-right-30"])).is_err());
     }
 
     #[test]
@@ -1531,10 +1619,12 @@ mod tests {
             );
         }
         for weapon in ["bow", "blackjack"] {
-            assert_eq!(
-                parse(args(&["--equip", weapon, "--pose", "thrust"])),
-                Err("--pose thrust needs --equip sword".to_string())
-            );
+            for pose in ["thrust", "cut-left-100"] {
+                assert_eq!(
+                    parse(args(&["--equip", weapon, "--pose", pose])),
+                    Err(format!("--pose {pose} needs --equip sword"))
+                );
+            }
         }
         for weapon in ["sword", "blackjack"] {
             for pose in ["halfdraw", "draw"] {

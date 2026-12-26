@@ -674,6 +674,7 @@ pub fn apply(world: &mut World, save: &SaveGame) {
     *world.resource_mut::<Overlay>() = Overlay::None;
     world.resource_mut::<DeathCause>().0 = None;
     *world.resource_mut::<Hands>() = Hands::default();
+    world.insert_resource(crate::viewmodel::step::ViewStep::default());
     crate::flinch::drop_flinches(world);
     world.resource_mut::<CatchCooldown>().0 = 0.0;
     world.resource_mut::<AlarmCalls>().0.clear();

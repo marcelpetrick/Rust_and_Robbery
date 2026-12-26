@@ -270,3 +270,38 @@ fn grips_are_wrapped_and_uvs_scale() {
     let count: usize = m.pieces.iter().map(|(_, d)| d.positions.len()).sum();
     assert_eq!(vertices(&m).len(), count);
 }
+
+#[test]
+fn the_blade_edges_and_the_fittings_can_take_a_second_metal() {
+    let (all, flats, edges) = (blade(), blade_flats(), blade_edges());
+    let triangles = |d: &MeshData| d.indices.len() / 3;
+    assert!(triangles(&edges) > 0);
+    assert_eq!(triangles(&flats) + triangles(&edges), triangles(&all));
+    assert_eq!(
+        flats.positions.len() + edges.positions.len(),
+        all.positions.len()
+    );
+    // In every row of the blade the edges lie outside the flats (the root
+    // cap, facing down, closes the whole section and is left out).
+    let flat_sides = |y: f32| {
+        flats
+            .positions
+            .iter()
+            .zip(&flats.normals)
+            .filter(|(q, n)| (q[1] - y).abs() < 1e-7 && n[1] > -0.5)
+            .map(|(q, _)| q[0].abs())
+            .fold(0.0_f32, f32::max)
+    };
+    for q in &edges.positions {
+        assert!(q[0].abs() >= flat_sides(q[1]) - 1e-6, "{q:?}");
+    }
+    // The sword takes its edges and its fittings from named metals: the
+    // edges once, and the quillons, two knobs, the block, two ferrules and
+    // the pommel's wheel.
+    let parts = crate::models::tests::added_parts(sword);
+    assert!(parts.contains(&(EDGE_METAL, blade_edges())));
+    assert!(parts.contains(&(Mat::Blade, blade_flats())));
+    let fittings = parts.iter().filter(|(m, _)| *m == FITTING_METAL).count();
+    assert_eq!(fittings, 7);
+    assert_ne!(EDGE_METAL, FITTING_METAL);
+}

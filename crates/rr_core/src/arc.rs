@@ -171,6 +171,17 @@ impl Strike {
         self.half_arc().to_radians() + EDGE
     }
 
+    /// Whether any part of a body lies in the arc (Q72): its centre
+    /// `bearing` radians right of the view (to the left: negative, any
+    /// number of circles on), `ground` metres away on the ground. The half
+    /// arc grows by what the body reaches to either side of its centre,
+    /// asin([`BODY_RADIUS`] / max(`ground`, [`BODY_CONTACT`])). The rule
+    /// judges every body by it, and so does the view step of the game, so
+    /// both see the same arc.
+    pub fn body_in_arc(self, bearing: f32, ground: f32) -> bool {
+        wrap(bearing).abs() <= self.half() + widening(ground)
+    }
+
     /// `bearing` radians right of the view, counted the way the blade
     /// sweeps: from minus half the arc at its start to plus half at its end.
     fn towards(self, bearing: f32) -> f32 {
@@ -450,7 +461,8 @@ impl Frame<'_> {
     /// Whether any part of `c`'s body lies in the arc at the fraction `s`
     /// of the frame.
     fn in_arc(&self, c: &Candidate, s: f32) -> bool {
-        wrap(c.bearing(s)).abs() <= self.strike.half() + self.widening(c, s)
+        self.strike
+            .body_in_arc(c.bearing(s), self.offset(c, s).len())
     }
 
     /// Whether `c`'s centre lies in the arc at the fraction `s` of the

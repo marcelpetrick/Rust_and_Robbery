@@ -743,4 +743,4 @@ impl Plugin for ModelsPlugin {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
