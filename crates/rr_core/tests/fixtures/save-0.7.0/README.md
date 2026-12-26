@@ -39,4 +39,5 @@ files on 2026-12-24. Each file is unchanged from that run. The tests that read t
 
 You can see that a copy is unchanged when `sha256sum *.json` prints the sums in the table above. The sums name these
 files only: the routes wait for guards frame by frame, so a new run writes the same kind of state with other bytes.
-`.gitattributes` keeps the files with LF line ends on every system, because the tests compare them byte for byte.
+`.gitattributes` keeps the files with LF line ends on every system, so the sums hold everywhere. The tests load each file
+as version 5 and check that it saves and loads back equal.

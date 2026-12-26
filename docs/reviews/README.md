@@ -46,3 +46,5 @@ A review record is the written result of one independent review of one stream br
 | v0.9.0 | Fire arrows to find in the warehouse, and a lead roof that looks like lead (WISH-035, WPN-006) | [v0.9.0-fire-arrows.md](v0.9.0-fire-arrows.md) |
 | v0.9.0 | Numbers of wounds, guard attacks and falls (N1) | [v0.9.0-numbers.md](v0.9.0-numbers.md) |
 | v0.9.0 | The release candidate: findings and their resolution | [v0.9.0-release.md](v0.9.0-release.md) |
+| v0.10.0 | Wound points, mail, the slower wounded guard, sight at the blow and sword lines (WISH-072) | [v0.10.0-wounds.md](v0.10.0-wounds.md) |
+| v0.10.0 | What every surface is made of, and the drop rule (WISH-073) | [v0.10.0-arrows.md](v0.10.0-arrows.md) |

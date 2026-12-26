@@ -4,6 +4,24 @@ All notable changes are listed here. The format follows Conventional Commits.
 The release job writes the GitHub release notes from the commits with `scripts/release_notes.py`; from 0.5.0 on, the
 hand-written section of this file is put above them.
 
+## Unreleased
+
+### Features
+
+- **combat:** Guards take wound points and fall at 6 (WISH-072). A sword cut gives 3, or 2 against mail, which
+  sentries and patrols wear; a thrust gives 3 and goes through mail; a broadhead or fire arrow in the body gives 2, and
+  in the head it kills. So a body arrow no longer kills an unaware guard: it wounds and alerts him. A wounded guard
+  moves at three quarters of his speed.
+- **combat:** A guard who sees you, even faintly in the dark, is only wounded by a blade from the front (Q62). A blade
+  in the back still kills a guard who is not hunting you, also one who has just bumped into you. A sleeper dies from a
+  blade from any side unless he has just bumped into you (Q83).
+- **guards:** A guard who is cut by a sword complains in lines of his own.
+
+### Saves
+
+- Saves are version 5. This game loads every older save, with each old wound of a guard as 3 points. 0.9.x refuses a
+  version 5 save ("save file version 5 is not supported (expected 4)").
+
 ## 0.9.1 - 2026-12-26
 
 The fight, part 2: blows that land where the swing meets the guard, hands you can see and an old town that shows its

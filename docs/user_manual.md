@@ -506,7 +506,7 @@ Your hands start empty. Press a number key to take a tool in hand.
 | Slot | Tool | Use | Description |
 |---|---|---|---|
 | 1 | Blackjack | Strike from behind. The guard takes a nap. An alerted guard who faces where he last saw trouble sees it coming. | "A leather sap full of sand. For people who need a nap and don't know it yet." |
-| 2 | Sword | Melee attack. Kills an unaware guard; an alert guard falls at the second blow. Fighting several guards is a bad idea. | "A sword. Fine for duels, terrible for a career in quiet burglary." |
+| 2 | Sword | Melee attack. Kills a guard who has not noticed you; one who has is wounded and needs more blows. Fighting several guards is a bad idea. | "A sword. Fine for duels, terrible for a career in quiet burglary." |
 | 3 | Bow | Hold the primary button to draw, release to shoot, right mouse button to cancel. | "A yew bow. Points arrows at problems. Occasionally at the right ones." |
 
 ![The sword in hand](screenshots/sword.png)
@@ -523,7 +523,8 @@ You see your own hands on the grip, in worn leather gloves.
 - The sword cuts diagonally: from high on the right down to the low left, then back up the same line, and so on. The
   fast part of a cut leaves a thin, faint streak behind the point.
 - Hold the button down: the sword waits wound up and cuts when you let go. Hold it for 0.3 seconds and it thrusts
-  with the point instead. A thrust lands about half a second after the press and does what a cut does.
+  with the point instead. A thrust lands about half a second after the press. It wounds like a cut, and mail does not
+  turn it.
 - The blackjack goes up over your shoulder and comes down. From the front the guard sees it coming while it goes up:
   the blow only startles him, and he comes looking for you.
 - The next blow can start 0.55 seconds after the last one began. A click before then is lost. If the last blow is
@@ -555,11 +556,41 @@ How far a blow reaches:
 
 You know it worked when the straw dummy in the yard wobbles a moment after your click.
 
-A fight at the mansion gate: Gustav sees the thief coming and stares. The first cut, from the right, wounds him and he
-jolts back. The second, from the left, fells him before he raises his weapon. The picture is the moment the first cut
-lands; the [clip](media/duel.gif) shows both.
+A fight at the mansion gate: Gustav sees the thief coming and stares. He wears mail, so it takes three cuts: from the
+right, from the left and from the right again. The thief steps back before the third. The picture and the
+[clip](media/duel.gif) were taken with 0.9.1, where two cuts felled him.
 
 ![At the mansion gate, between its two burning torches, a sword cut from the right meets Gustav, and he jolts back](screenshots/play-duel.png)
+
+#### Who dies from one blow
+
+A guard is **unaware** when he is not hunting you and does not see you. A guard hunts you when he is Alerted, in Pursuit
+or Searching. "Sees you" counts even a faint sight: a guard who faces you in the dark, with nothing in between, can see
+you a little.
+
+- One sword blow kills an unaware guard.
+- A guard who sees you, and a guard who hunts you, is only wounded by a blow from the front.
+- A blade in the back kills a guard who is not hunting you, even one who has just walked into you.
+- A guard who hunts you takes wounds from every side, from behind too.
+- A sleeper dies from a blade from any side, unless he has just bumped into you. A sleeper who has woken is a guard like
+  any other.
+
+#### Wounds
+
+A wounded guard falls when his wounds reach 6 points:
+
+| Hit | Points | Hits to fell him |
+|---|---|---|
+| Sword cut, guard without mail | 3 | 2 |
+| Sword cut, guard in mail | 2 | 3 |
+| Sword thrust | 3 | 2 |
+| Broadhead or fire arrow in the body | 2 | 3 |
+| Broadhead or fire arrow in the head | — | 1 |
+
+Sentries and patrols wear mail. Servants, sleepers and Gerald in the yard do not. A wounded guard moves at three quarters
+of his speed. A guard who is cut by a sword and lives complains about it, in lines of his own.
+
+You know a guard is wounded when he shouts, hunts you and is slower than before.
 
 ### The bow
 
@@ -584,10 +615,10 @@ The quiver holds up to 20 arrows of each kind. Arrows you shoot are gone. A job 
 
 | Arrow | What it does | Description |
 |---|---|---|
-| Broadhead | Lethal. An unaware guard dies. An alert guard survives one hit, not two. | "A broadhead arrow. Solves problems permanently. Mind the mess." |
+| Broadhead | A hit in the head kills any guard. A hit in the body wounds him; the third one fells him. | "A broadhead arrow. Solves problems permanently. Mind the mess." |
 | Water | Puts out flames where it lands. Startles a guard it hits. | "Water arrow. Puts out torches, candles and the ambitions of fire." |
 | Fire | Two bundles lie in the guild warehouse: 3 arrows on the quay by the chandlery's wall, 4 on the roof. You carry up to 20 of a kind; arrows that do not fit are lost. By the rules it wounds like a broadhead and sets nothing else alight. It burns on the string, in flight and for 8 seconds after it sticks, and its light shows you. | "Fire arrow. A torch with delusions of flight. Handle with regret." |
-| Blunt | Knocks out an unaware guard. Only startles an alert one. Also a distraction. | "Blunt arrow. Says 'excuse me' at ninety paces. Very firmly." |
+| Blunt | Knocks out a guard who is not hunting you. Only startles one who is. Also a distraction. | "Blunt arrow. Says 'excuse me' at ninety paces. Very firmly." |
 | Poison | Not in the game yet: no level has one. By the rules the guard is alerted at once and dies after 5 seconds. | "Poison arrow. Slow, unkind and frowned upon by everyone." |
 
 To choose a kind, press its number key: **4** broadhead, **5** water, **6** fire, **7** blunt, **8** poison. The key
@@ -713,17 +744,17 @@ A save holds your position and view, your health, your inventory and stance, eve
 
 If the explored map in a save does not fit the level, the game starts with an unexplored map. Everything else in the save loads.
 
-The save file is plain JSON text with a version number (version 4). Saves of versions 1, 2 and 3 from older game versions are converted when they load. A version 3 save has no animals in it: the animals start where the level puts them.
+The save file is plain JSON text with a version number (version 5). Saves of versions 1 to 4 from older game versions are converted when they load. A version 3 save has no animals in it: the animals start where the level puts them. In a save of version 4 or older, each old wound of a guard becomes 3 points. A version 5 save does not load in 0.9.x: it says `save file version 5 is not supported (expected 4)`.
 If the game cannot use a save file, it refuses it and tells you why:
 
 | Message | Meaning | What to do |
 |---|---|---|
 | `save file is damaged: ...` | The file is not valid JSON. It was cut short or edited. | Load an older save. |
 | `save file content is invalid: ...` | The JSON is fine but fields are wrong or missing. | Load an older save. Do not hand-edit saves. |
-| `save file version N is not supported (expected 4)` | The save comes from a newer game version, or its version number is unknown. | Use the game version that wrote it. |
+| `save file version N is not supported (expected 5)` | The save comes from a newer game version, or its version number is unknown. | Use the game version that wrote it. |
 | `save file could not be read: ...` | The system refused to read the file, for example because of its permissions. | Check that the save folder can be read. |
 
-Some impossible values in an edited or damaged file are put right instead: health above its maximum or below zero, stamina above what your injury allows, a weapon in hand that you do not carry, and a chest lid that is more than open. You can see it worked when the game loads and shows normal values.
+Some impossible values in an edited or damaged file are put right instead: health above its maximum or below zero, stamina above what your injury allows, a weapon in hand that you do not carry, a chest lid that is more than open, and a guard on his feet with wounds that would have felled him. You can see it worked when the game loads and shows normal values.
 
 The version is checked first. A save with an unknown or newer version is refused before anything else is read.
 
@@ -1112,7 +1143,7 @@ picture list; `docs/media/scripts/clips.txt` names the scene, the first and the 
 - [Leaving the yard and completing the tutorial](media/complete.gif) (`docs/media/complete.gif`)
 - [Bruno walks past the thief in the mansion hall](media/pass.gif) (`docs/media/pass.gif`, scene `play-hall`)
 - [A knock-out from behind](media/knockout.gif) (`docs/media/knockout.gif`, scene `play-knockout`)
-- [Two sword cuts at the mansion gate](media/duel.gif) (`docs/media/duel.gif`, scene `play-duel`)
+- [Sword cuts at the mansion gate](media/duel.gif) (`docs/media/duel.gif`, scene `play-duel`)
 
 A busy clip is made smaller until it is under 3 MB: first 96 and 64 instead of 128 colours at 480 pixels wide, then 64
 and 48 colours at 440 pixels wide.
