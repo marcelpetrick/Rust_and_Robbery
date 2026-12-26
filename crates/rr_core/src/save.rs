@@ -693,7 +693,14 @@ mod tests {
             vec![V3::ZERO, V3::new(5.0, 0.0, 0.0)],
             11,
         );
-        hit_by_arrow(&mut g1, ArrowKind::Poison, HitZone::Body, 1.0, V3::ZERO);
+        hit_by_arrow(
+            &mut g1,
+            ArrowKind::Poison,
+            HitZone::Body,
+            1.0,
+            V3::ZERO,
+            crate::ai::Sight::default(),
+        );
         let mut g2 = Guard::new(GuardId(2), V3::ZERO, Vec::new(), 12);
         g2.state = AwarenessState::Unconscious;
         let mut mission = MissionState::new(

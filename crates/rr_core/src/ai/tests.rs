@@ -1096,14 +1096,20 @@ fn cannot_knock_out_the_already_down() {
 /// A full draw: what the game passes until the arrow carries its power.
 const FULL: f32 = 1.0;
 
+/// What a guard who does not see the player at the hit saw.
+const UNSEEN: Sight = Sight {
+    strength: 0.0,
+    bumped: false,
+};
+
 /// A broadhead or fire arrow of `kind` in the body at full draw.
 fn body_hit(g: &mut Guard, kind: ArrowKind, from: V3) -> HitOutcome {
-    hit_by_arrow(g, kind, HitZone::Body, FULL, from)
+    hit_by_arrow(g, kind, HitZone::Body, FULL, from, UNSEEN)
 }
 
 /// A slash on an alert or unaware guard of `tier`.
 fn slash(g: &mut Guard, tier: Tier) -> HitOutcome {
-    hit_by_sword(g, SwordBlow::Slash, tier, ahead(1.0))
+    hit_by_sword(g, SwordBlow::Slash, tier, ahead(1.0), UNSEEN)
 }
 
 #[test]
@@ -1125,7 +1131,7 @@ fn broadhead_and_fire_kill_unaware_guards() {
         for power in [bow::MIN_RELEASE_POWER, FULL] {
             let mut g = guard();
             assert_eq!(
-                hit_by_arrow(&mut g, kind, HitZone::Head, power, ahead(10.0)),
+                hit_by_arrow(&mut g, kind, HitZone::Head, power, ahead(10.0), UNSEEN),
                 HitOutcome::Killed,
                 "{kind:?} at {power}"
             );
@@ -1150,7 +1156,8 @@ fn a_head_hit_kills_an_unaware_guard() {
                 ArrowKind::Broadhead,
                 HitZone::Head,
                 bow::MIN_RELEASE_POWER,
-                ahead(10.0)
+                ahead(10.0),
+                UNSEEN
             ),
             HitOutcome::Killed,
             "{state:?}"
@@ -1166,7 +1173,14 @@ fn a_body_hit_wounds_and_alerts_an_unaware_guard() {
         let from = V3::new(-6.0, 0.0, 2.0);
         // Even a quick shot: an unaware guard keeps his rule at any power.
         assert_eq!(
-            hit_by_arrow(&mut g, kind, HitZone::Body, bow::MIN_RELEASE_POWER, from),
+            hit_by_arrow(
+                &mut g,
+                kind,
+                HitZone::Body,
+                bow::MIN_RELEASE_POWER,
+                from,
+                UNSEEN
+            ),
             HitOutcome::Wounded,
             "{kind:?}"
         );
@@ -1218,7 +1232,14 @@ fn a_head_hit_at_three_quarters_draw_kills_an_alert_guard() {
     for kind in [ArrowKind::Broadhead, ArrowKind::Fire] {
         let mut g = guard_in(AwarenessState::Alerted, Some(ahead(3.0)));
         assert_eq!(
-            hit_by_arrow(&mut g, kind, HitZone::Head, WOUNDING_DRAW, ahead(9.0)),
+            hit_by_arrow(
+                &mut g,
+                kind,
+                HitZone::Head,
+                WOUNDING_DRAW,
+                ahead(9.0),
+                UNSEEN
+            ),
             HitOutcome::Killed,
             "{kind:?}"
         );
@@ -1231,7 +1252,14 @@ fn a_quick_head_shot_glances_off_an_alert_guard() {
     let mut g = guard_in(AwarenessState::Searching, Some(ahead(3.0)));
     let from = V3::new(0.0, 0.0, 8.0);
     assert_eq!(
-        hit_by_arrow(&mut g, ArrowKind::Broadhead, HitZone::Head, 0.74, from),
+        hit_by_arrow(
+            &mut g,
+            ArrowKind::Broadhead,
+            HitZone::Head,
+            0.74,
+            from,
+            UNSEEN
+        ),
         HitOutcome::Startled
     );
     assert_eq!(g.points, 0);
@@ -1247,7 +1275,7 @@ fn an_arrow_below_three_quarters_draw_glances_off() {
         for zone in [HitZone::Head, HitZone::Body] {
             let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(3.0)));
             assert_eq!(
-                hit_by_arrow(&mut g, kind, zone, below, ahead(9.0)),
+                hit_by_arrow(&mut g, kind, zone, below, ahead(9.0), UNSEEN),
                 HitOutcome::Startled,
                 "{kind:?} {zone:?}"
             );
@@ -1256,7 +1284,14 @@ fn an_arrow_below_three_quarters_draw_glances_off() {
         // At three quarters it bites.
         let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(3.0)));
         assert_eq!(
-            hit_by_arrow(&mut g, kind, HitZone::Body, WOUNDING_DRAW, ahead(9.0)),
+            hit_by_arrow(
+                &mut g,
+                kind,
+                HitZone::Body,
+                WOUNDING_DRAW,
+                ahead(9.0),
+                UNSEEN
+            ),
             HitOutcome::Wounded
         );
         assert_eq!(g.points, BODY_ARROW_POINTS);
@@ -1289,12 +1324,12 @@ fn mail_turns_a_slash_but_not_a_thrust() {
     for tier in Tier::ALL {
         let mut g = alert();
         assert_eq!(
-            hit_by_sword(&mut g, SwordBlow::Thrust, tier, ahead(1.0)),
+            hit_by_sword(&mut g, SwordBlow::Thrust, tier, ahead(1.0), UNSEEN),
             HitOutcome::Wounded
         );
         assert_eq!(g.points, THRUST_POINTS, "{tier:?}");
         assert_eq!(
-            hit_by_sword(&mut g, SwordBlow::Thrust, tier, ahead(1.0)),
+            hit_by_sword(&mut g, SwordBlow::Thrust, tier, ahead(1.0), UNSEEN),
             HitOutcome::Killed
         );
     }
@@ -1335,11 +1370,11 @@ fn sword_kills_unaware_and_ignores_the_dead() {
     for blow in [SwordBlow::Slash, SwordBlow::Thrust] {
         let mut g = guard();
         assert_eq!(
-            hit_by_sword(&mut g, blow, Tier::Professional, ahead(1.0)),
+            hit_by_sword(&mut g, blow, Tier::Professional, ahead(1.0), UNSEEN),
             HitOutcome::Killed
         );
         assert_eq!(
-            hit_by_sword(&mut g, blow, Tier::Professional, ahead(1.0)),
+            hit_by_sword(&mut g, blow, Tier::Professional, ahead(1.0), UNSEEN),
             HitOutcome::NoEffect
         );
     }
@@ -1373,7 +1408,14 @@ fn blunt_arrow_knocks_out_unaware_but_never_kills() {
     let mut alert = guard_in(AwarenessState::Pursuit, Some(ahead(2.0)));
     let from = V3::new(0.0, 0.0, 9.0);
     assert_eq!(
-        hit_by_arrow(&mut alert, ArrowKind::Blunt, HitZone::Head, FULL, from),
+        hit_by_arrow(
+            &mut alert,
+            ArrowKind::Blunt,
+            HitZone::Head,
+            FULL,
+            from,
+            UNSEEN
+        ),
         HitOutcome::Startled
     );
     assert_eq!(alert.state, AwarenessState::Pursuit);
@@ -1450,7 +1492,7 @@ fn nothing_affects_the_dead() {
             };
             let before = g.clone();
             assert_eq!(
-                hit_by_arrow(&mut g, kind, zone, FULL, ahead(1.0)),
+                hit_by_arrow(&mut g, kind, zone, FULL, ahead(1.0), UNSEEN),
                 HitOutcome::NoEffect
             );
             assert_eq!(g, before);
@@ -1477,7 +1519,7 @@ fn only_lethal_hits_affect_the_unconscious() {
             for power in [bow::MIN_RELEASE_POWER, FULL] {
                 let mut g = down();
                 assert_eq!(
-                    hit_by_arrow(&mut g, kind, zone, power, ahead(1.0)),
+                    hit_by_arrow(&mut g, kind, zone, power, ahead(1.0), UNSEEN),
                     HitOutcome::Killed,
                     "{kind:?} {zone:?} {power}"
                 );
@@ -1488,11 +1530,257 @@ fn only_lethal_hits_affect_the_unconscious() {
     for blow in [SwordBlow::Slash, SwordBlow::Thrust] {
         let mut g = down();
         assert_eq!(
-            hit_by_sword(&mut g, blow, Tier::Professional, ahead(1.0)),
+            hit_by_sword(&mut g, blow, Tier::Professional, ahead(1.0), UNSEEN),
             HitOutcome::Killed
         );
         assert_eq!(g.state, AwarenessState::Dead);
     }
+    // What his eyes held on his last tick does not matter: he lies still,
+    // so a broadhead or a fire arrow kills him at any power in either zone,
+    // and so does a sword, also with a strength of 1.0 from a bump.
+    for kind in [ArrowKind::Broadhead, ArrowKind::Fire] {
+        for zone in [HitZone::Head, HitZone::Body] {
+            for power in [bow::MIN_RELEASE_POWER, FULL] {
+                let mut g = down();
+                assert_eq!(
+                    hit_by_arrow(&mut g, kind, zone, power, ahead(1.0), BUMPED),
+                    HitOutcome::Killed,
+                    "{kind:?} {zone:?} {power} seen"
+                );
+                assert_eq!(g.state, AwarenessState::Dead);
+            }
+        }
+    }
+    for blow in [SwordBlow::Slash, SwordBlow::Thrust] {
+        let mut g = down();
+        assert_eq!(
+            hit_by_sword(&mut g, blow, Tier::Professional, ahead(1.0), BUMPED),
+            HitOutcome::Killed,
+            "{blow:?} seen"
+        );
+        assert_eq!(g.state, AwarenessState::Dead);
+    }
+}
+
+/// A sight of `strength` without a bump.
+fn seen(strength: f32) -> Sight {
+    Sight {
+        strength,
+        bumped: false,
+    }
+}
+
+/// The sight of a guard who just bumped into the player.
+const BUMPED: Sight = Sight {
+    strength: 1.0,
+    bumped: true,
+};
+
+/// Behind a guard who faces [`V3::FORWARD`], 1 m away.
+fn behind(d: f32) -> V3 {
+    V3::new(0.0, 0.0, d)
+}
+
+#[test]
+fn a_quick_shot_glances_off_an_investigating_guard_who_sees_the_player() {
+    // Study T1: an investigating guard 1.2 m from a player of visibility
+    // 0.25 sees him at 0.4666. A quick broadhead or fire arrow glances off
+    // him as off an alert guard, in either zone; a full draw wounds him in
+    // the body and kills him in the head.
+    let from = ahead(4.0);
+    for kind in [ArrowKind::Broadhead, ArrowKind::Fire] {
+        for zone in [HitZone::Head, HitZone::Body] {
+            let mut g = guard_in(AwarenessState::Investigating, Some(ahead(1.2)));
+            let power = bow::MIN_RELEASE_POWER;
+            assert_eq!(
+                hit_by_arrow(&mut g, kind, zone, power, from, seen(0.4666)),
+                HitOutcome::Startled,
+                "{kind:?} {zone:?}"
+            );
+            assert_eq!(g.points, 0);
+            assert_eq!(g.state, AwarenessState::Investigating);
+            assert_eq!(g.last_known, Some(from));
+        }
+        let mut g = guard_in(AwarenessState::Investigating, Some(ahead(1.2)));
+        assert_eq!(
+            hit_by_arrow(
+                &mut g,
+                kind,
+                HitZone::Body,
+                WOUNDING_DRAW,
+                from,
+                seen(0.4666)
+            ),
+            HitOutcome::Wounded
+        );
+        assert_eq!(
+            (g.points, g.state),
+            (BODY_ARROW_POINTS, AwarenessState::Alerted)
+        );
+        let mut g = guard_in(AwarenessState::Investigating, Some(ahead(1.2)));
+        assert_eq!(
+            hit_by_arrow(
+                &mut g,
+                kind,
+                HitZone::Head,
+                WOUNDING_DRAW,
+                from,
+                seen(0.4666)
+            ),
+            HitOutcome::Killed
+        );
+        assert_eq!(g.state, AwarenessState::Dead);
+    }
+}
+
+#[test]
+fn a_sleeper_who_is_not_bumped_counts_as_unaware() {
+    // Q83: within his 1.0 m a sleeper sees a thief faintly even in the
+    // dark (study T1: 0.4908 lit, 0.0117 dark, 0.509 m from eye to eye).
+    let sleeper = || {
+        let mut g = guard();
+        g.params.view_distance = SLEEPER_VIEW;
+        g
+    };
+    assert!(sleeper().asleep());
+    assert!(!guard().asleep());
+    // 1.0 too: a lit thief within 0.5 m of his eyes gives that without a
+    // bump, and only the bump wakes him to the blade.
+    for strength in [1.0, 0.4908, 0.0117] {
+        let mut g = sleeper();
+        assert_eq!(
+            hit_by_sword(
+                &mut g,
+                SwordBlow::Slash,
+                Tier::Militia,
+                ahead(0.6),
+                seen(strength)
+            ),
+            HitOutcome::Killed,
+            "{strength}"
+        );
+        assert_eq!((g.state, g.points), (AwarenessState::Dead, 0));
+        // A quick body shot wounds him as it wounds any unaware guard; it
+        // does not glance off.
+        let mut g = sleeper();
+        let power = bow::MIN_RELEASE_POWER;
+        assert_eq!(
+            hit_by_arrow(
+                &mut g,
+                ArrowKind::Broadhead,
+                HitZone::Body,
+                power,
+                ahead(5.0),
+                seen(strength)
+            ),
+            HitOutcome::Wounded,
+            "{strength}"
+        );
+        assert_eq!(
+            (g.state, g.points),
+            (AwarenessState::Alerted, BODY_ARROW_POINTS)
+        );
+        // A guard with open eyes at the same strength sees the blade.
+        let mut g = guard();
+        assert_eq!(
+            hit_by_sword(
+                &mut g,
+                SwordBlow::Slash,
+                Tier::Militia,
+                ahead(0.6),
+                seen(strength)
+            ),
+            HitOutcome::Wounded,
+            "{strength}"
+        );
+        assert_eq!((g.state, g.points), (AwarenessState::Alerted, SLASH_POINTS));
+        let mut g = guard();
+        assert_eq!(
+            hit_by_arrow(
+                &mut g,
+                ArrowKind::Broadhead,
+                HitZone::Body,
+                power,
+                ahead(5.0),
+                seen(strength)
+            ),
+            HitOutcome::Startled,
+            "{strength}"
+        );
+        assert_eq!((g.state, g.points), (AwarenessState::Investigating, 0));
+    }
+    // A sleeper who bumped into the player is awake to it: wounded from
+    // the front, killed from behind.
+    let mut g = sleeper();
+    assert_eq!(
+        hit_by_sword(&mut g, SwordBlow::Slash, Tier::Militia, ahead(0.6), BUMPED),
+        HitOutcome::Wounded
+    );
+    assert_eq!((g.state, g.points), (AwarenessState::Alerted, SLASH_POINTS));
+    let mut g = sleeper();
+    assert_eq!(
+        hit_by_sword(&mut g, SwordBlow::Slash, Tier::Militia, behind(0.6), BUMPED),
+        HitOutcome::Killed
+    );
+    assert_eq!((g.state, g.points), (AwarenessState::Dead, 0));
+}
+
+#[test]
+fn a_blade_kills_only_a_guard_who_is_not_hunting_and_does_not_see_it_coming() {
+    // The truth table of "unaware" for a sword (Q62, Q78): every state on
+    // his feet, a cut from the front, the side and behind, seen or not.
+    let side = V3::new(1.0, 0.0, 0.0);
+    // Just inside and just outside "behind" (dot -0.2).
+    let rear_edge = V3::new(0.97, 0.0, 0.21);
+    let side_edge = V3::new(0.98, 0.0, 0.19);
+    let states = [
+        AwarenessState::Routine,
+        AwarenessState::Suspicious,
+        AwarenessState::Investigating,
+        AwarenessState::Guarded,
+        AwarenessState::Alerted,
+        AwarenessState::Pursuit,
+        AwarenessState::Searching,
+    ];
+    for state in states {
+        for (from, from_behind) in [
+            (ahead(1.0), false),
+            (side, false),
+            (side_edge, false),
+            (rear_edge, true),
+            (behind(1.0), true),
+        ] {
+            for sight in [UNSEEN, seen(0.0222), BUMPED] {
+                let mut g = guard_in(state, Some(ahead(3.0)));
+                let unaware = !state.is_alert() && (sight.strength <= 0.0 || from_behind);
+                let want = if unaware {
+                    (HitOutcome::Killed, AwarenessState::Dead, 0)
+                } else {
+                    (HitOutcome::Wounded, AwarenessState::Alerted, SLASH_POINTS)
+                };
+                let got = hit_by_sword(&mut g, SwordBlow::Slash, Tier::Militia, from, sight);
+                let pursuing = state == AwarenessState::Pursuit && !unaware;
+                let want_state = if pursuing {
+                    AwarenessState::Pursuit
+                } else {
+                    want.1
+                };
+                assert_eq!(
+                    (got, g.state, g.points),
+                    (want.0, want_state, want.2),
+                    "{state:?} from {from:?} {sight:?}"
+                );
+            }
+        }
+    }
+    // A blade that comes from where he stands has no direction: it is not
+    // from behind.
+    let mut g = guard();
+    let at = g.pos;
+    assert_eq!(
+        hit_by_sword(&mut g, SwordBlow::Slash, Tier::Militia, at, seen(0.5)),
+        HitOutcome::Wounded
+    );
 }
 
 // ---- determinism and persistence -------------------------------------------

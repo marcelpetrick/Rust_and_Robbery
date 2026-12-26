@@ -1425,3 +1425,40 @@ fn a_v0_8_0_mansion_save_loads_with_every_link_door_shut() {
         assert!(apart, "{} at {feet}", leaf.piece.id);
     }
 }
+
+/// Keeps the player lit at visibility 0.5 for the guards' eyes.
+fn lit_player(mut exposure: ResMut<crate::stealth::PlayerExposure>) {
+    exposure.visibility = 0.5;
+}
+
+#[test]
+fn a_quicksave_while_a_guard_sees_the_player_loads_back() {
+    // What a guard saw on his last tick is not saved: a quicksave while he
+    // sees the player is written, because it loads back equal.
+    let (mut app, dir) = save_app("seen");
+    app.add_systems(
+        FixedUpdate,
+        lit_player
+            .after(crate::stealth::StealthUpdate)
+            .before(crate::guards::GuardUpdate),
+    );
+    let g = gerald(&mut app);
+    let brain = app.world().get::<GuardBrain>(g).unwrap().0.clone();
+    let eye = vec3(brain.pos);
+    let facing = vec3(brain.facing).with_y(0.0).normalize();
+    let feet = Vec3::new(eye.x, 0.0, eye.z) + facing * 3.0;
+    place(&mut app, feet, eye);
+    run(&mut app, 3);
+    let seen = app.world().get::<crate::guards::Sighting>(g).unwrap().0;
+    assert!(seen.strength > 0.5 && !seen.bumped, "{seen:?}");
+    let save = crate::savegame::capture(app.world_mut());
+    let json = save.to_json().expect("written");
+    assert_eq!(rr_core::save::SaveGame::from_json(&json).unwrap(), save);
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    assert_eq!(
+        app.world().resource::<crate::hud::Notice>().text,
+        "Quicksaved."
+    );
+    fs::remove_dir_all(&dir).ok();
+}

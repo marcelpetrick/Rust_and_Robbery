@@ -15,7 +15,7 @@
 
 use crate::bridge::v3;
 use crate::collision::Aabb;
-use crate::guards::{Carried, GuardBrain};
+use crate::guards::{Carried, GuardBrain, Sighting};
 use crate::interact::{Dummy, Mission, StrawTarget, YardState};
 use crate::level::blueprint::LightKind;
 use crate::level::{GameLight, StaticWorld};
@@ -218,7 +218,10 @@ pub fn fly_arrows(
     time: Res<Time>,
     world: Res<StaticWorld>,
     mut arrows: Query<(Entity, &mut Arrow, &mut Transform, Has<Doused>)>,
-    mut guards: Query<(Entity, &mut GuardBrain, &Transform), (Without<Arrow>, Without<Carried>)>,
+    mut guards: Query<
+        (Entity, &mut GuardBrain, &Transform, &Sighting),
+        (Without<Arrow>, Without<Carried>),
+    >,
     mut dummies: Query<(Entity, &mut Dummy, &Transform), (Without<Arrow>, Without<GuardBrain>)>,
     targets: Query<&StrawTarget>,
     mut lights: Query<
@@ -235,7 +238,7 @@ pub fn fly_arrows(
         return;
     }
     let mut spheres: Vec<(HitThing, Vec3, f32)> = Vec::new();
-    for (e, brain, t) in &guards {
+    for (e, brain, t, _) in &guards {
         let lying = brain.0.state.is_incapacitated();
         let (chest, head) = if lying {
             (Vec3::Y * 0.25, Vec3::Y * 0.25)
@@ -284,11 +287,20 @@ pub fn fly_arrows(
         t.translation = point;
         match hit.thing {
             HitThing::Guard(g, zone) => {
-                if let Ok((_, mut brain, _)) = guards.get_mut(g) {
+                if let Ok((_, mut brain, _, sighting)) = guards.get_mut(g) {
                     let shooter = point - vel.normalize_or_zero() * 10.0;
                     // Every arrow counts as fully drawn until it carries
-                    // its draw power from the bow.
-                    match hit_by_arrow(&mut brain.0, arrow.kind, zone, FULL_DRAW, v3(shooter)) {
+                    // its draw power from the bow; what he saw of the player
+                    // on his last tick decides whether he is unaware.
+                    let outcome = hit_by_arrow(
+                        &mut brain.0,
+                        arrow.kind,
+                        zone,
+                        FULL_DRAW,
+                        v3(shooter),
+                        sighting.0,
+                    );
+                    match outcome {
                         HitOutcome::Killed => mission.0.record_kill(),
                         HitOutcome::KnockedOut => mission.0.record_knockout(),
                         _ => {}

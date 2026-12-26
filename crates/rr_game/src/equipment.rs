@@ -18,7 +18,7 @@
 use crate::arrows::Arrow;
 use crate::bridge::v3;
 use crate::flinch::Wounded;
-use crate::guards::{Carried, GuardBrain, GuardInfo, PlayerFooting, eye_of};
+use crate::guards::{Carried, GuardBrain, GuardInfo, PlayerFooting, Sighting, eye_of};
 use crate::input::{Action, ActionState};
 use crate::interact::{Door, Dummy, Mission, Notify, PlayerInventory, view_forward};
 use crate::level::StaticWorld;
@@ -29,7 +29,7 @@ use crate::viewmodel::blow::{Blow, SLASH_WIND_UP, Shown, Stroke};
 use crate::viewmodel::step::BlowLine;
 use crate::vitals::PlayerHealth;
 use bevy::prelude::*;
-use rr_core::ai::{HitOutcome, SwordBlow, hit_by_sword, knock_out, startle};
+use rr_core::ai::{BEHIND_DOT, HitOutcome, SwordBlow, hit_by_sword, knock_out, startle};
 use rr_core::arc::{Attacker, Kind, State, Strike, Target, WOUND_UP, first_hit};
 use rr_core::bow::BowState;
 use rr_core::inventory::{ArrowKind, Equip, FoodKind, Inventory, InventoryError, ItemKind};
@@ -236,7 +236,7 @@ pub fn arrow_direction(forward: Vec3, sway: f32, rng: &mut SplitMix64) -> Vec3 {
 /// True when `attacker` stands behind someone at `pos` facing `facing`.
 pub fn is_behind(pos: Vec3, facing: Vec3, attacker: Vec3) -> bool {
     let to_attacker = (attacker - pos).with_y(0.0).normalize_or_zero();
-    facing.with_y(0.0).normalize_or_zero().dot(to_attacker) < -0.2
+    facing.with_y(0.0).normalize_or_zero().dot(to_attacker) < BEHIND_DOT
 }
 
 /// The kind of blow the arc rule judges for a stroke.
@@ -543,6 +543,7 @@ pub struct MeleeTargets<'w, 's> {
             &'static mut GuardBrain,
             &'static GuardInfo,
             &'static Transform,
+            &'static Sighting,
         ),
         Without<Carried>,
     >,
@@ -559,7 +560,7 @@ impl MeleeTargets<'_, '_> {
     fn feet(&self) -> HashMap<Entity, Vec3> {
         self.guards
             .iter()
-            .map(|(e, .., at)| (e, at.translation))
+            .map(|(e, _, _, at, _)| (e, at.translation))
             .chain(self.dummies.iter().map(|(e, _, at)| (e, at.translation)))
             .collect()
     }
@@ -593,7 +594,7 @@ impl MeleeTargets<'_, '_> {
         let (hits, bodies): (Vec<Hit>, Vec<Target>) = self
             .guards
             .iter()
-            .map(|(e, brain, info, at)| {
+            .map(|(e, brain, info, at, _)| {
                 let feet = at.translation;
                 let eye = eye_of(Vec3::ZERO, info).y;
                 let down = brain.0.state.is_incapacitated();
@@ -625,7 +626,7 @@ fn land_blow(
     match hit {
         Hit::Guard(e) => {
             // The arc found him in this query, in this system: he is there.
-            let (_, mut brain, info, at) = t.guards.get_mut(e).expect("the arc's guard");
+            let (_, mut brain, info, at, sighting) = t.guards.get_mut(e).expect("the arc's guard");
             let body = at.translation + Vec3::Y * CHEST;
             if weapon == Equip::Blackjack {
                 let behind = is_behind(at.translation, crate::bridge::vec3(brain.0.facing), me);
@@ -652,14 +653,16 @@ fn land_blow(
             } else {
                 sfx.write(Sfx::at(SoundId::BladeHit, body));
                 // The arc offers only guards on their feet, and a cut kills
-                // or wounds each of them (`rr_core::ai`); mail, read from the
+                // or wounds each of them (`rr_core::ai`): what he saw of the
+                // player on his last tick decides which; mail, read from the
                 // kit he is drawn in, turns part of a slash.
                 let blow = if matches!(stroke, Stroke::Thrust { .. }) {
                     SwordBlow::Thrust
                 } else {
                     SwordBlow::Slash
                 };
-                if hit_by_sword(&mut brain.0, blow, info.body.tier, v3(me)) == HitOutcome::Killed {
+                let outcome = hit_by_sword(&mut brain.0, blow, info.body.tier, v3(me), sighting.0);
+                if outcome == HitOutcome::Killed {
                     t.mission.0.record_kill();
                 } else {
                     t.wounded.write(Wounded(e));

@@ -103,6 +103,13 @@ pub const LURE_LEASH: f32 = 8.0;
 /// [`Perception::lure_floor`]) and the sentry's post nearest to it that
 /// still counts as his floor: less than a storey.
 pub const LURE_RISE: f32 = 2.0;
+/// How far a sleeping guard sees, in metres: with his eyes shut he only
+/// feels what is at his face ([`Guard::asleep`]).
+pub const SLEEPER_VIEW: f32 = 1.0;
+/// A blow comes from behind a guard when the direction to the attacker,
+/// on the ground, meets his facing at a dot product below this (more than
+/// about 102° from where he looks).
+pub const BEHIND_DOT: f32 = -0.2;
 
 /// What a guard currently believes and does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -248,6 +255,18 @@ pub enum HitZone {
     Body,
 }
 
+/// What a guard saw of the player at the moment of a hit: the sighting
+/// strength of [`sees_player`] and whether a bump gave it. The game keeps
+/// it from the guard's last tick; it is not saved, and a load starts it
+/// unseen (the default).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Sight {
+    /// Sighting strength, `0.0..=1.0`.
+    pub strength: f32,
+    /// The strength came with a bump ([`Perception::bumped`]).
+    pub bumped: bool,
+}
+
 /// Stable identifier of a guard in a level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct GuardId(pub u32);
@@ -324,6 +343,12 @@ impl Guard {
             params: GuardParams::default(),
             rng: SplitMix64::new(seed),
         }
+    }
+
+    /// Sleeps: his eyes reach only [`SLEEPER_VIEW`]. The view is saved,
+    /// so a load keeps it.
+    pub fn asleep(&self) -> bool {
+        (self.params.view_distance - SLEEPER_VIEW).abs() < f32::EPSILON
     }
 }
 
@@ -1031,19 +1056,38 @@ fn take_points(g: &mut Guard, points: u8, from: V3) -> HitOutcome {
     HitOutcome::Wounded
 }
 
+/// Whether a guard who saw `sight` of the player at a hit is unaware of
+/// it (combat design, section 8): down, or not hunting and either seeing
+/// nothing of the player, asleep without a bump (Q83: his shut eyes feel a
+/// face within [`SLEEPER_VIEW`], but he sleeps on), or hit `behind` (a
+/// blade in the back, which even a bump does not let him see coming).
+fn unaware(g: &Guard, sight: Sight, behind: bool) -> bool {
+    let unseen = sight.strength <= 0.0 || (g.asleep() && !sight.bumped);
+    g.state.is_incapacitated() || (!g.state.is_alert() && (unseen || behind))
+}
+
+/// Whether `from` lies behind the guard on the ground ([`BEHIND_DOT`]).
+/// A point where he stands has no direction and is not behind him.
+fn behind(g: &Guard, from: V3) -> bool {
+    let to = (from - g.pos).horizontal().normalize();
+    g.facing.horizontal().normalize().dot(to) < BEHIND_DOT
+}
+
 fn kill(g: &mut Guard) -> HitOutcome {
     incapacitate(g, AwarenessState::Dead);
     HitOutcome::Killed
 }
 
 /// A broadhead or fire arrow in `zone` at draw power `power` (combat
-/// design, section 8). A guard who lies knocked out, or who is not hunting,
-/// is unaware: a head hit kills him at any power, a body hit wounds him.
-/// A hunting guard dies from a head hit and takes
-/// [`BODY_ARROW_POINTS`] from a body hit, both only at
-/// [`WOUNDING_DRAW`] or more; a weaker arrow glances off.
-fn pierce(g: &mut Guard, zone: HitZone, power: f32, from: V3) -> HitOutcome {
-    let unaware = !g.state.is_alert();
+/// design, section 8). A guard who lies knocked out dies from it. One who
+/// is unaware (not hunting and seeing nothing of the player, see
+/// [`Sight`]) dies from a head hit and is wounded by a body hit at any
+/// power. Any other guard dies from a head hit and takes
+/// [`BODY_ARROW_POINTS`] from a body hit, both only at [`WOUNDING_DRAW`]
+/// or more; a weaker arrow glances off. Where the arrow came from does not
+/// matter: "behind" is a rule of the blade.
+fn pierce(g: &mut Guard, zone: HitZone, power: f32, from: V3, sight: Sight) -> HitOutcome {
+    let unaware = unaware(g, sight, false);
     match zone {
         _ if g.state == AwarenessState::Unconscious => kill(g),
         _ if !unaware && power < WOUNDING_DRAW => startle(g, from),
@@ -1073,10 +1117,13 @@ pub fn startle(g: &mut Guard, from: V3) -> HitOutcome {
 ///
 /// * Broadhead and fire arrows: a head hit kills; a body hit gives
 ///   [`BODY_ARROW_POINTS`] and alerts an unaware guard. A guard who is
-///   hunting (alerted, pursuing or searching) only feels one loosed at
-///   [`WOUNDING_DRAW`] or more; a weaker one startles him. A guard who lies
-///   knocked out dies from either zone at any power.
-/// * Blunt arrows knock out an unaware guard and only startle an alert one.
+///   hunting (alerted, pursuing or searching), or who is not but saw the
+///   player on his last tick (`sight`, Q62; a sleeper only with a bump,
+///   Q83), only feels one loosed at [`WOUNDING_DRAW`] or more; a weaker one
+///   startles him. A guard who lies knocked out dies from either zone at any
+///   power, whatever `sight` says.
+/// * Blunt arrows knock out a guard who is not hunting and only startle a
+///   hunting one; `sight` does not matter to them.
 /// * Water arrows startle; an unaware guard goes to look where it came from.
 /// * Poison alerts the guard, who collapses dead after [`POISON_DELAY`].
 /// * Other arrows do nothing to an unconscious guard. Nothing affects a
@@ -1087,10 +1134,11 @@ pub fn hit_by_arrow(
     zone: HitZone,
     power: f32,
     from: V3,
+    sight: Sight,
 ) -> HitOutcome {
     match (guard.state, kind) {
         (AwarenessState::Dead, _) => HitOutcome::NoEffect,
-        (_, ArrowKind::Broadhead | ArrowKind::Fire) => pierce(guard, zone, power, from),
+        (_, ArrowKind::Broadhead | ArrowKind::Fire) => pierce(guard, zone, power, from, sight),
         (AwarenessState::Unconscious, _) => HitOutcome::NoEffect,
         (_, ArrowKind::Blunt) if !guard.state.is_alert() => {
             incapacitate(guard, AwarenessState::Unconscious);
@@ -1106,15 +1154,25 @@ pub fn hit_by_arrow(
     }
 }
 
-/// A sword `blow` from `from` hits a guard of `tier`. It kills a guard
-/// who is knocked out or not hunting; a hunting guard takes
-/// [`SLASH_POINTS`] from a slash ([`MAIL_SLASH_POINTS`] through mail) and
-/// [`THRUST_POINTS`] from a thrust, and falls at [`LETHAL_POINTS`].
-pub fn hit_by_sword(guard: &mut Guard, blow: SwordBlow, tier: Tier, from: V3) -> HitOutcome {
+/// A sword `blow` from `from` hits a guard of `tier` who saw `sight` of
+/// the player on his last tick (combat design, section 8; Q62, Q83). It
+/// kills a guard who is knocked out, and one who is not hunting when he
+/// saw nothing of the player, sleeps without a bump, or takes the blade
+/// from behind ([`BEHIND_DOT`]). Any other guard, a hunting one from every
+/// side, takes [`SLASH_POINTS`] from a slash ([`MAIL_SLASH_POINTS`] through
+/// mail) and [`THRUST_POINTS`] from a thrust, and falls at
+/// [`LETHAL_POINTS`].
+pub fn hit_by_sword(
+    guard: &mut Guard,
+    blow: SwordBlow,
+    tier: Tier,
+    from: V3,
+    sight: Sight,
+) -> HitOutcome {
     if guard.state == AwarenessState::Dead {
         return HitOutcome::NoEffect;
     }
-    if !guard.state.is_alert() {
+    if unaware(guard, sight, behind(guard, from)) {
         return kill(guard);
     }
     let points = match blow {

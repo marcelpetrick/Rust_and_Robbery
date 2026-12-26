@@ -2438,3 +2438,355 @@ fn a_wound_plays_a_flinch_of_a_quarter_second() {
     assert_eq!(flinch_frames(&mut app, g, 60).0, 0);
     assert_eq!(brain(&app, g).state, AwarenessState::Dead);
 }
+
+// ---- what a guard saw at contact (Q62, Q83, study T1) ----
+
+/// What a test pins on each fixed tick, between the stealth rules and the
+/// guards: the player's visibility, and whether the guard feels a bump.
+#[derive(Resource, Clone, Copy)]
+struct Pin {
+    visibility: f32,
+    bump: bool,
+}
+
+fn pin_sight(
+    pin: Res<Pin>,
+    mut exposure: ResMut<crate::stealth::PlayerExposure>,
+    mut walks: Query<&mut crate::guards::GuardWalk>,
+) {
+    exposure.visibility = pin.visibility;
+    if pin.bump {
+        for mut w in &mut walks {
+            w.bump = crate::guards::BUMP_MEMORY;
+        }
+    }
+}
+
+/// Keeps every guard where he stands, facing as he faces, whatever he
+/// thinks.
+fn hold_still(
+    mut q: Query<(
+        &mut crate::guards::GuardIntent,
+        &mut crate::guards::GuardWalk,
+    )>,
+) {
+    for (mut i, mut w) in &mut q {
+        i.goal = None;
+        i.speed = 0.0;
+        i.face = None;
+        w.path.clear();
+    }
+}
+
+/// One guard's brain as a blow meets it: his state, his points and what
+/// he saw on his last tick.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Snap {
+    state: AwarenessState,
+    points: u8,
+    sight: rr_core::ai::Sight,
+}
+
+/// Each change `melee` made to a guard: the brain just before and just
+/// after it.
+#[derive(Resource, Default)]
+struct Contacts {
+    before: Vec<Snap>,
+    changes: Vec<(Snap, Snap)>,
+}
+
+fn snaps(q: &Query<(&crate::guards::GuardBrain, &crate::guards::Sighting)>) -> Vec<Snap> {
+    q.iter()
+        .map(|(b, s)| Snap {
+            state: b.0.state,
+            points: b.0.points,
+            sight: s.0,
+        })
+        .collect()
+}
+
+fn snap_before(
+    mut c: ResMut<Contacts>,
+    q: Query<(&crate::guards::GuardBrain, &crate::guards::Sighting)>,
+) {
+    c.before = snaps(&q);
+}
+
+fn snap_after(
+    mut c: ResMut<Contacts>,
+    q: Query<(&crate::guards::GuardBrain, &crate::guards::Sighting)>,
+) {
+    let after = snaps(&q);
+    let before = std::mem::take(&mut c.before);
+    for (b, a) in before.into_iter().zip(after) {
+        if (b.state, b.points) != (a.state, a.points) {
+            c.changes.push((b, a));
+        }
+    }
+}
+
+/// Pins the sight with `pin` and watches each blow.
+fn watch(app: &mut App, pin: Pin) {
+    app.insert_resource(pin)
+        .init_resource::<Contacts>()
+        .add_systems(
+            FixedUpdate,
+            (
+                pin_sight
+                    .after(crate::stealth::StealthUpdate)
+                    .before(crate::guards::GuardUpdate),
+                hold_still
+                    .after(crate::guards::guard_think)
+                    .before(crate::guards::guard_move),
+            ),
+        )
+        .add_systems(Update, (snap_before.before(melee), snap_after.after(melee)));
+}
+
+/// Runs frames at `fps` for `seconds`.
+fn run_for(app: &mut App, fps: f64, seconds: f64) {
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_secs_f64(1.0 / fps),
+    ));
+    // Whole frames; the products are small and exact enough.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let frames = (seconds * fps).ceil() as usize;
+    run(app, frames);
+}
+
+/// A guard who thinks, `metres` north of the player at `SPOT`, facing
+/// `facing`, in `state`, in the trainee's kit (no mail).
+fn thinker(app: &mut App, metres: f32, facing: Vec3, state: AwarenessState) -> Entity {
+    let feet = bearing(0.0, metres);
+    let info = crate::guards::GuardInfo {
+        name: "Kunz".to_string(),
+        voice: crate::hud::VoiceId::Trainee,
+        body: crate::guards::model::GERALD,
+        peg: None,
+    };
+    let mut brain = rr_core::ai::Guard::new(
+        rr_core::ai::GuardId(90),
+        crate::bridge::v3(crate::guards::eye_of(feet, &info)),
+        Vec::new(),
+        7,
+    );
+    brain.state = state;
+    brain.facing = crate::bridge::v3(facing.normalize());
+    match state {
+        AwarenessState::Investigating => {
+            brain.suspicion = rr_core::ai::INVESTIGATE_AT;
+            brain.last_known = Some(crate::bridge::v3(SPOT));
+        }
+        AwarenessState::Searching => {
+            // Searching a point 10 m north, which he never reaches.
+            let far = crate::bridge::v3(bearing(0.0, 10.0));
+            brain.suspicion = 1.0;
+            brain.last_known = Some(far);
+            brain.search_points = vec![far];
+        }
+        _ => {}
+    }
+    app.world_mut()
+        .spawn((
+            crate::guards::GuardBrain(brain),
+            info,
+            crate::guards::GuardIntent::default(),
+            crate::guards::GuardWalk {
+                placed: true,
+                ..Default::default()
+            },
+            Transform::from_translation(feet)
+                .with_rotation(Quat::from_rotation_y(crate::guards::yaw_towards(facing))),
+        ))
+        .id()
+}
+
+/// What one blow met and left: the brain at contact and just after it.
+fn the_contact(app: &App) -> (Snap, Snap) {
+    let c = &app.world().resource::<Contacts>().changes;
+    assert_eq!(c.len(), 1, "one blow, one change: {c:?}");
+    c[0]
+}
+
+/// The frame rates each blow is checked at.
+const RATES: [f64; 3] = [10.0, 30.0, 144.0];
+
+/// One slash at a thinking guard `metres` north, at each of [`RATES`]:
+/// the brain at contact and just after it, the same at every rate.
+fn slash_at_each_rate(pin: Pin, metres: f32, facing: Vec3, state: AwarenessState) -> (Snap, Snap) {
+    let cuts: Vec<(Snap, Snap)> = RATES
+        .iter()
+        .map(|&fps| {
+            let mut app = arc_scene(Equip::Sword);
+            watch(&mut app, pin);
+            let g = thinker(&mut app, metres, facing, state);
+            run_for(&mut app, fps, 0.1);
+            assert_eq!(brain(&app, g).state, state, "{fps} fps: before the press");
+            command(&mut app, GameCommand::Primary);
+            run_for(&mut app, fps, 0.6);
+            the_contact(&app)
+        })
+        .collect();
+    assert!(cuts.iter().all(|c| *c == cuts[0]), "{cuts:?}");
+    cuts[0]
+}
+
+/// `sight`, compared to `strength` within a millionth.
+fn assert_sight(sight: rr_core::ai::Sight, strength: f32, bumped: bool) {
+    assert!(
+        (sight.strength - strength).abs() < 1e-6 && sight.bumped == bumped,
+        "{sight:?}, not {strength} bumped {bumped}"
+    );
+}
+
+#[test]
+fn a_sword_from_the_front_wounds_an_investigating_guard() {
+    // He stares at a player of visibility 0.25 from 1.2 m: strength 0.4666.
+    let pin = Pin {
+        visibility: 0.25,
+        bump: false,
+    };
+    let (at, after) = slash_at_each_rate(pin, 1.2, Vec3::Z, AwarenessState::Investigating);
+    assert_eq!(at.state, AwarenessState::Investigating);
+    assert_eq!(at.points, 0);
+    assert_sight(at.sight, 0.466_559_44, false);
+    assert_eq!(
+        (after.state, after.points),
+        (AwarenessState::Alerted, SLASH_POINTS)
+    );
+}
+
+#[test]
+fn a_sword_from_the_front_wounds_a_guard_who_sees_the_player_faintly_in_the_dark() {
+    // N1's dark case: crouched and still in light 0.03, visibility 0.0119;
+    // from 1.2 m he sees the player at 0.0222, faint but not nothing.
+    let pin = Pin {
+        visibility: 0.0119,
+        bump: false,
+    };
+    let (at, after) = slash_at_each_rate(pin, 1.2, Vec3::Z, AwarenessState::Investigating);
+    assert_eq!(at.state, AwarenessState::Investigating);
+    assert_sight(at.sight, 0.022_208_23, false);
+    assert_eq!(
+        (after.state, after.points),
+        (AwarenessState::Alerted, SLASH_POINTS)
+    );
+}
+
+#[test]
+fn a_blade_in_the_back_kills_a_bumped_guard_who_is_not_hunting() {
+    // A bump lets him feel the player in any direction (strength 1.0), but
+    // a blade in his back still kills him while he is not hunting yet.
+    let pin = Pin {
+        visibility: 0.0119,
+        bump: true,
+    };
+    // The bump has made him suspicious by contact, not hunting.
+    let (at, after) = slash_at_each_rate(pin, 1.2, Vec3::NEG_Z, AwarenessState::Routine);
+    assert_eq!(at.state, AwarenessState::Suspicious);
+    assert_sight(at.sight, 1.0, true);
+    assert_eq!((after.state, after.points), (AwarenessState::Dead, 0));
+    // The same bump with his face to the blade: wounded.
+    let (at, after) = slash_at_each_rate(pin, 1.2, Vec3::Z, AwarenessState::Routine);
+    assert_eq!(at.state, AwarenessState::Suspicious);
+    assert_sight(at.sight, 1.0, true);
+    assert_eq!(
+        (after.state, after.points),
+        (AwarenessState::Alerted, SLASH_POINTS)
+    );
+}
+
+#[test]
+fn a_hunting_guard_cut_from_behind_takes_points() {
+    // Searching, in the dark, his back to the player: he sees nothing, but
+    // a hunting guard takes points from every side.
+    let pin = Pin {
+        visibility: 0.0,
+        bump: false,
+    };
+    let (at, after) = slash_at_each_rate(pin, 1.2, Vec3::NEG_Z, AwarenessState::Searching);
+    assert_eq!(at.state, AwarenessState::Searching);
+    assert_sight(at.sight, 0.0, false);
+    assert_eq!(
+        (after.state, after.points),
+        (AwarenessState::Alerted, SLASH_POINTS)
+    );
+}
+
+#[test]
+fn a_guard_who_is_down_sees_nothing_on_his_next_tick() {
+    // The bump would give 1.0 to a guard on his feet; once he is dead, his
+    // next tick sees nothing (a second safety: the hit rules read the state
+    // first).
+    let mut app = arc_scene(Equip::Sword);
+    watch(
+        &mut app,
+        Pin {
+            visibility: 0.5,
+            bump: true,
+        },
+    );
+    let g = thinker(&mut app, 1.2, Vec3::NEG_Z, AwarenessState::Routine);
+    run(&mut app, 2);
+    let seen = app.world().get::<crate::guards::Sighting>(g).unwrap().0;
+    assert_sight(seen, 1.0, true);
+    command(&mut app, GameCommand::Primary);
+    run(&mut app, 40);
+    let (at, after) = the_contact(&app);
+    assert_eq!(at.state, AwarenessState::Suspicious);
+    assert_sight(at.sight, 1.0, true);
+    assert_eq!((after.state, after.points), (AwarenessState::Dead, 0));
+    assert_eq!(brain(&app, g).state, AwarenessState::Dead);
+    let seen = app.world().get::<crate::guards::Sighting>(g).unwrap().0;
+    assert_eq!(seen, rr_core::ai::Sight::default());
+}
+
+/// A quicksave with a thinking guard who sees the player from 1.2 m, a
+/// load, and one slash pressed right after it, at `fps`: his sight after
+/// the load frame, and the brain at contact and just after.
+fn slash_after_a_load(fps: f64) -> (rr_core::ai::Sight, (Snap, Snap)) {
+    let mut app = arc_scene(Equip::Sword);
+    watch(
+        &mut app,
+        Pin {
+            visibility: 0.25,
+            bump: false,
+        },
+    );
+    let g = thinker(&mut app, 1.2, Vec3::Z, AwarenessState::Investigating);
+    run_for(&mut app, fps, 0.1);
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    assert_eq!(
+        app.world().resource::<crate::hud::Notice>().text,
+        "Quicksaved."
+    );
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 1);
+    assert_eq!(
+        app.world().resource::<crate::hud::Notice>().text,
+        "Quickloaded."
+    );
+    let after_load = app.world().get::<crate::guards::Sighting>(g).unwrap().0;
+    command(&mut app, GameCommand::Primary);
+    run_for(&mut app, fps, 0.6);
+    (after_load, the_contact(&app))
+}
+
+#[test]
+fn the_first_blow_after_a_load_reads_the_last_fixed_tick() {
+    // The load runs after the fixed ticks of its frame, so his sight reads
+    // nothing until his next tick; a cut lands 0.195 s after its press, by
+    // when his ticks see the player again.
+    for fps in RATES {
+        let (after_load, (at, after)) = slash_after_a_load(fps);
+        assert_eq!(after_load, rr_core::ai::Sight::default(), "{fps} fps");
+        assert_eq!(at.state, AwarenessState::Investigating, "{fps} fps");
+        assert_sight(at.sight, 0.466_559_44, false);
+        assert_eq!(
+            (after.state, after.points),
+            (AwarenessState::Alerted, SLASH_POINTS),
+            "{fps} fps"
+        );
+    }
+}

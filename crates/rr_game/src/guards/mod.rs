@@ -35,7 +35,8 @@ use model::pose::{GLANCE_FADE, boredom, ease_towards};
 use model::{Limb, Look};
 use rr_core::ai::peg::{PegSide, peg_leg_pace, peg_legs};
 use rr_core::ai::{
-    ARRIVE_RADIUS, AwarenessState, Guard, GuardId, GuardOutput, GuardParams, Perception, tick,
+    ARRIVE_RADIUS, AwarenessState, Guard, GuardId, GuardOutput, GuardParams, Perception, Sight,
+    sees_player, tick,
 };
 use rr_core::body::{
     BODY_CONTACT, GIVE_WAY_WAIT, beside_path, gives_way, guard_clearance, has_passed, head_on,
@@ -98,7 +99,15 @@ pub const CAUGHT_LINES: [&str; 4] = [
 
 /// The guard brain from `rr_core`.
 #[derive(Component, Debug, Clone, PartialEq)]
+#[require(Sighting)]
 pub struct GuardBrain(pub Guard);
+
+/// What the guard saw of the player on his last fixed tick
+/// ([`guard_think`]): the hit rules of a blade or an arrow read it at
+/// contact. Unseen while he is down. Not saved: a load sets it unseen until
+/// his next tick.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
+pub struct Sighting(pub Sight);
 
 /// A guard who stands at a post (the level data's [`GuardRole::Sentry`]):
 /// he walks over to look at a lure and keeps near his posts (Q74). The
@@ -709,14 +718,24 @@ pub fn mission_peg_legs(guards: &[GuardDef]) -> Vec<Option<PegSide>> {
     peg_legs(&pairs, MISSION_GUARD_SEED)
 }
 
-/// How far a sleeping guard sees, in metres.
-pub const SLEEPER_VIEW: f32 = 1.0;
+pub use rr_core::ai::SLEEPER_VIEW;
+
+/// What `guard` sees of the player through `p`: nothing while he is
+/// down, since [`sees_player`] does not read his state.
+fn sight_of(guard: &Guard, p: &Perception) -> Sight {
+    if guard.state.is_incapacitated() {
+        return Sight::default();
+    }
+    Sight {
+        strength: sees_player(guard, p),
+        bumped: p.bumped,
+    }
+}
 
 /// A sleeper who noticed something opens his eyes: from then on he sees as
 /// far as any guard. Everybody else keeps the eyes he has.
 pub fn wake(guard: &mut Guard) {
-    let asleep = (guard.params.view_distance - SLEEPER_VIEW).abs() < f32::EPSILON;
-    if asleep && guard.state != AwarenessState::Routine {
+    if guard.asleep() && guard.state != AwarenessState::Routine {
         guard.params.view_distance = GuardParams::default().view_distance;
     }
 }
@@ -864,6 +883,7 @@ pub fn guard_think(
             &mut GuardWalk,
             &Transform,
             Has<Sentry>,
+            &mut Sighting,
         ),
         Without<Carried>,
     >,
@@ -890,7 +910,7 @@ pub fn guard_think(
     let bodies: Vec<V3> = guards
         .iter()
         .filter(|(_, b, ..)| b.0.state.is_incapacitated())
-        .map(|(.., t, _)| lying_body_point(t.translation))
+        .map(|(.., t, _, _)| lying_body_point(t.translation))
         .chain(
             carried
                 .iter()
@@ -899,7 +919,9 @@ pub fn guard_think(
         )
         .collect();
     let previous_calls = std::mem::take(&mut calls.0);
-    for (entity, mut brain, info, mut intent, mut walk, transform, sentry) in &mut guards {
+    for (entity, mut brain, info, mut intent, mut walk, transform, sentry, mut sighting) in
+        &mut guards
+    {
         let mut p = perceive(
             &brain.0,
             player_eye,
@@ -916,6 +938,7 @@ pub fn guard_think(
         p.sentry = sentry;
         p.lure_floor = lure_floor(level.as_deref(), p.lure.filter(|_| sentry));
         skip_other_floors(&mut brain.0, transform.translation.y);
+        sighting.0 = sight_of(&brain.0, &p);
         let out = tick(&mut brain.0, &p, dt);
         wake(&mut brain.0);
         *intent = intent_from(&out);
