@@ -1041,12 +1041,14 @@ fn switching_weapons_mid_blow_drops_it() {
     run(&mut app, 3);
     assert!(stroke_now(&app).is_some());
     command(&mut app, GameCommand::SelectSlot(1));
-    run(&mut app, 30);
-    assert_eq!(stroke_now(&app), None);
+    // The drawing goes with the blow at once, not when it would have ended.
+    run(&mut app, 1);
     assert_eq!(
         app.world().resource::<Hands>().shown,
         crate::viewmodel::blow::Shown::default()
     );
+    run(&mut app, 29);
+    assert_eq!(stroke_now(&app), None);
     let d = dummy_now(&mut app);
     assert_eq!(d.cuts, 0, "the cut never landed");
     assert!(d.wobble.abs() < f32::EPSILON);

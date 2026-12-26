@@ -104,7 +104,7 @@ v0.8.0 ships the W2 values: the slash contact 0.195 s after a quick tap, a thrus
 
 | Blow | Wind-up | Fast part | Contact | Recovery | Sum | Test |
 |---|---|---|---|---|---|---|
-| Sword slash (tap) | 0.12, longer while the key stays held (below) | arc 0.15 | max(0.12, release) + a share of the arc: + 0.075 (50 %), 0.195 for a quick tap. V4 kept 50 % (planned: 65 %, 0.2175; plan v0.9.0 D7 amended, decided 2026-12-26) | 0.25 | 0.52 for a quick tap | `a_tapped_slash_swishes_then_lands_once_then_ends` |
+| Sword slash (tap) | 0.12, longer while the key stays held (below) | arc 0.15 | max(0.12, release) + a share of the arc: + 0.075 (50 %), 0.195 for a quick tap. V4 kept 50 % (planned: 65 %, 0.2175; [Q75](../../questions.md), decided 2026-12-26 on the owner's word to answer open questions; the owner can revert it) | 0.25 | 0.52 for a quick tap | `a_tapped_slash_swishes_then_lands_once_then_ends` |
 | Sword thrust (hold) | 0.12, then wait until the hold reaches 0.30 | pull 0.09, lunge 0.12 | 0.51 after the press | 0.22 (port: 0.26) | 0.55 + the wait | `the_phases_have_the_planned_lengths` (branch, updated in V4) |
 | Blackjack cosh | raise 0.16 | strike 0.07 | 0.23 | bounce 0.08, back 0.20 | 0.51 | `every_blow_starts_and_ends_at_rest` (branch) |
 
@@ -122,7 +122,7 @@ v0.8.0 ships the W2 values: the slash contact 0.195 s after a quick tap, a thrus
   As built in V4: the stop starts in the frame in which the blow lands on a guard or the straw dummy, from the pose
   that frame shows, and holds the drawn weapon and the view's kick (not the view step); a miss or a blow that a wall
   stops has none (`the_hit_stop_starts_on_a_body_never_on_a_miss_or_a_wall`). A new blow ends what is left of a stop
-  and eases in over 0.1 s, before its fast part begins (`a_press_at_the_gate_is_not_delayed_by_a_hit_stop`). The
+  and eases in over 0.11 s, before its fast part begins (`a_press_at_the_gate_is_not_delayed_by_a_hit_stop`). The
   rules' last moment, a held thrust's contact at 0.51 s, lies before the gate, so a new blow never cuts one short
   (`no_blow_is_longer_than_the_gate_and_none_acts_after_it`).
 - Switching weapons, loading or leaving play drops a blow in progress; a paused game holds it (branch:
@@ -184,7 +184,7 @@ each level-ground number from the tip within 5 cm stays open until then.
   centre lies in the arc comes before one whose body only reaches over its rim (Q72). "In reach"
   means within the reach of the height rule and with a free line (both below). Today's cone (1.9 m, ±53°, at the press) goes. The contact of 4.1 is the key pose of the
   blow (X7). Swept at an even pace, the slash reaches its key pose at 50 % of its 100° arc, at the view centre (V4
-  kept 50 %, plan v0.9.0 D7 amended; the 65 % planned before would lie 15° past the centre); so a guard at 50° on the
+  kept 50 %, [Q75](../../questions.md); the 65 % planned before would lie 15° past the centre); so a guard at 50° on the
   side where the arc starts is hit up to 0.075 s before the key pose, one straight ahead at it, and one at 50° on the
   far side up to 0.075 s after it. A guard over the starting edge (Q72) is
   met with the one at 50° there, one over the far edge with the one at 50° on that side. S4 measures the real bearing
@@ -664,11 +664,12 @@ six blocks from a full bar, the seventh blow hits at 14.25 s, dead at 22.85 s; r
 blocks, the fourth breaks, dead at 14.25 s.
 
 **A fighting player with the arc (from K1, 0.9.0, before the guard attacks).** Not computed for 0.8.0, whose cone
-reaches 1.9 m. Against alert guards (two cuts each), first contact 0.22 s
-after a press made as a guard comes into reach, a blow every 0.55 s: one guard falls at 0.77 s for 34 HP, two at 1.87 s
-for 68 HP, three at 2.97 s against the third catch at 3.0 s. These times hold for guards at the bearing of the key pose
-(section 4.2). A guard straight ahead is hit 0.0225 s sooner; one at 50° on the far side up to 0.0525 s later, which
-can use up the 0.03 s margin before the third catch. S4's bearing times settle it.
+reaches 1.9 m. Against alert guards (two cuts each), first contact 0.195 s
+after a quick click made as a guard comes into reach, a blow every 0.55 s: one guard falls at 0.745 s for 34 HP, two at
+1.845 s for 68 HP, three at 2.945 s against the third catch at 3.0 s. These times hold for guards straight ahead, at the
+bearing of the key pose (50 % of the arc, section 4.2 and [Q75](../../questions.md)). A guard at 50° on the side where
+the cut starts is hit up to 0.075 s sooner. One at 50° on the far side of the cut that kills him, or over its far edge
+(Q72), is hit up to 0.075 s later: more than the 0.055 s margin, so the third guard can fall after the third catch.
 
 **A backing player with the arc (from K1, 0.9.0, before the guard attacks).** Not computed for 0.8.0, whose cone
 reaches 1.9 m. As in v0.7.0, a player who walks backwards (3.0 m/s) can cut a lone guard who runs after
@@ -689,7 +690,7 @@ shout. The 0.9.0 numbers study decides whether this needs a rule (for example a 
 leaves free).
 
 **A skilled player against one alert guard, 0.9.0.** On foot, not crouched, he steps back to 1.3 m in each wind-up and cuts so that the blow
-lands at the guard's contact (a slash pressed 0.22 s before it, a thrust 0.51 s before it). After each wound the guard
+lands at the guard's contact (a slash pressed 0.195 s before it, a thrust 0.51 s before it). After each wound the guard
 staggers to 1.8 m and walks back to 1.0 m in 0.57 s, then pauses and winds up again. Gerald (militia): two cuts, 3.5 s
 (3.1 to 3.9). A sentry or patrol in mail: two thrusts, 3.5 s (3.1 to 3.9), or three slashes, 5.7 s (5.1 to 6.3).
 Each cut is a shout that calls guards within 15 m, and each stand-off begins with an alarm shout.

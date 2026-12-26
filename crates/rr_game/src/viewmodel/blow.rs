@@ -40,8 +40,10 @@ pub const SLASH_RECOVER: f32 = 0.25;
 pub const THRUST_PULL: f32 = 0.09;
 /// Seconds of the lunge; the point is furthest out at its end.
 pub const THRUST_LUNGE: f32 = 0.12;
-/// Seconds back to rest after a thrust: the whole thrust takes no longer
-/// than the gate between two blows (X9 of the swing study).
+/// Seconds back to rest after a thrust. The thrust's phases add up to the
+/// gate of 0.55 s between two blows (X9 of the swing study); from the
+/// press, with the hold of [`THRUST_HOLD`], it takes 0.73 s, so the gate
+/// always opens while it comes back.
 pub const THRUST_RECOVER: f32 = 0.22;
 /// Seconds to raise the blackjack.
 pub const COSH_RAISE: f32 = 0.16;
@@ -224,7 +226,10 @@ fn crossed(before: f32, after: f32, mark: f32) -> bool {
 pub const HIT_STOP: f32 = 0.065;
 /// Seconds over which a blow started while the last one still comes back
 /// eases in from where the drawn weapon stood (X7 of the swing study).
-pub const BLEND: f32 = 0.1;
+/// From any pose the gate can meet, the hand then moves at most 1.42 times
+/// as fast as at the fastest moment of the new blow's own wind-up; over
+/// 0.1 s a left thrust held at its contact gave 1.58.
+pub const BLEND: f32 = 0.11;
 // The ease-in is over before the fast part of any blow begins, so every
 // contact pose stays as drawn.
 const _: () = assert!(BLEND < SLASH_WIND_UP && BLEND < COSH_RAISE);
@@ -677,7 +682,7 @@ mod tests {
         assert_eq!(ages[0].map(|(b, _)| b), Some(old));
         close(ages[0].unwrap().1, dt);
         let held = ages.iter().filter(|a| a.is_some()).count();
-        assert_eq!(held, 5, "0.1 s at 60 fps");
+        assert_eq!(held, 6, "0.11 s at 60 fps");
         // Back at rest the rules let go; the drawing follows on its own
         // clock until it, too, is back, and a negative step never runs it
         // backwards.
