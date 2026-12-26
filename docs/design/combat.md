@@ -14,6 +14,8 @@ height, arc and wall rules of the player's blows (section 4), and the guards at 
 narrow passage (section 5). Revision 6 works in study N1 (marked "N1"): the numbers of sections 4.3 to 4.6, 6 to 9 and 12, checked against seven
 criteria and red-teamed twice, with owner questions Q76 to Q79. At the merge with 0.9.0 the slash keeps its contact at
 0.195 s (Q75), and the figures of section 12 that N1 computed with 0.2175 s are recomputed or marked there.
+Plan v0.10.0, revision 3 (2026-12-26), adds the knocked-out guard to section 8 and the stuck arrows of its red team
+pass 2 to sections 13 and 14; the revision number of this design stays.
 Unless the table below says "built", a rule is not built yet; "today" means v0.7.0.
 **Release split** ([plan v0.8.0](../../plans/v0.8.0.md), D17, 2026-12-24; [plan v0.9.0](../../plans/v0.9.0.md), D1 and
 D14, 2026-12-25). This table says which release builds each rule; it wins over a release named elsewhere in this file.
@@ -679,7 +681,7 @@ today (plan v0.10.0, D5). Test: `a_hunting_guard_cut_from_behind_takes_points`. 
 takes the points of the "alert" column. Reason (pass 1, #6): today a guard who investigates and stares at the player, or
 who was just startled by a refused blackjack, dies from a sword blow from the front, which makes the silent frontal kill
 the fastest way in, against PRD-007. This changes agreed behaviour, so Q62 asks the owner. The same meaning holds for
-broadhead and fire arrows; blunt, water and poison arrows keep today's rules (section 3). The blackjack keeps its own rule (from behind, refused if braced). Test:
+broadhead and fire arrows; blunt, water and poison arrows keep today's rules (section 3). A guard who lies knocked out or dead (`is_incapacitated`) is unaware whatever his sighting strength, because `sees_player` does not read the state: the hit rules check the state first, before the zone, the draw power and the strength, so a broadhead, a fire arrow or a sword still kills him (plan v0.10.0, D5; test `only_lethal_hits_affect_the_unconscious`). The blackjack keeps its own rule (from behind, refused if braced). Test:
 `a_sword_from_the_front_wounds_an_investigating_guard`.
 
 | Hit | Unaware guard | Alert guard (points) | Professional (mail) | Test |
@@ -955,6 +957,7 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 | 073: wood keeps an arrow; stone drops it and breaks one in four (seeded) | `an_arrow_in_wood_stays` (`arrows`), `an_arrow_on_stone_breaks_one_time_in_four` | 0.10.0 |
 | 073: a picked-up arrow adds one, up to 20 | `a_picked_up_arrow_adds_one_up_to_the_limit` (`inventory`) | 0.10.0 |
 | 073: an arrow in a guard falls with the body; save and load keep stuck arrows; at most 60 | `an_arrow_in_a_guard_falls_with_him` (`arrows`), `stuck_arrows_survive_save_and_load` (`savegame`), `the_sixty_first_arrow_removes_the_oldest` (`arrows`) | 0.10.0 |
+| 073 (plan v0.10.0, pass 2): a dropped arrow lies on the floor of the shooter's side below the hit, without a noise; an arrow in a walking guard moves with him; a fire arrow that hits a guard is used up; opening a chest drops the arrows in its top | `an_arrow_on_the_upstairs_outer_wall_drops_on_the_shooters_side`, `an_arrow_in_a_walking_guard_moves_with_him`, `a_fire_arrow_that_hits_a_guard_is_used_up` (`arrows`), `opening_a_chest_drops_the_arrows_in_its_top` (`chests`) | 0.10.0 |
 
 ## 14. Saves and releases
 
@@ -962,8 +965,8 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   (K1), the raised arm and its 0.2 s, and the hit stop (V4) live in `rr_game` and are dropped by a load, as are the 1.0 s of a bump and the height of the player's
   last ground contact (section 5); what a bump raised (suspicion, state, last known point) is saved today. A player
   loaded in the air counts at the height of his feet at the load until he lands. Test: `published_v0_7_0_quicksaves_round_trip` (C2b).
-- 0.10.0 saves the wound points of `ai::Guard` and the stuck arrows (kind, place, direction, holder, oldest first;
-  plan v0.10.0, D11), so it raises `SAVE_VERSION` to 5. The tier comes from the guard's look and the slowing from his
+- 0.10.0 saves the wound points of `ai::Guard` and the stuck arrows (kind, place, direction, holder, oldest first; an
+  arrow in a guard in the frame of his `GuardBody`; plan v0.10.0, D11), so it raises `SAVE_VERSION` to 5. The tier comes from the guard's look and the slowing from his
   points, so neither is saved; the sighting strength of Q62 is not saved either. A version 4 guard loads in his saved
   state, with one old wound as 3 points. Test:
   `a_version_4_save_loads_with_old_wounds_as_points` ([plan v0.10.0](../../plans/v0.10.0.md)).

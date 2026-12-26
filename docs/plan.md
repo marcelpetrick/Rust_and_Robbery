@@ -84,12 +84,12 @@ Colour key: moss green is done, candle amber is in progress, limestone grey is n
 
 ## In progress
 
-State on 2026-12-26 08:49 (Berlin): v0.10.0 ("the fight, part 3") is planned in [plan v0.10.0](../plans/v0.10.0.md),
-revision 2, after red team pass 1; pass 2 comes next, and the release starts after the tag of v0.9.0. It brings arrows
+State on 2026-12-26 09:13 (Berlin): v0.10.0 ("the fight, part 3") is planned in [plan v0.10.0](../plans/v0.10.0.md),
+revision 3, after red team pass 2; pass 3 comes next. v0.9.0 is tagged. It brings arrows
 that wound by where they hit and by the draw (WISH-072), who dies from one sword blow (Q62, kept by Q78), shot arrows
 that stay and can be picked up (WISH-073), the drawn bow that slows you (Q63, moved by Q81) and `SAVE_VERSION` 5, which
-loads version 4 saves: about 11 commits. Guards who walk stairs (WISH-086) move to v0.11.0 (Q82, decided GO on the owner's word).
-Study N1 of plan v0.9.0, the numbers of wounds, guard attacks and falls, is merged into `rc/v0.10.0` in the work tree
+loads version 4 saves: 10 commits. Guards who walk stairs (WISH-086) move to v0.11.0 (Q82, decided GO on the owner's word).
+Study N1 of plan v0.9.0, the numbers of wounds, guard attacks and falls, is merged into `rc/v0.10.0` (`5c44c73`)
 ([record](reviews/v0.9.0-numbers.md); combat design revision 6); its owner questions are Q76 to Q79, decided on
 2026-12-26.
 

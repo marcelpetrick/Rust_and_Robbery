@@ -1078,3 +1078,5 @@ the boards and beams under the warehouse roof, move with them. Nothing you asked
 - Answer: **GO** (decided 2026-12-26, on your word to answer open questions of 2026-12-25; you can change it).
 - Other choice: keep the stairs in 0.10.0 (about 16 commits, two more studies and a commit that times the routes
   again).
+- Note (2026-12-26, [plan v0.10.0](plans/v0.10.0.md), revision 3): the plan came in one commit with the numbers study,
+  so 0.10.0 counts 10 commits, not about 11. The answer stands.
