@@ -2495,7 +2495,7 @@ struct Contacts {
     changes: Vec<(Snap, Snap)>,
 }
 
-fn snaps(q: &Query<(&crate::guards::GuardBrain, &crate::guards::Sighting)>) -> Vec<Snap> {
+fn snaps(q: &Query<(&crate::guards::GuardBrain, &crate::guards::LastSight)>) -> Vec<Snap> {
     q.iter()
         .map(|(b, s)| Snap {
             state: b.0.state,
@@ -2507,14 +2507,14 @@ fn snaps(q: &Query<(&crate::guards::GuardBrain, &crate::guards::Sighting)>) -> V
 
 fn snap_before(
     mut c: ResMut<Contacts>,
-    q: Query<(&crate::guards::GuardBrain, &crate::guards::Sighting)>,
+    q: Query<(&crate::guards::GuardBrain, &crate::guards::LastSight)>,
 ) {
     c.before = snaps(&q);
 }
 
 fn snap_after(
     mut c: ResMut<Contacts>,
-    q: Query<(&crate::guards::GuardBrain, &crate::guards::Sighting)>,
+    q: Query<(&crate::guards::GuardBrain, &crate::guards::LastSight)>,
 ) {
     let after = snaps(&q);
     let before = std::mem::take(&mut c.before);
@@ -2669,7 +2669,7 @@ fn slash_after_each_rate(
             let pressed = Snap {
                 state: brain(&app, g).state,
                 points: brain(&app, g).points,
-                sight: app.world().get::<crate::guards::Sighting>(g).unwrap().0,
+                sight: app.world().get::<crate::guards::LastSight>(g).unwrap().0,
             };
             command(&mut app, GameCommand::Primary);
             run_for(&mut app, fps, 0.6);
@@ -2777,7 +2777,7 @@ fn a_guard_who_is_down_sees_nothing_on_his_next_tick() {
     );
     let g = thinker(&mut app, 1.2, Vec3::NEG_Z, AwarenessState::Routine);
     run(&mut app, 2);
-    let seen = app.world().get::<crate::guards::Sighting>(g).unwrap().0;
+    let seen = app.world().get::<crate::guards::LastSight>(g).unwrap().0;
     assert_sight(seen, 1.0, true);
     command(&mut app, GameCommand::Primary);
     run(&mut app, 40);
@@ -2786,7 +2786,7 @@ fn a_guard_who_is_down_sees_nothing_on_his_next_tick() {
     assert_sight(at.sight, 1.0, true);
     assert_eq!((after.state, after.points), (AwarenessState::Dead, 0));
     assert_eq!(brain(&app, g).state, AwarenessState::Dead);
-    let seen = app.world().get::<crate::guards::Sighting>(g).unwrap().0;
+    let seen = app.world().get::<crate::guards::LastSight>(g).unwrap().0;
     assert_eq!(seen, rr_core::ai::Sight::default());
 }
 
@@ -2816,7 +2816,7 @@ fn slash_after_a_load(fps: f64) -> (rr_core::ai::Sight, (Snap, Snap)) {
         app.world().resource::<crate::hud::Notice>().text,
         "Quickloaded."
     );
-    let after_load = app.world().get::<crate::guards::Sighting>(g).unwrap().0;
+    let after_load = app.world().get::<crate::guards::LastSight>(g).unwrap().0;
     command(&mut app, GameCommand::Primary);
     run_for(&mut app, fps, 0.6);
     (after_load, the_contact(&app))
@@ -3090,7 +3090,7 @@ struct ArrowContacts {
 
 fn arrow_snap_before(
     mut c: ResMut<ArrowContacts>,
-    q: Query<(&crate::guards::GuardBrain, &crate::guards::Sighting)>,
+    q: Query<(&crate::guards::GuardBrain, &crate::guards::LastSight)>,
     arrows: Query<(), With<crate::arrows::Arrow>>,
 ) {
     c.before = snaps(&q);
@@ -3099,7 +3099,7 @@ fn arrow_snap_before(
 
 fn arrow_snap_after(
     mut c: ResMut<ArrowContacts>,
-    q: Query<(&crate::guards::GuardBrain, &crate::guards::Sighting)>,
+    q: Query<(&crate::guards::GuardBrain, &crate::guards::LastSight)>,
     arrows: Query<(), With<crate::arrows::Arrow>>,
 ) {
     let before = std::mem::take(&mut c.before);

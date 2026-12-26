@@ -21,7 +21,7 @@
 use crate::bridge::v3;
 use crate::collision::Aabb;
 use crate::flinch::Wounded;
-use crate::guards::{Carried, GuardBrain, GuardInfo, Sighting};
+use crate::guards::{Carried, GuardBrain, GuardInfo, LastSight};
 use crate::interact::{Dummy, Mission, StrawTarget, YardState};
 use crate::level::blueprint::LightKind;
 use crate::level::{GameLight, StaticWorld};
@@ -258,7 +258,7 @@ pub fn fly_arrows(
             Entity,
             &mut GuardBrain,
             &Transform,
-            &Sighting,
+            &LastSight,
             Option<&GuardInfo>,
         ),
         (Without<Arrow>, Without<Carried>),

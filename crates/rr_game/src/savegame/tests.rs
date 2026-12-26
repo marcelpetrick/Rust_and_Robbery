@@ -1450,7 +1450,7 @@ fn a_quicksave_while_a_guard_sees_the_player_loads_back() {
     let feet = Vec3::new(eye.x, 0.0, eye.z) + facing * 3.0;
     place(&mut app, feet, eye);
     run(&mut app, 3);
-    let seen = app.world().get::<crate::guards::Sighting>(g).unwrap().0;
+    let seen = app.world().get::<crate::guards::LastSight>(g).unwrap().0;
     assert!(seen.strength > 0.5 && !seen.bumped, "{seen:?}");
     let save = crate::savegame::capture(app.world_mut());
     let json = save.to_json().expect("written");
