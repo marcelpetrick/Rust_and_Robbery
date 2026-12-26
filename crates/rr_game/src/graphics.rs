@@ -445,6 +445,17 @@ pub struct FineDetail;
 #[derive(Component, Debug, Clone, Copy, Default)]
 pub struct PlainDetail;
 
+/// The visibility at `quality` of a [`FineDetail`] entity, or with
+/// `plain` of a [`PlainDetail`] one: each is shown only at the presets
+/// it is made for.
+pub fn detail_visibility(quality: GraphicsQuality, plain: bool) -> Visibility {
+    if settings(quality).fine_detail == plain {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    }
+}
+
 /// Hides each [`FineDetail`] entity at a preset without fine detail and
 /// shows it at the others; each [`PlainDetail`] entity the other way
 /// round. A hidden entity is not drawn and casts no shadow.
@@ -457,14 +468,9 @@ pub fn apply_fine_detail(
     >,
 ) {
     let q = *quality;
-    let fine = settings(q).fine_detail;
     for (entity, applied, plain) in &items {
         if applied != Some(&AppliedQuality(q)) {
-            let shown = if fine == plain {
-                Visibility::Hidden
-            } else {
-                Visibility::Inherited
-            };
+            let shown = detail_visibility(q, plain);
             commands.entity(entity).insert((shown, AppliedQuality(q)));
         }
     }

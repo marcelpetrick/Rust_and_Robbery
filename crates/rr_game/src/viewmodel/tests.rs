@@ -49,6 +49,7 @@ fn pin(equip: Equip, pose: Pose) -> ViewModelPin {
 
 #[test]
 fn the_pin_follows_the_command_line() {
+    use crate::cli::CutAt;
     let none = ViewModelPin::default();
     let actual = Blow::start(Equip::Sword, false);
     assert_eq!(none.blow(actual), actual);
@@ -81,7 +82,25 @@ fn the_pin_follows_the_command_line() {
     assert!(power(Pose::Rest).abs() < f32::EPSILON);
     assert!((power(Pose::HalfDraw) - 0.5).abs() < f32::EPSILON);
     assert!((power(Pose::Draw) - 1.0).abs() < f32::EPSILON);
-    for pose in [Pose::Windup, Pose::Swing, Pose::Thrust] {
+    // A cut pose holds a cut from its side that far through the fast arc:
+    // its start is the wind-up, its middle the contact.
+    let left = Stroke::Slash { from_right: false };
+    let moment = |from_right, at| sword(Pose::Cut { from_right, at });
+    assert_eq!(moment(true, CutAt::Start), sword(Pose::Windup));
+    assert_eq!(moment(true, CutAt::Half), sword(Pose::Swing));
+    assert_eq!(
+        moment(false, CutAt::ThreeQuarters),
+        Some(Blow::at(left, SLASH_WIND_UP + 0.75 * blow::SLASH_ARC))
+    );
+    assert_eq!(
+        moment(false, CutAt::End),
+        Some(Blow::at(left, SLASH_WIND_UP + blow::SLASH_ARC))
+    );
+    let cut_pose = Pose::Cut {
+        from_right: false,
+        at: CutAt::Quarter,
+    };
+    for pose in [Pose::Windup, Pose::Swing, Pose::Thrust, cut_pose] {
         assert!(pin(Equip::Sword, pose).power(0.7).abs() < f32::EPSILON);
     }
     assert!((pin(Equip::Bow, Pose::Draw).steady(0.3, -1.0) + 1.0).abs() < f32::EPSILON);
@@ -1125,5 +1144,114 @@ fn the_bracer_keeps_its_size_in_the_world() {
                 "{pose:?}: a buckle {height} m tall"
             );
         }
+    }
+}
+
+#[test]
+fn a_cut_that_kills_as_it_begins_still_steps_at_30_and_60_fps() {
+    // Review 3, #5: the step decides in the frame the cut begins, after
+    // the blow of that frame has landed. A guard whose body reaches over
+    // the edge where the cut begins is struck in that very frame; the step
+    // still aims at him, though he is dead by then.
+    use crate::player::{GameCommand, PlayerState};
+    use crate::testing::{command, place};
+    for fps in [30.0, 60.0] {
+        let mut app = game_app();
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_secs_f64(1.0 / fps),
+        ));
+        {
+            let mut inventory = app.world_mut().resource_mut::<PlayerInventory>();
+            inventory.0.sword = true;
+            inventory.0.selected = Some(Equip::Sword);
+        }
+        let (guard, at) = app
+            .world_mut()
+            .query::<(Entity, &crate::guards::GuardBrain, &Transform)>()
+            .iter(app.world())
+            .map(|(e, _, t)| (e, t.translation))
+            .next()
+            .unwrap();
+        // From behind him, 1.2 m east, with the guard 55° right of the
+        // view: the cut from the right begins at 50°, and his body reaches
+        // 14.5° beyond his centre (Q72).
+        let feet = Vec3::new(at.x + 1.2, at.y, at.z);
+        let height = app.world().resource::<PlayerState>().eye_height;
+        let a = 55_f32.to_radians();
+        let look = Vec3::new(-a.cos(), 0.0, a.sin());
+        place(&mut app, feet, feet + Vec3::Y * height + look * 3.0);
+        command(&mut app, GameCommand::Primary);
+        let mut aim = None;
+        for _ in 0..20 {
+            run(&mut app, 1);
+            let brain = &app
+                .world()
+                .get::<crate::guards::GuardBrain>(guard)
+                .unwrap()
+                .0;
+            if brain.state.is_incapacitated() {
+                aim = app.world().resource::<step::ViewStep>().seen.map(|s| s.aim);
+                break;
+            }
+        }
+        assert!(
+            matches!(aim, Some(step::Aim::At { target, .. }) if target == guard),
+            "{fps} fps: {aim:?}"
+        );
+        run(&mut app, 2);
+        let stepped = app.world().resource::<step::ViewStep>().offset.length();
+        assert!(stepped > 0.0, "{fps} fps");
+    }
+}
+
+#[test]
+fn the_gloves_show_one_skin_from_the_frame_they_are_spawned() {
+    // Review 3, #6: each glove piece comes with the visibility of the
+    // preset in use, so the fine and the plain skin never show together,
+    // not even before the preset is applied.
+    use crate::graphics::{GraphicsQuality, PlainDetail, settings};
+    for quality in GraphicsQuality::ALL {
+        let mut app = game_app();
+        app.insert_resource(quality);
+        let camera = app
+            .world_mut()
+            .spawn((PlayerCamera, Transform::default()))
+            .id();
+        app.world_mut().run_system_once(spawn_viewmodels).unwrap();
+        let fine = settings(quality).fine_detail;
+        let world = app.world();
+        // Review 3, #4: the leather is tinted for the mean colour of the
+        // leather texture the palette holds.
+        let tint = glove::leather_tint(glove::leather_mean(world.resource::<GameMaterials>()));
+        let materials = world.resource::<Assets<StandardMaterial>>();
+        let (mut shown, mut hidden) = (0, 0);
+        for part in descendants(world, camera) {
+            if world.get::<Glove>(part).is_none() {
+                continue;
+            }
+            let plain = world.get::<PlainDetail>(part).is_some();
+            if plain {
+                let leather = &world
+                    .get::<MeshMaterial3d<StandardMaterial>>(part)
+                    .unwrap()
+                    .0;
+                assert_eq!(materials.get(leather).unwrap().base_color, tint);
+            }
+            let expected = if fine == plain {
+                hidden += 1;
+                Visibility::Hidden
+            } else {
+                shown += 1;
+                Visibility::Inherited
+            };
+            assert_eq!(
+                world.get::<Visibility>(part),
+                Some(&expected),
+                "{quality:?}"
+            );
+        }
+        // Four hands: each a fine leather with its stitches and a plain one.
+        let (on, off) = if fine { (8, 4) } else { (4, 8) };
+        assert_eq!((shown, hidden), (on, off), "{quality:?}");
     }
 }

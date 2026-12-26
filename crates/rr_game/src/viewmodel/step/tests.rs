@@ -474,12 +474,19 @@ fn only_a_body_within_the_reach_and_the_arc_lets_the_view_step() {
     assert!(full(stepped(&|s| {
         s.guard(ahead(1.45, -20.0), AwarenessState::Routine);
     })));
+    // Q72: a dummy whose centre lies 3° outside the cosh's arc reaches into
+    // it with its body (13.3° at 1.3 m), so the blow lands on it and the
+    // view steps all the way, without easing back on the way.
+    assert!(full(stepped(&|s| {
+        s.dummy(ahead(1.3, 33.0), false);
+    })));
     for none in [
         &(|s: &mut Stage| {
             s.dummy(ahead(1.55, 0.0), false);
         }) as &dyn Fn(&mut Stage),
         &|s| {
-            s.dummy(ahead(1.3, 33.0), false);
+            // Its body ends 1.7° outside the arc.
+            s.dummy(ahead(1.3, 45.0), false);
         },
         &|s| {
             s.dummy(ahead(1.2, 0.0), true);
@@ -648,20 +655,23 @@ fn the_step_keeps_a_target_only_inside_the_arc() {
     let eye = Vec3::new(0.0, 1.62, 0.0);
     let north = Quat::IDENTITY;
     let cosh = Stroke::Cosh;
-    // The cosh's arc is 30 degrees either side.
-    assert!(in_arc(cosh, eye, north, ahead_at(1.0, 29.5)));
-    assert!(in_arc(cosh, eye, north, ahead_at(1.0, -29.5)));
-    assert!(!in_arc(cosh, eye, north, ahead_at(1.0, 30.5)));
+    // The cosh's arc is 30 degrees either side, and a body counts while
+    // any part of it lies in the arc (Q72): at 1.0 m it reaches 17.46°
+    // beyond its centre, at 3.0 m 5.74°.
+    assert!(in_arc(cosh, eye, north, ahead_at(1.0, 47.4)));
+    assert!(in_arc(cosh, eye, north, ahead_at(1.0, -47.4)));
+    assert!(!in_arc(cosh, eye, north, ahead_at(1.0, 47.5)));
+    assert!(!in_arc(cosh, eye, north, ahead_at(1.0, -47.5)));
+    assert!(in_arc(cosh, eye, north, ahead_at(3.0, 35.7)));
+    assert!(!in_arc(cosh, eye, north, ahead_at(3.0, 35.8)));
     assert!(!in_arc(cosh, eye, north, ahead_at(1.0, 180.0)));
     // The thrust's arc is 15 degrees; the slash's 50.
     let thrust = Stroke::Thrust { from_right: true };
-    assert!(!in_arc(thrust, eye, north, ahead_at(1.0, 16.0)));
-    assert!(in_arc(
-        Stroke::Slash { from_right: true },
-        eye,
-        north,
-        ahead_at(1.0, 49.0)
-    ));
+    assert!(in_arc(thrust, eye, north, ahead_at(1.0, 32.4)));
+    assert!(!in_arc(thrust, eye, north, ahead_at(1.0, 32.5)));
+    let slash = Stroke::Slash { from_right: true };
+    assert!(in_arc(slash, eye, north, ahead_at(1.0, 67.4)));
+    assert!(!in_arc(slash, eye, north, ahead_at(1.0, 67.5)));
     // Feet right under the eye count as ahead; a view straight down keeps
     // nothing.
     assert!(in_arc(cosh, eye, north, Vec3::ZERO));
@@ -764,16 +774,21 @@ fn the_arc_decides_whether_a_blow_has_aim() {
         let a = degrees.to_radians();
         Vec3::new(d * a.sin(), 0.0, -d * a.cos())
     };
+    // A body counts while any part of it lies in the arc (Q72): at 1.0 m
+    // it reaches 17.46° beyond its centre.
     assert!(aim(slash, at(1.59, 48.0)));
     assert!(aim(slash, at(1.0, -48.0)));
     assert!(!aim(slash, at(1.61, 0.0)));
-    assert!(!aim(slash, at(1.0, 52.0)));
+    assert!(aim(slash, at(1.0, 52.0)));
+    assert!(aim(slash, at(1.0, -67.0)));
+    assert!(!aim(slash, at(1.0, 68.0)));
     assert!(!aim(slash, at(1.0, 180.0)));
     // A thrust reaches 1.75 m in 15 degrees either side.
     let thrust = Stroke::Thrust { from_right: true };
     assert!(aim(thrust, at(1.74, 14.0)));
     assert!(!aim(thrust, at(1.76, 0.0)));
-    assert!(!aim(thrust, at(1.0, 16.0)));
+    assert!(aim(thrust, at(1.0, 32.0)));
+    assert!(!aim(thrust, at(1.0, 33.0)));
     // A wall in the line, nothing to hit.
     let walled = aimed_at(
         thrust,
@@ -876,9 +891,12 @@ fn a_flick_away_from_the_target_eases_the_step_back_along_its_own_line() {
     for s in &steps {
         assert!(s.x.abs() < 1e-5 && s.z <= 0.0, "{s} leaves its line");
     }
-    // The cosh's arc is 30 degrees either side: from the frame the view has
-    // turned that far, the step only comes back.
-    let gone = (0..60).find(|i| turn(*i) > 30_f32.to_radians()).unwrap();
+    // The cosh's arc is 30 degrees either side, and the dummy's body at
+    // 1.3 m reaches 13.34° beyond its centre (Q72): from the frame the view
+    // has turned that far, the step only comes back.
+    let gone = (0..60)
+        .find(|i| turn(*i) > (30.0_f32 + 13.34).to_radians())
+        .unwrap();
     assert!(steps[gone - 1].length() > 0.0, "{steps:?}");
     for w in steps[gone..].windows(2) {
         assert!(w[1].length() <= w[0].length() + 1e-6, "{steps:?}");
@@ -937,4 +955,29 @@ fn a_door_that_swings_shut_limits_the_step_by_its_leaf_not_its_collider() {
         (step.length() - (0.4 - 0.025 - STEP_CLEARANCE)).abs() < 1e-4,
         "{step}"
     );
+}
+
+#[test]
+fn every_body_the_step_aims_at_it_keeps() {
+    // Review 3, #2: the decision and the keeping judge the arc alike, with
+    // the body's margin of the rule (Q72). A body found only by its rim is
+    // kept, so the step does not turn back on the next frame.
+    let eye = Vec3::new(0.0, 1.62, 0.0);
+    let free = |_: rr_core::math::V3, _: rr_core::math::V3| true;
+    let mut rim = 0;
+    for stroke in STROKES {
+        let half = strike(stroke).half_arc();
+        for ground in [0.4, 0.7, 1.0, 1.3, 1.45] {
+            for tenth in -900..=900 {
+                let degrees = tenth as f32 / 10.0;
+                let feet = ahead_at(ground, degrees);
+                let body = [target(Kind::Guard, false, feet)];
+                let aimed = aimed_at(stroke, eye, 0.0, Vec3::NEG_Z, &body, &free).is_some();
+                let kept = in_arc(stroke, eye, Quat::IDENTITY, feet);
+                assert_eq!(aimed, kept, "{stroke:?} at {ground} m, {degrees}°");
+                rim += usize::from(aimed && degrees.abs() > half);
+            }
+        }
+    }
+    assert!(rim > 0, "some bodies are found only by their rim");
 }

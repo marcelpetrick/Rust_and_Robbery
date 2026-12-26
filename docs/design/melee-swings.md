@@ -120,13 +120,18 @@ cause is not known.
 1. Arm first. The shoulder model of `viewmodel::hands` has an upper arm of 0.30 m and a forearm of 0.24 m from the
    elbow to the cuff. The shoulder may lean forward up to 0.20 m. Each contact pose stretches the arm until the lean is
    nearly used up. At contact the slash leans 0.188 m, the thrust 0.196 m and the cosh 0.184 m. Just after the slash's
-   contact the lean peaks at 0.197 m. `viewmodel::swing::tests::every_blow_stays_within_the_arms_reach` checks 200
-   moments of every blow.
+   contact the lean peaks at 0.195 m. `viewmodel::swing::tests::every_blow_stays_within_the_arms_reach` checks 200
+   moments of every blow and prints the lean at contact and at most.
 2. Then the view. The step makes up what the arm cannot reach. It grows from the end of the wind-up (from the start
    of a cosh) to the contact, and it eases back by the end of the blow. The view steps only when there is something
    to hit: when the step starts, a standing guard, a sleeper or a dummy must lie in the blow's arc within its reach,
    with a free line. The arc's own rule (`rr_core::arc::first_hit`) judges that, with heights counted from the last
-   ground contact (`PlayerFooting`), as for the hit itself. There is no margin beyond the reach (second swing review,
+   ground contact (`PlayerFooting`), as for the hit itself. The step keeps its target by the same arc: a body counts
+   while any part of it lies in the arc, its centre within the half arc plus asin(0.3 m / d), d no less than 0.6 m
+   (Q72, `rr_core::arc::Strike::body_in_arc`, which the rule uses too). So a body that the rule finds only by its rim
+   is kept, and the step does not turn back on the next frame (third swing review, #2). The step decides in the frame
+   in which the cut begins, after the blow of that frame has landed. The body that this blow has landed on counts as
+   standing for the step, so a cut that fells a guard on its starting edge still steps, at every frame rate (#5). There is no margin beyond the reach (second swing review,
    #2): a miss makes no sound, so a step for a body the blow cannot reach would tell the player who stands in the
    dark. The step keeps the level direction it starts in (#4). Once its target leaves the blow's arc, the step eases
    back, and it does not come back within that blow, even if the target does. A miss into the air never moves the
@@ -193,6 +198,9 @@ is the known limit of question Q70. A softer cap at the lean speed of 1.75 m/s w
   `a_flick_away_from_the_target_eases_the_step_back_along_its_own_line`,
   `a_target_that_vanishes_mid_blow_lets_the_step_ease_back`, `the_step_keeps_a_target_only_inside_the_arc` and
   `a_blow_decides_once_when_its_step_begins` cover the fixed direction and the target that leaves the arc.
+  `every_body_the_step_aims_at_it_keeps` checks that the decision and the keeping judge the arc alike, rim bodies
+  included, and `viewmodel::tests::a_cut_that_kills_as_it_begins_still_steps_at_30_and_60_fps` runs the real blow and
+  step at 30 and 60 frames per second.
 - Walls: `viewmodel::step::tests::the_view_step_never_passes_a_collision_box` puts a wall, a door and a crate 0.4 m
   ahead and a guard 0.6 m ahead. It also covers a wall at four slants, a crate corner 5 cm beside the path, and a grid
   of posts round the path. `a_crate_top_just_below_the_crouched_eye_stops_the_step` and
@@ -220,7 +228,7 @@ what changed and the check that holds it.
 | 3. Sleeves | Folds near the elbow and the cuff, a taper, a broken outline, wool of the palette. A leather bracer on the bow arm, built in metres on a holder of its own that follows the forearm without its stretch (second swing review, #1). It is open on the inner side of the forearm and laced across the gap through six pairs of holes; two flat straps 12 mm wide go round it over the lace, each with an 18 mm iron buckle on the back of the arm (#6) | `a_sleeve_is_cloth_folded_at_its_ends_and_within_its_taper`, `the_bow_arm_wears_a_bracer_laced_on_the_inner_side`, `the_bracer_rides_the_forearm_unstretched_with_its_lace_inside` (`viewmodel::hands::tests`), `viewmodel::tests::the_bow_arm_carries_its_bracer`, `viewmodel::tests::the_bracer_keeps_its_size_in_the_world` |
 | 4. Bow string | 2.5 mm thick (`STRING_RADIUS`); the serving is 3.2 mm over the last 7 % at the nock | `viewmodel::tests::the_string_is_a_thin_cord_served_at_the_nock` |
 | 5. Blackjack at contact | The wrist turns 0.2 rad to the left, and the head tips further down (`COSH_HIT`). The sap lands at (0.22, −0.38), still within X5. | `viewmodel::swing::tests::the_blackjack_lands_low_in_the_middle_third` |
-| 6. Glove leather | Dark tan brown leather (never the pink of bare skin) with a flat roughness of 0.7, worn lighter at the knuckles, the finger tips and where the palm rubs the grip, in a smooth blend. Its texture runs round the hand without a seam. Cord stitches run along the finger sides and in three lines down the back of the hand. Each glove has three pieces: the fine leather and the stitches, both fine detail, and a plain leather of at most 1,200 triangles that only the low preset shows | `the_leather_is_worn_lighter_at_the_knuckles_and_the_tips`, `the_leather_is_dark_warm_brown_with_a_soft_sheen`, `the_joints_crease_the_leather_and_shade_it`, `the_texture_runs_round_a_finger_without_a_seam`, `the_stitches_lie_on_the_leather`, `every_hand_keeps_to_its_triangle_budget` (`viewmodel::glove::tests`), `graphics::tests::plain_detail_is_shown_only_at_low` |
+| 6. Glove leather | Dark tan brown leather (never the pink of bare skin) with a flat roughness of 0.7, worn lighter at the knuckles, the finger tips and where the palm rubs the grip, in a smooth blend. Its texture runs round the hand without a seam. Cord stitches run along the finger sides and in three lines down the back of the hand. Each glove has three pieces: the fine leather and the stitches, both fine detail, and a plain leather of at most 1,200 triangles that only the low preset shows. Each piece is spawned with the visibility of the preset in use, so the two skins never show together, not even on the frame they are spawned (third swing review, #6) | `the_leather_is_worn_lighter_at_the_knuckles_and_the_tips`, `the_leather_is_dark_warm_brown_with_a_soft_sheen`, `the_joints_crease_the_leather_and_shade_it`, `the_texture_runs_round_a_finger_without_a_seam`, `the_stitches_lie_on_the_leather`, `every_hand_keeps_to_its_triangle_budget`, `the_leather_is_dark_tan_on_the_scan_and_on_the_painted_texture` (`viewmodel::glove::tests`), `graphics::tests::plain_detail_is_shown_only_at_low`, `viewmodel::tests::the_gloves_show_one_skin_from_the_frame_they_are_spawned` |
 
 **One organic glove (WISH-058, 2026-12-25).** The first gloves were tubes, a box and caps laid over each other. Now
 each hand is one closed surface. A distance field gives, for any point, how far it lies outside the hand. The field
@@ -234,7 +242,10 @@ the mesh by quadric error to 2,500 triangles with the stitches (1,200 for the lo
 the leather lies on the grip or the string as sampled. Last, it moves every corner onto the surface and takes its
 normal from the field. Nothing is random, and the work split over threads gives what one pass would give, so the
 meshes are the same on every run (`the_same_hands_come_out_on_every_run`, which also pins how often the field is
-sampled; `the_skin_does_not_depend_on_how_the_grid_is_split`, `the_near_field_gives_the_same_distances_to_the_last_bit`;
+sampled and how many triangles the raw skin has, each within 1 %: the skeletons use sines and angles, which another
+platform's maths library may round a little differently in the last bits, so a few cubes of the grid may fall the
+other way there; the closed skin and the budgets stay exact on every platform;
+`the_skin_does_not_depend_on_how_the_grid_is_split`, `the_near_field_gives_the_same_distances_to_the_last_bit`;
 the mesher's own checks are in `viewmodel::skin::tests`).
 
 **Glove colour (coordinator, 2026-12-25).** The first organic glove was a reddish brown (hue 17°, saturation 0.63 in
@@ -245,11 +256,22 @@ by up to 30 % over a band 13 mm wide round each joint, wide enough that the corn
 joint pick it up (`the_joints_crease_the_leather_and_shade_it`). "Light creases" is read as these joint creases; the
 fine wrinkle grain of the leather scan is unchanged.
 
+The vertex colours are set against the mean colour of the leather scan, sRGB (0.389, 0.219, 0.159), as measured from
+the scan (`SCAN_MEAN`). Under `--generated-textures`, or when the scan fails to decode, the glove wears the painted
+leather, whose mean is sRGB (0.282, 0.196, 0.139); with the same vertex colours it would show an olive grey of hue 49°.
+So the glove's material carries a tint that brings the mean of the texture in use to the scan's, channel by channel in
+linear light (`leather_tint`, from `GameMaterials::scan_mean` or else the painted mean). Over the scan the tint is 1
+within 1 %; over the painted leather it lifts the red most. The glove then shows the same tan over either texture
+(third swing review, #4; `the_leather_is_dark_tan_on_the_scan_and_on_the_painted_texture`).
+
 **Build time (coordinator, 2026-12-25).** The limit is 60 ms for all four gloves together in a release build, and no
 frame in play may wait for them. A start-up system (`viewmodel::glove::build_gloves`) builds them beside the texture
 step (`the_hands_are_built_at_start_up`); it asks for nothing the texture step writes, so the scheduler can run both
 at once. Each hand meshes the grid in four slabs side by side, lays its stitches while
-the grid is sampled, and settles each thinned skin on threads of its own while the thinning goes on. Coarse blocks
+the grid is sampled, and settles each thinned skin on threads of its own while the thinning goes on. When the system
+refuses a thread, as a machine with a low thread limit may, that part is done in the calling thread instead
+(`viewmodel::skin::start`): the gloves are then built more slowly, never not at all (third swing review, #7;
+`a_run_the_system_refuses_a_thread_for_is_done_in_the_caller`). Coarse blocks
 of 8 cubes skip far space with one sample. Measured in a release build (thin LTO, one code unit) on a shared machine
 with a load average of about 10, the gloves alone, not beside the textures (2026-12-25): 29 to 31 ms for all four
 together, 22 to 23 ms for one hand (before: 169 ms for all four), on a machine with 20 cores. Most of these steps
@@ -266,3 +288,46 @@ below the lower edge, from −1.0 to −1.15, not just above it. The arrow head 
 
 **Not yet checked.** The looks were judged on flat-shaded test renders without textures or light. The cloth, the
 worn leather and the seams that catch the light still need the real pictures.
+
+## 8. The drawn cut and the arc of the rule (third swing review, 2026-12-26)
+
+**Question.** The rule's blade sweeps the arc of a cut evenly in the phase of the fast part, from 50° on one side of
+the view (phase 0) to 50° on the other (phase 1), and a body whose centre lies in the arc is hit as the blade passes
+its bearing (`rr_core::arc`). On the world camera (72° high, 16:9) the edges show at 0.92 of the half picture. Before
+this change the drawn point ran from +0.64 to −0.47 of the half picture, so a guard hit near an edge stood half a
+picture away from the point. Does the drawn point show where the blade of the rule stands?
+
+**Change.** The wind-up and the follow-through of a cut turn further out (`WIND_RIGHT`, `FOLLOW_LEFT`; the cut from
+the left runs the same path back), and the fast arc runs half even and half eased (`viewmodel::swing::cut_ease`)
+instead of fully eased. The contact pose, the reach table of section 6 and the diagonal of X4 stay. The point now runs
+from (0.850, 0.872) to (−0.842, −0.507) of the half picture, and at every moment of the fast arc it lies within 0.081
+of the bearing at which the rule's blade stands (`viewmodel::swing::tests::the_drawn_cut_sweeps_the_arc_of_the_rule`
+checks 0.12 for both cuts at 201 moments and prints these figures). The shoulder leans 0.195 m at most, the thrust
+still pulls back between 2 and 8 cm before it strikes, the hilt stays in the picture, and no pose jumps.
+
+**Bodies on the rim.** A body whose centre lies beyond an edge but whose body reaches over it (Q72) is hit while the
+blade stands at that edge: at the start of the cut or at its end. The point then stands at that edge of the picture,
+where the near side of that body is, short of its centre. This is the rule's own moment, not a gap of the drawing.
+
+**Changed check.** The cut now leaves its wind-up at half its mean speed, so the point is fast from the start of the
+fast arc: 4 ms in it moves faster than the trail speed (4 m/s), where before it moved slower. The old check that the
+first moments of a cut stay below the trail speed no longer holds. The trail still waits until two of its samples lie
+inside the cut, 8 ms in (`the_trail_follows_the_point_through_the_fast_part_only`); the speed rule of X3 is still
+checked by the thrust's slow start.
+
+**Pictures.** Each of these commands holds the sword at one moment of the fast arc of a cut (0, 25, 50, 75 and 100 per
+cent; 0 is the end of the wind-up, 50 the contact):
+
+```sh
+for side in right left; do
+    for at in 0 25 50 75 100; do
+        ./target/release/rust_and_robbery --offscreen --save-dir target/reports/render/saves \
+            --spawn 0,0,-6,180,5 --equip sword --pose "cut-$side-$at" \
+            --screenshot "target/reports/render/cut-$side-$at.png"
+    done
+done
+```
+
+Done when the ten pictures exist. `cut-right-0` is the same pose as `windup` and `cut-right-50` the same as `swing`.
+The look of these poses is not yet verified by a picture.
+

@@ -18,7 +18,10 @@
 //! arc within its reach, by the arc's own rule ([`aimed_at`]), with heights
 //! from the last ground contact. A blow into the air never moves the
 //! camera. The step keeps the level direction it starts in, and eases back
-//! once its target leaves the blow's arc ([`Aim`]).
+//! once its target leaves the blow's arc ([`Aim`]), judged as the rule
+//! judges it: a body counts while any part of it lies in the arc
+//! ([`in_arc`]). The body the blow has already landed on counts as standing
+//! for the step, so a cut that fells it as the step begins still steps.
 //!
 //! Comfort: the camera itself never moves faster than [`STEP_TOP_SPEED`],
 //! the player's walking speed and the speed at which the eye drops into a
@@ -362,18 +365,18 @@ pub fn decide(
     })
 }
 
-/// True while feet at `feet` lie in the arc of `stroke` for a view of
-/// `rotation` from `eye`, measured on the ground; never for a view
-/// straight up or down. Feet right under the eye count as ahead, as in
-/// the arc's rule.
+/// True while any part of the body standing at `feet` lies in the arc of
+/// `stroke` for a view of `rotation` from `eye`, measured on the ground,
+/// by the arc's own rule with the body's margin
+/// ([`Strike::body_in_arc`]); never for a view straight up or down. Feet
+/// right under the eye count as ahead, as in the arc's rule.
 pub fn in_arc(stroke: Stroke, eye: Vec3, rotation: Quat, feet: Vec3) -> bool {
     let Some(ahead) = level_ahead(rotation) else {
         return false;
     };
-    let half = strike(stroke).half_arc().to_radians();
-    Vec3::new(feet.x - eye.x, 0.0, feet.z - eye.z)
-        .try_normalize()
-        .is_none_or(|to| to.dot(ahead) >= half.cos() - 1e-6)
+    let to = Vec3::new(feet.x - eye.x, 0.0, feet.z - eye.z);
+    let bearing = ahead.cross(to).length().atan2(ahead.dot(to));
+    strike(stroke).body_in_arc(bearing, to.length())
 }
 
 /// What the step knows of the blow in hand.
@@ -470,14 +473,18 @@ pub struct StepScene<'w, 's> {
 }
 
 impl StepScene<'_, '_> {
-    /// The guards (sleepers too) and dummies that are not carried.
-    fn targets(&self) -> Vec<(Entity, Target)> {
+    /// The guards (sleepers too) and dummies that are not carried. The body
+    /// the blow in hand has `struck` counts as standing: it stood when the
+    /// blow met it, also when the blow felled it in the frame the step
+    /// decides.
+    fn targets(&self, struck: Option<Entity>) -> Vec<(Entity, Target)> {
+        let down = |e: Entity, down: bool| down && struck != Some(e);
         let guards = self.guards.iter().map(|(e, brain, t)| {
-            let down = brain.0.state.is_incapacitated();
+            let down = down(e, brain.0.state.is_incapacitated());
             (e, target(Kind::Guard, down, t.translation))
         });
-        let dummies =
-            (self.dummies.iter()).map(|(e, d, t)| (e, target(Kind::Dummy, d.down, t.translation)));
+        let dummies = (self.dummies.iter())
+            .map(|(e, d, t)| (e, target(Kind::Dummy, down(e, d.down), t.translation)));
         guards.chain(dummies).collect()
     }
 
@@ -531,7 +538,7 @@ pub fn step_view(
         return;
     };
     let blow = pin.blow(hands.blow);
-    let targets = scene.targets();
+    let targets = scene.targets(hands.blow.and(hands.struck));
     let rotation = camera.rotation;
     let before = step.seen.filter(|_| pin.pose.is_none());
     step.seen = follow_blow(

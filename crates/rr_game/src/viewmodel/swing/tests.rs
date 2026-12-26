@@ -257,7 +257,7 @@ fn every_blow_stays_within_the_arms_reach() {
             .transform()
             .transform_point(hands::weapon_cuff_mouth(equip));
         let lean = hands::lean_needed(hands::shoulder(false), at_contact);
-        eprintln!("{stroke:?}: the shoulder leans {lean:.3} m at contact");
+        let mut most = lean;
         for i in 0..=200 {
             let t = stroke.length() * i as f32 / 200.0;
             let hand = key_at(stroke, t)
@@ -271,7 +271,12 @@ fn every_blow_stays_within_the_arms_reach() {
                 "{stroke:?} at {t} leans {lean}"
             );
             assert!(top.distance(hand) <= reach + 1e-4, "{stroke:?} at {t}");
+            most = most.max(lean);
         }
+        eprintln!(
+            "{stroke:?}: the shoulder leans {:.3} m at contact, {most:.3} m at most",
+            hands::lean_needed(hands::shoulder(false), at_contact)
+        );
     }
 }
 
@@ -340,17 +345,17 @@ fn the_trail_follows_the_point_through_the_fast_part_only() {
     let stroke = Stroke::Slash { from_right: true };
     let end = stroke.fast_start() + stroke.fast_length();
     assert_eq!(trail(stroke, end + 0.001), vec![], "it does not linger");
-    // The slow ends of the arc stay bare: the tip must move fast.
-    assert!(tip_speed(stroke, stroke.fast_start() + 0.004) < TRAIL_SPEED);
-    assert_eq!(trail(stroke, stroke.fast_start() + 0.004), vec![]);
-    // Both samples lie inside the cut, but the point is still too slow, so
-    // only the speed check keeps the trail bare.
-    let left = Stroke::Slash { from_right: false };
-    let early = left.fast_start() + 0.009;
-    assert!(early - TRAIL_STEP > left.fast_start());
-    let speed = tip_speed(left, early);
-    assert!(speed < TRAIL_SPEED, "{speed}");
-    assert_eq!(trail(left, early), vec![], "too slow early in the cut");
+    // The cut leaves its wind-up at half its mean speed, so the point keeps
+    // with the blade of the rules (review 3, #3) and is fast from the
+    // start. The trail still waits until two of its samples lie inside the
+    // cut, a sample step in.
+    let start = stroke.fast_start();
+    for side in [stroke, Stroke::Slash { from_right: false }] {
+        let speed = tip_speed(side, start + 0.004);
+        assert!(speed >= TRAIL_SPEED, "{side:?}: {speed}");
+        assert_eq!(trail(side, start + 0.004), vec![], "{side:?}: one sample");
+        assert_eq!(trail(side, start + TRAIL_STEP + 0.004).len(), 2, "{side:?}");
+    }
     // At the start of the lunge the point of a thrust only creeps.
     let creep = 0.219;
     assert!(creep - TRAIL_STEP > LEFT_THRUST.fast_start());
@@ -531,4 +536,55 @@ fn reach_and_tip_agree_within_5_cm() {
         );
     }
     assert!((step_length(Stroke::Cosh) - longest_step(Stroke::Cosh)).abs() < 1e-6);
+}
+
+#[test]
+fn the_drawn_cut_sweeps_the_arc_of_the_rule() {
+    // Review 3, #3: the point shows where the rule's blade stands. The
+    // blade sweeps the arc evenly in the phase of the fast part, from one
+    // edge (phase 0) to the other (phase 1), and a body whose centre lies
+    // in the arc is hit as the blade passes its bearing. At that moment
+    // the drawn point lies within 0.12 half pictures of the body across
+    // the picture. A body that only reaches over an edge (Q72) is hit
+    // while the blade stands at that edge, so the point then stands at
+    // the edge too, short of the body's centre.
+    let world_half = (crate::bootstrap::WORLD_FOV_DEGREES.to_radians() * 0.5).tan() * 16.0 / 9.0;
+    let across = |bearing: f32| bearing.tan() / world_half;
+    for stroke in [
+        Stroke::Slash { from_right: true },
+        Stroke::Slash { from_right: false },
+    ] {
+        let side = if stroke == (Stroke::Slash { from_right: true }) {
+            1.0
+        } else {
+            -1.0
+        };
+        let half = step::strike(stroke).half_arc().to_radians();
+        let mut worst = 0.0_f32;
+        let mut ends = Vec::new();
+        for i in 0..=200 {
+            let phase = i as f32 / 200.0;
+            let t = stroke.fast_start() + phase * stroke.fast_length();
+            let point = key_at(stroke, t)
+                .transform()
+                .transform_point(Vec3::Y * SWORD_POINT);
+            let shown = screen_point(point).unwrap().x;
+            let met = across(side * half * (1.0 - 2.0 * phase));
+            let gap = (shown - met).abs();
+            if i % 200 == 0 {
+                ends.push(screen_point(point).unwrap());
+            }
+            assert!(
+                gap <= 0.12,
+                "{stroke:?} at phase {phase}: point at {shown}, body at {met}"
+            );
+            worst = worst.max(gap);
+        }
+        // The edges show at about 0.92 of the half picture.
+        assert!((across(half) - 0.92).abs() < 0.01, "{}", across(half));
+        eprintln!(
+            "{stroke:?}: the point stays within {worst:.3} of the blade, from {:.3} to {:.3}",
+            ends[0], ends[1]
+        );
+    }
 }

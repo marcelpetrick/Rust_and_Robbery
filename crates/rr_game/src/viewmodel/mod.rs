@@ -41,7 +41,7 @@ use self::blow::{Blow, COSH_RAISE, SLASH_WIND_UP, Stroke};
 use self::swing::TrailEdge;
 use crate::cli::{LaunchOptions, Pose};
 use crate::equipment::Hands;
-use crate::graphics::{FineDetail, PlainDetail};
+use crate::graphics::{FineDetail, GraphicsQuality, PlainDetail, detail_visibility};
 use crate::interact::PlayerInventory;
 use crate::level::mesh::{MeshData, to_mesh};
 use crate::level::with_tangents;
@@ -189,6 +189,13 @@ impl ViewModelPin {
                 let thrust = Stroke::Thrust { from_right: true };
                 at(thrust, thrust.contact())
             }
+            Pose::Cut {
+                from_right,
+                at: moment,
+            } => {
+                let cut = Stroke::Slash { from_right };
+                at(cut, cut.fast_start() + cut.fast_length() * moment.phase())
+            }
         }
     }
 
@@ -198,7 +205,7 @@ impl ViewModelPin {
             None => actual,
             Some(Pose::HalfDraw) => 0.5,
             Some(Pose::Draw) => 1.0,
-            Some(Pose::Rest | Pose::Windup | Pose::Swing | Pose::Thrust) => 0.0,
+            Some(Pose::Rest | Pose::Windup | Pose::Swing | Pose::Thrust | Pose::Cut { .. }) => 0.0,
         }
     }
 
@@ -427,7 +434,7 @@ fn held_part(
 pub fn spawn_viewmodels(
     mut commands: Commands,
     cameras: Query<Entity, Added<PlayerCamera>>,
-    palette: Option<Res<GameMaterials>>,
+    (palette, quality): (Option<Res<GameMaterials>>, Option<Res<GraphicsQuality>>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut arrows: ResMut<ArrowAssets>,
@@ -540,20 +547,24 @@ pub fn spawn_viewmodels(
             &palette,
             (&mut meshes, &mut materials),
             camera,
-            &held,
+            (&held, quality.as_deref().copied().unwrap_or_default()),
         );
     }
 }
 
-/// The two materials of a glove: its leather and its stitches.
+/// The two materials of a glove, its leather and its stitches, and the
+/// preset the gloves are spawned at.
 struct GloveLook {
     leather: Handle<StandardMaterial>,
     cord: Handle<StandardMaterial>,
+    quality: GraphicsQuality,
 }
 
 /// Spawns a glove's pieces under `parent`: the fine leather and its
 /// stitches, which the low preset hides, and the plain leather, which
-/// only the low preset shows.
+/// only the low preset shows. Each piece starts with the visibility of the
+/// preset in use, so the two skins never show together, not even before
+/// [`crate::graphics::apply_fine_detail`] has seen them.
 fn spawn_glove(
     commands: &mut Commands,
     hand: &glove::Hand,
@@ -575,6 +586,7 @@ fn spawn_glove(
             ),
             Glove,
             FineDetail,
+            detail_visibility(look.quality, false),
         ));
     }
     commands.spawn((
@@ -586,6 +598,7 @@ fn spawn_glove(
         ),
         Glove,
         PlainDetail,
+        detail_visibility(look.quality, true),
     ));
 }
 
@@ -596,15 +609,16 @@ fn spawn_hands(
     palette: &GameMaterials,
     (meshes, materials): (&mut Assets<Mesh>, &mut Assets<StandardMaterial>),
     camera: Entity,
-    roots: &[(Equip, Entity)],
+    (roots, quality): (&[(Equip, Entity)], GraphicsQuality),
 ) {
     let scan = materials
         .get(&palette.get(Mat::Leather))
         .cloned()
         .unwrap_or_default();
     let look = GloveLook {
-        leather: materials.add(glove::glove_material(&scan)),
+        leather: materials.add(glove::glove_material(&scan, glove::leather_mean(palette))),
         cord: palette.get(Mat::Cord),
+        quality,
     };
     for (equip, root) in roots {
         spawn_glove(commands, glove::held_glove(*equip), &look, meshes, *root);

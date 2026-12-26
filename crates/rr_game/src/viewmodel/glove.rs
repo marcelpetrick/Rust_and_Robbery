@@ -37,10 +37,11 @@ use super::hands::{
 use super::pose::nocked_arrow;
 #[cfg(test)]
 use super::skin::polygonise_in;
-use super::skin::{Cone, FAR, Field, Skin, decimate_each, join, polygonise, settle, smin};
+use super::skin::{Cone, FAR, Field, Skin, decimate_each, join, polygonise, settle, smin, start};
+use crate::guards::model::paint::mean_albedo;
 use crate::level::mesh::MeshData;
 use crate::models::geom::compute_tangents;
-use crate::textures::Mat;
+use crate::textures::{GameMaterials, Mat};
 use bevy::color::{Color, ColorToComponents};
 use bevy::math::{Vec2, Vec3};
 use bevy::prelude::{Res, Resource};
@@ -88,6 +89,11 @@ const SHADE_WIDTH: f32 = 0.0065;
 /// Share of a finger's radius left at each joint, from the knuckle to the
 /// tip.
 pub const TAPER: [f32; 4] = [1.0, 0.97, 0.94, 0.92];
+/// Mean sRGB colour of the leather scan's colour map, as measured from
+/// the scan. [`LEATHER`] and [`WORN`] are set against it; over another
+/// leather texture the glove's tint ([`leather_tint`]) brings that
+/// texture's mean to it.
+pub const SCAN_MEAN: [f32; 3] = [0.389, 0.219, 0.159];
 /// Colour of the leather (linear, times the leather scan): the scan's
 /// reddish brown turned to a dark tan (sRGB about 0.27, 0.20, 0.14), so
 /// the glove can never pass for bare skin.
@@ -666,7 +672,7 @@ fn build(
     seams: &[Vec<Vec3>],
 ) -> Hand {
     std::thread::scope(|s| {
-        let stitching = s.spawn(|| stitches(field, seams, left));
+        let stitching = start(s, || stitches(field, seams, left));
         let (shell, samples) = polygonise(field, CELL, SLACK);
         let stitched = join(stitching);
         let fine_budget = HAND_BUDGET - stitched.indices.len() / 3;
@@ -684,7 +690,7 @@ fn build(
             &[fine_budget.min(FINE_BUDGET), PLAIN_BUDGET],
             &touching,
             |thin| {
-                skins.push(s.spawn(move || {
+                skins.push(start(s, move || {
                     leather(&settle(field, &thin, CELL), left, worn, &field.creases)
                 }));
             },
@@ -801,9 +807,9 @@ impl Default for GloveSource {
 /// Builds the four hands side by side on four threads.
 pub fn build_all() -> Gloves {
     std::thread::scope(|s| {
-        let sword = s.spawn(|| glove(&SWORD_FIT, false));
-        let blackjack = s.spawn(|| glove(&BLACKJACK_FIT, false));
-        let bow = s.spawn(|| glove(&BOW_FIT, true));
+        let sword = start(s, || glove(&SWORD_FIT, false));
+        let blackjack = start(s, || glove(&BLACKJACK_FIT, false));
+        let bow = start(s, || glove(&BOW_FIT, true));
         let draw = draw_glove();
         Gloves {
             sword: join(sword),
@@ -824,13 +830,36 @@ pub fn held_glove(equip: Equip) -> &'static Hand {
     }
 }
 
-/// The glove's leather: the leather scan's texture and normal map,
-/// coloured by the vertex colours (`base_color` white), with a flat
-/// roughness of 0.7 instead of the scan's roughness map, so it shows a
-/// soft sheen rather than a shine, and no metal.
-pub fn glove_material(leather: &bevy::pbr::StandardMaterial) -> bevy::pbr::StandardMaterial {
+/// The mean sRGB colour of the leather texture in use: the scan's when
+/// it is loaded, else the painted leather's (`--generated-textures`, or a
+/// scan that failed to decode).
+pub fn leather_mean(palette: &GameMaterials) -> [f32; 3] {
+    palette
+        .scan_mean(Mat::Leather)
+        .unwrap_or_else(|| mean_albedo(Mat::Leather))
+}
+
+/// The glove's tint over a leather texture whose mean colour is `mean`
+/// (sRGB): in linear light, channel by channel, what brings that mean to
+/// [`SCAN_MEAN`]. So the vertex colours give the same tan over the scan
+/// (a tint of about 1) and over the painted leather.
+pub fn leather_tint(mean: [f32; 3]) -> Color {
+    let linear = |c: [f32; 3]| Color::srgb(c[0], c[1], c[2]).to_linear().to_vec3();
+    let tint = linear(SCAN_MEAN) / linear(mean).max(Vec3::splat(1e-4));
+    Color::linear_rgb(tint.x, tint.y, tint.z)
+}
+
+/// The glove's leather: the leather texture and normal map in use,
+/// coloured by the vertex colours over the tint for the texture's mean
+/// colour `mean` ([`leather_tint`]), with a flat roughness of 0.7
+/// instead of the texture's roughness map, so it shows a soft sheen rather
+/// than a shine, and no metal.
+pub fn glove_material(
+    leather: &bevy::pbr::StandardMaterial,
+    mean: [f32; 3],
+) -> bevy::pbr::StandardMaterial {
     bevy::pbr::StandardMaterial {
-        base_color: Color::WHITE,
+        base_color: leather_tint(mean),
         metallic_roughness_texture: None,
         perceptual_roughness: 0.7,
         metallic: 0.0,
@@ -845,10 +874,15 @@ pub fn leather_mesh(leather: &Leather) -> bevy::mesh::Mesh {
         .with_inserted_attribute(bevy::mesh::Mesh::ATTRIBUTE_COLOR, leather.colours.clone())
 }
 
-/// The colour of new and of worn leather as the eye sees it in sRGB, the
-/// scan's mean brown `scan` (sRGB) times each vertex colour.
-pub fn seen_colours(scan: [f32; 3]) -> ([f32; 3], [f32; 3]) {
-    let lin = Color::srgb(scan[0], scan[1], scan[2]).to_linear().to_vec3();
+/// The colour of new and of worn leather as the eye sees it in sRGB: the
+/// mean colour `mean` (sRGB) of the leather texture under `material`,
+/// times the material's tint and each vertex colour.
+pub fn seen_colours(
+    mean: [f32; 3],
+    material: &bevy::pbr::StandardMaterial,
+) -> ([f32; 3], [f32; 3]) {
+    let tint = material.base_color.to_linear().to_vec3();
+    let lin = Color::srgb(mean[0], mean[1], mean[2]).to_linear().to_vec3() * tint;
     let shown = |c: [f32; 3]| {
         let l = lin * Vec3::from_array(c);
         Color::linear_rgb(l.x, l.y, l.z)

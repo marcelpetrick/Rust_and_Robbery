@@ -1909,3 +1909,37 @@ fn a_patrol_a_strafe_and_a_moving_eye_together_hit_as_the_reference_finds() {
         );
     }
 }
+
+#[test]
+fn a_body_lies_in_the_arc_by_its_centre_or_its_rim() {
+    // Q72, the one rule the blow and the view step share: a body counts
+    // while any part of it lies in the arc. It reaches asin(0.3 m / d)
+    // beyond its centre, and never more than at two radii (30°).
+    for (ground, margin) in [
+        (0.0, 30.0),
+        (0.3, 30.0),
+        (0.6, 30.0),
+        (1.0, 17.457_6),
+        (1.5, 11.536_96),
+    ] {
+        assert!(
+            (super::widening(ground).to_degrees() - margin).abs() < 1e-3,
+            "{ground} m"
+        );
+        for strike in [RIGHT, LEFT, Strike::Thrust, Strike::Cosh] {
+            let rim = strike.half_arc() + margin;
+            for side in [1.0, -1.0] {
+                let inside = (side * (rim - 0.01)).to_radians();
+                let outside = (side * (rim + 0.01)).to_radians();
+                assert!(strike.body_in_arc(inside, ground), "{strike:?} {ground} m");
+                assert!(
+                    !strike.body_in_arc(outside, ground),
+                    "{strike:?} {ground} m"
+                );
+            }
+            // A bearing counted on past a full circle is the same bearing.
+            assert!(strike.body_in_arc(TAU, ground), "{strike:?}");
+            assert!(!strike.body_in_arc(PI, ground), "{strike:?}");
+        }
+    }
+}

@@ -342,10 +342,35 @@ fn the_skin_is_the_same_in_any_number_of_slabs() {
 #[test]
 fn a_panic_in_a_scoped_run_goes_on_in_the_caller() {
     let caught = std::panic::catch_unwind(|| {
-        std::thread::scope(|s| join(s.spawn(|| -> u8 { panic!("inside") })))
+        std::thread::scope(|s| join(start(s, || -> u8 { panic!("inside") })))
     });
     assert!(caught.is_err());
-    assert_eq!(std::thread::scope(|s| join(s.spawn(|| 7))), 7);
+    std::thread::scope(|s| {
+        let run = start(s, || 7);
+        assert!(matches!(run, Task::Thread(_)));
+        assert_eq!(join(run), 7);
+    });
+}
+
+#[test]
+fn a_run_the_system_refuses_a_thread_for_is_done_in_the_caller() {
+    // Review 3, #7: a machine with a low thread limit builds the gloves
+    // on fewer threads, never not at all.
+    let caller = std::thread::current().id();
+    let refused = start_with(
+        || (std::thread::current().id(), 6 * 7),
+        |_| Err(std::io::Error::other("no thread left")),
+    );
+    assert!(matches!(refused, Task::Done(_)));
+    assert_eq!(join(refused), (caller, 42));
+    // A panic in the caller's run goes on as it is.
+    let caught = std::panic::catch_unwind(|| {
+        join(start_with(
+            || -> u8 { panic!("inside") },
+            |_| Err(std::io::Error::other("no thread left")),
+        ))
+    });
+    assert!(caught.is_err());
 }
 
 #[test]

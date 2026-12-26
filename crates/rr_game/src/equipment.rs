@@ -79,8 +79,9 @@ pub struct Hands {
     pub held_off: bool,
     /// The blow in progress; its contact is when the rules act.
     pub blow: Option<Blow>,
-    /// The blow in progress has landed: one blow hits one target.
-    pub struck: bool,
+    /// The guard or dummy the blow in progress has landed on, once it has:
+    /// one blow hits one target.
+    pub struck: Option<Entity>,
     /// The next sword cut comes from the right (cuts alternate).
     pub next_from_right: bool,
     /// Seconds since the string was last let go (negative: never).
@@ -94,7 +95,7 @@ impl Default for Hands {
             swing: 0.0,
             held_off: false,
             blow: None,
-            struck: false,
+            struck: None,
             next_from_right: true,
             since_release: -1.0,
         }
@@ -470,11 +471,13 @@ pub fn melee(
                 facing: v3(view_forward(state.yaw, state.pitch)),
                 turn: state.turn,
             };
-            let hit = (!hands.struck)
+            let hit = (hands.struck.is_none())
                 .then(|| targets.meet(strike(blow.stroke), before, after, &attacker, &last.feet))
                 .flatten();
             if let Some(hit) = hit {
-                hands.struck = true;
+                hands.struck = Some(match hit {
+                    Hit::Guard(e) | Hit::Dummy(e) => e,
+                });
                 land_blow(blow.stroke.weapon(), hit, &state, &mut targets, &mut sfx);
             }
         }
@@ -493,7 +496,7 @@ pub fn melee(
         hands.next_from_right = !from_right;
     }
     hands.blow = Blow::start(weapon, from_right);
-    hands.struck = false;
+    hands.struck = None;
 }
 
 /// Everything a blow can land on, and what it changes.

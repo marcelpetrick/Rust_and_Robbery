@@ -510,7 +510,7 @@ pub fn polygonise_in<F: Field + Sync>(
     let slabs: Vec<Slab> = std::thread::scope(|s| {
         let runs: Vec<_> = (0..blocks[2])
             .step_by(layers)
-            .map(|z| s.spawn(move || sample(z..(z + layers).min(blocks[2]))))
+            .map(|z| start(s, move || sample(z..(z + layers).min(blocks[2]))))
             .collect();
         runs.into_iter().map(join).collect()
     });
@@ -876,11 +876,74 @@ pub fn decimate_each(
     }
 }
 
-/// The result of a scoped thread; a panic in it goes on in the caller.
-pub fn join<T>(handle: std::thread::ScopedJoinHandle<'_, T>) -> T {
-    handle
-        .join()
-        .unwrap_or_else(|e| std::panic::resume_unwind(e))
+/// A run of work started beside the caller: on a thread of its own, or,
+/// when the system refuses one, already done in the caller.
+#[derive(Debug)]
+pub enum Task<'scope, T> {
+    /// Running on a scoped thread.
+    Thread(std::thread::ScopedJoinHandle<'scope, T>),
+    /// Done in the caller.
+    Done(T),
+}
+
+/// Starts `work` on a thread of `scope`. When the system refuses a
+/// thread (a machine with a low limit), the work is done at once in the
+/// caller: the gloves are then built more slowly, never not at all.
+pub fn start<'scope, T, F>(
+    scope: &'scope std::thread::Scope<'scope, '_>,
+    work: F,
+) -> Task<'scope, T>
+where
+    F: FnOnce() -> T + Send + 'scope,
+    T: Send + 'scope,
+{
+    start_with(work, |job| {
+        std::thread::Builder::new().spawn_scoped(scope, job)
+    })
+}
+
+/// A job for a thread that yields a `T`.
+type Job<'scope, T> = Box<dyn FnOnce() -> T + Send + 'scope>;
+
+/// [`start`] with the way a thread is asked for given: `spawn` starts
+/// the job on a thread or tells why it cannot. A refused job is dropped
+/// unrun, so the work waits in a slot the job only takes it from.
+///
+/// # Panics
+///
+/// When no thread can be had, a panic of `work` happens here, in the
+/// caller. The work is always there to take: a started job takes it once,
+/// and a refused one never.
+pub fn start_with<'scope, T, F>(
+    work: F,
+    spawn: impl FnOnce(Job<'scope, T>) -> std::io::Result<std::thread::ScopedJoinHandle<'scope, T>>,
+) -> Task<'scope, T>
+where
+    F: FnOnce() -> T + Send + 'scope,
+    T: Send + 'scope,
+{
+    let slot = std::sync::Arc::new(std::sync::Mutex::new(Some(work)));
+    let take = |slot: &std::sync::Mutex<Option<F>>| {
+        slot.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    };
+    let shared = std::sync::Arc::clone(&slot);
+    let job: Job<'scope, T> = Box::new(move || take(&shared).map(|work| work()).expect("work"));
+    match spawn(job) {
+        Ok(handle) => Task::Thread(handle),
+        Err(_) => Task::Done(take(&slot).map(|work| work()).expect("work")),
+    }
+}
+
+/// The result of a run; a panic on its thread goes on in the caller.
+pub fn join<T>(task: Task<'_, T>) -> T {
+    match task {
+        Task::Thread(handle) => handle
+            .join()
+            .unwrap_or_else(|e| std::panic::resume_unwind(e)),
+        Task::Done(result) => result,
+    }
 }
 
 /// The field's gradient at `p` by central differences `h` apart.
@@ -911,7 +974,7 @@ pub fn settle<F: Field + Sync>(field: &F, shell: &Shell, cell: f32) -> Skin {
         let runs: Vec<_> = shell
             .positions
             .chunks(run)
-            .map(|c| s.spawn(move || c.iter().map(one).collect::<Vec<_>>()))
+            .map(|c| start(s, move || c.iter().map(one).collect::<Vec<_>>()))
             .collect();
         runs.into_iter().flat_map(join).collect()
     });

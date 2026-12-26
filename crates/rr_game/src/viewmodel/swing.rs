@@ -140,6 +140,14 @@ pub fn ease(t: f32, len: f32) -> f32 {
     u * u * (3.0 - 2.0 * u)
 }
 
+/// Progress through the fast arc of a cut `t` seconds into `len`: half
+/// even, half eased, so the blade leaves the wind-up and reaches the
+/// follow-through at half its mean speed and keeps close to the blade of
+/// the rules, which sweeps the arc evenly (`rr_core::arc`).
+pub fn cut_ease(t: f32, len: f32) -> f32 {
+    f32::midpoint((t / len).clamp(0.0, 1.0), ease(t, len))
+}
+
 /// The sword at rest: low on the right, the blade leaning far forward and
 /// a little to the right, so it rises to the upper left in the picture
 /// and keeps clear of the middle.
@@ -147,11 +155,12 @@ pub const SWORD_KEY: Key = Key::new(SWORD_REST, -1.25, 0.0).turned(-0.2, 0.0);
 /// Wind-up of a cut from the right: the hand high on the right, the blade
 /// cocked up and over to the right with the edge rolled round, so the cut
 /// runs down to the low left (X4 of the swing study).
-pub const WIND_RIGHT: Key = Key::new(Vec3::new(0.26, -0.12, -0.5), -0.6, -0.55).turned(0.15, 0.5);
+pub const WIND_RIGHT: Key =
+    Key::new(Vec3::new(0.245, -0.065, -0.545), -0.535, -0.75).turned(0.075, 0.56);
 /// Follow-through of a cut from the right: low on the left, the edge
 /// rolled the other way.
 pub const FOLLOW_LEFT: Key =
-    Key::new(Vec3::new(-0.08, -0.27, -0.55), -1.6, 0.8).turned(-0.15, -0.5);
+    Key::new(Vec3::new(-0.1, -0.26, -0.505), -1.59, 0.835).turned(0.195, -0.51);
 /// Wind-up of a cut from the left: where the cut from the right ended, so
 /// the next cut runs back up the same diagonal.
 pub const WIND_LEFT: Key = FOLLOW_LEFT;
@@ -209,7 +218,7 @@ pub fn sword_key(stroke: Stroke, t: f32) -> Key {
     let t = t - SLASH_WIND_UP;
     if !thrust {
         if t < SLASH_ARC {
-            return through(wind, CONTACT, follow, ease(t, SLASH_ARC));
+            return through(wind, CONTACT, follow, cut_ease(t, SLASH_ARC));
         }
         return mix(follow, SWORD_KEY, ease(t - SLASH_ARC, SLASH_RECOVER));
     }

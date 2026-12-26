@@ -373,21 +373,30 @@ fn the_same_hands_come_out_on_every_run() {
     let again = glove(&SWORD_FIT, false);
     assert_eq!(&again, &gloves().sword);
     assert_eq!(draw_glove(), gloves().draw);
-    // The work is pinned: the field is sampled this often and the skin
-    // has this many triangles before it is thinned.
+    // The work is pinned within 1 %: the field is sampled about this often
+    // and the skin has about this many triangles before it is thinned. The
+    // skeletons use sin, cos and angles, whose last bits may differ on
+    // another platform's maths library, so a few cubes of the grid may fall
+    // the other way there. Closedness and the budgets are checked exactly
+    // by their own tests on every platform.
+    let pinned = [
+        (35529, 13604),
+        (33778, 12652),
+        (39438, 14140),
+        (31732, 11516),
+    ];
     let work: Vec<(usize, usize)> = all()
         .iter()
         .map(|(_, h, _, _)| (h.samples, h.raw))
         .collect();
-    assert_eq!(
-        work,
-        vec![
-            (35529, 13604),
-            (33778, 12652),
-            (39438, 14140),
-            (31732, 11516)
-        ]
-    );
+    assert_eq!(work.len(), pinned.len());
+    for ((samples, raw), (s, r)) in work.iter().zip(pinned) {
+        assert!(
+            samples.abs_diff(s) * 100 <= s,
+            "{samples} samples, pinned {s}"
+        );
+        assert!(raw.abs_diff(r) * 100 <= r, "{raw} triangles, pinned {r}");
+    }
 }
 
 #[test]
@@ -482,7 +491,13 @@ fn hue_and_saturation(c: [f32; 3]) -> (f32, f32) {
 
 #[test]
 fn the_leather_is_dark_warm_brown_with_a_soft_sheen() {
-    let (new, worn) = seen_colours([0.389, 0.219, 0.159]);
+    let scan = bevy::pbr::StandardMaterial {
+        perceptual_roughness: 0.3,
+        metallic: 0.5,
+        ..Default::default()
+    };
+    let m = glove_material(&scan, SCAN_MEAN);
+    let (new, worn) = seen_colours(SCAN_MEAN, &m);
     // Warm: red over green over blue; dark but not black.
     assert!(new[0] > new[1] && new[1] > new[2], "{new:?}");
     assert!(new[0] > 0.2 && new[0] < 0.4, "{new:?}");
@@ -494,15 +509,9 @@ fn the_leather_is_dark_warm_brown_with_a_soft_sheen() {
         assert!((25.0..40.0).contains(&hue), "hue {hue} of {c:?}");
         assert!(saturation < 0.5, "saturation {saturation} of {c:?}");
     }
-    let scan = bevy::pbr::StandardMaterial {
-        perceptual_roughness: 0.3,
-        metallic: 0.5,
-        ..Default::default()
-    };
-    let m = glove_material(&scan);
     assert!(m.perceptual_roughness >= 0.6);
     assert_eq!(m.metallic, 0.0);
-    assert_eq!(m.base_color, Color::WHITE);
+    assert_eq!(m.base_color, leather_tint(SCAN_MEAN));
     assert!(m.metallic_roughness_texture.is_none());
     let mesh = leather_mesh(&gloves().draw.fine);
     assert!(mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_COLOR).is_some());
@@ -578,4 +587,64 @@ fn the_stitches_lie_on_the_leather() {
             );
         }
     }
+}
+
+#[test]
+fn the_leather_is_dark_tan_on_the_scan_and_on_the_painted_texture() {
+    // Review 3, #4: the glove keeps its tan whether the leather scan or
+    // the painted leather texture lies under it.
+    let scan = crate::textures::scanned::load_scan(
+        &crate::textures::Scan::Leather.files(),
+        crate::textures::Scan::Leather.finish(),
+        16,
+    )
+    .unwrap()
+    .mean;
+    // The colours are set against this scan's mean.
+    for (measured, set) in scan.iter().zip(SCAN_MEAN) {
+        assert!((measured - set).abs() < 5e-4, "{scan:?}");
+    }
+    let painted = crate::guards::model::paint::mean_albedo(Mat::Leather);
+    let scanned = GameMaterials {
+        scan_means: [(crate::textures::Scan::Leather, scan)]
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    };
+    // The palette gives the scan's mean while the scan is loaded, the
+    // painted leather's without it.
+    assert_eq!(leather_mean(&scanned), scan);
+    assert_eq!(leather_mean(&GameMaterials::default()), painted);
+    let reference = seen_colours(
+        SCAN_MEAN,
+        &glove_material(&bevy::pbr::StandardMaterial::default(), SCAN_MEAN),
+    );
+    for palette in [scanned, GameMaterials::default()] {
+        let mean = leather_mean(&palette);
+        let material = glove_material(&bevy::pbr::StandardMaterial::default(), mean);
+        let (new, worn) = seen_colours(mean, &material);
+        for (c, aim) in [(new, reference.0), (worn, reference.1)] {
+            let (hue, saturation) = hue_and_saturation(c);
+            assert!(
+                (25.0..40.0).contains(&hue),
+                "hue {hue} of {c:?} on {mean:?}"
+            );
+            assert!(saturation < 0.5, "saturation {saturation} of {c:?}");
+            for (got, want) in c.iter().zip(aim) {
+                assert!((got - want).abs() < 1e-4, "{c:?} against {aim:?}");
+            }
+        }
+    }
+    // Over the scan the tint all but vanishes; over the painted leather it
+    // lifts the red most.
+    let scan_tint = leather_tint(scan).to_linear().to_vec3();
+    assert!(
+        scan_tint.abs_diff_eq(bevy::math::Vec3::ONE, 0.01),
+        "{scan_tint}"
+    );
+    let painted_tint = leather_tint(painted).to_linear().to_vec3();
+    assert!(
+        painted_tint.x > painted_tint.y.max(painted_tint.z),
+        "{painted_tint}"
+    );
 }
