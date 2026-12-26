@@ -4,7 +4,7 @@
 use super::*;
 use crate::guards::model::paint::Paint;
 use crate::guards::model::shape::Tile;
-use crate::textures::TextureSettings;
+use crate::textures::{TextureSettings, Wear};
 use std::f32::consts::PI;
 
 fn every_kind() -> Vec<PropKind> {
@@ -743,7 +743,8 @@ fn scanned_cloth_and_iron_show_at_their_real_scale() {
             for (paint, d) in &added_outfit_parts(|| segment(&look, seg)) {
                 let scanned = match paint {
                     Paint::Plain(m) | Paint::Dyed(m, _) => wears_a_new_scan(*m),
-                    Paint::Mail => true,
+                    Paint::Iron(_) => wears_a_new_scan(Mat::Iron),
+                    Paint::Mail(_) => true,
                     Paint::Eye | Paint::Horn => false,
                 };
                 if scanned {
@@ -887,7 +888,7 @@ fn textures_meet_themselves_round_every_part() {
         }
     }
     // One ring column of the chainmail scan, in mail tiles.
-    let ring = Scan::Chainmail.feature_size().unwrap() / Paint::Mail.tile().size;
+    let ring = Scan::Chainmail.feature_size().unwrap() / Paint::Mail(Wear::Clean).tile().size;
     for (name, look) in [
         ("Gerald", GERALD),
         ("Ottokar", OTTOKAR),
@@ -909,10 +910,11 @@ fn textures_meet_themselves_round_every_part() {
             for (paint, d) in &added_outfit_parts(|| segment(&look, seg)) {
                 let period = match paint {
                     Paint::Plain(m) | Paint::Dyed(m, _) => seam_period(*m),
-                    Paint::Mail => ring,
+                    Paint::Iron(_) => seam_period(Mat::Iron),
+                    Paint::Mail(_) => ring,
                     Paint::Eye | Paint::Horn => 1.0,
                 };
-                if *paint == Paint::Mail || whole_in_a_tile(period) {
+                if matches!(paint, Paint::Mail(_)) || whole_in_a_tile(period) {
                     checked += 1;
                     let label = format!("{name} {seg:?} {paint:?}");
                     problems.extend(seam_problems(&label, d, period));

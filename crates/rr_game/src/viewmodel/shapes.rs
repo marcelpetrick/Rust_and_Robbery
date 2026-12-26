@@ -157,7 +157,7 @@ fn edge_normal(a: Vec2, b: Vec2) -> Option<Vec3> {
 pub const EDGE_FACETS: [usize; 4] = [0, 5, 6, 11];
 /// The metal of the blade's edge bevels. It is the blade's own steel; a
 /// second metal (rust, say) goes on the edges by changing only this.
-pub const EDGE_METAL: Mat = Mat::Silver;
+pub const EDGE_METAL: Mat = Mat::Blade;
 /// The metal of the sword's fittings: guard, ferrules and pommel.
 pub const FITTING_METAL: Mat = Mat::Iron;
 
@@ -238,7 +238,7 @@ fn blade_facets(keep: impl Fn(usize) -> bool, cap: bool) -> MeshData {
 /// pommel.
 pub fn sword() -> Model {
     let mut m = Model::default();
-    m.add(Mat::Silver, &blade_flats());
+    m.add(Mat::Blade, &blade_flats());
     m.add(EDGE_METAL, &blade_edges());
     let quillons = tube(
         &crate::models::geom::bezier(

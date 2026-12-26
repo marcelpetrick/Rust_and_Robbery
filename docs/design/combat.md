@@ -18,7 +18,7 @@ D14, 2026-12-25). This table says which release builds each rule; it wins over a
 | --- | --- | --- |
 | The phases of each blow and the hit at its contact (4.1, W2) | 0.8.0 | built |
 | Guards at arm's length, with the height and wall rules for the guard's blow (section 5, R1 and R2) | 0.8.0 | built; `wip/reach2` merged into `rc/v0.8.0` on 2026-12-25 after its review ([record](../reviews/v0.8.0-guards.md)) |
-| The player's arc, reach and one-target rule, with the height and wall rules for the player's blow (4.2, K1), the flinch and the hit sound (sections 10 and 11) | 0.9.0 | settled; the arc rule of study S4 is repaired on `wip/arc`, not merged |
+| The player's arc, reach and one-target rule, with the height and wall rules for the player's blow (4.2, K1), the flinch and the hit sound (sections 10 and 11) | 0.9.0 | built; `wip/arc` merged into `rc/v0.9.0` on 2026-12-25 ([record](../reviews/v0.9.0-hits.md)); the reach-and-tip check waits for V3 |
 | The speed curve, early control and hit stop (4.1, V4) | 0.9.0 | settled |
 | Who dies from one sword blow (the "0.9.0" column of 4.3, Q62) and the wound points of blades and arrows (section 8) | 0.10.0 | their numbers get their own study |
 | Sword stamina (4.5), moving with a drawn bow (4.6, Q63), guard attacks and keep away (section 6), blocking (section 7), the guard's damage to the player (section 9), the varied falls (section 10, WISH-066) and the difficulty (section 12) | 0.11.0 | their numbers get their own study |

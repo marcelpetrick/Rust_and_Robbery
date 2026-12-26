@@ -629,7 +629,7 @@ pub fn sculpt(data: &mut MeshData, f: impl Fn(Vec3) -> Vec3) {
 mod tests {
     use super::*;
     use crate::models::geom::tests::{assert_outward, assert_well_formed, is_watertight};
-    use crate::textures::Mat;
+    use crate::textures::{Mat, Wear};
 
     fn closed_pill() -> Vec<Ring> {
         rings(
@@ -705,7 +705,7 @@ mod tests {
         // 2 tiles, 12 ring columns, so it keeps its size and meets its seam.
         let knob = geom::ellipsoid(Vec3::splat(0.02), 4, 8);
         let mut o = Outfit::default();
-        o.add_fitted(Paint::Mail, &knob);
+        o.add_fitted(Paint::Mail(Wear::Clean), &knob);
         o.add(Paint::Eye, &knob);
         let mail = geom::uv_scale(&o.pieces[0].1);
         let fit = geom::uv_scale(&{
@@ -716,10 +716,10 @@ mod tests {
         assert!((fit.y - 0.05).abs() < 1e-4, "{fit}");
         assert!((mail.y - 0.05).abs() < 1e-4, "{mail}");
         let round = o.pieces[0].1.uvs.iter().map(|uv| uv[0]).fold(0.0, f32::max);
-        let columns = round / Paint::Mail.seam();
+        let columns = round / Paint::Mail(Wear::Clean).seam();
         assert!((columns - columns.round()).abs() < 1e-3, "{columns}");
         assert!(
-            (mail.x - fit.x).abs() < 0.5 * Paint::Mail.seam() * fit.x,
+            (mail.x - fit.x).abs() < 0.5 * Paint::Mail(Wear::Clean).seam() * fit.x,
             "{mail} {fit}"
         );
         assert_eq!(o.pieces[1].1.uvs, knob.uvs);
@@ -744,7 +744,7 @@ mod tests {
             Paint::Plain(Mat::Cloth),
             Paint::Plain(Mat::Bedding),
             Paint::Plain(Mat::Iron),
-            Paint::Mail,
+            Paint::Mail(Wear::Clean),
             Paint::Plain(Mat::Wax),
             Paint::Plain(Mat::Felt),
             Paint::Plain(Mat::Brass),
@@ -987,7 +987,7 @@ mod tests {
         assert_eq!(o.pieces.len(), 2);
         assert_eq!(o.pieces[0].1.positions.len(), 2 * piece.positions.len());
         assert_eq!(o.triangles(), 3 * piece.indices.len() / 3);
-        assert!(o.uses(leather) && o.uses(Paint::Eye) && !o.uses(Paint::Mail));
+        assert!(o.uses(leather) && o.uses(Paint::Eye) && !o.uses(Paint::Mail(Wear::Clean)));
         let mut both = Outfit::default();
         both.extend(&o);
         both.extend(&o);

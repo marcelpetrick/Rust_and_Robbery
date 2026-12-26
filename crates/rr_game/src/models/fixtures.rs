@@ -792,7 +792,7 @@ fn leaf(m: &mut Model, [x0, x1]: [f32; 2], size: Vec3, hinge_low: bool, seed: u3
     let tip = free - inward * 0.12;
     let band_t = relief * 0.55;
     let stud_h = relief - band_t;
-    let iron = Mat::Iron.world_size();
+    let iron = Mat::RustyIron.world_size();
     let knuckle_r = (t * 0.5).min(0.016);
     let (a, b) = (hinge.min(tip), hinge.max(tip));
     let strap = rounded_box(v((b - a) * 0.5, 0.035, band_t * 0.5), 0.004, 1, iron);
@@ -806,18 +806,18 @@ fn leaf(m: &mut Model, [x0, x1]: [f32; 2], size: Vec3, hinge_low: bool, seed: u3
             10,
             true,
         );
-        m.add_fitted(Mat::Iron, &knuckle);
+        m.add_fitted(Mat::RustyIron, &knuckle);
         for side in [-1.0_f32, 1.0] {
             let z = side * (board * 0.5 + band_t * 0.5);
-            m.add(Mat::Iron, &at(&strap, v(f32::midpoint(a, b), y, z)));
-            m.add_fitted(Mat::Iron, &at(&end, v(tip, y, z)));
+            m.add(Mat::RustyIron, &at(&strap, v(f32::midpoint(a, b), y, z)));
+            m.add_fitted(Mat::RustyIron, &at(&end, v(tip, y, z)));
             let stud = transformed(
                 &dome(0.011, stud_h),
                 Mat4::from_rotation_x(side * FRAC_PI_2),
             );
             for x in [hinge + inward * 0.07, f32::midpoint(hinge, tip), tip] {
                 let surface = side * (board * 0.5 + band_t);
-                m.add_fitted(Mat::Iron, &at(&stud, v(x, y, surface)));
+                m.add_fitted(Mat::RustyIron, &at(&stud, v(x, y, surface)));
             }
         }
     }
@@ -827,11 +827,11 @@ fn leaf(m: &mut Model, [x0, x1]: [f32; 2], size: Vec3, hinge_low: bool, seed: u3
     for side in [-1.0_f32, 1.0] {
         let face = side * board * 0.5;
         m.add_fitted(
-            Mat::Iron,
+            Mat::RustyIron,
             &at(&plate, v(lock, DOOR_RING, face + side * band_t * 0.5)),
         );
         m.add_fitted_loop(
-            Mat::Iron,
+            Mat::RustyIron,
             &at(
                 &ring,
                 v(lock, DOOR_RING - 0.042, face + side * relief * 0.42),
@@ -842,7 +842,7 @@ fn leaf(m: &mut Model, [x0, x1]: [f32; 2], size: Vec3, hinge_low: bool, seed: u3
             Mat4::from_rotation_x(side * FRAC_PI_2),
         );
         m.add_fitted(
-            Mat::Iron,
+            Mat::RustyIron,
             &at(&staple, v(lock, DOOR_RING, face + side * band_t)),
         );
     }

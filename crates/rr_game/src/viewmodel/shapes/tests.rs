@@ -62,7 +62,9 @@ fn the_blade_tapers_into_a_sharp_point() {
 fn the_sword_is_one_piece_about_the_hand() {
     let m = sword();
     check(&m);
-    assert!(m.uses(Mat::Silver) && m.uses(Mat::Iron) && m.uses(Mat::LeatherDark));
+    assert!(m.uses(Mat::Blade) && m.uses(Mat::Iron) && m.uses(Mat::LeatherDark));
+    // The blade has its own lightly rusted steel; goblets keep the silver.
+    assert!(!m.uses(Mat::Silver));
     let (lo, hi) = m.bounds();
     assert!(close(hi.y, SWORD_POINT), "{hi}");
     assert!(close(lo.y, -0.098 - 0.0235), "{lo}");
@@ -199,6 +201,14 @@ fn drawing_bends_the_limbs_most_at_the_tips() {
 }
 
 #[test]
+fn the_arrow_head_is_lightly_rusted_iron() {
+    use crate::textures::{Metal, Wear};
+    // Held, flying and stuck arrows all use this body (WISH-088).
+    assert!(arrow_body().uses(Mat::Iron));
+    assert_eq!(Mat::Iron.wear(), Some((Metal::Iron, Wear::Light)));
+}
+
+#[test]
 fn arrows_point_along_minus_z() {
     let body = arrow_body();
     check(&body);
@@ -290,7 +300,7 @@ fn the_blade_edges_and_the_fittings_can_take_a_second_metal() {
     // the pommel's wheel.
     let parts = crate::models::tests::added_parts(sword);
     assert!(parts.contains(&(EDGE_METAL, blade_edges())));
-    assert!(parts.contains(&(Mat::Silver, blade_flats())));
+    assert!(parts.contains(&(Mat::Blade, blade_flats())));
     let fittings = parts.iter().filter(|(m, _)| *m == FITTING_METAL).count();
     assert_eq!(fittings, 7);
     assert_ne!(EDGE_METAL, FITTING_METAL);

@@ -26,6 +26,7 @@ use crate::nav::{NavGrid, PathSearch};
 use crate::player::{MoveTuning, Phase, PlayerState, simulate_player};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::{Noise, Occluders, PlayerExposure, StealthUpdate, chest};
+use crate::textures::Wear;
 use crate::vitals::DamagePlayer;
 use bevy::diagnostic::FrameCount;
 use bevy::prelude::*;
@@ -681,7 +682,11 @@ pub fn mission_guard(def: &GuardDef, seed: u64, peg: Option<PegSide>) -> (GuardI
         } else {
             VoiceId::Trainee
         },
-        body: if armed { model::OTTOKAR } else { model::GERALD },
+        body: Look {
+            // Each guard's iron has its own age (WISH-088).
+            wear: Wear::for_name(def.name),
+            ..if armed { model::OTTOKAR } else { model::GERALD }
+        },
         peg,
     };
     let feet = def.route.first().map_or(Vec3::ZERO, |p| vec3(*p));
