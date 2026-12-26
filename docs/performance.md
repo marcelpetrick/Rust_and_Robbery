@@ -694,4 +694,14 @@ A 120-frame run in the yard with the quit wait, five pairs: 0.8.1 6.98 s, new 7.
 +1.28, +1.24, −2.12 and +0.29 s, median +0.29 s). The spread is larger than the difference. The program is
 134,854,696 bytes (0.8.1: 133,942,048).
 
-The share of the game code in the CPU time was not measured again.
+### Where the CPU time goes
+
+`perf record -e cycles:u -F 499`, 500 frames per view, report `--time 30%-100%`, `cb86670` only. The kitchen view of
+P8 was not profiled again.
+
+Game code takes 1.8 % (yard), 2.9 % (mansion, front) and 3.2 % (warehouse); P8 measured 2.6, 5.2 and 3.4 %. The largest
+entries are the kinds known since P1: libc code without symbols, `clock_gettime` (4 to 12 %), the locks of
+`pthread_rwlock` (4 to 11 % together) and Bevy's executor. The largest game function is the light ray test
+`Aabb::blocks_segment` in the mansion (0.19 %) and the singing voice `audio::synth::sing` in the warehouse (0.21 %).
+Nothing of the new hits, hands or walls is among the five largest game entries, except `pose_viewmodels` in the
+warehouse (0.09 %). No new hot spot.
