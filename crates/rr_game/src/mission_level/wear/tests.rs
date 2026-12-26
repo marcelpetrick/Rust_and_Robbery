@@ -2094,7 +2094,7 @@ fn the_middle_of_a_notched_wall_shows_the_stones_of_its_far_half() {
         let mut checked = 0;
         for c in &w.notched {
             let whole = boxes[c.index].aabb();
-            let mesh = pieces_mesh(&c.pieces, tile, true);
+            let mesh = w.mesh_of(c, tile);
             assert!(outward(&mesh), "{name}: box {}", c.index);
             for sign in [-1.0f32, 1.0] {
                 for (e, y, high) in steps_behind_notches(&whole, &c.pieces, sign) {
@@ -2116,6 +2116,39 @@ fn the_middle_of_a_notched_wall_shows_the_stones_of_its_far_half() {
             }
         }
         assert!(checked >= least, "{name}: {checked}");
+    }
+}
+
+#[test]
+#[allow(clippy::float_cmp)] // A turned texture is exact: u' = −u, w the same.
+fn the_level_turns_the_middle_texture_of_its_notched_walls_only() {
+    // Final review, #5: the meshes a level draws (`spawn_weathering` takes
+    // them from `Weathering::mesh_of`) turn the texture of the middle faces
+    // of each notched wall, and of no chipped cap or plinth.
+    let tile = 1.5;
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let s = scene(id);
+        let mut turned = 0;
+        for c in s.wear.drawn_in_pieces() {
+            let drawn = s.wear.mesh_of(c, tile);
+            let plain = pieces_mesh(&c.pieces, tile, false);
+            assert_eq!(drawn.positions, plain.positions, "{id:?}: box {}", c.index);
+            let flipped = (drawn.uvs.iter().zip(&plain.uvs))
+                .filter(|(d, p)| d[0] == -p[0] && d[0] != 0.0 && d[1] == p[1])
+                .count();
+            let notched = s.wear.notched.iter().any(|n| n.index == c.index);
+            assert_eq!(flipped > 0, notched, "{id:?}: box {}", c.index);
+            assert_eq!(
+                drawn.uvs.len() - flipped,
+                (drawn.uvs.iter().zip(&plain.uvs))
+                    .filter(|(d, p)| d == p)
+                    .count(),
+                "{id:?}: box {}: every other corner keeps its texture",
+                c.index
+            );
+            turned += usize::from(notched);
+        }
+        assert_eq!(turned, s.wear.notched.len(), "{id:?}");
     }
 }
 

@@ -1088,6 +1088,47 @@ mod tests {
     }
 
     #[test]
+    fn other_ladders_count_only_from_above_their_own_top() {
+        // Final review, #7: off the side of the ladder in mid-climb, he
+        // keeps the climb's slow speed across, also with other ladders near:
+        // a lower one 3 m to the west, whose top (1 m) he is above but not
+        // over, and a higher one right beside, whose footprint he leaves
+        // into but whose foot (4 m) lies above him. Each would let him step
+        // off at his walking pace if only half of the test held.
+        let (world, mut ladders) = ladder_world();
+        ladders.push(LadderVolume {
+            bounds: Aabb::from_center(Vec3::new(-3.0, 0.5, -0.7), Vec3::new(0.5, 0.5, 0.35)),
+        });
+        ladders.push(LadderVolume {
+            bounds: Aabb::from_center(Vec3::new(1.5, 5.0, -0.7), Vec3::new(1.0, 1.0, 0.35)),
+        });
+        let p = MoveParams::default();
+        let up_right = MoveInput {
+            axis: Vec2::new(1.0, 1.0),
+            ..MoveInput::default()
+        };
+        let mut body = Body::at(Vec3::new(0.0, 1.0, -0.69));
+        let mut speed = None;
+        for _ in 0..240 {
+            step(&mut body, &up_right, &world, &ladders, &p, DT);
+            if !body.climbing {
+                speed = Some(body.horizontal_speed());
+                break;
+            }
+        }
+        let speed = speed.expect("he left the ladder");
+        let center = body.position.y + p.capsule(Stance::Standing).height * 0.5;
+        assert!(center > 1.0 && center < 4.0, "between the tops: {center}");
+        assert!(
+            ladders[2].bounds.contains_xz(body.position),
+            "{}",
+            body.position
+        );
+        let most = p.crouch_speed * 0.5 + p.air_accel * DT;
+        assert!(speed <= most + 1e-3, "{speed} against {most}");
+    }
+
+    #[test]
     fn climbing_down_reaches_the_ground_and_stops_climbing() {
         let (world, ladders) = ladder_world();
         let p = MoveParams::default();

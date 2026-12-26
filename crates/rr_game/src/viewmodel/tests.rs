@@ -510,8 +510,16 @@ fn the_view_steps_with_a_thrust_stops_short_of_a_wall_and_comes_back() {
             1,
         );
         brain.state = state;
+        // Each guard has his own eyes, which the blow and the step read.
+        let info = crate::guards::GuardInfo {
+            name: "Kunz".to_string(),
+            voice: crate::hud::VoiceId::Trainee,
+            body: crate::guards::model::PROFESSIONAL,
+            peg: None,
+        };
         (
             crate::guards::GuardBrain(brain),
+            info,
             Transform::from_translation(feet),
         )
     };

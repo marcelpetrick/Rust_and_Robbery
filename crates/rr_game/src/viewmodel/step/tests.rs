@@ -224,6 +224,7 @@ fn the_view_step_never_passes_a_collision_box() {
 
 // --- In the game's step system -------------------------------------------
 
+use crate::guards::model::{GERALD, Look, OTTOKAR, eye_height};
 use crate::interact::{Door, Dummy};
 use crate::level::blueprint::DoorSpec;
 use crate::player::{PlayerState, camera_transform};
@@ -324,7 +325,14 @@ impl Stage {
             .id()
     }
 
+    /// A guard of the 1.8 m reference body, whose eyes are at
+    /// [`EYES`].
     fn guard(&mut self, feet: Vec3, state: AwarenessState) -> Entity {
+        self.guard_of(feet, state, crate::guards::model::PROFESSIONAL)
+    }
+
+    /// A guard drawn with `body`.
+    fn guard_of(&mut self, feet: Vec3, state: AwarenessState, body: Look) -> Entity {
         let mut brain = rr_core::ai::Guard::new(
             rr_core::ai::GuardId(7),
             crate::bridge::v3(feet),
@@ -332,8 +340,14 @@ impl Stage {
             1,
         );
         brain.state = state;
+        let info = crate::guards::GuardInfo {
+            name: "Kunz".to_string(),
+            voice: crate::hud::VoiceId::Trainee,
+            body,
+            peg: None,
+        };
         self.world
-            .spawn((GuardBrain(brain), Transform::from_translation(feet)))
+            .spawn((GuardBrain(brain), info, Transform::from_translation(feet)))
             .id()
     }
 
@@ -527,13 +541,15 @@ fn a_crate_top_just_below_the_crouched_eye_stops_the_step() {
 fn a_swinging_door_leaf_stops_the_step() {
     // A door 0.3 m ahead has just been opened: its collider waits at the open
     // end, while the leaf is still a fifth of the way round. The view stops
-    // 0.2 m short of the leaf.
+    // 0.2 m short of the leaf. The dummy stands 40° to the right, where the
+    // line to it passes the leaf's free edge (at 35°) and the rim of its
+    // body lies in the arc.
     let mut stage = Stage::new(ViewModelPin {
         equip: Some(Equip::Blackjack),
         pose: Some(crate::cli::Pose::Swing),
         granted: false,
     });
-    stage.dummy(Vec3::new(0.0, 0.0, -1.4), false);
+    stage.dummy(ahead_at(1.3, 40.0), false);
     let spec = DoorSpec {
         id: "test door".to_string(),
         hinge: Vec3::new(-0.45, 0.0, -0.3),
@@ -980,4 +996,67 @@ fn every_body_the_step_aims_at_it_keeps() {
         }
     }
     assert!(rim > 0, "some bodies are found only by their rim");
+}
+
+#[test]
+fn a_leaf_still_opening_hides_what_stands_behind_it() {
+    // Final review, #3: the line of the blow meets a door leaf where it is
+    // drawn. A door 0.3 m ahead is a fifth of the way open, its collider
+    // already at the open end: the dummy straight behind the leaf is out of
+    // the blow's line, so the view does not step. With the leaf all the way
+    // open, it steps.
+    for (t, steps) in [(0.2, false), (1.0, true)] {
+        let mut stage = Stage::new(ViewModelPin {
+            equip: Some(Equip::Blackjack),
+            pose: Some(crate::cli::Pose::Swing),
+            granted: false,
+        });
+        stage.dummy(Vec3::new(0.0, 0.0, -1.4), false);
+        let spec = DoorSpec {
+            id: "opening door".to_string(),
+            hinge: Vec3::new(-0.45, 0.0, -0.3),
+            width: 0.9,
+            height: 2.0,
+            thickness: 0.05,
+            open_angle: -std::f32::consts::FRAC_PI_2,
+        };
+        let open = spec.bounds(1.0);
+        stage.world.spawn((
+            Door {
+                spec,
+                open: true,
+                t,
+            },
+            crate::level::Collider {
+                half_extents: (open.max - open.min) * 0.5,
+            },
+            Transform::from_translation(open.center()),
+        ));
+        stage.add_box(open);
+        let step = (0..20).map(|_| stage.frame(0.0)).last().unwrap();
+        assert_eq!(step.length() > 0.1, steps, "open {t}: {step}");
+    }
+}
+
+#[test]
+fn the_step_sees_each_guard_from_his_own_eyes() {
+    // Final review, #2: the blow judges the line to a guard's own eyes
+    // (`guards::eye_of`), and so does the step. A wall 0.1 m thick before a
+    // guard 1.4 m ahead ends between the line to his eyes and the line to
+    // the eyes of the 1.8 m reference body: it hides short Ottokar, whose
+    // eyes are lower, and leaves tall Gerald's free, whose eyes are higher.
+    for (body, seen) in [(OTTOKAR, false), (GERALD, true)] {
+        let mut stage = Stage::new(ViewModelPin::default());
+        stage.guard_of(Vec3::new(0.0, 0.0, -1.4), AwarenessState::Routine, body);
+        let eye = stage.eye().translation.y;
+        let at_wall = |height: f32| eye + (height - eye) * (1.3 / 1.4);
+        let top = f32::midpoint(at_wall(eye_height(&body)), at_wall(EYES));
+        stage.add_box(Aabb {
+            min: Vec3::new(-1.0, 0.0, -1.35),
+            max: Vec3::new(1.0, top, -1.25),
+        });
+        let steps = stage.play(Equip::Blackjack, |_| 0.0);
+        let most = steps.iter().map(|s| s.length()).fold(0.0_f32, f32::max);
+        assert_eq!(most > 0.0, seen, "height {}: {most}", body.height);
+    }
 }

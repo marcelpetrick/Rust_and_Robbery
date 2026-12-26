@@ -390,8 +390,7 @@ pub fn spawn_weathering(
         }
         let (material, tile) = paint(look);
         for c in worn {
-            let notched = wear.notched.iter().any(|n| n.index == c.index);
-            append(&mut chips, &wear::pieces_mesh(&c.pieces, tile, notched));
+            append(&mut chips, &wear.mesh_of(c, tile));
         }
         for r in rubble {
             let m = Mat4::from_rotation_translation(Quat::from_rotation_y(r.yaw), r.center);

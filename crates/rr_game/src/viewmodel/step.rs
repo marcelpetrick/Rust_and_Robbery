@@ -39,11 +39,11 @@ use super::blow::{Blow, SLASH_WIND_UP, Stroke};
 use super::shapes::{SAP_END, SWORD_POINT};
 use super::swing::{blackjack_key, ease, sword_key};
 use crate::arrows::segment_aabb;
-use crate::bridge::{occluders, v3};
+use crate::bridge::{core_aabb, v3, vec3};
 use crate::collision::Aabb;
 use crate::equipment::Hands;
 use crate::guards::model::EYES;
-use crate::guards::{Carried, GuardBrain, PlayerFooting};
+use crate::guards::{Carried, GuardBrain, GuardInfo, PlayerFooting, eye_of};
 use crate::interact::{Door, Dummy};
 use crate::level::StaticWorld;
 use crate::player::{PlayerCamera, PlayerState, aim_eye};
@@ -51,7 +51,8 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use rr_core::arc::{Attacker, Kind, State, Strike, Target, first_hit};
 use rr_core::body::BODY_RADIUS;
-use rr_core::light::Occlusion;
+use rr_core::light::{AabbOccluders, Occlusion};
+use rr_core::math::V3;
 
 /// Fastest the camera moves during a step, in metres per second.
 pub const STEP_TOP_SPEED: f32 = 3.0;
@@ -225,6 +226,66 @@ impl Leaf {
         };
         enters_box(back * (from - self.center), back * dir, &widened(&block))
     }
+
+    /// True when the leaf cuts the line from `from` to `to`, judged as a
+    /// box cuts a line of sight (`rr_core::light::Aabb::blocks_segment`),
+    /// in the leaf's own frame.
+    pub fn blocks(&self, from: V3, to: V3) -> bool {
+        let back = self.rotation.inverse();
+        let local = |p: V3| v3(back * (vec3(p) - self.center));
+        let half = v3(self.half);
+        rr_core::light::Aabb::new(-half, half).blocks_segment(local(from), local(to))
+    }
+}
+
+/// True when `a` and `b` are the same box, up to rounding.
+fn same_box(a: &Aabb, b: &Aabb) -> bool {
+    (a.min - b.min)
+        .abs()
+        .max((a.max - b.max).abs())
+        .max_element()
+        < 1e-4
+}
+
+/// What cuts the line of a blow, the same for the rule
+/// (`crate::equipment`) and for the step: the level's collision boxes,
+/// with each door where it is seen. A door that is open or opening blocks
+/// with its leaf where it is drawn ([`Leaf`]), as its collider jumps to
+/// the open end at once (`crate::interact::swing_doors`). A door that is
+/// shut, or told to shut, blocks with its shut box at once, so a door shut
+/// during the wind-up stops the blow.
+#[derive(Debug, Clone, Default)]
+pub struct BlowLine {
+    /// The boxes that block as they are.
+    solid: AabbOccluders,
+    /// The leaves of the open and opening doors.
+    leaves: Vec<Leaf>,
+}
+
+impl BlowLine {
+    /// The line test of a level with the collision `boxes` and the
+    /// swinging `doors`, whose own boxes are among `boxes`.
+    pub fn new(boxes: &[Aabb], doors: &[&Door]) -> Self {
+        let ends: Vec<Aabb> = (doors.iter())
+            .flat_map(|d| [d.spec.bounds(0.0), d.spec.bounds(1.0)])
+            .collect();
+        let door_box = |b: &Aabb| ends.iter().any(|e| same_box(e, b));
+        let shut = doors.iter().filter(|d| !d.open).map(|d| d.spec.bounds(0.0));
+        let solid = boxes.iter().filter(|b| !door_box(b)).copied().chain(shut);
+        Self {
+            solid: AabbOccluders(solid.map(|b| core_aabb(&b)).collect()),
+            leaves: doors
+                .iter()
+                .filter(|d| d.open)
+                .map(|d| Leaf::of(d))
+                .collect(),
+        }
+    }
+
+    /// True when nothing solid cuts the line from `from` to `to`.
+    pub fn free(&self, from: V3, to: V3) -> bool {
+        !self.solid.blocked(from, to) && !self.leaves.iter().any(|l| l.blocks(from, to))
+    }
 }
 
 /// What a step must keep clear of.
@@ -286,7 +347,8 @@ pub fn level_ahead(rotation: Quat) -> Option<Vec3> {
 }
 
 /// A body a blow may land on, for the arc's rule: a guard or a dummy,
-/// lying down or not, with its feet at `feet`.
+/// lying down or not, with its feet at `feet`. A guard has the eyes of
+/// the 1.8 m reference body ([`EYES`]); the step gives each guard his own.
 pub fn target(kind: Kind, down: bool, feet: Vec3) -> Target {
     let eye = if kind == Kind::Guard { EYES } else { CHEST };
     Target {
@@ -450,11 +512,7 @@ pub fn settled_boxes(boxes: &[Aabb], doors: &[&Door]) -> Vec<Aabb> {
         .collect();
     boxes
         .iter()
-        .filter(|b| {
-            !swinging
-                .iter()
-                .any(|s| s.min.abs_diff_eq(b.min, 1e-4) && s.max.abs_diff_eq(b.max, 1e-4))
-        })
+        .filter(|b| !swinging.iter().any(|s| same_box(s, b)))
         .copied()
         .collect()
 }
@@ -467,21 +525,33 @@ pub struct StepScene<'w, 's> {
     world: Res<'w, StaticWorld>,
     state: Res<'w, PlayerState>,
     footing: Res<'w, PlayerFooting>,
-    guards: Query<'w, 's, (Entity, &'static GuardBrain, &'static Transform), Without<Carried>>,
+    guards: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static GuardBrain,
+            &'static GuardInfo,
+            &'static Transform,
+        ),
+        Without<Carried>,
+    >,
     dummies: Query<'w, 's, (Entity, &'static Dummy, &'static Transform), Without<GuardBrain>>,
     doors: Query<'w, 's, &'static Door>,
 }
 
 impl StepScene<'_, '_> {
-    /// The guards (sleepers too) and dummies that are not carried. The body
-    /// the blow in hand has `struck` counts as standing: it stood when the
-    /// blow met it, also when the blow felled it in the frame the step
-    /// decides.
+    /// The guards (sleepers too) and dummies that are not carried, each
+    /// guard with his own eyes, as the blow sees him. The body the blow in
+    /// hand has `struck` counts as standing: it stood when the blow met it,
+    /// also when the blow felled it in the frame the step decides.
     fn targets(&self, struck: Option<Entity>) -> Vec<(Entity, Target)> {
         let down = |e: Entity, down: bool| down && struck != Some(e);
-        let guards = self.guards.iter().map(|(e, brain, t)| {
+        let guards = self.guards.iter().map(|(e, brain, info, t)| {
             let down = down(e, brain.0.state.is_incapacitated());
-            (e, target(Kind::Guard, down, t.translation))
+            let eye = eye_of(Vec3::ZERO, info).y;
+            let body = target(Kind::Guard, down, t.translation);
+            (e, Target { eye, ..body })
         });
         let dummies = (self.dummies.iter())
             .map(|(e, d, t)| (e, target(Kind::Dummy, down(e, d.down), t.translation)));
@@ -494,12 +564,14 @@ impl StepScene<'_, '_> {
     }
 
     /// What `stroke`, struck now with the view turned by `rotation`, aims
-    /// at. Heights count from the last ground contact.
+    /// at, along the line the blow itself is judged by ([`BlowLine`]).
+    /// Heights count from the last ground contact.
     fn decide(&self, stroke: Stroke, rotation: Quat, targets: &[(Entity, Target)]) -> Aim {
-        let solid = occluders(&self.world.collision.boxes);
+        let doors: Vec<&Door> = self.doors.iter().collect();
+        let line = BlowLine::new(&self.world.collision.boxes, &doors);
         let feet = self.footing.contact.y;
         decide(stroke, self.eye(), feet, rotation, targets, &|a, b| {
-            !solid.blocked(a, b)
+            line.free(a, b)
         })
     }
 

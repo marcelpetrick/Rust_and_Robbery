@@ -4576,6 +4576,57 @@ fn the_floor_under_a_lure_comes_from_the_mission_level() {
 }
 
 #[test]
+fn a_blunt_arrow_on_the_warehouse_roof_draws_matthias_over() {
+    // Final review, #6: the floor under a lure comes from the level being
+    // played. A blunt arrow lands on the warehouse roof, 8 m up, near
+    // Matthias on his round there: it lies on his floor and he walks over to
+    // look. Judged by the mansion's floors, the same spot would lie on a
+    // floor far below the roof (the mansion has floors under it), and he
+    // would only turn.
+    let spot = V3::new(-1.0, 8.0, -2.0);
+    let mansion = rr_core::campaign::layout(rr_core::campaign::MissionId::Mansion).unwrap();
+    let below = mansion
+        .floor_under(spot)
+        .expect("a mansion floor under the spot");
+    assert!(below < 6.0, "{below}");
+    let mut app = crate::testing::game_app();
+    crate::flow::start_mission(app.world_mut(), rr_core::campaign::MissionId::Warehouse);
+    crate::testing::run(&mut app, 2);
+    let level = app.world().resource::<crate::mission_level::MissionLevel>();
+    assert_eq!(lure_floor(Some(level), Some(spot)), Some(8.0));
+    let matthias = |app: &mut App| {
+        app.world_mut()
+            .query::<(&GuardBrain, &GuardInfo)>()
+            .iter(app.world())
+            .find(|(_, i)| i.name == "Matthias")
+            .map(|(b, _)| b.0.state)
+            .unwrap()
+    };
+    assert_eq!(matthias(&mut app), AwarenessState::Routine);
+    app.world_mut().spawn((
+        crate::arrows::Arrow {
+            vel: Vec3::new(0.0, -6.0, 0.0),
+            kind: rr_core::inventory::ArrowKind::Blunt,
+            stuck: false,
+            age: 0.0,
+        },
+        Transform::from_translation(crate::bridge::vec3(spot) + Vec3::Y * 0.6),
+    ));
+    let mut seen = Vec::new();
+    for _ in 0..300 {
+        crate::testing::run(&mut app, 1);
+        let state = matthias(&mut app);
+        if seen.last() != Some(&state) {
+            seen.push(state);
+        }
+    }
+    assert!(
+        seen.contains(&AwarenessState::Investigating),
+        "he only turned: {seen:?}"
+    );
+}
+
+#[test]
 fn the_sentries_of_the_campaign_are_gustav_and_matthias() {
     for (mission, names) in [
         (rr_core::campaign::MissionId::Mansion, ["Gustav"]),

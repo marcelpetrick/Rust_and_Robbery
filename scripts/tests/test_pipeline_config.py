@@ -210,6 +210,13 @@ class Workflows(unittest.TestCase):
         self.assertIn('RR_E2E_RENDER: "1"', e2e)
         self.assertIn("if-no-files-found: error", e2e)
 
+    def test_the_windows_job_stops_after_twice_its_usual_time(self):
+        # Its debug test run takes about 45 minutes with the autoplay games; a
+        # hung test stops after 90 instead of the six hours GitHub allows.
+        ci = read(".github/workflows/ci.yml")
+        windows = ci.split("\n  windows:", 1)[1].split("\n  coverage:", 1)[0]
+        self.assertIn("    timeout-minutes: 90\n", windows)
+
 
 class NodeToolInstall(unittest.TestCase):
     """install_node_tools with a fake npm and node: only the browser counts."""
