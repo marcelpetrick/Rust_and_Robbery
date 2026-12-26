@@ -1034,9 +1034,10 @@ pub fn knock_out(guard: &mut Guard) -> bool {
     true
 }
 
-fn alarm(g: &mut Guard) {
+/// Alerts a guard who took a wound or poison; he says a line of `kind`.
+fn alarm(g: &mut Guard, kind: fn(u8) -> Bark) {
     g.suspicion = 1.0;
-    g.pending_bark = Some(say(g, Bark::Hurt));
+    g.pending_bark = Some(say(g, kind));
     g.pending_shout = true;
     if g.state != AwarenessState::Pursuit {
         enter(g, AwarenessState::Alerted);
@@ -1046,15 +1047,17 @@ fn alarm(g: &mut Guard) {
 /// Adds `points` to a guard on his feet, aware of the blow or not (a
 /// blade that finds him unaware kills him before this, but an arrow in the
 /// body of an unaware guard comes here too): he falls at
-/// [`LETHAL_POINTS`], otherwise he raises the alarm towards `from`.
-fn take_points(g: &mut Guard, points: u8, from: V3) -> HitOutcome {
+/// [`LETHAL_POINTS`], otherwise he raises the alarm towards `from` with
+/// a line of `kind` (D9: [`Bark::Cut`] for a sword, [`Bark::Hurt`] for an
+/// arrow).
+fn take_points(g: &mut Guard, points: u8, from: V3, kind: fn(u8) -> Bark) -> HitOutcome {
     g.points = g.points.saturating_add(points);
     if g.points >= LETHAL_POINTS {
         incapacitate(g, AwarenessState::Dead);
         return HitOutcome::Killed;
     }
     g.last_known = Some(from);
-    alarm(g);
+    alarm(g, kind);
     HitOutcome::Wounded
 }
 
@@ -1094,7 +1097,7 @@ fn pierce(g: &mut Guard, zone: HitZone, power: f32, from: V3, sight: Sight) -> H
         _ if g.state == AwarenessState::Unconscious => kill(g),
         _ if !unaware && power < WOUNDING_DRAW => startle(g, from),
         HitZone::Head => kill(g),
-        HitZone::Body => take_points(g, BODY_ARROW_POINTS, from),
+        HitZone::Body => take_points(g, BODY_ARROW_POINTS, from, Bark::Hurt),
     }
 }
 
@@ -1150,7 +1153,7 @@ pub fn hit_by_arrow(
         (_, ArrowKind::Poison) => {
             guard.last_known = Some(from);
             guard.poison_timer.get_or_insert(POISON_DELAY);
-            alarm(guard);
+            alarm(guard, Bark::Hurt);
             HitOutcome::Poisoned
         }
     }
@@ -1182,7 +1185,7 @@ pub fn hit_by_sword(
         SwordBlow::Slash => SLASH_POINTS,
         SwordBlow::Thrust => THRUST_POINTS,
     };
-    take_points(guard, points, from)
+    take_points(guard, points, from, Bark::Cut)
 }
 
 #[cfg(test)]

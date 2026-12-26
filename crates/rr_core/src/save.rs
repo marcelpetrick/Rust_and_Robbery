@@ -1340,6 +1340,30 @@ mod tests {
     }
 
     #[test]
+    fn a_save_with_a_sword_bark_pending_round_trips() {
+        // A guard cut just before the save says his sword line after the
+        // load (D9).
+        let mut value: Value = serde_json::from_str(&sample().to_json().unwrap()).unwrap();
+        value["guards"][0]["pending_bark"] = serde_json::json!({"Cut": 2});
+        let save = SaveGame::from_json(&value.to_string()).unwrap();
+        assert_eq!(save.guards[0].pending_bark, Some(crate::ai::Bark::Cut(2)));
+        let text = save.to_json().unwrap();
+        assert!(text.contains("\"Cut\": 2"), "{text}");
+        assert_eq!(SaveGame::from_json(&text), Ok(save));
+    }
+
+    #[test]
+    fn a_version_4_save_with_a_hurt_bark_pending_loads() {
+        // `Hurt` keeps its name and shape, so a hurt line that waited in a
+        // version 4 save is still said (D9).
+        let mut value = v4_value([1, 0]);
+        value["guards"][0]["pending_bark"] = serde_json::json!({"Hurt": 1});
+        let old = SaveGame::from_json(&value.to_string()).unwrap();
+        assert_eq!(old.guards[0].pending_bark, Some(crate::ai::Bark::Hurt(1)));
+        assert_eq!(SaveGame::from_json(&old.to_json().unwrap()), Ok(old));
+    }
+
+    #[test]
     fn a_guard_on_his_feet_never_loads_with_points_that_kill_him() {
         // Hand-edited: each guard of the sample in turn at 6 and at 255
         // points. One who stands or lies knocked out keeps five; a dead one

@@ -1219,6 +1219,54 @@ fn alert_guard_survives_one_wound_and_shouts() {
 }
 
 #[test]
+fn a_sword_wound_gets_a_line_of_its_own() {
+    // Each blow that wounds, with mail and without, says one of the sword
+    // lines (D9) on the next tick, not one about sticks.
+    for (blow, tier) in [
+        (SwordBlow::Slash, Tier::Militia),
+        (SwordBlow::Slash, Tier::Professional),
+        (SwordBlow::Thrust, Tier::Professional),
+    ] {
+        let mut g = guard_in(AwarenessState::Alerted, Some(ahead(3.0)));
+        assert_eq!(
+            hit_by_sword(&mut g, blow, tier, ahead(1.0), UNSEEN),
+            HitOutcome::Wounded,
+            "{blow:?} {tier:?}"
+        );
+        let out = tick(&mut g, &quiet(), DT);
+        let line = out.bark.expect("a line").line();
+        assert!(
+            !Bark::Hurt(0).lines().contains(&line),
+            "{blow:?} {tier:?}: {line}"
+        );
+        assert!(is_kind(out.bark, Bark::Cut), "{blow:?} {tier:?}");
+        assert!(out.shout_alert);
+    }
+}
+
+#[test]
+fn an_arrow_wound_keeps_the_stick_lines() {
+    // A broadhead or fire arrow in the body, a poisoned dart and an arrow
+    // that glances off all keep today's hurt lines.
+    for kind in [ArrowKind::Broadhead, ArrowKind::Fire, ArrowKind::Poison] {
+        let mut g = guard_in(AwarenessState::Alerted, Some(ahead(3.0)));
+        body_hit(&mut g, kind, ahead(9.0));
+        assert!(is_kind(g.pending_bark, Bark::Hurt), "{kind:?}");
+    }
+    let mut g = guard_in(AwarenessState::Alerted, Some(ahead(3.0)));
+    let glance = hit_by_arrow(
+        &mut g,
+        ArrowKind::Broadhead,
+        HitZone::Body,
+        0.5,
+        ahead(9.0),
+        UNSEEN,
+    );
+    assert_eq!(glance, HitOutcome::Startled);
+    assert!(is_kind(g.pending_bark, Bark::Hurt));
+}
+
+#[test]
 fn an_alert_guard_survives_two_body_hits_and_falls_to_the_third() {
     for kind in [ArrowKind::Broadhead, ArrowKind::Fire] {
         let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(3.0)));
