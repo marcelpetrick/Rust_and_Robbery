@@ -4,9 +4,10 @@
 //! Version 2 stores the mission a save belongs to and the one-off changes
 //! to the world as a typed [`WorldState`]. Version 3 adds the treasure
 //! chests to the world. Version 4 adds the cats and dogs, the meat lying on
-//! the floor and which animals the player has met. Version 1 files (the
-//! tutorial only, with the world as prefixed strings) and version 2 and 3
-//! files are migrated when read.
+//! the floor and which animals the player has met. Version 5 counts a
+//! guard's wounds in points and adds the shot arrows that stay where they
+//! hit. Version 1 files (the tutorial only, with the world as prefixed
+//! strings) and version 2, 3 and 4 files are migrated when read.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -14,20 +15,27 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::ai::{Guard, GuardId};
+use crate::ai::{AwarenessState, Guard, GuardId, LETHAL_POINTS};
 use crate::animal::{Animal, FirstEncounters, MeatPiece};
 use crate::campaign::MissionId;
 use crate::chest::Chest;
 use crate::health::Health;
-use crate::inventory::Inventory;
+use crate::inventory::{ArrowKind, Inventory};
 use crate::light::LightId;
 use crate::math::V3;
 use crate::mission::{MissionState, TutorialProgress};
 use crate::stealth::Stance;
 
-/// Format version written by this build. Version 1, 2 and 3 files are
+/// Format version written by this build. Version 1 to 4 files are
 /// migrated; other versions are refused.
-pub const SAVE_VERSION: u32 = 4;
+pub const SAVE_VERSION: u32 = 5;
+
+/// Wound points of one wound of a version 4 guard (plan v0.10.0, D11). A
+/// guard wounded once while alert had taken one sword blow or one arrow,
+/// and the file does not say which: each old wound counts as a slash
+/// without mail (`ai::SLASH_POINTS`, 3), although an arrow in the body
+/// gives only `ai::BODY_ARROW_POINTS` (2) since version 5.
+pub const POINTS_PER_OLD_WOUND: u8 = 3;
 
 /// The player part of a save.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -44,6 +52,118 @@ pub struct PlayerSave {
     pub inventory: Inventory,
     /// Posture.
     pub stance: Stance,
+}
+
+/// What a shot arrow stays in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ArrowHolder {
+    /// The level: a wall, a floor, a door or a chest.
+    World,
+    /// A guard; the arrow's place and direction are then in the frame of
+    /// his body as it is drawn, standing or lying.
+    Guard(GuardId),
+}
+
+/// A shot arrow that stays where it hit (WISH-073). Only broadheads and
+/// blunt arrows stay: water and poison are used up at impact and a fire
+/// arrow when it has burnt out, so a loaded record of another kind is
+/// dropped as damaged.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct StuckArrow {
+    /// Broadhead or blunt.
+    pub kind: ArrowKind,
+    /// Where its point is.
+    pub pos: V3,
+    /// Where it points: a unit vector to three decimals, or none (zero) in
+    /// a record that does not stay.
+    pub dir: V3,
+    /// What it stays in.
+    pub holder: ArrowHolder,
+}
+
+impl StuckArrow {
+    /// A record with its place rounded to the millimetre and its direction
+    /// made a unit vector and rounded to three decimals, so that no number
+    /// prints longer than its digits need: an `f32` such as
+    /// `-1.2345679e-7` would otherwise make one record longer than the 340
+    /// bytes of plan v0.10.0 (D11). A direction of no length stays zero.
+    /// Records are made only this way; a load keeps a record made here as
+    /// it is and makes any other one again.
+    pub fn new(kind: ArrowKind, pos: V3, dir: V3, holder: ArrowHolder) -> Self {
+        Self {
+            kind,
+            pos: rounded(pos),
+            dir: rounded(dir.normalize()),
+            holder,
+        }
+    }
+
+    /// Whether [`StuckArrow::new`] could have made this record: its numbers
+    /// rounded, its direction a unit vector to three decimals.
+    fn made(&self) -> bool {
+        rounded(self.pos) == self.pos
+            && rounded(self.dir) == self.dir
+            && (self.dir.len() - 1.0).abs() <= UNIT_SLACK
+    }
+
+    /// Whether this record may stay in a save: a broadhead or blunt arrow
+    /// with a direction of finite numbers, at a place of finite numbers no
+    /// farther than [`STUCK_ARROW_REACH`] from the origin on any axis.
+    /// Water and poison are used up at impact and a fire arrow when it has
+    /// burnt out.
+    pub fn stays(&self) -> bool {
+        matches!(self.kind, ArrowKind::Broadhead | ArrowKind::Blunt)
+            && self.dir != V3::ZERO
+            && within(self.dir, f32::MAX)
+            && within(self.pos, STUCK_ARROW_REACH)
+    }
+}
+
+/// Farthest a stuck arrow may lie from the origin on any axis, in metres.
+/// Rounding to the millimetre gives the same `f32` again only below
+/// 8192.021 m, so a record farther out would change on every load; the
+/// levels lie within a few hundred metres.
+pub const STUCK_ARROW_REACH: f32 = 4096.0;
+
+/// Whether every number of `v` lies within `limit` of zero; a number that
+/// is not one never does.
+fn within(v: V3, limit: f32) -> bool {
+    v.to_array().iter().all(|n| n.abs() <= limit)
+}
+
+/// Most stuck arrows a save holds (plan v0.10.0, D10); a load keeps the
+/// newest.
+pub const MAX_STUCK_ARROWS: usize = 60;
+
+/// Farthest the length of a direction that [`StuckArrow::new`] made may
+/// lie from 1: rounding a unit vector to three decimals moves its length by
+/// less than 0.001. Such a direction is not made a unit vector again, which
+/// could move its last decimal and change a saved record on every load.
+const UNIT_SLACK: f32 = 0.001;
+
+/// The stuck arrows as a save with these `guards` holds them, in this
+/// order: each record that [`StuckArrow::new`] did not make is made again;
+/// then a record that does not stay ([`StuckArrow::stays`]) or is held by
+/// a guard the save does not hold is dropped; then the newest
+/// [`MAX_STUCK_ARROWS`] are kept. A damaged record is dropped alone, so it
+/// never costs the save.
+fn tidy(arrows: &mut Vec<StuckArrow>, guards: &[Guard]) {
+    for a in arrows.iter_mut().filter(|a| !a.made()) {
+        *a = StuckArrow::new(a.kind, a.pos, a.dir, a.holder);
+    }
+    let held = |a: &StuckArrow| match a.holder {
+        ArrowHolder::World => true,
+        ArrowHolder::Guard(id) => guards.iter().any(|g| g.id == id),
+    };
+    arrows.retain(|a| a.stays() && held(a));
+    let extra = arrows.len().saturating_sub(MAX_STUCK_ARROWS);
+    arrows.drain(..extra);
+}
+
+/// `v` rounded to three decimals.
+fn rounded(v: V3) -> V3 {
+    let r = |x: f32| (x * 1000.0).round() / 1000.0;
+    V3::new(r(v.x), r(v.y), r(v.z))
 }
 
 /// One-off changes to the world that are not items.
@@ -72,6 +192,9 @@ pub struct WorldState {
     /// The animal kinds whose explanation the player has already seen.
     /// None in files from before animals (the version 3 migration fills it in).
     pub encounters: FirstEncounters,
+    /// The shot arrows that stay where they hit, the oldest first. Empty in
+    /// files from before stuck arrows (the version 4 migration fills it in).
+    pub stuck_arrows: Vec<StuckArrow>,
 }
 
 impl WorldState {
@@ -256,6 +379,33 @@ fn migrate_v3(value: &mut Value) -> Result<(), SaveError> {
         serde_json::to_value(FirstEncounters::default()).expect("two flags are plain data"),
     );
     value["animals"] = Value::Array(Vec::new());
+    value["version"] = Value::from(4);
+    Ok(())
+}
+
+/// Turns a version 4 save into version 5 in place: each guard's count of
+/// wounds becomes [`POINTS_PER_OLD_WOUND`] points per wound (at most 255),
+/// and the world has no stuck arrows yet. A guard that is not an object,
+/// or has no count, is left for the reader to refuse.
+fn migrate_v4(value: &mut Value) -> Result<(), SaveError> {
+    let Some(world) = value.get_mut("world").and_then(Value::as_object_mut) else {
+        return Err(SaveError::Invalid(
+            "missing field `world` (an object in a version 4 save)".to_owned(),
+        ));
+    };
+    world.insert("stuck_arrows".to_owned(), Value::Array(Vec::new()));
+    let guards = value.get_mut("guards").and_then(Value::as_array_mut);
+    for guard in guards
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object_mut)
+    {
+        if let Some(wounds) = guard.remove("wounds") {
+            let wounds: u8 = serde_json::from_value(wounds)?;
+            let points = wounds.saturating_mul(POINTS_PER_OLD_WOUND);
+            guard.insert("points".to_owned(), Value::from(points));
+        }
+    }
     value["version"] = Value::from(SAVE_VERSION);
     Ok(())
 }
@@ -303,7 +453,11 @@ impl SaveGame {
     }
 
     /// Serialises to pretty-printed UTF-8 JSON, and checks that the text
-    /// loads back as this very save.
+    /// loads back as this very save. The stuck arrows are written as a load
+    /// keeps them: a record that [`StuckArrow::new`] could not have made is
+    /// made again with it (one it made stays as it is), a record that does
+    /// not stay or whose guard the save does not hold is left out, and only
+    /// the newest [`MAX_STUCK_ARROWS`] are written.
     ///
     /// # Errors
     /// [`SaveError::UnsupportedVersion`] for a save of another version, and
@@ -316,17 +470,21 @@ impl SaveGame {
     /// # Panics
     /// Never in practice: every field is plain data with string map keys.
     pub fn to_json(&self) -> Result<String, SaveError> {
-        let text = serde_json::to_string_pretty(self).expect("save data is always serialisable");
+        let mut save = self.clone();
+        tidy(&mut save.world.stuck_arrows, &save.guards);
+        let text = serde_json::to_string_pretty(&save).expect("save data is always serialisable");
         match Self::from_json(&text) {
-            Ok(back) if back == *self => Ok(text),
+            Ok(back) if back == save => Ok(text),
             Err(e @ SaveError::UnsupportedVersion { .. }) => Err(e),
             _ => Err(SaveError::Invalid(NO_ROUND_TRIP.to_string())),
         }
     }
 
     /// Parses a save, checking the version before the content and
-    /// migrating version 1, 2 and 3 files. Health, equipment in hand and
-    /// chest lids outside their limits are repaired.
+    /// migrating version 1 to 4 files. Health, equipment in hand, chest
+    /// lids and a living guard's wound points outside their limits are
+    /// repaired; the stuck arrows are kept as [`SaveGame::to_json`] writes
+    /// them.
     ///
     /// # Errors
     /// [`SaveError::Malformed`] for broken JSON, [`SaveError::UnsupportedVersion`]
@@ -345,18 +503,17 @@ impl SaveGame {
         if !fits_f32(&value) {
             return Err(SaveError::Invalid(NOT_FINITE.to_string()));
         }
-        match probe.version {
-            1 => {
-                migrate_v1(&mut value)?;
-                migrate_v2(&mut value)?;
-                migrate_v3(&mut value)?;
-            }
-            2 => {
-                migrate_v2(&mut value)?;
-                migrate_v3(&mut value)?;
-            }
-            3 => migrate_v3(&mut value)?,
-            _ => {}
+        if probe.version == 1 {
+            migrate_v1(&mut value)?;
+        }
+        if probe.version <= 2 {
+            migrate_v2(&mut value)?;
+        }
+        if probe.version <= 3 {
+            migrate_v3(&mut value)?;
+        }
+        if probe.version <= 4 {
+            migrate_v4(&mut value)?;
         }
         let mut save: Self = serde_json::from_value(value)?;
         save.repair();
@@ -364,14 +521,23 @@ impl SaveGame {
     }
 
     /// Brings values that only a hand-edited or damaged file can hold back
-    /// to what the rules allow: health, the equipment in hand and the lids
-    /// of the chests. A save the game wrote stays as it is.
+    /// to what the rules allow: health, the equipment in hand, the lids of
+    /// the chests, the points of a guard who is not dead (at most one less
+    /// than [`LETHAL_POINTS`]: the game kills a guard who reaches them) and
+    /// the stuck arrows (kind, direction, place, holder, rounding and
+    /// number). A save the game wrote stays as it is.
     fn repair(&mut self) {
         self.player.health.repair();
         self.player.inventory.repair();
         for chest in &mut self.world.chests {
             chest.repair();
         }
+        for guard in &mut self.guards {
+            if guard.state != AwarenessState::Dead {
+                guard.points = guard.points.min(LETHAL_POINTS - 1);
+            }
+        }
+        tidy(&mut self.world.stuck_arrows, &self.guards);
     }
 }
 
@@ -399,10 +565,8 @@ mod tests {
             let save = SaveGame::from_json(json)
                 .unwrap_or_else(|error| panic!("0.5.1 {mission:?} quicksave: {error}"));
             assert_eq!(save.mission_id, mission);
-            assert_eq!(save.version, 4);
-            // Good values load as they were written: nothing is repaired.
-            let written: SaveGame = serde_json::from_str(json).unwrap();
-            assert_eq!(save, written, "{mission:?}");
+            assert_eq!(save.version, 5);
+            assert_old_wounds_became_points(&save, json, mission);
             assert_eq!(SaveGame::from_json(&save.to_json().unwrap()), Ok(save));
         }
     }
@@ -464,8 +628,30 @@ mod tests {
         round_trip("0.8.0", [V0_8_0_TUTORIAL, V0_8_0_MANSION, V0_8_0_WAREHOUSE]);
     }
 
+    /// `save`, loaded from the version 4 file `json`, is that file as
+    /// written with three edits: each guard's old wounds become three
+    /// points each, the world holds no stuck arrow, and the version is 5.
+    /// The expected save is read from the edited text without migration or
+    /// repair, so nothing else may change on the way.
+    fn assert_old_wounds_became_points(save: &SaveGame, json: &str, mission: MissionId) {
+        let mut value: Value = serde_json::from_str(json).unwrap();
+        assert_eq!(value["version"], 4, "{mission:?}");
+        let guards = value["guards"].as_array_mut().unwrap();
+        assert!(!guards.is_empty(), "{mission:?}: a level with guards");
+        for guard in guards {
+            let guard = guard.as_object_mut().unwrap();
+            let wounds = guard.remove("wounds").unwrap().as_u64().unwrap();
+            guard.insert("points".to_owned(), (wounds * 3).into());
+        }
+        value["world"]["stuck_arrows"] = Value::Array(Vec::new());
+        value["version"] = 5.into();
+        let want: SaveGame = serde_json::from_value(value).unwrap();
+        assert_eq!(*save, want, "{mission:?}");
+    }
+
     /// The quicksaves of the yard, the mansion and the warehouse that
-    /// `release` wrote load as written and save again byte for byte.
+    /// `release` wrote (version 4) load as version 5 with every old wound
+    /// as three points, and save and load back equal.
     fn round_trip(release: &str, [yard, mansion, warehouse]: [&str; 3]) {
         let fixtures = [
             (MissionId::Tutorial, yard),
@@ -481,12 +667,11 @@ mod tests {
             );
             let save = loaded.unwrap();
             assert_eq!(save.mission_id, mission);
-            assert_eq!(save.version, 4);
-            // Good values load as they were written: nothing is repaired,
-            // and saved again it is the same file, byte for byte.
-            let written: SaveGame = serde_json::from_str(json).unwrap();
-            assert_eq!(save, written, "{mission:?}");
-            assert_eq!(save.to_json().as_deref(), Ok(json), "{mission:?}");
+            assert_eq!(save.version, 5);
+            assert_old_wounds_became_points(&save, json, mission);
+            // Saved again, it loads back as itself.
+            let again = save.to_json().unwrap();
+            assert_eq!(SaveGame::from_json(&again), Ok(save), "{mission:?}");
         }
     }
 
@@ -559,7 +744,7 @@ mod tests {
         assert!(warehouse.world.encounters.met_dog);
     }
 
-    use crate::ai::{AwarenessState, GuardId, hit_by_arrow};
+    use crate::ai::{AwarenessState, GuardId, HitZone, hit_by_arrow};
     use crate::animal::{AnimalId, AnimalKind, AnimalState, CatState, DogState};
     use crate::chest::{ChestState, OpenStyle};
     use crate::health::{DamageCause, InjuryLevel};
@@ -587,7 +772,14 @@ mod tests {
             vec![V3::ZERO, V3::new(5.0, 0.0, 0.0)],
             11,
         );
-        hit_by_arrow(&mut g1, ArrowKind::Poison, V3::ZERO);
+        hit_by_arrow(
+            &mut g1,
+            ArrowKind::Poison,
+            HitZone::Body,
+            1.0,
+            V3::ZERO,
+            crate::ai::Sight::default(),
+        );
         let mut g2 = Guard::new(GuardId(2), V3::ZERO, Vec::new(), 12);
         g2.state = AwarenessState::Unconscious;
         let mut mission = MissionState::new(
@@ -658,16 +850,43 @@ mod tests {
                 met_cat: true,
                 met_dog: false,
             },
+            stuck_arrows: stuck_arrows(),
+        }
+    }
+
+    /// A broadhead in a guard and a blunt arrow lying in the world.
+    fn stuck_arrows() -> Vec<StuckArrow> {
+        vec![
+            StuckArrow::new(
+                ArrowKind::Broadhead,
+                V3::new(0.1, 1.2, -0.05),
+                V3::new(0.0, 0.0, -1.0),
+                ArrowHolder::Guard(GuardId(1)),
+            ),
+            StuckArrow::new(
+                ArrowKind::Blunt,
+                V3::new(-2.5, 0.02, 7.25),
+                V3::new(1.0, 0.0, 0.0),
+                ArrowHolder::World,
+            ),
+        ]
+    }
+
+    /// The world of a file from before stuck arrows were saved.
+    fn before_stuck_arrows(world: WorldState) -> WorldState {
+        WorldState {
+            stuck_arrows: Vec::new(),
+            ..world
         }
     }
 
     /// The world of a file from before animals were saved.
     fn before_animals(world: WorldState) -> WorldState {
-        WorldState {
+        before_stuck_arrows(WorldState {
             meat: Vec::new(),
             encounters: FirstEncounters::default(),
             ..world
-        }
+        })
     }
 
     /// One chest half open, one locked and untouched.
@@ -706,7 +925,18 @@ mod tests {
         obj.remove("world");
         obj.remove("animals");
         obj.insert("world_flags".to_owned(), flags.to_vec().into());
+        with_old_wounds(&mut value);
         value
+    }
+
+    /// Writes each guard's points of a sample value as old wounds, as a
+    /// file before version 5 has them (the sample's guards have none).
+    fn with_old_wounds(value: &mut Value) {
+        for guard in value["guards"].as_array_mut().unwrap() {
+            let guard = guard.as_object_mut().unwrap();
+            let points = guard.remove("points").unwrap().as_u64().unwrap();
+            guard.insert("wounds".to_owned(), (points / 3).into());
+        }
     }
 
     #[test]
@@ -771,10 +1001,10 @@ mod tests {
     #[test]
     fn an_unknown_save_version_is_reported_before_an_oversize_number() {
         assert_eq!(
-            SaveGame::from_json(r#"{"version":5,"time":1e39}"#),
+            SaveGame::from_json(r#"{"version":6,"time":1e39}"#),
             Err(SaveError::UnsupportedVersion {
-                found: 5,
-                expected: 4
+                found: 6,
+                expected: 5
             })
         );
     }
@@ -860,12 +1090,13 @@ mod tests {
         let mut value: serde_json::Value =
             serde_json::from_str(&sample().to_json().unwrap()).unwrap();
         value["version"] = 2.into();
-        for field in ["chests", "meat", "encounters"] {
+        for field in ["chests", "meat", "encounters", "stuck_arrows"] {
             value["world"].as_object_mut().unwrap().remove(field);
         }
         value.as_object_mut().unwrap().remove("animals");
+        with_old_wounds(&mut value);
         let old = SaveGame::from_json(&value.to_string()).unwrap();
-        assert_eq!(old.version, 4);
+        assert_eq!(old.version, 5);
         assert_eq!(old.world, world_without_chests());
         assert_eq!(
             old,
@@ -900,9 +1131,14 @@ mod tests {
         value["version"] = 3.into();
         value["world"].as_object_mut().unwrap().remove("meat");
         value["world"].as_object_mut().unwrap().remove("encounters");
+        value["world"]
+            .as_object_mut()
+            .unwrap()
+            .remove("stuck_arrows");
         value.as_object_mut().unwrap().remove("animals");
+        with_old_wounds(&mut value);
         let old = SaveGame::from_json(&value.to_string()).unwrap();
-        assert_eq!(old.version, 4);
+        assert_eq!(old.version, 5);
         assert_eq!(old.animals, Vec::new());
         assert_eq!(old.world, before_animals(world()));
         assert_eq!(
@@ -929,6 +1165,620 @@ mod tests {
                 ))
             );
         }
+    }
+
+    /// The sample as a version 4 file with these old wounds, one per guard.
+    fn v4_value(wounds: [u64; 2]) -> Value {
+        let mut value: Value = serde_json::from_str(&sample().to_json().unwrap()).unwrap();
+        value["version"] = 4.into();
+        value["world"]
+            .as_object_mut()
+            .unwrap()
+            .remove("stuck_arrows");
+        with_old_wounds(&mut value);
+        for (guard, w) in value["guards"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .zip(wounds)
+        {
+            guard["wounds"] = w.into();
+        }
+        value
+    }
+
+    #[test]
+    fn a_version_4_save_loads_with_old_wounds_as_points() {
+        // A guard wounded once while alert (0.9.0 and before), and one
+        // with a wound count no build wrote: it saturates at 255, and a
+        // guard on his feet keeps one point less than kills him.
+        let mut value = v4_value([1, 200]);
+        value["guards"][1]["state"] = "Pursuit".into();
+        let old = SaveGame::from_json(&value.to_string()).unwrap();
+        assert_eq!(old.version, 5);
+        assert_eq!(old.guards[0].points, 3);
+        assert_eq!(old.guards[1].points, 5);
+        assert_eq!(old.guards[1].state, AwarenessState::Pursuit);
+        assert_eq!(old.world, before_stuck_arrows(world()));
+        let mut want = sample().with_world(before_stuck_arrows(world()));
+        want.guards[0].points = 3;
+        want.guards[1].points = 5;
+        want.guards[1].state = AwarenessState::Pursuit;
+        assert_eq!(old, want);
+        // It saves as version 5 and loads back as itself.
+        assert_eq!(SaveGame::from_json(&old.to_json().unwrap()), Ok(old));
+        // A dead guard keeps all 255.
+        let mut value = v4_value([1, 200]);
+        value["guards"][1]["state"] = "Dead".into();
+        let dead = SaveGame::from_json(&value.to_string()).unwrap();
+        assert_eq!(dead.guards[1].points, u8::MAX);
+        // Unwounded guards keep no points.
+        let calm = SaveGame::from_json(&v4_value([0, 0]).to_string()).unwrap();
+        assert_eq!(
+            calm.guards.iter().map(|g| g.points).collect::<Vec<_>>(),
+            [0, 0]
+        );
+    }
+
+    #[test]
+    fn a_damaged_version_4_file_is_refused() {
+        let refused = |edit: &dyn Fn(&mut Value)| {
+            let mut value = v4_value([1, 0]);
+            edit(&mut value);
+            SaveGame::from_json(&value.to_string())
+        };
+        // No world object.
+        for world in [None, Some(serde_json::json!("door:shed"))] {
+            assert_eq!(
+                refused(&|v| match &world {
+                    Some(w) => v["world"] = w.clone(),
+                    None => {
+                        v.as_object_mut().unwrap().remove("world");
+                    }
+                }),
+                Err(SaveError::Invalid(
+                    "missing field `world` (an object in a version 4 save)".to_owned()
+                ))
+            );
+        }
+        // A wound count that is not a small whole number.
+        for bad in [
+            serde_json::json!("one"),
+            serde_json::json!(-1),
+            serde_json::json!(256),
+        ] {
+            let err = refused(&|v| v["guards"][0]["wounds"] = bad.clone()).unwrap_err();
+            assert!(matches!(err, SaveError::Invalid(_)), "{bad}: {err}");
+        }
+        // A guard without a wound count, a guard that is no object and no
+        // guard list are damaged as serde finds them.
+        let err = refused(&|v| {
+            v["guards"][0].as_object_mut().unwrap().remove("wounds");
+        });
+        assert_eq!(
+            err,
+            Err(SaveError::Invalid("missing field `points`".to_owned()))
+        );
+        let err = refused(&|v| v["guards"][0] = 7.into()).unwrap_err();
+        assert!(matches!(err, SaveError::Invalid(_)), "{err}");
+        let err = refused(&|v| {
+            v.as_object_mut().unwrap().remove("guards");
+        });
+        assert_eq!(
+            err,
+            Err(SaveError::Invalid("missing field `guards`".to_owned()))
+        );
+    }
+
+    #[test]
+    fn stuck_arrows_round_trip_and_a_version_5_file_needs_them() {
+        let back = SaveGame::from_json(&sample().to_json().unwrap()).unwrap();
+        assert_eq!(back.world.stuck_arrows, stuck_arrows());
+        let mut value: Value = serde_json::from_str(&sample().to_json().unwrap()).unwrap();
+        value["world"]
+            .as_object_mut()
+            .unwrap()
+            .remove("stuck_arrows");
+        assert_eq!(
+            SaveGame::from_json(&value.to_string()),
+            Err(SaveError::Invalid(
+                "missing field `stuck_arrows`".to_owned()
+            ))
+        );
+    }
+
+    #[test]
+    fn a_stuck_arrow_of_another_kind_is_dropped_as_damaged() {
+        for kind in [ArrowKind::Water, ArrowKind::Fire, ArrowKind::Poison] {
+            let mut damaged = sample();
+            damaged.world.stuck_arrows.insert(
+                1,
+                StuckArrow {
+                    kind,
+                    ..stuck_arrows()[0]
+                },
+            );
+            let text = serde_json::to_string(&damaged).unwrap();
+            let save = SaveGame::from_json(&text).unwrap();
+            assert_eq!(save.world.stuck_arrows, stuck_arrows(), "{kind:?}");
+            // A save that holds one is written without it.
+            let written = SaveGame::from_json(&damaged.to_json().unwrap()).unwrap();
+            assert_eq!(written, sample(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_stuck_arrow_keeps_its_place_in_millimetres_and_its_direction_in_three_decimals() {
+        let arrow = StuckArrow::new(
+            ArrowKind::Blunt,
+            V3::new(-12.345_678, 1.234_567_9e-7, 0.000_5),
+            V3::new(-0.707_106_77, 0.707_106_77, -1.234_567_9e-7),
+            ArrowHolder::World,
+        );
+        assert_eq!(arrow.kind, ArrowKind::Blunt);
+        assert_eq!(arrow.holder, ArrowHolder::World);
+        assert_eq!(arrow.pos, V3::new(-12.346, 0.0, 0.001));
+        assert_eq!(arrow.dir, V3::new(-0.707, 0.707, 0.0));
+        let text = serde_json::to_string(&arrow).unwrap();
+        assert_eq!(
+            text,
+            r#"{"kind":"Blunt","pos":{"x":-12.346,"y":0.0,"z":0.001},"dir":{"x":-0.707,"y":0.707,"z":-0.0},"holder":"World"}"#
+        );
+    }
+
+    #[test]
+    fn one_stuck_arrow_record_adds_at_most_340_bytes() {
+        // Numbers that an f32 prints longest (nine digits, a sign and an
+        // exponent) and others that keep their digits after rounding, a
+        // guard with the longest id, and a record that is not the first in
+        // its list (it adds a comma too).
+        let worst = [
+            (
+                V3::new(-1.234_567_9e-6, -1.234_567_9e-7, -1.234_567_9e-8),
+                V3::new(-1.234_567_9e-6, -1.234_567_9e-7, -1.234_567_9e-8),
+            ),
+            (
+                V3::new(-1_234.567_9, -123.456_79, -98.765_434),
+                V3::new(-0.577_350_3, -0.577_350_3, -0.577_350_3),
+            ),
+        ];
+        for (pos, dir) in worst {
+            let arrow = StuckArrow::new(
+                ArrowKind::Broadhead,
+                pos,
+                dir,
+                ArrowHolder::Guard(GuardId(u32::MAX)),
+            );
+            let size = |n: usize| {
+                let mut save = sample();
+                save.guards
+                    .push(Guard::new(GuardId(u32::MAX), V3::ZERO, Vec::new(), 13));
+                save.world.stuck_arrows = vec![arrow; n];
+                let text = save.to_json().unwrap();
+                // Every record is written: none is dropped as damaged.
+                let back = SaveGame::from_json(&text).unwrap();
+                assert_eq!(back.world.stuck_arrows.len(), n);
+                text.len()
+            };
+            let first = size(1) - size(0);
+            let next = size(2) - size(1);
+            let sixty = size(60) - size(0);
+            println!("one record: {first} bytes, the next {next}, sixty {sixty}");
+            assert!(first <= 340 && next <= 340, "{first} and {next} bytes");
+            // Sixty of them stay within the 20 KiB of plan v0.10.0 (D10).
+            assert!(sixty <= 20 * 1024, "{sixty}");
+        }
+    }
+
+    #[test]
+    fn a_save_with_a_sword_bark_pending_round_trips() {
+        // A guard cut just before the save says his sword line after the
+        // load (D9).
+        let mut value: Value = serde_json::from_str(&sample().to_json().unwrap()).unwrap();
+        value["guards"][0]["pending_bark"] = serde_json::json!({"Cut": 2});
+        let save = SaveGame::from_json(&value.to_string()).unwrap();
+        assert_eq!(save.guards[0].pending_bark, Some(crate::ai::Bark::Cut(2)));
+        let text = save.to_json().unwrap();
+        assert!(text.contains("\"Cut\": 2"), "{text}");
+        assert_eq!(SaveGame::from_json(&text), Ok(save));
+    }
+
+    #[test]
+    fn a_version_4_save_with_a_hurt_bark_pending_loads() {
+        // `Hurt` keeps its name and shape, so a hurt line that waited in a
+        // version 4 save is still said (D9).
+        let mut value = v4_value([1, 0]);
+        value["guards"][0]["pending_bark"] = serde_json::json!({"Hurt": 1});
+        let old = SaveGame::from_json(&value.to_string()).unwrap();
+        assert_eq!(old.guards[0].pending_bark, Some(crate::ai::Bark::Hurt(1)));
+        assert_eq!(SaveGame::from_json(&old.to_json().unwrap()), Ok(old));
+    }
+
+    #[test]
+    fn a_guard_on_his_feet_never_loads_with_points_that_kill_him() {
+        // Hand-edited: each guard of the sample in turn at 6 and at 255
+        // points. One who stands or lies knocked out keeps five; a dead one
+        // keeps them all.
+        for (state, points, kept) in [
+            (AwarenessState::Routine, 6, 5),
+            (AwarenessState::Pursuit, 255, 5),
+            (AwarenessState::Unconscious, 6, 5),
+            (AwarenessState::Dead, 6, 6),
+            (AwarenessState::Dead, 255, 255),
+            (AwarenessState::Alerted, 5, 5),
+            (AwarenessState::Alerted, 0, 0),
+        ] {
+            let mut value: Value = serde_json::from_str(&sample().to_json().unwrap()).unwrap();
+            value["guards"][1]["state"] = serde_json::to_value(state).unwrap();
+            value["guards"][1]["points"] = points.into();
+            let save = SaveGame::from_json(&value.to_string()).unwrap();
+            assert_eq!(save.guards[1].points, kept, "{state:?} {points}");
+            assert_eq!(save.guards[1].state, state);
+        }
+    }
+
+    /// A record as a hand-edited or damaged file can hold it: the numbers
+    /// as they are, not made through `StuckArrow::new`.
+    fn raw_arrow(kind: ArrowKind, pos: V3, dir: V3) -> StuckArrow {
+        StuckArrow {
+            kind,
+            pos,
+            dir,
+            holder: ArrowHolder::World,
+        }
+    }
+
+    #[test]
+    fn stuck_arrows_load_as_the_newest_sixty_in_millimetres_with_unit_directions() {
+        // 64 records, the oldest first: each place a little off the
+        // millimetre, each direction three times too long; the second a
+        // water arrow, the third without a direction and the 41st with one
+        // too short to have a way (made again, it is none: the drop must
+        // come after the remake).
+        let raw: Vec<StuckArrow> = (0..64_u8)
+            .map(|i| {
+                let kind = match i {
+                    1 => ArrowKind::Water,
+                    _ if i % 2 == 0 => ArrowKind::Broadhead,
+                    _ => ArrowKind::Blunt,
+                };
+                let dir = match i {
+                    2 => V3::ZERO,
+                    40 => V3::new(1.0e-7, 0.0, 0.0),
+                    _ => V3::new(0.0, -1.8, 2.4),
+                };
+                raw_arrow(kind, V3::new(f32::from(i) + 0.123_456, 1.0, -0.000_4), dir)
+            })
+            .collect();
+        let mut damaged = sample();
+        damaged.world.stuck_arrows = raw.clone();
+        let text = serde_json::to_string_pretty(&damaged).unwrap();
+        let save = SaveGame::from_json(&text).unwrap();
+        // Four dropped (water, no direction, a direction too short, the
+        // oldest that is left), the last 60 kept in their order.
+        let arrows = &save.world.stuck_arrows;
+        assert_eq!(arrows.len(), MAX_STUCK_ARROWS);
+        assert_eq!(MAX_STUCK_ARROWS, 60);
+        assert_eq!(arrows[0].pos, V3::new(3.123, 1.0, 0.0));
+        assert_eq!(arrows[59].pos, V3::new(63.123, 1.0, 0.0));
+        let kept: Vec<StuckArrow> = raw[3..]
+            .iter()
+            .filter(|a| a.dir != V3::new(1.0e-7, 0.0, 0.0))
+            .copied()
+            .collect();
+        assert_eq!(kept.len(), MAX_STUCK_ARROWS);
+        for (got, was) in arrows.iter().zip(&kept) {
+            assert_eq!(got.kind, was.kind);
+            assert_eq!(got.holder, was.holder);
+            assert_eq!(got.dir, V3::new(0.0, -0.6, 0.8));
+            assert_eq!(
+                *got,
+                StuckArrow::new(was.kind, was.pos, was.dir, was.holder)
+            );
+        }
+        // Sixty records that need no change load as they are.
+        let mut fine = sample();
+        fine.world.stuck_arrows = save.world.stuck_arrows.clone();
+        let text = serde_json::to_string_pretty(&fine).unwrap();
+        assert_eq!(SaveGame::from_json(&text), Ok(fine));
+    }
+
+    #[test]
+    fn a_stuck_arrow_is_made_with_a_unit_direction_or_none() {
+        // A direction that is not a unit vector is made one; a direction
+        // of no length stays none, and such a record does not stay.
+        let long = StuckArrow::new(
+            ArrowKind::Broadhead,
+            V3::ZERO,
+            V3::new(0.0, 0.0, -5.0),
+            ArrowHolder::World,
+        );
+        assert_eq!(long.dir, V3::new(0.0, 0.0, -1.0));
+        let short = StuckArrow::new(
+            ArrowKind::Broadhead,
+            V3::ZERO,
+            V3::new(0.003, 0.004, 0.0),
+            ArrowHolder::World,
+        );
+        assert_eq!(short.dir, V3::new(0.6, 0.8, 0.0));
+        let none = StuckArrow::new(ArrowKind::Blunt, V3::ZERO, V3::ZERO, ArrowHolder::World);
+        assert_eq!(none.dir, V3::ZERO);
+        assert!(long.stays() && short.stays());
+        assert!(!none.stays());
+        // A unit vector that rounding left a little short or long keeps
+        // its rounded numbers.
+        let rounded = V3::new(0.577, 0.577, 0.577);
+        let kept = StuckArrow::new(ArrowKind::Blunt, V3::ZERO, rounded, ArrowHolder::World);
+        assert_eq!(kept.dir, rounded);
+        // Kinds that never stay.
+        for kind in [ArrowKind::Water, ArrowKind::Fire, ArrowKind::Poison] {
+            assert!(!StuckArrow { kind, ..long }.stays(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_stuck_arrow_made_by_the_game_loads_unchanged() {
+        // What a load does to a record the game made must change nothing,
+        // or the save would not load back as itself.
+        let mut rng = crate::rng::SplitMix64::new(73);
+        let mut v = || {
+            V3::new(
+                rng.range_f32(-1.0, 1.0),
+                rng.range_f32(-1.0, 1.0),
+                rng.range_f32(-1.0, 1.0),
+            )
+        };
+        let made: Vec<StuckArrow> = (0..20_000)
+            .map(|_| {
+                StuckArrow::new(
+                    ArrowKind::Broadhead,
+                    v().scale(80.0),
+                    v(),
+                    ArrowHolder::World,
+                )
+            })
+            .collect();
+        for a in &made {
+            assert!(a.made(), "{a:?}");
+            assert!((a.dir.len() - 1.0).abs() < 0.001, "{a:?}");
+        }
+        let mut loaded = made.clone();
+        loaded.truncate(MAX_STUCK_ARROWS);
+        let first = loaded.clone();
+        tidy(&mut loaded, &[]);
+        assert_eq!(loaded, first);
+        for chunk in made.chunks(MAX_STUCK_ARROWS) {
+            let mut loaded = chunk.to_vec();
+            tidy(&mut loaded, &[]);
+            assert_eq!(loaded, chunk);
+        }
+        // A record no build made is made again.
+        let raw = raw_arrow(ArrowKind::Blunt, V3::ZERO, V3::new(0.6, 0.8, 0.1));
+        assert!(!raw.made());
+        assert!(
+            !raw_arrow(
+                ArrowKind::Blunt,
+                V3::new(0.0004, 0.0, 0.0),
+                V3::new(1.0, 0.0, 0.0)
+            )
+            .made()
+        );
+        assert!(!raw_arrow(ArrowKind::Blunt, V3::ZERO, V3::new(0.6004, 0.8, 0.0)).made());
+        assert!(raw_arrow(ArrowKind::Blunt, V3::ZERO, V3::new(0.6, 0.8, 0.0)).made());
+    }
+
+    #[test]
+    fn a_save_writes_only_the_stuck_arrows_a_load_would_keep() {
+        // Sixty-one records of the game and one water arrow among them: the
+        // save is written without the water arrow and the oldest, and loads
+        // back as written.
+        let mut busy = sample();
+        busy.world.stuck_arrows = (0..61_u8)
+            .map(|i| {
+                StuckArrow::new(
+                    ArrowKind::Blunt,
+                    V3::new(f32::from(i), 0.0, 0.0),
+                    V3::new(1.0, 0.0, 0.0),
+                    ArrowHolder::World,
+                )
+            })
+            .collect();
+        busy.world.stuck_arrows.insert(
+            30,
+            StuckArrow {
+                kind: ArrowKind::Water,
+                ..busy.world.stuck_arrows[0]
+            },
+        );
+        let text = busy.to_json().unwrap();
+        let back = SaveGame::from_json(&text).unwrap();
+        let mut want = busy.world.stuck_arrows.clone();
+        want.remove(30);
+        want.remove(0);
+        assert_eq!(back.world.stuck_arrows, want);
+        assert_eq!(back.world.stuck_arrows.len(), 60);
+        assert_eq!(back.to_json(), Ok(text));
+        // A save with nothing to drop writes its list unchanged.
+        let back = SaveGame::from_json(&sample().to_json().unwrap()).unwrap();
+        assert_eq!(back, sample());
+    }
+
+    /// A record of the game whose place is `pos` and direction `dir`, as
+    /// `StuckArrow::new` makes it; it lies in the world.
+    fn arrow_at(pos: V3, dir: V3) -> StuckArrow {
+        StuckArrow::new(ArrowKind::Broadhead, pos, dir, ArrowHolder::World)
+    }
+
+    #[test]
+    fn a_stuck_arrow_far_away_or_not_a_number_is_dropped() {
+        // More than 4096 m from the origin on an axis, or not a number: the
+        // record is dropped on load and before writing, and the rest of the
+        // save is kept. Rounding to the millimetre gives the same number
+        // again only below 8192.021 m.
+        let east = V3::new(1.0, 0.0, 0.0);
+        let edge = [
+            arrow_at(V3::new(4096.0, -4096.0, 4096.0), east),
+            arrow_at(V3::new(-4096.0, 4096.0, -4096.0), east),
+        ];
+        let far = [
+            raw_arrow(ArrowKind::Broadhead, V3::new(1.0e36, 0.0, 0.0), east),
+            raw_arrow(ArrowKind::Broadhead, V3::new(0.0, 8244.025, 0.0), east),
+            raw_arrow(ArrowKind::Blunt, V3::new(0.0, 0.0, -4096.001), east),
+            raw_arrow(ArrowKind::Blunt, V3::new(4096.001, 0.0, 0.0), east),
+        ];
+        // From a file: only numbers that fit an f32 can be read at all.
+        let mut damaged = sample();
+        damaged.world.stuck_arrows = far.iter().chain(&edge).copied().collect();
+        let text = serde_json::to_string_pretty(&damaged).unwrap();
+        let save = SaveGame::from_json(&text).unwrap();
+        assert_eq!(save.world.stuck_arrows, edge);
+        assert_eq!(
+            save.to_json().map(|t| SaveGame::from_json(&t)),
+            Ok(Ok(save))
+        );
+        // From the game: numbers that a file cannot hold, too.
+        let nan = [
+            raw_arrow(ArrowKind::Broadhead, V3::new(f32::NAN, 1.0, 1.0), east),
+            raw_arrow(
+                ArrowKind::Broadhead,
+                V3::new(1.0, 1.0, 1.0),
+                V3::new(0.0, f32::NAN, 1.0),
+            ),
+            raw_arrow(ArrowKind::Blunt, V3::new(f32::INFINITY, 1.0, 1.0), east),
+            raw_arrow(
+                ArrowKind::Blunt,
+                V3::new(1.0, 1.0, 1.0),
+                V3::new(0.0, 0.0, f32::NEG_INFINITY),
+            ),
+            arrow_at(V3::new(1.0e36, 0.0, 0.0), east),
+            arrow_at(V3::new(0.0, 0.0, -8244.025), east),
+        ];
+        let mut game = sample();
+        game.world.stuck_arrows = nan.iter().chain(&far).chain(&edge).copied().collect();
+        let written = SaveGame::from_json(&game.to_json().unwrap()).unwrap();
+        assert_eq!(written.world.stuck_arrows, edge);
+        assert_eq!(
+            written,
+            sample().with_world(WorldState {
+                stuck_arrows: edge.to_vec(),
+                ..world()
+            })
+        );
+    }
+
+    #[test]
+    fn a_stuck_arrow_in_a_guard_who_is_not_in_the_save_is_dropped() {
+        // Sixty-one records: one in a guard the save does not hold. It is
+        // dropped before the oldest would be, on load and before writing,
+        // so the other sixty stay.
+        let east = V3::new(1.0, 0.0, 0.0);
+        let mut lost = sample();
+        lost.world.stuck_arrows = (0..61_u8)
+            .map(|i| {
+                let holder = match i {
+                    20 => ArrowHolder::Guard(GuardId(9999)),
+                    _ if i % 2 == 0 => ArrowHolder::Guard(GuardId(2)),
+                    _ => ArrowHolder::World,
+                };
+                StuckArrow::new(
+                    ArrowKind::Broadhead,
+                    V3::new(f32::from(i), 0.0, 0.0),
+                    east,
+                    holder,
+                )
+            })
+            .collect();
+        let mut want = lost.world.stuck_arrows.clone();
+        want.remove(20);
+        let text = serde_json::to_string_pretty(&lost).unwrap();
+        let loaded = SaveGame::from_json(&text).unwrap();
+        assert_eq!(loaded.world.stuck_arrows, want);
+        let written = SaveGame::from_json(&lost.to_json().unwrap()).unwrap();
+        assert_eq!(written, loaded);
+        assert_eq!(written.world.stuck_arrows.len(), 60);
+    }
+
+    /// A number for the sweep: one of the awkward ones, or a plain one in
+    /// the level or in a direction.
+    fn awkward(rng: &mut crate::rng::SplitMix64) -> f32 {
+        const ODD: [f32; 18] = [
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::MAX,
+            f32::MIN,
+            1.0e36,
+            -8244.025,
+            8192.021,
+            4096.0,
+            -4096.0,
+            4096.001,
+            0.0,
+            -0.0,
+            1.0e-7,
+            -1.0e-7,
+            f32::MIN_POSITIVE,
+            1.0e-45,
+            0.000_5,
+        ];
+        match rng.below(4) {
+            0 => ODD[rng.below(18) as usize],
+            1 => rng.range_f32(-5000.0, 5000.0),
+            _ => rng.range_f32(-1.0, 1.0),
+        }
+    }
+
+    #[test]
+    fn any_stuck_arrows_are_written_and_load_back_as_written() {
+        // Whatever stuck arrows a save holds, it is written, and it loads
+        // back as the very text that was written.
+        let mut rng = crate::rng::SplitMix64::new(4096);
+        let holders = [
+            ArrowHolder::World,
+            ArrowHolder::Guard(GuardId(1)),
+            ArrowHolder::Guard(GuardId(2)),
+            ArrowHolder::Guard(GuardId(3)),
+            ArrowHolder::Guard(GuardId(u32::MAX)),
+        ];
+        let mut written = 0;
+        for round in 0..2_000 {
+            let count = rng.below(80) as usize;
+            let arrows: Vec<StuckArrow> = (0..count)
+                .map(|_| {
+                    let mut v = || V3::new(awkward(&mut rng), awkward(&mut rng), awkward(&mut rng));
+                    let (pos, dir) = (v(), v());
+                    let kind = ArrowKind::ALL[rng.below(5) as usize];
+                    let holder = holders[rng.below(5) as usize];
+                    if rng.below(2) == 0 {
+                        StuckArrow::new(kind, pos, dir, holder)
+                    } else {
+                        StuckArrow {
+                            kind,
+                            pos,
+                            dir,
+                            holder,
+                        }
+                    }
+                })
+                .collect();
+            let mut save = sample();
+            save.world.stuck_arrows = arrows;
+            let text = save
+                .to_json()
+                .unwrap_or_else(|e| panic!("round {round}: {e}: {:?}", save.world.stuck_arrows));
+            let back = SaveGame::from_json(&text).unwrap();
+            assert_eq!(back.to_json().as_ref(), Ok(&text), "round {round}");
+            let kept = &back.world.stuck_arrows;
+            assert!(kept.len() <= MAX_STUCK_ARROWS, "round {round}");
+            written += kept.len();
+            assert!(
+                kept.iter().all(|a| a.made() && a.stays()),
+                "round {round}: {kept:?}"
+            );
+        }
+        // The sweep writes records, not only empty lists: about one in ten
+        // of the 79,000 it makes stays (seed 4096).
+        assert_eq!(written, 8_060);
     }
 
     #[test]
@@ -1043,27 +1893,27 @@ mod tests {
 
     #[test]
     fn wrong_version_is_rejected_before_content() {
-        let err = SaveGame::from_json(r#"{"version": 5}"#).unwrap_err();
+        let err = SaveGame::from_json(r#"{"version": 6}"#).unwrap_err();
         assert_eq!(
             err,
             SaveError::UnsupportedVersion {
-                found: 5,
-                expected: 4
+                found: 6,
+                expected: 5
             }
         );
         // A number beyond f32 does not hide the wrong version.
         assert_eq!(
-            SaveGame::from_json(r#"{"version":5,"time":1e39}"#),
+            SaveGame::from_json(r#"{"version":6,"time":1e39}"#),
             Err(SaveError::UnsupportedVersion {
-                found: 5,
-                expected: 4
+                found: 6,
+                expected: 5
             })
         );
         let mut save = sample();
         save.version = 0;
         let version_0 = SaveError::UnsupportedVersion {
             found: 0,
-            expected: 4,
+            expected: 5,
         };
         assert_eq!(
             SaveGame::from_json(&serde_json::to_string(&save).unwrap()),
@@ -1083,7 +1933,7 @@ mod tests {
             SaveGame::from_json(r#"{"version": "one"}"#),
             Err(SaveError::Invalid(_))
         ));
-        for version in [1, 2, 3, 4] {
+        for version in [1, 2, 3, 4, 5] {
             let err = SaveGame::from_json(&format!(r#"{{"version": {version}}}"#)).unwrap_err();
             assert!(matches!(err, SaveError::Invalid(_)));
             assert!(err.to_string().contains("missing field"), "{err}");

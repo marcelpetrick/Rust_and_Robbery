@@ -31,4 +31,4 @@ play-hall       | 416   | at 1.25,0.00,2.60; phase playing; bark none           
 play-brazier    | 490   | at 0.00,0.00,6.50; phase playing; bark none                | --mission warehouse --spawn 0,0,6.5,0,2
 play-quay       | 200   | at 9.30,0.00,21.30; phase playing; bark none               | --mission warehouse --spawn 9.3,0,21.3,25,12
 play-gate       | 240   | at 0.25,0.00,15.50; phase playing; bark none               | --mission mansion --spawn 0.25,0,15.5,180,4
-play-duel       | 173   | bark "Gustav: Ow! Who's throwing sticks?"; phase playing   | --mission mansion --equip sword --spawn -0.45,0,15.5,180,2
+play-duel       | 173   | bark "Gustav: Ow! That's sharp, that is!"; phase playing   | --mission mansion --equip sword --spawn -0.45,0,15.5,180,2

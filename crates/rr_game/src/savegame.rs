@@ -25,7 +25,8 @@ use crate::chests::{HeldChest, TreasureChest, restored, starting_chests};
 use crate::equipment::Hands;
 use crate::falls::DownGuards;
 use crate::guards::{
-    AlarmCalls, Carried, CatchCooldown, GuardBrain, GuardInfo, GuardIntent, GuardWalk, model,
+    AlarmCalls, Carried, CatchCooldown, GuardBrain, GuardInfo, GuardIntent, GuardWalk, Sighting,
+    model,
 };
 use crate::hud::{SubtitleLine, Subtitles};
 use crate::interact::{
@@ -453,6 +454,7 @@ pub fn yard_world(
         chests: Vec::new(),
         meat: Vec::new(),
         encounters: rr_core::animal::FirstEncounters::default(),
+        stuck_arrows: Vec::new(),
     }
 }
 
@@ -607,6 +609,8 @@ pub fn apply(world: &mut World, save: &SaveGame) {
             }),
             GuardIntent::default(),
             GuardWalk::default(),
+            // What he saw before the load is gone; his next tick looks again.
+            Sighting::default(),
             Transform::from_translation(feet).with_rotation(Quat::from_rotation_y(yaw)),
         ));
         if carried_id == Some(id) {

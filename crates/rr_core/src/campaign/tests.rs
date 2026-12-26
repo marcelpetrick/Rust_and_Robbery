@@ -851,6 +851,35 @@ fn every_job_after_the_yard_starts_with_the_bow_and_a_full_quiver() {
 }
 
 #[test]
+fn bow_only_kits_hold_enough_broadheads() {
+    // Each job that starts with the bow can drop every guard of its level
+    // with body hits alone (combat design, section 8; plan v0.10.0, risks).
+    use crate::ai::{BODY_ARROW_POINTS, LETHAL_POINTS};
+    use crate::inventory::ArrowKind;
+    let hits = usize::from(LETHAL_POINTS.div_ceil(BODY_ARROW_POINTS));
+    assert_eq!(hits, 3);
+    let mut jobs = Vec::new();
+    for id in MissionId::ALL {
+        let kit = starting_inventory(id);
+        if !kit.bow {
+            continue;
+        }
+        let guards = real_layout(id).guards.len();
+        let broadheads = kit.arrows[ArrowKind::Broadhead.index()] as usize;
+        assert!(
+            guards * hits <= broadheads,
+            "{id}: {guards} guards, {broadheads} broadheads"
+        );
+        jobs.push((id, guards));
+    }
+    assert_eq!(
+        jobs,
+        [(MissionId::Mansion, 6), (MissionId::Warehouse, 5)],
+        "the jobs with a bow"
+    );
+}
+
+#[test]
 fn every_starting_kit_stays_within_the_stack_limits() {
     use crate::inventory::{ARROW_STACK_LIMIT, FOOD_STACK_LIMIT, MEAT_STACK_LIMIT};
     for id in MissionId::ALL {

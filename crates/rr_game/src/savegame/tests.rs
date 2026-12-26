@@ -29,10 +29,10 @@ fn load_errors_name_their_reason_in_plain_letters() {
     assert_eq!(
         LoadError::Bad(SaveError::UnsupportedVersion {
             found: 9,
-            expected: 4
+            expected: 5
         })
         .to_string(),
-        "save file version 9 is not supported (expected 4)"
+        "save file version 9 is not supported (expected 5)"
     );
     // An operating system's message may not be plain ASCII.
     let reason = refusal_reason(&LoadError::Io("Accès refusé 🐟".to_string()));
@@ -137,6 +137,7 @@ fn the_world_state_lists_every_change() {
             chests: Vec::new(),
             meat: Vec::new(),
             encounters: rr_core::animal::FirstEncounters::default(),
+            stuck_arrows: Vec::new(),
         }
     );
     let quiet = yard_world(
@@ -475,9 +476,9 @@ fn other_save_refusals_keep_their_reason() {
     assert_eq!(
         save_refusal(&SaveError::UnsupportedVersion {
             found: 3,
-            expected: 4
+            expected: 5
         }),
-        "save file version 3 is not supported (expected 4)"
+        "save file version 3 is not supported (expected 5)"
     );
     assert_eq!(
         save_refusal(&SaveError::Invalid("no player".to_string())),
@@ -524,7 +525,7 @@ fn a_fishy_save_is_refused_without_a_crash() {
     run(&mut app, 1);
     assert_eq!(
         app.world().resource::<crate::hud::Notice>().text,
-        "save file version 99 is not supported (expected 4)"
+        "save file version 99 is not supported (expected 5)"
     );
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -1364,9 +1365,10 @@ fn a_taken_fire_arrow_bundle_stays_taken_through_a_quicksave() {
     let saved = read_quicksave(&dir, MissionId::Warehouse).unwrap();
     assert_eq!(saved.collected, vec!["signal_arrows".to_string()]);
     assert_eq!(saved.player.inventory.arrows[ArrowKind::Fire.index()], 3);
-    // The same version and fields as before: 0.8.0 reads it as it is.
+    // Version 5 since 0.10.0 (wound points and stuck arrows).
     assert_eq!(saved.version, rr_core::save::SAVE_VERSION);
-    assert_eq!(rr_core::save::SAVE_VERSION, 4);
+    assert_eq!(rr_core::save::SAVE_VERSION, 5);
+    assert_eq!(saved.world.stuck_arrows, Vec::new());
     // The arrows are spent and the bundle taken when the save is loaded.
     app.world_mut().resource_mut::<PlayerInventory>().0.arrows[ArrowKind::Fire.index()] = 0;
     command(&mut app, GameCommand::QuickLoad);
@@ -1422,4 +1424,41 @@ fn a_v0_8_0_mansion_save_loads_with_every_link_door_shut() {
         let apart = body.max.cmplt(b.min).any() || body.min.cmpgt(b.max).any();
         assert!(apart, "{} at {feet}", leaf.piece.id);
     }
+}
+
+/// Keeps the player lit at visibility 0.5 for the guards' eyes.
+fn lit_player(mut exposure: ResMut<crate::stealth::PlayerExposure>) {
+    exposure.visibility = 0.5;
+}
+
+#[test]
+fn a_quicksave_while_a_guard_sees_the_player_loads_back() {
+    // What a guard saw on his last tick is not saved: a quicksave while he
+    // sees the player is written, because it loads back equal.
+    let (mut app, dir) = save_app("seen");
+    app.add_systems(
+        FixedUpdate,
+        lit_player
+            .after(crate::stealth::StealthUpdate)
+            .before(crate::guards::GuardUpdate),
+    );
+    let g = gerald(&mut app);
+    let brain = app.world().get::<GuardBrain>(g).unwrap().0.clone();
+    let eye = vec3(brain.pos);
+    let facing = vec3(brain.facing).with_y(0.0).normalize();
+    let feet = Vec3::new(eye.x, 0.0, eye.z) + facing * 3.0;
+    place(&mut app, feet, eye);
+    run(&mut app, 3);
+    let seen = app.world().get::<crate::guards::Sighting>(g).unwrap().0;
+    assert!(seen.strength > 0.5 && !seen.bumped, "{seen:?}");
+    let save = crate::savegame::capture(app.world_mut());
+    let json = save.to_json().expect("written");
+    assert_eq!(rr_core::save::SaveGame::from_json(&json).unwrap(), save);
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    assert_eq!(
+        app.world().resource::<crate::hud::Notice>().text,
+        "Quicksaved."
+    );
+    fs::remove_dir_all(&dir).ok();
 }

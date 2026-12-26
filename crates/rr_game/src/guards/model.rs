@@ -19,6 +19,9 @@ pub mod shape;
 
 use crate::textures::Wear;
 use bevy::math::{Quat, Vec3};
+/// How well an employer pays, which decides the gear; the hit rules of
+/// `rr_core::ai` read it too.
+pub use rr_core::ai::Tier;
 
 /// Group of parts that move together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -107,47 +110,6 @@ pub enum Helmet {
     Kettle,
     /// A pointed iron skull cap with a mail curtain.
     Bascinet,
-}
-
-/// How well an employer pays, which decides the gear.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Tier {
-    /// A peasant watchman: shirt, wool vest, a club and a lantern.
-    Watchman,
-    /// Town militia: quilted gambeson, gloves, boots and a sword.
-    Militia,
-    /// A professional guard: gambeson, surcoat, mail, plates and a sword.
-    Professional,
-}
-
-impl Tier {
-    /// Every tier, poorest first.
-    pub const ALL: [Self; 3] = [Self::Watchman, Self::Militia, Self::Professional];
-
-    /// Wears a quilted gambeson (otherwise a linen shirt and a wool vest).
-    pub fn gambeson(self) -> bool {
-        !matches!(self, Self::Watchman)
-    }
-
-    /// Wears leather gloves.
-    pub fn gloves(self) -> bool {
-        !matches!(self, Self::Watchman)
-    }
-
-    /// Carries a sword in a scabbard (otherwise a club).
-    pub fn sword(self) -> bool {
-        !matches!(self, Self::Watchman)
-    }
-
-    /// Wears knee boots with cuffs (otherwise shoes and leg wraps).
-    pub fn boots(self) -> bool {
-        !matches!(self, Self::Watchman)
-    }
-
-    /// Wears a surcoat over the gambeson, mail and iron plates.
-    pub fn armoured(self) -> bool {
-        matches!(self, Self::Professional)
-    }
 }
 
 /// What a guard wears and how tall it is.
@@ -684,6 +646,8 @@ mod tests {
         ));
     }
 
+    // `docs/traceability.md` cites this test (AI-007, ART-004); `rr_core`
+    // keeps a copy in `ai::tests` for its own coverage of `Tier`.
     #[test]
     fn tiers_decide_the_gear() {
         assert_eq!(
