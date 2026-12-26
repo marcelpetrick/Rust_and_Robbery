@@ -87,6 +87,14 @@ never published.
 
 ## In progress
 
+State on 2026-12-26 15:43 (Berlin): v0.10.0 ("the fight, part 3") is being built on `rc/v0.10.0`; nothing of it is
+released. Built and merged ([plan v0.10.0](../plans/v0.10.0.md), section 7): wound points, mail and the slower wounded
+guard, saved as version 5 (A1); a guard who sees you is wounded, not killed, by a blade from the front (A2); lines of his
+own for a sword wound (A3) ([record](reviews/v0.10.0-wounds.md)); and the material half of B3a, what every surface is
+made of and where a dropped arrow lies, which no arrow uses yet ([record](reviews/v0.10.0-arrows.md)). Open: the slow
+drawn bow (B1), the arrow zones, draw power and flinch (B2), the arrows that drop, stay and are picked up (B3a, B3b,
+B4), maintenance, the release texts and pictures, the profiling runs and the looks on a GPU.
+
 State on 2026-12-26 13:05 (Berlin): v0.9.1 ("the fight, part 2") is the latest published release: every job of its release
 run 51938581578 passed, Windows included, the seven files match `SHA256SUMS.txt`, and the page starts with the changelog
 section. v0.10.0 is being built on `rc/v0.10.0`.
@@ -216,8 +224,8 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Combat system rethought, realistic guard attacks | WISH-068 (owner 2026-12-12) | `wip/numbers` | Design done (0.8.0 rules settled); numbers checked by study N1 (combat design revision 6, [record](reviews/v0.9.0-numbers.md), merged into `rc/v0.10.0`; Q77, Q79); guard attacks in v0.11.0 (Q68) |
 | Lock picking as a small game | WISH-069 (owner 2026-12-12) | — | Planned; release v0.12.0 |
 | Main menu on a parchment town map in book letters | WISH-070 (owner 2026-12-12) | — | Planned; release v0.13.0 |
-| Arrows wound; only a head shot kills an unaware guard | WISH-072 (owner 2026-12-12) | `wip/wounds`, `wip/arrows` (planned) | Planned in [plan v0.10.0](../plans/v0.10.0.md); numbers checked by study N1; Q76 keeps "a head shot kills", also for a fighting guard; release v0.10.0 "the fight, part 3" |
-| Shot arrows stay and can be picked up | WISH-073 (owner 2026-12-12) | `wip/arrows` (planned) | Planned in [plan v0.10.0](../plans/v0.10.0.md); release v0.10.0 "the fight, part 3" |
+| Arrows wound; only a head shot kills an unaware guard | WISH-072 (owner 2026-12-12) | `wip/wounds`, `wip/arrows` | In progress: A1 to A3 of [plan v0.10.0](../plans/v0.10.0.md) merged into `rc/v0.10.0` on 2026-12-26 ([record](reviews/v0.10.0-wounds.md)); open: B2; numbers checked by study N1; Q76 keeps "a head shot kills", also for a fighting guard; release v0.10.0 "the fight, part 3" |
+| Shot arrows stay and can be picked up | WISH-073 (owner 2026-12-12) | `wip/arrows` | In progress: the material half of B3a of [plan v0.10.0](../plans/v0.10.0.md) merged into `rc/v0.10.0` on 2026-12-26 ([record](reviews/v0.10.0-arrows.md)); open: its arrow side, B3b, B4; release v0.10.0 "the fight, part 3" |
 | A textured dog | WISH-074 (owner 2026-12-12) | — | Planned; release v0.12.0 |
 | Every item has its own model; a key is a key | WISH-075 (owner 2026-12-12) | — | Planned; release v0.12.0 |
 | A satchel to open; the player chooses what to eat | WISH-076 (owner 2026-12-12) | — | Planned; release v0.12.0 |
@@ -243,9 +251,9 @@ no healing while the world is paused.
 
 ## Next
 
-1. Build the streams of [plan v0.10.0](../plans/v0.10.0.md) ("the fight, part 3") in the order of its D3: its red team
-   is closed and its studies T1 and T2 are done; T5, the quiet frame-rate run of Q48 and Q69, runs when the computer is
-   quiet.
+1. Build the rest of [plan v0.10.0](../plans/v0.10.0.md) ("the fight, part 3") in the order of its D3: B1, B2, the arrow
+   side of B3a, B3b and B4, then M1, R1 and R2, with the profiling runs P10 and P11; T5, the quiet frame-rate
+   run of Q48 and Q69, runs when the computer is quiet.
 2. Mutation testing only when the owner says "now we do mutation testing" (Q53).
 
 ## Open questions

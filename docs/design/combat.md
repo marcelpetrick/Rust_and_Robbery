@@ -16,6 +16,10 @@ criteria and red-teamed twice, with owner questions Q76 to Q79. At the merge wit
 0.195 s (Q75), and the figures of section 12 that N1 computed with 0.2175 s are recomputed or marked there.
 Plan v0.10.0, revision 3 (2026-12-26), adds the knocked-out guard to section 8 and the stuck arrows of its red team
 pass 2 to sections 13 and 14; the revision number of this design stays.
+Built on `rc/v0.10.0` on 2026-12-26, not released: commits A1 to A3 of plan v0.10.0 (the wound points, who dies from
+one sword blow, the sword lines; [record](../reviews/v0.10.0-wounds.md)) and the material half of B3a (what every
+surface is made of and the drop rule; [record](../reviews/v0.10.0-arrows.md)). Sections 8, 13 and 14 say what is in the
+game and what is not. The revision number of this design stays.
 Unless the table below says "built", a rule is not built yet; "today" means v0.7.0.
 **Release split** ([plan v0.8.0](../../plans/v0.8.0.md), D17, 2026-12-24; [plan v0.9.0](../../plans/v0.9.0.md), D1 and
 D14, 2026-12-25). This table says which release builds each rule; it wins over a release named elsewhere in this file.
@@ -26,7 +30,9 @@ D14, 2026-12-25). This table says which release builds each rule; it wins over a
 | Guards at arm's length, with the height and wall rules for the guard's blow (section 5, R1 and R2) | 0.8.0 | built; `wip/reach2` merged into `rc/v0.8.0` on 2026-12-25 after its review ([record](../reviews/v0.8.0-guards.md)) |
 | The player's arc, reach and one-target rule, with the height and wall rules for the player's blow (4.2, K1), the flinch and the hit sound (sections 10 and 11) | 0.9.0 | built; `wip/arc` merged into `rc/v0.9.0` on 2026-12-25 ([record](../reviews/v0.9.0-hits.md)); the reach-and-tip check came with V3 (`reach_and_tip_agree_within_5_cm`, merged on 2026-12-26) |
 | The speed curve, early control and hit stop (4.1, V4) | 0.9.0 | built; the slash keeps its key pose at 50 % of the arc (Q75) |
-| Who dies from one sword blow (the "0.9.0" column of 4.3, Q62), the wound points of blades and arrows (section 8) and moving with a drawn bow (4.6, Q63; moved by Q81) | 0.10.0 | numbers checked by N1 ([record](../reviews/v0.9.0-numbers.md)); planned in [plan v0.10.0](../../plans/v0.10.0.md) |
+| Who dies from one sword blow (the "0.9.0" column of 4.3, Q62, Q83), the wound points of blades and arrows and the slower wounded guard (section 8), and the sword lines (section 8) | 0.10.0 | built on `rc/v0.10.0` (A1 to A3 of [plan v0.10.0](../../plans/v0.10.0.md); [record](../reviews/v0.10.0-wounds.md)), not released |
+| Moving with a drawn bow (4.6, Q63; moved by Q81); the draw power of an arrow, the zone spheres scaled to the guard, the flinch and turn of an arrow wound (section 8) | 0.10.0 | not built (B1 and B2); numbers checked by N1 ([record](../reviews/v0.9.0-numbers.md)) |
+| Arrows that stay, drop from stone and are picked up (WISH-073) | 0.10.0 | built: the material of every surface and the drop rule, not yet used by an arrow ([record](../reviews/v0.10.0-arrows.md)); the saved record (section 14). Not built: the arrow side of B3a, B3b and B4 |
 | Sword stamina (4.5), guard attacks and keep away (section 6, with the guard's run at a drawn bow), blocking (section 7), the guard's damage to the player (section 9), the varied falls (section 10, WISH-066) and the difficulty (section 12) | 0.11.0 | numbers checked by N1; its duel model is run again with the slash contact of 0.195 s before they are built (section 12) |
 
 Until K1, the player's blow keeps today's cone (1.9 m from the eye, about 53°), judged at its contact, with no wall
@@ -75,7 +81,7 @@ fully only from 0.11.0, with the guard attacks; the wound points of 0.10.0 are t
 | Rule | Value | Where |
 |---|---|---|
 | Player blow | Damage in the frame of the key press; reach 1.9 m from the eye to a point 1.2 m above the guard's feet, inside a cone (dot > 0.6, about 53°); no wall test; lying and carried guards are skipped; one blow per 0.55 s | `equipment::melee`, `in_reach`, `MELEE_REACH`, `SWING_TIME` |
-| Sword on a guard | An unaware guard (not alerted, pursuing or searching) dies; an alert guard is wounded, shouts, and dies from the second wound | `ai::wound`, `AwarenessState::is_alert`, `LETHAL_WOUNDS` 2 |
+| Sword on a guard | An unaware guard (not alerted, pursuing or searching) dies; an alert guard is wounded, shouts, and dies from the second wound | `ai::wound`, `AwarenessState::is_alert`, `LETHAL_WOUNDS` 2 (both gone since A1 of 0.10.0: section 8) |
 | Blackjack | Knocks out from behind (dot < −0.2); refused from the front or by a braced guard (alerted or pursuing, facing his last known point, dot ≥ 0.3), who is then startled (Investigating) | `ai::knock_out`, `KNOCKOUT_FACING_DOT` |
 | Arrows | Broadhead and fire kill an unaware guard; an alert guard dies from the second. Blunt knocks out an unaware guard. Water startles. Poison kills after 5 s | `ai::hit_by_arrow` |
 | Guard blow | A pursuing guard with sight catches the player at 1.6 m eye to eye: 34 damage (always `Blade`), no wind-up, then 1.5 s cooldown. The cooldown is one shared timer for all guards; a load sets it to 0 | `ai::CATCH_DISTANCE`, `guards::CATCH_DAMAGE`, `CatchCooldown`, `savegame` |
@@ -356,14 +362,17 @@ each level-ground number from the tip within 5 cm stays open until then.
 | Guard from behind, blackjack | knocked out unless braced | the same |
 
 A thrust has the same rule as a slash in 0.8.0; it differs only in look and time, and from K1 in reach. Reason: D9 keeps the save
-format, and armour is a 0.9.0 rule. Test: `a_thrust_and_a_slash_wound_alike` (new, K1). The flinch of K1 is only a
+format, and armour is a 0.9.0 rule. Test: `a_thrust_and_a_slash_wound_alike` (new, K1). Since 0.10.0 the test asserts 3
+points for each on a guard without mail, and mail turns a slash (section 8;
+`a_slash_on_mail_gives_two_points_and_a_thrust_three`, `equipment`). The flinch of K1 is only a
 look: it stops neither the guard's walk nor his catch (section 10).
 
 0.8.0 keeps today's meaning of "unaware", so a guard who investigates, or who was startled by a refused blackjack, still
 dies from one sword blow from the front, as in v0.7.0. Reason: changing it changes agreed behaviour (Q62) and needs the
 guard's sight at the moment of the blow, so it comes with the wound points of 0.9.0.
 
-The column "0.9.0" of the table is built in 0.10.0 with the wound points (release table above, Q62). "Does not see the
+The column "0.9.0" of the table is built for 0.10.0 with the wound points (release table above, Q62; A2 of plan
+v0.10.0). "Does not see the
 player" there keeps the meaning the owner agreed to in Q62: a sighting strength (`ai::sees_player`) of 0. So a guard
 who faces the player with a free line within 18 m sees him, even in the dark, where a crouched player gives a strength
 of about 0.02, and a sword from the front wounds him. Study N1 (2026-12-25, [record](../reviews/v0.9.0-numbers.md),
@@ -673,7 +682,27 @@ and R restarts. This design names the action, not the key; the vision table is a
 
 Guards get wound points instead of a count; an alert guard falls at 6.
 
-"Unaware" in 0.9.0 means: not hunting (not alerted, pursuing or searching) and not seeing the player at the moment of
+**Built** for 0.10.0 (plan v0.10.0, A1 to A3; the heading keeps its old release number, because other pages link to
+it). `ai::Guard.points` replaces the count. The constants of `rr_core::ai` are
+`LETHAL_POINTS` 6, `SLASH_POINTS` 3, `MAIL_SLASH_POINTS` 2, `THRUST_POINTS` 3, `BODY_ARROW_POINTS` 2, `WOUNDING_DRAW`
+0.75 and `WOUNDED_PACE` 0.75. `ai::Sight` is the sighting strength and whether a bump gave it; `guards::Sighting`
+holds it for each guard, written by `guard_think` on each fixed tick. `BEHIND_DOT` is −0.2. `ai::SLEEPER_VIEW` is 1.0 m, and
+`ai::Guard::asleep` is true while a guard has those eyes. "Behind" is a rule of the blade only: an arrow in the back of
+a bumped guard who is not hunting glances off below 0.75 of a draw and wounds at 0.75 or more. A bumped guard is
+Suspicious by contact, because his suspicion rises with the bump; he is still not hunting. A sleeper who sees a lit thief
+long enough turns Suspicious without a bump; from then on he is awake, and a blade from the front only wounds him
+([record](../reviews/v0.10.0-wounds.md), section 8.5). A head hit counts when one step of the flight meets the body and
+the head (`an_arrow_that_meets_body_and_head_in_one_step_takes_the_head`, `arrows`).
+
+**Not built yet** (B2): the spheres are not scaled to the guard's height, every arrow counts as fully drawn
+(`arrows::FULL_DRAW`), so no quick shot glances off in the game, and an arrow wound plays no flinch. An alerted guard
+already faces where the arrow came from; no game test checks that turn yet.
+
+**Sword lines** (plan v0.10.0, D9). A sword wound says one of four lines of its own (`Bark::Cut`): "Ow! That's sharp,
+that is!", "Hey! I only just had this tunic mended!", "Right. Now it's personal." and "Ow! Wait, wait! I wasn't ready!"
+An arrow, poison and a startle keep the hurt lines.
+
+"Unaware" in 0.10.0 means: not hunting (not alerted, pursuing or searching) and not seeing the player at the moment of
 the hit (a sighting strength of 0, as agreed in Q62; section 4.3). A blade in the back (dot < −0.2) kills a guard who is not
 hunting even if he sees the player, which he can only because he bumped into him (`sees_player` gives a bumped guard
 1.0 in any direction); a hunting guard takes the points of the "alert" column from every side, from behind too, as
@@ -953,17 +982,25 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 | 068 (N1): two guards share one token and a third brings a second, 0.3 s behind the first; places round the player, moved to his sides by a wall behind him; a block pressed during a blow rises when it ends; keep away when no cell of the guard's floor reaches the player, and a player at the edge of a top is reached again | `two_guards_share_one_token`, `a_third_guard_brings_a_second_token_0_3_s_behind_the_first`, `a_second_guard_takes_the_place_opposite_the_first`, `a_third_guard_splits_the_widest_gap`, `a_wall_behind_the_player_moves_the_places_to_his_sides` (`ai`), `a_block_pressed_during_a_blow_rises_when_it_ends` (`equipment`), `a_guard_keeps_away_when_no_cell_of_his_floor_reaches_the_player`, `a_player_at_the_edge_of_a_top_is_reached_again` (`guards`) | 0.11.0 |
 | 072: a head hit kills an unaware guard; a body hit wounds and alerts | `a_head_hit_kills_an_unaware_guard` (`ai`), `a_body_hit_wounds_and_alerts_an_unaware_guard` | 0.10.0 |
 | 072: an alert guard survives two body hits and falls to the third | `an_alert_guard_survives_two_body_hits_and_falls_to_the_third` (`ai`) | 0.10.0 |
-| 072: a wounded guard moves slower | `a_wounded_guard_moves_slower` (`ai`) | 0.10.0 |
+| 072 (N1, D4): mail turns a slash and not a thrust; a thrust and a slash on a guard without mail give 3; each guard has the tier of his role | `mail_turns_a_slash_but_not_a_thrust` (`ai`), `a_slash_on_mail_gives_two_points_and_a_thrust_three`, `a_thrust_and_a_slash_wound_alike` (`equipment`), `each_guard_gets_the_tier_of_his_role` (`guards`) | 0.10.0 |
+| 072: a head hit at three quarters of a draw kills an alert guard, a quicker one glances off; a body hit wounds an unaware guard; head before body in one step | `a_head_hit_at_three_quarters_draw_kills_an_alert_guard`, `a_quick_head_shot_glances_off_an_alert_guard` (`ai`), `a_broadhead_in_the_body_wounds_an_unaware_guard`, `an_arrow_that_meets_body_and_head_in_one_step_takes_the_head` (`arrows`) | 0.10.0 |
+| 072: a wounded guard moves slower | `a_wounded_guard_moves_slower` (`ai`), `a_wounded_guard_gives_way_at_three_quarters_pace` (`guards`) | 0.10.0 |
 | 072 (Q62, Q78): a sword from the front wounds a guard who sees the player; a blade in the back kills a guard who is not hunting, also a bumped one; a hunting guard cut from behind takes points | `a_sword_from_the_front_wounds_an_investigating_guard`, `a_blade_in_the_back_kills_a_bumped_guard_who_is_not_hunting`, `a_hunting_guard_cut_from_behind_takes_points` (`equipment`) | 0.10.0 |
-| Q63, Q81: a drawn bow caps every speed of the player at 1.6 m/s, sprint and ladder included | `a_drawn_bow_slows_the_player_to_crouch_speed` (`player`) | 0.10.0 |
-| 072: an arrow from the north turns the guard north | `an_arrow_from_the_north_turns_the_guard_north` (`arrows`) | 0.10.0 |
-| 072 (N1): a broadhead or fire arrow below three quarters of a draw glances off a guard who is not unaware; the head sphere scales with the guard's height; an arrow at the knees flies on | `an_arrow_below_three_quarters_draw_glances_off` (`ai`), `the_head_sphere_scales_with_the_guards_height`, `an_arrow_at_the_knees_flies_on` (`arrows`; it passes today and guards the scaling) | 0.10.0 |
+| 072 (Q62, Q83): faint sight in the dark counts; the sight of the last fixed tick is read, also after a load; a guard who is down sees nothing; a quicksave while a guard sees the player loads back | `a_sword_from_the_front_wounds_a_guard_who_sees_the_player_faintly_in_the_dark`, `the_first_blow_after_a_load_reads_the_last_fixed_tick`, `a_guard_who_is_down_sees_nothing_on_his_next_tick` (`equipment`), `a_quicksave_while_a_guard_sees_the_player_loads_back` (`savegame`) | 0.10.0 |
+| 072 (Q83): a sleeper dies from a blade from any side unless he has bumped into the player; woken, he is only wounded | `a_sleeper_who_is_not_bumped_counts_as_unaware` (`ai`), `a_real_sleeper_dies_from_a_cut_in_bed_and_is_only_wounded_once_awake` (`equipment`) | 0.10.0 |
+| 072 (A2): the rules of the two rows above, in the core | `a_quick_shot_glances_off_an_investigating_guard_who_sees_the_player`, `a_blade_kills_only_a_guard_who_is_not_hunting_and_does_not_see_it_coming` (`ai`) | 0.10.0 |
+| 072 (D9): a sword wound has lines of its own; an arrow keeps the old ones; a pending line survives a save | `a_sword_wound_gets_a_line_of_its_own`, `an_arrow_wound_keeps_the_stick_lines` (`ai`), `a_save_with_a_sword_bark_pending_round_trips`, `a_version_4_save_with_a_hurt_bark_pending_loads` (`save`) | 0.10.0 |
+| Q63, Q81: a drawn bow caps every speed of the player at 1.6 m/s, sprint and ladder included | `a_drawn_bow_slows_the_player_to_crouch_speed` (`player`) | 0.10.0, not built (B1) |
+| 072: an arrow from the north turns the guard north | `an_arrow_from_the_north_turns_the_guard_north` (`arrows`) | 0.10.0, test not written (B2) |
+| 072 (N1): a broadhead or fire arrow below three quarters of a draw glances off a guard who is not unaware; the head sphere scales with the guard's height; an arrow at the knees flies on | `an_arrow_below_three_quarters_draw_glances_off` (`ai`), `the_head_sphere_scales_with_the_guards_height`, `an_arrow_at_the_knees_flies_on` (`arrows`; it passes today and guards the scaling) | 0.10.0, the glance built in `ai`; the rest not built (B2) |
 | 066: each direction its own fall; same seed, same fall; wall or table gives the slump | `each_hit_direction_gives_its_own_fall` (`falls`), `the_same_seed_gives_the_same_fall`, `a_wall_behind_gives_the_slump` | 0.11.0 |
 | 066: the body rests on the floor; carrying still works | `a_fallen_body_rests_on_the_floor` (`falls`), today's carry tests | 0.11.0 |
-| 073: wood keeps an arrow; stone drops it and breaks one in four (seeded) | `an_arrow_in_wood_stays` (`arrows`), `an_arrow_on_stone_breaks_one_time_in_four` | 0.10.0 |
-| 073: a picked-up arrow adds one, up to 20 | `a_picked_up_arrow_adds_one_up_to_the_limit` (`inventory`) | 0.10.0 |
-| 073: an arrow in a guard falls with the body; save and load keep stuck arrows; at most 60 | `an_arrow_in_a_guard_falls_with_him` (`arrows`), `stuck_arrows_survive_save_and_load` (`savegame`), `the_sixty_first_arrow_removes_the_oldest` (`arrows`) | 0.10.0 |
-| 073 (plan v0.10.0, pass 2): a dropped arrow lies on the floor of the shooter's side below the hit, without a noise; an arrow in a walking guard moves with him; a fire arrow that hits a guard is used up; opening a chest drops the arrows in its top | `an_arrow_on_the_upstairs_outer_wall_drops_on_the_shooters_side`, `an_arrow_in_a_walking_guard_moves_with_him`, `a_fire_arrow_that_hits_a_guard_is_used_up` (`arrows`), `opening_a_chest_drops_the_arrows_in_its_top` (`chests`) | 0.10.0 |
+| 073 (B3a, built): every collider has a material that keeps or drops; floor zone, covering and collider in that order; the drop point and the break | `every_collider_of_each_level_has_a_stuff`, `stuff_keeps_wood_earth_and_straw_and_drops_stone_and_metal`, `a_top_face_reads_the_floor_zone_and_a_side_its_covering`, `a_floor_zone_counts_only_at_its_floor`, `the_drop_point_lies_on_the_highest_box_below`, `an_arrow_in_a_railing_drops_at_its_foot`, `every_railing_face_has_a_drop_point` (`level::stuff`) | 0.10.0 |
+| 073 (saves, built): a damaged or surplus record is dropped alone; what a save writes loads back | `a_stuck_arrow_far_away_or_not_a_number_is_dropped`, `a_stuck_arrow_in_a_guard_who_is_not_in_the_save_is_dropped`, `any_stuck_arrows_are_written_and_load_back_as_written` (`save`) | 0.10.0 |
+| 073: wood keeps an arrow; stone drops it and breaks one in four (seeded) | `an_arrow_in_wood_stays` (`arrows`), `an_arrow_on_stone_breaks_one_time_in_four` | 0.10.0, the break built; the rest not built (B3a) |
+| 073: a picked-up arrow adds one, up to 20 | `a_picked_up_arrow_adds_one_up_to_the_limit` (`inventory`) | 0.10.0, not built (B4) |
+| 073: an arrow in a guard falls with the body; save and load keep stuck arrows; at most 60 | `an_arrow_in_a_guard_falls_with_him` (`arrows`), `stuck_arrows_survive_save_and_load` (`savegame`), `the_sixty_first_arrow_removes_the_oldest` (`arrows`) | 0.10.0, not built (B3b) |
+| 073 (plan v0.10.0, pass 2): a dropped arrow lies on the floor of the shooter's side below the hit, without a noise; an arrow in a walking guard moves with him; a fire arrow that hits a guard is used up; opening a chest drops the arrows in its top | `an_arrow_on_the_upstairs_outer_wall_drops_on_the_shooters_side`, `an_arrow_in_a_walking_guard_moves_with_him`, `a_fire_arrow_that_hits_a_guard_is_used_up` (`arrows`), `opening_a_chest_drops_the_arrows_in_its_top` (`chests`) | 0.10.0, the drop point built in `level::stuff`; the rest not built |
 
 ## 14. Saves and releases
 
@@ -973,9 +1010,30 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   loaded in the air counts at the height of his feet at the load until he lands. Test: `published_v0_7_0_quicksaves_round_trip` (C2b).
 - 0.10.0 saves the wound points of `ai::Guard` and the stuck arrows (kind, place, direction, holder, oldest first; an
   arrow in a guard in the frame of his `GuardBody`; plan v0.10.0, D11), so it raises `SAVE_VERSION` to 5. The tier comes from the guard's look and the slowing from his
-  points, so neither is saved; the sighting strength of Q62 is not saved either. A version 4 guard loads in his saved
+  points, so neither is saved; the sighting strength of Q62 is not saved either, and a load starts it
+  unseen. A version 4 guard loads in his saved
   state, with one old wound as 3 points. Test:
   `a_version_4_save_loads_with_old_wounds_as_points` ([plan v0.10.0](../../plans/v0.10.0.md)).
+- 0.10.0, built in A1 (`rr_core::save`). One old wound is `POINTS_PER_OLD_WOUND` 3 points. A guard who is not dead loads
+  with at most 5 points. A stuck-arrow record has `kind`, `pos`, `dir` and `holder`, and is made only by
+  `StuckArrow::new` (place in millimetres, direction a unit vector in three decimals). On load and before writing, a
+  record that `StuckArrow::new` did not make is made again; a record is dropped if its kind is not broadhead or blunt,
+  its direction is zero or not finite, its place is not finite or more than `STUCK_ARROW_REACH` (4096 m) from the origin
+  on an axis, or its guard is not in the save; the newest `MAX_STUCK_ARROWS` (60) are kept. One such record never costs
+  the save. One limit: a file whose record holds `null` or a number too large for an `f32` is refused whole, as any such
+  file is. A pending `Bark::Cut` is saved like any line; `Hurt` keeps its shape for version 4 saves.
+  The longest record measured 308 bytes, the next 304, and sixty 18,244 bytes (limits 340 bytes and 20 KiB).
+- The game writes the list of stuck arrows empty until B3b. B3 must build each record with `StuckArrow::new`, never list
+  a fire, water or poison arrow, and name only a guard of the save as holder.
+- **Arrows that stay, built so far** (plan v0.10.0, D10, the material half of B3a). The material of a collider is
+  `level::blueprint::Stuff`; the lookup and the drop rule are in `level::stuff` (`material_at`, `floor_zone`,
+  `first_hit`, `drop_point`, `breaks`). No arrow uses them yet. Readings taken: an `Air` box (the level edge, the quay
+  edge, the rope guard, a railing) never catches a dropped arrow; coverings count on sides and undersides only; water
+  drops; flames and coals are `Air`; a floor zone counts on a top face only when the top lies at most 0.2 m
+  (`ZONE_FLOOR`) above the zone's floor side. Known limits: an arrow that meets a drawn baluster, post or rail of a
+  mission railing drops; the open room under tables, chairs and benches and the open sides of four-poster beds stay
+  solid, so an arrow there stays in the face of the box, in the air. A dropped arrow lies on the top of the box itself.
+  In a test that builds a `StaticWorld` by hand, a box without a material counts as not `Air`.
 - 0.11.0 saves the rest of the fight (fight state and timer, pause, the keep-away point, the parry after a melee wound),
   the token holders (up to two, N1), the block and the fall pose, so it raises `SAVE_VERSION` to 6. The place a guard
   walks to round the player (6.3, N1) is derived from the guards in the fight and is not saved.
