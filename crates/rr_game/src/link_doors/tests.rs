@@ -894,20 +894,30 @@ fn stick(app: &mut App, kind: rr_core::inventory::ArrowKind, at: Vec3) -> Entity
         .id()
 }
 
+/// Sticks an arrow of `kind` at `at`, pointing `dir`, as one that flew
+/// that way and stuck there.
+fn stick_into(app: &mut App, kind: rr_core::inventory::ArrowKind, at: Vec3, dir: Vec3) -> Entity {
+    let e = stick(app, kind, at);
+    app.world_mut().get_mut::<Transform>(e).unwrap().rotation = crate::arrows::arrow_rotation(dir);
+    e
+}
+
 #[test]
 fn arrows_stuck_in_a_link_door_go_with_its_leaves() {
-    // Final review, #4: an opened link door hides its leaves, so the arrows
-    // stuck in them go too, a burning one with its light. An arrow stuck 4 cm
-    // off the leaf's box goes with it; one stuck 2.5 m higher up stays. A barred door that does not open keeps its arrows.
+    // Final review, #4, and D10 of plan v0.10.0: an opened link door hides
+    // its leaves, so the arrows stuck in them leave them and lie below, on
+    // the side they came from, a burning one with its light. An arrow stuck
+    // 4 cm off the leaf's box drops with it; one stuck 2.5 m higher up
+    // stays. A barred door that does not open keeps its arrows.
     use rr_core::inventory::ArrowKind;
     let mut app = level(MissionId::Mansion);
     let (_, d) = door(&mut app, "kitchen_door");
     let size = d.blocker.max - d.blocker.min;
     let thin = if size.x < size.z { Vec3::X } else { Vec3::Z };
     let face = d.blocker.center() + thin * (thin.dot(size) * 0.5 + 0.04);
-    let fire = stick(&mut app, ArrowKind::Fire, d.blocker.center());
-    let broadhead = stick(&mut app, ArrowKind::Broadhead, face);
-    let beside = stick(&mut app, ArrowKind::Broadhead, face + Vec3::Y * 2.5);
+    let fire = stick_into(&mut app, ArrowKind::Fire, d.blocker.center(), -thin);
+    let broadhead = stick_into(&mut app, ArrowKind::Broadhead, face, -thin);
+    let beside = stick_into(&mut app, ArrowKind::Broadhead, face + Vec3::Y * 2.5, -thin);
     let (_, barred) = door(&mut app, "front_door");
     let kept = stick(&mut app, ArrowKind::Broadhead, barred.blocker.center());
     run(&mut app, 2);
@@ -925,12 +935,96 @@ fn arrows_stuck_in_a_link_door_go_with_its_leaves() {
     press(&mut app);
     assert!(!shut(&mut app, "kitchen_door"));
     run(&mut app, 2);
-    let there = |app: &App, e: Entity| app.world().get_entity(e).is_ok();
-    assert!(!there(&app, fire), "the fire arrow in the leaf");
-    assert!(!there(&app, broadhead), "the broadhead on the leaf's face");
-    assert!(there(&app, beside), "the arrow above the door");
-    assert!(there(&app, kept), "the arrow in the barred door");
-    assert_eq!(burning(&app), 0, "its light is gone");
+    let at = |app: &App, e: Entity| *app.world().get::<Transform>(e).unwrap();
+    let world = app.world().resource::<crate::level::StaticWorld>().clone();
+    let half = thin.dot(size) * 0.5;
+    for (e, what) in [
+        (fire, "the fire arrow in the leaf"),
+        (broadhead, "the broadhead on the leaf's face"),
+    ] {
+        let t = at(&app, e);
+        let out = (t.translation - d.blocker.center()).dot(thin);
+        assert!(
+            out > half + 0.09 && out < half + 0.2,
+            "{what} lies on its side: {out}"
+        );
+        let floor = crate::level::stuff::rest_below(
+            &world.collision.boxes,
+            &world.stuff,
+            t.translation + Vec3::Y * 0.01,
+        );
+        assert_eq!(Some(t.translation), floor, "{what} lies on the floor below");
+        assert!(t.translation.y < d.blocker.min.y + 0.3, "{what}: {t:?}");
+        assert!(
+            (t.rotation * Vec3::NEG_Z).y.abs() < 1e-5,
+            "{what} lies flat"
+        );
+    }
+    assert_eq!(
+        at(&app, beside).translation,
+        face + Vec3::Y * 2.5,
+        "the arrow above the door"
+    );
+    assert_eq!(
+        at(&app, kept).translation,
+        barred.blocker.center(),
+        "the arrow in the barred door"
+    );
+    assert_eq!(burning(&app), 1, "the fire arrow burns on where it lies");
+}
+
+#[test]
+fn a_guard_with_arrows_beside_an_opening_link_door_keeps_them() {
+    // An arrow in a guard who stands in front of the kitchen door, its origin
+    // on the leaf's face, stays in him when the door opens.
+    use crate::arrows::stay::{GuardFrames, HeldBy, TIP_REACH, in_leaf};
+    use crate::guards::GuardBrain;
+    use bevy::ecs::system::RunSystemOnce;
+    use rr_core::inventory::ArrowKind;
+    let mut app = level(MissionId::Mansion);
+    let (_, d) = door(&mut app, "kitchen_door");
+    let size = d.blocker.max - d.blocker.min;
+    let thin = if size.x < size.z { Vec3::X } else { Vec3::Z };
+    let face = d.blocker.center() + thin * (thin.dot(size) * 0.5);
+    let g = app
+        .world_mut()
+        .query_filtered::<Entity, With<GuardBrain>>()
+        .iter(app.world())
+        .next()
+        .unwrap();
+    let feet = face.with_y(d.blocker.min.y) + thin * TIP_REACH;
+    app.world_mut().get_mut::<Transform>(g).unwrap().translation = feet;
+    run(&mut app, 1);
+    let pose = app
+        .world_mut()
+        .run_system_once(move |f: GuardFrames| f.pose(g))
+        .unwrap()
+        .unwrap();
+    let chest = pose.body * pose.bend(crate::guards::model::body::Segment::Chest);
+    let to_rest = chest.inverse();
+    let origin = feet + Vec3::Y * 1.2 - thin * TIP_REACH;
+    let held = HeldBy {
+        guard: g,
+        place: to_rest.transform_point3(origin),
+        dir: to_rest.transform_vector3(-thin).normalize(),
+    };
+    let arrow = stick_into(&mut app, ArrowKind::Broadhead, origin, -thin);
+    app.world_mut().entity_mut(arrow).insert(held);
+    run(&mut app, 1);
+    let t = *app.world().get::<Transform>(arrow).unwrap();
+    assert!(
+        in_leaf(&d.blocker, t.translation),
+        "it sits in the leaf's reach: {t:?}"
+    );
+    stand(&mut app, "kitchen_door", true);
+    press(&mut app);
+    assert!(!shut(&mut app, "kitchen_door"));
+    run(&mut app, 2);
+    assert_eq!(
+        app.world().get::<HeldBy>(arrow).map(|h| h.guard),
+        Some(g),
+        "it stays in him"
+    );
 }
 
 #[test]

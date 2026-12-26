@@ -1029,3 +1029,64 @@ fn everything_usable_in_the_shipped_levels_has_a_free_line_to_the_eye() {
         }
     }
 }
+
+#[test]
+fn an_arrow_in_a_yard_door_drops_when_it_swings() {
+    // D10 of plan v0.10.0: an arrow in the shed door's leaf drops when the
+    // leaf starts to swing; one in the wall beside it stays.
+    let mut app = game_app();
+    let door = app.world().resource::<LevelBlueprint>().0.doors[0].clone();
+    place(&mut app, Vec3::new(-16.4, 0.0, -10.4), door.center(0.0));
+    run(&mut app, 2);
+    let leaf = door.bounds(0.0);
+    let size = leaf.max - leaf.min;
+    let thin = if size.x < size.z { Vec3::X } else { Vec3::Z };
+    let half = thin.dot(size) * 0.5;
+    // The face away from the shed, shot from outside.
+    let face = leaf.center()
+        + thin
+            * half
+            * if thin.dot(Vec3::new(-16.4, 0.0, -10.4) - leaf.center()) > 0.0 {
+                -1.0
+            } else {
+                1.0
+            };
+    let out_dir = (face - leaf.center()).normalize();
+    let stuck = |app: &mut App, at: Vec3| {
+        app.world_mut()
+            .spawn((
+                crate::arrows::Arrow {
+                    vel: -out_dir,
+                    kind: rr_core::inventory::ArrowKind::Broadhead,
+                    stuck: true,
+                    age: 0.0,
+                    power: crate::arrows::FULL_DRAW,
+                },
+                Transform::from_translation(at)
+                    .with_rotation(crate::arrows::arrow_rotation(-out_dir)),
+            ))
+            .id()
+    };
+    let in_leaf = stuck(&mut app, face.with_y(1.2));
+    let wall = stuck(&mut app, face.with_y(leaf.max.y + 0.5));
+    run(&mut app, 2);
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 3);
+    let t = *app
+        .world()
+        .get::<Transform>(in_leaf)
+        .expect("it lies there");
+    let out = (t.translation - leaf.center()).dot(out_dir);
+    assert!(
+        (out - (half + 0.1)).abs() < 1e-4,
+        "outside the shed, 0.1 m out: {out}"
+    );
+    assert!(t.translation.y < leaf.min.y + 0.2, "on the ground: {t:?}");
+    assert!((t.rotation * Vec3::NEG_Z).y.abs() < 1e-5, "it lies flat");
+    let w = *app.world().get::<Transform>(wall).unwrap();
+    assert_eq!(
+        w.translation,
+        face.with_y(leaf.max.y + 0.5),
+        "the arrow above the door"
+    );
+}

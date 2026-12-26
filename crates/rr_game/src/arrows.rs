@@ -8,7 +8,9 @@
 //! [`Wounded`], so he flinches as from a sword (combat design, section 8).
 //!
 //! A broadhead sticks where the level keeps it: in wood, earth, straw and
-//! the other materials of [`Stuff::keeps`]. From stone, plaster, metal and
+//! the other materials of [`Stuff::keeps`], and stays there, as does an
+//! arrow that comes to lie; at most 60 stay, and one in a guard stays in
+//! him ([`stay`]). From stone, plaster, metal and
 //! the rest it drops at once and lies on the highest box below the face
 //! ([`stuff::drop_point`]), or is gone when nothing below catches it; one
 //! in four of those that met something hard breaks ([`stuff::breaks`],
@@ -17,13 +19,14 @@
 //! drop from every material, and off a guard at his feet. So does a
 //! broadhead that glances off a guard; neither breaks there. The drop makes
 //! no second noise: the impact's noise has already sounded at the hit.
+//! A poison arrow is used up at impact, like a water arrow.
 //! Water arrows burst and put out flames within [`DOUSE_RADIUS`] of the
 //! splash, both the rendered light and the gameplay light field (which is
 //! rebuilt from the same [`GameLight`] entities).
 //!
 //! A fire arrow burns in flight and for [`FIRE_BURN_AFTER_STICKING`] seconds
 //! after it sticks or comes to lie; a water splash within [`DOUSE_RADIUS`]
-//! puts it out at once ([`Doused`]). While it burns it adds its own light to the light
+//! puts it out at once ([`Doused`]). Then it is used up and gone. While it burns it adds its own light to the light
 //! field ([`arrow_light`], handed over in [`BurningArrows`]), so guards
 //! see a thief standing near it.
 
@@ -43,14 +46,14 @@ use rr_core::ai::{HitOutcome, HitZone, hit_by_arrow};
 use rr_core::inventory::ArrowKind;
 use rr_core::stealth::{FIRE_ARROW_LIGHT, NoiseEvent, NoiseKind};
 
+pub mod stay;
+
 /// Gravity in m/s².
 pub const GRAVITY: f32 = 9.81;
 /// Water splash reach in metres.
 pub const DOUSE_RADIUS: f32 = 1.0;
 /// Hit radius of a straw target's painted face.
 pub const TARGET_RADIUS: f32 = 0.5;
-/// Seconds before a stuck arrow is cleared away.
-pub const STUCK_LIFETIME: f32 = 60.0;
 /// Loudness of a blunt arrow's impact.
 pub const BLUNT_LOUDNESS: f32 = 1.1;
 /// Seconds a fire arrow keeps burning after it has stuck.
@@ -95,12 +98,15 @@ pub enum Rest {
     Stuck,
     /// It lies at this point.
     Lies(Vec3),
+    /// It stays in this guard.
+    InGuard(Entity),
     /// It is gone.
     Gone,
 }
 
 /// Where an arrow of `kind` that hit the level and met `met` there comes
-/// to rest: stuck where the material keeps it, unless it is blunt (a box
+/// to rest: a poison arrow is used up; any other sticks where the
+/// material keeps it, unless it is blunt (a box
 /// without a material keeps, as every box did before D10); else at `lies`,
 /// the drop point, unless nothing caught it there or it breaks. It breaks
 /// when `roll` says so ([`stuff::breaks`]) and what it met is hard: a
@@ -110,21 +116,28 @@ pub fn rest_in_level(kind: ArrowKind, met: Option<Stuff>, lies: Option<Vec3>, ro
     let keeps = met.is_none_or(Stuff::keeps);
     let hard = met.is_some_and(|m| !m.keeps() && !matches!(m, Stuff::Air | Stuff::Water));
     match lies {
+        _ if kind == ArrowKind::Poison => Rest::Gone,
         _ if keeps && kind != ArrowKind::Blunt => Rest::Stuck,
         Some(at) if !(hard && roll) => Rest::Lies(at),
         _ => Rest::Gone,
     }
 }
 
-/// Where an arrow of `kind` that hit a guard with `outcome` comes to
+/// Where an arrow of `kind` that hit `guard` with `outcome` comes to
 /// rest: a blunt arrow, and a broadhead that glanced off him, lie at
-/// `below`, the point under the hit, unbroken; every other arrow is gone
-/// (a fire arrow is used up, and until arrows stay in guards so is the
-/// rest).
-pub fn rest_on_guard(kind: ArrowKind, outcome: HitOutcome, below: Option<Vec3>) -> Rest {
+/// `below`, the point under the hit, unbroken; a broadhead that did not
+/// glance off stays in him; every other arrow is gone (fire, water and
+/// poison are used up).
+pub fn rest_on_guard(
+    kind: ArrowKind,
+    outcome: HitOutcome,
+    below: Option<Vec3>,
+    guard: Entity,
+) -> Rest {
     match (kind, outcome, below) {
         (ArrowKind::Blunt, _, Some(at))
         | (ArrowKind::Broadhead, HitOutcome::Startled, Some(at)) => Rest::Lies(at),
+        (ArrowKind::Broadhead, o, _) if o != HitOutcome::Startled => Rest::InGuard(guard),
         _ => Rest::Gone,
     }
 }
@@ -362,6 +375,7 @@ pub fn fly_arrows(
     mut noise: MessageWriter<Noise>,
     mut sfx: MessageWriter<Sfx>,
     mut wounded: MessageWriter<Wounded>,
+    frames: stay::GuardFrames,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
@@ -380,10 +394,12 @@ pub fn fly_arrows(
     }
     let target_list: Vec<StrawTarget> = targets.iter().copied().collect();
     let mut splashes: Vec<Vec3> = Vec::new();
-    for (e, mut arrow, mut t, _) in &mut arrows {
+    for (e, mut arrow, mut t, doused) in &mut arrows {
         arrow.age += dt;
         if arrow.stuck {
-            if arrow.age > STUCK_LIFETIME {
+            // At rest it stays, but a fire arrow is used up once it has
+            // burnt out or is put out.
+            if arrow.kind == ArrowKind::Fire && !arrow_burns(&arrow, doused) {
                 commands.entity(e).despawn();
             }
             continue;
@@ -430,7 +446,7 @@ pub fn fly_arrows(
                     }
                     below = below_guard(&world, feet.translation, point);
                 }
-                rest_on_guard(arrow.kind, outcome, below)
+                rest_on_guard(arrow.kind, outcome, below, g)
             }
             HitThing::Dummy(d) => {
                 if let Ok((_, mut dummy, _)) = dummies.get_mut(d) {
@@ -482,6 +498,15 @@ pub fn fly_arrows(
                 t.translation = at;
                 t.rotation = lying_rotation(vel);
             }
+            Rest::InGuard(g) => {
+                let Some(pose) = frames.pose(g) else {
+                    commands.entity(e).despawn();
+                    continue;
+                };
+                let held = pose.seat(g, point, vel);
+                *t = pose.place(&held);
+                commands.entity(e).insert(held);
+            }
             Rest::Gone => {
                 commands.entity(e).despawn();
                 continue;
@@ -531,12 +556,17 @@ impl Plugin for ArrowsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<BurningArrows>()
             .init_resource::<ShotCount>()
+            .init_resource::<stay::RestCount>()
             .add_systems(
                 FixedUpdate,
-                (fly_arrows, publish_arrow_lights)
+                (fly_arrows, stay::keep_the_newest, publish_arrow_lights)
                     .chain()
                     .after(crate::player::simulate_player)
                     .before(crate::stealth::StealthUpdate),
+            )
+            .add_systems(
+                Update,
+                stay::follow_guards.after(crate::guards::model::rig::pose_guards),
             );
     }
 }
@@ -623,8 +653,9 @@ mod tests {
         assert_eq!(state(&app, g), AwarenessState::Dead);
         let m = &app.world().resource::<Mission>().0;
         assert_eq!((m.kills, m.knockouts), (1, 0));
-        // An arrow in a body is not left stuck in the air.
-        assert!(app.world().get_entity(arrow).is_err());
+        // The arrow stays in him and goes down with him.
+        let held = app.world().get::<stay::HeldBy>(arrow).map(|h| h.guard);
+        assert_eq!(held, Some(g));
     }
 
     #[test]
@@ -636,7 +667,8 @@ mod tests {
         assert_eq!(brain.points, rr_core::ai::BODY_ARROW_POINTS);
         let m = &app.world().resource::<Mission>().0;
         assert_eq!((m.kills, m.knockouts), (0, 0));
-        assert!(app.world().get_entity(arrow).is_err());
+        let held = app.world().get::<stay::HeldBy>(arrow).map(|h| h.guard);
+        assert_eq!(held, Some(g), "it stays in him");
     }
 
     #[test]
@@ -737,28 +769,43 @@ mod tests {
     }
 
     #[test]
-    fn stuck_arrows_are_cleared_after_their_lifetime() {
-        let mut app = game_app();
-        let mut stuck = |age: f32| {
-            app.world_mut()
-                .spawn((
-                    Arrow {
-                        vel: Vec3::ZERO,
-                        kind: ArrowKind::Broadhead,
-                        stuck: true,
-                        age,
-                        power: FULL_DRAW,
-                    },
-                    Transform::from_xyz(0.0, 1.0, 0.0),
-                ))
-                .id()
-        };
-        let old = stuck(STUCK_LIFETIME - 0.01);
-        let fresh = stuck(0.0);
+    fn an_arrow_in_wood_stays() {
+        use rr_core::campaign::MissionId;
+        // Shot into the wainscot, then an hour on: it is still there.
+        let mut app = mission(MissionId::Mansion);
+        let arrow = shoot(&mut app, ArrowKind::Broadhead, WAINSCOT, Vec3::Z);
+        let (a, t) = rest_of(&app, arrow).expect("it stuck");
+        assert!(a.stuck);
+        app.world_mut().get_mut::<Arrow>(arrow).unwrap().age = 3600.0;
         run(&mut app, 4);
-        assert!(app.world().get_entity(old).is_err());
-        let age = app.world().get::<Arrow>(fresh).unwrap().age;
-        assert!(age > 0.0 && age < 0.1, "{age}");
+        let (_, later) = rest_of(&app, arrow).expect("it stays");
+        assert_eq!(later.translation, t.translation);
+    }
+
+    #[test]
+    fn a_fire_arrow_is_used_up_when_it_burns_out_or_is_put_out() {
+        let mut app = game_app();
+        let burning = put(
+            &mut app,
+            fire(true, FIRE_BURN_AFTER_STICKING - 0.5),
+            Vec3::Y,
+        );
+        let burnt = put(
+            &mut app,
+            fire(true, FIRE_BURN_AFTER_STICKING + 0.01),
+            Vec3::Y,
+        );
+        let doused = put(&mut app, fire(true, 0.0), Vec3::Y);
+        app.world_mut().entity_mut(doused).insert(Doused);
+        run(&mut app, 2);
+        assert!(app.world().get_entity(burning).is_ok(), "it still burns");
+        assert!(app.world().get_entity(burnt).is_err(), "burnt out");
+        assert!(app.world().get_entity(doused).is_err(), "put out");
+        run(&mut app, 40);
+        assert!(
+            app.world().get_entity(burning).is_err(),
+            "burnt out at last"
+        );
     }
 
     #[test]
@@ -944,7 +991,8 @@ mod tests {
         let splash = put(&mut app, water, spot + Vec3::Y * 0.5);
         run(&mut app, 6);
         assert!(app.world().get_entity(splash).is_err(), "it burst");
-        assert!(app.world().get::<Doused>(near).is_some());
+        // Put out, the near one is used up (D10 of plan v0.10.0).
+        assert!(app.world().get_entity(near).is_err(), "put out and used up");
         assert!(app.world().get::<Doused>(far).is_none());
         assert_eq!(lit_arrow_ids(&app), vec![ARROW_LIGHT_IDS + far.index_u32()]);
     }
@@ -1373,12 +1421,35 @@ mod tests {
         assert_eq!(lights(&app).len(), 1, "it burns on");
         run(&mut app, 70);
         assert!(lights(&app).is_empty(), "burnt out");
-        assert!(rest_of(&app, fire).is_some(), "it still lies there");
+        assert!(rest_of(&app, fire).is_none(), "burnt out, it is used up");
     }
 
     /// Counts every `falls::Impact`.
     #[derive(Resource, Default)]
     struct Fell(usize);
+
+    #[test]
+    fn a_poison_arrow_is_used_up_at_impact() {
+        use rr_core::campaign::MissionId;
+        // In the wainscot, which keeps a broadhead: it is gone, with the
+        // noise of any arrow at the hit.
+        let mut app = mission(MissionId::Mansion);
+        app.init_resource::<Heard>().add_systems(
+            Last,
+            |mut n: MessageReader<Noise>, mut h: ResMut<Heard>| {
+                h.0.extend(n.read().map(|n| n.0));
+            },
+        );
+        let arrow = shoot(&mut app, ArrowKind::Poison, WAINSCOT, Vec3::Z);
+        assert!(rest_of(&app, arrow).is_none());
+        let heard = &app.world().resource::<Heard>().0;
+        assert_eq!(heard.len(), 1, "{heard:?}");
+        assert_eq!(heard[0].kind, NoiseKind::ArrowImpact);
+        // In a guard it is gone too.
+        let mut app = game_app();
+        let (_, arrow) = shoot_gerald(&mut app, ArrowKind::Poison);
+        assert!(app.world().get_entity(arrow).is_err());
+    }
 
     #[test]
     fn a_dropped_arrow_makes_no_second_noise() {
@@ -1549,6 +1620,10 @@ mod tests {
         assert_eq!(rest_in_level(Fire, None, None, true), Rest::Stuck);
         assert_eq!(rest_in_level(Blunt, wood, Some(p), true), Rest::Lies(p));
         assert_eq!(rest_in_level(Blunt, None, None, false), Rest::Gone);
+        // A poison arrow is used up at impact, like a water arrow.
+        for met in [wood, stone, None] {
+            assert_eq!(rest_in_level(Poison, met, Some(p), false), Rest::Gone);
+        }
         // Off what does not keep it lies at the drop point, unless nothing
         // catches it or the roll breaks it on something hard.
         assert_eq!(
@@ -1570,34 +1645,46 @@ mod tests {
             Rest::Gone
         );
         // On a guard: a blunt arrow and a broadhead that glances off lie
-        // below; every other arrow is gone.
+        // below; a broadhead that does not glance stays in him; every other
+        // arrow is gone.
+        let g = Entity::from_raw_u32(7).unwrap();
         assert_eq!(
-            rest_on_guard(Blunt, HitOutcome::KnockedOut, Some(p)),
-            Rest::Lies(p)
-        );
-        assert_eq!(rest_on_guard(Blunt, HitOutcome::Startled, None), Rest::Gone);
-        assert_eq!(
-            rest_on_guard(Broadhead, HitOutcome::Startled, Some(p)),
+            rest_on_guard(Blunt, HitOutcome::KnockedOut, Some(p), g),
             Rest::Lies(p)
         );
         assert_eq!(
-            rest_on_guard(Broadhead, HitOutcome::Wounded, Some(p)),
+            rest_on_guard(Blunt, HitOutcome::Startled, None, g),
             Rest::Gone
         );
         assert_eq!(
-            rest_on_guard(Broadhead, HitOutcome::Killed, Some(p)),
+            rest_on_guard(Broadhead, HitOutcome::Startled, Some(p), g),
+            Rest::Lies(p)
+        );
+        for outcome in [
+            HitOutcome::Wounded,
+            HitOutcome::Killed,
+            HitOutcome::NoEffect,
+        ] {
+            assert_eq!(
+                rest_on_guard(Broadhead, outcome, None, g),
+                Rest::InGuard(g),
+                "{outcome:?}"
+            );
+        }
+        assert_eq!(
+            rest_on_guard(Fire, HitOutcome::Startled, Some(p), g),
             Rest::Gone
         );
         assert_eq!(
-            rest_on_guard(Fire, HitOutcome::Startled, Some(p)),
+            rest_on_guard(Fire, HitOutcome::Killed, Some(p), g),
             Rest::Gone
         );
         assert_eq!(
-            rest_on_guard(Poison, HitOutcome::Poisoned, Some(p)),
+            rest_on_guard(Poison, HitOutcome::Poisoned, Some(p), g),
             Rest::Gone
         );
         assert_eq!(
-            rest_on_guard(Water, HitOutcome::Startled, Some(p)),
+            rest_on_guard(Water, HitOutcome::Startled, Some(p), g),
             Rest::Gone
         );
     }

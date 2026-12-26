@@ -1598,7 +1598,8 @@ fn a_loosed_fire_arrows_light_sticks_lights_around_and_burns_down() {
             .count()
     };
     assert_eq!(glow(&mut app), 1);
-    // Eight seconds later it has burnt down; the shaft stays.
+    // Eight seconds later it has burnt down and is used up (D10 of plan
+    // v0.10.0).
     run(&mut app, 8 * 60);
     assert!(
         app.world()
@@ -1608,7 +1609,7 @@ fn a_loosed_fire_arrows_light_sticks_lights_around_and_burns_down() {
             .is_none()
     );
     assert_eq!(glow(&mut app), 0);
-    assert!(app.world().get_entity(arrow).is_ok());
+    assert!(app.world().get_entity(arrow).is_err());
 }
 
 // ---- The arc of a blow (WISH-067; combat design 4.2 and 4.3) ----

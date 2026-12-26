@@ -522,6 +522,7 @@ pub fn capture(world: &mut World) -> SaveGame {
         .extend(crate::link_doors::open_link_doors(world));
     changes.meat = crate::animals::capture_meat(world);
     changes.encounters = world.resource::<crate::animals::Encounters>().0;
+    changes.stuck_arrows = crate::arrows::stay::records(world);
     let animals = crate::animals::capture_animals(world);
     SaveGame::new(
         world.resource::<SelectedMission>().0,
@@ -677,6 +678,8 @@ pub fn apply(world: &mut World, save: &SaveGame) {
     }
     crate::flow::reset_key_doors(world);
     crate::link_doors::restore_link_doors(world, &save.world.open_doors);
+    // After the doors, so no leaf drops an arrow the save put there.
+    crate::arrows::stay::restore(world, &save.world.stuck_arrows, crate::viewmodel::ArrowLook);
     crate::animals::restore(
         world,
         &save.animals,

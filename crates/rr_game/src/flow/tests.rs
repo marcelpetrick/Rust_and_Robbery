@@ -1138,3 +1138,55 @@ fn a_continued_save_keeps_its_own_arrows() {
     assert_eq!(broadheads(&app), 5);
     assert!(app.world().resource::<PlayerInventory>().0.bow);
 }
+
+/// The box of a door's leaf as the world sees it.
+fn door_box(app: &App, door: Entity) -> crate::collision::Aabb {
+    let t = app.world().get::<Transform>(door).unwrap();
+    let c = app.world().get::<Collider>(door).unwrap();
+    crate::collision::Aabb::from_center(t.translation, c.half_extents)
+}
+
+#[test]
+fn an_arrow_in_a_key_door_drops_when_it_opens() {
+    // D10 of plan v0.10.0: the key hides the leaf, and an arrow stuck in it
+    // lies on the floor in front of it, on the side it came from.
+    let mut app = game_app();
+    request(&mut app, FlowRequest::Start(MissionId::Mansion));
+    let (door, _, key_id) = locked_door(&mut app);
+    run(&mut app, 1);
+    let leaf = door_box(&app, door);
+    let size = leaf.max - leaf.min;
+    let thin = if size.x < size.z { Vec3::X } else { Vec3::Z };
+    let half = thin.dot(size) * 0.5;
+    let face = leaf.center() + thin * half;
+    let arrow = app
+        .world_mut()
+        .spawn((
+            crate::arrows::Arrow {
+                vel: -thin,
+                kind: rr_core::inventory::ArrowKind::Broadhead,
+                stuck: true,
+                age: 0.0,
+                power: crate::arrows::FULL_DRAW,
+            },
+            Transform::from_translation(face).with_rotation(crate::arrows::arrow_rotation(-thin)),
+        ))
+        .id();
+    run(&mut app, 1);
+    take_key(&mut app, key_id);
+    run(&mut app, 1);
+    let t = *app.world().get::<Transform>(arrow).expect("it lies there");
+    let out = (t.translation - leaf.center()).dot(thin);
+    assert!(
+        (out - (half + 0.1)).abs() < 1e-4,
+        "on its side, 0.1 m out: {out}"
+    );
+    assert!(t.translation.y < leaf.min.y + 0.3, "on the floor: {t:?}");
+    let world = app.world().resource::<crate::level::StaticWorld>().clone();
+    let floor = crate::level::stuff::rest_below(
+        &world.collision.boxes,
+        &world.stuff,
+        t.translation + Vec3::Y * 0.01,
+    );
+    assert_eq!(floor, Some(t.translation));
+}

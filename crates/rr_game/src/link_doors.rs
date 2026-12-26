@@ -4,7 +4,8 @@
 //! The mansion's front gate, front door, kitchen door and garden doors are
 //! shut in the level data ([`DoorAccess::Link`]). The thief opens one with
 //! the use key from a side its link allows (`rr_core::campaign::doors`):
-//! the leaf goes, with the arrows stuck in it, the door stops blocking, a
+//! the leaf goes, the arrows stuck in it drop to the floor on the side they
+//! came from (an arrow in a guard stays in him), the door stops blocking, a
 //! notice says what he did, and every guard in earshot hears a door.
 //! Looking at one shows what it is, like a locked chest does. It stays
 //! open until a restart, or a load of a save in which it was shut: saves
@@ -14,6 +15,7 @@
 //! walk grids follow the colliders.
 
 use crate::arrows::Arrow;
+use crate::arrows::stay::{HeldBy, LEAF_REACH, drop_off, off_leaf};
 use crate::collision::Aabb;
 use crate::hud::Notify;
 use crate::interact::{Candidate, Focus};
@@ -36,7 +38,7 @@ const GRAB_MIN: f32 = 0.7;
 const GRAB_MAX: f32 = 1.0;
 /// How far round a link door's shut box an arrow still sticks in its
 /// leaves: an arrow stops where its tip meets the box.
-pub const STUCK_REACH: f32 = 0.05;
+pub const STUCK_REACH: f32 = LEAF_REACH;
 
 /// True when `arrow`, at `at`, is stuck in the leaves of a link door
 /// whose shut box is `blocker`: within [`STUCK_REACH`] of that box. An
@@ -154,7 +156,8 @@ pub fn use_link_doors(
     state: Res<PlayerState>,
     mut doors: Query<(&mut MissionDoor, &LinkDoor), With<Collider>>,
     leaves: Query<(Entity, &DoorLeaf)>,
-    arrows: Query<(Entity, &Arrow, &Transform)>,
+    mut arrows: Query<(Entity, &Arrow, &mut Transform), Without<HeldBy>>,
+    world: Res<crate::level::StaticWorld>,
     mut notify: MessageWriter<Notify>,
     mut noise: MessageWriter<Noise>,
     mut sfx: MessageWriter<Sfx>,
@@ -180,13 +183,18 @@ pub fn use_link_doors(
     for (leaf, _) in leaves.iter().filter(|(_, l)| l.door == door.id) {
         commands.entity(leaf).insert(Visibility::Hidden);
     }
-    // The arrows stuck in the leaves go with them, a burning one with its
-    // light.
-    for (arrow, ..) in arrows
-        .iter()
-        .filter(|(_, a, t)| stuck_in(&tag.blocker, a, t.translation))
-    {
-        commands.entity(arrow).despawn();
+    // The arrows stuck in the leaves drop to the floor in front of them, a
+    // burning one with its light (D10 of plan v0.10.0).
+    for (arrow, a, mut t) in &mut arrows {
+        if stuck_in(&tag.blocker, a, t.translation) {
+            let lies = off_leaf(
+                &world,
+                &tag.blocker,
+                t.translation,
+                t.rotation * Vec3::NEG_Z,
+            );
+            drop_off(&mut commands, arrow, &mut t, lies);
+        }
     }
     notify.write(Notify(words.opened.to_string()));
     noise.write(Noise(NoiseEvent::new(

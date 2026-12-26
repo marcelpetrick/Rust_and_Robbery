@@ -8,6 +8,8 @@
 //! records the one-off changes to the yard (door, targets hit, dummy,
 //! dousing) that the tutorial and saves need.
 
+use crate::arrows::Arrow;
+use crate::arrows::stay::{HeldBy, drop_off, in_leaf, off_leaf};
 use crate::chests::{ChestItem, TreasureChest, chest_label, item_label};
 use crate::collision::Aabb;
 use crate::falls::{Impact, SHOULDER_DROP_SPEED};
@@ -962,10 +964,19 @@ fn watch_body_move(
 }
 
 /// Swings doors and moves their collision box at the ends of the swing.
+/// When a leaf starts to swing, the arrows stuck in it drop to the ground
+/// on the side they came from (D10 of plan v0.10.0).
+#[allow(clippy::type_complexity)] // Doors, leaves and arrows, kept apart.
 pub fn swing_doors(
+    mut commands: Commands,
     time: Res<Time>,
+    world: Res<StaticWorld>,
     mut doors: Query<(&mut Door, &mut Transform, &mut Collider)>,
-    mut leaves: Query<(&DoorLeaf, &mut Transform), Without<Door>>,
+    mut leaves: Query<(&DoorLeaf, &mut Transform), (Without<Door>, Without<Arrow>)>,
+    mut arrows: Query<
+        (Entity, &Arrow, &mut Transform),
+        (Without<Door>, Without<DoorLeaf>, Without<HeldBy>),
+    >,
 ) {
     let dt = time.delta_secs();
     for (mut door, mut t, mut collider) in &mut doors {
@@ -973,6 +984,15 @@ pub fn swing_doors(
         let step = (target - door.t).clamp(-DOOR_SPEED * dt, DOOR_SPEED * dt);
         if step == 0.0 {
             continue;
+        }
+        if (door.t - (1.0 - target)).abs() < 1e-4 {
+            let leaf = door.spec.bounds(door.t);
+            for (arrow, a, mut at) in &mut arrows {
+                if a.stuck && in_leaf(&leaf, at.translation) {
+                    let lies = off_leaf(&world, &leaf, at.translation, at.rotation * Vec3::NEG_Z);
+                    drop_off(&mut commands, arrow, &mut at, lies);
+                }
+            }
         }
         door.t += step;
         // The blocking box jumps to the end state at once, so nothing can
