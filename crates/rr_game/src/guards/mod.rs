@@ -98,6 +98,12 @@ pub const CAUGHT_LINES: [&str; 4] = [
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct GuardBrain(pub Guard);
 
+/// A guard who stands at a post (the level data's [`GuardRole::Sentry`]):
+/// he walks over to look at a lure and keeps near his posts (Q74). The
+/// role comes from the level, not from a save.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Sentry;
+
 /// Name, voice, body and peg leg of a guard.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct GuardInfo {
@@ -547,8 +553,25 @@ pub fn perceive(
             .copied()
             .filter(|b| can_see(guard, *b, occ))
             .collect(),
+        lure: heard_lure(guard, noises, occ),
         ..Perception::default()
     }
+}
+
+/// Where the loudest lure that `guard` hears in the open this tick
+/// landed (Q74): a noise of a kind that lures ([`NoiseKind::is_lure`]), at
+/// or above his hearing threshold, with nothing solid between. A lure
+/// beyond a wall is a noise like any other.
+///
+/// [`NoiseKind::is_lure`]: rr_core::stealth::NoiseKind::is_lure
+pub fn heard_lure(guard: &Guard, noises: &[NoiseEvent], occ: &dyn Occlusion) -> Option<V3> {
+    noises
+        .iter()
+        .filter(|n| n.kind.is_lure() && !occ.blocked(n.pos, guard.pos))
+        .map(|n| (n.pos, perceived_loudness_dyn(n, guard.pos, occ)))
+        .filter(|(_, loudness)| *loudness >= guard.params.hearing_threshold)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(pos, _)| pos)
 }
 
 /// Converts a brain output into a walking intent on the ground.
@@ -729,6 +752,9 @@ pub fn spawn_mission_guards(
         commands
             .entity(e)
             .insert(Transform::from_translation(feet).with_rotation(Quat::from_rotation_y(yaw)));
+        if def.role == GuardRole::Sentry {
+            commands.entity(e).insert(Sentry);
+        }
     }
 }
 
@@ -821,6 +847,7 @@ pub fn guard_think(
             &mut GuardIntent,
             &mut GuardWalk,
             &Transform,
+            Has<Sentry>,
         ),
         Without<Carried>,
     >,
@@ -846,7 +873,7 @@ pub fn guard_think(
     let bodies: Vec<V3> = guards
         .iter()
         .filter(|(_, b, ..)| b.0.state.is_incapacitated())
-        .map(|(.., t)| lying_body_point(t.translation))
+        .map(|(.., t, _)| lying_body_point(t.translation))
         .chain(
             carried
                 .iter()
@@ -855,7 +882,7 @@ pub fn guard_think(
         )
         .collect();
     let previous_calls = std::mem::take(&mut calls.0);
-    for (entity, mut brain, info, mut intent, mut walk, transform) in &mut guards {
+    for (entity, mut brain, info, mut intent, mut walk, transform, sentry) in &mut guards {
         let mut p = perceive(
             &brain.0,
             player_eye,
@@ -869,6 +896,7 @@ pub fn guard_think(
         p.player_rise = footing.contact.y - transform.translation.y;
         p.bumped = walk.bump > 0.0 && phase.is_playing();
         p.held_for = walk.held_for;
+        p.sentry = sentry;
         skip_other_floors(&mut brain.0, transform.translation.y);
         let out = tick(&mut brain.0, &p, dt);
         wake(&mut brain.0);

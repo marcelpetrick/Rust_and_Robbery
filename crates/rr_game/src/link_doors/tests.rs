@@ -502,6 +502,177 @@ fn gustav_comes_to_look_when_the_gate_groans_then_goes_back_to_his_round() {
     assert_eq!(mission.alarms_raised, 0);
 }
 
+/// Gustav's feet, state and brain.
+fn gustav(app: &mut App) -> (Vec3, rr_core::ai::Guard) {
+    app.world_mut()
+        .query::<(
+            &crate::guards::GuardBrain,
+            &crate::guards::GuardInfo,
+            &Transform,
+        )>()
+        .iter(app.world())
+        .find(|(_, i, _)| i.name == "Gustav")
+        .map(|(b, _, t)| (t.translation, b.0.clone()))
+        .unwrap()
+}
+
+/// How far Gustav stands from the nearer of his two posts, on the ground.
+fn off_post(app: &mut App) -> f32 {
+    let (at, brain) = gustav(app);
+    brain
+        .patrol
+        .iter()
+        .map(|p| crate::bridge::vec3(*p).xz().distance(at.xz()))
+        .fold(f32::INFINITY, f32::min)
+}
+
+/// Runs `frames` updates and keeps the farthest Gustav has been from his
+/// posts in `far`.
+fn watch(app: &mut App, frames: usize, far: &mut f32) {
+    for _ in 0..frames {
+        app.update();
+        *far = far.max(off_post(app));
+    }
+}
+
+/// Creeps the thief towards `to` with the crouch key held all the way, for
+/// at most `seconds`. True once his feet are within 0.3 m of it across.
+fn creep(app: &mut App, to: Vec3, seconds: f32, far: &mut f32) -> bool {
+    for _ in 0..(seconds * 60.0) as usize {
+        let feet = feet(app);
+        if feet.xz().distance(to.xz()) < 0.3 {
+            app.world_mut()
+                .resource_mut::<VirtualInput>()
+                .set(Action::Forward, false);
+            return true;
+        }
+        let d = to - feet;
+        app.world_mut().resource_mut::<PlayerState>().yaw = (-d.x).atan2(-d.z);
+        let mut keys = app.world_mut().resource_mut::<VirtualInput>();
+        keys.set(Action::Forward, true);
+        keys.set(Action::Crouch, true);
+        watch(app, 1, far);
+    }
+    false
+}
+
+/// The velocity of an arrow loosed at `from` at the lowest speed the bow
+/// looses (the least draw that does not just drop it) and aimed high, so
+/// that it comes down at `to`: a lob over a wall.
+fn lob(from: Vec3, to: Vec3) -> Vec3 {
+    use crate::equipment::{DRAW_SPEED_GAIN, MIN_ARROW_SPEED};
+    let speed = MIN_ARROW_SPEED + DRAW_SPEED_GAIN * rr_core::bow::MIN_RELEASE_POWER;
+    let g = crate::arrows::GRAVITY;
+    let across = (to - from).xz();
+    let (reach, rise) = (across.length(), to.y - from.y);
+    let v2 = speed * speed;
+    let root = (v2 * v2 - g * (g * reach * reach + 2.0 * rise * v2)).sqrt();
+    let angle = ((v2 + root) / (g * reach)).atan();
+    let flat = across.normalize() * speed * angle.cos();
+    Vec3::new(flat.x, speed * angle.sin(), flat.y)
+}
+
+#[test]
+fn a_blunt_arrow_into_the_court_draws_gustav_off_and_the_thief_slips_past() {
+    // Q74, BUG-009: Gustav's Gate through the real gate, past Gustav, with no
+    // alarm. The thief waits crouched in the street behind the wall east of
+    // the gate, where Gustav cannot see him, and lobs a blunt arrow high
+    // over the wall at the least draw the bow looses, into the west of the
+    // court, 9 to 11 m from his posts: before the fix Gustav only turned to
+    // it there. He walks over to look, at most
+    // 8 m from his posts, and the thief creeps through the gate behind him
+    // and down the coal chute. Gustav goes back to his posts. Tried once
+    // from each post.
+    let lure = Vec3::new(-8.0, 0.0, 15.0);
+    let hide = Vec3::new(6.0, 0.0, 25.0);
+    let (street, court) = ends("front_gate");
+    for west in [true, false] {
+        let mut app = level(MissionId::Mansion);
+        stand(&mut app, "front_gate", true);
+        press(&mut app);
+        // He comes to the groaning gate and goes back to his posts.
+        place(
+            &mut app,
+            Vec3::new(-14.0, 0.0, 28.0),
+            Vec3::new(0.0, 1.5, 22.0),
+        );
+        run(&mut app, 900);
+        place(&mut app, hide, lure);
+        app.world_mut()
+            .resource_mut::<VirtualInput>()
+            .set(Action::Crouch, true);
+        run(&mut app, 30);
+        let mut far = 0.0_f32;
+        let mut frames = 0;
+        let at_post = |app: &mut App| {
+            let (_, b) = gustav(app);
+            b.state == rr_core::ai::AwarenessState::Routine
+                && b.wait_timer > 0.0
+                && (b.patrol_index == 0) == west
+        };
+        while !at_post(&mut app) {
+            assert!(frames < 600, "he never stood at the post (west: {west})");
+            watch(&mut app, 1, &mut far);
+            frames += 1;
+        }
+        let state = *app.world().resource::<PlayerState>();
+        let eye = state.position() + Vec3::Y * state.eye_height;
+        app.world_mut().spawn((
+            crate::arrows::Arrow {
+                vel: lob(eye, lure),
+                kind: rr_core::inventory::ArrowKind::Blunt,
+                stuck: false,
+                age: 0.0,
+            },
+            Transform::from_translation(eye),
+        ));
+        let mut waited = 0;
+        while gustav(&mut app).0.xz().distance(court.xz()) < 5.0 {
+            let (at, b) = gustav(&mut app);
+            assert!(
+                waited < 720,
+                "Gustav never left the gate (west: {west}): {at} {:?}",
+                b.state
+            );
+            watch(&mut app, 1, &mut far);
+            waited += 1;
+        }
+        for leg in [
+            street,
+            court,
+            Vec3::new(4.0, 0.0, 16.0),
+            Vec3::new(6.5, 0.0, 10.0),
+            Vec3::new(6.5, 0.0, 9.0),
+        ] {
+            assert!(
+                creep(&mut app, leg, 12.0, &mut far),
+                "{leg} (west: {west}): {}",
+                feet(&app)
+            );
+        }
+        watch(&mut app, 90, &mut far);
+        let (_, cellar) = ends("coal_chute");
+        assert!(
+            (feet(&app).y - cellar.y).abs() < 0.1,
+            "down the chute: {}",
+            feet(&app)
+        );
+        watch(&mut app, 600, &mut far);
+        let mission = &app.world().resource::<crate::interact::Mission>().0;
+        assert_eq!(mission.alarms_raised, 0, "west: {west}");
+        let (at, b) = gustav(&mut app);
+        assert_eq!(b.state, rr_core::ai::AwarenessState::Routine, "{at}");
+        assert!(
+            off_post(&mut app) <= rr_core::ai::ARRIVE_RADIUS,
+            "back at a post: {at}"
+        );
+        assert!(
+            far > 6.0 && far <= rr_core::ai::LURE_LEASH + 0.2,
+            "farthest from his posts: {far} (west: {west})"
+        );
+    }
+}
+
 #[test]
 fn guards_may_walk_through_an_opened_link_door_until_a_load_shuts_it() {
     // As through a door opened with a key: the walk grids follow the

@@ -135,15 +135,53 @@ each level-ground number from the tip within 5 cm stays open until then.
 | Thrust | 1.75 m; 1.6 m with the feet 0.3 to 1.6 m apart (below) | ±15° of the view centre | the lunge adds 15 cm; it trades time for reach |
 | Cosh | 1.5 m at every height | ±30° of the view centre | a sneak tool: behind a walking patrol it must stay close to the v0.7.0 blackjack (pass 3, #5; below). The arm is stretched in the pose so that the tip shows the 1.5 m on level ground; S4 found the drawn blackjack shorter; the look follows with K1 (0.9.0) |
 
+- **A body in the arc** (Q72, decided 2026-12-25 on the owner's word to answer open questions; review of the blows that
+  land, #2). A target counts when any part of its body lies in the arc: a column of 0.3 m radius (`body::BODY_RADIUS`)
+  for a guard and for the dummy. For a target `d` metres away on the ground the half arc of the table above grows on
+  both sides by asin(0.3 / max(d, 0.6)): at most 30°, as much as at 0.6 m, where two bodies touch. The reach is not changed: it is still measured on the ground, centre to centre
+  (from the eye to the target's feet), with the numbers of the table. So a guard whose centre stands 1.65 m away is out of
+  a slash's reach, although his body comes within 1.35 m. Reason: close in front a guard is wide; with only his centre counted a
+  thrust missed a lone guard 0.8 m away at 15° to 22°, whose body covers the crosshair, and a slash missed one 0.6 to
+  0.8 m away at 52° to 75°, whose body the blade visibly crosses (0.8.1's cone of ±53° hit both). The half arc a body
+  fills, by distance:
+
+  | Distance on the ground | 0.6 m | 0.8 m | 1.0 m | 1.2 m | 1.5 m | 1.6 m | 1.75 m |
+  |---|---|---|---|---|---|---|---|
+  | The body adds | 30.0° | 22.0° | 17.5° | 14.5° | 11.5° | 10.8° | 9.9° |
+  | Slash (±50°) | ±80.0° | ±72.0° | ±67.5° | ±64.5° | ±61.5° | ±60.8° | out of reach |
+  | Thrust (±15°) | ±45.0° | ±37.0° | ±32.5° | ±29.5° | ±26.5° | ±25.8° | ±24.9° |
+  | Cosh (±30°) | ±60.0° | ±52.0° | ±47.5° | ±44.5° | ±41.5° | out of reach | out of reach |
+
+  A body nearer than 0.6 m adds 30°, as at 0.6 m (second hit review, #2). Leaning brings the eye that close (nearer than
+  0.6 m) to a guard 17° to 163° to the side, and within 0.3 m of one 69° to 111° to the side (third hit review, #3).
+  Without the cap a body 0.3 m away would add 90°, and a cut or a cosh would hit a guard behind the shoulder line,
+  although the part of his body inside the wider arc lies within √(d² − 0.09) m of the eye
+  (0 m at 0.3 m, 0.18 m at 0.35 m), where no blade goes. When a slash meets a target whose body lies in the arc: one whose bearing lies inside the arc is met
+  when the blade passes its bearing, as below. One whose bearing lies beyond an edge, with its body reaching over that
+  edge, is met while the blade stands at that edge: at the starting edge in the frame whose phase rises through 0, at
+  the far edge in the frame whose phase rises through 1. Its bearing, its distance and the reach are then taken from
+  where the eye, its feet and the view stand at that moment. Assumption, open for the owner: the blade meets a body at
+  its centre's bearing, not at the near edge of the body, so the order in which the blade meets two bodies inside the
+  arc is the order of their centres, as before Q72. The first target met still wins, at any frame rate, and the nearer
+  guard's body still shields the farther (below). A thrust or a cosh takes a guard whose centre lies in the arc before
+  a nearer guard whose body only reaches over its rim (second hit review, #3; Q72): a knock-out aimed at the guard
+  under the crosshair does not land on the face of a guard beside him. Of several only on the rim, the nearest takes
+  it; dummies follow the same order, after every guard. Tests: `a_blow_that_crosses_a_body_hits_it`,
+  `a_body_over_an_edge_is_met_while_the_blade_stands_there`, `a_guard_outside_the_arc_is_not_hit`,
+  `the_reach_and_the_arc_include_their_edges`,
+  `a_thrust_or_a_cosh_takes_the_body_under_the_crosshair_before_one_on_the_rim` (`arc`), and in the game
+  `a_blow_that_crosses_a_body_hits_it` and `a_cut_held_wound_up_meets_nobody_until_it_is_let_go` (`equipment`).
 - Contact with each target is the moment the blade passes its bearing. One blow hits one target (WISH-067; pass 3,
   #7): a swept slash hits the first guard whose bearing the blade passes while he is in reach; it hits a dummy only
   if, when the blade passes the dummy, no guard is in reach within the arc. A blow that does not sweep hits, at its
-  contact, the guard nearest on the ground within reach and arc, or, with no guard there, the nearest dummy. "In reach"
+  contact, the guard nearest on the ground within reach and arc, or, with no guard there, the nearest dummy; one whose
+  centre lies in the arc comes before one whose body only reaches over its rim (Q72). "In reach"
   means within the reach of the height rule and with a free line (both below). Today's cone (1.9 m, ±53°, at the press) goes. The contact of 4.1 is the key pose of the
   blow (X7). Swept at an even pace, the slash reaches its key pose at 65 % of its 100° arc, 15° past the view centre;
   so a guard at 50° on the side where the arc starts is hit up to 0.0975 s before the key pose, one straight ahead
-  0.0225 s before it, and one at 50° on the far side up to 0.0525 s after it. S4 measures the real bearing times on the
-  speed curve. The thrust (±15°) and the cosh (±30°) do not sweep: they hit at their contact.
+  0.0225 s before it, and one at 50° on the far side up to 0.0525 s after it. A guard over the starting edge (Q72) is
+  met with the one at 50° there, one over the far edge with the one at 50° on that side. S4 measures the real bearing
+  times on the speed curve. The thrust (±15°) and the cosh (±30°) do not sweep: they hit at their contact.
 - **A turning view and moving bodies** (arc study reviews of `6f77fbd` and `72d693e`, 2026-12-25). The player may
   turn and move while the blade sweeps, and guards walk. Each frame the game gives:
   - the phase of the blow at the start and at the end of the frame;
@@ -158,17 +196,25 @@ each level-ground number from the tip within 5 cm stays open until then.
   stand then; a thrust or a cosh is judged at its contact. A guard whom the turning view or his own walk carries into
   the arc is hit when the blade passes him there; one carried out before the blade arrives is not.
   - The blade moves only while the phase rises. A blade held wound up, or running back, hits nobody, however the view
-    turns. The phase rises from below 0 into the sweep, so a guard on the starting edge is hit in the frame that brings
-    the blade to that edge.
+    turns. Held, it waits just below phase 0, where the cut has not begun, so a guard whose body reaches over the
+    starting edge is met when the cut starts, not in the frame that ends the wind-up (second hit review, #1). It waits
+    at phase −0.001 (`arc::WOUND_UP`), more than ten times further below 0 than the tolerance of 10⁻⁴ rad at the edge
+    (5.7 · 10⁻⁵ in phase for a slash), so a guard a hair beyond the edge (50° to 50.0057°) is not met there either
+    (third hit review, #2). Tests: `a_wound_up_blade_stands_clear_of_the_edge_where_the_cut_begins` (`arc`),
+    `a_cut_held_wound_up_meets_nobody_until_it_is_let_go` (`equipment`). The phase rises from below 0 into the sweep,
+    so a guard on the starting edge is hit in the frame that brings the blade to that edge.
   - A frame may turn the view by up to two full circles either way (a flick during a stall). The signed turn tells a
-    turn of 190° right from one of 170° left. A frame that turns further, or any number that is not finite (NaN or
-    infinite), hits nobody.
+    turn of 190° right from one of 170° left. The game keeps the turn of each frame as the mouse made it
+    (`PlayerState::turn`), not rebuilt from the view's yaw, which is kept within one circle (review of the blows that
+    land, #4). A frame that turns further, or any number that is not finite (NaN or infinite), hits nobody. Test in the
+    game: `a_flick_of_more_than_half_a_circle_in_one_frame_turns_the_way_the_mouse_went`.
   - What is left, and its bound. The rule finds each meeting in the right frame. Two things can move the moment of a
     meeting within that frame: a phase curve that is not even within the frame (an eased curve), and the true bearing
     of a moving body, which bends a little between the ends of a frame. They change a hit only in three cases:
     - The guard stands near an edge at that moment: on the eased test curve within one frame's turn of the arc's edge
-      (at most 10° at 300°/s and 30 fps); for moving bodies within a tenth of the guard's change of bearing in that
-      frame of the arc's edge, or within a hundredth of his movement in that frame of the reach's edge.
+      or of the edge his body reaches over it (Q72; at most 10° at 300°/s and 30 fps); for moving bodies within a tenth
+      of the guard's change of bearing in that frame of either edge, or within a hundredth of his movement in that frame
+      of the reach's edge.
     - The guard's bearing runs faster than the blade (about 667°/s across the view) within one frame. He can then pass
       the blade and back between two frame ends. That needs, for example, 7 m/s across the view at 0.6 m (bodies touch
       at 0.6 m), or a fast turn against a fast step.
@@ -176,8 +222,17 @@ each level-ground number from the tip within 5 cm stays open until then.
 
     Measured on the reference runs: no difference at all for a patrol walking across at 1.4 m/s, a player strafing at
     3 m/s, or an eye moving at 4 m/s, at 30, 60 and 144 fps. With all three at once and a view turning at up to 300°/s,
-    18 of 24 000 runs differ, each within the bound above. On the eased curve 53 of 21 600 runs differ. Nobody is hit
-    twice in any sweep. One blow still hits one target, because the game stops asking after a hit.
+    7 of 24 000 runs differ, each within the bound above. On the eased curve 80 of 21 600 runs differ. (Before Q72:
+    18 and 53; a body over an edge adds the edge of its body as a second edge on the eased curve, and is judged from
+    where it stands, which removes most moving cases. Before the 30° cap of the second hit review: 4 of 24 000; close
+    bodies now have an edge where their bearing runs fast.) Nobody is hit twice in any sweep. One blow still hits one
+    target, because the game stops asking after a hit.
+  - A meeting exactly on the end of a frame. The bearing at the end of a frame is taken from where the eye, the feet
+    and the view stand at that end, as the next frame takes its start, so the two agree to the last bit and the
+    meeting falls in one of the two frames (second hit review, open point; 565 of 4000 such meetings of a walking
+    guard were lost before). Left open: a view that turns in the next frame starts it at its end heading less the
+    turn, which can differ from the last frame's end heading in the last bit; a meeting within about 1e-7 of the phase
+    of that frame end (an estimate of the review, not measured here) can then still fall between the two frames.
 
   Tests: `a_turning_view_misses_no_guard_the_blade_crosses_and_hits_none_twice`,
   `on_an_eased_sweep_frame_rates_differ_only_near_the_edges_of_the_arc`,
@@ -185,6 +240,7 @@ each level-ground number from the tip within 5 cm stays open until then.
   `a_strafing_player_hits_as_the_reference_finds_at_30_60_and_144_fps`,
   `an_eye_that_moves_during_the_blow_hits_as_the_reference_finds`,
   `a_patrol_a_strafe_and_a_moving_eye_together_hit_as_the_reference_finds`,
+  `a_meeting_on_the_end_of_a_frame_is_found_in_one_of_the_two_frames`,
   `the_two_movers_of_the_review_are_hit_at_30_60_and_144_fps`,
   `a_wound_up_blade_hits_nobody_the_view_carries_past_its_edge`,
   `a_turn_of_half_a_circle_or_more_in_one_frame_keeps_its_way`, `a_number_that_is_not_finite_hits_nobody`. The
@@ -192,13 +248,16 @@ each level-ground number from the tip within 5 cm stays open until then.
   10 µs (50 µs for the turning sweeps).
 - **A body in the way** (coordinator, 2026-12-25, after the review of `72d693e`). A guard whose body (a column of
   0.3 m radius, `body::BODY_RADIUS`) covers the line from the attacker's eye to a farther target shields that target.
-  The nearer guard takes the blow at the moment the blade reaches the farther one, even with his own centre just
-  outside the arc. Of several such guards the nearest takes it. The shield must himself be in reach, with a free line
-  (a guard on the floor above shields nobody). Two guards side by side, whose bodies leave the line free, are hit in
-  the order the blade meets them. Assumptions, open for the owner: a dummy shields only another dummy, never a guard;
+  The nearer guard takes the blow at the moment the blade reaches the farther one, while his own body lies in the arc,
+  even with his centre just outside it. Of several such guards the nearest takes it. The shield must himself be in
+  reach, with a free line (a guard on the floor above shields nobody). A guard whose body lies outside the arc shields
+  nobody: a guard behind the shoulder line, however near a lean brings him to the eye, takes no blow meant for one in
+  front (third hit review, #1). Two guards side by side, whose bodies leave the line free, are hit in the order the
+  blade meets them. Assumptions, open for the owner: a dummy shields only another dummy, never a guard;
   of two targets met at the same moment the nearer counts first. This replaces the 0.01° rule of the first fix pass,
   which let a slash reach a guard standing just behind another one. Tests:
-  `a_guard_in_front_shields_the_one_behind_him` (two in a row),
+  `a_guard_in_front_shields_the_one_behind_him` (two in a row), `a_guard_behind_the_shoulder_line_shields_nobody`,
+  `a_guard_out_of_reach_shields_nobody`,
   `two_guards_side_by_side_are_hit_in_the_order_the_blade_meets_them`,
   `two_guards_at_one_bearing_give_the_hit_to_the_nearer`.
   Tests of the arc: `the_first_guard_in_the_arc_takes_the_hit_at_30_60_and_144_fps`,
@@ -211,15 +270,24 @@ each level-ground number from the tip within 5 cm stays open until then.
   press within these distances on the ground; v0.7.0 hit at the press within 1.85 m standing and 1.87 m crouched, in a
   cone of ±53°:
 
-  | The player | Press within, 1.5 m and ±30° | Revision 4, 1.3 m and ±20° | v0.7.0 |
-  |---|---|---|---|
-  | stands still while the patrol walks away | 1.18 m | 0.98 m | 1.85 m |
-  | follows him crouched (1.6 m/s) | 1.55 m | 1.35 m | 1.87 m |
-  | walks after him (3.0 m/s) | 1.87 m | 1.67 m | 1.85 m |
+  | The player | Press within, 1.5 m and ±30° | Revision 4, 1.3 m and ±20° | v0.7.0 | 0.8.1 |
+  |---|---|---|---|---|
+  | stands still while the patrol walks away | 1.18 m | 0.98 m | 1.85 m | 1.53 m |
+  | follows him crouched (1.6 m/s) | 1.55 m | 1.35 m | 1.87 m | 1.92 m |
+  | walks after him (3.0 m/s) | 1.87 m | 1.67 m | 1.85 m | 2.22 m |
+  | the guard stands at his post | 1.50 m | 1.30 m | 1.85 m | 1.85 m |
 
   Only the player who walks after the patrol keeps v0.7.0's distance. A crouched follower must come 0.32 m nearer
   (1.6 s more behind him, closing at 0.2 m/s), a still player 0.67 m nearer, and the arc is narrower. Equal distances
-  would need 1.83 m (crouched) and 2.18 m (still) at the contact. Q61 shows the owner these figures. Tests:
+  would need 1.83 m (crouched) and 2.18 m (still) at the contact. Q61 shows the owner these figures.
+
+  Against 0.8.1, which players have now (review of the blows that land, #3, 2026-12-25): 0.8.1 judges its cone of
+  1.9 m from the eye to the chest (1.2 m) at the contact, 0.23 s after the press (`in_reach` at tag `v0.8.1`). On the
+  ground that is 1.85 m standing (eye 1.62 m) and 1.87 m crouched (eye 0.88 m), and the press distances are those
+  numbers plus the closing speed times 0.23 s. So the knockout from behind gets harder in 0.9.0: every row loses about
+  0.35 m (about 19 %), a crouched follower needs about 1.8 s more behind the patrol, and the arc shrinks from ±53° to
+  ±30° plus the guard's body (±41.5° at 1.5 m, ±47.5° at 1.0 m; Q72). The release notes of 0.9.0 say so (plan v0.9.0,
+  section 13). Tests:
   `a_crouched_player_following_a_walking_patrol_coshes_him` (press at 1.50 m),
   `the_cosh_behind_a_walking_patrol_lands_from_the_press_distances_of_the_table` (each row hit at 0.01 m inside, missed
   at 0.01 m beyond).
@@ -242,8 +310,8 @@ each level-ground number from the tip within 5 cm stays open until then.
   1.61 m not, with the feet 0.30 m and 1.60 m apart), `the_height_rule_is_the_one_of_the_guards_blow` (`arc`), `at_0_29_m_of_height_each_weapon_keeps_its_reach` (guard 1.25 m, thrust 1.75 m),
   `the_cosh_reaches_1_5_m_at_every_height`, `a_player_on_the_hall_crates_and_the_guard_below_reach_alike` (standing
   and crouched), `a_player_on_a_table_and_the_guard_beside_it_reach_alike`, `a_jump_does_not_change_the_reach`.
-  The two "reach alike" tests come with K1: until then the player's blow keeps its cone of 1.9 m, so the two sides
-  cannot yet reach alike (guard review of 0.8.0, #7).
+  The two "reach alike" tests came with K1 (K1b, 0.9.0): the player's blow now takes the height rule of `body`, so both
+  sides reach alike (guard review of 0.8.0, #7).
 - **No blow through a wall.** At contact the blow needs a free line from the attacker's eye to the target's eye or to
   the target's chest (a guard's chest 1.2 m above his feet, the player's chest as `stealth` takes it today; a dummy has
   only its chest). Free means that no collision box of the level cuts the line: the occluders of `stealth`
@@ -324,7 +392,7 @@ height of a player in the air and where a landing moves him (marked "pass 3").
 | Stand-off of a pursuing guard | 1.0 m | kept | `a_pursuing_guard_keeps_its_stand_off_and_others_only_do_not_touch` (branch) |
 | Guard reach | 1.25 m on the ground; 1.6 m with the feet 0.3 to 1.6 m apart (next rows) | kept on level ground; rev. 4: 1.6 m in the height band | `a_pursuing_guard_strikes_from_arms_length_and_never_closer` (branch), `in_the_height_band_slash_thrust_and_guard_reach_1_6_m` |
 | Bodies block (same floor; pass 3) | feet less than 1.0 m apart in height; a player in the air or in a mantle counts at the height of his last ground contact | kept: blocking already compares the feet on the branch (`body::keep_clear` with `same_floor` on the guard's feet and `player.position()`, which returns the feet, `player/mod.rs:182`). Changed for the catch: `body::within_reach` compares the eyes and takes the 1.0 m window of `same_floor`; guard eyes are 1.57 to 1.72 m (`model::eye_height`) and a crouched eye (0.88 m) one 0.3 m step down is 0.99 to 1.14 m below them, mostly "another floor". The catch takes the height band of 4.2 instead (next row), not a feet window of 1.0 m. Pass 3 (#4): a sprint jump lifts the feet 1.08 m and keeps them above 1.0 m for 0.253 s, 1.39 m of travel at 5.5 m/s, where 1.2 m passes a standing guard; `keep_player_clear` moves only the position back, so the speed is kept | `a_crouched_player_one_step_below_is_caught`, `a_sprint_jump_does_not_pass_through_a_standing_guard` |
-| Height of a blow (pass 1, pass 2, rev. 4) | a blow reaches feet up to 1.6 m above or below the attacker's, both sides; from 0.3 m (where the guard wall check begins) to 1.6 m apart a slash, a thrust and a guard's blow reach 1.6 m on the ground; the cosh reaches 1.5 m at every height; below 0.3 m each weapon keeps its own reach (guard 1.25 m) | changed: the draft said "1.0 m or more: out of reach both ways", which made every top from 1.0 to 1.6 m high (the mantle height) a safe perch. Pass 2: with each weapon's own reach, a player on the warehouse hall stack (1.5 m high, x 10.0 to 11.4, z −2.5 to 0.0, the wall 0.1 m east of it) cut every guard below with the sword, and none reached back. Revision 3 gave every blow 1.25 m from 0.3 m up, which left spots out of the guard's reach on tops where v0.7.0's catch reached everywhere (the steward's desk; for the tallest guard also the kitchen table, the sacks and the shed table). Rev. 4 (2026-12-24): 1.6 m for the sword and the guard alike. Every raised top of today's levels was recounted against the places the guard grid lets a guard stand (record, section 11): out of reach stay the middle of the warehouse tea chests (1.5 m), of the mansion's dining table (0.8 m; its six chairs keep guards off its long sides) and of the yard's tunnel roof (1.45 m), and slivers of the hall stack and the dye crates. Each was out of the guard's reach in v0.7.0 too, and for a standing player each is smaller now (section 15) | `a_player_on_a_1_5_m_crate_is_caught` (a crate where the guard stands within 1.6 m), `in_the_height_band_slash_thrust_and_guard_reach_1_6_m`, `at_0_29_m_of_height_each_weapon_keeps_its_reach`, `the_cosh_reaches_1_5_m_at_every_height`, `a_player_on_the_hall_crates_and_the_guard_below_reach_alike`, `a_player_on_a_table_and_the_guard_beside_it_reach_alike`, `a_player_1_7_m_up_is_out_of_reach_both_ways`; the two "reach alike" tests come with K1, because until then the player's blow keeps its cone of 1.9 m |
+| Height of a blow (pass 1, pass 2, rev. 4) | a blow reaches feet up to 1.6 m above or below the attacker's, both sides; from 0.3 m (where the guard wall check begins) to 1.6 m apart a slash, a thrust and a guard's blow reach 1.6 m on the ground; the cosh reaches 1.5 m at every height; below 0.3 m each weapon keeps its own reach (guard 1.25 m) | changed: the draft said "1.0 m or more: out of reach both ways", which made every top from 1.0 to 1.6 m high (the mantle height) a safe perch. Pass 2: with each weapon's own reach, a player on the warehouse hall stack (1.5 m high, x 10.0 to 11.4, z −2.5 to 0.0, the wall 0.1 m east of it) cut every guard below with the sword, and none reached back. Revision 3 gave every blow 1.25 m from 0.3 m up, which left spots out of the guard's reach on tops where v0.7.0's catch reached everywhere (the steward's desk; for the tallest guard also the kitchen table, the sacks and the shed table). Rev. 4 (2026-12-24): 1.6 m for the sword and the guard alike. Every raised top of today's levels was recounted against the places the guard grid lets a guard stand (record, section 11): out of reach stay the middle of the warehouse tea chests (1.5 m), of the mansion's dining table (0.8 m; its six chairs keep guards off its long sides) and of the yard's tunnel roof (1.45 m), and slivers of the hall stack and the dye crates. Each was out of the guard's reach in v0.7.0 too, and for a standing player each is smaller now (section 15) | `a_player_on_a_1_5_m_crate_is_caught` (a crate where the guard stands within 1.6 m), `in_the_height_band_slash_thrust_and_guard_reach_1_6_m`, `at_0_29_m_of_height_each_weapon_keeps_its_reach`, `the_cosh_reaches_1_5_m_at_every_height`, `a_player_on_the_hall_crates_and_the_guard_below_reach_alike`, `a_player_on_a_table_and_the_guard_beside_it_reach_alike`, `a_player_1_7_m_up_is_out_of_reach_both_ways`; the two "reach alike" tests came with K1 (K1b, 0.9.0), when the player's blow took the height rule |
 | Player above reach | feet more than 1.6 m higher, or 0.3 to 1.6 m higher and more than 1.6 m away on the ground | 0.8.0: the guard keeps today's pursuit below him; 0.9.0: he keeps away (section 6). Reason: no new guard behaviour in 0.8.0 | the tests above |
 | Stairs (rev. 4) | no conscious guard stands on a stair: guards keep the height they start at (`guards::follow_path` keeps `feet.y`, on rc and on `wip/reach`; only a carried, unconscious body is put down elsewhere), and every step from 0.3 m up blocks their grid. A pursuing guard stops at the foot, beside the steps or at the top, and the player on the steps is in the height band of the row above | rev. 4: on the steps both sides reach 1.6 m and the cosh 1.5 m; on the first tread of the main stair and of the warehouse stair (0.19 and 0.20 m up) each weapon keeps its own reach. A guard at the foot reaches all of treads 1 to 3 of the main stair (feet up to 0.58 m), 1 and 2 of the servants' stair (0.64 m) and 1 to 5 of the warehouse stair (1.0 m), part of the treads above them up to 1.6 m of height, and none higher (record, section 11). Revision 3 assumed two fighters on the same stair; that never happens in 0.8.0. For a guard who climbs (a later release), the rule still holds: on a 45° stair 1.0 m on the ground is 1.0 m of height, the bodies block below 1.0 m of height, so he stops 1.0 m away or nearer (about 0.67 to 1.0 m on 0.33 m treads, where the feet climb in steps) and strikes (inside 1.6 m) | `a_guard_at_the_foot_of_a_stair_strikes_up_to_1_6_m_away_and_1_6_m_up` (game), `on_a_stair_the_thrust_reaches_1_6_m`, `on_a_45_degree_stair_a_climbing_guard_stops_at_1_0_m_and_reaches` (`body`) |
 | Blows while closing in | from 1.25 m (1.6 m in the height band) down to 1.0 m | kept in 0.8.0: today's catch at a shorter range; gone in 0.9.0 | `pursuit_catches_at_arms_length_on_the_ground` (branch) |
@@ -543,7 +611,9 @@ stays: 66, 32, dead. Test: `two_guard_sword_hits_kill_a_healthy_player`.
 
 - Guards, 0.9.0 (K1): a hit that does not drop a guard plays a flinch of 0.25 s, held in `rr_game` and not saved; a hit
   that drops him plays today's fall. The flinch is only a look: it stops neither his walk nor his catch. Test:
-  `a_wound_plays_a_flinch_of_a_quarter_second`.
+  `a_wound_plays_a_flinch_of_a_quarter_second`. In 0.9.0 only a sword wound flinches: an arrow that wounds sends no
+  flinch, because `arrows.rs` stays out of stream A (plan v0.9.0, D8). Arrow wounds flinch with WISH-072 in 0.10.0
+  (review of the blows that land, 2026-12-25).
 - Guards, 0.9.0 (WISH-066): the fall follows the hit direction (from behind: forward onto the face; from the side:
   twisted to that side; from the front: back or to the knees), the pose (running: forward) and a seeded chance; a wall
   or table within 0.6 m behind gives a slump; a blackjack gives the curl. The body rests on the floor and stays.
@@ -640,6 +710,7 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 | 057: the autoplay still passes | `autoplay_completes_the_tutorial_headless`, `tests/autoplay_missions.rs` | 0.8.0 |
 | 067: reach from the tip at contact, within 5 cm, on level ground (feet less than 0.3 m apart); the hit stop holds the pose, not the rules | `reach_and_tip_agree_within_5_cm` (`viewmodel::swing`), `the_hit_stop_holds_the_pose_but_not_the_rules` (`viewmodel::blow`) | 0.9.0 |
 | 067: the first guard in the arc takes the hit at 30, 60, 144 fps, when the blade passes him; one blow hits one target (a thrust the nearer of two guards; a sweep passes a dummy while a guard stands in the arc); never through a wall; never an unconscious, dead or carried guard | `the_first_guard_in_the_arc_takes_the_hit_at_30_60_and_144_fps`, `a_slash_lands_when_the_blade_passes_the_targets_bearing`, `a_thrust_between_two_guards_hits_the_nearer`, `a_sweep_passes_a_dummy_while_a_guard_stands_in_the_arc`, `a_blow_through_a_wall_misses`, `unconscious_dead_and_carried_guards_are_never_in_the_arc`, `a_sleeper_in_bed_is_in_the_arc` (`equipment`) | 0.9.0 |
+| 067 (Q72): a blow that crosses a body hits it, by at most 30° beyond the arc; a body over an edge of a slash is met while the blade stands there, not while it waits wound up; a thrust or a cosh takes the body under the crosshair before one on the rim; a flick of more than half a circle in one frame keeps its way | `a_blow_that_crosses_a_body_hits_it`, `a_body_over_an_edge_is_met_while_the_blade_stands_there`, `a_thrust_or_a_cosh_takes_the_body_under_the_crosshair_before_one_on_the_rim` (`arc`), `a_blow_that_crosses_a_body_hits_it`, `a_cut_held_wound_up_meets_nobody_until_it_is_let_go`, `a_flick_of_more_than_half_a_circle_in_one_frame_turns_the_way_the_mouse_went` (`equipment`) | 0.9.0 |
 | 067: a hit sound and a flinch or today's fall | `a_sword_hit_plays_the_blade_hit_once`, `a_wound_plays_a_flinch_of_a_quarter_second` | 0.9.0 |
 | 067: the tutorial cosh route passes (the yard stop 0.2 m closer, Q61); the cosh lands behind a walking patrol from the press distances of 4.2 | `autoplay_completes_the_tutorial_headless`, `a_crouched_player_following_a_walking_patrol_coshes_him`, `the_cosh_behind_a_walking_patrol_lands_from_the_press_distances_of_the_table` (`equipment`) | 0.9.0 |
 | 068: the design is red-teamed | record `docs/reviews/v0.8.0-combat-design.md` (passes 1 to 3 worked in; revision 4 sets the height rule; revision 5 settles the 0.8.0 rules) | 0.8.0 |
@@ -681,7 +752,9 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   hurt (Q63).
 - Known limit of the cosh (pass 3, #5; section 4.2): behind a patrol walking away, a player who walks after him presses
   from 1.87 m, as in v0.7.0 (1.85 m), but one who follows crouched must press within 1.55 m (v0.7.0: 1.87 m) and one
-  who stands still within 1.18 m (1.85 m), in an arc of ±30° (±53°). Q61 shows the owner these figures.
+  who stands still within 1.18 m (1.85 m), in an arc of ±30° plus the guard's body (Q72; v0.7.0: ±53°). Against 0.8.1,
+  which judged its cone at the contact too, every row is about 0.35 m shorter (1.53 m, 1.92 m and 2.22 m in 0.8.1).
+  Q61 shows the owner these figures.
 - Known limit of the height band (pass 3, #3): there a blow is judged by the reach of 4.2, not by the tip. The tip is
   drawn for level ground, where the attacker's eye lies 1.65 m from the target's chest for the slash, 1.80 m for the
   thrust and 1.56 m for the cosh. With the attacker 1.6 m higher these become 2.58 m, 2.58 m and 2.52 m, so the blow

@@ -76,6 +76,13 @@ pub const ARM_CONTACT: f32 = 1.35;
 /// nearly straight.
 pub const ELBOW_CONTACT: f32 = 0.15;
 
+/// How far a full flinch jolts the chest back, in radians.
+pub const FLINCH_LEAN: f32 = 0.25;
+/// How far a full flinch tips the head back, in radians.
+pub const FLINCH_NOD: f32 = 0.3;
+/// How far a full flinch lifts the arms out from the sides, in radians.
+pub const FLINCH_ARMS: f32 = 0.15;
+
 /// The weapon arm (the right one) laid over the walking arm.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct WeaponArm {
@@ -132,6 +139,9 @@ pub struct PoseInput {
     /// How bored the guard is, 0 alert to 1 idle (eased): scales the
     /// idle glance.
     pub bored: f32,
+    /// The flinch of a fresh wound, 0 none to 1 full (see
+    /// [`crate::flinch`]).
+    pub flinch: f32,
 }
 
 /// Joint angles to apply on top of the walking swing.
@@ -316,13 +326,16 @@ pub fn pose(input: &PoseInput) -> Pose {
         .filter(|_| looks_at_noise(input.state) && !input.carried)
         .map_or(0.0, |(yaw, _)| yaw);
     let room = (HEAD_YAW_LIMIT - look_yaw.abs()).max(0.0);
+    // A fresh wound jolts the chest and head back and the arms out.
+    let jolt = input.flinch * awake;
     Pose {
-        lean: state_lean(input.state) * (1.0 - 0.5 * input.stride) * awake,
+        lean: state_lean(input.state) * (1.0 - 0.5 * input.stride) * awake - FLINCH_LEAN * jolt,
         head: input
             .look_at
             .filter(|_| looks_at_noise(input.state) && !input.carried)
             .map(|(yaw, pitch)| Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch)),
-        nod: limp * 0.6 + HEAD_FORWARD * awake + if peering { 0.15 * still } else { 0.0 },
+        nod: limp * 0.6 + HEAD_FORWARD * awake + if peering { 0.15 * still } else { 0.0 }
+            - FLINCH_NOD * jolt,
         breath: (input.time * 1.7 + input.seed).sin() * awake,
         shift,
         roll,
@@ -339,7 +352,7 @@ pub fn pose(input: &PoseInput) -> Pose {
             elbow_bend(phase, s, Side::Left) + limp * 0.5,
             elbow_bend(phase, s, Side::Right) + limp * 0.5,
         ],
-        arms_out: ARMS_OUT * awake + limp * 0.5,
+        arms_out: ARMS_OUT * awake + limp * 0.5 + FLINCH_ARMS * jolt,
         arms_forward: ARMS_FORWARD * awake,
         hip_fold: if input.carried { CARRIED_FOLD } else { 0.0 },
         legs: [leg(Side::Left), leg(Side::Right)],

@@ -22,6 +22,7 @@ pub mod collision;
 pub mod debug_overlay;
 pub mod equipment;
 pub mod falls;
+pub mod flinch;
 pub mod flow;
 pub mod graphics;
 pub mod guards;
@@ -84,6 +85,7 @@ impl Plugin for GamePlugin {
             chests::ChestPlugin,
             link_doors::LinkDoorsPlugin,
             equipment::EquipmentPlugin,
+            flinch::FlinchPlugin,
             arrows::ArrowsPlugin,
             viewmodel::ViewModelPlugin,
             tutorial::TutorialPlugin,

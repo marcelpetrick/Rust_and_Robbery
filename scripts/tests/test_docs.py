@@ -186,6 +186,27 @@ def architecture_import_problems(root=ROOT):
     return problems + missing_rows(table, game_mods)
 
 
+# The plugins of GamePlugin: the count in both diagrams and the row of the
+# architecture follow lib.rs.
+
+
+def game_plugin_problems(root=ROOT):
+    lib = read(root, "crates/rr_game/src/lib.rs")
+    build = lib[lib.index("impl Plugin for GamePlugin") :]
+    plugins = re.findall(r"\b(\w+)::\w+Plugin\b", build[: build.index("\n}\n")])
+    text = read(root, "docs/architecture.md")
+    problems = [
+        f"architecture.md says {count} gameplay plugins, lib.rs adds {len(plugins)}"
+        for count in re.findall(r"[Aa]dds the (\d+) gameplay plugins", text)
+        if int(count) != len(plugins)
+    ]
+    row = next(r for r in rows(text) if r[0] == "`GamePlugin` in `lib.rs`")
+    listed = [c.strip() for c in row[3].removesuffix("(their plugins)").split(",")]
+    if listed != plugins:
+        problems.append(f"the GamePlugin row lists {listed}, lib.rs adds {plugins}")
+    return problems
+
+
 # Finding 4: a picture the render check passes is not called unverified.
 
 
@@ -488,6 +509,9 @@ class DocsAgree(unittest.TestCase):
 
     def test_architecture_import_table_matches_code(self):
         self.assertEqual(architecture_import_problems(), [])
+
+    def test_game_plugin_count_and_list_match_lib_rs(self):
+        self.assertEqual(game_plugin_problems(), [])
 
     def test_no_pending_render_for_a_checked_picture(self):
         self.assertEqual(pending_render_problems(), [])
