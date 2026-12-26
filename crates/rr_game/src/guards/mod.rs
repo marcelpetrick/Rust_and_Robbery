@@ -22,6 +22,7 @@ use crate::collision::{Aabb, Capsule};
 use crate::hud::{SubtitleLine, Subtitles, VoiceId, reading_time};
 use crate::level::StaticWorld;
 use crate::level::blueprint::LevelLayout;
+use crate::mission_level::MissionLevel;
 use crate::nav::{NavGrid, PathSearch};
 use crate::player::{MoveTuning, Phase, PlayerState, simulate_player};
 use crate::sfx::{Sfx, SoundId};
@@ -33,7 +34,9 @@ use bevy::prelude::*;
 use model::pose::{GLANCE_FADE, boredom, ease_towards};
 use model::{Limb, Look};
 use rr_core::ai::peg::{PegSide, peg_leg_pace, peg_legs};
-use rr_core::ai::{AwarenessState, Guard, GuardId, GuardOutput, GuardParams, Perception, tick};
+use rr_core::ai::{
+    ARRIVE_RADIUS, AwarenessState, Guard, GuardId, GuardOutput, GuardParams, Perception, tick,
+};
 use rr_core::body::{
     BODY_CONTACT, GIVE_WAY_WAIT, beside_path, gives_way, guard_clearance, has_passed, head_on,
     keep_clear, same_way, step_round,
@@ -46,7 +49,10 @@ use rr_core::stealth::{NoiseEvent, perceived_loudness_dyn};
 use std::cmp::Reverse;
 use std::collections::{HashMap, VecDeque};
 
-/// Side of a navigation cell in metres; fine enough for the shed door.
+/// Side of a navigation cell in metres. With the cell centres on the
+/// quarter-metre lattice (see [`floor_nav`]) a doorway 1.0 m wide whose
+/// jambs lie on the half-metre lattice of the level data keeps one free
+/// row of cells down its middle (BUG-006).
 pub const NAV_CELL: f32 = 0.25;
 /// Guard body radius for navigation.
 pub const NAV_RADIUS: f32 = 0.3;
@@ -93,6 +99,12 @@ pub const CAUGHT_LINES: [&str; 4] = [
 /// The guard brain from `rr_core`.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct GuardBrain(pub Guard);
+
+/// A guard who stands at a post (the level data's [`GuardRole::Sentry`]):
+/// he walks over to look at a lure and keeps near his posts (Q74). The
+/// role comes from the level, not from a save.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Sentry;
 
 /// Name, voice, body and peg leg of a guard.
 #[derive(Component, Debug, Clone, PartialEq)]
@@ -430,17 +442,30 @@ pub fn build_nav(interior: Aabb, boxes: &[Aabb]) -> NavGrid {
 
 /// A navigation grid over the level interior for guards whose feet stand at
 /// height `floor`: boxes count from [`NAV_LOW`] to [`NAV_HIGH`] above it,
-/// and a hole in that floor blocks (see [`NavGrid::build_floor`]).
+/// and a hole in that floor blocks (see [`NavGrid::build_floor`]). The
+/// cells lie inside the interior with their centres on the quarter-metre
+/// lattice (see [`nav_extent`]).
 pub fn floor_nav(interior: Aabb, boxes: &[Aabb], floor: f32) -> NavGrid {
+    let (min, max) = nav_extent(interior);
     NavGrid::build_floor(
-        Vec2::new(interior.min.x, interior.min.z),
-        Vec2::new(interior.max.x, interior.max.z),
-        NAV_CELL,
-        boxes,
-        NAV_RADIUS,
-        floor,
-        NAV_LOW,
-        NAV_HIGH,
+        min, max, NAV_CELL, boxes, NAV_RADIUS, floor, NAV_LOW, NAV_HIGH,
+    )
+}
+
+/// The x/z corners of the walk grid over `interior`: inset to the
+/// quarter-metre lattice and then by half a cell, so every cell lies
+/// inside the interior and its centre sits on the lattice. A doorway of
+/// the level data (jambs on the half-metre lattice, 1.0 m wide) then has a
+/// cell centred on its middle line, 0.375 m from each jamb, which keeps
+/// the guard's [`NAV_RADIUS`] clear of both (BUG-006). Cells with their
+/// corners on the lattice would leave such a doorway no free cell.
+pub fn nav_extent(interior: Aabb) -> (Vec2, Vec2) {
+    let half = Vec2::splat(NAV_CELL * 0.5);
+    let min = Vec2::new(interior.min.x, interior.min.z);
+    let max = Vec2::new(interior.max.x, interior.max.z);
+    (
+        (min / NAV_CELL).ceil() * NAV_CELL + half,
+        (max / NAV_CELL).floor() * NAV_CELL - half,
     )
 }
 
@@ -530,8 +555,35 @@ pub fn perceive(
             .copied()
             .filter(|b| can_see(guard, *b, occ))
             .collect(),
+        lure: heard_lure(guard, noises, occ),
         ..Perception::default()
     }
+}
+
+/// Where the loudest lure that `guard` hears in the open this tick
+/// landed (Q74): a noise of a kind that lures ([`NoiseKind::is_lure`]), at
+/// or above his hearing threshold, with nothing solid between. A lure
+/// beyond a wall is a noise like any other.
+///
+/// [`NoiseKind::is_lure`]: rr_core::stealth::NoiseKind::is_lure
+pub fn heard_lure(guard: &Guard, noises: &[NoiseEvent], occ: &dyn Occlusion) -> Option<V3> {
+    noises
+        .iter()
+        .filter(|n| n.kind.is_lure() && !occ.blocked(n.pos, guard.pos))
+        .map(|n| (n.pos, perceived_loudness_dyn(n, guard.pos, occ)))
+        .filter(|(_, loudness)| *loudness >= guard.params.hearing_threshold)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(pos, _)| pos)
+}
+
+/// Height of the floor under `lure` in the mission level `level` (see
+/// [`Layout::floor_under`]): a lure on a wall counts on the floor beside the
+/// wall. None with no lure, outside a mission or with no floor under it.
+///
+/// [`Layout::floor_under`]: rr_core::campaign::layout::Layout::floor_under
+pub fn lure_floor(level: Option<&MissionLevel>, lure: Option<V3>) -> Option<f32> {
+    let lure = lure?;
+    rr_core::campaign::layout(level?.mission)?.floor_under(lure)
 }
 
 /// Converts a brain output into a walking intent on the ground.
@@ -716,6 +768,9 @@ pub fn spawn_mission_guards(
         commands
             .entity(e)
             .insert(Transform::from_translation(feet).with_rotation(Quat::from_rotation_y(yaw)));
+        if def.role == GuardRole::Sentry {
+            commands.entity(e).insert(Sentry);
+        }
     }
 }
 
@@ -808,10 +863,12 @@ pub fn guard_think(
             &mut GuardIntent,
             &mut GuardWalk,
             &Transform,
+            Has<Sentry>,
         ),
         Without<Carried>,
     >,
     carried: Query<&GuardBrain, With<Carried>>,
+    level: Option<Res<MissionLevel>>,
     mut subtitles: ResMut<Subtitles>,
     mut events: MessageWriter<GuardEvent>,
     mut sfx: MessageWriter<Sfx>,
@@ -833,7 +890,7 @@ pub fn guard_think(
     let bodies: Vec<V3> = guards
         .iter()
         .filter(|(_, b, ..)| b.0.state.is_incapacitated())
-        .map(|(.., t)| lying_body_point(t.translation))
+        .map(|(.., t, _)| lying_body_point(t.translation))
         .chain(
             carried
                 .iter()
@@ -842,7 +899,7 @@ pub fn guard_think(
         )
         .collect();
     let previous_calls = std::mem::take(&mut calls.0);
-    for (entity, mut brain, info, mut intent, mut walk, transform) in &mut guards {
+    for (entity, mut brain, info, mut intent, mut walk, transform, sentry) in &mut guards {
         let mut p = perceive(
             &brain.0,
             player_eye,
@@ -856,6 +913,8 @@ pub fn guard_think(
         p.player_rise = footing.contact.y - transform.translation.y;
         p.bumped = walk.bump > 0.0 && phase.is_playing();
         p.held_for = walk.held_for;
+        p.sentry = sentry;
+        p.lure_floor = lure_floor(level.as_deref(), p.lure.filter(|_| sentry));
         skip_other_floors(&mut brain.0, transform.translation.y);
         let out = tick(&mut brain.0, &p, dt);
         wake(&mut brain.0);
@@ -1287,27 +1346,40 @@ pub fn skip_other_floors(g: &mut Guard, floor: f32) {
 }
 
 /// Moves each post of `patrol` on the floor of a guard with his feet at
-/// `feet` (within [`NAV_LOW`] of their height) that he cannot reach on
+/// `feet` (within [`NAV_LOW`] of their height) that he cannot arrive at on
 /// `grid` to the centre of the nearest cell he can reach, at the post's
-/// height; there he arrives and walks on instead of standing for good. A
-/// post from an old save can lie where the grid of his floor has no free
-/// cell (0.7.0 kept Pieter's first post between his desk and the walls),
-/// and Bruno's post in the library lies behind a door too narrow for the
-/// grid. Posts on other floors stay. So does the whole round while no post
-/// of his floor lies in his part of the grid (or the grid has no free
-/// cell): a load can place him behind a shut door, and his posts must wait
-/// for it to open rather than move into his pocket for good.
+/// height; there he arrives and walks on instead of standing for good. He
+/// arrives at a post when the nearest cell he can reach is its own cell or
+/// lies within [`ARRIVE_RADIUS`] of it, and is also the free cell nearest
+/// to the post, at which his path search aims: a post in a shut doorway
+/// whose nearest free cell lies beyond the door moves to his side. A load
+/// gives each guard the round of the level data (see
+/// [`crate::savegame::loaded_round`]); a post can still lie where his grid
+/// has no free cell, such as Pieter's second post, a quarter metre inside
+/// the clearance of his strongbox, where he still arrives (it stays).
+/// Posts on other floors stay. So does the whole round while he can arrive
+/// at no post of his floor (or the grid has no free cell): a load can
+/// place him behind a shut door, and his posts must wait for it to open
+/// rather than move into his pocket for good.
 pub fn settle_posts(grid: &NavGrid, feet: Vec3, patrol: &mut [V3]) {
     let own = |p: &V3| (p.y - feet.y).abs() <= NAV_LOW;
     let reach = |p: &V3| grid.nearest_reachable(feet, vec3(*p));
-    let held = |p: &V3| reach(p).is_some_and(|c| grid.cell_of(vec3(*p)) == Some(c));
+    let arrives = |p: &V3, cell| {
+        let at = vec3(*p);
+        let near = grid.cell_of(at) == Some(cell)
+            || grid.center_of(cell).xz().distance(at.xz()) <= ARRIVE_RADIUS;
+        // His path search aims at the free cell nearest to the post, wherever
+        // it lies: it must be this one, or he plans for a cell beyond a shut
+        // door and stands short of the post for good.
+        near && grid.nearest_walkable(at) == Some(cell)
+    };
+    let held = |p: &V3| reach(p).is_some_and(|c| arrives(p, c));
     if !patrol.iter().any(|p| own(p) && held(p)) {
         return;
     }
     for post in patrol.iter_mut().filter(|p| own(p)) {
-        let at = vec3(*post);
-        if let Some(cell) = reach(post).filter(|&c| grid.cell_of(at) != Some(c)) {
-            *post = v3(grid.center_of(cell).with_y(at.y));
+        if let Some(cell) = reach(post).filter(|&c| !arrives(post, c)) {
+            *post = v3(grid.center_of(cell).with_y(post.y));
         }
     }
 }

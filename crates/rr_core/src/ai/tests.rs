@@ -1442,3 +1442,269 @@ fn a_held_guard_looking_around_short_of_the_spot_finishes_his_look() {
     run(&mut g, &held_for(HELD_WAIT), 2, DT);
     assert_eq!(g.state, AwarenessState::Routine);
 }
+
+// ---- sentries and lures (Q74, BUG-009) ------------------------------------
+
+/// A sentry standing at the first of his posts, (0, 0, 0) and (2, 0, 0),
+/// with his eyes 1.6 m up.
+fn sentry() -> Guard {
+    Guard::new(
+        GuardId(1),
+        V3::new(0.0, 1.6, 0.0),
+        vec![V3::ZERO, V3::new(2.0, 0.0, 0.0)],
+        7,
+    )
+}
+
+/// A blunt arrow that lands at `pos`, heard at `loudness` in the open,
+/// by a sentry or by somebody else.
+fn lure_at(pos: V3, loudness: f32, sentry: bool) -> Perception {
+    Perception {
+        noises: vec![NoiseEvent {
+            pos,
+            loudness,
+            kind: NoiseKind::ArrowImpact,
+        }],
+        lure: Some(pos),
+        sentry,
+        ..Perception::default()
+    }
+}
+
+/// Nothing to hear or see, for a sentry.
+fn on_watch() -> Perception {
+    Perception {
+        sentry: true,
+        ..quiet()
+    }
+}
+
+/// Ticks a sentry quietly until he is back in Routine, at most `seconds`.
+fn calm_down(g: &mut Guard, seconds: f32) {
+    let mut t = 0.0;
+    while g.state != AwarenessState::Routine {
+        assert!(t < seconds, "still {:?} after {t} s", g.state);
+        tick(g, &on_watch(), DT);
+        t += DT;
+    }
+}
+
+#[test]
+fn a_sentry_at_his_post_walks_over_to_look_at_a_lure_that_only_turns_others() {
+    // Heard at 0.15, the lure adds 0.44 to his suspicion: enough to turn
+    // anybody to it, not enough to walk over.
+    let far = V3::new(-10.0, 0.0, 0.0);
+    let mut other = sentry();
+    let out = tick(&mut other, &lure_at(far, 0.15, false), DT);
+    assert_eq!(other.state, AwarenessState::Suspicious);
+    assert_eq!(out.desired_move, None, "only turns");
+    let mut g = sentry();
+    let out = tick(&mut g, &lure_at(far, 0.15, true), DT);
+    assert_eq!(g.state, AwarenessState::Investigating);
+    assert!(is_kind(out.bark, Bark::Investigating));
+    close(g.suspicion, INVESTIGATE_AT);
+    assert_eq!(g.last_known, Some(far));
+    // At his walking pace, at most 8 m from his post: 2 m short of it.
+    assert_eq!(out.desired_move, Some(V3::new(-8.0, 0.0, 0.0)));
+    close(out.speed, g.params.walk_speed);
+    // There he looks around for 4 s and goes back to his post.
+    g.pos = V3::new(-8.0, 1.6, 0.0);
+    let out = tick(&mut g, &on_watch(), DT);
+    assert_eq!(out.desired_move, None, "arrived");
+    run(&mut g, &on_watch(), 38, DT);
+    assert_eq!(g.state, AwarenessState::Investigating);
+    run(&mut g, &on_watch(), 2, DT);
+    assert_eq!(g.state, AwarenessState::Routine);
+    let out = tick(&mut g, &on_watch(), DT);
+    assert_eq!(out.desired_move, Some(V3::ZERO), "back to his post");
+}
+
+#[test]
+fn a_lure_works_again_only_when_the_sentry_is_back_at_his_post() {
+    let mut g = sentry();
+    tick(&mut g, &lure_at(V3::new(-10.0, 0.0, 0.0), 0.15, true), DT);
+    g.pos = V3::new(-8.0, 1.6, 0.0);
+    calm_down(&mut g, 5.0);
+    // On his way back a second lure only turns him.
+    let east = V3::new(12.0, 0.0, 0.0);
+    let out = tick(&mut g, &lure_at(east, 0.15, true), DT);
+    assert_eq!(g.state, AwarenessState::Suspicious);
+    assert_eq!(out.desired_move, None);
+    calm_down(&mut g, 6.0);
+    // Back at a post he follows the next one, measured from the post
+    // nearest to it: 8 m east of (2, 0, 0).
+    g.pos = V3::new(0.0, 1.6, 0.0);
+    tick(&mut g, &on_watch(), DT);
+    let out = tick(&mut g, &lure_at(east, 0.15, true), DT);
+    assert_eq!(g.state, AwarenessState::Investigating);
+    assert_eq!(out.desired_move, Some(V3::new(10.0, 0.0, 0.0)));
+}
+
+#[test]
+fn a_noise_while_the_sentry_looks_moves_his_look_within_the_leash() {
+    // As for every guard, a noise he hears while he looks around draws his
+    // look to it and starts it afresh, but a sentry's never goes beyond his
+    // leash: a second arrow 12.8 m from his post sends him only 8 m that way.
+    let mut g = sentry();
+    tick(&mut g, &lure_at(V3::new(-10.0, 0.0, 0.0), 0.15, true), DT);
+    g.pos = V3::new(-8.0, 1.6, 0.0);
+    run(&mut g, &on_watch(), 20, DT);
+    assert_eq!(g.state, AwarenessState::Investigating);
+    close(g.wait_timer, 2.0);
+    let out = tick(&mut g, &lure_at(V3::new(-8.0, 0.0, -10.0), 1.0, true), DT);
+    assert_eq!(g.state, AwarenessState::Investigating);
+    close(g.wait_timer, 0.0);
+    close_v(
+        out.desired_move.unwrap(),
+        V3::new(-8.0, 0.0, -10.0).scale(8.0 / 164.0_f32.sqrt()),
+    );
+}
+
+#[test]
+fn a_sentry_only_turns_to_a_noise_he_cannot_follow() {
+    let turns = |g: &mut Guard, p: &Perception| {
+        let out = tick(g, p, DT);
+        assert_eq!(g.state, AwarenessState::Suspicious, "{p:?}");
+        assert_eq!(out.desired_move, None, "{p:?}");
+    };
+    let far = V3::new(-10.0, 0.0, 0.0);
+    // A noise that is no lure, or a lure from beyond a wall (the game
+    // leaves `lure` empty then).
+    turns(
+        &mut sentry(),
+        &Perception {
+            lure: None,
+            ..lure_at(far, 0.15, true)
+        },
+    );
+    // A lure two metres and more above or below his posts: another floor.
+    turns(
+        &mut sentry(),
+        &lure_at(V3::new(-10.0, 2.01, 0.0), 0.15, true),
+    );
+    turns(
+        &mut sentry(),
+        &lure_at(V3::new(-10.0, -2.01, 0.0), 0.15, true),
+    );
+    // A sentry with no posts.
+    let mut lost = sentry();
+    lost.patrol.clear();
+    turns(&mut lost, &lure_at(far, 0.15, true));
+    // A sentry more than half a metre off his round, the walk between his
+    // posts.
+    let mut off = sentry();
+    off.pos = V3::new(1.0, 1.6, 0.6);
+    turns(&mut off, &lure_at(far, 0.15, true));
+    let mut beyond = sentry();
+    beyond.pos = V3::new(2.6, 1.6, 0.0);
+    turns(&mut beyond, &lure_at(far, 0.15, true));
+    // A sentry with one post, 0.6 m from it.
+    let mut single = sentry();
+    single.patrol.truncate(1);
+    single.pos = V3::new(0.0, 1.6, -0.6);
+    turns(&mut single, &lure_at(far, 0.15, true));
+    // On his round (half a metre off it, between his posts, half a metre
+    // past a post, at his single post) and up to two metres above or below
+    // it, he goes.
+    let goes = |pos: V3, posts: usize, lure: V3| {
+        let mut g = sentry();
+        g.patrol.truncate(posts);
+        g.pos = pos;
+        tick(&mut g, &lure_at(lure, 0.15, true), DT);
+        assert_eq!(g.state, AwarenessState::Investigating, "{pos:?} {lure:?}");
+    };
+    goes(V3::new(0.0, 1.6, 0.5), 2, V3::new(-4.0, 2.0, 0.0));
+    goes(V3::new(1.0, 1.6, 0.0), 2, V3::new(-4.0, -2.0, 0.0));
+    goes(V3::new(2.5, 1.6, 0.0), 2, far);
+    goes(V3::new(0.0, 1.6, 0.5), 1, far);
+}
+
+#[test]
+fn the_floor_under_a_lure_decides_whether_it_is_on_his_floor() {
+    // A lure 3 m up a wall over his floor sends him; one 0.5 m above his
+    // feet but over a floor 3.5 m up only turns him. With no floor known,
+    // the lure's own height counts.
+    let high = V3::new(-4.0, 3.0, 0.0);
+    let with_floor = |floor: Option<f32>, pos: V3| {
+        let mut g = sentry();
+        let p = Perception {
+            lure_floor: floor,
+            ..lure_at(pos, 0.15, true)
+        };
+        tick(&mut g, &p, DT);
+        g.state
+    };
+    assert_eq!(with_floor(Some(0.0), high), AwarenessState::Investigating);
+    assert_eq!(with_floor(None, high), AwarenessState::Suspicious);
+    let low = V3::new(-4.0, 0.5, 0.0);
+    assert_eq!(with_floor(Some(3.5), low), AwarenessState::Suspicious);
+    assert_eq!(with_floor(None, low), AwarenessState::Investigating);
+}
+
+#[test]
+fn a_suspicious_sentry_at_his_post_follows_a_lure_too() {
+    // He turned to a noise 3 s ago and has nearly calmed down: a lure now
+    // adds 0.35 and leaves him below 0.6, yet at his post he walks over.
+    let mut g = sentry();
+    tick(&mut g, &lure_at(V3::new(-10.0, 0.0, 0.0), 0.12, false), DT);
+    run(&mut g, &on_watch(), 29, DT);
+    assert_eq!(g.state, AwarenessState::Suspicious);
+    assert!(g.suspicion + NOISE_GAIN < INVESTIGATE_AT, "{}", g.suspicion);
+    let out = tick(&mut g, &lure_at(V3::new(0.0, 0.0, 9.0), 0.12, true), DT);
+    close(g.suspicion, INVESTIGATE_AT);
+    assert_eq!(g.state, AwarenessState::Investigating);
+    assert_eq!(out.desired_move, Some(V3::new(0.0, 0.0, 8.0)));
+}
+
+#[test]
+fn a_calm_sentry_looks_no_farther_than_his_leash() {
+    // A loud step 20 m off sends anybody to look; a sentry stops 8 m from
+    // his post, looks around there and goes back.
+    let step = Perception {
+        noises: vec![NoiseEvent {
+            pos: V3::new(-20.0, 0.0, 0.0),
+            loudness: 1.0,
+            kind: NoiseKind::Footstep(crate::stealth::Surface::Stone),
+        }],
+        ..Perception::default()
+    };
+    let mut other = sentry();
+    let out = tick(&mut other, &step, DT);
+    assert_eq!(other.state, AwarenessState::Investigating);
+    assert_eq!(out.desired_move, Some(V3::new(-20.0, 0.0, 0.0)));
+    let mut g = sentry();
+    let sentry_step = Perception {
+        sentry: true,
+        ..step.clone()
+    };
+    let out = tick(&mut g, &sentry_step, DT);
+    assert_eq!(out.desired_move, Some(V3::new(-8.0, 0.0, 0.0)));
+    let out = tick(&mut g, &on_watch(), DT);
+    assert_eq!(out.desired_move, Some(V3::new(-8.0, 0.0, 0.0)));
+    g.pos = V3::new(-8.0, 1.6, 0.0);
+    run(&mut g, &on_watch(), 41, DT);
+    assert_eq!(g.state, AwarenessState::Routine);
+}
+
+#[test]
+fn tethered_keeps_a_spot_within_the_leash_of_the_nearest_post() {
+    let posts = [V3::ZERO, V3::new(2.0, 0.0, 0.0)];
+    let near = V3::new(-3.0, 0.5, 4.0);
+    assert_eq!(tethered(&posts, near), near, "5 m off: kept");
+    let edge = V3::new(-8.0, 0.0, 0.0);
+    assert_eq!(tethered(&posts, edge), edge, "8 m off: kept");
+    close_v(
+        tethered(&posts, V3::new(0.0, 3.0, -16.0)),
+        V3::new(0.0, 0.0, -8.0),
+    );
+    close_v(
+        tethered(&posts, V3::new(12.0, 0.0, 0.0)),
+        V3::new(10.0, 0.0, 0.0),
+    );
+    assert_eq!(
+        tethered(&[], V3::new(50.0, 0.0, 0.0)),
+        V3::new(50.0, 0.0, 0.0)
+    );
+    close(LURE_LEASH, 8.0);
+    close(LURE_RISE, 2.0);
+}

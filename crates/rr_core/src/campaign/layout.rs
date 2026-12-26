@@ -328,7 +328,31 @@ impl Layout {
     pub fn route(&self, id: &str) -> Option<&RouteDef> {
         self.routes.iter().find(|r| r.id == id)
     }
+
+    /// Height of the floor under `p`: the top of the highest floor piece
+    /// whose footprint lies within [`FLOOR_REACH`] of `p` across and whose
+    /// top is at most [`FLOOR_SLACK`] above `p`. A point on a wall face or
+    /// a wall top finds the floor beside the wall. None when no floor lies
+    /// under `p`.
+    pub fn floor_under(&self, p: V3) -> Option<f32> {
+        self.pieces
+            .iter()
+            .filter(|f| matches!(f.kind, PieceKind::Floor(_)))
+            .filter(|f| f.max.y <= p.y + FLOOR_SLACK && f.xz_distance(p) <= FLOOR_REACH)
+            .map(|f| f.max.y)
+            .max_by(f32::total_cmp)
+    }
 }
+
+/// How far beside a floor's footprint (metres, across) a point still finds
+/// that floor in [`Layout::floor_under`]: more than half of a wall 0.5 m
+/// thick, so a point on a wall face or a wall top finds the floor beside it.
+pub const FLOOR_REACH: f32 = 0.3;
+
+/// How far (metres) a point may lie under a floor's top in
+/// [`Layout::floor_under`] and still be on that floor: a point that hits
+/// the floor can come out a hair under its top.
+pub const FLOOR_SLACK: f32 = 0.05;
 
 /// Shorthand for a point.
 pub(crate) fn p(x: f32, y: f32, z: f32) -> V3 {
@@ -408,6 +432,34 @@ mod tests {
         assert!((box_.xz_distance(p(1.0, 0.0, -2.0)) - 2.0).abs() < 1e-6);
         assert!((box_.xz_distance(p(1.0, 0.0, 3.0)) - 2.0).abs() < 1e-6);
         assert!((box_.xz_distance(p(5.0, 0.0, 5.0)) - 5.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_floor_under_a_point_is_the_highest_floor_top_beside_or_below_it() {
+        let mansion = crate::campaign::layout(crate::campaign::MissionId::Mansion).unwrap();
+        let under = |x, y, z| mansion.floor_under(p(x, y, z));
+        // On the court, a hair under its cobbles, and 2.8 m up the court
+        // face of the south wall: the court.
+        assert_eq!(under(0.0, 0.0, 15.0), Some(0.0));
+        assert_eq!(under(0.0, -0.04, 15.0), Some(0.0));
+        assert_eq!(under(-10.0, 2.8, 21.5), Some(0.0));
+        // On top of the south wall, 0.25 m from the court and the street.
+        assert_eq!(under(-10.0, 3.5, 21.75), Some(0.0));
+        // In the library under the upper floor, on the upper floor above
+        // it, and in the cellar below.
+        assert_eq!(under(-7.0, 2.9, -4.0), Some(0.0));
+        assert_eq!(under(-7.0, 3.5, -4.0), Some(3.5));
+        assert_eq!(under(-7.0, -3.0, -4.0), Some(-3.0));
+        // Under the cellar floor, beyond its reach, and past the street.
+        assert_eq!(under(-7.0, -3.1, -4.0), None);
+        assert_eq!(under(0.0, 0.0, 30.31), None);
+        assert_eq!(under(0.0, 0.0, 30.29), Some(0.0));
+        close(FLOOR_REACH, 0.3);
+        close(FLOOR_SLACK, 0.05);
+    }
+
+    fn close(a: f32, b: f32) {
+        assert!((a - b).abs() < 1e-6, "{a} against {b}");
     }
 
     #[test]

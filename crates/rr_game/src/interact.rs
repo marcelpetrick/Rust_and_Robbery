@@ -708,7 +708,7 @@ pub fn pick_with_priority(
 }
 
 /// Finds what the player looks at, for the prompt.
-#[allow(clippy::type_complexity, clippy::too_many_arguments)] // Read-only views of six kinds of things.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)] // Read-only views of seven kinds of things.
 pub fn update_focus(
     state: Res<PlayerState>,
     world: Res<StaticWorld>,
@@ -719,6 +719,7 @@ pub fn update_focus(
     bodies: Query<(Entity, &Transform, &GuardBrain, &GuardInfo), Without<Carried>>,
     chests: Query<(Entity, &Transform, &TreasureChest)>,
     chest_items: Query<(Entity, &GlobalTransform, &ChestItem)>,
+    link_doors: Query<(Entity, &crate::link_doors::LinkDoor), With<Collider>>,
     mut focus: ResMut<Focus>,
 ) {
     if !carrying.is_empty() {
@@ -732,6 +733,10 @@ pub fn update_focus(
     let forward = view_forward(state.yaw, state.pitch);
     let mut all = candidates(&pickups, &lights, &doors, &bodies);
     all.extend(chest_candidates(&chests));
+    all.extend(crate::link_doors::link_door_candidates(
+        &link_doors,
+        state.position(),
+    ));
     let inside = chest_item_candidates(&chests, &chest_items);
     let next = pick_with_priority(eye, forward, &inside, &all, &world.collision.boxes);
     let new = Focus {

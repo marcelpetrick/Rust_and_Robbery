@@ -192,6 +192,13 @@ impl NoiseKind {
             Self::Rustle => crate::foliage::RUSTLE_LOUDNESS,
         }
     }
+
+    /// A sound that a sentry leaves his post to look at (Q74): an arrow
+    /// that lands, a thrown or dropped thing, a door. Steps, voices, bodies,
+    /// animals and chest lids are not.
+    pub fn is_lure(self) -> bool {
+        matches!(self, Self::ArrowImpact | Self::Thrown | Self::Door)
+    }
 }
 
 /// A sound in the world.
@@ -629,6 +636,26 @@ mod tests {
             MAX_LANDING_LOUDNESS,
         );
         assert!(landing_loudness(Surface::Grass, 6.0) < landing_loudness(Surface::Stone, 6.0));
+    }
+
+    #[test]
+    fn only_an_arrow_a_thrown_thing_and_a_door_lure() {
+        let lures = [NoiseKind::ArrowImpact, NoiseKind::Thrown, NoiseKind::Door];
+        for kind in lures {
+            assert!(kind.is_lure(), "{kind:?}");
+        }
+        for kind in [
+            NoiseKind::Footstep(Surface::Stone),
+            NoiseKind::Landing(Surface::Stone),
+            NoiseKind::Shout,
+            NoiseKind::BodyDrop,
+            NoiseKind::Animal(AnimalSound::Bark),
+            NoiseKind::Creak,
+            NoiseKind::ChestLid,
+            NoiseKind::Rustle,
+        ] {
+            assert!(!kind.is_lure(), "{kind:?}");
+        }
     }
 
     #[test]

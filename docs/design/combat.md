@@ -783,6 +783,10 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   | Warehouse hall stack, by the east wall | 1.5 m | 1.50 to 1.83 m | 0 to 0.15 m² of 3.09 m² |
   | Warehouse dye crates, 2.0 × 2.0 m | 1.2 m | 1.30 to 1.63 m | 0 to 0.006 m² of 4.10 m² |
 
+  The figures for the centre of the nearest free cell come from the walk grid of 0.8.0. From 0.9.0 its cells are
+  centred on the quarter-metre lattice (BUG-006), which moves each such centre by up to 0.18 m, so the upper ends of
+  the table are not verified until the recount of 0.9.0 (below) takes them again.
+
   Out of reach both ways, as in v0.7.0: the tops more than 1.6 m up (the yard's top crate, 2.0 m, where the goblet
   lies; the tunnel's beam, 1.71 m). Every spot in the table was out of the guard's reach in v0.7.0 too, and for a
   standing player each is smaller now (a player crouching on the dining table had his eyes level with the guard's, so
