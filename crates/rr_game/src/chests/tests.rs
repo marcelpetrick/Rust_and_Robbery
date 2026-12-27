@@ -951,8 +951,15 @@ fn opening_a_chest_drops_the_arrows_in_its_top() {
         Vec3::new(centre.x, lid_line - 0.1, centre.z + half.z),
         Vec3::NEG_Z,
     );
-    face_chest(&mut app);
+    // Aimed at the front beside both arrows: an arrow under the crosshair
+    // would be taken by the press (B4).
+    place(
+        &mut app,
+        Vec3::new(-16.4, 0.0, -13.3),
+        centre + Vec3::new(half.x * 0.6, 0.0, half.z),
+    );
     run(&mut app, 2);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(e));
     command(&mut app, GameCommand::Interact);
     run(&mut app, 3);
     let t = *app.world().get::<Transform>(top).expect("it lies there");
