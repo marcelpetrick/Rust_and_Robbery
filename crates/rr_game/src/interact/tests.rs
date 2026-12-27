@@ -2089,3 +2089,47 @@ fn a_body_put_down_in_the_frame_of_a_quicksave_is_saved_where_it_lies() {
     let want = lies.rotation * Vec3::NEG_Z;
     assert!(faces.distance(want) < 0.01, "saved {faces}, lies {want}");
 }
+
+#[test]
+fn an_arrow_off_a_turning_leaf_drops_only_once() {
+    // It drops at the press, for the save, and the leaf starts to turn in
+    // the next tick. A glancing hit lies only 2 cm in front of the leaf, so
+    // the tick must not take it for an arrow in the leaf and drop it again.
+    let mut app = game_app();
+    one_by_one(&mut app);
+    let door = app.world().resource::<LevelBlueprint>().0.doors[0].clone();
+    place(&mut app, Vec3::new(-16.4, 0.0, -10.4), door.center(0.0));
+    run(&mut app, 2);
+    let leaf = door.bounds(0.0);
+    let size = leaf.max - leaf.min;
+    let (thin, along) = if size.x < size.z {
+        (Vec3::X, Vec3::Z)
+    } else {
+        (Vec3::Z, Vec3::X)
+    };
+    let dir = (along - thin * 0.2).normalize();
+    let face = leaf.center() + thin * thin.dot(size) * 0.5;
+    let arrow = app
+        .world_mut()
+        .spawn((
+            crate::arrows::Arrow {
+                vel: dir,
+                kind: ArrowKind::Broadhead,
+                stuck: true,
+                age: 0.0,
+                power: crate::arrows::FULL_DRAW,
+            },
+            Transform::from_translation(face.with_y(1.8))
+                .with_rotation(crate::arrows::arrow_rotation(dir)),
+        ))
+        .id();
+    run(&mut app, 1);
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 1);
+    let at = |app: &App| app.world().get::<Transform>(arrow).unwrap().translation;
+    let first = at(&app);
+    assert!(first.y < leaf.min.y + 0.3, "it dropped: {first}");
+    assert!((first - face).dot(thin) < 0.05, "just in front: {first}");
+    run(&mut app, 3);
+    assert_eq!(at(&app), first);
+}

@@ -312,7 +312,7 @@ fn a_lying_arrow_is_drawn_on_what_covers_the_floor() {
     let board = cover(Vec3::ZERO, Vec3::new(1.0, 1.2, 1.0));
     let shelf = cover(Vec3::Y * 0.1, Vec3::new(1.0, 0.12, 1.0));
     let at = Vec3::new(0.5, 0.0, 0.5);
-    let up = |list: &[Covering], p: Vec3| rise(list, p);
+    let up = |list: &[Covering], p: Vec3| rise(list, p, Vec3::X * 0.01);
     assert!((up(&[], at) - REST).abs() < 1e-6, "bare floor");
     assert!((up(&[rug, straw], at) - REST - 0.03).abs() < 1e-6, "straw");
     assert!(
@@ -326,6 +326,16 @@ fn a_lying_arrow_is_drawn_on_what_covers_the_floor() {
         (up(&[straw], above) - REST).abs() < 1e-6,
         "on a box in the straw"
     );
+    // Its point or its nock reaches over the edge of the straw: on the
+    // straw. Over a flower bed it does not climb, so it never floats high.
+    let edge = Vec3::new(-0.2, 0.0, 0.5);
+    for dir in [Vec3::X, Vec3::NEG_X] {
+        assert!((rise(&[straw], edge, dir) - REST - 0.03).abs() < 1e-6);
+    }
+    assert!((rise(&[straw], edge, Vec3::Z) - REST).abs() < 1e-6);
+    let bed = cover(Vec3::ZERO, Vec3::new(1.0, 0.12, 1.0));
+    assert!((rise(&[bed], at, Vec3::X) - REST - 0.12).abs() < 1e-6);
+    assert!((rise(&[bed], edge, Vec3::X) - REST).abs() < 1e-6);
 }
 
 #[test]
@@ -334,13 +344,13 @@ fn only_an_arrow_that_lies_flat_is_drawn_higher() {
     use crate::viewmodel::ArrowLook;
     use rr_core::inventory::ArrowKind;
     let mut app = game_app();
-    let mut drawn = |at: Vec3, dir: Vec3, stuck: bool| {
+    let mut drawn = |at: Vec3, dir: Vec3, stuck: bool, kind: ArrowKind| {
         let arrow = app
             .world_mut()
             .spawn((
                 Arrow {
                     vel: dir,
-                    kind: ArrowKind::Blunt,
+                    kind,
                     stuck,
                     age: 0.0,
                     power: crate::arrows::FULL_DRAW,
@@ -353,7 +363,6 @@ fn only_an_arrow_that_lies_flat_is_drawn_higher() {
         let parts = app.world().get::<Children>(arrow).expect("it is dressed");
         let heights: Vec<f32> = parts
             .iter()
-            .filter(|p| app.world().get::<Mesh3d>(*p).is_some())
             .map(|p| app.world().get::<Transform>(p).unwrap().translation.y)
             .collect();
         assert!(heights.len() >= 2, "a body and vanes");
@@ -366,10 +375,12 @@ fn only_an_arrow_that_lies_flat_is_drawn_higher() {
     // The straw in front of the targets is 3 cm thick; the yard is bare.
     let straw = Vec3::new(10.0, 0.0, -11.0);
     let bare = Vec3::new(4.5, 0.0, -13.5);
-    assert!((drawn(straw, Vec3::X, true) - REST - 0.03).abs() < 1e-5);
-    assert!((drawn(bare, Vec3::X, true) - REST).abs() < 1e-5);
+    assert!((drawn(straw, Vec3::X, true, ArrowKind::Blunt) - REST - 0.03).abs() < 1e-5);
+    assert!((drawn(bare, Vec3::X, true, ArrowKind::Blunt) - REST).abs() < 1e-5);
     // Stuck at a slant, or still in flight: where it is.
     let down = Vec3::new(1.0, -0.5, 0.0).normalize();
-    assert!(drawn(bare, down, true).abs() < 1e-6);
-    assert!(drawn(bare + Vec3::Y * 1.5, Vec3::X, false).abs() < 1e-6);
+    assert!(drawn(bare, down, true, ArrowKind::Blunt).abs() < 1e-6);
+    assert!(drawn(bare + Vec3::Y * 1.5, Vec3::X, false, ArrowKind::Blunt).abs() < 1e-6);
+    // The flame of a fire arrow goes up with its shaft.
+    assert!((drawn(straw, Vec3::X, true, ArrowKind::Fire) - REST - 0.03).abs() < 1e-5);
 }

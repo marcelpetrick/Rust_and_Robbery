@@ -71,7 +71,7 @@ a save of this one. Guards who walk stairs come in 0.11.0 with the guard attacks
   an arrow shot into them stays in the air where it met the box. An arrow that meets a drawn post or rail of a railing
   drops at its foot.
 - **arrows:** An arrow shot at a guard who lies on the floor sits in his shins or feet. A dropped arrow can reach out
-  over the edge of a box or an open stair side, and the splinters of a break can fly into a wall beside them.
+  over the edge of a box or an open stair side, one shot in beside a hinge can come down inside the open leaf, and the splinters of a break can fly into a wall beside them.
 - **arrows:** Which arrow breaks follows the level and the count of arrows since the job started or was loaded, so after
   a load the same arrows break again. A fire arrow that burns when you save is gone after the load.
 - **guards:** Guards still do not walk stairs or attack with a wind-up; both come in 0.11.0 (Q82, Q68).

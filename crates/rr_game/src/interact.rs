@@ -1146,7 +1146,7 @@ fn box_left_behind(door: &Door, t: &Transform, collider: &Collider) -> Option<Aa
 }
 
 /// Drops the arrows stuck in `leaf` to the ground on the side they came
-/// from.
+/// from. One that lies at its foot has dropped already.
 fn drop_leaf_arrows<'a>(
     commands: &mut Commands,
     world: &StaticWorld,
@@ -1154,7 +1154,8 @@ fn drop_leaf_arrows<'a>(
     arrows: impl Iterator<Item = (Entity, &'a Arrow, Mut<'a, Transform>)>,
 ) {
     for (arrow, a, mut at) in arrows {
-        if a.stuck && in_leaf(leaf, at.translation) {
+        let above_ground = at.translation.y > leaf.min.y + 0.01;
+        if a.stuck && above_ground && in_leaf(leaf, at.translation) {
             let lies = off_leaf(world, leaf, at.translation, at.rotation * Vec3::NEG_Z);
             drop_off(commands, arrow, &mut at, lies);
         }

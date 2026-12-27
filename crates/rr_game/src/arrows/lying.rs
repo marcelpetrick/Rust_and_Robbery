@@ -38,6 +38,9 @@ pub const REST: f32 = 0.009;
 /// The thickest covering (m) of a floor an arrow is drawn on top of: the
 /// loose straw, a rug, a flower bed.
 pub const THICK: f32 = 0.15;
+/// The thickest covering (m) an arrow is drawn on top of when only an end of
+/// it reaches over: the loose straw and the rugs, not a flower bed.
+pub const THIN: f32 = 0.04;
 /// Below this share of its speed along the face, a hit counts as square.
 pub const SQUARE: f32 = 1e-3;
 /// Height (m) an end of an arrow that lies along a face may be above what
@@ -130,18 +133,24 @@ pub fn pose(
     }
 }
 
-/// How far above `at` an arrow that lies there is drawn. `at` is on the top
-/// of a solid box; the arrow rests on that, or on the covering drawn over it,
-/// and does not sink in.
-pub fn rise(coverings: &[Covering], at: Vec3) -> f32 {
-    let cover = coverings
-        .iter()
-        .map(|c| c.aabb)
-        .filter(|c| c.contains_xz(at) && c.min.y <= at.y + ON_FACE)
-        .map(|c| c.max.y - at.y)
-        .filter(|h| (0.0..=THICK).contains(h))
-        .fold(0.0, f32::max);
-    cover + REST
+/// How far above `at` an arrow that lies there along `dir` is drawn. `at` is
+/// on the top of a solid box; the arrow rests on that, or on the covering
+/// drawn over it, and does not sink in. A thin covering ([`THIN`]) that only
+/// its point or its nock reaches counts too.
+pub fn rise(coverings: &[Covering], at: Vec3, dir: Vec3) -> f32 {
+    let cover = |p: Vec3, most: f32| {
+        coverings
+            .iter()
+            .map(|c| c.aabb)
+            .filter(|c| c.contains_xz(p) && c.min.y <= p.y + ON_FACE)
+            .map(|c| c.max.y - p.y)
+            .filter(|h| (0.0..=most).contains(h))
+            .fold(0.0, f32::max)
+    };
+    cover(at, THICK)
+        .max(cover(at + dir * TIP, THIN))
+        .max(cover(at - dir * NOCK, THIN))
+        + REST
 }
 
 /// Draws an arrow that lies flat on what it lies on ([`rise`]): its place
@@ -154,17 +163,17 @@ pub fn raise_lying_arrows(
         (&Arrow, &Transform, Has<HeldBy>, &Children),
         Or<(Changed<Arrow>, Changed<Transform>, Changed<Children>)>,
     >,
-    mut parts: Query<&mut Transform, (With<Mesh3d>, Without<Arrow>)>,
+    mut parts: Query<&mut Transform, Without<Arrow>>,
 ) {
     for (arrow, t, held, children) in &arrows {
         let flat = (t.rotation * Vec3::NEG_Z).y.abs() < 1e-4;
         let up = if arrow.stuck && !held && flat {
-            rise(&world.coverings, t.translation)
+            rise(&world.coverings, t.translation, t.rotation * Vec3::NEG_Z)
         } else {
             0.0
         };
         let mut parts = parts.iter_many_mut(children);
-        // Children without a mesh (the flame of a fire arrow) are not parts.
+        // The shaft, the vanes and the flame of a fire arrow.
         while let Some(part) = parts.fetch_next() {
             let Ok(mut part) = part else { continue };
             if (part.translation.y - up).abs() > 1e-6 {
