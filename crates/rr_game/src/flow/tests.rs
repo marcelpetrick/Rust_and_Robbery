@@ -6,6 +6,7 @@ use crate::input::{Action, VirtualInput};
 use crate::level::GameLight;
 use crate::level::blueprint::LevelLayout;
 use crate::savegame::SaveDir;
+use crate::sfx::Sfx;
 use crate::testing::{game_app, key, run, temp_save_dir};
 use bevy::ecs::system::RunSystemOnce;
 use rr_core::campaign::layout::DoorAccess;
@@ -1137,4 +1138,46 @@ fn a_continued_save_keeps_its_own_arrows() {
     );
     assert_eq!(broadheads(&app), 5);
     assert!(app.world().resource::<PlayerInventory>().0.bow);
+}
+
+/// Breaks an arrow in front of the player and stops time, as the pause menu
+/// does while the splinters are still in the air.
+fn break_an_arrow_and_pause(app: &mut App) {
+    use crate::arrows::splinters::{self, Splinter, Splinters};
+    let at = app.world().resource::<PlayerState>().position() + Vec3::X;
+    app.world_mut()
+        .run_system_once(move |mut commands: Commands, mut sfx: MessageWriter<Sfx>| {
+            splinters::snap(&mut commands, &mut sfx, at, Vec3::NEG_X, 0.0, 7);
+        })
+        .unwrap();
+    run(app, 1);
+    *app.world_mut().resource_mut::<Overlay>() = Overlay::Pause;
+    run(app, 2);
+    assert_eq!(count::<Splinters>(app), 1);
+    assert!(count::<Splinter>(app) >= 4);
+}
+
+#[test]
+fn a_load_or_a_mission_start_takes_the_splinters_away() {
+    use crate::arrows::splinters::{Splinter, Splinters};
+    let mut app = game_app();
+    app.world_mut()
+        .write_message(crate::player::GameCommand::QuickSave);
+    run(&mut app, 1);
+    break_an_arrow_and_pause(&mut app);
+    app.world_mut()
+        .write_message(crate::player::GameCommand::QuickLoad);
+    run(&mut app, 2);
+    assert_eq!(
+        (count::<Splinters>(&mut app), count::<Splinter>(&mut app)),
+        (0, 0),
+        "after a load"
+    );
+    break_an_arrow_and_pause(&mut app);
+    start_mission(app.world_mut(), MissionId::Mansion);
+    assert_eq!(
+        (count::<Splinters>(&mut app), count::<Splinter>(&mut app)),
+        (0, 0),
+        "after a mission start"
+    );
 }
