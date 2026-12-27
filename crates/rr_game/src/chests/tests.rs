@@ -914,3 +914,75 @@ fn open_lids_stay_out_of_the_walls() {
     }
     assert_eq!(cuts, Vec::<String>::new());
 }
+
+#[test]
+fn opening_a_chest_drops_the_arrows_in_its_top() {
+    // D10 of plan v0.10.0: an arrow in the lid of the shed chest drops when
+    // the lid starts up, beside the chest on the side it came from, not on
+    // the chest; an arrow in the body below the lid stays.
+    use crate::arrows::{Arrow, FULL_DRAW, arrow_rotation};
+    use rr_core::inventory::ArrowKind;
+    let mut app = game_app();
+    let e = shed_chest(&mut app);
+    let (centre, half) = {
+        let t = app.world().get::<Transform>(e).unwrap();
+        let c = app.world().get::<Collider>(e).unwrap();
+        (t.translation, c.half_extents)
+    };
+    let lid_line = centre.y + app.world().get::<TreasureChest>(e).unwrap().ceiling;
+    let stuck = |app: &mut App, at: Vec3, dir: Vec3| {
+        app.world_mut()
+            .spawn((
+                Arrow {
+                    vel: dir,
+                    kind: ArrowKind::Broadhead,
+                    stuck: true,
+                    age: 0.0,
+                    power: FULL_DRAW,
+                },
+                Transform::from_translation(at).with_rotation(arrow_rotation(dir)),
+            ))
+            .id()
+    };
+    let from_front = Vec3::new(0.0, -0.6, -0.8);
+    let top = stuck(&mut app, centre + Vec3::Y * half.y, from_front);
+    let front = stuck(
+        &mut app,
+        Vec3::new(centre.x, lid_line - 0.1, centre.z + half.z),
+        Vec3::NEG_Z,
+    );
+    // Aimed at the front beside both arrows: an arrow under the crosshair
+    // would be taken by the press (B4).
+    place(
+        &mut app,
+        Vec3::new(-16.4, 0.0, -13.3),
+        centre + Vec3::new(half.x * 0.6, 0.0, half.z),
+    );
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(e));
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 3);
+    let t = *app.world().get::<Transform>(top).expect("it lies there");
+    assert!(
+        (t.translation.z - (centre.z + half.z + 0.1)).abs() < 1e-4,
+        "in front, 0.1 m out: {t:?}"
+    );
+    assert!((t.translation.x - centre.x).abs() < 1e-4);
+    let world = app.world().resource::<StaticWorld>().clone();
+    let floor = crate::level::stuff::rest_below(
+        &world.collision.boxes,
+        &world.stuff,
+        t.translation + Vec3::Y * 0.01,
+    );
+    assert_eq!(floor, Some(t.translation), "on the floor");
+    assert!(
+        t.translation.y < centre.y - half.y + 0.05,
+        "not on the chest: {t:?}"
+    );
+    let f = *app.world().get::<Transform>(front).unwrap();
+    assert_eq!(
+        f.translation,
+        Vec3::new(centre.x, lid_line - 0.1, centre.z + half.z),
+        "the arrow below the lid"
+    );
+}

@@ -568,7 +568,32 @@ fn arrows_in_flight(app: &mut App) -> usize {
     app.world_mut()
         .query::<&crate::arrows::Arrow>()
         .iter(app.world())
+        .filter(|a| !a.stuck)
         .count()
+}
+
+/// Every arrow there is, in flight, stuck or lying.
+fn arrows_there(app: &mut App) -> usize {
+    app.world_mut()
+        .query::<&crate::arrows::Arrow>()
+        .iter(app.world())
+        .count()
+}
+
+/// Where each arrow that has come to rest lies, relative to `feet`.
+fn arrows_at_rest(app: &mut App, feet: Vec3) -> Vec<Vec3> {
+    app.world_mut()
+        .query::<(&crate::arrows::Arrow, &Transform)>()
+        .iter(app.world())
+        .filter(|(a, _)| a.stuck)
+        .map(|(_, t)| t.translation - feet)
+        .collect()
+}
+
+/// True when `at`, relative to a guard's feet, lies on his floor within
+/// 0.6 m of his middle: where an arrow that glanced off him comes down.
+fn at_his_feet(at: Vec3) -> bool {
+    at.y.abs() < 1e-3 && at.xz().length() < 0.6
 }
 
 fn gerald(app: &mut App) -> (Entity, Vec3) {
@@ -631,7 +656,7 @@ fn pausing_eases_the_drawn_bow() {
     // Letting go in the menu looses nothing.
     hold_primary(&mut app, false);
     run(&mut app, 2);
-    assert_eq!(arrows_in_flight(&mut app), 0);
+    assert_eq!(arrows_there(&mut app), 0);
 }
 
 #[test]
@@ -646,7 +671,7 @@ fn an_empty_quiver_draws_nothing() {
     assert_eq!(app.world().resource::<Hands>().bow, BowState::Idle);
     hold_primary(&mut app, false);
     run(&mut app, 2);
-    assert_eq!(arrows_in_flight(&mut app), 0);
+    assert_eq!(arrows_there(&mut app), 0);
 }
 
 #[test]
@@ -685,7 +710,7 @@ fn a_bow_emptied_while_drawn_shoots_nothing() {
     app.world_mut().resource_mut::<PlayerInventory>().0.arrows = [0; 5];
     hold_primary(&mut app, false);
     run(&mut app, 2);
-    assert_eq!(arrows_in_flight(&mut app), 0);
+    assert_eq!(arrows_there(&mut app), 0);
     assert_eq!(app.world().resource::<Hands>().bow, BowState::Idle);
 }
 
@@ -1573,7 +1598,8 @@ fn a_loosed_fire_arrows_light_sticks_lights_around_and_burns_down() {
             .count()
     };
     assert_eq!(glow(&mut app), 1);
-    // Eight seconds later it has burnt down; the shaft stays.
+    // Eight seconds later it has burnt down and is used up (D10 of plan
+    // v0.10.0).
     run(&mut app, 8 * 60);
     assert!(
         app.world()
@@ -1583,7 +1609,7 @@ fn a_loosed_fire_arrows_light_sticks_lights_around_and_burns_down() {
             .is_none()
     );
     assert_eq!(glow(&mut app), 0);
-    assert!(app.world().get_entity(arrow).is_ok());
+    assert!(app.world().get_entity(arrow).is_err());
 }
 
 // ---- The arc of a blow (WISH-067; combat design 4.2 and 4.3) ----
@@ -2495,7 +2521,7 @@ struct Contacts {
     changes: Vec<(Snap, Snap)>,
 }
 
-fn snaps(q: &Query<(&crate::guards::GuardBrain, &crate::guards::Sighting)>) -> Vec<Snap> {
+fn snaps(q: &Query<(&crate::guards::GuardBrain, &crate::guards::LastSight)>) -> Vec<Snap> {
     q.iter()
         .map(|(b, s)| Snap {
             state: b.0.state,
@@ -2507,14 +2533,14 @@ fn snaps(q: &Query<(&crate::guards::GuardBrain, &crate::guards::Sighting)>) -> V
 
 fn snap_before(
     mut c: ResMut<Contacts>,
-    q: Query<(&crate::guards::GuardBrain, &crate::guards::Sighting)>,
+    q: Query<(&crate::guards::GuardBrain, &crate::guards::LastSight)>,
 ) {
     c.before = snaps(&q);
 }
 
 fn snap_after(
     mut c: ResMut<Contacts>,
-    q: Query<(&crate::guards::GuardBrain, &crate::guards::Sighting)>,
+    q: Query<(&crate::guards::GuardBrain, &crate::guards::LastSight)>,
 ) {
     let after = snaps(&q);
     let before = std::mem::take(&mut c.before);
@@ -2669,7 +2695,7 @@ fn slash_after_each_rate(
             let pressed = Snap {
                 state: brain(&app, g).state,
                 points: brain(&app, g).points,
-                sight: app.world().get::<crate::guards::Sighting>(g).unwrap().0,
+                sight: app.world().get::<crate::guards::LastSight>(g).unwrap().0,
             };
             command(&mut app, GameCommand::Primary);
             run_for(&mut app, fps, 0.6);
@@ -2777,7 +2803,7 @@ fn a_guard_who_is_down_sees_nothing_on_his_next_tick() {
     );
     let g = thinker(&mut app, 1.2, Vec3::NEG_Z, AwarenessState::Routine);
     run(&mut app, 2);
-    let seen = app.world().get::<crate::guards::Sighting>(g).unwrap().0;
+    let seen = app.world().get::<crate::guards::LastSight>(g).unwrap().0;
     assert_sight(seen, 1.0, true);
     command(&mut app, GameCommand::Primary);
     run(&mut app, 40);
@@ -2786,7 +2812,7 @@ fn a_guard_who_is_down_sees_nothing_on_his_next_tick() {
     assert_sight(at.sight, 1.0, true);
     assert_eq!((after.state, after.points), (AwarenessState::Dead, 0));
     assert_eq!(brain(&app, g).state, AwarenessState::Dead);
-    let seen = app.world().get::<crate::guards::Sighting>(g).unwrap().0;
+    let seen = app.world().get::<crate::guards::LastSight>(g).unwrap().0;
     assert_eq!(seen, rr_core::ai::Sight::default());
 }
 
@@ -2816,7 +2842,7 @@ fn slash_after_a_load(fps: f64) -> (rr_core::ai::Sight, (Snap, Snap)) {
         app.world().resource::<crate::hud::Notice>().text,
         "Quickloaded."
     );
-    let after_load = app.world().get::<crate::guards::Sighting>(g).unwrap().0;
+    let after_load = app.world().get::<crate::guards::LastSight>(g).unwrap().0;
     command(&mut app, GameCommand::Primary);
     run_for(&mut app, fps, 0.6);
     (after_load, the_contact(&app))
@@ -2838,6 +2864,703 @@ fn the_first_blow_after_a_load_reads_the_last_fixed_tick() {
             "{fps} fps"
         );
     }
+}
+
+// ---- moving with a drawn bow (design 4.6, Q63, Q81) ----
+
+/// Ground speed and climbing rate of the player's last fixed step, in m/s.
+fn step_speed(app: &App) -> (f32, f32) {
+    let s = app.world().resource::<PlayerState>();
+    let step = (s.position() - s.previous) * 60.0;
+    (step.xz().length(), step.y)
+}
+
+/// Holds `keys` for 0.5 s to settle into the pace, then 0.5 s more: the
+/// fastest ground speed and climbing rate of those last 30 steps.
+fn top_speed(app: &mut App, keys: &[Action]) -> (f32, f32) {
+    let set = |app: &mut App, down: bool| {
+        let mut input = app.world_mut().resource_mut::<VirtualInput>();
+        for k in keys {
+            input.set(*k, down);
+        }
+    };
+    set(app, true);
+    run(app, 30);
+    let mut top = (0.0_f32, 0.0_f32);
+    for _ in 0..30 {
+        run(app, 1);
+        let (ground, climb) = step_speed(app);
+        top = (top.0.max(ground), top.1.max(climb));
+    }
+    set(app, false);
+    top
+}
+
+/// The bow in hand with twenty broadheads, the player at `SPOT` looking
+/// north, no guard in the yard.
+fn archer() -> App {
+    let mut app = arc_scene(Equip::Bow);
+    app.world_mut().resource_mut::<PlayerInventory>().0.arrows[ArrowKind::Broadhead.index()] = 20;
+    app
+}
+
+/// Puts the player back at `SPOT`, looking north, standing still.
+fn back_to_spot(app: &mut App) {
+    place(app, SPOT, SPOT + Vec3::new(0.0, 1.5, -5.0));
+    run(app, 1);
+}
+
+fn bow_drawn(app: &App) -> bool {
+    matches!(
+        app.world().resource::<Hands>().bow,
+        BowState::Drawing { .. } | BowState::Held { .. }
+    )
+}
+
+#[test]
+fn a_drawn_bow_slows_the_player_to_crouch_speed() {
+    let close = |got: f32, want: f32, what: &str| {
+        assert!((got - want).abs() < 1e-3, "{what}: {got}, not {want}");
+    };
+    // Drawn or held: capped; slack: free, but for the nock after a shot.
+    assert_eq!(bow_cap(BowState::Idle, -1.0), None);
+    assert_eq!(bow_cap(BowState::Drawing { t: 0.1 }, -1.0), Some(1.6));
+    assert_eq!(bow_cap(BowState::Held { t: 2.0 }, -1.0), Some(1.6));
+    assert_eq!(bow_cap(BowState::Idle, 0.0), Some(1.6));
+    assert_eq!(bow_cap(BowState::Idle, RENOCK - 0.001), Some(1.6));
+    assert_eq!(bow_cap(BowState::Idle, RENOCK), None);
+    assert_eq!(
+        bow_cap(BowState::Drawing { t: 0.1 }, RENOCK + 1.0),
+        Some(1.6)
+    );
+    let mut app = archer();
+    // Without a draw he walks at 3.0 m/s, backwards too.
+    close(
+        top_speed(&mut app, &[Action::Back]).0,
+        3.0,
+        "walking back, bow slack",
+    );
+    // Drawn, every pace is held to the crouch speed of 1.6 m/s.
+    back_to_spot(&mut app);
+    hold_primary(&mut app, true);
+    run(&mut app, 2);
+    assert!(bow_drawn(&app));
+    close(
+        top_speed(&mut app, &[Action::Forward]).0,
+        1.6,
+        "walking forwards",
+    );
+    back_to_spot(&mut app);
+    close(top_speed(&mut app, &[Action::Back]).0, 1.6, "walking back");
+    back_to_spot(&mut app);
+    let sprint = top_speed(&mut app, &[Action::Back, Action::Sprint]).0;
+    close(sprint, 1.6, "sprinting back");
+    back_to_spot(&mut app);
+    let crouched = top_speed(&mut app, &[Action::Back, Action::Crouch]).0;
+    close(crouched, 1.6, "crouched");
+    // On the rampart's ladder his whole speed is 1.6 m/s: the climb and
+    // the lean into the rungs (half of it) together, so he rises at
+    // 1.6 x 1.6 / 1.79 = 1.43 m/s, not 2.0.
+    place(
+        &mut app,
+        Vec3::new(16.6, 0.0, 0.0),
+        Vec3::new(20.0, 1.6, 0.0),
+    );
+    let lean = 1.6_f32.hypot(0.8);
+    close(
+        top_speed(&mut app, &[Action::Forward]).1,
+        1.6 * 1.6 / lean,
+        "climbing",
+    );
+    // A badly hurt player who is slower stays slower: crouched at
+    // 1.6 x 0.6 = 0.96 m/s; walking he would make 1.8 m/s and is held to 1.6.
+    app.world_mut()
+        .resource_mut::<crate::vitals::PlayerHealth>()
+        .0
+        .damage(85.0, rr_core::health::DamageCause::Fall);
+    back_to_spot(&mut app);
+    let hurt = top_speed(&mut app, &[Action::Back, Action::Crouch]).0;
+    close(hurt, 0.96, "hurt and crouched");
+    back_to_spot(&mut app);
+    close(
+        top_speed(&mut app, &[Action::Back]).0,
+        1.6,
+        "hurt and walking",
+    );
+    app.world_mut()
+        .resource_mut::<crate::vitals::PlayerHealth>()
+        .0 = rr_core::health::Health::new(100.0);
+    assert!(bow_drawn(&app), "the draw held all along");
+    // Loosed, he walks at full speed again.
+    hold_primary(&mut app, false);
+    run(&mut app, 2);
+    assert!(!bow_drawn(&app));
+    back_to_spot(&mut app);
+    close(
+        top_speed(&mut app, &[Action::Back]).0,
+        3.0,
+        "after the shot",
+    );
+    // Drawn again and put away for the sword: full speed again.
+    hold_primary(&mut app, true);
+    run(&mut app, 30);
+    assert!(bow_drawn(&app));
+    select(&mut app, Equip::Sword);
+    run(&mut app, 2);
+    assert!(!bow_drawn(&app));
+    back_to_spot(&mut app);
+    close(top_speed(&mut app, &[Action::Back]).0, 3.0, "bow put away");
+    hold_primary(&mut app, false);
+}
+
+/// Seconds until the wounded guard 3 m north of a player who backs away
+/// south with a drawn bow (sprinting if `sprint`) strikes him, within 2.5 s.
+fn caught_backing_away(sprint: bool) -> Option<f32> {
+    let mut app = archer();
+    let g = wounded_pursuer(&mut app);
+    hold_primary(&mut app, true);
+    let mut input = app.world_mut().resource_mut::<VirtualInput>();
+    input.set(Action::Back, true);
+    input.set(Action::Sprint, sprint);
+    for frame in 1..=150_u16 {
+        run(&mut app, 1);
+        assert!(
+            bow_drawn(&app) || frame < 3,
+            "frame {frame}: the bow is drawn"
+        );
+        assert!(rr_core::ai::pace(&brain(&app, g)) < 1.0, "he is wounded");
+        if app.world().get::<crate::guards::GuardWalk>(g).unwrap().blow > 0.0 {
+            return Some(f32::from(frame) / 60.0);
+        }
+    }
+    None
+}
+
+/// A guard with one arrow wound (2 points, pace x0.75) 3 m north of the
+/// player at `SPOT`, pursuing him; the player's visibility is pinned at
+/// 0.5.
+fn wounded_pursuer(app: &mut App) -> Entity {
+    app.insert_resource(Pin {
+        visibility: 0.5,
+        bump: false,
+    })
+    .add_systems(
+        FixedUpdate,
+        pin_sight
+            .after(crate::stealth::StealthUpdate)
+            .before(crate::guards::GuardUpdate),
+    );
+    let g = thinker(app, 3.0, Vec3::Z, AwarenessState::Pursuit);
+    let mut b = app
+        .world_mut()
+        .get_mut::<crate::guards::GuardBrain>(g)
+        .unwrap();
+    b.0.suspicion = 1.0;
+    b.0.last_known = Some(crate::bridge::v3(SPOT));
+    b.0.points = rr_core::ai::BODY_ARROW_POINTS;
+    g
+}
+
+#[test]
+fn a_wounded_guard_catches_a_player_who_backs_away_with_a_drawn_bow() {
+    // He runs at 3.8 x 0.75 = 2.85 m/s; a drawn bow holds the player to
+    // 1.6 m/s, walking or sprinting backwards, so he closes in.
+    let walking = caught_backing_away(false);
+    let sprinting = caught_backing_away(true);
+    // From 3 m he strikes after 85 steps (1.42 s), sprint or not.
+    assert!(
+        walking.is_some_and(|t| t < 1.5),
+        "walking back: {walking:?}"
+    );
+    assert_eq!(sprinting, walking, "sprinting back");
+}
+
+fn set_key(app: &mut App, key: Action, down: bool) {
+    app.world_mut()
+        .resource_mut::<VirtualInput>()
+        .set(key, down);
+}
+
+fn in_the_air(app: &App) -> bool {
+    let s = app.world().resource::<PlayerState>();
+    !s.grounded() && !s.body.climbing
+}
+
+/// Runs one frame: the ground speed of its step, and whether the cap was
+/// set for it (the cap set in one frame holds the steps of the next).
+fn capped_frame(app: &mut App) -> (f32, bool) {
+    let capped = app.world().resource::<SpeedCap>().0.is_some();
+    run(app, 1);
+    (step_speed(app).0, capped)
+}
+
+#[test]
+fn a_draw_waits_for_the_ground_or_a_ladder() {
+    use crate::player::motor::{Body, Mantle};
+    let mut body = Body::at(Vec3::ZERO);
+    let drawing = BowState::Drawing { t: 0.1 };
+    // In the air a new draw waits; one under way goes on.
+    assert!(!may_draw(BowState::Idle, &body));
+    assert!(may_draw(drawing, &body));
+    assert!(may_draw(BowState::Held { t: 0.0 }, &body));
+    body.mantle = Some(Mantle {
+        from: Vec3::ZERO,
+        to: Vec3::Y,
+        elapsed: 0.0,
+    });
+    assert!(!may_draw(BowState::Idle, &body), "pulling up a ledge");
+    body.mantle = None;
+    body.grounded = true;
+    assert!(may_draw(BowState::Idle, &body));
+    body.grounded = false;
+    body.climbing = true;
+    assert!(may_draw(BowState::Idle, &body));
+}
+
+/// Jumps from `SPOT` at `fps` and presses the attack once he is off the
+/// ground; lets go of it in the air if `let_go`. Whether the bow stayed
+/// slack all through the air, and whether it is drawn at the end of the
+/// frame he lands in.
+fn press_in_the_air(fps: f64, let_go: bool) -> (bool, bool) {
+    let mut app = archer();
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_secs_f64(1.0 / fps),
+    ));
+    set_key(&mut app, Action::Jump, true);
+    run(&mut app, 1);
+    set_key(&mut app, Action::Jump, false);
+    // A frame at 144 fps may hold no fixed step: the jump waits for one.
+    for _ in 0..3 {
+        if !in_the_air(&app) {
+            run(&mut app, 1);
+        }
+    }
+    assert!(in_the_air(&app), "{fps} fps: he jumped");
+    hold_primary(&mut app, true);
+    let mut slack = true;
+    for frame in 1.. {
+        assert!(frame < 300, "{fps} fps: he never lands");
+        if let_go && frame == 2 {
+            hold_primary(&mut app, false);
+        }
+        run(&mut app, 1);
+        if !in_the_air(&app) {
+            break;
+        }
+        slack &= !bow_drawn(&app);
+    }
+    let drawn = bow_drawn(&app);
+    hold_primary(&mut app, false);
+    (slack, drawn)
+}
+
+#[test]
+fn a_press_in_the_air_draws_once_he_stands() {
+    // The string is not drawn in the air: a press waits, and the draw
+    // starts in the frame he lands in, if the button is still held.
+    for fps in RATES {
+        assert_eq!(press_in_the_air(fps, false), (true, true), "{fps} fps");
+        assert_eq!(press_in_the_air(fps, true), (true, false), "{fps} fps");
+    }
+    // A draw begun on the ground goes on in the air, and looses there.
+    let mut app = archer();
+    hold_primary(&mut app, true);
+    run(&mut app, 2);
+    assert!(bow_drawn(&app));
+    set_key(&mut app, Action::Jump, true);
+    run(&mut app, 1);
+    set_key(&mut app, Action::Jump, false);
+    for _ in 0..30 {
+        run(&mut app, 1);
+        assert!(in_the_air(&app) && bow_drawn(&app));
+    }
+    hold_primary(&mut app, false);
+    run(&mut app, 1);
+    assert!(in_the_air(&app));
+    assert_eq!(arrows_in_flight(&mut app), 1, "loosed in the air");
+    // On a ladder the string draws.
+    let mut app = archer();
+    place(
+        &mut app,
+        Vec3::new(16.6, 0.0, 0.0),
+        Vec3::new(20.0, 1.6, 0.0),
+    );
+    set_key(&mut app, Action::Forward, true);
+    run(&mut app, 20);
+    set_key(&mut app, Action::Forward, false);
+    hold_primary(&mut app, true);
+    run(&mut app, 2);
+    let s = app.world().resource::<PlayerState>();
+    assert!(s.body.climbing && !s.grounded(), "{:?}", s.body);
+    assert!(bow_drawn(&app), "drawn on the ladder");
+    hold_primary(&mut app, false);
+}
+
+#[test]
+fn the_cap_holds_while_the_next_arrow_is_nocked() {
+    // Back and sprint held all through: drawn, he backs away at 1.6 m/s,
+    // and after the shot too, until the next arrow is on the string
+    // (RENOCK, 0.35 s), even if he puts the bow away at once.
+    for put_away in [false, true] {
+        let mut app = archer();
+        set_key(&mut app, Action::Back, true);
+        set_key(&mut app, Action::Sprint, true);
+        hold_primary(&mut app, true);
+        run(&mut app, 30);
+        hold_primary(&mut app, false);
+        run(&mut app, 1);
+        assert_eq!(app.world().resource::<Hands>().since_release, 0.0);
+        assert!(!bow_drawn(&app));
+        if put_away {
+            select(&mut app, Equip::Sword);
+        }
+        let mut capped = 0_u16;
+        while app.world().resource::<SpeedCap>().0.is_some() {
+            let (speed, cap) = capped_frame(&mut app);
+            assert!(cap && speed <= 1.6 + 1e-3, "{put_away}: {speed}");
+            capped += 1;
+            assert!(capped < 60, "{put_away}: the cap never ends");
+        }
+        let since = app.world().resource::<Hands>().since_release;
+        assert!(arrow_on_string(true, since), "{put_away}: {since}");
+        // 21 frames of 1/60 s: the nock takes 0.35 s.
+        assert_eq!(capped, 21, "{put_away}");
+        // Then the sprint comes back.
+        let (top, _) = top_speed(&mut app, &[Action::Back, Action::Sprint]);
+        assert!((top - 5.5).abs() < 1e-3, "{put_away}: {top}");
+    }
+    // A dry fire looses nothing: the cap ends with the draw.
+    let mut app = archer();
+    hold_primary(&mut app, true);
+    run(&mut app, 6);
+    hold_primary(&mut app, false);
+    run(&mut app, 1);
+    assert_eq!(app.world().resource::<SpeedCap>().0, None);
+    assert_eq!(arrows_in_flight(&mut app), 0);
+}
+
+#[test]
+fn nobody_runs_with_a_drawn_bow() {
+    use crate::player::motor::Motion::{Running, Sneaking, Walking};
+    // Sprint held with a drawn bow is a walk: the motion, and with it the
+    // footsteps, the visibility and the word on screen, are the walk's;
+    // crouched, the sneak's.
+    let mut app = archer();
+    hold_primary(&mut app, true);
+    run(&mut app, 2);
+    let word = |app: &App| crate::hud::status_text(app.world().resource::<PlayerState>(), None);
+    for (keys, motion, said) in [
+        (&[Action::Back, Action::Sprint][..], Walking, "walking"),
+        (
+            &[Action::Back, Action::Sprint, Action::Crouch][..],
+            Sneaking,
+            "sneaking",
+        ),
+    ] {
+        back_to_spot(&mut app);
+        for k in keys {
+            set_key(&mut app, *k, true);
+        }
+        for frame in 0..40 {
+            run(&mut app, 1);
+            if frame >= 5 {
+                assert_eq!(app.world().resource::<PlayerState>().motion(), motion);
+                assert!(word(&app).contains(said), "{}", word(&app));
+            }
+        }
+        for k in keys {
+            set_key(&mut app, *k, false);
+        }
+    }
+    assert!(bow_drawn(&app));
+    // Slack again and the nock done, the same keys run.
+    hold_primary(&mut app, false);
+    run(&mut app, 30);
+    back_to_spot(&mut app);
+    set_key(&mut app, Action::Back, true);
+    set_key(&mut app, Action::Sprint, true);
+    run(&mut app, 10);
+    assert_eq!(app.world().resource::<PlayerState>().motion(), Running);
+    assert!(word(&app).contains("running"));
+}
+
+/// What an archer who kites the wounded guard of [`wounded_pursuer`] made
+/// of it, holding back and sprint all the while.
+#[derive(Debug)]
+struct Kite {
+    /// Seconds until the guard strikes, within 6 s.
+    caught: Option<f32>,
+    /// The draw power of each arrow loosed.
+    powers: Vec<f32>,
+    /// Fastest ground speed of a step the cap was set for.
+    fastest_capped: f32,
+    /// Slowest ground speed of a step after the first 20: nothing
+    /// stopped him.
+    slowest: f32,
+    /// Mean speed of his retreat in m/s, from the first capped step to the
+    /// strike.
+    retreat: f32,
+    /// Mean speed of his retreat in m/s over the whole run, the first leap
+    /// with the bow slack included.
+    overall: f32,
+}
+
+/// Plays one of the two loops of the bow's review against the wounded
+/// guard. `jumping`: jump whenever he stands and press the attack at the
+/// first take-off; otherwise press it at once. Either way he holds it
+/// until the draw reaches 0.75 and then lets go, which looses the arrow,
+/// and presses again at once. He aims high over the guard: the arrows must
+/// not wound him again, so his pace stays at x0.75 and the catch comes
+/// from the loop alone.
+fn kite(jumping: bool) -> Kite {
+    let mut app = archer();
+    place(&mut app, SPOT, SPOT + Vec3::new(0.0, 12.0, -5.0));
+    run(&mut app, 1);
+    let g = wounded_pursuer(&mut app);
+    set_key(&mut app, Action::Back, true);
+    set_key(&mut app, Action::Sprint, true);
+    let mut kite = Kite {
+        caught: None,
+        powers: Vec::new(),
+        fastest_capped: 0.0,
+        slowest: f32::INFINITY,
+        retreat: 0.0,
+        overall: 0.0,
+    };
+    let from = app.world().resource::<PlayerState>().position().z;
+    let mut pressing = !jumping;
+    let mut jumped = false;
+    let mut start = None;
+    for frame in 1..=360_u16 {
+        let (grounded, z) = {
+            let s = app.world().resource::<PlayerState>();
+            (s.grounded(), s.position().z)
+        };
+        if jumping {
+            jumped = grounded && !jumped;
+            set_key(&mut app, Action::Jump, jumped);
+            pressing |= !grounded;
+        }
+        let power = app.world().resource::<Hands>().bow.draw_power();
+        hold_primary(&mut app, pressing && power < 0.75);
+        let (speed, capped) = capped_frame(&mut app);
+        if app.world().resource::<Hands>().since_release == 0.0 {
+            kite.powers.push(power);
+        }
+        if capped {
+            kite.fastest_capped = kite.fastest_capped.max(speed);
+            start.get_or_insert((frame, z));
+        }
+        if frame > 20 {
+            kite.slowest = kite.slowest.min(speed);
+        }
+        let b = brain(&app, g);
+        assert_eq!(b.points, rr_core::ai::BODY_ARROW_POINTS, "no arrow hit him");
+        if app.world().get::<crate::guards::GuardWalk>(g).unwrap().blow > 0.0 {
+            kite.caught = Some(f32::from(frame) / 60.0);
+            let (first, z0) = start.expect("the cap was set");
+            let gone = app.world().resource::<PlayerState>().position().z - z0;
+            kite.retreat = gone * 60.0 / f32::from(frame + 1 - first);
+            let all = app.world().resource::<PlayerState>().position().z - from;
+            kite.overall = all * 60.0 / f32::from(frame);
+            break;
+        }
+    }
+    kite
+}
+
+#[test]
+fn a_wounded_guard_catches_an_archer_who_kites_him() {
+    // The two loops of the review: sprint back, jump and shoot from the
+    // air; and draw, loose and sprint while the next arrow is nocked. The
+    // string draws only on the ground, a take-off with the cap leaves at
+    // 1.6 m/s, and the cap holds through the nock, so each retreat stays
+    // below his 2.85 m/s and he strikes.
+    // He strikes after 175 steps (2.92 s) of the jumping loop and 85 steps
+    // (1.42 s) of the other; each loop looses two arrows at power 0.75. The
+    // jumping loop's first leap, with the bow slack, is the only fast part:
+    // over the whole run he backs away at 2.23 m/s, in the loop at 1.69.
+    let kites = [true, false].map(|jumping| (jumping, kite(jumping)));
+    let pinned = [(175_u16, 1.694, 2.227), (85, 1.592, 1.579)];
+    for ((jumping, k), (frames, retreat, overall)) in kites.into_iter().zip(pinned) {
+        assert_eq!(k.caught, Some(f32::from(frames) / 60.0), "{jumping}: {k:?}");
+        assert_eq!(k.powers.len(), 2, "{jumping}: {k:?}");
+        assert!((k.retreat - retreat).abs() < 0.01, "{jumping}: {k:?}");
+        assert!((k.overall - overall).abs() < 0.01, "{jumping}: {k:?}");
+        assert!(
+            k.powers.iter().all(|p| (0.75..0.77).contains(p)),
+            "{jumping}: {k:?}"
+        );
+        assert!(k.fastest_capped <= 1.6 + 1e-3, "{jumping}: {k:?}");
+        assert!(k.slowest > 1.5, "{jumping}: {k:?}");
+        assert!(k.retreat < 2.85, "{jumping}: {k:?}");
+    }
+}
+
+// ---- the draw power and the sight an arrow carries to a guard ----
+
+/// Holds the attack for `frames` steps and lets go: the power of the
+/// arrow that left the bow.
+fn loose_after(app: &mut App, frames: usize) -> f32 {
+    hold_primary(app, true);
+    run(app, frames);
+    hold_primary(app, false);
+    run(app, 1);
+    app.world_mut()
+        .query::<&crate::arrows::Arrow>()
+        .iter(app.world())
+        .map(|a| a.power)
+        .next()
+        .expect("an arrow left the bow")
+}
+
+/// Where the player aims at a guard of the trainee's height whose feet are
+/// at `feet`: the middle of his body.
+fn chest_at(feet: Vec3) -> Vec3 {
+    feet + Vec3::Y * crate::arrows::BODY_CENTRE * crate::guards::model::GERALD.height
+        / crate::arrows::STANDARD_HEIGHT
+}
+
+#[test]
+fn a_quick_shot_glances_off_an_alert_guard_in_the_game() {
+    // The draw power travels with the arrow from the bow to the guard: after
+    // 12 steps of draw (0.2 s, power 1/3) a broadhead in the body glances
+    // off an alert guard; after a full draw it wounds him.
+    for (frames, power, points, lying) in [
+        (12, 1.0 / 3.0, 0, 1),
+        (
+            40,
+            crate::arrows::FULL_DRAW,
+            rr_core::ai::BODY_ARROW_POINTS,
+            0,
+        ),
+    ] {
+        let mut app = archer();
+        let feet = bearing(0.0, 4.0);
+        let g = post(&mut app, feet, Vec3::Z, AwarenessState::Alerted);
+        place(&mut app, SPOT, chest_at(feet));
+        run(&mut app, 1);
+        let loosed = loose_after(&mut app, frames);
+        assert!((loosed - power).abs() < 1e-3, "{frames} steps: {loosed}");
+        run(&mut app, 30);
+        assert_eq!(arrows_in_flight(&mut app), 0, "{frames} steps: it met him");
+        // A glancing arrow lies at his feet; a wound leaves none.
+        let rest = arrows_at_rest(&mut app, feet);
+        assert_eq!(rest.len(), lying, "{frames} steps: {rest:?}");
+        assert!(
+            rest.iter().all(|r| at_his_feet(*r)),
+            "{frames} steps: {rest:?}"
+        );
+        let b = brain(&app, g);
+        assert_eq!(
+            (b.state, b.points),
+            (AwarenessState::Alerted, points),
+            "{frames} steps"
+        );
+    }
+}
+
+/// Each fixed tick in which an arrow met a guard: the brains just before
+/// and just after the arrows flew.
+#[derive(Resource, Default)]
+struct ArrowContacts {
+    before: Vec<Snap>,
+    arrows: usize,
+    hits: Vec<(Snap, Snap)>,
+}
+
+fn arrow_snap_before(
+    mut c: ResMut<ArrowContacts>,
+    q: Query<(&crate::guards::GuardBrain, &crate::guards::LastSight)>,
+    arrows: Query<&crate::arrows::Arrow>,
+) {
+    c.before = snaps(&q);
+    c.arrows = arrows.iter().filter(|a| !a.stuck).count();
+}
+
+fn arrow_snap_after(
+    mut c: ResMut<ArrowContacts>,
+    q: Query<(&crate::guards::GuardBrain, &crate::guards::LastSight)>,
+    arrows: Query<&crate::arrows::Arrow>,
+) {
+    let before = std::mem::take(&mut c.before);
+    if arrows.iter().filter(|a| !a.stuck).count() < c.arrows {
+        c.hits.extend(before.into_iter().zip(snaps(&q)));
+    }
+}
+
+/// Pins the sight with `pin`, holds the guards still and watches each
+/// arrow that meets one.
+fn watch_arrows(app: &mut App, pin: Pin) {
+    app.insert_resource(pin)
+        .init_resource::<ArrowContacts>()
+        .add_systems(
+            FixedUpdate,
+            (
+                pin_sight
+                    .after(crate::stealth::StealthUpdate)
+                    .before(crate::guards::GuardUpdate),
+                hold_still
+                    .after(crate::guards::guard_think)
+                    .before(crate::guards::guard_move),
+                arrow_snap_before.before(crate::arrows::fly_arrows),
+                arrow_snap_after
+                    .after(crate::arrows::fly_arrows)
+                    .before(crate::stealth::StealthUpdate),
+            ),
+        );
+}
+
+/// A quick shot (12 steps of draw) at the body of a thinking guard 4 m
+/// north who investigates, facing `facing`, with the player at
+/// visibility 0.25: the brain as the arrow met him and just after, and
+/// where the arrows at rest lie, relative to his feet.
+fn quick_shot_at_an_investigating_guard(facing: Vec3) -> (Snap, Snap, Vec<Vec3>) {
+    let mut app = archer();
+    watch_arrows(
+        &mut app,
+        Pin {
+            visibility: 0.25,
+            bump: false,
+        },
+    );
+    let feet = bearing(0.0, 4.0);
+    thinker(&mut app, 4.0, facing, AwarenessState::Investigating);
+    place(&mut app, SPOT, chest_at(feet));
+    // He thinks for a while before the draw, so his sight is his own.
+    run(&mut app, 6);
+    assert!(loose_after(&mut app, 12) < rr_core::ai::WOUNDING_DRAW);
+    run(&mut app, 30);
+    let hits = &app.world().resource::<ArrowContacts>().hits;
+    assert_eq!(hits.len(), 1, "one arrow, one hit: {hits:?}");
+    let (at, after) = hits[0];
+    (at, after, arrows_at_rest(&mut app, feet))
+}
+
+#[test]
+fn a_quick_shot_glances_off_an_investigating_guard_in_the_game() {
+    // `fly_arrows` reads what he saw on his last tick: facing the player
+    // of visibility 0.25 from 4 m he sees him at 0.3889, and the quick
+    // broadhead glances off.
+    let (at, after, rest) = quick_shot_at_an_investigating_guard(Vec3::Z);
+    assert_eq!(at.state, AwarenessState::Investigating);
+    assert_sight(at.sight, 0.388_856_68, false);
+    assert_eq!(
+        (after.state, after.points),
+        (AwarenessState::Investigating, 0)
+    );
+    // It met him and glanced off: it lies at his feet, not somewhere past
+    // him.
+    assert!(rest.len() == 1 && at_his_feet(rest[0]), "{rest:?}");
+    // His back to the player, he sees nothing: the same shot wounds him.
+    let (at, after, rest) = quick_shot_at_an_investigating_guard(Vec3::NEG_Z);
+    assert_eq!(at.state, AwarenessState::Investigating);
+    assert_sight(at.sight, 0.0, false);
+    assert_eq!(
+        (after.state, after.points),
+        (AwarenessState::Alerted, rr_core::ai::BODY_ARROW_POINTS)
+    );
+    assert!(rest.is_empty(), "{rest:?}");
 }
 
 #[test]

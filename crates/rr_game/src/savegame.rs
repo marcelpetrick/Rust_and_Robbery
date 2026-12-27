@@ -25,7 +25,7 @@ use crate::chests::{HeldChest, TreasureChest, restored, starting_chests};
 use crate::equipment::Hands;
 use crate::falls::DownGuards;
 use crate::guards::{
-    AlarmCalls, Carried, CatchCooldown, GuardBrain, GuardInfo, GuardIntent, GuardWalk, Sighting,
+    AlarmCalls, Carried, CatchCooldown, GuardBrain, GuardInfo, GuardIntent, GuardWalk, LastSight,
     model,
 };
 use crate::hud::{SubtitleLine, Subtitles};
@@ -522,6 +522,7 @@ pub fn capture(world: &mut World) -> SaveGame {
         .extend(crate::link_doors::open_link_doors(world));
     changes.meat = crate::animals::capture_meat(world);
     changes.encounters = world.resource::<crate::animals::Encounters>().0;
+    changes.stuck_arrows = crate::arrows::stay::records(world);
     let animals = crate::animals::capture_animals(world);
     SaveGame::new(
         world.resource::<SelectedMission>().0,
@@ -610,7 +611,7 @@ pub fn apply(world: &mut World, save: &SaveGame) {
             GuardIntent::default(),
             GuardWalk::default(),
             // What he saw before the load is gone; his next tick looks again.
-            Sighting::default(),
+            LastSight::default(),
             Transform::from_translation(feet).with_rotation(Quat::from_rotation_y(yaw)),
         ));
         if carried_id == Some(id) {
@@ -677,6 +678,8 @@ pub fn apply(world: &mut World, save: &SaveGame) {
     }
     crate::flow::reset_key_doors(world);
     crate::link_doors::restore_link_doors(world, &save.world.open_doors);
+    // After the doors, so no leaf drops an arrow the save put there.
+    crate::arrows::stay::restore(world, &save.world.stuck_arrows, crate::viewmodel::ArrowLook);
     crate::animals::restore(
         world,
         &save.animals,
@@ -825,13 +828,15 @@ impl Plugin for SavePlugin {
             .add_systems(crate::level::LevelBuilt, take_snapshot)
             // After the screens' choices, so a restart or a load picked in the
             // pause menu is done in the same frame and cannot swallow the
-            // next choice.
+            // next choice. After this frame's flinches have started, so a
+            // load drops them all (a wound and a load in one frame).
             .add_systems(
                 Update,
                 (queue_save_ops, perform_save_ops)
                     .chain()
                     .after(crate::screens::pause_choices)
-                    .after(crate::screens::end_input),
+                    .after(crate::screens::end_input)
+                    .after(crate::flinch::start_flinches),
             );
     }
 }

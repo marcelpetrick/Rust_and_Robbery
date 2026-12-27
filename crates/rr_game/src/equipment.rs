@@ -18,11 +18,12 @@
 use crate::arrows::Arrow;
 use crate::bridge::v3;
 use crate::flinch::Wounded;
-use crate::guards::{Carried, GuardBrain, GuardInfo, PlayerFooting, Sighting, eye_of};
+use crate::guards::{Carried, GuardBrain, GuardInfo, LastSight, PlayerFooting, eye_of};
 use crate::input::{Action, ActionState};
 use crate::interact::{Door, Dummy, Mission, Notify, PlayerInventory, view_forward};
 use crate::level::StaticWorld;
-use crate::player::{GameCommand, Overlay, Phase, PlayerState, aim_eye};
+use crate::player::motor::Body;
+use crate::player::{DRAWN_BOW_SPEED, GameCommand, Overlay, Phase, PlayerState, SpeedCap, aim_eye};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::{CarriedLight, StealthUpdate};
 use crate::viewmodel::blow::{Blow, SLASH_WIND_UP, Shown, Stroke};
@@ -349,8 +350,35 @@ pub fn choose_equipment(
     }
 }
 
+/// The cap on the player's step with the bow in `bow`, `since_release`
+/// seconds after the last shot: [`DRAWN_BOW_SPEED`] while it is drawing or
+/// held drawn, and while the next arrow is nocked, the [`RENOCK`] after a
+/// shot, with the bow in hand or put away (Q84); otherwise none (combat
+/// design 4.6, Q81).
+pub fn bow_cap(bow: BowState, since_release: f32) -> Option<f32> {
+    let nocking = (0.0..RENOCK).contains(&since_release);
+    (nocking || bow != BowState::Idle).then_some(DRAWN_BOW_SPEED)
+}
+
+/// Whether the string may be drawn with the bow in `bow` and the player's
+/// body in `body`: a draw under way goes on anywhere, also when he leaves
+/// the ground; a new one waits until he stands or holds a ladder, so not in
+/// the air or while he pulls himself up onto a ledge (combat design 4.6).
+pub fn may_draw(bow: BowState, body: &Body) -> bool {
+    bow != BowState::Idle || body.grounded || body.climbing
+}
+
+/// Sets the player's [`SpeedCap`] from the bow on every frame, after
+/// [`use_bow`] (see [`bow_cap`]): also with the bow put away, paused or out
+/// of play, where the bow is slack and only the nock can cap the step.
+pub fn cap_the_step(hands: Res<Hands>, mut cap: ResMut<SpeedCap>) {
+    cap.0 = bow_cap(hands.bow, hands.since_release);
+}
+
 /// Draws and looses the bow. A draw starts only while an arrow is on the
-/// string, so not during the [`RENOCK`] wait after a shot.
+/// string, so not during the [`RENOCK`] wait after a shot, and only where
+/// [`may_draw`] lets it: a press in the air waits, and the draw starts once
+/// he stands if the button is still held.
 #[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn use_bow(
     mut commands: Commands,
@@ -382,7 +410,8 @@ pub fn use_bow(
     // A new draw waits until the next arrow is on the string.
     let holding = actions.held(Action::Primary)
         && arrow_on_string(has_arrow, hands.since_release)
-        && !hands.held_off;
+        && !hands.held_off
+        && may_draw(hands.bow, &state.body);
     let drain = hands
         .bow
         .update(time.delta_secs(), holding, health.0.stamina);
@@ -400,7 +429,8 @@ pub fn use_bow(
     if !actions.just_released(Action::Primary) || hands.bow == BowState::Idle {
         return;
     }
-    let Some(shot) = hands.bow.release() else {
+    let released = hands.bow.release();
+    let Some(shot) = released else {
         // Too little draw: the string slaps the empty air and the arrow
         // stays on the string.
         sfx.write(Sfx::ui(SoundId::BowDryFire));
@@ -422,6 +452,7 @@ pub fn use_bow(
             kind,
             stuck: false,
             age: 0.0,
+            power: shot.power,
         },
         Transform::from_translation(eye + forward * 0.3)
             .with_rotation(crate::arrows::arrow_rotation(vel)),
@@ -543,7 +574,7 @@ pub struct MeleeTargets<'w, 's> {
             &'static mut GuardBrain,
             &'static GuardInfo,
             &'static Transform,
-            &'static Sighting,
+            &'static LastSight,
         ),
         Without<Carried>,
     >,
@@ -724,7 +755,14 @@ impl Plugin for EquipmentPlugin {
             .init_resource::<CarriedLight>()
             .add_systems(
                 Update,
-                (choose_equipment, use_bow, melee, show_equipment).chain(),
+                (
+                    choose_equipment,
+                    use_bow,
+                    cap_the_step,
+                    melee,
+                    show_equipment,
+                )
+                    .chain(),
             )
             .add_systems(FixedUpdate, carry_light.before(StealthUpdate));
     }

@@ -933,6 +933,7 @@ fn smoke_and_flying_arrows_do_not_outlive_a_load() {
         kind: ArrowKind::Water,
         stuck: false,
         age: 0.0,
+        power: crate::arrows::FULL_DRAW,
     };
     app.world_mut().spawn((arrow, Transform::default()));
     let world = app.world_mut();
@@ -1449,7 +1450,7 @@ fn a_quicksave_while_a_guard_sees_the_player_loads_back() {
     let feet = Vec3::new(eye.x, 0.0, eye.z) + facing * 3.0;
     place(&mut app, feet, eye);
     run(&mut app, 3);
-    let seen = app.world().get::<crate::guards::Sighting>(g).unwrap().0;
+    let seen = app.world().get::<crate::guards::LastSight>(g).unwrap().0;
     assert!(seen.strength > 0.5 && !seen.bumped, "{seen:?}");
     let save = crate::savegame::capture(app.world_mut());
     let json = save.to_json().expect("written");
@@ -1461,4 +1462,240 @@ fn a_quicksave_while_a_guard_sees_the_player_loads_back() {
         "Quicksaved."
     );
     fs::remove_dir_all(&dir).ok();
+}
+
+/// Looses a broadhead at guard `g` from 0.6 m east of him, `height`
+/// above his feet, and lets it land.
+fn shoot_guard(app: &mut App, g: Entity, height: f32) -> Entity {
+    let feet = app.world().get::<Transform>(g).unwrap().translation;
+    let arrow = app
+        .world_mut()
+        .spawn((
+            Arrow {
+                vel: Vec3::NEG_X * 30.0,
+                kind: ArrowKind::Broadhead,
+                stuck: false,
+                age: 0.0,
+                power: crate::arrows::FULL_DRAW,
+            },
+            Transform::from_translation(feet + Vec3::new(0.6, height, 0.0)),
+        ))
+        .id();
+    run(app, 4);
+    arrow
+}
+
+/// An arrow of `kind` at rest at `at`, pointing `dir`.
+fn lay_arrow(app: &mut App, kind: ArrowKind, at: Vec3, dir: Vec3) -> Entity {
+    app.world_mut()
+        .spawn((
+            Arrow {
+                vel: dir,
+                kind,
+                stuck: true,
+                age: 0.0,
+                power: crate::arrows::FULL_DRAW,
+            },
+            Transform::from_translation(at).with_rotation(crate::arrows::arrow_rotation(dir)),
+        ))
+        .id()
+}
+
+fn first_guard(app: &mut App) -> Entity {
+    app.world_mut()
+        .query_filtered::<Entity, With<GuardBrain>>()
+        .iter(app.world())
+        .next()
+        .unwrap()
+}
+
+/// Every arrow: its kind, where it is drawn, whether it still waits for
+/// its mesh, and the guard that holds it.
+fn arrows_now(app: &mut App) -> Vec<(ArrowKind, Transform, bool, Option<Entity>)> {
+    app.world_mut()
+        .query::<(
+            &Arrow,
+            &Transform,
+            Has<crate::viewmodel::ArrowLook>,
+            Option<&crate::arrows::stay::HeldBy>,
+        )>()
+        .iter(app.world())
+        .map(|(a, t, look, h)| (a.kind, *t, look, h.map(|h| h.guard)))
+        .collect()
+}
+
+#[test]
+fn stuck_arrows_survive_save_and_load() {
+    use rr_core::save::ArrowHolder;
+    let mut app = game_app();
+    run(&mut app, 2);
+    let g = first_guard(&mut app);
+    let id = app.world().get::<GuardBrain>(g).unwrap().0.id;
+    // Killed by an arrow in the right side of his head; he lies with it.
+    // (An arrow from behind would slip out of him as he falls, Q86.)
+    app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.facing =
+        rr_core::math::V3::new(0.0, 0.0, -1.0);
+    app.world_mut().get_mut::<Transform>(g).unwrap().rotation = Quat::IDENTITY;
+    run(&mut app, 1);
+    let in_him = shoot_guard(&mut app, g, 1.65);
+    run(&mut app, 120);
+    let oblique = Vec3::new(0.37, -0.21, -0.9).normalize();
+    let wall = lay_arrow(
+        &mut app,
+        ArrowKind::Broadhead,
+        Vec3::new(3.25, 1.618, -2.75),
+        oblique,
+    );
+    let flat = lay_arrow(
+        &mut app,
+        ArrowKind::Blunt,
+        Vec3::new(-2.0, 0.0, 1.5),
+        Vec3::X,
+    );
+    run(&mut app, 1);
+    let lying = *app.world().get::<Transform>(in_him).unwrap();
+    let feet = app.world().get::<Transform>(g).unwrap().translation;
+    assert!(
+        lying.translation.y - feet.y < 0.6,
+        "on his lying body: {lying:?}"
+    );
+    let save = capture(app.world_mut());
+    let list = &save.world.stuck_arrows;
+    assert_eq!(list.len(), 3, "{list:?}");
+    assert_eq!(list[0].holder, ArrowHolder::Guard(id), "the oldest first");
+    assert_eq!(list[1].holder, ArrowHolder::World);
+    assert_eq!(list[1].kind, ArrowKind::Broadhead);
+    assert_eq!(list[1].pos, rr_core::math::V3::new(3.25, 1.618, -2.75));
+    assert_eq!(
+        (list[2].kind, list[2].holder),
+        (ArrowKind::Blunt, ArrowHolder::World)
+    );
+    let back = SaveGame::from_json(&save.to_json().unwrap()).unwrap();
+    assert_eq!(back.world.stuck_arrows, save.world.stuck_arrows);
+    // Loaded over the live world, with one more arrow in flight: the old
+    // arrows go, the saved ones come back once each.
+    let flying = app
+        .world_mut()
+        .spawn((
+            Arrow {
+                vel: Vec3::Y * 30.0,
+                kind: ArrowKind::Broadhead,
+                stuck: false,
+                age: 0.0,
+                power: crate::arrows::FULL_DRAW,
+            },
+            Transform::from_xyz(0.0, 40.0, 0.0),
+        ))
+        .id();
+    apply(app.world_mut(), &back);
+    for e in [in_him, wall, flat, flying] {
+        assert!(app.world().get_entity(e).is_err(), "{e:?} is gone");
+    }
+    let now = arrows_now(&mut app);
+    assert_eq!(now.len(), 3, "{now:?}");
+    assert!(
+        now.iter().all(|(_, _, look, _)| *look),
+        "each gets its mesh"
+    );
+    let held: Vec<_> = now.iter().filter(|a| a.3 == Some(g)).collect();
+    assert_eq!(held.len(), 1);
+    assert!(
+        held[0].1.translation.distance(lying.translation) < 0.01,
+        "{:?} {lying:?}",
+        held[0].1
+    );
+    let w = now
+        .iter()
+        .find(|a| a.0 == ArrowKind::Broadhead && a.3.is_none())
+        .unwrap();
+    assert!(
+        w.1.translation
+            .abs_diff_eq(Vec3::new(3.25, 1.618, -2.75), 1e-5)
+    );
+    assert!((w.1.rotation * Vec3::NEG_Z).dot(oblique) > 0.9999);
+    run(&mut app, 2);
+    let again = capture(app.world_mut());
+    assert_eq!(
+        again.world.stuck_arrows, save.world.stuck_arrows,
+        "save, load, save"
+    );
+    // An arrow that comes to rest after the load is the newest.
+    lay_arrow(
+        &mut app,
+        ArrowKind::Blunt,
+        Vec3::new(1.0, 0.0, -1.0),
+        Vec3::Z,
+    );
+    run(&mut app, 1);
+    let more = capture(app.world_mut()).world.stuck_arrows;
+    assert_eq!(more.len(), 4, "{more:?}");
+    assert_eq!(more[..3], save.world.stuck_arrows[..]);
+    assert_eq!(more[3].pos, rr_core::math::V3::new(1.0, 0.0, -1.0));
+    // In a fresh game the guard is a new entity: the arrow finds his body
+    // and lies on it once he has slumped.
+    let mut fresh = game_app();
+    run(&mut fresh, 2);
+    apply(fresh.world_mut(), &back);
+    run(&mut fresh, 120);
+    let g2 = first_guard(&mut fresh);
+    let feet = fresh.world().get::<Transform>(g2).unwrap().translation;
+    let now = arrows_now(&mut fresh);
+    let held: Vec<_> = now.iter().filter(|a| a.3 == Some(g2)).collect();
+    assert_eq!(held.len(), 1, "{now:?}");
+    assert!(
+        held[0].1.translation.y - feet.y < 0.6,
+        "on his lying body: {:?}",
+        held[0].1
+    );
+    assert!(held[0].1.translation.distance(lying.translation) < 0.05);
+    assert_eq!(
+        capture(fresh.world_mut()).world.stuck_arrows,
+        save.world.stuck_arrows
+    );
+}
+
+#[test]
+fn a_burning_fire_arrow_is_not_saved() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    let burning = lay_arrow(&mut app, ArrowKind::Fire, Vec3::new(0.0, 1.0, 0.0), Vec3::X);
+    lay_arrow(
+        &mut app,
+        ArrowKind::Water,
+        Vec3::new(0.5, 1.0, 0.0),
+        Vec3::X,
+    );
+    lay_arrow(
+        &mut app,
+        ArrowKind::Poison,
+        Vec3::new(1.0, 1.0, 0.0),
+        Vec3::X,
+    );
+    let kept = lay_arrow(
+        &mut app,
+        ArrowKind::Broadhead,
+        Vec3::new(1.5, 1.0, 0.0),
+        Vec3::X,
+    );
+    run(&mut app, 1);
+    assert!(app.world().get_entity(burning).is_ok());
+    let save = capture(app.world_mut());
+    let kinds: Vec<ArrowKind> = save.world.stuck_arrows.iter().map(|a| a.kind).collect();
+    assert_eq!(kinds, vec![ArrowKind::Broadhead]);
+    apply(app.world_mut(), &save);
+    run(&mut app, 1);
+    assert!(app.world().get_entity(burning).is_err(), "a load drops it");
+    assert!(
+        app.world().get_entity(kept).is_err(),
+        "the saved one comes back as a new arrow"
+    );
+    let now = arrows_now(&mut app);
+    assert_eq!(now.len(), 1, "{now:?}");
+    assert_eq!(
+        app.world()
+            .resource::<crate::stealth::BurningArrows>()
+            .0
+            .len(),
+        0
+    );
 }

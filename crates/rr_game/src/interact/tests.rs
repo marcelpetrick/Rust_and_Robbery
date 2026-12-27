@@ -1029,3 +1029,996 @@ fn everything_usable_in_the_shipped_levels_has_a_free_line_to_the_eye() {
         }
     }
 }
+
+#[test]
+fn an_arrow_in_a_yard_door_drops_when_it_swings() {
+    // D10 of plan v0.10.0: an arrow in the shed door's leaf drops when the
+    // leaf starts to swing; one in the wall beside it stays.
+    let mut app = game_app();
+    let door = app.world().resource::<LevelBlueprint>().0.doors[0].clone();
+    place(&mut app, Vec3::new(-16.4, 0.0, -10.4), door.center(0.0));
+    run(&mut app, 2);
+    let leaf = door.bounds(0.0);
+    let size = leaf.max - leaf.min;
+    let thin = if size.x < size.z { Vec3::X } else { Vec3::Z };
+    let half = thin.dot(size) * 0.5;
+    // The face away from the shed, shot from outside.
+    let face = leaf.center()
+        + thin
+            * half
+            * if thin.dot(Vec3::new(-16.4, 0.0, -10.4) - leaf.center()) > 0.0 {
+                -1.0
+            } else {
+                1.0
+            };
+    let out_dir = (face - leaf.center()).normalize();
+    let stuck = |app: &mut App, at: Vec3| {
+        app.world_mut()
+            .spawn((
+                crate::arrows::Arrow {
+                    vel: -out_dir,
+                    kind: rr_core::inventory::ArrowKind::Broadhead,
+                    stuck: true,
+                    age: 0.0,
+                    power: crate::arrows::FULL_DRAW,
+                },
+                Transform::from_translation(at)
+                    .with_rotation(crate::arrows::arrow_rotation(-out_dir)),
+            ))
+            .id()
+    };
+    let in_leaf = stuck(&mut app, face.with_y(1.2));
+    let wall = stuck(&mut app, face.with_y(leaf.max.y + 0.5));
+    run(&mut app, 2);
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 3);
+    let t = *app
+        .world()
+        .get::<Transform>(in_leaf)
+        .expect("it lies there");
+    let out = (t.translation - leaf.center()).dot(out_dir);
+    assert!(
+        (out - (half + 0.1)).abs() < 1e-4,
+        "outside the shed, 0.1 m out: {out}"
+    );
+    assert!(t.translation.y < leaf.min.y + 0.2, "on the ground: {t:?}");
+    assert!((t.rotation * Vec3::NEG_Z).y.abs() < 1e-5, "it lies flat");
+    let w = *app.world().get::<Transform>(wall).unwrap();
+    assert_eq!(
+        w.translation,
+        face.with_y(leaf.max.y + 0.5),
+        "the arrow above the door"
+    );
+}
+
+/// The shed door of the yard, its box at end `end` (0 shut, 1 open), and
+/// the way out of the face of that box that looks towards the yard outside
+/// the shed, with that face.
+fn shed_face(app: &App, end: f32) -> (DoorSpec, Aabb, Vec3, Vec3) {
+    let door = app.world().resource::<LevelBlueprint>().0.doors[0].clone();
+    let leaf = door.bounds(end);
+    let size = leaf.max - leaf.min;
+    let thin = if size.x < size.z { Vec3::X } else { Vec3::Z };
+    let towards = thin
+        .dot(Vec3::new(-16.4, 0.0, -10.4) - leaf.center())
+        .signum();
+    let out_dir = thin * towards;
+    let face = leaf.center() + out_dir * (thin.dot(size) * 0.5);
+    (door, leaf, out_dir, face)
+}
+
+/// Sets the wanted state of the yard door `id` and returns its swing.
+fn want_open(app: &mut App, id: &str, open: bool) -> f32 {
+    let mut q = app.world_mut().query::<&mut Door>();
+    let mut door = q
+        .iter_mut(app.world_mut())
+        .find(|d| d.spec.id == id)
+        .unwrap();
+    door.open = open;
+    door.t
+}
+
+#[test]
+fn an_arrow_in_the_open_box_of_a_yard_door_drops_when_it_closes_or_turns_back() {
+    // Review of B3b, #5 and #7: the box of a swinging door jumps to the end
+    // it swings to. An arrow stuck in the open box drops when the door
+    // closes from open and when it turns back half way.
+    for turn_back in [false, true] {
+        let mut app = game_app();
+        run(&mut app, 2);
+        let (door, open, out_dir, face) = shed_face(&app, 1.0);
+        want_open(&mut app, &door.id, true);
+        run(&mut app, if turn_back { 3 } else { 120 });
+        let t = want_open(&mut app, &door.id, true);
+        if turn_back {
+            assert!(t > 0.0 && t < 0.5, "half way: {t}");
+        } else {
+            assert!((t - 1.0).abs() < 1e-6, "open: {t}");
+        }
+        let at = face.with_y(1.2);
+        let arrow = app
+            .world_mut()
+            .spawn((
+                Arrow {
+                    vel: -out_dir,
+                    kind: ArrowKind::Broadhead,
+                    stuck: true,
+                    age: 0.0,
+                    power: crate::arrows::FULL_DRAW,
+                },
+                Transform::from_translation(at)
+                    .with_rotation(crate::arrows::arrow_rotation(-out_dir)),
+            ))
+            .id();
+        run(&mut app, 1);
+        assert_eq!(
+            app.world().get::<Transform>(arrow).unwrap().translation,
+            at,
+            "it stays while the door swings on"
+        );
+        want_open(&mut app, &door.id, false);
+        run(&mut app, 3);
+        let lies = *app.world().get::<Transform>(arrow).expect("it lies there");
+        let out = (lies.translation - open.center()).dot(out_dir);
+        let half = (open.max - open.min).dot(out_dir.abs()) * 0.5;
+        assert!(
+            (out - (half + 0.1)).abs() < 1e-4,
+            "turn back {turn_back}: 0.1 m out: {out}"
+        );
+        assert!(
+            lies.translation.y < open.min.y + 0.2,
+            "on the ground: {lies:?}"
+        );
+        assert!((lies.rotation * Vec3::NEG_Z).y.abs() < 1e-5, "it lies flat");
+    }
+}
+
+#[test]
+fn an_arrow_that_meets_a_yard_door_in_the_tick_it_starts_to_swing_does_not_hang_in_the_doorway() {
+    // Review of B3b, #4: in the tick the shed door starts to open, its shut
+    // box has left the world before the arrow flies, so the arrow does not
+    // stick in the empty doorway.
+    let mut app = game_app();
+    run(&mut app, 2);
+    let (door, shut, out_dir, face) = shed_face(&app, 0.0);
+    assert_eq!(want_open(&mut app, &door.id, true), 0.0);
+    let arrow = app
+        .world_mut()
+        .spawn((
+            Arrow {
+                vel: -out_dir * 30.0,
+                kind: ArrowKind::Broadhead,
+                stuck: false,
+                age: 0.0,
+                power: crate::arrows::FULL_DRAW,
+            },
+            Transform::from_translation(face.with_y(1.2) + out_dir * 0.3),
+        ))
+        .id();
+    run(&mut app, 1);
+    assert!(want_open(&mut app, &door.id, true) > 0.0, "it swings");
+    run(&mut app, 30);
+    let hangs = app
+        .world()
+        .get::<Arrow>(arrow)
+        .zip(app.world().get::<Transform>(arrow))
+        .is_some_and(|(a, t)| a.stuck && in_leaf(&shut, t.translation));
+    assert!(!hangs, "{:?}", app.world().get::<Transform>(arrow));
+}
+
+// B4 of plan v0.10.0 (D10): a shot arrow is picked up with the use key.
+
+/// How far behind its origin the grab sphere of an arrow at rest lies:
+/// the middle of the shaft that shows (the test's own copy of the rule).
+const SHOWN_MIDDLE: f32 = 0.19;
+
+/// Where the player aims to take the arrow `arrow`.
+fn shown_middle(app: &App, arrow: Entity) -> Vec3 {
+    let t = app.world().get::<Transform>(arrow).expect("the arrow");
+    t.translation - (t.rotation * Vec3::NEG_Z) * SHOWN_MIDDLE
+}
+
+/// Looses an arrow of `kind` from `from` at 30 m/s towards `to` and lets
+/// it come to rest.
+fn shoot(app: &mut App, kind: ArrowKind, from: Vec3, to: Vec3) -> Entity {
+    let arrow = app
+        .world_mut()
+        .spawn((
+            crate::arrows::Arrow {
+                vel: (to - from).normalize() * 30.0,
+                kind,
+                stuck: false,
+                age: 0.0,
+                power: crate::arrows::FULL_DRAW,
+            },
+            Transform::from_translation(from),
+        ))
+        .id();
+    run(app, 6);
+    arrow
+}
+
+/// An arrow of `kind` at rest at `at`, pointing `dir`.
+fn rest(app: &mut App, kind: ArrowKind, at: Vec3, dir: Vec3) -> Entity {
+    app.world_mut()
+        .spawn((
+            crate::arrows::Arrow {
+                vel: Vec3::ZERO,
+                kind,
+                stuck: true,
+                age: 0.0,
+                power: crate::arrows::FULL_DRAW,
+            },
+            Transform::from_translation(at).with_rotation(crate::arrows::arrow_rotation(dir)),
+        ))
+        .id()
+}
+
+/// A thief with the bow in hand and `broadheads` broadhead arrows.
+fn archer(broadheads: u32) -> Inventory {
+    let mut inv = Inventory::new();
+    inv.bow = true;
+    inv.selected = Some(rr_core::inventory::Equip::Bow);
+    inv.arrow_kind = ArrowKind::Broadhead;
+    inv.arrows[ArrowKind::Broadhead.index()] = broadheads;
+    inv
+}
+
+fn broadheads(app: &App) -> u32 {
+    app.world().resource::<PlayerInventory>().0.arrows[ArrowKind::Broadhead.index()]
+}
+
+fn label(app: &App) -> Option<String> {
+    app.world().resource::<Focus>().label.clone()
+}
+
+/// Inside the shed, facing its door.
+const IN_SHED: Vec3 = Vec3::new(-16.4, 0.0, -10.4);
+
+/// Two broadheads shot into the inside of the shed door, at 1.5 m and
+/// 1.7 m: the shed's door leaf is wood, so both stay in it.
+fn two_in_the_shed_door(app: &mut App) -> (Entity, Entity) {
+    let door = app.world().resource::<LevelBlueprint>().0.doors[0].clone();
+    let face = door.center(0.0).z;
+    let a = shoot(
+        app,
+        ArrowKind::Broadhead,
+        Vec3::new(-16.15, 1.5, -10.6),
+        Vec3::new(-16.15, 1.5, face),
+    );
+    let b = shoot(
+        app,
+        ArrowKind::Broadhead,
+        Vec3::new(-16.65, 1.7, -10.6),
+        Vec3::new(-16.65, 1.7, face),
+    );
+    for arrow in [a, b] {
+        let at = app.world().get::<Transform>(arrow).unwrap().translation;
+        assert!(
+            app.world()
+                .get::<crate::arrows::Arrow>(arrow)
+                .unwrap()
+                .stuck,
+            "it stays in the door: {at}"
+        );
+        assert!((at.z - face).abs() < 0.1, "in the leaf: {at}, face {face}");
+    }
+    (a, b)
+}
+
+#[test]
+fn a_picked_up_arrow_adds_one_up_to_the_limit() {
+    let mut app = listening_app();
+    let (first, second) = two_in_the_shed_door(&mut app);
+    app.world_mut().resource_mut::<PlayerInventory>().0 = archer(19);
+    // The first: offered with the prompt of other things, taken at once.
+    let aim = shown_middle(&app, first);
+    place(&mut app, IN_SHED, aim);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(first));
+    assert_eq!(label(&app).as_deref(), Some("Take the arrow"));
+    app.world_mut().resource_mut::<Notices>().0.clear();
+    app.world_mut().resource_mut::<Heard>().0.clear();
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 1);
+    assert_eq!(broadheads(&app), 20);
+    assert_eq!(
+        app.world().resource::<crate::hud::StatusExtra>().0,
+        "Bow: Broadhead x20",
+        "the count on the HUD goes up in the same frame"
+    );
+    run(&mut app, 1);
+    assert!(app.world().get_entity(first).is_err(), "it is gone");
+    assert_eq!(
+        app.world().resource::<Notices>().0,
+        ["Took 1 broadhead arrow"]
+    );
+    assert_eq!(app.world().resource::<Heard>().0, [SoundId::Pickup]);
+    // The save lists the one left in the door only.
+    let saved = crate::arrows::stay::records(app.world_mut());
+    assert_eq!(saved.len(), 1);
+    let left = app.world().get::<Transform>(second).unwrap().translation;
+    assert!(crate::bridge::vec3(saved[0].pos).abs_diff_eq(left, 1e-3));
+    // The second, at 20: it stays and a note says why.
+    let aim = shown_middle(&app, second);
+    place(&mut app, IN_SHED, aim);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(second));
+    app.world_mut().resource_mut::<Notices>().0.clear();
+    app.world_mut().resource_mut::<Heard>().0.clear();
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    assert_eq!(broadheads(&app), 20);
+    assert!(app.world().get_entity(second).is_ok(), "it stays");
+    assert_eq!(
+        app.world().resource::<Notices>().0,
+        ["No room: you carry 20 broadhead arrows already"]
+    );
+    assert_eq!(app.world().resource::<Heard>().0, Vec::<SoundId>::new());
+}
+
+#[test]
+fn the_arrow_under_the_crosshair_wins_and_the_door_beside_it_opens() {
+    let mut app = listening_app();
+    let (arrow, _) = two_in_the_shed_door(&mut app);
+    let door = app.world().resource::<LevelBlueprint>().0.doors[0].clone();
+    let shut = |app: &mut App| {
+        !app.world_mut()
+            .query::<&Door>()
+            .single(app.world())
+            .unwrap()
+            .open
+    };
+    // At 20 the arrow under the crosshair stays, and the press does not
+    // open the door it is in (D10).
+    app.world_mut().resource_mut::<PlayerInventory>().0 = archer(20);
+    let aim = shown_middle(&app, arrow);
+    place(&mut app, IN_SHED, aim);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(arrow));
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 3);
+    assert!(shut(&mut app), "the press was the arrow's");
+    assert!(app.world().get_entity(arrow).is_ok());
+    // With room the same aim takes the arrow, and the door stays shut.
+    app.world_mut().resource_mut::<PlayerInventory>().0 = archer(4);
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 3);
+    assert!(app.world().get_entity(arrow).is_err());
+    assert_eq!(broadheads(&app), 5);
+    assert!(shut(&mut app));
+    // Beside the arrows, on the leaf's middle: the door.
+    place(&mut app, IN_SHED, door.center(0.0));
+    run(&mut app, 2);
+    assert_eq!(label(&app).as_deref(), Some("Open the door"));
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 3);
+    assert!(!shut(&mut app), "the door opens");
+}
+
+#[test]
+fn only_arrows_that_stay_are_offered() {
+    // Each kind lying on the shed floor, 1.2 m ahead: broadheads and blunt
+    // arrows by their names; a burning fire arrow, and the water and
+    // poison arrows that are used up, never. Nor an arrow in flight.
+    let mut app = game_app();
+    run(&mut app, 2);
+    let floor = Vec3::new(-16.4, 0.02, -9.4);
+    for (kind, want) in [
+        (ArrowKind::Broadhead, Some("Take the arrow")),
+        (ArrowKind::Blunt, Some("Take the blunt arrow")),
+        (ArrowKind::Fire, None),
+        (ArrowKind::Water, None),
+        (ArrowKind::Poison, None),
+    ] {
+        let arrow = rest(&mut app, kind, floor, Vec3::X);
+        let aim = shown_middle(&app, arrow);
+        place(&mut app, IN_SHED, aim);
+        run(&mut app, 2);
+        assert_eq!(label(&app).as_deref(), want, "{kind:?}");
+        app.world_mut().despawn(arrow);
+    }
+    let flying = rest(&mut app, ArrowKind::Broadhead, floor, Vec3::X);
+    app.world_mut()
+        .get_mut::<crate::arrows::Arrow>(flying)
+        .unwrap()
+        .stuck = false;
+    let aim = shown_middle(&app, flying);
+    place(&mut app, IN_SHED, aim);
+    app.update();
+    assert_eq!(label(&app), None, "in flight");
+}
+
+/// Gerald and where his feet are.
+fn gerald(app: &mut App) -> (Entity, Vec3) {
+    app.world_mut()
+        .query::<(Entity, &GuardBrain, &Transform)>()
+        .iter(app.world())
+        .map(|(e, _, t)| (e, t.translation))
+        .next()
+        .unwrap()
+}
+
+/// Shoots a broadhead at Gerald from 0.6 m east of him, `height` above his
+/// feet and `aside` south of his middle.
+fn shoot_gerald(app: &mut App, height: f32, aside: f32) -> Entity {
+    let (_, at) = gerald(app);
+    let from = at + Vec3::new(0.6, height, aside);
+    shoot(app, ArrowKind::Broadhead, from, from + Vec3::NEG_X)
+}
+
+fn state(app: &App, g: Entity) -> rr_core::ai::AwarenessState {
+    app.world().get::<GuardBrain>(g).unwrap().0.state
+}
+
+/// Puts the player 1.3 m east of `arrow` and aims at it.
+fn aim_at_arrow(app: &mut App, arrow: Entity) {
+    let aim = shown_middle(app, arrow);
+    let feet = gerald(app).1.y;
+    place(app, (aim + Vec3::X * 1.3).with_y(feet), aim);
+}
+
+#[test]
+fn an_arrow_in_a_standing_guard_stays_and_one_in_a_lying_guard_is_taken() {
+    let mut app = listening_app();
+    // In the body: he is wounded and stands. Nothing is taken from a guard
+    // who stands, so his arrow is not offered.
+    let body = shoot_gerald(&mut app, 1.15, 0.12);
+    let (g, _) = gerald(&mut app);
+    assert!(app.world().get::<HeldBy>(body).is_some());
+    assert!(!state(&app, g).is_incapacitated());
+    aim_at_arrow(&mut app, body);
+    run(&mut app, 2);
+    assert_ne!(app.world().resource::<Focus>().entity, Some(body));
+    assert_ne!(label(&app).as_deref(), Some("Take the arrow"));
+    // In the head: he falls, and both arrows lie with him.
+    let head = shoot_gerald(&mut app, 1.65, 0.0);
+    assert!(app.world().get::<HeldBy>(head).is_some());
+    run(&mut app, 120);
+    assert!(state(&app, g).is_incapacitated());
+    app.world_mut().resource_mut::<PlayerInventory>().0 = archer(4);
+    for (n, arrow) in [head, body].into_iter().enumerate() {
+        aim_at_arrow(&mut app, arrow);
+        run(&mut app, 2);
+        assert_eq!(app.world().resource::<Focus>().entity, Some(arrow), "{n}");
+        assert_eq!(label(&app).as_deref(), Some("Take the arrow"));
+        command(&mut app, GameCommand::Interact);
+        run(&mut app, 2);
+        assert!(app.world().get_entity(arrow).is_err(), "{n}");
+        assert!(app.world().get::<Carried>(g).is_none(), "he stays down");
+        assert_eq!(broadheads(&app), 5 + n as u32);
+    }
+    // Then the body itself.
+    let feet = gerald(&mut app).1;
+    place(
+        &mut app,
+        feet + Vec3::new(1.3, 0.0, 0.0),
+        feet + Vec3::Y * 0.3,
+    );
+    run(&mut app, 2);
+    assert_eq!(label(&app).as_deref(), Some("Pick up Gerald"));
+}
+
+/// Knocks Gerald out where he stands, lets him slump and puts `n`
+/// broadheads into his chest.
+fn gerald_down_with_arrows(app: &mut App, n: usize) -> (Entity, Vec<Entity>) {
+    let (g, _) = gerald(app);
+    assert!(rr_core::ai::knock_out(
+        &mut app.world_mut().get_mut::<GuardBrain>(g).unwrap().0
+    ));
+    run(app, 60);
+    let arrows = (0..n)
+        .map(|i| {
+            let e = rest(app, ArrowKind::Broadhead, Vec3::ZERO, Vec3::NEG_Z);
+            app.world_mut().entity_mut(e).insert(HeldBy {
+                guard: g,
+                // From the front (he faces −Z): on his back these stay in
+                // him, where one in his back would slip out (Q86).
+                place: Vec3::new(0.08 * i as f32 - 0.08, 1.2, -0.4),
+                dir: Vec3::Z,
+            });
+            e
+        })
+        .collect();
+    run(app, 2);
+    (g, arrows)
+}
+
+#[test]
+fn shouldering_a_body_pulls_its_arrows() {
+    let mut app = listening_app();
+    let (g, arrows) = gerald_down_with_arrows(&mut app, 3);
+    let feet = gerald(&mut app).1;
+    // Two fit into the quiver; the third drops beside the body.
+    app.world_mut().resource_mut::<PlayerInventory>().0 = archer(18);
+    place(
+        &mut app,
+        feet + Vec3::new(1.3, 0.0, 0.0),
+        feet + Vec3::Y * 0.3,
+    );
+    run(&mut app, 2);
+    assert_eq!(label(&app).as_deref(), Some("Pick up Gerald"));
+    app.world_mut().resource_mut::<Notices>().0.clear();
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    assert!(
+        app.world().get::<Carried>(g).is_some(),
+        "one press shoulders him"
+    );
+    assert_eq!(broadheads(&app), 20);
+    let left: Vec<Entity> = arrows
+        .iter()
+        .copied()
+        .filter(|a| app.world().get_entity(*a).is_ok())
+        .collect();
+    assert_eq!(left.len(), 1, "two went into the quiver");
+    assert_eq!(
+        app.world().resource::<Notices>().0,
+        ["Pulled 2 arrows out of Gerald; the quiver is full, 1 drops beside the body"]
+    );
+    // It lies on the ground beside where his chest lay, flat, and stays
+    // there while he is carried off.
+    run(&mut app, 30);
+    let t = *app.world().get::<Transform>(left[0]).unwrap();
+    assert!(app.world().get::<HeldBy>(left[0]).is_none());
+    assert!(
+        (t.translation.y - feet.y).abs() < 0.05,
+        "on the ground: {t:?}"
+    );
+    assert!(
+        (t.translation.with_y(0.0).distance(feet.with_y(0.0)) - 1.3).abs() < 0.2,
+        "beside his chest: {t:?}, feet {feet}"
+    );
+    assert!((t.rotation * Vec3::NEG_Z).y.abs() < 1e-5, "flat");
+    let on_shoulder = app.world().get::<Transform>(g).unwrap().translation;
+    assert!(on_shoulder.distance(feet) > 0.5, "he went: {on_shoulder}");
+    // Once he is off the thief's shoulder and away, the arrow on the ground
+    // is offered like any other.
+    app.world_mut().entity_mut(g).remove::<Carried>();
+    app.world_mut().get_mut::<Transform>(g).unwrap().translation = feet + Vec3::Z * 8.0;
+    aim_at_arrow(&mut app, left[0]);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(left[0]));
+    assert_eq!(label(&app).as_deref(), Some("Take the arrow"));
+}
+
+#[test]
+fn shouldering_a_body_with_room_takes_every_arrow() {
+    let mut app = listening_app();
+    let (g, arrows) = gerald_down_with_arrows(&mut app, 3);
+    let feet = gerald(&mut app).1;
+    app.world_mut().resource_mut::<PlayerInventory>().0 = archer(4);
+    place(
+        &mut app,
+        feet + Vec3::new(1.3, 0.0, 0.0),
+        feet + Vec3::Y * 0.3,
+    );
+    run(&mut app, 2);
+    app.world_mut().resource_mut::<Notices>().0.clear();
+    app.world_mut().resource_mut::<Heard>().0.clear();
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    assert!(app.world().get::<Carried>(g).is_some());
+    assert_eq!(broadheads(&app), 7);
+    assert!(arrows.iter().all(|a| app.world().get_entity(*a).is_err()));
+    assert_eq!(
+        app.world().resource::<Notices>().0,
+        ["Pulled 3 arrows out of Gerald"]
+    );
+    assert_eq!(app.world().resource::<Heard>().0, [SoundId::Pickup]);
+}
+
+#[test]
+fn an_arrow_in_a_chest_lid_leaves_the_chest_usable() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    let (chest, at, size) = app
+        .world_mut()
+        .query::<(Entity, &Transform, &TreasureChest)>()
+        .iter(app.world())
+        .map(|(e, t, c)| (e, t.translation, c.size))
+        .next()
+        .expect("Benedikt's chest");
+    // In the lid's top, near one end, slanting in from the thief's side.
+    let top = at + Vec3::new(size.x * 0.35, size.y * 0.5, 0.0);
+    let feet = (at + Vec3::new(0.0, 0.0, 1.3)).with_y(at.y - size.y * 0.5);
+    let arrow = rest(
+        &mut app,
+        ArrowKind::Broadhead,
+        top,
+        (top - (feet + Vec3::Y * 1.6)).normalize(),
+    );
+    let aim = shown_middle(&app, arrow);
+    place(&mut app, feet, aim);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(arrow));
+    place(&mut app, feet, at);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(chest));
+}
+
+#[test]
+fn arrows_are_offered_by_name_and_a_shouldered_body_says_what_it_gave() {
+    assert_eq!(arrow_label(ArrowKind::Broadhead), "Take the arrow");
+    assert_eq!(arrow_label(ArrowKind::Blunt), "Take the blunt arrow");
+    for (taken, dropped, want) in [
+        (0, 0, None),
+        (1, 0, Some("Pulled 1 arrow out of Gerald")),
+        (3, 0, Some("Pulled 3 arrows out of Gerald")),
+        (
+            0,
+            1,
+            Some("The quiver is full: 1 arrow drops beside the body"),
+        ),
+        (
+            0,
+            2,
+            Some("The quiver is full: 2 arrows drop beside the body"),
+        ),
+        (
+            1,
+            2,
+            Some("Pulled 1 arrow out of Gerald; the quiver is full, 2 drop beside the body"),
+        ),
+    ] {
+        assert_eq!(
+            pull_note("Gerald", taken, dropped).as_deref(),
+            want,
+            "{taken} {dropped}"
+        );
+    }
+}
+
+#[test]
+fn an_arrow_that_does_not_fit_lies_beside_the_body_like_one_that_slipped_out() {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut world = World::new();
+    world.insert_resource(StaticWorld {
+        collision: CollisionWorld::new(vec![Aabb {
+            min: Vec3::new(-5.0, -1.0, -5.0),
+            max: Vec3::new(5.0, 0.0, 5.0),
+        }]),
+        stuff: vec![Stuff::Earth],
+        ..default()
+    });
+    let guard = world.spawn_empty().id();
+    let other = world.spawn_empty().id();
+    let arrow = |world: &mut World, guard: Entity| {
+        world
+            .spawn((
+                Arrow {
+                    vel: Vec3::ZERO,
+                    kind: ArrowKind::Broadhead,
+                    stuck: true,
+                    age: 0.0,
+                    power: crate::arrows::FULL_DRAW,
+                },
+                Transform::from_xyz(0.0, 1.0, 0.0),
+                HeldBy {
+                    guard,
+                    place: Vec3::new(0.1, 1.2, -0.4),
+                    dir: Vec3::Z,
+                },
+            ))
+            .id()
+    };
+    let his = arrow(&mut world, guard);
+    let not_his = arrow(&mut world, other);
+    let got = world
+        .run_system_once(
+            move |mut commands: Commands,
+                  arrows: Query<
+                (Entity, &Arrow, &Transform, Option<&HeldBy>),
+                Without<Carried>,
+            >,
+                  w: Res<StaticWorld>| {
+                let mut full = Inventory::new();
+                full.arrows = [20; 5];
+                let root = Transform::from_xyz(1.0, 0.0, 0.0);
+                pull_arrows(&mut commands, &mut full, &arrows, &w, guard, (&root, 0.5))
+            },
+        )
+        .unwrap();
+    assert_eq!(got, (0, 1));
+    // On the side it sat (+X): half his width and the 0.05 m clear, level
+    // with the 1.2 m it sat at along his body, flat on the ground.
+    let t = world.get::<Transform>(his).expect("it lies beside him");
+    assert!(
+        t.translation.abs_diff_eq(Vec3::new(1.55, 0.0, 1.2), 1e-5),
+        "{t:?}"
+    );
+    assert!((t.rotation * Vec3::NEG_Z).y.abs() < 1e-5, "flat");
+    assert!(world.get::<HeldBy>(his).is_none(), "held by nobody");
+    assert!(world.get::<HeldBy>(not_his).is_some(), "another's arrow");
+}
+
+#[test]
+fn an_arrow_on_the_floor_above_is_not_taken_through_the_ceiling() {
+    // #2 of the review of B4: the middle of an arrow that lies flat is on
+    // the very top of the floor, which then did not hide it from below.
+    let mut app = game_app();
+    app.world_mut()
+        .write_message(crate::flow::FlowRequest::Start(
+            rr_core::campaign::MissionId::Mansion,
+        ));
+    run(&mut app, 3);
+    // On the gallery of the hall, 3.5 m up, and the thief right below it.
+    let over = Vec3::new(1.0, 4.0, -6.0);
+    let world = app.world().resource::<StaticWorld>().clone();
+    let top = crate::level::stuff::rest_below(&world.collision.boxes, &world.stuff, over)
+        .expect("the gallery's floor");
+    assert!((top.y - 3.5).abs() < 0.05, "the gallery: {top}");
+    let arrow = rest(&mut app, ArrowKind::Broadhead, top, Vec3::X);
+    let aim = shown_middle(&app, arrow);
+    place(&mut app, Vec3::new(0.0, 0.0, -6.0), aim);
+    run(&mut app, 2);
+    let eye = Vec3::new(0.0, 1.62, -6.0);
+    assert!(eye.distance(aim) < REACH, "in reach but for the floor");
+    assert_ne!(app.world().resource::<Focus>().entity, Some(arrow));
+    // From the gallery itself it is offered.
+    place(&mut app, top + Vec3::new(-1.0, 0.0, 0.0), aim);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(arrow));
+}
+
+#[test]
+fn a_full_quiver_pulls_no_arrow_and_makes_no_pickup_sound() {
+    let mut app = listening_app();
+    let (g, arrows) = gerald_down_with_arrows(&mut app, 1);
+    let feet = gerald(&mut app).1;
+    app.world_mut().resource_mut::<PlayerInventory>().0 = archer(20);
+    place(
+        &mut app,
+        feet + Vec3::new(1.3, 0.0, 0.0),
+        feet + Vec3::Y * 0.3,
+    );
+    run(&mut app, 2);
+    app.world_mut().resource_mut::<Notices>().0.clear();
+    app.world_mut().resource_mut::<Heard>().0.clear();
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    assert!(app.world().get::<Carried>(g).is_some());
+    assert_eq!(broadheads(&app), 20);
+    assert!(app.world().get_entity(arrows[0]).is_ok());
+    assert_eq!(
+        app.world().resource::<Notices>().0,
+        ["The quiver is full: 1 arrow drops beside the body"]
+    );
+    assert!(!app.world().resource::<Heard>().0.contains(&SoundId::Pickup));
+}
+
+#[test]
+fn a_blunt_arrow_dropped_from_the_door_is_taken_like_a_broadhead() {
+    // A blunt arrow never sticks: shot at the shed door it lies on the
+    // floor in front of it, and the use key takes it.
+    let mut app = listening_app();
+    let door = app.world().resource::<LevelBlueprint>().0.doors[0].clone();
+    let face = door.center(0.0).z;
+    let arrow = shoot(
+        &mut app,
+        ArrowKind::Blunt,
+        Vec3::new(-16.15, 1.5, -10.6),
+        Vec3::new(-16.15, 1.5, face),
+    );
+    let at = app.world().get::<Transform>(arrow).unwrap().translation;
+    assert!(at.y < 0.1, "on the floor: {at}");
+    let mut inv = archer(4);
+    inv.arrows[ArrowKind::Blunt.index()] = 2;
+    app.world_mut().resource_mut::<PlayerInventory>().0 = inv;
+    let aim = shown_middle(&app, arrow);
+    place(&mut app, IN_SHED, aim);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(arrow));
+    assert_eq!(label(&app).as_deref(), Some("Take the blunt arrow"));
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    assert!(app.world().get_entity(arrow).is_err());
+    assert_eq!(
+        app.world().resource::<PlayerInventory>().0.arrows[ArrowKind::Blunt.index()],
+        3
+    );
+}
+
+#[test]
+fn an_arrow_is_reached_as_far_as_other_things() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    let feet = gerald(&mut app).1;
+    let arrow = rest(
+        &mut app,
+        ArrowKind::Broadhead,
+        feet + Vec3::new(1.0, 0.02, 0.0),
+        Vec3::Z,
+    );
+    let aim = shown_middle(&app, arrow);
+    let rise = app.world().resource::<PlayerState>().eye_height + feet.y - aim.y;
+    // The eye this far from the middle of the shaft, east of it.
+    let stand = |far: f32| {
+        let across = (far * far - rise * rise).sqrt();
+        (aim + Vec3::X * across).with_y(feet.y)
+    };
+    for (far, want) in [
+        (REACH + ARROW_GRAB - 0.05, Some(arrow)),
+        (REACH + ARROW_GRAB + 0.05, None),
+    ] {
+        place(&mut app, stand(far), aim);
+        run(&mut app, 2);
+        assert_eq!(app.world().resource::<Focus>().entity, want, "{far}");
+    }
+}
+
+#[test]
+fn the_arrow_under_the_crosshair_wins_over_loot_in_front_of_it() {
+    // Which wins (C1): a shot arrow under the crosshair is taken first,
+    // also with a coin on the view in front of it; aimed beside the arrow,
+    // at the coin's top, the coin.
+    let mut app = game_app();
+    run(&mut app, 2);
+    let feet = gerald(&mut app).1;
+    let stand = feet + Vec3::new(1.6, 0.0, 0.0);
+    let far = feet + Vec3::new(0.3, 0.02, 0.0);
+    let arrow = rest(
+        &mut app,
+        ArrowKind::Broadhead,
+        far + Vec3::NEG_Z * 0.19,
+        Vec3::NEG_Z,
+    );
+    let aim = shown_middle(&app, arrow);
+    assert!(aim.abs_diff_eq(far, 1e-6));
+    // Halfway along the view to the arrow, more than its sphere away.
+    let eye = stand + Vec3::Y * app.world().resource::<PlayerState>().eye_height;
+    let near = eye.lerp(aim, 0.5);
+    assert!(near.distance(aim) > 0.3 + ARROW_GRAB);
+    let coin = PickupKind::Loot {
+        name: "coin".into(),
+        value: 1,
+    };
+    let loot = lay(&mut app, "test_coin", coin, near);
+    place(&mut app, stand, aim);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(arrow));
+    place(&mut app, stand, near + Vec3::Y * 0.2);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(loot));
+}
+
+/// Runs the systems of `Update` one at a time, in the order the schedule
+/// sorts them: the same order in every run, also for systems that no edge
+/// orders, as the save systems and a press were before the fix of #1 of the
+/// review of B4.
+fn one_by_one(app: &mut App) {
+    app.edit_schedule(Update, |s| {
+        s.set_executor(bevy::ecs::schedule::SingleThreadedExecutor::new());
+    });
+}
+
+/// The quicksave of the running mission, as the file holds it.
+fn quicksave(app: &App) -> rr_core::save::SaveGame {
+    let dir = &app.world().resource::<crate::savegame::SaveDir>().0;
+    let mission = app
+        .world()
+        .resource::<crate::mission_level::SelectedMission>()
+        .0;
+    crate::savegame::read_quicksave(dir, mission).expect("the quicksave")
+}
+
+#[test]
+fn a_press_is_done_before_a_save_or_load_of_the_same_frame() {
+    // #1 of the review of B4: a press changes the quiver at once and the
+    // world by command. A save or load that no edge orders after it could
+    // run in between: it saved a taken arrow twice, or removed an arrow the
+    // press still had to lay down. The runs below cannot show a missing
+    // edge, because their fixed order is a good one; so ask for the wrong
+    // order here, which the schedule must refuse as a cycle.
+    fn refuses<M>(press: impl IntoSystemSet<M>) -> bool {
+        let mut app = game_app();
+        app.add_systems(
+            Update,
+            (|| {}).after(crate::savegame::queue_save_ops).before(press),
+        );
+        app.world_mut()
+            .schedule_scope(Update, |world, s| s.initialize(world).is_err())
+    }
+    assert!(refuses(interact), "a thing, an arrow or a body");
+    assert!(refuses(crate::chests::use_chests), "a chest");
+    assert!(refuses(crate::link_doors::use_link_doors), "a link door");
+    // A system that has no such edge is not refused.
+    assert!(!refuses(crate::arrows::splinters::fly_splinters));
+}
+
+#[test]
+fn an_arrow_taken_in_the_frame_of_a_quicksave_is_saved_once() {
+    // #1 of the review of B4: the press and the quicksave in one frame. The
+    // save holds the taken arrow in the quiver only, not also in the door.
+    let mut app = game_app();
+    one_by_one(&mut app);
+    let (first, second) = two_in_the_shed_door(&mut app);
+    app.world_mut().resource_mut::<PlayerInventory>().0 = archer(4);
+    let aim = shown_middle(&app, first);
+    place(&mut app, IN_SHED, aim);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(first));
+    command(&mut app, GameCommand::Interact);
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    let save = quicksave(&app);
+    assert_eq!(
+        save.player.inventory.arrows[ArrowKind::Broadhead.index()],
+        5
+    );
+    let left = app.world().get::<Transform>(second).unwrap().translation;
+    let saved: Vec<Vec3> = save
+        .world
+        .stuck_arrows
+        .iter()
+        .map(|a| crate::bridge::vec3(a.pos))
+        .collect();
+    assert_eq!(saved.len(), 1, "only the one left in the door: {saved:?}");
+    assert!(saved[0].abs_diff_eq(left, 1e-3), "{saved:?} {left}");
+}
+
+#[test]
+fn a_body_shouldered_in_the_frame_of_a_quicksave_saves_each_arrow_once() {
+    // #1 of the review of B4: two of his three arrows go into the quiver and
+    // one drops beside him in the frame of the quicksave. The save has him
+    // on the shoulder, 20 in the quiver and the one beside him on the
+    // ground, held by nobody.
+    use rr_core::save::ArrowHolder;
+    let mut app = game_app();
+    one_by_one(&mut app);
+    let (g, _) = gerald_down_with_arrows(&mut app, 3);
+    let feet = gerald(&mut app).1;
+    app.world_mut().resource_mut::<PlayerInventory>().0 = archer(18);
+    place(
+        &mut app,
+        feet + Vec3::new(1.3, 0.0, 0.0),
+        feet + Vec3::Y * 0.3,
+    );
+    run(&mut app, 2);
+    assert_eq!(label(&app).as_deref(), Some("Pick up Gerald"));
+    command(&mut app, GameCommand::Interact);
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    let save = quicksave(&app);
+    let id = app.world().get::<GuardBrain>(g).unwrap().0.id;
+    assert_eq!(save.world.carried, Some(id));
+    assert_eq!(
+        save.player.inventory.arrows[ArrowKind::Broadhead.index()],
+        20
+    );
+    let holders: Vec<ArrowHolder> = save.world.stuck_arrows.iter().map(|a| a.holder).collect();
+    assert_eq!(holders, [ArrowHolder::World], "the one beside him");
+}
+
+#[test]
+fn a_quickload_in_the_frame_a_full_quiver_pulls_arrows_does_not_crash() {
+    // #1 of the review of B4: shouldering a body with a full quiver lays his
+    // arrows beside him by command. A quickload in the same frame removes
+    // those arrows first; the command then finds no arrow and does nothing.
+    use rr_core::save::ArrowHolder;
+    let mut app = game_app();
+    one_by_one(&mut app);
+    let (g, _) = gerald_down_with_arrows(&mut app, 2);
+    let feet = gerald(&mut app).1;
+    app.world_mut().resource_mut::<PlayerInventory>().0 = archer(20);
+    place(
+        &mut app,
+        feet + Vec3::new(1.3, 0.0, 0.0),
+        feet + Vec3::Y * 0.3,
+    );
+    run(&mut app, 2);
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    assert_eq!(label(&app).as_deref(), Some("Pick up Gerald"));
+    command(&mut app, GameCommand::Interact);
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 2);
+    // The world of the save: he lies with both arrows in him.
+    assert!(app.world().get::<Carried>(g).is_none());
+    let held: Vec<ArrowHolder> = crate::arrows::stay::records(app.world_mut())
+        .iter()
+        .map(|a| a.holder)
+        .collect();
+    let id = app.world().get::<GuardBrain>(g).unwrap().0.id;
+    assert_eq!(held, [ArrowHolder::Guard(id), ArrowHolder::Guard(id)]);
+}

@@ -55,6 +55,9 @@ fn mappings_cover_every_case() {
     assert_eq!(recipe(SoundId::BladeHit), synth::Sfx::BladeHit);
     assert_eq!(takes(synth::Sfx::BladeHit), 2);
     assert_eq!(mix::bus_of(synth::Sfx::BladeHit), mix::Bus::Effects);
+    assert_eq!(recipe(SoundId::ArrowSnap), synth::Sfx::ArrowSnap);
+    assert_eq!(takes(synth::Sfx::ArrowSnap), 2);
+    assert_eq!(mix::bus_of(synth::Sfx::ArrowSnap), mix::Bus::Effects);
     assert_eq!(arrow_recipe(Floor::Wood), synth::Sfx::ArrowImpactWood);
     for f in [Floor::Stone, Floor::Cobble, Floor::Gravel] {
         assert_eq!(arrow_recipe(f), synth::Sfx::ArrowImpactStone);

@@ -185,6 +185,7 @@ fn the_selected_model_shows_and_arrows_get_meshes() {
                     kind,
                     stuck: true,
                     age: 0.0,
+                    power: crate::arrows::FULL_DRAW,
                 },
                 Transform::default(),
                 ArrowLook,
@@ -267,6 +268,7 @@ fn fire_arrows_in_flight_carry_their_glow_until_it_burns_down_or_is_doused() {
                     kind: ArrowKind::Fire,
                     stuck,
                     age: 0.0,
+                    power: crate::arrows::FULL_DRAW,
                 },
                 Transform::from_translation(at),
                 ArrowLook,
@@ -315,7 +317,8 @@ fn fire_arrows_in_flight_carry_their_glow_until_it_burns_down_or_is_doused() {
     let expected = arrow.transform_point(fire::FIRE_TIP + Vec3::Y * fire::LIGHT_LIFT);
     assert!(now.abs_diff_eq(expected, 1e-4), "{now} vs {expected}");
     assert!(now.y < start.y - 1e-3, "{start} -> {now}");
-    // A stuck arrow burns down; water puts one out at once.
+    // A stuck arrow burns down; water puts one out at once. Either is then
+    // used up (D10 of plan v0.10.0).
     app.world_mut()
         .get_mut::<crate::arrows::Arrow>(burnt)
         .unwrap()
@@ -327,7 +330,8 @@ fn fire_arrows_in_flight_carry_their_glow_until_it_burns_down_or_is_doused() {
     assert_eq!(glow(&app, burnt).len(), 0);
     assert_eq!(glow(&app, doused).len(), 0);
     assert_eq!(glow(&app, flying).len(), 1 + fire::EMBERS);
-    assert!(app.world().get_entity(burnt).is_ok(), "the shaft stays");
+    assert!(app.world().get_entity(burnt).is_err(), "burnt out, used up");
+    assert!(app.world().get_entity(doused).is_err(), "put out, used up");
 }
 
 #[test]
@@ -912,6 +916,7 @@ fn without_a_palette_nothing_is_built() {
                 kind: ArrowKind::Blunt,
                 stuck: false,
                 age: 0.0,
+                power: crate::arrows::FULL_DRAW,
             },
             ArrowLook,
         ))

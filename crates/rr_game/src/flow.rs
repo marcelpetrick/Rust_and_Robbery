@@ -17,6 +17,7 @@
 //! locked doors that name it.
 
 use crate::arrows::Arrow;
+use crate::arrows::stay::{HeldBy, drop_off, in_leaf, off_leaf};
 use crate::cli::MenuStart;
 use crate::collision::Aabb;
 use crate::equipment::Hands;
@@ -25,7 +26,9 @@ use crate::guards::{AlarmCalls, CatchCooldown, Nav};
 use crate::hud::{Notify, Subtitles};
 use crate::interact::{Mission, Pickup, PlayerInventory, YardState, tutorial_mission};
 use crate::level::blueprint::Stuff;
-use crate::level::{Collider, LevelBlueprint, LevelBuild, SpawnLevel, build_level, clear_level};
+use crate::level::{
+    Collider, LevelBlueprint, LevelBuild, SpawnLevel, StaticWorld, build_level, clear_level,
+};
 use crate::map::ExploredMap;
 use crate::mission_level::{DoorLeaf, MissionDoor, MissionLevel, SelectedMission, select_level};
 use crate::player::{MoveIntent, Overlay, Phase, PlayerState};
@@ -286,10 +289,15 @@ pub fn open_start_screen(
 }
 
 /// Removes the loose things that are not part of a level build: pickups
-/// (a quickload puts them back), arrows, meat on the floor or in the air
-/// and smoke from a candle just put out. A mission start and a load both
-/// clear them here.
+/// (a quickload puts them back), arrows, meat on the floor or in the air,
+/// smoke from a candle just put out and the splinters of a broken arrow,
+/// and starts the count of arrows that hit something again at 0
+/// (`arrows::ShotCount`, not saved), and the count of arrows at rest with
+/// it (`arrows::stay::RestCount`). A mission start and a load both clear
+/// them here; a load then puts the saved arrows back.
 pub fn clear_loose(world: &mut World) {
+    world.insert_resource(crate::arrows::ShotCount::default());
+    world.insert_resource(crate::arrows::stay::RestCount::default());
     let loose: Vec<Entity> = world
         .query_filtered::<Entity, Or<(
             With<Pickup>,
@@ -297,6 +305,7 @@ pub fn clear_loose(world: &mut World) {
             With<crate::animals::Meat>,
             With<crate::animals::ThrownMeat>,
             With<crate::models::flame::Smoke>,
+            With<crate::arrows::splinters::Splinters>,
         )>>()
         .iter(world)
         .collect();
@@ -470,15 +479,18 @@ pub fn leave_mission(
 }
 
 /// Unlocks the doors whose key the player has taken: the leaf swings
-/// out of sight and stops blocking.
+/// out of sight and stops blocking, and the arrows stuck in it drop in
+/// front of it, on the side they came from.
 pub fn unlock_doors(
     mut commands: Commands,
     inventory: Res<PlayerInventory>,
-    doors: Query<(Entity, &MissionDoor), With<Collider>>,
+    doors: Query<(Entity, &MissionDoor, &Transform, &Collider)>,
     leaves: Query<(Entity, &DoorLeaf)>,
+    mut arrows: Query<(Entity, &Arrow, &mut Transform), (Without<MissionDoor>, Without<HeldBy>)>,
+    world: Res<StaticWorld>,
     mut notify: MessageWriter<Notify>,
 ) {
-    for (e, door) in &doors {
+    for (e, door, t, c) in &doors {
         let DoorAccess::Key(key) = door.access else {
             continue;
         };
@@ -490,6 +502,14 @@ pub fn unlock_doors(
         // root was spawned with.
         for (part, _) in leaves.iter().filter(|(_, l)| l.door == door.id) {
             commands.entity(part).insert(Visibility::Hidden);
+        }
+        // The arrows stuck in the leaf drop in front of it (D10).
+        let leaf = Aabb::from_center(t.translation, c.half_extents);
+        for (arrow, a, mut at) in &mut arrows {
+            if a.stuck && in_leaf(&leaf, at.translation) {
+                let lies = off_leaf(&world, &leaf, at.translation, at.rotation * Vec3::NEG_Z);
+                drop_off(&mut commands, arrow, &mut at, lies);
+            }
         }
         notify.write(Notify("The key turns. The door gives.".to_string()));
     }

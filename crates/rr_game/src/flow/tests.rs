@@ -6,6 +6,7 @@ use crate::input::{Action, VirtualInput};
 use crate::level::GameLight;
 use crate::level::blueprint::LevelLayout;
 use crate::savegame::SaveDir;
+use crate::sfx::Sfx;
 use crate::testing::{game_app, key, run, temp_save_dir};
 use bevy::ecs::system::RunSystemOnce;
 use rr_core::campaign::layout::DoorAccess;
@@ -284,6 +285,7 @@ fn starting_a_mission_swaps_the_level_and_its_rules() {
             kind: rr_core::inventory::ArrowKind::Broadhead,
             stuck: true,
             age: 0.0,
+            power: crate::arrows::FULL_DRAW,
         })
         .id();
     request(&mut app, FlowRequest::Start(MissionId::Mansion));
@@ -1136,4 +1138,98 @@ fn a_continued_save_keeps_its_own_arrows() {
     );
     assert_eq!(broadheads(&app), 5);
     assert!(app.world().resource::<PlayerInventory>().0.bow);
+}
+
+/// The box of a door's leaf as the world sees it.
+fn door_box(app: &App, door: Entity) -> crate::collision::Aabb {
+    let t = app.world().get::<Transform>(door).unwrap();
+    let c = app.world().get::<Collider>(door).unwrap();
+    crate::collision::Aabb::from_center(t.translation, c.half_extents)
+}
+
+#[test]
+fn an_arrow_in_a_key_door_drops_when_it_opens() {
+    // D10 of plan v0.10.0: the key hides the leaf, and an arrow stuck in it
+    // lies on the floor in front of it, on the side it came from.
+    let mut app = game_app();
+    request(&mut app, FlowRequest::Start(MissionId::Mansion));
+    let (door, _, key_id) = locked_door(&mut app);
+    run(&mut app, 1);
+    let leaf = door_box(&app, door);
+    let size = leaf.max - leaf.min;
+    let thin = if size.x < size.z { Vec3::X } else { Vec3::Z };
+    let half = thin.dot(size) * 0.5;
+    let face = leaf.center() + thin * half;
+    let arrow = app
+        .world_mut()
+        .spawn((
+            crate::arrows::Arrow {
+                vel: -thin,
+                kind: rr_core::inventory::ArrowKind::Broadhead,
+                stuck: true,
+                age: 0.0,
+                power: crate::arrows::FULL_DRAW,
+            },
+            Transform::from_translation(face).with_rotation(crate::arrows::arrow_rotation(-thin)),
+        ))
+        .id();
+    run(&mut app, 1);
+    take_key(&mut app, key_id);
+    run(&mut app, 1);
+    let t = *app.world().get::<Transform>(arrow).expect("it lies there");
+    let out = (t.translation - leaf.center()).dot(thin);
+    assert!(
+        (out - (half + 0.1)).abs() < 1e-4,
+        "on its side, 0.1 m out: {out}"
+    );
+    assert!(t.translation.y < leaf.min.y + 0.3, "on the floor: {t:?}");
+    let world = app.world().resource::<crate::level::StaticWorld>().clone();
+    let floor = crate::level::stuff::rest_below(
+        &world.collision.boxes,
+        &world.stuff,
+        t.translation + Vec3::Y * 0.01,
+    );
+    assert_eq!(floor, Some(t.translation));
+}
+
+/// Breaks an arrow in front of the player and stops time, as the pause menu
+/// does while the splinters are still in the air.
+fn break_an_arrow_and_pause(app: &mut App) {
+    use crate::arrows::splinters::{self, Splinter, Splinters};
+    let at = app.world().resource::<PlayerState>().position() + Vec3::X;
+    app.world_mut()
+        .run_system_once(move |mut commands: Commands, mut sfx: MessageWriter<Sfx>| {
+            splinters::snap(&mut commands, &mut sfx, at, Vec3::NEG_X, 0.0, 7);
+        })
+        .unwrap();
+    run(app, 1);
+    *app.world_mut().resource_mut::<Overlay>() = Overlay::Pause;
+    run(app, 2);
+    assert_eq!(count::<Splinters>(app), 1);
+    assert!(count::<Splinter>(app) >= 4);
+}
+
+#[test]
+fn a_load_or_a_mission_start_takes_the_splinters_away() {
+    use crate::arrows::splinters::{Splinter, Splinters};
+    let mut app = game_app();
+    app.world_mut()
+        .write_message(crate::player::GameCommand::QuickSave);
+    run(&mut app, 1);
+    break_an_arrow_and_pause(&mut app);
+    app.world_mut()
+        .write_message(crate::player::GameCommand::QuickLoad);
+    run(&mut app, 2);
+    assert_eq!(
+        (count::<Splinters>(&mut app), count::<Splinter>(&mut app)),
+        (0, 0),
+        "after a load"
+    );
+    break_an_arrow_and_pause(&mut app);
+    start_mission(app.world_mut(), MissionId::Mansion);
+    assert_eq!(
+        (count::<Splinters>(&mut app), count::<Splinter>(&mut app)),
+        (0, 0),
+        "after a mission start"
+    );
 }

@@ -101,6 +101,7 @@ pub fn recipe(sound: SoundId) -> synth::Sfx {
         SoundId::BowDrawHigh => synth::Sfx::BowDrawHigh,
         SoundId::BowDryFire => synth::Sfx::BowDryFire,
         SoundId::ArrowImpact => synth::Sfx::ArrowImpactWood,
+        SoundId::ArrowSnap => synth::Sfx::ArrowSnap,
         SoundId::Hiss => synth::Sfx::Hiss,
         SoundId::DoorCreak => synth::Sfx::DoorCreak,
         SoundId::BlackjackThud => synth::Sfx::BlackjackThud,

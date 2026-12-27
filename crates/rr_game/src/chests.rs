@@ -8,14 +8,18 @@
 //! locked), a lid on a hinge child and one [`ChestItem`] per thing inside.
 //! A press of the interact key on a chest goes to [`use_chests`]; holding
 //! the key or letting go is read every frame by [`tick_chests`], which
-//! turns a yanked lid into a [`Noise`] that guards hear.
+//! turns a yanked lid into a [`Noise`] that guards hear. A lid that goes up
+//! drops the arrows in it ([`drop_lid_arrows`]).
 
+use crate::arrows::Arrow;
+use crate::arrows::stay::{HeldBy, LEAF_REACH, drop_off, in_leaf, off_leaf};
 use crate::bridge;
+use crate::collision::Aabb;
 use crate::hud::Notify;
 use crate::input::{Action, ActionState};
 use crate::interact::{Focus, Mission, PlayerInventory};
 use crate::level::blueprint::Stuff;
-use crate::level::{Collider, LevelBuild, SpawnLevel};
+use crate::level::{Collider, LevelBuild, SpawnLevel, StaticWorld};
 use crate::mission_level::SelectedMission;
 use crate::models::furniture::{chest_parts, seed_at};
 use crate::models::pickups::id_seed;
@@ -533,6 +537,31 @@ pub fn tick_chests(
     }
 }
 
+/// Drops the arrows in the top of every chest whose lid is up or on its
+/// way (D10 of plan v0.10.0): those that stuck in the lid or lie on it go
+/// beside the chest, back the way they came, onto the floor.
+#[allow(clippy::type_complexity)] // Chests and arrows, kept apart.
+pub fn drop_lid_arrows(
+    mut commands: Commands,
+    world: Res<StaticWorld>,
+    chests: Query<(&TreasureChest, &Transform, &Collider)>,
+    mut arrows: Query<(Entity, &Arrow, &mut Transform), (Without<TreasureChest>, Without<HeldBy>)>,
+) {
+    for (tc, t, c) in &chests {
+        if tc.chest.state.lid() <= 0.0 {
+            continue;
+        }
+        let body = Aabb::from_center(t.translation, c.half_extents);
+        let lid = t.translation.y + tc.ceiling - LEAF_REACH;
+        for (arrow, a, mut at) in &mut arrows {
+            if a.stuck && at.translation.y >= lid && in_leaf(&body, at.translation) {
+                let lies = off_leaf(&world, &body, at.translation, at.rotation * Vec3::NEG_Z);
+                drop_off(&mut commands, arrow, &mut at, lies);
+            }
+        }
+    }
+}
+
 /// Turns every lid's hinge to match its chest.
 pub fn animate_lids(chests: Query<&TreasureChest>, mut lids: Query<(&ChestLid, &mut Transform)>) {
     for (lid, mut t) in &mut lids {
@@ -562,9 +591,12 @@ impl Plugin for ChestPlugin {
                     sync_bodies,
                     refresh_contents,
                     animate_lids,
+                    drop_lid_arrows,
                 )
                     .chain()
-                    .after(crate::interact::interact),
+                    .after(crate::interact::interact)
+                    // As for a press on an arrow: done before a save or load.
+                    .before(crate::savegame::queue_save_ops),
             );
     }
 }

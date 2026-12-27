@@ -45,7 +45,8 @@ decided as proposed. You can change each answer here.
 Q80 to Q82 come from [plan v0.10.0](plans/v0.10.0.md#5-open-questions). The proposed **GO** of Q80 and Q81 holds unless
 you change it; Q82 is decided on your word to answer open questions, and you can change it too. Q82 moves the guards
 who walk stairs to 0.11.0, so Q80 applies from then. Q83 comes from study T1 of the same plan and is decided the same
-way; you can change it too.
+way; you can change it too. Q84 comes from the review of the drawn bow in the same plan and is decided the same way;
+you can change it too.
 
 ## Q1. First-person gloved hands
 
@@ -1103,3 +1104,63 @@ dies.
   ([plan v0.10.0](plans/v0.10.0.md), D5, commit A2).
 - Other choice: Q62 to the letter: a sleeper cut from the front within 1.0 m is wounded, even in the dark; from 1.0 to
   1.6 m, or from behind, he dies.
+
+## Q84. Does the slow bow also hold while you nock the next arrow? (2026-12-26)
+
+A review of the drawn bow found that the slowing ends the moment you loose. During the 0.35 s while the next arrow comes
+onto the string you can sprint again. Draw for 0.45 s, loose, sprint while you nock, and again: by the review's count
+you back away at about 3 m/s and loose more than one arrow a second. A wounded guard runs 2.85 m/s at most, so he never
+catches you, and you shoot him down.
+
+Proposal: the slowing also holds for the 0.35 s after a shot, until the next arrow is on the string, also if you put the
+bow away. Then a wounded guard catches a player who shoots as fast as he can while he backs away. Only a sprint with the
+bow slack between shots still gains ground, and that costs shots.
+
+- Answer: **GO** (decided 2026-12-26, on your word to answer open questions; you can change it). Built in 0.10.0
+  ([plan v0.10.0](plans/v0.10.0.md), D18, as a fix of commit B1).
+- Other choice: the slowing ends with the shot. Then a player who shoots and sprints outruns a wounded guard until the
+  guard's run at a drawn bow comes in 0.11.0.
+- Note: the same review closed three more gaps of the drawn bow without a new rule. The string is not drawn in the air,
+  and a jump with a drawn bow leaves at 1.6 m/s. With a drawn bow you never run: your steps, how well you are seen and
+  the word on screen are those of a walk. On a ladder 1.6 m/s is your whole speed.
+
+## Q85. How do you see and hear that an arrow broke? (2026-12-26)
+
+From 0.10.0 one arrow in four that drops off stone breaks. A review of that change found that a broken arrow gives no
+sign: it makes the same sound as any arrow on stone and is gone on the spot, like an arrow that flies over the edge of
+the level. In 0.9.1 an arrow on stone stayed in view for a minute. Once you can pick arrows up, you would lose arrows
+without knowing why.
+
+Proposal: a broken arrow snaps. You hear a dry wooden snap at the hit, made by the game's own sound generator like
+every other sound, and you see four to six small wooden splinters spring off the wall and fall towards the floor. They are
+gone after half a second. At most two breaks show their splinters at once. No guard hears the snap, because the
+arrow's impact has already made its noise there. The splinters give no light and are not saved. An arrow lost at the
+edge of the level or in water gives neither.
+
+- Answer: **GO** (decided 2026-12-26, on your word to answer open questions; you can change it). Built in 0.10.0
+  ([plan v0.10.0](plans/v0.10.0.md), D10, as a fix of commit B3a).
+- Other choice: no sign; a broken arrow is simply gone, and the manual says that one arrow in four breaks on stone.
+- Note: the same review fixed two more things without a new rule. A fire arrow never breaks: it burns on where it
+  lies, as D10 says. A dropped arrow lies along the wall it fell from, so its head and its flame stay out of the wall.
+
+## Q86. What happens to an arrow in a guard's back when he falls on it? (2026-12-26)
+
+An arrow that a guard keeps moves with the part of his body it sits in. A guard who dies falls onto his back. A review
+of commit B3b found that an arrow shot into his back, the usual kill from behind, then lies under the floor: from above
+nothing shows, you cannot pick it up, and on an upper floor it could stick out of the ceiling below.
+
+Proposal: the arrow slips out of him. In the first frame in which its nock or any part of its shaft would be drawn below
+the floor he lies on, it leaves his body and lies flat on that floor beside him: a hand's breadth (5 cm) clear of his
+body with his arms out, on the side it sat, level with where it sat, and clear of the walls. If a wall stands on that
+side or the floor there is more than 10 cm higher or lower, it lies on his other side; if both are blocked, beyond his
+feet. It stays whole and makes no sound, and from then on it is an arrow on the floor like any other. In a fall it slips
+out when its nock reaches the floor, part way down, so it is never seen under the floor and does not jump. The same
+happens after a load, when you put a body down (in that frame) and when you shoot a guard who already lies. An arrow
+that stays above the floor (in his front, his side or his head) stays in him.
+
+- Answer: **GO** (decided 2026-12-26, on your word to answer open questions; you can change it). Built in 0.10.0
+  ([plan v0.10.0](plans/v0.10.0.md), D10, as a fix of commit B3b).
+- Other choice: the arrow stays in him but turns to lie flat along his back, or it breaks when he falls on it.
+- Note: the same review fixed more without a new rule. An arrow that stays in him is now drawn with him in the very
+  frame a body is put down, a yard door that turns back half way drops the arrows in the box it leaves, and an arrow
+  that meets a yard door in the tick it starts to swing no longer sticks in the empty doorway.
