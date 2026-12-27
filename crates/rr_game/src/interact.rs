@@ -8,8 +8,8 @@
 //! records the one-off changes to the yard (door, targets hit, dummy,
 //! dousing) that the tutorial and saves need.
 
-use crate::arrows::stay::{HeldBy, drop_off, in_leaf, off_leaf, stays};
-use crate::arrows::{Arrow, below_guard, lying_rotation};
+use crate::arrows::Arrow;
+use crate::arrows::stay::{HeldBy, drop_off, in_leaf, off_leaf, slip, stays};
 use crate::chests::{ChestItem, TreasureChest, chest_label, item_label};
 use crate::collision::Aabb;
 use crate::falls::{Impact, SHOULDER_DROP_SPEED};
@@ -54,13 +54,11 @@ pub const ARROW_GRAB: f32 = 0.15;
 /// How far behind its origin the grab sphere of a shot arrow sits: the
 /// middle of the shaft that shows, since its front half is in what it hit.
 pub const ARROW_SHOWN_MIDDLE: f32 = 0.19;
-/// How far from the feet of a body an arrow pulled out of it that does not
-/// fit the quiver lies, at most, before [`crate::arrows::below_guard`]
-/// adds its step out.
-pub const BESIDE_BODY: f32 = 0.3;
-/// Height above the feet of a body from which an arrow pulled out of it
-/// that does not fit the quiver drops.
-pub const PULL_HEIGHT: f32 = 0.5;
+/// How far (m) the grab sphere of a shot arrow is lifted: an arrow that
+/// lies flat has its middle exactly on the top of the floor, and a box that
+/// holds the middle of a thing does not hide it ([`is_hidden`]). Lifted,
+/// the floor hides the arrow from the room below.
+pub const ARROW_LIFT: f32 = 0.01;
 /// Arrows in the quiver: broadhead, water, blunt.
 pub const QUIVER: [(ArrowKind, u32); 3] = [
     (ArrowKind::Broadhead, 4),
@@ -205,7 +203,7 @@ pub fn arrow_label(kind: ArrowKind) -> &'static str {
 
 /// Centre of the grab sphere of a shot arrow placed at `t`.
 pub fn arrow_grab_centre(t: &Transform) -> Vec3 {
-    t.translation - (t.rotation * Vec3::NEG_Z) * ARROW_SHOWN_MIDDLE
+    t.translation - (t.rotation * Vec3::NEG_Z) * ARROW_SHOWN_MIDDLE + Vec3::Y * ARROW_LIFT
 }
 
 /// What the player is told after shouldering `name`: `taken` arrows were
@@ -234,15 +232,6 @@ pub fn pull_note(name: &str, taken: u32, dropped: u32) -> Option<String> {
             drop(d)
         )),
     }
-}
-
-/// Where an arrow pulled out of a body whose feet are at `feet` lies when
-/// it does not fit the quiver: at most [`BESIDE_BODY`] from the feet
-/// towards where it was, dropped from [`PULL_HEIGHT`] above them by the
-/// drop rule; `None` when nothing below catches it.
-pub fn beside_body(world: &StaticWorld, feet: Vec3, at: Vec3) -> Option<Vec3> {
-    let toward = (at - feet).with_y(0.0).clamp_length_max(BESIDE_BODY);
-    below_guard(world, feet, feet + Vec3::Y * PULL_HEIGHT + toward)
 }
 
 /// Mission objective completed by taking the item at `id`, if any.
@@ -1056,11 +1045,12 @@ pub fn interact(
         return;
     }
     // Chests answer the same press in their own system.
-    let Some((_, t)) = people.get(target).ok().filter(|_| carried.is_empty()) else {
+    let body = people.get(target).ok().zip(names.get(target).ok());
+    let Some(((_, root), info)) = body.filter(|_| carried.is_empty()) else {
         return;
     };
-    let body_feet = t.translation;
-    let from = lying_body_point(body_feet);
+    let root = *root;
+    let from = lying_body_point(root.translation);
     watch_body_move(&mut people, from, carried_body_point(feet), &occ);
     commands.entity(target).insert(Carried);
     let (taken, dropped) = pull_arrows(
@@ -1069,20 +1059,20 @@ pub fn interact(
         &arrows,
         &world,
         target,
-        body_feet,
+        (&root, slip::half_width(&info.look())),
     );
     if taken > 0 {
-        sfx.write(Sfx::at(SoundId::Pickup, body_feet));
+        sfx.write(Sfx::at(SoundId::Pickup, root.translation));
     }
-    let name = names.get(target).map_or("the body", |i| i.name.as_str());
-    if let Some(line) = pull_note(name, taken, dropped) {
+    if let Some(line) = pull_note(&info.name, taken, dropped) {
         notify.write(Notify(line));
     }
 }
 
-/// Pulls the arrows out of the body `guard`, whose feet are at `feet`:
-/// each that fits goes into the quiver, the rest lie beside the body
-/// ([`beside_body`]). Returns how many were taken and how many did not fit.
+/// Pulls the arrows out of the body `guard`, who lies at `root`, `width`
+/// wide on each side of his middle: each that fits goes into the quiver, the
+/// rest lie beside him where one that slips out of him would lie
+/// ([`slip::beside`]). Returns how many were taken and how many did not fit.
 #[allow(clippy::type_complexity)] // The arrows, read only.
 fn pull_arrows(
     commands: &mut Commands,
@@ -1090,29 +1080,23 @@ fn pull_arrows(
     arrows: &Query<(Entity, &Arrow, &Transform, Option<&HeldBy>), Without<Carried>>,
     world: &StaticWorld,
     guard: Entity,
-    feet: Vec3,
+    (root, width): (&Transform, f32),
 ) -> (u32, u32) {
     let (mut taken, mut dropped) = (0, 0);
     let held = arrows
         .iter()
-        .filter(|(.., h)| h.is_some_and(|h| h.guard == guard));
-    for (e, a, t, _) in held {
+        .filter_map(|(e, a, _, h)| Some((e, a, h.filter(|h| h.guard == guard)?)));
+    for (e, a, held) in held {
         if inventory.add_arrows(a.kind, 1) == 1 {
             taken += 1;
             commands.entity(e).despawn();
             continue;
         }
         dropped += 1;
-        // By command, not by a direct write: the follow of a guard's arrows
-        // could put it back on him before the command takes his hold away.
-        match beside_body(world, feet, t.translation) {
-            Some(p) => {
-                let lies = Transform::from_translation(p)
-                    .with_rotation(lying_rotation(t.rotation * Vec3::NEG_Z));
-                commands.entity(e).remove::<HeldBy>().insert(lies);
-            }
-            None => commands.entity(e).despawn(),
-        }
+        // His hold and the place in one command, so no system sees the one
+        // without the other. A load in between may have taken the arrow.
+        let lies = slip::beside(&world.collision.boxes, &world.stuff, root, width, held);
+        commands.entity(e).remove::<HeldBy>().try_insert(lies);
     }
     (taken, dropped)
 }
@@ -1231,12 +1215,16 @@ impl Plugin for InteractPlugin {
                 crate::level::LevelBuild,
                 spawn_interactables.after(crate::level::SpawnLevel),
             )
-            // A pickup shows on the status line in the frame it is taken.
+            // A pickup shows on the status line in the frame it is taken. A
+            // save or load of the same frame comes after it, with its
+            // commands done: an arrow is saved in the quiver or in the
+            // world, never in both.
             .add_systems(
                 Update,
                 (update_focus, show_prompt, interact, animate_dummy)
                     .chain()
-                    .before(crate::equipment::show_equipment),
+                    .before(crate::equipment::show_equipment)
+                    .before(crate::savegame::queue_save_ops),
             )
             // The slow match of a fire-arrow bundle: a pickup's look, kept
             // here with the pickups it belongs to.

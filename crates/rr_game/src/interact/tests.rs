@@ -1556,8 +1556,8 @@ fn shouldering_a_body_pulls_its_arrows() {
         app.world().resource::<Notices>().0,
         ["Pulled 2 arrows out of Gerald; the quiver is full, 1 drops beside the body"]
     );
-    // It lies at his feet where he lay, flat, and stays there while he is
-    // carried off.
+    // It lies on the ground beside where his chest lay, flat, and stays
+    // there while he is carried off.
     run(&mut app, 30);
     let t = *app.world().get::<Transform>(left[0]).unwrap();
     assert!(app.world().get::<HeldBy>(left[0]).is_none());
@@ -1566,8 +1566,8 @@ fn shouldering_a_body_pulls_its_arrows() {
         "on the ground: {t:?}"
     );
     assert!(
-        t.translation.with_y(0.0).distance(feet.with_y(0.0)) < 0.5,
-        "at his feet: {t:?}, feet {feet}"
+        (t.translation.with_y(0.0).distance(feet.with_y(0.0)) - 1.3).abs() < 0.2,
+        "beside his chest: {t:?}, feet {feet}"
     );
     assert!((t.rotation * Vec3::NEG_Z).y.abs() < 1e-5, "flat");
     let on_shoulder = app.world().get::<Transform>(g).unwrap().translation;
@@ -1670,31 +1670,17 @@ fn arrows_are_offered_by_name_and_a_shouldered_body_says_what_it_gave() {
 }
 
 #[test]
-fn an_arrow_pulled_out_of_a_body_lies_beside_its_feet_or_is_gone() {
-    let mut world = StaticWorld::default();
-    let feet = Vec3::new(1.0, 0.0, 2.0);
-    // Nothing below: gone.
-    assert_eq!(beside_body(&world, feet, feet + Vec3::Y), None);
-    world.collision = CollisionWorld::new(vec![Aabb {
-        min: Vec3::new(-5.0, -1.0, -5.0),
-        max: Vec3::new(5.0, 0.0, 5.0),
-    }]);
-    world.stuff = vec![Stuff::Earth];
-    // Far off to the east: 0.3 m and the step out of 0.1 m.
-    let east = beside_body(&world, feet, feet + Vec3::new(1.2, 0.9, 0.0)).unwrap();
-    assert!(east.abs_diff_eq(feet + Vec3::X * 0.4, 1e-6), "{east}");
-    // Close to the north: where it was, and the step out.
-    let north = beside_body(&world, feet, feet + Vec3::new(0.0, 0.4, -0.1)).unwrap();
-    assert!(north.abs_diff_eq(feet + Vec3::NEG_Z * 0.2, 1e-6), "{north}");
-    // Right above the feet: at the feet.
-    assert_eq!(beside_body(&world, feet, feet + Vec3::Y), Some(feet));
-}
-
-#[test]
-fn an_arrow_pulled_where_nothing_catches_it_is_gone() {
+fn an_arrow_that_does_not_fit_lies_beside_the_body_like_one_that_slipped_out() {
     use bevy::ecs::system::RunSystemOnce;
     let mut world = World::new();
-    world.insert_resource(StaticWorld::default());
+    world.insert_resource(StaticWorld {
+        collision: CollisionWorld::new(vec![Aabb {
+            min: Vec3::new(-5.0, -1.0, -5.0),
+            max: Vec3::new(5.0, 0.0, 5.0),
+        }]),
+        stuff: vec![Stuff::Earth],
+        ..default()
+    });
     let guard = world.spawn_empty().id();
     let other = world.spawn_empty().id();
     let arrow = |world: &mut World, guard: Entity| {
@@ -1710,8 +1696,8 @@ fn an_arrow_pulled_where_nothing_catches_it_is_gone() {
                 Transform::from_xyz(0.0, 1.0, 0.0),
                 HeldBy {
                     guard,
-                    place: Vec3::Y,
-                    dir: Vec3::NEG_Z,
+                    place: Vec3::new(0.1, 1.2, -0.4),
+                    dir: Vec3::Z,
                 },
             ))
             .id()
@@ -1728,13 +1714,77 @@ fn an_arrow_pulled_where_nothing_catches_it_is_gone() {
                   w: Res<StaticWorld>| {
                 let mut full = Inventory::new();
                 full.arrows = [20; 5];
-                pull_arrows(&mut commands, &mut full, &arrows, &w, guard, Vec3::ZERO)
+                let root = Transform::from_xyz(1.0, 0.0, 0.0);
+                pull_arrows(&mut commands, &mut full, &arrows, &w, guard, (&root, 0.5))
             },
         )
         .unwrap();
     assert_eq!(got, (0, 1));
-    assert!(world.get_entity(his).is_err(), "nothing below caught it");
+    // On the side it sat (+X): half his width and the 0.05 m clear, level
+    // with the 1.2 m it sat at along his body, flat on the ground.
+    let t = world.get::<Transform>(his).expect("it lies beside him");
+    assert!(
+        t.translation.abs_diff_eq(Vec3::new(1.55, 0.0, 1.2), 1e-5),
+        "{t:?}"
+    );
+    assert!((t.rotation * Vec3::NEG_Z).y.abs() < 1e-5, "flat");
+    assert!(world.get::<HeldBy>(his).is_none(), "held by nobody");
     assert!(world.get::<HeldBy>(not_his).is_some(), "another's arrow");
+}
+
+#[test]
+fn an_arrow_on_the_floor_above_is_not_taken_through_the_ceiling() {
+    // #2 of the review of B4: the middle of an arrow that lies flat is on
+    // the very top of the floor, which then did not hide it from below.
+    let mut app = game_app();
+    app.world_mut()
+        .write_message(crate::flow::FlowRequest::Start(
+            rr_core::campaign::MissionId::Mansion,
+        ));
+    run(&mut app, 3);
+    // On the gallery of the hall, 3.5 m up, and the thief right below it.
+    let over = Vec3::new(1.0, 4.0, -6.0);
+    let world = app.world().resource::<StaticWorld>().clone();
+    let top = crate::level::stuff::rest_below(&world.collision.boxes, &world.stuff, over)
+        .expect("the gallery's floor");
+    assert!((top.y - 3.5).abs() < 0.05, "the gallery: {top}");
+    let arrow = rest(&mut app, ArrowKind::Broadhead, top, Vec3::X);
+    let aim = shown_middle(&app, arrow);
+    place(&mut app, Vec3::new(0.0, 0.0, -6.0), aim);
+    run(&mut app, 2);
+    let eye = Vec3::new(0.0, 1.62, -6.0);
+    assert!(eye.distance(aim) < REACH, "in reach but for the floor");
+    assert_ne!(app.world().resource::<Focus>().entity, Some(arrow));
+    // From the gallery itself it is offered.
+    place(&mut app, top + Vec3::new(-1.0, 0.0, 0.0), aim);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(arrow));
+}
+
+#[test]
+fn a_full_quiver_pulls_no_arrow_and_makes_no_pickup_sound() {
+    let mut app = listening_app();
+    let (g, arrows) = gerald_down_with_arrows(&mut app, 1);
+    let feet = gerald(&mut app).1;
+    app.world_mut().resource_mut::<PlayerInventory>().0 = archer(20);
+    place(
+        &mut app,
+        feet + Vec3::new(1.3, 0.0, 0.0),
+        feet + Vec3::Y * 0.3,
+    );
+    run(&mut app, 2);
+    app.world_mut().resource_mut::<Notices>().0.clear();
+    app.world_mut().resource_mut::<Heard>().0.clear();
+    command(&mut app, GameCommand::Interact);
+    run(&mut app, 2);
+    assert!(app.world().get::<Carried>(g).is_some());
+    assert_eq!(broadheads(&app), 20);
+    assert!(app.world().get_entity(arrows[0]).is_ok());
+    assert_eq!(
+        app.world().resource::<Notices>().0,
+        ["The quiver is full: 1 arrow drops beside the body"]
+    );
+    assert!(!app.world().resource::<Heard>().0.contains(&SoundId::Pickup));
 }
 
 #[test]
@@ -1830,4 +1880,145 @@ fn the_arrow_under_the_crosshair_wins_over_loot_in_front_of_it() {
     place(&mut app, stand, near + Vec3::Y * 0.2);
     run(&mut app, 2);
     assert_eq!(app.world().resource::<Focus>().entity, Some(loot));
+}
+
+/// Runs the systems of `Update` one at a time, in the order the schedule
+/// sorts them: the same order in every run, also for systems that no edge
+/// orders, as the save systems and a press were before the fix of #1 of the
+/// review of B4.
+fn one_by_one(app: &mut App) {
+    app.edit_schedule(Update, |s| {
+        s.set_executor(bevy::ecs::schedule::SingleThreadedExecutor::new());
+    });
+}
+
+/// The quicksave of the running mission, as the file holds it.
+fn quicksave(app: &App) -> rr_core::save::SaveGame {
+    let dir = &app.world().resource::<crate::savegame::SaveDir>().0;
+    let mission = app
+        .world()
+        .resource::<crate::mission_level::SelectedMission>()
+        .0;
+    crate::savegame::read_quicksave(dir, mission).expect("the quicksave")
+}
+
+#[test]
+fn a_press_is_done_before_a_save_or_load_of_the_same_frame() {
+    // #1 of the review of B4: a press changes the quiver at once and the
+    // world by command. A save or load that no edge orders after it could
+    // run in between: it saved a taken arrow twice, or removed an arrow the
+    // press still had to lay down. The runs below cannot show a missing
+    // edge, because their fixed order is a good one; so ask for the wrong
+    // order here, which the schedule must refuse as a cycle.
+    fn refuses<M>(press: impl IntoSystemSet<M>) -> bool {
+        let mut app = game_app();
+        app.add_systems(
+            Update,
+            (|| {}).after(crate::savegame::queue_save_ops).before(press),
+        );
+        app.world_mut()
+            .schedule_scope(Update, |world, s| s.initialize(world).is_err())
+    }
+    assert!(refuses(interact), "a thing, an arrow or a body");
+    assert!(refuses(crate::chests::use_chests), "a chest");
+    assert!(refuses(crate::link_doors::use_link_doors), "a link door");
+    // A system that has no such edge is not refused.
+    assert!(!refuses(crate::arrows::splinters::fly_splinters));
+}
+
+#[test]
+fn an_arrow_taken_in_the_frame_of_a_quicksave_is_saved_once() {
+    // #1 of the review of B4: the press and the quicksave in one frame. The
+    // save holds the taken arrow in the quiver only, not also in the door.
+    let mut app = game_app();
+    one_by_one(&mut app);
+    let (first, second) = two_in_the_shed_door(&mut app);
+    app.world_mut().resource_mut::<PlayerInventory>().0 = archer(4);
+    let aim = shown_middle(&app, first);
+    place(&mut app, IN_SHED, aim);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Focus>().entity, Some(first));
+    command(&mut app, GameCommand::Interact);
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    let save = quicksave(&app);
+    assert_eq!(
+        save.player.inventory.arrows[ArrowKind::Broadhead.index()],
+        5
+    );
+    let left = app.world().get::<Transform>(second).unwrap().translation;
+    let saved: Vec<Vec3> = save
+        .world
+        .stuck_arrows
+        .iter()
+        .map(|a| crate::bridge::vec3(a.pos))
+        .collect();
+    assert_eq!(saved.len(), 1, "only the one left in the door: {saved:?}");
+    assert!(saved[0].abs_diff_eq(left, 1e-3), "{saved:?} {left}");
+}
+
+#[test]
+fn a_body_shouldered_in_the_frame_of_a_quicksave_saves_each_arrow_once() {
+    // #1 of the review of B4: two of his three arrows go into the quiver and
+    // one drops beside him in the frame of the quicksave. The save has him
+    // on the shoulder, 20 in the quiver and the one beside him on the
+    // ground, held by nobody.
+    use rr_core::save::ArrowHolder;
+    let mut app = game_app();
+    one_by_one(&mut app);
+    let (g, _) = gerald_down_with_arrows(&mut app, 3);
+    let feet = gerald(&mut app).1;
+    app.world_mut().resource_mut::<PlayerInventory>().0 = archer(18);
+    place(
+        &mut app,
+        feet + Vec3::new(1.3, 0.0, 0.0),
+        feet + Vec3::Y * 0.3,
+    );
+    run(&mut app, 2);
+    assert_eq!(label(&app).as_deref(), Some("Pick up Gerald"));
+    command(&mut app, GameCommand::Interact);
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    let save = quicksave(&app);
+    let id = app.world().get::<GuardBrain>(g).unwrap().0.id;
+    assert_eq!(save.world.carried, Some(id));
+    assert_eq!(
+        save.player.inventory.arrows[ArrowKind::Broadhead.index()],
+        20
+    );
+    let holders: Vec<ArrowHolder> = save.world.stuck_arrows.iter().map(|a| a.holder).collect();
+    assert_eq!(holders, [ArrowHolder::World], "the one beside him");
+}
+
+#[test]
+fn a_quickload_in_the_frame_a_full_quiver_pulls_arrows_does_not_crash() {
+    // #1 of the review of B4: shouldering a body with a full quiver lays his
+    // arrows beside him by command. A quickload in the same frame removes
+    // those arrows first; the command then finds no arrow and does nothing.
+    use rr_core::save::ArrowHolder;
+    let mut app = game_app();
+    one_by_one(&mut app);
+    let (g, _) = gerald_down_with_arrows(&mut app, 2);
+    let feet = gerald(&mut app).1;
+    app.world_mut().resource_mut::<PlayerInventory>().0 = archer(20);
+    place(
+        &mut app,
+        feet + Vec3::new(1.3, 0.0, 0.0),
+        feet + Vec3::Y * 0.3,
+    );
+    run(&mut app, 2);
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    assert_eq!(label(&app).as_deref(), Some("Pick up Gerald"));
+    command(&mut app, GameCommand::Interact);
+    command(&mut app, GameCommand::QuickLoad);
+    run(&mut app, 2);
+    // The world of the save: he lies with both arrows in him.
+    assert!(app.world().get::<Carried>(g).is_none());
+    let held: Vec<ArrowHolder> = crate::arrows::stay::records(app.world_mut())
+        .iter()
+        .map(|a| a.holder)
+        .collect();
+    let id = app.world().get::<GuardBrain>(g).unwrap().0.id;
+    assert_eq!(held, [ArrowHolder::Guard(id), ArrowHolder::Guard(id)]);
 }

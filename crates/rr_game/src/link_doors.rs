@@ -261,7 +261,14 @@ pub struct LinkDoorsPlugin;
 impl Plugin for LinkDoorsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(LevelBuild, tag_link_doors.after(SpawnLevel))
-            .add_systems(Update, use_link_doors.after(crate::interact::update_focus));
+            .add_systems(
+                Update,
+                // Before a save or load of the same frame, which would see
+                // the door half open.
+                use_link_doors
+                    .after(crate::interact::update_focus)
+                    .before(crate::savegame::queue_save_ops),
+            );
     }
 }
 

@@ -594,7 +594,9 @@ impl Plugin for ChestPlugin {
                     drop_lid_arrows,
                 )
                     .chain()
-                    .after(crate::interact::interact),
+                    .after(crate::interact::interact)
+                    // As for a press on an arrow: done before a save or load.
+                    .before(crate::savegame::queue_save_ops),
             );
     }
 }
