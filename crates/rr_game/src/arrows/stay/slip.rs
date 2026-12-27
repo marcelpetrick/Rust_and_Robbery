@@ -91,8 +91,8 @@ pub fn half_width(look: &Look) -> f32 {
 /// his feet otherwise. Where that side is no floor of his (a wall stands
 /// there, or the floor beside him lies more than [`LEDGE`] off his own),
 /// it lies on his other side; where both are, beyond his feet, its nock
-/// [`CLEAR`] from them, pointing away from him; where that is too, on the
-/// side its tip sat, at the height of his floor. Along its line it keeps
+/// [`CLEAR`] from them, pointing away from him; where that is too, at his
+/// feet, where he stood, so never in a wall and always in reach. Along its line it keeps
 /// clear of the walls at either end ([`lying::fit`]).
 pub fn beside(
     boxes: &[Aabb],
@@ -119,7 +119,7 @@ pub fn beside(
     ]
     .into_iter()
     .find_map(|(p, d)| floor_at(boxes, stuff, p, floor).map(|top| (top, d)))
-    .unwrap_or((side(first), along));
+    .unwrap_or((root.translation, along));
     Transform::from_translation(lying::fit(boxes, stuff, at, dir))
         .with_rotation(arrow_rotation(dir))
 }

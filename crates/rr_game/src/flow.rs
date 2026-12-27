@@ -634,7 +634,17 @@ impl Plugin for FlowPlugin {
                 FixedUpdate,
                 leave_mission.after(crate::tutorial::TutorialUpdate),
             )
-            .add_systems(Update, (unlock_doors, record_debrief))
+            .add_systems(
+                Update,
+                (
+                    // A key opens its door in the frame it is taken, and a
+                    // save of that frame holds both.
+                    unlock_doors
+                        .after(crate::interact::interact)
+                        .before(crate::savegame::queue_save_ops),
+                    record_debrief,
+                ),
+            )
             .add_systems(Last, apply_flow);
     }
 }

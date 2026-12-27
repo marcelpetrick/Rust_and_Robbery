@@ -1922,6 +1922,7 @@ fn a_press_is_done_before_a_save_or_load_of_the_same_frame() {
     assert!(refuses(interact), "a thing, an arrow or a body");
     assert!(refuses(crate::chests::use_chests), "a chest");
     assert!(refuses(crate::link_doors::use_link_doors), "a link door");
+    assert!(refuses(crate::flow::unlock_doors), "a key door");
     // A system that has no such edge is not refused.
     assert!(!refuses(crate::arrows::splinters::fly_splinters));
 }
@@ -1993,8 +1994,8 @@ fn a_body_shouldered_in_the_frame_of_a_quicksave_saves_each_arrow_once() {
 #[test]
 fn a_quickload_in_the_frame_a_full_quiver_pulls_arrows_does_not_crash() {
     // #1 of the review of B4: shouldering a body with a full quiver lays his
-    // arrows beside him by command. A quickload in the same frame removes
-    // those arrows first; the command then finds no arrow and does nothing.
+    // arrows beside him by command. A quickload in the same frame comes after
+    // the press with its commands done, and puts the arrows back into him.
     use rr_core::save::ArrowHolder;
     let mut app = game_app();
     one_by_one(&mut app);
@@ -2021,4 +2022,70 @@ fn a_quickload_in_the_frame_a_full_quiver_pulls_arrows_does_not_crash() {
         .collect();
     let id = app.world().get::<GuardBrain>(g).unwrap().0.id;
     assert_eq!(held, [ArrowHolder::Guard(id), ArrowHolder::Guard(id)]);
+}
+
+#[test]
+fn an_arrow_in_a_yard_door_is_saved_off_the_leaf_in_the_frame_of_the_press() {
+    // The press says at once that the door is open, and a load puts the leaf
+    // there; the leaf itself starts to turn in the next tick. A quicksave of
+    // the same frame must not keep the arrow in the leaf that has left.
+    let mut app = game_app();
+    one_by_one(&mut app);
+    let door = app.world().resource::<LevelBlueprint>().0.doors[0].clone();
+    place(&mut app, Vec3::new(-16.4, 0.0, -10.4), door.center(0.0));
+    run(&mut app, 2);
+    let leaf = door.bounds(0.0);
+    let size = leaf.max - leaf.min;
+    let thin = if size.x < size.z { Vec3::X } else { Vec3::Z };
+    let face = leaf.center() + thin * thin.dot(size) * 0.5;
+    app.world_mut().spawn((
+        crate::arrows::Arrow {
+            vel: -thin,
+            kind: ArrowKind::Broadhead,
+            stuck: true,
+            age: 0.0,
+            power: crate::arrows::FULL_DRAW,
+        },
+        Transform::from_translation(face.with_y(1.8))
+            .with_rotation(crate::arrows::arrow_rotation(-thin)),
+    ));
+    run(&mut app, 1);
+    command(&mut app, GameCommand::Interact);
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    let save = quicksave(&app);
+    assert!(
+        save.world.open_doors.contains(&door.id),
+        "the press opened it"
+    );
+    let heights: Vec<f32> = save.world.stuck_arrows.iter().map(|a| a.pos.y).collect();
+    assert_eq!(heights.len(), 1);
+    assert!(heights[0] < leaf.min.y + 0.3, "on the floor: {heights:?}");
+}
+
+#[test]
+fn a_body_put_down_in_the_frame_of_a_quicksave_is_saved_where_it_lies() {
+    // The place of a guard in a save is the one in his mind, which his next
+    // tick brings up to date; a body put down had the shoulder's until then.
+    let mut app = game_app();
+    one_by_one(&mut app);
+    let (g, _) = gerald_down_with_arrows(&mut app, 1);
+    app.world_mut().entity_mut(g).insert(Carried);
+    run(&mut app, 3);
+    command(&mut app, GameCommand::Interact);
+    command(&mut app, GameCommand::QuickSave);
+    run(&mut app, 1);
+    assert!(app.world().get::<Carried>(g).is_none(), "he is put down");
+    let lies = *app.world().get::<Transform>(g).unwrap();
+    let info = app.world().get::<GuardInfo>(g).unwrap().clone();
+    let id = app.world().get::<GuardBrain>(g).unwrap().0.id;
+    let save = quicksave(&app);
+    assert_eq!(save.world.carried, None);
+    let saved = save.guards.iter().find(|s| s.id == id).unwrap();
+    let want = crate::guards::eye_of(lies.translation, &info);
+    let at = crate::bridge::vec3(saved.pos);
+    assert!(at.distance(want) < 0.01, "saved at {at}, lies under {want}");
+    let faces = crate::bridge::vec3(saved.facing);
+    let want = lies.rotation * Vec3::NEG_Z;
+    assert!(faces.distance(want) < 0.01, "saved {faces}, lies {want}");
 }

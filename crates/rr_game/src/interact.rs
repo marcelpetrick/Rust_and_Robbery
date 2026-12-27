@@ -14,7 +14,7 @@ use crate::chests::{ChestItem, TreasureChest, chest_label, item_label};
 use crate::collision::Aabb;
 use crate::falls::{Impact, SHOULDER_DROP_SPEED};
 use crate::guards::{
-    Carried, GuardBrain, GuardInfo, carried_body_point, follow_moved_body, lying_body_point,
+    Carried, GuardBrain, GuardInfo, carried_body_point, eye_of, follow_moved_body, lying_body_point,
 };
 use crate::input::{Action, InputBindings};
 use crate::level::blueprint::{DoorSpec, LevelLayout, LightKind, Stuff};
@@ -944,7 +944,7 @@ pub fn interact(
     mut lights: Query<(&Transform, &mut GameLight)>,
     mut doors: Query<&mut Door>,
     mut carried: Query<
-        (Entity, &mut Transform),
+        (Entity, &mut Transform, &mut GuardBrain, &GuardInfo),
         (With<Carried>, Without<Pickup>, Without<GameLight>),
     >,
     mut inventory: ResMut<PlayerInventory>,
@@ -967,8 +967,12 @@ pub fn interact(
         return;
     }
     let feet = state.position();
-    if let Ok((body, mut t)) = carried.single_mut() {
+    if let Ok((body, mut t, mut brain, info)) = carried.single_mut() {
         t.translation = drop_point(&world.collision.boxes, feet, forward_from_yaw(state.yaw));
+        // A save keeps his place from his mind. His next tick brings that up
+        // to date, which is too late for a save of this frame.
+        brain.0.pos = crate::bridge::v3(eye_of(t.translation, info));
+        brain.0.facing = crate::bridge::v3(t.rotation * Vec3::NEG_Z);
         let to = lying_body_point(t.translation);
         watch_body_move(&mut people, carried_body_point(feet), to, &occ);
         commands.entity(body).remove::<Carried>();
@@ -1094,7 +1098,7 @@ fn pull_arrows(
         }
         dropped += 1;
         // His hold and the place in one command, so no system sees the one
-        // without the other. A load in between may have taken the arrow.
+        // without the other.
         let lies = slip::beside(&world.collision.boxes, &world.stuff, root, width, held);
         commands.entity(e).remove::<HeldBy>().try_insert(lies);
     }
@@ -1111,6 +1115,49 @@ fn watch_body_move(
 ) {
     for (mut brain, _) in people {
         follow_moved_body(&mut brain.0, from, to, &occ.0);
+    }
+}
+
+/// Drops the arrows stuck in the box a door is about to leave. A press says
+/// at once where the door goes, and [`swing_doors`] moves the leaf in the
+/// next tick; a save in between would keep the arrows in a leaf that a load
+/// puts at its new end.
+#[allow(clippy::type_complexity)] // Doors and arrows, kept apart.
+pub fn clear_turning_leaves(
+    mut commands: Commands,
+    world: Res<StaticWorld>,
+    doors: Query<(&Door, &Transform, &Collider)>,
+    mut arrows: Query<(Entity, &Arrow, &mut Transform), (Without<Door>, Without<HeldBy>)>,
+) {
+    for (door, t, collider) in &doors {
+        if let Some(leaf) = box_left_behind(door, t, collider) {
+            drop_leaf_arrows(&mut commands, &world, &leaf, arrows.iter_mut());
+        }
+    }
+}
+
+/// The box a door still has at the end it is leaving, when its collider is
+/// not yet at the end it goes to.
+fn box_left_behind(door: &Door, t: &Transform, collider: &Collider) -> Option<Aabb> {
+    let target = if door.open { 1.0 } else { 0.0 };
+    let b = door.spec.bounds(target);
+    let there = collider.half_extents == (b.max - b.min) * 0.5 && t.translation == b.center();
+    (!there).then(|| door.spec.bounds(1.0 - target))
+}
+
+/// Drops the arrows stuck in `leaf` to the ground on the side they came
+/// from.
+fn drop_leaf_arrows<'a>(
+    commands: &mut Commands,
+    world: &StaticWorld,
+    leaf: &Aabb,
+    arrows: impl Iterator<Item = (Entity, &'a Arrow, Mut<'a, Transform>)>,
+) {
+    for (arrow, a, mut at) in arrows {
+        if a.stuck && in_leaf(leaf, at.translation) {
+            let lies = off_leaf(world, leaf, at.translation, at.rotation * Vec3::NEG_Z);
+            drop_off(commands, arrow, &mut at, lies);
+        }
     }
 }
 
@@ -1141,17 +1188,10 @@ pub fn swing_doors(
         door.t += step;
         // The blocking box jumps to the end state at once, so nothing can
         // walk through the half-open door's sweep.
-        let b = door.spec.bounds(target);
-        let half = (b.max - b.min) * 0.5;
-        if collider.half_extents != half || t.translation != b.center() {
-            let leaf = door.spec.bounds(1.0 - target);
-            for (arrow, a, mut at) in &mut arrows {
-                if a.stuck && in_leaf(&leaf, at.translation) {
-                    let lies = off_leaf(&world, &leaf, at.translation, at.rotation * Vec3::NEG_Z);
-                    drop_off(&mut commands, arrow, &mut at, lies);
-                }
-            }
-            collider.half_extents = half;
+        if let Some(leaf) = box_left_behind(&door, &t, &collider) {
+            drop_leaf_arrows(&mut commands, &world, &leaf, arrows.iter_mut());
+            let b = door.spec.bounds(target);
+            collider.half_extents = (b.max - b.min) * 0.5;
             t.translation = b.center();
         }
         for (leaf, mut lt) in &mut leaves {
@@ -1221,7 +1261,13 @@ impl Plugin for InteractPlugin {
             // world, never in both.
             .add_systems(
                 Update,
-                (update_focus, show_prompt, interact, animate_dummy)
+                (
+                    update_focus,
+                    show_prompt,
+                    interact,
+                    clear_turning_leaves,
+                    animate_dummy,
+                )
                     .chain()
                     .before(crate::equipment::show_equipment)
                     .before(crate::savegame::queue_save_ops),

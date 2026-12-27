@@ -139,14 +139,19 @@ fn it_lies_beside_him_on_the_side_it_sat_along_him() {
     let (at, dir) = lies(&sides, &root, &held);
     assert!(near(at, Vec3::new(10.0, 2.0, -0.43)), "{at}");
     assert!(near(dir, Vec3::NEG_Z), "{dir}");
-    // Nowhere free: on the side it sat, at the height of his floor.
+    // Nowhere free: at his feet, where he stood, so never in a wall and
+    // always in reach.
     let mut shut = sides.to_vec();
     shut.push(wall(9.7, 10.3, -3.0, -0.2));
-    let (at, _) = lies(&shut, &root, &held);
+    let (at, dir) = lies(&shut, &root, &held);
     assert!(
-        (at.x - 10.55).abs() < 1e-4 && (at.y - 2.0).abs() < 1e-4,
+        (at.x - 10.0).abs() < 1e-4 && (at.y - 2.0).abs() < 1e-4,
         "{at}"
     );
+    let ends = [at + dir * 0.33, at, at - dir * 0.38];
+    for p in ends.map(|p| p + Vec3::Y * 0.02) {
+        assert!(!shut.iter().any(|b| b.contains(p)), "{p} is in a wall");
+    }
 }
 
 #[test]

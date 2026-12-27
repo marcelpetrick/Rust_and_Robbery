@@ -46,6 +46,10 @@ a save of this one. Guards who walk stairs come in 0.11.0 with the guard attacks
   pulls out every arrow that fits into the quiver, and the rest drop beside him. Aim beside an arrow, and the door,
   chest or body it sits in is used as before.
 
+### Bug fixes
+
+- **saves:** A body you put down in the very frame of a quicksave is saved where it lies, not where you picked it up.
+
 ### Documentation
 
 - **reviews:** New records: the wound points, the drawn bow and the arrows that stay
