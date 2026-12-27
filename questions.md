@@ -1161,8 +1161,10 @@ the stairs before the guards' answer to a player they cannot reach; here that an
 floor as guards walk it today. And one part of Q80 changes: a hunting guard at the foot of a stair who cannot reach you
 no longer stands there as today. He calls for help unless he has already shouted in this hunt, backs off out of your
 sight and waits. After 2 s without seeing you he searches round his hiding place, and 20 s after he first backed off
-he gives up and goes back to his round. While he still sees you where he cannot fight you, he does not start again;
-a servant, who fights nobody, then walks his round past you until you have been out of his sight for 10 s. Chases
+he gives up and goes back to his round. He also gives up when his search round the hiding place finds nothing.
+After that, seeing you where he cannot fight you does not start a new hunt: a servant, who fights nobody, walks his
+round past you. He forgets you only after he has walked his round for 10 s in all without seeing you; if he sees you
+after that, he starts a new hunt. An armed guard who sees you where he can reach you starts a new hunt at once. Chases
 across floors are decided with the stairs.
 
 - Answer: **GO** (proposed 2026-12-27; holds unless you change it).
@@ -1198,3 +1200,17 @@ tutorial and the "Lesson 4 of 11" labels, and it would need a Gerald who strikes
 - Answer: **GO** (proposed 2026-12-27; holds unless you change it).
 - Other choice: a block lesson after the blackjack lesson (one commit more, a change to the saved tutorials and new
   timing for the tutorial journey); or Gerald keeps a real sword and nobody mentions the block.
+
+## Q93. Which duel model counts from now on? (2026-12-27)
+
+The numbers of the fight rest on a duel model whose script was not kept. It is rebuilt from the written rules as
+`scripts/duel_model.py` ([record](docs/reviews/v0.11.0-duel-model.md)). It gives the same verdicts: one guard is a
+fair fight, two are a reason to run, three are death. In two rows it does not give the old shares: a skilled player who
+steps back beats two guards in 92 % (mail: 83 %) of the duels, where the old record says 75 % (67 %). The old record
+does not say enough to find out why.
+
+Proposal: the new script is the reference, because everybody can run it again. The verdicts stay, and the numbers of
+the fight do not change.
+
+- Answer: **GO** (proposed 2026-12-27; holds unless you change it).
+- Other choice: two guards become harder for a skilled player, for example with a shorter pause between their blows.
