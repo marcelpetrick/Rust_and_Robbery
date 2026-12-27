@@ -167,7 +167,7 @@ pub fn raise_lying_arrows(
         // Children without a mesh (the flame of a fire arrow) are not parts.
         while let Some(part) = parts.fetch_next() {
             let Ok(mut part) = part else { continue };
-            if part.translation.y != up {
+            if (part.translation.y - up).abs() > 1e-6 {
                 part.translation.y = up;
             }
         }

@@ -357,7 +357,10 @@ fn only_an_arrow_that_lies_flat_is_drawn_higher() {
             .map(|p| app.world().get::<Transform>(p).unwrap().translation.y)
             .collect();
         assert!(heights.len() >= 2, "a body and vanes");
-        assert!(heights.iter().all(|h| *h == heights[0]), "{heights:?}");
+        assert!(
+            heights.iter().all(|h| (h - heights[0]).abs() < 1e-6),
+            "{heights:?}"
+        );
         heights[0]
     };
     // The straw in front of the targets is 3 cm thick; the yard is bare.
