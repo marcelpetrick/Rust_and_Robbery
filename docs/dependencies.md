@@ -14,6 +14,12 @@ open deferrals below. `cargo update` and the Node.js and Python locks had no new
 On 2026-12-25 all of them were checked again, each against its own registry: every direct version is the latest stable
 release except the open deferrals below. `Cargo.lock` took the newer transitive crates `cc` 1.16.0, `inventory` 0.3.29,
 `pxfm` 0.2.4 and the `wasm-bindgen` family (0.2.131). The Node.js and Python locks had nothing newer.
+On 2026-12-27 all of them were checked again: Python tools on PyPI, npm tools on the npm registry, and the direct
+crates, cargo tools, GitHub Actions, actionlint, uv, Node.js and Rust by their release tags on GitHub. Every direct
+version is the latest stable release except the open deferrals below. The lock of the SBOM validators took `webcolors`
+26.12.0 (BSD-3-Clause), which `jsonschema` brings in. The Node.js and the other Python lock had nothing newer. The
+GitHub Actions are now pinned by commit SHA. The direct crates and the cargo tools were looked up on crates.io the same
+day, and `cargo update` took the newer transitive crate `proc-macro2` 1.0.112.
 
 ## Rust crates
 
@@ -54,9 +60,9 @@ all crates are pinned.
 | cargo-deny | 0.22.3 | deny | License, source and advisory policy (`deny.toml`). |
 | cargo-cyclonedx | 0.5.10 | release | Lists the crates of the CycloneDX SBOM of each target. |
 | `scripts/sbom.py` | in repo | release | Adds the fonts and scanned textures to the CycloneDX SBOM, derives the SPDX 2.3 SBOM from it and checks that both name the same parts. Uses only the Python standard library. |
-| cyclonedx-python-lib | 11.14.0 | release | Apache-2.0. Checks each CycloneDX SBOM against the strict CycloneDX 1.5 JSON schema (extra `json-validation`); Locked in `tools/sbom/`. Latest stable on PyPI on 2026-12-25. |
-| license-expression | 30.4.4 | release | Apache-2.0. Checks each licence of the CycloneDX SBOM against the SPDX licence list (`scripts/sbom_validate.py`; spdx-tools uses it too). Locked in `tools/sbom/`. Latest stable on PyPI on 2026-12-25. |
-| spdx-tools | 0.8.5 | release | Apache-2.0. The SPDX project's Python tools: parses and validates each SPDX 2.3 SBOM. Locked in `tools/sbom/`. Latest stable on PyPI on 2026-12-25. |
+| cyclonedx-python-lib | 11.14.0 | release | Apache-2.0. Checks each CycloneDX SBOM against the strict CycloneDX 1.5 JSON schema (extra `json-validation`); Locked in `tools/sbom/`. Latest stable on PyPI on 2026-12-27. |
+| license-expression | 30.4.4 | release | Apache-2.0. Checks each licence of the CycloneDX SBOM against the SPDX licence list (`scripts/sbom_validate.py`; spdx-tools uses it too). Locked in `tools/sbom/`. Latest stable on PyPI on 2026-12-27. |
+| spdx-tools | 0.8.5 | release | Apache-2.0. The SPDX project's Python tools: parses and validates each SPDX 2.3 SBOM. Locked in `tools/sbom/`. Latest stable on PyPI on 2026-12-27. |
 | `scripts/release_notes.py` | in repo | release | Changelog from Conventional Commits. Replaces git-cliff, whose git library cannot read this SHA-256 repository. |
 | actionlint | 1.7.12 | actions | Workflow lint. The download must match the SHA-256 in `localPipeline.sh`, taken from the checksums file of the same release. |
 | `scripts/third_party_licenses.py` | in repo | release | Writes the licence notices of every linked crate for one target. Uses only the Python standard library and `cargo metadata`. |
@@ -73,7 +79,12 @@ all crates are pinned.
 | curl | system package | actions | Downloads actionlint. |
 | perf | system package (7.3.4) | none (profiling runs by hand, `docs/performance.md`) | Linux profiler (GPL-2.0), a tool only: never linked or shipped. Records use `perf report --stdio`. |
 
-GitHub Actions are pinned by exact version tag in `.github/workflows/`.
+GitHub Actions are pinned by the commit SHA of their release in `.github/workflows/`, with the release tag in a comment
+(`uses: actions/checkout@<sha>  # v7.0.1`). A tag can be moved, a commit cannot. A test in
+`scripts/tests/test_pipeline_config.py` checks every `uses:` line. To update an action, take the SHA of the new tag
+(`git ls-remote --tags https://github.com/<owner>/<action>`; for an annotated tag, the line that ends in `^{}`).
+Dependabot may not raise alerts for actions pinned by SHA (not verified), so each maintenance cycle also compares every
+pinned action with its newest release and reads the release notes for security fixes.
 
 ## Lock files
 
@@ -114,6 +125,6 @@ See [maintenance deferrals](maintenance-deferrals.md):
 - DEF-002, open: `rodio` stays at 0.22.2 (latest stable 0.23.0), because Bevy 0.20.1 builds 0.22.2 and the sink tests
   need Bevy's own `rodio` types. It moves with the next Bevy release.
 - DEF-003, open: `puppeteer` stays at 25.19.0 (latest stable 26.3.0), because `mermaid-cli` 12.2.0 accepts only version 25.
-- DEF-004, open: the `katex` override stays at 0.18.10 (latest stable 0.19.2), because `mermaid-cli` 12.2.0 asks for
-  `^0.18.10`. 0.19.2 would add a second copy, and 0.18.11 is marked deprecated by its authors.
+- DEF-004, open: the `katex` override stays at 0.18.10 (latest stable 0.19.4), because `mermaid-cli` 12.2.0 asks for
+  `^0.18.10`. 0.19.4 would add a second copy, and 0.18.11 is marked deprecated by its authors.
 - DEF-001, closed on 2026-12-12: the `ttf-parser` advisory. The window title-bar font stack is no longer built.

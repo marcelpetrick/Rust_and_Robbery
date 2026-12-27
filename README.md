@@ -282,10 +282,10 @@ menu. Version 0.8.1 adds the parts lists (SBOMs) in SPDX and CycloneDX to the re
 where the swing meets the guard, gloved hands on the grips, diagonal cuts with a hit stop, rusty metal and old walls,
 guards who pass narrow doors and fire arrows in the warehouse. It also makes each floor sound the same at every launch.
 Version 0.9.0 was tagged but not published: its release run stopped at a failed Windows test, so 0.9.1 is the
-first published build of "the fight, part 2". Next come arrows that wound and stay, with guards
-on the stairs (v0.10.0), then guard attacks and varied falls (v0.11.0), the satchel (v0.12.0), the night (v0.13.0) and
+first published build of "the fight, part 2". Next come arrows that wound and stay (v0.10.0), then guards
+on the stairs, guard attacks and varied falls (v0.11.0), the satchel (v0.12.0), the night (v0.13.0) and
 the houses (v0.14.0).
-[Plan v0.9.0 "the fight, part 2"](plans/v0.9.0.md) lists the next steps, and [the project plan](docs/plan.md) lists
+[Plan v0.10.0 "the fight, part 3"](plans/v0.10.0.md) lists the next steps, and [the project plan](docs/plan.md) lists
 every planned release.
 
 ## Documentation
