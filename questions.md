@@ -1150,25 +1150,27 @@ turns, the guards' answer to a player they cannot reach, guards who walk stairs,
 different ways. That is about twice your cadence of a release after about every tenth commit
 ([plan v0.11.0](plans/v0.11.0.md), section 2).
 
-Proposal: 0.11.0 "the fight, part 4" brings the guard attacks, the parry, the block, sword stamina, the yard's block
-hint (Q92) and the guards' answer to a player they cannot reach: they call for help and back off out of sight. Several
-guards strike one at a time. It counts 12 commits, 14 with the profiling runs. Counted whole it would be 15, so guards
-who take turns, stand round you and bring a second blow when there are three move to 0.12.0; until then two guards
-are easier than planned. 0.12.0 "the fight, part 5" brings those turns, guards who walk stairs (WISH-086), the varied
-falls (WISH-066) and three tidy-ups. The satchel moves to 0.13.0, the
-night to 0.14.0, the houses to 0.15.0.
+Proposal: 0.11.0 "the fight, part 4" brings the guard attacks, the parry, the block, sword stamina, guards who take
+turns (two share one blow, a third brings a second, and they stand round you), the yard's block hint (Q92) and the
+guards' answer to a player they cannot reach: they call for help and back off out of sight. It counts 12 commits, 14
+with the profiling runs. 0.12.0 "the fight, part 5" brings guards who walk stairs (WISH-086), the varied falls
+(WISH-066) and three tidy-ups. The satchel moves to 0.13.0, the night to 0.14.0, the houses to 0.15.0.
 
 This changes three earlier answers. WISH-066, one of your own wishes, comes one release later than Q68 said. Q82 put
 the stairs before the guards' answer to a player they cannot reach; here that answer comes first and works on each
 floor as guards walk it today. And one part of Q80 changes: a hunting guard at the foot of a stair who cannot reach you
 no longer stands there as today. He calls for help unless he has already shouted in this hunt, backs off out of your
-sight and waits; after 2 s without seeing you he searches and goes back to his round. Chases across floors are decided
-with the stairs.
+sight and waits. After 2 s without seeing you he searches round his hiding place, and 20 s after he first backed off
+he gives up and goes back to his round. While he still sees you where he cannot fight you, he does not start again;
+a servant, who fights nobody, then walks his round past you until you have been out of his sight for 10 s. Chases
+across floors are decided with the stairs.
 
 - Answer: **GO** (proposed 2026-12-27; holds unless you change it).
-- Other choice: the turns of several guards stay in 0.11.0, which then counts 15 with the runs; or the stairs and the
-  falls first and the attacks in 0.12.0 (guards then keep today's catch for one more release); or one release of about
-  23 commits with the runs, published later.
+- Other choice: guards who take turns move to 0.12.0, so 0.11.0 counts 13 with the runs. An earlier draft of the plan
+  proposed this, but with one shared blow and no places round you, an average player beats three guards in about 71 %
+  of the modelled duels, so the fight would be easier than designed for a whole release. Or the stairs and the falls
+  first and the attacks in 0.12.0 (guards then keep today's catch for one more release); or one release of about 23
+  commits with the runs, published later.
 
 ## Q91. Natural sound waits for the night? (2026-12-27)
 
@@ -1189,9 +1191,9 @@ From 0.11.0 a guard's sword hits for 50, so two hits kill you. In the yard, Gera
 sneak lesson, and no lesson teaches the block, the answer to a guard's blow.
 
 Proposal: Gerald fights with a wooden practice sword. It hits for 34 and is blunt, so three hits drop you. The first
-time he winds up at you in a visit to the yard, the mentor tells you which key raises the block. This is a hint, not a
-twelfth lesson: a new lesson would change every saved tutorial and the "Lesson 4 of 11" labels, and it would need a
-Gerald who strikes on cue. The controls menu and the manual call the right mouse button "Block, or ease the bow".
+time he winds up at you in a visit to the yard, the mentor tells you which key raises the block, and, if your hands are
+empty, which key takes up the sword first. This is a hint, not a twelfth lesson: a new lesson would change every saved
+tutorial and the "Lesson 4 of 11" labels, and it would need a Gerald who strikes on cue. The controls menu and the manual call the right mouse button "Block, or ease the bow".
 
 - Answer: **GO** (proposed 2026-12-27; holds unless you change it).
 - Other choice: a block lesson after the blackjack lesson (one commit more, a change to the saved tutorials and new
