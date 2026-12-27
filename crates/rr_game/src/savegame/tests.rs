@@ -1531,7 +1531,12 @@ fn stuck_arrows_survive_save_and_load() {
     run(&mut app, 2);
     let g = first_guard(&mut app);
     let id = app.world().get::<GuardBrain>(g).unwrap().0.id;
-    // Killed by an arrow in the head; he lies with it.
+    // Killed by an arrow in the right side of his head; he lies with it.
+    // (An arrow from behind would slip out of him as he falls, Q86.)
+    app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.facing =
+        rr_core::math::V3::new(0.0, 0.0, -1.0);
+    app.world_mut().get_mut::<Transform>(g).unwrap().rotation = Quat::IDENTITY;
+    run(&mut app, 1);
     let in_him = shoot_guard(&mut app, g, 1.65);
     run(&mut app, 120);
     let oblique = Vec3::new(0.37, -0.21, -0.9).normalize();

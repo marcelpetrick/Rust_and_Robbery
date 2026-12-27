@@ -964,8 +964,10 @@ fn watch_body_move(
 }
 
 /// Swings doors and moves their collision box at the ends of the swing.
-/// When a leaf starts to swing, the arrows stuck in it drop to the ground
-/// on the side they came from (D10 of plan v0.10.0).
+/// When the box jumps to the end the door swings to, the arrows stuck in
+/// the box it leaves drop to the ground on the side they came from: as a
+/// leaf starts to swing from an end, and as a door turns back half way
+/// (D10 of plan v0.10.0).
 #[allow(clippy::type_complexity)] // Doors, leaves and arrows, kept apart.
 pub fn swing_doors(
     mut commands: Commands,
@@ -985,21 +987,19 @@ pub fn swing_doors(
         if step == 0.0 {
             continue;
         }
-        if (door.t - (1.0 - target)).abs() < 1e-4 {
-            let leaf = door.spec.bounds(door.t);
-            for (arrow, a, mut at) in &mut arrows {
-                if a.stuck && in_leaf(&leaf, at.translation) {
-                    let lies = off_leaf(&world, &leaf, at.translation, at.rotation * Vec3::NEG_Z);
-                    drop_off(&mut commands, arrow, &mut at, lies);
-                }
-            }
-        }
         door.t += step;
         // The blocking box jumps to the end state at once, so nothing can
         // walk through the half-open door's sweep.
         let b = door.spec.bounds(target);
         let half = (b.max - b.min) * 0.5;
         if collider.half_extents != half || t.translation != b.center() {
+            let leaf = door.spec.bounds(1.0 - target);
+            for (arrow, a, mut at) in &mut arrows {
+                if a.stuck && in_leaf(&leaf, at.translation) {
+                    let lies = off_leaf(&world, &leaf, at.translation, at.rotation * Vec3::NEG_Z);
+                    drop_off(&mut commands, arrow, &mut at, lies);
+                }
+            }
             collider.half_extents = half;
             t.translation = b.center();
         }

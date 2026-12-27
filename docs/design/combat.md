@@ -1071,6 +1071,20 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   neither. Tests: a_fire_arrow_never_breaks_off_stone, a_dropped_arrow_lies_along_the_wall_out_of_it,
   a_dropped_arrow_stays_out_of_the_wall_and_the_corner, a_broken_arrow_snaps_and_splinters, only_a_broken_arrow_snaps,
   at_most_two_breaks_show_their_splinters, an_arrow_snap_is_short_dry_and_bright.
+- **An arrow in a guard who lies on it** (plan v0.10.0, D10, review fixes of B3b; [Q86](../../questions.md), decided
+  2026-12-26 on the owner's word to answer open questions). A guard falls onto his back, so an arrow in his back, his
+  seat or the backs of his legs would reach below the floor he lies on. In the first frame in which a guard who is down
+  and not carried would draw an arrow's nock or any part of its shaft below his floor (the height of his feet), the
+  arrow slips out (`arrows::stay::slip`): in a fall when its nock reaches the floor, part way down; after a load; in
+  the frame a body is put down; in the frame it hits a guard who lies. It lies flat on his floor beside him, 0.05 m clear
+  of his widest point with his arms out, on the side its tip sat, level with where it sat, pointing to his head when it
+  rose in flight and to his feet otherwise; on his other side when a wall stands there or the floor lies more than
+  0.1 m off his own; beyond his feet when both sides are blocked; along its line clear of the walls (`arrows::lying`).
+  It stays whole, makes no sound and no noise, and is then an arrow of the world. An arrow above the floor stays in him.
+  Tests: an_arrow_in_his_back_slips_out_as_he_falls_and_one_in_his_front_or_side_stays,
+  on_an_upper_floor_it_lies_on_that_floor, a_body_put_down_lets_the_arrow_slip_out_in_that_frame,
+  after_a_load_the_arrow_slips_out_as_he_falls_or_lies_where_it_lay,
+  a_lying_guard_keeps_an_arrow_above_the_floor_and_lets_one_below_it_slip_out_at_once (`arrows::stay::slip`).
 - 0.11.0 saves the rest of the fight (fight state and timer, pause, the keep-away point, the parry after a melee wound),
   the token holders (up to two, N1), the block and the fall pose, so it raises `SAVE_VERSION` to 6. The place a guard
   walks to round the player (6.3, N1) is derived from the guards in the fight and is not saved.

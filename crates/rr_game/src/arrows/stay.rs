@@ -29,7 +29,7 @@ use crate::guards::model::body::{Joint, Segment};
 use crate::guards::model::rig::GuardJoint;
 use crate::guards::model::{ELBOW, EYES, HIP, KNEE, Limb, Look, NECK, SHOULDER, Side, WAIST};
 use crate::guards::model::{pivot, scale};
-use crate::guards::{GuardBody, GuardBrain, GuardInfo, LimbPivot};
+use crate::guards::{Carried, GuardBody, GuardBrain, GuardInfo, LimbPivot};
 use crate::level::StaticWorld;
 use crate::level::stuff::{DROP_OUT, rest_below};
 use bevy::ecs::system::{RunSystemOnce, SystemParam};
@@ -37,6 +37,8 @@ use bevy::math::Affine3A;
 use bevy::prelude::*;
 use rr_core::inventory::ArrowKind;
 use rr_core::save::{ArrowHolder, MAX_STUCK_ARROWS, StuckArrow};
+
+pub mod slip;
 
 /// From an arrow's origin to its tip, in metres: its shaft reaches 0.33 m
 /// ahead and its head 0.075 m more (`viewmodel::shapes`).
@@ -91,35 +93,47 @@ pub fn cores(look: &Look) -> [(Segment, Vec3, Vec3); 11] {
     let wrist = ELBOW - 0.25;
     let ankle = 0.1;
     let head_top = EYES + 0.05;
-    let mut out = vec![
+    let limbs = |side: Side| {
+        [
+            (
+                Segment::UpperArm(side),
+                arm(side) + y(SHOULDER) - g,
+                arm(side) + y(ELBOW) + g,
+            ),
+            (
+                Segment::Forearm(side),
+                arm(side) + y(ELBOW) - g,
+                arm(side) + y(wrist),
+            ),
+            (
+                Segment::Thigh(side),
+                leg(side) + y(HIP) - g,
+                leg(side) + y(KNEE) + g,
+            ),
+            (
+                Segment::Shin(side),
+                leg(side) + y(KNEE) - g,
+                leg(side) + y(ankle),
+            ),
+        ]
+    };
+    let [
+        [arm_l, forearm_l, thigh_l, shin_l],
+        [arm_r, forearm_r, thigh_r, shin_r],
+    ] = Side::BOTH.map(limbs);
+    [
         (Segment::Hips, y(HIP) + g, y(WAIST) - g),
         (Segment::Chest, y(WAIST) + g, y(SHOULDER) - g),
         (Segment::Head, y(NECK) + g, y(head_top)),
-    ];
-    for side in Side::BOTH {
-        out.push((
-            Segment::UpperArm(side),
-            arm(side) + y(SHOULDER) - g,
-            arm(side) + y(ELBOW) + g,
-        ));
-        out.push((
-            Segment::Forearm(side),
-            arm(side) + y(ELBOW) - g,
-            arm(side) + y(wrist),
-        ));
-        out.push((
-            Segment::Thigh(side),
-            leg(side) + y(HIP) - g,
-            leg(side) + y(KNEE) + g,
-        ));
-        out.push((
-            Segment::Shin(side),
-            leg(side) + y(KNEE) - g,
-            leg(side) + y(ankle),
-        ));
-    }
-    out.try_into()
-        .unwrap_or_else(|_| unreachable!("eleven parts"))
+        arm_l,
+        forearm_l,
+        thigh_l,
+        shin_l,
+        arm_r,
+        forearm_r,
+        thigh_r,
+        shin_r,
+    ]
 }
 
 fn limb_of_arm(side: Side) -> Limb {
@@ -298,10 +312,15 @@ impl GuardFrames<'_, '_> {
 }
 
 /// Puts every arrow held by a guard where his body is drawn this frame;
-/// an arrow whose guard is gone goes with him.
+/// an arrow whose guard is gone goes with him. One that would be drawn
+/// below the floor of a guard who lies there slips out and lies beside him
+/// ([`slip`], Q86).
+#[allow(clippy::type_complexity)] // Guards and arrows, kept apart.
 pub fn follow_guards(
     mut commands: Commands,
     frames: GuardFrames,
+    world: Res<StaticWorld>,
+    down: Query<(&GuardBrain, &Transform, Has<Carried>), Without<Arrow>>,
     mut arrows: Query<(Entity, &HeldBy, &mut Transform), With<Arrow>>,
 ) {
     let mut poses: Vec<(Entity, Option<GuardPose>)> = Vec::new();
@@ -313,9 +332,23 @@ pub fn follow_guards(
                 poses.push((held.guard, frames.pose(held.guard)));
                 poses.len() - 1
             });
-        match &poses[i].1 {
-            Some(pose) => *t = pose.place(held),
-            None => commands.entity(e).despawn(),
+        let Some(pose) = &poses[i].1 else {
+            commands.entity(e).despawn();
+            continue;
+        };
+        let drawn = pose.place(held);
+        let lies = down
+            .get(held.guard)
+            .ok()
+            .filter(|(brain, _, carried)| brain.0.state.is_incapacitated() && !carried);
+        match lies {
+            Some((_, root, _)) if slip::below_floor(&drawn, root.translation.y) => {
+                let width = slip::half_width(&pose.look);
+                let boxes = &world.collision.boxes;
+                *t = slip::beside(boxes, &world.stuff, root, width, held);
+                commands.entity(e).remove::<HeldBy>();
+            }
+            _ => *t = drawn,
         }
     }
 }
@@ -358,7 +391,8 @@ pub fn records(world: &mut World) -> Vec<StuckArrow> {
         .filter(|(a, ..)| a.stuck && stays(a.kind))
         .map(|(a, t, r, h)| (r.copied(), a.kind, *t, h.copied()))
         .collect();
-    found.sort_by_key(|(r, ..)| *r);
+    // An arrow with no number yet is the newest: last.
+    found.sort_by_key(|(r, ..)| (r.is_none(), *r));
     found
         .into_iter()
         .filter_map(|(_, kind, t, held)| {

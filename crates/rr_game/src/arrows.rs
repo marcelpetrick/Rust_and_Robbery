@@ -104,7 +104,10 @@ pub enum Rest {
     Lies(Vec3),
     /// It stays in this guard.
     InGuard(Entity),
-    /// It is gone.
+    /// It broke on something hard and is gone: it snaps and splinters
+    /// ([`splinters`]).
+    Broken,
+    /// It is gone, unbroken: used up, or nothing caught it.
     Gone,
 }
 
@@ -112,8 +115,8 @@ pub enum Rest {
 /// to rest: a poison arrow is used up; any other sticks where the
 /// material keeps it, unless it is blunt (a box
 /// without a material keeps, as every box did before D10); else at `lies`,
-/// the drop point, unless nothing caught it there or it breaks. It breaks
-/// when `roll` says so ([`stuff::breaks`]) and what it met is hard: a
+/// the drop point, unless nothing caught it there (gone) or it breaks. It
+/// breaks when `roll` says so ([`stuff::breaks`]) and what it met is hard: a
 /// material that does not keep, other than `Air` (the level's edge, a
 /// railing) and `Water`. A fire arrow never breaks: it burns on where it
 /// lies.
@@ -124,7 +127,8 @@ pub fn rest_in_level(kind: ArrowKind, met: Option<Stuff>, lies: Option<Vec3>, ro
         _ if kind == ArrowKind::Poison => Rest::Gone,
         _ if keeps && kind != ArrowKind::Blunt => Rest::Stuck,
         Some(at) if !(hard && roll) || kind == ArrowKind::Fire => Rest::Lies(at),
-        _ => Rest::Gone,
+        Some(_) => Rest::Broken,
+        None => Rest::Gone,
     }
 }
 
@@ -499,8 +503,8 @@ pub fn fly_arrows(
                 sfx.write(Sfx::at(SoundId::ArrowImpact, point));
             }
         }
-        // Gone although something below would catch it: it broke there.
-        if let (Rest::Gone, Some((normal, Some(below)))) = (rest, face) {
+        // Only an arrow that broke snaps.
+        if let (Rest::Broken, Some((normal, Some(below)))) = (rest, face) {
             splinters::snap(&mut commands, &mut sfx, point, normal, below.y, number);
         }
         // The noise has sounded at the hit; where it comes to rest is silent.
@@ -520,7 +524,7 @@ pub fn fly_arrows(
                 *t = pose.place(&held);
                 commands.entity(e).insert(held);
             }
-            Rest::Gone => {
+            Rest::Broken | Rest::Gone => {
                 commands.entity(e).despawn();
                 continue;
             }
@@ -575,14 +579,20 @@ impl Plugin for ArrowsPlugin {
                 (fly_arrows, stay::keep_the_newest, publish_arrow_lights)
                     .chain()
                     .after(crate::player::simulate_player)
+                    // A yard door that starts to swing in this tick has
+                    // dropped its arrows and moved its box first.
+                    .after(crate::level::sync_static_world)
                     .before(crate::stealth::StealthUpdate),
             )
             .add_systems(
                 Update,
-                (
-                    stay::follow_guards.after(crate::guards::model::rig::pose_guards),
-                    (splinters::spring_splinters, splinters::fly_splinters).chain(),
-                ),
+                (splinters::spring_splinters, splinters::fly_splinters).chain(),
+            )
+            // After everything in `Update` that poses or moves a guard (a
+            // body put down included), before the frame is drawn.
+            .add_systems(
+                PostUpdate,
+                stay::follow_guards.before(bevy::transform::TransformSystems::Propagate),
             );
     }
 }
@@ -1579,8 +1589,8 @@ mod tests {
     #[test]
     fn only_a_broken_arrow_snaps() {
         // Whole off the plaster, at the level's edge, into the railing, a
-        // fire arrow and a water arrow at an impact number that breaks:
-        // no snap and no splinters.
+        // fire, a water and a poison arrow at an impact number that breaks,
+        // and a poison arrow in the wainscot: no snap and no splinters.
         let none = |app: &mut App, what: &str| {
             assert_eq!(snaps(app), Vec::<Vec3>::new(), "{what}");
             assert_eq!(splinters_seen(app).0, Vec::<u32>::new(), "{what}");
@@ -1588,11 +1598,14 @@ mod tests {
         let mut app = mansion_heard(MANSION_WHOLE);
         shoot(&mut app, ArrowKind::Broadhead, PLASTER, Vec3::Z);
         none(&mut app, "whole");
-        for kind in [ArrowKind::Fire, ArrowKind::Water] {
+        for kind in [ArrowKind::Fire, ArrowKind::Water, ArrowKind::Poison] {
             let mut app = mansion_heard(MANSION_BREAKS);
             shoot(&mut app, kind, PLASTER, Vec3::Z);
             none(&mut app, &format!("{kind:?}"));
         }
+        let mut app = mansion_heard(MANSION_WHOLE);
+        shoot(&mut app, ArrowKind::Poison, WAINSCOT, Vec3::Z);
+        none(&mut app, "poison in the wainscot");
         let mut app = mansion_heard(MANSION_BREAKS);
         shoot(
             &mut app,
@@ -1840,7 +1853,8 @@ mod tests {
             rest_in_level(Broadhead, stone, Some(p), false),
             Rest::Lies(p)
         );
-        assert_eq!(rest_in_level(Blunt, stone, Some(p), true), Rest::Gone);
+        assert_eq!(rest_in_level(Blunt, stone, Some(p), true), Rest::Broken);
+        assert_eq!(rest_in_level(Broadhead, stone, Some(p), true), Rest::Broken);
         assert_eq!(rest_in_level(Fire, stone, None, false), Rest::Gone);
         // A fire arrow never breaks: it burns on where it lies (D10).
         assert_eq!(rest_in_level(Fire, stone, Some(p), true), Rest::Lies(p));

@@ -3,6 +3,7 @@ use super::*;
 use crate::arrows::{STANDARD_HEIGHT, guard_spheres, segment_sphere};
 use crate::guards::Carried;
 use crate::guards::model::body::segment;
+use crate::guards::model::rig::GuardJoint;
 use crate::stealth::BurningArrows;
 use crate::testing::{game_app, run};
 use rr_core::ai::AwarenessState;
@@ -57,6 +58,16 @@ fn shoot_gerald(app: &mut App, kind: ArrowKind, height: f32, aside: f32) -> (Ent
     let arrow = loose(app, kind, aim, Vec3::NEG_X * 30.0);
     run(app, 4);
     (g, arrow)
+}
+
+/// Turns Gerald to face -Z, so that an arrow from the east meets his right
+/// side and stays in him when he falls on his back (Q86).
+fn right_side_east(app: &mut App) {
+    let (g, _) = gerald(app);
+    app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.facing =
+        rr_core::math::V3::new(0.0, 0.0, -1.0);
+    app.world_mut().get_mut::<Transform>(g).unwrap().rotation = Quat::IDENTITY;
+    run(app, 1);
 }
 
 fn pose(app: &mut App, g: Entity) -> GuardPose {
@@ -202,6 +213,72 @@ fn the_nearest_points_of_two_segments() {
     assert_eq!((p, q), (Vec3::ZERO, Vec3::Y));
 }
 
+/// The frame in the world of the pivot or joint that the meshes of part
+/// `seg` of guard `g` hang from, as transform propagation left it.
+pub(super) fn part_frame(app: &App, g: Entity, seg: Segment) -> Affine3A {
+    let world = app.world();
+    let kids = |e: Entity| {
+        world
+            .get::<Children>(e)
+            .into_iter()
+            .flat_map(bevy::ecs::relationship::RelationshipTarget::iter)
+    };
+    let body = kids(g)
+        .find(|c| world.get::<GuardBody>(*c).is_some())
+        .expect("his body");
+    let pivot = kids(body)
+        .find(|c| {
+            world
+                .get::<LimbPivot>(*c)
+                .is_some_and(|p| p.limb == seg.limb())
+        })
+        .expect("the pivot");
+    let holder = match seg.joint() {
+        None => pivot,
+        Some(j) => kids(pivot)
+            .find(|c| world.get::<GuardJoint>(*c).is_some_and(|k| k.joint == j))
+            .expect("the joint"),
+    };
+    world.get::<GlobalTransform>(holder).unwrap().affine()
+}
+
+/// Every point of the drawn parts of guard `g` in the world, by part: the
+/// mesh points of each part placed by [`part_frame`].
+pub(super) fn drawn_parts(app: &App, g: Entity) -> Vec<(Segment, Vec<Vec3>)> {
+    let look = app.world().get::<GuardInfo>(g).unwrap().look();
+    Segment::ALL
+        .into_iter()
+        .map(|seg| {
+            let frame = part_frame(app, g, seg);
+            let points = segment(&look, seg)
+                .pieces
+                .iter()
+                .flat_map(|(_, d)| {
+                    d.positions
+                        .iter()
+                        .map(|q| frame.transform_point3(Vec3::from_array(*q)))
+                })
+                .collect();
+            (seg, points)
+        })
+        .collect()
+}
+
+/// How far `p` (in the world) lies outside the box of part `seg` of guard
+/// `g` as it is drawn, in the frame its meshes hang from (0 inside).
+fn outside_drawn(app: &App, g: Entity, seg: Segment, p: Vec3) -> f32 {
+    let look = app.world().get::<GuardInfo>(g).unwrap().look();
+    let local = part_frame(app, g, seg).inverse().transform_point3(p);
+    let points: Vec<Vec3> = segment(&look, seg)
+        .pieces
+        .iter()
+        .flat_map(|(_, d)| d.positions.iter().map(|q| Vec3::from_array(*q)))
+        .collect();
+    let lo = points.iter().copied().reduce(Vec3::min).unwrap();
+    let hi = points.iter().copied().reduce(Vec3::max).unwrap();
+    (lo - local).max(local - hi).max(Vec3::ZERO).length()
+}
+
 /// The arrow held by guard `g`, if one is.
 fn held(app: &App, arrow: Entity) -> Option<HeldBy> {
     app.world().get::<HeldBy>(arrow).copied()
@@ -227,8 +304,10 @@ fn drawn_in_him(app: &mut App, g: Entity, arrow: Entity) -> Vec3 {
 
 #[test]
 fn an_arrow_in_a_guard_falls_with_him() {
-    // In the head: a head hit kills, and the arrow goes down with him.
+    // In the head, from his right: a head hit kills, and the arrow goes
+    // down with him.
     let mut app = game_app();
+    right_side_east(&mut app);
     let (g, arrow) = shoot_gerald(&mut app, ArrowKind::Broadhead, 1.65, 0.0);
     assert_eq!(
         app.world().get::<GuardBrain>(g).unwrap().0.state,
@@ -254,12 +333,45 @@ fn an_arrow_in_a_guard_falls_with_him() {
 fn an_arrow_in_a_walking_guard_moves_with_him() {
     // In the body, a hand north of his middle: he is wounded, turns and goes
     // looking; the arrow walks and turns with him and never leaves him.
+    // Two more arrows sit in his right arm, in the upper arm near the elbow
+    // and in the forearm near the wrist, where the swing moves them most:
+    // each tip stays in its part as it is drawn, read from the part's
+    // meshes and their propagated transform.
     let mut app = game_app();
     let (g, arrow) = shoot_gerald(&mut app, ArrowKind::Broadhead, 1.15, 0.12);
     assert_ne!(
         app.world().get::<GuardBrain>(g).unwrap().0.state,
         AwarenessState::Dead
     );
+    let right = crate::guards::model::Side::Right;
+    let arm = Segment::UpperArm(right);
+    let look = pose(&mut app, g).look;
+    let in_arm: Vec<(Segment, Entity)> = [arm, Segment::Forearm(right)]
+        .into_iter()
+        .map(|seg| {
+            let (_, top, end) = cores(&look).into_iter().find(|(s, ..)| *s == seg).unwrap();
+            let tip = top.lerp(end, 0.85);
+            let e = stick(&mut app, Vec3::ZERO);
+            app.world_mut().entity_mut(e).insert(HeldBy {
+                guard: g,
+                place: tip - Vec3::NEG_X * TIP_REACH,
+                dir: Vec3::NEG_X,
+            });
+            (seg, e)
+        })
+        .collect();
+    let tip_of = |app: &App, e: Entity| {
+        let t = app.world().get::<Transform>(e).unwrap();
+        t.translation + t.rotation * Vec3::NEG_Z * TIP_REACH
+    };
+    let swing = |app: &App| {
+        let body = part_frame(app, g, Segment::Hips);
+        let upper = part_frame(app, g, arm);
+        let (_, b, _) = body.to_scale_rotation_translation();
+        let (_, u, _) = upper.to_scale_rotation_translation();
+        b.angle_between(u)
+    };
+    let (mut least, mut most) = (f32::INFINITY, 0.0_f32);
     let start = gerald(&mut app).1;
     let turn0 = app.world().get::<Transform>(g).unwrap().rotation;
     let mut turned = 0.0_f32;
@@ -274,7 +386,14 @@ fn an_arrow_in_a_walking_guard_moves_with_him() {
         if frame % 20 == 0 {
             drawn_in_him(&mut app, g, arrow);
         }
+        for (seg, e) in &in_arm {
+            let off = outside_drawn(&app, g, *seg, tip_of(&app, *e));
+            assert!(off <= 0.01, "frame {frame}: {off} outside his {seg:?}");
+        }
+        least = least.min(swing(&app));
+        most = most.max(swing(&app));
     }
+    assert!(most - least > 0.3, "his arm swung: {least} to {most}");
     run(&mut app, 1);
     let at = drawn_in_him(&mut app, g, arrow);
     let feet = gerald(&mut app).1;
@@ -291,6 +410,7 @@ fn an_arrow_in_a_walking_guard_moves_with_him() {
 #[test]
 fn an_arrow_in_a_carried_body_goes_with_it_and_stays_when_it_is_put_down() {
     let mut app = game_app();
+    right_side_east(&mut app);
     let (g, arrow) = shoot_gerald(&mut app, ArrowKind::Broadhead, 1.65, 0.0);
     run(&mut app, 120);
     app.world_mut().entity_mut(g).insert(Carried);
@@ -307,11 +427,16 @@ fn an_arrow_in_a_carried_body_goes_with_it_and_stays_when_it_is_put_down() {
     );
     // The arrow is in his head, as far from his root as his height.
     assert!(on_shoulder.distance(root) < 1.9, "{on_shoulder} {root}");
-    app.world_mut().entity_mut(g).remove::<Carried>();
-    app.world_mut().get_mut::<Transform>(g).unwrap().translation = player + Vec3::X;
-    run(&mut app, 30);
+    // Put down: in that very frame the arrow is drawn in him where he lies
+    // (review of B3b, #4), and so it stays.
+    crate::testing::command(&mut app, crate::player::GameCommand::Interact);
+    run(&mut app, 1);
+    assert!(app.world().get::<Carried>(g).is_none(), "put down");
+    let root = app.world().get::<Transform>(g).unwrap().translation;
     let put_down = drawn_in_him(&mut app, g, arrow);
-    assert!(put_down.distance(player + Vec3::X) < 2.0);
+    assert!(put_down.distance(root) < 1.9, "{put_down} {root}");
+    run(&mut app, 30);
+    drawn_in_him(&mut app, g, arrow);
 }
 
 #[test]
@@ -428,4 +553,103 @@ fn a_new_mission_and_a_restart_clear_the_arrows_that_stay() {
     run(&mut app, 2);
     assert_eq!(arrows(&mut app), 0, "a new mission");
     assert_eq!(app.world().resource::<RestCount>().0, 0);
+}
+
+#[test]
+fn records_list_an_arrow_without_a_number_last_and_skip_a_holder_that_is_no_guard() {
+    // An arrow that has no number yet came to rest last: it is the newest
+    // (review of B3b, #6). An arrow held by a body that is no guard is not
+    // saved.
+    let mut app = game_app();
+    run(&mut app, 2);
+    let (fresh, old, stray) = (
+        Vec3::new(1.0, 1.0, 0.0),
+        Vec3::new(2.0, 1.0, 0.0),
+        Vec3::new(3.0, 1.0, 0.0),
+    );
+    stick(&mut app, fresh);
+    let e = stick(&mut app, old);
+    app.world_mut().entity_mut(e).insert(Rested(7));
+    let nobody = app.world_mut().spawn_empty().id();
+    let e = stick(&mut app, stray);
+    app.world_mut().entity_mut(e).insert((
+        Rested(3),
+        HeldBy {
+            guard: nobody,
+            place: stray,
+            dir: Vec3::NEG_Z,
+        },
+    ));
+    let saved: Vec<Vec3> = records(app.world_mut())
+        .iter()
+        .map(|r| vec3(r.pos))
+        .collect();
+    assert_eq!(saved, vec![old, fresh]);
+}
+
+#[test]
+fn a_record_held_by_a_guard_not_in_this_level_is_left_out() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    let record =
+        |holder| StuckArrow::new(ArrowKind::Broadhead, v3(Vec3::Y), v3(Vec3::NEG_Z), holder);
+    let saved = [
+        record(ArrowHolder::Guard(rr_core::ai::GuardId(9_999))),
+        record(ArrowHolder::World),
+    ];
+    restore(app.world_mut(), &saved, ());
+    let found: Vec<(u64, Vec3)> = app
+        .world_mut()
+        .query::<(&Rested, &Transform)>()
+        .iter(app.world())
+        .map(|(r, t)| (r.0, t.translation))
+        .collect();
+    assert_eq!(found, vec![(0, Vec3::Y)]);
+    assert_eq!(app.world().resource::<RestCount>().0, 1);
+}
+
+#[test]
+fn an_arrow_straight_down_in_a_leaf_goes_out_the_nearest_way_from_its_middle() {
+    // B6: seen from above it points nowhere, so it leaves the leaf the way
+    // from the leaf's middle to it; from the very middle, towards +X.
+    let world = StaticWorld {
+        collision: crate::collision::CollisionWorld {
+            boxes: vec![Aabb {
+                min: Vec3::new(-5.0, -1.0, -5.0),
+                max: Vec3::new(5.0, 0.0, 5.0),
+            }],
+        },
+        stuff: vec![crate::level::blueprint::Stuff::Wood],
+        ..StaticWorld::default()
+    };
+    let leaf = Aabb {
+        min: Vec3::new(0.0, 0.5, 0.0),
+        max: Vec3::new(1.0, 1.5, 0.1),
+    };
+    let down = |x: f32| off_leaf(&world, &leaf, Vec3::new(x, 1.0, 0.05), Vec3::NEG_Y);
+    let (west, middle) = (down(0.2).unwrap(), down(0.5).unwrap());
+    assert!(
+        west.abs_diff_eq(Vec3::new(-DROP_OUT, 0.0, 0.05), 1e-5),
+        "{west}"
+    );
+    assert!(
+        middle.abs_diff_eq(Vec3::new(1.0 + DROP_OUT, 0.0, 0.05), 1e-5),
+        "{middle}"
+    );
+}
+
+#[test]
+fn an_arrow_with_nowhere_to_lie_is_removed() {
+    let mut app = game_app();
+    run(&mut app, 2);
+    let arrow = stick(&mut app, Vec3::Y);
+    app.world_mut()
+        .run_system_once(
+            move |mut c: Commands, mut q: Query<&mut Transform, With<Arrow>>| {
+                let mut t = q.get_mut(arrow).unwrap();
+                drop_off(&mut c, arrow, &mut t, None);
+            },
+        )
+        .unwrap();
+    assert!(app.world().get_entity(arrow).is_err());
 }

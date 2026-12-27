@@ -1142,3 +1142,25 @@ edge of the level or in water gives neither.
 - Other choice: no sign; a broken arrow is simply gone, and the manual says that one arrow in four breaks on stone.
 - Note: the same review fixed two more things without a new rule. A fire arrow never breaks: it burns on where it
   lies, as D10 says. A dropped arrow lies along the wall it fell from, so its head and its flame stay out of the wall.
+
+## Q86. What happens to an arrow in a guard's back when he falls on it? (2026-12-26)
+
+An arrow that a guard keeps moves with the part of his body it sits in. A guard who dies falls onto his back. A review
+of commit B3b found that an arrow shot into his back, the usual kill from behind, then lies under the floor: from above
+nothing shows, you cannot pick it up, and on an upper floor it could stick out of the ceiling below.
+
+Proposal: the arrow slips out of him. In the first frame in which its nock or any part of its shaft would be drawn below
+the floor he lies on, it leaves his body and lies flat on that floor beside him: a hand's breadth (5 cm) clear of his
+body with his arms out, on the side it sat, level with where it sat, and clear of the walls. If a wall stands on that
+side or the floor there is more than 10 cm higher or lower, it lies on his other side; if both are blocked, beyond his
+feet. It stays whole and makes no sound, and from then on it is an arrow on the floor like any other. In a fall it slips
+out when its nock reaches the floor, part way down, so it is never seen under the floor and does not jump. The same
+happens after a load, when you put a body down (in that frame) and when you shoot a guard who already lies. An arrow
+that stays above the floor (in his front, his side or his head) stays in him.
+
+- Answer: **GO** (decided 2026-12-26, on your word to answer open questions; you can change it). Built in 0.10.0
+  ([plan v0.10.0](plans/v0.10.0.md), D10, as a fix of commit B3b).
+- Other choice: the arrow stays in him but turns to lie flat along his back, or it breaks when he falls on it.
+- Note: the same review fixed more without a new rule. An arrow that stays in him is now drawn with him in the very
+  frame a body is put down, a yard door that turns back half way drops the arrows in the box it leaves, and an arrow
+  that meets a yard door in the tick it starts to swing no longer sticks in the empty doorway.

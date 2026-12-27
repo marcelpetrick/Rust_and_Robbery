@@ -1090,3 +1090,118 @@ fn an_arrow_in_a_yard_door_drops_when_it_swings() {
         "the arrow above the door"
     );
 }
+
+/// The shed door of the yard, its box at end `end` (0 shut, 1 open), and
+/// the way out of the face of that box that looks towards the yard outside
+/// the shed, with that face.
+fn shed_face(app: &App, end: f32) -> (DoorSpec, Aabb, Vec3, Vec3) {
+    let door = app.world().resource::<LevelBlueprint>().0.doors[0].clone();
+    let leaf = door.bounds(end);
+    let size = leaf.max - leaf.min;
+    let thin = if size.x < size.z { Vec3::X } else { Vec3::Z };
+    let towards = thin
+        .dot(Vec3::new(-16.4, 0.0, -10.4) - leaf.center())
+        .signum();
+    let out_dir = thin * towards;
+    let face = leaf.center() + out_dir * (thin.dot(size) * 0.5);
+    (door, leaf, out_dir, face)
+}
+
+/// Sets the wanted state of the yard door `id` and returns its swing.
+fn want_open(app: &mut App, id: &str, open: bool) -> f32 {
+    let mut q = app.world_mut().query::<&mut Door>();
+    let mut door = q
+        .iter_mut(app.world_mut())
+        .find(|d| d.spec.id == id)
+        .unwrap();
+    door.open = open;
+    door.t
+}
+
+#[test]
+fn an_arrow_in_the_open_box_of_a_yard_door_drops_when_it_closes_or_turns_back() {
+    // Review of B3b, #5 and #7: the box of a swinging door jumps to the end
+    // it swings to. An arrow stuck in the open box drops when the door
+    // closes from open and when it turns back half way.
+    for turn_back in [false, true] {
+        let mut app = game_app();
+        run(&mut app, 2);
+        let (door, open, out_dir, face) = shed_face(&app, 1.0);
+        want_open(&mut app, &door.id, true);
+        run(&mut app, if turn_back { 3 } else { 120 });
+        let t = want_open(&mut app, &door.id, true);
+        if turn_back {
+            assert!(t > 0.0 && t < 0.5, "half way: {t}");
+        } else {
+            assert!((t - 1.0).abs() < 1e-6, "open: {t}");
+        }
+        let at = face.with_y(1.2);
+        let arrow = app
+            .world_mut()
+            .spawn((
+                Arrow {
+                    vel: -out_dir,
+                    kind: ArrowKind::Broadhead,
+                    stuck: true,
+                    age: 0.0,
+                    power: crate::arrows::FULL_DRAW,
+                },
+                Transform::from_translation(at)
+                    .with_rotation(crate::arrows::arrow_rotation(-out_dir)),
+            ))
+            .id();
+        run(&mut app, 1);
+        assert_eq!(
+            app.world().get::<Transform>(arrow).unwrap().translation,
+            at,
+            "it stays while the door swings on"
+        );
+        want_open(&mut app, &door.id, false);
+        run(&mut app, 3);
+        let lies = *app.world().get::<Transform>(arrow).expect("it lies there");
+        let out = (lies.translation - open.center()).dot(out_dir);
+        let half = (open.max - open.min).dot(out_dir.abs()) * 0.5;
+        assert!(
+            (out - (half + 0.1)).abs() < 1e-4,
+            "turn back {turn_back}: 0.1 m out: {out}"
+        );
+        assert!(
+            lies.translation.y < open.min.y + 0.2,
+            "on the ground: {lies:?}"
+        );
+        assert!((lies.rotation * Vec3::NEG_Z).y.abs() < 1e-5, "it lies flat");
+    }
+}
+
+#[test]
+fn an_arrow_that_meets_a_yard_door_in_the_tick_it_starts_to_swing_does_not_hang_in_the_doorway() {
+    // Review of B3b, #4: in the tick the shed door starts to open, its shut
+    // box has left the world before the arrow flies, so the arrow does not
+    // stick in the empty doorway.
+    let mut app = game_app();
+    run(&mut app, 2);
+    let (door, shut, out_dir, face) = shed_face(&app, 0.0);
+    assert_eq!(want_open(&mut app, &door.id, true), 0.0);
+    let arrow = app
+        .world_mut()
+        .spawn((
+            Arrow {
+                vel: -out_dir * 30.0,
+                kind: ArrowKind::Broadhead,
+                stuck: false,
+                age: 0.0,
+                power: crate::arrows::FULL_DRAW,
+            },
+            Transform::from_translation(face.with_y(1.2) + out_dir * 0.3),
+        ))
+        .id();
+    run(&mut app, 1);
+    assert!(want_open(&mut app, &door.id, true) > 0.0, "it swings");
+    run(&mut app, 30);
+    let hangs = app
+        .world()
+        .get::<Arrow>(arrow)
+        .zip(app.world().get::<Transform>(arrow))
+        .is_some_and(|(a, t)| a.stuck && in_leaf(&shut, t.translation));
+    assert!(!hangs, "{:?}", app.world().get::<Transform>(arrow));
+}

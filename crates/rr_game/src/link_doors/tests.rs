@@ -978,6 +978,9 @@ fn a_guard_with_arrows_beside_an_opening_link_door_keeps_them() {
     // An arrow in a guard who stands in front of the kitchen door, its origin
     // on the leaf's face, stays in him when the door opens.
     use crate::arrows::stay::{GuardFrames, HeldBy, TIP_REACH, in_leaf};
+    /// The places of the arrow seen right after `use_link_doors`.
+    #[derive(Resource, Default)]
+    struct Seen(Vec<Vec3>);
     use crate::guards::GuardBrain;
     use bevy::ecs::system::RunSystemOnce;
     use rr_core::inventory::ArrowKind;
@@ -1016,6 +1019,15 @@ fn a_guard_with_arrows_beside_an_opening_link_door_keeps_them() {
         in_leaf(&d.blocker, t.translation),
         "it sits in the leaf's reach: {t:?}"
     );
+    // Where the arrow is right after the door has opened, in the same
+    // frame, before it is put back on him (review of B3b, #3).
+    app.init_resource::<Seen>().add_systems(
+        Update,
+        (move |q: Query<&Transform>, mut seen: ResMut<Seen>| {
+            seen.0.extend(q.get(arrow).ok().map(|t| t.translation));
+        })
+        .after(use_link_doors),
+    );
     stand(&mut app, "kitchen_door", true);
     press(&mut app);
     assert!(!shut(&mut app, "kitchen_door"));
@@ -1025,6 +1037,14 @@ fn a_guard_with_arrows_beside_an_opening_link_door_keeps_them() {
         Some(g),
         "it stays in him"
     );
+    let seen = &app.world().resource::<Seen>().0;
+    assert!(seen.len() >= 3, "{seen:?}");
+    for p in seen {
+        assert!(
+            p.distance(t.translation) < 0.1,
+            "never laid down: {p} {t:?}"
+        );
+    }
 }
 
 #[test]
