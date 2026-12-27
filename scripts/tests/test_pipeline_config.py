@@ -166,8 +166,22 @@ class Workflows(unittest.TestCase):
                 with self.subTest(workflow=rel, job=job.split(":", 1)[0]):
                     self.assertRegex(
                         job,
-                        r'uses: astral-sh/setup-uv@v[\d.]+\n +with:\n +version: "0.14.0"',
+                        r"uses: astral-sh/setup-uv@[0-9a-f]{40}  # v[\d.]+\n +with:\n"
+                        r' +version: "0.14.0"',
                     )
+
+    def test_every_action_is_pinned_by_a_commit_sha(self):
+        # WISH-031: a tag can be moved, a commit SHA cannot. The comment
+        # names the release the SHA belongs to.
+        for rel in (".github/workflows/ci.yml", ".github/workflows/release.yml"):
+            uses = re.findall(r"uses: (\S+)(.*)", read(rel))
+            self.assertTrue(uses, rel)
+            for action, rest in uses:
+                if action.startswith("./"):
+                    continue
+                with self.subTest(workflow=rel, action=action):
+                    self.assertRegex(action, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$")
+                    self.assertRegex(rest, r"^  # v\d+\.\d+\.\d+$")
 
     def test_release_assets_make_and_check_both_sboms(self):
         script = read("scripts/release_assets.sh")
