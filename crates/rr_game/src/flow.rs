@@ -289,12 +289,12 @@ pub fn open_start_screen(
 }
 
 /// Removes the loose things that are not part of a level build: pickups
-/// (a quickload puts them back), arrows, meat on the floor or in the air
-/// and smoke from a candle just put out, and starts the count of arrows
-/// that hit something again at 0 (`arrows::ShotCount`, not saved), and
-/// the count of arrows at rest with it (`arrows::stay::RestCount`). A
-/// mission start and a load both clear them here; a load then puts the
-/// saved arrows back.
+/// (a quickload puts them back), arrows, meat on the floor or in the air,
+/// smoke from a candle just put out and the splinters of a broken arrow,
+/// and starts the count of arrows that hit something again at 0
+/// (`arrows::ShotCount`, not saved), and the count of arrows at rest with
+/// it (`arrows::stay::RestCount`). A mission start and a load both clear
+/// them here; a load then puts the saved arrows back.
 pub fn clear_loose(world: &mut World) {
     world.insert_resource(crate::arrows::ShotCount::default());
     world.insert_resource(crate::arrows::stay::RestCount::default());
@@ -305,6 +305,7 @@ pub fn clear_loose(world: &mut World) {
             With<crate::animals::Meat>,
             With<crate::animals::ThrownMeat>,
             With<crate::models::flame::Smoke>,
+            With<crate::arrows::splinters::Splinters>,
         )>>()
         .iter(world)
         .collect();

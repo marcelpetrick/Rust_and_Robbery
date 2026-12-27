@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use crate::level::stuff::rest_below;
 use crate::viewmodel::fire::FIRE_TIP;
 use crate::viewmodel::shapes::{ARROW_HALF, HEAD_LENGTH, SHAFT_FRONT};
 
@@ -152,4 +153,139 @@ fn an_arrow_too_long_for_its_room_lies_in_the_middle() {
     assert!((inside.x - -0.5).abs() < 1e-5, "{inside}");
     // Open on both sides: where it fell.
     assert!(close(fit(&[], &[], Vec3::ONE, Vec3::Z), Vec3::ONE));
+}
+
+/// An open stair as the mission levels build one: 18 full-height steps over
+/// 7 m up to 3.5 m, rising to the south (+z), its west side against a
+/// plaster wall whose face looks east at x −3.0.
+fn walled_stair() -> (Vec<Aabb>, Vec<Stuff>) {
+    let b = |min: [f32; 3], max: [f32; 3]| Aabb {
+        min: Vec3::from(min),
+        max: Vec3::from(max),
+    };
+    let mut boxes = vec![
+        b([-5.0, -1.0, -8.0], [5.0, 0.0, 8.0]),
+        b([-3.5, 0.0, -7.5], [-3.0, 7.0, 7.5]),
+    ];
+    boxes.extend((0..18u8).map(|i| {
+        let (i, tread) = (f32::from(i), 7.0 / 18.0);
+        b(
+            [-3.0, 0.0, -4.5 + tread * i],
+            [-1.0, 3.5 * (i + 1.0) / 18.0, -4.5 + tread * (i + 1.0)],
+        )
+    }));
+    let mut stuff = vec![Stuff::Wood; boxes.len()];
+    stuff[1] = Stuff::Plaster;
+    (boxes, stuff)
+}
+
+#[test]
+fn an_arrow_dropped_on_walled_stairs_lies_across_its_step() {
+    let (boxes, stuff) = walled_stair();
+    let (top, z) = (3.5 * 10.0 / 18.0, -4.5 + 9.5 * 7.0 / 18.0);
+    let drop = Vec3::new(-2.9, top, z);
+    // A square hit and both flights along the stair: along the face it
+    // would reach out over the steps below, so it lies across the face, on
+    // its own step, its point to the wall.
+    for vel in [
+        Vec3::NEG_X * 30.0,
+        Vec3::new(-10.0, -2.0, 20.0),
+        Vec3::new(-10.0, -2.0, -20.0),
+    ] {
+        let (at, rot) = pose(&boxes, &stuff, drop, vel, Some(Vec3::X));
+        assert!(close(at, Vec3::new(-2.585, top, z)), "{vel}: {at}");
+        let [tip, nock, flame] = ends(at, rot);
+        assert!(close(tip, Vec3::new(-2.99, top, z)), "{vel}: {tip}");
+        assert!(close(nock, Vec3::new(-2.205, top, z)), "{vel}: {nock}");
+        assert!(close(flame, Vec3::new(-2.885, top, z)), "{vel}: {flame}");
+        for end in [tip, nock] {
+            let under = rest_below(&boxes, &stuff, end + Vec3::Y * 1e-4);
+            assert!((under.unwrap().y - top).abs() < 1e-5, "{end}: {under:?}");
+        }
+    }
+    // The same wall beyond the stair, on the flat floor: along the face.
+    let flat = Vec3::new(-2.9, 0.0, 5.0);
+    let (at, rot) = pose(&boxes, &stuff, flat, Vec3::NEG_X * 30.0, Some(Vec3::X));
+    assert!(close(at, flat), "{at}");
+    assert!(close(rot * Vec3::NEG_Z, Vec3::NEG_Z));
+}
+
+/// A wall whose face looks north at z 1.0, a floor with its top at 0 up to
+/// x 2.1 and, beyond it, a floor `step` lower (`None`: nothing at all).
+fn ledge(step: Option<f32>) -> (Vec<Aabb>, Vec<Stuff>) {
+    let b = |min: [f32; 3], max: [f32; 3]| Aabb {
+        min: Vec3::from(min),
+        max: Vec3::from(max),
+    };
+    let mut boxes = vec![
+        b([-5.0, -1.0, -5.0], [2.1, 0.0, 1.0]),
+        b([-5.0, -1.0, 1.0], [5.0, 3.0, 1.5]),
+    ];
+    boxes.extend(step.map(|s| b([2.1, -1.0, -5.0], [5.0, -s, 1.0])));
+    let stuff = vec![Stuff::Stone; boxes.len()];
+    (boxes, stuff)
+}
+
+#[test]
+fn an_end_more_than_a_little_above_what_is_under_it_turns_the_arrow() {
+    let drop = Vec3::new(2.0, 0.0, 0.9);
+    let north = Some(Vec3::NEG_Z);
+    // Flying east its point is past the edge, flying west its nock.
+    for vel in [Vec3::new(10.0, -2.0, 20.0), Vec3::new(-10.0, -2.0, 20.0)] {
+        let along = direction(vel, north);
+        // 0.04 m down, and nothing at all below: along the face, unmoved.
+        for step in [Some(0.04), None] {
+            let (boxes, stuff) = ledge(step);
+            let (at, rot) = pose(&boxes, &stuff, drop, vel, north);
+            assert!(close(at, drop), "{vel} {step:?}: {at}");
+            assert!(close(rot * Vec3::NEG_Z, along), "{vel} {step:?}");
+        }
+        // 0.06 m down: across, its point 0.01 m from the face.
+        let (boxes, stuff) = ledge(Some(0.06));
+        let (at, rot) = pose(&boxes, &stuff, drop, vel, north);
+        assert!(close(at, Vec3::new(2.0, 0.0, 0.585)), "{vel}: {at}");
+        assert!(close(rot * Vec3::NEG_Z, Vec3::Z), "{vel}");
+    }
+}
+
+#[test]
+fn an_arrow_with_no_face_to_lie_across_keeps_its_line() {
+    // The top of a narrow crate: both ends reach out over it.
+    let b = |min: [f32; 3], max: [f32; 3]| Aabb {
+        min: Vec3::from(min),
+        max: Vec3::from(max),
+    };
+    let boxes = [
+        b([-5.0, -2.0, -5.0], [5.0, -1.0, 5.0]),
+        b([1.9, -1.0, -0.1], [2.1, 0.0, 0.1]),
+    ];
+    let stuff = [Stuff::Stone, Stuff::Wood];
+    let drop = Vec3::new(2.0, 0.0, 0.0);
+    for face in [Some(Vec3::Y), Some(Vec3::NEG_Y), None] {
+        let (at, rot) = pose(&boxes, &stuff, drop, Vec3::new(30.0, -1.0, 0.0), face);
+        assert!(close(at, drop), "{face:?}: {at}");
+        assert!(close(rot * Vec3::NEG_Z, Vec3::X), "{face:?}");
+    }
+}
+
+#[test]
+fn a_step_of_just_sag_keeps_the_arrow_along_at_any_height() {
+    // Tops 0.05 m apart: at 4.05 m and 4.0 m the difference reads a little
+    // more than 0.05 in f32, at 0 and −0.05 m exactly 0.05. Neither turns.
+    let north = Some(Vec3::NEG_Z);
+    for base in [0.0, 4.05] {
+        let (mut boxes, stuff) = ledge(Some(0.05));
+        for b in &mut boxes {
+            (b.min.y, b.max.y) = (b.min.y + base, b.max.y + base);
+        }
+        let drop = Vec3::new(2.0, base, 0.9);
+        for vel in [Vec3::new(10.0, -2.0, 20.0), Vec3::new(-10.0, -2.0, 20.0)] {
+            let (at, rot) = pose(&boxes, &stuff, drop, vel, north);
+            assert!(close(at, drop), "{base} {vel}: {at}");
+            assert!(
+                close(rot * Vec3::NEG_Z, direction(vel, north)),
+                "{base} {vel}"
+            );
+        }
+    }
 }
