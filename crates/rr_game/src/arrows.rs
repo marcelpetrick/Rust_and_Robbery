@@ -592,7 +592,9 @@ impl Plugin for ArrowsPlugin {
             // body put down included), before the frame is drawn.
             .add_systems(
                 PostUpdate,
-                stay::follow_guards.before(bevy::transform::TransformSystems::Propagate),
+                (stay::follow_guards, lying::raise_lying_arrows)
+                    .chain()
+                    .before(bevy::transform::TransformSystems::Propagate),
             );
     }
 }

@@ -15,10 +15,12 @@
 //! what is under it (on stairs against a wall, or at a ledge), it lies
 //! across the face instead: its nock out, its point to the face.
 
-use super::{arrow_rotation, lying_rotation};
+use super::stay::HeldBy;
+use super::{Arrow, arrow_rotation, lying_rotation};
 use crate::collision::Aabb;
+use crate::level::StaticWorld;
 use crate::level::blueprint::Stuff;
-use crate::level::stuff::{face_hit, rest_below};
+use crate::level::stuff::{Covering, ON_FACE, face_hit, rest_below};
 use bevy::prelude::*;
 
 /// How far (m) the point of an arrow lies in front of its centre: the
@@ -30,6 +32,12 @@ pub const NOCK: f32 = 0.38;
 pub const GAP: f32 = 0.01;
 /// Height (m) above the top it lies on at which its room is measured.
 pub const LIFT: f32 = 0.01;
+/// Height (m) of the middle of its shaft above what a lying arrow rests on:
+/// on the corners of its head and on two of its vanes (`viewmodel::shapes`).
+pub const REST: f32 = 0.009;
+/// The thickest covering (m) of a floor an arrow is drawn on top of: the
+/// loose straw, a rug, a flower bed.
+pub const THICK: f32 = 0.15;
 /// Below this share of its speed along the face, a hit counts as square.
 pub const SQUARE: f32 = 1e-3;
 /// Height (m) an end of an arrow that lies along a face may be above what
@@ -119,6 +127,50 @@ pub fn pose(
             (fit(boxes, stuff, at, across), arrow_rotation(across))
         }
         _ => (centre, arrow_rotation(along)),
+    }
+}
+
+/// How far above `at` an arrow that lies there is drawn. `at` is on the top
+/// of a solid box; the arrow rests on that, or on the covering drawn over it,
+/// and does not sink in.
+pub fn rise(coverings: &[Covering], at: Vec3) -> f32 {
+    let cover = coverings
+        .iter()
+        .map(|c| c.aabb)
+        .filter(|c| c.contains_xz(at) && c.min.y <= at.y + ON_FACE)
+        .map(|c| c.max.y - at.y)
+        .filter(|h| (0.0..=THICK).contains(h))
+        .fold(0.0, f32::max);
+    cover + REST
+}
+
+/// Draws an arrow that lies flat on what it lies on ([`rise`]): its place
+/// stays on the solid box below, its parts go up. The parts of every other
+/// arrow stay where they are.
+#[allow(clippy::type_complexity)] // Arrows that moved, and their parts.
+pub fn raise_lying_arrows(
+    world: Res<StaticWorld>,
+    arrows: Query<
+        (&Arrow, &Transform, Has<HeldBy>, &Children),
+        Or<(Changed<Arrow>, Changed<Transform>, Changed<Children>)>,
+    >,
+    mut parts: Query<&mut Transform, (With<Mesh3d>, Without<Arrow>)>,
+) {
+    for (arrow, t, held, children) in &arrows {
+        let flat = (t.rotation * Vec3::NEG_Z).y.abs() < 1e-4;
+        let up = if arrow.stuck && !held && flat {
+            rise(&world.coverings, t.translation)
+        } else {
+            0.0
+        };
+        let mut parts = parts.iter_many_mut(children);
+        // Children without a mesh (the flame of a fire arrow) are not parts.
+        while let Some(part) = parts.fetch_next() {
+            let Ok(mut part) = part else { continue };
+            if part.translation.y != up {
+                part.translation.y = up;
+            }
+        }
     }
 }
 

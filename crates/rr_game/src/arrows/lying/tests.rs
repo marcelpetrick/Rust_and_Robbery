@@ -289,3 +289,84 @@ fn a_step_of_just_sag_keeps_the_arrow_along_at_any_height() {
         }
     }
 }
+
+#[test]
+fn a_lying_arrow_rests_on_its_head_and_vanes() {
+    use crate::viewmodel::shapes::{arrow_body, arrow_vanes, vertices};
+    let lowest = vertices(&arrow_body())
+        .into_iter()
+        .chain(arrow_vanes().positions.iter().map(|q| Vec3::from_array(*q)))
+        .map(|p| p.y + REST)
+        .fold(f32::INFINITY, f32::min);
+    assert!((0.0..0.002).contains(&lowest), "{lowest}");
+}
+
+#[test]
+fn a_lying_arrow_is_drawn_on_what_covers_the_floor() {
+    let cover = |min: Vec3, max: Vec3| Covering {
+        aabb: Aabb { min, max },
+        stuff: Stuff::Straw,
+    };
+    let straw = cover(Vec3::ZERO, Vec3::new(1.0, 0.03, 1.0));
+    let rug = cover(Vec3::ZERO, Vec3::new(1.0, 0.016, 1.0));
+    let board = cover(Vec3::ZERO, Vec3::new(1.0, 1.2, 1.0));
+    let shelf = cover(Vec3::Y * 0.1, Vec3::new(1.0, 0.12, 1.0));
+    let at = Vec3::new(0.5, 0.0, 0.5);
+    let up = |list: &[Covering], p: Vec3| rise(list, p);
+    assert!((up(&[], at) - REST).abs() < 1e-6, "bare floor");
+    assert!((up(&[rug, straw], at) - REST - 0.03).abs() < 1e-6, "straw");
+    assert!(
+        (up(&[straw], at + Vec3::X) - REST).abs() < 1e-6,
+        "beside it"
+    );
+    assert!((up(&[board], at) - REST).abs() < 1e-6, "a tall board");
+    assert!((up(&[shelf], at) - REST).abs() < 1e-6, "not on the floor");
+    let above = at + Vec3::Y * 0.5;
+    assert!(
+        (up(&[straw], above) - REST).abs() < 1e-6,
+        "on a box in the straw"
+    );
+}
+
+#[test]
+fn only_an_arrow_that_lies_flat_is_drawn_higher() {
+    use crate::testing::{game_app, run};
+    use crate::viewmodel::ArrowLook;
+    use rr_core::inventory::ArrowKind;
+    let mut app = game_app();
+    let mut drawn = |at: Vec3, dir: Vec3, stuck: bool| {
+        let arrow = app
+            .world_mut()
+            .spawn((
+                Arrow {
+                    vel: dir,
+                    kind: ArrowKind::Blunt,
+                    stuck,
+                    age: 0.0,
+                    power: crate::arrows::FULL_DRAW,
+                },
+                Transform::from_translation(at).with_rotation(arrow_rotation(dir)),
+                ArrowLook,
+            ))
+            .id();
+        run(&mut app, 2);
+        let parts = app.world().get::<Children>(arrow).expect("it is dressed");
+        let heights: Vec<f32> = parts
+            .iter()
+            .filter(|p| app.world().get::<Mesh3d>(*p).is_some())
+            .map(|p| app.world().get::<Transform>(p).unwrap().translation.y)
+            .collect();
+        assert!(heights.len() >= 2, "a body and vanes");
+        assert!(heights.iter().all(|h| *h == heights[0]), "{heights:?}");
+        heights[0]
+    };
+    // The straw in front of the targets is 3 cm thick; the yard is bare.
+    let straw = Vec3::new(10.0, 0.0, -11.0);
+    let bare = Vec3::new(4.5, 0.0, -13.5);
+    assert!((drawn(straw, Vec3::X, true) - REST - 0.03).abs() < 1e-5);
+    assert!((drawn(bare, Vec3::X, true) - REST).abs() < 1e-5);
+    // Stuck at a slant, or still in flight: where it is.
+    let down = Vec3::new(1.0, -0.5, 0.0).normalize();
+    assert!(drawn(bare, down, true).abs() < 1e-6);
+    assert!(drawn(bare + Vec3::Y * 1.5, Vec3::X, false).abs() < 1e-6);
+}
