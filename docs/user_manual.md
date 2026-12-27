@@ -197,7 +197,7 @@ guard debug overlay (F3).
 | Sprint (hold) | Left Shift or Right Shift |
 | Lean left (hold) | Q |
 | Lean right (hold) | E |
-| Interact: pick up, use a door, pinch out a candle, open a chest (tap: fast and loud, hold: slow and quiet) | F |
+| Interact: pick up (an arrow you shot too), use a door, pinch out a candle, open a chest (tap: fast and loud, hold: slow and quiet) | F |
 | Primary weapon action (click to cut or cosh, hold to thrust with the sword; hold to draw the bow, release to shoot) | Left mouse button |
 | Ease a drawn bow without shooting | Right mouse button |
 | Equipment slot 1: blackjack | 1 |
@@ -588,7 +588,12 @@ A wounded guard falls when his wounds reach 6 points:
 | Broadhead or fire arrow in the head | — | 1 |
 
 Sentries and patrols wear mail. Servants, sleepers and Gerald in the yard do not. A wounded guard moves at three quarters
-of his speed. A guard who is cut by a sword and lives complains about it, in lines of his own.
+of his speed. A guard who is cut by a sword and lives complains about it, in lines of his own. A guard who lives through
+an arrow jolts back for a quarter of a second, as from a sword, and turns to where it came from.
+
+A broadhead or fire arrow needs three quarters of a full draw (0.45 seconds) to wound or kill a guard who sees you or
+hunts you. Loosed sooner, it glances off: he is startled and takes no points. A guard who has not noticed you is hit
+at any draw. Whether a shot hits the head or the body depends on the guard: a short guard's head sits lower.
 
 You know a guard is wounded when he shouts, hunts you and is slower than before.
 
@@ -605,19 +610,28 @@ You know a guard is wounded when he shouts, hunts you and is slower than before.
    is on.
 5. To stop without shooting, press the **right mouse button**. The string eases back.
 
+While the bow draws or is held drawn, and for the 0.35 seconds after a shot while the next arrow goes on, you move at
+a crouching pace at most: 1.6 m/s, forwards, backwards and sideways, and on a ladder too. Shift does not make you run
+then: you walk, as loud and as easy to see as a walker. If wounds or a body on your shoulder already slow you, you stay
+that slow. You know it worked when the bottom of the screen says `walking`, not `running`, while you hold Shift with
+the bow drawn. So you cannot back away from a wounded guard and shoot him as he comes: he is faster.
+
+The string does not draw while you are in the air or pull yourself onto a ledge. Keep the button held, and the draw
+starts once you stand again or hold a ladder. A draw you began on the ground goes on when you jump or walk off an edge.
+
 Hold a full draw for more than 3 seconds and your arms tire. The bow groans, the aim starts to sway and your hands
 tremble, and it gets worse every second.
 Release too early (less than a fifth of a draw) and the string slaps without a shot. The arrow stays on the string.
 
 ### Arrows
 
-The quiver holds up to 20 arrows of each kind. Arrows you shoot are gone. A job starts with 20 broadhead, 20 water and 20 blunt arrows; the yard starts with none.
+The quiver holds up to 20 arrows of each kind. Broadhead and blunt arrows you shoot can be taken back (see [Arrows you shot](#arrows-you-shot)); water, fire and poison arrows are used up. A job starts with 20 broadhead, 20 water and 20 blunt arrows; the yard starts with none.
 
 | Arrow | What it does | Description |
 |---|---|---|
 | Broadhead | A hit in the head kills any guard. A hit in the body wounds him; the third one fells him. | "A broadhead arrow. Solves problems permanently. Mind the mess." |
 | Water | Puts out flames where it lands. Startles a guard it hits. | "Water arrow. Puts out torches, candles and the ambitions of fire." |
-| Fire | Two bundles lie in the guild warehouse: 3 arrows on the quay by the chandlery's wall, 4 on the roof. You carry up to 20 of a kind; arrows that do not fit are lost. By the rules it wounds like a broadhead and sets nothing else alight. It burns on the string, in flight and for 8 seconds after it sticks, and its light shows you. | "Fire arrow. A torch with delusions of flight. Handle with regret." |
+| Fire | Two bundles lie in the guild warehouse: 3 arrows on the quay by the chandlery's wall, 4 on the roof. You carry up to 20 of a kind; arrows that do not fit are lost. By the rules it wounds like a broadhead and sets nothing else alight. It burns on the string, in flight and for 8 seconds after it sticks or comes to lie, and its light shows you. Then it is used up. | "Fire arrow. A torch with delusions of flight. Handle with regret." |
 | Blunt | Knocks out a guard who is not hunting you. Only startles one who is. Also a distraction. | "Blunt arrow. Says 'excuse me' at ninety paces. Very firmly." |
 | Poison | Not in the game yet: no level has one. By the rules the guard is alerted at once and dies after 5 seconds. | "Poison arrow. Slow, unkind and frowned upon by everyone." |
 
@@ -631,9 +645,44 @@ A fire arrow on the string burns: its tip glows, embers rise from it and it ligh
 against you: the light on you rises by 0.12 on a scale of 0 to 1, about a third of a candle. Put the bow away or
 choose another kind to hide again.
 
-A fire arrow you shoot keeps burning in flight and for 8 seconds after it sticks. Its light travels with it and
-lights anyone near it, you too: within 2 m of a burning arrow you are easier to see, by up to 0.12 right beside it.
+A fire arrow you shoot keeps burning in flight and for 8 seconds after it sticks or comes to lie. Its light travels with
+it and lights anyone near it, you too: within 2 m of a burning arrow you are easier to see, by up to 0.12 right beside it.
 A water arrow that lands within 1 m of a burning arrow puts it out at once.
+
+### Arrows you shot
+
+A broadhead or a blunt arrow stays where it comes to rest. You can take it back.
+
+- A broadhead sticks in wood, carpet, earth, grass, straw, leaves and cloth, and in the oak panelling of a wall.
+- On stone, plaster, cobbles, gravel, clay, glass, lead and metal it does not stick. It drops at once to the floor
+  below where it hit, and lies flat along the wall. One in four of these breaks with a dry snap and a few splinters. A
+  broken arrow is gone.
+- An arrow that meets a railing or a banister drops at its foot, whole. One that flies over the edge of the level and
+  finds nothing below is gone.
+- A blunt arrow never sticks. It drops from everything. From a guard it drops at his feet.
+- A quick shot that glances off a guard also lies at his feet. Neither of these breaks.
+- A broadhead that wounds or kills a guard stays in him. It walks with him and falls with him. If he falls onto it, it
+  slips out and lies on the floor beside him.
+- A door that opens and a chest lid that lifts drop the arrows in them to the floor beside them.
+- Water and poison arrows are used up where they hit. A fire arrow is used up when it has burnt out or is put out, and at
+  once when it hits a guard. A fire arrow never breaks.
+- At most 60 shot arrows stay in a job. The 61st takes away the oldest.
+- The arrows that stay are saved with the game, also those in guards. A new job starts without them.
+
+To take an arrow back:
+
+1. Walk up to it. You reach as far as for any other thing.
+2. Put the dot on the arrow itself. The prompt says "Take the arrow", or "Take the blunt arrow".
+3. Press **F**. The arrow goes into the quiver and makes no noise that guards hear.
+
+You know it worked when the note says `Took 1 broadhead arrow` (or `Took 1 blunt arrow`) and the count at the bottom of
+the screen goes up by one.
+With 20 of that kind the arrow stays where it is, and the note says `No room: you carry 20 broadhead arrows already`.
+
+- The dot must be on the arrow. Aim beside it, and the door, chest or body it sits in is used instead.
+- An arrow in a guard who stands stays his. Once he is knocked out or dead, take his arrows one by one, or pick him up:
+  that pulls out every arrow that fits into the quiver, and the rest drop beside him. The note says, for example,
+  `Pulled 3 arrows out of Gerald`.
 
 ### Food and health
 
@@ -740,7 +789,7 @@ Press **Tab** to see the lessons (in the tutorial) and the tasks at a glance in 
 1. Press **F5** to quicksave.
 2. Press **F9** to load the quicksave.
 
-A save holds your position and view, your health, your inventory and stance, every guard, which lights are on, which items you took, which latched, barred or bolted doors you opened, every treasure chest (open, shut, locked and what is still inside), every cat and dog with its mood, the meat on the floor, which animal notes you have seen, the mission state, the tutorial progress and the time. A load never makes an animal hiss or bark by itself. It makes no landing sound when you saved on the ground; when you saved in the air, you fall and land as usual. A treasure chest that you saved in the first moment of holding the key is shut after the load.
+A save holds your position and view, your health, your inventory and stance, every guard, which lights are on, which items you took, which latched, barred or bolted doors you opened, every treasure chest (open, shut, locked and what is still inside), every cat and dog with its mood, the meat on the floor, the broadhead and blunt arrows you shot that stay, which animal notes you have seen, the mission state, the tutorial progress and the time. A load never makes an animal hiss or bark by itself. It makes no landing sound when you saved on the ground; when you saved in the air, you fall and land as usual. A treasure chest that you saved in the first moment of holding the key is shut after the load.
 
 If the explored map in a save does not fit the level, the game starts with an unexplored map. Everything else in the save loads.
 
@@ -955,7 +1004,8 @@ The first time you see a cat, and the first time you see a dog, Benedikt explain
 - **Listen to the barks.** A guard who says "Probably rats" is Suspicious. Wait, and the guard calms down.
 - **Noise draws a guard; it cannot convict you.** A blunt arrow against a far wall moves a guard out of your way.
 - **Save before a risky move.** F5 is cheaper than a bandage.
-- **Do not draw the bow early.** Your arms tire after 3 seconds at full draw.
+- **Do not draw the bow early.** Your arms tire after 3 seconds at full draw, and a drawn bow keeps you at a crouching pace.
+- **Take your arrows back.** A broadhead in a wooden door is a broadhead you can shoot again. One on stone may be in pieces.
 - **The sword is a last resort.** Three guard blows end you from full health, fewer when you are hurt.
 - **Feed the dog before it smells you.** Meat thrown early buys 45 quiet seconds. Meat thrown at a barking dog still works, but the guards are already on their way.
 - **Never run past a cat.** Walk wide, or stand still and let it get bored of you.

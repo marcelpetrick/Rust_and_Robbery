@@ -6,6 +6,11 @@ hand-written section of this file is put above them.
 
 ## Unreleased
 
+The fight, part 3: arrows that matter. An arrow wounds or kills by where it hits and how far the bow was drawn, a
+guard who sees you is no longer killed by one cut from the front, a drawn bow slows you, and the arrows you shoot stay
+where they hit, so you can take them back. Saves are version 5: this version loads every older save, and 0.9.x refuses
+a save of this one. Guards who walk stairs come in 0.11.0 with the guard attacks (Q82).
+
 ### Features
 
 - **combat:** Guards take wound points and fall at 6 (WISH-072). A sword cut gives 3, or 2 against mail, which
@@ -16,11 +21,56 @@ hand-written section of this file is put above them.
   in the back still kills a guard who is not hunting you, also one who has just bumped into you. A sleeper dies from a
   blade from any side unless he has just bumped into you (Q83).
 - **guards:** A guard who is cut by a sword complains in lines of his own.
+- **arrows:** Where an arrow hits depends on the guard: his head and body sit lower on a short guard and higher on a
+  tall one (WISH-072). An arrow carries the draw of the bow that loosed it, so a broadhead or fire arrow loosed before
+  three quarters of a full draw (0.45 s) glances off a guard who sees you or hunts you: he is startled and takes no
+  points. A guard who has not noticed you is hit at any draw.
+- **guards:** A guard who lives through an arrow jolts back for a quarter second, as from a sword, and turns to where
+  it came from.
+- **bow:** A drawn bow slows you to a crouching pace, 1.6 m/s, in every direction and on ladders, also for the 0.35 s
+  while the next arrow goes on the string (Q63, Q81, Q84). With the bow drawn, Shift does not make you run, and a
+  slower player stays slower. The string draws only while you stand or hold a ladder: a press in the air draws once
+  you land, if the button is still held. So a wounded guard, at three quarters of his speed, catches an archer who
+  backs away from him.
+- **arrows:** Shot arrows stay where they hit (WISH-073). A broadhead sticks in wood, carpet, earth, grass, straw,
+  leaves and cloth. On stone, plaster, cobbles, gravel, clay, glass, lead and metal it drops at once to the floor below
+  and lies flat along the wall; a blunt arrow drops from everything. One in four arrows that drop off something hard
+  breaks, with a dry snap and a few splinters (Q85). A fire arrow never breaks: it burns on where it lies. An arrow in
+  a railing or a banister drops at its foot. At most 60 shot arrows stay in a job; the 61st takes away the oldest.
+- **arrows:** A broadhead that wounds or kills a guard stays in him, in the part of the body it hit, and walks and falls
+  with him. When he falls onto it, it slips out and lies on the floor beside him (Q86). A door that opens and a chest
+  lid that lifts drop the arrows in them. Water and poison arrows are used up where they hit, a fire arrow once it has
+  burnt out or is put out.
+- **interact:** Take a shot broadhead or blunt arrow back with F, one at a time, up to 20 of a kind: put the dot on it
+  and the prompt says "Take the arrow". Take the arrows out of a guard who is down one by one, or pick him up: that
+  pulls out every arrow that fits into the quiver, and the rest drop beside him. Aim beside an arrow, and the door,
+  chest or body it sits in is used as before.
 
-### Saves
+### Documentation
 
-- Saves are version 5. This game loads every older save, with each old wound of a guard as 3 points. 0.9.x refuses a
-  version 5 save ("save file version 5 is not supported (expected 4)").
+- **reviews:** New records: the wound points, the drawn bow and the arrows that stay
+  ([reviews](docs/reviews/README.md)).
+- **plan:** The plan of 0.10.0 "the fight, part 3" (`plans/v0.10.0.md`) moves guards who walk stairs to 0.11.0 (Q82).
+- **questions:** Q76 to Q79 and Q82 to Q87 are decided; Q80 and Q81 keep their proposed GO.
+- **manual:** The manual gives the wound points, who dies from one blow, the slow drawn bow and what happens to the
+  arrows you shoot, and how to take them back.
+
+### Compatibility
+
+- **saves:** Saves are version 5. This game loads every older save, with each old wound of a guard as 3 points; an
+  older save has no shot arrows in it. The broadhead and blunt arrows that stay are saved, also those in guards; a
+  burning fire arrow is not. 0.9.x refuses a version 5 save ("save file version 5 is not supported (expected 4)").
+
+### Known limits
+
+- **arrows:** The open room under tables, chairs and benches and the open sides of four-poster beds count as solid, so
+  an arrow shot into them stays in the air where it met the box. An arrow that meets a drawn post or rail of a railing
+  drops at its foot.
+- **arrows:** An arrow shot at a guard who lies on the floor sits in his shins or feet. A dropped arrow can reach out
+  over the edge of a box or an open stair side, and the splinters of a break can fly into a wall beside them.
+- **arrows:** Which arrow breaks follows the level and the count of arrows since the job started or was loaded, so after
+  a load the same arrows break again. A fire arrow that burns when you save is gone after the load.
+- **guards:** Guards still do not walk stairs or attack with a wind-up; both come in 0.11.0 (Q82, Q68).
 
 ## 0.9.1 - 2026-12-26
 

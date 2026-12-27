@@ -18,21 +18,24 @@ Plan v0.10.0, revision 3 (2026-12-26), adds the knocked-out guard to section 8 a
 pass 2 to sections 13 and 14; the revision number of this design stays.
 Built on `rc/v0.10.0` on 2026-12-26, not released: commits A1 to A3 of plan v0.10.0 (the wound points, who dies from
 one sword blow, the sword lines; [record](../reviews/v0.10.0-wounds.md)) and the material half of B3a (what every
-surface is made of and the drop rule; [record](../reviews/v0.10.0-arrows.md)). Sections 8, 13 and 14 say what is in the
-game and what is not. The revision number of this design stays.
+surface is made of and the drop rule; [record](../reviews/v0.10.0-arrows.md)). Since 2026-12-27 also there: B1 and B2, the slow drawn bow, the zones scaled to the guard, the draw power
+and the flinch of an arrow wound ([record](../reviews/v0.10.0-bow.md)); the arrow side of B3a and B3b, arrows that drop,
+break, stay and are saved ([record](../reviews/v0.10.0-arrows.md)), with the review fixes and Q84 to Q86; and B4,
+picking a shot arrow up, with Q87. Sections 4.6, 8, 13 and 14 say what is in the game and what is
+not. The revision number of this design stays.
 Unless the table below says "built", a rule is not built yet; "today" means v0.7.0.
 **Release split** ([plan v0.8.0](../../plans/v0.8.0.md), D17, 2026-12-24; [plan v0.9.0](../../plans/v0.9.0.md), D1 and
 D14, 2026-12-25). This table says which release builds each rule; it wins over a release named elsewhere in this file.
 
-| Rules | Release | State on 2026-12-26 |
+| Rules | Release | State on 2026-12-27 |
 | --- | --- | --- |
 | The phases of each blow and the hit at its contact (4.1, W2) | 0.8.0 | built |
 | Guards at arm's length, with the height and wall rules for the guard's blow (section 5, R1 and R2) | 0.8.0 | built; `wip/reach2` merged into `rc/v0.8.0` on 2026-12-25 after its review ([record](../reviews/v0.8.0-guards.md)) |
 | The player's arc, reach and one-target rule, with the height and wall rules for the player's blow (4.2, K1), the flinch and the hit sound (sections 10 and 11) | 0.9.0 | built; `wip/arc` merged into `rc/v0.9.0` on 2026-12-25 ([record](../reviews/v0.9.0-hits.md)); the reach-and-tip check came with V3 (`reach_and_tip_agree_within_5_cm`, merged on 2026-12-26) |
 | The speed curve, early control and hit stop (4.1, V4) | 0.9.0 | built; the slash keeps its key pose at 50 % of the arc (Q75) |
 | Who dies from one sword blow (the "0.9.0" column of 4.3, Q62, Q83), the wound points of blades and arrows and the slower wounded guard (section 8), and the sword lines (section 8) | 0.10.0 | built on `rc/v0.10.0` (A1 to A3 of [plan v0.10.0](../../plans/v0.10.0.md); [record](../reviews/v0.10.0-wounds.md)), not released |
-| Moving with a drawn bow (4.6, Q63; moved by Q81); the draw power of an arrow, the zone spheres scaled to the guard, the flinch and turn of an arrow wound (section 8) | 0.10.0 | not built (B1 and B2); numbers checked by N1 ([record](../reviews/v0.9.0-numbers.md)) |
-| Arrows that stay, drop from stone and are picked up (WISH-073) | 0.10.0 | built: the material of every surface and the drop rule, not yet used by an arrow ([record](../reviews/v0.10.0-arrows.md)); the saved record (section 14). Not built: the arrow side of B3a, B3b and B4 |
+| Moving with a drawn bow (4.6, Q63; moved by Q81); the draw power of an arrow, the zone spheres scaled to the guard, the flinch and turn of an arrow wound (section 8) | 0.10.0 | built on `rc/v0.10.0` (B1 and B2 of [plan v0.10.0](../../plans/v0.10.0.md), with the fixes of the review of B1 and Q84; [record](../reviews/v0.10.0-bow.md)), not released; numbers checked by N1 ([record](../reviews/v0.9.0-numbers.md)) |
+| Arrows that stay, drop from stone and are picked up (WISH-073) | 0.10.0 | built: the material of every surface and the drop rule, and the saved record (section 14), on `rc/v0.10.0`; the arrow side of B3a and B3b, with Q85 and Q86, and B4, the pickup, with Q87, also there ([record](../reviews/v0.10.0-arrows.md)); not released |
 | Sword stamina (4.5), guard attacks and keep away (section 6, with the guard's run at a drawn bow), blocking (section 7), the guard's damage to the player (section 9), the varied falls (section 10, WISH-066) and the difficulty (section 12) | 0.11.0 | numbers checked by N1; its duel model is run again with the slash contact of 0.195 s before they are built (section 12) |
 
 Until K1, the player's blow keeps today's cone (1.9 m from the eye, about 53°), judged at its contact, with no wall
@@ -434,12 +437,21 @@ speed he aims for, and it must hold for the shot's whole cycle. So:
   1.6 × 1.6 / 1.79 = 1.43 m/s. A kick off the ladder leaves at 1.6 m/s over the ground.
 
 In the game the review's two loops back away at 1.69 m/s (sprint back, jump, draw on landing, loose in the air) and
-1.59 m/s (draw, loose, sprint while nocking), and a wounded guard strikes after 2.92 s and 1.42 s from 3 m. Tests:
-`a_drawn_bow_slows_the_player_to_crouch_speed`, `a_wounded_guard_catches_a_player_who_backs_away_with_a_drawn_bow` and,
-new, a_wounded_guard_catches_an_archer_who_kites_him, a_press_in_the_air_draws_once_he_stands,
-the_cap_holds_while_the_next_arrow_is_nocked and nobody_runs_with_a_drawn_bow (`equipment`), and
-a_speed_cap_holds_at_once_where_the_body_has_a_hold and a_speed_cap_holds_the_whole_speed_on_a_ladder_and_its_kick
-(`player::motor`).
+1.59 m/s (draw, loose, sprint while nocking), and a wounded guard strikes after 2.92 s and 1.42 s from 3 m.
+
+**Built** in B1 and its review fixes (plan v0.10.0, D18; [record](../reviews/v0.10.0-bow.md)). The cap is
+`player::SpeedCap`, a resource that is not saved. `equipment::cap_the_step` sets it each frame after `use_bow` from
+`equipment::bow_cap(bow, since_release)`: 1.6 m/s (`DRAWN_BOW_SPEED`) while the bow draws or is held, and for `RENOCK`
+after a shot; none otherwise. `player::scaled_params` applies it after the speed factor, the climb speed included, and
+hands it to the motor as `MoveParams::speed_cap`, which holds the real speed on the ground and on a ladder.
+`equipment::may_draw` starts a draw only on the ground or on a ladder. The cap is set in `Update`, so it holds from the
+fixed ticks of the next frame. Tests: `equipment::tests::a_drawn_bow_slows_the_player_to_crouch_speed`,
+`equipment::tests::a_wounded_guard_catches_a_player_who_backs_away_with_a_drawn_bow`,
+`equipment::tests::a_wounded_guard_catches_an_archer_who_kites_him`, `equipment::tests::a_draw_waits_for_the_ground_or_a_ladder`,
+`equipment::tests::a_press_in_the_air_draws_once_he_stands`, `equipment::tests::the_cap_holds_while_the_next_arrow_is_nocked`,
+`equipment::tests::nobody_runs_with_a_drawn_bow`, `player::tests::phases_and_speed_scaling`,
+`player::motor::tests::a_speed_cap_holds_at_once_where_the_body_has_a_hold` and
+`player::motor::tests::a_speed_cap_holds_the_whole_speed_on_a_ladder_and_its_kick`.
 
 ## 5. Guards at arm's length (0.8.0, WISH-057, R1 and R2)
 
@@ -717,9 +729,18 @@ long enough turns Suspicious without a bump; from then on he is awake, and a bla
 ([record](../reviews/v0.10.0-wounds.md), section 8.5). A head hit counts when one step of the flight meets the body and
 the head (`an_arrow_that_meets_body_and_head_in_one_step_takes_the_head`, `arrows`).
 
-**Not built yet** (B2): the spheres are not scaled to the guard's height, every arrow counts as fully drawn
-(`arrows::FULL_DRAW`), so no quick shot glances off in the game, and an arrow wound plays no flinch. An alerted guard
-already faces where the arrow came from; no game test checks that turn yet.
+**Built in B2** (plan v0.10.0, D6 to D8; [record](../reviews/v0.10.0-bow.md)). `arrows::guard_spheres`
+puts the body sphere's centre 1.15 m and the head's 1.65 m above the feet, each × the guard's height / 1.80 m
+(`STANDARD_HEIGHT`, from `GuardInfo.body.height`; a guard without `GuardInfo`, only in tests, counts as 1.80 m); the
+radii stay 0.32 m and 0.16 m, and a lying guard keeps 0.25 m for both. Each arrow carries the draw power the bow loosed
+it at (`Arrow.power`) to `hit_by_arrow`, and `fly_arrows` hands the rule the guard's `LastSight`. An arrow wound that
+leaves him standing sends `flinch::Wounded`, as a sword wound does. An alerted guard turns to where the arrow came from
+(A1's `take_points` sets his last known place). Tests: `arrows::tests::the_head_sphere_scales_with_the_guards_height`,
+`arrows::tests::an_arrow_at_the_knees_flies_on`, `arrows::tests::an_arrow_from_the_north_turns_the_guard_north`,
+`arrows::tests::an_arrow_wound_plays_a_flinch`, `equipment::tests::a_quick_shot_glances_off_an_alert_guard_in_the_game`,
+`equipment::tests::a_quick_shot_glances_off_an_investigating_guard_in_the_game` and, in `rr_core`,
+`ai::tests::behind_is_a_rule_of_the_blade_only`. A wound and a load in the same frame leave no flinch: the load runs after
+`flinch::start_flinches` (`flinch::tests::a_wound_and_a_load_in_the_same_frame_leave_no_flinch`).
 
 **Sword lines** (plan v0.10.0, D9). A sword wound says one of four lines of its own (`Bark::Cut`): "Ow! That's sharp,
 that is!", "Hey! I only just had this tunic mended!", "Right. Now it's personal." and "Ow! Wait, wait! I wasn't ready!"
@@ -1013,17 +1034,23 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 | 072 (Q83): a sleeper dies from a blade from any side unless he has bumped into the player; woken, he is only wounded | `a_sleeper_who_is_not_bumped_counts_as_unaware` (`ai`), `a_real_sleeper_dies_from_a_cut_in_bed_and_is_only_wounded_once_awake` (`equipment`) | 0.10.0 |
 | 072 (A2): the rules of the two rows above, in the core | `a_quick_shot_glances_off_an_investigating_guard_who_sees_the_player`, `a_blade_kills_only_a_guard_who_is_not_hunting_and_does_not_see_it_coming` (`ai`) | 0.10.0 |
 | 072 (D9): a sword wound has lines of its own; an arrow keeps the old ones; a pending line survives a save | `a_sword_wound_gets_a_line_of_its_own`, `an_arrow_wound_keeps_the_stick_lines` (`ai`), `a_save_with_a_sword_bark_pending_round_trips`, `a_version_4_save_with_a_hurt_bark_pending_loads` (`save`) | 0.10.0 |
-| Q63, Q81: a drawn bow caps every speed of the player at 1.6 m/s, sprint and ladder included | `a_drawn_bow_slows_the_player_to_crouch_speed` (`player`) | 0.10.0, not built (B1) |
-| 072: an arrow from the north turns the guard north | `an_arrow_from_the_north_turns_the_guard_north` (`arrows`) | 0.10.0, test not written (B2) |
-| 072 (N1): a broadhead or fire arrow below three quarters of a draw glances off a guard who is not unaware; the head sphere scales with the guard's height; an arrow at the knees flies on | `an_arrow_below_three_quarters_draw_glances_off` (`ai`), `the_head_sphere_scales_with_the_guards_height`, `an_arrow_at_the_knees_flies_on` (`arrows`; it passes today and guards the scaling) | 0.10.0, the glance built in `ai`; the rest not built (B2) |
+| Q63, Q81: a drawn bow caps every speed of the player at 1.6 m/s, sprint and ladder included; a slower player stays slower; nobody runs with the cap set; no draw starts in the air | `equipment::tests::a_drawn_bow_slows_the_player_to_crouch_speed`, `equipment::tests::a_wounded_guard_catches_a_player_who_backs_away_with_a_drawn_bow`, `equipment::tests::a_draw_waits_for_the_ground_or_a_ladder`, `equipment::tests::a_press_in_the_air_draws_once_he_stands`, `equipment::tests::nobody_runs_with_a_drawn_bow`, `player::tests::phases_and_speed_scaling`, `player::motor::tests::a_speed_cap_holds_at_once_where_the_body_has_a_hold`, `player::motor::tests::a_speed_cap_holds_the_whole_speed_on_a_ladder_and_its_kick` | 0.10.0, built (B1 and its review fixes) |
+| Q84: the cap holds for `RENOCK` after a shot, with the bow in hand or put away; a wounded guard catches an archer who kites him | `equipment::tests::the_cap_holds_while_the_next_arrow_is_nocked`, `equipment::tests::a_wounded_guard_catches_an_archer_who_kites_him` | 0.10.0, built (review fixes of B1) |
+| 072: an arrow from the north turns the guard north | `arrows::tests::an_arrow_from_the_north_turns_the_guard_north` | 0.10.0, built (B2) |
+| 072 (D8): an arrow wound that leaves the guard standing plays the flinch; a head kill and a glance play none; a load in the same frame drops it | `arrows::tests::an_arrow_wound_plays_a_flinch`, `flinch::tests::a_wound_and_a_load_in_the_same_frame_leave_no_flinch` | 0.10.0, built (B2 and the review fixes of B1) |
+| 072 (N1): a broadhead or fire arrow below three quarters of a draw glances off a guard who is not unaware, in the game too, where the arrow carries its draw power and the game reads the guard's sighting strength; the head sphere scales with the guard's height; an arrow at the knees flies on; "behind" is a rule of the blade only | `ai::tests::an_arrow_below_three_quarters_draw_glances_off`, `ai::tests::behind_is_a_rule_of_the_blade_only` (`rr_core`), `arrows::tests::the_head_sphere_scales_with_the_guards_height`, `arrows::tests::an_arrow_at_the_knees_flies_on` (it passed before B2 and guards the scaling), `equipment::tests::a_quick_shot_glances_off_an_alert_guard_in_the_game`, `equipment::tests::a_quick_shot_glances_off_an_investigating_guard_in_the_game` | 0.10.0, built (the glance in `ai` with A1, the rest in B2) |
 | 066: each direction its own fall; same seed, same fall; wall or table gives the slump | `each_hit_direction_gives_its_own_fall` (`falls`), `the_same_seed_gives_the_same_fall`, `a_wall_behind_gives_the_slump` | 0.11.0 |
 | 066: the body rests on the floor; carrying still works | `a_fallen_body_rests_on_the_floor` (`falls`), today's carry tests | 0.11.0 |
 | 073 (B3a, built): every collider has a material that keeps or drops; floor zone, covering and collider in that order; the drop point and the break | `every_collider_of_each_level_has_a_stuff`, `stuff_keeps_wood_earth_and_straw_and_drops_stone_and_metal`, `a_top_face_reads_the_floor_zone_and_a_side_its_covering`, `a_floor_zone_counts_only_at_its_floor`, `the_drop_point_lies_on_the_highest_box_below`, `an_arrow_in_a_railing_drops_at_its_foot`, `every_railing_face_has_a_drop_point` (`level::stuff`) | 0.10.0 |
 | 073 (saves, built): a damaged or surplus record is dropped alone; what a save writes loads back | `a_stuck_arrow_far_away_or_not_a_number_is_dropped`, `a_stuck_arrow_in_a_guard_who_is_not_in_the_save_is_dropped`, `any_stuck_arrows_are_written_and_load_back_as_written` (`save`) | 0.10.0 |
-| 073: wood keeps an arrow; stone drops it and breaks one in four (seeded) | `an_arrow_in_wood_stays` (`arrows`), `an_arrow_on_stone_breaks_one_time_in_four` | 0.10.0, the break built; the rest not built (B3a) |
-| 073: a picked-up arrow adds one, up to 20 | `a_picked_up_arrow_adds_one_up_to_the_limit` (`inventory`) | 0.10.0, not built (B4) |
-| 073: an arrow in a guard falls with the body; save and load keep stuck arrows; at most 60 | `an_arrow_in_a_guard_falls_with_him` (`arrows`), `stuck_arrows_survive_save_and_load` (`savegame`), `the_sixty_first_arrow_removes_the_oldest` (`arrows`) | 0.10.0, not built (B3b) |
-| 073 (plan v0.10.0, pass 2): a dropped arrow lies on the floor of the shooter's side below the hit, without a noise; an arrow in a walking guard moves with him; a fire arrow that hits a guard is used up; opening a chest drops the arrows in its top | `an_arrow_on_the_upstairs_outer_wall_drops_on_the_shooters_side`, `an_arrow_in_a_walking_guard_moves_with_him`, `a_fire_arrow_that_hits_a_guard_is_used_up` (`arrows`), `opening_a_chest_drops_the_arrows_in_its_top` (`chests`) | 0.10.0, the drop point built in `level::stuff`; the rest not built |
+| 073: wood keeps an arrow; stone drops it and breaks one in four (seeded by the level's name and the count of impacts, which a start and a load set to 0) | `arrows::tests::an_arrow_in_wood_stays`, `level::stuff::tests::an_arrow_on_stone_breaks_one_time_in_four`, `arrows::tests::one_dropped_arrow_in_four_breaks_by_the_count`, `arrows::tests::the_count_of_arrows_starts_at_0_at_a_mission_start_and_a_load` | 0.10.0, built (B3a and B3b) |
+| 073: a picked-up arrow adds one, up to 20; at 20 it stays and a note says so; the arrow under the crosshair wins and the thing beside it stays usable; only broadheads and blunt arrows at rest are offered, in the world or in a guard who is down; shouldering a body pulls its arrows, and those that do not fit lie beside it | `interact::tests::a_picked_up_arrow_adds_one_up_to_the_limit` (in `interact`: the pickup is a game rule; `rr_core` `inventory` stops at 20 with its own tests), `interact::tests::the_arrow_under_the_crosshair_wins_and_the_door_beside_it_opens`, `interact::tests::an_arrow_in_a_chest_lid_leaves_the_chest_usable`, `interact::tests::only_arrows_that_stay_are_offered`, `interact::tests::an_arrow_in_a_standing_guard_stays_and_one_in_a_lying_guard_is_taken`, `interact::tests::shouldering_a_body_pulls_its_arrows`, `interact::tests::shouldering_a_body_with_room_takes_every_arrow`, `interact::tests::a_blunt_arrow_dropped_from_the_door_is_taken_like_a_broadhead`, `interact::tests::an_arrow_is_reached_as_far_as_other_things`, `interact::tests::the_arrow_under_the_crosshair_wins_over_loot_in_front_of_it`, `interact::tests::arrows_are_offered_by_name_and_a_shouldered_body_says_what_it_gave`, `interact::tests::an_arrow_that_does_not_fit_lies_beside_the_body_like_one_that_slipped_out`, `interact::tests::an_arrow_on_the_floor_above_is_not_taken_through_the_ceiling`, `interact::tests::a_press_is_done_before_a_save_or_load_of_the_same_frame` | 0.10.0, built (B4), in review |
+| 073: an arrow in a guard falls with the body; save and load keep stuck arrows; at most 60 | `arrows::stay::tests::an_arrow_in_a_guard_falls_with_him`, `savegame::tests::stuck_arrows_survive_save_and_load`, `arrows::stay::tests::the_sixty_first_arrow_removes_the_oldest`, `arrows::stay::tests::sixty_stuck_arrows_stay_within_their_limits` | 0.10.0, built (B3b) |
+| 073 (plan v0.10.0, pass 2): a dropped arrow lies on the floor of the shooter's side below the hit, without a noise; an arrow in a walking guard moves with him; a fire arrow that hits a guard is used up; opening a chest drops the arrows in its top | `level::stuff::tests::an_arrow_on_the_upstairs_outer_wall_drops_on_the_shooters_side`, `arrows::tests::a_dropped_arrow_makes_no_second_noise`, `arrows::stay::tests::an_arrow_in_a_walking_guard_moves_with_him`, `arrows::stay::tests::a_fire_arrow_that_hits_a_guard_is_used_up`, `chests::tests::opening_a_chest_drops_the_arrows_in_its_top` | 0.10.0, built (B3a and B3b) |
+| 073 (B3a, the arrow side): a broadhead sticks where the material keeps and drops where it does not; a blunt arrow drops from every material and lies at a guard's feet; a broadhead that glances off lies at his feet unbroken; a fire arrow that drops burns on where it lies; at the level's edge with nothing below the arrow is gone; a box without a material keeps; the tie rule holds in flight | `arrows::tests::a_blunt_arrow_drops_from_wood`, `arrows::tests::a_glancing_arrow_drops_at_his_feet_unbroken`, `arrows::tests::a_fire_arrow_that_drops_from_stone_burns_where_it_lies`, `arrows::tests::an_arrow_at_the_edge_of_the_level_is_gone_at_once`, `arrows::tests::where_an_arrow_comes_to_rest`, `arrows::tests::the_material_at_the_hit_decides_and_a_box_without_one_keeps`, `arrows::tests::arrows_point_along_their_flight`, `arrows::tests::a_blunt_arrow_knocks_out_an_unaware_guard_with_a_loud_thud`, `arrows::tests::the_nearest_hit_wins` | 0.10.0, built |
+| 073 (Q85): a fire arrow never breaks; a dropped arrow lies along the face it fell from, clear of the walls, and across a walled stair; a broken arrow snaps and throws splinters, at most two breaks at once; a load or a mission start takes the splinters away | `arrows::tests::a_fire_arrow_never_breaks_off_stone`, `arrows::tests::a_dropped_arrow_lies_along_the_wall_out_of_it`, `arrows::lying::tests::a_dropped_arrow_stays_out_of_the_wall_and_the_corner`, `arrows::lying::tests::an_arrow_too_long_for_its_room_lies_in_the_middle`, `arrows::lying::tests::a_dropped_arrow_lies_along_the_face_it_hit`, `arrows::lying::tests::an_arrow_dropped_on_walled_stairs_lies_across_its_step`, `arrows::lying::tests::an_end_more_than_a_little_above_what_is_under_it_turns_the_arrow`, `arrows::lying::tests::an_arrow_with_no_face_to_lie_across_keeps_its_line`, `arrows::lying::tests::a_step_of_just_sag_keeps_the_arrow_along_at_any_height`, `arrows::tests::a_broken_arrow_snaps_and_splinters`, `arrows::tests::only_a_broken_arrow_snaps`, `arrows::tests::at_most_two_breaks_show_their_splinters`, `arrows::splinters::tests::a_break_throws_four_to_six_splinters_off_the_face`, `arrows::splinters::tests::a_splinter_flies_lands_and_lies_still`, `arrows::splinters::tests::splinters_fly_past_a_stray_child_and_go_with_their_break`, `audio::synth::tests::an_arrow_snap_is_short_dry_and_bright`, `flow::tests::a_load_or_a_mission_start_takes_the_splinters_away` | 0.10.0, built (review fixes of B3a) |
+| 073 (B3b): water, fire and poison arrows are used up; an arrow in a guard sits in the drawn part it follows and goes only with him; leaves and lids drop the arrows in them; a carried body keeps its arrows; a burning fire arrow is not saved; a new mission and a restart clear the arrows | `arrows::tests::a_poison_arrow_is_used_up_at_impact`, `arrows::tests::a_fire_arrow_is_used_up_when_it_burns_out_or_is_put_out`, `arrows::stay::tests::an_arrow_in_a_guard_sits_in_the_part_it_follows`, `arrows::stay::tests::every_axis_lies_in_its_drawn_part_and_no_two_meet`, `arrows::stay::tests::an_arrow_goes_with_its_guard_and_only_with_him`, `arrows::stay::tests::an_arrow_in_a_carried_body_goes_with_it_and_stays_when_it_is_put_down`, `arrows::stay::tests::a_new_mission_and_a_restart_clear_the_arrows_that_stay`, `link_doors::tests::arrows_stuck_in_a_link_door_go_with_its_leaves`, `link_doors::tests::a_guard_with_arrows_beside_an_opening_link_door_keeps_them`, `flow::tests::an_arrow_in_a_key_door_drops_when_it_opens`, `interact::tests::an_arrow_in_a_yard_door_drops_when_it_swings`, `interact::tests::an_arrow_in_the_open_box_of_a_yard_door_drops_when_it_closes_or_turns_back`, `interact::tests::an_arrow_that_meets_a_yard_door_in_the_tick_it_starts_to_swing_does_not_hang_in_the_doorway`, `savegame::tests::a_burning_fire_arrow_is_not_saved`, `arrows::stay::tests::records_list_an_arrow_without_a_number_last_and_skip_a_holder_that_is_no_guard`, `arrows::stay::tests::a_record_held_by_a_guard_not_in_this_level_is_left_out` | 0.10.0, built (B3b and its review fixes) |
+| 073 (Q86): an arrow that a guard who is down would draw below his floor slips out and lies beside him | `arrows::stay::slip::tests::an_arrow_in_his_back_slips_out_as_he_falls_and_one_in_his_front_or_side_stays`, `arrows::stay::slip::tests::on_an_upper_floor_it_lies_on_that_floor`, `arrows::stay::slip::tests::a_body_put_down_lets_the_arrow_slip_out_in_that_frame`, `arrows::stay::slip::tests::after_a_load_the_arrow_slips_out_as_he_falls_or_lies_where_it_lay`, `arrows::stay::slip::tests::a_lying_guard_keeps_an_arrow_above_the_floor_and_lets_one_below_it_slip_out_at_once` | 0.10.0, built (review fixes of B3b) |
 
 ## 14. Saves and releases
 
@@ -1046,17 +1073,59 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   the save. One limit: a file whose record holds `null` or a number too large for an `f32` is refused whole, as any such
   file is. A pending `Bark::Cut` is saved like any line; `Hurt` keeps its shape for version 4 saves.
   The longest record measured 308 bytes, the next 304, and sixty 18,244 bytes (limits 340 bytes and 20 KiB).
-- The game writes the list of stuck arrows empty until B3b. B3 must build each record with `StuckArrow::new`, never list
-  a fire, water or poison arrow, and name only a guard of the save as holder.
-- **Arrows that stay, built so far** (plan v0.10.0, D10, the material half of B3a). The material of a collider is
-  `level::blueprint::Stuff`; the lookup and the drop rule are in `level::stuff` (`material_at`, `floor_zone`,
-  `first_hit`, `drop_point`, `breaks`). No arrow uses them yet. Readings taken: an `Air` box (the level edge, the quay
+- **The saved arrows, built in B3b**. `arrows::stay::records` fills `WorldState.stuck_arrows` in
+  `savegame::capture`, oldest first, each record made by `StuckArrow::new`: only broadheads and blunt arrows, a guard
+  holder by his `GuardId`, never a fire, water or poison arrow. `arrows::stay::restore`, called by `savegame::apply`
+  after the doors, spawns each record and puts the held ones on their bodies at once. A record held by a guard who is not
+  in the level is left out. An arrow without a number is listed last, as the newest.
+- **Arrows that stay, as built** (plan v0.10.0, D10; the material half of B3a on `rc/v0.10.0`, the rest on
+  `rc/v0.10.0`). The material of a collider is `level::blueprint::Stuff`; the lookup and the drop rule are in
+  `level::stuff` (`material_at`, `floor_zone`, `first_hit`, `drop_point`, `breaks`). Readings taken: an `Air` box (the level edge, the quay
   edge, the rope guard, a railing) never catches a dropped arrow; coverings count on sides and undersides only; water
   drops; flames and coals are `Air`; a floor zone counts on a top face only when the top lies at most 0.2 m
   (`ZONE_FLOOR`) above the zone's floor side. Known limits: an arrow that meets a drawn baluster, post or rail of a
   mission railing drops; the open room under tables, chairs and benches and the open sides of four-poster beds stay
   solid, so an arrow there stays in the face of the box, in the air. A dropped arrow lies on the top of the box itself.
-  In a test that builds a `StaticWorld` by hand, a box without a material counts as not `Air`.
+  In a test that builds a `StaticWorld` by hand, a box without a material counts as not `Air`, and an arrow keeps
+  there.
+- **The arrow side of B3a** ([record](../reviews/v0.10.0-arrows.md), section 8). Arrows use the rule: a
+  broadhead sticks where the material keeps and drops at once where it does not, onto the highest box below, silent;
+  one in four of the drops off a hard material breaks, seeded by the level's name and `arrows::ShotCount`. Readings:
+  the count counts impacts on a box, a guard or the dummy, and an arrow that falls out of the world is not counted (A1);
+  a blunt arrow drops from every material and lies at a guard's feet, unbroken; one in the yard's dummy is gone (A2);
+  only a drop off a hard material breaks, never one off `Air` or `Water` and never a fire arrow (A3); a box without a
+  material keeps (A4); a lying arrow lies flat (A5); "at his feet" is 0.1 m out from his middle past where the arrow met
+  him, dropped like any arrow (A6); a glance is a broadhead whose outcome is `Startled`, and it lies at his feet; a fire
+  arrow on a guard is used up, a glance included (A7).
+- **Arrows that stay, B3b** (record, section 9). No lifetime: an arrow at rest stays, at most 60
+  (`MAX_STUCK_ARROWS`; `arrows::stay::keep_the_newest` removes the oldest, whatever holds it). Water and poison arrows are
+  used up at impact; a fire arrow at rest is used up once it has burnt out (8 s) or is put out, its light with it. A
+  broadhead that wounds or kills a guard stays in him (`arrows::stay::HeldBy`), with its place and direction in the
+  frame of his body at rest. Readings: the drawn arrow follows the one of his eleven drawn parts whose axis lies nearest
+  its tip, so a load finds the same part without a field (B1, B2); at the hit it keeps its flight direction and its tip
+  moves onto the axis of the drawn part nearest its line of flight within 0.7 m past the hit (B3); only broadheads that
+  do not glance off stay in a guard (B4); the 60 count every arrow at rest, a save keeps the newest 60 broadheads and
+  blunt arrows (B5); off a leaf an arrow goes back the way it came, seen from above, to the edge of the leaf's box and
+  0.1 m beyond, onto the highest box below, silent and unbroken (B6); a chest drops the arrows in its top as soon as its
+  lid is above 0 (B7); a yard door drops the arrows in the end box its collider leaves, as it starts from an end and as
+  it turns back half way (B8); a carried, shouldered or dropped body keeps its arrows (B9); no arrow in a guard burns
+  (B10); a loaded arrow has no speed, age 0 and full draw power (B11). The follow runs in `PostUpdate`, after
+  everything that poses or moves a guard; `fly_arrows` runs after `level::sync_static_world`. Known limits: the lying
+  hit spheres stay at a guard's feet, so an arrow shot at a lying guard sits in his shins or feet; an arrow in the open
+  room of a table, chair, bench or bed stays in the face of its box, in the air.
+- **Picking an arrow up, B4** (record, section 10). The use key takes the broadhead or blunt
+  arrow at rest under the crosshair, in the world or in a guard who is down and not carried, one at a time: "Take the
+  arrow" or "Take the blunt arrow"; the note is "Took 1 broadhead arrow". It plays the pickup sound and makes no noise.
+  At 20 of its kind the arrow stays and the note says "No room: you carry 20 broadhead arrows already". Shouldering a
+  body pulls its arrows in the same press: those that fit go into the quiver, the rest lie beside him ("Pulled 2
+  arrows out of Gerald; the quiver is full, 1 drops beside the body"). Readings: shot arrows join the things in an open
+  chest in the first list of `pick_with_priority`, where the nearest on the view ray wins, so an arrow wins only while
+  the crosshair passes through its grab sphere of 0.15 m round the middle of the shaft that shows (`ARROW_GRAB`), and a
+  door, chest or body round it stays usable when aimed beside it; aimed at the arrow it also wins over a coin or a
+  candle in front of it (C1); at 20 the press uses nothing behind the arrow (C2, Q87); an arrow in a guard who stands is not
+  offered (C3); the prompt and the notes are those of the other pickups (C4); an arrow pulled out that does not fit
+  lies on the floor beside him by the rule of Q86, and loses its hold in the same command (C6); a lying arrow offers the back half of its shaft (C7), 1 cm above it, so the floor it lies on hides it from below. A narrower priority was built and dropped,
+  because a lying guard's sphere sits at his feet (C8). The reach is `REACH`, 2.3 m to the sphere, as for every thing.
 - **Broken and lying arrows** (plan v0.10.0, D10, review fixes of the arrow side of B3a; [Q85](../../questions.md),
   decided 2026-12-26 on the owner's word to answer open questions). A fire arrow never breaks: it lies and burns for
   8 s where it lies. A dropped arrow lies flat along the face it dropped from (`arrows::lying`): off a wall along the
@@ -1068,9 +1137,7 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   splinters, seeded by the impact's number, that spring off the face, fall towards the floor below and are gone after
   0.5 s (`arrows::splinters`). At most two breaks show splinters at once. The snap is no noise for the guards, the
   splinters give no light and are not saved. An arrow lost at the level's edge or a water arrow that bursts gives
-  neither. Tests: a_fire_arrow_never_breaks_off_stone, a_dropped_arrow_lies_along_the_wall_out_of_it,
-  a_dropped_arrow_stays_out_of_the_wall_and_the_corner, a_broken_arrow_snaps_and_splinters, only_a_broken_arrow_snaps,
-  at_most_two_breaks_show_their_splinters, an_arrow_snap_is_short_dry_and_bright.
+  neither. Tests: the Q85 row of section 13.
 - **An arrow in a guard who lies on it** (plan v0.10.0, D10, review fixes of B3b; [Q86](../../questions.md), decided
   2026-12-26 on the owner's word to answer open questions). A guard falls onto his back, so an arrow in his back, his
   seat or the backs of his legs would reach below the floor he lies on. In the first frame in which a guard who is down
@@ -1081,10 +1148,7 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   rose in flight and to his feet otherwise; on his other side when a wall stands there or the floor lies more than
   0.1 m off his own; beyond his feet when both sides are blocked; along its line clear of the walls (`arrows::lying`).
   It stays whole, makes no sound and no noise, and is then an arrow of the world. An arrow above the floor stays in him.
-  Tests: an_arrow_in_his_back_slips_out_as_he_falls_and_one_in_his_front_or_side_stays,
-  on_an_upper_floor_it_lies_on_that_floor, a_body_put_down_lets_the_arrow_slip_out_in_that_frame,
-  after_a_load_the_arrow_slips_out_as_he_falls_or_lies_where_it_lay,
-  a_lying_guard_keeps_an_arrow_above_the_floor_and_lets_one_below_it_slip_out_at_once (`arrows::stay::slip`).
+  Tests: the Q86 row of section 13 (`arrows::stay::slip`).
 - 0.11.0 saves the rest of the fight (fight state and timer, pause, the keep-away point, the parry after a melee wound),
   the token holders (up to two, N1), the block and the fall pose, so it raises `SAVE_VERSION` to 6. The place a guard
   walks to round the player (6.3, N1) is derived from the guards in the fight and is not saved.

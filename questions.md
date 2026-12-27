@@ -1164,3 +1164,15 @@ that stays above the floor (in his front, his side or his head) stays in him.
 - Note: the same review fixed more without a new rule. An arrow that stays in him is now drawn with him in the very
   frame a body is put down, a yard door that turns back half way drops the arrows in the box it leaves, and an arrow
   that meets a yard door in the tick it starts to swing no longer sticks in the empty doorway.
+
+## Q87. What does the use key do on an arrow when the quiver is full? (2026-12-27)
+
+You carry at most 20 arrows of a kind. With 20 broadheads you point at one more, stuck in a door, and press the use key.
+The review of the commit that lets you take arrows back asked whether the press should then use the door behind it.
+
+Proposal: the press takes nothing, and a note says that the quiver is full. The door, the chest or the body behind the
+arrow is used by aiming beside the arrow, which is small. So one press never does a thing you did not point at.
+
+- Answer: **GO** (decided 2026-12-27, on your word to answer open questions; you can change it). Built in 0.10.0
+  ([plan v0.10.0](plans/v0.10.0.md), D10).
+- Other choice: with a full quiver the arrow is not offered, and the press goes to the thing behind it.

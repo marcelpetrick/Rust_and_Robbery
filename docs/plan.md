@@ -87,22 +87,12 @@ never published.
 
 ## In progress
 
-State on 2026-12-26 19:55 (Berlin): work on v0.10.0 ("the fight, part 3") is paused; nothing of it is released. The newest
-release is 0.9.1. Merged into `rc/v0.10.0` ([plan v0.10.0](../plans/v0.10.0.md), section 7): wound points, mail and the
-slower wounded guard (A1), a guard who sees you is wounded, not killed, from the front (A2), sword lines (A3)
-([record](reviews/v0.10.0-wounds.md)), and the material of every surface ([record](reviews/v0.10.0-arrows.md)).
-
-Committed on work branches, not merged into `rc/v0.10.0` yet:
-
-- `wip/arrows` (`69688d3`): the slow drawn bow (B1), zones, draw power and flinch (B2), arrows that drop from stone (B3a)
-  and arrows that stay, also in guards and in saves (B3b).
-- `wip/stuff` (`48143e6`): the review fixes of B1 and B2 (Q84), and the snap and splinters of a broken arrow (Q85).
-- `wip/stay` (`7f38f7a`): both branches above, joined.
-
-Begun, not committed and not fully tested: picking up arrows (B4); the fixes of the review of B3b, with an arrow that slips
-out beside a fallen guard (Q86) and no snap for a poison arrow; an arrow that floats above walled stairs, and splinters that
-outlive a load. Next: finish these three, review B4, merge, then the documents of B1 to B4, profiling, the full pipeline
-with coverage, maintenance, release texts and pictures.
+State on 2026-12-27 15:55 (Berlin): work on v0.10.0 ("the fight, part 3") resumed; nothing of it is released, and 0.9.1 is
+the newest release. All of streams A and B is on `rc/v0.10.0` with the fixes of its reviews
+([plan v0.10.0](../plans/v0.10.0.md), section 7): the wound points ([record](reviews/v0.10.0-wounds.md)), the slow drawn
+bow and the arrow zones ([record](reviews/v0.10.0-bow.md)), and arrows that drop, break, stay, slip out and can be taken
+back ([record](reviews/v0.10.0-arrows.md)). Next: the full pipeline with coverage, the profiling runs, the looks on a GPU,
+the WISH-021 recording, the release commits R1 and R2.
 
 State on 2026-12-26 13:05 (Berlin): v0.9.1 ("the fight, part 2") is the latest published release: every job of its release
 run 51938581578 passed, Windows included, the seven files match `SHA256SUMS.txt`, and the page starts with the changelog
@@ -233,8 +223,8 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Combat system rethought, realistic guard attacks | WISH-068 (owner 2026-12-12) | `wip/numbers` | Design done (0.8.0 rules settled); numbers checked by study N1 (combat design revision 6, [record](reviews/v0.9.0-numbers.md), merged into `rc/v0.10.0`; Q77, Q79); guard attacks in v0.11.0 (Q68) |
 | Lock picking as a small game | WISH-069 (owner 2026-12-12) | — | Planned; release v0.12.0 |
 | Main menu on a parchment town map in book letters | WISH-070 (owner 2026-12-12) | — | Planned; release v0.13.0 |
-| Arrows wound; only a head shot kills an unaware guard | WISH-072 (owner 2026-12-12) | `wip/wounds`, `wip/arrows` | In progress: A1 to A3 of [plan v0.10.0](../plans/v0.10.0.md) merged into `rc/v0.10.0` on 2026-12-26 ([record](reviews/v0.10.0-wounds.md)); open: B2; numbers checked by study N1; Q76 keeps "a head shot kills", also for a fighting guard; release v0.10.0 "the fight, part 3" |
-| Shot arrows stay and can be picked up | WISH-073 (owner 2026-12-12) | `wip/arrows` | In progress: the material half of B3a of [plan v0.10.0](../plans/v0.10.0.md) merged into `rc/v0.10.0` on 2026-12-26 ([record](reviews/v0.10.0-arrows.md)); open: its arrow side, B3b, B4; release v0.10.0 "the fight, part 3" |
+| Arrows wound; only a head shot kills an unaware guard | WISH-072 (owner 2026-12-12) | `wip/wounds`, `wip/stay` | In progress: A1 to A3 of [plan v0.10.0](../plans/v0.10.0.md) merged into `rc/v0.10.0` on 2026-12-26 ([record](reviews/v0.10.0-wounds.md)); B1 and B2 merged on 2026-12-27 ([record](reviews/v0.10.0-bow.md)); numbers checked by study N1; Q76 keeps "a head shot kills", also for a fighting guard; release v0.10.0 "the fight, part 3" |
+| Shot arrows stay and can be picked up | WISH-073 (owner 2026-12-12) | `wip/stay` | In progress: the material half of B3a of [plan v0.10.0](../plans/v0.10.0.md) merged into `rc/v0.10.0` on 2026-12-26 ([record](reviews/v0.10.0-arrows.md)); its arrow side, B3b and B4 merged on 2026-12-27; release v0.10.0 "the fight, part 3" |
 | A textured dog | WISH-074 (owner 2026-12-12) | — | Planned; release v0.12.0 |
 | Every item has its own model; a key is a key | WISH-075 (owner 2026-12-12) | — | Planned; release v0.12.0 |
 | A satchel to open; the player chooses what to eat | WISH-076 (owner 2026-12-12) | — | Planned; release v0.12.0 |
@@ -260,9 +250,8 @@ no healing while the world is paused.
 
 ## Next
 
-1. Build the rest of [plan v0.10.0](../plans/v0.10.0.md) ("the fight, part 3") in the order of its D3: B1, B2, the arrow
-   side of B3a, B3b and B4, then M1, R1 and R2, with the profiling runs P10 and P11; T5, the quiet frame-rate
-   run of Q48 and Q69, runs when the computer is quiet.
+1. Finish [plan v0.10.0](../plans/v0.10.0.md) ("the fight, part 3"): the profiling runs P10 and P11, M1, the full pipeline, R1 and R2; T5,
+   the quiet frame-rate run of Q48 and Q69, runs when the computer is quiet.
 2. Mutation testing only when the owner says "now we do mutation testing" (Q53).
 
 ## Open questions
@@ -277,6 +266,7 @@ arc). Q62 (who dies from one sword blow) and Q63 (a drawn bow slows you, moved b
 from study N1, are decided on 2026-12-26 on the same word: a head shot kills, also a fighting guard (Q76, the owner's
 words kept); the archer loop stays a known limit (Q77); Q62 stays as agreed (Q78); the corridor is accepted and the wall
 case measured in v0.11.0 (Q79). Q80 (hunting guards stay on their floor once guards walk stairs), Q81 (the drawn bow slows you from v0.10.0) are proposed GO;
-Q82 (guards walk stairs from v0.11.0) and Q83 (a sleeper who is neither bumped nor hunting counts as unaware) are
-decided GO on the same word.
+Q82 (guards walk stairs from v0.11.0), Q83 (a sleeper who is neither bumped nor hunting counts as unaware), Q84 (the
+slow bow holds while the next arrow is nocked), Q85 (a broken arrow snaps and splinters) Q86 (an arrow in a guard's
+back slips out beside him when he falls on it) and Q87 (a full quiver takes nothing) are decided GO on the same word.
 New owner inputs go into [decision record 0002](decisions/0002-owner-wishes.md) first.
