@@ -33,7 +33,7 @@ fn power(frame: &[f32]) -> Vec<f32> {
 }
 
 /// Energy-weighted mean spectrum over the whole sound.
-fn spectrum(samples: &[f32]) -> Vec<f32> {
+pub(super) fn spectrum(samples: &[f32]) -> Vec<f32> {
     let mut sum = vec![0.0; FRAME / 2];
     let mut padded = samples.to_vec();
     padded.resize(samples.len().max(FRAME), 0.0);
@@ -46,7 +46,7 @@ fn spectrum(samples: &[f32]) -> Vec<f32> {
 }
 
 /// Hertz of one spectrum bin.
-fn bin_hz(k: usize) -> f32 {
+pub(super) fn bin_hz(k: usize) -> f32 {
     k as f32 * SR / FRAME as f32
 }
 
@@ -230,6 +230,10 @@ fn every_floor_sound_is_clean() {
         Sfx::DogWhine,
         Sfx::Rustle,
         Sfx::PegTock,
+        Sfx::GuardGrunt,
+        Sfx::GuardWhoosh,
+        Sfx::PlayerThud,
+        Sfx::SteelClang,
     ];
     for sfx in floors.chain(extra) {
         for seed in 0..3 {

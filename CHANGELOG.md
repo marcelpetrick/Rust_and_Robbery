@@ -12,6 +12,11 @@ hand-written section of this file is put above them.
   0.8 s: step back during the wind-up and the blow misses. One guard strikes at a time. A sword takes 50 health, Gerald's
   wooden practice sword and a club 34; servants and sleepers carry no weapon. A guard calls for help when he spots you,
   once per hunt, and again at each wound (WISH-068).
+- **guards:** You see a guard draw his weapon when he starts to hunt you and sheathe it when he goes back to his round;
+  his scabbard hangs empty meanwhile. He holds it ready, takes it back over his shoulder before he strikes and chops
+  down at you. Servants and sleepers carry nothing, and Gerald drills with his wooden practice sword (WISH-068).
+- **audio:** A guard grunts as he winds up, which you hear from every side, his blow whooshes, and a hit on you thuds
+  (WISH-068).
 - **save:** Saves are version 6 and keep a fight in progress. Older saves load with no fight under way; 0.10.x refuses a
   version 6 save.
 

@@ -519,6 +519,20 @@ Timers count whole microseconds, and a boundary inside a step hands the rest of 
 - No parry, flinch or stagger yet (F3); no second token and no places (F2); the block is saved but not raised (F5);
   unarmed guards follow and hold the stand-off without a blow until keep away (F6).
 
+**As built in F4 of plan v0.11.0** (the look and the sounds of 6.2; records [poses](../reviews/v0.11.0-guard-poses.md)
+and [sounds](../reviews/v0.11.0-fight-sounds.md)). A guard carries the weapon of his look (`Look.weapon`, 6.1): he
+draws it in 0.6 s from his alert, holds it while he hunts and sheathes it when he is back on his round; the scabbard
+is empty while it is in his hand. Servants and sleepers carry nothing, Gerald the practice sword. The rig poses the
+weapon arm from the phase of his fight and its progress (`Guard.fight`) and the time since his last parry
+(`GuardWalk.parry`, set from F3 on): ready in the approach and the stand-off, back over the shoulder in the wind-up
+(club: up high), a chop that puts the tip over the reach at the contact, low in the recovery, thrown back in the
+stagger. The raised empty arm of 0.8.0 is gone: an unarmed guard never strikes, so his arm hangs. The grunt plays at the
+start of each wind-up, from the guard's mouth; the whoosh at each strike, in front of him towards the player; the thud
+once for each hit, in the player's head (`audio::fight`, from the `GuardEvent`s of F1a). The clang of a parry and a
+block is built and comes with F3 and F5. The tip test poses the end of the strike; the frame that the game draws at
+the contact already shows the recovery up to one step in, because the fight rules move on at the boundary (record of
+the poses, "Join").
+
 ### 6.1 Who fights
 
 | Who | Spawned today as | 0.8.0 | 0.9.0 | Damage per blow (0.9.0) | Sword blows that drop him when alert: slash / thrust |
@@ -533,7 +547,8 @@ Sentries and patrols take the tier of the job's employer (AI-007), set in the le
 are rich (job 1, a cloth merchant who owns half the docks; job 2, the Harbour Guild, [story](story.md)), so both keep
 `Professional` and look as today. Reason: AI-007 is met by data, and no armed guard of today changes his look or his
 pictures. Servants and sleepers lose the sword they wear today, so pictures that show one change. Tests:
-`guards::tests::role_and_job_give_the_tier_weapon_and_damage_of_the_table` (0.11.0, F1a), `servants_and_sleepers_carry_no_sword`.
+`guards::tests::role_and_job_give_the_tier_weapon_and_damage_of_the_table` (0.11.0, F1a), `servants_and_sleepers_carry_no_sword`,
+`real_servants_and_sleepers_carry_nothing_and_gerald_the_practice_sword` (0.11.0, F4).
 
 ### 6.2 States of a guard blow
 
