@@ -22,6 +22,8 @@ use bevy::math::{Quat, Vec3};
 /// How well an employer pays, which decides the gear; the hit rules of
 /// `rr_core::ai` read it too.
 pub use rr_core::ai::Tier;
+/// What a guard fights with (D5); read from the look, not saved.
+pub use rr_core::ai::Weapon;
 
 /// Group of parts that move together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -144,6 +146,8 @@ pub struct Look {
     /// How rusty his helmet, plates, hilt, lantern and mail are
     /// (WISH-088).
     pub wear: Wear,
+    /// What he fights with (D5): the brain reads its damage at contact.
+    pub weapon: Weapon,
 }
 
 /// Gerald: a tall, thin, nervous trainee of the town militia, lost in a
@@ -163,6 +167,9 @@ pub const GERALD: Look = Look {
     lantern: false,
     peg: None,
     wear: Wear::Light,
+    // In the yard Gerald drills with wood (Q92); servants and sleepers who
+    // wear his look carry nothing (see `guards::mission_guard`).
+    weapon: Weapon::PracticeSword,
 };
 
 /// Sergeant Ottokar: short, broad, grey-bearded, kettle hat and a faded
@@ -182,6 +189,7 @@ pub const OTTOKAR: Look = Look {
     lantern: true,
     peg: None,
     wear: Wear::Worn,
+    weapon: Weapon::Sword,
 };
 
 /// A village watchman: a linen shirt, a brown wool vest, a cap and a club.
@@ -200,6 +208,7 @@ pub const WATCHMAN: Look = Look {
     lantern: true,
     peg: None,
     wear: Wear::Heavy,
+    weapon: Weapon::Club,
 };
 
 /// A town militiaman: natural gambeson and an iron kettle hat.
@@ -218,6 +227,7 @@ pub const MILITIA: Look = Look {
     lantern: false,
     peg: None,
     wear: Wear::Worn,
+    weapon: Weapon::Sword,
 };
 
 /// A professional guard of a rich house: bascinet, mail and a woad-blue
@@ -237,6 +247,7 @@ pub const PROFESSIONAL: Look = Look {
     lantern: false,
     peg: None,
     wear: Wear::Clean,
+    weapon: Weapon::Sword,
 };
 
 /// Heights a hired guard may have.
@@ -321,6 +332,11 @@ pub fn look_for(tier: Tier, seed: u32) -> Look {
         lantern: tier == Tier::Watchman || mix(seed, 11).is_multiple_of(4),
         peg: None,
         wear: pick(&WEARS[tier as usize], seed, 12),
+        weapon: if tier.sword() {
+            Weapon::Sword
+        } else {
+            Weapon::Club
+        },
     }
 }
 

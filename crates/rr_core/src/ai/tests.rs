@@ -446,7 +446,7 @@ fn alerted_guard_reacts_after_delay_then_pursues() {
     assert_eq!(out.face, Some(ahead(5.0)));
     close(out.speed, 3.8);
     assert!(is_kind(out.bark, Bark::Spotted));
-    assert!(!out.caught_player);
+    assert_eq!(out.fight, FightCues::default());
 }
 
 #[test]
@@ -504,63 +504,29 @@ fn pursuing(guard_eye: f32, player_eye: f32, ground: f32, rise: f32) -> (Guard, 
 }
 
 #[test]
-fn pursuit_catches_at_arms_length_on_the_ground() {
-    // (guard eye, player eye, ground distance, rise of the player's feet, caught)
+fn pursuit_runs_at_the_player_and_leaves_the_blow_to_the_fight() {
+    // (guard eye, player eye, ground distance, rise of the player's feet).
+    // An unarmed guard never fights; the reach of a blow is the strike's
+    // (`fight::tests::a_strike_lands_only_within_1_25_m_and_60_degrees`).
     let cases = [
-        (1.6, 1.6, 1.2, 0.0, true),
-        (1.6, 1.6, 1.25, 0.0, true),
-        (1.6, 1.6, 1.26, 0.0, false),
-        (1.568, 1.62, 1.25, 0.0, true),
-        // A crouched player beside a tall guard: the eyes do not count.
-        (1.70, 0.88, 1.25, 0.0, true),
-        (1.70, 0.88, 1.4, 0.0, false),
-        // Just below the height band: still the guard's own reach.
-        (1.6, 1.89, 1.25, 0.29, true),
-        (1.6, 1.89, 1.3, 0.29, false),
-        // In the height band, up or down: 1.6 m.
-        (1.6, 1.9, 1.6, 0.3, true),
-        (1.6, 1.3, 1.6, -0.3, true),
-        (1.6, 3.2, 1.6, 1.6, true),
-        (1.6, 3.2, 1.61, 1.6, false),
-        // A player on a wall top above is out of reach, though close.
-        (1.6, 3.3, 1.5, 1.7, false),
+        (1.6, 1.6, 1.2, 0.0),
+        (1.70, 0.88, 1.25, 0.0),
+        (1.6, 1.9, 1.6, 0.3),
+        (1.6, 3.3, 1.5, 1.7),
     ];
-    for (guard_eye, player_eye, d, rise, caught) in cases {
+    for (guard_eye, player_eye, d, rise) in cases {
         let (mut g, p) = pursuing(guard_eye, player_eye, d, rise);
         let out = tick(&mut g, &p, DT);
         let player = p.player_pos;
-        assert_eq!(
-            out.caught_player, caught,
-            "{guard_eye} {player_eye} {d} {rise}"
-        );
+        assert_eq!(out.fight, FightCues::default());
+        assert_eq!(g.fight, None);
         assert_eq!(g.last_known, Some(player));
         assert_eq!(g.state, AwarenessState::Pursuit);
         assert_eq!(out.face, Some(player));
         // The game stops the guard at his stand-off, not the brain.
         assert_eq!(out.desired_move, Some(player));
+        close(out.speed, 3.8);
     }
-}
-
-#[test]
-fn a_crouched_player_one_step_below_is_caught() {
-    // The tallest guard's eyes at 1.72 m; a crouched player (eyes 0.88 m
-    // above his feet) on a floor one 0.3 m step down: his eyes are 1.14 m
-    // below the guard's, but reach compares the feet.
-    for ground in [1.0, 1.25, 1.6] {
-        let (mut g, p) = pursuing(1.72, -0.3 + 0.88, ground, -0.3);
-        assert!(tick(&mut g, &p, DT).caught_player, "{ground}");
-    }
-    let (mut g, p) = pursuing(1.72, -0.3 + 0.88, 1.61, -0.3);
-    assert!(!tick(&mut g, &p, DT).caught_player);
-}
-
-#[test]
-fn a_player_on_a_1_5_m_crate_is_caught() {
-    let (mut g, p) = pursuing(1.6, 1.5 + 1.6, 1.5, 1.5);
-    assert!(tick(&mut g, &p, DT).caught_player);
-    // Crouched up there makes no difference: the feet count.
-    let (mut g, p) = pursuing(1.6, 1.5 + 0.88, 1.5, 1.5);
-    assert!(tick(&mut g, &p, DT).caught_player);
 }
 
 #[test]
@@ -571,7 +537,7 @@ fn losing_sight_turns_pursuit_into_search() {
     assert!(is_kind(out.bark, Bark::LostTarget));
     assert_eq!(out.desired_move, Some(ahead(5.0)));
     close(out.speed, 3.8);
-    assert!(!out.caught_player);
+    assert_eq!(out.fight, FightCues::default());
 }
 
 #[test]

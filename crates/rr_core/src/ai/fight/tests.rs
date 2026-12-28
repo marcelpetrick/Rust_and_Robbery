@@ -1,0 +1,796 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::*;
+use crate::ai::{
+    AwarenessState, Bark, Guard, GuardOutput, HitOutcome, Perception, Sight, SwordBlow, Tier,
+    contender, hit_by_sword, tick_armed,
+};
+use crate::health::Health;
+use crate::math::V3;
+use crate::math::tests::close;
+
+/// Eye height of the guard and the player in these tests.
+const EYE: f32 = 1.6;
+
+/// The player's eyes `d` metres in front of a guard at the origin, at
+/// `deg` degrees to his right.
+fn player_at(d: f32, deg: f32) -> V3 {
+    let r = deg.to_radians();
+    V3::new(r.sin() * d, EYE, -r.cos() * d)
+}
+
+/// A lit player in plain view at `pos`.
+fn seen_at(pos: V3) -> Perception {
+    Perception {
+        player_pos: pos,
+        player_visibility: 1.0,
+        line_of_sight: true,
+        ..Perception::default()
+    }
+}
+
+/// A guard at the origin, facing the player, hunting him, who has shouted in
+/// this hunt, in `fight`.
+fn fighter(id: u32, fight: Option<Fight>) -> Guard {
+    let mut g = Guard::new(GuardId(id), V3::new(0.0, EYE, 0.0), Vec::new(), 11);
+    g.state = AwarenessState::Pursuit;
+    g.suspicion = 1.0;
+    g.shouted = true;
+    g.fight = fight;
+    g
+}
+
+fn in_phase(phase: FightPhase, elapsed: Micros, pause: Micros) -> Fight {
+    Fight {
+        phase,
+        elapsed,
+        pause,
+        out_of_reach: 0,
+    }
+}
+
+/// A guard in his stand-off whose pause ran out long ago.
+fn ready_fighter(id: u32) -> Guard {
+    fighter(
+        id,
+        Some(in_phase(FightPhase::StandOff, PAUSE_MAX, PAUSE_MIN)),
+    )
+}
+
+const SWORD: Arms = Arms {
+    weapon: Weapon::Sword,
+    grant: None,
+};
+
+/// One fixed step as the game runs it: the tokens first, then each guard.
+fn step(
+    guards: &mut [Guard],
+    p: &Perception,
+    holders: &mut Vec<GuardId>,
+    dt: f32,
+) -> Vec<GuardOutput> {
+    let contenders: Vec<Contender> = guards
+        .iter()
+        .map(|g| contender(g, p, Weapon::Sword, dt))
+        .collect();
+    let grant = share_tokens(holders, &contenders, secs_to_micros(dt));
+    guards
+        .iter_mut()
+        .map(|g| {
+            let arms = Arms {
+                weapon: Weapon::Sword,
+                grant: grant.filter(|gr| gr.id == g.id).map(|gr| gr.at),
+            };
+            tick_armed(g, p, arms, dt)
+        })
+        .collect()
+}
+
+/// Game time of each boundary of one blow of a ready guard before a still
+/// player at 1.0 m, stepped by `dt`: the wind-up, the strike, the contact
+/// (with its hit) and the end of the recovery.
+fn timeline(dt: f32) -> (Micros, Micros, (Micros, bool), Micros) {
+    let mut guards = [ready_fighter(1)];
+    let p = seen_at(player_at(1.0, 0.0));
+    let mut holders = Vec::new();
+    let (mut wind_up, mut strike, mut contact, mut end) = (None, None, None, None);
+    let mut now: Micros = 0;
+    while end.is_none() {
+        let out = step(&mut guards, &p, &mut holders, dt)[0];
+        let d = secs_to_micros(dt);
+        wind_up = wind_up.or(out.fight.wind_up.map(|at| now + at));
+        strike = strike.or(out.fight.strike.map(|at| now + at));
+        contact = contact.or(out.fight.contact.map(|c| (now + c.at, c.hit)));
+        let fight = guards[0].fight.expect("he fights on");
+        if contact.is_some() && fight.phase == FightPhase::StandOff {
+            end = Some(now + d - fight.elapsed);
+        }
+        now += d;
+        assert!(now < 3_000_000, "the blow never ended at {dt}");
+    }
+    (
+        wind_up.unwrap(),
+        strike.unwrap(),
+        contact.unwrap(),
+        end.unwrap(),
+    )
+}
+
+#[test]
+fn guard_attack_phases_have_their_set_times() {
+    assert_eq!(timeline(0.01), (0, 600_000, (750_000, true), 1_550_000));
+    assert_eq!(
+        (WIND_UP, STRIKE, RECOVERY, STAGGER),
+        (600_000, 150_000, 800_000, 250_000)
+    );
+    assert_eq!((PAUSE_MIN, PAUSE_MAX), (400_000, 800_000));
+}
+
+#[test]
+fn guard_attack_phases_hold_at_10_30_and_144_fps() {
+    for fps in [10.0, 30.0, 144.0] {
+        assert_eq!(
+            timeline(1.0 / fps),
+            (0, 600_000, (750_000, true), 1_550_000),
+            "{fps} fps"
+        );
+    }
+}
+
+#[test]
+fn a_wind_up_begins_when_the_pause_ends_inside_a_step() {
+    for fps in [10.0, 30.0, 60.0, 144.0] {
+        let dt = 1.0 / fps;
+        let mut guards = [fighter(1, Some(in_phase(FightPhase::StandOff, 0, 500_000)))];
+        let p = seen_at(player_at(1.0, 0.0));
+        let mut holders = Vec::new();
+        let mut now: Micros = 0;
+        let started = loop {
+            let out = step(&mut guards, &p, &mut holders, dt)[0];
+            if let Some(at) = out.fight.wind_up {
+                break now + at;
+            }
+            now += secs_to_micros(dt);
+        };
+        assert_eq!(started, 500_000, "{fps} fps");
+        assert_eq!(holders, vec![GuardId(1)]);
+    }
+}
+
+#[test]
+fn one_long_step_crosses_every_boundary_in_order() {
+    let mut g = fighter(1, Some(in_phase(FightPhase::WindUp, 0, 0)));
+    let p = seen_at(player_at(1.0, 0.0));
+    let out = tick_armed(&mut g, &p, SWORD, 2.0);
+    assert_eq!(out.fight.wind_up, None);
+    assert_eq!(out.fight.strike, Some(600_000));
+    assert_eq!(
+        out.fight.contact,
+        Some(Contact {
+            at: 750_000,
+            hit: true
+        })
+    );
+    let fight = g.fight.unwrap();
+    assert_eq!(fight.phase, FightPhase::StandOff);
+    assert_eq!(fight.elapsed, 2_000_000 - 1_550_000);
+}
+
+#[test]
+fn slash_spam_never_cancels_a_wind_up() {
+    let mut g = fighter(1, None);
+    g = Guard {
+        fight: ready_fighter(1).fight,
+        ..g
+    };
+    let p = seen_at(player_at(1.0, 0.0));
+    let mut holders = Vec::new();
+    let mut guards = [g];
+    let dt = 0.05;
+    let mut now: Micros = 0;
+    let mut strike = None;
+    let mut contact = None;
+    for i in 0..20 {
+        if i == 4 || i == 8 {
+            let outcome = hit_by_sword(
+                &mut guards[0],
+                SwordBlow::Slash,
+                Tier::Professional,
+                player_at(1.0, 0.0),
+                Sight {
+                    strength: 1.0,
+                    bumped: false,
+                },
+            );
+            assert_eq!(outcome, HitOutcome::Wounded);
+            assert_eq!(guards[0].fight.unwrap().phase, FightPhase::WindUp);
+        }
+        let out = step(&mut guards, &p, &mut holders, dt)[0];
+        strike = strike.or(out.fight.strike.map(|at| now + at));
+        contact = contact.or(out.fight.contact.map(|c| (now + c.at, c.hit)));
+        now += secs_to_micros(dt);
+    }
+    assert_eq!(guards[0].points, 4);
+    assert_eq!(guards[0].state, AwarenessState::Pursuit);
+    assert_eq!(strike, Some(600_000));
+    assert_eq!(contact, Some((750_000, true)));
+}
+
+/// Whether a strike 10 ms before its contact meets a player `d` metres
+/// away on the ground, `deg` degrees off the guard's facing, with his
+/// feet `rise` higher and his eyes `eye` above them, the guard's eyes at
+/// `guard_eye`. A bump lets the guard see him outside his view cone.
+fn strike_meets(guard_eye: f32, eye: f32, d: f32, deg: f32, rise: f32) -> bool {
+    let mut g = fighter(1, Some(in_phase(FightPhase::Strike, STRIKE - 10_000, 0)));
+    g.pos = V3::new(0.0, guard_eye, 0.0);
+    let r = deg.to_radians();
+    let mut p = seen_at(V3::new(r.sin() * d, rise + eye, -r.cos() * d));
+    p.player_rise = rise;
+    p.bumped = true;
+    let out = tick_armed(&mut g, &p, SWORD, 0.02);
+    let contact = out.fight.contact.expect("the strike reaches its contact");
+    assert_eq!(contact.at, 10_000);
+    assert_eq!(
+        g.fight.unwrap().phase,
+        FightPhase::Recovery,
+        "{d} {deg} {rise}"
+    );
+    contact.hit
+}
+
+#[test]
+fn a_strike_lands_only_within_1_25_m_and_60_degrees() {
+    // (guard eye, player eye above his feet, ground distance, degrees off
+    // the guard's facing, rise of the player's feet, hit)
+    let cases = [
+        (1.6, 1.6, 1.0, 0.0, 0.0, true),
+        (1.6, 1.6, 1.25, 0.0, 0.0, true),
+        (1.6, 1.6, 1.26, 0.0, 0.0, false),
+        (1.6, 1.6, 1.0, 59.0, 0.0, true),
+        (1.6, 1.6, 1.0, -59.0, 0.0, true),
+        (1.6, 1.6, 1.0, 61.0, 0.0, false),
+        (1.6, 1.6, 1.0, -61.0, 0.0, false),
+        // A crouched player beside a tall guard: the eyes do not count.
+        (1.70, 0.88, 1.25, 0.0, 0.0, true),
+        (1.70, 0.88, 1.4, 0.0, 0.0, false),
+        // Just below the height band: still the guard's own reach.
+        (1.6, 1.6, 1.25, 0.0, 0.29, true),
+        (1.6, 1.6, 1.3, 0.0, 0.29, false),
+        // In the height band, up or down: 1.6 m.
+        (1.6, 1.6, 1.6, 0.0, 0.3, true),
+        (1.6, 1.6, 1.6, 0.0, -0.3, true),
+        (1.6, 1.6, 1.6, 0.0, 1.6, true),
+        (1.6, 1.6, 1.61, 0.0, 1.6, false),
+        // A player on a wall top above is out of reach, though close.
+        (1.6, 1.6, 1.5, 0.0, 1.7, false),
+    ];
+    for (guard_eye, eye, d, deg, rise, hit) in cases {
+        assert_eq!(
+            strike_meets(guard_eye, eye, d, deg, rise),
+            hit,
+            "{guard_eye} {eye} {d} {deg} {rise}"
+        );
+    }
+}
+
+#[test]
+fn a_crouched_player_one_step_below_is_caught() {
+    // The tallest guard's eyes at 1.72 m, a crouched player (eyes 0.88 m
+    // above his feet) one 0.3 m step down: reach compares the feet.
+    for ground in [1.0, 1.25, 1.6] {
+        assert!(strike_meets(1.72, 0.88, ground, 0.0, -0.3), "{ground}");
+    }
+    assert!(!strike_meets(1.72, 0.88, 1.61, 0.0, -0.3));
+}
+
+#[test]
+fn a_player_on_a_1_5_m_crate_is_caught() {
+    assert!(strike_meets(1.6, 1.6, 1.5, 0.0, 1.5));
+    // Crouched up there makes no difference: the feet count.
+    assert!(strike_meets(1.6, 0.88, 1.5, 0.0, 1.5));
+}
+
+#[test]
+fn a_guard_walks_up_to_a_still_player_with_his_weapon_up() {
+    // Beyond 2.0 m he runs as in any pursuit, with no fight.
+    let mut g = fighter(1, None);
+    let far = seen_at(player_at(2.1, 0.0));
+    let out = tick_armed(&mut g, &far, SWORD, 0.1);
+    assert_eq!(g.fight, None);
+    close(out.speed, 3.8);
+    // Within 2.0 m he walks up with his weapon up.
+    let near = seen_at(player_at(1.9, 0.0));
+    let out = tick_armed(&mut g, &near, SWORD, 0.1);
+    assert_eq!(g.fight.unwrap().phase, FightPhase::Approach);
+    assert_eq!(g.state, AwarenessState::Pursuit);
+    assert_eq!(out.desired_move, Some(near.player_pos));
+    assert_eq!(out.face, Some(near.player_pos));
+    close(out.speed, 1.4);
+    // Once the player is within his reach he holds the stand-off and waits
+    // for his pause.
+    let at = seen_at(player_at(1.25, 0.0));
+    let out = tick_armed(&mut g, &at, SWORD, 0.1);
+    let fight = g.fight.unwrap();
+    assert_eq!(fight.phase, FightPhase::StandOff);
+    assert!((PAUSE_MIN..=PAUSE_MAX).contains(&fight.pause), "{fight:?}");
+    assert_eq!(fight.elapsed, 100_000);
+    assert_eq!(out.desired_move, Some(at.player_pos));
+    close(out.speed, 3.8);
+    assert_eq!(out.fight, FightCues::default());
+}
+
+#[test]
+fn an_unarmed_guard_in_pursuit_never_fights() {
+    let mut g = fighter(1, None);
+    let near = seen_at(player_at(1.0, 0.0));
+    let unarmed = Arms {
+        weapon: Weapon::Unarmed,
+        grant: Some(0),
+    };
+    for _ in 0..30 {
+        let out = tick_armed(&mut g, &near, unarmed, 0.1);
+        assert_eq!(out.fight, FightCues::default());
+        assert_eq!(out.desired_move, Some(near.player_pos));
+    }
+    assert_eq!(g.fight, None);
+    assert_eq!(contender(&g, &near, Weapon::Unarmed, 0.1).ready, None);
+}
+
+#[test]
+fn the_stand_off_pause_is_seeded_between_0_4_and_0_8_s() {
+    let pauses: Vec<Micros> = (0..40)
+        .map(|seed| {
+            let mut g = fighter(1, None);
+            g.rng = crate::rng::SplitMix64::new(seed);
+            tick_armed(&mut g, &seen_at(player_at(1.0, 0.0)), SWORD, 0.01);
+            g.fight.unwrap().pause
+        })
+        .collect();
+    assert!(pauses.iter().all(|p| (PAUSE_MIN..=PAUSE_MAX).contains(p)));
+    assert!(pauses.iter().any(|p| *p < 500_000));
+    assert!(pauses.iter().any(|p| *p > 700_000));
+    let again: Vec<Micros> = (0..40)
+        .map(|seed| {
+            let mut g = fighter(1, None);
+            g.rng = crate::rng::SplitMix64::new(seed);
+            tick_armed(&mut g, &seen_at(player_at(1.0, 0.0)), SWORD, 0.01);
+            g.fight.unwrap().pause
+        })
+        .collect();
+    assert_eq!(pauses, again);
+}
+
+#[test]
+fn a_paused_game_holds_a_guard_blow() {
+    let mut g = fighter(1, Some(in_phase(FightPhase::WindUp, 300_000, 0)));
+    let p = seen_at(player_at(1.0, 0.0));
+    for _ in 0..10 {
+        let out = tick_armed(&mut g, &p, SWORD, 0.0);
+        assert_eq!(out.fight, FightCues::default());
+    }
+    assert_eq!(g.fight, Some(in_phase(FightPhase::WindUp, 300_000, 0)));
+    let out = tick_armed(&mut g, &p, SWORD, 0.4);
+    assert_eq!(out.fight.strike, Some(300_000));
+}
+
+#[test]
+fn two_guard_sword_hits_kill_a_healthy_player() {
+    let blow = Weapon::Sword.blow().unwrap();
+    let mut health = Health::default();
+    health.damage(blow.damage, blow.cause);
+    assert!(!health.is_dead());
+    health.damage(blow.damage, blow.cause);
+    assert!(health.is_dead());
+    assert_eq!(health.last_cause, Some(crate::health::DamageCause::Blade));
+}
+
+#[test]
+fn three_practice_sword_hits_drop_a_healthy_player() {
+    let blow = Weapon::PracticeSword.blow().unwrap();
+    let mut health = Health::default();
+    for _ in 0..2 {
+        health.damage(blow.damage, blow.cause);
+        assert!(!health.is_dead());
+    }
+    health.damage(blow.damage, blow.cause);
+    assert!(health.is_dead());
+    assert_eq!(health.last_cause, Some(crate::health::DamageCause::Blunt));
+}
+
+#[test]
+fn the_weapon_table_gives_damage_and_cause() {
+    use crate::health::DamageCause::{Blade, Blunt};
+    let rows: Vec<Option<(f32, crate::health::DamageCause)>> = Weapon::ALL
+        .iter()
+        .map(|w| w.blow().map(|b| (b.damage, b.cause)))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            None,
+            Some((50.0, Blade)),
+            Some((34.0, Blunt)),
+            Some((34.0, Blunt))
+        ]
+    );
+    let armed: Vec<bool> = Weapon::ALL.iter().map(|w| w.armed()).collect();
+    assert_eq!(armed, [false, true, true, true]);
+    assert_eq!(Weapon::default(), Weapon::Unarmed);
+}
+
+#[test]
+fn a_guard_who_starts_a_fight_calls_for_help() {
+    // Called by a colleague, he has not shouted in this hunt.
+    let mut g = fighter(1, None);
+    g.shouted = false;
+    let p = seen_at(player_at(1.0, 0.0));
+    let first = tick_armed(&mut g, &p, SWORD, 0.1);
+    assert!(first.shout_alert);
+    assert!(g.shouted);
+    assert_eq!(g.fight.unwrap().phase, FightPhase::StandOff);
+    let later: Vec<GuardOutput> = (0..20)
+        .map(|_| tick_armed(&mut g, &p, SWORD, 0.1))
+        .collect();
+    assert!(later.iter().all(|o| !o.shout_alert));
+    // One who shouted when he was alerted starts his fight silently.
+    let mut g = fighter(2, None);
+    assert!(!tick_armed(&mut g, &p, SWORD, 0.1).shout_alert);
+    assert_eq!(g.fight.unwrap().phase, FightPhase::StandOff);
+}
+
+/// Shouts over `outs`.
+fn shouts(outs: &[GuardOutput]) -> usize {
+    outs.iter().filter(|o| o.shout_alert).count()
+}
+
+#[test]
+fn a_guard_shouts_once_per_hunt() {
+    let mut g = Guard::new(GuardId(1), V3::new(0.0, EYE, 0.0), Vec::new(), 3);
+    let p = seen_at(player_at(1.0, 0.0));
+    let mut outs: Vec<GuardOutput> = (0..30)
+        .map(|_| tick_armed(&mut g, &p, SWORD, 0.1))
+        .collect();
+    assert_eq!(g.state, AwarenessState::Pursuit);
+    assert!(g.fight.is_some());
+    assert_eq!(shouts(&outs), 1);
+    // A wound inside the hunt says its line but shouts no second alarm.
+    let wound = hit_by_sword(
+        &mut g,
+        SwordBlow::Slash,
+        Tier::Militia,
+        p.player_pos,
+        Sight {
+            strength: 1.0,
+            bumped: false,
+        },
+    );
+    assert_eq!(wound, HitOutcome::Wounded);
+    let after = tick_armed(&mut g, &p, SWORD, 0.1);
+    assert!(after.bark.is_some_and(|b| b == Bark::Cut(b.variant())));
+    outs.push(after);
+    assert_eq!(shouts(&outs), 1);
+    // Back on his round, the next wound starts a new hunt with its shout.
+    g.state = AwarenessState::Routine;
+    g.fight = None;
+    hit_by_sword(
+        &mut g,
+        SwordBlow::Slash,
+        Tier::Professional,
+        p.player_pos,
+        Sight {
+            strength: 1.0,
+            bumped: false,
+        },
+    );
+    assert!(tick_armed(&mut g, &p, SWORD, 0.1).shout_alert);
+}
+
+#[test]
+fn a_player_beyond_2_5_m_is_pursued() {
+    let mut g = ready_fighter(1);
+    g.fight = Some(in_phase(FightPhase::StandOff, 0, PAUSE_MAX));
+    let edge = seen_at(player_at(FIGHT_LEAVE, 0.0));
+    tick_armed(&mut g, &edge, SWORD, 0.1);
+    assert_eq!(g.fight.unwrap().phase, FightPhase::StandOff);
+    let beyond = seen_at(player_at(2.51, 0.0));
+    let out = tick_armed(&mut g, &beyond, SWORD, 0.1);
+    assert_eq!(g.fight, None);
+    assert_eq!(g.state, AwarenessState::Pursuit);
+    assert_eq!(out.desired_move, Some(beyond.player_pos));
+    close(out.speed, 3.8);
+}
+
+#[test]
+fn a_player_out_of_reach_for_a_second_is_approached_again() {
+    let mut g = fighter(1, Some(in_phase(FightPhase::StandOff, 0, PAUSE_MAX)));
+    let out_of_reach = seen_at(player_at(1.3, 0.0));
+    for _ in 0..9 {
+        tick_armed(&mut g, &out_of_reach, SWORD, 0.1);
+        assert_eq!(g.fight.unwrap().phase, FightPhase::StandOff);
+    }
+    assert_eq!(g.fight.unwrap().out_of_reach, 900_000);
+    // Back in reach, the count starts again.
+    tick_armed(&mut g, &seen_at(player_at(1.2, 0.0)), SWORD, 0.1);
+    assert_eq!(g.fight.unwrap().out_of_reach, 0);
+    for _ in 0..9 {
+        tick_armed(&mut g, &out_of_reach, SWORD, 0.1);
+    }
+    assert_eq!(g.fight.unwrap().phase, FightPhase::StandOff);
+    let out = tick_armed(&mut g, &out_of_reach, SWORD, 0.1);
+    let fight = g.fight.unwrap();
+    assert_eq!((fight.phase, fight.out_of_reach), (FightPhase::Approach, 0));
+    close(out.speed, 1.4);
+}
+
+#[test]
+fn a_guard_who_loses_sight_in_a_fight_searches_at_once() {
+    let mut g = fighter(1, Some(in_phase(FightPhase::WindUp, 100_000, 0)));
+    g.last_known = Some(player_at(1.0, 0.0));
+    let out = tick_armed(&mut g, &Perception::default(), SWORD, 0.01);
+    assert_eq!(g.state, AwarenessState::Searching);
+    assert_eq!(g.fight, None);
+    assert!(out.bark.is_some_and(|b| b == Bark::LostTarget(b.variant())));
+    assert_eq!(out.fight, FightCues::default());
+}
+
+#[test]
+fn a_dropped_guard_ends_his_fight_and_frees_the_token() {
+    let p = seen_at(player_at(1.0, 0.0));
+    let mut first = fighter(1, Some(in_phase(FightPhase::WindUp, 100_000, 0)));
+    first.points = 3;
+    let second = ready_fighter(2);
+    let mut holders = vec![GuardId(1)];
+    let outcome = hit_by_sword(
+        &mut first,
+        SwordBlow::Slash,
+        Tier::Militia,
+        p.player_pos,
+        Sight {
+            strength: 1.0,
+            bumped: false,
+        },
+    );
+    assert_eq!(outcome, HitOutcome::Killed);
+    assert_eq!(first.fight, None);
+    let mut guards = [first, second];
+    let outs = step(&mut guards, &p, &mut holders, 0.01);
+    assert_eq!(holders, vec![GuardId(2)]);
+    assert_eq!(outs[1].fight.wind_up, Some(0));
+    assert_eq!(guards[1].fight.unwrap().phase, FightPhase::WindUp);
+}
+
+fn waiting(id: u32, phase: Option<FightPhase>, ready: Option<Micros>) -> Contender {
+    Contender {
+        id: GuardId(id),
+        phase,
+        ready,
+        done: None,
+    }
+}
+
+#[test]
+fn one_token_goes_to_the_guard_who_waited_longest() {
+    let stand = Some(FightPhase::StandOff);
+    let mut holders = Vec::new();
+    let grant = share_tokens(
+        &mut holders,
+        &[
+            waiting(1, stand, Some(10_000)),
+            waiting(2, stand, Some(30_000)),
+            waiting(3, stand, None),
+        ],
+        16_000,
+    );
+    assert_eq!(
+        grant,
+        Some(Grant {
+            id: GuardId(2),
+            at: 0
+        })
+    );
+    assert_eq!(holders, vec![GuardId(2)]);
+    // Equal waits go to the lower id; one who becomes ready inside the step
+    // begins at that moment.
+    let mut holders = Vec::new();
+    let grant = share_tokens(
+        &mut holders,
+        &[
+            waiting(5, stand, Some(4_000)),
+            waiting(4, stand, Some(4_000)),
+        ],
+        16_000,
+    );
+    assert_eq!(
+        grant,
+        Some(Grant {
+            id: GuardId(4),
+            at: 12_000
+        })
+    );
+}
+
+#[test]
+fn one_token_serves_all_guards_together() {
+    let stand = Some(FightPhase::StandOff);
+    // While a blow is under way nobody else begins one.
+    for phase in [FightPhase::WindUp, FightPhase::Strike] {
+        let mut holders = vec![GuardId(1)];
+        let grant = share_tokens(
+            &mut holders,
+            &[
+                waiting(1, Some(phase), None),
+                waiting(2, stand, Some(90_000)),
+            ],
+            16_000,
+        );
+        assert_eq!(grant, None);
+        assert_eq!(holders, vec![GuardId(1)]);
+    }
+    // At the end of the strike it passes, at that moment.
+    let mut holders = vec![GuardId(1)];
+    let mut striking = waiting(1, Some(FightPhase::Strike), None);
+    striking.done = Some(6_000);
+    let grant = share_tokens(
+        &mut holders,
+        &[striking, waiting(2, stand, Some(90_000))],
+        16_000,
+    );
+    assert_eq!(
+        grant,
+        Some(Grant {
+            id: GuardId(2),
+            at: 6_000
+        })
+    );
+    assert_eq!(holders, vec![GuardId(2)]);
+    // A holder in his recovery, or out of every fight, gives it up.
+    for gone in [
+        waiting(1, Some(FightPhase::Recovery), None),
+        waiting(1, None, None),
+    ] {
+        let mut holders = vec![GuardId(1)];
+        let grant = share_tokens(&mut holders, &[gone], 16_000);
+        assert_eq!(grant, None);
+        assert_eq!(holders, Vec::new());
+    }
+}
+
+#[test]
+fn a_saved_holder_who_no_longer_fights_frees_the_token_in_the_first_step() {
+    // The holder of a save is dead, knocked out, carried or not in the save:
+    // the game lists him with no fight, or not at all.
+    let stand = Some(FightPhase::StandOff);
+    for listed in [true, false] {
+        let mut contenders = vec![waiting(1, stand, Some(1))];
+        if listed {
+            contenders.push(waiting(2, None, None));
+        }
+        let mut holders = vec![GuardId(2)];
+        let grant = share_tokens(&mut holders, &contenders, 16_000);
+        assert_eq!(grant.map(|g| g.id), Some(GuardId(1)), "{listed}");
+        assert_eq!(holders, vec![GuardId(1)]);
+    }
+}
+
+#[test]
+fn a_contender_is_ready_only_in_his_stand_off_in_reach_and_in_sight() {
+    let p = seen_at(player_at(1.0, 0.0));
+    let ready = ready_fighter(1);
+    assert_eq!(
+        contender(&ready, &p, Weapon::Sword, 0.01),
+        Contender {
+            id: GuardId(1),
+            phase: Some(FightPhase::StandOff),
+            ready: Some(PAUSE_MAX - PAUSE_MIN + 10_000),
+            done: None,
+        }
+    );
+    assert_eq!(contender(&ready, &p, Weapon::Unarmed, 0.01).ready, None);
+    assert_eq!(
+        contender(&ready, &seen_at(player_at(1.3, 0.0)), Weapon::Sword, 0.01).ready,
+        None
+    );
+    assert_eq!(
+        contender(&ready, &Perception::default(), Weapon::Sword, 0.01).ready,
+        None
+    );
+    // Before his pause has run out he is not ready, unless it runs out in
+    // this step.
+    let waiting = fighter(1, Some(in_phase(FightPhase::StandOff, 0, 500_000)));
+    assert_eq!(contender(&waiting, &p, Weapon::Sword, 0.4).ready, None);
+    assert_eq!(
+        contender(&waiting, &p, Weapon::Sword, 0.6).ready,
+        Some(100_000)
+    );
+    // A strike that reaches its contact in this step frees the token then.
+    let striking = fighter(1, Some(in_phase(FightPhase::Strike, 140_000, 0)));
+    assert_eq!(
+        contender(&striking, &p, Weapon::Sword, 0.02).done,
+        Some(10_000)
+    );
+    assert_eq!(contender(&striking, &p, Weapon::Sword, 0.005).done, None);
+    let mut down = ready_fighter(1);
+    down.state = AwarenessState::Dead;
+    assert_eq!(contender(&down, &p, Weapon::Sword, 0.01).phase, None);
+}
+
+#[test]
+fn the_time_to_beat_a_still_player_matches_the_design_table() {
+    // Design 12, the row "one": P + W + S, then R + P + W + S, so 2.3 s
+    // plus his two pauses; 3.5 s with pauses of 0.6 s, 3.1 to 3.9 s.
+    let mut deaths = Vec::new();
+    for fps in [10.0, 30.0, 144.0] {
+        let dt = 1.0 / fps;
+        let mut guards = [fighter(1, None)];
+        let p = seen_at(player_at(1.0, 0.0));
+        let mut holders = Vec::new();
+        let mut health = Health::default();
+        let mut pauses = Vec::new();
+        let mut now: Micros = 0;
+        let dead_at = loop {
+            let out = step(&mut guards, &p, &mut holders, dt)[0];
+            let fight = guards[0].fight.unwrap();
+            if fight.phase == FightPhase::StandOff && pauses.last() != Some(&fight.pause) {
+                pauses.push(fight.pause);
+            }
+            if let Some(c) = out.fight.contact.filter(|c| c.hit) {
+                let blow = Weapon::Sword.blow().unwrap();
+                health.damage(blow.damage, blow.cause);
+                if health.is_dead() {
+                    break now + c.at;
+                }
+            }
+            now += secs_to_micros(dt);
+            assert!(now < 10_000_000);
+        };
+        assert_eq!(pauses.len(), 2, "{fps}");
+        assert_eq!(dead_at, 2_300_000 + pauses[0] + pauses[1], "{fps} fps");
+        assert!((3_100_000..=3_900_000).contains(&dead_at), "{dead_at}");
+        deaths.push(dead_at);
+    }
+    assert!(deaths.windows(2).all(|w| w[0] == w[1]), "{deaths:?}");
+}
+
+#[test]
+fn progress_and_the_ready_wait_read_the_phase() {
+    close(Fight::new(FightPhase::Approach).progress(), 0.0);
+    close(in_phase(FightPhase::WindUp, 300_000, 0).progress(), 0.5);
+    close(in_phase(FightPhase::Strike, 300_000, 0).progress(), 1.0);
+    close(
+        in_phase(FightPhase::StandOff, 200_000, 400_000).progress(),
+        0.5,
+    );
+    close(Fight::new(FightPhase::StandOff).progress(), 1.0);
+    assert_eq!(
+        in_phase(FightPhase::StandOff, 500_000, 400_000).ready_wait(),
+        Some(100_000)
+    );
+    assert_eq!(
+        in_phase(FightPhase::StandOff, 300_000, 400_000).ready_wait(),
+        None
+    );
+    assert_eq!(in_phase(FightPhase::WindUp, 500_000, 0).ready_wait(), None);
+    let durations: Vec<Option<Micros>> = FightPhase::ALL.iter().map(|p| p.duration()).collect();
+    assert_eq!(
+        durations,
+        [
+            None,
+            None,
+            Some(600_000),
+            Some(150_000),
+            Some(800_000),
+            Some(250_000)
+        ]
+    );
+    let holds: Vec<bool> = FightPhase::ALL.iter().map(|p| p.holds_token()).collect();
+    assert_eq!(holds, [false, false, true, true, false, false]);
+}
+
+#[test]
+fn seconds_and_microseconds_convert_both_ways() {
+    assert_eq!(secs_to_micros(0.6), 600_000);
+    assert_eq!(secs_to_micros(1.0 / 60.0), 16_667);
+    assert_eq!(secs_to_micros(-1.0), 0);
+    assert_eq!(secs_to_micros(f32::NAN), 0);
+    assert_eq!(secs_to_micros(1.0e12), Micros::MAX);
+    close(micros_to_secs(750_000), 0.75);
+}

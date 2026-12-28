@@ -3,12 +3,14 @@
 # gate torches, and he sees it coming. While he stands and stares, a cut from
 # the right lands and he jolts back; a cut from the left wounds him again, his
 # mail turning part of each. As he comes on, slowed by his wounds, the thief
-# backs off and a third cut from the right fells him before he can lay a hand
-# on the thief, who stands over him.
+# steps back, stands, and a third cut from the right fells him before his
+# first blow, while the thief stands over him. The step is short: he walks
+# up to a thief in a fight, and a thief who backs on leaves the 2.5 m of the
+# fight and his own reach (0.11.0).
 100 hold forward
 158 press attack
 162 release forward
 193 press attack
 210 hold back
+216 release back
 229 press attack
-245 release back

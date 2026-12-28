@@ -33,17 +33,17 @@ use bevy::diagnostic::FrameCount;
 use bevy::prelude::*;
 use model::pose::{GLANCE_FADE, boredom, ease_towards};
 use model::{Limb, Look};
+use rr_core::ai::fight::{MICROS_PER_SECOND, micros_to_secs, secs_to_micros};
 use rr_core::ai::peg::{PegSide, peg_leg_pace, peg_legs};
 use rr_core::ai::{
-    ARRIVE_RADIUS, AwarenessState, Guard, GuardId, GuardOutput, GuardParams, Perception, Sight,
-    sees_player, tick,
+    ARRIVE_RADIUS, Arms, AwarenessState, Contact, Contender, Fight, FightPhase, Guard, GuardId,
+    GuardOutput, GuardParams, Perception, Sight, contender, sees_player, share_tokens, tick_armed,
 };
 use rr_core::body::{
     BODY_CONTACT, GIVE_WAY_WAIT, beside_path, gives_way, guard_clearance, has_passed, head_on,
     keep_clear, same_way, step_round,
 };
 use rr_core::campaign::layout::{GuardDef, GuardRole};
-use rr_core::health::DamageCause;
 use rr_core::light::Occlusion;
 use rr_core::math::V3;
 use rr_core::stealth::{NoiseEvent, perceived_loudness_dyn};
@@ -71,31 +71,16 @@ pub const GUARD_CAPSULE: Capsule = Capsule {
 /// Seconds a guard keeps feeling the player after the last step that the
 /// player's body cut short.
 pub const BUMP_MEMORY: f32 = 1.0;
-/// A pursuing guard raises his weapon arm while the player is this close
-/// on the ground, in metres.
-pub const ARM_RAISE_DISTANCE: f32 = 2.0;
-/// Seconds a guard takes to raise his weapon arm. He strikes only with
-/// the arm up.
-pub const ARM_RAISE_TIME: f32 = 0.2;
-/// Seconds the arm follows through after a blow lands, from the contact
-/// pose back down to rest.
+/// Seconds a guard takes to raise his weapon arm: the length of his
+/// wind-up (D4).
+pub const ARM_RAISE_TIME: f32 = rr_core::ai::fight::WIND_UP as f32 / MICROS_PER_SECOND;
+/// Seconds the arm follows through after the contact of a blow, from the
+/// contact pose back down to rest.
 pub const FOLLOW_THROUGH: f32 = 0.3;
-/// Damage when a guard catches the player.
-pub const CATCH_DAMAGE: f32 = 34.0;
-/// Seconds between two catches.
-pub const CATCH_COOLDOWN: f32 = 1.5;
 /// Turn rate of a guard's body in radians per second.
 pub const TURN_RATE: f32 = 4.0;
 /// Seconds between path refreshes towards a moving goal.
 pub const REPATH_SECONDS: f32 = 0.75;
-
-/// Lines a guard says when it catches the player.
-pub const CAUGHT_LINES: [&str; 4] = [
-    "Gotcha! ...Oh. I actually got you. What happens now?",
-    "Halt! Benedikt said I'm allowed to poke you. A bit.",
-    "Caught you! Is that a spoon in your pocket?",
-    "Ha! Tag! You're it! ...That is how arrests work, right?",
-];
 
 /// The guard brain from `rr_core`.
 #[derive(Component, Debug, Clone, PartialEq)]
@@ -191,12 +176,17 @@ pub struct GuardWalk {
     /// He has stood where the game put him (a spawn or a load) and was
     /// moved out of the player's body if he stood in it.
     pub placed: bool,
-    /// Seconds his weapon arm has been rising, up to [`ARM_RAISE_TIME`]
-    /// (raised). A load starts it at 0.
+    /// How far his weapon arm has risen, in seconds up to
+    /// [`ARM_RAISE_TIME`]: the time into his wind-up, full in his strike
+    /// (see [`arm_of`]). A load starts it at 0.
     pub arm: f32,
     /// Seconds of follow-through left after his last blow landed (see
     /// [`FOLLOW_THROUGH`]).
     pub blow: f32,
+    /// Seconds since his last parry, for his pose only (D22); none when he
+    /// has not parried since he was placed. Not saved: the parry's rule
+    /// lives in his saved fight.
+    pub parry: Option<f32>,
 }
 
 /// A guard giving way to another in a narrow passage: he walks back along
@@ -241,8 +231,12 @@ pub struct LimbPivot {
 pub enum GuardEvent {
     /// A guard raised the alarm.
     Alarm(Entity),
-    /// A guard caught the player.
-    Caught(Entity),
+    /// A guard began the wind-up of a blow.
+    WindUp(Entity),
+    /// A guard began the strike of a blow.
+    Strike(Entity),
+    /// A guard's blow hit the player.
+    Hit(Entity),
 }
 
 /// Walkable ground for guards: one grid for each floor a guard stands on,
@@ -423,17 +417,14 @@ pub fn land_apart(feet: Vec3, came_from: Vec3, guard: Vec3, free: impl Fn(Vec3) 
         .unwrap_or(feet)
 }
 
-/// Seconds until a guard may catch the player again.
-#[derive(Resource, Debug, Clone, Copy, Default, PartialEq)]
-pub struct CatchCooldown(pub f32);
+/// The guards who hold an attack token, in the order they took it (D7 e):
+/// only [`rr_core::ai::share_tokens`] changes the list. Saved.
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct AttackTokens(pub Vec<GuardId>);
 
 /// Alarm calls of the last tick, heard by colleagues this tick.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct AlarmCalls(pub Vec<V3>);
-
-/// Index of the next caught line.
-#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct CaughtLineIndex(pub usize);
 
 /// Gerald's senses: a trainee who sees less far than a veteran.
 pub fn trainee_params() -> GuardParams {
@@ -741,8 +732,9 @@ pub fn wake(guard: &mut Guard) {
 }
 
 /// Name, voice, body and brain of a mission guard from the level data.
-/// Guards and patrols wear the sergeant's kit, servants and sleepers the
-/// trainee's; a sleeper sees almost nothing until noise wakes it. `peg`
+/// Guards and patrols wear the sergeant's kit and fight with a sword,
+/// servants and sleepers wear the trainee's and carry no weapon (D5, D11);
+/// a sleeper sees almost nothing until noise wakes it. `peg`
 /// is the guard's wooden leg, if it has one (see [`peg_legs`]).
 pub fn mission_guard(def: &GuardDef, seed: u64, peg: Option<PegSide>) -> (GuardInfo, Guard, Vec3) {
     let armed = matches!(def.role, GuardRole::Sentry | GuardRole::Patrol);
@@ -756,6 +748,12 @@ pub fn mission_guard(def: &GuardDef, seed: u64, peg: Option<PegSide>) -> (GuardI
         body: Look {
             // Each guard's iron has its own age (WISH-088).
             wear: Wear::for_name(def.name),
+            // Servants and sleepers carry no weapon (D11).
+            weapon: if armed {
+                model::Weapon::Sword
+            } else {
+                model::Weapon::Unarmed
+            },
             ..if armed { model::OTTOKAR } else { model::GERALD }
         },
         peg,
@@ -863,7 +861,11 @@ pub fn sync_nav(
     }
 }
 
-/// One brain tick for every conscious guard.
+/// One brain tick for every conscious guard. Each guard first senses the
+/// world as it stands at the start of the step; then the attack token is
+/// shared ([`share_tokens`]); then each guard thinks with his weapon and
+/// the token. A blow's wind-up, strike and hit become events, a hit also
+/// damage, and the arm follows the blow (D4).
 #[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn guard_think(
     time: Res<Time>,
@@ -874,6 +876,7 @@ pub fn guard_think(
     occ: Res<Occluders>,
     mut noises: MessageReader<Noise>,
     mut calls: ResMut<AlarmCalls>,
+    mut tokens: ResMut<AttackTokens>,
     mut guards: Query<
         (
             Entity,
@@ -892,6 +895,7 @@ pub fn guard_think(
     mut subtitles: ResMut<Subtitles>,
     mut events: MessageWriter<GuardEvent>,
     mut sfx: MessageWriter<Sfx>,
+    mut damage: MessageWriter<DamagePlayer>,
 ) {
     let dt = time.delta_secs();
     let heard: Vec<NoiseEvent> = noises.read().map(|n| n.0).collect();
@@ -919,27 +923,43 @@ pub fn guard_think(
         )
         .collect();
     let previous_calls = std::mem::take(&mut calls.0);
-    for (entity, mut brain, info, mut intent, mut walk, transform, sentry, mut sighting) in
-        &mut guards
-    {
-        let mut p = perceive(
-            &brain.0,
-            player_eye,
-            player_chest,
-            visibility,
-            &heard,
-            &previous_calls,
-            &bodies,
-            &occ.0,
-        );
-        p.player_rise = footing.contact.y - transform.translation.y;
-        p.bumped = walk.bump > 0.0 && phase.is_playing();
-        p.held_for = walk.held_for;
-        p.sentry = sentry;
-        p.lure_floor = lure_floor(level.as_deref(), p.lure.filter(|_| sentry));
+    let senses: Vec<(Entity, Perception, Contender)> = guards
+        .iter()
+        .map(|(entity, brain, info, _, walk, transform, sentry, _)| {
+            let mut p = perceive(
+                &brain.0,
+                player_eye,
+                player_chest,
+                visibility,
+                &heard,
+                &previous_calls,
+                &bodies,
+                &occ.0,
+            );
+            p.player_rise = footing.contact.y - transform.translation.y;
+            p.bumped = walk.bump > 0.0 && phase.is_playing();
+            p.held_for = walk.held_for;
+            p.sentry = sentry;
+            p.lure_floor = lure_floor(level.as_deref(), p.lure.filter(|_| sentry));
+            let rival = contender(&brain.0, &p, info.body.weapon, dt);
+            (entity, p, rival)
+        })
+        .collect();
+    let rivals: Vec<Contender> = senses.iter().map(|(.., c)| *c).collect();
+    let grant = share_tokens(&mut tokens.0, &rivals, secs_to_micros(dt));
+    for (entity, p, _) in senses {
+        let Ok((_, mut brain, info, mut intent, mut walk, transform, _, mut sighting)) =
+            guards.get_mut(entity)
+        else {
+            continue;
+        };
         skip_other_floors(&mut brain.0, transform.translation.y);
         sighting.0 = sight_of(&brain.0, &p);
-        let out = tick(&mut brain.0, &p, dt);
+        let arms = Arms {
+            weapon: info.body.weapon,
+            grant: grant.filter(|g| g.id == brain.0.id).map(|g| g.at),
+        };
+        let out = tick_armed(&mut brain.0, &p, arms, dt);
         wake(&mut brain.0);
         *intent = intent_from(&out);
         intent.speed = peg_leg_pace(intent.speed, info.peg);
@@ -951,15 +971,23 @@ pub fn guard_think(
             events.write(GuardEvent::Alarm(entity));
             sfx.write(Sfx::at(SoundId::AlertHorn, transform.translation));
         }
-        let near = brain.0.state == AwarenessState::Pursuit
-            && (feet - transform.translation).xz().length() <= ARM_RAISE_DISTANCE;
-        let raised = raise_arm(&mut walk, near, dt);
-        // Only a seen player is caught, and a player out of play has no
-        // visibility above, so no catch happens outside play. He strikes
-        // only with his arm up.
-        if out.caught_player && phase.is_playing() && raised {
-            events.write(GuardEvent::Caught(entity));
+        if out.fight.wind_up.is_some() {
+            events.write(GuardEvent::WindUp(entity));
         }
+        if out.fight.strike.is_some() {
+            events.write(GuardEvent::Strike(entity));
+        }
+        // Only a player in play is hit: one out of play is not seen, and a
+        // blow under way when he leaves play lands on nobody.
+        let landed = out.fight.contact.filter(|c| c.hit && phase.is_playing());
+        if let (Some(_), Some(blow)) = (landed, info.body.weapon.blow()) {
+            events.write(GuardEvent::Hit(entity));
+            damage.write(DamagePlayer {
+                amount: blow.damage,
+                cause: blow.cause,
+            });
+        }
+        follow_blow(&mut walk, brain.0.fight.as_ref(), out.fight.contact, dt);
     }
 }
 
@@ -974,60 +1002,27 @@ fn count_down(t: f32, dt: f32) -> f32 {
     if left > TIMER_ROUNDING { left } else { 0.0 }
 }
 
-/// Moves a guard's weapon arm on by `dt` seconds: it rises while he is
-/// `near` the player in pursuit and no blow follows through, otherwise
-/// it sinks. True when it is fully raised, so that he may strike.
-pub fn raise_arm(walk: &mut GuardWalk, near: bool, dt: f32) -> bool {
-    walk.blow = count_down(walk.blow, dt);
-    walk.arm = if near && walk.blow <= 0.0 {
-        let up = walk.arm + dt;
-        if up > ARM_RAISE_TIME - TIMER_ROUNDING {
-            ARM_RAISE_TIME
-        } else {
-            up
-        }
-    } else {
-        count_down(walk.arm, dt)
-    };
-    walk.arm >= ARM_RAISE_TIME
+/// How far a guard's weapon arm has risen, in seconds up to
+/// [`ARM_RAISE_TIME`]: it rises over his wind-up and is up in his strike;
+/// otherwise it is down (D4).
+pub fn arm_of(fight: Option<&Fight>) -> f32 {
+    match fight.map(|f| (f.phase, f.progress())) {
+        Some((FightPhase::WindUp, progress)) => progress * ARM_RAISE_TIME,
+        Some((FightPhase::Strike, _)) => ARM_RAISE_TIME,
+        _ => 0.0,
+    }
 }
 
-/// Turns catches into damage and a line, with a cooldown. The arm of the
-/// guard whose blow lands shows the contact and follows through.
-#[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
-pub fn resolve_catches(
-    time: Res<Time>,
-    mut events: MessageReader<GuardEvent>,
-    mut cooldown: ResMut<CatchCooldown>,
-    mut index: ResMut<CaughtLineIndex>,
-    guards: Query<&GuardInfo>,
-    mut walks: Query<&mut GuardWalk>,
-    mut subtitles: ResMut<Subtitles>,
-    mut damage: MessageWriter<DamagePlayer>,
-) {
-    cooldown.0 = (cooldown.0 - time.delta_secs()).max(0.0);
-    for event in events.read() {
-        let GuardEvent::Caught(guard) = *event else {
-            continue;
-        };
-        if cooldown.0 > 0.0 {
-            continue;
-        }
-        cooldown.0 = CATCH_COOLDOWN;
-        damage.write(DamagePlayer {
-            amount: CATCH_DAMAGE,
-            cause: DamageCause::Blade,
-        });
-        if let Ok(mut walk) = walks.get_mut(guard) {
-            walk.arm = 0.0;
-            walk.blow = FOLLOW_THROUGH;
-        }
-        if let Ok(info) = guards.get(guard) {
-            let line = CAUGHT_LINES[index.0 % CAUGHT_LINES.len()];
-            index.0 += 1;
-            subtitles.bark(guard_line(info, line));
-        }
-    }
+/// Moves a guard's weapon arm on by a step of `dt` seconds to his
+/// `fight`: it follows through for [`FOLLOW_THROUGH`] from a `contact`
+/// of this step, counted from its moment, and otherwise shows the blow
+/// ([`arm_of`]).
+pub fn follow_blow(walk: &mut GuardWalk, fight: Option<&Fight>, contact: Option<Contact>, dt: f32) {
+    walk.blow = match contact {
+        Some(c) => count_down(FOLLOW_THROUGH, dt - micros_to_secs(c.at)),
+        None => count_down(walk.blow, dt),
+    };
+    walk.arm = arm_of(fight);
 }
 
 /// A guard's path from `feet` to `goal` and the seconds until it is
@@ -1774,10 +1769,9 @@ pub struct GuardsPlugin;
 
 impl Plugin for GuardsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<CatchCooldown>()
+        app.init_resource::<AttackTokens>()
             .init_resource::<PlayerFooting>()
             .init_resource::<AlarmCalls>()
-            .init_resource::<CaughtLineIndex>()
             .add_message::<GuardEvent>()
             .add_message::<Sfx>()
             .add_message::<DamagePlayer>()
@@ -1793,7 +1787,7 @@ impl Plugin for GuardsPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (sync_nav, guard_think, guard_move, resolve_catches)
+                (sync_nav, guard_think, guard_move)
                     .chain()
                     .in_set(GuardUpdate)
                     .after(StealthUpdate),

@@ -1248,3 +1248,37 @@ the fight do not change.
 
 - Answer: **GO** (proposed 2026-12-27; holds unless you change it).
 - Other choice: two guards become harder for a skilled player, for example with a shorter pause between their blows.
+
+## Q94. Do guards chase you up and down stairs now? (2026-12-28, for 0.12.0)
+
+Proposal: not yet. They walk stairs on their rounds only. A hunting guard on a stair finishes it and hunts on that
+floor; at the foot of a stair he calls, backs off and waits, as in 0.11.0.
+
+- Answer: **GO** (proposed 2026-12-28; holds unless you change it).
+- Other choice: guards follow you over stairs (a chase rule on flights, about two commits more, and running up a
+  stair is no longer a way out).
+
+## Q95. Which falls? (2026-12-28, for 0.12.0)
+
+Proposal: onto the face, the back, the knees, either side, curled up after the blackjack, and sitting against a wall
+or a table close behind. Folding over a table or a railing waits: table boxes are solid down to the floor and
+railings count as air, so the body would hang or sink. A guard's weapon goes back into its scabbard, and a body you
+put down lies on its back.
+
+- Answer: **GO** (proposed 2026-12-28; holds unless you change it).
+- Other choice: tables and railings now (a study and one commit more).
+
+## Q96. Ewald's Nail without a journey of its own? (2026-12-28, for 0.12.0)
+
+Proposal: a game test measures Lorenz's trip to the loft and checks the route's window; the mission design's route
+text is rewritten from it.
+
+- Answer: **GO** (proposed 2026-12-28; holds unless you change it).
+- Other choice: a fourth autoplay journey (one commit more, and the longest journey).
+
+## Q97. You block a guard on a stair with your body: does he fight? (2026-12-28, for 0.12.0)
+
+Proposal: yes, from the tread, with the stair reach of the combat design (he reaches 1.6 m).
+
+- Answer: **GO** (proposed 2026-12-28; holds unless you change it).
+- Other choice: he waits or turns back, which makes a stair a safe place to stand.

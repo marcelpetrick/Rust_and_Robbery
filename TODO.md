@@ -31,8 +31,7 @@ Guards fight back: a wind-up you can see, a strike, a recovery, the parry, your 
 
 | Study | Question | State |
 |---|---|---|
-| S1 to S6 | Stairs, duel numbers, saved fight state, block timing, the guard's poses, journeys | Done: [stairs](docs/reviews/v0.11.0-stairs-study.md), [fight](docs/reviews/v0.11.0-fight-studies.md), [duel model](docs/reviews/v0.11.0-duel-model.md), [poses](docs/reviews/v0.11.0-pose-study.md) |
-| S7 | Which tops of today's levels lie out of every guard's reach? Needed before F6. Method: ask `floor_nav` of each floor as section 6.4 of the combat design says, and recount the table of its section 15 | Not started |
+| S1 to S7 | Stairs, duel numbers, saved fight state, block timing, the guard's poses, journeys, tops out of reach | Done: [stairs](docs/reviews/v0.11.0-stairs-study.md), [fight](docs/reviews/v0.11.0-fight-studies.md), [duel model](docs/reviews/v0.11.0-duel-model.md), [poses](docs/reviews/v0.11.0-pose-study.md), [reach](docs/reviews/v0.11.0-reach-study.md) |
 
 ### Commits, in this order
 
@@ -48,7 +47,7 @@ The full checks of each row stand in [plan v0.11.0](plans/v0.11.0.md), section 7
 | P12 | Profiling run | `docs/performance.md` | F2 | Not started |
 | F3 | A guard parries from the front, opens in his strike and recovery, one wound per blow | `rr_core/src/ai/`, `equipment.rs`, `sfx.rs`, `play-duel.txt` | F4, F2 | Not started |
 | F5 | Block with the sword, cuts cost stamina, the yard tells you how (Q92) | `equipment.rs`, `health.rs`, `tutorial.rs`, `viewmodel/` | F3 | Not started |
-| F6 | A guard who cannot reach you, and every servant, keeps away and calls for help (AI-008) | `rr_core/src/ai/`, `guards/` | F2, S7 | Not started |
+| F6 | A guard who cannot reach you, and every servant, keeps away and calls for help (AI-008) | `rr_core/src/ai/`, `guards/` | F2 (S7 is done) | Not started |
 | F7 | New timing of the journeys, only if a commit leaves one | `autoplay/` | F6 | Probably not needed (S6) |
 | M1, P13, R1, R2 | Maintenance, profiling, version and texts, pictures and clips | See the plan | All above | Not started |
 
@@ -74,7 +73,7 @@ the owner before R1), and the edits of the [combat design](docs/design/combat.md
 
 ### 0.12.0 "the fight, part 5"
 
-No plan file yet. Input: the stairs study (four commits proposed) and sections 11 of the plans v0.10.0 and v0.11.0. Also
+Draft plan: [plans/v0.12.0.md](plans/v0.12.0.md) (11 commits, questions Q94 to Q97; not red-teamed yet). It also has
 three tidy-ups: `BlowLine` and its door `Leaf` into `interact/blow_line.rs`, the dead guard side of `Frame::shield`,
 boards and beams under the warehouse roof.
 
