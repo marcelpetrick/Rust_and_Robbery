@@ -70,11 +70,20 @@ pub enum SoundId {
     DogChew,
     /// A high, nasal dog whine that falls.
     DogWhine,
+    /// A guard's grunt of effort as he winds up a blow: short, low and
+    /// voiced, heard from every side (WISH-068).
+    GuardGrunt,
+    /// The rush of a guard's blade in his strike: heavy and quick.
+    GuardWhoosh,
+    /// A guard's blow landing on the player: a dull, padded thud.
+    PlayerThud,
+    /// Steel on steel: a parry or a block rings.
+    SteelClang,
 }
 
 impl SoundId {
     /// Every sound, in bank order.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 34] = [
         Self::BowCreak,
         Self::BowDrawLow,
         Self::BowDrawMid,
@@ -105,6 +114,10 @@ impl SoundId {
         Self::DogGrowl,
         Self::DogChew,
         Self::DogWhine,
+        Self::GuardGrunt,
+        Self::GuardWhoosh,
+        Self::PlayerThud,
+        Self::SteelClang,
     ];
 }
 
@@ -132,6 +145,43 @@ impl Sfx {
     }
 }
 
+/// Height of a guard's mouth above his feet: where his grunt comes from.
+pub const GRUNT_HEIGHT: f32 = 1.6;
+/// Height above a guard's feet at which his blade passes in the strike.
+pub const STRIKE_HEIGHT: f32 = 1.3;
+/// How far ahead of a guard, towards whom he strikes, his blade passes.
+pub const STRIKE_AHEAD: f32 = 0.6;
+/// Height above the feet at which two blades meet in a parry or a block.
+pub const CLANG_HEIGHT: f32 = 1.3;
+
+/// A guard's grunt at the start of his wind-up, from his mouth; `feet` is
+/// where he stands. Every play is a fresh take with its own pitch.
+pub fn guard_grunt(feet: Vec3) -> Sfx {
+    Sfx::at(SoundId::GuardGrunt, feet + Vec3::Y * GRUNT_HEIGHT)
+}
+
+/// The whoosh of a guard's strike, where his blade passes: in front of him
+/// towards `target`, level with his sword arm. A target right above or
+/// below him gives the point above his feet.
+pub fn guard_whoosh(feet: Vec3, target: Vec3) -> Sfx {
+    let ahead = (target - feet).with_y(0.0).normalize_or_zero() * STRIKE_AHEAD;
+    Sfx::at(SoundId::GuardWhoosh, feet + ahead + Vec3::Y * STRIKE_HEIGHT)
+}
+
+/// A guard's blow landing on the player: felt in the body, so it plays in
+/// the player's head, not out in the world.
+pub fn player_thud() -> Sfx {
+    Sfx::ui(SoundId::PlayerThud)
+}
+
+/// Steel meeting steel between a guard standing at `guard_feet` and the
+/// player standing at `player_feet`: half-way between them, at the height
+/// of the blades.
+pub fn steel_clang(guard_feet: Vec3, player_feet: Vec3) -> Sfx {
+    let middle = guard_feet.midpoint(player_feet);
+    Sfx::at(SoundId::SteelClang, middle + Vec3::Y * CLANG_HEIGHT)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,7 +194,7 @@ mod tests {
         assert_eq!(Sfx::ui(SoundId::Pickup).at, None);
         let mut seen = std::collections::HashSet::new();
         assert!(SoundId::ALL.iter().all(|s| seen.insert(*s)));
-        assert_eq!(SoundId::ALL.len(), 30);
+        assert_eq!(SoundId::ALL.len(), 34);
         assert!(SoundId::ALL.contains(&SoundId::ArrowSnap));
         assert!(SoundId::ALL.contains(&SoundId::DogWhine));
         for bow in [
@@ -155,5 +205,66 @@ mod tests {
         ] {
             assert!(SoundId::ALL.contains(&bow), "{bow:?}");
         }
+        for fight in [
+            SoundId::GuardGrunt,
+            SoundId::GuardWhoosh,
+            SoundId::PlayerThud,
+            SoundId::SteelClang,
+        ] {
+            assert!(SoundId::ALL.contains(&fight), "{fight:?}");
+        }
+    }
+
+    #[test]
+    fn fight_sounds_come_from_where_they_happen() {
+        let feet = Vec3::new(2.0, 0.5, -3.0);
+        let grunt = guard_grunt(feet);
+        assert_eq!(grunt.sound, SoundId::GuardGrunt);
+        assert!(
+            grunt
+                .at
+                .is_some_and(|at| at.abs_diff_eq(Vec3::new(2.0, 2.1, -3.0), 1e-5)),
+            "{:?}",
+            grunt.at
+        );
+        // The blade passes 0.6 m towards the target, level with the arm,
+        // whatever the height of the target.
+        let whoosh = guard_whoosh(feet, Vec3::new(2.0, 3.0, 1.0));
+        assert_eq!(whoosh.sound, SoundId::GuardWhoosh);
+        assert!(
+            whoosh
+                .at
+                .is_some_and(|at| at.abs_diff_eq(Vec3::new(2.0, 1.8, -2.4), 1e-5)),
+            "{:?}",
+            whoosh.at
+        );
+        let side = guard_whoosh(feet, Vec3::new(-8.0, 0.5, -3.0));
+        assert!(
+            side.at
+                .is_some_and(|at| at.abs_diff_eq(Vec3::new(1.4, 1.8, -3.0), 1e-5)),
+            "{:?}",
+            side.at
+        );
+        // A target straight above him: no way to face, so above his feet.
+        let above = guard_whoosh(feet, feet + Vec3::Y * 2.0);
+        assert!(
+            above
+                .at
+                .is_some_and(|at| at.abs_diff_eq(Vec3::new(2.0, 1.8, -3.0), 1e-5)),
+            "{:?}",
+            above.at
+        );
+        let thud = player_thud();
+        assert_eq!(thud.sound, SoundId::PlayerThud);
+        assert_eq!(thud.at, None);
+        let clang = steel_clang(feet, Vec3::new(4.0, 1.5, -3.0));
+        assert_eq!(clang.sound, SoundId::SteelClang);
+        assert!(
+            clang
+                .at
+                .is_some_and(|at| at.abs_diff_eq(Vec3::new(3.0, 2.3, -3.0), 1e-5)),
+            "{:?}",
+            clang.at
+        );
     }
 }
