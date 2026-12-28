@@ -10,8 +10,8 @@ hand-written section of this file is put above them.
 
 - **ai:** Guards no longer catch you. A guard walks up, waits a moment, winds up for 0.6 s, strikes and then recovers for
   0.8 s: step back during the wind-up and the blow misses. One guard strikes at a time. A sword takes 50 health, Gerald's
-  wooden practice sword and a club 34; servants and sleepers carry no weapon. A guard shouts the alarm once per hunt
-  (WISH-068).
+  wooden practice sword and a club 34; servants and sleepers carry no weapon. A guard calls for help when he spots you,
+  once per hunt, and again at each wound (WISH-068).
 - **save:** Saves are version 6 and keep a fight in progress. Older saves load with no fight under way; 0.10.x refuses a
   version 6 save.
 

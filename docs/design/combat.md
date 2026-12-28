@@ -488,8 +488,8 @@ height of a player in the air and where a landing moves him (marked "pass 3").
 | Raised arm before the catch (pass 1) | a pursuing guard within 2.0 m raises his weapon arm in 0.2 s; the catch needs the arm up | new: a load sets `CatchCooldown` to 0, so a guard next to a loaded player would catch at once with no arm shown. A guard who runs in at 3.8 m/s covers the 0.75 m from 2.0 to 1.25 m in 0.197 s, so his catch comes at most 3 ms later than without the arm. In the height band (rev. 4) he reaches from 1.6 m, which he passes 0.105 s after 2.0 m, so the arm holds his first catch back by up to 0.095 s, to about 1.24 m; after a load the first catch comes 0.2 s after the arm starts to rise | `a_guard_next_to_a_loaded_player_raises_his_arm_before_the_catch` (game) |
 
 R1 shows the blow: the raised arm of the table above; on the catch frame the arm is at its contact key and follows
-through for 0.3 s. Tests (new): `a_pursuing_guard_raises_his_arm_within_two_metres`,
-`the_guard_arm_shows_contact_on_the_catch_frame`. The wind-up comes in 0.9.0.
+through for 0.3 s. Since 0.11.0 the arm rises over the wind-up instead (section 6): test
+`the_arm_rises_over_the_wind_up_and_follows_through_at_contact`.
 
 The arm and its 0.2 s, the 1.0 s of a bump and the height of the player's last ground contact live in `rr_game`; the bump reaches the rules as a flag of
 `Perception`, which is built anew each frame. 0.8.0 saves no new field (section 14). Whether patrols meet in 1.0 m doors in today's levels is not verified; S3 runs both autoplay journeys.
@@ -504,7 +504,7 @@ release. Study N1 of [plan v0.9.0](../../plans/v0.9.0.md) checked the numbers of
 catch is gone. Built: the states Approach, Stand-off, Wind-up, Strike and Recovery with the times of 6.2 (Stagger is
 defined and first used by F3); the seeded pause; one attack token shared by all guards, taken in the step the wind-up
 starts; the hit at contact (reach of `GUARD_BLOW`, ±60°, a free line); damage by weapon (6.1, with Gerald's practice
-sword); one alarm shout per hunt (plan D21); out of reach for 1.0 s back to Approach, beyond 2.5 m back to Pursuit.
+sword); one call for help per hunt, and a shout at each wound or found body (plan D21); out of reach for 1.0 s back to Approach, beyond 2.5 m back to Pursuit.
 Timers count whole microseconds, and a boundary inside a step hands the rest of the step on, so the result is the same at
 10, 30 and 144 frames per second. Differences from 6.2 and 6.3 until the later commits of 0.11.0:
 
