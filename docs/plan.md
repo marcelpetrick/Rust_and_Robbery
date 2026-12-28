@@ -92,7 +92,7 @@ never published.
 State on 2026-12-28 01:20 (Berlin): v0.10.0 ("the fight, part 3") is complete on `rc/v0.10.0` and the version is raised
 to 0.10.0: streams A and B with the fixes of their reviews, the maintenance cycle, the looks on a GPU, the sound check and
 the profiling run P10 ([plan v0.10.0](../plans/v0.10.0.md), section 8). Open: the pictures and clips taken again with
-0.10.0, CI with Windows and the tag. [Plan v0.11.0](../plans/v0.11.0.md) ("the fight, part 4": guard attacks) has five of
+0.10.0, CI with Windows and the tag. [Plan v0.11.0](../plans/v0.11.0.md) ("the fight, part 4": guard attacks) has six of
 its seven studies done.
 
 State on 2026-12-26 13:05 (Berlin): v0.9.1 ("the fight, part 2") is the latest published release: every job of its release
@@ -254,7 +254,7 @@ no healing while the world is paused.
 1. Publish v0.10.0 by [plan v0.10.0](../plans/v0.10.0.md), rows 15 to 17.
 2. Release 0.11.0 "the fight, part 4" ([plan v0.11.0](../plans/v0.11.0.md)). The owner stopped new work on 2026-12-28, so no
    build commit of it has started. Left over, in this order:
-   - Studies S5 (the guard's poses and the tip of his weapon) and S7 (the tops no guard reaches).
+   - Study S7 (the tops no guard reaches).
    - F1a: guards wind up, strike and recover instead of the catch; saves version 6.
    - F4: the drawn weapon, its poses and sounds. F1b: the guard who follows, and the run at a drawn bow.
    - F2: turns between guards. Profiling run P12, and the wall case of Q79 as a game test.

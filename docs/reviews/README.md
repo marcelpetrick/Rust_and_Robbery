@@ -49,3 +49,7 @@ A review record is the written result of one independent review of one stream br
 | v0.10.0 | Wound points, mail, the slower wounded guard, sight at the blow and sword lines (WISH-072) | [v0.10.0-wounds.md](v0.10.0-wounds.md) |
 | v0.10.0 | The slow drawn bow, arrow zones scaled to the guard, draw power and the flinch of an arrow wound (WISH-072, Q81, Q84) | [v0.10.0-bow.md](v0.10.0-bow.md) |
 | v0.10.0 | What every surface is made of, the drop rule, and arrows that drop, break, stay and are picked up (WISH-073, Q85, Q86) | [v0.10.0-arrows.md](v0.10.0-arrows.md) |
+| v0.11.0 | Study: the duel model of the fight, kept as a script (S2, WISH-068) | [v0.11.0-duel-model.md](v0.11.0-duel-model.md) |
+| v0.11.0 | Study: guards who walk stairs (S1, WISH-086) | [v0.11.0-stairs-study.md](v0.11.0-stairs-study.md) |
+| v0.11.0 | Studies: the saved fight, block timing and the journeys (S3, S4, S6) | [v0.11.0-fight-studies.md](v0.11.0-fight-studies.md) |
+| v0.11.0 | Study: the guard's drawn weapon, his poses and the tip of his blade (S5) | [v0.11.0-pose-study.md](v0.11.0-pose-study.md) |

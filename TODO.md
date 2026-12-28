@@ -31,9 +31,8 @@ Guards fight back: a wind-up you can see, a strike, a recovery, the parry, your 
 
 | Study | Question | State |
 |---|---|---|
-| S1 to S4, S6 | Stairs, duel numbers, saved fight state, block timing, journeys | Done: [stairs](docs/reviews/v0.11.0-stairs-study.md), [fight](docs/reviews/v0.11.0-fight-studies.md), [duel model](docs/reviews/v0.11.0-duel-model.md) |
-| S5 | Can the guard's rig show the drawn weapon and each pose, and does its tip meet the reach rule within 5 cm? Needed before F4 | POSE_STATE |
-| S7 | Which tops of today's levels lie out of every guard's reach? Needed before F6 | POSE_STATE |
+| S1 to S6 | Stairs, duel numbers, saved fight state, block timing, the guard's poses, journeys | Done: [stairs](docs/reviews/v0.11.0-stairs-study.md), [fight](docs/reviews/v0.11.0-fight-studies.md), [duel model](docs/reviews/v0.11.0-duel-model.md), [poses](docs/reviews/v0.11.0-pose-study.md) |
+| S7 | Which tops of today's levels lie out of every guard's reach? Needed before F6. Method: ask `floor_nav` of each floor as section 6.4 of the combat design says, and recount the table of its section 15 | Not started |
 
 ### Commits, in this order
 
@@ -43,7 +42,7 @@ The full checks of each row stand in [plan v0.11.0](plans/v0.11.0.md), section 7
 |---|---|---|---|---|
 | M0 | The duel model as a script with its test | `scripts/duel_model.py` | S2 | Done, in 0.10.0's tree |
 | F1a | Guards wind up, strike and recover instead of the catch; a sword hit takes 50, Gerald's practice sword 34; saves become version 6. The largest commit | `rr_core/src/ai/`, `save.rs`, `rr_game/src/guards/`, `vitals.rs`, `savegame.rs` | S3, S4, S6 (done) | Not started |
-| F4 | You see the weapon drawn and swung, and hear the grunt, the whoosh and the thud | `guards/model/`, `sfx.rs`, `audio/` | F1a, S5 | Not started |
+| F4 | You see the weapon drawn and swung, and hear the grunt, the whoosh and the thud | `guards/model/`, `sfx.rs`, `audio/` | F1a (S5 is done) | Not started |
 | F1b | A guard follows a backing player, runs at a drawn bow, keeps you in sight for 2 s | `rr_core/src/ai/` | F1a | Not started |
 | F2 | Guards take turns, a third brings a second blow, they stand round you | `rr_core/src/ai/`, `guards/` | F1b | Not started |
 | P12 | Profiling run | `docs/performance.md` | F2 | Not started |
@@ -59,6 +58,14 @@ What the studies add to F1a, beyond the plan's row:
 - Reset the token list and the block before the restart snapshot.
 - Save or deliver a pending alarm call before a save.
 - Judge presses, contacts and phases by their game time, in order; at an exact tie the guard's contact comes first (S4).
+
+What study S5 adds to F4 (proposed, to be decided when F4 starts):
+
+- The rig aims the blade at the contact; posed with fixed angles alone, the tip falls 0.31 to 0.44 m short.
+- Three tests that read the guard's raised arm break once he draws a weapon: F1a should test the values
+  `GuardWalk.arm` and `.blow` instead. `an_arrow_in_a_walking_guard_moves_with_him` (`arrows/stay/tests.rs`) needs his left arm.
+- After a load in the middle of a search the weapon shows after the 0.6 s of the draw, not at once.
+- The look on screen was not seen: look at it on a GPU before F4 merges.
 
 Also open for 0.11.0: the wall case of Q79 as a game test after F2 (if an average player beats three guards, it goes to
 the owner before R1), and the edits of the [combat design](docs/design/combat.md) listed in section 11 of the plan.
