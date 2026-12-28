@@ -3066,8 +3066,8 @@ fn wounded_pursuer(app: &mut App) -> Entity {
 fn a_wounded_guard_closes_to_fight_range_on_a_player_who_backs_away_with_a_drawn_bow() {
     // He runs at 3.8 x 0.75 = 2.85 m/s; a drawn bow holds the player to
     // 1.6 m/s, walking or sprinting backwards, so he closes in to 2.0 m,
-    // where his fight begins. Until he follows a backing player in his
-    // fight (0.11.0, F1b) his blow does not reach him.
+    // where his fight begins; `a_backpedalling_archer_is_hit_in_the_game`
+    // follows the fight to the blow.
     let walking = reached_backing_away(false);
     let sprinting = reached_backing_away(true);
     // From 3 m, 1 m at 1.25 m/s after his first look: under 1.5 s.
@@ -3076,6 +3076,28 @@ fn a_wounded_guard_closes_to_fight_range_on_a_player_who_backs_away_with_a_drawn
         "walking back: {walking:?}"
     );
     assert_eq!(sprinting, walking, "sprinting back");
+}
+
+#[test]
+fn a_backpedalling_archer_is_hit_in_the_game() {
+    // The wounded guard after a player who backs away with a drawn bow: he
+    // runs in at 2.85 m/s to the stand-off, winds up at once (a drawn bow
+    // within 4 m cuts his pause) and steps after him at 1.4 m/s, so his
+    // practice sword lands.
+    let mut app = archer();
+    let g = wounded_pursuer(&mut app);
+    hold_primary(&mut app, true);
+    set_key(&mut app, Action::Back, true);
+    let hp = |app: &App| app.world().resource::<crate::vitals::PlayerHealth>().0.hp;
+    let start = hp(&app);
+    let hit = (1..=240_u16).find(|_| {
+        run(&mut app, 1);
+        start - hp(&app) > 30.0
+    });
+    println!("hit after {hit:?} steps");
+    assert!(hit.is_some(), "never hit; {:?}", brain(&app, g).fight);
+    assert!(bow_drawn(&app), "the draw held all along");
+    assert_eq!(brain(&app, g).points, rr_core::ai::BODY_ARROW_POINTS);
 }
 
 fn set_key(app: &mut App, key: Action, down: bool) {
@@ -3380,8 +3402,7 @@ fn a_wounded_guard_closes_to_fight_range_on_an_archer_who_kites_him() {
     // string draws only on the ground, a take-off with the cap leaves at
     // 1.6 m/s, and the cap holds through the nock, so each retreat stays
     // below his 2.85 m/s and he closes to 2.0 m, where his fight begins.
-    // Until he follows a backing player in his fight (0.11.0, F1b) his
-    // blow does not reach the archer. He is there after 134 steps (2.23 s)
+    // He is there after 134 steps (2.23 s)
     // of the jumping loop and 49 steps (0.82 s) of the other; each loop
     // has loosed one arrow at power 0.75 by then. The jumping loop's first
     // leap, with the bow slack, is the only fast part: over the whole run

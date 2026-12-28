@@ -2,8 +2,9 @@
 use super::*;
 use crate::ai::{
     AwarenessState, Bark, Guard, GuardOutput, HitOutcome, Perception, Sight, SwordBlow, Tier,
-    contender, hit_by_sword, tick_armed,
+    contender, hit_by_sword, knock_out, tick_armed,
 };
+use crate::body::GUARD_STAND_OFF;
 use crate::health::Health;
 use crate::math::V3;
 use crate::math::tests::close;
@@ -45,6 +46,7 @@ fn in_phase(phase: FightPhase, elapsed: Micros, pause: Micros) -> Fight {
         elapsed,
         pause,
         out_of_reach: 0,
+        unseen: 0,
     }
 }
 
@@ -524,15 +526,282 @@ fn a_player_out_of_reach_for_a_second_is_approached_again() {
     close(out.speed, 1.4);
 }
 
+/// The player at `pos` where the guard cannot see him: a wall between.
+fn unseen_at(pos: V3) -> Perception {
+    Perception {
+        player_pos: pos,
+        player_visibility: 1.0,
+        ..Perception::default()
+    }
+}
+
 #[test]
-fn a_guard_who_loses_sight_in_a_fight_searches_at_once() {
-    let mut g = fighter(1, Some(in_phase(FightPhase::WindUp, 100_000, 0)));
-    g.last_known = Some(player_at(1.0, 0.0));
-    let out = tick_armed(&mut g, &Perception::default(), SWORD, 0.01);
-    assert_eq!(g.state, AwarenessState::Searching);
-    assert_eq!(g.fight, None);
+fn a_fight_without_sight_for_2_s_becomes_a_search() {
+    // A wall drops between them. For 2 s he fights on: he takes the token,
+    // winds up, strikes (and misses, as nothing reaches through the wall)
+    // and recovers, and the count runs on across each of those phases.
+    let mut guards = [ready_fighter(1)];
+    let behind_a_wall = unseen_at(player_at(1.0, 0.0));
+    let mut holders = Vec::new();
+    let mut phases = Vec::new();
+    let mut contacts = Vec::new();
+    for i in 1..=19_u32 {
+        let out = step(&mut guards, &behind_a_wall, &mut holders, 0.1)[0];
+        let fight = guards[0].fight.expect("still fighting");
+        assert_eq!(guards[0].state, AwarenessState::Pursuit, "{i}");
+        assert_eq!(fight.unseen, i * 100_000, "{i}");
+        assert_eq!(out.face, Some(behind_a_wall.player_pos));
+        if phases.last() != Some(&fight.phase) {
+            phases.push(fight.phase);
+        }
+        contacts.extend(out.fight.contact);
+    }
+    assert_eq!(
+        phases,
+        [
+            FightPhase::WindUp,
+            FightPhase::Strike,
+            FightPhase::Recovery,
+            FightPhase::StandOff
+        ]
+    );
+    assert_eq!(
+        contacts,
+        [Contact {
+            at: 50_000,
+            hit: false
+        }]
+    );
+    // At 2.0 s without sight he searches where he last had him.
+    let out = step(&mut guards, &behind_a_wall, &mut holders, 0.1)[0];
+    assert_eq!(guards[0].state, AwarenessState::Searching);
+    assert_eq!(guards[0].fight, None);
+    assert_eq!(guards[0].last_known, Some(behind_a_wall.player_pos));
     assert!(out.bark.is_some_and(|b| b == Bark::LostTarget(b.variant())));
     assert_eq!(out.fight, FightCues::default());
+    // Unseen beyond 2.5 m he searches at once: the 2 s hold only within it.
+    let mut g = fighter(1, Some(in_phase(FightPhase::StandOff, 0, PAUSE_MAX)));
+    tick_armed(&mut g, &unseen_at(player_at(2.51, 0.0)), SWORD, 0.01);
+    assert_eq!((g.state, g.fight), (AwarenessState::Searching, None));
+}
+
+#[test]
+fn a_player_who_circles_a_guard_stays_seen_for_two_seconds() {
+    // Behind him, in plain light and with nothing between, the player is
+    // out of his view cone: he sees nothing of him, but fights on, faces
+    // him and is ready to strike.
+    let mut g = fighter(1, Some(in_phase(FightPhase::StandOff, 0, PAUSE_MIN)));
+    let behind = seen_at(player_at(1.0, 180.0));
+    assert!(crate::ai::sees_player(&g, &behind) <= 0.0);
+    for _ in 0..10 {
+        let out = tick_armed(&mut g, &behind, SWORD, 0.1);
+        assert_eq!(out.face, Some(behind.player_pos));
+    }
+    assert_eq!(g.fight.unwrap().unseen, 1_000_000);
+    assert_eq!(
+        contender(&g, &behind, Weapon::Sword, 0.1).ready,
+        Some(1_100_000 - PAUSE_MIN)
+    );
+    // A glimpse starts the 2 s again.
+    tick_armed(&mut g, &seen_at(player_at(1.0, 30.0)), SWORD, 0.1);
+    assert_eq!(g.fight.unwrap().unseen, 0);
+    for i in 0..19 {
+        tick_armed(&mut g, &behind, SWORD, 0.1);
+        assert_eq!(g.state, AwarenessState::Pursuit, "{i}");
+    }
+    assert_eq!(g.fight.unwrap().unseen, 1_900_000);
+    tick_armed(&mut g, &behind, SWORD, 0.1);
+    assert_eq!((g.state, g.fight), (AwarenessState::Searching, None));
+}
+
+#[test]
+fn a_drawn_bow_within_4_m_cuts_the_pause() {
+    let waiting = fighter(1, Some(in_phase(FightPhase::StandOff, 0, PAUSE_MAX)));
+    let plain = seen_at(player_at(1.0, 0.0));
+    let bow = Perception {
+        player_bow: BowState::Held { t: 0.0 },
+        ..plain.clone()
+    };
+    assert_eq!(contender(&waiting, &plain, Weapon::Sword, 0.01).ready, None);
+    assert_eq!(
+        contender(&waiting, &bow, Weapon::Sword, 0.01).ready,
+        Some(10_000)
+    );
+    let mut guards = [waiting];
+    let mut holders = Vec::new();
+    let out = step(&mut guards, &bow, &mut holders, 0.01)[0];
+    assert_eq!(out.fight.wind_up, Some(0));
+    assert_eq!(guards[0].fight.unwrap().phase, FightPhase::WindUp);
+    // In the approach he runs at a drawn bow and walks up to a still
+    // player without one.
+    let approach = |p: &Perception| {
+        let mut g = fighter(1, Some(Fight::new(FightPhase::Approach)));
+        tick_armed(&mut g, p, SWORD, 0.01).speed
+    };
+    close(approach(&seen_at(player_at(2.0, 0.0))), 1.4);
+    close(
+        approach(&Perception {
+            player_bow: BowState::Drawing { t: 0.1 },
+            ..seen_at(player_at(2.0, 0.0))
+        }),
+        3.8,
+    );
+    // The bow counts within 4 m on the ground, and only drawn.
+    let g = fighter(1, None);
+    let at = |d: f32, player_bow: BowState| Perception {
+        player_bow,
+        ..seen_at(V3::new(0.0, EYE + 1.5, -d))
+    };
+    let held = BowState::Held { t: 1.0 };
+    assert!(bow_threat(&g, &at(BOW_THREAT_RANGE, held)));
+    assert!(!bow_threat(&g, &at(BOW_THREAT_RANGE + 0.01, held)));
+    assert!(!bow_threat(&g, &at(1.0, BowState::Idle)));
+}
+
+#[test]
+fn a_fighting_guard_refuses_the_blackjack_from_behind() {
+    // His last known point lies behind him, so today's rule would not
+    // brace him; in a fight he is braced from every side.
+    let behind = V3::new(0.0, EYE, 1.0);
+    for phase in FightPhase::ALL {
+        let mut g = fighter(1, Some(Fight::new(phase)));
+        g.last_known = Some(behind);
+        assert!(!knock_out(&mut g), "{phase:?}");
+        assert_eq!(g.state, AwarenessState::Pursuit, "{phase:?}");
+    }
+    // Out of a fight, in pursuit, facing away from that point: out cold.
+    let mut g = fighter(1, None);
+    g.last_known = Some(behind);
+    assert!(knock_out(&mut g));
+    assert_eq!(g.state, AwarenessState::Unconscious);
+}
+
+/// What became of a chase of a player who walks straight back from a guard.
+#[derive(Debug, Default)]
+struct Chase {
+    /// Game time at which the guard first stood off, in microseconds.
+    stood_off: Option<Micros>,
+    /// The gap on the ground when he did, in metres.
+    stood_off_at: f32,
+    /// The first contact of his blow: its game time, its gap on the ground
+    /// and whether it hit.
+    contact: Option<(Micros, f32, bool)>,
+    /// The widest gap in the stand-off before the first wind-up, in metres.
+    widest_stand_off: f32,
+}
+
+/// Plays guard `g`, at the origin facing the player, for `secs` in steps
+/// of 1/60 s against a player who starts `gap` metres in front of him and
+/// walks straight away at `speed` m/s, with a drawn bow if `bow`. Each
+/// step the player moves first; then the guard thinks, walks to his goal
+/// at his speed and stops at the stand-off, as the game's body rule stops
+/// a pursuing guard, and faces the player.
+fn chase(mut g: Guard, gap: f32, speed: f32, bow: bool, secs: f32) -> Chase {
+    let dt = 1.0 / 60.0;
+    let mut player = player_at(gap, 0.0);
+    let mut holders = Vec::new();
+    let mut chase = Chase::default();
+    let mut now: Micros = 0;
+    while now < secs_to_micros(secs) {
+        player.z -= speed * dt;
+        let p = Perception {
+            player_velocity: V3::new(0.0, 0.0, -speed),
+            player_bow: if bow {
+                BowState::Held { t: 0.0 }
+            } else {
+                BowState::Idle
+            },
+            ..seen_at(player)
+        };
+        let mut one = [g];
+        let out = step(&mut one, &p, &mut holders, dt)[0];
+        [g] = one;
+        let ground = flat_distance(g.pos, player);
+        let fight = g.fight.map(|f| f.phase);
+        if fight == Some(FightPhase::StandOff) && chase.stood_off.is_none() {
+            chase.stood_off = Some(now);
+            chase.stood_off_at = ground;
+        }
+        if fight == Some(FightPhase::StandOff) && holders.is_empty() && chase.contact.is_none() {
+            chase.widest_stand_off = chase.widest_stand_off.max(ground);
+        }
+        if let (Some(c), None) = (out.fight.contact, chase.contact) {
+            chase.contact = Some((now + c.at, ground, c.hit));
+        }
+        if let Some(goal) = out.desired_move {
+            let to = (goal - g.pos).horizontal();
+            let walk = (out.speed * dt).min(to.len());
+            let moved = g.pos + to.normalize().scale(walk);
+            let from_player = (moved - player).horizontal();
+            g.pos = if from_player.len() < GUARD_STAND_OFF {
+                player + from_player.normalize().scale(GUARD_STAND_OFF)
+            } else {
+                moved
+            };
+            g.pos.y = EYE;
+        }
+        g.facing = (player - g.pos).horizontal().normalize();
+        now += secs_to_micros(dt);
+    }
+    chase
+}
+
+#[test]
+fn a_backpedalling_player_is_reached_within_2_s() {
+    // He runs at 1.4 m/s more than the player backs away, at most 3.8:
+    // against a walk back at 3.0 m/s he closes 0.8 m/s and stands off at
+    // 1.0 m, plus the player's step of that tick.
+    let c = chase(fighter(1, None), 1.9, 3.0, false, 2.0);
+    let at = c.stood_off.expect("reached within 2 s");
+    assert!(at < 2_000_000, "{c:?}");
+    assert!(c.stood_off_at <= GUARD_STAND_OFF + 0.06, "{c:?}");
+    // His speed in the approach: the backing speed plus 1.4, at most 3.8.
+    let mut g = fighter(1, Some(Fight::new(FightPhase::Approach)));
+    let backing = |speed: f32| Perception {
+        player_velocity: V3::new(0.0, 0.0, -speed),
+        ..seen_at(player_at(1.9, 0.0))
+    };
+    close(tick_armed(&mut g, &backing(1.0), SWORD, 0.01).speed, 2.4);
+    close(tick_armed(&mut g, &backing(3.0), SWORD, 0.01).speed, 3.8);
+    close(tick_armed(&mut g, &backing(-1.0), SWORD, 0.01).speed, 1.4);
+}
+
+#[test]
+fn a_guard_in_stand_off_holds_a_metre_from_a_backing_player() {
+    // In his pause he moves with a player who walks back at 3.0 m/s and
+    // stays at 1.0 m, plus the player's step of a tick.
+    let g = fighter(1, Some(in_phase(FightPhase::StandOff, 0, PAUSE_MAX)));
+    let c = chase(g, 1.0, 3.0, false, 0.7);
+    assert_eq!(c.contact, None);
+    assert!(c.widest_stand_off <= GUARD_STAND_OFF + 0.051, "{c:?}");
+}
+
+#[test]
+fn a_crouched_player_backing_from_the_stand_off_is_hit() {
+    // Crouched he backs away at 1.6 m/s; in the wind-up and the strike the
+    // guard steps after him at 1.4, so the gap grows by 0.15 m in 0.75 s.
+    let c = chase(ready_fighter(1), 1.0, 1.6, false, 1.0);
+    let (_, gap, hit) = c.contact.expect("a blow");
+    assert!(hit, "{c:?}");
+    assert!((1.14..1.19).contains(&gap), "{c:?}");
+}
+
+#[test]
+fn a_backpedalling_archer_is_hit() {
+    // A wounded guard (x0.75) after an archer who backs away at 1.6 m/s
+    // with a drawn bow: he runs in at 2.85 m/s to the stand-off, winds up
+    // at once and steps after him at 1.4 m/s, wounded or not.
+    let mut g = fighter(1, None);
+    g.points = crate::ai::BODY_ARROW_POINTS;
+    let c = chase(g, 1.9, 1.6, true, 2.0);
+    let (_, gap, hit) = c.contact.expect("a blow");
+    assert!(hit, "{c:?}");
+    assert!((1.14..1.21).contains(&gap), "{c:?}");
+    let mut stepping = fighter(1, Some(in_phase(FightPhase::WindUp, 0, 0)));
+    stepping.points = crate::ai::BODY_ARROW_POINTS;
+    let out = tick_armed(&mut stepping, &seen_at(player_at(1.2, 0.0)), SWORD, 0.01);
+    close(out.speed, 1.4);
+    assert_eq!(out.desired_move, Some(player_at(1.2, 0.0)));
 }
 
 #[test]
@@ -692,9 +961,18 @@ fn a_contender_is_ready_only_in_his_stand_off_in_reach_and_in_sight() {
         contender(&ready, &seen_at(player_at(1.3, 0.0)), Weapon::Sword, 0.01).ready,
         None
     );
+    // Unseen for 2 s, or out of a fight, he is not ready.
+    let mut forgotten = ready_fighter(1);
+    forgotten.fight.as_mut().unwrap().unseen = SIGHT_MEMORY - 10_000;
+    let unseen = unseen_at(player_at(1.0, 0.0));
     assert_eq!(
-        contender(&ready, &Perception::default(), Weapon::Sword, 0.01).ready,
+        contender(&forgotten, &unseen, Weapon::Sword, 0.01).ready,
         None
+    );
+    assert!(
+        contender(&forgotten, &unseen, Weapon::Sword, 0.005)
+            .ready
+            .is_some()
     );
     // Before his pause has run out he is not ready, unless it runs out in
     // this step.
@@ -786,6 +1064,8 @@ fn progress_and_the_ready_wait_read_the_phase() {
     );
     let holds: Vec<bool> = FightPhase::ALL.iter().map(|p| p.holds_token()).collect();
     assert_eq!(holds, [false, false, true, true, false, false]);
+    let turns: Vec<Option<f32>> = FightPhase::ALL.iter().map(|p| p.turn_limit()).collect();
+    assert_eq!(turns, [None, None, Some(1.5), Some(1.5), None, None]);
 }
 
 #[test]

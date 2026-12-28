@@ -336,6 +336,9 @@ class RulesOfTheGame(unittest.TestCase):
         )
         self.assertEqual(self.constant("SWORD_DAMAGE"), duel_model.GUARD_DAMAGE)
 
+    def test_the_turn_in_the_wind_up_and_strike_matches_the_game(self):
+        self.assertEqual(self.constant("FIGHT_TURN_RATE"), duel_model.TURN_RATE)
+
 
 if __name__ == "__main__":
     unittest.main()

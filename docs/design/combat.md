@@ -447,6 +447,7 @@ hands it to the motor as `MoveParams::speed_cap`, which holds the real speed on 
 `equipment::may_draw` starts a draw only on the ground or on a ladder. The cap is set in `Update`, so it holds from the
 fixed ticks of the next frame. Tests: `equipment::tests::a_drawn_bow_slows_the_player_to_crouch_speed`,
 `equipment::tests::a_wounded_guard_closes_to_fight_range_on_a_player_who_backs_away_with_a_drawn_bow`,
+`equipment::tests::a_backpedalling_archer_is_hit_in_the_game` (0.11.0, F1b: the blow then lands),
 `equipment::tests::a_wounded_guard_closes_to_fight_range_on_an_archer_who_kites_him`, `equipment::tests::a_draw_waits_for_the_ground_or_a_ladder`,
 `equipment::tests::a_press_in_the_air_draws_once_he_stands`, `equipment::tests::the_cap_holds_while_the_next_arrow_is_nocked`,
 `equipment::tests::nobody_runs_with_a_drawn_bow`, `player::tests::phases_and_speed_scaling`,
@@ -511,13 +512,33 @@ Timers count whole microseconds, and a boundary inside a step hands the rest of 
 - The approach ends once the player is within the guard's reach (1.25 m on the ground), not at 1.0 m, and runs at the
   guard's walk speed (1.4 m/s, the speed of 6.2 for a still player). Reason: without the places of 6.3 (F2), a guard
   whom another body or a wall keeps beyond 1.0 m would never strike, and section 12 counts the time to beat from "in
-  reach". Following a backing player and holding 1.0 m come with F1b.
+  reach". Following a backing player and holding 1.0 m come with F1b (below).
 - In the stand-off he moves at his run speed towards the player, and the body rules of section 5 stop him at the
   stand-off distance. The wind-up, the strike and the recovery are rooted; the step after a backing player and the turn
-  of at most 1.5 rad/s come with F1b.
-- A guard who loses sight of the player searches at once, as before; the 2 s of sight in a fight come with F1b.
+  of at most 1.5 rad/s come with F1b (built, below).
+- A guard who loses sight of the player searches at once, as before; the 2 s of sight in a fight come with F1b (built,
+  below).
 - No parry, flinch or stagger yet (F3); no second token and no places (F2); the block is saved but not raised (F5);
   unarmed guards follow and hold the stand-off without a blow until keep away (F6).
+
+**As built in F1b of plan v0.11.0** ([record](../reviews/v0.11.0-fight.md), section F1b). In the approach a guard moves
+at the speed at which the player backs away from him plus his walk speed (1.4 m/s), at most his run speed (3.8 m/s),
+and at his run speed while the player holds a drawn bow within 4 m on the ground (`BOW_THREAT_RANGE`; drawing or
+held, 4.6, from `Perception::player_bow`). The stand-off holds 1.0 m at the run speed. In the wind-up and the strike
+he steps after the player at his walk speed, a wounded guard too, and turns at most 1.5 rad/s (`FIGHT_TURN_RATE`,
+turned by `guards::guard_move` from the saved phase); the recovery is rooted. A drawn bow within 4 m cuts the pause to
+0 (plan D14). In a fight state the player within 2.5 m counts as seen for 2 s after the guard last saw him
+(`SIGHT_MEMORY`, the saved `Fight.unseen`, carried across the phases; one check, `fight::in_view`, serves the tick
+and the token); after 2 s, or unseen beyond 2.5 m, he searches. A guard in a fight state is braced from every side
+(`ai::knock_out`). Differences from 6.2:
+
+- The approach ends at the stand-off only while the player backs away: within 1.0 m plus the player's step in that
+  tick plus 1 cm (`STAND_OFF_SLACK`). Against a player who does not back away it still ends in reach, as built in
+  F1a. Reason: ended in reach, a guard began his wind-up at 1.25 m from an archer who backs away at 1.6 m/s (no pause
+  at a drawn bow), and the contact came at 1.40 m, out of reach; ended only at 1.0 m, a guard held farther off by a
+  body or a wall would never strike a still player.
+- The peg-leg pace still slows every step of a peg-legged guard, his step in the wind-up and the strike too; 6.2 does
+  not name the peg leg.
 
 **As built in F4 of plan v0.11.0** (the look and the sounds of 6.2; records [poses](../reviews/v0.11.0-guard-poses.md)
 and [sounds](../reviews/v0.11.0-fight-sounds.md)). A guard carries the weapon of his look (`Look.weapon`, 6.1): he
@@ -1040,7 +1061,8 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 
 | Wish, item | Test (crate, module) | Release |
 |---|---|---|
-| 068 (F1a): the blow's phases and times, the same at 10, 30 and 144 fps; one token for all guards; the hit within reach, ±60° and a free line; damage by weapon; one shout per hunt; the ways out of a fight; a version 6 save goes on as without the load | `ai::fight::tests::guard_attack_phases_have_their_set_times`, `ai::fight::tests::guard_attack_phases_hold_at_10_30_and_144_fps`, `ai::fight::tests::slash_spam_never_cancels_a_wind_up`, `ai::fight::tests::a_strike_lands_only_within_1_25_m_and_60_degrees`, `ai::fight::tests::a_guard_walks_up_to_a_still_player_with_his_weapon_up`, `ai::fight::tests::a_paused_game_holds_a_guard_blow`, `ai::fight::tests::two_guard_sword_hits_kill_a_healthy_player`, `ai::fight::tests::three_practice_sword_hits_drop_a_healthy_player`, `ai::fight::tests::a_guard_who_starts_a_fight_calls_for_help`, `ai::fight::tests::a_guard_shouts_once_per_hunt`, `ai::fight::tests::a_player_beyond_2_5_m_is_pursued`, `ai::fight::tests::a_player_out_of_reach_for_a_second_is_approached_again`, `ai::fight::tests::a_guard_who_loses_sight_in_a_fight_searches_at_once`, `ai::fight::tests::a_dropped_guard_ends_his_fight_and_frees_the_token`, `ai::fight::tests::one_token_serves_all_guards_together`, `ai::fight::tests::the_time_to_beat_a_still_player_matches_the_design_table`; `guards::tests::role_and_job_give_the_tier_weapon_and_damage_of_the_table`, `guards::tests::stepping_back_during_the_wind_up_avoids_the_blow`, `guards::tests::a_blow_through_a_wall_misses`, `guards::tests::a_blow_writes_its_wind_up_strike_and_hit_events_once`, `guards::tests::the_arm_rises_over_the_wind_up_and_follows_through_at_contact`; `save::tests::a_version_5_save_loads_with_no_fight_under_way`, `savegame::tests::a_quicksave_in_the_middle_of_a_fight_goes_on_as_without_the_load`, `savegame::tests::a_loaded_token_holder_who_no_longer_fights_frees_the_token`, `savegame::tests::a_load_that_does_not_hold_a_fighting_guard_ends_his_fight` | 0.11.0, built (F1a) |
+| 068 (F1a): the blow's phases and times, the same at 10, 30 and 144 fps; one token for all guards; the hit within reach, ±60° and a free line; damage by weapon; one shout per hunt; the ways out of a fight; a version 6 save goes on as without the load | `ai::fight::tests::guard_attack_phases_have_their_set_times`, `ai::fight::tests::guard_attack_phases_hold_at_10_30_and_144_fps`, `ai::fight::tests::slash_spam_never_cancels_a_wind_up`, `ai::fight::tests::a_strike_lands_only_within_1_25_m_and_60_degrees`, `ai::fight::tests::a_guard_walks_up_to_a_still_player_with_his_weapon_up`, `ai::fight::tests::a_paused_game_holds_a_guard_blow`, `ai::fight::tests::two_guard_sword_hits_kill_a_healthy_player`, `ai::fight::tests::three_practice_sword_hits_drop_a_healthy_player`, `ai::fight::tests::a_guard_who_starts_a_fight_calls_for_help`, `ai::fight::tests::a_guard_shouts_once_per_hunt`, `ai::fight::tests::a_player_beyond_2_5_m_is_pursued`, `ai::fight::tests::a_player_out_of_reach_for_a_second_is_approached_again`, `ai::fight::tests::a_dropped_guard_ends_his_fight_and_frees_the_token`, `ai::fight::tests::one_token_serves_all_guards_together`, `ai::fight::tests::the_time_to_beat_a_still_player_matches_the_design_table`; `guards::tests::role_and_job_give_the_tier_weapon_and_damage_of_the_table`, `guards::tests::stepping_back_during_the_wind_up_avoids_the_blow`, `guards::tests::a_blow_through_a_wall_misses`, `guards::tests::a_blow_writes_its_wind_up_strike_and_hit_events_once`, `guards::tests::the_arm_rises_over_the_wind_up_and_follows_through_at_contact`; `save::tests::a_version_5_save_loads_with_no_fight_under_way`, `savegame::tests::a_quicksave_in_the_middle_of_a_fight_goes_on_as_without_the_load`, `savegame::tests::a_loaded_token_holder_who_no_longer_fights_frees_the_token`, `savegame::tests::a_load_that_does_not_hold_a_fighting_guard_ends_his_fight` | 0.11.0, built (F1a) |
+| 068 (F1b): the approach follows a backing player and runs at a drawn bow within 4 m, which also cuts the pause; the stand-off holds 1.0 m; the wind-up and the strike step after him at 1.4 m/s, a wounded guard too, and turn at most 1.5 rad/s; the player counts as seen for 2 s in a fight; braced in a fight; a version 6 save in the middle of the 2 s goes on as without the load | `ai::fight::tests::a_backpedalling_player_is_reached_within_2_s`, `ai::fight::tests::a_guard_in_stand_off_holds_a_metre_from_a_backing_player`, `ai::fight::tests::a_drawn_bow_within_4_m_cuts_the_pause`, `ai::fight::tests::a_backpedalling_archer_is_hit`, `ai::fight::tests::a_crouched_player_backing_from_the_stand_off_is_hit`, `ai::fight::tests::a_fighting_guard_refuses_the_blackjack_from_behind`, `ai::fight::tests::a_player_who_circles_a_guard_stays_seen_for_two_seconds`, `ai::fight::tests::a_fight_without_sight_for_2_s_becomes_a_search`; `guards::tests::a_winding_up_guard_turns_at_most_1_5_rad_per_s`, `guards::tests::a_player_who_sprints_round_the_wind_up_is_not_hit`, `guards::tests::a_blow_through_a_wall_misses`; `equipment::tests::a_backpedalling_archer_is_hit_in_the_game`; `savegame::tests::a_quicksave_in_the_middle_of_the_sight_memory_goes_on_as_without_the_load` | 0.11.0, built (F1b) |
 | 057: 0.6 m apart (±0.005 m); stand-off about 1.0 m; walk-in stops at 0.6 m; another floor does not block; a patrol post under the player does not stall; a crouched player one step below is caught | the tests of the section 5 table, one per row; the guard tests add a ±0.005 m check to each 0.6 m figure | 0.8.0 |
 | 057: on level ground a blow at 1.25 m, standing and crouched, not at 1.4 m | `a_guard_strikes_at_1_25_m_standing_and_crouched_but_not_at_1_4_m` (`body`) (new) | 0.8.0 |
 | 057 (pass 1): a player on a 1.5 m crate is caught; a hidden player who is bumped is noticed; two patrols pass in a 1.0 m door | `a_player_on_a_1_5_m_crate_is_caught` (`body`), `a_guard_who_bumps_a_hidden_player_notices_him` (`ai`), `two_patrols_meeting_in_a_one_metre_door_both_pass` (`guards`) | 0.8.0 |

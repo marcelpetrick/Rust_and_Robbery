@@ -3703,8 +3703,9 @@ fn stepping_back_during_the_wind_up_avoids_the_blow() {
 fn a_blow_through_a_wall_misses() {
     let (mut app, g) = rooted_fight(1.0);
     run_until_phase(&mut app, g, FightPhase::WindUp);
-    // A wall drops between them in his wind-up: he loses sight of the
-    // thief, so the blow is never struck, and he searches (D4).
+    // A wall drops between them in his wind-up. In a fight he counts the
+    // thief as seen for 2 s, so the blow is struck, and it misses: nothing
+    // reaches through the wall. Then he searches.
     let gf = feet(&app, g);
     app.world_mut()
         .resource_mut::<StaticWorld>()
@@ -3716,12 +3717,79 @@ fn a_blow_through_a_wall_misses() {
         });
     run(&mut app, 60);
     assert!((health(&app) - 100.0).abs() < 1e-4, "{}", health(&app));
-    assert_eq!(fight_events(&app), ["alarm", "wind-up"]);
+    assert_eq!(fight_events(&app), ["alarm", "wind-up", "strike"]);
+    let fighting = brain(&app, g);
+    assert_eq!(fighting.state, AwarenessState::Pursuit);
+    assert_eq!(fighting.fight.map(|f| f.phase), Some(FightPhase::Recovery));
+    run(&mut app, 70);
+    assert!((health(&app) - 100.0).abs() < 1e-4, "{}", health(&app));
+    assert!(!fight_events(&app).contains(&"hit"));
     let after = brain(&app, g);
     assert_eq!(
         (after.state, after.fight),
         (AwarenessState::Searching, None)
     );
+}
+
+/// The yaw of guard `g`'s body.
+fn yaw_of(app: &App, g: Entity) -> f32 {
+    app.world()
+        .get::<Transform>(g)
+        .unwrap()
+        .rotation
+        .to_euler(EulerRot::YXZ)
+        .0
+}
+
+#[test]
+fn a_winding_up_guard_turns_at_most_1_5_rad_per_s() {
+    let (mut app, g) = rooted_fight(1.0);
+    run_until_phase(&mut app, g, FightPhase::WindUp);
+    // The thief steps to his side, a quarter turn from where he faces.
+    let gf = feet(&app, g);
+    place_player(&mut app, gf + Vec3::new(0.0, 0.0, -1.0));
+    let yaw = yaw_of(&app, g);
+    let start = brain(&app, g).fight.unwrap().elapsed;
+    run(&mut app, 24);
+    let fight = brain(&app, g).fight.unwrap();
+    assert_eq!(fight.phase, FightPhase::WindUp);
+    let secs = micros_to_secs(fight.elapsed - start);
+    let turned = (yaw_of(&app, g) - yaw).abs();
+    assert!(secs > 0.35, "{secs} s");
+    assert!(turned <= 1.5 * secs + 1e-3, "{turned} rad in {secs} s");
+    assert!(turned >= 1.5 * secs - 0.03, "{turned} rad in {secs} s");
+    // In his recovery he turns at his usual rate again.
+    run_until_phase(&mut app, g, FightPhase::Recovery);
+    place_player(&mut app, gf + Vec3::new(1.0, 0.0, 0.0));
+    let yaw = yaw_of(&app, g);
+    run(&mut app, 6);
+    assert!((yaw_of(&app, g) - yaw).abs() > 0.3, "{}", yaw_of(&app, g));
+}
+
+#[test]
+fn a_player_who_sprints_round_the_wind_up_is_not_hit() {
+    let (mut app, g) = rooted_fight(1.0);
+    run_until_phase(&mut app, g, FightPhase::WindUp);
+    // 0.25 s to see it coming, then he sprints round him on 1.0 m at
+    // 5.5 m/s; at 1.5 rad/s the guard falls behind and his strike meets
+    // nobody within 60 degrees.
+    run(&mut app, 15);
+    let gf = feet(&app, g);
+    let mut angle = PI;
+    let mut frames = 0;
+    while !brain(&app, g)
+        .fight
+        .is_some_and(|f| f.phase == FightPhase::Recovery)
+    {
+        angle += 5.5 / 60.0;
+        place_player(&mut app, gf + Vec3::new(angle.cos(), 0.0, angle.sin()));
+        run(&mut app, 1);
+        frames += 1;
+        assert!(frames < 60, "the strike never came");
+    }
+    assert_eq!(fight_events(&app), ["alarm", "wind-up", "strike"], "a miss");
+    assert!((health(&app) - 100.0).abs() < 1e-4, "{}", health(&app));
+    assert_eq!(brain(&app, g).state, AwarenessState::Pursuit);
 }
 
 #[test]
