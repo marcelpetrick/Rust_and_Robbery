@@ -10,8 +10,8 @@ hand-written section of this file is put above them.
 
 - **ai:** Guards no longer catch you. A guard walks up, waits a moment, winds up for 0.6 s, strikes and then recovers for
   0.8 s: step back during the wind-up and the blow misses. One guard strikes at a time. A sword takes 50 health, Gerald's
-  wooden practice sword and a club 34; servants and sleepers carry no weapon. A guard shouts the alarm once per hunt
-  (WISH-068).
+  wooden practice sword and a club 34; servants and sleepers carry no weapon. A guard calls for help when he spots you,
+  once per hunt, and again at each wound (WISH-068).
 - **guards:** You see a guard draw his weapon when he starts to hunt you and sheathe it when he goes back to his round;
   his scabbard hangs empty meanwhile. He holds it ready, takes it back over his shoulder before he strikes and chops
   down at you. Servants and sleepers carry nothing, and Gerald drills with his wooden practice sword (WISH-068).
