@@ -74,7 +74,7 @@ the owner before R1), and the edits of the [combat design](docs/design/combat.md
 
 ### 0.12.0 "the fight, part 5"
 
-No plan file yet. Input: the stairs study (four commits proposed) and sections 11 of the plans v0.10.0 and v0.11.0. Also
+Draft plan: [plans/v0.12.0.md](plans/v0.12.0.md) (11 commits, questions Q94 to Q97; not red-teamed yet). It also has
 three tidy-ups: `BlowLine` and its door `Leaf` into `interact/blow_line.rs`, the dead guard side of `Frame::shield`,
 boards and beams under the warehouse roof.
 
