@@ -9,7 +9,7 @@ hand-written section of this file is put above them.
 The fight, part 3: arrows that matter. An arrow wounds or kills by where it hits and how far the bow was drawn, a
 guard who sees you is no longer killed by one cut from the front, a drawn bow slows you, and the arrows you shoot stay
 where they hit, so you can take them back. Saves are version 5: this version loads every older save, and 0.9.x refuses
-a save of this one. Guards who walk stairs come in 0.11.0 with the guard attacks (Q82).
+a save of this one. Guard attacks come in 0.11.0, guards who walk stairs in 0.12.0 (Q90).
 
 ### Features
 
@@ -54,7 +54,7 @@ a save of this one. Guards who walk stairs come in 0.11.0 with the guard attacks
 
 - **reviews:** New records: the wound points, the drawn bow and the arrows that stay
   ([reviews](docs/reviews/README.md)).
-- **plan:** The plan of 0.10.0 "the fight, part 3" (`plans/v0.10.0.md`) moves guards who walk stairs to 0.11.0 (Q82).
+- **plan:** The plan of 0.10.0 "the fight, part 3" (`plans/v0.10.0.md`) moves guards who walk stairs out of 0.10.0 (Q82), and plan v0.11.0 puts them into 0.12.0 (Q90).
 - **questions:** Q76 to Q79 and Q82 to Q87 are decided; Q80 and Q81 keep their proposed GO.
 - **manual:** The manual gives the wound points, who dies from one blow, the slow drawn bow and what happens to the
   arrows you shoot, and how to take them back.
@@ -75,7 +75,7 @@ a save of this one. Guards who walk stairs come in 0.11.0 with the guard attacks
   the splinters of a break can fly into a wall beside them.
 - **arrows:** Which arrow breaks follows the level and the count of arrows since the job started or was loaded, so after
   a load the same arrows break again. A fire arrow that burns when you save is gone after the load.
-- **guards:** Guards still do not walk stairs or attack with a wind-up; both come in 0.11.0 (Q82, Q68).
+- **guards:** Guards still do not walk stairs or attack with a wind-up; the attacks come in 0.11.0, the stairs in 0.12.0 (Q90).
 
 ## 0.9.1 - 2026-12-26
 

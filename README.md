@@ -266,14 +266,13 @@ These are plans for the next releases. They are **not in the game yet**.
 Each one is an owner wish in [the wish list](docs/decisions/0002-owner-wishes.md).
 
 - Guards who attack with a wind-up you can see coming, in a rethought combat system (WISH-068, v0.11.0).
-- Arrows that stick where they hit, so you can pick them up again (WISH-073, v0.10.0).
-- One arrow no longer kills every unaware guard: a head shot does, a body shot wounds (WISH-072, v0.10.0).
-- Fallen guards that lie where they fell, in different poses (WISH-066, v0.11.0).
-- Lock picking as a small game, with pins that click and scrape (WISH-069, v0.12.0).
-- A satchel you open to choose what to eat and when (WISH-076, v0.12.0).
-- A main menu on a drawn town map (WISH-070, v0.13.0).
+- Guards who walk up and down the stairs on their rounds (WISH-086, v0.12.0).
+- Fallen guards that lie where they fell, in different poses (WISH-066, v0.12.0).
+- Lock picking as a small game, with pins that click and scrape (WISH-069, v0.13.0).
+- A satchel you open to choose what to eat and when (WISH-076, v0.13.0).
+- A main menu on a drawn town map (WISH-070, v0.14.0).
 - Slopes, bumps and hollows outside (WISH-077, later).
-- A textured dog, and a look of its own for every key and mission item (WISH-074, WISH-075, v0.12.0).
+- A textured dog, and a look of its own for every key and mission item (WISH-074, WISH-075, v0.13.0).
 
 Version 0.8.0 "the fight" brings sword and blackjack swings with a wind-up, keys for each arrow kind, a glowing fire
 arrow, a bow string that meets the arrow, guards with bodies who strike from arm's length and a Graphics page in the
@@ -282,11 +281,11 @@ menu. Version 0.8.1 adds the parts lists (SBOMs) in SPDX and CycloneDX to the re
 where the swing meets the guard, gloved hands on the grips, diagonal cuts with a hit stop, rusty metal and old walls,
 guards who pass narrow doors and fire arrows in the warehouse. It also makes each floor sound the same at every launch.
 Version 0.9.0 was tagged but not published: its release run stopped at a failed Windows test, so 0.9.1 is the
-first published build of "the fight, part 2". Version 0.10.0 "the fight, part 3" is being finished: an arrow
-wounds or kills by where it hits and how far the bow was drawn, a guard who sees you is only wounded by a cut from the
-front, mail turns a slash, a drawn bow slows you, and shot arrows stick in wood, drop from stone, stay in guards and in
-saves, and can be picked up again. Then come guards on the stairs, guard attacks and varied falls (v0.11.0), the
-satchel (v0.12.0), the night (v0.13.0) and the houses (v0.14.0).
+first published build of "the fight, part 2". Version 0.10.0 "the fight, part 3" makes arrows matter: an
+arrow wounds or kills by where it hits and how far the bow was drawn, a guard who sees you is only wounded by a cut from
+the front, mail turns a slash, a drawn bow slows you, and shot arrows stick in wood, drop from stone, stay in guards and
+in saves, and can be picked up again. Then come guard attacks (v0.11.0), guards on the stairs and varied falls
+(v0.12.0), the satchel (v0.13.0), the night (v0.14.0) and the houses (v0.15.0).
 [Plan v0.10.0 "the fight, part 3"](plans/v0.10.0.md) lists the next steps, and [the project plan](docs/plan.md) lists
 every planned release.
 
