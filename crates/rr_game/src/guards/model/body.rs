@@ -11,11 +11,13 @@
 //! the hands from [`super::dress`].
 
 pub mod head;
+pub mod weapon;
 
 pub use head::beard;
 
 use super::dress;
 use super::paint::Paint;
+use super::pose::fight::{Weapon, weapon_of};
 use super::shape::{
     Bump, Outfit, Oval, Ring, Tile, band, blob, bumped, cut_away, drape, loft, oval_at, pleat,
     quilt, repeats_round, rings, sculpt, smoothstep, wrap,
@@ -277,15 +279,22 @@ fn v(x: f32, y: f32, z: f32) -> Vec3 {
 }
 
 /// The meshes of one segment of a guard, in the frame of its joint (or
-/// limb pivot), scaled to the guard's height.
+/// limb pivot), scaled to the guard's height, with the weapon of his
+/// look.
 pub fn segment(look: &Look, seg: Segment) -> Outfit {
+    segment_armed(look, seg, weapon_of(look))
+}
+
+/// [`segment`] for a guard who carries `weapon`: it decides what holds
+/// the weapon on his belt and closes his right hand round it.
+pub fn segment_armed(look: &Look, seg: Segment, weapon: Weapon) -> Outfit {
     let p = paints(look);
     let outfit = match seg {
-        Segment::Hips => hips(look, &p),
+        Segment::Hips => hips(look, &p, weapon),
         Segment::Chest => chest(look, &p),
         Segment::Head => head::head(look, &p),
         Segment::UpperArm(side) => upper_arm(look, &p, side),
-        Segment::Forearm(side) => forearm(look, &p, side),
+        Segment::Forearm(side) => forearm(look, &p, side, weapon),
         Segment::Thigh(side) => thigh(look, &p, side),
         Segment::Shin(side) => shin(look, &p, side),
     };
@@ -327,7 +336,7 @@ fn skirt_folds(data: &mut MeshData, top: f32, hem: f32, deep: f32) {
     pleat(data, 6.0, 0.6, |q| deep * smoothstep(top, hem, q.y));
 }
 
-fn hips(look: &Look, p: &Paints) -> Outfit {
+fn hips(look: &Look, p: &Paints, weapon: Weapon) -> Outfit {
     let g = look.girth;
     let mut o = Outfit::default();
     let pelvis = rings(
@@ -410,7 +419,7 @@ fn hips(look: &Look, p: &Paints) -> Outfit {
         leather,
         &belt(0.955, 1.005, [bx, bz], -g * 0.3, leather.tile()),
     );
-    dress::belt_kit(&mut o, look, bx, bz - g * 0.3);
+    dress::belt_kit(&mut o, look, weapon, bx, bz - g * 0.3);
     o
 }
 
@@ -793,7 +802,7 @@ pub fn hand(o: &mut Outfit, paint: Paint, side: Side, grip: bool) {
     );
 }
 
-fn forearm(look: &Look, p: &Paints, side: Side) -> Outfit {
+fn forearm(look: &Look, p: &Paints, side: Side, weapon: Weapon) -> Outfit {
     let mut o = Outfit::default();
     let cloth = sleeve_paint(look, p);
     if look.tier.gambeson() {
@@ -839,12 +848,13 @@ fn forearm(look: &Look, p: &Paints, side: Side) -> Outfit {
     } else {
         p.skin
     };
-    let grip = look.lantern && side == Side::Left;
-    hand(&mut o, skin, side, grip);
+    let lantern = look.lantern && side == Side::Left;
+    let sword_hand = weapon != Weapon::None && side == Side::Right;
+    hand(&mut o, skin, side, lantern || sword_hand);
     if look.tier.armoured() {
         dress::vambrace(&mut o, look);
     }
-    if grip {
+    if lantern {
         dress::lantern(&mut o, look);
     }
     o

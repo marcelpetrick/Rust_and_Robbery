@@ -23,6 +23,7 @@ fn input() -> PoseInput {
         peg: None,
         bored: 1.0,
         flinch: 0.0,
+        fight: FightInput::default(),
     }
 }
 
@@ -495,6 +496,7 @@ fn the_weapon_arm_rises_shows_the_contact_and_follows_through() {
             weight: 1.0,
             shoulder: ARM_RAISED,
             elbow: ELBOW_RAISED,
+            across: 0.0,
         }
     );
     // The frame the blow lands: the contact pose, whatever the arm was.
@@ -502,6 +504,7 @@ fn the_weapon_arm_rises_shows_the_contact_and_follows_through() {
         weight: 1.0,
         shoulder: ARM_CONTACT,
         elbow: ELBOW_CONTACT,
+        across: 0.0,
     };
     assert_eq!(weapon_arm(0.0, 1.0), contact);
     // Half through the follow-through, half of it is left over the walk.
@@ -558,4 +561,68 @@ fn a_flinch_jolts_the_chest_and_head_back_and_lifts_the_arms() {
         }),
         pose(&down)
     );
+}
+
+/// An armed guard in pursuit, `drawn` of the way, at a time his weight
+/// would rest on his right leg.
+fn armed(drawn: f32, phase: Option<(fight::FightPhase, f32)>) -> Pose {
+    pose(&PoseInput {
+        state: AwarenessState::Pursuit,
+        time: resting_on(Side::Right),
+        fight: FightInput {
+            weapon: fight::Weapon::Sword,
+            drawn,
+            phase,
+            parry: 0.0,
+        },
+        ..input()
+    })
+}
+
+#[test]
+fn an_armed_guard_stands_square_with_his_weapon_up() {
+    use arm::{READY, STAGGER, SWORD_KEYS};
+    let p = armed(1.0, None);
+    assert!(near(p.weapon.weight, 1.0) && near(p.weapon.shoulder, READY.shoulder));
+    assert!(near(p.weapon.elbow, READY.elbow) && near(p.weapon.across, READY.across));
+    let blade = p.blade.unwrap();
+    assert!(blade.in_hand && near(blade.angle, READY.blade));
+    // Square on his feet: no rest shift onto the right leg.
+    assert!(near(p.shift, 0.0) && near(p.knees[0], 0.0), "{}", p.shift);
+    assert!(near(p.lean, 0.12 + READY.lean) && near(p.twist, READY.twist));
+    // Half way to the hilt, half the key's twist and lean, half the shift.
+    let reaching = armed(0.25, None);
+    assert!(near(reaching.weapon.weight, 0.5));
+    assert!(near(reaching.twist, 0.5 * SWORD_KEYS.hilt.twist));
+    assert!(near(reaching.lean, 0.12 + 0.5 * SWORD_KEYS.hilt.lean));
+    assert!(near(reaching.shift, 0.5 * REST_SHIFT), "{}", reaching.shift);
+    assert!(!reaching.blade.unwrap().in_hand);
+    // Staggered, the chest leans back.
+    let staggered = armed(1.0, Some((fight::FightPhase::Stagger, 0.3)));
+    assert!(near(staggered.lean, 0.12 + STAGGER.lean));
+    assert!(staggered.lean < -0.1);
+    // A wound at the contact does not jolt him; in the wind-up it does.
+    let wounded = |phase| {
+        let calm = armed(1.0, Some(phase));
+        let hurt = pose(&PoseInput {
+            state: AwarenessState::Pursuit,
+            time: resting_on(Side::Right),
+            flinch: 1.0,
+            fight: FightInput {
+                weapon: fight::Weapon::Sword,
+                drawn: 1.0,
+                phase: Some(phase),
+                parry: 0.0,
+            },
+            ..input()
+        });
+        calm.lean - hurt.lean
+    };
+    assert!(near(wounded((fight::FightPhase::Strike, 1.0)), 0.0));
+    assert!(near(wounded((fight::FightPhase::WindUp, 0.5)), FLINCH_LEAN));
+    // Without a weapon, or with it on the belt, nothing changes.
+    for p in [armed(0.0, None), pose(&input())] {
+        assert_eq!(p.blade, None);
+        assert_eq!(p.weapon, WeaponArm::default());
+    }
 }
