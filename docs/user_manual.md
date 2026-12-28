@@ -557,8 +557,8 @@ How far a blow reaches:
 You know it worked when the straw dummy in the yard wobbles a moment after your click.
 
 A fight at the mansion gate: Gustav sees the thief coming and stares. He wears mail, so it takes three cuts: from the
-right, from the left and from the right again. The thief steps back before the third. The picture and the
-[clip](media/duel.gif) were taken with 0.9.1, where two cuts felled him.
+right, from the left and from the right again. The thief steps back before the third. The
+[clip](media/duel.gif) shows the whole fight.
 
 ![At the mansion gate, between its two burning torches, a sword cut from the right meets Gustav, and he jolts back](screenshots/play-duel.png)
 

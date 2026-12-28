@@ -59,9 +59,9 @@ Every gameplay picture on this page is a frame of the running game at `--quality
 
 ## The game in motion
 
-![The thief walks up to Gustav at the mansion gate, cuts him from the right and from the left, and Gustav falls between the gate torches](docs/media/duel.gif)
+![The thief walks up to Gustav at the mansion gate, cuts him from the right, from the left and from the right again, and Gustav falls between the gate torches](docs/media/duel.gif)
 
-Two cuts at the gate. The first one makes him angry, the second one makes him lie down.
+Three cuts at the gate. His mail buys him one more. It does not buy him a better evening.
 
 | | |
 |---|---|
