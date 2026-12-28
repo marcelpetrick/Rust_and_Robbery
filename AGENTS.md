@@ -102,6 +102,10 @@ These notes add project facts to the rules above. They were recorded on 2026-12-
 - Performance (owner, 2026-12-12, WISH-046): after every five commits on the integration branch, run a profiling
   run (CPU profile and frame times of each level, start-up time) and record it in `docs/performance.md`. Fix hot spots
   with a test or benchmark that shows the gain.
+- Faster releases (owner, 2026-12-28): while a release is built, run only the compile check, the linter and the tests of
+  the changed part. Run the full pipeline, the end-to-end journeys, coverage, pictures and clips once at the end of the
+  release, then fix and repeat until all are green. Profile once per release instead of after every five commits. Tag as
+  soon as the candidate branch is green and `main` points to the same commit. Nothing is published before that green run.
 - Clean up after each batch: remove merged worktrees, their `target/` folders and temporary files. Keep unmerged work.
   Also clean up between steps when a stream has merged or a scratch file is no longer needed.
 - Release cadence (owner, 2026-12-12): make an intermediate public release after about every tenth commit on the
