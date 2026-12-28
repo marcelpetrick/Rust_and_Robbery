@@ -128,4 +128,6 @@ See [maintenance deferrals](maintenance-deferrals.md):
 - DEF-003, open: `puppeteer` stays at 25.19.0 (latest stable 26.3.0), because `mermaid-cli` 12.2.0 accepts only version 25.
 - DEF-004, open: the `katex` override stays at 0.18.10 (latest stable 0.19.4), because `mermaid-cli` 12.2.0 asks for
   `^0.18.10`. 0.19.4 would add a second copy, and 0.18.11 is marked deprecated by its authors.
+- DEF-005, open: `flate2` stays at 1.1.11 (latest stable 1.2.0), because 1.2.0 is a day old and moves the code that
+  unpacks PNG pictures to a new library with one owner. It is looked at again in the maintenance cycle of 0.11.0.
 - DEF-001, closed on 2026-12-12: the `ttf-parser` advisory. The window title-bar font stack is no longer built.

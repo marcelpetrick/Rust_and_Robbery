@@ -129,6 +129,11 @@ Missions pay for loot and tasks. They pay nothing for knockouts or kills.
 - Guards walk through narrow doorways, so a search can follow you into the next room. A sentry leaves his post to
   look at a noise in the open, but never more than 8 m. A blunt arrow can draw Gustav away from the gate.
 - Lift a latch, a bar or a bolt to open a mansion door from the right side. Opening one makes a noise.
+- Shoot a guard in the head and he falls; in the body he is wounded, slower and angry. A quick shot glances off a guard
+  who sees you. A sword cut from the front only wounds a guard who sees you; mail turns a slash, not a thrust.
+- Draw the bow and you move at a crouching pace until the next arrow is on the string.
+- Shot arrows stay: they stick in wood and drop from stone, one in four of those with a snap. Take them back with F, or
+  pull them out of a guard who is down by picking him up.
 - Look closely: the town is old. Guards' helmets, swords and mail have rust, and walls show damp, moss, cracks and
   crumbled tops.
 - Put an arrow kind on the bow with keys 4 to 8. The string meets the arrow at every draw, and the drawn arrow points
@@ -286,8 +291,8 @@ arrow wounds or kills by where it hits and how far the bow was drawn, a guard wh
 the front, mail turns a slash, a drawn bow slows you, and shot arrows stick in wood, drop from stone, stay in guards and
 in saves, and can be picked up again. Then come guard attacks (v0.11.0), guards on the stairs and varied falls
 (v0.12.0), the satchel (v0.13.0), the night (v0.14.0) and the houses (v0.15.0).
-[Plan v0.10.0 "the fight, part 3"](plans/v0.10.0.md) lists the next steps, and [the project plan](docs/plan.md) lists
-every planned release.
+[Plan v0.11.0 "the fight, part 4"](plans/v0.11.0.md) lists the next steps, [the project plan](docs/plan.md) lists every
+planned release, and [TODO.md](TODO.md) lists all open work.
 
 ## Documentation
 

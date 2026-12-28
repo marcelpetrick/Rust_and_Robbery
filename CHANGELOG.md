@@ -4,7 +4,7 @@ All notable changes are listed here. The format follows Conventional Commits.
 The release job writes the GitHub release notes from the commits with `scripts/release_notes.py`; from 0.5.0 on, the
 hand-written section of this file is put above them.
 
-## Unreleased
+## 0.10.0 - 2026-12-28
 
 The fight, part 3: arrows that matter. An arrow wounds or kills by where it hits and how far the bow was drawn, a
 guard who sees you is no longer killed by one cut from the front, a drawn bow slows you, and the arrows you shoot stay
@@ -40,9 +40,9 @@ a save of this one. Guard attacks come in 0.11.0, guards who walk stairs in 0.12
 - **arrows:** A broadhead that wounds or kills a guard stays in him, in the part of the body it hit, and walks and falls
   with him. When he falls onto it, it slips out and lies on the floor beside him (Q86). A door that opens and a chest
   lid that lifts drop the arrows in them. Water and poison arrows are used up where they hit, a fire arrow once it has
-  burnt out or is put out.
+  burnt out or is put out, or at once when it hits a guard.
 - **interact:** Take a shot broadhead or blunt arrow back with F, one at a time, up to 20 of a kind: put the dot on it
-  and the prompt says "Take the arrow". Take the arrows out of a guard who is down one by one, or pick him up: that
+  and the prompt says "Take the arrow" or "Take the blunt arrow". Take the arrows out of a guard who is down one by one, or pick him up: that
   pulls out every arrow that fits into the quiver, and the rest drop beside him. Aim beside an arrow, and the door,
   chest or body it sits in is used as before.
 
@@ -58,6 +58,13 @@ a save of this one. Guard attacks come in 0.11.0, guards who walk stairs in 0.12
 - **questions:** Q76 to Q79 and Q82 to Q87 are decided; Q80 and Q81 keep their proposed GO.
 - **manual:** The manual gives the wound points, who dies from one blow, the slow drawn bow and what happens to the
   arrows you shoot, and how to take them back.
+
+### Maintenance
+
+- **deps:** Newer crates that the libraries pull in: `proc-macro2` 1.0.113, `syn` 3.0.11 and `tokio` 1.55.1. `flate2`
+  stays at 1.1.11, because 1.2.0 is a day old and changes the library that unpacks pictures (DEF-005). Every pin was
+  checked again; the deferrals of `rodio`, `puppeteer` and `katex` stay (`docs/maintenance-deferrals.md`).
+- **ci:** GitHub Actions are pinned by commit SHA.
 
 ### Compatibility
 
@@ -75,6 +82,8 @@ a save of this one. Guard attacks come in 0.11.0, guards who walk stairs in 0.12
   the splinters of a break can fly into a wall beside them.
 - **arrows:** Which arrow breaks follows the level and the count of arrows since the job started or was loaded, so after
   a load the same arrows break again. A fire arrow that burns when you save is gone after the load.
+- **performance:** The quiet frame-rate run (Q48, Q69) was not possible again, so 0.10.0 ships without it. Profiling run
+  P10, on a very busy computer, shows no slowdown against 0.9.1, but its spread is too wide to prove the 3 % rule.
 - **guards:** Guards still do not walk stairs or attack with a wind-up; the attacks come in 0.11.0, the stairs in 0.12.0 (Q90).
 
 ## 0.9.1 - 2026-12-26

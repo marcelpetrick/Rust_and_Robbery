@@ -705,3 +705,42 @@ entries are the kinds known since P1: libc code without symbols, `clock_gettime`
 `Aabb::blocks_segment` in the mansion (0.19 %) and the singing voice `audio::synth::sing` in the warehouse (0.21 %).
 Nothing of the new hits, hands or walls is among the five largest game entries, except `pose_viewmodels` in the
 warehouse (0.09 %). No new hot spot.
+
+## P10: before the 0.10.0 bump (2026-12-28)
+
+WISH-046, plan v0.10.0. P10 covers the wounds, the drawn bow, the arrows that stay and the maintenance cycle in one run on
+the merged tree. The plan asked for two runs, P10 after B2 and P11 after M1; they were not made one by one.
+
+| Item | Value |
+|---|---|
+| Measured commit | `b649dce` on `rc/v0.10.0`, release build, SHA-256 `09c6f613…6708`, against a release build of tag `v0.9.1` on the same machine, SHA-256 `724741b3…ae0e`. The three crate patches of `058c194` came after it |
+| Machine | as P7, very busy: load average 48 to 127 on 20 threads, 2026-12-28, 01:13 to 01:40 Berlin |
+| Method | as P9, `--quality high --uncapped --offscreen`, 300 frames (240 after the warm-up); three pairs per view, the order changed in every second pair; median of each build |
+
+### Frame rates against 0.9.1
+
+| View | 0.9.1 | `b649dce` | Ratios of the pairs |
+|---|---|---|---|
+| yard | 10.0 | 9.9 | 99 to 106 % |
+| mansion, front | 9.8 | 10.0 | 102 to 103 % |
+| mansion, hall | 9.5 | 10.5 | 102 to 121 % |
+| warehouse | 11.9 | 11.5 | 95 to 112 % |
+
+No slowdown is shown, but three pairs on a machine this busy cannot prove the 3 % rule. No view held many shot arrows; the
+cost of 60 of them was not measured. The quiet run (questions Q48 and Q69) stays open.
+
+### Start-up and size
+
+A 120-frame run in the yard with the quit wait, five pairs: 0.9.1 8.23 s, new 9.89 s (medians; differences +1.94, −0.25,
++5.68, +1.22 and +3.96 s). That looked like a slower start, so eight more pairs were timed with the CPU time next to the
+wall time: 0.9.1 13.2 s of CPU time and 13.6 s of wall time, new 13.0 s and 11.9 s. Five pairs without rendering
+(`--headless`): 2.59 s of CPU time against 2.55 s. So the first difference came from the load, not from the build. The
+program is 135,441,624 bytes (0.9.1: 134,960,824).
+
+### Where the CPU time goes
+
+`perf record -e cycles:u -F 499`, 500 frames per view, report `--time 30%-100%`. The largest entries are the kinds known
+since P1. Every symbol that names a game type, counted down to 0.01 %, takes 6.3 % (yard), 7.1 % (mansion, front), 8.5 %
+(hall) and 7.0 % (warehouse). P9 gives 1.8 to 3.2 %, but counted another way: the 0.9.1 build, profiled in the hall like
+this, takes 8.6 %. The largest game function is the light ray test `Aabb::blocks_segment` (0.29 to 0.66 %), next to the
+singing voice `audio::synth::sing` (up to 0.50 %). The arrow systems take 0.05 % or less each. No new hot spot.

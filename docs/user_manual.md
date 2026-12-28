@@ -629,7 +629,7 @@ The quiver holds up to 20 arrows of each kind. Broadhead and blunt arrows you sh
 
 | Arrow | What it does | Description |
 |---|---|---|
-| Broadhead | A hit in the head kills any guard. A hit in the body wounds him; the third one fells him. | "A broadhead arrow. Solves problems permanently. Mind the mess." |
+| Broadhead | A hit in the head kills a guard who has not noticed you, and any other guard from three quarters of a draw. A hit in the body wounds him; the third one fells him. | "A broadhead arrow. Solves problems permanently. Mind the mess." |
 | Water | Puts out flames where it lands. Startles a guard it hits. | "Water arrow. Puts out torches, candles and the ambitions of fire." |
 | Fire | Two bundles lie in the guild warehouse: 3 arrows on the quay by the chandlery's wall, 4 on the roof. You carry up to 20 of a kind; arrows that do not fit are lost. By the rules it wounds like a broadhead and sets nothing else alight. It burns on the string, in flight and for 8 seconds after it sticks or comes to lie, and its light shows you. Then it is used up. | "Fire arrow. A torch with delusions of flight. Handle with regret." |
 | Blunt | Knocks out a guard who is not hunting you. Only startles one who is. Also a distraction. | "Blunt arrow. Says 'excuse me' at ninety paces. Very firmly." |
@@ -1032,7 +1032,7 @@ An old copy of the game can look just like a new one. Check which build you star
 1. In a terminal, run `./rust_and_robbery --version` (Windows: `rust_and_robbery.exe --version`).
    You see one line in the form `Rust & Robbery <version> (<commit>, release)`, and the game does not start.
 2. Read the line.
-   - `<version>` is the game version, for example `0.9.1`.
+   - `<version>` is the game version, for example `0.10.0`.
    - `<commit>` is the short ID of the commit (the saved state of the source code) the program was built from, seven characters such as `a1b2c3d`.
      `-dirty` after it means the source code had changes that were not committed. Changes to other files, such as the documentation, do not count. `unknown` means it was built without git.
    - `release` is the fast build that releases use. `debug` is a slower build for developers.

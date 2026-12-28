@@ -4,7 +4,7 @@ This page describes how Rust & Robbery is built. It uses the C4 model:
 context first, then containers, then one component view per crate.
 Each diagram is an editable Mermaid block. The pipeline renders every block (`./localPipeline.sh mermaid`).
 
-**Checked against:** the source tree at commit `ab19cb2` on `rc/v0.5.1`, the content of release 0.5.1 (the version number is raised in the release commit), with `Cargo.toml` and `Cargo.lock` of that commit and the Bevy 0.20.1 sources. The table "Every import of `rr_game`" and views 4f and 4.1a were checked again against `2ca8a33` on 2026-12-22 (0.5.2 code); `scripts/tests/test_docs.py` (`test_architecture_import_table_matches_code`) compares that table with the imports outside tests on every run. The harp parts ("How the harp plays" in section 2, the `cli`, `bootstrap` and `audio` rows of view 4, views 4h and 4.1) were checked against the merge of `wip/harp` into `rc/harp` on 2026-12-23. The quit wait parts (view 4a, the `cli` and `bootstrap` rows of view 4) were checked against `wip/quit` on top of `d9f4a40` on 2026-12-23. The count of `rr_game` modules that call `rr_core`, view 3a, the `textures` row and the `audio::synth` row were checked again against `43087d9` on `rc/v0.9.0` on 2026-12-26 (0.9.0 code before the release commit). Views 3a, 3c, 4d, 4f and 4g and the `level`, `mission_level` and `arrows` rows were checked again against `f905339` on `rc/v0.10.0` on 2026-12-27 (wound points, save version 5, the material of each surface): the only import between modules added since 0.9.1 is `level` → `mission_level` (`level::stuff` reads `SceneBox`), which 4d draws, and `test_architecture_import_table_matches_code` passes.
+**Checked against:** the source tree at commit `ab19cb2` on `rc/v0.5.1`, the content of release 0.5.1 (the version number is raised in the release commit), with `Cargo.toml` and `Cargo.lock` of that commit and the Bevy 0.20.1 sources. The table "Every import of `rr_game`" and views 4f and 4.1a were checked again against `2ca8a33` on 2026-12-22 (0.5.2 code); `scripts/tests/test_docs.py` (`test_architecture_import_table_matches_code`) compares that table with the imports outside tests on every run. The harp parts ("How the harp plays" in section 2, the `cli`, `bootstrap` and `audio` rows of view 4, views 4h and 4.1) were checked against the merge of `wip/harp` into `rc/harp` on 2026-12-23. The quit wait parts (view 4a, the `cli` and `bootstrap` rows of view 4) were checked against `wip/quit` on top of `d9f4a40` on 2026-12-23. The count of `rr_game` modules that call `rr_core`, view 3a, the `textures` row and the `audio::synth` row were checked again against `43087d9` on `rc/v0.9.0` on 2026-12-26 (0.9.0 code before the release commit). Views 3a, 3c, 4d, 4f and 4g and the `level`, `mission_level`, `arrows`, `interact`, `chests`, `link_doors`, `flow` and `savegame` rows were checked again against the code of 0.10.0 on 2026-12-28: the imports added since 0.9.1 are `level` → `mission_level`, `arrows` → `flinch`, `arrows` → `mission_level`, `chests` → `arrows` and `savegame` → `arrows`, and `test_architecture_import_table_matches_code` passes.
 Every component node is a module in that tree. In the diagrams of views 3 and 4 (3a to 3e, 4a to 4h), every arrow is a `use` import or a call in that tree, unless the arrow is dotted and its label says otherwise. A label "uses A, B and more of" names items that the module imports; "and more" means that it imports further items. View 4.1 (4.1a to 4.1d) states its own arrow rule.
 **Update rule:** when a module is added, removed or renamed, update the component view of its crate in the same commit (WISH-011).
 
@@ -616,7 +616,7 @@ flowchart TB
 flowchart TB
     viewmodel[viewmodel<br/>weapons in hand]
     equipment[equipment<br/>bow, sword, blackjack]
-    arrows[arrows<br/>arrows in flight]
+    arrows[arrows<br/>arrows in flight and at rest]
     chests[chests<br/>treasure chests]
     linkdoors[link_doors<br/>doors a link crosses]
     interact[interact<br/>loot, doors, bodies, inventory]
@@ -626,12 +626,14 @@ flowchart TB
     equipment -->|uses PlayerInventory, Mission, Dummy and more of| interact
     equipment -->|uses ArrowLook and Blow of| viewmodel
     viewmodel -->|uses Hands and arrow_on_string of| equipment
-    viewmodel -->|uses Arrow, Doused and arrow_burns of| arrows
+    viewmodel -->|uses Arrow, Doused, segment_aabb and more of| arrows
     viewmodel -->|uses PlayerInventory of| interact
     arrows -->|uses Dummy, StrawTarget, ray_sphere and more of| interact
     chests -->|uses interact, Focus, PlayerInventory and more of| interact
     interact -->|uses ChestItem, TreasureChest, chest_label and item_label of| chests
-    interact -->|uses segment_aabb of| arrows
+    interact -->|uses Arrow, HeldBy, off_leaf, slip and more of| arrows
+    chests -->|drops the arrows in a lid with off_leaf of| arrows
+    linkdoors -->|drops the arrows in a leaf with off_leaf of| arrows
     interact -->|uses Noise and Occluders of| stealth
     chests -->|uses Noise of| stealth
     linkdoors -->|uses Candidate and Focus of| interact
@@ -738,7 +740,7 @@ plugins; `about`, `autoplay`, `bootstrap`, `bridge`, `cli`, `collision`, `nav`, 
 | `tutorial` | Flow | Old Benedikt's lessons in order, their checks, hints with the player's real keys, the objectives panel and mission statistics. | bridge, collision, guards, hud, input, interact, level, player | journal, mission |
 | `savegame` | Flow | Quicksave (F5), quickload (F9) and restart: one `rr_core` `SaveGame` per mission (`quicksave-<mission>.json`), written atomically through a temporary file; reads the old `quicksave.json` too. A load gives each guard the round of the level data with his id and keeps the rest of his saved brain (`loaded_round`, BUG-006). The save folder rule of WISH-081: `platform_dir`, `has_saves`, `save_root` and `startup_save_root` choose the folder; `SaveRootState` and `save_dir_for_write` make the platform folder at the first write of a quicksave or a profile and fall back to `saves` when it cannot be made, with the reason on stderr (`cli::stderr_line`). | animals, arrows, audio, bridge, chests, cli, equipment, falls, flinch, flow, guards, hud, input, interact, journal, level, link_doors, map, mission_level, player, screens, text, textures, tutorial, viewmodel, vitals | ai, animal, campaign, chest, light, math, save, stealth |
 | `about` | Flow | The About page (WISH-028): what the game is built with, and opening the project page in the system browser (`xdg-open`, `open` on macOS, `cmd /C start` on Windows), in a normal windowed run only. | — | — |
-| `level` | World | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights; the flame flicker and the small dance of each flame light (each lamp is a steady `GameLight` entity that the rules read, with the rendered light as its child; only the child flickers and moves); the plants of every level and the `FoliageCover` of each bush and loose hedge. `sync_static_world` copies the collision boxes into the `StaticWorld` in `PreUpdate`; `interact` runs it again in each fixed tick after `swing_doors` and before `GuardUpdate`, so guards plan around a door that moved in the same tick (0.5.2). The yard's kerb stones are `graphics::FineDetail`, which `low` hides (WISH-083). Every `Collider` carries what it is made of (`blueprint::Stuff`), and `StaticWorld` holds the material of each box and the drawn coverings over the faces (wainscot, half-timber, rugs, tapestries); `level::stuff` reads the material at a hit and gives where a dropped arrow lies and whether it breaks (plan v0.10.0, D10; no arrow uses this yet). `arrows::segment_aabb` uses its slab test. | bridge, collision, graphics, mission_level, mist, models, player, textures | campaign, foliage, rng |
+| `level` | World | The practice yard blueprint (boxes, props, lights, ladders, surface zones), its meshes and lights; the flame flicker and the small dance of each flame light (each lamp is a steady `GameLight` entity that the rules read, with the rendered light as its child; only the child flickers and moves); the plants of every level and the `FoliageCover` of each bush and loose hedge. `sync_static_world` copies the collision boxes into the `StaticWorld` in `PreUpdate`; `interact` runs it again in each fixed tick after `swing_doors` and before `GuardUpdate`, so guards plan around a door that moved in the same tick (0.5.2). The yard's kerb stones are `graphics::FineDetail`, which `low` hides (WISH-083). Every `Collider` carries what it is made of (`blueprint::Stuff`), and `StaticWorld` holds the material of each box and the drawn coverings over the faces (wainscot, half-timber, rugs, tapestries); `level::stuff` reads the material at a hit and gives where a dropped arrow lies and whether it breaks (plan v0.10.0, D10); `arrows`, `arrows::lying` and `arrows::stay` ask it for every arrow that hits the level or drops. `arrows::segment_aabb` uses its slab test. | bridge, collision, graphics, mission_level, mist, models, player, textures | campaign, foliage, rng |
 | `mission_level` | World | Mission levels built from the `rr_core::campaign` layouts: conversion, dressing, look, scene, the weathering of the walls (`mission_level::wear`, WISH-089) and the rolled seams of the lead roofs (`mission_level::roof`), both drawn only. | bridge, collision, graphics, level, mist, models, player, textures | campaign, foliage, light, math |
 | `models` | World | Procedural models: mesh building blocks, props, pickups, furniture, fixtures, foliage and flames. | bridge, graphics, interact, level, stealth, textures | foliage, inventory, rng |
 | `textures` | World | Procedural textures (`noise`, `patterns`, `craft`, the rust grades of `wear`, the wall stains of `stain` and the stone joints of the limestone scan in `stones`, WISH-088 and WISH-089), the CC0 photo scans (`scanned`, WISH-029 and WISH-038; `TextureSource` picks scans or `--generated-textures`) and the material set. | — | — |
@@ -787,7 +789,7 @@ flowchart TB
     steps{{FootstepMessage and LandedMessage}}
     stealth[stealth bridge<br/>steps, creaks, landings, rustles]
     interact[interact<br/>loot, doors, bodies]
-    arrows[arrows<br/>arrows in flight]
+    arrows[arrows<br/>arrows in flight and at rest]
     chests[chests<br/>lids, lock rattle, coins]
     linkdoors[link_doors<br/>doors a link crosses]
     falls[falls<br/>Impact, collapse watcher]
@@ -832,7 +834,7 @@ flowchart TB
 flowchart TB
     interact[interact<br/>loot, doors, bodies]
     equipment[equipment<br/>bow, blows]
-    arrows[arrows<br/>arrows in flight]
+    arrows[arrows<br/>arrows in flight and at rest]
     chests[chests<br/>lids, lock rattle, coins]
     linkdoors[link_doors<br/>doors a link crosses]
     animals[animals<br/>hiss, scream, growl, bark, meat]

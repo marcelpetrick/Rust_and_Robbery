@@ -16,7 +16,7 @@ criteria and red-teamed twice, with owner questions Q76 to Q79. At the merge wit
 0.195 s (Q75), and the figures of section 12 that N1 computed with 0.2175 s are recomputed or marked there.
 Plan v0.10.0, revision 3 (2026-12-26), adds the knocked-out guard to section 8 and the stuck arrows of its red team
 pass 2 to sections 13 and 14; the revision number of this design stays.
-Built on `rc/v0.10.0` on 2026-12-26, not released: commits A1 to A3 of plan v0.10.0 (the wound points, who dies from
+Built in 0.10.0 (2026-12-26 on): commits A1 to A3 of plan v0.10.0 (the wound points, who dies from
 one sword blow, the sword lines; [record](../reviews/v0.10.0-wounds.md)) and the material half of B3a (what every
 surface is made of and the drop rule; [record](../reviews/v0.10.0-arrows.md)). Since 2026-12-27 also there: B1 and B2, the slow drawn bow, the zones scaled to the guard, the draw power
 and the flinch of an arrow wound ([record](../reviews/v0.10.0-bow.md)); the arrow side of B3a and B3b, arrows that drop,
