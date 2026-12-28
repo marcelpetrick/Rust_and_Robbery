@@ -53,3 +53,4 @@ A review record is the written result of one independent review of one stream br
 | v0.11.0 | Study: guards who walk stairs (S1, WISH-086) | [v0.11.0-stairs-study.md](v0.11.0-stairs-study.md) |
 | v0.11.0 | Studies: the saved fight, block timing and the journeys (S3, S4, S6) | [v0.11.0-fight-studies.md](v0.11.0-fight-studies.md) |
 | v0.11.0 | Study: the guard's drawn weapon, his poses and the tip of his blade (S5) | [v0.11.0-pose-study.md](v0.11.0-pose-study.md) |
+| v0.11.0 | Study: which tops no guard reaches, and the cost of asking (S7) | [v0.11.0-reach-study.md](v0.11.0-reach-study.md) |

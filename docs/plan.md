@@ -92,7 +92,7 @@ never published.
 State on 2026-12-28 05:50 (Berlin): v0.10.0 ("the fight, part 3") is the latest published release: every job of its release
 run 52217611967 passed, Windows included, the seven files match `SHA256SUMS.txt`, and the page starts with the changelog
 section. The owner stopped new work after it. [Plan v0.11.0](../plans/v0.11.0.md) ("the fight, part 4": guard attacks) has
-six of its seven studies done and no build commit; [TODO.md](../TODO.md) lists all open work.
+all seven studies done; F1a and F4 are being built; [TODO.md](../TODO.md) lists all open work.
 
 State on 2026-12-26 13:05 (Berlin): v0.9.1 ("the fight, part 2") is the latest published release: every job of its release
 run 51938581578 passed, Windows included, the seven files match `SHA256SUMS.txt`, and the page starts with the changelog
@@ -253,7 +253,6 @@ no healing while the world is paused.
 1. Done: v0.10.0 is published.
 2. Release 0.11.0 "the fight, part 4" ([plan v0.11.0](../plans/v0.11.0.md)). The owner stopped new work on 2026-12-28, so no
    build commit of it has started. Left over, in this order:
-   - Study S7 (the tops no guard reaches).
    - F1a: guards wind up, strike and recover instead of the catch; saves version 6.
    - F4: the drawn weapon, its poses and sounds. F1b: the guard who follows, and the run at a drawn bow.
    - F2: turns between guards. Profiling run P12, and the wall case of Q79 as a game test.
