@@ -16,6 +16,7 @@
 //! on the player. For screenshots, [`ViewModelPin`] puts a weapon in hand
 //! and holds it in one pose for the whole run (`--equip`, `--pose`).
 
+pub mod block;
 pub mod blow;
 pub mod camera;
 pub mod fire;
@@ -49,6 +50,7 @@ use crate::models::Model;
 use crate::player::{PlayerCamera, follow_camera};
 use crate::stealth::PlayerExposure;
 use crate::textures::{GameMaterials, Mat};
+use crate::vitals::PlayerBlock;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::light::NotShadowCaster;
@@ -146,6 +148,12 @@ pub struct ViewModelLight;
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ArrowLook;
 
+/// How far the sword is up in the block, eased in and out
+/// ([`block::block_lift`]). Not saved: after a load a raised block rises
+/// again.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq)]
+pub struct BlockLift(pub f32);
+
 /// Weapon and pose fixed from the command line for screenshot runs.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ViewModelPin {
@@ -227,6 +235,16 @@ impl ViewModelPin {
             power: self.power(hands.bow.draw_power()),
             shake: self.steady(pose::shake(hands.bow.fatigue()), 0.0),
             since_release: self.steady(hands.since_release, -1.0),
+            block: block::BlockView::default(),
+        }
+    }
+
+    /// The block as drawn: the saved `block` with the sword lifted
+    /// `lift` far, or none while a pose is pinned.
+    pub fn block(&self, lift: BlockLift, block: &PlayerBlock) -> block::BlockView {
+        match self.pose {
+            None => block::BlockView::from_block(&block.0, lift.0),
+            Some(_) => block::BlockView::default(),
         }
     }
 }
@@ -707,6 +725,12 @@ fn set_visible(vis: &mut Mut<Visibility>, shown: bool) {
     }
 }
 
+/// Eases the sword up while the saved block is raised and down while it
+/// is not.
+pub fn lift_block(time: Res<Time>, block: Res<PlayerBlock>, mut lift: ResMut<BlockLift>) {
+    lift.0 = block::block_lift(lift.0, block.0.raised, time.delta_secs());
+}
+
 /// Shows the model in hand, swings blows, and seats the nocked arrow of
 /// the selected kind, glowing if it is a fire arrow.
 #[allow(clippy::type_complexity)] // Four kinds of model parts.
@@ -715,13 +739,17 @@ pub fn pose_viewmodels(
     inventory: Res<PlayerInventory>,
     hands: Res<Hands>,
     pin: Res<ViewModelPin>,
+    (lift, block): (Res<BlockLift>, Res<PlayerBlock>),
     mut models: Query<(&ViewModel, &mut Transform, &mut Visibility)>,
     mut arrows: Query<(&mut Transform, &mut Visibility), (With<NockedArrow>, Without<ViewModel>)>,
     mut glow: Query<&mut Visibility, (With<NockedFire>, Without<ViewModel>, Without<NockedArrow>)>,
     mut vanes: Query<(&NockedVanes, &mut MeshMaterial3d<StandardMaterial>)>,
 ) {
     let selected = inventory.0.selected;
-    let view = pin.view(&hands, time.elapsed_secs());
+    let view = HeldView {
+        block: pin.block(*lift, &block),
+        ..pin.view(&hands, time.elapsed_secs())
+    };
     for (model, mut t, mut vis) in &mut models {
         set_visible(&mut vis, selected == Some(model.0));
         *t = held_pose(model.0, &view);
@@ -754,6 +782,7 @@ pub fn pose_hands(
     inventory: Res<PlayerInventory>,
     held: Res<Hands>,
     pin: Res<ViewModelPin>,
+    (lift, block): (Res<BlockLift>, Res<PlayerBlock>),
     mut bars: Query<(&ArmBar, &mut Transform, &mut Visibility)>,
     mut draw: Query<&mut Transform, (With<DrawHand>, Without<ArmBar>)>,
     mut bracers: Query<
@@ -762,7 +791,10 @@ pub fn pose_hands(
     >,
 ) {
     let selected = inventory.0.selected;
-    let view = pin.view(&held, time.elapsed_secs());
+    let view = HeldView {
+        block: pin.block(*lift, &block),
+        ..pin.view(&held, time.elapsed_secs())
+    };
     let arms = selected.map(|equip| hands::arms(equip, held_pose(equip, &view), &view));
     let bracer = arms
         .as_ref()
@@ -917,6 +949,7 @@ impl Plugin for ViewModelPlugin {
         app.init_resource::<ArrowAssets>()
             .init_resource::<fire::FireAssets>()
             .init_resource::<ViewModelPin>()
+            .init_resource::<BlockLift>()
             .init_resource::<step::ViewStep>()
             .init_resource::<glove::GloveSource>()
             .add_systems(Startup, glove::build_gloves)
@@ -925,6 +958,7 @@ impl Plugin for ViewModelPlugin {
                 (
                     apply_pin,
                     spawn_viewmodels,
+                    lift_block,
                     pose_viewmodels,
                     pose_hands,
                     pose_bow,

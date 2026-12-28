@@ -163,7 +163,7 @@ pub const CONTROL_ACTIONS: [(Action, &str); 31] = [
     (Action::LeanRight, "Lean right"),
     (Action::Interact, "Take, open, use"),
     (Action::Primary, "Attack or draw the bow"),
-    (Action::Cancel, "Ease the bow"),
+    (Action::Cancel, "Block, or ease the bow"),
     (Action::Slot1, "Blackjack"),
     (Action::Slot2, "Sword"),
     (Action::Slot3, "Bow"),
@@ -702,6 +702,11 @@ mod tests {
         // Slot 1 is the blackjack and slot 2 the sword, as in the rules.
         assert!(pairs.contains(&("Blackjack".to_string(), "1".to_string())));
         assert!(pairs.contains(&("Sword".to_string(), "2".to_string())));
+        // The right mouse button blocks with the sword and eases the bow.
+        assert!(pairs.contains(&(
+            "Block, or ease the bow".to_string(),
+            "Right Mouse".to_string()
+        )));
         for (name, key) in [
             ("Broadhead arrow", "4"),
             ("Water arrow", "5"),

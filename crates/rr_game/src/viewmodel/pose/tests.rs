@@ -75,6 +75,7 @@ fn bow_view(power: f32, secs: f32, since_release: f32) -> HeldView {
         power,
         shake: 1.0,
         since_release,
+        block: BlockView::default(),
     }
 }
 
@@ -435,6 +436,7 @@ fn the_fill_lamp_follows_the_light_and_the_bow_sways() {
         power: 0.4,
         shake: 0.2,
         since_release: 0.05,
+        block: BlockView::default(),
     };
     assert_eq!(held_pose(Equip::Bow, &view), bow_pose(&view));
     let mut sword = swing::sword_pose(None);
