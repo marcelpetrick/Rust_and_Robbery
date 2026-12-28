@@ -23,7 +23,7 @@ flowchart LR
     r81 --> r90[v0.9.0 tagged, not published]:::tagged
     r90 --> r8[v0.9.1 the fight, part 2: blows that land, hands, rust and old walls]:::done
     r8 --> r8b[v0.10.0 the fight, part 3: arrows that wound and stay]:::done
-    r8b --> r8c[v0.11.0 the fight, part 4: guard attacks, block, turns]:::active
+    r8b --> r8c[v0.11.0 the fight, part 4: guard attacks, block, turns]:::next
     r8c --> r8d[v0.12.0 the fight, part 5: stairs, falls]:::next
     r8d --> r9[v0.13.0 the satchel: items, hands]:::next
     r9 --> r10[v0.14.0 the night: dark, moon, menu map]:::next
@@ -89,11 +89,10 @@ never published.
 
 ## In progress
 
-State on 2026-12-28 01:20 (Berlin): v0.10.0 ("the fight, part 3") is complete on `rc/v0.10.0` and the version is raised
-to 0.10.0: streams A and B with the fixes of their reviews, the maintenance cycle, the looks on a GPU, the sound check and
-the profiling run P10 ([plan v0.10.0](../plans/v0.10.0.md), section 8). Open: the pictures and clips taken again with
-0.10.0, CI with Windows and the tag. [Plan v0.11.0](../plans/v0.11.0.md) ("the fight, part 4": guard attacks) has six of
-its seven studies done.
+State on 2026-12-28 05:50 (Berlin): v0.10.0 ("the fight, part 3") is the latest published release: every job of its release
+run 52217611967 passed, Windows included, the seven files match `SHA256SUMS.txt`, and the page starts with the changelog
+section. The owner stopped new work after it. [Plan v0.11.0](../plans/v0.11.0.md) ("the fight, part 4": guard attacks) has
+six of its seven studies done and no build commit; [TODO.md](../TODO.md) lists all open work.
 
 State on 2026-12-26 13:05 (Berlin): v0.9.1 ("the fight, part 2") is the latest published release: every job of its release
 run 51938581578 passed, Windows included, the seven files match `SHA256SUMS.txt`, and the page starts with the changelog
@@ -204,7 +203,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Night ambience: owls, crickets, wind, birds | WISH-052 (owner 2026-12-12) | `wip/sound2` (night part) | Planned; release v0.14.0 |
 | Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | In progress: weapons and arrows in v0.9.0 (plan v0.8.0, D17), released with v0.9.1: the look list written ([weapons record](reviews/v0.9.0-weapons.md)), the clips of the hit stop and the duel accepted, the clips of draw, aim and shot open; pickups and tools in v0.13.0 (Q57) |
 | Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/bowstring` | Merged into `rc/v0.8.0` on 2026-12-25 (V5, `40d97ce`; review fixes `b83a62d`, [review record](reviews/v0.8.0-bow.md)); pictures and a clip of a full draw and shot looked at on a GPU; done for release v0.8.0; taken again from the release build before the tag; the hands of the defect come with WISH-058 in v0.9.1 |
-| Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.9.1; each release adds its row |
+| Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.10.0; each release adds its row |
 | Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1 to P10 and the one-line records P5a to P5f in `docs/performance.md` (P6 to P10 on a busy machine: builds compared in pairs only); the runs due between P7 and P8 were missed, and P8 names that; next runs every five commits on the integration branch; hot-spot fixes come in the release whose run finds them |
 | README pictures show gameplay, not menus | WISH-082 (owner 2026-12-14) | `wip/media`, then `rc/v0.7.0` (C13) | Release v0.7.0: eight scenes. For v0.8.0: eleven scenes with headless checks (a drawn bow replaces the arrow in flight, Q46), taken at `ultra` without the HUD from the release build, merged and published first (D15 of plan v0.8.0). For v0.9.1: twelve scenes (the sword duel at the gate added), the duel picture and clip accepted on a GPU; all are taken again with 0.9.0; five menu pictures and the small main menu show the version line, so the pictures are taken again with 0.9.1 (open) |
 | The new look tuned until it is beautiful | WISH-083 (owner 2026-12-23) | `wip/look` | Merged; [review record](reviews/v0.7.0-look.md); release v0.7.0 |
@@ -251,7 +250,7 @@ no healing while the world is paused.
 
 ## Next
 
-1. Publish v0.10.0 by [plan v0.10.0](../plans/v0.10.0.md), rows 15 to 17.
+1. Done: v0.10.0 is published.
 2. Release 0.11.0 "the fight, part 4" ([plan v0.11.0](../plans/v0.11.0.md)). The owner stopped new work on 2026-12-28, so no
    build commit of it has started. Left over, in this order:
    - Study S7 (the tops no guard reaches).

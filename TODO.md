@@ -10,7 +10,7 @@ This page is the list to pick work from. Details live in the linked pages:
 - [docs/decisions/0002-owner-wishes.md](docs/decisions/0002-owner-wishes.md): each wish with its acceptance check.
 - [questions.md](questions.md): the questions; the owner changes an answer by editing it.
 
-To start again: read this page, make `rc/v0.11.0` from the tag `v0.10.0`, and follow the first row of the next table.
+To start again: read this page, make `rc/v0.11.0` from `main`, and follow the first row of the next table.
 
 ## 1. Left over from 0.10.0
 

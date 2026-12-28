@@ -35,6 +35,15 @@ Do these steps on a machine with a graphics card, once the release is published.
    and the one-line summary from [the changelog](../CHANGELOG.md).
 7. Check the page: `./localPipeline.sh tools markdown` ends with `PIPELINE PASSED`.
 
+## v0.10.0 - published 2026-12-28
+
+[Release v0.10.0](https://github.com/marcelpetrick/Rust_and_Robbery/releases/tag/v0.10.0)
+
+What changed: the fight, part 3. Arrows wound or kill by where they hit, stay where they hit and can be taken back, and a
+guard who sees you coming survives the first cut. The yard itself looks as it did in v0.9.1.
+
+![Practice yard in v0.10.0: the brazier burns before the lit gate, and its light lies on the wet cobbles of the yard](gallery/v0.10.0-yard.png)
+
 ## v0.9.1 - published 2026-12-26
 
 [Release v0.9.1](https://github.com/marcelpetrick/Rust_and_Robbery/releases/tag/v0.9.1)
