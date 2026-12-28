@@ -8,6 +8,7 @@
 use super::body::head::{cowl, head_point};
 use super::body::{Paints, strand, turned_fine};
 use super::paint::Paint;
+use super::pose::fight::Weapon;
 use super::shape::{
     Outfit, Ring, Tile, clamp_height, cut_away, drape, frontness, loft, pebble, rings, smoothstep,
     wrap,
@@ -31,18 +32,39 @@ fn v(x: f32, y: f32, z: f32) -> Vec3 {
 }
 
 /// The guard's iron, rusted to his grade (WISH-088).
-fn iron(look: &Look) -> Paint {
+pub fn iron(look: &Look) -> Paint {
     Paint::Iron(look.wear)
 }
 
-/// Buckle, pouch and the sword (or a watchman's club) on a belt of half
-/// width `bx` whose front is at `-front`.
-pub fn belt_kit(o: &mut Outfit, look: &Look, bx: f32, front: f32) {
-    let fitting = if look.tier.armoured() {
+/// Buckle and pommel: brass for the armoured, else his iron.
+pub fn fitting(look: &Look) -> Paint {
+    if look.tier.armoured() {
         Paint::Plain(Mat::Brass)
     } else {
         iron(look)
-    };
+    }
+}
+
+/// The mouth of the scabbard (or of the practice sword's frog) on the
+/// left hip, and the way the blade goes down into it, on a 1.8 m body.
+pub fn scabbard_line(look: &Look) -> (Vec3, Vec3) {
+    let bx = super::body::belt_size(look).0;
+    let mouth = v(-bx - 0.02, 0.97, -0.05);
+    (mouth, (v(-bx - 0.07, 0.22, 0.24) - mouth).normalize())
+}
+
+/// Where the cudgel's thong holds its butt on the right hip, and the way
+/// it hangs, on a 1.8 m body.
+pub fn thong_line(look: &Look) -> (Vec3, Vec3) {
+    let bx = super::body::belt_size(look).0;
+    (v(bx + 0.02, 0.97, 0.03), v(0.03, -0.47, 0.04).normalize())
+}
+
+/// Buckle, pouch and what holds the weapon on a belt of half width `bx`
+/// whose front is at `-front`. The weapon itself hangs there as a part
+/// of its own (see [`super::body::weapon`]).
+pub fn belt_kit(o: &mut Outfit, look: &Look, weapon: Weapon, bx: f32, front: f32) {
+    let fitting = fitting(look);
     o.add_fitted(
         fitting,
         &pebble(v(0.028, 0.024, 0.006), v(0.0, 0.98, -front - 0.004), 3, 6),
@@ -56,54 +78,52 @@ pub fn belt_kit(o: &mut Outfit, look: &Look, bx: f32, front: f32) {
         dark,
         &pebble(v(0.054, 0.026, 0.027), pouch + v(0.0, 0.04, -0.002), 3, 6),
     );
-    if look.tier.sword() {
-        sword(o, bx, fitting, iron(look));
-    } else {
-        // A cudgel hanging from a thong at the right side, thick at the
-        // striking end.
-        let oak = Paint::Plain(Mat::OakDark);
-        o.add(
-            oak,
-            &strand(
-                &[
-                    v(bx + 0.02, 0.97, 0.03),
-                    v(bx + 0.035, 0.73, 0.05),
-                    v(bx + 0.05, 0.5, 0.07),
-                ],
-                |t| 0.016 + 0.02 * t * t,
-                8,
-                oak.tile(),
-            ),
-        );
+    match weapon {
+        Weapon::Unarmed => {}
+        Weapon::Sword => scabbard(o, look),
+        Weapon::PracticeSword => frog(o, look),
+        Weapon::Club => thong(o, look),
     }
 }
 
-/// A sword in its scabbard on the left hip, hilt forward and up.
-fn sword(o: &mut Outfit, bx: f32, fitting: Paint, iron: Paint) {
+/// An empty leather scabbard on the left hip, as long as the blade of the
+/// sword that goes in it (built in true metres, so it does not grow with
+/// the body).
+fn scabbard(o: &mut Outfit, look: &Look) {
     let dark = Paint::Plain(Mat::LeatherDark);
-    let mouth = v(-bx - 0.02, 0.97, -0.05);
-    let tip = v(-bx - 0.07, 0.22, 0.24);
+    let (mouth, dir) = scabbard_line(look);
+    let blade = super::body::weapon::grip_to_tip(Weapon::Sword) - super::body::weapon::GUARD_AT;
+    let tip = mouth + dir * (blade / super::scale(look) + 0.015);
     o.add(
         dark,
         &strand(&[mouth, tip], |t| 0.022 - 0.006 * t, 8, dark.tile()),
     );
-    let up = (mouth - tip).normalize();
-    let pommel = mouth + up * 0.2;
+}
+
+/// A short leather frog on the left hip that the practice sword hangs
+/// through.
+fn frog(o: &mut Outfit, look: &Look) {
+    let dark = Paint::Plain(Mat::LeatherDark);
+    let (mouth, dir) = scabbard_line(look);
     o.add(
-        Paint::Plain(Mat::Leather),
-        &strand(&[mouth + up * 0.02, pommel], |_| 0.014, 6, 1.0),
-    );
-    let across = up.cross(Vec3::X).normalize();
-    o.add_fitted(
-        iron,
+        dark,
         &strand(
-            &[mouth - across * 0.09, mouth + across * 0.09],
-            |t| 0.009 + 0.004 * (2.0 * t - 1.0).powi(2),
-            6,
-            1.0,
+            &[mouth - dir * 0.01, mouth + dir * 0.07],
+            |_| 0.03,
+            8,
+            dark.tile(),
         ),
     );
-    o.add_fitted(fitting, &pebble(Vec3::splat(0.022), pommel, 3, 6));
+}
+
+/// A leather thong at the right hip that holds the cudgel's butt.
+fn thong(o: &mut Outfit, look: &Look) {
+    let dark = Paint::Plain(Mat::LeatherDark);
+    let (top, dir) = thong_line(look);
+    o.add(
+        dark,
+        &strand(&[top - dir * 0.03, top + dir * 0.03], |_| 0.021, 8, 1.0),
+    );
 }
 
 /// Hat, helmet, hood or nothing, by the look.
@@ -629,11 +649,66 @@ mod tests {
         for look in [GERALD, OTTOKAR, WATCHMAN, MILITIA] {
             let mut o = Outfit::default();
             footwear(&mut o, &look);
-            belt_kit(&mut o, &look, 0.2, 0.15);
+            for weapon in [
+                Weapon::Unarmed,
+                Weapon::Sword,
+                Weapon::PracticeSword,
+                Weapon::Club,
+            ] {
+                belt_kit(&mut o, &look, weapon, 0.2, 0.15);
+            }
             for (paint, data) in &o.pieces {
                 assert_well_formed(data);
                 assert_outward(data);
                 assert!(!data.indices.is_empty(), "{paint:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_belt_holds_what_the_weapon_needs_and_never_the_weapon() {
+        let look = OTTOKAR;
+        let bx = 0.2;
+        let kit = |weapon| {
+            let mut o = Outfit::default();
+            belt_kit(&mut o, &look, weapon, bx, 0.15);
+            o
+        };
+        let s = crate::guards::model::scale(&look);
+        let blade = crate::guards::model::body::weapon::grip_to_tip(Weapon::Sword)
+            - crate::guards::model::body::weapon::GUARD_AT;
+        for weapon in [
+            Weapon::Unarmed,
+            Weapon::Sword,
+            Weapon::PracticeSword,
+            Weapon::Club,
+        ] {
+            let o = kit(weapon);
+            let (lo, hi) = o.bounds();
+            // The weapon is a part of its own: no oak, no crossguard.
+            assert!(!o.uses(Paint::Plain(Mat::OakDark)), "{weapon:?}");
+            assert!(!o.uses(Paint::Plain(Mat::Oak)), "{weapon:?}");
+            assert!(!o.uses(iron(&look)), "{weapon:?}");
+            match weapon {
+                Weapon::Unarmed => {
+                    // Buckle and pouch only.
+                    assert!(lo.y > 0.8 && lo.x > -bx && hi.x < bx, "{lo} {hi}");
+                }
+                Weapon::Sword => {
+                    // A scabbard as long as the blade, down the left leg.
+                    let (mouth, dir) = scabbard_line(&look);
+                    let tip = mouth + dir * (blade / s + 0.015);
+                    assert!((lo.y - tip.y).abs() < 0.03, "{lo} {tip}");
+                    assert!(lo.x < -bx - 0.05, "{lo}");
+                }
+                Weapon::PracticeSword => {
+                    // A short frog at the left hip.
+                    assert!(lo.y > 0.8 && lo.x < -bx - 0.01, "{lo}");
+                }
+                Weapon::Club => {
+                    // A thong at the right hip.
+                    assert!(lo.y > 0.8 && hi.x > bx + 0.01, "{lo} {hi}");
+                }
             }
         }
     }

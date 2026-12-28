@@ -686,10 +686,10 @@ pub fn remember_bodies(known: &mut Vec<V3>, seen: &[V3]) -> Option<V3> {
     new
 }
 
-/// A guard who finds a body is alerted; he shouts unless he has shouted
-/// already in the hunt he is in (D21).
+/// A guard who finds a body is alerted and shouts, inside a hunt too: only
+/// the calls of a first stand-off and of keep away are held back by an
+/// earlier shout (D21).
 fn found_body(g: &mut Guard, body: V3) -> GuardOutput {
-    let shout = !(g.state.is_alert() && g.shouted);
     g.shouted = true;
     g.last_known = Some(body);
     g.suspicion = 1.0;
@@ -697,7 +697,7 @@ fn found_body(g: &mut Guard, body: V3) -> GuardOutput {
     GuardOutput {
         face: Some(body),
         bark: Some(say(g, Bark::BodyFound)),
-        shout_alert: shout,
+        shout_alert: true,
         ..GuardOutput::default()
     }
 }
@@ -1118,15 +1118,12 @@ pub fn knock_out(guard: &mut Guard) -> bool {
 }
 
 /// Alerts a guard who took a wound or poison; he says a line of `kind`.
-/// He shouts the alarm unless he has shouted already in the hunt he is in
-/// (D21); one who is not hunting begins a hunt with it.
+/// Each wound is a shout, inside a hunt too (combat design 1); it counts
+/// as the shout of his hunt, so his first stand-off adds none (D21).
 fn alarm(g: &mut Guard, kind: fn(u8) -> Bark) {
     g.suspicion = 1.0;
     g.pending_bark = Some(say(g, kind));
-    if !g.state.is_alert() {
-        g.shouted = false;
-    }
-    g.pending_shout |= !g.shouted;
+    g.pending_shout = true;
     g.shouted = true;
     if g.state != AwarenessState::Pursuit {
         enter(g, AwarenessState::Alerted);

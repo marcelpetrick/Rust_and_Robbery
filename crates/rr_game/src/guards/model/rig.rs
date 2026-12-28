@@ -9,22 +9,27 @@
 //! turned towards the last noise, the investigating lean and the slack or
 //! carried body (see [`super::pose`]).
 
-use super::body::{Joint, Segment, segment};
+pub mod draw;
+
+use super::body::weapon::grip_to_tip;
+use super::body::{Joint, Segment, segment_armed};
 use super::dress::LANTERN_LIGHT;
-use super::paint::{GuardPaint, LANTERN_GLOW, Paint, refine_paints};
+use super::paint::{LANTERN_GLOW, Paint, refine_paints};
+use super::pose::arm::{FightInput, GRIP, blade_turn};
+use super::pose::fight::{Fight, fight_now, weapon_of};
 use super::pose::{
     NECK_FORWARD, Pose, PoseInput, about_waist, body_sway, chest_scale, look_angles, pose,
-    side_index, upper_body, weapon_arm,
+    side_index, upper_body,
 };
-use super::{HIP, Limb, Look, WAIST, eye_height, scale};
+use super::{HIP, Limb, Look, Side, WAIST, eye_height, scale};
 use crate::flinch::Flinch;
 use crate::guards::{
-    ARM_RAISE_TIME, Carried, FOLLOW_THROUGH, GuardBody, GuardBrain, GuardInfo, GuardWalk,
-    LimbPivot, animate_guards,
+    Carried, GuardBody, GuardBrain, GuardInfo, GuardWalk, LimbPivot, animate_guards,
 };
-use crate::level::mesh::to_mesh;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
+use draw::{GuardDraw, Wearer, draw_weapons, pose_weapons, spawn_outfit};
+use rr_core::body::CATCH_REACH;
 use std::collections::HashMap;
 
 /// Brightness of a guard's lantern in lumens.
@@ -58,26 +63,6 @@ pub fn paint_material(
     handle
 }
 
-/// Spawns the meshes of `seg` below `parent`.
-fn spawn_segment(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    parent: Entity,
-    look: &Look,
-    seg: Segment,
-) {
-    for (paint, data) in segment(look, seg).pieces {
-        commands.spawn((
-            Mesh3d(meshes.add(to_mesh(data))),
-            MeshMaterial3d(paint_material(paint, materials)),
-            GuardPaint(paint),
-            Transform::IDENTITY,
-            ChildOf(parent),
-        ));
-    }
-}
-
 /// The lantern lamp's components, in the frame of the left forearm.
 pub fn lantern_lamp(look: &Look) -> (PointLight, Transform, GuardLantern) {
     let [r, g, b] = LANTERN_GLOW;
@@ -95,7 +80,8 @@ pub fn lantern_lamp(look: &Look) -> (PointLight, Transform, GuardLantern) {
     )
 }
 
-/// Adds the joints and meshes of one limb below its pivot.
+/// Adds the joints and meshes of one limb below its pivot, with the
+/// weapon of the guard's look.
 pub fn dress_limb(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -105,6 +91,26 @@ pub fn dress_limb(
     look: &Look,
     limb: Limb,
 ) {
+    let wearer = Wearer {
+        body,
+        look,
+        weapon: weapon_of(look),
+    };
+    dress_limb_armed(commands, meshes, materials, wearer, pivot, limb);
+}
+
+/// [`dress_limb`] for a guard who carries `wearer.weapon`: the torso
+/// gets what of it hangs on the belt, the right forearm the weapon in the
+/// hand (see [`draw`]).
+pub fn dress_limb_armed(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    wearer: Wearer,
+    pivot: Entity,
+    limb: Limb,
+) {
+    let (body, look) = (wearer.body, wearer.look);
     for seg in Segment::ALL.into_iter().filter(|s| s.limb() == limb) {
         let parent = match seg.joint() {
             Some(joint) => {
@@ -120,10 +126,17 @@ pub fn dress_limb(
             }
             None => pivot,
         };
-        spawn_segment(commands, meshes, materials, parent, look, seg);
-        if look.lantern && seg == Segment::Forearm(super::Side::Left) {
+        let outfit = segment_armed(look, seg, wearer.weapon);
+        spawn_outfit(commands, meshes, materials, parent, outfit);
+        if look.lantern && seg == Segment::Forearm(Side::Left) {
             commands.spawn((lantern_lamp(look), NotShadowCaster, ChildOf(parent)));
         }
+        if seg == Segment::Forearm(Side::Right) {
+            draw::spawn_hand_weapon(commands, meshes, materials, wearer, parent);
+        }
+    }
+    if limb == Limb::Torso {
+        draw::spawn_belt_weapon(commands, meshes, materials, wearer, pivot);
     }
 }
 
@@ -133,8 +146,51 @@ pub fn entity_seed(e: Entity) -> f32 {
     (e.index_u32() % 97) as f32 * 0.61
 }
 
+/// What the weapon arm of a guard with `draw` is doing in his `fight`,
+/// `since_parry` seconds after his last parry (nothing without a weapon).
+fn fight_input(
+    draw: Option<&GuardDraw>,
+    fight: Option<&Fight>,
+    since_parry: Option<f32>,
+) -> FightInput {
+    let (phase, parry) = fight_now(fight, since_parry);
+    draw.map_or_else(FightInput::default, |d| FightInput {
+        weapon: d.weapon,
+        drawn: d.drawn,
+        phase,
+        parry,
+    })
+}
+
+/// The turn of the weapon in the right hand of a guard of `look` in pose
+/// `p`, whose body and right arm pivot stand at `body` and `arm` in his
+/// own frame: aimed at the reach as the pose says.
+fn hand_turn(p: &Pose, look: &Look, body: Transform, arm: Transform) -> Quat {
+    let Some(blade) = p.blade else {
+        return Quat::IDENTITY;
+    };
+    let joint = Joint::Elbow(Side::Right);
+    let elbow = joint_transform(
+        &GuardJoint {
+            joint,
+            rest: joint.rest(look),
+            body: Entity::PLACEHOLDER,
+        },
+        p,
+    );
+    let fore = body.mul_transform(arm).mul_transform(elbow);
+    let grip = fore.transform_point(Vec3::Y * GRIP * scale(look));
+    blade_turn(
+        fore.rotation,
+        grip,
+        &blade,
+        grip_to_tip(blade.weapon),
+        CATCH_REACH,
+    )
+}
+
 /// Adds knees, elbows, breath, weight shift, lean and head turns on top
-/// of the walking swing.
+/// of the walking swing, and the weapon arm.
 #[allow(clippy::type_complexity)] // Four kinds of transform, kept apart.
 pub fn pose_guards(
     time: Res<Time>,
@@ -147,7 +203,15 @@ pub fn pose_guards(
         Option<&Flinch>,
         &Children,
     )>,
-    mut bodies: Query<(&GuardBody, &mut Transform, &Children), Without<GuardBrain>>,
+    mut bodies: Query<
+        (
+            &GuardBody,
+            Option<&mut GuardDraw>,
+            &mut Transform,
+            &Children,
+        ),
+        Without<GuardBrain>,
+    >,
     mut pivots: Query<
         (&LimbPivot, &mut Transform),
         (Without<GuardBody>, Without<GuardBrain>, Without<GuardJoint>),
@@ -162,7 +226,7 @@ pub fn pose_guards(
         let look = &info.look();
         let s = scale(look);
         for child in children.iter() {
-            let Ok((body, mut body_t, limbs)) = bodies.get_mut(child) else {
+            let Ok((body, mut draw, mut body_t, limbs)) = bodies.get_mut(child) else {
                 continue;
             };
             let eye = root.translation + root.rotation * Vec3::Y * eye_height(look);
@@ -170,7 +234,7 @@ pub fn pose_guards(
                 .0
                 .last_known
                 .map(|k| look_angles(eye, root.rotation, Vec3::new(k.x, k.y, k.z)));
-            let mut p = pose(&PoseInput {
+            let p = pose(&PoseInput {
                 phase: walk.phase,
                 stride: walk.stride,
                 slump: body.slump,
@@ -182,18 +246,26 @@ pub fn pose_guards(
                 peg: look.peg,
                 bored: body.bored,
                 flinch: flinch.map_or(0.0, |f| f.weight()),
+                fight: fight_input(draw.as_deref(), brain.0.fight.as_ref(), walk.parry),
             });
-            p.weapon = weapon_arm(walk.arm / ARM_RAISE_TIME, walk.blow / FOLLOW_THROUGH);
             let (offset, roll) = body_sway(&p, HIP * s);
             let slumped = body_t.rotation;
             body_t.translation += slumped * offset;
             body_t.rotation *= roll;
             let waist = WAIST * s;
+            let mut arm = Transform::IDENTITY;
             for limb in limbs.iter() {
                 let Ok((pivot, mut t)) = pivots.get_mut(limb) else {
                     continue;
                 };
                 pose_limb(pivot, &mut t, &p, waist, s);
+                if pivot.limb == Limb::RightArm {
+                    arm = *t;
+                }
+            }
+            if let Some(d) = draw.as_deref_mut() {
+                d.blade = p.blade;
+                d.turn = hand_turn(&p, look, *body_t, arm);
             }
             poses.insert(child, p);
         }
@@ -224,16 +296,18 @@ pub fn pose_limb(pivot: &LimbPivot, t: &mut Transform, p: &Pose, waist: f32, s: 
         }
         Limb::LeftArm | Limb::RightArm => {
             let side = if pivot.limb == Limb::LeftArm {
-                super::Side::Left
+                Side::Left
             } else {
-                super::Side::Right
+                Side::Right
             };
             let lift = Vec3::Y * 0.004 * p.breath * s;
             t.translation = about_waist(pivot.rest + lift, waist, upper);
             let out = Quat::from_rotation_z(side.sign() * p.arms_out);
             let walking = t.rotation * Quat::from_rotation_x(p.arms_forward) * out;
-            let arm = if side == super::Side::Right {
-                let weapon = Quat::from_rotation_x(p.weapon.shoulder) * out;
+            let arm = if side == Side::Right {
+                let weapon = Quat::from_rotation_y(p.weapon.across)
+                    * Quat::from_rotation_x(p.weapon.shoulder)
+                    * out;
                 walking.slerp(weapon, p.weapon.weight)
             } else {
                 walking
@@ -256,7 +330,7 @@ pub fn joint_transform(joint: &GuardJoint, p: &Pose) -> Transform {
             .with_scale(chest_scale(p.breath)),
         Joint::Elbow(side) => {
             let walking = p.elbows[side_index(side)];
-            let bend = if side == super::Side::Right {
+            let bend = if side == Side::Right {
                 walking + (p.weapon.elbow - walking) * p.weapon.weight
             } else {
                 walking
@@ -273,7 +347,15 @@ pub struct GuardArtPlugin;
 
 impl Plugin for GuardArtPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (refine_paints, pose_guards.after(animate_guards)));
+        app.add_systems(
+            Update,
+            (
+                refine_paints,
+                draw_weapons.before(pose_guards),
+                pose_guards.after(animate_guards),
+                pose_weapons.after(pose_guards),
+            ),
+        );
     }
 }
 
@@ -281,7 +363,8 @@ impl Plugin for GuardArtPlugin {
 mod tests {
     use super::*;
     use crate::guards::model::body::Joint;
-    use crate::guards::model::{GERALD, OTTOKAR, Side};
+    use crate::guards::model::paint::GuardPaint;
+    use crate::guards::model::{GERALD, OTTOKAR};
     use crate::guards::{GuardInfo, spawn_guard};
     use crate::hud::VoiceId;
     use bevy::ecs::system::RunSystemOnce;
@@ -518,6 +601,7 @@ mod tests {
             legs: [Quat::IDENTITY; 2],
             arms_forward: 0.0,
             weapon: crate::guards::model::pose::WeaponArm::default(),
+            blade: None,
         };
         let body = Entity::PLACEHOLDER;
         let at = |joint: Joint| joint_transform(&GuardJoint { joint, rest, body }, &p);
@@ -539,6 +623,7 @@ mod tests {
                 weight: 0.25,
                 shoulder: 1.0,
                 elbow: 1.4,
+                across: 0.0,
             },
             ..p
         };

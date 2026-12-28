@@ -13,8 +13,12 @@
 //! Everything here is a pure function of a [`PoseInput`]; [`super::rig`]
 //! applies the result to the joints every frame.
 
+pub mod arm;
+pub mod fight;
+
 use super::Side;
 use super::shape::smoothstep;
+use arm::{BladePose, FightInput, fight_arm};
 use bevy::math::{Quat, Vec3};
 use rr_core::ai::AwarenessState;
 
@@ -63,19 +67,6 @@ pub const ARMS_FORWARD: f32 = 0.07;
 /// Arms hang a little out from the sides, clear of the skirt, in radians.
 pub const ARMS_OUT: f32 = 0.035;
 
-/// Forward swing at the shoulder of the weapon arm raised before a blow,
-/// in radians: the upper arm up and a little ahead of the head.
-pub const ARM_RAISED: f32 = 2.5;
-/// Elbow bend of the raised weapon arm, in radians: the hand cocked back
-/// behind the head.
-pub const ELBOW_RAISED: f32 = 1.4;
-/// Forward swing at the shoulder of the weapon arm at the contact of a
-/// blow, in radians: stretched out ahead at chest height.
-pub const ARM_CONTACT: f32 = 1.35;
-/// Elbow bend of the weapon arm at the contact of a blow, in radians:
-/// nearly straight.
-pub const ELBOW_CONTACT: f32 = 0.15;
-
 /// How far a full flinch jolts the chest back, in radians.
 pub const FLINCH_LEAN: f32 = 0.25;
 /// How far a full flinch tips the head back, in radians.
@@ -92,27 +83,9 @@ pub struct WeaponArm {
     pub shoulder: f32,
     /// Elbow bend, in radians.
     pub elbow: f32,
-}
-
-/// The weapon arm of a guard whose arm is `raised` (0 down to 1 up) and
-/// whose last blow has `follow` of its follow-through left (1 on the
-/// frame the blow lands, 0 once it is over). While the blow follows
-/// through, the arm comes down from the contact pose to rest; otherwise it
-/// eases up towards the raised pose.
-pub fn weapon_arm(raised: f32, follow: f32) -> WeaponArm {
-    if follow > 0.0 {
-        WeaponArm {
-            weight: follow.min(1.0),
-            shoulder: ARM_CONTACT,
-            elbow: ELBOW_CONTACT,
-        }
-    } else {
-        WeaponArm {
-            weight: smoothstep(0.0, 1.0, raised),
-            shoulder: ARM_RAISED,
-            elbow: ELBOW_RAISED,
-        }
-    }
+    /// Turn of the raised upper arm across the body, towards his left,
+    /// in radians.
+    pub across: f32,
 }
 
 /// What a guard is doing, for its pose.
@@ -142,6 +115,8 @@ pub struct PoseInput {
     /// The flinch of a fresh wound, 0 none to 1 full (see
     /// [`crate::flinch`]).
     pub flinch: f32,
+    /// His weapon, how far it is drawn, his blow and his parry.
+    pub fight: FightInput,
 }
 
 /// Joint angles to apply on top of the walking swing.
@@ -183,8 +158,11 @@ pub struct Pose {
     pub arms_out: f32,
     /// Fold at the hips, legs forward, in radians.
     pub hip_fold: f32,
-    /// The weapon arm raised for a blow or following one through.
+    /// The weapon arm: drawn, swung or parrying, or (without a weapon in
+    /// hand) raised for a blow or following one through.
     pub weapon: WeaponArm,
+    /// The weapon of an armed guard who is drawing or holding it.
+    pub blade: Option<BladePose>,
 }
 
 /// Index of a side in the `[left, right]` arrays of a [`Pose`].
@@ -296,8 +274,12 @@ pub fn pose(input: &PoseInput) -> Pose {
         input.state,
         AwarenessState::Investigating | AwarenessState::Searching
     );
+    // With the weapon up he stands square, and its key turns the chest.
+    let arm = fight_arm(&input.fight);
+    let up = arm.map_or(0.0, |a| a.weight);
+    let (key_lean, key_twist) = arm.map_or((0.0, 0.0), |a| (a.key.lean * up, a.key.twist * up));
     // Standing, the weight rests on one leg and the other eases.
-    let rest = still * awake;
+    let rest = still * awake * (1.0 - up);
     let w = weight_leg(input.time, input.seed);
     let free = |side: Side| (-side.sign() * w).max(0.0) * rest;
     // Walking, the hips sway over the planted foot and lurch onto a peg.
@@ -326,10 +308,13 @@ pub fn pose(input: &PoseInput) -> Pose {
         .filter(|_| looks_at_noise(input.state) && !input.carried)
         .map_or(0.0, |(yaw, _)| yaw);
     let room = (HEAD_YAW_LIMIT - look_yaw.abs()).max(0.0);
-    // A fresh wound jolts the chest and head back and the arms out.
-    let jolt = input.flinch * awake;
+    // A fresh wound jolts the chest and head back and the arms out, but
+    // not a guard who strikes: he strikes through it.
+    let aim = arm.map_or(0.0, |a| a.blade.aim);
+    let jolt = input.flinch * awake * (1.0 - aim);
     Pose {
-        lean: state_lean(input.state) * (1.0 - 0.5 * input.stride) * awake - FLINCH_LEAN * jolt,
+        lean: state_lean(input.state) * (1.0 - 0.5 * input.stride) * awake - FLINCH_LEAN * jolt
+            + key_lean,
         head: input
             .look_at
             .filter(|_| looks_at_noise(input.state) && !input.carried)
@@ -340,7 +325,7 @@ pub fn pose(input: &PoseInput) -> Pose {
         shift,
         roll,
         lift: PEG_VAULT * s * peg_stance,
-        twist: TWIST * s * phase.sin(),
+        twist: TWIST * s * phase.sin() + key_twist,
         tilt: -0.8 * roll,
         glance: (glance(input.time, input.seed) * input.bored * awake * (0.3 + 0.7 * still))
             .clamp(-room, room),
@@ -356,7 +341,13 @@ pub fn pose(input: &PoseInput) -> Pose {
         arms_forward: ARMS_FORWARD * awake,
         hip_fold: if input.carried { CARRIED_FOLD } else { 0.0 },
         legs: [leg(Side::Left), leg(Side::Right)],
-        weapon: WeaponArm::default(),
+        weapon: arm.map_or(WeaponArm::default(), |a| WeaponArm {
+            weight: a.weight,
+            shoulder: a.key.shoulder,
+            elbow: a.key.elbow,
+            across: a.key.across,
+        }),
+        blade: arm.map(|a| a.blade),
     }
 }
 

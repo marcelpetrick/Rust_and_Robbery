@@ -242,8 +242,9 @@ fn tiers_wear_their_gear() {
         assert_eq!(shin.uses(Paint::dyed(Mat::Cloth, WRAPS)), !t.boots());
         assert_eq!(shin.uses(iron), t.armoured(), "knee cop");
         assert_eq!(hips.uses(Paint::Plain(Mat::Brass)), t.armoured(), "buckle");
-        assert_eq!(hips.uses(Paint::Plain(Mat::OakDark)), !t.sword(), "club");
-        // The sword hangs on the left, the club on the right.
+        // The weapon hangs as a part of its own (see `weapon`); the
+        // scabbard hangs on the left, the club's thong on the right.
+        assert!(!hips.uses(Paint::Plain(Mat::OakDark)), "club");
         let (lo, hi) = hips.bounds();
         if t.sword() {
             assert!(lo.x < -0.2 * scale(&look), "{lo}");
@@ -722,4 +723,32 @@ fn mesh_helpers_tile_their_textures_in_metres() {
     assert!(hi.abs_diff_eq(Vec3::new(1.1, 0.2, 0.1), 1e-5), "{hi}");
     let t = tiled(MeshData::default(), 2.0, 3.0);
     assert_eq!(t, MeshData::default());
+}
+
+#[test]
+fn an_armed_right_hand_closes_round_the_grip() {
+    use super::super::pose::fight::Weapon;
+    for look in [GERALD, OTTOKAR] {
+        let hand = |side, weapon| segment_armed(&look, Segment::Forearm(side), weapon);
+        let open = hand(Side::Right, Weapon::Unarmed);
+        let fist = hand(Side::Right, Weapon::Sword);
+        assert_ne!(open, fist);
+        // A fist is shorter than the open hand.
+        assert!(fist.bounds().0.y > open.bounds().0.y, "{look:?}");
+        assert_eq!(hand(Side::Right, Weapon::Club), fist);
+        // The left hand does not care: open, or round the lantern's ring.
+        assert_eq!(
+            hand(Side::Left, Weapon::Unarmed),
+            hand(Side::Left, Weapon::Sword)
+        );
+        assert_eq!(
+            hand(Side::Left, Weapon::Sword),
+            segment(&look, Segment::Forearm(Side::Left))
+        );
+    }
+    // The look's own weapon is the one drawn.
+    assert_eq!(
+        segment(&OTTOKAR, Segment::Forearm(Side::Right)),
+        segment_armed(&OTTOKAR, Segment::Forearm(Side::Right), Weapon::Sword)
+    );
 }

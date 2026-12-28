@@ -36,6 +36,14 @@ fn every_surface_has_its_own_floor_sound() {
     assert_eq!(floor_of(SurfaceKind::Straw), Floor::Straw);
 }
 
+/// The sounds of a guard's blow and of a parry or block (WISH-068).
+const FIGHT_SOUNDS: [(SoundId, synth::Sfx); 4] = [
+    (SoundId::GuardGrunt, synth::Sfx::GuardGrunt),
+    (SoundId::GuardWhoosh, synth::Sfx::GuardWhoosh),
+    (SoundId::PlayerThud, synth::Sfx::PlayerThud),
+    (SoundId::SteelClang, synth::Sfx::SteelClang),
+];
+
 #[test]
 fn mappings_cover_every_case() {
     let recipes: HashSet<synth::Sfx> = SoundId::ALL.iter().map(|s| recipe(*s)).collect();
@@ -55,6 +63,12 @@ fn mappings_cover_every_case() {
     assert_eq!(recipe(SoundId::BladeHit), synth::Sfx::BladeHit);
     assert_eq!(takes(synth::Sfx::BladeHit), 2);
     assert_eq!(mix::bus_of(synth::Sfx::BladeHit), mix::Bus::Effects);
+    for (id, sfx) in FIGHT_SOUNDS {
+        assert_eq!(recipe(id), sfx, "{id:?}");
+        assert_eq!(takes(sfx), 3, "{sfx:?}");
+        assert_eq!(mix::bus_of(sfx), mix::Bus::Effects, "{sfx:?}");
+        assert!((effect_volume(id) - EFFECT_VOLUME).abs() < f32::EPSILON);
+    }
     assert_eq!(recipe(SoundId::ArrowSnap), synth::Sfx::ArrowSnap);
     assert_eq!(takes(synth::Sfx::ArrowSnap), 2);
     assert_eq!(mix::bus_of(synth::Sfx::ArrowSnap), mix::Bus::Effects);
@@ -844,6 +858,124 @@ fn a_door_that_swings_shut_slams_once() {
     app.world_mut().despawn(door);
     app.update();
     assert_eq!(app.world().resource::<DoorSwings>().0.len(), 0);
+}
+
+#[test]
+fn fight_sounds_play_where_they_happen_with_a_fresh_take_each_time() {
+    // Three guards grunt in turn: the bank's three takes come round without
+    // two in a row, each in the world at his mouth; the thud plays in the
+    // player's head; the whoosh and the clang play where the blades are.
+    let mut app = audio_app();
+    let bank = app.world().resource::<SoundBank>().clone();
+    let guard = Vec3::new(1.0, 0.0, 2.0);
+    let player = Vec3::new(1.0, 0.0, 3.0);
+    let mut known: HashSet<Entity> = players(&mut app).into_iter().map(|p| p.0).collect();
+    let mut grunts = Vec::new();
+    for _ in 0..6 {
+        app.world_mut()
+            .write_message(crate::sfx::guard_grunt(guard));
+        app.update();
+        let new: Vec<_> = players(&mut app)
+            .into_iter()
+            .filter(|p| known.insert(p.0))
+            .collect();
+        assert_eq!(new.len(), 1);
+        grunts.push(new[0].clone());
+    }
+    let takes_heard: HashSet<_> = grunts.iter().map(|g| g.1.id()).collect();
+    assert_eq!(takes_heard.len(), takes(synth::Sfx::GuardGrunt));
+    for pair in grunts.windows(2) {
+        assert_ne!(pair[0].1, pair[1].1, "the same grunt twice in a row");
+    }
+    for (_, handle, settings) in &grunts {
+        assert!(
+            bank.clips[&synth::Sfx::GuardGrunt]
+                .iter()
+                .any(|c| c.handle == *handle)
+        );
+        assert!(settings.spatial);
+        assert!((SPEED_RANGE[0]..SPEED_RANGE[1]).contains(&settings.speed));
+    }
+    let speeds: HashSet<u32> = grunts.iter().map(|g| g.2.speed.to_bits()).collect();
+    assert!(speeds.len() > 1, "every grunt at the same pitch");
+    let grunt_at = app
+        .world_mut()
+        .query::<(&AudioPlayer<SynthSound>, &Transform)>()
+        .iter(app.world())
+        .find(|(a, _)| a.0 == grunts[0].1)
+        .map(|(_, t)| t.translation);
+    assert_eq!(grunt_at, crate::sfx::guard_grunt(guard).at);
+    cues(&mut app);
+    for request in [
+        crate::sfx::guard_whoosh(guard, player),
+        crate::sfx::player_thud(),
+        crate::sfx::steel_clang(guard, player),
+    ] {
+        app.world_mut().write_message(request);
+        app.update();
+        let cue = cues(&mut app);
+        assert_eq!(
+            cue,
+            vec![Cue {
+                sfx: recipe(request.sound),
+                at: request.at,
+                volume: EFFECT_VOLUME,
+            }]
+        );
+        let new: Vec<_> = players(&mut app)
+            .into_iter()
+            .filter(|p| known.insert(p.0))
+            .collect();
+        assert_eq!(new.len(), 1, "{:?}", request.sound);
+        assert_eq!(
+            new[0].2.spatial,
+            request.at.is_some(),
+            "{:?}",
+            request.sound
+        );
+        let clips = &bank.clips[&recipe(request.sound)];
+        assert!(clips.iter().any(|c| c.handle == new[0].1));
+    }
+}
+
+#[test]
+fn the_audio_plugin_plays_the_sounds_of_a_guards_blow() {
+    // The plugin itself reads the fight events: a wind-up grunts at the
+    // guard's mouth and a hit thuds in the player's head, in that frame.
+    let mut app = audio_app();
+    let feet = Vec3::new(3.0, 0.0, -2.0);
+    let g = app
+        .world_mut()
+        .spawn((
+            crate::guards::GuardBrain(rr_core::ai::Guard::new(
+                rr_core::ai::GuardId(5),
+                rr_core::math::V3::new(3.0, 1.7, -2.0),
+                vec![],
+                1,
+            )),
+            Transform::from_translation(feet),
+        ))
+        .id();
+    cues(&mut app);
+    for (event, request) in [
+        (
+            crate::guards::GuardEvent::WindUp(g),
+            crate::sfx::guard_grunt(feet),
+        ),
+        (crate::guards::GuardEvent::Hit(g), crate::sfx::player_thud()),
+    ] {
+        app.world_mut().write_message(event);
+        app.update();
+        assert_eq!(
+            cues(&mut app),
+            vec![Cue {
+                sfx: recipe(request.sound),
+                at: request.at,
+                volume: EFFECT_VOLUME,
+            }],
+            "{event:?}"
+        );
+    }
 }
 
 #[test]

@@ -334,9 +334,10 @@ fn an_arrow_in_a_walking_guard_moves_with_him() {
     // In the body, a hand north of his middle: he is wounded, turns and goes
     // looking; the arrow walks and turns with him and never leaves him.
     // Two more arrows sit in his right arm, in the upper arm near the elbow
-    // and in the forearm near the wrist, where the swing moves them most:
-    // each tip stays in its part as it is drawn, read from the part's
-    // meshes and their propagated transform.
+    // and in the forearm near the wrist: he draws his sword with that arm
+    // and holds it ready, and each tip stays in its part as it is drawn,
+    // read from the part's meshes and their propagated transform. His left
+    // arm, which holds no weapon, swings as he walks.
     let mut app = game_app();
     let (g, arrow) = shoot_gerald(&mut app, ArrowKind::Broadhead, 1.15, 0.12);
     assert_ne!(
@@ -366,7 +367,7 @@ fn an_arrow_in_a_walking_guard_moves_with_him() {
     };
     let swing = |app: &App| {
         let body = part_frame(app, g, Segment::Hips);
-        let upper = part_frame(app, g, arm);
+        let upper = part_frame(app, g, Segment::UpperArm(crate::guards::model::Side::Left));
         let (_, b, _) = body.to_scale_rotation_translation();
         let (_, u, _) = upper.to_scale_rotation_translation();
         b.angle_between(u)
@@ -393,7 +394,7 @@ fn an_arrow_in_a_walking_guard_moves_with_him() {
         least = least.min(swing(&app));
         most = most.max(swing(&app));
     }
-    assert!(most - least > 0.3, "his arm swung: {least} to {most}");
+    assert!(most - least > 0.3, "his left arm swung: {least} to {most}");
     run(&mut app, 1);
     let at = drawn_in_him(&mut app, g, arrow);
     let feet = gerald(&mut app).1;
@@ -401,9 +402,13 @@ fn an_arrow_in_a_walking_guard_moves_with_him() {
     assert!(turned > 1.0, "he turned: {turned}");
     let along = app.world().get::<Transform>(arrow).unwrap().rotation * Vec3::NEG_Z;
     let tip = at + along * TIP_REACH;
+    // It sits in his left upper arm, beside his middle: he stands square
+    // with his sword drawn, so the arm hangs a hand off his centre.
+    let h = held(&app, arrow).unwrap();
+    let part = part_of(&look, h.place, h.dir);
     assert!(
-        tip.with_y(0.0).distance(feet.with_y(0.0)) < 0.25,
-        "it is in him: {tip} {feet}"
+        tip.with_y(0.0).distance(feet.with_y(0.0)) < 0.3,
+        "it is in him: {tip} {feet}, in his {part:?}"
     );
 }
 

@@ -489,8 +489,8 @@ height of a player in the air and where a landing moves him (marked "pass 3").
 | Raised arm before the catch (pass 1) | a pursuing guard within 2.0 m raises his weapon arm in 0.2 s; the catch needs the arm up | new: a load sets `CatchCooldown` to 0, so a guard next to a loaded player would catch at once with no arm shown. A guard who runs in at 3.8 m/s covers the 0.75 m from 2.0 to 1.25 m in 0.197 s, so his catch comes at most 3 ms later than without the arm. In the height band (rev. 4) he reaches from 1.6 m, which he passes 0.105 s after 2.0 m, so the arm holds his first catch back by up to 0.095 s, to about 1.24 m; after a load the first catch comes 0.2 s after the arm starts to rise | `a_guard_next_to_a_loaded_player_raises_his_arm_before_the_catch` (game) |
 
 R1 shows the blow: the raised arm of the table above; on the catch frame the arm is at its contact key and follows
-through for 0.3 s. Tests (new): `a_pursuing_guard_raises_his_arm_within_two_metres`,
-`the_guard_arm_shows_contact_on_the_catch_frame`. The wind-up comes in 0.9.0.
+through for 0.3 s. Since 0.11.0 the arm rises over the wind-up instead (section 6): test
+`the_arm_rises_over_the_wind_up_and_follows_through_at_contact`.
 
 The arm and its 0.2 s, the 1.0 s of a bump and the height of the player's last ground contact live in `rr_game`; the bump reaches the rules as a flag of
 `Perception`, which is built anew each frame. 0.8.0 saves no new field (section 14). Whether patrols meet in 1.0 m doors in today's levels is not verified; S3 runs both autoplay journeys.
@@ -505,7 +505,7 @@ release. Study N1 of [plan v0.9.0](../../plans/v0.9.0.md) checked the numbers of
 catch is gone. Built: the states Approach, Stand-off, Wind-up, Strike and Recovery with the times of 6.2 (Stagger is
 defined and first used by F3); the seeded pause; one attack token shared by all guards, taken in the step the wind-up
 starts; the hit at contact (reach of `GUARD_BLOW`, ±60°, a free line); damage by weapon (6.1, with Gerald's practice
-sword); one alarm shout per hunt (plan D21); out of reach for 1.0 s back to Approach, beyond 2.5 m back to Pursuit.
+sword); one call for help per hunt, and a shout at each wound or found body (plan D21); out of reach for 1.0 s back to Approach, beyond 2.5 m back to Pursuit.
 Timers count whole microseconds, and a boundary inside a step hands the rest of the step on, so the result is the same at
 10, 30 and 144 frames per second. Differences from 6.2 and 6.3 until the later commits of 0.11.0:
 
@@ -540,6 +540,20 @@ and the token); after 2 s, or unseen beyond 2.5 m, he searches. A guard in a fig
 - The peg-leg pace still slows every step of a peg-legged guard, his step in the wind-up and the strike too; 6.2 does
   not name the peg leg.
 
+**As built in F4 of plan v0.11.0** (the look and the sounds of 6.2; records [poses](../reviews/v0.11.0-guard-poses.md)
+and [sounds](../reviews/v0.11.0-fight-sounds.md)). A guard carries the weapon of his look (`Look.weapon`, 6.1): he
+draws it in 0.6 s from his alert, holds it while he hunts and sheathes it when he is back on his round; the scabbard
+is empty while it is in his hand. Servants and sleepers carry nothing, Gerald the practice sword. The rig poses the
+weapon arm from the phase of his fight and its progress (`Guard.fight`) and the time since his last parry
+(`GuardWalk.parry`, set from F3 on): ready in the approach and the stand-off, back over the shoulder in the wind-up
+(club: up high), a chop that puts the tip over the reach at the contact, low in the recovery, thrown back in the
+stagger. The raised empty arm of 0.8.0 is gone: an unarmed guard never strikes, so his arm hangs. The grunt plays at the
+start of each wind-up, from the guard's mouth; the whoosh at each strike, in front of him towards the player; the thud
+once for each hit, in the player's head (`audio::fight`, from the `GuardEvent`s of F1a). The clang of a parry and a
+block is built and comes with F3 and F5. The tip test poses the end of the strike; the frame that the game draws at
+the contact already shows the recovery up to one step in, because the fight rules move on at the boundary (record of
+the poses, "Join").
+
 ### 6.1 Who fights
 
 | Who | Spawned today as | 0.8.0 | 0.9.0 | Damage per blow (0.9.0) | Sword blows that drop him when alert: slash / thrust |
@@ -554,7 +568,8 @@ Sentries and patrols take the tier of the job's employer (AI-007), set in the le
 are rich (job 1, a cloth merchant who owns half the docks; job 2, the Harbour Guild, [story](story.md)), so both keep
 `Professional` and look as today. Reason: AI-007 is met by data, and no armed guard of today changes his look or his
 pictures. Servants and sleepers lose the sword they wear today, so pictures that show one change. Tests:
-`guards::tests::role_and_job_give_the_tier_weapon_and_damage_of_the_table` (0.11.0, F1a), `servants_and_sleepers_carry_no_sword`.
+`guards::tests::role_and_job_give_the_tier_weapon_and_damage_of_the_table` (0.11.0, F1a), `servants_and_sleepers_carry_no_sword`,
+`real_servants_and_sleepers_carry_nothing_and_gerald_the_practice_sword` (0.11.0, F4).
 
 ### 6.2 States of a guard blow
 
