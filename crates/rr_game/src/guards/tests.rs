@@ -328,9 +328,7 @@ fn gerald_starts_on_his_patrol_with_trainee_eyes() {
     assert!((brain.params.fov_deg - 100.0).abs() < f32::EPSILON);
     let line = guard_line(&info, "Hello?");
     assert_eq!(line.formatted(), "Gerald: Hello?");
-    for l in CAUGHT_LINES {
-        assert_font_safe(l);
-    }
+    assert_font_safe(&line.formatted());
 }
 
 #[test]
@@ -703,7 +701,7 @@ fn light_up(app: &mut App, p: Vec3) {
 }
 
 #[test]
-fn being_seen_up_close_leads_to_a_catch_and_damage() {
+fn being_seen_up_close_leads_to_a_blow_and_damage() {
     let mut app = guard_app();
     let g = gerald_entity(&mut app);
     let gf = feet(&app, g);
@@ -718,8 +716,10 @@ fn being_seen_up_close_leads_to_a_catch_and_damage() {
     light_up(&mut app, p);
     app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.patrol = vec![v3(gf)];
     let mut alarms = 0;
-    let mut caught = false;
-    for _ in 0..300 {
+    let mut struck = false;
+    // Noticed, alerted, the pursuit, a pause of up to 0.8 s and a blow of
+    // 0.75 s: 7 s are plenty.
+    for _ in 0..420 {
         app.world_mut().insert_resource(PlayerExposure {
             illumination: 1.0,
             visibility: 1.0,
@@ -728,7 +728,7 @@ fn being_seen_up_close_leads_to_a_catch_and_damage() {
         run(&mut app, 1);
         let health = app.world().resource::<crate::vitals::PlayerHealth>().0.hp;
         if health < 100.0 {
-            caught = true;
+            struck = true;
             break;
         }
         if brain(&app, g).state == AwarenessState::Alerted {
@@ -736,10 +736,16 @@ fn being_seen_up_close_leads_to_a_catch_and_damage() {
         }
     }
     assert!(alarms > 0, "was alerted first");
-    assert!(caught, "state {:?}", brain(&app, g).state);
-    assert!((app.world().resource::<CatchCooldown>().0 - CATCH_COOLDOWN).abs() < 0.05);
-    let bark = app.world().resource::<Subtitles>().bark_text().unwrap();
-    assert_eq!(bark, format!("Gerald: {}", CAUGHT_LINES[0]));
+    assert!(struck, "state {:?}", brain(&app, g).state);
+    // Gerald's practice sword takes 34 points, in the step of the contact,
+    // and he recovers from his blow.
+    let hp = app.world().resource::<crate::vitals::PlayerHealth>().0.hp;
+    assert!(
+        (hp - (100.0 - rr_core::ai::fight::PRACTICE_SWORD_DAMAGE)).abs() < 1e-4,
+        "{hp}"
+    );
+    let fight = brain(&app, g).fight.expect("he fights");
+    assert_eq!(fight.phase, FightPhase::Recovery);
 }
 
 /// Counts the alarms raised, as the mission does.
@@ -1027,7 +1033,7 @@ fn a_paused_world_stands_still_and_resumes() {
     assert_eq!(app.world().resource::<Time<Virtual>>().elapsed(), clock);
     let hp = app.world().resource::<crate::vitals::PlayerHealth>().0.hp;
     assert!((hp - 100.0).abs() < f32::EPSILON, "{hp}");
-    // Resume: the world goes on and Gerald catches the player.
+    // Resume: the world goes on and Gerald strikes the player.
     app.insert_resource(crate::player::Overlay::None);
     let mut caught = false;
     for _ in 0..300 {
@@ -2087,18 +2093,19 @@ fn a_frame_without_time_leaves_the_guards_unmoved_by_noise() {
     assert!(brain(&app, g).suspicion > before.suspicion);
 }
 
-/// Catches made in 120 frames by Gerald, chasing a lit player one metre
-/// away, while the mission is in `phase`.
-fn catches_in(phase: Phase) -> usize {
+/// Hits made in 120 frames by Gerald, fighting a lit player one metre
+/// away, while the mission is in `phase`: the pause of up to 0.8 s and
+/// the blow of 0.75 s fit in.
+fn hits_in(phase: Phase) -> usize {
     #[derive(Resource, Default)]
-    struct Catches(usize);
+    struct Hits(usize);
     let mut app = guard_app();
-    app.init_resource::<Catches>().add_systems(
+    app.init_resource::<Hits>().add_systems(
         Update,
-        |mut events: MessageReader<GuardEvent>, mut n: ResMut<Catches>| {
+        |mut events: MessageReader<GuardEvent>, mut n: ResMut<Hits>| {
             n.0 += events
                 .read()
-                .filter(|e| matches!(e, GuardEvent::Caught(_)))
+                .filter(|e| matches!(e, GuardEvent::Hit(_)))
                 .count();
         },
     );
@@ -2126,28 +2133,14 @@ fn catches_in(phase: Phase) -> usize {
         });
         run(&mut app, 1);
     }
-    app.world().resource::<Catches>().0
+    app.world().resource::<Hits>().0
 }
 
 #[test]
 fn a_player_out_of_play_is_never_caught() {
-    assert!(catches_in(Phase::Playing) > 0);
-    assert_eq!(catches_in(Phase::Dead), 0);
-    assert_eq!(catches_in(Phase::Complete), 0);
-}
-
-#[test]
-fn a_catch_by_a_guard_who_is_gone_hurts_without_a_line() {
-    let mut app = guard_app();
-    run(&mut app, 1);
-    let gone = app.world_mut().spawn_empty().id();
-    app.world_mut().despawn(gone);
-    app.world_mut().write_message(GuardEvent::Caught(gone));
-    run(&mut app, 5);
-    let hp = app.world().resource::<crate::vitals::PlayerHealth>().0.hp;
-    assert!((hp - (100.0 - CATCH_DAMAGE)).abs() < 1e-4, "{hp}");
-    assert_eq!(app.world().resource::<Subtitles>().bark_text(), None);
-    assert_eq!(app.world().resource::<CaughtLineIndex>().0, 0);
+    assert!(hits_in(Phase::Playing) > 0);
+    assert_eq!(hits_in(Phase::Dead), 0);
+    assert_eq!(hits_in(Phase::Complete), 0);
 }
 
 #[test]
@@ -2541,21 +2534,23 @@ fn a_pursuing_guard_strikes_from_arms_length_and_never_closer() {
         b.0.last_known = Some(v3(p));
     }
     let mut nearest = f32::INFINITY;
-    let mut caught_at = None;
+    let mut struck_at = None;
     for _ in 0..300 {
         let before = ground_gap(&app, g);
         run(&mut app, 1);
         nearest = nearest.min(ground_gap(&app, g));
         if health(&app) < 100.0 {
-            caught_at = Some(before);
+            struck_at = Some(before);
             break;
         }
     }
-    // On level ground he strikes from 1.25 m, not from 1.6 m as before.
-    let caught_at = caught_at.expect("Gerald caught the player");
+    // He stands off once the thief is within his reach (1.25 m), closes
+    // to his stand-off in the pause and strikes from there (0.11.0).
+    let struck_at = struck_at.expect("Gerald struck the player");
+    let from_stand_off = rr_core::body::GUARD_STAND_OFF - 1e-3..=rr_core::body::CATCH_REACH;
     assert!(
-        caught_at <= rr_core::body::CATCH_REACH && caught_at > 1.1,
-        "struck from {caught_at}"
+        from_stand_off.contains(&struck_at),
+        "struck from {struck_at}"
     );
     assert!(
         nearest >= rr_core::body::GUARD_STAND_OFF - 1e-3,
@@ -2571,13 +2566,18 @@ fn a_pursuing_guard_strikes_from_arms_length_and_never_closer() {
         "settled at {gap}"
     );
     let here = feet(&app, g);
-    run(&mut app, 80);
+    // The recovery, a new pause and the next blow: at most 2.35 s.
+    run(&mut app, 130);
     assert_eq!(feet(&app, g), here);
-    assert!(
-        (health(&app) - 32.0).abs() < 1e-3,
-        "two blows: {}",
-        health(&app)
-    );
+    assert_two_practice_blows(&app);
+}
+
+/// The thief's health after two blows of Gerald's practice sword (34
+/// each): the idle recovery may give back up to 2 points between them.
+fn assert_two_practice_blows(app: &App) {
+    let hp = health(app);
+    let two = 100.0 - 2.0 * rr_core::ai::fight::PRACTICE_SWORD_DAMAGE;
+    assert!((two..=two + 2.0).contains(&hp), "two blows: {hp}");
 }
 
 /// Gives Gerald a patrol between `a` and `b`, starting towards `a`. He
@@ -2636,8 +2636,10 @@ fn a_guard_who_bumps_a_hidden_player_notices_him() {
     );
     assert!(reached(AwarenessState::Suspicious).is_some(), "{seen:?}");
     assert!(reached(AwarenessState::Pursuit).is_some(), "{seen:?}");
-    let hurt = hurt.expect("he caught the player") - bumped;
-    assert!(hurt < 2.5, "caught {hurt} s after the bump");
+    // The pursuit 1.45 s after the bump, then the pause (at most 0.8 s)
+    // and the blow (0.75 s).
+    let hurt = hurt.expect("he struck the player") - bumped;
+    assert!(hurt < 3.1, "struck {hurt} s after the bump");
 }
 
 #[test]
@@ -3461,18 +3463,6 @@ fn a_step_that_two_guards_cut_keeps_clear_of_all_of_them() {
 
 // ---- the raised arm and the blow at arm's length (WISH-057, R1) -------------
 
-/// Where Gerald's weapon arm (the right one) points from the shoulder, in
-/// the frame of his body: -Z is ahead, +Y is up.
-fn weapon_arm_points(app: &mut App) -> Vec3 {
-    let world = app.world_mut();
-    let (_, t) = world
-        .query::<(&LimbPivot, &Transform)>()
-        .iter(world)
-        .find(|(p, _)| p.limb == Limb::RightArm)
-        .expect("Gerald has a right arm");
-    t.rotation * Vec3::NEG_Y
-}
-
 /// Gerald pursuing a lit player who stands `gap` metres west of him on
 /// level ground.
 fn chase_from(gap: f32) -> (App, Entity) {
@@ -3493,79 +3483,245 @@ fn chase_from(gap: f32) -> (App, Entity) {
 }
 
 #[test]
-fn a_pursuing_guard_raises_his_arm_within_two_metres() {
-    let (mut app, g) = chase_from(3.0);
-    let mut near = None;
-    let mut up = None;
-    let mut hurt = None;
-    for frame in 1..=240_usize {
+fn the_arm_rises_over_the_wind_up_and_follows_through_at_contact() {
+    let (mut app, g) = chase_from(1.0);
+    let arm = |app: &App| {
+        let w = app.world().get::<GuardWalk>(g).unwrap();
+        (w.arm, w.blow)
+    };
+    let mut wind_up = None;
+    let mut last = 0.0_f32;
+    let mut contact = None;
+    for frame in 1..=180_usize {
         run(&mut app, 1);
-        let arm = weapon_arm_points(&mut app);
-        if near.is_none() {
-            assert!(arm.y < -0.7, "the arm hangs while he is far: {arm}");
-        }
-        if near.is_none() && ground_gap(&app, g) <= ARM_RAISE_DISTANCE {
-            near = Some(frame);
-        }
-        if up.is_none() && arm.y > 0.5 {
-            up = Some(frame);
-        }
-        if health(&app) < 100.0 {
-            hurt = Some(frame);
-            break;
+        let (up, blow) = arm(&app);
+        match brain(&app, g).fight.map(|f| f.phase) {
+            Some(FightPhase::WindUp) => {
+                wind_up.get_or_insert(frame);
+                assert!(up >= last && up < ARM_RAISE_TIME, "frame {frame}: {up}");
+                assert!(blow.abs() < 1e-6, "frame {frame}: no blow yet");
+                last = up;
+            }
+            Some(FightPhase::Strike) => {
+                assert!((up - ARM_RAISE_TIME).abs() < 1e-6, "up in the strike: {up}");
+                assert!(blow.abs() < 1e-6, "frame {frame}: no contact yet");
+            }
+            Some(FightPhase::Recovery) => {
+                contact = Some(frame);
+                assert!(up.abs() < 1e-6, "the arm comes down: {up}");
+                assert!(blow > 0.0 && blow <= FOLLOW_THROUGH, "{blow}");
+                break;
+            }
+            _ => assert!(
+                up.abs() < 1e-6 && blow.abs() < 1e-6,
+                "frame {frame}: the arm hangs before the wind-up"
+            ),
         }
     }
-    let near = near.expect("he came within 2 m");
-    let up = up.expect("he raised his arm above his shoulder");
-    let hurt = hurt.expect("he struck");
-    // 0.2 s is 12 frames; he notices the gap on the frame after his step,
-    // and the damage reaches the health one step after the blow. Running
-    // at 3.8 m/s he needs 0.197 s from 2.0 m to 1.25 m, so the arm holds
-    // his blow back by a frame at most.
-    assert!(up > near && up <= near + 13, "near {near}, up {up}");
+    let wind_up = wind_up.expect("he winds up");
+    let contact = contact.expect("his blow lands");
+    // The wind-up of 0.6 s and the strike of 0.15 s are 45 steps.
     assert!(
-        (near + 13..=near + 15).contains(&hurt),
-        "near {near}, hurt {hurt}"
+        (44..=46).contains(&(contact - wind_up)),
+        "wind-up at {wind_up}, contact at {contact}"
+    );
+    // The damage lands in the step of the contact.
+    assert!((health(&app) - (100.0 - rr_core::ai::fight::PRACTICE_SWORD_DAMAGE)).abs() < 1e-4);
+    // It follows through for 0.3 s, 18 steps, while he recovers.
+    run(&mut app, 9);
+    let (up, half) = arm(&app);
+    assert!(
+        up.abs() < 1e-6 && half > 0.0 && half < FOLLOW_THROUGH,
+        "{half}"
+    );
+    run(&mut app, 9);
+    assert!(arm(&app).1.abs() < 1e-6, "the follow-through is over");
+    assert_eq!(
+        brain(&app, g).fight.map(|f| f.phase),
+        Some(FightPhase::Recovery)
     );
 }
 
 #[test]
-fn the_guard_arm_shows_contact_on_the_catch_frame() {
-    let (mut app, g) = chase_from(1.0);
-    let blow = |app: &App| app.world().get::<GuardWalk>(g).unwrap().blow;
-    let mut before = None;
-    let mut caught = None;
-    for frame in 1..=120_usize {
-        let arm = weapon_arm_points(&mut app);
-        run(&mut app, 1);
-        if blow(&app) > 0.0 {
-            before = Some(arm);
-            caught = Some(frame);
-            break;
-        }
+fn role_and_job_give_the_tier_weapon_and_damage_of_the_table() {
+    use model::{Tier, Weapon};
+    use rr_core::health::DamageCause;
+    let def = |role| GuardDef {
+        id: GuardId(9),
+        name: "Kaspar",
+        role,
+        route: vec![rr_core::math::V3::ZERO],
+    };
+    for (role, tier, weapon) in [
+        (GuardRole::Sentry, Tier::Professional, Weapon::Sword),
+        (GuardRole::Patrol, Tier::Professional, Weapon::Sword),
+        (GuardRole::Servant, Tier::Militia, Weapon::Unarmed),
+        (GuardRole::Sleeper, Tier::Militia, Weapon::Unarmed),
+    ] {
+        let (info, _, _) = mission_guard(&def(role), 7, None);
+        assert_eq!(
+            (info.body.tier, info.body.weapon),
+            (tier, weapon),
+            "{role:?}"
+        );
     }
-    // Without the arm he would strike on the first step; the arm takes
-    // 0.2 s, 12 steps.
-    assert_eq!(caught, Some(12), "the arm takes 0.2 s");
-    let before = before.unwrap();
-    assert!(before.y > 0.5, "raised the frame before: {before}");
-    // On the catch frame the arm is stretched out ahead at chest height.
-    let contact = weapon_arm_points(&mut app);
-    assert!(contact.z < -0.9 && contact.y.abs() < 0.35, "{contact}");
-    assert_eq!(blow(&app), FOLLOW_THROUGH);
-    // The damage reaches the health on the next step.
-    assert!((health(&app) - 100.0).abs() < 1e-4);
-    run(&mut app, 1);
-    assert!((health(&app) - (100.0 - CATCH_DAMAGE)).abs() < 1e-4);
-    // It follows through for 0.3 s, down to rest, before it rises again.
-    run(&mut app, 8);
-    let half = weapon_arm_points(&mut app);
-    assert!(half.y < contact.y - 0.2 && half.z < -0.3, "{half}");
-    run(&mut app, 9);
-    let rest = weapon_arm_points(&mut app);
-    assert!(rest.y < -0.9, "back at rest after 0.3 s: {rest}");
-    run(&mut app, 12);
-    assert!(weapon_arm_points(&mut app).y > 0.5, "raised again");
+    let yard = gerald(&practice_yard().layout).0.body;
+    assert_eq!(
+        (yard.tier, yard.weapon),
+        (Tier::Militia, Weapon::PracticeSword)
+    );
+    assert_eq!(model::WATCHMAN.weapon, Weapon::Club);
+    assert_eq!(model::OTTOKAR.weapon, Weapon::Sword);
+    // A hired guard carries a sword where his tier wears one, else a club.
+    for tier in Tier::ALL {
+        let want = if tier.sword() {
+            Weapon::Sword
+        } else {
+            Weapon::Club
+        };
+        assert_eq!(model::look_for(tier, 3).weapon, want, "{tier:?}");
+    }
+    let blows = Weapon::ALL.map(|w| w.blow().map(|b| (b.damage, b.cause)));
+    assert_eq!(
+        blows,
+        [
+            None,
+            Some((50.0, DamageCause::Blade)),
+            Some((34.0, DamageCause::Blunt)),
+            Some((34.0, DamageCause::Blunt)),
+        ]
+    );
+}
+
+/// The fight events of each step, in order.
+#[derive(Resource, Default)]
+struct FightEvents(Vec<(usize, &'static str)>);
+
+/// Gerald fighting a lit player `gap` metres west of him, rooted (no
+/// walk, no run), with his fight events recorded.
+fn rooted_fight(gap: f32) -> (App, Entity) {
+    let (mut app, g) = chase_from(gap);
+    {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+        b.0.params.run_speed = 0.0;
+        b.0.params.walk_speed = 0.0;
+    }
+    app.init_resource::<FightEvents>().add_systems(
+        Update,
+        |mut events: MessageReader<GuardEvent>,
+         mut log: ResMut<FightEvents>,
+         mut frame: Local<usize>| {
+            *frame += 1;
+            for e in events.read() {
+                let name = match e {
+                    GuardEvent::Alarm(_) => "alarm",
+                    GuardEvent::WindUp(_) => "wind-up",
+                    GuardEvent::Strike(_) => "strike",
+                    GuardEvent::Hit(_) => "hit",
+                };
+                log.0.push((*frame, name));
+            }
+        },
+    );
+    (app, g)
+}
+
+/// The names of the fight events recorded so far.
+fn fight_events(app: &App) -> Vec<&'static str> {
+    app.world()
+        .resource::<FightEvents>()
+        .0
+        .iter()
+        .map(|(_, e)| *e)
+        .collect()
+}
+
+/// Runs `app` until Gerald is in `phase`, at most 300 steps.
+fn run_until_phase(app: &mut App, g: Entity, phase: FightPhase) {
+    for _ in 0..300 {
+        if brain(app, g).fight.is_some_and(|f| f.phase == phase) {
+            return;
+        }
+        run(app, 1);
+    }
+    panic!("Gerald never reached {phase:?}");
+}
+
+#[test]
+fn a_blow_writes_its_wind_up_strike_and_hit_events_once() {
+    let (mut app, g) = rooted_fight(1.0);
+    run_until_phase(&mut app, g, FightPhase::Recovery);
+    // One shout at the first stand-off (D21), then one of each per blow.
+    assert_eq!(fight_events(&app), ["alarm", "wind-up", "strike", "hit"]);
+    let log = &app.world().resource::<FightEvents>().0;
+    let at = |name| log.iter().find(|(_, e)| *e == name).unwrap().0;
+    // The wind-up of 0.6 s is 36 steps, the strike 9.
+    assert!(
+        (35..=37).contains(&(at("strike") - at("wind-up"))),
+        "{log:?}"
+    );
+    assert!((8..=10).contains(&(at("hit") - at("strike"))), "{log:?}");
+    // The next blow comes after the recovery and a new pause, again once.
+    run_until_phase(&mut app, g, FightPhase::WindUp);
+    run_until_phase(&mut app, g, FightPhase::Recovery);
+    assert_eq!(
+        fight_events(&app),
+        [
+            "alarm", "wind-up", "strike", "hit", "wind-up", "strike", "hit"
+        ]
+    );
+    assert_two_practice_blows(&app);
+}
+
+#[test]
+fn stepping_back_during_the_wind_up_avoids_the_blow() {
+    let (mut app, g) = rooted_fight(1.0);
+    run_until_phase(&mut app, g, FightPhase::WindUp);
+    run(&mut app, 6);
+    // 0.1 s into the wind-up the thief, facing him (east), walks back west.
+    app.world_mut().resource_mut::<PlayerState>().yaw = -FRAC_PI_2;
+    let back = |app: &mut App, held: bool| {
+        app.world_mut()
+            .resource_mut::<crate::input::VirtualInput>()
+            .set(crate::input::Action::Back, held);
+    };
+    // A short step: walked on, he would be beyond 2.5 m and pursued.
+    back(&mut app, true);
+    run(&mut app, 10);
+    back(&mut app, false);
+    run_until_phase(&mut app, g, FightPhase::Recovery);
+    assert!(
+        ground_gap(&app, g) > 1.25,
+        "out of his reach: {}",
+        ground_gap(&app, g)
+    );
+    assert!((health(&app) - 100.0).abs() < 1e-4, "{}", health(&app));
+    assert_eq!(fight_events(&app), ["alarm", "wind-up", "strike"], "a miss");
+}
+
+#[test]
+fn a_blow_through_a_wall_misses() {
+    let (mut app, g) = rooted_fight(1.0);
+    run_until_phase(&mut app, g, FightPhase::WindUp);
+    // A wall drops between them in his wind-up: he loses sight of the
+    // thief, so the blow is never struck, and he searches (D4).
+    let gf = feet(&app, g);
+    app.world_mut()
+        .resource_mut::<StaticWorld>()
+        .collision
+        .boxes
+        .push(Aabb {
+            min: gf + Vec3::new(-0.6, 0.0, -2.0),
+            max: gf + Vec3::new(-0.5, 3.0, 2.0),
+        });
+    run(&mut app, 60);
+    assert!((health(&app) - 100.0).abs() < 1e-4, "{}", health(&app));
+    assert_eq!(fight_events(&app), ["alarm", "wind-up"]);
+    let after = brain(&app, g);
+    assert_eq!(
+        (after.state, after.fight),
+        (AwarenessState::Searching, None)
+    );
 }
 
 #[test]
@@ -3573,18 +3729,18 @@ fn a_guard_strikes_at_1_25_m_standing_and_crouched_but_not_at_1_4_m() {
     // Gerald pursues but cannot take a step, so the gap stays as set.
     let struck = |gap: f32, crouched: bool| {
         let (mut app, g) = chase_from(gap);
-        app.world_mut()
-            .get_mut::<GuardBrain>(g)
-            .unwrap()
-            .0
-            .params
-            .run_speed = 0.0;
+        {
+            let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+            b.0.params.run_speed = 0.0;
+            b.0.params.walk_speed = 0.0;
+        }
         if crouched {
             app.world_mut()
                 .resource_mut::<crate::input::VirtualInput>()
                 .set(crate::input::Action::Crouch, true);
         }
-        run(&mut app, 60);
+        // A pause of up to 0.8 s and a blow of 0.75 s: 2 s are plenty.
+        run(&mut app, 120);
         let gap_now = ground_gap(&app, g);
         assert!((gap_now - gap).abs() < 1e-4, "{gap} became {gap_now}");
         let crouching = app.world().resource::<PlayerState>().stance()
@@ -3601,30 +3757,52 @@ fn a_guard_strikes_at_1_25_m_standing_and_crouched_but_not_at_1_4_m() {
 }
 
 #[test]
-fn a_bumped_hidden_player_is_struck_0_2_s_after_the_pursuit_begins() {
+fn a_bumped_hidden_player_is_struck_after_the_pause_and_the_blow() {
     let mut app = guard_app();
     let g = gerald_entity(&mut app);
     let a = feet(&app, g);
     let b = a + Vec3::new(-4.0, 0.0, 0.0);
     numb_patrol_between(&mut app, g, b, a);
     place_player(&mut app, a + Vec3::new(-2.0, 0.0, 0.0));
-    let (seen, bumped, hurt) = watch_states(&mut app, g, 60 * 4);
-    let bumped = bumped.expect("he walked into the player");
-    let pursuit = seen
-        .iter()
-        .find(|(s, _)| *s == AwarenessState::Pursuit)
-        .map(|(_, t)| *t)
-        .expect("he pursues");
-    let hurt = hurt.expect("he struck");
-    // Design: pursuit 1.43 s after the bump, the arm 0.2 s, the blow at
-    // 1.63 s; each within two frames.
     let frame = 1.0 / 60.0;
+    let (mut bumped, mut pursuit, mut stand_off, mut hurt) = (None, None, None, None);
+    for step in 1..=300_u16 {
+        run(&mut app, 1);
+        let t = f32::from(step) * frame;
+        let now = brain(&app, g);
+        if bumped.is_none() && app.world().get::<GuardWalk>(g).unwrap().bump > 0.0 {
+            bumped = Some(t);
+        }
+        if pursuit.is_none() && now.state == AwarenessState::Pursuit {
+            pursuit = Some(t);
+        }
+        if let Some(f) = now.fight.filter(|f| f.phase == FightPhase::StandOff) {
+            stand_off.get_or_insert((t, rr_core::ai::fight::micros_to_secs(f.pause)));
+        }
+        if health(&app) < 100.0 {
+            hurt = Some(t);
+            break;
+        }
+    }
+    let bumped = bumped.expect("he walked into the player");
+    let pursuit = pursuit.expect("he pursues");
+    let (stand_off, pause) = stand_off.expect("he stands off");
+    let hurt = hurt.expect("he struck");
+    // Design: pursuit 1.43 s after the bump; he stands off on his next
+    // step, pauses (0.4 to 0.8 s, seeded), winds up for 0.6 s and strikes
+    // for 0.15 s; each within two frames.
+    assert!((0.4..=0.8).contains(&pause), "{pause}");
     assert!(
-        (hurt - pursuit - ARM_RAISE_TIME).abs() <= frame + 1e-4,
-        "pursuit {pursuit}, hurt {hurt}"
+        stand_off - pursuit <= 2.0 * frame + 1e-4,
+        "pursuit {pursuit}, stand-off {stand_off}"
+    );
+    let blow = pause + 0.75;
+    assert!(
+        (hurt - stand_off - blow).abs() <= 2.0 * frame + 1e-4,
+        "stand-off {stand_off}, pause {pause}, hurt {hurt}"
     );
     assert!(
-        (hurt - bumped - 1.63).abs() <= 2.0 * frame + 1e-4,
+        (hurt - bumped - 1.43 - blow).abs() <= 3.0 * frame + 1e-4,
         "{} s after the bump",
         hurt - bumped
     );
@@ -3797,12 +3975,11 @@ fn a_jump_does_not_change_the_reach() {
     // feet rise above 0.3 m, where the reach would be 1.6 m, but he counts
     // at the height of his last ground contact.
     let (mut app, g) = chase_from(1.4);
-    app.world_mut()
-        .get_mut::<GuardBrain>(g)
-        .unwrap()
-        .0
-        .params
-        .run_speed = 0.0;
+    {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+        b.0.params.run_speed = 0.0;
+        b.0.params.walk_speed = 0.0;
+    }
     let mut highest = 0.0_f32;
     let gf = feet(&app, g);
     for _ in 0..180 {
@@ -3924,7 +4101,8 @@ fn land_apart_tries_the_way_he_came_then_turns_and_otherwise_stays() {
 
 /// Gerald pursuing a thief who stands on a tread built as a box: its top
 /// `up` metres above Gerald's feet, the thief `away` metres west of him
-/// on the ground. Gerald cannot step. True when he strikes within 1 s.
+/// on the ground. Gerald cannot step. True when he strikes within 2 s
+/// (a pause of up to 0.8 s and a blow of 0.75 s).
 fn struck_on_a_tread(up: f32, away: f32) -> bool {
     let (mut app, g) = chase_from(away);
     let gf = feet(&app, g);
@@ -3941,9 +4119,10 @@ fn struck_on_a_tread(up: f32, away: f32) -> bool {
     {
         let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
         b.0.params.run_speed = 0.0;
+        b.0.params.walk_speed = 0.0;
         b.0.last_known = Some(v3(at + Vec3::Y * (up + 1.6)));
     }
-    run(&mut app, 60);
+    run(&mut app, 120);
     let p = app.world().resource::<PlayerState>().position();
     assert!((p.y - gf.y - up).abs() < 0.01, "stands on the tread: {p}");
     assert!((ground_gap(&app, g) - away).abs() < 1e-4, "{away}");
@@ -4015,12 +4194,14 @@ fn struck_on_a_ladder(up: f32, away: f32) -> (bool, f32) {
     {
         let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
         b.0.params.run_speed = 0.0;
+        b.0.params.walk_speed = 0.0;
         b.0.params.view_distance = 20.0;
         b.0.state = AwarenessState::Pursuit;
         b.0.suspicion = 1.0;
         b.0.last_known = Some(v3(held_at + Vec3::Y * 1.6));
     }
-    run(&mut app, 60);
+    // A pause of up to 0.8 s and a blow of 0.75 s.
+    run(&mut app, 120);
     let p = app.world().resource::<PlayerState>().position();
     assert!(app.world().resource::<PlayerState>().body.climbing, "{p}");
     assert!(

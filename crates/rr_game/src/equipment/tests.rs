@@ -3014,8 +3014,9 @@ fn a_drawn_bow_slows_the_player_to_crouch_speed() {
 }
 
 /// Seconds until the wounded guard 3 m north of a player who backs away
-/// south with a drawn bow (sprinting if `sprint`) strikes him, within 2.5 s.
-fn caught_backing_away(sprint: bool) -> Option<f32> {
+/// south with a drawn bow (sprinting if `sprint`) has closed to fight range
+/// and his fight begins, within 2.5 s.
+fn reached_backing_away(sprint: bool) -> Option<f32> {
     let mut app = archer();
     let g = wounded_pursuer(&mut app);
     hold_primary(&mut app, true);
@@ -3029,7 +3030,7 @@ fn caught_backing_away(sprint: bool) -> Option<f32> {
             "frame {frame}: the bow is drawn"
         );
         assert!(rr_core::ai::pace(&brain(&app, g)) < 1.0, "he is wounded");
-        if app.world().get::<crate::guards::GuardWalk>(g).unwrap().blow > 0.0 {
+        if brain(&app, g).fight.is_some() {
             return Some(f32::from(frame) / 60.0);
         }
     }
@@ -3062,12 +3063,15 @@ fn wounded_pursuer(app: &mut App) -> Entity {
 }
 
 #[test]
-fn a_wounded_guard_catches_a_player_who_backs_away_with_a_drawn_bow() {
+fn a_wounded_guard_closes_to_fight_range_on_a_player_who_backs_away_with_a_drawn_bow() {
     // He runs at 3.8 x 0.75 = 2.85 m/s; a drawn bow holds the player to
-    // 1.6 m/s, walking or sprinting backwards, so he closes in.
-    let walking = caught_backing_away(false);
-    let sprinting = caught_backing_away(true);
-    // From 3 m he strikes after 85 steps (1.42 s), sprint or not.
+    // 1.6 m/s, walking or sprinting backwards, so he closes in to 2.0 m,
+    // where his fight begins. Until he follows a backing player in his
+    // fight (0.11.0, F1b) his blow does not reach him.
+    let walking = reached_backing_away(false);
+    let sprinting = reached_backing_away(true);
+    println!("walking {walking:?}, sprinting {sprinting:?}");
+    // From 3 m, 1 m at 1.25 m/s after his first look: under 1.5 s.
     assert!(
         walking.is_some_and(|t| t < 1.5),
         "walking back: {walking:?}"
@@ -3288,8 +3292,9 @@ fn nobody_runs_with_a_drawn_bow() {
 /// of it, holding back and sprint all the while.
 #[derive(Debug)]
 struct Kite {
-    /// Seconds until the guard strikes, within 6 s.
-    caught: Option<f32>,
+    /// Seconds until the guard has closed to fight range and his fight
+    /// begins, within 6 s.
+    reached: Option<f32>,
     /// The draw power of each arrow loosed.
     powers: Vec<f32>,
     /// Fastest ground speed of a step the cap was set for.
@@ -3298,7 +3303,7 @@ struct Kite {
     /// stopped him.
     slowest: f32,
     /// Mean speed of his retreat in m/s, from the first capped step to the
-    /// strike.
+    /// start of the fight.
     retreat: f32,
     /// Mean speed of his retreat in m/s over the whole run, the first leap
     /// with the bow slack included.
@@ -3310,8 +3315,8 @@ struct Kite {
 /// first take-off; otherwise press it at once. Either way he holds it
 /// until the draw reaches 0.75 and then lets go, which looses the arrow,
 /// and presses again at once. He aims high over the guard: the arrows must
-/// not wound him again, so his pace stays at x0.75 and the catch comes
-/// from the loop alone.
+/// not wound him again, so his pace stays at x0.75 and his closing in
+/// comes from the loop alone.
 fn kite(jumping: bool) -> Kite {
     let mut app = archer();
     place(&mut app, SPOT, SPOT + Vec3::new(0.0, 12.0, -5.0));
@@ -3320,7 +3325,7 @@ fn kite(jumping: bool) -> Kite {
     set_key(&mut app, Action::Back, true);
     set_key(&mut app, Action::Sprint, true);
     let mut kite = Kite {
-        caught: None,
+        reached: None,
         powers: Vec::new(),
         fastest_capped: 0.0,
         slowest: f32::INFINITY,
@@ -3356,8 +3361,8 @@ fn kite(jumping: bool) -> Kite {
         }
         let b = brain(&app, g);
         assert_eq!(b.points, rr_core::ai::BODY_ARROW_POINTS, "no arrow hit him");
-        if app.world().get::<crate::guards::GuardWalk>(g).unwrap().blow > 0.0 {
-            kite.caught = Some(f32::from(frame) / 60.0);
+        if b.fight.is_some() {
+            kite.reached = Some(f32::from(frame) / 60.0);
             let (first, z0) = start.expect("the cap was set");
             let gone = app.world().resource::<PlayerState>().position().z - z0;
             kite.retreat = gone * 60.0 / f32::from(frame + 1 - first);
@@ -3370,21 +3375,30 @@ fn kite(jumping: bool) -> Kite {
 }
 
 #[test]
-fn a_wounded_guard_catches_an_archer_who_kites_him() {
+fn a_wounded_guard_closes_to_fight_range_on_an_archer_who_kites_him() {
     // The two loops of the review: sprint back, jump and shoot from the
     // air; and draw, loose and sprint while the next arrow is nocked. The
     // string draws only on the ground, a take-off with the cap leaves at
     // 1.6 m/s, and the cap holds through the nock, so each retreat stays
-    // below his 2.85 m/s and he strikes.
-    // He strikes after 175 steps (2.92 s) of the jumping loop and 85 steps
-    // (1.42 s) of the other; each loop looses two arrows at power 0.75. The
-    // jumping loop's first leap, with the bow slack, is the only fast part:
-    // over the whole run he backs away at 2.23 m/s, in the loop at 1.69.
+    // below his 2.85 m/s and he closes to 2.0 m, where his fight begins.
+    // Until he follows a backing player in his fight (0.11.0, F1b) his
+    // blow does not reach the archer. He is there after 134 steps (2.23 s)
+    // of the jumping loop and 49 steps (0.82 s) of the other; each loop
+    // has loosed one arrow at power 0.75 by then. The jumping loop's first
+    // leap, with the bow slack, is the only fast part: over the whole run
+    // he backs away at 2.38 m/s, in the loop at 1.67.
     let kites = [true, false].map(|jumping| (jumping, kite(jumping)));
-    let pinned = [(175_u16, 1.694, 2.227), (85, 1.592, 1.579)];
+    for (jumping, k) in &kites {
+        println!("kite {jumping}: {k:?}");
+    }
+    let pinned = [(134_u16, 1.672, 2.378), (49, 1.585, 1.563)];
     for ((jumping, k), (frames, retreat, overall)) in kites.into_iter().zip(pinned) {
-        assert_eq!(k.caught, Some(f32::from(frames) / 60.0), "{jumping}: {k:?}");
-        assert_eq!(k.powers.len(), 2, "{jumping}: {k:?}");
+        assert_eq!(
+            k.reached,
+            Some(f32::from(frames) / 60.0),
+            "{jumping}: {k:?}"
+        );
+        assert_eq!(k.powers.len(), 1, "{jumping}: {k:?}");
         assert!((k.retreat - retreat).abs() < 0.01, "{jumping}: {k:?}");
         assert!((k.overall - overall).abs() < 0.01, "{jumping}: {k:?}");
         assert!(

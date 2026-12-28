@@ -13,6 +13,7 @@
 //! sooner ([`Perception::held_for`]).
 
 mod bark;
+pub mod fight;
 pub mod peg;
 
 use std::f32::consts::TAU;
@@ -20,6 +21,10 @@ use std::f32::consts::TAU;
 use serde::{Deserialize, Serialize};
 
 pub use self::bark::Bark;
+pub use self::fight::{
+    Arms, Block, Contact, Contender, Fight, FightCues, FightPhase, Grant, Micros, Weapon,
+    WeaponBlow, share_tokens,
+};
 use crate::body::GUARD_BLOW;
 use crate::inventory::ArrowKind;
 use crate::math::{V3, clamp01};
@@ -315,8 +320,15 @@ pub struct Guard {
     pub pending_shout: bool,
     /// Senses and reactions.
     pub params: GuardParams,
-    /// Seeded generator for voice lines, search points and hearing error.
+    /// Seeded generator for voice lines, search points, hearing error and
+    /// the pauses of a fight.
     pub rng: SplitMix64,
+    /// His fight with the player, while he hunts him at close quarters
+    /// (combat design 6.2); his state stays [`AwarenessState::Pursuit`].
+    pub fight: Option<Fight>,
+    /// He has shouted the alarm in this hunt (D21): a hunt runs from his
+    /// alert until he is back on his round, and gives one shout.
+    pub shouted: bool,
 }
 
 impl Guard {
@@ -342,6 +354,8 @@ impl Guard {
             pending_shout: false,
             params: GuardParams::default(),
             rng: SplitMix64::new(seed),
+            fight: None,
+            shouted: false,
         }
     }
 
@@ -412,8 +426,8 @@ pub struct GuardOutput {
     /// The guard shouts an alarm; deliver its position to nearby guards'
     /// `allies_calling` next tick.
     pub shout_alert: bool,
-    /// The guard caught the player.
-    pub caught_player: bool,
+    /// The boundaries his blow reached in this step.
+    pub fight: FightCues,
 }
 
 /// Result of hitting a guard.
@@ -464,16 +478,52 @@ pub fn pace(guard: &Guard) -> f32 {
     if guard.points > 0 { WOUNDED_PACE } else { 1.0 }
 }
 
-/// Advances the guard by `dt` seconds.
+/// Advances an unarmed guard who holds no token by `dt` seconds (see
+/// [`tick_armed`]).
 pub fn tick(guard: &mut Guard, perception: &Perception, dt: f32) -> GuardOutput {
-    let mut out = think(guard, perception, dt);
+    tick_armed(guard, perception, Arms::default(), dt)
+}
+
+/// The guard as [`share_tokens`] sees him at the start of a step of `dt`
+/// seconds, judged from what he senses in it: his fight phase while he is
+/// on his feet; how long he will have been ready by the end of the step
+/// when he is ready in it (armed, in his stand-off past his pause, seeing
+/// the player within his reach); and when his strike reaches its contact
+/// in it.
+pub fn contender(guard: &Guard, perception: &Perception, weapon: Weapon, dt: f32) -> Contender {
+    let fight = guard.fight.filter(|_| !guard.state.is_incapacitated());
+    let dt = fight::secs_to_micros(dt);
+    let in_reach = GUARD_BLOW.reaches(
+        flat_distance(guard.pos, perception.player_pos),
+        perception.player_rise,
+    );
+    let able = weapon.armed() && in_reach && sees_player(guard, perception) > 0.0;
+    let ready = fight
+        .filter(|f| able && f.phase == FightPhase::StandOff)
+        .and_then(|f| f.elapsed.saturating_add(dt).checked_sub(f.pause));
+    let done = fight
+        .filter(|f| f.phase == FightPhase::Strike)
+        .map(|f| fight::STRIKE.saturating_sub(f.elapsed))
+        .filter(|rest| *rest <= dt);
+    Contender {
+        id: guard.id,
+        phase: fight.map(|f| f.phase),
+        ready,
+        done,
+    }
+}
+
+/// Advances the guard by `dt` seconds, with the weapon and the token of
+/// `arms` (see [`fight`]).
+pub fn tick_armed(guard: &mut Guard, perception: &Perception, arms: Arms, dt: f32) -> GuardOutput {
+    let mut out = think(guard, perception, arms, dt);
     out.speed *= pace(guard);
     out.bark = out.bark.or_else(|| guard.pending_bark.take());
     out.shout_alert |= std::mem::take(&mut guard.pending_shout);
     out
 }
 
-fn think(g: &mut Guard, p: &Perception, dt: f32) -> GuardOutput {
+fn think(g: &mut Guard, p: &Perception, arms: Arms, dt: f32) -> GuardOutput {
     if g.state.is_incapacitated() || poison_takes_effect(g, dt) {
         return GuardOutput::default();
     }
@@ -490,14 +540,16 @@ fn think(g: &mut Guard, p: &Perception, dt: f32) -> GuardOutput {
     }
     match g.state {
         AwarenessState::Alerted => alerted(g, p, sight),
-        AwarenessState::Pursuit => pursuit(g, p, sight),
+        AwarenessState::Pursuit => pursuit(g, p, sight, arms, dt),
         AwarenessState::Searching => searching(g, p, sight, heard, dt),
         _ => calm(g, p, sight, heard, call, dt),
     }
 }
 
+/// Moves the guard into `state`; whatever fight he had ends.
 fn enter(g: &mut Guard, state: AwarenessState) {
     g.state = state;
+    g.fight = None;
     g.state_timer = 0.0;
     g.wait_timer = 0.0;
 }
@@ -611,14 +663,18 @@ pub fn remember_bodies(known: &mut Vec<V3>, seen: &[V3]) -> Option<V3> {
     new
 }
 
+/// A guard who finds a body is alerted; he shouts unless he has shouted
+/// already in the hunt he is in (D21).
 fn found_body(g: &mut Guard, body: V3) -> GuardOutput {
+    let shout = !(g.state.is_alert() && g.shouted);
+    g.shouted = true;
     g.last_known = Some(body);
     g.suspicion = 1.0;
     enter(g, AwarenessState::Alerted);
     GuardOutput {
         face: Some(body),
         bark: Some(say(g, Bark::BodyFound)),
-        shout_alert: true,
+        shout_alert: shout,
         ..GuardOutput::default()
     }
 }
@@ -662,6 +718,8 @@ fn calm(
     dt: f32,
 ) -> GuardOutput {
     if let Some(caller) = call {
+        // Called by a colleague, he begins a hunt without a shout of his own.
+        g.shouted = false;
         g.last_known = Some(caller);
         g.suspicion = 1.0;
         enter(g, AwarenessState::Alerted);
@@ -675,6 +733,7 @@ fn calm(
     update_suspicion(g, p, sight, heard, dt);
     follow_glimpse(g, looked_for);
     if g.suspicion >= CONFIRMED_AT {
+        g.shouted = true;
         enter(g, AwarenessState::Alerted);
         return GuardOutput {
             face: g.last_known,
@@ -932,14 +991,13 @@ fn pursue(g: &mut Guard, p: &Perception) -> GuardOutput {
         desired_move: Some(p.player_pos),
         speed: g.params.run_speed,
         face: Some(p.player_pos),
-        caught_player: GUARD_BLOW.reaches(flat_distance(g.pos, p.player_pos), p.player_rise),
         ..GuardOutput::default()
     }
 }
 
-fn pursuit(g: &mut Guard, p: &Perception, sight: f32) -> GuardOutput {
+fn pursuit(g: &mut Guard, p: &Perception, sight: f32, arms: Arms, dt: f32) -> GuardOutput {
     if sight > 0.0 {
-        return pursue(g, p);
+        return fight::engage(g, p, arms, dt);
     }
     let center = g.last_known.unwrap_or(g.pos);
     let mut out = begin_search(g, center);
@@ -1035,10 +1093,16 @@ pub fn knock_out(guard: &mut Guard) -> bool {
 }
 
 /// Alerts a guard who took a wound or poison; he says a line of `kind`.
+/// He shouts the alarm unless he has shouted already in the hunt he is in
+/// (D21); one who is not hunting begins a hunt with it.
 fn alarm(g: &mut Guard, kind: fn(u8) -> Bark) {
     g.suspicion = 1.0;
     g.pending_bark = Some(say(g, kind));
-    g.pending_shout = true;
+    if !g.state.is_alert() {
+        g.shouted = false;
+    }
+    g.pending_shout |= !g.shouted;
+    g.shouted = true;
     if g.state != AwarenessState::Pursuit {
         enter(g, AwarenessState::Alerted);
     }

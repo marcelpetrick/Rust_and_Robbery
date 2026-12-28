@@ -446,8 +446,8 @@ after a shot; none otherwise. `player::scaled_params` applies it after the speed
 hands it to the motor as `MoveParams::speed_cap`, which holds the real speed on the ground and on a ladder.
 `equipment::may_draw` starts a draw only on the ground or on a ladder. The cap is set in `Update`, so it holds from the
 fixed ticks of the next frame. Tests: `equipment::tests::a_drawn_bow_slows_the_player_to_crouch_speed`,
-`equipment::tests::a_wounded_guard_catches_a_player_who_backs_away_with_a_drawn_bow`,
-`equipment::tests::a_wounded_guard_catches_an_archer_who_kites_him`, `equipment::tests::a_draw_waits_for_the_ground_or_a_ladder`,
+`equipment::tests::a_wounded_guard_closes_to_fight_range_on_a_player_who_backs_away_with_a_drawn_bow`,
+`equipment::tests::a_wounded_guard_closes_to_fight_range_on_an_archer_who_kites_him`, `equipment::tests::a_draw_waits_for_the_ground_or_a_ladder`,
 `equipment::tests::a_press_in_the_air_draws_once_he_stands`, `equipment::tests::the_cap_holds_while_the_next_arrow_is_nocked`,
 `equipment::tests::nobody_runs_with_a_drawn_bow`, `player::tests::phases_and_speed_scaling`,
 `player::motor::tests::a_speed_cap_holds_at_once_where_the_body_has_a_hold` and
@@ -500,12 +500,31 @@ Built in 0.11.0 (release table); "0.9.0" in the headings of sections 6 to 9 name
 release. Study N1 of [plan v0.9.0](../../plans/v0.9.0.md) checked the numbers of sections 4.3 to 4.6, 6 to 9 and 12
 ([record](../reviews/v0.9.0-numbers.md)); what it changed is marked "N1".
 
+**As built in F1a of plan v0.11.0** (`rr_core::ai::fight`; [record](../reviews/v0.11.0-fight.md), section F1a). The
+catch is gone. Built: the states Approach, Stand-off, Wind-up, Strike and Recovery with the times of 6.2 (Stagger is
+defined and first used by F3); the seeded pause; one attack token shared by all guards, taken in the step the wind-up
+starts; the hit at contact (reach of `GUARD_BLOW`, ±60°, a free line); damage by weapon (6.1, with Gerald's practice
+sword); one alarm shout per hunt (plan D21); out of reach for 1.0 s back to Approach, beyond 2.5 m back to Pursuit.
+Timers count whole microseconds, and a boundary inside a step hands the rest of the step on, so the result is the same at
+10, 30 and 144 frames per second. Differences from 6.2 and 6.3 until the later commits of 0.11.0:
+
+- The approach ends once the player is within the guard's reach (1.25 m on the ground), not at 1.0 m, and runs at the
+  guard's walk speed (1.4 m/s, the speed of 6.2 for a still player). Reason: without the places of 6.3 (F2), a guard
+  whom another body or a wall keeps beyond 1.0 m would never strike, and section 12 counts the time to beat from "in
+  reach". Following a backing player and holding 1.0 m come with F1b.
+- In the stand-off he moves at his run speed towards the player, and the body rules of section 5 stop him at the
+  stand-off distance. The wind-up, the strike and the recovery are rooted; the step after a backing player and the turn
+  of at most 1.5 rad/s come with F1b.
+- A guard who loses sight of the player searches at once, as before; the 2 s of sight in a fight come with F1b.
+- No parry, flinch or stagger yet (F3); no second token and no places (F2); the block is saved but not raised (F5);
+  unarmed guards follow and hold the stand-off without a blow until keep away (F6).
+
 ### 6.1 Who fights
 
 | Who | Spawned today as | 0.8.0 | 0.9.0 | Damage per blow (0.9.0) | Sword blows that drop him when alert: slash / thrust |
 |---|---|---|---|---|---|
 | Sentry, patrol (mansion, warehouse) | Ottokar's kit, `Tier::Professional`, mail | today's catch, 34 | fights with the sword | 50 `Blade` | 3 / 2 |
-| Gerald (yard) | Gerald's kit, `Tier::Militia` | today's catch, 34 | fights with the sword | 50 `Blade` | 2 / 2 |
+| Gerald (yard) | Gerald's kit, `Tier::Militia` | today's catch, 34 | fights with a wooden practice sword (Q92, plan v0.11.0 D23): three hits drop a healthy player | 34 `Blunt` | 2 / 2 |
 | Servant, sleeper | Gerald's kit (`Tier::Militia`, a sword in its scabbard) | today's catch, 34 | unarmed (Q54 e: "guards" are armed people): wears the kit without the sword; never takes the token; keeps away and calls for help (6.4, AI-008) | none | 2 / 2 |
 | Watchman | no level spawns one | — | fights with the club | 34 `Blunt` | 2 / 2 |
 | Dog | dog | never bites (`animal::dog`) | never bites; never in the arc | none | — |
@@ -514,7 +533,7 @@ Sentries and patrols take the tier of the job's employer (AI-007), set in the le
 are rich (job 1, a cloth merchant who owns half the docks; job 2, the Harbour Guild, [story](story.md)), so both keep
 `Professional` and look as today. Reason: AI-007 is met by data, and no armed guard of today changes his look or his
 pictures. Servants and sleepers lose the sword they wear today, so pictures that show one change. Tests:
-`role_and_job_give_the_tier_weapon_and_damage_of_the_table`, `servants_and_sleepers_carry_no_sword`.
+`guards::tests::role_and_job_give_the_tier_weapon_and_damage_of_the_table` (0.11.0, F1a), `servants_and_sleepers_carry_no_sword`.
 
 ### 6.2 States of a guard blow
 
@@ -1006,6 +1025,7 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 
 | Wish, item | Test (crate, module) | Release |
 |---|---|---|
+| 068 (F1a): the blow's phases and times, the same at 10, 30 and 144 fps; one token for all guards; the hit within reach, ±60° and a free line; damage by weapon; one shout per hunt; the ways out of a fight; a version 6 save goes on as without the load | `ai::fight::tests::guard_attack_phases_have_their_set_times`, `ai::fight::tests::guard_attack_phases_hold_at_10_30_and_144_fps`, `ai::fight::tests::slash_spam_never_cancels_a_wind_up`, `ai::fight::tests::a_strike_lands_only_within_1_25_m_and_60_degrees`, `ai::fight::tests::a_guard_walks_up_to_a_still_player_with_his_weapon_up`, `ai::fight::tests::a_paused_game_holds_a_guard_blow`, `ai::fight::tests::two_guard_sword_hits_kill_a_healthy_player`, `ai::fight::tests::three_practice_sword_hits_drop_a_healthy_player`, `ai::fight::tests::a_guard_who_starts_a_fight_calls_for_help`, `ai::fight::tests::a_guard_shouts_once_per_hunt`, `ai::fight::tests::a_player_beyond_2_5_m_is_pursued`, `ai::fight::tests::a_player_out_of_reach_for_a_second_is_approached_again`, `ai::fight::tests::a_guard_who_loses_sight_in_a_fight_searches_at_once`, `ai::fight::tests::a_dropped_guard_ends_his_fight_and_frees_the_token`, `ai::fight::tests::one_token_serves_all_guards_together`, `ai::fight::tests::the_time_to_beat_a_still_player_matches_the_design_table`; `guards::tests::role_and_job_give_the_tier_weapon_and_damage_of_the_table`, `guards::tests::stepping_back_during_the_wind_up_avoids_the_blow`, `guards::tests::a_blow_through_a_wall_misses`, `guards::tests::a_blow_writes_its_wind_up_strike_and_hit_events_once`, `guards::tests::the_arm_rises_over_the_wind_up_and_follows_through_at_contact`; `save::tests::a_version_5_save_loads_with_no_fight_under_way`, `savegame::tests::a_quicksave_in_the_middle_of_a_fight_goes_on_as_without_the_load`, `savegame::tests::a_loaded_token_holder_who_no_longer_fights_frees_the_token`, `savegame::tests::a_load_that_does_not_hold_a_fighting_guard_ends_his_fight` | 0.11.0, built (F1a) |
 | 057: 0.6 m apart (±0.005 m); stand-off about 1.0 m; walk-in stops at 0.6 m; another floor does not block; a patrol post under the player does not stall; a crouched player one step below is caught | the tests of the section 5 table, one per row; the guard tests add a ±0.005 m check to each 0.6 m figure | 0.8.0 |
 | 057: on level ground a blow at 1.25 m, standing and crouched, not at 1.4 m | `a_guard_strikes_at_1_25_m_standing_and_crouched_but_not_at_1_4_m` (`body`) (new) | 0.8.0 |
 | 057 (pass 1): a player on a 1.5 m crate is caught; a hidden player who is bumped is noticed; two patrols pass in a 1.0 m door | `a_player_on_a_1_5_m_crate_is_caught` (`body`), `a_guard_who_bumps_a_hidden_player_notices_him` (`ai`), `two_patrols_meeting_in_a_one_metre_door_both_pass` (`guards`) | 0.8.0 |
@@ -1034,8 +1054,8 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 | 072 (Q83): a sleeper dies from a blade from any side unless he has bumped into the player; woken, he is only wounded | `a_sleeper_who_is_not_bumped_counts_as_unaware` (`ai`), `a_real_sleeper_dies_from_a_cut_in_bed_and_is_only_wounded_once_awake` (`equipment`) | 0.10.0 |
 | 072 (A2): the rules of the two rows above, in the core | `a_quick_shot_glances_off_an_investigating_guard_who_sees_the_player`, `a_blade_kills_only_a_guard_who_is_not_hunting_and_does_not_see_it_coming` (`ai`) | 0.10.0 |
 | 072 (D9): a sword wound has lines of its own; an arrow keeps the old ones; a pending line survives a save | `a_sword_wound_gets_a_line_of_its_own`, `an_arrow_wound_keeps_the_stick_lines` (`ai`), `a_save_with_a_sword_bark_pending_round_trips`, `a_version_4_save_with_a_hurt_bark_pending_loads` (`save`) | 0.10.0 |
-| Q63, Q81: a drawn bow caps every speed of the player at 1.6 m/s, sprint and ladder included; a slower player stays slower; nobody runs with the cap set; no draw starts in the air | `equipment::tests::a_drawn_bow_slows_the_player_to_crouch_speed`, `equipment::tests::a_wounded_guard_catches_a_player_who_backs_away_with_a_drawn_bow`, `equipment::tests::a_draw_waits_for_the_ground_or_a_ladder`, `equipment::tests::a_press_in_the_air_draws_once_he_stands`, `equipment::tests::nobody_runs_with_a_drawn_bow`, `player::tests::phases_and_speed_scaling`, `player::motor::tests::a_speed_cap_holds_at_once_where_the_body_has_a_hold`, `player::motor::tests::a_speed_cap_holds_the_whole_speed_on_a_ladder_and_its_kick` | 0.10.0, built (B1 and its review fixes) |
-| Q84: the cap holds for `RENOCK` after a shot, with the bow in hand or put away; a wounded guard catches an archer who kites him | `equipment::tests::the_cap_holds_while_the_next_arrow_is_nocked`, `equipment::tests::a_wounded_guard_catches_an_archer_who_kites_him` | 0.10.0, built (review fixes of B1) |
+| Q63, Q81: a drawn bow caps every speed of the player at 1.6 m/s, sprint and ladder included; a slower player stays slower; nobody runs with the cap set; no draw starts in the air | `equipment::tests::a_drawn_bow_slows_the_player_to_crouch_speed`, `equipment::tests::a_wounded_guard_closes_to_fight_range_on_a_player_who_backs_away_with_a_drawn_bow`, `equipment::tests::a_draw_waits_for_the_ground_or_a_ladder`, `equipment::tests::a_press_in_the_air_draws_once_he_stands`, `equipment::tests::nobody_runs_with_a_drawn_bow`, `player::tests::phases_and_speed_scaling`, `player::motor::tests::a_speed_cap_holds_at_once_where_the_body_has_a_hold`, `player::motor::tests::a_speed_cap_holds_the_whole_speed_on_a_ladder_and_its_kick` | 0.10.0, built (B1 and its review fixes) |
+| Q84: the cap holds for `RENOCK` after a shot, with the bow in hand or put away; a wounded guard catches an archer who kites him | `equipment::tests::the_cap_holds_while_the_next_arrow_is_nocked`, `equipment::tests::a_wounded_guard_closes_to_fight_range_on_an_archer_who_kites_him` | 0.10.0, built (review fixes of B1) |
 | 072: an arrow from the north turns the guard north | `arrows::tests::an_arrow_from_the_north_turns_the_guard_north` | 0.10.0, built (B2) |
 | 072 (D8): an arrow wound that leaves the guard standing plays the flinch; a head kill and a glance play none; a load in the same frame drops it | `arrows::tests::an_arrow_wound_plays_a_flinch`, `flinch::tests::a_wound_and_a_load_in_the_same_frame_leave_no_flinch` | 0.10.0, built (B2 and the review fixes of B1) |
 | 072 (N1): a broadhead or fire arrow below three quarters of a draw glances off a guard who is not unaware, in the game too, where the arrow carries its draw power and the game reads the guard's sighting strength; the head sphere scales with the guard's height; an arrow at the knees flies on; "behind" is a rule of the blade only | `ai::tests::an_arrow_below_three_quarters_draw_glances_off`, `ai::tests::behind_is_a_rule_of_the_blade_only` (`rr_core`), `arrows::tests::the_head_sphere_scales_with_the_guards_height`, `arrows::tests::an_arrow_at_the_knees_flies_on` (it passed before B2 and guards the scaling), `equipment::tests::a_quick_shot_glances_off_an_alert_guard_in_the_game`, `equipment::tests::a_quick_shot_glances_off_an_investigating_guard_in_the_game` | 0.10.0, built (the glance in `ai` with A1, the rest in B2) |
@@ -1054,6 +1074,15 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 
 ## 14. Saves and releases
 
+- 0.11.0 raises `SAVE_VERSION` to 6 (plan v0.11.0, D13; built in F1a). Saved: each guard's `fight` (phase, time in it,
+  pause, time out of reach, all in microseconds) and `shouted` (he has shouted in this hunt, D21); beside the guards the
+  holders of the attack token in the order they took it, the player's `block`, and the alarm calls of the last step,
+  which colleagues hear in the next. The arm, its follow-through and the parry marker are looks, dropped by a load. A
+  version 5 save loads with no fight under way, no token held, the block down and no call pending; a guard who hunts
+  (alerted, in pursuit or searching) counts as having shouted, so a load adds no alarm. A saved token holder who no longer
+  fights frees the token in the first step. Tests: `save::tests::a_version_5_save_loads_with_no_fight_under_way`,
+  `a_save_in_the_middle_of_a_fight_round_trips`, `version_6_saves_whose_token_holder_no_longer_fights_load_as_written`;
+  `savegame::tests::a_quicksave_in_the_middle_of_a_fight_goes_on_as_without_the_load`.
 - 0.8.0 adds no saved field (D9, `SAVE_VERSION` 4), and neither do K1 and V4 in 0.9.0: the blow in progress, the flinch
   (K1), the raised arm and its 0.2 s, and the hit stop (V4) live in `rr_game` and are dropped by a load, as are the 1.0 s of a bump and the height of the player's
   last ground contact (section 5); what a bump raised (suspicion, state, last known point) is saved today. A player

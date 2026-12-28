@@ -305,5 +305,37 @@ class PlayerEvents(unittest.TestCase):
         self.assertEqual((duel.events, duel.contacts), ([], []))
 
 
+class RulesOfTheGame(unittest.TestCase):
+    """The model's guard blow uses the constants of the game's fight rules."""
+
+    SOURCE = Path(__file__).resolve().parents[2] / "crates/rr_core/src/ai/fight.rs"
+
+    def constant(self, name):
+        for line in self.SOURCE.read_text(encoding="utf-8").splitlines():
+            if line.startswith(f"pub const {name}:"):
+                value = line.split("=", 1)[1].strip().rstrip(";").replace("_", "")
+                return float(value)
+        self.fail(f"no constant {name} in fight.rs")
+
+    def test_the_blow_times_match_the_game(self):
+        for game, model in (
+            ("WIND_UP", duel_model.WINDUP),
+            ("STRIKE", duel_model.STRIKE),
+            ("RECOVERY", duel_model.RECOVERY),
+            ("STAGGER", duel_model.STAGGER),
+            ("PAUSE_MIN", duel_model.PAUSE_MIN),
+            ("PAUSE_MAX", duel_model.PAUSE_MAX),
+        ):
+            with self.subTest(game=game):
+                self.assertEqual(self.constant(game) / 1_000_000, model)
+
+    def test_the_fight_range_arc_and_sword_damage_match_the_game(self):
+        self.assertEqual(self.constant("FIGHT_RANGE"), duel_model.FIGHT_START)
+        self.assertAlmostEqual(
+            math.radians(self.constant("STRIKE_HALF_ARC_DEG")), duel_model.STRIKE_ARC
+        )
+        self.assertEqual(self.constant("SWORD_DAMAGE"), duel_model.GUARD_DAMAGE)
+
+
 if __name__ == "__main__":
     unittest.main()

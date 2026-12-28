@@ -22,7 +22,7 @@ use crate::cli::MenuStart;
 use crate::collision::Aabb;
 use crate::equipment::Hands;
 use crate::graphics::GraphicsQuality;
-use crate::guards::{AlarmCalls, CatchCooldown, Nav};
+use crate::guards::{AlarmCalls, AttackTokens, Nav};
 use crate::hud::{Notify, Subtitles};
 use crate::interact::{Mission, Pickup, PlayerInventory, YardState, tutorial_mission};
 use crate::level::blueprint::Stuff;
@@ -333,7 +333,8 @@ pub fn start_mission(world: &mut World, id: MissionId) {
     world.insert_resource(Hands::default());
     world.insert_resource(crate::viewmodel::step::ViewStep::default());
     world.insert_resource(crate::chests::HeldChest::default());
-    world.insert_resource(CatchCooldown::default());
+    world.insert_resource(AttackTokens::default());
+    world.insert_resource(crate::vitals::PlayerBlock::default());
     world.insert_resource(AlarmCalls::default());
     world.insert_resource(MoveIntent::default());
     world.insert_resource(LessonTracker::default());

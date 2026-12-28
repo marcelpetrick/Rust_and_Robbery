@@ -500,7 +500,7 @@ fn only_alarms_count_as_alarms() {
         .query_filtered::<Entity, With<GuardBrain>>()
         .single(app.world())
         .unwrap();
-    app.world_mut().write_message(GuardEvent::Caught(g));
+    app.world_mut().write_message(GuardEvent::Hit(g));
     run(&mut app, 1);
     assert_eq!(app.world().resource::<Mission>().0.alarms_raised, 0);
     app.world_mut().write_message(GuardEvent::Alarm(g));

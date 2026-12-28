@@ -6,8 +6,10 @@
 //! chests to the world. Version 4 adds the cats and dogs, the meat lying on
 //! the floor and which animals the player has met. Version 5 counts a
 //! guard's wounds in points and adds the shot arrows that stay where they
-//! hit. Version 1 files (the tutorial only, with the world as prefixed
-//! strings) and version 2, 3 and 4 files are migrated when read.
+//! hit. Version 6 saves each guard's fight and the hunt's one shout, the
+//! guards who hold an attack token, the player's block and the alarm calls
+//! not yet heard. Version 1 files (the tutorial only, with the world as
+//! prefixed strings) and version 2 to 5 files are migrated when read.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -15,7 +17,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::ai::{AwarenessState, Guard, GuardId, LETHAL_POINTS};
+use crate::ai::{AwarenessState, Block, Guard, GuardId, LETHAL_POINTS};
 use crate::animal::{Animal, FirstEncounters, MeatPiece};
 use crate::campaign::MissionId;
 use crate::chest::Chest;
@@ -26,9 +28,9 @@ use crate::math::V3;
 use crate::mission::{MissionState, TutorialProgress};
 use crate::stealth::Stance;
 
-/// Format version written by this build. Version 1 to 4 files are
+/// Format version written by this build. Version 1 to 5 files are
 /// migrated; other versions are refused.
-pub const SAVE_VERSION: u32 = 5;
+pub const SAVE_VERSION: u32 = 6;
 
 /// Wound points of one wound of a version 4 guard (plan v0.10.0, D11). A
 /// guard wounded once while alert had taken one sword blow or one arrow,
@@ -262,6 +264,15 @@ pub struct SaveGame {
     pub time: f32,
     /// Open doors, hit targets, a carried body and the like.
     pub world: WorldState,
+    /// The guards who hold an attack token, in the order they took it
+    /// (D7 e). Loaded as written: the token function frees a token whose
+    /// holder no longer fights in its first step.
+    pub tokens: Vec<GuardId>,
+    /// The player's block (D20).
+    pub block: Block,
+    /// Alarm calls shouted in the last step that the other guards hear in
+    /// the next one, where each guard shouted from.
+    pub alarm_calls: Vec<V3>,
 }
 
 /// Why a save with a number that is not finite (or too large) is refused.
@@ -406,8 +417,34 @@ fn migrate_v4(value: &mut Value) -> Result<(), SaveError> {
             guard.insert("points".to_owned(), Value::from(points));
         }
     }
-    value["version"] = Value::from(SAVE_VERSION);
+    value["version"] = Value::from(5);
     Ok(())
+}
+
+/// Turns a version 5 save into version 6 in place: no guard fights, no
+/// token is held, the block is down and no alarm call is pending. A guard
+/// who hunts (alerted, pursuing or searching) has shouted in his hunt,
+/// since version 5 did not tell the guard who shouted from one called by a
+/// colleague: so a load in mid-hunt adds no alarm (D21). A guard that is
+/// not an object is left for the reader to refuse.
+fn migrate_v5(value: &mut Value) {
+    let guards = value.get_mut("guards").and_then(Value::as_array_mut);
+    for guard in guards
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object_mut)
+    {
+        let hunting = guard
+            .get("state")
+            .and_then(|s| AwarenessState::deserialize(s).ok())
+            .is_some_and(AwarenessState::is_alert);
+        guard.insert("fight".to_owned(), Value::Null);
+        guard.insert("shouted".to_owned(), Value::from(hunting));
+    }
+    value["tokens"] = Value::Array(Vec::new());
+    value["block"] = serde_json::to_value(Block::default()).expect("the block is plain data");
+    value["alarm_calls"] = Value::Array(Vec::new());
+    value["version"] = Value::from(SAVE_VERSION);
 }
 
 impl SaveGame {
@@ -435,6 +472,9 @@ impl SaveGame {
             time,
             world: WorldState::default(),
             animals: Vec::new(),
+            tokens: Vec::new(),
+            block: Block::default(),
+            alarm_calls: Vec::new(),
         }
     }
 
@@ -481,7 +521,7 @@ impl SaveGame {
     }
 
     /// Parses a save, checking the version before the content and
-    /// migrating version 1 to 4 files. Health, equipment in hand, chest
+    /// migrating version 1 to 5 files. Health, equipment in hand, chest
     /// lids and a living guard's wound points outside their limits are
     /// repaired; the stuck arrows are kept as [`SaveGame::to_json`] writes
     /// them.
@@ -514,6 +554,9 @@ impl SaveGame {
         }
         if probe.version <= 4 {
             migrate_v4(&mut value)?;
+        }
+        if probe.version <= 5 {
+            migrate_v5(&mut value);
         }
         let mut save: Self = serde_json::from_value(value)?;
         save.repair();
@@ -565,7 +608,7 @@ mod tests {
             let save = SaveGame::from_json(json)
                 .unwrap_or_else(|error| panic!("0.5.1 {mission:?} quicksave: {error}"));
             assert_eq!(save.mission_id, mission);
-            assert_eq!(save.version, 5);
+            assert_eq!(save.version, 6);
             assert_old_wounds_became_points(&save, json, mission);
             assert_eq!(SaveGame::from_json(&save.to_json().unwrap()), Ok(save));
         }
@@ -629,8 +672,10 @@ mod tests {
     }
 
     /// `save`, loaded from the version 4 file `json`, is that file as
-    /// written with three edits: each guard's old wounds become three
-    /// points each, the world holds no stuck arrow, and the version is 5.
+    /// written with these edits: each guard's old wounds become three
+    /// points each, the world holds no stuck arrow, no guard fights, a
+    /// guard who hunts has shouted in his hunt, no token is held, the block
+    /// is down, no call is pending, and the version is 6.
     /// The expected save is read from the edited text without migration or
     /// repair, so nothing else may change on the way.
     fn assert_old_wounds_became_points(save: &SaveGame, json: &str, mission: MissionId) {
@@ -642,16 +687,22 @@ mod tests {
             let guard = guard.as_object_mut().unwrap();
             let wounds = guard.remove("wounds").unwrap().as_u64().unwrap();
             guard.insert("points".to_owned(), (wounds * 3).into());
+            let state: AwarenessState = serde_json::from_value(guard["state"].clone()).unwrap();
+            guard.insert("fight".to_owned(), Value::Null);
+            guard.insert("shouted".to_owned(), state.is_alert().into());
         }
         value["world"]["stuck_arrows"] = Value::Array(Vec::new());
-        value["version"] = 5.into();
+        value["tokens"] = Value::Array(Vec::new());
+        value["block"] = serde_json::to_value(Block::default()).unwrap();
+        value["alarm_calls"] = Value::Array(Vec::new());
+        value["version"] = 6.into();
         let want: SaveGame = serde_json::from_value(value).unwrap();
         assert_eq!(*save, want, "{mission:?}");
     }
 
     /// The quicksaves of the yard, the mansion and the warehouse that
-    /// `release` wrote (version 4) load as version 5 with every old wound
-    /// as three points, and save and load back equal.
+    /// `release` wrote (version 4) load as version 6 with every old wound
+    /// as three points and no fight under way, and save and load back equal.
     fn round_trip(release: &str, [yard, mansion, warehouse]: [&str; 3]) {
         let fixtures = [
             (MissionId::Tutorial, yard),
@@ -667,7 +718,7 @@ mod tests {
             );
             let save = loaded.unwrap();
             assert_eq!(save.mission_id, mission);
-            assert_eq!(save.version, 5);
+            assert_eq!(save.version, 6);
             assert_old_wounds_became_points(&save, json, mission);
             // Saved again, it loads back as itself.
             let again = save.to_json().unwrap();
@@ -745,6 +796,7 @@ mod tests {
     }
 
     use crate::ai::{AwarenessState, GuardId, HitZone, hit_by_arrow};
+    use crate::ai::{Fight, FightPhase};
     use crate::animal::{AnimalId, AnimalKind, AnimalState, CatState, DogState};
     use crate::chest::{ChestState, OpenStyle};
     use crate::health::{DamageCause, InjuryLevel};
@@ -1001,12 +1053,114 @@ mod tests {
     #[test]
     fn an_unknown_save_version_is_reported_before_an_oversize_number() {
         assert_eq!(
-            SaveGame::from_json(r#"{"version":6,"time":1e39}"#),
+            SaveGame::from_json(r#"{"version":7,"time":1e39}"#),
             Err(SaveError::UnsupportedVersion {
-                found: 6,
-                expected: 5
+                found: 7,
+                expected: 6
             })
         );
+    }
+
+    /// The sample as a version 5 file: no fight, no hunt shout, no tokens,
+    /// no block and no pending calls.
+    fn v5_value() -> Value {
+        let mut value: Value = serde_json::from_str(&sample().to_json().unwrap()).unwrap();
+        value["version"] = 5.into();
+        for field in ["tokens", "block", "alarm_calls"] {
+            value.as_object_mut().unwrap().remove(field);
+        }
+        for guard in value["guards"].as_array_mut().unwrap() {
+            let guard = guard.as_object_mut().unwrap();
+            guard.remove("fight");
+            guard.remove("shouted");
+        }
+        value
+    }
+
+    #[test]
+    fn a_version_5_save_loads_with_no_fight_under_way() {
+        use AwarenessState as S;
+        let all = [
+            S::Routine,
+            S::Suspicious,
+            S::Investigating,
+            S::Alerted,
+            S::Pursuit,
+            S::Searching,
+            S::Guarded,
+            S::Unconscious,
+            S::Dead,
+        ];
+        for state in all {
+            let mut value = v5_value();
+            value["guards"][0]["state"] = serde_json::to_value(state).unwrap();
+            let old = SaveGame::from_json(&value.to_string())
+                .unwrap_or_else(|e| panic!("{state:?}: {e}"));
+            assert_eq!(old.version, 6);
+            assert_eq!(old.guards[0].state, state);
+            assert_eq!(old.guards[0].fight, None);
+            // A guard who hunts shouted when he was alerted: a version 5
+            // save in mid-hunt adds no alarm.
+            assert_eq!(old.guards[0].shouted, state.is_alert(), "{state:?}");
+            assert_eq!(old.tokens, Vec::new());
+            assert_eq!(old.block, Block::default());
+            assert_eq!(old.alarm_calls, Vec::new());
+            assert_eq!(SaveGame::from_json(&old.to_json().unwrap()), Ok(old));
+        }
+        // Apart from the new fields it is the version 5 file as written.
+        let old = SaveGame::from_json(&v5_value().to_string()).unwrap();
+        assert_eq!(old, sample());
+    }
+
+    #[test]
+    fn a_save_in_the_middle_of_a_fight_round_trips() {
+        let mut save = sample();
+        for (phase, elapsed) in [
+            (FightPhase::Approach, 120_000),
+            (FightPhase::StandOff, 450_001),
+            (FightPhase::WindUp, 299_999),
+            (FightPhase::Strike, 140_000),
+            (FightPhase::Recovery, 799_999),
+            (FightPhase::Stagger, 1),
+        ] {
+            save.guards[0].state = AwarenessState::Pursuit;
+            save.guards[0].shouted = true;
+            save.guards[0].fight = Some(Fight {
+                phase,
+                elapsed,
+                pause: 612_345,
+                out_of_reach: 333_333,
+            });
+            save.tokens = vec![GuardId(1)];
+            save.block = Block {
+                raised: true,
+                age: 120_000,
+                broken: false,
+                no_regen: 1_500_000,
+            };
+            save.alarm_calls = vec![V3::new(1.5, 1.62, -7.25)];
+            let back = SaveGame::from_json(&save.to_json().unwrap());
+            assert_eq!(back, Ok(save.clone()), "{phase:?}");
+        }
+    }
+
+    #[test]
+    fn version_6_saves_whose_token_holder_no_longer_fights_load_as_written() {
+        // Guard 2 of the sample lies knocked out; guard 9 is not in the save.
+        for (holder, state, carried) in [
+            (GuardId(2), AwarenessState::Unconscious, None),
+            (GuardId(2), AwarenessState::Dead, None),
+            (GuardId(2), AwarenessState::Unconscious, Some(GuardId(2))),
+            (GuardId(9), AwarenessState::Unconscious, None),
+        ] {
+            let mut save = sample();
+            save.guards[1].state = state;
+            save.world.carried = carried;
+            save.tokens = vec![holder];
+            let back = SaveGame::from_json(&save.to_json().unwrap()).unwrap();
+            assert_eq!(back.tokens, vec![holder]);
+            assert_eq!(back, save);
+        }
     }
 
     #[test]
@@ -1096,7 +1250,7 @@ mod tests {
         value.as_object_mut().unwrap().remove("animals");
         with_old_wounds(&mut value);
         let old = SaveGame::from_json(&value.to_string()).unwrap();
-        assert_eq!(old.version, 5);
+        assert_eq!(old.version, 6);
         assert_eq!(old.world, world_without_chests());
         assert_eq!(
             old,
@@ -1138,7 +1292,7 @@ mod tests {
         value.as_object_mut().unwrap().remove("animals");
         with_old_wounds(&mut value);
         let old = SaveGame::from_json(&value.to_string()).unwrap();
-        assert_eq!(old.version, 5);
+        assert_eq!(old.version, 6);
         assert_eq!(old.animals, Vec::new());
         assert_eq!(old.world, before_animals(world()));
         assert_eq!(
@@ -1195,7 +1349,7 @@ mod tests {
         let mut value = v4_value([1, 200]);
         value["guards"][1]["state"] = "Pursuit".into();
         let old = SaveGame::from_json(&value.to_string()).unwrap();
-        assert_eq!(old.version, 5);
+        assert_eq!(old.version, 6);
         assert_eq!(old.guards[0].points, 3);
         assert_eq!(old.guards[1].points, 5);
         assert_eq!(old.guards[1].state, AwarenessState::Pursuit);
@@ -1204,8 +1358,10 @@ mod tests {
         want.guards[0].points = 3;
         want.guards[1].points = 5;
         want.guards[1].state = AwarenessState::Pursuit;
+        // A guard in pursuit has shouted in his hunt (version 6, D21).
+        want.guards[1].shouted = true;
         assert_eq!(old, want);
-        // It saves as version 5 and loads back as itself.
+        // It saves as version 6 and loads back as itself.
         assert_eq!(SaveGame::from_json(&old.to_json().unwrap()), Ok(old));
         // A dead guard keeps all 255.
         let mut value = v4_value([1, 200]);
@@ -1893,27 +2049,27 @@ mod tests {
 
     #[test]
     fn wrong_version_is_rejected_before_content() {
-        let err = SaveGame::from_json(r#"{"version": 6}"#).unwrap_err();
+        let err = SaveGame::from_json(r#"{"version": 7}"#).unwrap_err();
         assert_eq!(
             err,
             SaveError::UnsupportedVersion {
-                found: 6,
-                expected: 5
+                found: 7,
+                expected: 6
             }
         );
         // A number beyond f32 does not hide the wrong version.
         assert_eq!(
-            SaveGame::from_json(r#"{"version":6,"time":1e39}"#),
+            SaveGame::from_json(r#"{"version":7,"time":1e39}"#),
             Err(SaveError::UnsupportedVersion {
-                found: 6,
-                expected: 5
+                found: 7,
+                expected: 6
             })
         );
         let mut save = sample();
         save.version = 0;
         let version_0 = SaveError::UnsupportedVersion {
             found: 0,
-            expected: 5,
+            expected: 6,
         };
         assert_eq!(
             SaveGame::from_json(&serde_json::to_string(&save).unwrap()),
