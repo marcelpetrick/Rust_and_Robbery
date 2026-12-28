@@ -345,6 +345,33 @@ fn a_load_in_mid_search_shows_the_weapon_drawn() {
 }
 
 #[test]
+fn a_load_in_mid_blow_strikes_with_the_weapon_in_his_hand() {
+    // The sheathed weapon of before the load, and a saved blow.
+    for phase in [
+        FightPhase::WindUp,
+        FightPhase::Strike,
+        FightPhase::Recovery,
+        FightPhase::Stagger,
+    ] {
+        let mut app = app();
+        let g = spawn_armed(&mut app, OTTOKAR, Weapon::Sword);
+        run(&mut app, 0.05, 2);
+        set_state(&mut app, g, AwarenessState::Pursuit);
+        set_fight(&mut app, g, Some((phase, 0.5)), None);
+        run(&mut app, 0.01, 1);
+        assert_eq!(showing(&mut app, g), (true, false), "{phase:?}");
+    }
+    // Before a blow he still draws it first.
+    let mut app = app();
+    let g = spawn_armed(&mut app, OTTOKAR, Weapon::Sword);
+    run(&mut app, 0.05, 2);
+    set_state(&mut app, g, AwarenessState::Pursuit);
+    set_fight(&mut app, g, Some((FightPhase::Approach, 0.5)), None);
+    run(&mut app, 0.01, 1);
+    assert_eq!(showing(&mut app, g), (false, true));
+}
+
+#[test]
 fn servants_and_sleepers_carry_no_sword() {
     // Servants and sleepers wear the trainee's look with no weapon.
     let mut app = app();
@@ -364,7 +391,7 @@ fn servants_and_sleepers_carry_no_sword() {
     let mut app = self::app();
     hunting(&mut app, OTTOKAR, Weapon::Sword);
     let ready = right_arm_points(&mut app);
-    assert!(ready.y < 0.0 && ready.z < -0.5, "ready: {ready}");
+    assert!(ready.y > down.y && ready.z < -0.25, "ready: {ready}");
     // The look's own weapon is the one he is dressed with.
     assert_eq!(weapon_of(&OTTOKAR), Weapon::Sword);
     assert_eq!(weapon_of(&WATCHMAN), Weapon::Club);
@@ -479,11 +506,13 @@ fn the_hand_meets_the_hilt_halfway_through_the_draw() {
 fn the_keys_put_the_tip_where_the_study_found_it() {
     // Tips in the guard's frame for Ottokar's sword and the watchman's
     // club, from the pose study (x to his right, y up, z behind him).
+    // The ready key stands more upright than the study's: on screen its
+    // point hung in the face of the player.
     for (look, weapon, ready, wound, low, parry) in [
         (
             OTTOKAR,
             Weapon::Sword,
-            Vec3::new(0.15, 1.77, -1.0),
+            Vec3::new(0.32, 1.94, -0.6),
             Vec3::new(-0.21, 1.68, 0.74),
             Vec3::new(-0.89, 0.46, -0.55),
             Vec3::new(-0.34, 1.84, -0.95),
@@ -491,7 +520,7 @@ fn the_keys_put_the_tip_where_the_study_found_it() {
         (
             WATCHMAN,
             Weapon::Club,
-            Vec3::new(0.11, 1.72, -0.93),
+            Vec3::new(0.31, 1.83, -0.58),
             Vec3::new(0.49, 2.29, 0.41),
             Vec3::new(-0.83, 0.55, -0.51),
             Vec3::new(-0.3, 1.86, -0.86),
@@ -506,7 +535,11 @@ fn the_keys_put_the_tip_where_the_study_found_it() {
             grip_and_tip(&mut app, g).1
         };
         let at_ready = tip(None, None);
-        assert!(at_ready.y > eyes && at_ready.z < -0.8, "ready {at_ready}");
+        // Up in front of him, but short of the face of a player a metre away.
+        assert!(
+            at_ready.y > eyes && (-0.75..-0.4).contains(&at_ready.z),
+            "ready {at_ready}"
+        );
         let at_wound = tip(Some((FightPhase::WindUp, 1.0)), None);
         let at_low = tip(Some((FightPhase::Recovery, 0.4)), None);
         let at_parry = tip(None, Some(0.175));

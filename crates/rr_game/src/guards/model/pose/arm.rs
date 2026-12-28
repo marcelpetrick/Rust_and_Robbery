@@ -62,12 +62,12 @@ impl ArmKey {
 /// Weapon up in front, point high: the guard while he hunts, walks up
 /// and waits his turn.
 pub const READY: ArmKey = ArmKey {
-    shoulder: 0.74,
-    across: 0.14,
-    elbow: 1.48,
+    shoulder: 0.45,
+    across: -0.15,
+    elbow: 1.7,
     twist: 0.0,
     lean: 0.0,
-    blade: -1.34,
+    blade: -0.75,
 };
 /// The weapon low across to his left: the recovery after a blow.
 pub const LOW: ArmKey = ArmKey {
