@@ -8,11 +8,17 @@
 use crate::player::motor::Motion;
 use crate::player::{LandedMessage, MoveIntent, Phase, PlayerState};
 use bevy::prelude::*;
+use rr_core::ai::Block;
 use rr_core::health::{DamageCause, Health, IdleRegen, fall_damage};
 
 /// The player's health.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct PlayerHealth(pub Health);
+
+/// The player's block (combat design 7, D20). Saved; the block itself
+/// comes with F5, so it stays at rest until then.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PlayerBlock(pub Block);
 
 /// Damage dealt to the player.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
@@ -102,6 +108,7 @@ pub struct VitalsPlugin;
 impl Plugin for VitalsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PlayerHealth>()
+            .init_resource::<PlayerBlock>()
             .init_resource::<DeathCause>()
             .init_resource::<IdleRecovery>()
             .add_message::<DamagePlayer>()
@@ -113,7 +120,9 @@ impl Plugin for VitalsPlugin {
                     regenerate_while_idle,
                 )
                     .chain()
-                    .after(crate::player::simulate_player),
+                    .after(crate::player::simulate_player)
+                    // A guard's blow lands in the step of its contact.
+                    .after(crate::guards::GuardUpdate),
             );
     }
 }

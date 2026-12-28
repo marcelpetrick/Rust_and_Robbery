@@ -25,7 +25,7 @@ use crate::chests::{HeldChest, TreasureChest, restored, starting_chests};
 use crate::equipment::Hands;
 use crate::falls::DownGuards;
 use crate::guards::{
-    AlarmCalls, Carried, CatchCooldown, GuardBrain, GuardInfo, GuardIntent, GuardWalk, LastSight,
+    AlarmCalls, AttackTokens, Carried, GuardBrain, GuardInfo, GuardIntent, GuardWalk, LastSight,
     model,
 };
 use crate::hud::{SubtitleLine, Subtitles};
@@ -524,7 +524,10 @@ pub fn capture(world: &mut World) -> SaveGame {
     changes.encounters = world.resource::<crate::animals::Encounters>().0;
     changes.stuck_arrows = crate::arrows::stay::records(world);
     let animals = crate::animals::capture_animals(world);
-    SaveGame::new(
+    let tokens = world.resource::<AttackTokens>().0.clone();
+    let block = world.resource::<crate::vitals::PlayerBlock>().0;
+    let alarm_calls = world.resource::<AlarmCalls>().0.clone();
+    let mut save = SaveGame::new(
         world.resource::<SelectedMission>().0,
         player,
         guards.into_iter().map(|(g, _)| g).collect(),
@@ -535,7 +538,11 @@ pub fn capture(world: &mut World) -> SaveGame {
         mission.elapsed,
     )
     .with_world(changes)
-    .with_animals(animals)
+    .with_animals(animals);
+    save.tokens = tokens;
+    save.block = block;
+    save.alarm_calls = alarm_calls;
+    save
 }
 
 /// The round a guard of a save walks after the load. In a mission it is
@@ -596,6 +603,11 @@ pub fn apply(world: &mut World, save: &SaveGame) {
         .collect();
     for (e, id) in guard_entities {
         let Some(brain) = save.guards.iter().find(|g| g.id.0 == id) else {
+            // A guard the save does not know keeps his state, but no fight
+            // of the game before the load goes on.
+            if let Some(mut b) = world.get_mut::<GuardBrain>(e) {
+                b.0.fight = None;
+            }
             continue;
         };
         let look = world.get::<GuardInfo>(e).map(|i| i.body);
@@ -712,8 +724,17 @@ pub fn apply(world: &mut World, save: &SaveGame) {
     *world.resource_mut::<Hands>() = Hands::default();
     world.insert_resource(crate::viewmodel::step::ViewStep::default());
     crate::flinch::drop_flinches(world);
-    world.resource_mut::<CatchCooldown>().0 = 0.0;
-    world.resource_mut::<AlarmCalls>().0.clear();
+    // The fight goes on as saved: who holds the attack token, the raised
+    // block and the alarm calls the guards have not heard yet (version 6).
+    world
+        .resource_mut::<AttackTokens>()
+        .0
+        .clone_from(&save.tokens);
+    world.resource_mut::<crate::vitals::PlayerBlock>().0 = save.block;
+    world
+        .resource_mut::<AlarmCalls>()
+        .0
+        .clone_from(&save.alarm_calls);
     // What the sound watchers saw before the load is history: a guard
     // loaded lying down did not just fall, a door loaded shut did not slam.
     world.insert_resource(DownGuards::default());

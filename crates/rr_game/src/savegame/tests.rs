@@ -29,10 +29,10 @@ fn load_errors_name_their_reason_in_plain_letters() {
     assert_eq!(
         LoadError::Bad(SaveError::UnsupportedVersion {
             found: 9,
-            expected: 5
+            expected: 6
         })
         .to_string(),
-        "save file version 9 is not supported (expected 5)"
+        "save file version 9 is not supported (expected 6)"
     );
     // An operating system's message may not be plain ASCII.
     let reason = refusal_reason(&LoadError::Io("Accès refusé 🐟".to_string()));
@@ -476,9 +476,9 @@ fn other_save_refusals_keep_their_reason() {
     assert_eq!(
         save_refusal(&SaveError::UnsupportedVersion {
             found: 3,
-            expected: 5
+            expected: 6
         }),
-        "save file version 3 is not supported (expected 5)"
+        "save file version 3 is not supported (expected 6)"
     );
     assert_eq!(
         save_refusal(&SaveError::Invalid("no player".to_string())),
@@ -525,7 +525,7 @@ fn a_fishy_save_is_refused_without_a_crash() {
     run(&mut app, 1);
     assert_eq!(
         app.world().resource::<crate::hud::Notice>().text,
-        "save file version 99 is not supported (expected 5)"
+        "save file version 99 is not supported (expected 6)"
     );
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -1062,14 +1062,12 @@ fn published_saves_load_in_the_game(tag: &str, quicksaves: [(MissionId, &str); 3
     }
 }
 
-#[test]
-fn a_guard_next_to_a_loaded_player_raises_his_arm_before_the_catch() {
-    use crate::guards::{ARM_RAISE_TIME, LimbPivot, model::Limb};
-    let mut app = game_app();
-    let g = gerald(&mut app);
+/// The tutorial with Gerald fighting a lit player one metre west of him.
+fn gerald_fights(app: &mut App) -> Entity {
+    let g = gerald(app);
     let gf = app.world().get::<Transform>(g).unwrap().translation;
     let p = gf + Vec3::new(-1.0, 0.0, 0.0);
-    place(&mut app, p, gf + Vec3::Y * 1.6);
+    place(app, p, gf + Vec3::Y * 1.6);
     app.world_mut().spawn((
         Transform::from_translation(p + Vec3::new(0.0, 1.2, 0.5)),
         crate::level::GameLight {
@@ -1080,51 +1078,158 @@ fn a_guard_next_to_a_loaded_player_raises_his_arm_before_the_catch() {
             lit: true,
         },
     ));
-    {
-        let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
-        b.0.patrol = vec![rr_core::math::V3::new(gf.x, gf.y, gf.z)];
-        b.0.state = AwarenessState::Pursuit;
-        b.0.suspicion = 1.0;
-        b.0.last_known = Some(rr_core::math::V3::new(p.x, p.y, p.z));
-    }
-    // He raises his arm, strikes and raises it again; the save is taken
-    // with his arm up.
-    run(&mut app, 45);
-    assert!(
-        app.world().get::<GuardWalk>(g).unwrap().arm >= ARM_RAISE_TIME - 1e-4,
-        "his arm is up when the game is saved"
-    );
-    let save = capture(app.world_mut());
-    apply(app.world_mut(), &save);
-    let arm_up = |app: &mut App| {
-        let world = app.world_mut();
-        world
-            .query::<(&LimbPivot, &Transform)>()
-            .iter(world)
-            .find(|(l, _)| l.limb == Limb::RightArm)
-            .map(|(_, t)| (t.rotation * Vec3::NEG_Y).y > 0.5)
-            .unwrap()
-    };
-    let hp = |app: &App| app.world().resource::<crate::vitals::PlayerHealth>().0.hp;
-    let loaded = hp(&app);
-    let mut raised_before = false;
-    let mut blow = None;
-    for frame in 1..=60_usize {
-        let up = arm_up(&mut app);
-        run(&mut app, 1);
-        if app.world().get::<GuardWalk>(g).unwrap().blow > 0.0 {
-            raised_before = up;
-            blow = Some(frame);
-            break;
+    let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+    b.0.patrol = vec![rr_core::math::V3::new(gf.x, gf.y, gf.z)];
+    b.0.state = AwarenessState::Pursuit;
+    b.0.suspicion = 1.0;
+    b.0.last_known = Some(rr_core::math::V3::new(p.x, p.y, p.z));
+    g
+}
+
+#[test]
+fn a_quicksave_in_the_middle_of_a_fight_goes_on_as_without_the_load() {
+    use rr_core::ai::FightPhase;
+    // Saved in the middle of the pause, the wind-up, the strike and the
+    // recovery, the game goes on step by step as it did without the load:
+    // the same phases, the same blow at the same step, the same damage.
+    for phase in [
+        FightPhase::StandOff,
+        FightPhase::WindUp,
+        FightPhase::Strike,
+        FightPhase::Recovery,
+    ] {
+        let mut app = game_app();
+        let g = gerald_fights(&mut app);
+        let fight = |app: &App| app.world().get::<GuardBrain>(g).unwrap().0.fight;
+        let mut steps = 0;
+        while !fight(&app).is_some_and(|f| f.phase == phase && f.elapsed > 0) {
+            run(&mut app, 1);
+            steps += 1;
+            assert!(steps < 300, "{phase:?} never came");
         }
-        assert!((hp(&app) - loaded).abs() < 1e-4, "hurt on frame {frame}");
+        let save = capture(app.world_mut());
+        assert_eq!(save.guards[0].fight, fight(&app), "{phase:?}");
+        let watch = |app: &mut App| {
+            let hp = |app: &App| app.world().resource::<crate::vitals::PlayerHealth>().0.hp;
+            (0..90)
+                .map(|_| {
+                    let before = hp(app);
+                    run(app, 1);
+                    let walk = app.world().get::<GuardWalk>(g).unwrap();
+                    // A blow is a drop of more than a point: the idle
+                    // recovery restarts at a load (WISH-023), so the health
+                    // itself may differ by its small gains. The arm comes
+                    // from the saved fight; its follow-through after a
+                    // contact is a look that a load drops (D22), so it is
+                    // left out.
+                    (
+                        fight(app),
+                        walk.arm,
+                        before - hp(app) > 1.0,
+                        app.world()
+                            .resource::<crate::guards::AttackTokens>()
+                            .0
+                            .clone(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let without = watch(&mut app);
+        assert!(
+            without.iter().any(|(.., hit, _)| *hit) || phase == FightPhase::Recovery,
+            "{phase:?}: a blow lands in 1.5 s"
+        );
+        apply(app.world_mut(), &save);
+        let with = watch(&mut app);
+        assert_eq!(with, without, "{phase:?}");
     }
-    // A load sets the shared cooldown to 0; the arm still takes 0.2 s
-    // (12 steps), and the damage reaches the health one step later.
-    assert_eq!(blow, Some(12), "the first blow after the load");
-    assert!(raised_before, "the arm was up before the blow");
+}
+
+#[test]
+fn a_loaded_token_holder_who_no_longer_fights_frees_the_token() {
+    let mut app = game_app();
+    let g = gerald_fights(&mut app);
+    let id = app.world().get::<GuardBrain>(g).unwrap().0.id;
+    let mut save = capture(app.world_mut());
+    // A save whose token holder has stopped fighting (an edited file).
+    save.tokens = vec![id];
+    save.guards[0].fight = None;
+    save.guards[0].state = AwarenessState::Routine;
+    apply(app.world_mut(), &save);
+    assert_eq!(
+        app.world().resource::<crate::guards::AttackTokens>().0,
+        vec![id]
+    );
     run(&mut app, 1);
-    assert!(hp(&app) < loaded, "the blow hurts");
+    assert_eq!(
+        app.world().resource::<crate::guards::AttackTokens>().0,
+        Vec::new(),
+        "freed in the first step"
+    );
+}
+
+#[test]
+fn a_load_that_does_not_hold_a_fighting_guard_ends_his_fight() {
+    use rr_core::ai::FightPhase;
+    let mut app = game_app();
+    let g = gerald_fights(&mut app);
+    let fight = |app: &App| app.world().get::<GuardBrain>(g).unwrap().0.fight;
+    let mut steps = 0;
+    while !fight(&app).is_some_and(|f| f.phase == FightPhase::WindUp) {
+        run(&mut app, 1);
+        steps += 1;
+        assert!(steps < 300, "no wind-up");
+    }
+    let id = app.world().get::<GuardBrain>(g).unwrap().0.id;
+    let mut save = capture(app.world_mut());
+    assert_eq!(save.tokens, vec![id], "he holds the token in his wind-up");
+    // A save without him: he keeps his state, but his blow is over.
+    save.guards.clear();
+    apply(app.world_mut(), &save);
+    assert_eq!(fight(&app), None);
+    run(&mut app, 1);
+    assert_eq!(
+        app.world().resource::<crate::guards::AttackTokens>().0,
+        Vec::new(),
+        "the token is free after the first step"
+    );
+}
+
+#[test]
+fn the_block_and_the_alarm_calls_are_saved_and_loaded() {
+    let mut app = game_app();
+    let block = rr_core::ai::Block {
+        raised: true,
+        age: 120_000,
+        broken: false,
+        no_regen: 0,
+    };
+    app.world_mut()
+        .resource_mut::<crate::vitals::PlayerBlock>()
+        .0 = block;
+    let call = rr_core::math::V3::new(1.0, 1.6, -2.0);
+    app.world_mut()
+        .resource_mut::<crate::guards::AlarmCalls>()
+        .0 = vec![call];
+    let save = capture(app.world_mut());
+    assert_eq!(save.block, block);
+    assert_eq!(save.alarm_calls, vec![call]);
+    app.world_mut()
+        .resource_mut::<crate::vitals::PlayerBlock>()
+        .0 = rr_core::ai::Block::default();
+    app.world_mut()
+        .resource_mut::<crate::guards::AlarmCalls>()
+        .0
+        .clear();
+    apply(app.world_mut(), &save);
+    assert_eq!(
+        app.world().resource::<crate::vitals::PlayerBlock>().0,
+        block
+    );
+    assert_eq!(
+        app.world().resource::<crate::guards::AlarmCalls>().0,
+        vec![call]
+    );
 }
 
 #[test]
@@ -1368,7 +1473,7 @@ fn a_taken_fire_arrow_bundle_stays_taken_through_a_quicksave() {
     assert_eq!(saved.player.inventory.arrows[ArrowKind::Fire.index()], 3);
     // Version 5 since 0.10.0 (wound points and stuck arrows).
     assert_eq!(saved.version, rr_core::save::SAVE_VERSION);
-    assert_eq!(rr_core::save::SAVE_VERSION, 5);
+    assert_eq!(rr_core::save::SAVE_VERSION, 6);
     assert_eq!(saved.world.stuck_arrows, Vec::new());
     // The arrows are spent and the bundle taken when the save is loaded.
     app.world_mut().resource_mut::<PlayerInventory>().0.arrows[ArrowKind::Fire.index()] = 0;
