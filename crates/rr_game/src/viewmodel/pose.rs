@@ -7,6 +7,7 @@
 //! the hand and no part can come loose. The viewmodel camera has its own
 //! field of view, which does not change with the world camera's.
 
+use super::block::{self, BlockView};
 use super::blow::Blow;
 use super::shapes::{ARROW_HALF, ARROW_RISE, ARROW_SIDE, BRACE, FLEX_BACK};
 use super::swing;
@@ -166,6 +167,8 @@ pub struct HeldView {
     pub shake: f32,
     /// Seconds since the string was let go (negative: not yet).
     pub since_release: f32,
+    /// The block with the sword.
+    pub block: BlockView,
 }
 
 /// The bow: canted, swaying more as fatigue sets in, coming in as the
@@ -196,7 +199,7 @@ fn aim_turn() -> Quat {
 }
 
 /// Pose of a weapon's root for what the hands are doing: a blow eases in
-/// from where the last one stood.
+/// from where the last one stood, and the sword rises into the block.
 pub fn held_pose(equip: Equip, view: &HeldView) -> Transform {
     let at = match equip {
         Equip::Bow => return bow_pose(view),
@@ -204,7 +207,11 @@ pub fn held_pose(equip: Equip, view: &HeldView) -> Transform {
         Equip::Sword => swing::sword_at,
     };
     let from = view.from.map(|(old, age)| (at(Some(&old)), age));
-    let mut pose = swing::eased_in(at(view.blow.as_ref()), from).transform();
+    let mut key = swing::eased_in(at(view.blow.as_ref()), from);
+    if equip == Equip::Sword {
+        key = block::held_up(key, &view.block, view.secs);
+    }
+    let mut pose = key.transform();
     pose.translation += swing::idle_sway(view.secs);
     pose
 }

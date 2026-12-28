@@ -8,6 +8,7 @@
 pub mod ai;
 pub mod animal;
 pub mod arc;
+pub mod block;
 pub mod body;
 pub mod bow;
 pub mod campaign;
