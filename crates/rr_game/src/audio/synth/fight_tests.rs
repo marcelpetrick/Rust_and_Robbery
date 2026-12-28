@@ -13,10 +13,10 @@ use crate::audio::variety::SPEED_RANGE;
 fn seeds() -> impl Iterator<Item = u32> {
     (0..6).chain((0..3).map(crate::audio::take_seed))
 }
-/// Length of the guard's wind-up in seconds (design 6.2).
-const WIND_UP: f32 = 0.6;
+/// Length of the guard's wind-up in seconds, from the fight rules.
+const WIND_UP: f32 = rr_core::ai::fight::WIND_UP as f32 / rr_core::ai::fight::MICROS_PER_SECOND;
 /// Length of the guard's strike in seconds; the blade meets at its end.
-const STRIKE: f32 = 0.15;
+const STRIKE: f32 = rr_core::ai::fight::STRIKE as f32 / rr_core::ai::fight::MICROS_PER_SECOND;
 
 /// Mean of `measure` over the seeds.
 fn mean(sfx: Sfx, measure: fn(&[f32]) -> f32) -> f32 {

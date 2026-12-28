@@ -54,3 +54,6 @@ A review record is the written result of one independent review of one stream br
 | v0.11.0 | Studies: the saved fight, block timing and the journeys (S3, S4, S6) | [v0.11.0-fight-studies.md](v0.11.0-fight-studies.md) |
 | v0.11.0 | Study: the guard's drawn weapon, his poses and the tip of his blade (S5) | [v0.11.0-pose-study.md](v0.11.0-pose-study.md) |
 | v0.11.0 | Study: which tops no guard reaches, and the cost of asking (S7) | [v0.11.0-reach-study.md](v0.11.0-reach-study.md) |
+| v0.11.0 | The guards' fight: wind-up, strike and recovery (F1a, WISH-068) | [v0.11.0-fight.md](v0.11.0-fight.md) |
+| v0.11.0 | The drawn weapon and the poses of the fight (F4, WISH-068) | [v0.11.0-guard-poses.md](v0.11.0-guard-poses.md) |
+| v0.11.0 | The grunt, the whoosh, the thud and the clang (F4 and F3, WISH-068) | [v0.11.0-fight-sounds.md](v0.11.0-fight-sounds.md) |

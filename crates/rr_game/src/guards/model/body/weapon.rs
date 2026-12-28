@@ -28,7 +28,7 @@ pub const GUARD_AT: f32 = 0.07;
 /// How far the tip of `weapon` lies from the grip, in metres (0 for none).
 pub fn grip_to_tip(weapon: Weapon) -> f32 {
     match weapon {
-        Weapon::None => 0.0,
+        Weapon::Unarmed => 0.0,
         Weapon::Sword => 0.8,
         Weapon::PracticeSword => 0.78,
         Weapon::Club => 0.68,
@@ -91,7 +91,7 @@ pub fn weapon_parts(look: &Look, weapon: Weapon) -> Option<Outfit> {
     let mut o = Outfit::default();
     let length = grip_to_tip(weapon);
     match weapon {
-        Weapon::None => return None,
+        Weapon::Unarmed => return None,
         Weapon::Sword => {
             sword_hilt(&mut o, look);
             o.add(iron(look), &blade(length, 0.004, 0.022, iron(look).tile()));
@@ -158,7 +158,7 @@ pub fn belt_parts(look: &Look, weapon: Weapon) -> Option<Outfit> {
 pub fn belt_place(look: &Look, weapon: Weapon) -> Option<(Vec3, Quat)> {
     let s = scale(look);
     let (at, dir, back) = match weapon {
-        Weapon::None => return None,
+        Weapon::Unarmed => return None,
         Weapon::Sword | Weapon::PracticeSword => {
             let (mouth, dir) = scabbard_line(look);
             (mouth, dir, GUARD_AT)

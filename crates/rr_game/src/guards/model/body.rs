@@ -849,7 +849,7 @@ fn forearm(look: &Look, p: &Paints, side: Side, weapon: Weapon) -> Outfit {
         p.skin
     };
     let lantern = look.lantern && side == Side::Left;
-    let sword_hand = weapon != Weapon::None && side == Side::Right;
+    let sword_hand = weapon != Weapon::Unarmed && side == Side::Right;
     hand(&mut o, skin, side, lantern || sword_hand);
     if look.tier.armoured() {
         dress::vambrace(&mut o, look);

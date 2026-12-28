@@ -730,7 +730,7 @@ fn an_armed_right_hand_closes_round_the_grip() {
     use super::super::pose::fight::Weapon;
     for look in [GERALD, OTTOKAR] {
         let hand = |side, weapon| segment_armed(&look, Segment::Forearm(side), weapon);
-        let open = hand(Side::Right, Weapon::None);
+        let open = hand(Side::Right, Weapon::Unarmed);
         let fist = hand(Side::Right, Weapon::Sword);
         assert_ne!(open, fist);
         // A fist is shorter than the open hand.
@@ -738,7 +738,7 @@ fn an_armed_right_hand_closes_round_the_grip() {
         assert_eq!(hand(Side::Right, Weapon::Club), fist);
         // The left hand does not care: open, or round the lantern's ring.
         assert_eq!(
-            hand(Side::Left, Weapon::None),
+            hand(Side::Left, Weapon::Unarmed),
             hand(Side::Left, Weapon::Sword)
         );
         assert_eq!(

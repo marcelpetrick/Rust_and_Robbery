@@ -79,7 +79,7 @@ pub fn belt_kit(o: &mut Outfit, look: &Look, weapon: Weapon, bx: f32, front: f32
         &pebble(v(0.054, 0.026, 0.027), pouch + v(0.0, 0.04, -0.002), 3, 6),
     );
     match weapon {
-        Weapon::None => {}
+        Weapon::Unarmed => {}
         Weapon::Sword => scabbard(o, look),
         Weapon::PracticeSword => frog(o, look),
         Weapon::Club => thong(o, look),
@@ -650,7 +650,7 @@ mod tests {
             let mut o = Outfit::default();
             footwear(&mut o, &look);
             for weapon in [
-                Weapon::None,
+                Weapon::Unarmed,
                 Weapon::Sword,
                 Weapon::PracticeSword,
                 Weapon::Club,
@@ -678,7 +678,7 @@ mod tests {
         let blade = crate::guards::model::body::weapon::grip_to_tip(Weapon::Sword)
             - crate::guards::model::body::weapon::GUARD_AT;
         for weapon in [
-            Weapon::None,
+            Weapon::Unarmed,
             Weapon::Sword,
             Weapon::PracticeSword,
             Weapon::Club,
@@ -690,7 +690,7 @@ mod tests {
             assert!(!o.uses(Paint::Plain(Mat::Oak)), "{weapon:?}");
             assert!(!o.uses(iron(&look)), "{weapon:?}");
             match weapon {
-                Weapon::None => {
+                Weapon::Unarmed => {
                     // Buckle and pouch only.
                     assert!(lo.y > 0.8 && lo.x > -bx && hi.x < bx, "{lo} {hi}");
                 }

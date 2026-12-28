@@ -19,6 +19,7 @@
 //! it; each one also carries a [`SoundLife`] timer that removes it later,
 //! once its clip and a tail are over, for runs without a device.
 
+pub mod fight;
 pub mod mix;
 pub mod music;
 pub mod source;
@@ -669,6 +670,7 @@ impl Plugin for AudioPlugin {
             .add_message::<LandedMessage>()
             .add_message::<LineStarted>()
             .add_message::<MenuSound>()
+            .add_message::<crate::guards::GuardEvent>()
             .add_plugins(music::MusicPlugin)
             .add_systems(Startup, build_bank)
             .add_systems(
@@ -687,7 +689,7 @@ impl Plugin for AudioPlugin {
                     .chain(),
             )
             .add_systems(PostUpdate, speak_lines)
-            .add_systems(Update, expire_sounds);
+            .add_systems(Update, (expire_sounds, fight::request_fight_sounds));
     }
 
     /// Stops the start when Bevy's audio plugin came after this one: the

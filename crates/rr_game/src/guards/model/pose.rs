@@ -67,19 +67,6 @@ pub const ARMS_FORWARD: f32 = 0.07;
 /// Arms hang a little out from the sides, clear of the skirt, in radians.
 pub const ARMS_OUT: f32 = 0.035;
 
-/// Forward swing at the shoulder of the weapon arm raised before a blow,
-/// in radians: the upper arm up and a little ahead of the head.
-pub const ARM_RAISED: f32 = 2.5;
-/// Elbow bend of the raised weapon arm, in radians: the hand cocked back
-/// behind the head.
-pub const ELBOW_RAISED: f32 = 1.4;
-/// Forward swing at the shoulder of the weapon arm at the contact of a
-/// blow, in radians: stretched out ahead at chest height.
-pub const ARM_CONTACT: f32 = 1.35;
-/// Elbow bend of the weapon arm at the contact of a blow, in radians:
-/// nearly straight.
-pub const ELBOW_CONTACT: f32 = 0.15;
-
 /// How far a full flinch jolts the chest back, in radians.
 pub const FLINCH_LEAN: f32 = 0.25;
 /// How far a full flinch tips the head back, in radians.
@@ -99,29 +86,6 @@ pub struct WeaponArm {
     /// Turn of the raised upper arm across the body, towards his left,
     /// in radians.
     pub across: f32,
-}
-
-/// The weapon arm of a guard whose arm is `raised` (0 down to 1 up) and
-/// whose last blow has `follow` of its follow-through left (1 on the
-/// frame the blow lands, 0 once it is over). While the blow follows
-/// through, the arm comes down from the contact pose to rest; otherwise it
-/// eases up towards the raised pose.
-pub fn weapon_arm(raised: f32, follow: f32) -> WeaponArm {
-    if follow > 0.0 {
-        WeaponArm {
-            weight: follow.min(1.0),
-            shoulder: ARM_CONTACT,
-            elbow: ELBOW_CONTACT,
-            across: 0.0,
-        }
-    } else {
-        WeaponArm {
-            weight: smoothstep(0.0, 1.0, raised),
-            shoulder: ARM_RAISED,
-            elbow: ELBOW_RAISED,
-            across: 0.0,
-        }
-    }
 }
 
 /// What a guard is doing, for its pose.

@@ -5,18 +5,18 @@
 use super::super::super::body::weapon::grip_to_tip;
 use super::super::super::body::{Joint, Segment, segment_armed};
 use super::super::super::pose::arm::BLADE_AXIS;
-use super::super::super::pose::fight::{FightPhase, FightStandIn, Weapon, weapon_of};
+use super::super::super::pose::fight::{Fight, FightPhase, Weapon, weapon_of};
 use super::super::super::{GERALD, Limb, OTTOKAR, WATCHMAN, eye_height, pivot, scale};
 use super::super::{GuardArtPlugin, GuardJoint, dress_limb_armed};
 use super::*;
 use crate::flinch::{FLINCH_JOLT, FLINCH_TIME, Flinch};
 use crate::guards::{
-    ARM_RAISE_TIME, GuardBody, GuardInfo, GuardIntent, GuardWalk, LastSight, LimbPivot,
-    animate_guards,
+    GuardBody, GuardInfo, GuardIntent, GuardWalk, LastSight, LimbPivot, animate_guards,
 };
 use crate::hud::VoiceId;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::time::TimeUpdateStrategy;
+use rr_core::ai::fight::{PAUSE_MAX, micros_to_secs, secs_to_micros};
 use rr_core::ai::{AwarenessState, Guard, GuardId};
 use rr_core::body::CATCH_REACH;
 use rr_core::math::V3;
@@ -101,12 +101,21 @@ fn set_state(app: &mut App, g: Entity, state: AwarenessState) {
     app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.state = state;
 }
 
-/// Puts guard `g` `progress` of the way through `phase` of his fight;
-/// the one place the tests set a phase.
+/// Puts guard `g` `progress` of the way through `phase` of his fight
+/// on his brain, as the fight rules keep it, and `since_parry` seconds
+/// after his last parry on his walk; the one place the tests set a phase.
 fn set_fight(app: &mut App, g: Entity, phase: Option<(FightPhase, f32)>, since_parry: Option<f32>) {
-    app.world_mut()
-        .entity_mut(g)
-        .insert(FightStandIn { phase, since_parry });
+    let fight = phase.map(|(phase, progress)| {
+        // A stand-off runs as long as its pause; take the longest.
+        let length = phase.duration().unwrap_or(PAUSE_MAX);
+        Fight {
+            elapsed: secs_to_micros(progress * micros_to_secs(length)),
+            pause: PAUSE_MAX,
+            ..Fight::new(phase)
+        }
+    });
+    app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.fight = fight;
+    app.world_mut().get_mut::<GuardWalk>(g).unwrap().parry = since_parry;
 }
 
 fn body_of(app: &App, g: Entity) -> Entity {
@@ -339,25 +348,21 @@ fn a_load_in_mid_search_shows_the_weapon_drawn() {
 fn servants_and_sleepers_carry_no_sword() {
     // Servants and sleepers wear the trainee's look with no weapon.
     let mut app = app();
-    let g = spawn_armed(&mut app, GERALD, Weapon::None);
+    let g = spawn_armed(&mut app, GERALD, Weapon::Unarmed);
     set_state(&mut app, g, AwarenessState::Pursuit);
     run(&mut app, 0.05, 20);
     assert_eq!(parts(&mut app, g), (None, None));
     assert_eq!(draw_of(&app, g), None);
     // No scabbard, frog or thong on his belt either.
-    let (lo, _) = segment_armed(&GERALD, Segment::Hips, Weapon::None).bounds();
+    let (lo, _) = segment_armed(&GERALD, Segment::Hips, Weapon::Unarmed).bounds();
     let (armed, _) = segment_armed(&GERALD, Segment::Hips, Weapon::Sword).bounds();
     assert!(lo.y > 0.7 && armed.y < 0.4, "{lo} {armed}");
-    // His empty hand still rises as before when he closes in.
-    app.world_mut().get_mut::<GuardWalk>(g).unwrap().arm = ARM_RAISE_TIME;
-    run(&mut app, 0.05, 1);
-    let up = right_arm_points(&mut app);
-    assert!(up.y > 0.5, "raised: {up}");
+    // He never strikes (D5), so his empty right arm hangs while he hunts.
+    let down = right_arm_points(&mut app);
+    assert!(down.y < -0.95, "hanging: {down}");
     // An armed guard with his weapon in hand holds it ready instead.
     let mut app = self::app();
-    let g = hunting(&mut app, OTTOKAR, Weapon::Sword);
-    app.world_mut().get_mut::<GuardWalk>(g).unwrap().arm = ARM_RAISE_TIME;
-    run(&mut app, 0.05, 1);
+    hunting(&mut app, OTTOKAR, Weapon::Sword);
     let ready = right_arm_points(&mut app);
     assert!(ready.y < 0.0 && ready.z < -0.5, "ready: {ready}");
     // The look's own weapon is the one he is dressed with.
@@ -375,6 +380,79 @@ fn right_arm_points(app: &mut App) -> Vec3 {
         .map(|(_, t)| *t)
         .unwrap();
     t.rotation * Vec3::NEG_Y
+}
+
+/// The weapon of guard `g` as dressed: on his body, in his hand and on
+/// his belt.
+fn dressed_with(app: &mut App, g: Entity) -> (Option<Weapon>, Option<Weapon>, bool) {
+    let on_body = draw_of(app, g).map(|d| d.weapon);
+    let (hand, belt) = parts(app, g);
+    let in_hand = hand.map(|h| app.world().get::<GuardWeapon>(h).unwrap().weapon);
+    (on_body, in_hand, belt.is_some())
+}
+
+/// Spawns `info` and `brain` through the game's own guard spawn.
+fn spawn_real(app: &mut App, info: crate::guards::GuardInfo, brain: Guard) -> Entity {
+    app.world_mut()
+        .run_system_once(
+            move |mut commands: Commands,
+                  mut meshes: ResMut<Assets<Mesh>>,
+                  mut materials: ResMut<Assets<StandardMaterial>>| {
+                crate::guards::spawn_guard(
+                    &mut commands,
+                    &mut meshes,
+                    &mut materials,
+                    info.clone(),
+                    brain.clone(),
+                )
+            },
+        )
+        .unwrap()
+}
+
+#[test]
+fn real_servants_and_sleepers_carry_nothing_and_gerald_the_practice_sword() {
+    use rr_core::campaign::layout::GuardRole;
+    use rr_core::campaign::{MissionId, layout};
+    let mut seen = Vec::new();
+    for id in [MissionId::Mansion, MissionId::Warehouse] {
+        let guards = layout(id).unwrap().guards;
+        let pegs = crate::guards::mission_peg_legs(&guards);
+        for (i, (def, peg)) in guards.iter().zip(pegs).enumerate() {
+            let (info, brain, _) = crate::guards::mission_guard(def, i as u64, peg);
+            let mut app = app();
+            let g = spawn_real(&mut app, info, brain);
+            set_state(&mut app, g, AwarenessState::Pursuit);
+            run(&mut app, 0.05, 13);
+            let want = match def.role {
+                GuardRole::Servant | GuardRole::Sleeper => (None, None, false),
+                GuardRole::Sentry | GuardRole::Patrol => {
+                    (Some(Weapon::Sword), Some(Weapon::Sword), true)
+                }
+            };
+            assert_eq!(dressed_with(&mut app, g), want, "{id:?} {}", def.name);
+            seen.push(def.role);
+        }
+    }
+    for role in [
+        GuardRole::Servant,
+        GuardRole::Sleeper,
+        GuardRole::Sentry,
+        GuardRole::Patrol,
+    ] {
+        assert!(seen.contains(&role), "no {role:?} in the missions");
+    }
+    let mut app = app();
+    let (info, brain) = crate::guards::gerald(&crate::level::blueprint::practice_yard().layout);
+    let g = spawn_real(&mut app, info, brain);
+    assert_eq!(
+        dressed_with(&mut app, g),
+        (
+            Some(Weapon::PracticeSword),
+            Some(Weapon::PracticeSword),
+            true
+        )
+    );
 }
 
 #[test]

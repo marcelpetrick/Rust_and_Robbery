@@ -68,7 +68,7 @@ fn the_poses_read_as_the_blow() {
 
 #[test]
 fn each_weapon_has_its_keys() {
-    assert_eq!(keys(Weapon::None), None);
+    assert_eq!(keys(Weapon::Unarmed), None);
     assert_eq!(keys(Weapon::Sword), Some(&SWORD_KEYS));
     assert_eq!(keys(Weapon::PracticeSword), Some(&SWORD_KEYS));
     assert_eq!(keys(Weapon::Club), Some(&CLUB_KEYS));
@@ -112,7 +112,7 @@ fn the_hand_goes_to_the_hilt_and_brings_the_weapon_up() {
         })
     };
     // Nothing to draw, or nothing drawn: the walking arm.
-    assert_eq!(drawn(Weapon::None, 1.0), None);
+    assert_eq!(drawn(Weapon::Unarmed, 1.0), None);
     assert_eq!(drawn(Weapon::Sword, 0.0), None);
     // A quarter in, the hand is half way to the hilt; the weapon is on
     // the belt.

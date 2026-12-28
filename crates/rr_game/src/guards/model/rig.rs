@@ -16,16 +16,15 @@ use super::body::{Joint, Segment, segment_armed};
 use super::dress::LANTERN_LIGHT;
 use super::paint::{LANTERN_GLOW, Paint, refine_paints};
 use super::pose::arm::{FightInput, GRIP, blade_turn};
-use super::pose::fight::{FightStandIn, fight_now, weapon_of};
+use super::pose::fight::{Fight, fight_now, weapon_of};
 use super::pose::{
     NECK_FORWARD, Pose, PoseInput, about_waist, body_sway, chest_scale, look_angles, pose,
-    side_index, upper_body, weapon_arm,
+    side_index, upper_body,
 };
 use super::{HIP, Limb, Look, Side, WAIST, eye_height, scale};
 use crate::flinch::Flinch;
 use crate::guards::{
-    ARM_RAISE_TIME, Carried, FOLLOW_THROUGH, GuardBody, GuardBrain, GuardInfo, GuardWalk,
-    LimbPivot, animate_guards,
+    Carried, GuardBody, GuardBrain, GuardInfo, GuardWalk, LimbPivot, animate_guards,
 };
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -147,10 +146,14 @@ pub fn entity_seed(e: Entity) -> f32 {
     (e.index_u32() % 97) as f32 * 0.61
 }
 
-/// What the weapon arm of a guard with `draw` is doing (nothing without
-/// a weapon).
-fn fight_input(draw: Option<&GuardDraw>, fight: Option<&FightStandIn>) -> FightInput {
-    let (phase, parry) = fight_now(fight);
+/// What the weapon arm of a guard with `draw` is doing in his `fight`,
+/// `since_parry` seconds after his last parry (nothing without a weapon).
+fn fight_input(
+    draw: Option<&GuardDraw>,
+    fight: Option<&Fight>,
+    since_parry: Option<f32>,
+) -> FightInput {
+    let (phase, parry) = fight_now(fight, since_parry);
     draw.map_or_else(FightInput::default, |d| FightInput {
         weapon: d.weapon,
         drawn: d.drawn,
@@ -198,7 +201,6 @@ pub fn pose_guards(
         &Transform,
         Has<Carried>,
         Option<&Flinch>,
-        Option<&FightStandIn>,
         &Children,
     )>,
     mut bodies: Query<
@@ -220,7 +222,7 @@ pub fn pose_guards(
     >,
 ) {
     let mut poses = HashMap::new();
-    for (brain, walk, info, root, carried, flinch, fight, children) in &guards {
+    for (brain, walk, info, root, carried, flinch, children) in &guards {
         let look = &info.look();
         let s = scale(look);
         for child in children.iter() {
@@ -232,7 +234,7 @@ pub fn pose_guards(
                 .0
                 .last_known
                 .map(|k| look_angles(eye, root.rotation, Vec3::new(k.x, k.y, k.z)));
-            let mut p = pose(&PoseInput {
+            let p = pose(&PoseInput {
                 phase: walk.phase,
                 stride: walk.stride,
                 slump: body.slump,
@@ -244,11 +246,8 @@ pub fn pose_guards(
                 peg: look.peg,
                 bored: body.bored,
                 flinch: flinch.map_or(0.0, |f| f.weight()),
-                fight: fight_input(draw.as_deref(), fight),
+                fight: fight_input(draw.as_deref(), brain.0.fight.as_ref(), walk.parry),
             });
-            if p.blade.is_none() {
-                p.weapon = weapon_arm(walk.arm / ARM_RAISE_TIME, walk.blow / FOLLOW_THROUGH);
-            }
             let (offset, roll) = body_sway(&p, HIP * s);
             let slumped = body_t.rotation;
             body_t.translation += slumped * offset;

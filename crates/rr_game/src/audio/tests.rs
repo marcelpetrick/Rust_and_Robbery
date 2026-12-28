@@ -939,6 +939,46 @@ fn fight_sounds_play_where_they_happen_with_a_fresh_take_each_time() {
 }
 
 #[test]
+fn the_audio_plugin_plays_the_sounds_of_a_guards_blow() {
+    // The plugin itself reads the fight events: a wind-up grunts at the
+    // guard's mouth and a hit thuds in the player's head, in that frame.
+    let mut app = audio_app();
+    let feet = Vec3::new(3.0, 0.0, -2.0);
+    let g = app
+        .world_mut()
+        .spawn((
+            crate::guards::GuardBrain(rr_core::ai::Guard::new(
+                rr_core::ai::GuardId(5),
+                rr_core::math::V3::new(3.0, 1.7, -2.0),
+                vec![],
+                1,
+            )),
+            Transform::from_translation(feet),
+        ))
+        .id();
+    cues(&mut app);
+    for (event, request) in [
+        (
+            crate::guards::GuardEvent::WindUp(g),
+            crate::sfx::guard_grunt(feet),
+        ),
+        (crate::guards::GuardEvent::Hit(g), crate::sfx::player_thud()),
+    ] {
+        app.world_mut().write_message(event);
+        app.update();
+        assert_eq!(
+            cues(&mut app),
+            vec![Cue {
+                sfx: recipe(request.sound),
+                at: request.at,
+                volume: EFFECT_VOLUME,
+            }],
+            "{event:?}"
+        );
+    }
+}
+
+#[test]
 fn the_same_take_never_plays_twice_in_a_row() {
     let mut app = audio_app();
     let mut seen = HashSet::new();

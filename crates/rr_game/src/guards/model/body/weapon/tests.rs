@@ -12,8 +12,8 @@ fn each_weapon_is_as_long_as_its_reach_needs() {
     assert!((grip_to_tip(Weapon::Sword) - 0.8).abs() < 1e-6);
     assert!((grip_to_tip(Weapon::PracticeSword) - 0.78).abs() < 1e-6);
     assert!((grip_to_tip(Weapon::Club) - 0.68).abs() < 1e-6);
-    assert!(grip_to_tip(Weapon::None).abs() < 1e-6);
-    assert_eq!(weapon_parts(&GERALD, Weapon::None), None);
+    assert!(grip_to_tip(Weapon::Unarmed).abs() < 1e-6);
+    assert_eq!(weapon_parts(&GERALD, Weapon::Unarmed), None);
     for weapon in ARMED {
         let o = weapon_parts(&OTTOKAR, weapon).unwrap();
         for (paint, data) in &o.pieces {
@@ -55,7 +55,7 @@ fn the_belt_cudgel_is_as_long_as_the_one_in_hand() {
             weapon_parts(&look, Weapon::PracticeSword)
         );
     }
-    assert_eq!(belt_parts(&GERALD, Weapon::None), None);
+    assert_eq!(belt_parts(&GERALD, Weapon::Unarmed), None);
     // A sword leaves only its hilt out of the scabbard.
     let hilt = belt_parts(&OTTOKAR, Weapon::Sword).unwrap();
     let (lo, _) = hilt.bounds();
@@ -65,7 +65,7 @@ fn the_belt_cudgel_is_as_long_as_the_one_in_hand() {
 
 #[test]
 fn the_belt_part_hangs_where_the_belt_holds_it() {
-    assert_eq!(belt_place(&GERALD, Weapon::None), None);
+    assert_eq!(belt_place(&GERALD, Weapon::Unarmed), None);
     for look in [GERALD, OTTOKAR, WATCHMAN] {
         let s = scale(&look);
         for weapon in [Weapon::Sword, Weapon::PracticeSword] {

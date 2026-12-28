@@ -168,7 +168,7 @@ pub const CLUB_KEYS: WeaponKeys = WeaponKeys {
 /// The keys of a weapon; none for a guard without one.
 pub fn keys(weapon: Weapon) -> Option<&'static WeaponKeys> {
     match weapon {
-        Weapon::None => None,
+        Weapon::Unarmed => None,
         Weapon::Sword | Weapon::PracticeSword => Some(&SWORD_KEYS),
         Weapon::Club => Some(&CLUB_KEYS),
     }
