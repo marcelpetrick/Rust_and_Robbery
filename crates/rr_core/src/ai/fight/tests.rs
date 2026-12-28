@@ -452,7 +452,7 @@ fn a_guard_shouts_once_per_hunt() {
     assert_eq!(g.state, AwarenessState::Pursuit);
     assert!(g.fight.is_some());
     assert_eq!(shouts(&outs), 1);
-    // A wound inside the hunt says its line but shouts no second alarm.
+    // Each wound is a shout of its own, inside the hunt too.
     let wound = hit_by_sword(
         &mut g,
         SwordBlow::Slash,
@@ -467,7 +467,10 @@ fn a_guard_shouts_once_per_hunt() {
     let after = tick_armed(&mut g, &p, SWORD, 0.1);
     assert!(after.bark.is_some_and(|b| b == Bark::Cut(b.variant())));
     outs.push(after);
-    assert_eq!(shouts(&outs), 1);
+    assert_eq!(shouts(&outs), 2);
+    // The fight goes on without another call.
+    outs.extend((0..10).map(|_| tick_armed(&mut g, &p, SWORD, 0.1)));
+    assert_eq!(shouts(&outs), 2);
     // Back on his round, the next wound starts a new hunt with its shout.
     g.state = AwarenessState::Routine;
     g.fight = None;

@@ -3070,7 +3070,6 @@ fn a_wounded_guard_closes_to_fight_range_on_a_player_who_backs_away_with_a_drawn
     // fight (0.11.0, F1b) his blow does not reach him.
     let walking = reached_backing_away(false);
     let sprinting = reached_backing_away(true);
-    println!("walking {walking:?}, sprinting {sprinting:?}");
     // From 3 m, 1 m at 1.25 m/s after his first look: under 1.5 s.
     assert!(
         walking.is_some_and(|t| t < 1.5),
@@ -3388,9 +3387,6 @@ fn a_wounded_guard_closes_to_fight_range_on_an_archer_who_kites_him() {
     // leap, with the bow slack, is the only fast part: over the whole run
     // he backs away at 2.38 m/s, in the loop at 1.67.
     let kites = [true, false].map(|jumping| (jumping, kite(jumping)));
-    for (jumping, k) in &kites {
-        println!("kite {jumping}: {k:?}");
-    }
     let pinned = [(134_u16, 1.672, 2.378), (49, 1.585, 1.563)];
     for ((jumping, k), (frames, retreat, overall)) in kites.into_iter().zip(pinned) {
         assert_eq!(
