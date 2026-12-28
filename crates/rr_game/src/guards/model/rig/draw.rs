@@ -9,7 +9,7 @@
 //! child of the torso, hidden while the weapon is in his hand, so the
 //! scabbard looks empty. None of it is saved: the draw follows the saved
 //! state of the guard, so a load draws the weapon again within
-//! [`DRAW_TIME`].
+//! [`DRAW_TIME`], and at once in the middle of a blow.
 
 use super::super::body::weapon::{belt_parts, belt_place, weapon_parts};
 use super::super::paint::GuardPaint;
@@ -22,6 +22,7 @@ use super::paint_material;
 use crate::guards::{Carried, GuardBrain};
 use crate::level::mesh::to_mesh;
 use bevy::prelude::*;
+use rr_core::ai::{FightPhase, Guard};
 
 /// How far an armed guard's weapon is drawn and how his hand holds it.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -175,8 +176,16 @@ pub fn next_draw(drawn: f32, hunting: bool, dropped: bool, dt: f32) -> f32 {
     ease_towards(drawn, target, dt / DRAW_TIME)
 }
 
+/// Whether `guard` is somewhere in a blow, from the wind-up on.
+fn in_a_blow(guard: &Guard) -> bool {
+    guard
+        .fight
+        .is_some_and(|f| !matches!(f.phase, FightPhase::Approach | FightPhase::StandOff))
+}
+
 /// Draws the weapon of every armed guard who hunts and sheathes it when
-/// he is back on his round.
+/// he is back on his round. A guard in a blow has it in his hand at once:
+/// a load in the middle of a wind-up strikes with a weapon you see.
 pub fn draw_weapons(
     time: Res<Time>,
     guards: Query<(&GuardBrain, Has<Carried>, &Children)>,
@@ -187,8 +196,9 @@ pub fn draw_weapons(
         let state = brain.0.state;
         for child in children.iter() {
             if let Ok(mut draw) = draws.get_mut(child) {
+                let from = if in_a_blow(&brain.0) { 1.0 } else { draw.drawn };
                 draw.drawn = next_draw(
-                    draw.drawn,
+                    from,
                     state.is_alert(),
                     state.is_incapacitated() || carried,
                     dt,
