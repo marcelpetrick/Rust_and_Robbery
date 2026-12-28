@@ -124,6 +124,10 @@ pub fn recipe(sound: SoundId) -> synth::Sfx {
         SoundId::DogGrowl => synth::Sfx::DogGrowl,
         SoundId::DogChew => synth::Sfx::DogChew,
         SoundId::DogWhine => synth::Sfx::DogWhine,
+        SoundId::GuardGrunt => synth::Sfx::GuardGrunt,
+        SoundId::GuardWhoosh => synth::Sfx::GuardWhoosh,
+        SoundId::PlayerThud => synth::Sfx::PlayerThud,
+        SoundId::SteelClang => synth::Sfx::SteelClang,
     }
 }
 
@@ -158,7 +162,8 @@ pub fn impact_recipe(kind: ImpactKind, floor: Floor) -> synth::Sfx {
 
 /// How many takes of a sound the bank holds. Footsteps come most often, so
 /// they get the most; the bow is heard often while aiming, so its sounds get
-/// three like landings.
+/// three like landings, and so do the sounds of a fight, where two or three
+/// guards strike in turn.
 pub fn takes(sfx: synth::Sfx) -> usize {
     match sfx {
         synth::Sfx::Footstep(_) => 6,
@@ -179,7 +184,11 @@ pub fn takes(sfx: synth::Sfx) -> usize {
         | synth::Sfx::BowDrawLow
         | synth::Sfx::BowDrawMid
         | synth::Sfx::BowDrawHigh
-        | synth::Sfx::BowDryFire => 3,
+        | synth::Sfx::BowDryFire
+        | synth::Sfx::GuardGrunt
+        | synth::Sfx::GuardWhoosh
+        | synth::Sfx::PlayerThud
+        | synth::Sfx::SteelClang => 3,
         _ => 2,
     }
 }

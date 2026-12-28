@@ -17,6 +17,9 @@ mod animals;
 mod blade;
 mod bow;
 mod chest;
+mod fight;
+#[cfg(test)]
+mod fight_tests;
 #[cfg(test)]
 mod floor_tests;
 mod harp;
@@ -689,6 +692,14 @@ pub enum Sfx {
     Rustle,
     /// A wooden peg leg with an iron tip on a hard floor: a dry "tock".
     PegTock,
+    /// A guard's grunt of effort at the start of his wind-up.
+    GuardGrunt,
+    /// The heavy, quick rush of a guard's blade in his strike.
+    GuardWhoosh,
+    /// A guard's blow landing on the player: a dull, padded thud.
+    PlayerThud,
+    /// Steel on steel in a parry or a block: a bright, ringing clang.
+    SteelClang,
 }
 
 impl Sfx {
@@ -762,6 +773,10 @@ impl Sfx {
         Sfx::DogWhine,
         Sfx::Rustle,
         Sfx::PegTock,
+        Sfx::GuardGrunt,
+        Sfx::GuardWhoosh,
+        Sfx::PlayerThud,
+        Sfx::SteelClang,
     ];
 }
 
@@ -789,6 +804,10 @@ pub fn synth(sfx: Sfx, seed: u32) -> Pcm {
         Sfx::DogWhine => (animals::dog_whine(rng), 0.5),
         Sfx::Rustle => (leaves::leaf_rustle(rng), 0.5),
         Sfx::PegTock => (steps::peg_tock(rng), 0.5),
+        Sfx::GuardGrunt => (fight::grunt(rng), 0.7),
+        Sfx::GuardWhoosh => (fight::whoosh(rng), 0.55),
+        Sfx::PlayerThud => (fight::thud(rng), 0.75),
+        Sfx::SteelClang => (fight::clang(rng), 0.7),
         Sfx::BowCreak => (bow_creak(rng), 0.5),
         Sfx::BowRelease => (bow::release(rng), 0.7),
         Sfx::BowDrawLow => (bow::draw_grain(rng, 0), 0.35),
@@ -1978,8 +1997,8 @@ mod tests {
 
     #[test]
     fn sfx_all_lists_every_effect_once() {
-        assert_eq!(Sfx::ALL.len(), 68);
-        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 68);
+        assert_eq!(Sfx::ALL.len(), 72);
+        assert_eq!(Sfx::ALL.iter().collect::<HashSet<_>>().len(), 72);
         assert!(Sfx::ALL.contains(&Sfx::ArrowSnap));
         assert!(Sfx::ALL.contains(&Sfx::BladeHit));
         assert_eq!(Floor::ALL.iter().collect::<HashSet<_>>().len(), 8);
@@ -2208,6 +2227,10 @@ mod tests {
             (Sfx::DogChew, 22_050),
             (Sfx::DogWhine, 17_640),
             (Sfx::PegTock, 4_851),
+            (Sfx::GuardGrunt, 8_379),
+            (Sfx::GuardWhoosh, 8_820),
+            (Sfx::PlayerThud, 7_718),
+            (Sfx::SteelClang, 13_230),
         ];
         for (sfx, len) in expected {
             assert_eq!(synth(sfx, 9).samples.len(), len, "{sfx:?}");
@@ -2580,7 +2603,7 @@ mod tests {
 
     /// Sines in one yardstick loop.
     const YARDSTICK_LEN: usize = 2_000_000;
-    /// Allowed synthesis time per clip, in yardsticks: 736 for the 184
+    /// Allowed synthesis time per clip, in yardsticks: 852 for the 213
     /// clips of the bank. The whole run measured about 16 yardsticks in a
     /// debug build, 14 in a release build and 226 to 486 under coverage
     /// instrumentation next to the rest of the suite.
@@ -2597,7 +2620,7 @@ mod tests {
     fn synthesis_limit_grows_with_the_clip_count() {
         assert_eq!(synthesis_limit(0), 0.0);
         assert_eq!(synthesis_limit(1), 4.0);
-        assert_eq!(synthesis_limit(184), 736.0);
+        assert_eq!(synthesis_limit(213), 852.0);
     }
 
     /// Attempts before a slow synthesis fails the test.
@@ -2782,6 +2805,10 @@ mod tests {
             (Sfx::DogWhine, 0.12183, 0.09751),
             (Sfx::Rustle, 0.08208, 0.27193),
             (Sfx::PegTock, 0.05315, 0.07586),
+            (Sfx::GuardGrunt, 0.17534, 0.06994),
+            (Sfx::GuardWhoosh, 0.06531, 0.10703),
+            (Sfx::PlayerThud, 0.08949, 0.01529),
+            (Sfx::SteelClang, 0.08584, 0.14467),
         ];
         assert_eq!(expected.len(), Sfx::ALL.len());
         for (sfx, want_rms, want_zcr) in expected {
