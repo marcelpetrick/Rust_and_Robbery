@@ -1146,6 +1146,61 @@ fn a_quicksave_in_the_middle_of_a_fight_goes_on_as_without_the_load() {
 }
 
 #[test]
+fn a_quicksave_in_the_middle_of_the_sight_memory_goes_on_as_without_the_load() {
+    use rr_core::ai::FightPhase;
+    // The thief goes dark in the stand-off, so Gerald sees nothing of him.
+    // Saved 0.5 s into the 2 s in which a fight still counts him as seen,
+    // the game goes on step by step as it did without the load: the same
+    // fight, then the search at the same step.
+    let mut app = game_app();
+    let g = gerald_fights(&mut app);
+    let brain = |app: &App| app.world().get::<GuardBrain>(g).unwrap().0.clone();
+    let mut steps = 0;
+    while !brain(&app)
+        .fight
+        .is_some_and(|f| f.phase == FightPhase::StandOff)
+    {
+        run(&mut app, 1);
+        steps += 1;
+        assert!(steps < 300, "no stand-off");
+    }
+    app.add_systems(
+        FixedUpdate,
+        (|mut exposure: ResMut<crate::stealth::PlayerExposure>| exposure.visibility = 0.0)
+            .after(crate::stealth::StealthUpdate)
+            .before(crate::guards::GuardUpdate),
+    );
+    while brain(&app).fight.is_none_or(|f| f.unseen <= 500_000) {
+        run(&mut app, 1);
+        steps += 1;
+        assert!(steps < 400, "he still sees him");
+    }
+    let save = capture(app.world_mut());
+    assert_eq!(save.guards[0].fight, brain(&app).fight);
+    let watch = |app: &mut App| {
+        (0..120)
+            .map(|_| {
+                run(app, 1);
+                let b = brain(app);
+                (b.state, b.fight)
+            })
+            .collect::<Vec<_>>()
+    };
+    let without = watch(&mut app);
+    assert!(
+        without
+            .iter()
+            .any(|(state, fight)| *state == AwarenessState::Searching && fight.is_none()),
+        "the search comes within 2 s"
+    );
+    // Through the file, as a quickload reads it.
+    let file = SaveGame::from_json(&save.to_json().unwrap()).unwrap();
+    apply(app.world_mut(), &file);
+    let with = watch(&mut app);
+    assert_eq!(with, without);
+}
+
+#[test]
 fn a_loaded_token_holder_who_no_longer_fights_frees_the_token() {
     let mut app = game_app();
     let g = gerald_fights(&mut app);

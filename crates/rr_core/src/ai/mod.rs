@@ -6,8 +6,11 @@
 //! line, alarm shout). The game also writes the guard's new `pos` and
 //! `facing` back after moving it.
 //!
-//! The guard never reads the player's position unless it has line of sight;
-//! pursuit and search steer from remembered positions only. Bodies count
+//! The guard never reads the player's position unless it has line of sight,
+//! with one exception: in a fight the player within reach of the fight
+//! counts as seen for a moment after the guard lost sight of him
+//! ([`fight::SIGHT_MEMORY`]). Pursuit and search steer from remembered
+//! positions only. Bodies count
 //! too: a guard who bumps into the player feels him ([`Perception::bumped`]),
 //! and one held up by another guard's body takes his goal as reached
 //! sooner ([`Perception::held_for`]).
@@ -26,6 +29,7 @@ pub use self::fight::{
     WeaponBlow, share_tokens,
 };
 use crate::body::GUARD_BLOW;
+use crate::bow::BowState;
 use crate::inventory::ArrowKind;
 use crate::math::{V3, clamp01};
 use crate::rng::SplitMix64;
@@ -370,7 +374,8 @@ impl Guard {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Perception {
     /// Player position at eye height (same reference as [`Guard::pos`]).
-    /// Only used when `line_of_sight` is true.
+    /// Only used when `line_of_sight` is true, or in a fight while the
+    /// player still counts as seen ([`fight::SIGHT_MEMORY`]).
     pub player_pos: V3,
     /// Player visibility from [`crate::stealth::player_visibility`].
     pub player_visibility: f32,
@@ -410,6 +415,12 @@ pub struct Perception {
     /// one there: a lure on a wall counts on the floor beside the wall. With
     /// none, the lure's own height counts.
     pub lure_floor: Option<f32>,
+    /// The player's velocity in m/s. A fighting guard reads how fast the
+    /// player backs away from him.
+    pub player_velocity: V3,
+    /// The player's bow: drawing it or holding it at full draw counts as
+    /// drawn (design 4.6); idle when it is slack or not in hand.
+    pub player_bow: BowState,
 }
 
 /// What the guard wants to do this tick.
@@ -487,9 +498,10 @@ pub fn tick(guard: &mut Guard, perception: &Perception, dt: f32) -> GuardOutput 
 /// The guard as [`share_tokens`] sees him at the start of a step of `dt`
 /// seconds, judged from what he senses in it: his fight phase while he is
 /// on his feet; how long he will have been ready by the end of the step
-/// when he is ready in it (armed, in his stand-off past his pause, seeing
-/// the player within his reach); and when his strike reaches its contact
-/// in it.
+/// when he is ready in it (armed, in his stand-off past his pause, which a
+/// drawn bow within [`fight::BOW_THREAT_RANGE`] cuts to nothing, with the
+/// player within his reach and counted as seen, as the tick counts him);
+/// and when his strike reaches its contact in it.
 pub fn contender(guard: &Guard, perception: &Perception, weapon: Weapon, dt: f32) -> Contender {
     let fight = guard.fight.filter(|_| !guard.state.is_incapacitated());
     let dt = fight::secs_to_micros(dt);
@@ -497,10 +509,18 @@ pub fn contender(guard: &Guard, perception: &Perception, weapon: Weapon, dt: f32
         flat_distance(guard.pos, perception.player_pos),
         perception.player_rise,
     );
-    let able = weapon.armed() && in_reach && sees_player(guard, perception) > 0.0;
+    let seen = fight::in_view(guard, perception, sees_player(guard, perception), dt);
+    let able = weapon.armed() && in_reach && seen;
+    let pause = |f: &Fight| {
+        if fight::bow_threat(guard, perception) {
+            0
+        } else {
+            f.pause
+        }
+    };
     let ready = fight
         .filter(|f| able && f.phase == FightPhase::StandOff)
-        .and_then(|f| f.elapsed.saturating_add(dt).checked_sub(f.pause));
+        .and_then(|f| f.elapsed.saturating_add(dt).checked_sub(pause(&f)));
     let done = fight
         .filter(|f| f.phase == FightPhase::Strike)
         .map(|f| fight::STRIKE.saturating_sub(f.elapsed))
@@ -514,10 +534,13 @@ pub fn contender(guard: &Guard, perception: &Perception, weapon: Weapon, dt: f32
 }
 
 /// Advances the guard by `dt` seconds, with the weapon and the token of
-/// `arms` (see [`fight`]).
+/// `arms` (see [`fight`]). His wounds slow him ([`pace`]), except for
+/// his step after the player in a wind-up or a strike (design 6.2).
 pub fn tick_armed(guard: &mut Guard, perception: &Perception, arms: Arms, dt: f32) -> GuardOutput {
     let mut out = think(guard, perception, arms, dt);
-    out.speed *= pace(guard);
+    if !guard.fight.is_some_and(|f| f.phase.holds_token()) {
+        out.speed *= pace(guard);
+    }
     out.bark = out.bark.or_else(|| guard.pending_bark.take());
     out.shout_alert |= std::mem::take(&mut guard.pending_shout);
     out
@@ -996,8 +1019,8 @@ fn pursue(g: &mut Guard, p: &Perception) -> GuardOutput {
 }
 
 fn pursuit(g: &mut Guard, p: &Perception, sight: f32, arms: Arms, dt: f32) -> GuardOutput {
-    if sight > 0.0 {
-        return fight::engage(g, p, arms, dt);
+    if fight::in_view(g, p, sight, fight::secs_to_micros(dt)) {
+        return fight::engage(g, p, sight, arms, dt);
     }
     let center = g.last_known.unwrap_or(g.pos);
     let mut out = begin_search(g, center);
@@ -1077,14 +1100,16 @@ fn faces_last_known(g: &Guard) -> bool {
         .is_some_and(|lk| g.facing.normalize().dot((lk - g.pos).normalize()) >= KNOCKOUT_FACING_DOT)
 }
 
-/// Blackjack takedown. Succeeds unless the guard is already down, or is
-/// alerted or pursuing while facing its last known threat position (it sees
-/// the blow coming). Returns true when the guard is now unconscious.
+/// Blackjack takedown. Succeeds unless the guard is already down, is in a
+/// fight (braced from every side, design 6.3), or is alerted or pursuing
+/// while facing its last known threat position (it sees the blow coming).
+/// Returns true when the guard is now unconscious.
 pub fn knock_out(guard: &mut Guard) -> bool {
-    let braced = matches!(
-        guard.state,
-        AwarenessState::Alerted | AwarenessState::Pursuit
-    ) && faces_last_known(guard);
+    let braced = guard.fight.is_some()
+        || (matches!(
+            guard.state,
+            AwarenessState::Alerted | AwarenessState::Pursuit
+        ) && faces_last_known(guard));
     if guard.state.is_incapacitated() || braced {
         return false;
     }

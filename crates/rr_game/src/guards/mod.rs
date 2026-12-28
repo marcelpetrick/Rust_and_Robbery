@@ -19,6 +19,7 @@ pub mod model;
 
 use crate::bridge::{v3, vec3};
 use crate::collision::{Aabb, Capsule};
+use crate::equipment::Hands;
 use crate::hud::{SubtitleLine, Subtitles, VoiceId, reading_time};
 use crate::level::StaticWorld;
 use crate::level::blueprint::LevelLayout;
@@ -43,6 +44,7 @@ use rr_core::body::{
     BODY_CONTACT, GIVE_WAY_WAIT, beside_path, gives_way, guard_clearance, has_passed, head_on,
     keep_clear, same_way, step_round,
 };
+use rr_core::bow::BowState;
 use rr_core::campaign::layout::{GuardDef, GuardRole};
 use rr_core::light::Occlusion;
 use rr_core::math::V3;
@@ -862,7 +864,8 @@ pub fn sync_nav(
 }
 
 /// One brain tick for every conscious guard. Each guard first senses the
-/// world as it stands at the start of the step; then the attack token is
+/// world as it stands at the start of the step, the player's velocity and
+/// a drawn bow in the hands ([`Hands`]) included; then the attack token is
 /// shared ([`share_tokens`]); then each guard thinks with his weapon and
 /// the token. A blow's wind-up, strike and hit become events, a hit also
 /// damage, and the arm follows the blow (D4).
@@ -870,8 +873,7 @@ pub fn sync_nav(
 pub fn guard_think(
     time: Res<Time>,
     phase: Res<Phase>,
-    state: Res<PlayerState>,
-    footing: Res<PlayerFooting>,
+    (state, footing, hands): (Res<PlayerState>, Res<PlayerFooting>, Option<Res<Hands>>),
     exposure: Res<PlayerExposure>,
     occ: Res<Occluders>,
     mut noises: MessageReader<Noise>,
@@ -905,6 +907,8 @@ pub fn guard_think(
     let feet = state.position();
     let player_eye = v3(feet + Vec3::Y * state.eye_height);
     let player_chest = v3(chest(&state));
+    let player_velocity = v3(state.body.velocity);
+    let player_bow = hands.map_or(BowState::Idle, |h| h.bow);
     // A dead or departed player is not there to be seen.
     let visibility = if phase.is_playing() {
         exposure.visibility
@@ -941,6 +945,8 @@ pub fn guard_think(
             p.held_for = walk.held_for;
             p.sentry = sentry;
             p.lure_floor = lure_floor(level.as_deref(), p.lure.filter(|_| sentry));
+            p.player_velocity = player_velocity;
+            p.player_bow = player_bow;
             let rival = contender(&brain.0, &p, info.body.weapon, dt);
             (entity, p, rival)
         })
@@ -1603,7 +1609,13 @@ pub fn guard_move(
             .map(|f| f - new_feet)
             .filter(|d| d.xz().length() > 0.05)
             .or_else(|| moving.then_some(step));
-        let new_yaw = look_dir.map_or(yaw, |d| turn_towards(yaw, yaw_towards(d), TURN_RATE * dt));
+        // In his wind-up and his strike a guard turns slowly (design 6.3).
+        let rate = brain
+            .0
+            .fight
+            .and_then(|f| f.phase.turn_limit())
+            .unwrap_or(TURN_RATE);
+        let new_yaw = look_dir.map_or(yaw, |d| turn_towards(yaw, yaw_towards(d), rate * dt));
         if !down {
             transform.translation = new_feet;
             transform.rotation = Quat::from_rotation_y(new_yaw);

@@ -12,6 +12,10 @@ hand-written section of this file is put above them.
   0.8 s: step back during the wind-up and the blow misses. One guard strikes at a time. A sword takes 50 health, Gerald's
   wooden practice sword and a club 34; servants and sleepers carry no weapon. A guard shouts the alarm once per hunt
   (WISH-068).
+- **ai:** A fighting guard follows you. He runs after a player who backs away, keeps a metre from you while he waits,
+  steps after you while he winds up and turns slowly then, so sprinting round him dodges the blow. A drawn bow close by
+  makes him run in and strike at once. In a fight he keeps you in mind for 2 s after he loses sight of you, and he
+  cannot be coshed (WISH-068).
 - **save:** Saves are version 6 and keep a fight in progress. Older saves load with no fight under way; 0.10.x refuses a
   version 6 save.
 

@@ -14,7 +14,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{Guard, GuardId, GuardOutput, Perception, flat_distance, pursue};
-use crate::body::GUARD_BLOW;
+use crate::body::{GUARD_BLOW, GUARD_STAND_OFF};
+use crate::bow::BowState;
 use crate::health::DamageCause;
 use crate::math::V3;
 use crate::rng::SplitMix64;
@@ -45,6 +46,21 @@ pub const FIGHT_RANGE: f32 = 2.0;
 /// A guard leaves the fight for the pursuit when the player is farther
 /// than this on the ground, in metres.
 pub const FIGHT_LEAVE: f32 = 2.5;
+/// In a fight the player within [`FIGHT_LEAVE`] counts as seen this long
+/// after the guard last saw him, whatever his facing (design 6.3, "Sight
+/// in a fight").
+pub const SIGHT_MEMORY: Micros = 2_000_000;
+/// A drawn bow this close to a fighting guard, on the ground, makes him run
+/// in and cuts his pause to nothing (design 6.2, plan D14), in metres.
+pub const BOW_THREAT_RANGE: f32 = 4.0;
+/// Fastest turn of a guard in his wind-up and his strike, in radians per
+/// second (design 6.3, "Side step").
+pub const FIGHT_TURN_RATE: f32 = 1.5;
+/// How much farther than the stand-off, beyond the player's own step in
+/// that tick, a guard may stand from a player who backs away and still
+/// count as arrived at the stand-off, in metres: the slack of a body rule
+/// and a path.
+pub const STAND_OFF_SLACK: f32 = 0.01;
 /// Half the arc in front of a guard in which his strike lands, in degrees.
 pub const STRIKE_HALF_ARC_DEG: f32 = 60.0;
 /// Attack tokens that serve all guards together until F2.
@@ -147,6 +163,12 @@ impl FightPhase {
     pub fn holds_token(self) -> bool {
         matches!(self, Self::WindUp | Self::Strike)
     }
+
+    /// The fastest a guard turns in this phase, in radians per second;
+    /// none where his body turns as it always does.
+    pub fn turn_limit(self) -> Option<f32> {
+        self.holds_token().then_some(FIGHT_TURN_RATE)
+    }
 }
 
 /// One guard's fight, saved with him (study S3).
@@ -161,6 +183,8 @@ pub struct Fight {
     pub pause: Micros,
     /// Time in a row the player has been out of his reach in the stand-off.
     pub out_of_reach: Micros,
+    /// Time since he last saw the player, carried from phase to phase.
+    pub unseen: Micros,
 }
 
 impl Fight {
@@ -171,6 +195,7 @@ impl Fight {
             elapsed: 0,
             pause: 0,
             out_of_reach: 0,
+            unseen: 0,
         }
     }
 
@@ -341,6 +366,51 @@ pub fn share_tokens(
     })
 }
 
+/// Whether the player holds a drawn bow within [`BOW_THREAT_RANGE`] of
+/// the guard, on the ground.
+pub(super) fn bow_threat(g: &Guard, p: &Perception) -> bool {
+    p.player_bow != BowState::Idle && flat_distance(g.pos, p.player_pos) <= BOW_THREAT_RANGE
+}
+
+/// Whether the guard counts the player as seen in a step of `dt`: he sees
+/// him (`sight` above 0), or he fights him, the player is within
+/// [`FIGHT_LEAVE`] and the guard will have seen him less than
+/// [`SIGHT_MEMORY`] ago at the end of the step. The tick and
+/// [`super::contender`] ask the same.
+pub(super) fn in_view(g: &Guard, p: &Perception, sight: f32, dt: Micros) -> bool {
+    sight > 0.0
+        || g.fight.is_some_and(|f| {
+            f.unseen.saturating_add(dt) < SIGHT_MEMORY
+                && flat_distance(g.pos, p.player_pos) <= FIGHT_LEAVE
+        })
+}
+
+/// How fast the player backs away from the guard, on the ground, in m/s;
+/// negative when he comes closer.
+fn retreat(g: &Guard, p: &Perception) -> f32 {
+    let away = (p.player_pos - g.pos).horizontal().normalize();
+    p.player_velocity.horizontal().dot(away)
+}
+
+/// Whether an approaching guard with the player within his reach has
+/// arrived: at once when the player does not back away (a body or a wall
+/// may hold the guard farther off), else at the stand-off, plus the
+/// player's step of a tick of `secs` and [`STAND_OFF_SLACK`].
+fn arrived(ground: f32, backing: f32, secs: f32) -> bool {
+    backing <= 0.0 || ground <= GUARD_STAND_OFF + backing * secs + STAND_OFF_SLACK
+}
+
+/// The speed of an approach: his run at a drawn bow, else his walk plus
+/// the speed at which the player backs away, at most his run (design 6.2).
+fn approach_speed(g: &Guard, p: &Perception, backing: f32) -> f32 {
+    let run = g.params.run_speed;
+    if bow_threat(g, p) {
+        run
+    } else {
+        (g.params.walk_speed + backing.max(0.0)).min(run)
+    }
+}
+
 /// Whether `target` lies within [`STRIKE_HALF_ARC_DEG`] of the guard's
 /// facing, on the ground.
 fn in_arc(g: &Guard, target: V3) -> bool {
@@ -362,15 +432,25 @@ fn stand_off(rng: &mut SplitMix64) -> Fight {
     }
 }
 
-/// A pursuing guard who sees the player, for a step of `dt` seconds: he
-/// fights him at close quarters with the weapon of `arms`, else pursues
-/// him. A fight begins within [`FIGHT_RANGE`] for an armed guard who could
-/// reach the player there and ends beyond [`FIGHT_LEAVE`]. The approach
-/// becomes the stand-off once the player is within his reach, and the
-/// stand-off goes back to the approach after [`OUT_OF_REACH_LIMIT`] out of
-/// it. The first stand-off of a guard who has not shouted in this hunt
-/// calls for help (D21).
-pub(super) fn engage(g: &mut Guard, p: &Perception, arms: Arms, dt: f32) -> GuardOutput {
+/// A pursuing guard who counts the player as seen ([`in_view`]; he sees
+/// `sight` of him), for a step of `dt` seconds: he fights him at close
+/// quarters with the weapon of `arms`, else pursues him. A fight begins
+/// within [`FIGHT_RANGE`] for an armed guard who could reach the player
+/// there and ends beyond [`FIGHT_LEAVE`]. The approach becomes the
+/// stand-off once he has [`arrived`] with the player within his reach,
+/// and the stand-off goes back to the approach after
+/// [`OUT_OF_REACH_LIMIT`] out of it. The first stand-off of a guard who
+/// has not shouted in this hunt calls for help (D21). He walks up in the
+/// approach ([`approach_speed`]), holds the stand-off at his run, steps
+/// after the player at his walk in the wind-up and the strike, and is
+/// rooted in the recovery and the stagger.
+pub(super) fn engage(
+    g: &mut Guard,
+    p: &Perception,
+    sight: f32,
+    arms: Arms,
+    dt: f32,
+) -> GuardOutput {
     let ground = flat_distance(g.pos, p.player_pos);
     let in_reach = GUARD_BLOW.reaches(ground, p.player_rise);
     let can_reach = GUARD_BLOW.on_ground(p.player_rise).is_some();
@@ -390,8 +470,15 @@ pub(super) fn engage(g: &mut Guard, p: &Perception, arms: Arms, dt: f32) -> Guar
         face: Some(p.player_pos),
         ..GuardOutput::default()
     };
+    let secs = dt;
     let dt = secs_to_micros(dt);
-    if fight.phase == FightPhase::Approach && in_reach {
+    let unseen = if sight > 0.0 {
+        0
+    } else {
+        fight.unseen.saturating_add(dt)
+    };
+    let backing = retreat(g, p);
+    if fight.phase == FightPhase::Approach && in_reach && arrived(ground, backing, secs) {
         fight = stand_off(&mut g.rng);
         out.shout_alert = !g.shouted;
         g.shouted = true;
@@ -408,11 +495,13 @@ pub(super) fn engage(g: &mut Guard, p: &Perception, arms: Arms, dt: f32) -> Guar
     }
     let hit = in_reach && in_arc(g, p.player_pos) && p.line_of_sight;
     out.fight = advance(&mut fight, &mut g.rng, arms.grant, dt, hit);
+    fight.unseen = unseen;
     g.fight = Some(fight);
     let speed = match fight.phase {
-        FightPhase::Approach => Some(g.params.walk_speed),
+        FightPhase::Approach => Some(approach_speed(g, p, backing)),
         FightPhase::StandOff => Some(g.params.run_speed),
-        _ => None,
+        FightPhase::WindUp | FightPhase::Strike => Some(g.params.walk_speed),
+        FightPhase::Recovery | FightPhase::Stagger => None,
     };
     if let Some(speed) = speed {
         out.desired_move = Some(p.player_pos);

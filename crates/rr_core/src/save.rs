@@ -1130,6 +1130,7 @@ mod tests {
                 elapsed,
                 pause: 612_345,
                 out_of_reach: 333_333,
+                unseen: 1_234_567,
             });
             save.tokens = vec![GuardId(1)];
             save.block = Block {
