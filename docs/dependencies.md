@@ -19,7 +19,8 @@ crates, cargo tools, GitHub Actions, actionlint, uv, Node.js and Rust by their r
 version is the latest stable release except the open deferrals below. The lock of the SBOM validators took `webcolors`
 26.12.0 (BSD-3-Clause), which `jsonschema` brings in. The Node.js and the other Python lock had nothing newer. The
 GitHub Actions are now pinned by commit SHA. The direct crates and the cargo tools were looked up on crates.io the same
-day, and `cargo update` took the newer transitive crate `proc-macro2` 1.0.112.
+day, and `cargo update` took the newer transitive crate `proc-macro2` 1.0.112. Looked up again on 2026-12-28: `proc-macro2` 1.0.113,
+`syn` 3.0.11 and `tokio` 1.55.1 are taken; `flate2` 1.2.0 waits (DEF-005).
 
 ## Rust crates
 
