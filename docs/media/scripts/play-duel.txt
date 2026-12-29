@@ -6,10 +6,10 @@
 # (0.11.0, design 6.3): a cut from the left as he comes on rings off his
 # blade. The thief steps back from his first blow, which misses, and cuts
 # from the right into his recovery, which staggers him back. Gustav comes on
-# again, the thief steps back from his second blow and a cut from the left in
-# that recovery fells him; the thief takes a short step back to watch him
-# fall. Each wounding cut meets him about 195 ms after its press, in his
-# recovery.
+# again and winds up; the thief raises the sword across and catches his second
+# blow on it, and a cut from the left in that recovery fells him; the thief
+# takes a short step back to watch him fall. Each wounding cut meets him about
+# 195 ms after its press, in his recovery.
 100 hold forward
 158 press attack
 162 release forward
@@ -17,8 +17,8 @@
 284 hold back
 298 release back
 315 press attack
-430 hold back
-444 release back
-459 press attack
-476 hold back
-484 release back
+440 hold cancel
+488 release cancel
+492 press attack
+510 hold back
+518 release back

@@ -1159,7 +1159,7 @@ An old copy of the game can look just like a new one. Check which build you star
 1. In a terminal, run `./rust_and_robbery --version` (Windows: `rust_and_robbery.exe --version`).
    You see one line in the form `Rust & Robbery <version> (<commit>, release)`, and the game does not start.
 2. Read the line.
-   - `<version>` is the game version, for example `0.10.0`.
+   - `<version>` is the game version, for example `0.11.0`.
    - `<commit>` is the short ID of the commit (the saved state of the source code) the program was built from, seven characters such as `a1b2c3d`.
      `-dirty` after it means the source code had changes that were not committed. Changes to other files, such as the documentation, do not count. `unknown` means it was built without git.
    - `release` is the fast build that releases use. `debug` is a slower build for developers.
@@ -1320,7 +1320,7 @@ picture list; `docs/media/scripts/clips.txt` names the scene, the first and the 
 - [Leaving the yard and completing the tutorial](media/complete.gif) (`docs/media/complete.gif`)
 - [Bruno walks past the thief in the mansion hall](media/pass.gif) (`docs/media/pass.gif`, scene `play-hall`)
 - [A knock-out from behind](media/knockout.gif) (`docs/media/knockout.gif`, scene `play-knockout`)
-- [Sword cuts at the mansion gate](media/duel.gif) (`docs/media/duel.gif`, scene `play-duel`)
+- [A sword fight at the mansion gate, with a parry and a block](media/duel.gif) (`docs/media/duel.gif`, scene `play-duel`)
 
 A busy clip is made smaller until it is under 3 MB: first 96 and 64 instead of 128 colours at 480 pixels wide, then 64
 and 48 colours at 440 pixels wide.

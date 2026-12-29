@@ -15,6 +15,7 @@
 
 use bevy::prelude::*;
 use rr_core::ai::{AwarenessState, LETHAL_POINTS, MAIL_SLASH_POINTS};
+use rr_core::block::BLOCK_COST;
 use rr_core::light::{Aabb, AabbOccluders, Occlusion};
 use rr_game::arrows::Arrow;
 use rr_game::bridge::{v3, vec3};
@@ -30,7 +31,7 @@ use rr_game::player::motor::Stance;
 use rr_game::player::{PlayerCamera, PlayerState};
 use rr_game::stealth::{Occluders, PlayerExposure};
 use rr_game::viewmodel::blow::{HIT_STOP, Stroke};
-use rr_game::vitals::PlayerHealth;
+use rr_game::vitals::{PlayerBlock, PlayerHealth};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -1922,7 +1923,7 @@ const DUEL_AFTER: std::ops::RangeInclusive<u32> = 54..=72;
 /// Frames of the duel clip: two to seven seconds. Since 0.11.0 Gustav
 /// parries a cut from the front before his blow, and the cuts that wound him
 /// each wait for a recovery of his after a blow the thief stepped back from
-/// (design 6.3), so the clip holds two of his blows.
+/// or blocked (design 6.3 and 7), so the clip holds two of his blows.
 const DUEL_SPAN: std::ops::RangeInclusive<u32> = 120..=420;
 
 /// A cut that landed in a headless run: its frame, whether it came from
@@ -1948,6 +1949,8 @@ fn the_duel_clip_holds_both_cuts_and_a_second_of_the_fall() {
     let mut last_t: Option<f32> = None;
     let mut was_landed = false;
     let mut hurt = None;
+    let mut blocked = Vec::new();
+    let mut last_stamina: Option<f32> = None;
     let mut slump = 0.0;
     let mut lying_out_of_view = Vec::new();
     for frame in 1..=end {
@@ -1958,6 +1961,13 @@ fn the_duel_clip_holds_both_cuts_and_a_second_of_the_fall() {
         if health.hp < health.max && hurt.is_none() {
             hurt = Some(frame);
         }
+        // A raised block that catches a blow takes a quarter at once.
+        if world.resource::<PlayerBlock>().0.raised
+            && last_stamina.is_some_and(|last| last - health.stamina >= BLOCK_COST - 0.01)
+        {
+            blocked.push(frame);
+        }
+        last_stamina = Some(health.stamina);
         let (gustav, brain, parry) = world
             .query::<(Entity, &GuardBrain, &GuardInfo, &GuardWalk)>()
             .iter(world)
@@ -1992,7 +2002,7 @@ fn the_duel_clip_holds_both_cuts_and_a_second_of_the_fall() {
     }
     let _ = std::fs::remove_dir_all(dir);
     println!(
-        "duel: blows begin on {began:?}, land on {landings:?}; the thief is hurt on {hurt:?}; the clip is {first}..={end}"
+        "duel: blows begin on {began:?}, land on {landings:?}; the thief is hurt on {hurt:?} and blocks on {blocked:?}; the clip is {first}..={end}"
     );
     assert_eq!(hurt, None, "duel: Gustav catches the thief");
     // Gustav, a sentry, wears mail: each slash gives him two points, and
@@ -2001,7 +2011,7 @@ fn the_duel_clip_holds_both_cuts_and_a_second_of_the_fall() {
     let [
         (cut, from_right, state, points, first_parried),
         (parry, from_left, guarded, kept, parried),
-        (_, right_again, still, both, second_parried),
+        (third, right_again, still, both, second_parried),
         (fell, left_again, dead, all, last_parried),
     ] = landings[..]
     else {
@@ -2035,6 +2045,10 @@ fn the_duel_clip_holds_both_cuts_and_a_second_of_the_fall() {
         (left_again, dead, all, last_parried),
         (Some(false), AwarenessState::Dead, LETHAL_POINTS, false),
         "duel: the last cut"
+    );
+    assert!(
+        blocked.len() == 1 && third < blocked[0] && blocked[0] < fell,
+        "duel: the thief blocks one blow between the last two cuts"
     );
     let lead = began.first().expect("a blow").checked_sub(first);
     assert!(
