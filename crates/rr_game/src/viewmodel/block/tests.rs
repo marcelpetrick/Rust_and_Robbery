@@ -124,6 +124,10 @@ fn the_raised_sword_lies_across_the_upper_view() {
     // The blade lies more across than upright on a 16:9 picture.
     let rise = (point.y - guard.y).abs() / ((guard.x - point.x) * 16.0 / 9.0);
     assert!(rise < 0.2, "the blade rises {rise}");
+    // Its flat side faces the eye, or the blade would show as a hairline.
+    let middle = pose.transform_point(Vec3::Y * (GUARD_Y + SWORD_POINT) / 2.0);
+    let flat = (pose.rotation * Vec3::Z).dot(-middle.normalize()).abs();
+    assert!(flat > 0.4, "the blade turns {flat} of its flat to the eye");
 }
 
 #[test]

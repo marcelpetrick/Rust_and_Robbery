@@ -24,8 +24,8 @@ use std::f32::consts::TAU;
 pub const BLOCK_UP: Key = Key::new(Vec3::new(0.3, 0.0, -0.42), -0.6, -0.1);
 /// The block: the hand high on the right and close in, within the arm's
 /// reach, the blade across the upper third of the view, its point to the
-/// left and further away.
-pub const BLOCK_KEY: Key = Key::new(Vec3::new(0.22, 0.14, -0.35), -1.25, 1.15).turned(-0.3, 0.0);
+/// left and further away, rolled so that its flat side faces the eye.
+pub const BLOCK_KEY: Key = Key::new(Vec3::new(0.22, 0.14, -0.35), -1.25, 1.15).turned(-0.3, 1.0);
 /// Seconds for the block to come fully up.
 pub const BLOCK_RAISE: f32 = 0.15;
 /// Seconds for the block to go fully down: as long as a cut's wind-up,
