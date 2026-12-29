@@ -21,7 +21,7 @@ use rr_game::bridge::{v3, vec3};
 use rr_game::equipment::Hands;
 use rr_game::flinch::Flinch;
 use rr_game::guards::model::rig::GuardLantern;
-use rr_game::guards::{GuardBody, GuardBrain, GuardInfo};
+use rr_game::guards::{GuardBody, GuardBrain, GuardInfo, GuardWalk};
 use rr_game::hud::{Notice, Subtitles};
 use rr_game::level::blueprint::LightKind;
 use rr_game::level::{GameLight, moon_direction};
@@ -1919,14 +1919,16 @@ fn the_duel_needs_a_right_cut_in_its_hit_stop_and_gustav_flinching_close() {
 const DUEL_LEAD: u32 = 30;
 /// Frames the duel clip runs on after the last cut lands: about a second.
 const DUEL_AFTER: std::ops::RangeInclusive<u32> = 54..=72;
-/// Frames of the duel clip: two to seven seconds. Since 0.11.0 the second
-/// and the third cut each wait for a recovery of Gustav's after a blow the
-/// thief stepped back from (design 6.3), so the clip holds two of his blows.
+/// Frames of the duel clip: two to seven seconds. Since 0.11.0 Gustav
+/// parries a cut from the front before his blow, and the cuts that wound him
+/// each wait for a recovery of his after a blow the thief stepped back from
+/// (design 6.3), so the clip holds two of his blows.
 const DUEL_SPAN: std::ops::RangeInclusive<u32> = 120..=420;
 
 /// A cut that landed in a headless run: its frame, whether it came from
-/// the right, and Gustav's state and wound points right after it.
-type Landing = (u32, Option<bool>, AwarenessState, u8);
+/// the right, Gustav's state and wound points right after it, and whether
+/// he parried it.
+type Landing = (u32, Option<bool>, AwarenessState, u8, bool);
 
 #[test]
 fn the_duel_clip_holds_both_cuts_and_a_second_of_the_fall() {
@@ -1956,11 +1958,11 @@ fn the_duel_clip_holds_both_cuts_and_a_second_of_the_fall() {
         if health.hp < health.max && hurt.is_none() {
             hurt = Some(frame);
         }
-        let (gustav, brain) = world
-            .query::<(Entity, &GuardBrain, &GuardInfo)>()
+        let (gustav, brain, parry) = world
+            .query::<(Entity, &GuardBrain, &GuardInfo, &GuardWalk)>()
             .iter(world)
-            .find(|(_, _, info)| info.name == "Gustav")
-            .map(|(e, brain, _)| (e, brain.0.clone()))
+            .find(|(_, _, info, _)| info.name == "Gustav")
+            .map(|(e, brain, _, walk)| (e, brain.0.clone(), walk.parry))
             .expect("Gustav");
         slump = world
             .query::<(&ChildOf, &GuardBody)>()
@@ -1978,7 +1980,9 @@ fn the_duel_clip_holds_both_cuts_and_a_second_of_the_fall() {
                 Some(Stroke::Slash { from_right }) => Some(from_right),
                 _ => None,
             };
-            landings.push((frame, side, brain.state, brain.points));
+            // A parry of this frame is younger than a frame (`GuardWalk.parry`).
+            let parried = parry.is_some_and(|since| since < 0.05);
+            landings.push((frame, side, brain.state, brain.points, parried));
         }
         was_landed = hands.shown.landed;
         // Once he lies on the ground, the picture still holds him.
@@ -1992,18 +1996,20 @@ fn the_duel_clip_holds_both_cuts_and_a_second_of_the_fall() {
     );
     assert_eq!(hurt, None, "duel: Gustav catches the thief");
     // Gustav, a sentry, wears mail: each slash gives him two points, and
-    // he falls at six (combat design, section 8).
+    // he falls at six (combat design, section 8). From the front he parries
+    // a cut before his first blow (design 6.3).
     let [
-        (cut, from_right, state, points),
-        (second, from_left, still, both),
-        (fell, right_again, dead, all),
+        (cut, from_right, state, points, first_parried),
+        (parry, from_left, guarded, kept, parried),
+        (_, right_again, still, both, second_parried),
+        (fell, left_again, dead, all, last_parried),
     ] = landings[..]
     else {
-        panic!("duel: three cuts land, not {landings:?}");
+        panic!("duel: four cuts meet him, not {landings:?}");
     };
     assert_eq!(
-        (from_right, points),
-        (Some(true), MAIL_SLASH_POINTS),
+        (from_right, points, first_parried),
+        (Some(true), MAIL_SLASH_POINTS, false),
         "duel: the first cut"
     );
     assert!(
@@ -2011,18 +2017,24 @@ fn the_duel_clip_holds_both_cuts_and_a_second_of_the_fall() {
         "duel: Gustav stays on his feet after the first cut"
     );
     assert_eq!(
-        (from_left, both),
-        (Some(false), 2 * MAIL_SLASH_POINTS),
-        "duel: the second cut"
+        (from_left, kept, parried),
+        (Some(false), MAIL_SLASH_POINTS, true),
+        "duel: Gustav parries the second cut"
+    );
+    assert!(guarded.is_alert(), "duel: Gustav fights on after his parry");
+    assert_eq!(
+        (right_again, both, second_parried),
+        (Some(true), 2 * MAIL_SLASH_POINTS, false),
+        "duel: the third cut"
     );
     assert!(
         still.is_alert(),
-        "duel: Gustav stays on his feet after the second cut"
+        "duel: Gustav stays on his feet after the third cut"
     );
     assert_eq!(
-        (right_again, dead, all),
-        (Some(true), AwarenessState::Dead, LETHAL_POINTS),
-        "duel: the third cut"
+        (left_again, dead, all, last_parried),
+        (Some(false), AwarenessState::Dead, LETHAL_POINTS, false),
+        "duel: the last cut"
     );
     let lead = began.first().expect("a blow").checked_sub(first);
     assert!(
@@ -2030,8 +2042,8 @@ fn the_duel_clip_holds_both_cuts_and_a_second_of_the_fall() {
         "duel: the clip starts just before the first blow"
     );
     assert!(
-        cut <= row.frame && row.frame < second,
-        "duel: the picture lies between the first two cuts"
+        cut <= row.frame && row.frame < parry,
+        "duel: the picture lies between the first cut and the parry"
     );
     assert!(
         DUEL_AFTER.contains(&(end - fell)),

@@ -3647,9 +3647,44 @@ fn a_staggered_guard_stops_at_a_wall_behind_him() {
         !collision.overlaps(now + Vec3::Y * NAV_LOW, GUARD_CAPSULE),
         "in the wall: {now}"
     );
-    // He slides up to it, one step short of it at most.
+    // He slides up to it, one step short of it at most. The last step of
+    // the slide goes straight back too, and ends on the face of the wall
+    // within the rounding of f32.
     let back = now.x - gf.x;
-    assert!(back > 0.25 && back <= 0.3, "{back}");
+    assert!(back > 0.25 && back <= 0.3 + 1e-4, "{back}");
+}
+
+#[test]
+fn neither_a_peg_leg_nor_giving_way_shortens_the_stagger_slide() {
+    let slide = rr_core::ai::fight::openings::STAGGER_SLIDE;
+    for case in ["peg leg", "giving way"] {
+        let (mut app, g) = rooted_fight(1.0);
+        if case == "peg leg" {
+            app.world_mut().get_mut::<GuardInfo>(g).unwrap().peg = Some(PegSide::Left);
+        }
+        run_until_phase(&mut app, g, FightPhase::Recovery);
+        let before = cut_in_his_recovery(&mut app, g);
+        for _ in 0..300 {
+            if case == "giving way" {
+                // He gives way to himself: it holds as long as he walks.
+                app.world_mut().get_mut::<GuardWalk>(g).unwrap().give_way = Some(GiveWay {
+                    other: g,
+                    ahead: Vec3::X,
+                    waited: 0.0,
+                });
+            }
+            run(&mut app, 1);
+            if brain(&app, g)
+                .fight
+                .is_some_and(|f| f.phase == FightPhase::Approach)
+            {
+                break;
+            }
+        }
+        let back = feet(&app, g) - before;
+        assert!((back.length() - slide).abs() < 0.01, "{case}: {back}");
+        assert!(back.x > slide - 0.01, "{case}: straight back: {back}");
+    }
 }
 
 #[test]
@@ -3784,6 +3819,22 @@ fn run_until_phase(app: &mut App, g: Entity, phase: FightPhase) {
         run(app, 1);
     }
     panic!("Gerald never reached {phase:?}");
+}
+
+#[test]
+fn the_step_of_his_grant_keeps_its_moment_for_a_cut_in_it() {
+    // A cut later in the step of his grant finds him in his wind-up
+    // (`openings::cut`): the walk keeps the moment of the grant.
+    let (mut app, g) = rooted_fight(1.0);
+    run_until_phase(&mut app, g, FightPhase::WindUp);
+    let walk = app.world().get::<GuardWalk>(g).unwrap().clone();
+    let begun = brain(&app, g).fight.unwrap().elapsed;
+    let step = rr_core::ai::fight::secs_to_micros(1.0 / 60.0);
+    assert_eq!(walk.step_start.map(|f| f.phase), Some(FightPhase::StandOff));
+    assert_eq!(walk.step_grant.map(|at| at + begun), Some(step));
+    run(&mut app, 1);
+    let walk = app.world().get::<GuardWalk>(g).unwrap();
+    assert_eq!(walk.step_grant, None, "the next step has none");
 }
 
 #[test]

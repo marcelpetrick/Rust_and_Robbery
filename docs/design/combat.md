@@ -589,7 +589,9 @@ stagger does not restart it. The flinch, the owed stagger and the lock are saved
 6). A parry plays one clang (`SoundId::SteelClang`), makes a `NoiseKind::Clash` of loudness 1.2 at his chest, sets
 `GuardWalk.parry` for his pose, and gives no wound, no bark and no blade-hit sound; the player's sword stops in its hit
 stop as on a body. The player's blows run on the fixed clock (study S4): attack presses and releases are stamped with
-the game time of the frame that reads them (`equipment::stamp_attack`, after `send_commands`), `equipment::melee` runs
+the moment of the frame that reads them on the fixed clock (`equipment::stamp_attack`, after `send_commands`, through
+`equipment::fixed_stamp`: the time the fixed steps have run and still owe, plus the frame's step; the world clock runs
+one frame ahead for each pause, so a stamp on it came later and later), `equipment::melee` runs
 in `FixedUpdate` after the guards and the damage, splits each step at the stamped edges and finds where in the step
 the blade meets a body (`arc::first_hit_at`); the cut is judged on the guard's fight as it stood at that moment
 (`openings::cut`, projected from the start of the step), and its wound is carried on to the end of the step. The
@@ -598,7 +600,11 @@ the drawn weapon. Differences from 6.3 and S4:
 
 - Within one fixed step (1/60 s) the guard's step runs first, so his contact in the step of a cut comes first even when
   the cut came a few milliseconds earlier in it; at an exact tie the guard's contact comes first, as S4 proposes. A
-  guard who would have been granted a token later in the step of a wound starts his wind-up one step later.
+  guard given a token in the step of a cut is judged at the cut's moment: a cut at or after the grant finds him in the
+  wind-up it began, which a wound does not stop; a wound before it makes him flinch in his stand-off and draw a new
+  pause, and the next step frees the token. With a drawn bow close by he has no pause, but a flinch still roots him:
+  he is ready, and winds up, only when it ends. The stagger's slide keeps its speed with a peg leg and while he gives
+  way, and its last step, in which the stagger ends, goes straight back too.
 - Edges are stamped when a frame reads them, not when the button moved: at 10 fps a press can be stamped up to a frame
   late (S4: the native input path has no timestamps; not verified).
 - "The rule ends when he leaves the fight": the lock is part of his fight, so it ends when the fight ends (pursuit or

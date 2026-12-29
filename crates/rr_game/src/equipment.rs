@@ -16,7 +16,8 @@
 //! a wall and on one target only.
 //!
 //! The blows run on the fixed clock (study S4): [`stamp_attack`] stamps
-//! each attack press and release with the game time, [`melee`] moves the
+//! each attack press and release with its moment on the fixed clock
+//! ([`fixed_stamp`]), [`melee`] moves the
 //! blow on in each fixed step after the guards, piece by piece between the
 //! stamped edges, and judges a cut on a guard's fight at its moment
 //! (`rr_core::ai::fight::openings`): a guard who parries it clangs and
@@ -498,7 +499,7 @@ pub fn use_bow(
 /// at which it came in (study S4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Edge {
-    /// Game time of the edge, on the clock of `Time<Virtual>`.
+    /// Moment of the edge on the fixed clock ([`fixed_stamp`]).
     pub at: Duration,
     /// Pressed (true) or let go.
     pub down: bool,
@@ -521,13 +522,27 @@ pub struct AttackButton {
     pub turn: f32,
 }
 
-/// Stamps the attack presses and releases of this frame with the game
-/// time, before the fixed steps of the frame run, so each step finds the
-/// edges that fall inside it at their own moments (study S4). An edge is
-/// stamped with the game time of the frame that reads it, as the blows
-/// were started when they ran once a frame. A paused game takes none.
+/// The moment of the frame that reads an input, on the line of the fixed
+/// clock: the time the fixed steps have run and the time they still owe
+/// (`Time::overstep`), plus the frame's step of the world clock, which
+/// the fixed loop takes up after `PreUpdate`. The world clock itself runs
+/// one frame ahead of the fixed steps for each pause, because the frame in
+/// which the game pauses moves it on while the fixed loop is held
+/// ([`crate::player::hold_world_clock`]). Every edge that the fixed steps
+/// read is stamped here.
+pub fn fixed_stamp(fixed: &Time<Fixed>, world: &Time<Virtual>) -> Duration {
+    fixed.elapsed() + fixed.overstep() + world.delta()
+}
+
+/// Stamps the attack presses and releases of this frame with its moment on
+/// the fixed clock ([`fixed_stamp`]), before the fixed steps of the frame
+/// run, so each step finds the edges that fall inside it at their own
+/// moments (study S4). An edge is stamped with the moment of the frame
+/// that reads it, as the blows were started when they ran once a frame. A
+/// paused game takes none.
 pub fn stamp_attack(
-    time: Res<Time<Virtual>>,
+    fixed: Res<Time<Fixed>>,
+    world: Res<Time<Virtual>>,
     mut cmds: MessageReader<GameCommand>,
     actions: Res<ActionState>,
     paused: Res<Overlay>,
@@ -538,7 +553,7 @@ pub fn stamp_attack(
     if paused.is_paused() {
         return;
     }
-    let at = time.elapsed();
+    let at = fixed_stamp(&fixed, &world);
     button.turn += state.turn;
     if pressed {
         button.edges.push_back(Edge { at, down: true });
@@ -918,6 +933,7 @@ fn land_blow(
                 };
                 let moment = CutMoment {
                     start: walk.step_start,
+                    grant: walk.step_grant,
                     at,
                     step,
                 };

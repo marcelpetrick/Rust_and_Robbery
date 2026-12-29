@@ -181,6 +181,10 @@ pub struct GuardWalk {
     /// that step is judged at its own moment from here (study S4). Not
     /// saved; a load starts without it.
     pub step_start: Option<Fight>,
+    /// The moment of that step at which he took an attack token and began
+    /// a wind-up, if he did: a cut later in the step finds him in it. Not
+    /// saved, as [`GuardWalk::step_start`].
+    pub step_grant: Option<rr_core::ai::Micros>,
 }
 
 /// A guard giving way to another in a narrow passage: he walks back along
@@ -1038,8 +1042,10 @@ pub fn sync_nav(
 /// world as it stands at the start of the step, the player's velocity and
 /// a drawn bow in the hands ([`Hands`]) included; then the attack token is
 /// shared ([`share_tokens`]); then each guard thinks with his weapon and
-/// the token. A blow's wind-up, strike and hit become events, a hit also
-/// damage, and the arm follows the blow (D4).
+/// the token. A blow's wind-up, strike and hit become events, and a hit
+/// also damage; the rig poses his weapon from his fight. The walk keeps his
+/// fight and the moment of his grant at the start of the step, for a cut
+/// that `equipment::melee` judges later in it.
 #[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn guard_think(
     time: Res<Time>,
@@ -1176,6 +1182,7 @@ pub fn guard_think(
             grant: grant.filter(|g| g.id == brain.0.id).map(|g| g.at),
         };
         walk.step_start = brain.0.fight;
+        walk.step_grant = arms.grant;
         walk.parry = walk.parry.map(|since| since + dt);
         let mut out = tick_armed(&mut brain.0, &p, arms, dt);
         if out.hide {
@@ -1201,7 +1208,9 @@ pub fn guard_think(
         }
         wake(&mut brain.0);
         *intent = intent_from(&out);
-        intent.speed = peg_leg_pace(intent.speed, info.peg);
+        if !slides(walk.step_start, brain.0.fight) {
+            intent.speed = peg_leg_pace(intent.speed, info.peg);
+        }
         if let Some(bark) = out.bark {
             subtitles.bark(guard_line(info, bark.line()));
         }
@@ -1665,6 +1674,15 @@ fn walkers_by_id(guards: &GuardQuery) -> (Vec<Entity>, Vec<Walker>) {
     (all.into_iter().map(|(_, e)| e).collect(), walkers)
 }
 
+/// Whether a guard slides in his stagger in this step, as
+/// `rr_core::ai::fight` moves him: his fight is in a stagger, or was at
+/// the start of the step and goes on. The slide has its own speed, which
+/// neither his peg leg nor giving way changes.
+fn slides(start: Option<Fight>, now: Option<Fight>) -> bool {
+    let stagger = |f: Fight| f.phase == FightPhase::Stagger;
+    now.is_some_and(stagger) || (start.is_some_and(stagger) && now.is_some())
+}
+
 /// Pace of a guard who steps back to give way to another: his walk,
 /// slowed by his wounds ([`rr_core::ai::pace`]) and his peg leg.
 pub fn give_way_pace(guard: &Guard, peg: Option<PegSide>) -> f32 {
@@ -1757,18 +1775,15 @@ pub fn guard_move(
         }
         let feet = transform.translation;
         keep_giving_way(&mut walk, feet, &walkers, dt);
-        let speed = if walk.give_way.is_some() {
+        // A staggered guard slides straight back from the player (design
+        // 6.2), at the speed of his slide and with no path to plan; a step of
+        // the slide that would end in a wall or over a hole is not taken.
+        let staggered = slides(walk.step_start, brain.0.fight);
+        let speed = if walk.give_way.is_some() && !staggered {
             give_way_pace(&brain.0, info.peg)
         } else {
             intent.speed
         };
-        // A staggered guard slides straight back from the player (design
-        // 6.2), with no path to plan; a step of the slide that would end in
-        // a wall or over a hole is not taken.
-        let staggered = brain
-            .0
-            .fight
-            .is_some_and(|f| f.phase == FightPhase::Stagger);
         let walked = match intent.goal.filter(|_| staggered) {
             Some(goal) => Some(follow_path(feet, &mut vec![goal], speed * dt))
                 .filter(|&slid| !in_wall(slid))

@@ -546,11 +546,12 @@ pub fn contender(guard: &Guard, perception: &Perception, weapon: Weapon, dt: f32
             f.pause
         }
     };
-    // His pause waits while he flinches (design 6.3).
+    // His pause waits while he flinches, and he is not ready before the
+    // flinch has ended, also with no pause at a drawn bow (design 6.3).
     let ready = fight
         .filter(|f| able && f.phase == FightPhase::StandOff)
         .and_then(|f| {
-            let runs = dt.saturating_sub(f.hurt.flinch);
+            let runs = dt.checked_sub(f.hurt.flinch)?;
             f.elapsed.saturating_add(runs).checked_sub(pause(&f))
         });
     let done = fight

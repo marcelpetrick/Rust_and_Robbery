@@ -110,6 +110,9 @@ pub fn wound(fight: &mut Fight, melee: bool, rng: &mut SplitMix64) {
 pub struct CutMoment {
     /// His fight at the start of the step; none when it had not begun.
     pub start: Option<Fight>,
+    /// The moment of the step at which he took an attack token and began a
+    /// wind-up, if he did ([`super::Arms::grant`]).
+    pub grant: Option<Micros>,
     /// The moment of the contact, from the start of the step.
     pub at: Micros,
     /// The length of the step.
@@ -117,10 +120,13 @@ pub struct CutMoment {
 }
 
 /// His fight `at` into a step that began in `start`, as the boundaries of
-/// his blow run; `rng` is not drawn from.
-pub fn project(start: &Fight, rng: &SplitMix64, at: Micros) -> Fight {
+/// his blow run, with the wind-up he began at `grant` of the step when that
+/// lies at or before `at` (at the same moment his step comes first); `rng`
+/// is not drawn from.
+pub fn project(start: &Fight, rng: &SplitMix64, grant: Option<Micros>, at: Micros) -> Fight {
     let mut fight = *start;
-    advance(&mut fight, &mut rng.clone(), None, at, false);
+    let grant = grant.filter(|g| *g <= at);
+    advance(&mut fight, &mut rng.clone(), grant, at, false);
     fight
 }
 
@@ -131,8 +137,11 @@ pub fn project(start: &Fight, rng: &SplitMix64, at: Micros) -> Fight {
 /// whatever the frame rate (study S4). Without a fight at the start of the
 /// step (none, or one begun in the step) the cut is judged on the guard as
 /// he stands. His contact inside the same step has already been judged:
-/// within one step the guard's blow comes first. A parry leaves his fight
-/// as it is; a guard who left his fight later in the step keeps none.
+/// within one step the guard's blow comes first. A guard given a token in
+/// the step ([`CutMoment::grant`]) is in the wind-up it began from that
+/// moment on; a wound before it makes him flinch in his stand-off, and the
+/// rest of the step runs without the grant. A parry leaves his fight as it
+/// is; a guard who left his fight later in the step keeps none.
 pub fn cut(
     guard: &mut Guard,
     blow: SwordBlow,
@@ -147,7 +156,7 @@ pub fn cut(
         return hit_by_sword(guard, blow, tier, from, sight);
     };
     let at = moment.at.min(moment.step);
-    guard.fight = Some(project(&start, &guard.rng, at));
+    guard.fight = Some(project(&start, &guard.rng, moment.grant, at));
     let outcome = hit_by_sword(guard, blow, tier, from, sight);
     guard.fight = match (outcome, guard.fight, now) {
         (HitOutcome::Parried, ..) => now,
