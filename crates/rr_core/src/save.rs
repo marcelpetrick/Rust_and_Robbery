@@ -697,7 +697,7 @@ mod tests {
         assert!(gustav.shouted);
         for save in [&yard, &mansion] {
             assert!(save.guards.iter().all(|g| g.fight.is_none()));
-            assert!(save.tokens.is_empty());
+            assert_eq!(save.tokens, Vec::new());
             assert_eq!(save.block, Block::default());
         }
     }
@@ -723,7 +723,7 @@ mod tests {
         let gustav = &fallen.guards[0];
         assert_eq!(gustav.state, AwarenessState::Dead);
         assert_eq!(gustav.fight, None);
-        assert!(fallen.tokens.is_empty());
+        assert_eq!(fallen.tokens, Vec::new());
         assert_eq!(fallen.block, Block::default());
     }
 
