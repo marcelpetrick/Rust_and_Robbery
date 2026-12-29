@@ -1240,7 +1240,7 @@ tutorial and the "Lesson 4 of 11" labels, and it would need a Gerald who strikes
 The numbers of the fight rest on a duel model whose script was not kept. It is rebuilt from the written rules as
 `scripts/duel_model.py` ([record](docs/reviews/v0.11.0-duel-model.md)). It gives the same verdicts: one guard is a
 fair fight, two are a reason to run, three are death. In two rows it does not give the old shares: a skilled player who
-steps back beats two guards in 92 % (mail: 83 %) of the duels, where the old record says 75 % (67 %). The old record
+steps back beats two guards in 92 % (mail: 84 % since the guards got their final places) of the duels, where the old record says 75 % (67 %). The old record
 does not say enough to find out why.
 
 Proposal: the new script is the reference, because everybody can run it again. The verdicts stay, and the numbers of
@@ -1304,3 +1304,14 @@ because they carry no weapon.
 - Answer: **GO** (proposed 2026-12-29; holds unless you change it).
 - Other choice: he runs to the wall below you during that second (as before; he then often loses sight of you and
   only searches).
+
+## Q100. May a skilled player win now and then against three guards? (2026-12-29, for 0.11.0)
+
+With the places as built (Q98), the [duel model](docs/reviews/v0.11.0-duel-model.md) lets a skilled player who steps
+back beat three guards in up to 5 % of the duels; before it was at most 1 %. An average player still loses to three in
+99.5 % of them or more, in the open and with his back to a wall.
+
+Proposal: leave it. Three guards stay a reason to run, and a rare win by a very good player is a story to tell.
+
+- Answer: **GO** (proposed 2026-12-29; holds unless you change it).
+- Other choice: a shorter pause between the blows of three guards.

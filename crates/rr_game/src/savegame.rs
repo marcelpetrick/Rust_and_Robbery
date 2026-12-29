@@ -724,9 +724,13 @@ pub fn apply(world: &mut World, save: &SaveGame) {
     *world.resource_mut::<Hands>() = Hands::default();
     world.insert_resource(crate::equipment::AttackButton::default());
     // A block button held across the load comes in as held, not as a
-    // press, so a broken block stays down until pressed again (D20).
-    let button =
+    // press, so a broken block stays down until pressed again (D20). A
+    // block that was down in the save waited for the end of a cut at most;
+    // the load drops the cut and the block with it, so there too only a
+    // fresh press raises one.
+    let mut button =
         crate::equipment::BlockButton::held_now(world.get_resource::<crate::input::ActionState>());
+    button.held &= save.block.raised || save.block.broken;
     world.insert_resource(button);
     world.insert_resource(crate::equipment::SwordGate::default());
     world.insert_resource(crate::viewmodel::step::ViewStep::default());

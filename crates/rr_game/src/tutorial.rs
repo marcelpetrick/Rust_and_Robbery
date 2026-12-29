@@ -53,7 +53,7 @@ pub const FAREWELL_LINE: &str = "Out with my spoon and not a whisker seen. I mig
 pub const BLOCK_HINT: &str = "Gerald's winding up. Hold {cancel} to put your sword in his way, before he swings. Not after. After is what bruises are for.";
 /// The same hint with the sword not in hand: it names the key that takes
 /// the sword up first.
-pub const BLOCK_HINT_EMPTY_HANDED: &str = "Gerald's winding up, and your hands are empty. Press {slot_2} for the sword, then hold {cancel} to put it in his way before he swings.";
+pub const BLOCK_HINT_OTHER_HAND: &str = "Gerald's winding up, and your sword isn't in your hand. Press {slot_2} for the sword, then hold {cancel} to put it in his way before he swings.";
 
 /// Tutorial progress.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -167,12 +167,12 @@ pub fn hint_for(step: TutorialStep, bindings: &InputBindings) -> String {
 }
 
 /// The block hint with the player's keys, for a player with the sword in
-/// hand or not ([`BLOCK_HINT`], [`BLOCK_HINT_EMPTY_HANDED`]).
+/// hand or not ([`BLOCK_HINT`], [`BLOCK_HINT_OTHER_HAND`]).
 pub fn block_hint(sword_in_hand: bool, bindings: &InputBindings) -> String {
     let template = if sword_in_hand {
         BLOCK_HINT
     } else {
-        BLOCK_HINT_EMPTY_HANDED
+        BLOCK_HINT_OTHER_HAND
     };
     rr_core::journal::fill_keys(template, &|name| bindings.label_for_name(name))
 }
