@@ -780,3 +780,39 @@ fn a_fight_under_way_goes_on_while_he_counts_and_a_blow_begun_ends_before_he_kee
     assert_eq!(g.fight, None);
     assert_eq!(contender(&g, &p, Weapon::Sword, DT).phase, None);
 }
+
+#[test]
+fn a_called_guard_who_had_given_up_does_not_call_again() {
+    let player = V3::new(0.0, 1.6, -5.0);
+    for gave_up in [false, true] {
+        let mut g = marked(S::Routine, V3::new(0.0, 1.6, 0.0));
+        if !gave_up {
+            g.away.mark = None;
+        }
+        let call = Perception {
+            allies_calling: vec![player],
+            ..hidden(player)
+        };
+        tick_armed(&mut g, &call, bare(), DT);
+        assert_eq!(g.state, S::Alerted, "gave up: {gave_up}");
+        assert_eq!(g.away.mark, None, "the hunt is a new one");
+        let calls = (0..300)
+            .filter(|_| tick_armed(&mut g, &view(player), bare(), DT).shout_alert)
+            .count();
+        assert!(g.away.keeping());
+        assert_eq!(calls, usize::from(!gave_up), "gave up: {gave_up}");
+    }
+}
+
+#[test]
+fn a_search_between_starts_the_second_without_a_cell_afresh() {
+    let player = V3::new(0.0, 1.6, -3.0);
+    let mut g = hunter(S::Pursuit, V3::new(0.0, 1.6, 0.0), player);
+    for _ in 0..54 {
+        tick_armed(&mut g, &on_a_top(player), sword(), DT);
+    }
+    assert!(g.away.cut_off > 0 && !g.away.keeping());
+    tick_armed(&mut g, &hidden(player), sword(), DT);
+    assert_eq!(g.state, S::Searching);
+    assert_eq!(g.away.cut_off, 0);
+}

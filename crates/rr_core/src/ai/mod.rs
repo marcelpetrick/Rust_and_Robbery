@@ -780,8 +780,10 @@ fn calm(
 ) -> GuardOutput {
     if let Some(caller) = call {
         // Called by a colleague, he begins a hunt without a shout of his own.
+        // One who had given up already called for this thief: he does not
+        // call again, or guards in earshot would wake each other for ever.
+        g.shouted = g.away.mark.is_some();
         keep_away::begin_hunt(g);
-        g.shouted = false;
         g.last_known = Some(caller);
         g.suspicion = 1.0;
         enter(g, AwarenessState::Alerted);
@@ -1094,6 +1096,7 @@ pub fn search_points(center: V3, rng: &mut SplitMix64) -> Vec<V3> {
 
 fn begin_search(g: &mut Guard, center: V3) -> GuardOutput {
     enter(g, AwarenessState::Searching);
+    g.away.cut_off = 0;
     g.search_points = search_points(center, &mut g.rng);
     g.search_index = 0;
     GuardOutput {
