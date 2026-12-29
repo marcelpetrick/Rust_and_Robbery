@@ -8,7 +8,8 @@
 //! [`judge_contact`] and [`take_contact`] meet a guard's blow, and
 //! [`try_sword_blow`] pays for a cut. Times are whole microseconds, as the
 //! guard's phases are, so a block's age compares with the time since his
-//! strike began (study S4).
+//! strike began (study S4). [`run_step`] cuts a step at each contact and
+//! input edge, so each meets the block as it stands at its own moment.
 
 use crate::ai::fight::micros_to_secs;
 use crate::ai::{Block, Micros};
@@ -116,27 +117,32 @@ pub struct BlockStep {
 /// with the sword in hand; it rises only with [`BLOCK_MIN`] stamina or
 /// more, not while a sword blow of the player is under way (it rises when
 /// the blow ends), and not after it broke until the button is pressed
-/// again: a fresh press or a release lifts that latch. The time without
-/// regeneration runs down.
+/// again: a fresh press or a release lifts that latch. A press on a raised
+/// block (let go and pressed inside the step) raises it afresh, as old as
+/// the new press. A press with too little stamina is refused at once, also
+/// during a blow. A blow under way keeps the block down, a raised one too
+/// (a blow that started inside the step after the press). The time without regeneration runs down. A step with
+/// contacts or input edges inside it goes through [`run_step`].
 pub fn step_block(block: Block, input: &BlockInput, dt: Micros) -> BlockStep {
     let mut next = Block {
+        raised: false,
+        age: 0,
         broken: block.broken && input.button == Button::Held,
         no_regen: block.no_regen.saturating_sub(dt),
-        ..block
     };
     let mut refused = false;
     if !(input.button.down() && input.sword) {
-        next.raised = false;
-        next.age = 0;
-    } else if block.raised {
+        // Down.
+    } else if block.raised && input.button == Button::Held && !input.blow {
+        next.raised = true;
         next.age = block.age.saturating_add(dt);
-    } else if next.broken || input.blow {
-        // Down: the latch holds, or it rises when the blow ends.
-    } else if input.stamina >= BLOCK_MIN {
+    } else if next.broken {
+        // Down: the latch holds.
+    } else if input.stamina < BLOCK_MIN {
+        refused = input.button == Button::Pressed;
+    } else if !input.blow {
         next.raised = true;
         next.age = input.ready_for.min(dt);
-    } else {
-        refused = input.button == Button::Pressed;
     }
     BlockStep {
         block: next,
@@ -215,6 +221,174 @@ pub fn take_contact(guarded: Guarded, block: &mut Block, health: &mut Health, da
             };
             damage * BROKEN_SHARE
         }
+    }
+}
+
+/// What changes the block at a moment inside a step, for [`run_step`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Cut {
+    /// The block button goes down.
+    Press,
+    /// The block button comes up.
+    Release,
+    /// The player's own sword blow starts (it was paid by
+    /// [`try_sword_blow`]); the block stays down while it runs.
+    BlowStarts,
+    /// The player's own sword blow ends, so a held block may rise.
+    BlowEnds,
+    /// A guard's blow meets the player.
+    Contact(Incoming),
+}
+
+/// A guard's blow at its contact, for [`judge_contact`] and
+/// [`take_contact`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Incoming {
+    /// Time since his strike began, at the moment of the contact.
+    pub strike: Micros,
+    /// He stands in the block's arc ([`in_block_arc`]).
+    pub from_front: bool,
+    /// The damage of the whole blow.
+    pub damage: f32,
+}
+
+/// One cut of a step: what happens, and when.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Moment {
+    /// Microseconds from the start of the step; a later time counts at the
+    /// step's end.
+    pub at: Micros,
+    /// What happens then.
+    pub cut: Cut,
+}
+
+/// The hands at the start of a step, for [`run_step`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct StepStart {
+    /// The block button is down (held from an earlier step, also across a
+    /// load).
+    pub down: bool,
+    /// The sword is in hand.
+    pub sword: bool,
+    /// A sword blow of the player is under way.
+    pub blow: bool,
+}
+
+/// How one contact of a step met the player.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Met {
+    /// The place of the contact in the moments given to [`run_step`].
+    pub moment: usize,
+    /// How the blow met the block.
+    pub guarded: Guarded,
+    /// The damage that reaches the player.
+    pub damage: f32,
+}
+
+/// What a step of [`run_step`] did besides changing the block and the
+/// stamina.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct StepEnd {
+    /// A press found too little stamina to raise the block (show
+    /// [`ARM_SAYS_NO`]).
+    pub refused: bool,
+    /// Each contact of the step, in time order.
+    pub met: Vec<Met>,
+}
+
+/// Runs the block and the stamina through a step of `dt`, cut at each of
+/// the `moments`: [`step_block`] and [`tick_stamina`] run for each part,
+/// so a contact meets the block as it stands at its own moment, and an
+/// input changes it only from its own moment on. The step is also cut where
+/// the time without regeneration runs out. Moments may come in any order
+/// and are taken in time order; at the same moment a contact comes before
+/// an input (study S4). A moment after the step counts at its end. A press
+/// is `Pressed` only in the part that starts with it, so the block is as old
+/// as the press.
+pub fn run_step(
+    block: &mut Block,
+    health: &mut Health,
+    start: StepStart,
+    moments: &[Moment],
+    dt: Micros,
+) -> StepEnd {
+    let mut cuts: Vec<(Micros, Option<usize>)> = moments
+        .iter()
+        .enumerate()
+        .map(|(i, m)| (m.at.min(dt), Some(i)))
+        .collect();
+    if (1..dt).contains(&block.no_regen) {
+        cuts.push((block.no_regen, None));
+    }
+    cuts.sort_by_key(|&(at, i)| {
+        let input = i.is_none_or(|i| !matches!(moments[i].cut, Cut::Contact(_)));
+        (at, input)
+    });
+    cuts.push((dt, None));
+    let mut part = Part {
+        hands: start,
+        pressed: false,
+    };
+    let mut end = StepEnd::default();
+    let mut now = 0;
+    for (at, i) in cuts {
+        end.refused |= part.run(block, health, at.saturating_sub(now));
+        now = at;
+        let Some(i) = i else { continue };
+        match moments[i].cut {
+            Cut::Press => (part.hands.down, part.pressed) = (true, true),
+            Cut::Release => part.hands.down = false,
+            Cut::BlowStarts => part.hands.blow = true,
+            Cut::BlowEnds => part.hands.blow = false,
+            Cut::Contact(c) => {
+                let guarded = judge_contact(block, c.strike, c.from_front, health.stamina);
+                let damage = take_contact(guarded, block, health, c.damage);
+                end.met.push(Met {
+                    moment: i,
+                    guarded,
+                    damage,
+                });
+            }
+        }
+    }
+    end
+}
+
+/// The hands through one part of a step of [`run_step`].
+struct Part {
+    /// The hands now.
+    hands: StepStart,
+    /// The part starts with a press.
+    pressed: bool,
+}
+
+impl Part {
+    /// Runs the block and the stamina on by `len`; returns whether a press
+    /// was refused. Stamina comes back only when the time without
+    /// regeneration had run out at the part's start.
+    fn run(&mut self, block: &mut Block, health: &mut Health, len: Micros) -> bool {
+        let button = match (self.hands.down, self.pressed) {
+            (false, _) => Button::Up,
+            (true, true) => Button::Pressed,
+            (true, false) => Button::Held,
+        };
+        self.pressed = false;
+        let input = BlockInput {
+            button,
+            sword: self.hands.sword,
+            blow: self.hands.blow,
+            stamina: health.stamina,
+            ready_for: len,
+        };
+        let waited = block.no_regen;
+        let step = step_block(*block, &input, len);
+        *block = step.block;
+        let paid = Block {
+            no_regen: waited,
+            ..*block
+        };
+        tick_stamina(health, &paid, self.hands.blow, len);
+        step.refused
     }
 }
 

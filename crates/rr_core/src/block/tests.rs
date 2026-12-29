@@ -435,3 +435,351 @@ fn timed_blocks_against_one_guard_run_out() {
     );
     assert_eq!(duel(Some(600_000), 4), [Blocked, Blocked, Blocked, Broken]);
 }
+
+#[test]
+fn pressing_again_on_a_raised_block_restarts_its_age() {
+    // A release and a press inside one step: the block is as old as the
+    // new press, not as the old one.
+    let again = BlockInput {
+        ready_for: 4_000,
+        ..press(1.0)
+    };
+    let fresh = step_block(raised(80_000), &again, STEP);
+    assert_eq!((fresh.block, fresh.refused), (raised(4_000), false));
+    // With too little stamina the new press is refused and the block
+    // stays down.
+    let tired = step_block(raised(80_000), &press(0.249_99), STEP);
+    assert_eq!((tired.block, tired.refused), (Block::default(), true));
+}
+
+#[test]
+fn a_press_during_the_own_blow_with_too_little_stamina_is_refused_at_once() {
+    let during = BlockInput {
+        blow: true,
+        ..press(0.249_99)
+    };
+    let no = step_block(Block::default(), &during, STEP);
+    assert_eq!((no.block, no.refused), (Block::default(), true));
+    // Held on, it stays quiet.
+    let held = BlockInput {
+        button: Button::Held,
+        ..during
+    };
+    let quiet = step_block(Block::default(), &held, STEP);
+    assert_eq!((quiet.block, quiet.refused), (Block::default(), false));
+}
+
+/// A direction on the ground whose length the vector maths finds to be
+/// exactly 1, at the cosine `cos` from straight ahead (-Z), so the arc
+/// test compares exactly `cos`.
+fn unit_at(cos: f32) -> V3 {
+    let side = (1.0 - cos * cos).sqrt().to_bits();
+    (side - 64..side + 64)
+        .map(|bits| V3::new(f32::from_bits(bits), 0.0, -cos))
+        .find(|v| v.len().to_bits() == 1.0_f32.to_bits())
+        .expect("a unit vector near the edge")
+}
+
+#[test]
+fn the_exact_edge_of_the_arc_counts() {
+    let edge = BLOCK_HALF_ARC_DEG.to_radians().cos();
+    let view = V3::new(0.0, -0.3, -1.0);
+    let on = unit_at(edge);
+    assert_eq!(view.horizontal().normalize().dot(on), edge);
+    assert!(in_block_arc(view, on), "the edge counts");
+    let mirrored = V3::new(-on.x, 0.0, on.z);
+    assert!(in_block_arc(view, mirrored), "on both sides");
+    // Higher up, the guard is still at the edge on the ground.
+    assert!(in_block_arc(view, V3::new(on.x, 0.9, on.z)));
+    let past = unit_at(f32::from_bits(edge.to_bits() - 1));
+    assert!(!in_block_arc(view, past), "just past the edge it does not");
+}
+
+const SWORD: StepStart = StepStart {
+    down: false,
+    sword: true,
+    blow: false,
+};
+
+fn contact(at: Micros, strike: Micros) -> Moment {
+    Moment {
+        at,
+        cut: Cut::Contact(Incoming {
+            strike,
+            from_front: true,
+            damage: 50.0,
+        }),
+    }
+}
+
+fn edge(at: Micros, cut: Cut) -> Moment {
+    Moment { at, cut }
+}
+
+#[test]
+fn a_block_raised_after_the_contact_in_the_same_step_is_a_hit() {
+    let mut block = Block::default();
+    let mut h = Health::default();
+    let moments = [contact(4_000, 150_000), edge(7_000, Cut::Press)];
+    let end = run_step(&mut block, &mut h, SWORD, &moments, STEP);
+    assert_eq!(
+        end.met,
+        [Met {
+            moment: 0,
+            guarded: Guarded::Hit,
+            damage: 50.0,
+        }]
+    );
+    assert!(!end.refused);
+    assert_eq!(block, raised(3_000));
+}
+
+#[test]
+fn a_release_after_the_contact_in_the_same_step_still_blocks() {
+    let held = StepStart {
+        down: true,
+        ..SWORD
+    };
+    let mut block = raised(600_000);
+    let mut h = Health::default();
+    let moments = [contact(3_000, 150_000), edge(6_000, Cut::Release)];
+    let end = run_step(&mut block, &mut h, held, &moments, STEP);
+    assert_eq!(
+        end.met,
+        [Met {
+            moment: 0,
+            guarded: Guarded::Blocked,
+            damage: 0.0,
+        }]
+    );
+    assert_eq!(
+        block,
+        Block {
+            no_regen: BLOCK_NO_REGEN - 7_000,
+            ..Block::default()
+        }
+    );
+    // At the same moment the contact comes first: a release then still
+    // blocks, a press then is too late.
+    let mut up = raised(600_000);
+    let tie = [edge(3_000, Cut::Release), contact(3_000, 150_000)];
+    let end = run_step(&mut up, &mut Health::default(), held, &tie, STEP);
+    assert_eq!(
+        (end.met[0].moment, end.met[0].guarded),
+        (1, Guarded::Blocked)
+    );
+    let mut down = Block::default();
+    let late = [edge(3_000, Cut::Press), contact(3_000, 0)];
+    let end = run_step(&mut down, &mut Health::default(), SWORD, &late, STEP);
+    assert_eq!(end.met[0].guarded, Guarded::Hit);
+    assert_eq!(down, raised(7_000));
+}
+
+#[test]
+fn a_release_and_a_press_in_one_step_restart_the_age() {
+    let held = StepStart {
+        down: true,
+        ..SWORD
+    };
+    let mut block = raised(80_000);
+    let moments = [edge(3_000, Cut::Release), edge(6_000, Cut::Press)];
+    let end = run_step(&mut block, &mut Health::default(), held, &moments, STEP);
+    assert_eq!((block, end), (raised(4_000), StepEnd::default()));
+}
+
+#[test]
+fn moments_come_in_any_order_and_late_ones_count_at_the_end() {
+    let mut block = Block::default();
+    let mut h = Health::default();
+    let moments = [contact(50_000, 5_000), edge(2_000, Cut::Press)];
+    let end = run_step(&mut block, &mut h, SWORD, &moments, STEP);
+    assert_eq!(
+        end.met,
+        [Met {
+            moment: 0,
+            guarded: Guarded::Blocked,
+            damage: 0.0,
+        }]
+    );
+    assert_eq!(
+        block,
+        Block {
+            no_regen: BLOCK_NO_REGEN,
+            ..raised(8_000)
+        }
+    );
+    // A press beyond the step raises the block at its very end.
+    let mut late = Block::default();
+    run_step(&mut late, &mut h, SWORD, &[edge(20_000, Cut::Press)], STEP);
+    assert_eq!(late, raised(0));
+}
+
+#[test]
+fn a_block_pressed_during_the_own_blow_rises_at_its_end_inside_the_step() {
+    let cutting = StepStart {
+        blow: true,
+        ..SWORD
+    };
+    let mut block = Block::default();
+    let mut h = with_stamina(1.0);
+    let moments = [edge(1_000, Cut::Press), edge(7_000, Cut::BlowEnds)];
+    let end = run_step(&mut block, &mut h, cutting, &moments, STEP);
+    assert_eq!((block, end.refused), (raised(3_000), false));
+    // Too tired: refused at the press, mid-blow.
+    let mut tired = with_stamina(0.2);
+    let mut down = Block::default();
+    let end = run_step(&mut down, &mut tired, cutting, &moments, STEP);
+    assert_eq!((down, end.refused), (Block::default(), true));
+}
+
+/// The moments of a whole step split into its two halves, with the start
+/// of the second half as the first leaves it.
+fn halves(start: StepStart, moments: &[Moment]) -> (Vec<Moment>, StepStart, Vec<Moment>) {
+    let half = STEP / 2;
+    let (first, second): (Vec<Moment>, Vec<Moment>) = moments.iter().partition(|m| m.at < half);
+    let mut mid = start;
+    for m in &first {
+        match m.cut {
+            Cut::Press => mid.down = true,
+            Cut::Release => mid.down = false,
+            Cut::BlowStarts => mid.blow = true,
+            Cut::BlowEnds => mid.blow = false,
+            Cut::Contact(_) => {}
+        }
+    }
+    let second = second
+        .into_iter()
+        .map(|m| Moment {
+            at: m.at - half,
+            ..m
+        })
+        .collect();
+    (first, mid, second)
+}
+
+#[test]
+fn two_half_steps_equal_one_whole_step() {
+    let held = StepStart {
+        down: true,
+        ..SWORD
+    };
+    let resting = Block {
+        no_regen: 7_000,
+        ..Block::default()
+    };
+    let cases = [
+        // Idle while the time without regeneration runs out mid-step.
+        (resting, 0.5, SWORD, vec![]),
+        // Held up, a blocked blow, then let go.
+        (
+            raised(100_000),
+            0.8,
+            held,
+            vec![contact(3_000, 150_000), edge(8_000, Cut::Release)],
+        ),
+        // Pressed, and a blow whose strike began after the press.
+        (
+            resting,
+            0.6,
+            SWORD,
+            vec![edge(2_000, Cut::Press), contact(6_000, 3_000)],
+        ),
+        // Pressed late in the step, after the time without regeneration.
+        (resting, 0.6, SWORD, vec![edge(9_000, Cut::Press)]),
+    ];
+    for (block, stamina, start, moments) in cases {
+        let (mut whole, mut wh) = (block, with_stamina(stamina));
+        let one = run_step(&mut whole, &mut wh, start, &moments, STEP);
+        let (first, mid, second) = halves(start, &moments);
+        let (mut split, mut sh) = (block, with_stamina(stamina));
+        let a = run_step(&mut split, &mut sh, start, &first, STEP / 2);
+        let b = run_step(&mut split, &mut sh, mid, &second, STEP / 2);
+        assert_eq!(whole, split, "{moments:?}");
+        close(wh.stamina, sh.stamina);
+        assert_eq!(wh.hp, sh.hp);
+        let outcome = |m: &[Met]| m.iter().map(|m| (m.guarded, m.damage)).collect::<Vec<_>>();
+        assert_eq!(
+            outcome(&one.met),
+            [outcome(&a.met), outcome(&b.met)].concat()
+        );
+        assert_eq!(one.refused, a.refused || b.refused);
+    }
+}
+
+#[test]
+fn a_blow_that_starts_inside_the_step_keeps_the_block_down() {
+    // The cut starts first, the press comes during it: the block waits
+    // for the blow's end.
+    let mut block = Block::default();
+    let mut h = Health::default();
+    let moments = [
+        edge(2_000, Cut::BlowStarts),
+        edge(5_000, Cut::Press),
+        edge(8_000, Cut::BlowEnds),
+    ];
+    let end = run_step(&mut block, &mut h, SWORD, &moments, STEP);
+    assert_eq!((block, end.refused), (raised(2_000), false));
+    let mut waiting = Block::default();
+    let end = run_step(&mut waiting, &mut h, SWORD, &moments[..2], STEP);
+    assert_eq!((waiting, end.refused), (Block::default(), false));
+    // Pressed first, then the cut starts in the same step: the blow wins
+    // and the block goes down until the blow ends.
+    let mut lowered = Block::default();
+    let race = [edge(2_000, Cut::Press), edge(5_000, Cut::BlowStarts)];
+    let end = run_step(&mut lowered, &mut h, SWORD, &race, STEP);
+    assert_eq!((lowered, end.refused), (Block::default(), false));
+}
+
+/// The duel of [`duel`] run through [`run_step`]: the press at the start
+/// of its step, each contact at the end of its step, and the release at
+/// the contact's moment.
+fn duel_in_steps(lead: Option<Micros>, count: usize) -> Vec<Guarded> {
+    let when = |k: usize| 1_350_000 + 2_150_000 * u32::try_from(k).unwrap();
+    let mut block = Block::default();
+    let mut health = Health::default();
+    let mut out = Vec::new();
+    let mut down = false;
+    let mut t: Micros = 0;
+    while out.len() < count {
+        let next = when(out.len());
+        let held = lead.is_none_or(|lead| t >= next - lead);
+        let start = StepStart { down, ..SWORD };
+        let mut moments = Vec::new();
+        if held && !down {
+            moments.push(edge(0, Cut::Press));
+        }
+        down = held;
+        t += STEP;
+        if t == next {
+            moments.push(contact(STEP, 150_000));
+            if lead.is_some() {
+                moments.push(edge(STEP, Cut::Release));
+                down = false;
+            }
+        }
+        for met in run_step(&mut block, &mut health, start, &moments, STEP).met {
+            health.damage(met.damage, crate::health::DamageCause::Blade);
+            out.push(met.guarded);
+        }
+    }
+    out
+}
+
+#[test]
+fn timed_blocks_against_one_guard_run_out_in_cut_steps_too() {
+    use Guarded::{Blocked, Broken, Hit};
+    assert_eq!(duel_in_steps(None, 4), [Blocked, Blocked, Broken, Hit]);
+    let six = [Blocked; 6];
+    assert_eq!(
+        duel_in_steps(Some(160_000), 7)[..],
+        [&six[..], &[Hit]].concat()
+    );
+    assert_eq!(
+        duel_in_steps(Some(450_000), 5),
+        [Blocked, Blocked, Blocked, Blocked, Hit]
+    );
+    assert_eq!(
+        duel_in_steps(Some(600_000), 4),
+        [Blocked, Blocked, Blocked, Broken]
+    );
+}

@@ -67,6 +67,17 @@ impl BlockView {
             since_caught: rr_core::block::since_caught(block).map(micros_to_secs),
         }
     }
+
+    /// The view `overstep` seconds after the last fixed step, so the
+    /// shake of a caught blow runs on smoothly between fixed steps
+    /// (`Time<Fixed>::overstep`).
+    #[must_use]
+    pub fn later(self, overstep: f32) -> Self {
+        Self {
+            since_caught: self.since_caught.map(|t| t + overstep),
+            ..self
+        }
+    }
 }
 
 /// The lift after `dt` seconds, rising towards 1 over [`BLOCK_RAISE`]

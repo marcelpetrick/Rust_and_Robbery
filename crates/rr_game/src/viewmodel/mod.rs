@@ -739,7 +739,7 @@ pub fn pose_viewmodels(
     inventory: Res<PlayerInventory>,
     hands: Res<Hands>,
     pin: Res<ViewModelPin>,
-    (lift, block): (Res<BlockLift>, Res<PlayerBlock>),
+    (lift, block, fixed): (Res<BlockLift>, Res<PlayerBlock>, Res<Time<Fixed>>),
     mut models: Query<(&ViewModel, &mut Transform, &mut Visibility)>,
     mut arrows: Query<(&mut Transform, &mut Visibility), (With<NockedArrow>, Without<ViewModel>)>,
     mut glow: Query<&mut Visibility, (With<NockedFire>, Without<ViewModel>, Without<NockedArrow>)>,
@@ -747,7 +747,9 @@ pub fn pose_viewmodels(
 ) {
     let selected = inventory.0.selected;
     let view = HeldView {
-        block: pin.block(*lift, &block),
+        block: pin
+            .block(*lift, &block)
+            .later(fixed.overstep().as_secs_f32()),
         ..pin.view(&hands, time.elapsed_secs())
     };
     for (model, mut t, mut vis) in &mut models {
@@ -782,7 +784,7 @@ pub fn pose_hands(
     inventory: Res<PlayerInventory>,
     held: Res<Hands>,
     pin: Res<ViewModelPin>,
-    (lift, block): (Res<BlockLift>, Res<PlayerBlock>),
+    (lift, block, fixed): (Res<BlockLift>, Res<PlayerBlock>, Res<Time<Fixed>>),
     mut bars: Query<(&ArmBar, &mut Transform, &mut Visibility)>,
     mut draw: Query<&mut Transform, (With<DrawHand>, Without<ArmBar>)>,
     mut bracers: Query<
@@ -792,7 +794,9 @@ pub fn pose_hands(
 ) {
     let selected = inventory.0.selected;
     let view = HeldView {
-        block: pin.block(*lift, &block),
+        block: pin
+            .block(*lift, &block)
+            .later(fixed.overstep().as_secs_f32()),
         ..pin.view(&held, time.elapsed_secs())
     };
     let arms = selected.map(|equip| hands::arms(equip, held_pose(equip, &view), &view));

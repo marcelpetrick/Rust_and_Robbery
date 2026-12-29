@@ -303,3 +303,25 @@ fn the_view_of_the_saved_block() {
         BlockView::default()
     );
 }
+
+#[test]
+fn the_shake_of_a_caught_blow_runs_on_between_fixed_steps() {
+    let caught = Block {
+        raised: true,
+        age: 250_000,
+        broken: false,
+        no_regen: 1_000_000,
+    };
+    let drawn = BlockView::from_block(&caught, 0.75).later(0.004);
+    assert_eq!(
+        drawn,
+        BlockView {
+            raised: 0.75,
+            age: 0.25,
+            since_caught: Some(0.504),
+        }
+    );
+    // No caught blow, no shake, however late the frame.
+    let calm = BlockView::from_block(&Block::default(), 1.0);
+    assert_eq!(calm.later(0.015), calm);
+}
