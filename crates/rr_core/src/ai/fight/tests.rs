@@ -540,8 +540,10 @@ fn a_fight_without_sight_for_2_s_becomes_a_search() {
     // A wall drops between them. For 2 s he fights on: he takes the token,
     // winds up, strikes (and misses, as nothing reaches through the wall)
     // and recovers, and the count runs on across each of those phases.
-    let mut guards = [ready_fighter(1)];
     let behind_a_wall = unseen_at(player_at(1.0, 0.0));
+    let mut guards = [ready_fighter(1)];
+    // He saw the player there as the wall dropped.
+    guards[0].last_known = Some(behind_a_wall.player_pos);
     let mut holders = Vec::new();
     let mut phases = Vec::new();
     let mut contacts = Vec::new();
@@ -583,6 +585,29 @@ fn a_fight_without_sight_for_2_s_becomes_a_search() {
     let mut g = fighter(1, Some(in_phase(FightPhase::StandOff, 0, PAUSE_MAX)));
     tick_armed(&mut g, &unseen_at(player_at(2.51, 0.0)), SWORD, 0.01);
     assert_eq!((g.state, g.fight), (AwarenessState::Searching, None));
+}
+
+#[test]
+fn a_search_after_the_2_s_starts_where_he_last_saw_the_player() {
+    // Review of F1b, finding 3: he sees the player, then a wall hides him
+    // and he moves on behind it. For 2 s the guard fights on towards the
+    // real player, but his last known point stays where he saw him, and
+    // the search starts there.
+    let mut g = fighter(1, Some(in_phase(FightPhase::StandOff, 0, PAUSE_MAX)));
+    let seen = player_at(1.0, 0.0);
+    tick_armed(&mut g, &seen_at(seen), SWORD, 0.1);
+    assert_eq!(g.last_known, Some(seen));
+    let on = unseen_at(player_at(1.2, 40.0));
+    for i in 0..19 {
+        let out = tick_armed(&mut g, &on, SWORD, 0.1);
+        assert_eq!(g.state, AwarenessState::Pursuit, "{i}");
+        assert_eq!(out.face, Some(on.player_pos), "{i}");
+        assert_eq!(g.last_known, Some(seen), "{i}");
+    }
+    let out = tick_armed(&mut g, &on, SWORD, 0.1);
+    assert_eq!((g.state, g.fight), (AwarenessState::Searching, None));
+    assert_eq!(out.desired_move, Some(seen));
+    assert_eq!(g.search_points.first(), Some(&seen));
 }
 
 #[test]
@@ -771,6 +796,17 @@ fn a_guard_in_stand_off_holds_a_metre_from_a_backing_player() {
     // In his pause he moves with a player who walks back at 3.0 m/s and
     // stays at 1.0 m, plus the player's step of a tick.
     let g = fighter(1, Some(in_phase(FightPhase::StandOff, 0, PAUSE_MAX)));
+    let c = chase(g, 1.0, 3.0, false, 0.7);
+    assert_eq!(c.contact, None);
+    assert!(c.widest_stand_off <= GUARD_STAND_OFF + 0.051, "{c:?}");
+}
+
+#[test]
+fn a_wounded_guard_in_stand_off_holds_a_metre_from_a_backing_player() {
+    // His wounds do not slow his stand-off (review of F1b, finding 2): he
+    // holds 1.0 m at his full run, as in the wind-up and the strike.
+    let mut g = fighter(1, Some(in_phase(FightPhase::StandOff, 0, PAUSE_MAX)));
+    g.points = crate::ai::BODY_ARROW_POINTS;
     let c = chase(g, 1.0, 3.0, false, 0.7);
     assert_eq!(c.contact, None);
     assert!(c.widest_stand_off <= GUARD_STAND_OFF + 0.051, "{c:?}");

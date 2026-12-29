@@ -3674,6 +3674,20 @@ fn a_blow_writes_its_wind_up_strike_and_hit_events_once() {
 }
 
 #[test]
+fn no_guard_winds_up_over_a_dead_player() {
+    // Review of F1b, finding 1: the 2 s of sight in a fight count only while
+    // the player is in play. He dies in Gerald's stand-off; in the next 2 s
+    // no blow begins.
+    let (mut app, g) = rooted_fight(1.0);
+    run_until_phase(&mut app, g, FightPhase::StandOff);
+    let before = fight_events(&app).len();
+    *app.world_mut().resource_mut::<Phase>() = Phase::Dead;
+    run(&mut app, 120);
+    let after = &fight_events(&app)[before..];
+    assert!(!after.contains(&"wind-up"), "{after:?}");
+}
+
+#[test]
 fn stepping_back_during_the_wind_up_avoids_the_blow() {
     let (mut app, g) = rooted_fight(1.0);
     run_until_phase(&mut app, g, FightPhase::WindUp);

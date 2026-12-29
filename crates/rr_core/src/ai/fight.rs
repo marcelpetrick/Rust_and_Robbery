@@ -492,6 +492,15 @@ pub(super) fn bow_threat(g: &Guard, p: &Perception) -> bool {
     p.player_bow != BowState::Idle && flat_distance(g.pos, p.player_pos) <= BOW_THREAT_RANGE
 }
 
+/// The player has left play (dead, or gone from the level): the guard's
+/// memory of him in a fight runs out at once, so he counts as seen only
+/// while the guard really sees him (design 6.3, "Sight in a fight").
+pub fn forget_player(g: &mut Guard) {
+    if let Some(f) = g.fight.as_mut() {
+        f.unseen = f.unseen.max(SIGHT_MEMORY);
+    }
+}
+
 /// Whether the guard counts the player as seen in a step of `dt`: he sees
 /// him (`sight` above 0), or he fights him, the player is within
 /// [`FIGHT_LEAVE`] and the guard will have seen him less than
@@ -585,7 +594,11 @@ pub(super) fn engage(
         g.fight = None;
         return pursue(g, p);
     };
-    g.last_known = Some(p.player_pos);
+    // He fights on towards the player he counts as seen, but his last known
+    // point is where he really saw him, so a search starts there.
+    if sight > 0.0 {
+        g.last_known = Some(p.player_pos);
+    }
     let mut out = GuardOutput {
         face: Some(p.player_pos),
         ..GuardOutput::default()

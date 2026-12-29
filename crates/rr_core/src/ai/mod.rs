@@ -543,11 +543,15 @@ pub fn contender(guard: &Guard, perception: &Perception, weapon: Weapon, dt: f32
 }
 
 /// Advances the guard by `dt` seconds, with the weapon and the token of
-/// `arms` (see [`fight`]). His wounds slow him ([`pace`]), except for
-/// his step after the player in a wind-up or a strike (design 6.2).
+/// `arms` (see [`fight`]). His wounds slow him ([`pace`]), except in
+/// his stand-off and in his step after the player in a wind-up or a
+/// strike (design 6.2).
 pub fn tick_armed(guard: &mut Guard, perception: &Perception, arms: Arms, dt: f32) -> GuardOutput {
     let mut out = think(guard, perception, arms, dt);
-    if !guard.fight.is_some_and(|f| f.phase.holds_token()) {
+    if !guard
+        .fight
+        .is_some_and(|f| f.phase.holds_token() || f.phase == FightPhase::StandOff)
+    {
         out.speed *= pace(guard);
     }
     out.bark = out.bark.or_else(|| guard.pending_bark.take());

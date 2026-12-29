@@ -1013,6 +1013,12 @@ pub fn guard_think(
         )
         .collect();
     let previous_calls = std::mem::take(&mut calls.0);
+    // The memory of a fight counts only while the player is in play.
+    if !phase.is_playing() {
+        for (_, mut brain, ..) in &mut guards {
+            rr_core::ai::fight::forget_player(&mut brain.0);
+        }
+    }
     // The guards who fight the player, as they stand at the start of the
     // step: their places round him (design 6.3), and a fight seen by a
     // colleague, which he takes for a call from the fighter (AI-004).
