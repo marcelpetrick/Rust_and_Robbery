@@ -9,7 +9,7 @@ hand-written section of this file is put above them.
 ### Features
 
 - **ai:** Guards no longer catch you. A guard walks up, waits a moment, winds up for 0.6 s, strikes and then recovers for
-  0.8 s: step back during the wind-up and the blow misses. One guard strikes at a time. A sword takes 50 health, Gerald's
+  0.8 s: step back during the wind-up and the blow misses. Guards take turns (below). A sword takes 50 health, Gerald's
   wooden practice sword and a club 34; servants and sleepers carry no weapon. A guard calls for help when he spots you,
   once per hunt, and again at each wound (WISH-068).
 - **guards:** You see a guard draw his weapon when he starts to hunt you and sheathe it when he goes back to his round;
@@ -21,6 +21,10 @@ hand-written section of this file is put above them.
   steps after you while he winds up and turns slowly then, so sprinting round him dodges the blow. A drawn bow close by
   makes him run in and strike at once. In a fight he keeps you in mind for 2 s after he loses sight of you, and he
   cannot be coshed (WISH-068).
+- **ai:** Guards take turns and stand round you. Two guards strike one after the other; from three on, a second may
+  wind up 0.3 s after the first, so two blows can be under way. Two or more spread round you, a second opposite the
+  first, three about a third of a circle apart, and a wall at your back moves them to your sides. A guard who sees a
+  colleague fight you comes to help (WISH-068).
 - **save:** Saves are version 6 and keep a fight in progress. Older saves load with no fight under way; 0.10.x refuses a
   version 6 save.
 

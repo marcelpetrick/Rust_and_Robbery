@@ -3674,6 +3674,20 @@ fn a_blow_writes_its_wind_up_strike_and_hit_events_once() {
 }
 
 #[test]
+fn no_guard_winds_up_over_a_dead_player() {
+    // Review of F1b, finding 1: the 2 s of sight in a fight count only while
+    // the player is in play. He dies in Gerald's stand-off; in the next 2 s
+    // no blow begins.
+    let (mut app, g) = rooted_fight(1.0);
+    run_until_phase(&mut app, g, FightPhase::StandOff);
+    let before = fight_events(&app).len();
+    *app.world_mut().resource_mut::<Phase>() = Phase::Dead;
+    run(&mut app, 120);
+    let after = &fight_events(&app)[before..];
+    assert!(!after.contains(&"wind-up"), "{after:?}");
+}
+
+#[test]
 fn stepping_back_during_the_wind_up_avoids_the_blow() {
     let (mut app, g) = rooted_fight(1.0);
     run_until_phase(&mut app, g, FightPhase::WindUp);
@@ -4971,3 +4985,494 @@ fn the_sentries_of_the_campaign_are_gustav_and_matthias() {
         assert!(guards > 1, "{mission:?}: {guards}");
     }
 }
+
+/// A room 10 by 10 m with one box 3 by 3 m and 1.5 m high in its middle
+/// (the calibration of study S7), and a wall that cuts off a strip in the
+/// east (x 3.5 to 5), whose cells form a part of their own.
+fn reach_room() -> NavGrid {
+    let room = Aabb {
+        min: Vec3::new(-5.0, -0.5, -5.0),
+        max: Vec3::new(5.0, 3.0, 5.0),
+    };
+    let boxes = [
+        Aabb {
+            min: Vec3::new(-1.5, 0.0, -1.5),
+            max: Vec3::new(1.5, 1.5, 1.5),
+        },
+        Aabb {
+            min: Vec3::new(3.0, 0.0, -5.0),
+            max: Vec3::new(3.25, 3.0, 5.0),
+        },
+    ];
+    floor_nav(room, &boxes, 0.0)
+}
+
+/// The cells the floor query must give, found the slow way: every free cell
+/// of the grid joined to the guard's own, whose centre lies within `reach`
+/// of the player on the ground.
+fn every_cell_in_reach(grid: &NavGrid, feet: Vec3, player: Vec3, reach: f32) -> Vec<Cell> {
+    let home = reachable_cells(grid, feet);
+    let mut cells: Vec<Cell> = home
+        .into_iter()
+        .filter(|c| {
+            let centre = grid.center_of(*c);
+            Vec2::new(centre.x - player.x, centre.z - player.z).length() <= reach
+        })
+        .collect();
+    cells.sort_unstable();
+    cells
+}
+
+fn query(grid: &NavGrid, feet: Vec3, player: Vec3) -> Vec<Cell> {
+    let mut cells: Vec<Cell> = cells_in_reach(grid, feet, player).collect();
+    cells.sort_unstable();
+    cells
+}
+
+#[test]
+fn the_floor_query_finds_the_cells_from_which_the_player_is_within_reach() {
+    let grid = reach_room();
+    let feet = Vec3::new(-4.0, 0.0, -4.0);
+    // On level ground the blow reaches 1.25 m from a cell's centre.
+    let level = Vec3::new(-3.0, 0.0, 3.0);
+    let near = query(&grid, feet, level);
+    assert_eq!(near, every_cell_in_reach(&grid, feet, level, 1.25));
+    // A lattice point: the 81 cell centres of the Gauss circle of radius 5.
+    assert_eq!(near.len(), 81);
+    // On the box (1.5 m up, in the band) it reaches 1.6 m: from its middle no
+    // free cell centre is near enough (the nearest lie 2.0 m off), from a
+    // point 0.4 m inside its edge the row of cells beside it is.
+    assert_eq!(query(&grid, feet, Vec3::new(0.0, 1.5, 0.0)), Vec::new());
+    let edge = Vec3::new(-1.1, 1.5, 0.0);
+    let beside = query(&grid, feet, edge);
+    assert_eq!(beside, every_cell_in_reach(&grid, feet, edge, 1.6));
+    // Three rows of 11, 9 and 7 cells, 0.9 to 1.4 m off in x.
+    assert_eq!(beside.len(), 27);
+    // Feet 1.6 m apart still count, 1.61 m do not.
+    let top = Vec3::new(-3.0, 1.6, 3.0);
+    assert_eq!(
+        query(&grid, feet, top),
+        every_cell_in_reach(&grid, feet, top, 1.6)
+    );
+    assert_eq!(query(&grid, feet, Vec3::new(-3.0, 1.61, 3.0)), Vec::new());
+    // Cells behind the wall are not his, though they lie within reach.
+    let at_wall = Vec3::new(2.5, 0.0, 0.0);
+    let his = query(&grid, feet, at_wall);
+    assert_eq!(his, every_cell_in_reach(&grid, feet, at_wall, 1.25));
+    assert!(his.iter().all(|c| grid.center_of(*c).x < 3.0), "{his:?}");
+    let beyond = Vec3::new(4.0, 0.0, 0.0);
+    assert_ne!(query(&grid, beyond, at_wall), Vec::new());
+    assert!(
+        query(&grid, beyond, at_wall)
+            .iter()
+            .all(|c| grid.center_of(*c).x > 3.25)
+    );
+    // A player outside the grid is reached only from its edge.
+    let outside = Vec3::new(-5.5, 0.0, 0.0);
+    let from_edge = query(&grid, feet, outside);
+    assert_eq!(from_edge, every_cell_in_reach(&grid, feet, outside, 1.25));
+    assert_ne!(from_edge, Vec::new());
+}
+
+/// The places round a player whose back touches a wall 0.25 m thick that
+/// runs along x from -3 to 3 at z 2.0 to 2.25, in a room 10 by 10 m, for
+/// guards who come at him from the north. Round its ends the cells behind
+/// it are joined to the guards' own, and some lie within reach.
+fn places_at_a_wall(fighters: &[(GuardId, Vec3)]) -> (Vec3, Vec<(GuardId, Vec3)>, NavGrid) {
+    let room = Aabb {
+        min: Vec3::new(-5.0, -0.5, -5.0),
+        max: Vec3::new(5.0, 3.0, 5.0),
+    };
+    let wall = Aabb {
+        min: Vec3::new(-3.0, 0.0, 2.0),
+        max: Vec3::new(3.0, 3.0, 2.25),
+    };
+    let grid = floor_nav(room, &[wall], 0.0);
+    let player = Vec3::new(0.0, 0.0, 1.7);
+    let nav = Nav::new(grid.clone());
+    let clear = |_: GuardId, at: Vec3| {
+        !AabbOccluders(vec![rr_core::light::Aabb::new(v3(wall.min), v3(wall.max))])
+            .blocked(v3(at + Vec3::Y * 1.6), v3(player + Vec3::Y * 1.6))
+    };
+    (
+        player,
+        fight_places(Some(&nav), player, fighters, &clear),
+        grid,
+    )
+}
+
+#[test]
+fn a_wall_behind_the_player_moves_the_places_to_his_sides() {
+    let first = (GuardId(1), Vec3::new(0.0, 0.0, 0.5));
+    let second = (GuardId(2), Vec3::new(0.5, 0.0, 0.6));
+    let third = (GuardId(3), Vec3::new(-0.5, 0.0, 0.6));
+    let place = |out: &[(GuardId, Vec3)], id: u32| out.iter().find(|(g, _)| g.0 == id).unwrap().1;
+    // Two guards: the first keeps the front, the second, whose place
+    // opposite lies in the wall, stands at the player's side.
+    let (player, two, grid) = places_at_a_wall(&[second, first]);
+    assert_eq!(two.len(), 2);
+    assert!(
+        place(&two, 1).distance(Vec3::new(0.0, 0.0, 0.7)) <= 0.3,
+        "{two:?}"
+    );
+    // Of the two sides he takes the one nearer to him.
+    assert_eq!(place(&two, 2), Vec3::new(1.0, 0.0, 1.5));
+    // Three: the two behind him go to his two sides.
+    let (_, three, _) = places_at_a_wall(&[first, second, third]);
+    let mut sides: Vec<f32> = [2, 3].iter().map(|id| place(&three, *id).x).collect();
+    sides.sort_by(f32::total_cmp);
+    assert_eq!(sides, [-1.0, 1.0], "{three:?}");
+    for (_, at) in two.iter().chain(&three) {
+        // Each place is a free cell in reach, outside the stand-off.
+        let gap = at.xz().distance(player.xz());
+        assert!(
+            (rr_core::body::GUARD_STAND_OFF..=1.25).contains(&gap),
+            "{at} {gap}"
+        );
+        assert!(grid.walkable_at(*at), "{at}");
+        assert!(at.z < 2.0 - NAV_RADIUS, "{at}");
+    }
+    // A guard who fights alone has no place to make for.
+    assert_eq!(places_at_a_wall(&[first]).1, Vec::new());
+    // A place behind the wall, though joined round its end and within
+    // reach, has no free line: it is not taken.
+    let behind = cells_in_reach(&grid, first.1, player).filter(|c| grid.center_of(*c).z > 2.25);
+    assert!(behind.count() > 0);
+    assert!(
+        three.iter().chain(&two).all(|(_, at)| at.z < 2.0),
+        "{three:?}"
+    );
+    // With no cell in reach (the thief on the middle of a box 1.5 m high),
+    // the place is the point on the circle.
+    let boxed = fight_places(
+        Some(&Nav::new(reach_room())),
+        Vec3::new(0.0, 1.5, 0.0),
+        &[
+            (GuardId(1), Vec3::new(-2.5, 0.0, 0.0)),
+            (GuardId(2), Vec3::new(0.0, 0.0, -2.5)),
+        ],
+        &|_, _| true,
+    );
+    assert!(
+        place(&boxed, 2).xz().distance(Vec2::new(1.0, 0.0)) < 1e-5,
+        "{boxed:?}"
+    );
+    // Without a grid the place is the point on the circle.
+    let bare = fight_places(None, player, &[first, second], &|_, _| true);
+    assert!(place(&bare, 2).xz().distance(Vec2::new(0.0, 2.7)) < 1e-5);
+}
+
+/// A guard with a sword at `at` who hunts the player standing at
+/// `player` and has shouted in this hunt.
+fn armed_hunter(app: &mut App, id: u32, at: Vec3, player: Vec3) -> Entity {
+    let info = GuardInfo {
+        name: "Ruprecht".to_string(),
+        voice: VoiceId::Sergeant,
+        body: model::OTTOKAR,
+        peg: None,
+    };
+    let mut brain = brain_at(eye_of(at, &info), (player - at).with_y(0.0).normalize());
+    brain.id = GuardId(id);
+    brain.patrol = vec![v3(at)];
+    brain.state = AwarenessState::Pursuit;
+    brain.suspicion = 1.0;
+    brain.shouted = true;
+    brain.last_known = Some(v3(player));
+    app.world_mut()
+        .spawn((
+            GuardBrain(brain),
+            info,
+            GuardIntent::default(),
+            GuardWalk::default(),
+            Transform::from_translation(at),
+        ))
+        .id()
+}
+
+/// The place this step gives guard `g`, worked out as `guard_think` does.
+fn place_of(app: &mut App, g: Entity) -> Vec3 {
+    let body = app.world().resource::<PlayerState>().position();
+    let fighters: Vec<(GuardId, Vec3)> = app
+        .world_mut()
+        .query::<(&GuardBrain, &Transform)>()
+        .iter(app.world())
+        .filter(|(b, _)| b.0.fight.is_some())
+        .map(|(b, t)| (b.0.id, t.translation))
+        .collect();
+    let id = brain(app, g).id;
+    let nav = app.world().get_resource::<Nav>();
+    let occ = app
+        .world()
+        .resource::<crate::stealth::Occluders>()
+        .0
+        .clone();
+    let state = app.world().resource::<PlayerState>();
+    let (eye, chest_at) = (
+        v3(state.position() + Vec3::Y * state.eye_height),
+        v3(crate::stealth::chest(state)),
+    );
+    let lift = brain(app, g).pos.y - feet(app, g).y;
+    let clear = |_: GuardId, at: Vec3| {
+        let from = v3(at + Vec3::Y * lift);
+        !occ.blocked(from, eye) || !occ.blocked(from, chest_at)
+    };
+    fight_places(nav, body, &fighters, &clear)
+        .into_iter()
+        .find(|(i, _)| *i == id)
+        .unwrap()
+        .1
+}
+
+#[test]
+fn a_guard_on_the_grid_reaches_his_place_within_0_3_m() {
+    let (mut app, gerald) = chase_from(1.5);
+    let player = app.world().resource::<PlayerState>().position();
+    let hunter = armed_hunter(&mut app, 2, player + Vec3::new(1.2, 0.0, 0.6), player);
+    let mut wound_up = None;
+    for frame in 0..300 {
+        run(&mut app, 1);
+        if brain(&app, hunter)
+            .fight
+            .is_some_and(|f| f.phase == FightPhase::WindUp)
+        {
+            wound_up = Some(frame);
+            break;
+        }
+    }
+    let frame = wound_up.expect("the second guard winds up");
+    let at = feet(&app, hunter);
+    let place = place_of(&mut app, hunter);
+    assert!(
+        at.xz().distance(place.xz()) <= 0.3,
+        "{at} {place} frame {frame}"
+    );
+    // His place lies opposite Gerald's: he walked round the player.
+    let to_gerald = (feet(&app, gerald) - player).xz().normalize();
+    let to_him = (at - player).xz().normalize();
+    assert!(to_gerald.dot(to_him) < -0.8, "{to_gerald} {to_him}");
+}
+
+#[test]
+fn a_guard_who_sees_a_fight_joins_it() {
+    /// The alarm shouts so far: who shouted, and his fight phase then.
+    #[derive(Resource, Default)]
+    struct Shouts(Vec<(Entity, Option<FightPhase>)>);
+    let (mut app, gerald) = chase_from(1.0);
+    let player = app.world().resource::<PlayerState>().position();
+    let gf = feet(&app, gerald);
+    {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(gerald).unwrap();
+        b.0.fight = Some(Fight {
+            pause: 5_000_000,
+            ..Fight::new(FightPhase::StandOff)
+        });
+        b.0.shouted = true;
+    }
+    // A guard on his round 6 m north of Gerald, who looks at him; his narrow
+    // eyes do not see the player, 1.0 m west of Gerald.
+    let seer_at = gf + Vec3::new(0.0, 0.0, -6.0);
+    let seer = sentry(&mut app, 2, seer_at);
+    {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(seer).unwrap();
+        b.0.facing = V3::new(0.0, 0.0, 1.0);
+        b.0.params.view_distance = 18.0;
+        b.0.params.fov_deg = 4.0;
+        b.0.params.hearing_threshold = f32::MAX;
+    }
+    // A guard 6 m south of Gerald who already searches, and looks at him
+    // too: a seen fight is a call, which a searching guard does not heed
+    // (AI-004).
+    let searcher = sentry(&mut app, 3, gf + Vec3::new(0.0, 0.0, 6.0));
+    let searching_points = vec![v3(gf + Vec3::new(4.0, 0.0, 6.0)); 3];
+    {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(searcher).unwrap();
+        b.0.facing = V3::new(0.0, 0.0, -1.0);
+        b.0.params.view_distance = 18.0;
+        b.0.params.fov_deg = 4.0;
+        b.0.params.hearing_threshold = f32::MAX;
+        b.0.state = AwarenessState::Searching;
+        b.0.search_points.clone_from(&searching_points);
+    }
+    app.init_resource::<Shouts>().add_systems(
+        Update,
+        |mut events: MessageReader<GuardEvent>,
+         mut log: ResMut<Shouts>,
+         brains: Query<&GuardBrain>| {
+            for e in events.read() {
+                if let GuardEvent::Alarm(g) = e {
+                    let phase = brains.get(*g).ok().and_then(|b| b.0.fight).map(|f| f.phase);
+                    log.0.push((*g, phase));
+                }
+            }
+        },
+    );
+    let eye = brain(&app, gerald).pos;
+    run(&mut app, 1);
+    let looked = brain(&app, searcher);
+    assert_eq!(looked.state, AwarenessState::Searching);
+    assert_eq!(looked.search_points, searching_points);
+    let joined = brain(&app, seer);
+    assert_eq!(joined.state, AwarenessState::Alerted);
+    assert!(
+        !joined.shouted,
+        "he has not shouted, so his first stand-off calls"
+    );
+    let lk = joined.last_known.unwrap();
+    assert!(lk.distance(eye) < 0.2, "{lk:?} {eye:?}");
+    let eyes = Perception {
+        player_pos: v3(player + Vec3::Y * 1.6),
+        player_visibility: 1.0,
+        line_of_sight: true,
+        ..Perception::default()
+    };
+    assert_eq!(sees_player(&joined, &eyes).to_bits(), 0.0_f32.to_bits());
+    // Then he sees the thief. Gerald's fight calls him again in every step,
+    // which only a calm guard heeds: he gives chase, joins the fight and
+    // shouts once, at his first stand-off (D21).
+    app.world_mut()
+        .get_mut::<GuardBrain>(seer)
+        .unwrap()
+        .0
+        .params
+        .fov_deg = 110.0;
+    run(&mut app, 300);
+    let shouts: Vec<Option<FightPhase>> = app
+        .world()
+        .resource::<Shouts>()
+        .0
+        .iter()
+        .filter(|(g, _)| *g == seer)
+        .map(|(_, phase)| *phase)
+        .collect();
+    assert_eq!(shouts, [Some(FightPhase::StandOff)]);
+    let fought = brain(&app, seer);
+    assert_eq!(fought.state, AwarenessState::Pursuit);
+    assert!(fought.fight.is_some() && fought.shouted, "{fought:?}");
+    // A guard who sees Gerald on his round, not in a fight, stays calm.
+    let (mut calm_app, calm_gerald) = chase_from(1.0);
+    {
+        let mut b = calm_app
+            .world_mut()
+            .get_mut::<GuardBrain>(calm_gerald)
+            .unwrap();
+        b.0.state = AwarenessState::Routine;
+        b.0.params.view_distance = 0.0;
+    }
+    let calm_at = feet(&calm_app, calm_gerald) + Vec3::new(6.0, 0.0, 0.0);
+    let calm_seer = sentry(&mut calm_app, 2, calm_at);
+    {
+        let mut b = calm_app
+            .world_mut()
+            .get_mut::<GuardBrain>(calm_seer)
+            .unwrap();
+        b.0.facing = V3::new(-1.0, 0.0, 0.0);
+        b.0.params.view_distance = 18.0;
+        b.0.params.fov_deg = 4.0;
+    }
+    run(&mut calm_app, 1);
+    assert_eq!(brain(&calm_app, calm_seer).state, AwarenessState::Routine);
+}
+
+/// One fight of the wall case of Q79 (plan v0.11.0, D15): a still, lit
+/// thief with his back to a wall, against `count` swordsmen who come at
+/// him from the front, their pauses drawn from `seed`. Returns the step of
+/// 1/60 s of his death (none within 10 s) and, for each wind-up, the angle
+/// in degrees between the thief's front (north, away from the wall) and the
+/// guard who began it.
+fn wall_fight(count: u32, seed: u64) -> (Option<usize>, Vec<f32>) {
+    let mut app = guard_app();
+    let gerald = gerald_entity(&mut app);
+    let p = feet(&app, gerald) + Vec3::new(-2.0, 0.0, 0.0);
+    app.world_mut().despawn(gerald);
+    let wall = Aabb {
+        min: p + Vec3::new(-3.0, 0.0, 0.3),
+        max: p + Vec3::new(3.0, 3.0, 0.8),
+    };
+    {
+        let mut world = app.world_mut().resource_mut::<StaticWorld>();
+        let mut boxes = world.collision.boxes.clone();
+        boxes.push(wall);
+        world.collision = crate::collision::CollisionWorld::new(boxes);
+    }
+    place_player(&mut app, p);
+    light_up(&mut app, p);
+    let starts = [
+        Vec3::new(0.0, 0.0, -2.0),
+        Vec3::new(1.2, 0.0, -1.6),
+        Vec3::new(-1.2, 0.0, -1.6),
+    ];
+    let guards: Vec<Entity> = (0..count)
+        .map(|i| {
+            let g = armed_hunter(&mut app, i + 2, p + starts[i as usize], p);
+            app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.rng =
+                rr_core::rng::SplitMix64::new(seed * 31 + u64::from(i));
+            g
+        })
+        .collect();
+    let mut angles = Vec::new();
+    for frame in 1..=600 {
+        let before: Vec<bool> = guards
+            .iter()
+            .map(|g| {
+                brain(&app, *g)
+                    .fight
+                    .is_some_and(|f| f.phase == FightPhase::WindUp)
+            })
+            .collect();
+        run(&mut app, 1);
+        for (g, was) in guards.iter().zip(before) {
+            let now = brain(&app, *g)
+                .fight
+                .is_some_and(|f| f.phase == FightPhase::WindUp);
+            if now && !was {
+                let to = (feet(&app, *g) - p).xz().normalize();
+                angles.push(
+                    to.dot(Vec2::NEG_Y)
+                        .clamp(-1.0, 1.0)
+                        .acos()
+                        .to_degrees()
+                        .round(),
+                );
+            }
+        }
+        if health(&app) <= 0.0 {
+            return (Some(frame), angles);
+        }
+    }
+    (None, angles)
+}
+
+#[test]
+fn with_his_back_to_a_wall_two_and_three_guards_strike_from_his_sides() {
+    // Q79 (D15): the places move from behind the thief to his sides. A still
+    // thief dies as the table of design 12 says, plus the walk to the
+    // places; the blows from more than 45° off his front need the grunt.
+    for (count, expected) in [(2, WALL_CASE_TWO), (3, WALL_CASE_THREE)] {
+        let runs: Vec<(Option<usize>, Vec<f32>)> =
+            (1..=5).map(|seed| wall_fight(count, seed)).collect();
+        for (dead, angles) in &runs {
+            assert!(dead.is_some(), "{count}: {runs:?}");
+            // Nobody stands behind him in the wall: every blow comes from
+            // the front half.
+            assert!(angles.iter().all(|a| *a <= 100.0), "{count}: {angles:?}");
+        }
+        let blows: usize = runs.iter().map(|(_, a)| a.len()).sum();
+        let aside: usize = runs
+            .iter()
+            .map(|(_, a)| a.iter().filter(|x| **x > 45.0).count())
+            .sum();
+        let deaths: Vec<usize> = runs.iter().map(|(d, _)| d.unwrap()).collect();
+        assert_eq!(
+            (blows, aside, deaths),
+            (expected.0, expected.1, expected.2.to_vec()),
+            "{count} guards: {runs:?}"
+        );
+    }
+}
+
+/// The measured wall case with two guards: wind-ups, those from more than
+/// 45° off the front, and the step (1/60 s) of death of each of the five
+/// fights.
+const WALL_CASE_TWO: (usize, usize, [usize; 5]) = (10, 5, [151, 153, 143, 143, 147]);
+/// The same with three guards.
+const WALL_CASE_THREE: (usize, usize, [usize; 5]) = (15, 10, [123, 116, 116, 116, 119]);

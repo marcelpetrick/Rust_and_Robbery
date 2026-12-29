@@ -339,6 +339,14 @@ class RulesOfTheGame(unittest.TestCase):
     def test_the_turn_in_the_wind_up_and_strike_matches_the_game(self):
         self.assertEqual(self.constant("FIGHT_TURN_RATE"), duel_model.TURN_RATE)
 
+    def test_the_second_token_and_the_places_match_the_game(self):
+        self.assertEqual(
+            self.constant("SECOND_TOKEN_LAG") / 1_000_000, duel_model.SECOND_TOKEN_DELAY
+        )
+        self.assertEqual(self.constant("SECOND_TOKEN_FROM"), 3)
+        self.assertEqual(self.constant("PLACE_RADIUS"), duel_model.HOLD)
+        self.assertEqual(self.constant("PLACE_TOLERANCE"), duel_model.PLACE_TOLERANCE)
+
 
 if __name__ == "__main__":
     unittest.main()

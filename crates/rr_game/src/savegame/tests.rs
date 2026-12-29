@@ -1859,3 +1859,140 @@ fn a_burning_fire_arrow_is_not_saved() {
         0
     );
 }
+
+#[test]
+fn a_quicksave_in_the_middle_of_the_second_out_of_reach_goes_on_as_without_the_load() {
+    use rr_core::ai::FightPhase;
+    // Gerald stands rooted in his stand-off; the thief steps out of his
+    // reach, still within 2.5 m. Saved 0.5 s into the 1.0 s after which he
+    // approaches again, the game goes on step by step as without the load.
+    let mut app = game_app();
+    let g = gerald_fights(&mut app);
+    let brain = |app: &App| app.world().get::<GuardBrain>(g).unwrap().0.clone();
+    let mut steps = 0;
+    while !brain(&app)
+        .fight
+        .is_some_and(|f| f.phase == FightPhase::StandOff)
+    {
+        run(&mut app, 1);
+        steps += 1;
+        assert!(steps < 300, "no stand-off");
+    }
+    {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+        b.0.params.run_speed = 0.0;
+        b.0.params.walk_speed = 0.0;
+        // A long pause, so he does not wind up first.
+        b.0.fight.as_mut().unwrap().pause = 5_000_000;
+    }
+    let gf = app.world().get::<Transform>(g).unwrap().translation;
+    let p = gf + Vec3::new(-1.6, 0.0, 0.0);
+    place(&mut app, p, gf + Vec3::Y * 1.6);
+    while brain(&app).fight.is_none_or(|f| f.out_of_reach <= 500_000) {
+        run(&mut app, 1);
+        steps += 1;
+        assert!(steps < 400, "still in reach");
+    }
+    let save = capture(app.world_mut());
+    assert_eq!(save.guards[0].fight, brain(&app).fight);
+    let watch = |app: &mut App| {
+        (0..60)
+            .map(|_| {
+                run(app, 1);
+                brain(app).fight
+            })
+            .collect::<Vec<_>>()
+    };
+    let without = watch(&mut app);
+    assert!(
+        without
+            .iter()
+            .any(|f| f.is_some_and(|f| f.phase == FightPhase::Approach)),
+        "he approaches again within 1 s: {without:?}"
+    );
+    let file = SaveGame::from_json(&save.to_json().unwrap()).unwrap();
+    apply(app.world_mut(), &file);
+    let with = watch(&mut app);
+    assert_eq!(with, without);
+}
+
+/// A guard with a sword, id `id`, at `at`, who hunts the player at `p`.
+fn swordsman(app: &mut App, id: u32, at: Vec3, p: Vec3) -> Entity {
+    use rr_core::math::V3;
+    let info = crate::guards::GuardInfo {
+        name: "Ruprecht".to_string(),
+        voice: crate::hud::VoiceId::Sergeant,
+        body: crate::guards::model::OTTOKAR,
+        peg: None,
+    };
+    let eye = crate::guards::eye_of(at, &info);
+    let mut brain = rr_core::ai::Guard::new(
+        rr_core::ai::GuardId(id),
+        V3::new(eye.x, eye.y, eye.z),
+        vec![V3::new(at.x, at.y, at.z)],
+        0x5EED_0000 + u64::from(id),
+    );
+    let to = (p - at).with_y(0.0).normalize();
+    brain.facing = V3::new(to.x, 0.0, to.z);
+    brain.state = AwarenessState::Pursuit;
+    brain.suspicion = 1.0;
+    brain.shouted = true;
+    brain.last_known = Some(V3::new(p.x, p.y, p.z));
+    app.world_mut()
+        .spawn((
+            GuardBrain(brain),
+            info,
+            crate::guards::GuardIntent::default(),
+            GuardWalk::default(),
+            Transform::from_translation(at),
+        ))
+        .id()
+}
+
+#[test]
+fn a_quicksave_with_two_tokens_held_loads_back_equal() {
+    // Gerald and two swordsmen fight the thief: from three guards on there
+    // are two tokens. Saved while both are held, the list of holders loads
+    // as it was and the game goes on as without the load.
+    let mut app = game_app();
+    let g = gerald_fights(&mut app);
+    let gf = app.world().get::<Transform>(g).unwrap().translation;
+    let p = gf + Vec3::new(-1.0, 0.0, 0.0);
+    let others = [
+        swordsman(&mut app, 7, p + Vec3::new(-0.8, 0.0, 0.6), p),
+        swordsman(&mut app, 8, p + Vec3::new(-0.8, 0.0, -0.6), p),
+    ];
+    let tokens = |app: &App| {
+        app.world()
+            .resource::<crate::guards::AttackTokens>()
+            .0
+            .clone()
+    };
+    let mut steps = 0;
+    while tokens(&app).len() < 2 {
+        run(&mut app, 1);
+        steps += 1;
+        assert!(steps < 600, "never two blows at once");
+    }
+    let save = capture(app.world_mut());
+    assert_eq!(save.tokens, tokens(&app));
+    assert_eq!(save.tokens.len(), 2);
+    let file = SaveGame::from_json(&save.to_json().unwrap()).unwrap();
+    assert_eq!(file.tokens, save.tokens);
+    let fights = |app: &App| {
+        [g, others[0], others[1]].map(|e| app.world().get::<GuardBrain>(e).unwrap().0.fight)
+    };
+    let watch = |app: &mut App| {
+        (0..60)
+            .map(|_| {
+                run(app, 1);
+                (fights(app), tokens(app))
+            })
+            .collect::<Vec<_>>()
+    };
+    let without = watch(&mut app);
+    apply(app.world_mut(), &file);
+    assert_eq!(tokens(&app), save.tokens);
+    let with = watch(&mut app);
+    assert_eq!(with, without);
+}

@@ -420,6 +420,32 @@ impl NavGrid {
         self.nearest_where(p, |c| self.is_walkable(c) && region(c) == home)
     }
 
+    /// True when `a` and `b` are both walkable and joined, so a walker
+    /// in one can walk to the other.
+    pub fn same_part(&self, a: Cell, b: Cell) -> bool {
+        self.is_walkable(a)
+            && self.is_walkable(b)
+            && self.regions[a.1 * self.width + a.0] == self.regions[b.1 * self.width + b.0]
+    }
+
+    /// The cells whose centres lie within `radius` of `p` on the ground,
+    /// row by row; only the square of cells round `p` is looked at.
+    pub fn cells_within(&self, p: Vec3, radius: f32) -> impl Iterator<Item = Cell> + '_ {
+        let index = |v: f32, origin: f32, count: usize| {
+            floor_to_index((v - origin) / self.cell).min(count - 1)
+        };
+        let cols = index(p.x - radius, self.origin.x, self.width)
+            ..=index(p.x + radius, self.origin.x, self.width);
+        let rows = index(p.z - radius, self.origin.y, self.height)
+            ..=index(p.z + radius, self.origin.y, self.height);
+        let target = Vec2::new(p.x, p.z);
+        rows.flat_map(move |row| cols.clone().map(move |col| (col, row)))
+            .filter(move |&c| {
+                let centre = self.center_of(c);
+                Vec2::new(centre.x, centre.z).distance(target) <= radius
+            })
+    }
+
     /// The cell nearest to `p` among those that are `ok` (see
     /// [`NavGrid::nearest_walkable`]).
     fn nearest_where(&self, p: Vec3, ok: impl Fn(Cell) -> bool) -> Option<Cell> {
