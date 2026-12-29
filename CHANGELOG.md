@@ -8,40 +8,43 @@ hand-written section of this file is put above them.
 
 ### Features
 
-- **ai:** Guards no longer catch you. A guard walks up, waits a moment, winds up for 0.6 s, strikes and then recovers for
-  0.8 s: step back during the wind-up and the blow misses. Guards take turns (below). A sword takes 50 health, Gerald's
-  wooden practice sword and a club 34; servants and sleepers carry no weapon. A guard calls for help when he spots you,
-  once per hunt, and again at each wound (WISH-068).
-- **guards:** You see a guard draw his weapon when he starts to hunt you and sheathe it when he goes back to his round;
-  his scabbard hangs empty meanwhile. He holds it ready, takes it back over his shoulder before he strikes and chops
-  down at you. Servants and sleepers carry nothing, and Gerald drills with his wooden practice sword (WISH-068).
-- **audio:** A guard grunts as he winds up, which you hear from every side, his blow whooshes, and a hit on you thuds
-  (WISH-068).
-- **ai:** A fighting guard follows you. He runs after a player who backs away, keeps a metre from you while he waits,
-  steps after you while he winds up and turns slowly then, so sprinting round him dodges the blow. A drawn bow close by
-  makes him run in and strike at once. In a fight he keeps you in mind for 2 s after he loses sight of you, and he
-  cannot be coshed (WISH-068).
+- **guards:** A guard who starts to hunt you draws his weapon, and sheathes it when he goes back to his round; his
+  scabbard hangs empty meanwhile. Sentries and patrols carry a sword, Gerald drills in the yard with a wooden practice
+  sword, and servants and sleepers carry nothing (WISH-068).
+- **ai:** Guards no longer catch you; they fight. A guard walks up, holds about a metre off with his weapon ready and
+  waits a moment, takes it back over his shoulder for 0.6 s, chops down at you, and recovers for 0.8 s. A sword hit takes 50 health, so two
+  kill you; Gerald's practice sword and a club take 34. Step back during the wind-up and the blow misses. He follows a
+  player who backs away, steps after you while he winds up and turns slowly then, so sprinting round him dodges the
+  blow too. A drawn bow close by makes him run in and strike at once. In a fight he keeps you in mind for 2 s after he
+  loses sight of you, and the blackjack does not work on him. He shouts the alarm once per hunt, and again at each
+  wound; a guard called by a colleague calls for help when he reaches you (WISH-068).
+- **audio:** A guard grunts as he winds up, and you hear it from every side; his blow whooshes, a hit on you thuds, and
+  steel on steel clangs (WISH-068).
+- **combat:** A guard who faces you parries your sword in his approach, while he waits and in his wind-up, with a clang
+  that guards nearby hear, also through a wall. His strike, his recovery and a stagger from an arrow are your openings,
+  and his sides and back are always open: step back from his blow and cut into the recovery, or come at him from the
+  side. Each blow of his gives one opening: after a sword wound he parries every cut until the strike of his next blow.
+  A wound makes him flinch, or stagger half a metre back once his blow has landed; arrows are never parried. Your cuts
+  are judged on the game clock, so they land the same at 10 and at 144 frames a second (WISH-068).
+- **combat:** Hold the right mouse button with the sword in hand to block; the controls call it "Block, or ease the
+  bow". With the bow in hand it still eases the draw, and the blackjack only gets a remark. A block raised before a
+  guard's strike begins stops the blow with a clang; raised during the strike it is too late, and it never stops a blow
+  from beyond 60° of your view. Raising it needs a quarter of your stamina, each blocked blow costs another quarter,
+  holding it drains stamina, and none comes back while it is up or for 1.5 s after it catches a blow. With
+  too little stamina left the block breaks: half the blow gets through, and the block stays down until you press again.
+  You walk at half speed while blocking, cannot sprint and cannot cut. Each sword cut costs stamina too, and with too
+  little the arm refuses. In the yard Old Benedikt tells you how to block the first time Gerald winds up at you, and
+  which key takes up the sword if your hands are empty (Q92, WISH-068).
 - **ai:** Guards take turns and stand round you. Two guards strike one after the other; from three on, a second may
   wind up 0.3 s after the first, so two blows can be under way. Two or more spread round you, a second opposite the
-  first, three about a third of a circle apart, and a wall at your back moves them to your sides. A guard who sees a
-  colleague fight you comes to help (WISH-068).
-- **combat:** A guard who faces you parries your sword in his approach, his stand-off and his wind-up, with a clang
-  that guards nearby hear, also through a wall; his strike, his recovery and a stagger are your openings, and his sides
-  and back are always open. Each blow of his gives one opening: after a sword wound he parries every cut until the
-  strike of his next blow. A wound makes him flinch, or stagger half a metre back once his blow has landed; arrows are
-  never parried. Your cuts are judged on the game clock, so they land the same at 10 and at 144 frames a second
-  (WISH-068).
-- **ai:** A guard who cannot reach you keeps away. A servant or sleeper who hunts you, and an armed guard who cannot get
-  within reach of you for a second, for example while you stand on a high top, calls for help once in a hunt and backs off
-  to a spot near by where you cannot see him, or 4 m from you when there is none. He searches after he has lost you for
-  2 s and gives up 20 s after he first kept away. Then he leaves you be where he cannot fight you, until 10 s of his
-  round have passed without a sight of you (AI-008, WISH-068).
-- **combat:** Hold the right mouse button (`Cancel`) with the sword in hand to block. A block raised before a guard's strike
-  begins stops the blow with a clang; raised during the strike it is too late, and it never stops a blow from beyond
-  60° of your view. It costs a quarter of your stamina per blow and drains while held, and stamina stays down for
-  1.5 s after; with too little stamina the block breaks and half the blow gets through. You walk at half speed while
-  blocking and cannot cut. Each sword cut costs stamina too. In the yard Old Benedikt tells you how to block the first
-  time Gerald winds up at you (Q92, WISH-068).
+  first, three about a third of a circle apart, and a wall at your back moves them to your sides; in a corridor or a
+  doorway they strike from the front. A guard who sees a colleague fight you comes to help (Q98, WISH-068).
+- **ai:** A guard who cannot reach you keeps away. An armed guard who cannot get within reach of you, for example while
+  you stand on a high top, a ladder or a rope, watches you for a second; a servant or a sleeper who hunts you does not
+  wait. Then he calls for help, once in a hunt, and backs off to a spot near by where you cannot see him, or 4 m from you
+  when there is none. He searches after he has lost you for 2 s and gives up 20 s after he first kept away. Then he
+  leaves you be where he cannot fight you, until 10 s of his round have passed without a sight of you; an armed guard
+  who sees you where he can reach you hunts you again at once (Q99, AI-008, WISH-068).
 - **save:** Saves are version 6 and keep a fight in progress, a guard who keeps away and your raised or broken block.
   Older saves load with no fight under way; 0.10.x refuses a version 6 save.
 

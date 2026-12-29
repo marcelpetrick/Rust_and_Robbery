@@ -23,7 +23,7 @@ flowchart LR
     r81 --> r90[v0.9.0 tagged, not published]:::tagged
     r90 --> r8[v0.9.1 the fight, part 2: blows that land, hands, rust and old walls]:::done
     r8 --> r8b[v0.10.0 the fight, part 3: arrows that wound and stay]:::done
-    r8b --> r8c[v0.11.0 the fight, part 4: guard attacks, block, turns]:::next
+    r8b --> r8c[v0.11.0 the fight, part 4: guard attacks, block, turns]:::active
     r8c --> r8d[v0.12.0 the fight, part 5: stairs, falls]:::next
     r8d --> r9[v0.13.0 the satchel: items, hands]:::next
     r9 --> r10[v0.14.0 the night: dark, moon, menu map]:::next
@@ -88,6 +88,15 @@ never published.
 | Release v0.10.0 (the fight, part 3: arrows that wound or kill by where they hit, mail that turns a slash, a guard who sees you is only wounded from the front, the slow drawn bow, arrows that stay and can be taken back, saves version 5) | WISH-072, WISH-073, Q62, Q63 | Tag `v0.10.0` ([plan v0.10.0](../plans/v0.10.0.md)) |
 
 ## In progress
+
+State on 2026-12-29 09:21 (Berlin): 0.11.0 ("the fight, part 4") is built: every build commit of
+[plan v0.11.0](../plans/v0.11.0.md) (F1a, F4, F1b, F2, F6, F3 and F5, each with its review fixes) is merged on
+`rc/v0.11.0`, and F7 is dropped, as no journey was left to retime. Guards draw, wind up, strike and recover, parry from
+the front, take turns and stand round you; a guard who cannot reach you, and every servant, keeps away and calls for
+help; you block with the sword, and each cut costs stamina. The release checks run now: the full round
+(`./localPipeline.sh`, the end-to-end journeys, coverage), the profiling run, the sound check of WISH-021, the look on
+a GPU, the pictures and clips, the maintenance cycle M1, then R1 and R2. v0.10.0 stays the latest published release
+until then. Next comes 0.12.0 ("the fight, part 5": stairs and falls) with [plan v0.12.0](../plans/v0.12.0.md).
 
 State on 2026-12-28 05:50 (Berlin): v0.10.0 ("the fight, part 3") is the latest published release: every job of its release
 run 52217611967 passed, Windows included, the seven files match `SHA256SUMS.txt`, and the page starts with the changelog
@@ -220,7 +229,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Medieval houses with nooks and crannies | WISH-065 (owner 2026-12-12) | — | Planned; release v0.15.0 |
 | Fallen guards lie where they fell, in varied falls | WISH-066 (owner 2026-12-12) | — | Planned; release v0.12.0 "the fight, part 5" (Q90) |
 | Weapon swings that connect | WISH-067 (owner 2026-12-12) | `wip/arc` | Done: merged into `rc/v0.9.0` (K1a to K1c, [review record](reviews/v0.9.0-hits.md)); the reach-and-tip check came with V3 (`43087d9`); release v0.9.1 |
-| Combat system rethought, realistic guard attacks | WISH-068 (owner 2026-12-12) | `wip/numbers` | Design done (0.8.0 rules settled); numbers checked by study N1 (combat design revision 6, [record](reviews/v0.9.0-numbers.md), merged into `rc/v0.10.0`; Q77, Q79); guard attacks in v0.11.0 (Q68) |
+| Combat system rethought, realistic guard attacks | WISH-068 (owner 2026-12-12) | `rc/v0.11.0` | Design done (0.8.0 rules settled); numbers checked by study N1 (combat design revision 6, [record](reviews/v0.9.0-numbers.md); Q77, Q79). Guard attacks, the parry, turns, keep away and the block built for v0.11.0 and merged on `rc/v0.11.0` ([review record](reviews/v0.11.0-fight.md), [block record](reviews/v0.11.0-block.md); Q92, Q98, Q99); release checks open |
 | Lock picking as a small game | WISH-069 (owner 2026-12-12) | — | Planned; release v0.13.0 |
 | Main menu on a parchment town map in book letters | WISH-070 (owner 2026-12-12) | — | Planned; release v0.14.0 |
 | Arrows wound; only a head shot kills an unaware guard | WISH-072 (owner 2026-12-12) | `wip/wounds`, `wip/stay` | Done: A1 to A3 of [plan v0.10.0](../plans/v0.10.0.md) merged into `rc/v0.10.0` on 2026-12-26 ([record](reviews/v0.10.0-wounds.md)); B1 and B2 merged on 2026-12-27 ([record](reviews/v0.10.0-bow.md)); numbers checked by study N1; Q76 keeps "a head shot kills", also for a fighting guard; release v0.10.0 "the fight, part 3" |
@@ -251,14 +260,14 @@ no healing while the world is paused.
 ## Next
 
 1. Done: v0.10.0 is published.
-2. Release 0.11.0 "the fight, part 4" ([plan v0.11.0](../plans/v0.11.0.md)). The owner stopped new work on 2026-12-28, so no
-   build commit of it has started. Left over, in this order:
-   - F1a: guards wind up, strike and recover instead of the catch; saves version 6.
-   - F4: the drawn weapon, its poses and sounds. F1b: the guard who follows, and the run at a drawn bow.
-   - F2: turns between guards. Profiling run P12, and the wall case of Q79 as a game test.
-   - F3: the parry and the openings. F5: the block, sword stamina and the hint in the yard. F6: keep away.
-   - M1, P13, R1 and R2: maintenance, profiling, version and texts, pictures and clips.
-3. Releases 0.12.0 (stairs and falls), 0.13.0 (the satchel), 0.14.0 (the night) and 0.15.0 (the houses): no plan file yet.
+2. Release 0.11.0 "the fight, part 4" ([plan v0.11.0](../plans/v0.11.0.md)). Every build commit is merged on
+   `rc/v0.11.0`; F7 is dropped. Left over, in this order (plan, section 8):
+   - The full round: `./localPipeline.sh` with the end-to-end journeys and coverage; fix and repeat until green.
+   - One profiling run (owner, 2026-12-28), the sound check of WISH-021 on `rr_silent`, the look on a GPU.
+   - M1, R1 and R2: maintenance, version and texts, pictures and clips; then the tag.
+3. Release 0.12.0 "the fight, part 5" (stairs and falls, WISH-086 and WISH-066): [plan v0.12.0](../plans/v0.12.0.md),
+   revision 2; its second red-team pass and its studies come before any build. Then 0.13.0 (the satchel), 0.14.0 (the
+   night) and 0.15.0 (the houses): no plan file yet.
 4. The quiet frame-rate run T5, and the deferred updates DEF-002 to DEF-005 ([deferrals](maintenance-deferrals.md)).
 5. The full list, with files, conditions and the reason each point is open, is in [TODO.md](../TODO.md).
 6. Mutation testing only when the owner says "now we do mutation testing" (Q53).
@@ -274,8 +283,10 @@ Q69 (0.9.1 ships without the quiet frame-rate run), Q70 (the blackjack's reach a
 arc). Q62 (who dies from one sword blow) and Q63 (a drawn bow slows you, moved by Q81) wait for v0.10.0. Q76 to Q79,
 from study N1, are decided on 2026-12-26 on the same word: a head shot kills, also a fighting guard (Q76, the owner's
 words kept); the archer loop stays a known limit (Q77); Q62 stays as agreed (Q78); the corridor is accepted and the wall
-case measured in v0.11.0 (Q79). Q90 to Q93 (the split of the rest of the fight, natural sound with the night, Gerald's
-wooden sword, the duel model) are proposed GO. Q80 (hunting guards stay on their floor once guards walk stairs), Q81 (the drawn bow slows you from v0.10.0) are proposed GO;
+case measured in v0.11.0 (Q79; measured in F2 and F5: three guards beat an average player in the open and at a wall, so
+the wall case raises no new question). Q90 to Q93 (the split of the rest of the fight, natural sound with the night, Gerald's
+wooden sword, the duel model) are proposed GO, and so are Q98 and Q99 (how several guards stand round you, what a guard
+does who cannot reach you), as built. Q80 (hunting guards stay on their floor once guards walk stairs), Q81 (the drawn bow slows you from v0.10.0) are proposed GO;
 Q82 (guards walk stairs after v0.10.0; from v0.12.0 by Q90), Q83 (a sleeper who is neither bumped nor hunting counts as unaware), Q84 (the
 slow bow holds while the next arrow is nocked), Q85 (a broken arrow snaps and splinters) Q86 (an arrow in a guard's
 back slips out beside him when he falls on it) and Q87 (a full quiver takes nothing) are decided GO on the same word.

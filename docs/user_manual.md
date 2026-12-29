@@ -199,7 +199,7 @@ guard debug overlay (F3).
 | Lean right (hold) | E |
 | Interact: pick up (an arrow you shot too), use a door, pinch out a candle, open a chest (tap: fast and loud, hold: slow and quiet) | F |
 | Primary weapon action (click to cut or cosh, hold to thrust with the sword; hold to draw the bow, release to shoot) | Left mouse button |
-| Ease a drawn bow without shooting | Right mouse button |
+| Block, or ease the bow (hold with the sword in hand; press with the bow drawn) | Right mouse button |
 | Equipment slot 1: blackjack | 1 |
 | Equipment slot 2: sword | 2 |
 | Equipment slot 3: bow | 3 |
@@ -366,6 +366,7 @@ Other sounds guards can hear:
 | A thrown object landing | 0.8 |
 | A body dropped on the floor, or a guard collapsing | About 1.3 on boards, 1.5 on stone, 0.45 on a rug |
 | Anything else that falls | Louder when it is heavier, falls faster or hits a harder floor |
+| Steel on steel: a guard parries your cut, or your block stops his blow | 1.2 |
 | A shout | 2.0 |
 | You landing from a jump | Louder the faster you land |
 | You moving through a bush or loose hedge | 0.375 a step, like a crouched step on gravel; 0.675 when running |
@@ -374,7 +375,7 @@ A water arrow only hisses. Guards do not hear it.
 
 Sound gets weaker with distance. At 4 m a guard hears half of it. A wall in between leaves about a third.
 
-You hear the guards too. Their boots are louder than your soft shoes, and you hear each step on stone from about 15 m away. Put a carried body down on a rug or on grass when you can.
+You hear the guards too. Their boots are louder than your soft shoes, and you hear each step on stone from about 15 m away. In a fight you hear a guard grunt as he winds up and his weapon whoosh as he strikes, and a thud when it hits you. Put a carried body down on a rug or on grass when you can.
 
 ### The harp
 
@@ -437,9 +438,87 @@ flowchart LR
 | Suspicious | Stops and looks around. | "Probably rats. Big rats. Rats with boots." |
 | Investigating | Walks to where the noise or glimpse was. | "Whoever's there, I'm armed. Mostly with opinions." |
 | Alerted | Raises the alarm. Nearby guards hear the call. | "Intruder! Everyone panic in an orderly fashion!" |
-| Pursuit | Runs at you, stops about 1 m away and strikes from arm's length: 1.25 m on level ground, 1.6 m when your feet are 0.3 to 1.6 m higher or lower than his. Further up or down he cannot reach you. Within 2 m he raises his arm first; the blow comes 0.2 s later at the earliest. Each blow costs you 34 health, and all guards together strike at most once every 1.5 seconds. | "There you are! Stop being there!" |
+| Pursuit | Runs at you. Within 2 m he fights you with the weapon he carries: see [Guards fight back](#guards-fight-back). A guard without a weapon, or one who cannot reach you, keeps away. | "There you are! Stop being there!" |
 | Searching | Checks where you were last seen, then a few spots nearby. | "Where'd they go? Where does anyone go?" |
 | Guarded | Stays watchful for a while, then goes back to work. | "Must've been the wind. The wind that wears boots." |
+
+### Guards fight back
+
+A guard who hunts you draws his weapon. When he is back on his round, he puts it away again.
+
+| Who | Weapon | One hit costs you | From full health |
+|---|---|---|---|
+| Sentries and patrols in the jobs | Sword | 50 health | Two hits drop you |
+| Gerald in the practice yard | Wooden practice sword | 34 health | Three hits drop you |
+| Servants and sleepers | None | Nothing | They never strike |
+
+Every blow goes the same way:
+
+1. **He walks up.** Once you are in his reach, he stops about 1 m from you. His reach is 1.25 m on level ground, and
+   1.6 m when your feet are 0.3 to 1.6 m higher or lower than his.
+2. **He waits** 0.4 to 0.8 seconds. If you hold a drawn bow within 4 m of him, he does not wait, and he runs at you.
+3. **Wind-up, 0.6 seconds.** His weapon goes back, and you hear a grunt. This is your warning.
+4. **Strike, 0.15 seconds.** You hear a whoosh. At its end the blow hits you if you are in his reach, within 60° to
+   either side of where he faces, with nothing in between. A hit lands with a thud.
+5. **Recovery, 0.8 seconds.** His weapon is low, and he stands still. Then he waits again, and the next blow starts.
+
+- If you back away, he follows, faster than you back off, up to his run of 3.8 m/s. In his wind-up and his strike he
+  only steps after you at a walk, and he turns slowly: 1.5 radians (about 86°) a second. Run round him while he winds
+  up, and his blow goes where you were.
+- In a fight he keeps track of you for 2 seconds after he last saw you, as long as you stay within 2.5 m. Beyond
+  2.5 m he runs after you again.
+- One or two guards strike one at a time. From three guards on, two can strike at once, the second at least
+  0.3 seconds after the first.
+- Two or more guards spread round you, about 1 m away: two on opposite sides, three a third of a circle apart. In a
+  corridor or a doorway, where they cannot walk round you, they strike from the front.
+- A guard who sees a fight joins it.
+- Each guard raises the alarm once per hunt, and each wound makes him shout again. A guard who came at a colleague's
+  call calls for help himself when he first stops in front of you.
+- A guard who fights you is braced: the blackjack does not knock him out, from any side.
+
+#### How to beat a guard
+
+From the front, a guard parries your sword while he walks up, waits or winds up. Steel rings on steel, and a guard in
+the next room hears it. Arrows are never parried.
+
+He is open:
+
+- in his strike, in his recovery, and while an arrow staggers him;
+- from the side and from behind, at any time.
+
+So:
+
+1. **Step back in his wind-up.** When you hear the grunt, step back out of his reach. The blow misses.
+2. **Cut in his recovery.** The cut wounds him and staggers him: he slides 0.5 m back for a quarter of a second.
+3. Or **come from the side.** His parry works only from the front.
+4. Or **block** his blow with the sword. See [Blocking](#blocking).
+
+You know it worked when your cut makes him stagger back instead of ringing off his blade.
+
+More rules:
+
+- A wound in his wind-up or his strike does not stop his blow. He staggers after it lands.
+- A wound while he walks up or waits makes him flinch: he stands still for a quarter of a second.
+- One wound per blow. After your cut wounds him, he parries every further cut, from any side, until he strikes again.
+  After a wound in his wind-up, the strike of that same blow does not count: he parries until the strike after it.
+- The stagger that your own cut caused does not open him: a cut into it is parried. Only the stagger after an arrow
+  leaves him open.
+
+#### Guards who cannot reach you
+
+On a ledge or a top, on a ladder or a rope, or on stairs more than 1.6 m above his feet, a guard cannot strike you.
+Then:
+
+1. An armed guard stands and watches you for 1 second.
+2. He calls for help, if he has not shouted yet in this hunt. He backs off out of your sight, walking 10 m at most, and
+   waits.
+3. After 2 seconds without seeing you, he searches round the place where he waited.
+4. 20 seconds after he first backed off, he gives up and goes back to his round. The harp can come back once he is on
+   his round again.
+5. After that, seeing you where he cannot reach you starts no new hunt until he has walked his round for 10 seconds
+   without seeing you. If he sees you where he can reach you, he hunts you again at once.
+
+Servants and sleepers carry no weapon. When they hunt you, they keep away at once.
 
 ### Guards have bodies
 
@@ -505,8 +584,8 @@ Your hands start empty. Press a number key to take a tool in hand.
 
 | Slot | Tool | Use | Description |
 |---|---|---|---|
-| 1 | Blackjack | Strike from behind. The guard takes a nap. An alerted guard who faces where he last saw trouble sees it coming. | "A leather sap full of sand. For people who need a nap and don't know it yet." |
-| 2 | Sword | Melee attack. Kills a guard who has not noticed you; one who has is wounded and needs more blows. Fighting several guards is a bad idea. | "A sword. Fine for duels, terrible for a career in quiet burglary." |
+| 1 | Blackjack | Strike from behind. The guard takes a nap. An alerted guard who faces where he last saw trouble sees it coming, and a guard who fights you is braced for it from every side. | "A leather sap full of sand. For people who need a nap and don't know it yet." |
+| 2 | Sword | Melee attack. Kills a guard who has not noticed you; one who has is wounded and needs more blows. Hold the right mouse button to block. Fighting several guards is a bad idea. | "A sword. Fine for duels, terrible for a career in quiet burglary." |
 | 3 | Bow | Hold the primary button to draw, release to shoot, right mouse button to cancel. | "A yew bow. Points arrows at problems. Occasionally at the right ones." |
 
 ![The sword in hand](screenshots/sword.png)
@@ -549,16 +628,19 @@ How far a blow reaches:
 - A blow does not go through a wall or a shut door. It passes over a guard who lies on the floor, a body you carry,
   and cats and dogs. A sleeper in bed can be hit. The straw dummy is hit only when no guard is in reach.
 - A sword that hits a guard rings out. A guard who lives through a sword blow jolts back for a quarter of a second.
-  It does not stop him.
+  In a fight a cut can also root him or throw him back: see [How to beat a guard](#how-to-beat-a-guard).
+- Each sword cut costs stamina. See [Stamina](#stamina).
 - When a blow has a target in its arc and reach, your view steps forward with it and back again: about half a metre
   with the blackjack, less with the sword. It never steps into a wall or a door, and a blow into the air does not step
   the view forward. Only the view moves: the reach still counts from where you stand.
 
 You know it worked when the straw dummy in the yard wobbles a moment after your click.
 
-A fight at the mansion gate: Gustav sees the thief coming and stares. He wears mail, so it takes three cuts: from the
-right, from the left and from the right again. The thief steps back before the third. The
-[clip](media/duel.gif) shows the whole fight.
+A fight at the mansion gate: Gustav sees the thief coming and stares. The first cut, from the right, lands before he
+fights; his mail turns part of it. From then on he fights. The second cut, from the left, rings off his blade: he
+parries it from the front as he comes on. The thief steps back from his first blow, which misses, and cuts from the
+right into his recovery: Gustav staggers back. He comes on again, the thief steps back from his second blow, and the
+fourth cut, from the left in that recovery, fells him. The [clip](media/duel.gif) shows the whole fight.
 
 ![At the mansion gate, between its two burning torches, a sword cut from the right meets Gustav, and he jolts back](screenshots/play-duel.png)
 
@@ -569,7 +651,8 @@ or Searching. "Sees you" counts even a faint sight: a guard who faces you in the
 you a little.
 
 - One sword blow kills an unaware guard.
-- A guard who sees you, and a guard who hunts you, is only wounded by a blow from the front.
+- A guard who sees you, and a guard who hunts you, is only wounded by a blow from the front. A guard who fights you
+  may parry it: see [How to beat a guard](#how-to-beat-a-guard).
 - A blade in the back kills a guard who is not hunting you, even one who has just walked into you.
 - A guard who hunts you takes wounds from every side, from behind too.
 - A sleeper dies from a blade from any side, unless he has just bumped into you. A sleeper who has woken is a guard like
@@ -596,6 +679,47 @@ hunts you. Loosed sooner, it glances off: he is startled and takes no points. A 
 at any draw. Whether a shot hits the head or the body depends on the guard: a short guard's head sits lower.
 
 You know a guard is wounded when he shouts, hunts you and is slower than before.
+
+### Blocking
+
+1. Press **2** for the sword.
+2. When a guard in front of you winds up (you hear the grunt), hold the **right mouse button**. The sword comes up
+   across the top of your view.
+3. Hold it until his blow lands.
+
+You know it worked when you hear a clang, the blade jolts in your hands and your health stays the same.
+
+- Raise it in his wind-up. It must be up before his strike begins. Raised at the start of the strike or later, it is
+  too late.
+- It stops blows from the front only: within 60° to either side of where you look.
+- It needs at least 25 % stamina to rise (full stamina is 100 %, see [Stamina](#stamina)). With less, the game says
+  "Your arm says no."
+- Each blocked blow costs 25 % stamina. The clang is loud: a guard in the next room hears it.
+- While it is up, it costs 5 % stamina a second, and no stamina comes back.
+- A blow that meets the block when you have less than 25 % stamina left breaks it. Half the blow gets
+  through (25 health from a sword, 17 from Gerald's practice sword), your stamina drops to nothing, and the block stays
+  down until you press the button again.
+- With the block up you walk at half speed, and you cannot run or cut. If you press it during your own cut, the block
+  rises when the cut ends.
+- With the bow in hand, the button eases the draw. With the blackjack it does nothing, and the game says "A blackjack
+  parries nothing. It knows its place." With empty hands it does nothing.
+- From full stamina, a block held up all the time against one guard stops two blows; the third breaks it. Let go
+  between his blows.
+
+#### Stamina
+
+Stamina is what your arms have left. Full stamina is 100 %. It is not shown on the screen; the lines below tell you
+when it runs out.
+
+- Each sword cut costs 15 %. With less, no cut starts, and the game says "Your arm files a complaint." No cut starts
+  while the block is up.
+- A blocked blow costs 25 %. A raised block costs 5 % a second.
+- Stamina comes back at a quarter of your stamina limit per second: 25 % a second when you are healthy (see the injury
+  table in [Food and health](#food-and-health)). It does not come back during a cut, while the block is up, or for
+  1.5 seconds after a blocked or broken blow. Lower the block, and it comes back at once, unless a blow met the block
+  in the last 1.5 seconds.
+- These rules hold with the sword, the blackjack or empty hands. With the bow in hand, the bow keeps its own
+  count of stamina.
 
 ### The bow
 
@@ -789,18 +913,18 @@ Press **Tab** to see the lessons (in the tutorial) and the tasks at a glance in 
 1. Press **F5** to quicksave.
 2. Press **F9** to load the quicksave.
 
-A save holds your position and view, your health, your inventory and stance, every guard, which lights are on, which items you took, which latched, barred or bolted doors you opened, every treasure chest (open, shut, locked and what is still inside), every cat and dog with its mood, the meat on the floor, the broadhead and blunt arrows you shot that stay, which animal notes you have seen, the mission state, the tutorial progress and the time. A load never makes an animal hiss or bark by itself. It makes no landing sound when you saved on the ground; when you saved in the air, you fall and land as usual. A treasure chest that you saved in the first moment of holding the key is shut after the load.
+A save holds your position and view, your health, your stamina and your block, your inventory and stance, every guard (in the middle of a blow too), which lights are on, which items you took, which latched, barred or bolted doors you opened, every treasure chest (open, shut, locked and what is still inside), every cat and dog with its mood, the meat on the floor, the broadhead and blunt arrows you shot that stay, which animal notes you have seen, the mission state, the tutorial progress and the time. A load never makes an animal hiss or bark by itself. It makes no landing sound when you saved on the ground; when you saved in the air, you fall and land as usual. A treasure chest that you saved in the first moment of holding the key is shut after the load.
 
 If the explored map in a save does not fit the level, the game starts with an unexplored map. Everything else in the save loads.
 
-The save file is plain JSON text with a version number (version 5). Saves of versions 1 to 4 from older game versions are converted when they load. A version 3 save has no animals in it: the animals start where the level puts them. In a save of version 4 or older, each old wound of a guard becomes 3 points. A version 5 save does not load in 0.9.x: it says `save file version 5 is not supported (expected 4)`.
+The save file is plain JSON text with a version number (version 6). Saves of versions 1 to 5 from older game versions are converted when they load. A version 3 save has no animals in it: the animals start where the level puts them. In a save of version 4 or older, each old wound of a guard becomes 3 points. After a load of a version 5 save or older, no guard is in a fight and your block is down. A version 6 save does not load in 0.10.x: it says `save file version 6 is not supported (expected 5)`.
 If the game cannot use a save file, it refuses it and tells you why:
 
 | Message | Meaning | What to do |
 |---|---|---|
 | `save file is damaged: ...` | The file is not valid JSON. It was cut short or edited. | Load an older save. |
 | `save file content is invalid: ...` | The JSON is fine but fields are wrong or missing. | Load an older save. Do not hand-edit saves. |
-| `save file version N is not supported (expected 5)` | The save comes from a newer game version, or its version number is unknown. | Use the game version that wrote it. |
+| `save file version N is not supported (expected 6)` | The save comes from a newer game version, or its version number is unknown. | Use the game version that wrote it. |
 | `save file could not be read: ...` | The system refused to read the file, for example because of its permissions. | Check that the save folder can be read. |
 
 Some impossible values in an edited or damaged file are put right instead: health above its maximum or below zero, stamina above what your injury allows, a weapon in hand that you do not carry, a chest lid that is more than open, and a guard on his feet with wounds that would have felled him. You can see it worked when the game loads and shows normal values.
@@ -873,6 +997,8 @@ The keys below are the defaults. The game always shows your own keys.
 9. **Hit two straw targets.** Press 3 for the bow, hold the left mouse button to draw, let go to shoot.
 10. **Blackjack the dummy from behind.** Press 1 for the blackjack, walk up behind the dummy and click.
 11. **Take the lucky spoon and leave by the gate unseen.** The spoon lies in the yard near the gate. Press F to take it, then walk out through the gate while no guard is after you.
+
+Gerald fights with a wooden practice sword: 34 health a hit, so three hits drop you. The first time in a visit that he winds up at you, Benedikt tells you how to block: "Gerald's winding up. Hold Right Mouse to put your sword in his way, before he swings. Not after. After is what bruises are for." If the sword is not in your hand, the line is "Gerald's winding up, and your hands are empty. Press 2 for the sword, then hold Right Mouse to put it in his way before he swings." The line shows your own keys. It is a hint, not a lesson, and it is not saved: after a load it can come once more. Climb out of his reach, for example back to the rampart, and he keeps away and later goes back to his round (see [Guards who cannot reach you](#guards-who-cannot-reach-you)).
 
 The tutorial's tasks match the last lesson: take Benedikt's lucky spoon, and leave through the gate unseen once every lesson is done. The silver goblet on the crates and the coin purse on the rampart are extra credit.
 
@@ -1006,7 +1132,8 @@ The first time you see a cat, and the first time you see a dog, Benedikt explain
 - **Save before a risky move.** F5 is cheaper than a bandage.
 - **Do not draw the bow early.** Your arms tire after 3 seconds at full draw, and a drawn bow keeps you at a crouching pace.
 - **Take your arrows back.** A broadhead in a wooden door is a broadhead you can shoot again. One on stone may be in pieces.
-- **The sword is a last resort.** Three guard blows end you from full health, fewer when you are hurt.
+- **The sword is a last resort.** Two sword blows end you from full health, one once you are down to 50. If you must
+  fight, step back when you hear the grunt and cut while he recovers.
 - **Feed the dog before it smells you.** Meat thrown early buys 45 quiet seconds. Meat thrown at a barking dog still works, but the guards are already on their way.
 - **Never run past a cat.** Walk wide, or stand still and let it get bored of you.
 

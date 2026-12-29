@@ -23,6 +23,9 @@ and the flinch of an arrow wound ([record](../reviews/v0.10.0-bow.md)); the arro
 break, stay and are saved ([record](../reviews/v0.10.0-arrows.md)), with the review fixes and Q84 to Q86; and B4,
 picking a shot arrow up, with Q87. Sections 4.6, 8, 13 and 14 say what is in the game and what is
 not. The revision number of this design stays.
+Built in 0.11.0 (2026-12-28 and 2026-12-29, not released): F1a to F6 of [plan v0.11.0](../../plans/v0.11.0.md), the
+guard attacks, the parry, keep away and the block. The "As built" parts of sections 4.5, 6 and 7 say how; where an
+older sentence differs from them, the "As built" parts win.
 Unless the table below says "built", a rule is not built yet; "today" means v0.7.0.
 **Release split** ([plan v0.8.0](../../plans/v0.8.0.md), D17, 2026-12-24; [plan v0.9.0](../../plans/v0.9.0.md), D1 and
 D14, 2026-12-25). This table says which release builds each rule; it wins over a release named elsewhere in this file.
@@ -36,7 +39,8 @@ D14, 2026-12-25). This table says which release builds each rule; it wins over a
 | Who dies from one sword blow (the "0.9.0" column of 4.3, Q62, Q83), the wound points of blades and arrows and the slower wounded guard (section 8), and the sword lines (section 8) | 0.10.0 | built on `rc/v0.10.0` (A1 to A3 of [plan v0.10.0](../../plans/v0.10.0.md); [record](../reviews/v0.10.0-wounds.md)), not released |
 | Moving with a drawn bow (4.6, Q63; moved by Q81); the draw power of an arrow, the zone spheres scaled to the guard, the flinch and turn of an arrow wound (section 8) | 0.10.0 | built on `rc/v0.10.0` (B1 and B2 of [plan v0.10.0](../../plans/v0.10.0.md), with the fixes of the review of B1 and Q84; [record](../reviews/v0.10.0-bow.md)), not released; numbers checked by N1 ([record](../reviews/v0.9.0-numbers.md)) |
 | Arrows that stay, drop from stone and are picked up (WISH-073) | 0.10.0 | built: the material of every surface and the drop rule, and the saved record (section 14), on `rc/v0.10.0`; the arrow side of B3a and B3b, with Q85 and Q86, and B4, the pickup, with Q87, also there ([record](../reviews/v0.10.0-arrows.md)); not released |
-| Sword stamina (4.5), guard attacks and keep away (section 6, with the guard's run at a drawn bow), blocking (section 7), the guard's damage to the player (section 9), the varied falls (section 10, WISH-066) and the difficulty (section 12) | 0.11.0 | numbers checked by N1; its duel model is run again with the slash contact of 0.195 s before they are built (section 12) |
+| Sword stamina (4.5), guard attacks and keep away (section 6, with the guard's run at a drawn bow), blocking (section 7), the guard's damage to the player (section 9) and the difficulty (section 12) | 0.11.0 | numbers checked by N1; the duel model was run again with the slash contact of 0.195 s (study S2, section 12); built by 2026-12-29 (F1a to F6 of [plan v0.11.0](../../plans/v0.11.0.md), the "As built" parts of sections 4.5, 6 and 7), not released |
+| The varied falls (section 10, WISH-066) | 0.12.0 | not built; moved from 0.11.0 by [plan v0.11.0](../../plans/v0.11.0.md), D1 |
 
 Until K1, the player's blow keeps today's cone (1.9 m from the eye, about 53°), judged at its contact, with no wall
 test. The guard's blow reaches 1.25 m on level ground, so in 0.8.0 the player outreaches a guard by more than in v0.7.0
@@ -104,9 +108,9 @@ fully only from 0.11.0, with the guard attacks; the wound points of 0.10.0 are t
 - The blackjack: from behind only, refused by a braced guard; a knocked-out guard stays down
   (`equipment::tests::the_sword_cuts_straw_and_the_blackjack_naps_a_guard_from_behind`). Its reach and arc change
   with every blow of K1 (section 4.2, 0.9.0). 0.9.0 adds one case: a guard
-  in a fight state is braced from every side (section 6.3).
-- Water, blunt and poison arrows; the bow's draw, fatigue, sway and cancel (WPN-004 to WPN-008); in 0.9.0 a drawn bow
-  also slows the player (section 4.6). One blow per 0.55 s.
+  in a fight state is braced from every side (section 6.3; built in F1b of 0.11.0).
+- Water, blunt and poison arrows; the bow's draw, fatigue, sway and cancel (WPN-004 to WPN-008); from 0.10.0 a drawn bow
+  also slows the player (section 4.6, Q81). One blow per 0.55 s.
 - No reward or penalty for any outcome (PRD-007). Guard senses, alarm calls (15 m), bodies (AI-001 to AI-006).
 - Sprint costs no stamina (Q63). Dogs never bite and are never in the arc of a blow.
 
@@ -341,8 +345,8 @@ each level-ground number from the tip within 5 cm stays open until then.
   only its chest). Free means that no collision box of the level cuts the line: walls, closed doors, furniture, crates
   and the top either side stands on. A swinging door counts where it is seen (final release review of 0.9.0, #3): a
   door that is open or opening by its leaf where it is drawn, a door that is shut or told to shut by its shut box at
-  once (`viewmodel::step::BlowLine`, which the view step uses too). The guard's catch makes the same test over the
-  occluders of `stealth` (`guards::perceive`), and the eye-to-eye line is the same line both ways, so a player on a top and a guard below reach each other alike (pass 3, #10): from a crouched player on a 1.5 m
+  once (`viewmodel::step::BlowLine`, which the view step uses too). The guard's catch (since 0.11.0 the hit at his
+  contact, 6.3) makes the same test over the occluders of `stealth` (`guards::perceive`), and the eye-to-eye line is the same line both ways, so a player on a top and a guard below reach each other alike (pass 3, #10): from a crouched player on a 1.5 m
   top to a guard 1.6 m away, the line to the guard's chest crosses the near edge of the top at 1.42 m (blocked), the
   line to his eye at 1.72 m or higher (free). Unconscious and dead guards (`is_incapacitated`), carried guards and animals
   are never in the arc; a sleeper in his bed is (today's code already skips incapacitated and carried guards). This holds for the player from 0.9.0 (K1) and for a guard's blow from 0.8.0 (section 5:
@@ -368,7 +372,8 @@ A thrust has the same rule as a slash in 0.8.0; it differs only in look and time
 format, and armour is a 0.9.0 rule. Test: `a_thrust_and_a_slash_wound_alike` (new, K1). Since 0.10.0 the test asserts 3
 points for each on a guard without mail, and mail turns a slash (section 8;
 `a_slash_on_mail_gives_two_points_and_a_thrust_three`, `equipment`). The flinch of K1 is only a
-look: it stops neither the guard's walk nor his catch (section 10).
+look: it stops neither the guard's walk nor his catch (section 10). As built in 0.11.0 the catch is gone, and in a
+fight a wound in the approach or the stand-off roots the guard for 0.25 s, one in a later phase staggers him (6.3, F3).
 
 0.8.0 keeps today's meaning of "unaware", so a guard who investigates, or who was startled by a refused blackjack, still
 dies from one sword blow from the front, as in v0.7.0. Reason: changing it changes agreed behaviour (Q62) and needs the
@@ -399,7 +404,7 @@ the back still kills.
 Each sword blow costs 0.15 stamina, and stamina does not come back during a blow; with less than 0.15 the blow does not
 start ("Your arm files a complaint."). Reason: the vision says stamina matters for the sword. A full bar gives six blows
 in a row (0.90), then 0.6 s of rest per blow for a healthy player (0.15 at 0.25 per second). Test:
-`a_sword_blow_costs_stamina_that_does_not_return_mid_blow` (new).
+`rr_core::block::tests::a_sword_blow_costs_stamina_that_does_not_return_mid_blow` (built in F5).
 
 Built in 0.11.0 (release table). Checked by N1 (record, section 4): a player who steps back and cuts in each recovery
 spends 0.15 per blow of the guard and never runs short; one who blocks and cuts spends 0.40 per blow of the guard and
@@ -480,9 +485,9 @@ height of a player in the air and where a landing moves him (marked "pass 3").
 | Guard reach | 1.25 m on the ground; 1.6 m with the feet 0.3 to 1.6 m apart (next rows) | kept on level ground; rev. 4: 1.6 m in the height band | `a_pursuing_guard_strikes_from_arms_length_and_never_closer` (branch), `in_the_height_band_slash_thrust_and_guard_reach_1_6_m` |
 | Bodies block (same floor; pass 3) | feet less than 1.0 m apart in height; a player in the air or in a mantle counts at the height of his last ground contact | kept: blocking already compares the feet on the branch (`body::keep_clear` with `same_floor` on the guard's feet and `player.position()`, which returns the feet, `player/mod.rs:182`). Changed for the catch: `body::within_reach` compares the eyes and takes the 1.0 m window of `same_floor`; guard eyes are 1.57 to 1.72 m (`model::eye_height`) and a crouched eye (0.88 m) one 0.3 m step down is 0.99 to 1.14 m below them, mostly "another floor". The catch takes the height band of 4.2 instead (next row), not a feet window of 1.0 m. Pass 3 (#4): a sprint jump lifts the feet 1.08 m and keeps them above 1.0 m for 0.253 s, 1.39 m of travel at 5.5 m/s, where 1.2 m passes a standing guard; `keep_player_clear` moves only the position back, so the speed is kept | `a_crouched_player_one_step_below_is_caught`, `a_sprint_jump_does_not_pass_through_a_standing_guard` |
 | Height of a blow (pass 1, pass 2, rev. 4) | a blow reaches feet up to 1.6 m above or below the attacker's, both sides; from 0.3 m (where the guard wall check begins) to 1.6 m apart a slash, a thrust and a guard's blow reach 1.6 m on the ground; the cosh reaches 1.5 m at every height; below 0.3 m each weapon keeps its own reach (guard 1.25 m) | changed: the draft said "1.0 m or more: out of reach both ways", which made every top from 1.0 to 1.6 m high (the mantle height) a safe perch. Pass 2: with each weapon's own reach, a player on the warehouse hall stack (1.5 m high, x 10.0 to 11.4, z −2.5 to 0.0, the wall 0.1 m east of it) cut every guard below with the sword, and none reached back. Revision 3 gave every blow 1.25 m from 0.3 m up, which left spots out of the guard's reach on tops where v0.7.0's catch reached everywhere (the steward's desk; for the tallest guard also the kitchen table, the sacks and the shed table). Rev. 4 (2026-12-24): 1.6 m for the sword and the guard alike. Every raised top of today's levels was recounted against the places the guard grid lets a guard stand (record, section 11): out of reach stay the middle of the warehouse tea chests (1.5 m), of the mansion's dining table (0.8 m; its six chairs keep guards off its long sides) and of the yard's tunnel roof (1.45 m), and slivers of the hall stack and the dye crates. Each was out of the guard's reach in v0.7.0 too, and for a standing player each is smaller now (section 15) | `a_player_on_a_1_5_m_crate_is_caught` (a crate where the guard stands within 1.6 m), `in_the_height_band_slash_thrust_and_guard_reach_1_6_m`, `at_0_29_m_of_height_each_weapon_keeps_its_reach`, `the_cosh_reaches_1_5_m_at_every_height`, `a_player_on_the_hall_crates_and_the_guard_below_reach_alike`, `a_player_on_a_table_and_the_guard_beside_it_reach_alike`, `a_player_1_7_m_up_is_out_of_reach_both_ways`; the two "reach alike" tests came with K1 (K1b, 0.9.0), when the player's blow took the height rule |
-| Player above reach | feet more than 1.6 m higher, or 0.3 to 1.6 m higher and more than 1.6 m away on the ground | 0.8.0: the guard keeps today's pursuit below him; 0.9.0: he keeps away (section 6). Reason: no new guard behaviour in 0.8.0 | the tests above |
+| Player above reach | feet more than 1.6 m higher, or 0.3 to 1.6 m higher and more than 1.6 m away on the ground | 0.8.0: the guard keeps today's pursuit below him; 0.9.0: he keeps away (section 6; built in F6 of 0.11.0: an armed guard first watches him for 1.0 s, Q99). Reason: no new guard behaviour in 0.8.0 | the tests above |
 | Stairs (rev. 4) | no conscious guard stands on a stair: guards keep the height they start at (`guards::follow_path` keeps `feet.y`, on rc and on `wip/reach`; only a carried, unconscious body is put down elsewhere), and every step from 0.3 m up blocks their grid. A pursuing guard stops at the foot, beside the steps or at the top, and the player on the steps is in the height band of the row above | rev. 4: on the steps both sides reach 1.6 m and the cosh 1.5 m; on the first tread of the main stair and of the warehouse stair (0.19 and 0.20 m up) each weapon keeps its own reach. A guard at the foot reaches all of treads 1 to 3 of the main stair (feet up to 0.58 m), 1 and 2 of the servants' stair (0.64 m) and 1 to 5 of the warehouse stair (1.0 m), part of the treads above them up to 1.6 m of height, and none higher (record, section 11). Revision 3 assumed two fighters on the same stair; that never happens in 0.8.0. For a guard who climbs (a later release), the rule still holds: on a 45° stair 1.0 m on the ground is 1.0 m of height, the bodies block below 1.0 m of height, so he stops 1.0 m away or nearer (about 0.67 to 1.0 m on 0.33 m treads, where the feet climb in steps) and strikes (inside 1.6 m) | `a_guard_at_the_foot_of_a_stair_strikes_up_to_1_6_m_away_and_1_6_m_up` (game), `on_a_stair_the_thrust_reaches_1_6_m`, `on_a_45_degree_stair_a_climbing_guard_stops_at_1_0_m_and_reaches` (`body`) |
-| Blows while closing in | from 1.25 m (1.6 m in the height band) down to 1.0 m | kept in 0.8.0: today's catch at a shorter range; gone in 0.9.0 | `pursuit_catches_at_arms_length_on_the_ground` (branch) |
+| Blows while closing in | from 1.25 m (1.6 m in the height band) down to 1.0 m | kept in 0.8.0: today's catch at a shorter range; gone with the catch in 0.11.0 (F1a) | `pursuit_catches_at_arms_length_on_the_ground` (branch; removed in F1a, now `ai::tests::pursuit_runs_at_the_player_and_leaves_the_blow_to_the_fight`) |
 | Held sense, another guard | arrived within 1.1 m when a guard's body cut the step short | kept: a patrol post under another guard must not stall a guard | `a_guard_held_by_another_on_his_post_counts_as_arrived` |
 | Bump into the player (pass 1, pass 2, pass 3) | a bump is a frame on which the player's body cuts short a step the guard tried, at the 0.6 m contact (not the 1.0 m stand-off of a pursuing guard); a guard standing still is not bumped (a player who walks into his back is stopped by his body, row "Player walks into a guard", but not felt). A bumped guard sees the player at full strength (sight 1.0), in every state, for 1.0 s after the last bumped frame, as long as he has a line of sight to him (`Perception::line_of_sight`; light and view cone aside). A still, hidden player is then caught 1.63 s after a Routine guard bumps him: suspicious at 0.25 s (he stops to look; no more bumps), investigating at 0.5 s (he walks at the player's position, 0.6 m away and so beyond `ARRIVE_RADIUS` 0.5 m, and bumps again), alerted at 0.83 s (he stands and faces the player; the last bump), pursuit after the reaction time at 1.43 s, still inside the 1.0 s, the arm in 0.2 s. A searching guard runs at the last known point, bumps the player and pursues at once: caught 0.2 s later | changed: with R2 a hidden player in a doorway would stop a patrol, which would turn round after 3 s and never notice him. Pass 2 (#3): "as an alarm call" worked only for calm guards; a searching guard who ran to the player's last known point pressed against him for the whole search. Without the 1.0 s the bump ends as soon as the guard stops to look (suspicious at 0.25 s), so he would stand there and never alert. The line of sight keeps the 1.0 s from reaching through a wall. Pass 3 (#2): "while the bump lasts" was not defined; the branch's `GuardWalk::held` stays true while the guard stands still, so a guard bumped once would see the player from any distance for as long as he stood | `a_guard_who_bumps_a_hidden_player_notices_him`, `a_searching_guard_who_bumps_a_hidden_player_pursues_him`, `a_bump_is_not_felt_through_a_wall`, `a_bumped_guard_standing_still_does_not_see_a_player_who_walks_away`; `a_hidden_player_standing_on_a_patrol_post_does_not_stall_the_guard` (branch; its check becomes "the guard notices him") |
 | Step round | a guard whose step another guard cuts short steps round him, anticlockwise | changed: kept for guard against guard. Against the player it no longer comes up, because his body is felt (row above) | `a_guard_steps_round_another_guard` |
@@ -491,13 +496,13 @@ height of a player in the air and where a landing moves him (marked "pass 3").
 | Player walks into a guard | stops at 0.6 m; lying, carried or other-floor guards do not block; a player in the air counts at the height of his last ground contact (row "Bodies block") | kept (R2) | `the_player_cannot_walk_through_a_standing_guard`, `guards_lying_down_carried_or_on_another_floor_do_not_block` (branch) |
 | Player drops onto a guard (pass 3) | the landing (from the air, or when he lets go of a ladder on the ground: release candidate review of 0.8.0, #4) moves him to the nearest free spot 0.6 m from the guard (his body clear of every collision box and 0.6 m from every standing guard), trying first the way he came; if none is free, he stays and may only take steps that move him away from the guard | new: the branch leaves him inside. Pass 3 (#6): "towards where he came from" can lie inside the box he dropped from: a guard stands at least 0.3 m from a box, the player needs 0.6 m from the guard plus 0.3 m from the box face, and `clear_step` refuses a step that ends in a wall | `a_player_who_drops_onto_a_guard_ends_outside_him`, `a_player_who_drops_onto_a_guard_0_4_m_from_a_crate_ends_on_the_free_side`, `a_player_who_climbs_down_onto_a_guard_lands_beside_him` |
 | Guard saved inside the player (pass 3) | when the guards spawn, the guard moves to the nearest free spot 0.6 m from the player, trying first the line from the player through the guard (behind the guard, against his facing, when the centres meet); if none is free, he stays and the player may only step away from him, as in the row above; the save stays as saved | new; pass 3 (#6) gave it a direction | `a_guard_saved_inside_the_player_is_moved_apart_at_spawn` (game); `published_v0_7_0_quicksaves_round_trip` keeps "loaded equals saved" |
-| Raised arm before the catch (pass 1) | a pursuing guard within 2.0 m raises his weapon arm in 0.2 s; the catch needs the arm up | new: a load sets `CatchCooldown` to 0, so a guard next to a loaded player would catch at once with no arm shown. A guard who runs in at 3.8 m/s covers the 0.75 m from 2.0 to 1.25 m in 0.197 s, so his catch comes at most 3 ms later than without the arm. In the height band (rev. 4) he reaches from 1.6 m, which he passes 0.105 s after 2.0 m, so the arm holds his first catch back by up to 0.095 s, to about 1.24 m; after a load the first catch comes 0.2 s after the arm starts to rise | `a_guard_next_to_a_loaded_player_raises_his_arm_before_the_catch` (game) |
+| Raised arm before the catch (pass 1) | a pursuing guard within 2.0 m raises his weapon arm in 0.2 s; the catch needs the arm up | new: a load sets `CatchCooldown` to 0, so a guard next to a loaded player would catch at once with no arm shown. A guard who runs in at 3.8 m/s covers the 0.75 m from 2.0 to 1.25 m in 0.197 s, so his catch comes at most 3 ms later than without the arm. In the height band (rev. 4) he reaches from 1.6 m, which he passes 0.105 s after 2.0 m, so the arm holds his first catch back by up to 0.095 s, to about 1.24 m; after a load the first catch comes 0.2 s after the arm starts to rise. Gone in 0.11.0 with the catch (F1a) and the raised arm (F3) | `a_guard_next_to_a_loaded_player_raises_his_arm_before_the_catch` (game; removed in F1a, now `savegame::tests::a_quicksave_in_the_middle_of_a_fight_goes_on_as_without_the_load`) |
 
 R1 shows the blow: the raised arm of the table above; on the catch frame the arm is at its contact key and follows
 through for 0.3 s. Since 0.11.0 the guard holds his drawn weapon through the blow instead (section 6; F3 removed the
 raised arm): test `the_weapon_is_in_hand_through_the_blow_and_its_damage_lands_at_contact`.
 
-The arm and its 0.2 s, the 1.0 s of a bump and the height of the player's last ground contact live in `rr_game`; the bump reaches the rules as a flag of
+The arm and its 0.2 s (gone since F3 of 0.11.0), the 1.0 s of a bump and the height of the player's last ground contact live in `rr_game`; the bump reaches the rules as a flag of
 `Perception`, which is built anew each frame. 0.8.0 saves no new field (section 14). Whether patrols meet in 1.0 m doors in today's levels is not verified; S3 runs both autoplay journeys.
 
 ## 6. Guard attacks (0.9.0, WISH-068)
@@ -523,8 +528,8 @@ Timers count whole microseconds, and a boundary inside a step hands the rest of 
   of at most 1.5 rad/s come with F1b (built, below).
 - A guard who loses sight of the player searches at once, as before; the 2 s of sight in a fight come with F1b (built,
   below).
-- No parry, flinch or stagger yet (F3); no second token and no places (F2, built, below); the block is saved but not raised (F5);
-  unarmed guards follow and hold the stand-off without a blow until keep away (F6).
+- No parry, flinch or stagger yet (F3, built, below); no second token and no places (F2, built, below); the block is saved but not raised (F5, built: section 7);
+  unarmed guards follow and hold the stand-off without a blow until keep away (F6, built, below).
 
 **As built in F1b of plan v0.11.0** ([record](../reviews/v0.11.0-fight.md), section F1b). In the approach a guard moves
 at the speed at which the player backs away from him plus his walk speed (1.4 m/s), at most his run speed (3.8 m/s),
@@ -625,8 +630,9 @@ weapon arm from the phase of his fight and its progress (`Guard.fight`) and the 
 (club: up high), a chop that puts the tip over the reach at the contact, low in the recovery, thrown back in the
 stagger. The raised empty arm of 0.8.0 is gone: an unarmed guard never strikes, so his arm hangs. The grunt plays at the
 start of each wind-up, from the guard's mouth; the whoosh at each strike, in front of him towards the player; the thud
-once for each hit, in the player's head (`audio::fight`, from the `GuardEvent`s of F1a). The clang of a parry and a
-block is built and comes with F3 and F5. The tip test poses the end of the strike; the frame that the game draws at
+once for each hit, in the player's head (`audio::fight`, from the `GuardEvent`s of F1a). The clang (`SoundId::SteelClang`) was
+built with the grunt, the whoosh and the thud in the same stream (commit `dff911d`); F3 plays it for a parry and F5 for
+a block. The tip test poses the end of the strike; the frame that the game draws at
 the contact already shows the recovery up to one step in, because the fight rules move on at the boundary (record of
 the poses, "Join").
 
@@ -675,12 +681,12 @@ pictures. Servants and sleepers lose the sword they wear today, so pictures that
 A guard fights only while hunting (in pursuit, or in a fight state below). The catch of today goes; a blow is a sequence
 of states with set times.
 
-| State | Time | Guard does | Player sees and hears | Test (new) |
+| State | Time | Guard does | Player sees and hears | Test (all built in 0.11.0) |
 |---|---|---|---|---|
-| Approach | until 1.0 m | within 2.0 m his speed is the player's speed away from him plus 1.4 m/s, at most 3.8 m/s: he walks up to a still player and runs after one who backs away; he runs (3.8 m/s) while the player holds a drawn bow within 4 m; weapon raised; parries a frontal melee blow (±60°) | footsteps, a bark ("There you are!"); a clang on a parry | `a_guard_walks_up_to_a_still_player_with_his_weapon_up`, `a_backpedalling_player_is_reached_within_2_s` |
-| Stand-off | a pause of 0.4 to 0.8 s, seeded; 0 s while the player holds a drawn bow within 4 m | faces the player and holds 1.0 m: moves with a player who backs away, at up to 3.8 m/s; takes his place round the player (6.3, N1); parries a frontal melee blow | the weapon held ready; a clang on a parry | `a_ready_guard_parries_a_blow_from_the_front`, `a_drawn_bow_within_4_m_cuts_the_pause`, `a_guard_in_stand_off_holds_a_metre_from_a_backing_player` |
+| Approach | until 1.0 m (as built: until in reach, 1.25 m, against a player who does not back away; F1a, F1b) | within 2.0 m his speed is the player's speed away from him plus 1.4 m/s, at most 3.8 m/s: he walks up to a still player and runs after one who backs away; he runs (3.8 m/s) while the player holds a drawn bow within 4 m; weapon raised; parries a frontal melee blow (±60°) | footsteps, a bark ("There you are!"); a clang on a parry | `a_guard_walks_up_to_a_still_player_with_his_weapon_up`, `a_backpedalling_player_is_reached_within_2_s` |
+| Stand-off | a pause of 0.4 to 0.8 s, seeded; 0 s while the player holds a drawn bow within 4 m | faces the player and holds 1.0 m: moves with a player who backs away, at up to 3.8 m/s; takes his place round the player (6.3, N1; as built only with two or more guards: a lone guard gets none, Q98); parries a frontal melee blow | the weapon held ready; a clang on a parry | `a_ready_guard_parries_a_blow_from_the_front`, `a_drawn_bow_within_4_m_cuts_the_pause`, `a_guard_in_stand_off_holds_a_metre_from_a_backing_player` |
 | Wind-up | 0.6 s | steps after a player who backs away, at up to 1.4 m/s (a wounded guard too); turns at most 1.5 rad/s; parries a frontal melee blow; a wound does not stop him | the weapon goes back over the shoulder (club: up high); a grunt at its start, heard from every side: the cue for a guard out of view (N1) | `guard_attack_phases_have_their_set_times`, `slash_spam_never_cancels_a_wind_up` |
-| Strike | 0.15 s, contact at its end | as in the wind-up: steps after a backing player at up to 1.4 m/s, turns at most 1.5 rad/s; a wound does not stop the blow | a fast swing and a whoosh; a hit thuds, a block clangs, a miss gets a line ("Hold still!") | `a_strike_lands_only_within_1_25_m_and_60_degrees`, `a_wound_in_the_strike_does_not_stop_the_blow` |
+| Strike | 0.15 s, contact at its end | as in the wind-up: steps after a backing player at up to 1.4 m/s, turns at most 1.5 rad/s; a wound does not stop the blow | a fast swing and a whoosh; a hit thuds, a block clangs, a miss gets a line ("Hold still!"; as built a miss gets no line) | `a_strike_lands_only_within_1_25_m_and_60_degrees`, `a_wound_in_the_strike_does_not_stop_the_blow` |
 | Recovery | 0.8 s | rooted, weapon low, off balance; no parry | the guard sways, off balance | `a_guard_in_recovery_takes_a_frontal_blow` |
 | Stagger | 0.25 s | after a wound in the wind-up, the strike or the recovery: after a melee wound, parries every melee blow (one wound per blow, 6.3); slides 0.5 m back (less where the guard wall check stops him), then Approach again; his pause starts when he arrives | a flinch, a curse | `a_cut_in_the_recovery_staggers_the_guard_back` |
 
@@ -690,7 +696,8 @@ of states with set times.
   within 2.5 m of him; a guard who keeps away (6.4) or searches does not count. While one or two guards fight the player
   there is one attack token: one blow to watch at a time. While three or more fight him there are two: a second guard may begin his wind-up when the first has been
   winding up for 0.3 s or more (or is in his strike), so two blows can be under way, their contacts at least 0.3 s
-  apart. A guard winds up only while he holds a token and stands within 0.3 m of his place (next rule).
+  apart. A guard winds up only while he holds a token and stands within 0.3 m of his place (next rule; as built, a guard
+  with no place counts as at it).
   Each guard is ready after his own pause in stand-off, which starts on arrival, after each recovery and after each
   flinch, and runs on during another guard's blow. A ready guard takes a token when one is free; if two are
   ready, the one who waited longer; equal waits go to the lower id. A token is free at the end of a strike and when its
@@ -709,14 +716,18 @@ of states with set times.
   every body; where a wall, furniture or a door frame leaves no such place, he takes the free place nearest to it.
   A place counts only where he can walk to it round the player's body and his colleagues' (review of F2); a guard
   with none, and the first guard in reach (the anchor), strike from where they stand, so in a corridor that the player
-  fills the guard in front strikes and one held behind him waits. The places move with the player. He winds up only within 0.3 m of his place, so the walk round (about 0.8 s to the far
+  fills the guard in front strikes and one held behind him waits. The places move with the player. As built (F2, Q98): a guard walks round to his place only in the stand-off,
+  after a step out to 1.05 m; the anchor keeps his bearing and the others spread evenly round the player; a guard who
+  fights alone gets no place and strikes from where his approach ends; a place needs a cell he can walk to and a free
+  line to the player, and in a corridor or a doorway, with no such place, he strikes from the front (section 6, "As
+  built in F2"). He winds up only within 0.3 m of his place, so the walk round (about 0.8 s to the far
   side) delays his first blow. Reason (N1, record, section 4): with every guard in front of him, a player steps back out
   of each blow and cuts each recovery, and an average player beats two guards in every modelled duel and three in 56 %.
   With the places, a second guard stands where a step back from the first leads, and he winds up out of view: two
   guards beat an average player in 88 % of the duels (militia) and 98 % (sentries in mail), a skilled one in 25 % and
   33 %. A corridor or a doorway with room behind the player takes the places away; that is the player's answer and a
   known limit (section 15). A wall right behind him was not modelled (record, section 9, drafted question D); Q79 (GO, 2026-12-26) accepts the
-  corridor and measures the wall case in the game in 0.11.0. Tests: `a_second_guard_takes_the_place_opposite_the_first`, `a_third_guard_splits_the_widest_gap`,
+  corridor and measures the wall case in the game in 0.11.0 (done in F2 and F5: section 12, "The wall case"). Tests: `a_second_guard_takes_the_place_opposite_the_first`, `a_third_guard_splits_the_widest_gap`,
   `a_wall_behind_the_player_moves_the_places_to_his_sides`.
 - **Hit at contact** when the player is within the guard's reach on the ground (1.25 m, or 1.6 m with the feet 0.3 to
   1.6 m apart, section 4.2), with the feet at most 1.6 m apart in height, within
@@ -786,7 +797,8 @@ of states with set times.
   `a_player_who_circles_a_guard_stays_seen_for_two_seconds`, `a_search_after_the_2_s_starts_where_he_last_saw_the_player`,
   `no_guard_winds_up_over_a_dead_player`.
 - **Leaving the fight.** If the player is out of reach for 1.0 s, the guard goes back to Approach; beyond 2.5 m to
-  Pursuit; without sight (after the 2 s above) to today's search. Tests:
+  Pursuit; without sight (after the 2 s above) to today's search. As built, an armed guard whom no cell of his floor lets
+  reach the player for 1.0 s keeps away instead (6.4, F6). Tests:
   `a_player_out_of_reach_for_a_second_is_approached_again`, `a_player_beyond_2_5_m_is_pursued`, `a_fight_without_sight_for_2_s_becomes_a_search`.
 - **Time.** The timers run on game time: a paused game holds every phase. Phases, blocks and contacts are judged when a
   timer crosses a phase boundary, not on the frame after, so the result is the same at 10, 30 and 144 frames per second.
@@ -803,6 +815,16 @@ exists, he backs off to 4 m. He comes back into the fight when the player is wit
 serves both the guard below a ledge and the unarmed servant; a guard who stood below and kept watch would be a still
 target for arrows. Tests: `a_guard_below_a_ledge_calls_and_backs_out_of_sight`,
 `a_servant_in_pursuit_never_takes_the_token_and_keeps_away`.
+
+As built in F6 (section 6, "As built in F6"; Q99): keep away is not a fight phase. The guard stays in pursuit, and his
+keep away is a record of its own, `Guard.away`. An armed guard first stands and watches the player for 1.0 s
+(`CUT_OFF_LIMIT`); a fight under way goes on in that second. A player more than 1.6 m above his feet counts as out of
+reach too. He calls for help only if he has not shouted in this hunt (D21). His hiding place is the first cell of his
+floor within 10 m of walking that is no nearer to the player and from which the player's eye is hidden; he walks there
+at his walk speed. After 2 s unseen he searches round that place. 20 s after his first keep away in the hunt he gives
+up and goes back to his round; then a player he cannot fight starts no new hunt until he has walked his round for 10 s
+without seeing him (the give-up mark). Only an armed guard comes back into the fight. So the guard below a ledge does
+stand still for that one second, which the reason above wanted to avoid.
 
 "No path to within his reach" (N1, pass 3 point 2): the guard asks the walk grid of his own floor (`guards::floor_nav`,
 0.25 m cells) for a free cell joined to his own from which the player is within reach: 1.25 m from the cell when their
@@ -824,8 +846,10 @@ guest room top, now joined to Fuchs's part, keeps 0.60 m² beyond a centre and 0
 
 ### 6.5 Diagram
 
-Purpose of the diagram: the states of one guard in a fight in 0.9.0, with what moves him from one to the next. View
-level: a state view of one rule (`rr_core::ai`), not a C4 view.
+Purpose of the diagram: the states of one guard in a fight, as designed for 0.9.0 and built in 0.11.0, with what moves
+him from one to the next. View level: a state view of one rule (`rr_core::ai`), not a C4 view. As built, keep away is
+not a state of the fight: the guard stays in pursuit and his keep away is the record `Guard.away` (6.4). The diagram
+draws it as a state of its own so that it reads easily.
 
 ```mermaid
 stateDiagram-v2
@@ -834,7 +858,8 @@ stateDiagram-v2
     Pursuit --> Search: sight lost
     state Fight {
         [*] --> Approach
-        Approach --> StandOff: at 1.0 m
+        Approach --> StandOff: in reach, or at 1.0 m from a backing player
+        Approach --> Approach: wounded - flinch 0.25 s
         StandOff --> Approach: out of reach for 1.0 s
         StandOff --> StandOff: wounded - flinch 0.25 s, new pause
         StandOff --> WindUp: takes a token, at his place
@@ -848,8 +873,12 @@ stateDiagram-v2
     Fight --> Pursuit: beyond 2.5 m
     Fight --> Search: not seen for 2 s
     Fight --> KeepAway: cannot reach for 1.0 s
-    Pursuit --> KeepAway: unarmed
+    Pursuit --> KeepAway: unarmed, or armed and cannot reach for 1.0 s
     KeepAway --> Fight: armed and within reach again
+    KeepAway --> Search: not seen for 2 s
+    Search --> KeepAway: sees a player he cannot fight
+    KeepAway --> Guarded: gives up 20 s after the first keep away
+    Guarded --> [*]: back to his round
     Fight --> Down: killed
     Down --> [*]
 ```
@@ -862,9 +891,9 @@ stateDiagram-v2
 | Raise | only with 0.25 stamina or more; below it the block does not rise ("Your arm says no.") | pass 1, #5: a broken block at 0 stamina still halved each blow, so pressing again kept 50 % for ever | `a_block_cannot_be_raised_below_a_quarter_stamina` |
 | When it counts | raised before the strike phase begins and held at contact; raised during the strike is too late | WISH-068: "blocked during the wind-up" | `a_block_raised_during_the_wind_up_stops_the_blow` (game test) |
 | During a blow (N1) | the block does not rise while a sword blow of the player is under way; pressed then, it rises when the blow ends (0.52 s after a tap is pressed, 0.73 s after a thrust is pressed) | the rule did not say; a cut that could be cancelled into a block would let a player cut and block within one blow of the guard. So a counter costs its recovery | `a_block_pressed_during_a_blow_rises_when_it_ends` |
-| Cost | 0.25 stamina per blocked blow; 0.05 per second while held; no regeneration while held, nor for 1.5 s after a blocked or broken blow | against one sword guard the count depends on how early each block is raised (its lead before the contact): from a full bar, a lead of 0.16 s (just before the strike) stops six blows, 0.45 s four, and 0.6 s or more three, the fourth breaking; held all along, two blocks hold and the third breaks (section 12). Without the 1.5 s, stamina returns 0.425 per 2.15 s cycle against a cost of 0.2725, so timed blocks never run out; with 1.0 s they stop eight blows | `a_block_costs_a_quarter_of_the_stamina`, `a_held_block_regains_no_stamina`, `timed_blocks_against_one_guard_run_out` |
+| Cost | 0.25 stamina per blocked blow; 0.05 per second while held; no regeneration while held, nor for 1.5 s after a blocked or broken blow (as built: lowering the block starts no pause; with the block down, no cut under way and no caught blow in the last 1.5 s, stamina comes back at once) | against one sword guard the count depends on how early each block is raised (its lead before the contact): from a full bar, a lead of 0.16 s (just before the strike) stops six blows, 0.45 s four, and 0.6 s or more three, the fourth breaking; held all along, two blocks hold and the third breaks (section 12). Without the 1.5 s, stamina returns 0.425 per 2.15 s cycle against a cost of 0.2725, so timed blocks never run out; with 1.0 s they stop eight blows | `a_block_costs_a_quarter_of_the_stamina`, `a_held_block_regains_no_stamina`, `timed_blocks_against_one_guard_run_out` |
 | Broken block | under 0.25 stamina at contact (a block raised with little stamina and held): half the damage passes, stamina goes to 0, and the block stays down until the button is pressed again | blocking buys time, not victory | `a_broken_block_lets_half_the_blow_through` |
-| While blocking | walk ×0.5, no attack | a turtle must choose | `a_blocking_player_walks_at_half_speed` |
+| While blocking | walk ×0.5, no sprint (as built: a raised block holds the sprint, as a drawn bow does; `player::simulate_player`), no attack | a turtle must choose | `a_blocking_player_walks_at_half_speed` |
 | Does not stop | blows from beyond ±60° of the view, arrows, falls, and anything with the blackjack or the bow in hand ("A blackjack parries nothing. It knows its place.") | a block is a sword skill, aimed at one guard | `a_block_does_not_stop_a_blow_from_the_side` |
 
 N1 (record, section 4): the block is the tool against one guard. Against one, every modelled player who blocks and
@@ -883,6 +912,8 @@ As built in F5 of 0.11.0 (`rr_core::block`, `vitals::block`; [record](../reviews
   raised inside the strike stays late, and a broken block stays down until the button is pressed again (D20).
 - A blocked or broken blow plays the clang once and makes a clash (section 11); only the damage that passes thuds.
 - With the bow in hand the bow keeps the stamina as before, but regains nothing in the 1.5 s after a caught blow.
+- A raised block holds the sprint, as a drawn bow does (record, section F5, "After the join with the review of F3";
+  `vitals::block::tests::a_blocking_player_walks_at_half_speed`).
 - The yard: the first time in a visit that Gerald winds up at the player, Old Benedikt says how to block, with the
   player's key, and names the sword's key when the sword is not in hand (Q92, D23).
 
@@ -1000,7 +1031,8 @@ broadhead and fire arrows; blunt, water and poison arrows keep today's rules (se
 
 No change in either step (section 3). In 0.9.0 the numbers meet: a sword guard takes a healthy player to 50 HP
 (wounded, speed ×0.8) with one hit and kills with the second. A club (a watchman, whom no level spawns yet) takes him to
-66 (bruised), 32 (wounded), dead. Idle healing (0.5 HP per second) cannot outrun a fight. In 0.8.0 the catch of 34
+66 (bruised), 32 (wounded), dead; so does Gerald's practice sword in the yard (34 `Blunt`, Q92, built in 0.11.0:
+`ai::fight::tests::three_practice_sword_hits_drop_a_healthy_player`). Idle healing (0.5 HP per second) cannot outrun a fight. In 0.8.0 the catch of 34
 stays: 66, 32, dead. Test: `two_guard_sword_hits_kill_a_healthy_player`.
 
 N1 (record, section 7): after one sword hit the player is wounded (50 HP), so he sprints at 4.4 m/s against the guard's
@@ -1016,13 +1048,15 @@ is severely wounded; from the mansion's upper floor it leaves 35 HP.
 ## 10. Falls (the player's stay as today)
 
 - Guards, 0.9.0 (K1): a hit that does not drop a guard plays a flinch of 0.25 s, held in `rr_game` and not saved; a hit
-  that drops him plays today's fall. The flinch is only a look: it stops neither his walk nor his catch. Test:
+  that drops him plays today's fall. The flinch is only a look: it stops neither his walk nor his catch (as built in 0.11.0 the catch is gone,
+  and a wound in the approach or the stand-off of a fight also roots him for 0.25 s, 6.3). Test:
   `a_wound_plays_a_flinch_of_a_quarter_second`. In 0.9.0 only a sword wound flinches: an arrow that wounds sends no
   flinch, because `arrows.rs` stays out of stream A (plan v0.9.0, D8). Arrow wounds flinch with WISH-072 in 0.10.0
   (review of the blows that land, 2026-12-25).
 - Guards, 0.9.0 (WISH-066): the fall follows the hit direction (from behind: forward onto the face; from the side:
   twisted to that side; from the front: back or to the knees), the pose (running: forward) and a seeded chance; a wall
-  or table within 0.6 m behind gives a slump; a blackjack gives the curl. The body rests on the floor and stays.
+  or table within 0.6 m behind gives a slump; a blackjack gives the curl. The body rests on the floor and stays. Not
+  built: the falls moved to 0.12.0 (plan v0.11.0, D1).
 
 ## 11. Noise and light
 
@@ -1031,8 +1065,8 @@ is severely wounded; from the mansion's upper floor it leaves 35 HP.
 | Sword swing in the air | sound for the player only (today) | the same | — |
 | Hit on a guard | today's sounds; for guards the shout or the fall | hit sound (new `SoundId`, sword) or today's thud (blackjack); for guards the shout or the fall | `a_sword_hit_plays_the_blade_hit_once` |
 | Block or parry | — | `NoiseKind::Clash`, loudness 1.2: heard up to 6.3 m through a wall and 12.0 m in the open, computed by N1 from `stealth::perceived_loudness_dyn` (record, section 8); in the game (F3) Gerald hears it 5 m away through a wall and not 7 m away | `a_clash_is_heard_by_a_guard_in_the_next_room` |
-| First stand-off of a guard | — | an alarm shout (2.0), calls guards within 15 m | `a_guard_who_starts_a_fight_calls_for_help` |
-| Keep away | — | an alarm shout (2.0), calls guards within 15 m | `a_guard_below_a_ledge_calls_and_backs_out_of_sight` |
+| First stand-off of a guard | — | an alarm shout (2.0), calls guards within 15 m; as built only from a guard who has not shouted in this hunt (D21) | `a_guard_who_starts_a_fight_calls_for_help` |
+| Keep away | — | an alarm shout (2.0), calls guards within 15 m; as built only from a guard who has not shouted in this hunt (D21) | `a_guard_below_a_ledge_calls_and_backs_out_of_sight` |
 | Wound, body fall | shout 2.0, `BodyDrop` 0.9 × floor (today) | the same | today's tests |
 | Nocked fire arrow | +0.12 light at the archer (a third of a candle) | the same | `carried_light_adds_to_the_light_around_but_never_past_full` |
 | Fire arrow in flight and 8 s after it sticks | 0.12 light, gameplay reach 2.0 m; rendered 420 lm, 4 m | the same | `fire_arrows_burn_in_flight_and_a_while_after_sticking` |
@@ -1057,12 +1091,17 @@ gave 2.1 s with the sword, as two, and 2.85 s with the club.
 | two | 3.0 | 2.1 (1.9 to 2.3) | 3.5 (3.1 to 3.9) |
 | three | 3.0 | 1.65 (1.45 to 1.85) | 2.1 (1.9 to 2.3) |
 
+As built in 0.11.0, sentries and patrols carry the sword (50), but Gerald in the yard carries a practice sword (34
+`Blunt`, 6.1), so the club column holds for him. The duel model below (N1, and `scripts/duel_model.py` with its
+`GUARD_DAMAGE` of 50) gives every guard the sword, the militia guard too.
+
 **A blocking player, one sword guard (0.9.0).** Held all along from the start: blocks at 1.35 and 3.5 s, broken at
 5.65 s (25 passes), hits at 7.8 and 9.95 s: dead at 9.95 s. Timed blocks (raised 0.45 s before each contact): blocks at
 1.35, 3.5, 5.65 and 7.8 s; at 9.95 s the bar is below 0.25 and the blow hits (50 HP left, stamina cap 0.7); blocks at 12.1
 and 14.25 s; dead at 16.4 s. The count depends on the lead: raised 0.16 s before each contact (just before the strike),
 six blocks from a full bar, the seventh blow hits at 14.25 s, dead at 22.85 s; raised 0.6 s or more before, three
-blocks, the fourth breaks, dead at 14.25 s.
+blocks, the fourth breaks, dead at 14.25 s. The duel model of study S2 gives 20.7 s, not 22.85 s, for the lead of
+0.16 s: after the hit the bar reaches 0.25 only in the strike, and a block raised then is late (7; [record](../reviews/v0.11.0-duel-model.md), section 3).
 
 **A fighting player with the arc (from K1, 0.9.0, before the guard attacks).** Not computed for 0.8.0, whose cone
 reaches 1.9 m. Against alert guards (two cuts each), first contact 0.195 s
@@ -1077,7 +1116,7 @@ reaches 1.9 m. As in v0.7.0, a player who walks backwards (3.0 m/s) can cut a lo
 him (3.8 m/s) without being caught: the guard closes at 0.8 m/s, so he stays between the sword's reach and his own
 (1.25 m) for 0.44 s with the slash (1.6 m) and 0.62 s with the thrust (1.75 m), against 0.32 s in v0.7.0 (1.85 m from the
 eye against 1.6 m eye to eye). After the cut a backwards sprint loses only 0.011 m of the gap, so two such cycles kill an
-alert guard for 0 HP. The parry in approach closes this in 0.9.0. Reason (pass 2, #4): 0.8.0 keeps today's catch; the
+alert guard for 0 HP. The parry in approach closes this (built in F3 of 0.11.0). Reason (pass 2, #4): 0.8.0 keeps today's catch; the
 loop is today's, 37 % wider for the slash and 95 % for the thrust. The window exists on level ground only: with the feet
 0.3 to 1.6 m apart (a player on a top or on a stair, the guard below) the slash, the thrust and the guard all reach
 1.6 m, so there is none (revision 4).
@@ -1104,7 +1143,8 @@ computed these figures with the slash contact that V4 had planned (0.2175 s, pre
 contact); 0.9.0 keeps 0.195 s (Q75). Recomputed at the merge into `rc/v0.10.0` (2026-12-26): the cut is timed to land
 at the guard's contact, so only the press moves, 0.0225 s later; each cycle is P + W + S, then 0.25 + 0.76 + P + W + S
 (2.36 s), and the times stay.
-Each cut is a shout that calls guards within 15 m, and each stand-off begins with an alarm shout.
+Each cut is a shout that calls guards within 15 m, and each stand-off begins with an alarm shout (as built, only the
+first of a guard who has not shouted in this hunt, D21).
 
 **Duels by number and tier (N1, 0.9.0 rules with the changes of N1).** A step-by-step model of the rules on a flat
 floor (record, section 4): the guards come at the player from the front, walk to their places of 6.3 and wind up only
@@ -1135,7 +1175,11 @@ The duel model took the slash contact at 0.2175 s, as V4 had planned; 0.9.0 keep
 not rerun: the model's scripts were not kept (record, section 15). In the model a player cuts a guard 0.2 s after that
 guard's contact, deep in his 0.8 s recovery, so the earlier contact lands each cut 0.0225 s sooner in the same recovery,
 while the blow still ends 0.52 s after the press. The shares are expected to move by less than the spread of 150 duels
-(not verified). The model is run again with 0.195 s before the guard attacks are built (0.11.0).
+(not verified). Study S2 of 0.11.0 rebuilt the model as `scripts/duel_model.py` and ran it with 0.195 s
+([record](../reviews/v0.11.0-duel-model.md), section 6; run again on 2026-12-29 after F2's anchor fix and F5): two rows
+move, by at most 2 points per cell, and no verdict of C1 or C2 changes. The rebuilt model gives a skilled player who
+steps back 92 % (militia) and 84 % (mail) against two guards, not 75 % and 67 % (Q93). Against three guards on their
+places he now wins at most 5 % of 150 duels at 0.195 s (3 % of 600), not none; no average or novice player wins.
 
 **The wall case (Q79, D15; measured in the game in F2 of 0.11.0).** A still, lit thief stands with his back 0.3 m from
 a wall 6 m wide; two or three swordsmen come at him from 2 m in front, five fights each with seeded pauses, steps of
@@ -1189,13 +1233,16 @@ recomputed in revision 3; the player's ground acceleration 30 m/s², reaction ti
 0.6 s; the guard's run 3.8 m/s and his follow 1.4 m/s; stamina regained at 0.25 × cap per second with the caps of
 `health.rs` ([review record](../reviews/v0.8.0-combat-design.md), sections 3 and 7).
 
-Test: `the_time_to_beat_a_still_player_matches_the_design_table` (new, 0.9.0) drives `ai::tick` with a still player at
-10, 30 and 144 frames per second and compares the time of death with this table; it does not recompute the formula.
-Test: `timed_blocks_against_one_guard_run_out` checks the blocking line the same way.
+Test: `ai::fight::tests::the_time_to_beat_a_still_player_matches_the_design_table` (built in F1a of 0.11.0) runs the
+fight rules of `rr_core` with a still player at 10, 30 and 144 frames per second and checks the time of death against
+the still-player table for one, two and three guards. Test: `rr_core::block::tests::timed_blocks_against_one_guard_run_out`
+(built in F5) checks the counts of the blocking line: held all along, two blocks and a break; at leads of 0.16, 0.45
+and 0.6 s, six, four and three blocks.
 
 ## 13. Tests per acceptance item
 
-A name with a `tests::` path exists today; a name with its module in brackets is new (or comes from a branch).
+A name with a `tests::` path exists today; a name with its module in brackets is new (or comes from a branch). Every
+test of the rows marked 0.11.0 exists since 0.11.0; those of WISH-066 are still to be written (0.12.0).
 
 | Wish, item | Test (crate, module) | Release |
 |---|---|---|
@@ -1214,12 +1261,12 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 | 067: a hit sound and a flinch or today's fall | `a_sword_hit_plays_the_blade_hit_once`, `a_wound_plays_a_flinch_of_a_quarter_second` | 0.9.0 |
 | 067: the tutorial cosh route passes (the yard stop 0.2 m closer, Q61); the cosh lands behind a walking patrol from the press distances of 4.2 | `autoplay_completes_the_tutorial_headless`, `a_crouched_player_following_a_walking_patrol_coshes_him`, `the_cosh_behind_a_walking_patrol_lands_from_the_press_distances_of_the_table` (`equipment`) | 0.9.0 |
 | 068: the design is red-teamed | record `docs/reviews/v0.8.0-combat-design.md` (passes 1 to 3 worked in; revision 4 sets the height rule; revision 5 settles the 0.8.0 rules) | 0.8.0 |
-| 068: wind-up, strike, recovery with set times | `guard_attack_phases_have_their_set_times`, `guard_attack_phases_hold_at_10_30_and_144_fps`, `slash_spam_never_cancels_a_wind_up` (`ai`) | 0.11.0 |
-| 068: a blow avoided by stepping back | `stepping_back_during_the_wind_up_avoids_the_blow` (`guards`); `a_backpedalling_player_is_reached_within_2_s`, `a_backpedalling_archer_is_hit`, `a_crouched_player_backing_from_the_stand_off_is_hit`, `a_guard_in_stand_off_holds_a_metre_from_a_backing_player` (`ai`) | 0.11.0 |
-| 068: one wound per blow of his; no knockout in a fight | `a_guard_takes_one_melee_wound_per_blow`, `a_cut_into_the_stagger_is_parried`, `a_fighting_guard_refuses_the_blackjack_from_behind` (`ai`) | 0.11.0 |
-| 068: a blow blocked during the wind-up | `a_block_raised_during_the_wind_up_stops_the_blow`, `timed_blocks_against_one_guard_run_out` (`equipment`) | 0.11.0 |
-| 068: a fight makes noise that guards hear | `a_clash_is_heard_by_a_guard_in_the_next_room` (`guards`) | 0.11.0 |
-| 068 (N1): two guards share one token and a third brings a second, 0.3 s behind the first; places round the player, moved to his sides by a wall behind him; a block pressed during a blow rises when it ends; keep away when no cell of the guard's floor reaches the player, and a player at the edge of a top is reached again | `two_guards_share_one_token`, `a_third_guard_brings_a_second_token_0_3_s_behind_the_first`, `a_second_guard_takes_the_place_opposite_the_first`, `a_third_guard_splits_the_widest_gap`, `a_wall_behind_the_player_moves_the_places_to_his_sides` (`ai`), `a_block_pressed_during_a_blow_rises_when_it_ends` (`equipment`), `a_guard_keeps_away_when_no_cell_of_his_floor_reaches_the_player`, `a_player_at_the_edge_of_a_top_is_reached_again` (`guards`) | 0.11.0 |
+| 068: wind-up, strike, recovery with set times | `ai::fight::tests::guard_attack_phases_have_their_set_times`, `ai::fight::tests::guard_attack_phases_hold_at_10_30_and_144_fps`, `ai::fight::tests::slash_spam_never_cancels_a_wind_up` | 0.11.0, built (F1a) |
+| 068: a blow avoided by stepping back | `guards::tests::stepping_back_during_the_wind_up_avoids_the_blow`; `ai::fight::tests::a_backpedalling_player_is_reached_within_2_s`, `ai::fight::tests::a_backpedalling_archer_is_hit`, `ai::fight::tests::a_crouched_player_backing_from_the_stand_off_is_hit`, `ai::fight::tests::a_guard_in_stand_off_holds_a_metre_from_a_backing_player` | 0.11.0, built (F1a, F1b) |
+| 068: one wound per blow of his; no knockout in a fight | `ai::fight::openings::tests::a_guard_takes_one_melee_wound_per_blow`, `ai::fight::openings::tests::a_cut_into_the_stagger_is_parried`, `ai::fight::tests::a_fighting_guard_refuses_the_blackjack_from_behind` | 0.11.0, built (F1b, F3) |
+| 068: a blow blocked during the wind-up | `vitals::block::tests::a_block_raised_during_the_wind_up_stops_the_blow`, `rr_core::block::tests::timed_blocks_against_one_guard_run_out` | 0.11.0, built (F5) |
+| 068: a fight makes noise that guards hear | `guards::tests::a_clash_is_heard_by_a_guard_in_the_next_room` | 0.11.0, built (F3) |
+| 068 (N1): two guards share one token and a third brings a second, 0.3 s behind the first; places round the player, moved to his sides by a wall behind him; a block pressed during a blow rises when it ends; keep away when no cell of the guard's floor reaches the player, and a player at the edge of a top is reached again | `ai::fight::tests::two_guards_share_one_token`, `ai::fight::tests::a_third_guard_brings_a_second_token_0_3_s_behind_the_first`, `ai::fight::tests::a_second_guard_takes_the_place_opposite_the_first`, `ai::fight::tests::a_third_guard_splits_the_widest_gap`, `guards::tests::a_wall_behind_the_player_moves_the_places_to_his_sides`, `rr_core::block::tests::a_block_pressed_during_a_blow_rises_when_it_ends`, `vitals::block::tests::a_block_pressed_during_a_blow_rises_when_it_ends`, `guards::keep_away::tests::a_guard_keeps_away_when_no_cell_of_his_floor_reaches_the_player`, `guards::keep_away::tests::a_player_at_the_edge_of_a_top_is_reached_again` | 0.11.0, built (F2, F5, F6) |
 | 068 (F6, D10): every servant in pursuit and a guard with no cell of his floor in reach for 1.0 s keep away, call once per hunt and back out of sight; the floor query reaches the edges of the tops but not their middles; the ways out of D10 (a search centred at his point, keep away again without running in, back to the fight, the clock of 20 s, the give-up mark); one alarm for a player who stays on a top for 60 s or steps in and out at its edge; the yard's retry after the spoiled sneak; a quicksave in each timer goes on as without the load | `a_servant_in_pursuit_never_takes_the_token_and_keeps_away`, `an_armed_guard_keeps_away_after_a_second_without_a_cell`, `a_fight_under_way_goes_on_while_he_counts_and_a_blow_begun_ends_before_he_keeps_away`, `a_guard_keeping_away_who_loses_the_player_searches_and_goes_back_to_his_round`, `a_search_from_keep_away_is_centred_at_the_hiding_place`, `a_guard_who_cannot_fight_you_and_finds_you_in_his_search_keeps_away_again_without_running_in`, `keep_away_gives_up_20_s_after_it_first_began_in_a_hunt`, `a_guard_who_fights_when_the_clock_runs_out_fights_on_and_gives_up_when_he_would_keep_away`, `a_search_from_keep_away_that_ends_early_sets_the_give_up_mark`, `the_give_up_mark_counts_only_on_his_round_out_of_sight`, `a_call_a_wound_or_a_body_clears_the_give_up_mark`, `a_guard_who_gave_up_starts_a_new_hunt_when_he_can_fight_you`, `a_player_at_the_edge_of_a_top_who_steps_in_and_out_raises_one_alarm`, `a_player_in_view_on_a_top_for_60_s_raises_one_alarm_when_the_clock_runs_out`, `a_player_in_view_on_a_top_for_60_s_raises_one_alarm_when_the_search_ends_early` (`ai::keep_away`), `a_save_in_the_middle_of_keep_away_round_trips` (`save`); `a_guard_below_a_ledge_calls_and_backs_out_of_sight`, `a_guard_keeps_away_when_no_cell_of_his_floor_reaches_the_player`, `a_player_at_the_edge_of_a_top_is_reached_again`, `the_floor_query_reaches_the_edges_of_the_tops_but_not_their_middles`, `the_floor_query_runs_only_for_armed_guards_who_hunt_or_hold_the_mark`, `the_hiding_place_is_the_nearest_cell_the_player_cannot_see_and_not_towards_him`, `a_quicksave_in_the_middle_of_keep_away_goes_on_as_without_the_load` (`guards::keep_away`), `the_sneak_retry_finds_gerald_on_his_round_after_he_kept_away` (`tutorial`), `the_harp_comes_back_after_a_guard_kept_away` (`audio::music`) | 0.11.0, built (F6) |
 | 072: a head hit kills an unaware guard; a body hit wounds and alerts | `a_head_hit_kills_an_unaware_guard` (`ai`), `a_body_hit_wounds_and_alerts_an_unaware_guard` | 0.10.0 |
 | 072: an alert guard survives two body hits and falls to the third | `an_alert_guard_survives_two_body_hits_and_falls_to_the_third` (`ai`) | 0.10.0 |
@@ -1236,8 +1283,8 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 | 072: an arrow from the north turns the guard north | `arrows::tests::an_arrow_from_the_north_turns_the_guard_north` | 0.10.0, built (B2) |
 | 072 (D8): an arrow wound that leaves the guard standing plays the flinch; a head kill and a glance play none; a load in the same frame drops it | `arrows::tests::an_arrow_wound_plays_a_flinch`, `flinch::tests::a_wound_and_a_load_in_the_same_frame_leave_no_flinch` | 0.10.0, built (B2 and the review fixes of B1) |
 | 072 (N1): a broadhead or fire arrow below three quarters of a draw glances off a guard who is not unaware, in the game too, where the arrow carries its draw power and the game reads the guard's sighting strength; the head sphere scales with the guard's height; an arrow at the knees flies on; "behind" is a rule of the blade only | `ai::tests::an_arrow_below_three_quarters_draw_glances_off`, `ai::tests::behind_is_a_rule_of_the_blade_only` (`rr_core`), `arrows::tests::the_head_sphere_scales_with_the_guards_height`, `arrows::tests::an_arrow_at_the_knees_flies_on` (it passed before B2 and guards the scaling), `equipment::tests::a_quick_shot_glances_off_an_alert_guard_in_the_game`, `equipment::tests::a_quick_shot_glances_off_an_investigating_guard_in_the_game` | 0.10.0, built (the glance in `ai` with A1, the rest in B2) |
-| 066: each direction its own fall; same seed, same fall; wall or table gives the slump | `each_hit_direction_gives_its_own_fall` (`falls`), `the_same_seed_gives_the_same_fall`, `a_wall_behind_gives_the_slump` | 0.11.0 |
-| 066: the body rests on the floor; carrying still works | `a_fallen_body_rests_on_the_floor` (`falls`), today's carry tests | 0.11.0 |
+| 066: each direction its own fall; same seed, same fall; wall or table gives the slump | `each_hit_direction_gives_its_own_fall` (`falls`), `the_same_seed_gives_the_same_fall`, `a_wall_behind_gives_the_slump` | 0.12.0 (moved by plan v0.11.0, D1); to be written |
+| 066: the body rests on the floor; carrying still works | `a_fallen_body_rests_on_the_floor` (`falls`), today's carry tests | 0.12.0 (moved by plan v0.11.0, D1); to be written |
 | 073 (B3a, built): every collider has a material that keeps or drops; floor zone, covering and collider in that order; the drop point and the break | `every_collider_of_each_level_has_a_stuff`, `stuff_keeps_wood_earth_and_straw_and_drops_stone_and_metal`, `a_top_face_reads_the_floor_zone_and_a_side_its_covering`, `a_floor_zone_counts_only_at_its_floor`, `the_drop_point_lies_on_the_highest_box_below`, `an_arrow_in_a_railing_drops_at_its_foot`, `every_railing_face_has_a_drop_point` (`level::stuff`) | 0.10.0 |
 | 073 (saves, built): a damaged or surplus record is dropped alone; what a save writes loads back | `a_stuck_arrow_far_away_or_not_a_number_is_dropped`, `a_stuck_arrow_in_a_guard_who_is_not_in_the_save_is_dropped`, `any_stuck_arrows_are_written_and_load_back_as_written` (`save`) | 0.10.0 |
 | 073: wood keeps an arrow; stone drops it and breaks one in four (seeded by the level's name and the count of impacts, which a start and a load set to 0) | `arrows::tests::an_arrow_in_wood_stays`, `level::stuff::tests::an_arrow_on_stone_breaks_one_time_in_four`, `arrows::tests::one_dropped_arrow_in_four_breaks_by_the_count`, `arrows::tests::the_count_of_arrows_starts_at_0_at_a_mission_start_and_a_load` | 0.10.0, built (B3a and B3b) |
@@ -1253,7 +1300,9 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 
 - 0.11.0 raises `SAVE_VERSION` to 6 (plan v0.11.0, D13; built in F1a). Saved: each guard's `fight` (phase, time in it,
   pause, time out of reach, time unseen, and since F3 his `hurt`: the flinch left, the stagger owed after his contact
-  and the lock of one wound per blow; all times in microseconds) and `shouted` (he has shouted in this hunt, D21); beside the guards the
+  and the lock of one wound per blow; all times in microseconds), `shouted` (he has shouted in this hunt, D21) and, since
+  F6, `away` (keep away: the keep-away point, the time unseen there, the time without a cell, the clock of the hunt,
+  whether his first search said its line, and the give-up mark); beside the guards the
   holders of the attack token in the order they took it, the player's `block`, and the alarm calls of the last step,
   which colleagues hear in the next. The parry marker is a look, dropped by a load. A
   version 5 save loads with no fight under way, no token held, the block down and no call pending; a guard who hunts
@@ -1357,7 +1406,9 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   It stays whole, makes no sound and no noise, and is then an arrow of the world. An arrow above the floor stays in him.
   Tests: the Q86 row of section 13 (`arrows::stay::slip`).
 - 0.11.0 saves the rest of the fight (fight state and timer, pause, the keep-away point, the parry after a melee wound),
-  the token holders (up to two, N1), the block and the fall pose, so it raises `SAVE_VERSION` to 6. The place a guard
+  the token holders (up to two, N1), the block and the fall pose, so it raises `SAVE_VERSION` to 6. As built, version 6
+  holds what the first point of this section lists: the keep-away point lives in `Guard.away`, not in the fight, and
+  the fall pose is not saved; it moves with the falls to 0.12.0 (plan v0.11.0, D1). The place a guard
   walks to round the player (6.3, N1) is derived from the guards in the fight and is not saved.
 
 ## 15. Open points
@@ -1366,8 +1417,8 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   as the coordinator decided (record, section 12). No further pass was run: the coordinator settled the 0.8.0
   rules on that basis.
 - Known limits, stated so the owner sees them (section 12): with the arc (K1), as in v0.7.0, a player who walks backwards can cut
-  a lone guard twice without being caught (slash window 0.44 s, thrust 0.62 s); the parry in approach closes it in
-  0.11.0. From 0.11.0 an archer who sprints out of each wind-up shoots a lone guard about once every 1.4 s without being
+  a lone guard twice without being caught (slash window 0.44 s, thrust 0.62 s); the parry in approach closes it (built in
+  F3 of 0.11.0). From 0.11.0 an archer who sprints out of each wind-up shoots a lone guard about once every 1.4 s without being
   hurt (Q63). N1 keeps this loop as a known limit: 1.0 to 1.4 s per arrow, 12 to 16 m of open floor and three shouts
   for three body hits (section 12; record, drafted question B; decided GO in Q77).
 - Known limits of N1 (section 12): the places of 6.3 need room round the player. In a corridor or a doorway with room
@@ -1375,7 +1426,8 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   duel and three in 56 %; that is the player's answer to a crowd and is left open (Q79, decided GO on 2026-12-26). With
   his back right against a wall he cannot step back at all; that case was not modelled (record, drafted question D) and
   is measured in the game once guards attack (0.11.0), which decides it. F2 measured it against a still player (section
-  12, "The wall case"): the places move to his sides; the shares of a fighting player follow the parry and the block. A head hit drops even an alert guard, so a
+  12, "The wall case"): the places move to his sides. F5 measured the shares of a fighting player with the duel model:
+  three guards beat an average player at the wall as in the open, so no owner question arises (section 12). A head hit drops even an alert guard, so a
   skilled archer drops two or three charging guards before they arrive (section 8; record, drafted question A; Q76
   keeps the owner's words, so this limit stays).
 - Known limit of the cosh (pass 3, #5; section 4.2): behind a patrol walking away, a player who walks after him presses
@@ -1433,7 +1485,7 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   reaches its top five treads from straight above. No guard enters the cellar. Study S3 confirmed it with red tests on the real levels, and R1 fixed it test
   first: each guard plans on the grid of his own floor (`wip/reach2`, merged on 2026-12-25). N1 recounted the tops on the walk grid of each floor
   (record, section 6; 6.4), on `d4c81c9`, before the BUG-006 shift of the cells, so this recount is not the one of
-  0.9.0 that the note above waits for; it is taken again before keep away is built (0.11.0). On that older grid, upstairs, the tops in Fuchs's and Pieter's parts are within 1.6 m of a free cell centre but
+  0.9.0 that the note above waits for; it was taken again in the reach study of 0.11.0, before keep away was built (6.4). On that older grid, upstairs, the tops in Fuchs's and Pieter's parts are within 1.6 m of a free cell centre but
   for 0.14 m² and 0.08 m², as the record of revision 4 read them. The other tops of those floors stand in rooms whose cells the walk
   grid does not join to the guard's route (the guest room no longer: it is joined to Fuchs's part, reach study 3.2); no guard of that floor reaches a player there, and keep away (6.4) answers
   him. On the ground floor the recount agrees with the record of revision 4 (dining table 2.10 m against 2.13 m).
@@ -1462,5 +1514,6 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   and stairs of section 11 of the record come from the boxes of `campaign::mansion`, `campaign::warehouse`,
   `mission_level::dress` and `level::blueprint` and the rule of the guard grid, not from a walk in the game (the
   yard has no stair piece); the bump times, the cosh distances and the jump come from the code's numbers and arithmetic,
-  not from a run (record, section 12); the state diagram was not rendered here; the clash distances (1.2) are set by
-  their 0.9.0 test. Blood (WPN-003) and fire on objects (WPN-006) stay open.
+  not from a run (record, section 12); the state diagram was not rendered here; the clash distances (1.2) are computed by N1; in the game
+  `guards::tests::a_clash_is_heard_by_a_guard_in_the_next_room` (F3 of 0.11.0) checks one point of them: heard 5 m away
+  through a wall, not 7 m. Blood (WPN-003) and fire on objects (WPN-006) stay open.

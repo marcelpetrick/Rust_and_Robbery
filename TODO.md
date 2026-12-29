@@ -1,16 +1,15 @@
-<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-
 # TODO: what is left after 0.10.0
 
-State on 2026-12-28 (Berlin). The owner asked to finish what was in progress, start nothing new and write down the rest.
-This page is the list to pick work from. Details live in the linked pages:
+State on 2026-12-29 (Berlin). 0.11.0 is built, and its release checks run now. This page is the list to pick work
+from. Details live in the linked pages:
 
 - [docs/plan.md](docs/plan.md): every release, done and planned.
-- [plans/v0.11.0.md](plans/v0.11.0.md): the next release in full, red-teamed three times.
+- [plans/v0.11.0.md](plans/v0.11.0.md): the release being finished; section 8 lists its checks and their state.
+- [plans/v0.12.0.md](plans/v0.12.0.md): the next release.
 - [docs/decisions/0002-owner-wishes.md](docs/decisions/0002-owner-wishes.md): each wish with its acceptance check.
 - [questions.md](questions.md): the questions; the owner changes an answer by editing it.
 
-To start again: read this page, make `rc/v0.11.0` from `main`, and follow the first row of the next table.
+To go on: finish the checks of plan v0.11.0, section 8, on `rc/v0.11.0`, then follow plan v0.12.0.
 
 ## 1. Left over from 0.10.0
 
@@ -22,58 +21,39 @@ To start again: read this page, make `rc/v0.11.0` from `main`, and follow the fi
 | `rodio`, `puppeteer`, `katex` (DEF-002 to DEF-004) | Bevy and `mermaid-cli` hold them back | Their next releases accept the new versions |
 | Known limits of the arrows | Accepted in the review records | Listed in the [changelog](CHANGELOG.md), 0.10.0, "Known limits", and [plan v0.10.0](plans/v0.10.0.md), section 11 |
 
-## 2. Next release: 0.11.0 "the fight, part 4"
+## 2. This release: 0.11.0 "the fight, part 4"
 
 Guards fight back: a wind-up you can see, a strike, a recovery, the parry, your block, and turns between guards
-(WISH-068). Fighting stays possible, but costly and loud.
+(WISH-068). Fighting stays possible, but costly and loud. Every build commit is merged on `rc/v0.11.0`
+([review record](docs/reviews/v0.11.0-fight.md), [block record](docs/reviews/v0.11.0-block.md)).
 
-### Studies
-
-| Study | Question | State |
+| ID | What | State |
 |---|---|---|
-| S1 to S7 | Stairs, duel numbers, saved fight state, block timing, the guard's poses, journeys, tops out of reach | Done: [stairs](docs/reviews/v0.11.0-stairs-study.md), [fight](docs/reviews/v0.11.0-fight-studies.md), [duel model](docs/reviews/v0.11.0-duel-model.md), [poses](docs/reviews/v0.11.0-pose-study.md), [reach](docs/reviews/v0.11.0-reach-study.md) |
+| S1 to S7 | The studies: stairs, duel numbers, saved fight state, block timing, the guard's poses, journeys, tops out of reach | Done |
+| M0 | The duel model as a script with its test (`scripts/duel_model.py`) | Done, in 0.10.0's tree |
+| F1a | Guards wind up, strike and recover instead of the catch; a sword hit takes 50, Gerald's practice sword 34; saves version 6 | Merged |
+| F4 | The drawn weapon, its poses, and the grunt, the whoosh, the thud and the clang | Merged |
+| F1b | A guard follows a backing player, runs at a drawn bow, keeps you in sight for 2 s | Merged |
+| F2 | Guards take turns, a third brings a second blow, they stand round you; the wall case of Q79 | Merged |
+| F6 | A guard who cannot reach you, and every servant, keeps away and calls for help (AI-008) | Merged |
+| F3 | A guard parries from the front, opens in his strike and recovery, one wound per blow | Merged |
+| F5 | Block with the sword, cuts cost stamina, the yard tells you how (Q92) | Merged |
+| F7 | New timing of the journeys | Dropped: nothing was left to retime |
+| Round | `./localPipeline.sh`, the end-to-end journeys and coverage, once for the batch; fix and repeat until green | Open |
+| Profiling | One run per release (owner, 2026-12-28), in place of P12 and P13 | Open |
+| Sound check | WISH-021 on `rr_silent`: 10 s without the game, then the release build | Open |
+| Look | On a GPU: the practice sword, the parry, a servant without a sword, the duel clip | Open |
+| M1, R1, R2 | Maintenance, version and texts, pictures and clips; then the tag | Open |
 
-### Commits, in this order
-
-The full checks of each row stand in [plan v0.11.0](plans/v0.11.0.md), section 7.
-
-| ID | What | Main files | Needs | State |
-|---|---|---|---|---|
-| M0 | The duel model as a script with its test | `scripts/duel_model.py` | S2 | Done, in 0.10.0's tree |
-| F1a | Guards wind up, strike and recover instead of the catch; a sword hit takes 50, Gerald's practice sword 34; saves become version 6. The largest commit | `rr_core/src/ai/`, `save.rs`, `rr_game/src/guards/`, `vitals.rs`, `savegame.rs` | S3, S4, S6 (done) | Not started |
-| F4 | You see the weapon drawn and swung, and hear the grunt, the whoosh and the thud | `guards/model/`, `sfx.rs`, `audio/` | F1a (S5 is done) | Not started |
-| F1b | A guard follows a backing player, runs at a drawn bow, keeps you in sight for 2 s | `rr_core/src/ai/` | F1a | Not started |
-| F2 | Guards take turns, a third brings a second blow, they stand round you | `rr_core/src/ai/`, `guards/` | F1b | Not started |
-| P12 | Profiling run | `docs/performance.md` | F2 | Not started |
-| F3 | A guard parries from the front, opens in his strike and recovery, one wound per blow | `rr_core/src/ai/`, `equipment.rs`, `sfx.rs`, `play-duel.txt` | F4, F2 | Not started |
-| F5 | Block with the sword, cuts cost stamina, the yard tells you how (Q92) | `equipment.rs`, `health.rs`, `tutorial.rs`, `viewmodel/` | F3 | Not started |
-| F6 | A guard who cannot reach you, and every servant, keeps away and calls for help (AI-008) | `rr_core/src/ai/`, `guards/` | F2 (S7 is done) | Not started |
-| F7 | New timing of the journeys, only if a commit leaves one | `autoplay/` | F6 | Probably not needed (S6) |
-| M1, P13, R1, R2 | Maintenance, profiling, version and texts, pictures and clips | See the plan | All above | Not started |
-
-What the studies add to F1a, beyond the plan's row:
-
-- Clear the fight that was running before a load on a guard who is missing from the save.
-- Reset the token list and the block before the restart snapshot.
-- Save or deliver a pending alarm call before a save.
-- Judge presses, contacts and phases by their game time, in order; at an exact tie the guard's contact comes first (S4).
-
-What study S5 adds to F4 (proposed, to be decided when F4 starts):
-
-- The rig aims the blade at the contact; posed with fixed angles alone, the tip falls 0.31 to 0.44 m short.
-- Three tests that read the guard's raised arm break once he draws a weapon: F1a should test the values
-  `GuardWalk.arm` and `.blow` instead. `an_arrow_in_a_walking_guard_moves_with_him` (`arrows/stay/tests.rs`) needs his left arm.
-- After a load in the middle of a search the weapon shows after the 0.6 s of the draw, not at once.
-- The look on screen was not seen: look at it on a GPU before F4 merges.
-
-Also open for 0.11.0: the wall case of Q79 as a game test after F2 (if an average player beats three guards, it goes to
-the owner before R1), and the edits of the [combat design](docs/design/combat.md) listed in section 11 of the plan.
+Known limits and points that need the owner's approval are listed in the review record, section by section ("Open
+points and known limits").
 
 ## 3. After that
 
 ### 0.12.0 "the fight, part 5"
 
-Draft plan: [plans/v0.12.0.md](plans/v0.12.0.md) (11 commits, questions Q94 to Q97; not red-teamed yet). It also has
+Plan: [plans/v0.12.0.md](plans/v0.12.0.md), revision 2 (11 commits, 12 with the profiling run; questions Q94 to Q97;
+red-team pass 1 worked in, pass 2 and the studies due). It also has
 three tidy-ups: `BlowLine` and its door `Leaf` into `interact/blow_line.rs`, the dead guard side of `Frame::shield`,
 boards and beams under the warehouse roof.
 
@@ -140,7 +120,7 @@ The sound plan of WISH-032 and WISH-052 was written against 0.3.0 and never revi
 ## 4. Waits for the owner
 
 - **Mutation testing** stays off until the owner writes "now we do mutation testing" (Q53). So there is no mutation badge.
-- **Proposed answers that hold unless changed:** Q80, Q81 and Q90 to Q93 in [questions.md](questions.md). Q90 is the big one: the
+- **Proposed answers that hold unless changed:** Q80, Q81, Q90 to Q93, Q98 and Q99 in [questions.md](questions.md). Q90 is the big one: the
   attacks come before the stairs, and the falls (WISH-066) come one release later than first said.
 - **A listening check on the speakers** (steps, voices, the snap of a broken arrow): only when the owner says so.
 - **MAJOR version** (1.0.0): only the owner raises it.

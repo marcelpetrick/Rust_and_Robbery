@@ -98,7 +98,8 @@ The tutorial has 11 short lessons. The line at the top of the screen always name
 
 - Walk, sprint, crouch through a tunnel, jump onto crates and climb a ladder to the rampart.
 - Pinch out a candle and watch your light gem go dim.
-- Sneak past Gerald, the practice guard, without being seen.
+- Sneak past Gerald, the practice guard, without being seen. If he sees you, he comes at you with a wooden
+  practice sword (34 health a hit); the first time he winds up at you, Benedikt tells you how to block.
 - Pick up the bow and a quiver. The yard teaches the bow: draw it, hold it (your arms get tired) and hit straw targets.
 - Knock out the straw dummy with the blackjack, from behind.
 - Take Benedikt's lucky spoon and leave by the gate, unseen.
@@ -124,8 +125,13 @@ Missions pay for loot and tasks. They pay nothing for knockouts or kills.
 - Swing the sword or the blackjack. Each blow winds up first and lands where the swing meets the guard, never through
   a wall. Cuts go diagonally; hold the button and the sword thrusts. A sword hit rings out, and the guard flinches.
 - See your own gloved hands on every grip, and your view lean in with a blow that has a target.
-- Guards have bodies. They step round you and each other. A hunting guard stops about a metre off, raises his arm and
-  strikes. A guard who walks into you while you hide notices you.
+- Guards have bodies. They step round you and each other. A guard who walks into you while you hide notices you.
+- Guards fight back. A hunting guard draws his sword, stops about a metre off, winds up with a grunt and strikes for
+  50: two blows end you. Step back in his wind-up and cut while he recovers. From the front he parries, so come from
+  the side. Two guards take turns; from three on, two can strike at once.
+- Block with the sword: hold the right mouse button in his wind-up. Each blocked blow and each cut costs stamina, and a
+  block with too little stamina breaks. Servants carry no weapon and keep away, and so does a guard who cannot reach
+  you.
 - Guards walk through narrow doorways, so a search can follow you into the next room. A sentry leaves his post to
   look at a noise in the open, but never more than 8 m. A blunt arrow can draw Gustav away from the gate.
 - Lift a latch, a bar or a bolt to open a mansion door from the right side. Opening one makes a noise.
@@ -187,7 +193,7 @@ see [Troubleshooting](docs/user_manual.md#15-troubleshooting) in the manual.
 | Lean left / right | Q / E |
 | Interact: pick up, open, carry, pinch out a candle | F |
 | Use weapon (click to cut or cosh, hold to thrust with the sword; hold to draw the bow, release to shoot) | Left mouse button |
-| Ease a drawn bow without shooting | Right mouse button |
+| Block, or ease the bow (hold with the sword; press with the bow drawn) | Right mouse button |
 | Blackjack / sword / bow | 1 / 2 / 3 |
 | Broadhead / water / fire / blunt / poison arrow (also takes the bow in hand) | 4 / 5 / 6 / 7 / 8 |
 | Next / previous arrow type | Mouse wheel down / up |
@@ -270,7 +276,6 @@ Any other value of `RR_E2E_RENDER` stops the stage.
 These are plans for the next releases. They are **not in the game yet**.
 Each one is an owner wish in [the wish list](docs/decisions/0002-owner-wishes.md).
 
-- Guards who attack with a wind-up you can see coming, in a rethought combat system (WISH-068, v0.11.0).
 - Guards who walk up and down the stairs on their rounds (WISH-086, v0.12.0).
 - Fallen guards that lie where they fell, in different poses (WISH-066, v0.12.0).
 - Lock picking as a small game, with pins that click and scrape (WISH-069, v0.13.0).
@@ -289,8 +294,10 @@ Version 0.9.0 was tagged but not published: its release run stopped at a failed 
 first published build of "the fight, part 2". Version 0.10.0 "the fight, part 3" makes arrows matter: an
 arrow wounds or kills by where it hits and how far the bow was drawn, a guard who sees you is only wounded by a cut from
 the front, mail turns a slash, a drawn bow slows you, and shot arrows stick in wood, drop from stone, stay in guards and
-in saves, and can be picked up again. Then come guard attacks (v0.11.0), guards on the stairs and varied falls
-(v0.12.0), the satchel (v0.13.0), the night (v0.14.0) and the houses (v0.15.0).
+in saves, and can be picked up again. Version 0.11.0 "the fight, part 4" is built but not released yet: guards
+draw, wind up, strike and take turns, parry a cut from the front and keep away where they cannot reach you, and the
+thief blocks with the sword. Then come guards on the stairs and varied falls (v0.12.0), the satchel (v0.13.0), the
+night (v0.14.0) and the houses (v0.15.0).
 [Plan v0.11.0 "the fight, part 4"](plans/v0.11.0.md) lists the next steps, [the project plan](docs/plan.md) lists every
 planned release, and [TODO.md](TODO.md) lists all open work.
 
