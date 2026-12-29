@@ -473,21 +473,94 @@ pub fn cells_in_reach(grid: &NavGrid, feet: Vec3, player: Vec3) -> impl Iterator
     })
 }
 
+/// The cells of `grid` to which a guard whose feet stand at `feet` can
+/// walk round the player's body at `player` (combat design 6.3, review
+/// of F2): the free cells joined to his own (the walkable cell nearest his
+/// feet) by steps between side neighbours over cells whose centres lie
+/// within [`FIGHT_RANGE`] of the player on the ground, at least
+/// [`BODY_CONTACT`] from each of the bodies of his colleagues at `bodies`
+/// and, on the player's floor, no nearer than the stand-off: there the body
+/// rules of section 5 stop a guard. His own cell starts the walk wherever
+/// it lies and counts only within those bounds. For a guard inside the
+/// stand-off on the player's floor, so does the cell where his step
+/// straight out from the player ends, at the stand-off plus [`STEP_OUT`],
+/// when it keeps them: [`toward_place`] steps him out so before he walks
+/// round. Unlike [`cells_in_reach`],
+/// which joins cells on the static grid alone, this knows the player's
+/// body: a corridor or a doorway that he fills cuts off the cells beyond
+/// him, and a guard boxed in by colleagues has none.
+///
+/// [`FIGHT_RANGE`]: rr_core::ai::fight::FIGHT_RANGE
+/// [`STEP_OUT`]: rr_core::ai::fight::STEP_OUT
+/// [`toward_place`]: rr_core::ai::fight::toward_place
+pub fn cells_round(grid: &NavGrid, feet: Vec3, player: Vec3, bodies: &[Vec3]) -> Vec<Cell> {
+    let on_his_floor = rr_core::animal::same_floor(v3(feet), v3(player));
+    let held_off = GUARD_STAND_OFF - rr_core::body::EDGE_TOLERANCE;
+    let keeps = |c: Cell| {
+        grid.is_walkable(c) && {
+            let centre = grid.center_of(c).xz();
+            let gap = centre.distance(player.xz());
+            gap <= rr_core::ai::fight::FIGHT_RANGE
+                && bodies
+                    .iter()
+                    .all(|b| b.xz().distance(centre) >= BODY_CONTACT)
+                && (!on_his_floor || gap >= held_off)
+        }
+    };
+    let mut cells = Vec::new();
+    let Some(home) = grid.nearest_walkable(feet) else {
+        return cells;
+    };
+    let out = (feet - player).with_y(0.0).normalize_or_zero()
+        * (GUARD_STAND_OFF + rr_core::ai::fight::STEP_OUT);
+    let mut seen = std::collections::HashSet::from([home]);
+    let mut todo = vec![home];
+    let inside = on_his_floor && feet.xz().distance(player.xz()) < held_off;
+    if inside
+        && let Some(step) = grid.cell_of(player + out)
+        && keeps(step)
+        && seen.insert(step)
+    {
+        todo.push(step);
+    }
+    while let Some((x, z)) = todo.pop() {
+        if keeps((x, z)) {
+            cells.push((x, z));
+        }
+        for next in [
+            (x.wrapping_sub(1), z),
+            (x + 1, z),
+            (x, z.wrapping_sub(1)),
+            (x, z + 1),
+        ] {
+            if keeps(next) && seen.insert(next) {
+                todo.push(next);
+            }
+        }
+    }
+    cells
+}
+
 /// The places round the player's body at `player` for the guards who
 /// fight him, each given by his id and his feet (combat design 6.3, plan
-/// D7 b): the points of [`places`] on the circle, each moved to the cell
-/// of the guard's floor nearest to it of those from which his blow reaches
-/// the player ([`cells_in_reach`]) along a free line (`clear`, asked
-/// with his id and the cell's centre at his feet' height), no nearer to
-/// the player than the stand-off at which his body stops on the same
-/// floor, and at least [`BODY_CONTACT`] from the places given before it,
-/// in the order of [`places`]. With no such cell, or without a grid (bare
-/// test worlds), the point itself. A guard who fights alone gets none: he
-/// holds the stand-off where his approach ended, as a wall or a stair may
-/// keep him farther off than the circle. Places are not saved; they are
-/// worked out afresh each step.
+/// D7 b, review of F2). The anchor is the guard with the lowest id of those
+/// whose blow reaches the player from where they stand along a free line
+/// (`clear`, asked with his id and a point at his feet' height); with none
+/// in reach, the guard nearest to the player (of equal ones the lower id).
+/// An anchor in reach gets no place: he strikes from where he stands, as a
+/// lone guard does. So while any guard reaches the player along a free
+/// line, one of them is ready after his pause, and no state is left in
+/// which every guard in reach waits for a place. The others take the
+/// points of [`places_from`] round the anchor, in its order, each moved to
+/// the cell nearest to it ([`cells_round`]) from which his blow reaches
+/// the player along a free line and that lies at least [`BODY_CONTACT`]
+/// from the spots given before it (a place, or the feet of a guard with
+/// none); of equal cells the one nearer the guard. A guard with no such
+/// cell gets no place either; without a grid (bare test worlds), the point
+/// on the circle. A guard who fights alone gets none. Places are not saved;
+/// they are worked out afresh each step.
 ///
-/// [`places`]: rr_core::ai::fight::places
+/// [`places_from`]: rr_core::ai::fight::places_from
 pub fn fight_places(
     nav: Option<&Nav>,
     player: Vec3,
@@ -497,48 +570,68 @@ pub fn fight_places(
     if fighters.len() < 2 {
         return Vec::new();
     }
-    let on_circle = rr_core::ai::fight::places(
+    let gap = |feet: Vec3| feet.xz().distance(player.xz());
+    let striker = fighters
+        .iter()
+        .filter(|&&(id, feet)| GUARD_BLOW.reaches(gap(feet), player.y - feet.y) && clear(id, feet))
+        .min_by_key(|(id, _)| *id);
+    let anchor = striker
+        .or_else(|| {
+            fighters
+                .iter()
+                .min_by(|a, b| gap(a.1).total_cmp(&gap(b.1)).then(a.0.cmp(&b.0)))
+        })
+        .map_or(fighters[0].0, |f| f.0);
+    let on_circle = rr_core::ai::fight::places_from(
         v3(player),
+        anchor,
         &fighters
             .iter()
             .map(|&(id, at)| (id, v3(at)))
             .collect::<Vec<_>>(),
     );
     let mut taken: Vec<Vec3> = Vec::new();
-    for (id, point) in &on_circle {
-        let point = vec3(*point);
+    let mut given = Vec::new();
+    for (id, point) in on_circle {
+        let point = vec3(point);
         let feet = fighters
             .iter()
-            .find(|(f, _)| f == id)
+            .find(|(f, _)| *f == id)
             .map_or(point, |f| f.1);
-        let place = nav
-            .and_then(|n| n.at(feet.y))
-            .and_then(|grid| {
-                let free = |at: &Vec3| {
-                    let held_off = rr_core::animal::same_floor(v3(*at), v3(player))
-                        && at.xz().distance(player.xz())
-                            < GUARD_STAND_OFF - rr_core::body::EDGE_TOLERANCE;
-                    !held_off
+        let place = if striker.is_some_and(|s| s.0 == id) {
+            None
+        } else if let Some(grid) = nav.and_then(|n| n.at(feet.y)) {
+            let reach = GUARD_BLOW.on_ground(player.y - feet.y);
+            let bodies: Vec<Vec3> = fighters
+                .iter()
+                .filter(|(f, _)| *f != id)
+                .map(|f| f.1)
+                .collect();
+            let mut cells: Vec<Vec3> = cells_round(grid, feet, player, &bodies)
+                .into_iter()
+                .map(|c| grid.center_of(c).with_y(feet.y))
+                .filter(|at| {
+                    reach.is_some_and(|r| gap(*at) <= r)
                         && taken
                             .iter()
                             .all(|t| t.xz().distance(at.xz()) >= BODY_CONTACT)
-                        && clear(*id, *at)
-                };
-                cells_in_reach(grid, feet, player)
-                    .map(|c| grid.center_of(c).with_y(feet.y))
-                    .filter(free)
-                    .min_by(|a, b| {
-                        let near = |at: &Vec3| at.xz().distance_squared(point.xz());
-                        let walk = |at: &Vec3| at.xz().distance_squared(feet.xz());
-                        near(a)
-                            .total_cmp(&near(b))
-                            .then(walk(a).total_cmp(&walk(b)))
-                    })
-            })
-            .unwrap_or(point);
-        taken.push(place);
+                })
+                .collect();
+            let near = |at: &Vec3| at.xz().distance_squared(point.xz());
+            let walk = |at: &Vec3| at.xz().distance_squared(feet.xz());
+            cells.sort_by(|a, b| {
+                near(a)
+                    .total_cmp(&near(b))
+                    .then(walk(a).total_cmp(&walk(b)))
+            });
+            cells.into_iter().find(|at| clear(id, *at))
+        } else {
+            Some(point)
+        };
+        taken.push(place.unwrap_or(feet));
+        given.extend(place.map(|at| (id, at)));
     }
-    on_circle.iter().map(|(id, _)| *id).zip(taken).collect()
+    given
 }
 
 /// The x/z corners of the walk grid over `interior`: inset to the

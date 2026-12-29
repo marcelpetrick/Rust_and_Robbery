@@ -1459,6 +1459,21 @@ fn a_third_guard_splits_the_widest_gap() {
 }
 
 #[test]
+fn the_anchor_given_keeps_his_bearing() {
+    let player = V3::new(0.0, EYE, 0.0);
+    let first = player + V3::new(1.0, 0.0, 0.0);
+    let second = player + V3::new(0.0, 0.0, 1.0);
+    let fighters = [(GuardId(2), first), (GuardId(5), second)];
+    let out = places_from(player, GuardId(5), &fighters);
+    let place = |id| out.iter().find(|(g, _)| *g == GuardId(id)).unwrap().1;
+    close(bearing_deg(player, place(5)), 90.0);
+    close(bearing_deg(player, place(2)), 270.0);
+    // An anchor who does not fight, or no guard at all, gives no places.
+    assert_eq!(places_from(player, GuardId(7), &fighters), Vec::new());
+    assert_eq!(places(player, &[]), Vec::new());
+}
+
+#[test]
 fn a_guard_walks_round_the_player_to_his_place() {
     let player = player_at(1.0, 0.0);
     // His place lies behind the player: he walks round, at most a quarter

@@ -5107,14 +5107,11 @@ fn a_wall_behind_the_player_moves_the_places_to_his_sides() {
     let second = (GuardId(2), Vec3::new(0.5, 0.0, 0.6));
     let third = (GuardId(3), Vec3::new(-0.5, 0.0, 0.6));
     let place = |out: &[(GuardId, Vec3)], id: u32| out.iter().find(|(g, _)| g.0 == id).unwrap().1;
-    // Two guards: the first keeps the front, the second, whose place
-    // opposite lies in the wall, stands at the player's side.
+    // Two guards: the first, in reach, strikes from where he stands and
+    // has no place; the second, whose place opposite lies in the wall,
+    // stands at the player's side.
     let (player, two, grid) = places_at_a_wall(&[second, first]);
-    assert_eq!(two.len(), 2);
-    assert!(
-        place(&two, 1).distance(Vec3::new(0.0, 0.0, 0.7)) <= 0.3,
-        "{two:?}"
-    );
+    assert_eq!(two.len(), 1, "{two:?}");
     // Of the two sides he takes the one nearer to him.
     assert_eq!(place(&two, 2), Vec3::new(1.0, 0.0, 1.5));
     // Three: the two behind him go to his two sides.
@@ -5143,7 +5140,7 @@ fn a_wall_behind_the_player_moves_the_places_to_his_sides() {
         "{three:?}"
     );
     // With no cell in reach (the thief on the middle of a box 1.5 m high),
-    // the place is the point on the circle.
+    // there is no place on a grid.
     let boxed = fight_places(
         Some(&Nav::new(reach_room())),
         Vec3::new(0.0, 1.5, 0.0),
@@ -5153,10 +5150,7 @@ fn a_wall_behind_the_player_moves_the_places_to_his_sides() {
         ],
         &|_, _| true,
     );
-    assert!(
-        place(&boxed, 2).xz().distance(Vec2::new(1.0, 0.0)) < 1e-5,
-        "{boxed:?}"
-    );
+    assert_eq!(boxed, Vec::new());
     // Without a grid the place is the point on the circle.
     let bare = fight_places(None, player, &[first, second], &|_, _| true);
     assert!(place(&bare, 2).xz().distance(Vec2::new(0.0, 2.7)) < 1e-5);
@@ -5473,6 +5467,372 @@ fn with_his_back_to_a_wall_two_and_three_guards_strike_from_his_sides() {
 /// The measured wall case with two guards: wind-ups, those from more than
 /// 45° off the front, and the step (1/60 s) of death of each of the five
 /// fights.
-const WALL_CASE_TWO: (usize, usize, [usize; 5]) = (10, 5, [151, 153, 143, 143, 147]);
+const WALL_CASE_TWO: (usize, usize, [usize; 5]) = (10, 5, [150, 153, 144, 144, 147]);
 /// The same with three guards.
-const WALL_CASE_THREE: (usize, usize, [usize; 5]) = (15, 10, [123, 116, 116, 116, 119]);
+const WALL_CASE_THREE: (usize, usize, [usize; 5]) = (15, 10, [123, 116, 121, 121, 119]);
+
+// ---- places a guard can walk to round the thief (review of F2) -------------
+
+/// A box from `min` to `max`.
+fn block(min: Vec3, max: Vec3) -> Aabb {
+    Aabb { min, max }
+}
+
+/// The two walls of a corridor 1.0 m wide along z round a thief at the
+/// origin, from 3 m north of him (-z) to `south` metres south of him; the
+/// walls stand on the half-metre lattice, as the levels' do.
+fn corridor_round(south: f32) -> Vec<Aabb> {
+    vec![
+        block(Vec3::new(-0.75, 0.0, -3.0), Vec3::new(-0.5, 3.0, south)),
+        block(Vec3::new(0.5, 0.0, -3.0), Vec3::new(0.75, 3.0, south)),
+    ]
+}
+
+/// The corridor of [`corridor_round`] closed 0.5 m behind the thief.
+fn dead_end_round() -> Vec<Aabb> {
+    let mut walls = corridor_round(0.75);
+    walls.push(block(
+        Vec3::new(-0.75, 0.0, 0.5),
+        Vec3::new(0.75, 3.0, 0.75),
+    ));
+    walls
+}
+
+/// A wall along x through a thief at the origin, with a door 1.0 m wide in
+/// which he stands.
+fn doorway_round() -> Vec<Aabb> {
+    vec![
+        block(Vec3::new(-4.0, 0.0, -0.1), Vec3::new(-0.5, 3.0, 0.1)),
+        block(Vec3::new(0.5, 0.0, -0.1), Vec3::new(4.0, 3.0, 0.1)),
+    ]
+}
+
+/// What a crowd fight shows: the wind-ups of each guard in the order
+/// given, the hits the thief took and the most attack tokens held at once.
+#[derive(Debug)]
+struct Crowd {
+    wind_ups: Vec<usize>,
+    hits: usize,
+    most_tokens: usize,
+}
+
+fn winding_up(app: &App, g: Entity) -> bool {
+    brain(app, g)
+        .fight
+        .is_some_and(|f| f.phase == FightPhase::WindUp)
+}
+
+/// A fight in the yard of a still, lit thief 2 m west of Gerald's start,
+/// moved to the half-metre lattice, whose health is filled again after
+/// each step of 1/60 s; with the boxes `walls` (round him) added to the
+/// level and swordsmen with the ids and starts (round him) of `guards`.
+/// Runs `frames` steps.
+fn crowd_fight(walls: &[Aabb], guards: &[(u32, Vec3)], frames: usize) -> Crowd {
+    let mut app = guard_app();
+    let gerald = gerald_entity(&mut app);
+    let at = feet(&app, gerald) + Vec3::new(-2.0, 0.0, 0.0);
+    let p = Vec3::new((at.x * 2.0).round() / 2.0, at.y, (at.z * 2.0).round() / 2.0);
+    app.world_mut().despawn(gerald);
+    {
+        let mut world = app.world_mut().resource_mut::<StaticWorld>();
+        let mut boxes = world.collision.boxes.clone();
+        boxes.extend(walls.iter().map(|w| block(p + w.min, p + w.max)));
+        world.collision = crate::collision::CollisionWorld::new(boxes);
+    }
+    place_player(&mut app, p);
+    light_up(&mut app, p);
+    let fighters: Vec<Entity> = guards
+        .iter()
+        .map(|&(id, start)| armed_hunter(&mut app, id, p + start, p))
+        .collect();
+    let full = health(&app);
+    let mut crowd = Crowd {
+        wind_ups: vec![0; fighters.len()],
+        hits: 0,
+        most_tokens: 0,
+    };
+    for _ in 0..frames {
+        let before: Vec<bool> = fighters.iter().map(|g| winding_up(&app, *g)).collect();
+        run(&mut app, 1);
+        for (count, (g, was)) in crowd.wind_ups.iter_mut().zip(fighters.iter().zip(before)) {
+            *count += usize::from(winding_up(&app, *g) && !was);
+        }
+        if health(&app) < full {
+            crowd.hits += 1;
+            app.world_mut()
+                .resource_mut::<crate::vitals::PlayerHealth>()
+                .0
+                .hp = full;
+        }
+        crowd.most_tokens = crowd
+            .most_tokens
+            .max(app.world().resource::<AttackTokens>().0.len());
+    }
+    crowd
+}
+
+#[test]
+fn two_guards_in_a_corridor_strike_a_still_thief_from_the_front() {
+    // The lower id comes behind his colleague: he never gets within reach;
+    // the front guard strikes, and again, whether the corridor goes on
+    // behind the thief or ends there.
+    for (case, walls) in [
+        ("open behind him", corridor_round(3.0)),
+        ("dead end", dead_end_round()),
+    ] {
+        let crowd = crowd_fight(
+            &walls,
+            &[
+                (2, Vec3::new(0.0, 0.0, -1.95)),
+                (3, Vec3::new(0.0, 0.0, -1.3)),
+            ],
+            600,
+        );
+        assert!(crowd.hits >= 2, "{case}: {crowd:?}");
+        assert_eq!(crowd.wind_ups[0], 0, "{case}: {crowd:?}");
+        assert!(crowd.wind_ups[1] >= crowd.hits, "{case}: {crowd:?}");
+    }
+}
+
+#[test]
+fn three_guards_at_a_doorway_use_the_second_token_when_two_reach_him() {
+    let crowd = crowd_fight(
+        &doorway_round(),
+        &[
+            (2, Vec3::new(0.0, 0.0, -1.6)),
+            (3, Vec3::new(0.9, 0.0, -1.6)),
+            (4, Vec3::new(-0.9, 0.0, -1.6)),
+        ],
+        600,
+    );
+    assert_eq!(crowd.most_tokens, 2, "{crowd:?}");
+    assert!(
+        crowd.wind_ups.iter().filter(|n| **n > 0).count() >= 2,
+        "{crowd:?}"
+    );
+}
+
+#[test]
+fn three_guards_from_one_side_in_the_open_all_strike() {
+    let crowd = crowd_fight(
+        &[],
+        &[
+            (2, Vec3::new(0.0, 0.0, -1.5)),
+            (3, Vec3::new(0.7, 0.0, -1.8)),
+            (4, Vec3::new(-0.7, 0.0, -1.8)),
+        ],
+        600,
+    );
+    assert!(crowd.wind_ups.iter().all(|n| *n > 0), "{crowd:?}");
+    assert_eq!(crowd.most_tokens, 2, "{crowd:?}");
+}
+
+#[test]
+fn a_guard_held_behind_a_colleague_does_not_stop_the_others() {
+    // Single file in the open, the lowest id at the back: he comes round
+    // and strikes from where he arrives, and the two who stood in front of
+    // him, one of them boxed in, still strike, two blows under way at once.
+    let crowd = crowd_fight(
+        &[],
+        &[
+            (2, Vec3::new(0.0, 0.0, -2.6)),
+            (3, Vec3::new(0.0, 0.0, -1.95)),
+            (4, Vec3::new(0.0, 0.0, -1.3)),
+        ],
+        600,
+    );
+    assert!(crowd.wind_ups[2] >= 2, "{crowd:?}");
+    assert!(crowd.wind_ups.iter().all(|n| *n > 0), "{crowd:?}");
+    assert_eq!(crowd.most_tokens, 2, "{crowd:?}");
+}
+
+#[test]
+fn a_guard_boxed_in_by_colleagues_strikes_from_where_he_stands() {
+    // As a single file ended in the yard: guard 2 came round and strikes
+    // from 1.2 m; guard 3 stands at 0.95 m between the thief and the bodies
+    // of 2 and 4, so no cell round the thief is open to him.
+    let player = Vec3::ZERO;
+    let (out, _) = places_among(
+        &[],
+        player,
+        &[
+            (GuardId(2), Vec3::new(-1.09, 0.0, -0.51)),
+            (GuardId(3), Vec3::new(-0.56, 0.0, -0.78)),
+            (GuardId(4), Vec3::new(-1.06, 0.0, -1.11)),
+        ],
+    );
+    assert!(out.iter().all(|(id, _)| id.0 == 4), "{out:?}");
+    assert_eq!(out.len(), 1, "{out:?}");
+}
+
+/// The places for `fighters` round a thief at `player` in a room of 10 by
+/// 10 m with the boxes `walls`, each also a box for the free line, and how
+/// often the free line was asked.
+fn places_among(
+    walls: &[Aabb],
+    player: Vec3,
+    fighters: &[(GuardId, Vec3)],
+) -> (Vec<(GuardId, Vec3)>, usize) {
+    let room = Aabb {
+        min: Vec3::new(-5.0, -0.5, -5.0),
+        max: Vec3::new(5.0, 3.0, 5.0),
+    };
+    let nav = Nav::new(floor_nav(room, walls, 0.0));
+    let occ = AabbOccluders(
+        walls
+            .iter()
+            .map(|w| rr_core::light::Aabb::new(v3(w.min), v3(w.max)))
+            .collect(),
+    );
+    let asked = std::cell::Cell::new(0);
+    let clear = |_: GuardId, at: Vec3| {
+        asked.set(asked.get() + 1);
+        !occ.blocked(v3(at + Vec3::Y * 1.6), v3(player + Vec3::Y * 1.6))
+    };
+    let out = fight_places(Some(&nav), player, fighters, &clear);
+    (out, asked.get())
+}
+
+#[test]
+fn places_lie_only_where_a_guard_can_walk_round_the_thief() {
+    let player = Vec3::new(0.06, 0.0, -0.04);
+    let front = (GuardId(3), player + Vec3::new(0.0, 0.0, -1.0));
+    let behind = (GuardId(2), player + Vec3::new(0.0, 0.0, -1.6));
+    // In a corridor the cells beyond the thief lie past his body: the
+    // front guard strikes from where he stands, the one behind has nowhere
+    // to go.
+    let (out, _) = places_among(&corridor_round(3.0), player, &[behind, front]);
+    assert_eq!(out, Vec::new());
+    // In the open the one behind walks round to the far side.
+    let (out, _) = places_among(&[], player, &[behind, front]);
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert_eq!(out[0].0, GuardId(2));
+    let far = player + Vec3::new(0.0, 0.0, 1.0);
+    assert!(out[0].1.xz().distance(far.xz()) <= 0.18, "{out:?}");
+    // A guard who stands right at the stand-off, his own cell inside it,
+    // still walks out and round: here to the side away from the first.
+    let east = (GuardId(2), player + Vec3::new(1.0, 0.0, 0.0));
+    let close = (GuardId(3), player + Vec3::new(0.0, 0.0, -0.97));
+    let (out, _) = places_among(&[], player, &[east, close]);
+    assert_eq!(out.len(), 1, "{out:?}");
+    let west = player + Vec3::new(-1.0, 0.0, 0.0);
+    assert!(out[0].1.xz().distance(west.xz()) <= 0.18, "{out:?}");
+    // A guard who walked in to 0.6 m before his fight began steps straight
+    // out and round to the side that the wall behind the thief leaves.
+    let wall = [block(Vec3::new(-3.0, 0.0, 0.3), Vec3::new(3.0, 3.0, 0.8))];
+    let first = (GuardId(2), Vec3::new(-0.16, 0.0, -0.99));
+    let inside = (GuardId(3), Vec3::new(0.25, 0.0, -0.55));
+    let (out, _) = places_among(&wall, Vec3::ZERO, &[first, inside]);
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert_eq!(out[0].0, GuardId(3));
+    assert!(out[0].1.x >= 0.9 && out[0].1.z.abs() <= 0.3, "{out:?}");
+    // Standing 0.98 m off, his own cell already keeps the stand-off; he
+    // walks round from it.
+    let near = (GuardId(3), player + Vec3::new(0.0, 0.0, -0.98));
+    let (out, _) = places_among(&[], player, &[east, near]);
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert!(out[0].1.xz().distance(west.xz()) <= 0.18, "{out:?}");
+    // Pressed against the edge of the grid, his step out ends off it and
+    // no cell round the thief is open to him.
+    let edge = Vec3::new(0.0, 0.0, -4.6);
+    let (out, _) = places_among(
+        &[],
+        edge,
+        &[
+            (GuardId(2), edge + Vec3::new(1.0, 0.0, 0.0)),
+            (GuardId(3), edge + Vec3::new(0.0, 0.0, -0.3)),
+        ],
+    );
+    assert_eq!(out, Vec::new());
+    // On a floor with no free cell nobody gets a place.
+    let filled = [block(Vec3::new(-6.0, 0.0, -6.0), Vec3::new(6.0, 3.0, 6.0))];
+    let (out, _) = places_among(&filled, player, &[behind, front]);
+    assert_eq!(out, Vec::new());
+    // A thief above every reach gives no place on a grid.
+    let high = player + Vec3::new(0.0, 1.7, 0.0);
+    let (out, _) = places_among(&[], high, &[behind, front]);
+    assert_eq!(out, Vec::new());
+}
+
+#[test]
+fn the_free_line_is_asked_only_until_a_place_is_found() {
+    let player = Vec3::new(0.06, 0.0, -0.04);
+    let (out, asked) = places_among(
+        &[],
+        player,
+        &[
+            (GuardId(2), player + Vec3::new(0.0, 0.0, -1.0)),
+            (GuardId(3), player + Vec3::new(0.0, 0.0, -1.6)),
+        ],
+    );
+    assert_eq!(out.len(), 1, "{out:?}");
+    // Once for the guard in reach, once for the first cell of the other.
+    assert_eq!(asked, 2);
+}
+
+#[test]
+fn whenever_a_guard_reaches_the_thief_one_who_reaches_him_has_no_place() {
+    // The reason no guard waits for ever: a guard in reach without a place
+    // is ready after his pause, as a lone guard is.
+    let layouts = [
+        Vec::new(),
+        corridor_round(3.0),
+        dead_end_round(),
+        doorway_round(),
+        vec![block(Vec3::new(-3.0, 0.0, 0.3), Vec3::new(3.0, 3.0, 0.55))],
+    ];
+    let spots = [
+        Vec3::new(0.0, 0.0, -1.0),
+        Vec3::new(0.0, 0.0, -1.6),
+        Vec3::new(0.7, 0.0, -0.8),
+        Vec3::new(-0.7, 0.0, -0.8),
+        Vec3::new(1.1, 0.0, 0.0),
+    ];
+    let orders: [[u32; 3]; 6] = [
+        [1, 2, 3],
+        [1, 3, 2],
+        [2, 1, 3],
+        [2, 3, 1],
+        [3, 1, 2],
+        [3, 2, 1],
+    ];
+    let mut checked = 0;
+    for walls in &layouts {
+        let room = Aabb {
+            min: Vec3::new(-5.0, -0.5, -5.0),
+            max: Vec3::new(5.0, 3.0, 5.0),
+        };
+        let grid = floor_nav(room, walls, 0.0);
+        for player in [Vec3::ZERO, Vec3::new(0.06, 0.0, -0.04)] {
+            let free: Vec<Vec3> = spots
+                .iter()
+                .map(|s| player + *s)
+                .filter(|at| grid.walkable_at(*at))
+                .collect();
+            for set in free.windows(3).chain(free.windows(2)) {
+                for order in &orders {
+                    let fighters: Vec<(GuardId, Vec3)> = set
+                        .iter()
+                        .zip(order.iter().filter(|id| **id <= 3))
+                        .map(|(at, id)| (GuardId(*id), *at))
+                        .collect();
+                    let (out, _) = places_among(walls, player, &fighters);
+                    let striking: Vec<GuardId> = fighters
+                        .iter()
+                        .filter(|(_, at)| at.xz().distance(player.xz()) <= 1.25)
+                        .map(|(id, _)| *id)
+                        .collect();
+                    if striking.is_empty() {
+                        continue;
+                    }
+                    checked += 1;
+                    assert!(
+                        striking.iter().any(|id| out.iter().all(|(o, _)| o != id)),
+                        "{walls:?} {player} {fighters:?} {out:?}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(checked > 100, "{checked}");
+}
