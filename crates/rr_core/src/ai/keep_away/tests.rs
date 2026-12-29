@@ -734,10 +734,12 @@ fn a_body_found_in_a_search_keeps_the_clock_of_the_hunt() {
 
 #[test]
 fn a_fight_under_way_goes_on_while_he_counts_and_a_blow_begun_ends_before_he_keeps_away() {
+    use crate::ai::fight::openings::Hurt;
     use crate::ai::fight::{Fight, FightPhase, STRIKE, WIND_UP};
     let player = V3::new(0.0, 3.1, -1.2);
     let p = on_a_top(player);
     let fight = |phase| Fight {
+        hurt: Hurt::default(),
         phase,
         elapsed: 0,
         pause: 5_000_000,
