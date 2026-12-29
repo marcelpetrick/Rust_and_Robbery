@@ -993,6 +993,50 @@ const V0_8_0_QUICKSAVES: [(MissionId, &str); 3] = [
 const V0_8_0_PROFILE: &str =
     include_str!("../../../rr_core/tests/fixtures/save-0.8.0/profile.json");
 
+/// The 0.10.0 and 0.11.0 fixtures of `rr_core` (WISH-081).
+const V0_10_0_QUICKSAVES: [(MissionId, &str); 2] = [
+    (
+        MissionId::Tutorial,
+        include_str!("../../../rr_core/tests/fixtures/save-0.10.0/quicksave-tutorial.json"),
+    ),
+    (
+        MissionId::Mansion,
+        include_str!("../../../rr_core/tests/fixtures/save-0.10.0/quicksave-mansion.json"),
+    ),
+];
+const V0_11_0_QUICKSAVES: [(MissionId, &str); 3] = [
+    (
+        MissionId::Tutorial,
+        include_str!("../../../rr_core/tests/fixtures/save-0.11.0/quicksave-tutorial.json"),
+    ),
+    (
+        MissionId::Mansion,
+        include_str!("../../../rr_core/tests/fixtures/save-0.11.0/quicksave-mansion.json"),
+    ),
+    (
+        MissionId::Mansion,
+        include_str!("../../../rr_core/tests/fixtures/save-0.11.0/quicksave-mansion-fallen.json"),
+    ),
+];
+
+#[test]
+fn published_v0_10_0_saves_load_in_the_game_and_play_goes_on() {
+    published_saves_load_in_the_game(
+        "v0_10_0",
+        V0_10_0_QUICKSAVES,
+        include_str!("../../../rr_core/tests/fixtures/save-0.10.0/profile.json"),
+    );
+}
+
+#[test]
+fn published_v0_11_0_saves_load_in_the_game_and_play_goes_on() {
+    published_saves_load_in_the_game(
+        "v0_11_0",
+        V0_11_0_QUICKSAVES,
+        include_str!("../../../rr_core/tests/fixtures/save-0.11.0/profile.json"),
+    );
+}
+
 #[test]
 fn published_v0_7_0_saves_load_in_the_game_and_play_goes_on() {
     // WISH-081, D9 of plan v0.8.0: a player who comes from 0.7.0 keeps
@@ -1009,7 +1053,11 @@ fn published_v0_8_0_saves_load_in_the_game_and_play_goes_on() {
 
 /// Loads each quicksave of a published release with its profile, in the
 /// game, and plays five seconds on from there.
-fn published_saves_load_in_the_game(tag: &str, quicksaves: [(MissionId, &str); 3], profile: &str) {
+fn published_saves_load_in_the_game<const N: usize>(
+    tag: &str,
+    quicksaves: [(MissionId, &str); N],
+    profile: &str,
+) {
     for (mission, json) in quicksaves {
         let (mut app, dir) = save_app(&format!("{tag}_{mission}"));
         fs::create_dir_all(&dir).unwrap();

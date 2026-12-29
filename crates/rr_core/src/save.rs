@@ -638,6 +638,95 @@ mod tests {
     const V0_8_0_WAREHOUSE: &str =
         include_str!("../tests/fixtures/save-0.8.0/quicksave-warehouse.json");
 
+    /// Quicksaves of the yard and of the mansion written by 0.10.0 and
+    /// 0.11.0 (see the README of each fixture folder).
+    const V0_10_0: [(MissionId, &str); 2] = [
+        (
+            MissionId::Tutorial,
+            include_str!("../tests/fixtures/save-0.10.0/quicksave-tutorial.json"),
+        ),
+        (
+            MissionId::Mansion,
+            include_str!("../tests/fixtures/save-0.10.0/quicksave-mansion.json"),
+        ),
+    ];
+    const V0_11_0: [(MissionId, &str); 3] = [
+        (
+            MissionId::Tutorial,
+            include_str!("../tests/fixtures/save-0.11.0/quicksave-tutorial.json"),
+        ),
+        (
+            MissionId::Mansion,
+            include_str!("../tests/fixtures/save-0.11.0/quicksave-mansion.json"),
+        ),
+        (
+            MissionId::Mansion,
+            include_str!("../tests/fixtures/save-0.11.0/quicksave-mansion-fallen.json"),
+        ),
+    ];
+
+    /// Each file as a save, which saves and loads back equal.
+    fn loaded<const N: usize>(files: [(MissionId, &str); N]) -> [SaveGame; N] {
+        files.map(|(mission, json)| {
+            let save =
+                SaveGame::from_json(json).unwrap_or_else(|error| panic!("{mission:?}: {error}"));
+            assert_eq!(save.mission_id, mission);
+            assert_eq!(save.version, SAVE_VERSION);
+            assert_eq!(
+                SaveGame::from_json(&save.to_json().unwrap()).as_ref(),
+                Ok(&save)
+            );
+            save
+        })
+    }
+
+    #[test]
+    fn published_v0_10_0_quicksaves_load_with_no_fight_under_way() {
+        for (_, json) in V0_10_0 {
+            let value: Value = serde_json::from_str(json).unwrap();
+            assert_eq!(value["version"], 5);
+        }
+        let [yard, mansion] = loaded(V0_10_0);
+        // The shot arrows of version 5 stay in the straw targets.
+        assert_eq!(yard.world.stuck_arrows.len(), 2);
+        // Gustav hunts on with the wounds of two slashes on mail. He has
+        // shouted in this hunt, but fights only from his next approach on.
+        let gustav = &mansion.guards[0];
+        assert_eq!(gustav.state, AwarenessState::Pursuit);
+        assert_eq!(gustav.points, 2 * crate::ai::MAIL_SLASH_POINTS);
+        assert!(gustav.shouted);
+        for save in [&yard, &mansion] {
+            assert!(save.guards.iter().all(|g| g.fight.is_none()));
+            assert!(save.tokens.is_empty());
+            assert_eq!(save.block, Block::default());
+        }
+    }
+
+    #[test]
+    fn published_v0_11_0_quicksaves_keep_the_fight() {
+        use crate::ai::FightPhase;
+        for (_, json) in V0_11_0 {
+            // The file as it stands is the save: nothing is migrated.
+            let value: Value = serde_json::from_str(json).unwrap();
+            assert_eq!(value["version"], 6);
+        }
+        let [yard, strike, fallen] = loaded(V0_11_0);
+        assert_eq!(yard.world.stuck_arrows.len(), 2);
+        // Gustav in the middle of his strike, against a raised block.
+        let gustav = &strike.guards[0];
+        assert_eq!(gustav.state, AwarenessState::Pursuit);
+        assert_eq!(gustav.points, 2 * crate::ai::MAIL_SLASH_POINTS);
+        assert_eq!(gustav.fight.map(|f| f.phase), Some(FightPhase::Strike));
+        assert_eq!(strike.tokens, vec![gustav.id]);
+        assert!(strike.block.raised);
+        // Fallen, he fights no more and gives the token back.
+        let gustav = &fallen.guards[0];
+        assert_eq!(gustav.state, AwarenessState::Dead);
+        assert_eq!(gustav.fight, None);
+        assert!(fallen.tokens.is_empty());
+        assert_eq!(fallen.block, Block::default());
+    }
+
     fn chest<'a>(save: &'a SaveGame, id: &str) -> &'a Chest {
         save.world.chests.iter().find(|c| c.id == id).unwrap()
     }

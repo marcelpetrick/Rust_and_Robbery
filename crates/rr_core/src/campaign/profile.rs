@@ -731,6 +731,21 @@ mod tests {
     }
 
     #[test]
+    fn published_v0_10_0_and_v0_11_0_profiles_load_unchanged() {
+        // Written after the scripted player finished the yard (see the
+        // README of each fixture folder).
+        for old in [
+            include_str!("../../tests/fixtures/save-0.10.0/profile.json"),
+            include_str!("../../tests/fixtures/save-0.11.0/profile.json"),
+        ] {
+            let p = Profile::from_json(old).unwrap();
+            assert_eq!(p.completed, vec![MissionId::Tutorial]);
+            assert_eq!(p.money, 203);
+            assert_eq!(p.to_json(), old);
+        }
+    }
+
+    #[test]
     fn a_chosen_preset_is_written_and_read_back() {
         let p = Profile {
             graphics: GraphicsPreset::Low,

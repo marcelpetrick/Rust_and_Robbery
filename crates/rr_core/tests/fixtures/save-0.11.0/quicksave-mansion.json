@@ -1,0 +1,711 @@
+{
+  "version": 6,
+  "mission_id": "mansion",
+  "player": {
+    "pos": {
+      "x": -0.45,
+      "y": 0.0009999969,
+      "z": 17.899973
+    },
+    "yaw": 3.1415927,
+    "pitch": 0.034906585,
+    "health": {
+      "hp": 100.0,
+      "max": 100.0,
+      "injury": "Healthy",
+      "stamina": 0.97833335,
+      "last_cause": null
+    },
+    "inventory": {
+      "bow": true,
+      "blackjack": true,
+      "sword": true,
+      "arrows": [
+        20,
+        20,
+        0,
+        20,
+        0
+      ],
+      "food": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "loot": [],
+      "keys": [],
+      "quest_items": [],
+      "meat": 0,
+      "selected": "Sword",
+      "arrow_kind": "Broadhead"
+    },
+    "stance": "Standing"
+  },
+  "guards": [
+    {
+      "id": 1,
+      "pos": {
+        "x": -0.5414581,
+        "y": 1.568,
+        "z": 18.895782
+      },
+      "facing": {
+        "x": 0.091458134,
+        "y": 0.0,
+        "z": -0.9958089
+      },
+      "state": "Pursuit",
+      "suspicion": 1.0,
+      "last_known": {
+        "x": -0.45,
+        "y": 1.621,
+        "z": 17.899973
+      },
+      "patrol": [
+        {
+          "x": -0.75,
+          "y": 0.0,
+          "z": 20.25
+        },
+        {
+          "x": 1.25,
+          "y": 0.0,
+          "z": 20.25
+        }
+      ],
+      "patrol_index": 1,
+      "wait_timer": 0.0,
+      "state_timer": 4.3500013,
+      "search_points": [],
+      "search_index": 0,
+      "poison_timer": null,
+      "points": 4,
+      "known_bodies": [],
+      "pending_bark": null,
+      "pending_shout": false,
+      "params": {
+        "view_distance": 18.0,
+        "fov_deg": 110.0,
+        "hearing_threshold": 0.12,
+        "suspicion_rise": 1.2,
+        "suspicion_decay": 0.08,
+        "reaction_delay": 0.6,
+        "search_duration": 25.0,
+        "alert_call_radius": 15.0,
+        "walk_speed": 1.4,
+        "run_speed": 3.8,
+        "patrol_wait": 2.0
+      },
+      "rng": {
+        "state": 12036054882440956198
+      },
+      "fight": {
+        "phase": "Strike",
+        "elapsed": 19626,
+        "pause": 0,
+        "out_of_reach": 0,
+        "unseen": 0,
+        "hurt": {
+          "flinch": 0,
+          "stagger_owed": false,
+          "lock": "Open"
+        }
+      },
+      "shouted": true,
+      "away": {
+        "point": null,
+        "unseen": 0,
+        "cut_off": 0,
+        "clock": null,
+        "lost_said": false,
+        "mark": null
+      }
+    },
+    {
+      "id": 2,
+      "pos": {
+        "x": -12.223433,
+        "y": 1.568,
+        "z": -20.25
+      },
+      "facing": {
+        "x": 0.99999994,
+        "y": 0.0,
+        "z": 1.4901161e-7
+      },
+      "state": "Routine",
+      "suspicion": 0.0,
+      "last_known": null,
+      "patrol": [
+        {
+          "x": -20.25,
+          "y": 0.0,
+          "z": -20.25
+        },
+        {
+          "x": 20.25,
+          "y": 0.0,
+          "z": -20.25
+        },
+        {
+          "x": 20.25,
+          "y": 0.0,
+          "z": -15.25
+        },
+        {
+          "x": -20.25,
+          "y": 0.0,
+          "z": -15.25
+        }
+      ],
+      "patrol_index": 1,
+      "wait_timer": 0.0,
+      "state_timer": 7.7667136,
+      "search_points": [],
+      "search_index": 0,
+      "poison_timer": null,
+      "points": 0,
+      "known_bodies": [],
+      "pending_bark": null,
+      "pending_shout": false,
+      "params": {
+        "view_distance": 18.0,
+        "fov_deg": 110.0,
+        "hearing_threshold": 0.12,
+        "suspicion_rise": 1.2,
+        "suspicion_decay": 0.08,
+        "reaction_delay": 0.6,
+        "search_duration": 25.0,
+        "alert_call_radius": 15.0,
+        "walk_speed": 1.4,
+        "run_speed": 3.8,
+        "patrol_wait": 2.0
+      },
+      "rng": {
+        "state": 1592590337
+      },
+      "fight": null,
+      "shouted": false,
+      "away": {
+        "point": null,
+        "unseen": 0,
+        "cut_off": 0,
+        "clock": null,
+        "lost_said": false,
+        "mark": null
+      }
+    },
+    {
+      "id": 3,
+      "pos": {
+        "x": 21.763166,
+        "y": 1.568,
+        "z": -5.25
+      },
+      "facing": {
+        "x": 0.99999994,
+        "y": 0.0,
+        "z": 1.4901161e-7
+      },
+      "state": "Routine",
+      "suspicion": 0.0,
+      "last_known": null,
+      "patrol": [
+        {
+          "x": 14.25,
+          "y": 0.0,
+          "z": -5.25
+        },
+        {
+          "x": 22.25,
+          "y": 0.0,
+          "z": -5.25
+        },
+        {
+          "x": 22.25,
+          "y": 0.0,
+          "z": 18.25
+        },
+        {
+          "x": 14.25,
+          "y": 0.0,
+          "z": 18.25
+        }
+      ],
+      "patrol_index": 1,
+      "wait_timer": 0.35000008,
+      "state_timer": 7.7667136,
+      "search_points": [],
+      "search_index": 0,
+      "poison_timer": null,
+      "points": 0,
+      "known_bodies": [],
+      "pending_bark": null,
+      "pending_shout": false,
+      "params": {
+        "view_distance": 18.0,
+        "fov_deg": 110.0,
+        "hearing_threshold": 0.12,
+        "suspicion_rise": 1.2,
+        "suspicion_decay": 0.08,
+        "reaction_delay": 0.6,
+        "search_duration": 25.0,
+        "alert_call_radius": 15.0,
+        "walk_speed": 1.4,
+        "run_speed": 3.8,
+        "patrol_wait": 2.0
+      },
+      "rng": {
+        "state": 1592590338
+      },
+      "fight": null,
+      "shouted": false,
+      "away": {
+        "point": null,
+        "unseen": 0,
+        "cut_off": 0,
+        "clock": null,
+        "lost_said": false,
+        "mark": null
+      }
+    },
+    {
+      "id": 4,
+      "pos": {
+        "x": -0.24499378,
+        "y": 1.568,
+        "z": -1.5149169
+      },
+      "facing": {
+        "x": -0.0729759,
+        "y": 0.0,
+        "z": -0.99733365
+      },
+      "state": "Routine",
+      "suspicion": 0.0,
+      "last_known": null,
+      "patrol": [
+        {
+          "x": 0.25,
+          "y": 0.0,
+          "z": 5.25
+        },
+        {
+          "x": 0.25,
+          "y": 3.5,
+          "z": -6.25
+        },
+        {
+          "x": -7.25,
+          "y": 0.0,
+          "z": -3.25
+        }
+      ],
+      "patrol_index": 2,
+      "wait_timer": 0.0,
+      "state_timer": 7.7667136,
+      "search_points": [],
+      "search_index": 0,
+      "poison_timer": null,
+      "points": 0,
+      "known_bodies": [],
+      "pending_bark": null,
+      "pending_shout": false,
+      "params": {
+        "view_distance": 18.0,
+        "fov_deg": 110.0,
+        "hearing_threshold": 0.12,
+        "suspicion_rise": 1.2,
+        "suspicion_decay": 0.08,
+        "reaction_delay": 0.6,
+        "search_duration": 25.0,
+        "alert_call_radius": 15.0,
+        "walk_speed": 1.4,
+        "run_speed": 3.8,
+        "patrol_wait": 2.0
+      },
+      "rng": {
+        "state": 1592590339
+      },
+      "fight": null,
+      "shouted": false,
+      "away": {
+        "point": null,
+        "unseen": 0,
+        "cut_off": 0,
+        "clock": null,
+        "lost_said": false,
+        "mark": null
+      }
+    },
+    {
+      "id": 5,
+      "pos": {
+        "x": 10.130828,
+        "y": 1.7173334,
+        "z": 2.226659
+      },
+      "facing": {
+        "x": 0.2425333,
+        "y": 0.0,
+        "z": -0.9701431
+      },
+      "state": "Routine",
+      "suspicion": 0.0,
+      "last_known": null,
+      "patrol": [
+        {
+          "x": 7.25,
+          "y": 0.0,
+          "z": 5.75
+        },
+        {
+          "x": 10.25,
+          "y": 0.0,
+          "z": 1.75
+        },
+        {
+          "x": -4.25,
+          "y": -3.0,
+          "z": 2.25
+        }
+      ],
+      "patrol_index": 2,
+      "wait_timer": 0.0,
+      "state_timer": 7.7667136,
+      "search_points": [],
+      "search_index": 0,
+      "poison_timer": null,
+      "points": 0,
+      "known_bodies": [],
+      "pending_bark": null,
+      "pending_shout": false,
+      "params": {
+        "view_distance": 18.0,
+        "fov_deg": 110.0,
+        "hearing_threshold": 0.12,
+        "suspicion_rise": 1.2,
+        "suspicion_decay": 0.08,
+        "reaction_delay": 0.6,
+        "search_duration": 25.0,
+        "alert_call_radius": 15.0,
+        "walk_speed": 1.4,
+        "run_speed": 3.8,
+        "patrol_wait": 2.0
+      },
+      "rng": {
+        "state": 1592590340
+      },
+      "fight": null,
+      "shouted": false,
+      "away": {
+        "point": null,
+        "unseen": 0,
+        "cut_off": 0,
+        "clock": null,
+        "lost_said": false,
+        "mark": null
+      }
+    },
+    {
+      "id": 6,
+      "pos": {
+        "x": -9.25,
+        "y": 5.2173333,
+        "z": -1.75
+      },
+      "facing": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": -1.0
+      },
+      "state": "Routine",
+      "suspicion": 0.0,
+      "last_known": null,
+      "patrol": [
+        {
+          "x": -9.25,
+          "y": 3.5,
+          "z": -1.75
+        }
+      ],
+      "patrol_index": 0,
+      "wait_timer": 1.7166657,
+      "state_timer": 7.7667136,
+      "search_points": [],
+      "search_index": 0,
+      "poison_timer": null,
+      "points": 0,
+      "known_bodies": [],
+      "pending_bark": null,
+      "pending_shout": false,
+      "params": {
+        "view_distance": 1.0,
+        "fov_deg": 110.0,
+        "hearing_threshold": 0.12,
+        "suspicion_rise": 1.2,
+        "suspicion_decay": 0.08,
+        "reaction_delay": 0.6,
+        "search_duration": 25.0,
+        "alert_call_radius": 15.0,
+        "walk_speed": 1.4,
+        "run_speed": 3.8,
+        "patrol_wait": 2.0
+      },
+      "rng": {
+        "state": 1592590341
+      },
+      "fight": null,
+      "shouted": false,
+      "away": {
+        "point": null,
+        "unseen": 0,
+        "cut_off": 0,
+        "clock": null,
+        "lost_said": false,
+        "mark": null
+      }
+    }
+  ],
+  "animals": [
+    {
+      "id": 1,
+      "name": "Duchess",
+      "pos": {
+        "x": -10.479741,
+        "y": 0.0,
+        "z": -20.873621
+      },
+      "facing": {
+        "x": 0.760252,
+        "y": 0.0,
+        "z": 0.64962816
+      },
+      "home": {
+        "x": -10.25,
+        "y": 0.0,
+        "z": -18.25
+      },
+      "state": {
+        "Cat": "Strolling"
+      },
+      "agitation": 0.0,
+      "target": {
+        "x": -6.5556493,
+        "y": 0.0,
+        "z": -17.520607
+      },
+      "state_timer": 7.7667136,
+      "wait_timer": 0.0,
+      "still_timer": 0.0,
+      "last_known": null,
+      "ignored_meat": [],
+      "known_bodies": [],
+      "rng": {
+        "state": 13064056694982568062
+      }
+    },
+    {
+      "id": 2,
+      "name": "Brutus",
+      "pos": {
+        "x": 21.16981,
+        "y": 0.0,
+        "z": -21.996256
+      },
+      "facing": {
+        "x": 0.42784438,
+        "y": 0.0,
+        "z": -0.90385246
+      },
+      "home": {
+        "x": 21.75,
+        "y": 0.0,
+        "z": -22.25
+      },
+      "state": {
+        "Dog": "Patrolling"
+      },
+      "agitation": 0.0,
+      "target": {
+        "x": 22.11783,
+        "y": 0.0,
+        "z": -24.261925
+      },
+      "state_timer": 7.7667136,
+      "wait_timer": 0.0,
+      "still_timer": 0.0,
+      "last_known": null,
+      "ignored_meat": [],
+      "known_bodies": [],
+      "rng": {
+        "state": 13064056694982568063
+      }
+    }
+  ],
+  "lights": [
+    [
+      1,
+      true
+    ],
+    [
+      2,
+      true
+    ],
+    [
+      3,
+      true
+    ],
+    [
+      4,
+      true
+    ],
+    [
+      5,
+      true
+    ],
+    [
+      6,
+      true
+    ],
+    [
+      7,
+      true
+    ],
+    [
+      8,
+      true
+    ],
+    [
+      9,
+      true
+    ],
+    [
+      10,
+      true
+    ],
+    [
+      11,
+      true
+    ],
+    [
+      12,
+      true
+    ],
+    [
+      13,
+      true
+    ]
+  ],
+  "collected": [],
+  "mission": {
+    "objectives": [
+      {
+        "id": "silver_reliquary",
+        "text": "Steal the Silver Reliquary Box from the upstairs study.",
+        "optional": false,
+        "done": false
+      },
+      {
+        "id": "escape",
+        "text": "Get back to Mother Wrenna's turnip cart.",
+        "optional": false,
+        "done": false
+      },
+      {
+        "id": "love_letters",
+        "text": "Find the Embarrassing Love Letters hidden in the library.",
+        "optional": true,
+        "done": false
+      },
+      {
+        "id": "no_alarm",
+        "text": "Leave without anyone raising the alarm.",
+        "optional": true,
+        "done": false
+      }
+    ],
+    "loot_target": 300,
+    "loot_collected": 0,
+    "alarms_raised": 3,
+    "knockouts": 0,
+    "kills": 0,
+    "elapsed": 7.7667136
+  },
+  "tutorial": {
+    "step_index": 11
+  },
+  "time": 7.7667136,
+  "world": {
+    "open_doors": [],
+    "targets_hit": [],
+    "doused_by_player": false,
+    "dummy_down": false,
+    "lesson_spoiled": false,
+    "carried": null,
+    "explored_map": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000008f00000000000cf10000000000cf30000000000ef30000000000ef30000000000ef30000000000ef30000000000ef30000000000ef30000000000ef30000000000cf100000000008f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "chests": [
+      {
+        "id": "linen_chest",
+        "state": "Closed",
+        "contents": [
+          {
+            "Loot": {
+              "name": "Embroidered Nightcap",
+              "value": 15
+            }
+          },
+          {
+            "Loot": {
+              "name": "Lavender Sachets",
+              "value": 5
+            }
+          }
+        ],
+        "creak": 0.8,
+        "picked": false
+      },
+      {
+        "id": "study_strongbox",
+        "state": {
+          "Locked": {
+            "key": "strongbox_key"
+          }
+        },
+        "contents": [
+          {
+            "Loot": {
+              "name": "Signet Ring of Albrecht Fuchs",
+              "value": 75
+            }
+          },
+          {
+            "Loot": {
+              "name": "Purse of Gold Crowns",
+              "value": 60
+            }
+          }
+        ],
+        "creak": 1.3,
+        "picked": false
+      }
+    ],
+    "meat": [],
+    "encounters": {
+      "met_cat": false,
+      "met_dog": false
+    },
+    "stuck_arrows": []
+  },
+  "tokens": [
+    1
+  ],
+  "block": {
+    "raised": true,
+    "age": 433342,
+    "broken": false,
+    "no_regen": 0
+  },
+  "alarm_calls": []
+}

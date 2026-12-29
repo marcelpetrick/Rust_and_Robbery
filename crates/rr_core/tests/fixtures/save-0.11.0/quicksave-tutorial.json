@@ -1,0 +1,326 @@
+{
+  "version": 6,
+  "mission_id": "tutorial",
+  "player": {
+    "pos": {
+      "x": 11.664587,
+      "y": 0.000999993,
+      "z": -8.008517
+    },
+    "yaw": 0.03860271,
+    "pitch": -0.14768213,
+    "health": {
+      "hp": 100.0,
+      "max": 100.0,
+      "injury": "Healthy",
+      "stamina": 1.0,
+      "last_cause": null
+    },
+    "inventory": {
+      "bow": true,
+      "blackjack": true,
+      "sword": true,
+      "arrows": [
+        2,
+        3,
+        0,
+        3,
+        0
+      ],
+      "food": [
+        0,
+        1,
+        0,
+        0
+      ],
+      "loot": [
+        {
+          "name": "Benedikt's Rainy-Day Coins",
+          "value": 8
+        },
+        {
+          "name": "the coin purse",
+          "value": 40
+        }
+      ],
+      "keys": [],
+      "quest_items": [],
+      "meat": 0,
+      "selected": "Bow",
+      "arrow_kind": "Broadhead"
+    },
+    "stance": "Standing"
+  },
+  "guards": [
+    {
+      "id": 1,
+      "pos": {
+        "x": 1.1768003,
+        "y": 1.7173334,
+        "z": 0.5800814
+      },
+      "facing": {
+        "x": -0.03996753,
+        "y": 0.0,
+        "z": 0.99920094
+      },
+      "state": "Routine",
+      "suspicion": 0.0,
+      "last_known": {
+        "x": 16.895655,
+        "y": 1.621,
+        "z": -0.096701756
+      },
+      "patrol": [
+        {
+          "x": -0.5,
+          "y": 0.0,
+          "z": 11.5
+        },
+        {
+          "x": 7.5,
+          "y": 0.0,
+          "z": 8.5
+        }
+      ],
+      "patrol_index": 0,
+      "wait_timer": 0.0,
+      "state_timer": 57.115967,
+      "search_points": [],
+      "search_index": 0,
+      "poison_timer": null,
+      "points": 0,
+      "known_bodies": [],
+      "pending_bark": null,
+      "pending_shout": false,
+      "params": {
+        "view_distance": 12.0,
+        "fov_deg": 100.0,
+        "hearing_threshold": 0.12,
+        "suspicion_rise": 1.2,
+        "suspicion_decay": 0.08,
+        "reaction_delay": 0.6,
+        "search_duration": 25.0,
+        "alert_call_radius": 15.0,
+        "walk_speed": 1.4,
+        "run_speed": 3.8,
+        "patrol_wait": 2.0
+      },
+      "rng": {
+        "state": 7240221
+      },
+      "fight": null,
+      "shouted": false,
+      "away": {
+        "point": null,
+        "unseen": 0,
+        "cut_off": 0,
+        "clock": null,
+        "lost_said": false,
+        "mark": null
+      }
+    }
+  ],
+  "animals": [
+    {
+      "id": 1,
+      "name": "Grimalkin",
+      "pos": {
+        "x": 16.790352,
+        "y": 0.0,
+        "z": 9.643084
+      },
+      "facing": {
+        "x": -0.9939046,
+        "y": 0.0,
+        "z": -0.11024311
+      },
+      "home": {
+        "x": 14.75,
+        "y": 0.0,
+        "z": 9.25
+      },
+      "state": {
+        "Cat": "Strolling"
+      },
+      "agitation": 0.0,
+      "target": {
+        "x": 15.411932,
+        "y": 0.0,
+        "z": 10.230018
+      },
+      "state_timer": 2.3999984,
+      "wait_timer": 0.0,
+      "still_timer": 0.0,
+      "last_known": null,
+      "ignored_meat": [],
+      "known_bodies": [],
+      "rng": {
+        "state": 635340061697199377
+      }
+    }
+  ],
+  "lights": [
+    [
+      1,
+      true
+    ],
+    [
+      2,
+      true
+    ],
+    [
+      3,
+      true
+    ],
+    [
+      4,
+      true
+    ],
+    [
+      5,
+      true
+    ],
+    [
+      6,
+      true
+    ],
+    [
+      7,
+      true
+    ],
+    [
+      8,
+      true
+    ],
+    [
+      9,
+      true
+    ],
+    [
+      10,
+      false
+    ],
+    [
+      11,
+      true
+    ],
+    [
+      12,
+      true
+    ],
+    [
+      13,
+      true
+    ]
+  ],
+  "collected": [
+    "bow",
+    "coin_purse",
+    "quiver"
+  ],
+  "mission": {
+    "objectives": [
+      {
+        "id": "spoon",
+        "text": "Take Benedikt's lucky spoon",
+        "optional": false,
+        "done": false
+      },
+      {
+        "id": "leave",
+        "text": "Leave through the gate unseen, once every lesson is done",
+        "optional": false,
+        "done": false
+      },
+      {
+        "id": "goblet",
+        "text": "Find the silver goblet on the crates",
+        "optional": true,
+        "done": false
+      },
+      {
+        "id": "purse",
+        "text": "Pocket the coin purse on the rampart",
+        "optional": true,
+        "done": true
+      }
+    ],
+    "loot_target": 5,
+    "loot_collected": 48,
+    "alarms_raised": 0,
+    "knockouts": 0,
+    "kills": 0,
+    "elapsed": 57.115967
+  },
+  "tutorial": {
+    "step_index": 9
+  },
+  "time": 57.115967,
+  "world": {
+    "open_doors": [
+      "shed"
+    ],
+    "targets_hit": [
+      1,
+      2
+    ],
+    "doused_by_player": true,
+    "dummy_down": false,
+    "lesson_spoiled": false,
+    "carried": null,
+    "explored_map": "ff000000ffff000000ffff000008fffff30e0effffff8f3fffffff9fbfffffffffffffffffffffffffffffffffffffff7ffffffffffeffeffffff8ff00efffffff00efffffff00efffffff00efffffff00efffffff00efffffff00cffdffff00cffcfff700cf78ff10008f10f00000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "chests": [
+      {
+        "id": "shed_chest",
+        "state": "Open",
+        "contents": [],
+        "creak": 1.0,
+        "picked": true
+      }
+    ],
+    "meat": [],
+    "encounters": {
+      "met_cat": false,
+      "met_dog": false
+    },
+    "stuck_arrows": [
+      {
+        "kind": "Broadhead",
+        "pos": {
+          "x": 14.5,
+          "y": 0.943,
+          "z": -12.3
+        },
+        "dir": {
+          "x": -0.014,
+          "y": -0.166,
+          "z": -0.986
+        },
+        "holder": "World"
+      },
+      {
+        "kind": "Broadhead",
+        "pos": {
+          "x": 11.5,
+          "y": 0.948,
+          "z": -12.3
+        },
+        "dir": {
+          "x": -0.038,
+          "y": -0.159,
+          "z": -0.987
+        },
+        "holder": "World"
+      }
+    ]
+  },
+  "tokens": [],
+  "block": {
+    "raised": false,
+    "age": 0,
+    "broken": false,
+    "no_regen": 0
+  },
+  "alarm_calls": []
+}
