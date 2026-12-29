@@ -4223,7 +4223,7 @@ dependencies = [
 
 [[package]]
 name = "rr_core"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4231,7 +4231,7 @@ dependencies = [
 
 [[package]]
 name = "rr_game"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "bevy",
  "rodio",

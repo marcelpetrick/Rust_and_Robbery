@@ -174,7 +174,7 @@ fate (PRD-007).
 - **Target:** Benedikt's lucky spoon (5 crowns). Then leave by the gate unseen.
 - **New mechanic:** the eleven lessons of the trade: walk, sprint, crouch, jump, climb, candles, sneaking past Gerald,
   the bow.
-- **Built for v0.11.0, not released yet:** Gerald fights with a wooden practice sword. The first time in a visit that he winds up at the
+- **Since v0.11.0:** Gerald fights with a wooden practice sword. The first time in a visit that he winds up at the
   apprentice, Benedikt's line says how to block (see the
   [user manual](../user_manual.md#11-tutorial-walkthrough)). It is a hint, not a lesson: the yard keeps its eleven
   lessons.

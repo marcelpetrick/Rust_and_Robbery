@@ -59,7 +59,7 @@ Every gameplay picture on this page is a frame of the running game at `--quality
 
 ## The game in motion
 
-![The thief walks up to Gustav at the mansion gate, cuts him from the right, from the left and from the right again, and Gustav falls between the gate torches](docs/media/duel.gif)
+![A sword fight at the mansion gate: Gustav takes a cut and parries the next, his first blow misses, the thief catches the second on the sword, and Gustav falls between the gate torches](docs/media/duel.gif)
 
 Three cuts at the gate. His mail buys him one more. It does not buy him a better evening.
 
@@ -294,11 +294,11 @@ Version 0.9.0 was tagged but not published: its release run stopped at a failed 
 first published build of "the fight, part 2". Version 0.10.0 "the fight, part 3" makes arrows matter: an
 arrow wounds or kills by where it hits and how far the bow was drawn, a guard who sees you is only wounded by a cut from
 the front, mail turns a slash, a drawn bow slows you, and shot arrows stick in wood, drop from stone, stay in guards and
-in saves, and can be picked up again. Version 0.11.0 "the fight, part 4" is built but not released yet: guards
+in saves, and can be picked up again. Version 0.11.0 "the fight, part 4" lets guards fight back: they
 draw, wind up, strike and take turns, parry a cut from the front and keep away where they cannot reach you, and the
-thief blocks with the sword. Then come guards on the stairs and varied falls (v0.12.0), the satchel (v0.13.0), the
+thief blocks with the sword. Next come guards on the stairs and varied falls (v0.12.0), the satchel (v0.13.0), the
 night (v0.14.0) and the houses (v0.15.0).
-[Plan v0.11.0 "the fight, part 4"](plans/v0.11.0.md) lists the next steps, [the project plan](docs/plan.md) lists every
+[Plan v0.12.0 "the fight, part 5"](plans/v0.12.0.md) lists the next steps, [the project plan](docs/plan.md) lists every
 planned release, and [TODO.md](TODO.md) lists all open work.
 
 ## Documentation

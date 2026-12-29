@@ -1,52 +1,31 @@
-# TODO: what is left after 0.10.0
+# TODO: what is left after 0.11.0
 
-State on 2026-12-29 (Berlin). 0.11.0 is built, and its release checks run now. This page is the list to pick work
-from. Details live in the linked pages:
+State on 2026-12-29 (Berlin), with the release of 0.11.0. This page is the list to pick work from. Details live in the linked pages:
 
 - [docs/plan.md](docs/plan.md): every release, done and planned.
-- [plans/v0.11.0.md](plans/v0.11.0.md): the release being finished; section 8 lists its checks and their state.
+- [plans/v0.11.0.md](plans/v0.11.0.md): the last release; section 8 lists its checks and their state.
 - [plans/v0.12.0.md](plans/v0.12.0.md): the next release.
 - [docs/decisions/0002-owner-wishes.md](docs/decisions/0002-owner-wishes.md): each wish with its acceptance check.
 - [questions.md](questions.md): the questions; the owner changes an answer by editing it.
 
-To go on: finish the checks of plan v0.11.0, section 8, on `rc/v0.11.0`, then follow plan v0.12.0.
+To go on: make `rc/v0.12.0` from the tag `v0.11.0`, then follow plan v0.12.0.
 
-## 1. Left over from 0.10.0
+## 1. Left over from 0.10.0 and 0.11.0
 
 | Task | Why it is open | Done when |
 |---|---|---|
-| T5, the frame-rate run on a quiet computer (Q48, Q69) | The computer was never quiet: load 48 to 127 on 20 threads during P10 | The 5-minute load is below 1.0, no build runs, and every level is measured once into `docs/performance.md` by section 5 of the [graphics design](docs/design/graphics.md) |
+| T5, the frame-rate run on a quiet computer (Q48, Q69) | The computer was never quiet: load 48 to 127 on 20 threads during P10, 2 to 7 during P11 (about 23 to 34 FPS on `high`) | The 5-minute load is below 1.0, no build runs, and every level is measured once into `docs/performance.md` by section 5 of the [graphics design](docs/design/graphics.md) |
 | 60 FPS on `high` (WISH-047) | No profiling run has reached it; the runs are taken on a busy machine | The quiet run shows 60 FPS or more in every view, or names the hot spots to fix |
 | `flate2` 1.2.0 (DEF-005) | One day old; it changes the library that unpacks pictures | Next maintenance cycle: taken with a green pipeline, or the entry renewed |
 | `rodio`, `puppeteer`, `katex` (DEF-002 to DEF-004) | Bevy and `mermaid-cli` hold them back | Their next releases accept the new versions |
 | Known limits of the arrows | Accepted in the review records | Listed in the [changelog](CHANGELOG.md), 0.10.0, "Known limits", and [plan v0.10.0](plans/v0.10.0.md), section 11 |
 
-## 2. This release: 0.11.0 "the fight, part 4"
+## 2. Points for the owner from 0.11.0
 
-Guards fight back: a wind-up you can see, a strike, a recovery, the parry, your block, and turns between guards
-(WISH-068). Fighting stays possible, but costly and loud. Every build commit is merged on `rc/v0.11.0`
-([review record](docs/reviews/v0.11.0-fight.md), [block record](docs/reviews/v0.11.0-block.md)).
-
-| ID | What | State |
-|---|---|---|
-| S1 to S7 | The studies: stairs, duel numbers, saved fight state, block timing, the guard's poses, journeys, tops out of reach | Done |
-| M0 | The duel model as a script with its test (`scripts/duel_model.py`) | Done, in 0.10.0's tree |
-| F1a | Guards wind up, strike and recover instead of the catch; a sword hit takes 50, Gerald's practice sword 34; saves version 6 | Merged |
-| F4 | The drawn weapon, its poses, and the grunt, the whoosh, the thud and the clang | Merged |
-| F1b | A guard follows a backing player, runs at a drawn bow, keeps you in sight for 2 s | Merged |
-| F2 | Guards take turns, a third brings a second blow, they stand round you; the wall case of Q79 | Merged |
-| F6 | A guard who cannot reach you, and every servant, keeps away and calls for help (AI-008) | Merged |
-| F3 | A guard parries from the front, opens in his strike and recovery, one wound per blow | Merged |
-| F5 | Block with the sword, cuts cost stamina, the yard tells you how (Q92) | Merged |
-| F7 | New timing of the journeys | Dropped: nothing was left to retime |
-| Round | `./localPipeline.sh`, the end-to-end journeys and coverage, once for the batch; fix and repeat until green | Open |
-| Profiling | One run per release (owner, 2026-12-28), in place of P12 and P13 | Open |
-| Sound check | WISH-021 on `rr_silent`: 10 s without the game, then the release build | Open |
-| Look | On a GPU: the practice sword, the parry, a servant without a sword, the duel clip | Open |
-| M1, R1, R2 | Maintenance, version and texts, pictures and clips; then the tag | Open |
-
-Known limits and points that need the owner's approval are listed in the review record, section by section ("Open
-points and known limits").
+Every task of 0.11.0 "the fight, part 4" is done (WISH-068). Each of these points has a proposed GO and holds unless the
+owner changes it: how several guards stand round you (Q98), a guard who cannot reach you (Q99), the rare win against three
+guards (Q100) and the small rules added while building (Q101). The known limits stand in the [changelog](CHANGELOG.md)
+and in the [review record](docs/reviews/v0.11.0-fight.md), section by section ("Open points and known limits").
 
 ## 3. After that
 

@@ -744,3 +744,50 @@ since P1. Every symbol that names a game type, counted down to 0.01 %, takes 6.3
 (hall) and 7.0 % (warehouse). P9 gives 1.8 to 3.2 %, but counted another way: the 0.9.1 build, profiled in the hall like
 this, takes 8.6 %. The largest game function is the light ray test `Aabb::blocks_segment` (0.29 to 0.66 %), next to the
 singing voice `audio::synth::sing` (up to 0.50 %). The arrow systems take 0.05 % or less each. No new hot spot.
+
+## P11: before the 0.11.0 bump (2026-12-29)
+
+WISH-046, plan v0.11.0. By the owner's rule of 2026-12-28 this is the one run of the release. It takes the place of the runs
+the plan calls P12 and P13, and the next run is P12. It covers the guards' fight, the block and the drawn weapons.
+
+| Item | Value |
+|---|---|
+| Measured commit | `6acf2c5` on `rc/v0.11.0`, release build, SHA-256 `698b34ee…8eec`, against a release build of tag `v0.10.0` on the same machine, SHA-256 `111824e0…6d89`. After that commit only tests, texts and the version changed |
+| Machine | as P7, nearly quiet: load average 1.8 to 7.2 on 20 threads, 2026-12-29, 09:53 to 10:09 Berlin; no build ran |
+| Method | as P10, `--quality high --uncapped --offscreen`, 300 frames (240 after the warm-up), the order changed in every second pair; median of each build |
+
+### Frame rates against 0.10.0
+
+| View | Pairs | 0.10.0 | `6acf2c5` | Ratios of the pairs |
+|---|---|---|---|---|
+| yard | 12 | 33.0 | 33.9 | 94 to 107 %, median 101 % |
+| mansion, front | 4 | 26.6 | 27.7 | 100 to 107 %, median 101 % |
+| mansion, hall | 3 | 22.8 | 23.8 | 94 to 113 %, median 97 % |
+| warehouse | 11 | 27.0 | 27.0 | 95 to 110 %, median 101 % |
+
+Left out: the last hall pair (9.3 against 23.8) and the last warehouse pair of the first round (14.9 against 9.7), because
+the rate of one build fell to less than half there while the load rose; the cause was not looked for. The first three warehouse pairs were 2 to 5 % slower, so eight more
+pairs were run for the warehouse and the yard; they show no slowdown. The rates are three times those of P10, because the
+computer was nearly quiet. They stay far below the 60 FPS of WISH-047 on `high`, and the run of question Q48 (load below
+1.0, every level) is still open.
+
+### Start-up and size
+
+A 120-frame run in the yard with the quit wait, five pairs: 4.03 s against 4.02 s (medians). The program is 135,856,680 bytes
+(0.10.0: 135,442,912).
+
+### What the fight costs
+
+`perf record` as in P10. Every symbol that names a game type, counted down to 0.01 %, takes 4.8 % (yard), 5.5 % (mansion,
+front), 5.4 % (hall) and 4.2 % (warehouse). The largest is still the light ray test `Aabb::blocks_segment` (0.16 to
+0.53 %); `vitals::block::meet_blows` takes 0.06 % and `guards::guard_move` 0.06 %. No new hot spot. These views hold no fight,
+so the three queries of a fight were timed alone, on the levels as loaded and in the slower development build, for every
+guard's post against players in a grid of 13 by 13 places up to 9 m away:
+
+| Query | When | Median | 99 % | Longest |
+|---|---|---|---|---|
+| Floor query (`cut_off`) | Each step, for each armed guard who hunts | below 1 µs | 2 µs | 4 µs |
+| Places round the player for three guards (`fight_places`) | Each step of a fight of two or more | 1 µs | 91 µs | 104 µs |
+| Hiding place (`hiding_place`) | Once, when a guard begins to keep away | 2 to 458 µs | 4.6 ms | 5.2 ms |
+
+The longest search for a hiding place is under a third of a frame at 60 FPS and happens once per retreat, so it stays as it is.

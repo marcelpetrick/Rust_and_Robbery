@@ -1316,6 +1316,17 @@ Proposal: leave it. Three guards stay a reason to run, and a rare win by a very 
 - Answer: **GO** (proposed 2026-12-29; holds unless you change it).
 - Other choice: a shorter pause between the blows of three guards.
 
+## Q101. The small rules added while building the fight: keep them? (2026-12-29, for 0.11.0)
+
+While the fight was built, some details had to be decided that the design did not state. Each is written down as a
+"difference" in the [review record](docs/reviews/v0.11.0-fight.md), with its reason and its test. The ones you may
+notice: a guard with a peg leg follows a little slower; the first guard who reaches you keeps his spot and the others
+walk round; you must press the block again after a quickload, unless it was up when you saved.
+
+Proposal: keep them all.
+
+- Answer: **GO** (proposed 2026-12-29; holds unless you change it).
+
 ## Q102. A guard who fights you on a stair: where does a blow throw him? (2026-12-29, for 0.12.0)
 
 Proposal: along the stair. He strikes from his tread and never walks round you there. A blow that staggers him slides

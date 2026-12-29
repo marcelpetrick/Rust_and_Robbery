@@ -4,7 +4,12 @@ All notable changes are listed here. The format follows Conventional Commits.
 The release job writes the GitHub release notes from the commits with `scripts/release_notes.py`; from 0.5.0 on, the
 hand-written section of this file is put above them.
 
-## Unreleased
+## 0.11.0 - 2026-12-29
+
+The fight, part 4: guards fight back. A guard who finds you draws, winds up and strikes instead of catching you, parries
+a cut from the front and takes turns with his colleagues, and you block with the sword. Guards who cannot reach you, and
+every servant, keep away and call for help. Saves are version 6: this version loads every older save, and 0.10.x refuses
+a save of this one. Guards who walk stairs and guards who fall in different ways come in 0.12.0.
 
 ### Features
 
@@ -34,7 +39,7 @@ hand-written section of this file is put above them.
   too little stamina left the block breaks: half the blow gets through, and the block stays down until you press again.
   You walk at half speed while blocking, cannot sprint and cannot cut. Each sword cut costs stamina too, and with too
   little the arm refuses. In the yard Old Benedikt tells you how to block the first time Gerald winds up at you, and
-  which key takes up the sword if your hands are empty (Q92, WISH-068).
+  which key takes up the sword if it isn't in your hand (Q92, WISH-068).
 - **ai:** Guards take turns and stand round you. Two guards strike one after the other; from three on, a second may
   wind up 0.3 s after the first, so two blows can be under way. Two or more spread round you, a second opposite the
   first, three about a third of a circle apart, and a wall at your back moves them to your sides; in a corridor or a
@@ -47,6 +52,12 @@ hand-written section of this file is put above them.
   who sees you where he can reach you hunts you again at once (Q99, AI-008, WISH-068).
 - **save:** Saves are version 6 and keep a fight in progress, a guard who keeps away and your raised or broken block.
   Older saves load with no fight under way; 0.10.x refuses a version 6 save.
+
+### Known limits
+
+- When steel meets steel in the very step of a quicksave, guards nearby do not hear that one clang after the load.
+- Guards stay on their floor in a hunt; those above or below call for help (Q90, 0.12.0).
+- The frame rates were not measured on a quiet computer (Q48, Q69).
 
 ## 0.10.0 - 2026-12-28
 

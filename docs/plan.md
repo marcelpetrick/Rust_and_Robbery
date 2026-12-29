@@ -23,8 +23,8 @@ flowchart LR
     r81 --> r90[v0.9.0 tagged, not published]:::tagged
     r90 --> r8[v0.9.1 the fight, part 2: blows that land, hands, rust and old walls]:::done
     r8 --> r8b[v0.10.0 the fight, part 3: arrows that wound and stay]:::done
-    r8b --> r8c[v0.11.0 the fight, part 4: guard attacks, block, turns]:::active
-    r8c --> r8d[v0.12.0 the fight, part 5: stairs, falls]:::next
+    r8b --> r8c[v0.11.0 the fight, part 4: guard attacks, block, turns]:::done
+    r8c --> r8d[v0.12.0 the fight, part 5: stairs, falls]:::active
     r8d --> r9[v0.13.0 the satchel: items, hands]:::next
     r9 --> r10[v0.14.0 the night: dark, moon, menu map]:::next
     r10 --> r11[v0.15.0 the houses, mission 3]:::next
@@ -86,17 +86,15 @@ never published.
 | Release v0.8.1 (the parts list: SBOMs on the release page) | WISH-087 | Tag `v0.8.1` |
 | Release v0.9.1 (the fight, part 2: blows that land, gloved hands, diagonal cuts, rust and old walls, guards through narrow doors, fire arrows, floors that sound the same at every launch; v0.9.0 was tagged, not published) | WISH-034, WISH-035, WISH-067, BUG-002, BUG-006 to BUG-010; parts of WISH-053 and WISH-058; WISH-088, WISH-089 | Tag `v0.9.0` on `bcc2170`: its release run stopped at the gate, nothing was published. Published as `v0.9.1` on 2026-12-26 ([plan v0.9.0](../plans/v0.9.0.md), section 14) |
 | Release v0.10.0 (the fight, part 3: arrows that wound or kill by where they hit, mail that turns a slash, a guard who sees you is only wounded from the front, the slow drawn bow, arrows that stay and can be taken back, saves version 5) | WISH-072, WISH-073, Q62, Q63 | Tag `v0.10.0` ([plan v0.10.0](../plans/v0.10.0.md)) |
+| Release v0.11.0 (the fight, part 4: guards who wind up, strike, parry and take turns, the block with the sword, cuts that cost stamina, guards who keep away when they cannot reach you, saves version 6) | WISH-068, AI-008 | Tag `v0.11.0` ([plan v0.11.0](../plans/v0.11.0.md)) |
 
 ## In progress
 
-State on 2026-12-29 09:21 (Berlin): 0.11.0 ("the fight, part 4") is built: every build commit of
-[plan v0.11.0](../plans/v0.11.0.md) (F1a, F4, F1b, F2, F6, F3 and F5, each with its review fixes) is merged on
-`rc/v0.11.0`, and F7 is dropped, as no journey was left to retime. Guards draw, wind up, strike and recover, parry from
-the front, take turns and stand round you; a guard who cannot reach you, and every servant, keeps away and calls for
-help; you block with the sword, and each cut costs stamina. The release checks run now: the full round
-(`./localPipeline.sh`, the end-to-end journeys, coverage), the profiling run, the sound check of WISH-021, the look on
-a GPU, the pictures and clips, the maintenance cycle M1, then R1 and R2. v0.10.0 stays the latest published release
-until then. Next comes 0.12.0 ("the fight, part 5": stairs and falls) with [plan v0.12.0](../plans/v0.12.0.md).
+State on 2026-12-29 (Berlin): 0.11.0 ("the fight, part 4") is finished: every build commit of
+[plan v0.11.0](../plans/v0.11.0.md) is in, each stream reviewed in a fresh context, and its release checks are recorded in
+section 8 of the plan. Guards draw, wind up, strike and recover, parry from the front, take turns and stand round you; a
+guard who cannot reach you, and every servant, keeps away and calls for help; you block with the sword, and each cut
+costs stamina. Next comes 0.12.0 ("the fight, part 5": stairs and falls) with [plan v0.12.0](../plans/v0.12.0.md).
 
 State on 2026-12-28 05:50 (Berlin): v0.10.0 ("the fight, part 3") is the latest published release: every job of its release
 run 52217611967 passed, Windows included, the seven files match `SHA256SUMS.txt`, and the page starts with the changelog
@@ -213,7 +211,7 @@ their release in their rows (decision D61 of the plan, question Q37). `plans/v0.
 | Splendid items and weapons, nice use animations | WISH-053 (owner 2026-12-12) | `wip/weapons` | In progress: weapons and arrows in v0.9.0 (plan v0.8.0, D17), released with v0.9.1: the look list written ([weapons record](reviews/v0.9.0-weapons.md)), the clips of the hit stop and the duel accepted, the clips of draw, aim and shot open; pickups and tools in v0.13.0 (Q57) |
 | Bow draw looks wrong (defect) | WISH-054 (owner 2026-12-12) | `wip/bowstring` | Merged into `rc/v0.8.0` on 2026-12-25 (V5, `40d97ce`; review fixes `b83a62d`, [review record](reviews/v0.8.0-bow.md)); pictures and a clip of a full draw and shot looked at on a GPU; done for release v0.8.0; taken again from the release build before the tag; the hands of the defect come with WISH-058 in v0.9.1 |
 | Gallery of screenshots per release (training yard) | WISH-055 (owner 2026-12-12) | `rc/v0.5.1` | Gallery up to v0.10.0; each release adds its row |
-| Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1 to P10 and the one-line records P5a to P5f in `docs/performance.md` (P6 to P10 on a busy machine: builds compared in pairs only); the runs due between P7 and P8 were missed, and P8 names that; next runs every five commits on the integration branch; hot-spot fixes come in the release whose run finds them |
+| Profiling every five commits, hot spots fixed | WISH-046 (owner 2026-12-12) | `wip/perf` | In progress: runs P1 to P11 and the one-line records P5a to P5f in `docs/performance.md` (P6 to P10 on a busy machine, P11 on a nearly quiet one: builds compared in pairs only); the runs due between P7 and P8 were missed, and P8 names that; since 2026-12-28 one run per release; hot-spot fixes come in the release whose run finds them |
 | README pictures show gameplay, not menus | WISH-082 (owner 2026-12-14) | `wip/media`, then `rc/v0.7.0` (C13) | Release v0.7.0: eight scenes. For v0.8.0: eleven scenes with headless checks (a drawn bow replaces the arrow in flight, Q46), taken at `ultra` without the HUD from the release build, merged and published first (D15 of plan v0.8.0). For v0.9.1: twelve scenes (the sword duel at the gate added), the duel picture and clip accepted on a GPU; all are taken again with 0.9.0; five menu pictures and the small main menu show the version line, so the pictures are taken again with 0.9.1 (open) |
 | The new look tuned until it is beautiful | WISH-083 (owner 2026-12-23) | `wip/look` | Merged; [review record](reviews/v0.7.0-look.md); release v0.7.0 |
 | Sound plays again: the synthesized sounds reach the audio player (0.4.0 and 0.5.0 were silent) | WISH-021 (owner 2026-12-12) | `rc/v0.5.1` | Merged (`bd76fe5`); the release build is heard (S4 at `502d7e1`; 0.7.0 on `rr_silent` on 2026-12-24); listening review open; release v0.5.1 |
@@ -259,18 +257,13 @@ no healing while the world is paused.
 
 ## Next
 
-1. Done: v0.10.0 is published.
-2. Release 0.11.0 "the fight, part 4" ([plan v0.11.0](../plans/v0.11.0.md)). Every build commit is merged on
-   `rc/v0.11.0`; F7 is dropped. Left over, in this order (plan, section 8):
-   - The full round: `./localPipeline.sh` with the end-to-end journeys and coverage; fix and repeat until green.
-   - One profiling run (owner, 2026-12-28), the sound check of WISH-021 on `rr_silent`, the look on a GPU.
-   - M1, R1 and R2: maintenance, version and texts, pictures and clips; then the tag.
-3. Release 0.12.0 "the fight, part 5" (stairs and falls, WISH-086 and WISH-066): [plan v0.12.0](../plans/v0.12.0.md),
+1. Done: v0.10.0 and v0.11.0.
+2. Release 0.12.0 "the fight, part 5" (stairs and falls, WISH-086 and WISH-066): [plan v0.12.0](../plans/v0.12.0.md),
    revision 2; its second red-team pass and its studies come before any build. Then 0.13.0 (the satchel), 0.14.0 (the
    night) and 0.15.0 (the houses): no plan file yet.
-4. The quiet frame-rate run T5, and the deferred updates DEF-002 to DEF-005 ([deferrals](maintenance-deferrals.md)).
-5. The full list, with files, conditions and the reason each point is open, is in [TODO.md](../TODO.md).
-6. Mutation testing only when the owner says "now we do mutation testing" (Q53).
+3. The quiet frame-rate run T5, and the deferred updates DEF-002 to DEF-005 ([deferrals](maintenance-deferrals.md)).
+4. The full list, with files, conditions and the reason each point is open, is in [TODO.md](../TODO.md).
+5. Mutation testing only when the owner says "now we do mutation testing" (Q53).
 
 ## Open questions
 
