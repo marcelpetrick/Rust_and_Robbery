@@ -6,8 +6,9 @@
 //! chests to the world. Version 4 adds the cats and dogs, the meat lying on
 //! the floor and which animals the player has met. Version 5 counts a
 //! guard's wounds in points and adds the shot arrows that stay where they
-//! hit. Version 6 saves each guard's fight and the hunt's one shout, the
-//! guards who hold an attack token, the player's block and the alarm calls
+//! hit. Version 6 saves each guard's fight, the hunt's one shout and his
+//! keep away with its clock and give-up mark, the guards who hold an
+//! attack token, the player's block and the alarm calls
 //! not yet heard. Version 1 files (the tutorial only, with the world as
 //! prefixed strings) and version 2 to 5 files are migrated when read.
 
@@ -17,7 +18,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::ai::{AwarenessState, Block, Guard, GuardId, LETHAL_POINTS};
+use crate::ai::{AwarenessState, Block, Guard, GuardId, KeepAway, LETHAL_POINTS};
 use crate::animal::{Animal, FirstEncounters, MeatPiece};
 use crate::campaign::MissionId;
 use crate::chest::Chest;
@@ -421,7 +422,8 @@ fn migrate_v4(value: &mut Value) -> Result<(), SaveError> {
     Ok(())
 }
 
-/// Turns a version 5 save into version 6 in place: no guard fights, no
+/// Turns a version 5 save into version 6 in place: no guard fights or
+/// keeps away, no hunt's clock runs and no give-up mark is held, no
 /// token is held, the block is down and no alarm call is pending. A guard
 /// who hunts (alerted, pursuing or searching) has shouted in his hunt,
 /// since version 5 did not tell the guard who shouted from one called by a
@@ -440,6 +442,10 @@ fn migrate_v5(value: &mut Value) {
             .is_some_and(AwarenessState::is_alert);
         guard.insert("fight".to_owned(), Value::Null);
         guard.insert("shouted".to_owned(), Value::from(hunting));
+        guard.insert(
+            "away".to_owned(),
+            serde_json::to_value(KeepAway::default()).expect("keep away is plain data"),
+        );
     }
     value["tokens"] = Value::Array(Vec::new());
     value["block"] = serde_json::to_value(Block::default()).expect("the block is plain data");
@@ -690,6 +696,10 @@ mod tests {
             let state: AwarenessState = serde_json::from_value(guard["state"].clone()).unwrap();
             guard.insert("fight".to_owned(), Value::Null);
             guard.insert("shouted".to_owned(), state.is_alert().into());
+            guard.insert(
+                "away".to_owned(),
+                serde_json::to_value(KeepAway::default()).unwrap(),
+            );
         }
         value["world"]["stuck_arrows"] = Value::Array(Vec::new());
         value["tokens"] = Value::Array(Vec::new());
@@ -1073,6 +1083,7 @@ mod tests {
             let guard = guard.as_object_mut().unwrap();
             guard.remove("fight");
             guard.remove("shouted");
+            guard.remove("away");
         }
         value
     }
@@ -1102,6 +1113,8 @@ mod tests {
             // A guard who hunts shouted when he was alerted: a version 5
             // save in mid-hunt adds no alarm.
             assert_eq!(old.guards[0].shouted, state.is_alert(), "{state:?}");
+            // Nobody keeps away, no hunt's clock runs and no mark is held.
+            assert_eq!(old.guards[0].away, KeepAway::default());
             assert_eq!(old.tokens, Vec::new());
             assert_eq!(old.block, Block::default());
             assert_eq!(old.alarm_calls, Vec::new());
@@ -1142,6 +1155,41 @@ mod tests {
             save.alarm_calls = vec![V3::new(1.5, 1.62, -7.25)];
             let back = SaveGame::from_json(&save.to_json().unwrap());
             assert_eq!(back, Ok(save.clone()), "{phase:?}");
+        }
+    }
+
+    #[test]
+    fn a_save_in_the_middle_of_keep_away_round_trips() {
+        // Each timer of keep away part way: the second without a cell, the
+        // 2 s unseen at his point, the clock of the hunt and the give-up mark.
+        let mut save = sample();
+        for away in [
+            KeepAway {
+                cut_off: 500_001,
+                ..KeepAway::default()
+            },
+            KeepAway {
+                point: Some(V3::new(-3.25, 1.62, 7.5)),
+                unseen: 1_234_567,
+                clock: Some(6_543_210),
+                lost_said: true,
+                ..KeepAway::default()
+            },
+            KeepAway {
+                clock: Some(19_999_999),
+                lost_said: true,
+                ..KeepAway::default()
+            },
+            KeepAway {
+                mark: Some(4_321_000),
+                ..KeepAway::default()
+            },
+        ] {
+            save.guards[0].state = AwarenessState::Pursuit;
+            save.guards[0].shouted = true;
+            save.guards[0].away = away;
+            let back = SaveGame::from_json(&save.to_json().unwrap());
+            assert_eq!(back, Ok(save.clone()), "{away:?}");
         }
     }
 

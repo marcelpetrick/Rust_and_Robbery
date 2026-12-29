@@ -53,6 +53,16 @@ fn run(g: &mut Guard, p: &Perception, ticks: usize, dt: f32) -> Vec<GuardOutput>
     (0..ticks).map(|_| tick(g, p, dt)).collect()
 }
 
+/// A tick of a guard with a sword and no token. An unarmed pursuer keeps
+/// away (combat design 6.4), so a chase needs a weapon.
+fn tick_sword(g: &mut Guard, p: &Perception, dt: f32) -> GuardOutput {
+    let arms = Arms {
+        weapon: Weapon::Sword,
+        grant: None,
+    };
+    tick_armed(g, p, arms, dt)
+}
+
 fn is_kind(bark: Option<Bark>, kind: fn(u8) -> Bark) -> bool {
     bark.is_some_and(|b| b == kind(b.variant()))
 }
@@ -506,17 +516,20 @@ fn pursuing(guard_eye: f32, player_eye: f32, ground: f32, rise: f32) -> (Guard, 
 #[test]
 fn pursuit_runs_at_the_player_and_leaves_the_blow_to_the_fight() {
     // (guard eye, player eye, ground distance, rise of the player's feet).
-    // An unarmed guard never fights; the reach of a blow is the strike's
+    // A swordsman beyond the range of a fight, or out of the height band,
+    // pursues; the reach of a blow is the strike's
     // (`fight::tests::a_strike_lands_only_within_1_25_m_and_60_degrees`).
+    // An unarmed guard keeps away, and a swordsman below a top out of the
+    // band stands and watches before he keeps away (`keep_away::tests`).
     let cases = [
-        (1.6, 1.6, 1.2, 0.0),
-        (1.70, 0.88, 1.25, 0.0),
-        (1.6, 1.9, 1.6, 0.3),
-        (1.6, 3.3, 1.5, 1.7),
+        (1.6, 1.6, 2.1, 0.0),
+        (1.70, 0.88, 2.1, 0.0),
+        (1.6, 1.9, 2.1, 0.3),
+        (1.6, 3.2, 2.1, 1.6),
     ];
     for (guard_eye, player_eye, d, rise) in cases {
         let (mut g, p) = pursuing(guard_eye, player_eye, d, rise);
-        let out = tick(&mut g, &p, DT);
+        let out = tick_sword(&mut g, &p, DT);
         let player = p.player_pos;
         assert_eq!(out.fight, FightCues::default());
         assert_eq!(g.fight, None);
@@ -655,8 +668,8 @@ fn search_reacquires_only_a_clear_sighting() {
     // 2 * 0.05 * 0.5 = 0.05: too faint.
     tick(&mut g, &seeing(ahead(9.0), 0.05), DT);
     assert_eq!(g.state, AwarenessState::Searching);
-    // 2 * 0.2 * 0.5 = 0.2: exactly enough.
-    let out = tick(&mut g, &seeing(ahead(9.0), 0.2), DT);
+    // 2 * 0.2 * 0.5 = 0.2: exactly enough for a swordsman.
+    let out = tick_sword(&mut g, &seeing(ahead(9.0), 0.2), DT);
     assert_eq!(g.state, AwarenessState::Pursuit);
     assert!(is_kind(out.bark, Bark::Spotted));
     assert_eq!(out.desired_move, Some(ahead(9.0)));
@@ -1352,7 +1365,7 @@ fn a_wounded_guard_moves_slower() {
     let chase = |points: u8| {
         let mut g = guard_in(AwarenessState::Pursuit, Some(ahead(3.0)));
         g.points = points;
-        tick(&mut g, &seeing(ahead(8.0), 1.0), DT).speed
+        tick_sword(&mut g, &seeing(ahead(8.0), 1.0), DT).speed
     };
     close(chase(0), 3.8);
     close(chase(1), 2.85);

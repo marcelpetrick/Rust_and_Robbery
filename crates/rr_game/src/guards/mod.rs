@@ -15,6 +15,7 @@
 //! as arrived sooner, and of two guards who meet in a passage too narrow
 //! to pass, one gives way.
 
+pub mod keep_away;
 pub mod model;
 
 use crate::bridge::{v3, vec3};
@@ -1037,7 +1038,8 @@ pub fn guard_think(
         let eye = v3(at + Vec3::Y * eye_height);
         !occ.0.blocked(eye, player_eye) || !occ.0.blocked(eye, player_chest)
     };
-    let places = fight_places(nav.as_deref(), footing.body(feet), &feet_of, &clear);
+    let body = footing.body(feet);
+    let places = fight_places(nav.as_deref(), body, &feet_of, &clear);
     let senses: Vec<(Entity, Perception, Contender)> = guards
         .iter()
         .map(|(entity, brain, info, _, walk, transform, sentry, _)| {
@@ -1062,6 +1064,9 @@ pub fn guard_think(
                 .iter()
                 .find(|(id, _)| *id == brain.0.id)
                 .map(|(_, at)| V3::new(at.x, brain.0.pos.y, at.z));
+            // The floor query of keep away, once a step (plan D10, S7).
+            p.cut_off = keep_away::asks_floor(&brain.0, info.body.weapon)
+                && keep_away::cut_off(nav.as_deref(), transform.translation, body);
             p.allies_calling.extend(
                 fighters
                     .iter()
@@ -1086,7 +1091,28 @@ pub fn guard_think(
             weapon: info.body.weapon,
             grant: grant.filter(|g| g.id == brain.0.id).map(|g| g.at),
         };
-        let out = tick_armed(&mut brain.0, &p, arms, dt);
+        let mut out = tick_armed(&mut brain.0, &p, arms, dt);
+        if out.hide {
+            // He began to keep away: he backs off to where the player
+            // cannot see him, if his grid has such a place (design 6.4).
+            let eye_height = brain.0.pos.y - transform.translation.y;
+            let hide = nav
+                .as_deref()
+                .and_then(|n| n.at(transform.translation.y))
+                .and_then(|grid| {
+                    keep_away::hiding_place(
+                        grid,
+                        transform.translation,
+                        eye_height,
+                        vec3(player_eye),
+                        &occ.0,
+                    )
+                });
+            if let Some(at) = hide {
+                rr_core::ai::keep_away::hide_at(&mut brain.0, v3(at + Vec3::Y * eye_height));
+                out.desired_move = brain.0.away.point;
+            }
+        }
         wake(&mut brain.0);
         *intent = intent_from(&out);
         intent.speed = peg_leg_pace(intent.speed, info.peg);

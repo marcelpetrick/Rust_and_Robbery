@@ -25,8 +25,12 @@ hand-written section of this file is put above them.
   wind up 0.3 s after the first, so two blows can be under way. Two or more spread round you, a second opposite the
   first, three about a third of a circle apart, and a wall at your back moves them to your sides. A guard who sees a
   colleague fight you comes to help (WISH-068).
-- **save:** Saves are version 6 and keep a fight in progress. Older saves load with no fight under way; 0.10.x refuses a
-  version 6 save.
+- **ai:** A guard who cannot reach you keeps away. A servant or sleeper who hunts you, and an armed guard who cannot get
+  within reach of you for a second, for example while you stand on a high top, calls for help once in a hunt, backs off
+  to where you cannot see him and waits. He searches after he has lost you for 2 s and gives up 20 s after he first kept
+  away; then, for the next 10 s of his round, he leaves you be where he cannot fight you (AI-008, WISH-068).
+- **save:** Saves are version 6 and keep a fight in progress and a guard who keeps away. Older saves load with no fight
+  under way; 0.10.x refuses a version 6 save.
 
 ## 0.10.0 - 2026-12-28
 

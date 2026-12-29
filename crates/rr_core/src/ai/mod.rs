@@ -17,6 +17,7 @@
 
 mod bark;
 pub mod fight;
+pub mod keep_away;
 pub mod peg;
 
 use std::f32::consts::TAU;
@@ -28,6 +29,7 @@ pub use self::fight::{
     Arms, Block, Contact, Contender, Fight, FightCues, FightPhase, Grant, Micros, Weapon,
     WeaponBlow, share_tokens,
 };
+pub use self::keep_away::KeepAway;
 use crate::body::GUARD_BLOW;
 use crate::bow::BowState;
 use crate::inventory::ArrowKind;
@@ -333,6 +335,9 @@ pub struct Guard {
     /// He has shouted the alarm in this hunt (D21): a hunt runs from his
     /// alert until he is back on his round, and gives one shout.
     pub shouted: bool,
+    /// His keep away, the clock of his hunt and his give-up mark (combat
+    /// design 6.4, plan D10; see [`keep_away`]).
+    pub away: KeepAway,
 }
 
 impl Guard {
@@ -360,6 +365,7 @@ impl Guard {
             rng: SplitMix64::new(seed),
             fight: None,
             shouted: false,
+            away: KeepAway::default(),
         }
     }
 
@@ -371,6 +377,9 @@ impl Guard {
 }
 
 /// What one guard can sense this tick. The game builds this per guard.
+// Independent yes-or-no senses (line of sight, bump, sentry, floor cut off),
+// not the states of one machine, so an enum would not fit.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Perception {
     /// Player position at eye height (same reference as [`Guard::pos`]).
@@ -426,6 +435,12 @@ pub struct Perception {
     /// only within [`fight::PLACE_TOLERANCE`] of it. None where the game
     /// gives no place: he holds the stand-off in front of the player.
     pub place: Option<V3>,
+    /// No free cell of the guard's floor, joined to his own, reaches the
+    /// player (the floor query of keep away, plan D10): the game asks it for
+    /// an armed guard who hunts or holds the give-up mark, and leaves it
+    /// false otherwise and where it has no grid. The height band of his blow
+    /// is the brain's own check ([`keep_away::can_fight`]).
+    pub cut_off: bool,
 }
 
 /// What the guard wants to do this tick.
@@ -444,6 +459,9 @@ pub struct GuardOutput {
     pub shout_alert: bool,
     /// The boundaries his blow reached in this step.
     pub fight: FightCues,
+    /// He began to keep away in this step: the game may move his keep-away
+    /// point to a hiding place ([`keep_away::hide_at`]).
+    pub hide: bool,
 }
 
 /// Result of hitting a guard.
@@ -564,7 +582,10 @@ fn think(g: &mut Guard, p: &Perception, arms: Arms, dt: f32) -> GuardOutput {
         return GuardOutput::default();
     }
     g.state_timer += dt;
-    let sight = sees_player(g, p);
+    let step = fight::secs_to_micros(dt);
+    keep_away::tick_clock(g, step);
+    // The give-up mark hides a player he cannot fight (D10 e).
+    let sight = keep_away::masked_sight(g, p, arms.weapon, sees_player(g, p), step);
     let heard = loudest_heard(g, p);
     let call = nearest_call(g, p);
     // A guard who is already raising the alarm or giving chase only
@@ -577,7 +598,7 @@ fn think(g: &mut Guard, p: &Perception, arms: Arms, dt: f32) -> GuardOutput {
     match g.state {
         AwarenessState::Alerted => alerted(g, p, sight),
         AwarenessState::Pursuit => pursuit(g, p, sight, arms, dt),
-        AwarenessState::Searching => searching(g, p, sight, heard, dt),
+        AwarenessState::Searching => searching(g, p, sight, heard, arms.weapon, dt),
         _ => calm(g, p, sight, heard, call, dt),
     }
 }
@@ -592,6 +613,7 @@ fn enter(g: &mut Guard, state: AwarenessState) {
 
 fn incapacitate(g: &mut Guard, state: AwarenessState) {
     enter(g, state);
+    g.away = KeepAway::default();
     g.suspicion = 0.0;
     g.poison_timer = None;
     g.pending_bark = None;
@@ -703,6 +725,9 @@ pub fn remember_bodies(known: &mut Vec<V3>, seen: &[V3]) -> Option<V3> {
 /// the calls of a first stand-off and of keep away are held back by an
 /// earlier shout (D21).
 fn found_body(g: &mut Guard, body: V3) -> GuardOutput {
+    if !g.state.is_alert() {
+        keep_away::begin_hunt(g);
+    }
     g.shouted = true;
     g.last_known = Some(body);
     g.suspicion = 1.0;
@@ -755,6 +780,7 @@ fn calm(
 ) -> GuardOutput {
     if let Some(caller) = call {
         // Called by a colleague, he begins a hunt without a shout of his own.
+        keep_away::begin_hunt(g);
         g.shouted = false;
         g.last_known = Some(caller);
         g.suspicion = 1.0;
@@ -769,6 +795,7 @@ fn calm(
     update_suspicion(g, p, sight, heard, dt);
     follow_glimpse(g, looked_for);
     if g.suspicion >= CONFIRMED_AT {
+        keep_away::begin_hunt(g);
         g.shouted = true;
         enter(g, AwarenessState::Alerted);
         return GuardOutput {
@@ -1031,8 +1058,21 @@ fn pursue(g: &mut Guard, p: &Perception) -> GuardOutput {
     }
 }
 
+/// A pursuing guard who keeps away holds back (see [`keep_away`]); one
+/// who counts the player as seen fights or pursues him, unless he cannot
+/// fight him, and else searches where he last saw him.
 fn pursuit(g: &mut Guard, p: &Perception, sight: f32, arms: Arms, dt: f32) -> GuardOutput {
-    if fight::in_view(g, p, sight, fight::secs_to_micros(dt)) {
+    let step = fight::secs_to_micros(dt);
+    if let Some(point) = g.away.point {
+        if let Some(out) = keep_away::hold(g, p, point, sight, arms.weapon, step) {
+            return out;
+        }
+    } else if fight::in_view(g, p, sight, step)
+        && let Some(out) = keep_away::cut_off(g, p, arms.weapon, step)
+    {
+        return out;
+    }
+    if fight::in_view(g, p, sight, step) {
         return fight::engage(g, p, sight, arms, dt);
     }
     let center = g.last_known.unwrap_or(g.pos);
@@ -1063,14 +1103,22 @@ fn begin_search(g: &mut Guard, center: V3) -> GuardOutput {
     }
 }
 
+/// A search: a clear sight of the player sends him after him, or back to
+/// keep away when he cannot fight him (D10 b); it ends after its points or
+/// its time, and once the clock of a hunt with keep away has run out (D10 d).
 fn searching(
     g: &mut Guard,
     p: &Perception,
     sight: f32,
     heard: Option<(V3, f32)>,
+    weapon: Weapon,
     dt: f32,
 ) -> GuardOutput {
     if sight >= REACQUIRE_SIGHT {
+        if !keep_away::can_fight(p, weapon) {
+            g.last_known = Some(p.player_pos);
+            return keep_away::begin(g, p);
+        }
         return start_pursuit(g, p);
     }
     if let Some((pos, _)) = heard {
@@ -1079,13 +1127,13 @@ fn searching(
         g.wait_timer = 0.0;
         g.last_known = Some(pos);
     }
-    if g.state_timer >= g.params.search_duration || g.search_index >= g.search_points.len() {
-        enter(g, AwarenessState::Guarded);
-        g.suspicion = GUARDED_SUSPICION;
-        return GuardOutput {
-            bark: Some(say(g, Bark::SearchGiveUp)),
-            ..GuardOutput::default()
-        };
+    if g.state_timer >= g.params.search_duration
+        || g.search_index >= g.search_points.len()
+        || g.away
+            .clock
+            .is_some_and(|c| c >= keep_away::KEEP_AWAY_LIMIT)
+    {
+        return keep_away::give_up(g);
     }
     let target = g.search_points[g.search_index];
     if !at_point(g, target, p.held_for) {
@@ -1134,6 +1182,9 @@ pub fn knock_out(guard: &mut Guard) -> bool {
 /// Each wound is a shout, inside a hunt too (combat design 1); it counts
 /// as the shout of his hunt, so his first stand-off adds none (D21).
 fn alarm(g: &mut Guard, kind: fn(u8) -> Bark) {
+    if !g.state.is_alert() {
+        keep_away::begin_hunt(g);
+    }
     g.suspicion = 1.0;
     g.pending_bark = Some(say(g, kind));
     g.pending_shout = true;

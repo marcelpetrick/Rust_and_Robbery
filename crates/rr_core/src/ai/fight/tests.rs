@@ -331,9 +331,11 @@ fn an_unarmed_guard_in_pursuit_never_fights() {
     for _ in 0..30 {
         let out = tick_armed(&mut g, &near, unarmed, 0.1);
         assert_eq!(out.fight, FightCues::default());
-        assert_eq!(out.desired_move, Some(near.player_pos));
+        // He keeps away instead (combat design 6.4, F6).
+        assert_ne!(out.desired_move, Some(near.player_pos));
     }
     assert_eq!(g.fight, None);
+    assert!(g.away.keeping());
     assert_eq!(contender(&g, &near, Weapon::Unarmed, 0.1).ready, None);
 }
 
