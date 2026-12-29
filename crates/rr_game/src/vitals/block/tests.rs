@@ -599,3 +599,22 @@ fn a_block_is_judged_by_the_game_time_of_its_press_at_any_frame_rate() {
         );
     }
 }
+
+#[test]
+fn a_button_pressed_in_a_pause_and_still_held_blocks_when_the_game_goes_on() {
+    let mut app = app_with(Some(Equip::Sword));
+    run(&mut app, 3);
+    let tap_pause = |app: &mut App| {
+        press(app, Action::Pause, true);
+        run(app, 1);
+        press(app, Action::Pause, false);
+        run(app, 1);
+    };
+    tap_pause(&mut app);
+    press(&mut app, Action::Cancel, true);
+    run(&mut app, 2);
+    assert!(!block(&app).raised, "a paused game takes no press");
+    tap_pause(&mut app);
+    run(&mut app, 2);
+    assert!(block(&app).raised);
+}

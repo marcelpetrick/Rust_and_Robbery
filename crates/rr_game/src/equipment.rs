@@ -620,7 +620,9 @@ impl BlockButton {
 
 /// Stamps the presses and releases of the block button on the fixed clock
 /// ([`fixed_stamp`]), before the fixed steps of the frame run, as [`stamp_attack`] does
-/// for the attack button. A paused game takes none.
+/// for the attack button. A paused game takes none;
+/// a button pressed in the pause and still held when the game goes on
+/// counts from then.
 pub fn stamp_block(
     fixed: Res<Time<Fixed>>,
     world: Res<Time<Virtual>>,
@@ -634,7 +636,7 @@ pub fn stamp_block(
         return;
     }
     let at = fixed_stamp(&fixed, &world);
-    if pressed {
+    if pressed || (actions.held(Action::Cancel) && !button.stamped) {
         button.edges.push_back(Edge { at, down: true });
         button.stamped = true;
     }

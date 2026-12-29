@@ -2158,6 +2158,44 @@ fn a_quicksave_inside_the_strike_keeps_a_late_block_late() {
 }
 
 #[test]
+fn a_block_pressed_during_a_cut_does_not_rise_after_a_load() {
+    use rr_core::ai::FightPhase;
+    let raised = |app: &App| {
+        app.world()
+            .resource::<crate::vitals::PlayerBlock>()
+            .0
+            .raised
+    };
+    let mut app = game_app();
+    let g = gerald_fights_a_swordsman(&mut app, 1.0);
+    run_into(&mut app, g, FightPhase::WindUp);
+    let attack = |app: &mut App, on| {
+        app.world_mut()
+            .resource_mut::<crate::input::VirtualInput>()
+            .set(crate::input::Action::Primary, on);
+    };
+    attack(&mut app, true);
+    run(&mut app, 2);
+    attack(&mut app, false);
+    hold_cancel(&mut app, true);
+    run(&mut app, 2);
+    assert!(app.world().resource::<Hands>().blow.is_some() && !raised(&app));
+    // The load drops the cut, and the block that waited for its end goes
+    // with it (D20): the button must be pressed again.
+    let save = capture(app.world_mut());
+    apply(app.world_mut(), &save);
+    for _ in 0..30 {
+        run(&mut app, 1);
+        assert!(!raised(&app), "no press since the load");
+    }
+    hold_cancel(&mut app, false);
+    run(&mut app, 1);
+    hold_cancel(&mut app, true);
+    run(&mut app, 2);
+    assert!(raised(&app), "a fresh press raises it");
+}
+
+#[test]
 fn a_quicksave_after_a_broken_block_keeps_it_down() {
     use rr_core::ai::FightPhase;
     let mut app = game_app();

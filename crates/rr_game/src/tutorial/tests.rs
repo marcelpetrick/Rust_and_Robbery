@@ -551,7 +551,7 @@ Not after. After is what bruises are for."
     );
     assert_eq!(
         block_hint(false, &b),
-        "Gerald's winding up, and your hands are empty. Press 2 for the sword, then hold \
+        "Gerald's winding up, and your sword isn't in your hand. Press 2 for the sword, then hold \
 Right Mouse to put it in his way before he swings."
     );
     b.rebind(
@@ -564,7 +564,7 @@ Right Mouse to put it in his way before he swings."
     );
     assert!(block_hint(true, &b).contains("Hold Q to put"));
     assert!(block_hint(false, &b).contains("Press X for the sword, then hold Q to put"));
-    for line in [BLOCK_HINT, BLOCK_HINT_EMPTY_HANDED] {
+    for line in [BLOCK_HINT, BLOCK_HINT_OTHER_HAND] {
         assert_font_safe(line);
     }
     for sword in [true, false] {
@@ -723,13 +723,18 @@ fn the_yard_tells_you_how_to_block_when_gerald_winds_up() {
 }
 
 #[test]
-fn the_block_hint_names_the_sword_key_with_empty_hands() {
-    let mut app = game_app();
-    let g = gerald_fights(&mut app, None);
-    run_to(&mut app, g, rr_core::ai::FightPhase::WindUp);
-    let line = mentor(&app).unwrap();
-    assert_eq!(line, hint(&app, false));
-    assert!(line.contains("Press 2 for the sword"), "{line}");
+fn the_block_hint_names_the_sword_key_without_the_sword_in_hand() {
+    use rr_core::inventory::Equip;
+    // Also with another weapon out, so the line never speaks of empty hands.
+    for selected in [None, Some(Equip::Blackjack)] {
+        let mut app = game_app();
+        let g = gerald_fights(&mut app, selected);
+        run_to(&mut app, g, rr_core::ai::FightPhase::WindUp);
+        let line = mentor(&app).unwrap();
+        assert_eq!(line, hint(&app, false));
+        assert!(line.contains("your sword isn't in your hand"), "{line}");
+        assert!(line.contains("Press 2 for the sword"), "{line}");
+    }
 }
 
 #[test]
