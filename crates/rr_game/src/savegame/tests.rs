@@ -2048,3 +2048,150 @@ fn a_quicksave_with_two_tokens_held_loads_back_equal() {
     let with = watch(&mut app);
     assert_eq!(with, without);
 }
+
+/// Gerald fights a lit player who holds the sword with `stamina`.
+fn gerald_fights_a_swordsman(app: &mut App, stamina: f32) -> Entity {
+    let g = gerald_fights(app);
+    let mut inv = rr_core::inventory::Inventory::new();
+    inv.sword = true;
+    inv.selected = Some(rr_core::inventory::Equip::Sword);
+    app.world_mut()
+        .resource_mut::<crate::interact::PlayerInventory>()
+        .0 = inv;
+    app.world_mut()
+        .resource_mut::<crate::vitals::PlayerHealth>()
+        .0
+        .stamina = stamina;
+    g
+}
+
+fn hold_cancel(app: &mut App, on: bool) {
+    app.world_mut()
+        .resource_mut::<crate::input::VirtualInput>()
+        .set(crate::input::Action::Cancel, on);
+}
+
+/// Runs until Gerald is in `phase` and past its start.
+fn run_into(app: &mut App, g: Entity, phase: rr_core::ai::FightPhase) {
+    for _ in 0..400 {
+        let fight = app.world().get::<GuardBrain>(g).unwrap().0.fight;
+        if fight.is_some_and(|f| f.phase == phase && f.elapsed > 0) {
+            return;
+        }
+        run(app, 1);
+    }
+    panic!("{phase:?} never came");
+}
+
+/// What the next 90 steps bring, step by step: Gerald's fight, whether a
+/// blow of more than a point landed, and the block.
+fn watch_the_block(
+    app: &mut App,
+    g: Entity,
+) -> Vec<(Option<rr_core::ai::Fight>, bool, rr_core::ai::Block)> {
+    let hp = |app: &App| app.world().resource::<crate::vitals::PlayerHealth>().0.hp;
+    (0..90)
+        .map(|_| {
+            let before = hp(app);
+            run(app, 1);
+            (
+                app.world().get::<GuardBrain>(g).unwrap().0.fight,
+                before - hp(app) > 1.0,
+                app.world().resource::<crate::vitals::PlayerBlock>().0,
+            )
+        })
+        .collect()
+}
+
+/// Fails at the first step where `with` and `without` differ.
+fn same_steps<T: PartialEq + std::fmt::Debug>(with: &[T], without: &[T]) {
+    assert_eq!(with.len(), without.len());
+    let first = with.iter().zip(without).position(|(a, b)| a != b);
+    assert_eq!(first, None, "{:?}", first.map(|i| (&with[i], &without[i])));
+}
+
+#[test]
+fn a_quicksave_with_the_block_raised_in_a_wind_up_stops_the_blow() {
+    use rr_core::ai::FightPhase;
+    let mut app = game_app();
+    let g = gerald_fights_a_swordsman(&mut app, 1.0);
+    run_into(&mut app, g, FightPhase::WindUp);
+    hold_cancel(&mut app, true);
+    run(&mut app, 3);
+    assert!(
+        app.world()
+            .resource::<crate::vitals::PlayerBlock>()
+            .0
+            .raised
+    );
+    let save = capture(app.world_mut());
+    let without = watch_the_block(&mut app, g);
+    assert!(without.iter().all(|(_, hit, _)| !hit), "the block stops it");
+    assert!(
+        without
+            .iter()
+            .any(|(f, ..)| f.is_some_and(|f| f.phase == FightPhase::Recovery))
+    );
+    apply(app.world_mut(), &save);
+    let with = watch_the_block(&mut app, g);
+    same_steps(&with, &without);
+}
+
+#[test]
+fn a_quicksave_inside_the_strike_keeps_a_late_block_late() {
+    use rr_core::ai::FightPhase;
+    let mut app = game_app();
+    let g = gerald_fights_a_swordsman(&mut app, 1.0);
+    run_into(&mut app, g, FightPhase::Strike);
+    hold_cancel(&mut app, true);
+    run(&mut app, 1);
+    let save = capture(app.world_mut());
+    assert!(save.block.raised, "raised inside the strike");
+    let without = watch_the_block(&mut app, g);
+    assert!(
+        without.iter().any(|(_, hit, _)| *hit),
+        "too late: the blow lands"
+    );
+    apply(app.world_mut(), &save);
+    let with = watch_the_block(&mut app, g);
+    same_steps(&with, &without);
+}
+
+#[test]
+fn a_quicksave_after_a_broken_block_keeps_it_down() {
+    use rr_core::ai::FightPhase;
+    let mut app = game_app();
+    let g = gerald_fights_a_swordsman(&mut app, 1.0);
+    run_into(&mut app, g, FightPhase::WindUp);
+    app.world_mut()
+        .resource_mut::<crate::vitals::PlayerHealth>()
+        .0
+        .stamina = 0.26;
+    hold_cancel(&mut app, true);
+    run_into(&mut app, g, FightPhase::Recovery);
+    // Saved once Gerald has heard the clash of the broken block: a noise
+    // still in flight at a save is not saved, and it moves his draws.
+    run(&mut app, 2);
+    let save = capture(app.world_mut());
+    assert!(save.block.broken && !save.block.raised, "{:?}", save.block);
+    // Held across the load, the button raises nothing until pressed again.
+    let without = watch_the_block(&mut app, g);
+    assert!(without.iter().all(|(.., b)| !b.raised));
+    apply(app.world_mut(), &save);
+    let with = watch_the_block(&mut app, g);
+    same_steps(&with, &without);
+    hold_cancel(&mut app, false);
+    run(&mut app, 1);
+    app.world_mut()
+        .resource_mut::<crate::vitals::PlayerHealth>()
+        .0
+        .stamina = 1.0;
+    hold_cancel(&mut app, true);
+    run(&mut app, 2);
+    assert!(
+        app.world()
+            .resource::<crate::vitals::PlayerBlock>()
+            .0
+            .raised
+    );
+}

@@ -36,8 +36,14 @@ hand-written section of this file is put above them.
   to a spot near by where you cannot see him, or 4 m from you when there is none. He searches after he has lost you for
   2 s and gives up 20 s after he first kept away. Then he leaves you be where he cannot fight you, until 10 s of his
   round have passed without a sight of you (AI-008, WISH-068).
-- **save:** Saves are version 6 and keep a fight in progress and a guard who keeps away. Older saves load with no fight
-  under way; 0.10.x refuses a version 6 save.
+- **combat:** Hold the right mouse button (`Cancel`) with the sword in hand to block. A block raised before a guard's strike
+  begins stops the blow with a clang; raised during the strike it is too late, and it never stops a blow from beyond
+  60° of your view. It costs a quarter of your stamina per blow and drains while held, and stamina stays down for
+  1.5 s after; with too little stamina the block breaks and half the blow gets through. You walk at half speed while
+  blocking and cannot cut. Each sword cut costs stamina too. In the yard Old Benedikt tells you how to block the first
+  time Gerald winds up at you (Q92, WISH-068).
+- **save:** Saves are version 6 and keep a fight in progress, a guard who keeps away and your raised or broken block.
+  Older saves load with no fight under way; 0.10.x refuses a version 6 save.
 
 ## 0.10.0 - 2026-12-28
 

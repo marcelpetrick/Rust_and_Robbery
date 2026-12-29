@@ -30,7 +30,7 @@ use crate::player::{MoveTuning, Phase, PlayerState, simulate_player};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::{Noise, Occluders, PlayerExposure, StealthUpdate, chest};
 use crate::textures::Wear;
-use crate::vitals::DamagePlayer;
+use crate::vitals::block::GuardBlow;
 use bevy::diagnostic::FrameCount;
 use bevy::prelude::*;
 use model::pose::{GLANCE_FADE, boredom, ease_towards};
@@ -229,7 +229,8 @@ pub enum GuardEvent {
     WindUp(Entity),
     /// A guard began the strike of a blow.
     Strike(Entity),
-    /// A guard's blow hit the player.
+    /// A guard's blow hit the player: no block stopped it, or a broken
+    /// one let half through (written by `vitals::block::meet_blows`).
     Hit(Entity),
 }
 
@@ -1068,7 +1069,7 @@ pub fn guard_think(
     mut subtitles: ResMut<Subtitles>,
     mut events: MessageWriter<GuardEvent>,
     mut sfx: MessageWriter<Sfx>,
-    mut damage: MessageWriter<DamagePlayer>,
+    mut blows: MessageWriter<GuardBlow>,
 ) {
     let dt = time.delta_secs();
     let heard: Vec<NoiseEvent> = noises.read().map(|n| n.0).collect();
@@ -1218,11 +1219,14 @@ pub fn guard_think(
         }
         // Only a player in play is hit: one out of play is not seen, and a
         // blow under way when he leaves play lands on nobody.
+        // The block's step meets it (`crate::vitals::block`).
         let landed = out.fight.contact.filter(|c| c.hit && phase.is_playing());
-        if let (Some(_), Some(blow)) = (landed, info.body.weapon.blow()) {
-            events.write(GuardEvent::Hit(entity));
-            damage.write(DamagePlayer {
-                amount: blow.damage,
+        if let (Some(contact), Some(blow)) = (landed, info.body.weapon.blow()) {
+            blows.write(GuardBlow {
+                guard: entity,
+                at: contact.at,
+                feet: transform.translation,
+                damage: blow.damage,
                 cause: blow.cause,
             });
         }
@@ -1998,7 +2002,7 @@ impl Plugin for GuardsPlugin {
             .init_resource::<AlarmCalls>()
             .add_message::<GuardEvent>()
             .add_message::<Sfx>()
-            .add_message::<DamagePlayer>()
+            .add_message::<GuardBlow>()
             .add_systems(
                 crate::level::LevelBuild,
                 (spawn_guards, spawn_mission_guards).after(crate::level::SpawnLevel),

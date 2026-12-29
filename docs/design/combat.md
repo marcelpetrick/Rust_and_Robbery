@@ -406,6 +406,11 @@ spends 0.15 per blow of the guard and never runs short; one who blocks and cuts 
 still drops Gerald (two slashes) or a sentry in mail (two thrusts) before the bar runs out; a skilled or average player
 (section 12) takes no hit doing so.
 
+As built in F5 of 0.11.0: the cut is decided and paid in the block's fixed step (`vitals::block`), before the cut
+moves, at the start of that step; a press with less than 0.15 or with the block held up starts nothing and costs
+nothing. Game tests: `a_cut_begun_in_the_step_its_block_was_raised_wins`,
+`a_block_held_up_refuses_a_cut_and_a_tired_arm_complains`.
+
 ### 4.6 Moving with a drawn bow (0.10.0)
 
 While the bow is drawn or held drawn, the player moves at most 1.6 m/s, the crouch speed. Reason (pass 1, #4): today a
@@ -860,6 +865,21 @@ N1 (record, section 4): the block is the tool against one guard. Against one, ev
 cuts in the recovery wins (a novice takes a hit in 17 % of the duels). Against two, the cut after a block leaves no
 time to block the other guard's blow, and a player who only blocks is dead after about 5.6 s.
 
+As built in F5 of 0.11.0 (`rr_core::block`, `vitals::block`; [record](../reviews/v0.11.0-fight.md), section F5):
+
+- Each press and release of `Cancel` carries its game time (study S4), and each guard contact meets the block as it
+  stands at the contact's moment. Raised before the strike began counts; raised at its exact start is late. At the
+  same moment the contact comes first, so a release at the contact's moment still blocks.
+- A block raised and a sword cut begun in the same fixed step: the cut wins, and the block rises when the cut ends if
+  the button is still down. A block up at the start of a step refuses a cut pressed in it, also when it is let go
+  later in that step.
+- A button held across a load comes back as held, not as a press: a raised block stays raised and ages on, a block
+  raised inside the strike stays late, and a broken block stays down until the button is pressed again (D20).
+- A blocked or broken blow plays the clang once and makes a clash (section 11); only the damage that passes thuds.
+- With the bow in hand the bow keeps the stamina as before, but regains nothing in the 1.5 s after a caught blow.
+- The yard: the first time in a visit that Gerald winds up at the player, Old Benedikt says how to block, with the
+  player's key, and names the sword's key when the sword is not in hand (Q92, D23).
+
 The input in the vision's control table (R for cancel) differs from the code, where `Cancel` is the right mouse button
 and R restarts. This design names the action, not the key; the vision table is a proposal and the code and manual win.
 
@@ -1118,10 +1138,15 @@ wall: every wind-up comes from his front half, the places move to his sides. Two
 more than 45° off his front (so heard by the grunt, 6.3), dead after 2.40 to 2.55 s from the start (review of F2;
 F2 measured 2.38 to 2.55 s). Three guards:
 15 wind-ups, 10 from more than 45°, dead after 1.93 to 2.05 s. These times include the walk in from 2 m, so they are
-longer than the table above, which starts in reach. The shares of a fighting player (blocks, steps back) are not
-measured yet: F2 has no parry, flinch, stagger or block (F3, F5), and a player with his back to the wall cannot step
-back. They are measured once those are built; an average player who then beats three guards becomes a new owner
-question (plan v0.11.0, checklist row 8).
+longer than the table above, which starts in reach. The shares of a fighting player (blocks, steps back) were not
+measured in F2: it has no parry, flinch, stagger or block (F3, F5), and a player with his back to the wall cannot step
+back. Measured in F5 with the duel model (`scripts/duel_model.py wall`; the model's wall has no end, and its still player dies
+about 0.25 s later than the game above): an average player against militia, contact 0.195 s, won % (without a hit %),
+in the open and with his back to the wall. Stepping back: one guard 100 (100) and 0; two 12 (5) and 0; three 0 and 0.
+Blocking: one 100 (100) in both; two and three 0 in both. Both (he steps back while the step can dodge and the wall
+leaves room, else he blocks): one 100 (100) in both; two 39 (28) and 20 (1); three 0.5 (0.3) and 0. Three guards beat
+an average player who steps back and blocks, in the open and at the wall, so no owner question arises (plan v0.11.0,
+checklist row 8). [Record](../reviews/v0.11.0-fight.md), section F5.
 
 **Point-blank archer (N1).** An alert guard runs at an archer who stands and draws: the drawn bow makes him run
 (3.8 m/s, 2.85 m/s wounded) and cuts his pause to 0, so his blow lands 0.75 s after he arrives at 1.0 m. Arrows do not

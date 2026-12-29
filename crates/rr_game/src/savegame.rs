@@ -723,6 +723,12 @@ pub fn apply(world: &mut World, save: &SaveGame) {
     world.resource_mut::<DeathCause>().0 = None;
     *world.resource_mut::<Hands>() = Hands::default();
     world.insert_resource(crate::equipment::AttackButton::default());
+    // A block button held across the load comes in as held, not as a
+    // press, so a broken block stays down until pressed again (D20).
+    let button =
+        crate::equipment::BlockButton::held_now(world.get_resource::<crate::input::ActionState>());
+    world.insert_resource(button);
+    world.insert_resource(crate::equipment::SwordGate::default());
     world.insert_resource(crate::viewmodel::step::ViewStep::default());
     crate::flinch::drop_flinches(world);
     // The fight goes on as saved: who holds the attack token, the raised

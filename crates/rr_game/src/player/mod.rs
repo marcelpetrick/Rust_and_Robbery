@@ -477,6 +477,7 @@ pub fn simulate_player(
     cap: Res<SpeedCap>,
     mut intent: ResMut<MoveIntent>,
     mut state: ResMut<PlayerState>,
+    block: Option<Res<crate::vitals::PlayerBlock>>,
     mut footsteps: MessageWriter<FootstepMessage>,
     mut landings: MessageWriter<LandedMessage>,
 ) {
@@ -493,7 +494,9 @@ pub fn simulate_player(
     };
     intent.jump = false;
     let mut body = state.body;
-    let params = scaled_params(&tuning.0, speed.0, cap.0);
+    // A raised block halves the step (combat design 7).
+    let factor = speed.0 * block.map_or(1.0, |b| rr_core::block::walk_factor(&b.0));
+    let params = scaled_params(&tuning.0, factor, cap.0);
     let events = motor::step(
         &mut body,
         &input,

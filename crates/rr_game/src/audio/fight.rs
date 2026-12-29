@@ -4,8 +4,9 @@
 //! hit on the player, once per blow, and [`request_fight_sounds`] turns
 //! each into its sound request in the same frame. The grunt comes from the
 //! guard's mouth, the whoosh from where his blade passes and the thud from
-//! inside the player's head (see [`crate::sfx`]). The clang of a parry or a
-//! block is built but asked for by the commits that bring those.
+//! inside the player's head (see [`crate::sfx`]). The clang of a parry is
+//! asked for by `crate::equipment`, that of a block by
+//! `crate::vitals::block`.
 
 use crate::guards::{GuardBrain, GuardEvent};
 use crate::player::PlayerState;

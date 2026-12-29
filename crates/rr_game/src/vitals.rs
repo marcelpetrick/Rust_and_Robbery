@@ -5,6 +5,8 @@
 //! the game moves to [`Phase::Dead`] and remembers the cause for the death
 //! screen.
 
+pub mod block;
+
 use crate::player::motor::Motion;
 use crate::player::{LandedMessage, MoveIntent, Phase, PlayerState};
 use bevy::prelude::*;
@@ -15,8 +17,8 @@ use rr_core::health::{DamageCause, Health, IdleRegen, fall_damage};
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct PlayerHealth(pub Health);
 
-/// The player's block (combat design 7, D20). Saved; the block itself
-/// comes with F5, so it stays at rest until then.
+/// The player's block (combat design 7, D20). Saved; raised and lowered
+/// by the block's fixed step ([`block::meet_blows`]).
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PlayerBlock(pub Block);
 
@@ -112,6 +114,19 @@ impl Plugin for VitalsPlugin {
             .init_resource::<DeathCause>()
             .init_resource::<IdleRecovery>()
             .add_message::<DamagePlayer>()
+            .add_message::<block::GuardBlow>()
+            .add_message::<crate::guards::GuardEvent>()
+            .add_message::<crate::sfx::Sfx>()
+            .add_message::<crate::stealth::Noise>()
+            .add_message::<crate::interact::Notify>()
+            // After the guards' step, whose contacts it meets, and before
+            // the damage that passes the block is applied.
+            .add_systems(
+                FixedUpdate,
+                block::meet_blows
+                    .after(crate::guards::GuardUpdate)
+                    .before(apply_damage),
+            )
             .add_systems(
                 FixedUpdate,
                 (

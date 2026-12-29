@@ -22,6 +22,14 @@
 //! (`rr_core::ai::fight::openings`): a guard who parries it clangs and
 //! makes a clash that other guards hear. [`show_blow`] moves the drawn
 //! blow after it each frame.
+//!
+//! `Cancel` with the sword raises the block (combat design 7):
+//! [`stamp_block`] stamps its presses and releases as [`stamp_attack`] does,
+//! and the block's fixed step (`crate::vitals::block`) meets each guard's
+//! blow with them. That step also decides, before [`melee`], which attack
+//! presses start a sword cut and pays for it (design 4.5); [`melee`] starts
+//! none on a press it refused ([`SwordGate`]). With the bow `Cancel` still
+//! eases the draw; with the blackjack it only earns a line.
 
 use crate::arrows::Arrow;
 use crate::bridge::v3;
@@ -36,12 +44,13 @@ use crate::sfx::{Sfx, SoundId, steel_clang};
 use crate::stealth::{CarriedLight, Noise, StealthUpdate};
 use crate::viewmodel::blow::{Blow, SLASH_WIND_UP, Shown, Stroke};
 use crate::viewmodel::step::BlowLine;
-use crate::vitals::PlayerHealth;
+use crate::vitals::{PlayerBlock, PlayerHealth};
 use bevy::prelude::*;
 use rr_core::ai::fight::openings::{CutMoment, cut};
 use rr_core::ai::fight::{micros_to_secs, secs_to_micros};
 use rr_core::ai::{BEHIND_DOT, HitOutcome, Micros, SwordBlow, knock_out, startle};
 use rr_core::arc::{Attacker, Kind, State, Strike, Target, WOUND_UP, first_hit_at};
+use rr_core::block::{CancelUse, NO_PARRY, cancel_use};
 use rr_core::bow::BowState;
 use rr_core::inventory::{ArrowKind, Equip, FoodKind, Inventory, InventoryError, ItemKind};
 use rr_core::math::V3;
@@ -374,10 +383,18 @@ pub fn choose_equipment(
                     notify.write(Notify("Nothing to eat.".to_string()));
                 }
             },
-            GameCommand::Cancel => {
-                hands.bow.cancel();
-                hands.held_off = true;
-            }
+            GameCommand::Cancel => match cancel_use(inventory.0.selected) {
+                CancelUse::EaseBow => {
+                    hands.bow.cancel();
+                    hands.held_off = true;
+                }
+                CancelUse::NoParry => {
+                    notify.write(Notify(NO_PARRY.to_string()));
+                }
+                // The block's fixed step raises the block from the stamped
+                // press (`crate::vitals::block`).
+                CancelUse::Block | CancelUse::Nothing => {}
+            },
             _ => {}
         }
     }
@@ -411,7 +428,10 @@ pub fn cap_the_step(hands: Res<Hands>, mut cap: ResMut<SpeedCap>) {
 /// Draws and looses the bow. A draw starts only while an arrow is on the
 /// string, so not during the [`RENOCK`] wait after a shot, and only where
 /// [`may_draw`] lets it: a press in the air waits, and the draw starts once
-/// he stands if the button is still held.
+/// he stands if the button is still held. With the bow in hand stamina
+/// comes back here, once the time without regeneration after a caught blow
+/// has run out (combat design 7); with anything else in hand the block's
+/// fixed step gives it back (`rr_core::block::run_step`).
 #[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn use_bow(
     mut commands: Commands,
@@ -426,15 +446,20 @@ pub fn use_bow(
     mut hands: ResMut<Hands>,
     mut rng: ResMut<AimRng>,
     mut sfx: MessageWriter<Sfx>,
+    block: Option<Res<PlayerBlock>>,
 ) {
+    let resting = block.is_none_or(|b| b.0.no_regen == 0);
+    let bow_in_hand = inventory.0.selected == Some(Equip::Bow);
     // The next arrow comes out of the quiver even with the bow put away.
     if hands.since_release >= 0.0 && !paused.is_paused() {
         hands.since_release += time.delta_secs();
     }
-    if inventory.0.selected != Some(Equip::Bow) || paused.is_paused() || !phase.is_playing() {
+    if !bow_in_hand || paused.is_paused() || !phase.is_playing() {
         hands.bow.cancel();
-        // Stamina comes back with any item in hand (in a menu time stands).
-        health.0.regen_stamina(time.delta_secs());
+        // Stamina comes back with the bow in hand (in a menu time stands).
+        if bow_in_hand && resting {
+            health.0.regen_stamina(time.delta_secs());
+        }
         return;
     }
     let has_arrow = inventory.0.arrows[inventory.0.arrow_kind.index()] > 0;
@@ -450,7 +475,7 @@ pub fn use_bow(
         .update(time.delta_secs(), holding, health.0.stamina);
     if drain > 0.0 {
         health.0.drain_stamina(drain);
-    } else if !holding {
+    } else if !holding && resting {
         health.0.regen_stamina(time.delta_secs());
     }
     if let Some(grain) = draw_grain(power, hands.bow.draw_power()) {
@@ -550,6 +575,82 @@ pub fn stamp_attack(
     }
 }
 
+/// The block button (`Cancel`) for the block of the fixed steps (study S4,
+/// combat design 7): its presses and releases that no fixed step has
+/// reached yet, each with its game time, and the button as the last fixed
+/// step left it. A load and a mission start drop the edges and take the
+/// button as it is held then ([`BlockButton::held_now`]), so a button held
+/// across a load comes in as held, not as a press (D20).
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct BlockButton {
+    /// Edges not reached yet, oldest first.
+    pub edges: VecDeque<Edge>,
+    /// The button is down, as the fixed steps have reached it.
+    pub held: bool,
+    /// The button was down when it was last stamped.
+    pub stamped: bool,
+}
+
+impl BlockButton {
+    /// The button as `actions` hold it now, with no edge waiting.
+    pub fn held_now(actions: Option<&ActionState>) -> Self {
+        let held = actions.is_some_and(|a| a.held(Action::Cancel));
+        Self {
+            edges: VecDeque::new(),
+            held,
+            stamped: held,
+        }
+    }
+}
+
+/// Stamps the presses and releases of the block button with the game
+/// time, before the fixed steps of the frame run, as [`stamp_attack`] does
+/// for the attack button. A paused game takes none.
+pub fn stamp_block(
+    time: Res<Time<Virtual>>,
+    mut cmds: MessageReader<GameCommand>,
+    actions: Res<ActionState>,
+    paused: Res<Overlay>,
+    mut button: ResMut<BlockButton>,
+) {
+    let pressed = cmds.read().filter(|c| **c == GameCommand::Cancel).count() > 0;
+    if paused.is_paused() {
+        return;
+    }
+    let at = time.elapsed();
+    if pressed {
+        button.edges.push_back(Edge { at, down: true });
+        button.stamped = true;
+    }
+    if button.stamped && !actions.held(Action::Cancel) {
+        button.edges.push_back(Edge { at, down: false });
+        button.stamped = false;
+    }
+}
+
+/// The attack presses of the current fixed step for which the block's
+/// step paid a sword cut (combat design 4.5 and 7). [`melee`] starts a
+/// sword blow only on these, so no cut starts unpaid; a press refused for
+/// a raised block or too little stamina is not on the list.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct SwordGate {
+    /// The game times of the paid presses.
+    pub paid: Vec<Duration>,
+}
+
+impl SwordGate {
+    /// Whether the press stamped `at` may start a blow with `selected` in
+    /// hand: a sword blow only when it was paid (it is taken off the list),
+    /// any other as before.
+    pub fn allows(&mut self, at: Duration, selected: Option<Equip>) -> bool {
+        if selected != Some(Equip::Sword) {
+            return true;
+        }
+        let found = self.paid.iter().position(|p| *p == at);
+        found.map(|i| self.paid.remove(i)).is_some()
+    }
+}
+
 /// Where in a fixed step one piece of a blow runs, between two edges of
 /// the attack button, in microseconds from the start of the step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -586,8 +687,9 @@ impl Piece {
 /// each piece of a step between two edges of the button moves it on and
 /// asks the arc rule whether the weapon met a guard or a dummy, until it
 /// lands once. "From behind" is judged when it lands. Switching weapons, a
-/// load or the end of play drops a blow in progress. The drawn blow follows
-/// in [`show_blow`].
+/// load or the end of play drops a blow in progress. A sword blow starts
+/// only on a press the block's step paid for ([`SwordGate`]). The drawn
+/// blow follows in [`show_blow`].
 #[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
 pub fn melee(
     time: Res<Time>,
@@ -600,6 +702,7 @@ pub fn melee(
     mut last: ResMut<LastFrame>,
     mut targets: MeleeTargets,
     mut sfx: MessageWriter<Sfx>,
+    mut gate: Option<ResMut<SwordGate>>,
 ) {
     let end = time.elapsed();
     let start = end.saturating_sub(time.delta());
@@ -643,7 +746,8 @@ pub fn melee(
         let Some(edge) = edge else { break };
         button.edges.pop_front();
         button.held = edge.down;
-        if edge.down {
+        let allowed = |g: &mut ResMut<SwordGate>| g.allows(edge.at, inventory.0.selected);
+        if edge.down && gate.as_mut().is_none_or(allowed) {
             start_blow(*phase, &inventory, &mut hands);
         }
     }
@@ -1000,10 +1104,15 @@ impl Plugin for EquipmentPlugin {
         app.init_resource::<Hands>()
             .init_resource::<LastFrame>()
             .init_resource::<AttackButton>()
+            .init_resource::<BlockButton>()
+            .init_resource::<SwordGate>()
             .init_resource::<AimRng>()
             .init_resource::<CarriedLight>()
             .add_message::<Noise>()
-            .add_systems(PreUpdate, stamp_attack.after(crate::player::send_commands))
+            .add_systems(
+                PreUpdate,
+                (stamp_attack, stamp_block).after(crate::player::send_commands),
+            )
             .add_systems(
                 Update,
                 (

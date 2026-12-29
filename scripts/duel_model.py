@@ -13,13 +13,18 @@ Usage, from the repository root (standard library only):
     python3 scripts/duel_model.py table --contact 0.2175 --duels 150 --jobs 4
     python3 scripts/duel_model.py compare --contact 0.2175 --duels 150 --jobs 4
     python3 scripts/duel_model.py figures
+    python3 scripts/duel_model.py wall --contact 0.195 --jobs 4
 
 "table" prints the shares of won duels, "compare" adds N1's shares and the
-differences, "figures" prints the fixed figures of design section 12.
+differences, "figures" prints the fixed figures of design section 12, "wall"
+the shares of an average player in the open and with his back to a wall
+(design 12, the wall case). The wall command takes no --duels: it runs 150
+duels for a share of 0 % or 100 %, else 600.
 """
 
 import argparse
 import dataclasses
+import functools
 import heapq
 import math
 import multiprocessing
@@ -72,6 +77,7 @@ BLOCK_DRAIN = 0.05  # per second held
 BLOCK_NO_REGEN = 1.5
 BLOCK_ARC = math.radians(60.0)
 BROKEN_SHARE = 0.5
+BLOCK_WALK = 0.5  # walking speed with the block up, times the normal speed
 REGEN = 0.25  # times the stamina cap, per second
 
 # The player's body (health.rs, player motor).
@@ -101,6 +107,11 @@ SKILLS = {
     "novice": (0.38, 0.08),
 }
 
+# The wall case (design 12, Q79): the player's centre 0.3 m from the wall,
+# his back against it, as in the game's test
+# guards::tests::with_his_back_to_a_wall_two_and_three_guards_strike_from_his_sides.
+BACK_TO_WALL = 0.3
+
 START_BEARINGS = (0.0, math.radians(40.0), math.radians(-40.0))
 FRONT_BEARINGS = (0.0, math.radians(35.0), math.radians(-35.0))
 
@@ -113,7 +124,9 @@ class Setup:
     tier: str = "militia"  # "militia" or "mail"
     layout: str = "places"  # "places" (design 6.3) or "front" (a corridor)
     tokens: str = "n1"  # "n1": two tokens from three guards on; "one"
-    strategy: str = "step"  # "still", "block", "step", "held", "lead"
+    # "still", "block", "step", "held", "lead", or "both": steps back while
+    # the step can still dodge the blow, else blocks (Duel.step_or_block).
+    strategy: str = "step"
     skill: str = "average"
     contact: float = SLASH_CONTACT_N1
     on_places: bool = False  # start in the stand-off on the places
@@ -133,6 +146,11 @@ class Setup:
     # gives no ground to a player who steps towards him (tried in S2).
     give_ground: bool = True
     late_block: bool = False  # a block that rises in the strike still counts
+    # A straight wall behind the player: his centre stands this far from
+    # its face at the start, m (BACK_TO_WALL: his back against it). No
+    # body passes it and no place lies behind it (design 12, the wall case,
+    # Q79, D15). None: the open floor.
+    wall: float | None = None
 
 
 @dataclasses.dataclass
@@ -206,13 +224,20 @@ class Duel:
         self.last_press = -math.inf
         self.last_answer = -math.inf
         self.answered = {}  # guard id -> (blow, time)
+        self.dodge = {}  # "both": guard id -> the blow he steps back from
+        self.block_for = set()  # "both": (guard id, blow) he blocks
         self.events = []
         self.seq = 0
         self.hits = 0
         self.log = []
         self.contacts = []
+        # The least x of a body's centre: the wall stands behind the player,
+        # who starts at the origin facing the guards along +x.
+        self.wall_x = None if setup.wall is None else BODY / 2.0 - setup.wall
         bearings = FRONT_BEARINGS if setup.layout == "front" else START_BEARINGS
         if setup.on_places and setup.layout == "places":
+            if setup.wall is not None and setup.guards > 1:
+                raise ValueError("places round the whole circle lie in the wall")
             bearings = [2.0 * math.pi * k / setup.guards for k in range(setup.guards)]
         dist = HOLD if setup.on_places else setup.start
         self.guards = []
@@ -255,18 +280,96 @@ class Duel:
         heapq.heappush(self.events, (time, self.seq, kind, gid, blow))
         self.seq += 1
 
+    def anchor(self, alive):
+        """The guard who keeps his bearing, and whether he reaches the player
+        (the game's fight_places, review of F2): the lowest id of the guards
+        in reach; with none in reach, the nearest (of equal ones, up to
+        rounding, the lower id)."""
+        reach = [g for g in alive if self.dist(g) <= GUARD_REACH + EPS]
+        if reach:
+            return min(reach, key=lambda g: g.gid), True
+        near = min(self.dist(g) for g in alive)
+        return (
+            min((g for g in alive if self.dist(g) <= near + EPS), key=lambda g: g.gid),
+            False,
+        )
+
     def places(self):
+        """The bearing of each guard's place, or None for a guard with none,
+        who counts as at his place: a lone guard and an anchor in reach,
+        who strike from where they stand (design 6.3, review of F2)."""
         alive = self.alive()
         if self.s.layout == "front":
             return {g.gid: FRONT_BEARINGS[g.slot] for g in alive}
-        anchor = alive[0]
+        if len(alive) < 2:
+            return {g.gid: None for g in alive}
+        anchor, in_reach = self.anchor(alive)
         a0 = self.bearing(anchor)
-        rest = sorted(alive[1:], key=lambda g: (self.bearing(g) - a0) % (2 * math.pi))
+        rest = sorted(
+            (g for g in alive if g is not anchor),
+            key=lambda g: ((self.bearing(g) - a0) % (2 * math.pi), g.gid),
+        )
         step = 2.0 * math.pi / len(alive)
-        out = {anchor.gid: a0}
+        out = {anchor.gid: None if in_reach else a0}
+        taken = [(anchor.x, anchor.y) if in_reach else self.place_point(a0)]
         for k, g in enumerate(rest, start=1):
-            out[g.gid] = a0 + k * step
+            place = self.free_place(g, a0 + k * step, taken)
+            out[g.gid] = place
+            taken.append((g.x, g.y) if place is None else self.place_point(place))
         return out
+
+    def free_place(self, g, bearing, taken):
+        """The place on the circle at bearing, or, where it lies behind the
+        wall or within a body of a spot given before (taken), the free point
+        of the circle nearest to it, of equal ones the one nearer the guard
+        (the game's fight_places: the nearest cell he can walk to). With no
+        free point, None: he strikes from where he stands."""
+        if self.free(self.place_point(bearing), taken):
+            return bearing
+        qx, qy = self.place_point(bearing)
+        # The nearest free point of the circle ends a blocked arc: at the
+        # wall, or a body's width from a spot of taken.
+        ends = []
+        if self.wall_x is not None:
+            edge = math.acos(max(-1.0, min(1.0, (self.wall_x - self.px) / HOLD)))
+            ends += [edge, -edge]
+        for tx, ty in taken:
+            r = math.hypot(tx - self.px, ty - self.py)
+            if r < EPS:
+                continue
+            c = (HOLD * HOLD + r * r - BODY * BODY) / (2.0 * HOLD * r)
+            if abs(c) <= 1.0:
+                t = math.atan2(ty - self.py, tx - self.px)
+                ends += [t + math.acos(c), t - math.acos(c)]
+        best = None
+        for b in ends:
+            x, y = self.place_point(b)
+            if not self.free((x, y), taken):
+                continue
+            key = (math.hypot(x - qx, y - qy), math.hypot(x - g.x, y - g.y))
+            if best is None or key < best[0]:
+                best = (key, b)
+        return None if best is None else best[1]
+
+    def free(self, point, taken):
+        """Whether a body may stand at point: before the wall and a body's
+        width from each spot of taken."""
+        x, y = point
+        if self.wall_x is not None and x < self.wall_x - EPS:
+            return False
+        return all(math.hypot(x - tx, y - ty) >= BODY - EPS for tx, ty in taken)
+
+    def round_to(self, place, bearing):
+        """How far round the player a guard at bearing walks to place: the
+        short way, or with a wall the way in front of the player."""
+        if self.wall_x is None:
+            return wrap(place - bearing)
+        return wrap(place) - bearing
+
+    def keep_off_wall(self, body):
+        """Puts a guard who would stand in the wall at its face."""
+        if self.wall_x is not None and body.x < self.wall_x:
+            body.x = self.wall_x
 
     def place_point(self, bearing):
         return self.px + HOLD * math.cos(bearing), self.py + HOLD * math.sin(bearing)
@@ -301,15 +404,17 @@ class Duel:
                 g.state = "approach"
 
     def block_counts(self, g):
+        # A block counts when raised before the strike began; at its exact
+        # start it is late (rr_core/src/block.rs, judge_contact: age > strike).
         latest = g.contact if self.s.late_block else g.ws + WINDUP
-        if not self.block_up or self.block_since > latest + EPS:
+        if not self.block_up or self.block_since >= latest - EPS:
             return False
         if abs(wrap(self.bearing(g) - self.view)) > BLOCK_ARC + EPS:
             return False
         if self.s.strategy != "block":
             return True
         blow, when = self.answered.get(g.gid, (None, math.inf))
-        return blow == g.blow and when <= g.ws + WINDUP + EPS
+        return blow == g.blow and when < g.ws + WINDUP - EPS
 
     def guard_contact(self, g):
         to_player = math.atan2(self.py - g.y, self.px - g.x)
@@ -366,7 +471,11 @@ class Duel:
             for g in alive:
                 if g.token or g.state != "standoff" or self.t < g.pause_end - EPS:
                     continue
-                qx, qy = self.place_point(places[g.gid])
+                place = places[g.gid]
+                if place is None:
+                    ready.append(g)
+                    continue
+                qx, qy = self.place_point(place)
                 if math.hypot(g.x - qx, g.y - qy) <= PLACE_TOLERANCE + EPS:
                     ready.append(g)
             if not ready:
@@ -382,7 +491,7 @@ class Duel:
     # -- the player ----------------------------------------------------
     def on_windup(self, g):
         s = self.s
-        if s.strategy not in ("block", "step"):
+        if s.strategy not in ("block", "step", "both"):
             return
         if s.answer_at is not None:
             answer = self.t + s.answer_at
@@ -419,7 +528,10 @@ class Duel:
             if kind == "answer" and g.blow == blow and self.busy(g):
                 self.view = self.bearing(g)
                 self.answered[gid] = (blow, self.t)
-                if self.s.strategy == "block":
+                if self.s.strategy == "both" and self.step_or_block(g) == "step":
+                    self.dodge[gid] = blow
+                elif self.s.strategy in ("block", "both"):
+                    self.block_for.add((gid, blow))
                     when = max(self.t, g.ws + BLOCK_INTO_WINDUP)
                     self.push(when, "raise", gid, blow)
             elif kind == "raise" and g.blow == blow and self.busy(g):
@@ -438,6 +550,8 @@ class Duel:
             self.busy(o) for o in self.alive() if o is not g
         ):
             return
+        if s.strategy == "both" and self.blocking(g):
+            return  # a cut would drop the block another blow needs
         if self.blow is not None or self.t - self.last_press < BLOW_GATE - EPS:
             return
         if self.stamina < BLOW_COST - EPS:
@@ -449,6 +563,32 @@ class Duel:
         self.view = self.bearing(g)
         self.block_up = False
         self.blow = [g, kind, self.t + self.contact_of(kind), self.t + end, False]
+
+    def step_or_block(self, g):
+        """The answer of a player who both steps back and blocks ("both"), to
+        the wind-up of g, at the moment he answers: a step back while it can
+        still dodge the blow, else the block. The step can dodge when it
+        starts no later in the wind-up than latest_step_start for his health
+        (design 12: 0.52 s healthy), and when the wall leaves room behind him
+        for the step to STEP_TO (at a wall the step is cut short)."""
+        if self.t - g.ws > latest_step_start(self.hp) + EPS:
+            return "block"
+        d = max(self.dist(g), EPS)
+        away = (self.px - g.x) / d
+        if self.wall_x is not None and away < -EPS:
+            room = (self.px - self.wall_x) / -away
+            if room < STEP_TO - d - EPS:
+                return "block"
+        return "step"
+
+    def blocking(self, g):
+        """Whether he blocks the blow of a guard other than g who winds up
+        or strikes ("both")."""
+        return any(
+            self.busy(o) and (o.gid, o.blow) in self.block_for
+            for o in self.alive()
+            if o is not g
+        )
 
     def player_blow(self):
         if self.blow is None:
@@ -488,6 +628,12 @@ class Duel:
                 continue
             if s.strategy == "step" and s.cut == "after":
                 self.push(self.t + CUT_AFTER_CONTACT, "press", g.gid, g.blow)
+            elif s.strategy == "both":
+                self.block_for.discard((g.gid, g.blow))
+                if not self.blocking(g):
+                    self.block_up = False
+                    self.want_block = False
+                self.push(self.t + CUT_AFTER_CONTACT, "press", g.gid, g.blow)
             elif s.strategy == "block":
                 if not any(self.busy(o) for o in self.alive()):
                     self.block_up = False
@@ -524,13 +670,15 @@ class Duel:
     # -- movement ------------------------------------------------------
     def move_player(self):
         want_x = want_y = 0.0
-        if self.s.strategy == "step":
+        if self.s.strategy in ("step", "both"):
             sx = sy = 0.0
             for g in self.alive():
                 blow, _ = self.answered.get(g.gid, (None, 0.0))
                 d = self.dist(g)
                 if blow != g.blow or not self.busy(g) or d >= STEP_TO:
                     continue
+                if self.s.strategy == "both" and self.dodge.get(g.gid) != g.blow:
+                    continue  # he blocks this blow
                 closing = max(0.0, self.away_speed(g, d) - FOLLOW)
                 if STEP_TO - d <= closing * closing / (2.0 * ACCEL):
                     continue  # brakes to stop at STEP_TO
@@ -538,8 +686,9 @@ class Duel:
                 sy += (self.py - g.y) / d
             norm = math.hypot(sx, sy)
             if norm > EPS:
-                want_x = sx / norm * WALK * self.speed
-                want_y = sy / norm * WALK * self.speed
+                walk = WALK * self.speed * (BLOCK_WALK if self.block_up else 1.0)
+                want_x = sx / norm * walk
+                want_y = sy / norm * walk
         dx, dy = want_x - self.vx, want_y - self.vy
         dv = math.hypot(dx, dy)
         if dv > ACCEL * DT:
@@ -557,6 +706,10 @@ class Duel:
                 if inward < 0.0:
                     self.vx -= inward * nx
                     self.vy -= inward * ny
+        if self.wall_x is not None and self.px < self.wall_x:
+            # He stops at the wall and slides along it.
+            self.px = self.wall_x
+            self.vx = max(0.0, self.vx)
 
     def move_guards(self):
         places = self.places()
@@ -577,11 +730,15 @@ class Duel:
                 if d - step <= HOLD + 1e-6:
                     self.stand_off(g)
             elif g.state == "standoff" and self.s.hold_first:
-                self.hold_then_walk_round(g, d, ux, uy, places[g.gid])
+                place = places[g.gid]
+                if place is None:  # he holds the stand-off where he stands
+                    place = self.bearing(g)
+                self.hold_then_walk_round(g, d, ux, uy, place)
                 g.facing = to_player
             elif g.state == "standoff":
                 b = self.bearing(g)
-                turn = max(-0.5, min(0.5, wrap(places[g.gid] - b)))
+                place = b if places[g.gid] is None else places[g.gid]
+                turn = max(-0.5, min(0.5, self.round_to(place, b)))
                 ax, ay = self.place_point(b + turn)
                 gap = math.hypot(ax - g.x, ay - g.y)
                 step = min(RUN * DT, gap)
@@ -611,6 +768,8 @@ class Duel:
                     half = (BODY - d) / 2.0
                     a.x, a.y = a.x + nx * half, a.y + ny * half
                     b.x, b.y = b.x - nx * half, b.y - ny * half
+        for g in alive:
+            self.keep_off_wall(g)
 
     def hold_then_walk_round(self, g, d, ux, uy, place):
         """Stand-off, read as: hold 1.0 m first, walk round with the rest."""
@@ -619,7 +778,7 @@ class Duel:
         if not self.s.give_ground:
             radial = max(0.0, radial)
         rest = math.sqrt(max(0.0, budget * budget - radial * radial))
-        side = max(-rest, min(rest, wrap(place - self.bearing(g)) * HOLD))
+        side = max(-rest, min(rest, self.round_to(place, self.bearing(g)) * HOLD))
         # (ux, uy) points at the player; (-uy, ux) turns the bearing positive.
         g.x += ux * radial + uy * side
         g.y += uy * radial - ux * side
@@ -668,6 +827,7 @@ def first_blow_hits(answer_at, hp):
     return next(w for _, w in log if w in ("hit", "missed")) == "hit"
 
 
+@functools.cache
 def latest_step_start(hp):
     """The latest start of a step back that avoids the blow, s into the wind-up."""
     low, high = 0.0, WINDUP + STRIKE
@@ -742,15 +902,24 @@ class Cell:
         return round(100.0 * count / self.duels)
 
 
+STRATEGIES = ("block", "step", "both")
+
+
 def cell_seed(row, strategy, skill, duel):
-    """A fixed seed for each duel of the table, the same for every contact."""
+    """A fixed seed for each duel of the table, the same for every contact.
+    A player who does both ("both") gets the seeds of the step back, so the
+    two are paired."""
+    strategy = min(strategy, 1)
     return ((row * 2 + strategy) * 3 + skill) * 100_000 + duel
 
 
 def run_cell(args):
-    row, strategy, skill, contact, duels, hold_first = args
+    """One cell of the table; a seventh item of args, when given, is the wall
+    (Setup.wall)."""
+    row, strategy, skill, contact, duels, hold_first = args[:6]
+    wall = args[6] if len(args) > 6 else None
     _, guards, tier, layout, tokens, _ = ROWS[row]
-    name = ("block", "step")[strategy]
+    name = STRATEGIES[strategy]
     setup = Setup(
         guards=guards,
         tier=tier,
@@ -760,6 +929,7 @@ def run_cell(args):
         skill=SKILL_ORDER[skill],
         contact=contact,
         hold_first=hold_first,
+        wall=wall,
     )
     won = clean = dead = 0
     dead_time = 0.0
@@ -787,6 +957,58 @@ def table(contact, duels=150, jobs=1, hold_first=True):
         with ProcessPoolExecutor(max_workers=jobs, mp_context=context) as pool:
             return dict(pool.map(run_cell, work))
     return dict(map(run_cell, work))
+
+
+# The wall case (design 12, Q79, D15): an average player against one, two and
+# three guards in militia, in the open and with his back to a wall; the rows
+# of ROWS, so the seeds are those of the table.
+WALL_ROWS = (0, 2, 4)
+SMALL, LARGE = 150, 600  # duels for a share of 0 % or 100 %, and for any other
+
+
+def sized_cell(args):
+    """A cell of SMALL duels, run again with LARGE when its share won lies
+    between 0 % and 100 % (plan v0.11.0, S2). args as for run_cell, without
+    the count of duels."""
+    row, strategy, skill, contact, hold_first, wall = args
+    key, cell = run_cell((row, strategy, skill, contact, SMALL, hold_first, wall))
+    if 0 < cell.won < cell.duels:
+        key, cell = run_cell((row, strategy, skill, contact, LARGE, hold_first, wall))
+    return (key, wall), cell
+
+
+def wall_table(contact=SLASH_CONTACT, jobs=1, strategies=("step",)):
+    """{(row, strategy, skill, wall): Cell} of an average player, in the
+    open (wall None) and with his back to a wall (BACK_TO_WALL)."""
+    work = [
+        (row, STRATEGIES.index(name), 1, contact, True, wall)
+        for name in strategies
+        for row in WALL_ROWS
+        for wall in (None, BACK_TO_WALL)
+    ]
+    if jobs > 1:
+        methods = multiprocessing.get_all_start_methods()
+        context = multiprocessing.get_context("fork") if "fork" in methods else None
+        with ProcessPoolExecutor(max_workers=jobs, mp_context=context) as pool:
+            done = list(pool.map(sized_cell, work))
+    else:
+        done = list(map(sized_cell, work))
+    return {key + (wall,): cell for (key, wall), cell in done}
+
+
+def wall_markdown(cells):
+    """The wall case as Markdown: won %, won without a hit %, duels."""
+    lines = [
+        "| Guards (militia), average player | Strategy | In the open | Back to a wall |",
+        "|---|---|---|---|",
+    ]
+    for (row, name, skill, wall), cell in cells.items():
+        if wall is not None:
+            continue
+        walled = cells[(row, name, skill, BACK_TO_WALL)]
+        texts = [f"{text_cell(c)} ({c.duels} duels)" for c in (cell, walled)]
+        lines.append(f"| {ROWS[row][0]} | {name} | {texts[0]} | {texts[1]} |")
+    return "\n".join(lines)
 
 
 def text_cell(cell):
@@ -872,7 +1094,7 @@ def figures():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=("table", "compare", "figures"))
+    parser.add_argument("command", choices=("table", "compare", "figures", "wall"))
     parser.add_argument("--contact", type=float, default=SLASH_CONTACT_N1)
     parser.add_argument("--duels", type=int, default=150)
     parser.add_argument("--jobs", type=int, default=1)
@@ -884,6 +1106,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "figures":
         print(figures())
+        return 0
+    if args.command == "wall":
+        cells = wall_table(args.contact, args.jobs, ("step", "block", "both"))
+        print(
+            f"Slash contact {args.contact} s, {SMALL} duels for a share of 0 % "
+            f"or 100 %, else {LARGE}; the seeds of the table.\n"
+        )
+        print(wall_markdown(cells))
         return 0
     hold_first = not args.walk_round_first
     cells = table(args.contact, args.duels, args.jobs, hold_first)

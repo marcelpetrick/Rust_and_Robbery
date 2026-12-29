@@ -649,3 +649,149 @@ fn the_sneak_retry_finds_gerald_on_his_round_after_he_kept_away() {
     }
     assert_eq!(step(&app), Some(TutorialStep::SneakPastGuard));
 }
+
+/// Gerald fights a lit player one metre west of him in the yard, who
+/// holds `selected`.
+fn gerald_fights(app: &mut App, selected: Option<rr_core::inventory::Equip>) -> Entity {
+    let mut inv = rr_core::inventory::Inventory::new();
+    inv.sword = true;
+    inv.selected = selected;
+    app.world_mut().resource_mut::<PlayerInventory>().0 = inv;
+    let g = app
+        .world_mut()
+        .query_filtered::<Entity, With<GuardBrain>>()
+        .single(app.world())
+        .unwrap();
+    let gf = app.world().get::<Transform>(g).unwrap().translation;
+    let p = gf + Vec3::new(-1.0, 0.0, 0.0);
+    place(app, p, gf + Vec3::Y * 1.6);
+    app.world_mut().spawn((
+        Transform::from_translation(p + Vec3::new(0.0, 1.2, 0.5)),
+        crate::level::GameLight {
+            id: 99,
+            kind: crate::level::blueprint::LightKind::Brazier,
+            radius: 9.0,
+            intensity: 1.0,
+            lit: true,
+        },
+    ));
+    let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+    b.0.patrol = vec![rr_core::math::V3::new(gf.x, gf.y, gf.z)];
+    b.0.state = AwarenessState::Pursuit;
+    b.0.suspicion = 1.0;
+    b.0.last_known = Some(rr_core::math::V3::new(p.x, p.y, p.z));
+    g
+}
+
+/// Runs until Gerald is in `phase`, and one frame more for the lines.
+fn run_to(app: &mut App, g: Entity, phase: rr_core::ai::FightPhase) {
+    for _ in 0..400 {
+        let fight = app.world().get::<GuardBrain>(g).unwrap().0.fight;
+        if fight.is_some_and(|f| f.phase == phase) {
+            run(app, 1);
+            return;
+        }
+        run(app, 1);
+    }
+    panic!("{phase:?} never came");
+}
+
+fn mentor(app: &App) -> Option<String> {
+    app.world().resource::<Subtitles>().current_text()
+}
+
+/// The hint as the subtitle shows it, with the mentor's name.
+fn hint(app: &App, sword: bool) -> String {
+    let line = block_hint(sword, app.world().resource::<InputBindings>());
+    format!("Benedikt: {line}")
+}
+
+#[test]
+fn the_yard_tells_you_how_to_block_when_gerald_winds_up() {
+    let mut app = game_app();
+    let g = gerald_fights(&mut app, Some(rr_core::inventory::Equip::Sword));
+    run_to(&mut app, g, rr_core::ai::FightPhase::StandOff);
+    assert_ne!(
+        mentor(&app),
+        Some(hint(&app, true)),
+        "not before he winds up"
+    );
+    run_to(&mut app, g, rr_core::ai::FightPhase::WindUp);
+    assert_eq!(mentor(&app), Some(hint(&app, true)));
+    assert!(mentor(&app).unwrap().contains("Hold Right Mouse"));
+    assert!(app.world().resource::<LessonTracker>().block_hint_shown);
+}
+
+#[test]
+fn the_block_hint_names_the_sword_key_with_empty_hands() {
+    let mut app = game_app();
+    let g = gerald_fights(&mut app, None);
+    run_to(&mut app, g, rr_core::ai::FightPhase::WindUp);
+    let line = mentor(&app).unwrap();
+    assert_eq!(line, hint(&app, false));
+    assert!(line.contains("Press 2 for the sword"), "{line}");
+}
+
+#[test]
+fn the_block_hint_shows_once_per_visit() {
+    use rr_core::ai::FightPhase;
+    let mut app = game_app();
+    let g = gerald_fights(&mut app, Some(rr_core::inventory::Equip::Sword));
+    run_to(&mut app, g, FightPhase::WindUp);
+    assert_eq!(mentor(&app), Some(hint(&app, true)));
+    app.world_mut().resource_mut::<Subtitles>().clear_mentor();
+    // His next blow: the recovery, the pause and another wind-up.
+    run_to(&mut app, g, FightPhase::Recovery);
+    app.world_mut()
+        .resource_mut::<crate::vitals::PlayerHealth>()
+        .0
+        .hp = 100.0;
+    for _ in 0..240 {
+        run(&mut app, 1);
+        assert_ne!(mentor(&app), Some(hint(&app, true)));
+    }
+    let fight = app.world().get::<GuardBrain>(g).unwrap().0.fight;
+    assert!(fight.is_some(), "he fought on");
+}
+
+#[test]
+fn the_block_hint_is_not_saved() {
+    use rr_core::ai::FightPhase;
+    let mut app = game_app();
+    let g = gerald_fights(&mut app, Some(rr_core::inventory::Equip::Sword));
+    run_to(&mut app, g, FightPhase::WindUp);
+    assert!(app.world().resource::<LessonTracker>().block_hint_shown);
+    let save = crate::savegame::capture(app.world_mut());
+    crate::savegame::apply(app.world_mut(), &save);
+    assert!(
+        !app.world().resource::<LessonTracker>().block_hint_shown,
+        "a load forgets it"
+    );
+    app.world_mut().resource_mut::<Subtitles>().clear_mentor();
+    // So his next wind-up brings it once more.
+    run_to(&mut app, g, FightPhase::Recovery);
+    app.world_mut()
+        .resource_mut::<crate::vitals::PlayerHealth>()
+        .0
+        .hp = 100.0;
+    run_to(&mut app, g, FightPhase::WindUp);
+    assert_eq!(mentor(&app), Some(hint(&app, true)));
+}
+
+#[test]
+fn the_block_hint_waits_for_gerald_in_the_yard() {
+    use rr_core::ai::FightPhase;
+    // Another guard of the yard winds up: no hint.
+    let mut app = game_app();
+    let g = gerald_fights(&mut app, Some(rr_core::inventory::Equip::Sword));
+    app.world_mut().get_mut::<GuardInfo>(g).unwrap().name = "Dieter".into();
+    run_to(&mut app, g, FightPhase::WindUp);
+    assert!(!app.world().resource::<LessonTracker>().block_hint_shown);
+    // Gerald, but the selected mission is not the yard: no hint.
+    let mut app = game_app();
+    let g = gerald_fights(&mut app, Some(rr_core::inventory::Equip::Sword));
+    app.insert_resource(SelectedMission(MissionId::Warehouse));
+    run_to(&mut app, g, FightPhase::WindUp);
+    assert!(!app.world().resource::<LessonTracker>().block_hint_shown);
+    assert_ne!(mentor(&app), Some(hint(&app, true)));
+}

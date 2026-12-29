@@ -20,9 +20,12 @@ use crate::hud::{BRASS, HudLayer, PARCHMENT, SOOT, SubtitleLine, Subtitles};
 use crate::input::InputBindings;
 use crate::interact::{Dummy, Mission, PlayerInventory, YardState};
 use crate::level::blueprint::LevelLayout;
+use crate::mission_level::SelectedMission;
 use crate::player::motor::{Motion, Stance};
 use crate::player::{GameCommand, Phase, PlayerState};
 use bevy::prelude::*;
+use rr_core::campaign::MissionId;
+use rr_core::inventory::Equip;
 use rr_core::mission::{MissionState, TutorialProgress, TutorialStep};
 
 /// Metres to walk for the first lesson.
@@ -347,6 +350,33 @@ pub fn announce_lesson(
     }
 }
 
+/// The mentor's block hint (Q92, D23): the first time in a visit to the
+/// yard that Gerald begins a wind-up at the player, the line says how to
+/// block, with the player's keys, and names the sword's key too when the
+/// sword is not in hand. It replaces the mentor line on screen, as it
+/// matters for the next 0.6 s.
+pub fn hint_block(
+    mut events: MessageReader<GuardEvent>,
+    guards: Query<&GuardInfo>,
+    selected: Res<SelectedMission>,
+    inventory: Res<PlayerInventory>,
+    bindings: Res<InputBindings>,
+    mut tracker: ResMut<LessonTracker>,
+    mut subtitles: ResMut<Subtitles>,
+) {
+    let gerald = |e: Entity| guards.get(e).is_ok_and(|i| i.name == "Gerald");
+    let winds_up = events
+        .read()
+        .any(|e| matches!(*e, GuardEvent::WindUp(g) if gerald(g)));
+    if selected.0 != MissionId::Tutorial || !block_hint_due(&tracker, winds_up) {
+        return;
+    }
+    tracker.block_hint_shown = true;
+    let line = block_hint(inventory.0.selected == Some(Equip::Sword), &bindings);
+    subtitles.clear_mentor();
+    subtitles.push(SubtitleLine::mentor(&line, LESSON_SECONDS));
+}
+
 /// Counts alarms for the mission statistics.
 pub fn count_alarms(mut events: MessageReader<GuardEvent>, mut mission: ResMut<Mission>) {
     for e in events.read() {
@@ -467,7 +497,7 @@ impl Plugin for TutorialPlugin {
             .add_systems(Startup, spawn_tutorial_ui)
             .add_systems(
                 FixedUpdate,
-                (count_alarms, advance_lessons)
+                (count_alarms, advance_lessons, hint_block)
                     .chain()
                     .in_set(TutorialUpdate)
                     .after(crate::guards::GuardUpdate),
