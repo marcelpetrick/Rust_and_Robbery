@@ -52,8 +52,8 @@ points and known limits").
 
 ### 0.12.0 "the fight, part 5"
 
-Plan: [plans/v0.12.0.md](plans/v0.12.0.md), revision 2 (11 commits, 12 with the profiling run; questions Q94 to Q97;
-red-team pass 1 worked in, pass 2 and the studies due). It also has
+Plan: [plans/v0.12.0.md](plans/v0.12.0.md), revision 3 (11 commits, 12 with the profiling run P12; questions Q94 to
+Q97 and Q102 to Q104; red-team passes 1 and 2 worked in, pass 3 and the studies due). It also has
 three tidy-ups: `BlowLine` and its door `Leaf` into `interact/blow_line.rs`, the dead guard side of `Frame::shield`,
 boards and beams under the warehouse roof.
 

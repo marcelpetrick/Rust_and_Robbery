@@ -1315,3 +1315,27 @@ Proposal: leave it. Three guards stay a reason to run, and a rare win by a very 
 
 - Answer: **GO** (proposed 2026-12-29; holds unless you change it).
 - Other choice: a shorter pause between the blows of three guards.
+
+## Q102. A guard who fights you on a stair: where does a blow throw him? (2026-12-29, for 0.12.0)
+
+Proposal: along the stair. He strikes from his tread and never walks round you there. A blow that staggers him slides
+him along the treads, away from you; a slide past the end of the stair stops on that floor.
+
+- Answer: **GO** (proposed 2026-12-29; holds unless you change it).
+- Other choice: a staggered guard stays on his tread (simpler, but a blow then wins you no room on a stair).
+
+## Q103. Does a guard who circles you fall on his face? (2026-12-29, for 0.12.0)
+
+Proposal: no. Only a guard who runs at you or after you (a chase, an approach, a search) falls forward when you cut him
+down. A guard who walks round you before his blow falls by the side of the blow, though he moves fast.
+
+- Answer: **GO** (proposed 2026-12-29; holds unless you change it).
+- Other choice: every guard who moves fast falls forward, also while he circles you.
+
+## Q104. Does a guard killed on a stair sit against the steps? (2026-12-29, for 0.12.0)
+
+Proposal: no. A body on a stair lies along the treads. Only a wall or a table close behind him sits him down.
+
+- Answer: **GO** (proposed 2026-12-29; holds unless you change it).
+- Other choice: the step behind him counts as a wall, and a guard killed on a stair sits on it (one more fall to fit
+  to the treads).
