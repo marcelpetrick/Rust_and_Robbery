@@ -1293,3 +1293,14 @@ from which he has a free line. In a corridor or a doorway, where there is no suc
 - Answer: **GO** (proposed 2026-12-29; holds unless you change it).
 - Other choice: every guard walks to a place on the circle, also when he is alone (he circles you more, and his first
   blow comes later).
+
+## Q99. What does a guard do who cannot reach you? (2026-12-29, for 0.11.0)
+
+Proposal, as built: an armed guard who has you out of reach stands still and watches you for one second, on ledges as
+on ladders, ropes and high treads of a stair. Then he shouts the alarm once per hunt, walks to the nearest spot out of
+your sight (at most 10 m of walking) and waits there; after 20 s he gives up. Servants and sleepers do this at once,
+because they carry no weapon.
+
+- Answer: **GO** (proposed 2026-12-29; holds unless you change it).
+- Other choice: he runs to the wall below you during that second (as before; he then often loses sight of you and
+  only searches).
