@@ -7,14 +7,16 @@
 //! ends at the same moment of game time whatever the length of the step
 //! (study S3): a step that crosses a boundary carries the rest of its time
 //! into the next phase, and each boundary is reported with its time inside
-//! the step ([`FightCues`]). One attack token serves all guards together:
-//! a guard begins a wind-up only in the step in which [`share_tokens`] gives
-//! it to him, and holds it until his strike ends.
+//! the step ([`FightCues`]). One or two guards who fight the player share
+//! one attack token, three or more two ([`token_count`]): a guard begins a
+//! wind-up only in the step in which [`share_tokens`] gives him one, and
+//! holds it until his strike ends. Two or more guards stand round the player
+//! on their [`places`] and wind up only there.
 
 use serde::{Deserialize, Serialize};
 
 use super::{Guard, GuardId, GuardOutput, Perception, flat_distance, pursue};
-use crate::body::{GUARD_BLOW, GUARD_STAND_OFF};
+use crate::body::{EDGE_TOLERANCE, GUARD_BLOW, GUARD_STAND_OFF};
 use crate::bow::BowState;
 use crate::health::DamageCause;
 use crate::math::V3;
@@ -63,8 +65,16 @@ pub const FIGHT_TURN_RATE: f32 = 1.5;
 pub const STAND_OFF_SLACK: f32 = 0.01;
 /// Half the arc in front of a guard in which his strike lands, in degrees.
 pub const STRIKE_HALF_ARC_DEG: f32 = 60.0;
-/// Attack tokens that serve all guards together until F2.
-pub const TOKENS: usize = 1;
+/// From this many guards in a fight on there are two attack tokens, else
+/// one (design 6.3, N1).
+pub const SECOND_TOKEN_FROM: usize = 3;
+/// A second token's wind-up begins at least this long after the first's
+/// (design 6.3, N1).
+pub const SECOND_TOKEN_LAG: Micros = 300_000;
+/// Radius of the circle of places round the player, in metres (design 6.3).
+pub const PLACE_RADIUS: f32 = 1.0;
+/// A guard winds up only this close to his place, on the ground, in metres.
+pub const PLACE_TOLERANCE: f32 = 0.3;
 /// Damage of a guard's sword at contact.
 pub const SWORD_DAMAGE: f32 = 50.0;
 /// Damage of Gerald's wooden practice sword at contact.
@@ -213,6 +223,16 @@ impl Fight {
         (micros_to_secs(self.elapsed) / micros_to_secs(length)).min(1.0)
     }
 
+    /// How long ago the wind-up of the blow under way began: in the wind-up
+    /// and the strike; none in another phase.
+    pub fn blow_age(&self) -> Option<Micros> {
+        match self.phase {
+            FightPhase::WindUp => Some(self.elapsed),
+            FightPhase::Strike => Some(WIND_UP + self.elapsed),
+            _ => None,
+        }
+    }
+
     /// How long he has been ready: the time in the stand-off past his
     /// pause. None in another phase or before the pause has run out.
     pub fn ready_wait(&self) -> Option<Micros> {
@@ -280,6 +300,93 @@ pub struct Contender {
     /// For a guard whose strike reaches its contact in this step: how far
     /// into the step, which is when his token frees.
     pub done: Option<Micros>,
+    /// For a guard in a blow: how long ago his wind-up began, at the start
+    /// of the step.
+    pub blow_age: Option<Micros>,
+}
+
+/// The attack tokens while `fighters` guards fight the player: one for
+/// one or two, two from [`SECOND_TOKEN_FROM`] on (design 6.3).
+pub fn token_count(fighters: usize) -> usize {
+    if fighters >= SECOND_TOKEN_FROM { 2 } else { 1 }
+}
+
+/// The bearing of `at` round `centre` on the ground, in radians.
+fn bearing(centre: V3, at: V3) -> f32 {
+    let d = at - centre;
+    d.z.atan2(d.x)
+}
+
+/// The point on the circle of `radius` round `player` at `bearing`, at the
+/// height `y`.
+fn on_circle(player: V3, bearing: f32, radius: f32, y: f32) -> V3 {
+    V3::new(
+        player.x + radius * bearing.cos(),
+        y,
+        player.z + radius * bearing.sin(),
+    )
+}
+
+/// The places on the circle of [`PLACE_RADIUS`] round `player` that the
+/// guards who fight him make for (design 6.3), each at the height of his
+/// own position in `fighters`. The guard with the lowest id keeps his
+/// bearing; the others follow round the circle in the order of their
+/// bearings from his, evenly spaced: a second guard opposite the first, a
+/// third into the gap on his side, three a third of a circle apart. The
+/// places are worked out afresh each step from where the guards stand, so
+/// nothing of them is saved (design 14).
+pub fn places(player: V3, fighters: &[(GuardId, V3)]) -> Vec<(GuardId, V3)> {
+    let Some(&(anchor, anchor_at)) = fighters.iter().min_by_key(|(id, _)| *id) else {
+        return Vec::new();
+    };
+    let first = bearing(player, anchor_at);
+    let round = |at: V3| (bearing(player, at) - first).rem_euclid(std::f32::consts::TAU);
+    let mut rest: Vec<&(GuardId, V3)> = fighters.iter().filter(|(id, _)| *id != anchor).collect();
+    rest.sort_by(|a, b| round(a.1).total_cmp(&round(b.1)).then(a.0.cmp(&b.0)));
+    #[allow(clippy::cast_precision_loss, reason = "a handful of guards")]
+    let step = std::f32::consts::TAU / fighters.len() as f32;
+    std::iter::once((anchor, on_circle(player, first, PLACE_RADIUS, anchor_at.y)))
+        .chain(rest.into_iter().zip(1u16..).map(|(&(id, at), k)| {
+            let b = first + f32::from(k) * step;
+            (id, on_circle(player, b, PLACE_RADIUS, at.y))
+        }))
+        .collect()
+}
+
+/// Most a guard's walk round the player to his place leads him, in
+/// radians: a quarter of the circle, so the straight line to the point he
+/// makes for passes no closer to the player than his body rules hold him.
+pub const PLACE_LEAD: f32 = std::f32::consts::FRAC_PI_2;
+
+/// How far beyond the stand-off a guard who stands too close steps out
+/// before he walks round, in metres: so his walk ends where his body may
+/// slide round the player, not just inside it.
+pub const STEP_OUT: f32 = 0.05;
+
+/// Where a guard at `guard` walks to reach his `place` round `player`:
+/// from within the stand-off, where his body may only step away from the
+/// player, straight out to the circle; else straight to the place when it
+/// lies within [`PLACE_LEAD`] round the circle from his bearing, else to the
+/// point of the circle [`PLACE_LEAD`] round from him on the short way, so
+/// he walks round the player and not into him.
+pub fn toward_place(guard: V3, player: V3, place: V3) -> V3 {
+    let from = bearing(player, guard);
+    if flat_distance(guard, player) < GUARD_STAND_OFF - EDGE_TOLERANCE {
+        return on_circle(player, from, GUARD_STAND_OFF + STEP_OUT, place.y);
+    }
+    let turn = (bearing(player, place) - from + std::f32::consts::PI)
+        .rem_euclid(std::f32::consts::TAU)
+        - std::f32::consts::PI;
+    if turn.abs() <= PLACE_LEAD {
+        place
+    } else {
+        on_circle(
+            player,
+            from + PLACE_LEAD.copysign(turn),
+            PLACE_RADIUS,
+            place.y,
+        )
+    }
 }
 
 /// The player's block (combat design 7), saved so that a load in the
@@ -326,14 +433,19 @@ pub fn micros_to_secs(micros: Micros) -> f32 {
 /// up at the contact of his strike; one who is not in a blow, or is not
 /// among `contenders` (down, carried or gone from the level), gives it up
 /// at the start of the step, so this is also where a token held in a save
-/// frees (D7 c, e). A free token goes to the guard who has been ready
-/// longest, of equal waits to the lower id, and his wind-up begins when
-/// both he is ready and the token is free.
+/// frees (D7 c, e). There are as many tokens as [`token_count`] gives for
+/// the guards who fight; when that falls, a blow under way still runs to
+/// its end. A free token goes to the guard who has been ready longest, of
+/// equal waits to the lower id, and his wind-up begins when he is ready,
+/// the token is free and every other holder's blow is at least
+/// [`SECOND_TOKEN_LAG`] old. At most one token is given per step; one whose
+/// start would fall after the step waits for a later step.
 pub fn share_tokens(
     holders: &mut Vec<GuardId>,
     contenders: &[Contender],
     dt: Micros,
 ) -> Option<Grant> {
+    let tokens = token_count(contenders.iter().filter(|c| c.phase.is_some()).count());
     let before = holders.len();
     let mut freed = Vec::new();
     holders.retain(|id| match contenders.iter().find(|c| c.id == *id) {
@@ -346,24 +458,32 @@ pub fn share_tokens(
             false
         }
     });
-    if holders.len() >= TOKENS {
+    if holders.len() >= tokens {
         return None;
     }
-    let free = if before < TOKENS {
+    let free = if before < tokens {
         0
     } else {
         freed.into_iter().min().unwrap_or(0)
     };
+    // A second blow begins no sooner than the lag after the first's wind-up.
+    let behind = contenders
+        .iter()
+        .filter(|c| holders.contains(&c.id))
+        .map(|c| SECOND_TOKEN_LAG.saturating_sub(c.blow_age.unwrap_or(0)))
+        .max()
+        .unwrap_or(0);
     let (wait, id) = contenders
         .iter()
         .filter(|c| !holders.contains(&c.id))
         .filter_map(|c| c.ready.map(|wait| (wait, c.id)))
         .max_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)))?;
+    let at = free.max(dt.saturating_sub(wait)).max(behind);
+    if at > dt {
+        return None;
+    }
     holders.push(id);
-    Some(Grant {
-        id,
-        at: free.max(dt.saturating_sub(wait)),
-    })
+    Some(Grant { id, at })
 }
 
 /// Whether the player holds a drawn bow within [`BOW_THREAT_RANGE`] of
@@ -504,7 +624,12 @@ pub(super) fn engage(
         FightPhase::Recovery | FightPhase::Stagger => None,
     };
     if let Some(speed) = speed {
-        out.desired_move = Some(p.player_pos);
+        // In the stand-off he walks round to his place (design 6.3).
+        let to_place = p
+            .place
+            .filter(|_| fight.phase == FightPhase::StandOff)
+            .map(|place| toward_place(g.pos, p.player_pos, place));
+        out.desired_move = Some(to_place.unwrap_or(p.player_pos));
         out.speed = speed;
     }
     out

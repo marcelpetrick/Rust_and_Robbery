@@ -24,7 +24,7 @@ use crate::hud::{SubtitleLine, Subtitles, VoiceId, reading_time};
 use crate::level::StaticWorld;
 use crate::level::blueprint::LevelLayout;
 use crate::mission_level::MissionLevel;
-use crate::nav::{NavGrid, PathSearch};
+use crate::nav::{Cell, NavGrid, PathSearch};
 use crate::player::{MoveTuning, Phase, PlayerState, simulate_player};
 use crate::sfx::{Sfx, SoundId};
 use crate::stealth::{Noise, Occluders, PlayerExposure, StealthUpdate, chest};
@@ -41,8 +41,8 @@ use rr_core::ai::{
     GuardOutput, GuardParams, Perception, Sight, contender, sees_player, share_tokens, tick_armed,
 };
 use rr_core::body::{
-    BODY_CONTACT, GIVE_WAY_WAIT, beside_path, gives_way, guard_clearance, has_passed, head_on,
-    keep_clear, same_way, step_round,
+    BODY_CONTACT, GIVE_WAY_WAIT, GUARD_BLOW, GUARD_STAND_OFF, beside_path, gives_way,
+    guard_clearance, has_passed, head_on, keep_clear, same_way, step_round,
 };
 use rr_core::bow::BowState;
 use rr_core::campaign::layout::{GuardDef, GuardRole};
@@ -452,6 +452,92 @@ pub fn floor_nav(interior: Aabb, boxes: &[Aabb], floor: f32) -> NavGrid {
     NavGrid::build_floor(
         min, max, NAV_CELL, boxes, NAV_RADIUS, floor, NAV_LOW, NAV_HIGH,
     )
+}
+
+/// The floor query of keep away and of the places round the player (plan
+/// v0.11.0, D7 b and D10; combat design 6.4): the free cells of `grid`,
+/// the walk grid of the guard's floor, that are joined to the cell of the
+/// guard whose feet stand at `feet`, and from whose centre his blow reaches
+/// a player whose body stands at `player` ([`GUARD_BLOW`]: 1.25 m with the
+/// feet less than 0.3 m apart, 1.6 m from 0.3 to 1.6 m, none beyond).
+/// `player` is the body of [`PlayerFooting::body`], so a jump does not
+/// change the answer. The places take the cell nearest to a point; keep
+/// away asks whether there is one.
+pub fn cells_in_reach(grid: &NavGrid, feet: Vec3, player: Vec3) -> impl Iterator<Item = Cell> + '_ {
+    let reach = GUARD_BLOW.on_ground(player.y - feet.y);
+    let home = reach.and_then(|_| grid.nearest_walkable(feet));
+    home.into_iter().flat_map(move |home| {
+        grid.cells_within(player, reach.unwrap_or(0.0))
+            .filter(move |&c| grid.same_part(c, home))
+    })
+}
+
+/// The places round the player's body at `player` for the guards who
+/// fight him, each given by his id and his feet (combat design 6.3, plan
+/// D7 b): the points of [`places`] on the circle, each moved to the cell
+/// of the guard's floor nearest to it of those from which his blow reaches
+/// the player ([`cells_in_reach`]) along a free line (`clear`, asked
+/// with his id and the cell's centre at his feet' height), no nearer to
+/// the player than the stand-off at which his body stops on the same
+/// floor, and at least [`BODY_CONTACT`] from the places given before it,
+/// in the order of [`places`]. With no such cell, or without a grid (bare
+/// test worlds), the point itself. A guard who fights alone gets none: he
+/// holds the stand-off where his approach ended, as a wall or a stair may
+/// keep him farther off than the circle. Places are not saved; they are
+/// worked out afresh each step.
+///
+/// [`places`]: rr_core::ai::fight::places
+pub fn fight_places(
+    nav: Option<&Nav>,
+    player: Vec3,
+    fighters: &[(GuardId, Vec3)],
+    clear: &dyn Fn(GuardId, Vec3) -> bool,
+) -> Vec<(GuardId, Vec3)> {
+    if fighters.len() < 2 {
+        return Vec::new();
+    }
+    let on_circle = rr_core::ai::fight::places(
+        v3(player),
+        &fighters
+            .iter()
+            .map(|&(id, at)| (id, v3(at)))
+            .collect::<Vec<_>>(),
+    );
+    let mut taken: Vec<Vec3> = Vec::new();
+    for (id, point) in &on_circle {
+        let point = vec3(*point);
+        let feet = fighters
+            .iter()
+            .find(|(f, _)| f == id)
+            .map_or(point, |f| f.1);
+        let place = nav
+            .and_then(|n| n.at(feet.y))
+            .and_then(|grid| {
+                let free = |at: &Vec3| {
+                    let held_off = rr_core::animal::same_floor(v3(*at), v3(player))
+                        && at.xz().distance(player.xz())
+                            < GUARD_STAND_OFF - rr_core::body::EDGE_TOLERANCE;
+                    !held_off
+                        && taken
+                            .iter()
+                            .all(|t| t.xz().distance(at.xz()) >= BODY_CONTACT)
+                        && clear(*id, *at)
+                };
+                cells_in_reach(grid, feet, player)
+                    .map(|c| grid.center_of(c).with_y(feet.y))
+                    .filter(free)
+                    .min_by(|a, b| {
+                        let near = |at: &Vec3| at.xz().distance_squared(point.xz());
+                        let walk = |at: &Vec3| at.xz().distance_squared(feet.xz());
+                        near(a)
+                            .total_cmp(&near(b))
+                            .then(walk(a).total_cmp(&walk(b)))
+                    })
+            })
+            .unwrap_or(point);
+        taken.push(place);
+    }
+    on_circle.iter().map(|(id, _)| *id).zip(taken).collect()
 }
 
 /// The x/z corners of the walk grid over `interior`: inset to the
@@ -893,7 +979,7 @@ pub fn guard_think(
         Without<Carried>,
     >,
     carried: Query<&GuardBrain, With<Carried>>,
-    level: Option<Res<MissionLevel>>,
+    (level, nav): (Option<Res<MissionLevel>>, Option<Res<Nav>>),
     mut subtitles: ResMut<Subtitles>,
     mut events: MessageWriter<GuardEvent>,
     mut sfx: MessageWriter<Sfx>,
@@ -927,6 +1013,25 @@ pub fn guard_think(
         )
         .collect();
     let previous_calls = std::mem::take(&mut calls.0);
+    // The guards who fight the player, as they stand at the start of the
+    // step: their places round him (design 6.3), and a fight seen by a
+    // colleague, which he takes for a call from the fighter (AI-004).
+    let fighters: Vec<(GuardId, Vec3, V3)> = guards
+        .iter()
+        .filter(|(_, b, ..)| b.0.fight.is_some() && !b.0.state.is_incapacitated())
+        .map(|(_, b, .., t, _, _)| (b.0.id, t.translation, b.0.pos))
+        .collect();
+    let feet_of: Vec<(GuardId, Vec3)> = fighters.iter().map(|&(id, at, _)| (id, at)).collect();
+    // A blow from a place needs the free line that the hit needs.
+    let clear = |id: GuardId, at: Vec3| {
+        let eye_height = fighters
+            .iter()
+            .find(|f| f.0 == id)
+            .map_or(0.0, |&(_, feet, eye)| eye.y - feet.y);
+        let eye = v3(at + Vec3::Y * eye_height);
+        !occ.0.blocked(eye, player_eye) || !occ.0.blocked(eye, player_chest)
+    };
+    let places = fight_places(nav.as_deref(), footing.body(feet), &feet_of, &clear);
     let senses: Vec<(Entity, Perception, Contender)> = guards
         .iter()
         .map(|(entity, brain, info, _, walk, transform, sentry, _)| {
@@ -947,6 +1052,16 @@ pub fn guard_think(
             p.lure_floor = lure_floor(level.as_deref(), p.lure.filter(|_| sentry));
             p.player_velocity = player_velocity;
             p.player_bow = player_bow;
+            p.place = places
+                .iter()
+                .find(|(id, _)| *id == brain.0.id)
+                .map(|(_, at)| V3::new(at.x, brain.0.pos.y, at.z));
+            p.allies_calling.extend(
+                fighters
+                    .iter()
+                    .filter(|(id, _, eye)| *id != brain.0.id && can_see(&brain.0, *eye, &occ.0))
+                    .map(|(.., eye)| *eye),
+            );
             let rival = contender(&brain.0, &p, info.body.weapon, dt);
             (entity, p, rival)
         })

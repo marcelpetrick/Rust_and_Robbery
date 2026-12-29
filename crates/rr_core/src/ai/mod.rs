@@ -421,6 +421,11 @@ pub struct Perception {
     /// The player's bow: drawing it or holding it at full draw counts as
     /// drawn (design 4.6); idle when it is slack or not in hand.
     pub player_bow: BowState,
+    /// The place round the player that the guard makes for in his
+    /// stand-off, from the game (design 6.3; [`fight::places`]): he winds up
+    /// only within [`fight::PLACE_TOLERANCE`] of it. None where the game
+    /// gives no place: he holds the stand-off in front of the player.
+    pub place: Option<V3>,
 }
 
 /// What the guard wants to do this tick.
@@ -510,7 +515,10 @@ pub fn contender(guard: &Guard, perception: &Perception, weapon: Weapon, dt: f32
         perception.player_rise,
     );
     let seen = fight::in_view(guard, perception, sees_player(guard, perception), dt);
-    let able = weapon.armed() && in_reach && seen;
+    let at_place = perception
+        .place
+        .is_none_or(|place| flat_distance(guard.pos, place) <= fight::PLACE_TOLERANCE);
+    let able = weapon.armed() && in_reach && seen && at_place;
     let pause = |f: &Fight| {
         if fight::bow_threat(guard, perception) {
             0
@@ -530,6 +538,7 @@ pub fn contender(guard: &Guard, perception: &Perception, weapon: Weapon, dt: f32
         phase: fight.map(|f| f.phase),
         ready,
         done,
+        blow_age: fight.and_then(|f| f.blow_age()),
     }
 }
 

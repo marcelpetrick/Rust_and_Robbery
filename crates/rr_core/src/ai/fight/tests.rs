@@ -836,6 +836,7 @@ fn waiting(id: u32, phase: Option<FightPhase>, ready: Option<Micros>) -> Contend
         phase,
         ready,
         done: None,
+        blow_age: None,
     }
 }
 
@@ -881,7 +882,7 @@ fn one_token_goes_to_the_guard_who_waited_longest() {
 }
 
 #[test]
-fn one_token_serves_all_guards_together() {
+fn a_blow_under_way_keeps_the_token() {
     let stand = Some(FightPhase::StandOff);
     // While a blow is under way nobody else begins one.
     for phase in [FightPhase::WindUp, FightPhase::Strike] {
@@ -954,6 +955,7 @@ fn a_contender_is_ready_only_in_his_stand_off_in_reach_and_in_sight() {
             phase: Some(FightPhase::StandOff),
             ready: Some(PAUSE_MAX - PAUSE_MIN + 10_000),
             done: None,
+            blow_age: None,
         }
     );
     assert_eq!(contender(&ready, &p, Weapon::Unarmed, 0.01).ready, None);
@@ -994,41 +996,77 @@ fn a_contender_is_ready_only_in_his_stand_off_in_reach_and_in_sight() {
     assert_eq!(contender(&down, &p, Weapon::Sword, 0.01).phase, None);
 }
 
+/// Game time at which a still player dies to `count` sword guards who
+/// stand in reach from the start, at `fps`, with the pause of each stand-off
+/// of each guard (per guard, in order).
+fn still_player_death(count: u32, fps: f32) -> (Micros, Vec<Vec<Micros>>) {
+    let dt = 1.0 / fps;
+    let mut guards: Vec<Guard> = (1..=count)
+        .map(|id| seeded_fighter(id, 0x5EED_0000 + u64::from(id)))
+        .collect();
+    let p = seen_at(player_at(1.0, 0.0));
+    let mut holders = Vec::new();
+    let mut health = Health::default();
+    let mut pauses = vec![Vec::new(); guards.len()];
+    let mut now: Micros = 0;
+    loop {
+        let outs = step(&mut guards, &p, &mut holders, dt);
+        for (g, guard) in guards.iter().enumerate() {
+            let fight = guard.fight.unwrap();
+            if fight.phase == FightPhase::StandOff && pauses[g].last() != Some(&fight.pause) {
+                pauses[g].push(fight.pause);
+            }
+        }
+        let mut contacts: Vec<Micros> = outs
+            .iter()
+            .filter_map(|o| o.fight.contact.filter(|c| c.hit).map(|c| c.at))
+            .collect();
+        contacts.sort_unstable();
+        for at in contacts {
+            let blow = Weapon::Sword.blow().unwrap();
+            health.damage(blow.damage, blow.cause);
+            if health.is_dead() {
+                return (now + at, pauses);
+            }
+        }
+        now += secs_to_micros(dt);
+        assert!(now < 10_000_000);
+    }
+}
+
 #[test]
 fn the_time_to_beat_a_still_player_matches_the_design_table() {
-    // Design 12, the row "one": P + W + S, then R + P + W + S, so 2.3 s
-    // plus his two pauses; 3.5 s with pauses of 0.6 s, 3.1 to 3.9 s.
-    let mut deaths = Vec::new();
-    for fps in [10.0, 30.0, 144.0] {
-        let dt = 1.0 / fps;
-        let mut guards = [fighter(1, None)];
-        let p = seen_at(player_at(1.0, 0.0));
-        let mut holders = Vec::new();
-        let mut health = Health::default();
-        let mut pauses = Vec::new();
-        let mut now: Micros = 0;
-        let dead_at = loop {
-            let out = step(&mut guards, &p, &mut holders, dt)[0];
-            let fight = guards[0].fight.unwrap();
-            if fight.phase == FightPhase::StandOff && pauses.last() != Some(&fight.pause) {
-                pauses.push(fight.pause);
-            }
-            if let Some(c) = out.fight.contact.filter(|c| c.hit) {
-                let blow = Weapon::Sword.blow().unwrap();
-                health.damage(blow.damage, blow.cause);
-                if health.is_dead() {
-                    break now + c.at;
+    // Design 12. One guard: P + W + S, then R + P + W + S, so 2.3 s plus his
+    // two pauses; 3.5 s with pauses of 0.6 s, 3.1 to 3.9 s. Two: the one
+    // ready first strikes at P + W + S and the token passes at his contact,
+    // so the second lands W + S later: 1.5 s plus the shorter pause, 2.1 s
+    // (1.9 to 2.3). Three: the second token lets a second wind-up begin
+    // 0.3 s after the first, or when its guard is ready: W + S after that,
+    // 1.65 s (1.45 to 1.85).
+    for (count, range) in [
+        (1, 3_100_000..=3_900_000),
+        (2, 1_900_000..=2_300_000),
+        (3, 1_450_000..=1_850_000),
+    ] {
+        let mut deaths = Vec::new();
+        for fps in [10.0, 30.0, 144.0] {
+            let (dead_at, pauses) = still_player_death(count, fps);
+            let mut first: Vec<Micros> = pauses.iter().map(|p| p[0]).collect();
+            first.sort_unstable();
+            let expected = match count {
+                1 => {
+                    assert_eq!(pauses[0].len(), 2, "{fps}");
+                    2_300_000 + pauses[0][0] + pauses[0][1]
                 }
-            }
-            now += secs_to_micros(dt);
-            assert!(now < 10_000_000);
-        };
-        assert_eq!(pauses.len(), 2, "{fps}");
-        assert_eq!(dead_at, 2_300_000 + pauses[0] + pauses[1], "{fps} fps");
-        assert!((3_100_000..=3_900_000).contains(&dead_at), "{dead_at}");
-        deaths.push(dead_at);
+                2 => 1_500_000 + first[0],
+                _ => (first[0] + SECOND_TOKEN_LAG).max(first[1]) + WIND_UP + STRIKE,
+            };
+            assert_eq!(dead_at, expected, "{count} guards, {fps} fps, {pauses:?}");
+            assert!(range.contains(&dead_at), "{count}: {dead_at}");
+            deaths.push(dead_at);
+        }
+        assert!(deaths.windows(2).all(|w| w[0] == w[1]), "{deaths:?}");
     }
-    assert!(deaths.windows(2).all(|w| w[0] == w[1]), "{deaths:?}");
 }
 
 #[test]
@@ -1076,4 +1114,343 @@ fn seconds_and_microseconds_convert_both_ways() {
     assert_eq!(secs_to_micros(f32::NAN), 0);
     assert_eq!(secs_to_micros(1.0e12), Micros::MAX);
     close(micros_to_secs(750_000), 0.75);
+}
+
+/// A guard like [`fighter`] at `pos`, whose pauses come from `seed`.
+fn seeded_fighter(id: u32, seed: u64) -> Guard {
+    let mut g = fighter(id, None);
+    g.rng = crate::rng::SplitMix64::new(seed);
+    g
+}
+
+/// A contender in a blow begun `age` ago, holding a token.
+fn busy(id: u32, phase: FightPhase, age: Micros) -> Contender {
+    Contender {
+        blow_age: Some(age),
+        ..waiting(id, Some(phase), None)
+    }
+}
+
+#[test]
+fn two_guards_share_one_token() {
+    let stand = Some(FightPhase::StandOff);
+    // Two ready guards and no holder: one token, to one of them.
+    let mut holders = Vec::new();
+    let grant = share_tokens(
+        &mut holders,
+        &[
+            waiting(1, stand, Some(50_000)),
+            waiting(2, stand, Some(50_000)),
+        ],
+        16_000,
+    );
+    assert_eq!(
+        grant,
+        Some(Grant {
+            id: GuardId(1),
+            at: 0
+        })
+    );
+    assert_eq!(holders, vec![GuardId(1)]);
+    // However long the first has wound up, the second waits for his strike
+    // to end.
+    for age in [0, 300_000, 590_000, WIND_UP + 100_000] {
+        let phase = if age < WIND_UP {
+            FightPhase::WindUp
+        } else {
+            FightPhase::Strike
+        };
+        let mut holders = vec![GuardId(1)];
+        let grant = share_tokens(
+            &mut holders,
+            &[busy(1, phase, age), waiting(2, stand, Some(900_000))],
+            16_000,
+        );
+        assert_eq!(grant, None, "{age}");
+        assert_eq!(holders, vec![GuardId(1)]);
+    }
+}
+
+#[test]
+fn the_token_passes_at_the_end_of_a_strike() {
+    let mut striking = busy(1, FightPhase::Strike, WIND_UP + 140_000);
+    striking.done = Some(10_000);
+    let mut holders = vec![GuardId(1)];
+    let grant = share_tokens(
+        &mut holders,
+        &[
+            striking,
+            waiting(2, Some(FightPhase::StandOff), Some(400_000)),
+        ],
+        16_000,
+    );
+    assert_eq!(
+        grant,
+        Some(Grant {
+            id: GuardId(2),
+            at: 10_000
+        })
+    );
+    assert_eq!(holders, vec![GuardId(2)]);
+}
+
+#[test]
+fn the_token_is_free_when_its_holder_falls() {
+    // He fell in his wind-up: the game lists him without a fight.
+    let mut holders = vec![GuardId(1)];
+    let grant = share_tokens(
+        &mut holders,
+        &[
+            waiting(1, None, None),
+            waiting(2, Some(FightPhase::StandOff), Some(400_000)),
+        ],
+        16_000,
+    );
+    assert_eq!(
+        grant,
+        Some(Grant {
+            id: GuardId(2),
+            at: 0
+        })
+    );
+    assert_eq!(holders, vec![GuardId(2)]);
+}
+
+#[test]
+fn equal_waits_give_the_token_to_the_lower_id() {
+    let stand = Some(FightPhase::StandOff);
+    let mut holders = Vec::new();
+    let grant = share_tokens(
+        &mut holders,
+        &[
+            waiting(7, stand, Some(20_000)),
+            waiting(3, stand, Some(20_000)),
+            waiting(5, stand, Some(20_000)),
+        ],
+        16_000,
+    );
+    assert_eq!(
+        grant,
+        Some(Grant {
+            id: GuardId(3),
+            at: 0
+        })
+    );
+}
+
+#[test]
+fn a_third_guard_brings_a_second_token_0_3_s_behind_the_first() {
+    let stand = Some(FightPhase::StandOff);
+    let third = waiting(3, stand, None);
+    // The first has wound up 0.1 s: the second token waits.
+    let mut holders = vec![GuardId(1)];
+    let early = [
+        busy(1, FightPhase::WindUp, 100_000),
+        waiting(2, stand, Some(500_000)),
+        third,
+    ];
+    assert_eq!(share_tokens(&mut holders, &early, 16_000), None);
+    // 0.29 s into his wind-up, the second begins 10 ms into the step, 0.3 s
+    // after the first.
+    let late = [
+        busy(1, FightPhase::WindUp, 290_000),
+        waiting(2, stand, Some(500_000)),
+        third,
+    ];
+    assert_eq!(
+        share_tokens(&mut holders, &late, 16_000),
+        Some(Grant {
+            id: GuardId(2),
+            at: 10_000
+        })
+    );
+    assert_eq!(holders, vec![GuardId(1), GuardId(2)]);
+    // In his strike the first is far enough ahead: the second waits only for
+    // his own pause.
+    let mut holders = vec![GuardId(1)];
+    let striking = [
+        busy(1, FightPhase::Strike, WIND_UP + 20_000),
+        waiting(2, stand, Some(6_000)),
+        third,
+    ];
+    assert_eq!(
+        share_tokens(&mut holders, &striking, 16_000),
+        Some(Grant {
+            id: GuardId(2),
+            at: 10_000
+        })
+    );
+    // Two blows under way: the third waits; with two fighters left there is
+    // one token, and the blows under way run to their ends.
+    let full = [
+        busy(1, FightPhase::WindUp, 400_000),
+        busy(2, FightPhase::WindUp, 100_000),
+        waiting(3, stand, Some(900_000)),
+    ];
+    let mut holders = vec![GuardId(1), GuardId(2)];
+    assert_eq!(share_tokens(&mut holders, &full, 16_000), None);
+    let fallen = [
+        busy(1, FightPhase::WindUp, 400_000),
+        busy(2, FightPhase::WindUp, 100_000),
+        waiting(3, None, None),
+    ];
+    let mut holders = vec![GuardId(1), GuardId(2)];
+    assert_eq!(share_tokens(&mut holders, &fallen, 16_000), None);
+    assert_eq!(holders, vec![GuardId(1), GuardId(2)]);
+    let left = [
+        busy(1, FightPhase::WindUp, 400_000),
+        waiting(2, stand, Some(900_000)),
+        waiting(3, None, None),
+    ];
+    let mut holders = vec![GuardId(1)];
+    assert_eq!(share_tokens(&mut holders, &left, 16_000), None);
+    // In the game: three ready guards, the second wind-up begins 0.3 s after
+    // the first at 10, 30 and 144 fps.
+    for fps in [10.0, 30.0, 144.0] {
+        let dt = 1.0 / fps;
+        let p = seen_at(player_at(1.0, 0.0));
+        let mut guards = [ready_fighter(1), ready_fighter(2), ready_fighter(3)];
+        let mut holders = Vec::new();
+        let mut starts = Vec::new();
+        let mut now: Micros = 0;
+        while starts.len() < 2 {
+            for (g, out) in step(&mut guards, &p, &mut holders, dt).iter().enumerate() {
+                if let Some(at) = out.fight.wind_up {
+                    starts.push((g, now + at));
+                }
+            }
+            now += secs_to_micros(dt);
+            assert!(now < 2_000_000, "{fps}");
+        }
+        assert_eq!(starts, [(0, 0), (1, SECOND_TOKEN_LAG)], "{fps} fps");
+    }
+}
+
+#[test]
+fn a_guard_who_cannot_reach_his_place_leaves_the_token_free() {
+    let p = seen_at(player_at(1.0, 0.0));
+    let ready = ready_fighter(1);
+    let place = |d: f32, deg: f32| Perception {
+        place: Some(player_at(1.0, 0.0) + (player_at(d, deg) - player_at(0.0, 0.0))),
+        ..p.clone()
+    };
+    // The guard stands at the origin, 1.0 m in front of the player; a place
+    // 0.3 m from him counts, 0.31 m does not.
+    let near = Perception {
+        place: Some(V3::new(0.3, EYE, 0.0)),
+        ..p.clone()
+    };
+    let far = Perception {
+        place: Some(V3::new(0.31, EYE, 0.0)),
+        ..p.clone()
+    };
+    assert!(
+        contender(&ready, &near, Weapon::Sword, 0.01)
+            .ready
+            .is_some()
+    );
+    assert_eq!(contender(&ready, &far, Weapon::Sword, 0.01).ready, None);
+    // Of two ready guards, the one who has not reached his place leaves the
+    // token to the other, though he waited longer.
+    let mut longer = ready_fighter(2);
+    longer.fight.as_mut().unwrap().elapsed += 100_000;
+    let contenders = [
+        contender(&ready, &near, Weapon::Sword, 0.01),
+        contender(&longer, &place(1.0, 90.0), Weapon::Sword, 0.01),
+    ];
+    let mut holders = Vec::new();
+    let grant = share_tokens(&mut holders, &contenders, 10_000);
+    assert_eq!(grant.map(|g| g.id), Some(GuardId(1)));
+}
+
+/// The bearing of `at` round `player` on the ground, in degrees from +x
+/// towards +z, from 0 to 360.
+fn bearing_deg(player: V3, at: V3) -> f32 {
+    let d = at - player;
+    d.z.atan2(d.x).to_degrees().rem_euclid(360.0)
+}
+
+#[test]
+fn a_second_guard_takes_the_place_opposite_the_first() {
+    let player = V3::new(2.0, EYE, 3.0);
+    let first = player + V3::new(1.0, 0.0, 0.0);
+    let second = player + V3::new(0.7, 0.0, 0.7);
+    let out = places(player, &[(GuardId(4), second), (GuardId(2), first)]);
+    assert_eq!(out.len(), 2);
+    // The first (the lower id) keeps his bearing, the second goes opposite.
+    let place = |id| out.iter().find(|(g, _)| *g == GuardId(id)).unwrap().1;
+    close(bearing_deg(player, place(2)), 0.0);
+    close(bearing_deg(player, place(4)), 180.0);
+    for id in [2, 4] {
+        close((place(id) - player).horizontal().len(), PLACE_RADIUS);
+        close(place(id).y, EYE);
+    }
+    // One guard alone keeps his bearing at the stand-off.
+    let alone = places(player, &[(GuardId(4), second)]);
+    close(bearing_deg(player, alone[0].1), 45.0);
+    close((alone[0].1 - player).horizontal().len(), GUARD_STAND_OFF);
+}
+
+#[test]
+fn a_third_guard_splits_the_widest_gap() {
+    let player = V3::new(0.0, EYE, 0.0);
+    let at = |deg: f32| {
+        let r = deg.to_radians();
+        player + V3::new(r.cos(), 0.0, r.sin())
+    };
+    // The first at 0°, the second opposite, the third comes in at 30°.
+    let out = places(
+        player,
+        &[
+            (GuardId(1), at(0.0)),
+            (GuardId(2), at(180.0)),
+            (GuardId(3), at(30.0)),
+        ],
+    );
+    let place = |id| {
+        bearing_deg(
+            player,
+            out.iter().find(|(g, _)| *g == GuardId(id)).unwrap().1,
+        )
+    };
+    close(place(1), 0.0);
+    close(place(3), 120.0);
+    close(place(2), 240.0);
+    // So the third stands in the gap on his side, a third of a circle from
+    // each of the others.
+}
+
+#[test]
+fn a_guard_walks_round_the_player_to_his_place() {
+    let player = player_at(1.0, 0.0);
+    // His place lies behind the player: he walks round, at most a quarter
+    // of the circle ahead of where he stands, and holds the stand-off.
+    let behind = player + V3::new(0.0, 0.0, -1.0);
+    let goal = toward_place(V3::new(0.0, EYE, 0.0), player, behind);
+    close((goal - player).horizontal().len(), PLACE_RADIUS);
+    close(bearing_deg(player, goal), 0.0);
+    // Inside the stand-off, where his body may only step away, he first
+    // steps straight out.
+    let close_in = player + V3::new(0.0, 0.0, 0.6);
+    let out = toward_place(close_in, player, behind);
+    close(
+        (out - player).horizontal().len(),
+        GUARD_STAND_OFF + STEP_OUT,
+    );
+    close(bearing_deg(player, out), bearing_deg(player, close_in));
+    // Within a quarter of the circle he makes straight for it.
+    let beside = player + V3::new(-1.0, 0.0, 0.0);
+    assert_eq!(toward_place(V3::new(0.0, EYE, 0.0), player, beside), beside);
+    // In the stand-off he walks there at his run.
+    let mut g = ready_fighter(1);
+    g.fight.as_mut().unwrap().pause = 900_000;
+    g.fight.as_mut().unwrap().elapsed = 0;
+    let p = Perception {
+        place: Some(behind),
+        ..seen_at(player)
+    };
+    let out = tick_armed(&mut g, &p, SWORD, 0.01);
+    let goal = out.desired_move.unwrap();
+    close(bearing_deg(player, goal), 0.0);
+    close(out.speed, g.params.run_speed);
 }
