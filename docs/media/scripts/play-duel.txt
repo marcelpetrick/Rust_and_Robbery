@@ -1,19 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # A sword fight at the mansion gate: the thief walks up to Gustav between the
 # gate torches, and he sees it coming. While he stands and stares, a cut from
-# the right lands and he jolts back; a cut from the left wounds him again, his
-# mail turning part of each. As he comes on, slowed by his wounds, the thief
-# steps back, stands, and a third cut from the right fells him before his
-# first blow; the thief takes a short step back to watch him fall. The first
-# step is short: a thief who backs on leaves the 2.5 m of the fight and his
-# own reach (0.11.0). Gustav follows him to the stand-off at 1.0 m, so
-# without the second step he would fall below the picture.
+# the right lands and he jolts back, his mail turning part of it. From then on
+# he fights, and from the front he parries every cut until his blow is spent
+# (0.11.0, design 6.3): the thief steps back from his first blow, which
+# misses, and cuts from the left into his recovery, which staggers him back.
+# Gustav comes on again, the thief steps back from his second blow and a cut
+# from the right in that recovery fells him. Each cut meets him about 195 ms
+# after its press, 23 frames into a recovery of 48.
 100 hold forward
 158 press attack
 162 release forward
-193 press attack
-210 hold back
-216 release back
-229 press attack
-248 hold back
-258 release back
+286 hold back
+300 release back
+315 press attack
+430 hold back
+444 release back
+459 press attack

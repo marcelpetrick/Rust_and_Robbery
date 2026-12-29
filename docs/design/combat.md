@@ -489,8 +489,8 @@ height of a player in the air and where a landing moves him (marked "pass 3").
 | Raised arm before the catch (pass 1) | a pursuing guard within 2.0 m raises his weapon arm in 0.2 s; the catch needs the arm up | new: a load sets `CatchCooldown` to 0, so a guard next to a loaded player would catch at once with no arm shown. A guard who runs in at 3.8 m/s covers the 0.75 m from 2.0 to 1.25 m in 0.197 s, so his catch comes at most 3 ms later than without the arm. In the height band (rev. 4) he reaches from 1.6 m, which he passes 0.105 s after 2.0 m, so the arm holds his first catch back by up to 0.095 s, to about 1.24 m; after a load the first catch comes 0.2 s after the arm starts to rise | `a_guard_next_to_a_loaded_player_raises_his_arm_before_the_catch` (game) |
 
 R1 shows the blow: the raised arm of the table above; on the catch frame the arm is at its contact key and follows
-through for 0.3 s. Since 0.11.0 the arm rises over the wind-up instead (section 6): test
-`the_arm_rises_over_the_wind_up_and_follows_through_at_contact`.
+through for 0.3 s. Since 0.11.0 the guard holds his drawn weapon through the blow instead (section 6; F3 removed the
+raised arm): test `the_weapon_is_in_hand_through_the_blow_and_its_damage_lands_at_contact`.
 
 The arm and its 0.2 s, the 1.0 s of a bump and the height of the player's last ground contact live in `rr_game`; the bump reaches the rules as a flag of
 `Perception`, which is built anew each frame. 0.8.0 saves no new field (section 14). Whether patrols meet in 1.0 m doors in today's levels is not verified; S3 runs both autoplay journeys.
@@ -562,6 +562,35 @@ in a fight takes it as that colleague's call (AI-004). Differences from 6.3:
 - A place needs a free line to the player, the line of the hit. Reason: without it a place behind a short wall, reached
   round its end, drew a guard out of the fight beyond 2.5 m.
 - With no free cell in reach, and where no floor grid is loaded, the place is the point on the circle.
+
+**As built in F3 of plan v0.11.0** ([record](../reviews/v0.11.0-fight.md), section F3). The openings of 6.3 live in
+`rr_core::ai::fight::openings`. From the front (±60°) a guard parries a melee blow in the approach, the stand-off and
+the wind-up; the strike, the recovery and the stagger are open. After a melee wound he parries every melee blow from
+any side until the strike of the next blow he begins (`Lock`; a wound in the wind-up locks through the strike of the
+blow after it). A wound in the approach or the stand-off roots him for 0.25 s (`FLINCH`), and in the stand-off his new
+pause starts after it; a wound in the wind-up or the strike staggers him once his contact has come (his blow still
+lands); a wound in the recovery staggers him at once. The stagger slides him 0.5 m back from the player over its
+0.25 s (`STAGGER_SLIDE`; each fixed step moves him his share of it, straight back with no path; a wall or a hole stops
+him), then he approaches again. Arrows are never parried and set no lock, and an arrow in the
+stagger does not restart it. The flinch, the owed stagger and the lock are saved in his fight (`Fight.hurt`, version
+6). A parry plays one clang (`SoundId::SteelClang`), makes a `NoiseKind::Clash` of loudness 1.2 at his chest, sets
+`GuardWalk.parry` for his pose, and gives no wound, no bark and no blade-hit sound; the player's sword stops in its hit
+stop as on a body. The player's blows run on the fixed clock (study S4): attack presses and releases are stamped with
+the game time of the frame that reads them (`equipment::stamp_attack`, after `send_commands`), `equipment::melee` runs
+in `FixedUpdate` after the guards and the damage, splits each step at the stamped edges and finds where in the step
+the blade meets a body (`arc::first_hit_at`); the cut is judged on the guard's fight as it stood at that moment
+(`openings::cut`, projected from the start of the step), and its wound is carried on to the end of the step. The
+drawn sword follows in `Update` (`equipment::show_blow`). `GuardWalk.arm` and `.blow` are gone: the rig of F4 shows
+the drawn weapon. Differences from 6.3 and S4:
+
+- Within one fixed step (1/60 s) the guard's step runs first, so his contact in the step of a cut comes first even when
+  the cut came a few milliseconds earlier in it; at an exact tie the guard's contact comes first, as S4 proposes. A
+  guard who would have been granted a token later in the step of a wound starts his wind-up one step later.
+- Edges are stamped when a frame reads them, not when the button moved: at 10 fps a press can be stamped up to a frame
+  late (S4: the native input path has no timestamps; not verified).
+- "The rule ends when he leaves the fight": the lock is part of his fight, so it ends when the fight ends (pursuit or
+  search); going back to the approach keeps it, because the approach is a fight state of 6.2.
+- A parried cut stops the drawn sword in its hit stop like a cut into a body. Reason: the blade meets his blade.
 
 **As built in F4 of plan v0.11.0** (the look and the sounds of 6.2; records [poses](../reviews/v0.11.0-guard-poses.md)
 and [sounds](../reviews/v0.11.0-fight-sounds.md)). A guard carries the weapon of his look (`Look.weapon`, 6.1): he
@@ -934,7 +963,7 @@ is severely wounded; from the mansion's upper floor it leaves 35 HP.
 |---|---|---|---|
 | Sword swing in the air | sound for the player only (today) | the same | — |
 | Hit on a guard | today's sounds; for guards the shout or the fall | hit sound (new `SoundId`, sword) or today's thud (blackjack); for guards the shout or the fall | `a_sword_hit_plays_the_blade_hit_once` |
-| Block or parry | — | `NoiseKind::Clash`, loudness 1.2: heard up to 6.3 m through a wall and 12.0 m in the open, computed by N1 from `stealth::perceived_loudness_dyn` (record, section 8); not measured in the game | `a_clash_is_heard_by_a_guard_in_the_next_room` |
+| Block or parry | — | `NoiseKind::Clash`, loudness 1.2: heard up to 6.3 m through a wall and 12.0 m in the open, computed by N1 from `stealth::perceived_loudness_dyn` (record, section 8); in the game (F3) Gerald hears it 5 m away through a wall and not 7 m away | `a_clash_is_heard_by_a_guard_in_the_next_room` |
 | First stand-off of a guard | — | an alarm shout (2.0), calls guards within 15 m | `a_guard_who_starts_a_fight_calls_for_help` |
 | Keep away | — | an alarm shout (2.0), calls guards within 15 m | `a_guard_below_a_ledge_calls_and_backs_out_of_sight` |
 | Wound, body fall | shout 2.0, `BodyDrop` 0.9 × floor (today) | the same | today's tests |
@@ -1097,7 +1126,7 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 
 | Wish, item | Test (crate, module) | Release |
 |---|---|---|
-| 068 (F1a): the blow's phases and times, the same at 10, 30 and 144 fps; one token for all guards (two from three guards since F2); the hit within reach, ±60° and a free line; damage by weapon; one shout per hunt; the ways out of a fight; a version 6 save goes on as without the load | `ai::fight::tests::guard_attack_phases_have_their_set_times`, `ai::fight::tests::guard_attack_phases_hold_at_10_30_and_144_fps`, `ai::fight::tests::slash_spam_never_cancels_a_wind_up`, `ai::fight::tests::a_strike_lands_only_within_1_25_m_and_60_degrees`, `ai::fight::tests::a_guard_walks_up_to_a_still_player_with_his_weapon_up`, `ai::fight::tests::a_paused_game_holds_a_guard_blow`, `ai::fight::tests::two_guard_sword_hits_kill_a_healthy_player`, `ai::fight::tests::three_practice_sword_hits_drop_a_healthy_player`, `ai::fight::tests::a_guard_who_starts_a_fight_calls_for_help`, `ai::fight::tests::a_guard_shouts_once_per_hunt`, `ai::fight::tests::a_player_beyond_2_5_m_is_pursued`, `ai::fight::tests::a_player_out_of_reach_for_a_second_is_approached_again`, `ai::fight::tests::a_dropped_guard_ends_his_fight_and_frees_the_token`, `ai::fight::tests::a_blow_under_way_keeps_the_token`, `ai::fight::tests::the_time_to_beat_a_still_player_matches_the_design_table`; `guards::tests::role_and_job_give_the_tier_weapon_and_damage_of_the_table`, `guards::tests::stepping_back_during_the_wind_up_avoids_the_blow`, `guards::tests::a_blow_through_a_wall_misses`, `guards::tests::a_blow_writes_its_wind_up_strike_and_hit_events_once`, `guards::tests::the_arm_rises_over_the_wind_up_and_follows_through_at_contact`; `save::tests::a_version_5_save_loads_with_no_fight_under_way`, `savegame::tests::a_quicksave_in_the_middle_of_a_fight_goes_on_as_without_the_load`, `savegame::tests::a_loaded_token_holder_who_no_longer_fights_frees_the_token`, `savegame::tests::a_load_that_does_not_hold_a_fighting_guard_ends_his_fight` | 0.11.0, built (F1a) |
+| 068 (F1a): the blow's phases and times, the same at 10, 30 and 144 fps; one token for all guards (two from three guards since F2); the hit within reach, ±60° and a free line; damage by weapon; one shout per hunt; the ways out of a fight; a version 6 save goes on as without the load | `ai::fight::tests::guard_attack_phases_have_their_set_times`, `ai::fight::tests::guard_attack_phases_hold_at_10_30_and_144_fps`, `ai::fight::tests::slash_spam_never_cancels_a_wind_up`, `ai::fight::tests::a_strike_lands_only_within_1_25_m_and_60_degrees`, `ai::fight::tests::a_guard_walks_up_to_a_still_player_with_his_weapon_up`, `ai::fight::tests::a_paused_game_holds_a_guard_blow`, `ai::fight::tests::two_guard_sword_hits_kill_a_healthy_player`, `ai::fight::tests::three_practice_sword_hits_drop_a_healthy_player`, `ai::fight::tests::a_guard_who_starts_a_fight_calls_for_help`, `ai::fight::tests::a_guard_shouts_once_per_hunt`, `ai::fight::tests::a_player_beyond_2_5_m_is_pursued`, `ai::fight::tests::a_player_out_of_reach_for_a_second_is_approached_again`, `ai::fight::tests::a_dropped_guard_ends_his_fight_and_frees_the_token`, `ai::fight::tests::a_blow_under_way_keeps_the_token`, `ai::fight::tests::the_time_to_beat_a_still_player_matches_the_design_table`; `guards::tests::role_and_job_give_the_tier_weapon_and_damage_of_the_table`, `guards::tests::stepping_back_during_the_wind_up_avoids_the_blow`, `guards::tests::a_blow_through_a_wall_misses`, `guards::tests::a_blow_writes_its_wind_up_strike_and_hit_events_once`, `guards::tests::the_weapon_is_in_hand_through_the_blow_and_its_damage_lands_at_contact` (the raised arm's test until F3); `save::tests::a_version_5_save_loads_with_no_fight_under_way`, `savegame::tests::a_quicksave_in_the_middle_of_a_fight_goes_on_as_without_the_load`, `savegame::tests::a_loaded_token_holder_who_no_longer_fights_frees_the_token`, `savegame::tests::a_load_that_does_not_hold_a_fighting_guard_ends_his_fight` | 0.11.0, built (F1a) |
 | 068 (F1b): the approach follows a backing player and runs at a drawn bow within 4 m, which also cuts the pause; the stand-off holds 1.0 m, a wounded guard too; the wind-up and the strike step after him at 1.4 m/s, a wounded guard too, and turn at most 1.5 rad/s; the player counts as seen for 2 s in a fight, only while he is in play, and the search starts where he was last seen; braced in a fight; a version 6 save in the middle of the 2 s goes on as without the load | `ai::fight::tests::a_backpedalling_player_is_reached_within_2_s`, `ai::fight::tests::a_guard_in_stand_off_holds_a_metre_from_a_backing_player`, `ai::fight::tests::a_drawn_bow_within_4_m_cuts_the_pause`, `ai::fight::tests::a_backpedalling_archer_is_hit`, `ai::fight::tests::a_crouched_player_backing_from_the_stand_off_is_hit`, `ai::fight::tests::a_fighting_guard_refuses_the_blackjack_from_behind`, `ai::fight::tests::a_player_who_circles_a_guard_stays_seen_for_two_seconds`, `ai::fight::tests::a_fight_without_sight_for_2_s_becomes_a_search`, `ai::fight::tests::a_wounded_guard_in_stand_off_holds_a_metre_from_a_backing_player`, `ai::fight::tests::a_search_after_the_2_s_starts_where_he_last_saw_the_player`; `guards::tests::no_guard_winds_up_over_a_dead_player`, `guards::tests::a_winding_up_guard_turns_at_most_1_5_rad_per_s`, `guards::tests::a_player_who_sprints_round_the_wind_up_is_not_hit`, `guards::tests::a_blow_through_a_wall_misses`; `equipment::tests::a_backpedalling_archer_is_hit_in_the_game`; `savegame::tests::a_quicksave_in_the_middle_of_the_sight_memory_goes_on_as_without_the_load` | 0.11.0, built (F1b) |
 | 068 (F2): one token for one or two guards, two from three on, the second wind-up 0.3 s behind the first; places round the player, moved to his sides by a wall behind him, chosen from the cells of the guard's floor that reach the player; a wind-up only within 0.3 m of the place; a guard who sees a fight joins it; a version 6 save with two tokens held, or in the middle of the 1.0 s out of reach, goes on as without the load | `ai::fight::tests::two_guards_share_one_token`, `ai::fight::tests::the_token_passes_at_the_end_of_a_strike`, `ai::fight::tests::the_token_is_free_when_its_holder_falls`, `ai::fight::tests::equal_waits_give_the_token_to_the_lower_id`, `ai::fight::tests::a_third_guard_brings_a_second_token_0_3_s_behind_the_first`, `ai::fight::tests::a_guard_who_cannot_reach_his_place_leaves_the_token_free`, `ai::fight::tests::a_second_guard_takes_the_place_opposite_the_first`, `ai::fight::tests::a_third_guard_splits_the_widest_gap`, `ai::fight::tests::a_guard_walks_round_the_player_to_his_place`, `ai::fight::tests::the_time_to_beat_a_still_player_matches_the_design_table`; `guards::tests::the_floor_query_finds_the_cells_from_which_the_player_is_within_reach`, `guards::tests::a_wall_behind_the_player_moves_the_places_to_his_sides`, `guards::tests::a_guard_on_the_grid_reaches_his_place_within_0_3_m`, `guards::tests::a_guard_who_sees_a_fight_joins_it`, `guards::tests::with_his_back_to_a_wall_two_and_three_guards_strike_from_his_sides`; `savegame::tests::a_quicksave_with_two_tokens_held_loads_back_equal`, `savegame::tests::a_quicksave_in_the_middle_of_the_second_out_of_reach_goes_on_as_without_the_load` | 0.11.0, built (F2) |
 | 057: 0.6 m apart (±0.005 m); stand-off about 1.0 m; walk-in stops at 0.6 m; another floor does not block; a patrol post under the player does not stall; a crouched player one step below is caught | the tests of the section 5 table, one per row; the guard tests add a ±0.005 m check to each 0.6 m figure | 0.8.0 |
@@ -1149,9 +1178,10 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 ## 14. Saves and releases
 
 - 0.11.0 raises `SAVE_VERSION` to 6 (plan v0.11.0, D13; built in F1a). Saved: each guard's `fight` (phase, time in it,
-  pause, time out of reach, all in microseconds) and `shouted` (he has shouted in this hunt, D21); beside the guards the
+  pause, time out of reach, time unseen, and since F3 his `hurt`: the flinch left, the stagger owed after his contact
+  and the lock of one wound per blow; all times in microseconds) and `shouted` (he has shouted in this hunt, D21); beside the guards the
   holders of the attack token in the order they took it, the player's `block`, and the alarm calls of the last step,
-  which colleagues hear in the next. The arm, its follow-through and the parry marker are looks, dropped by a load. A
+  which colleagues hear in the next. The parry marker is a look, dropped by a load. A
   version 5 save loads with no fight under way, no token held, the block down and no call pending; a guard who hunts
   (alerted, in pursuit or searching) counts as having shouted, so a load adds no alarm. A saved token holder who no longer
   fights frees the token in the first step. Tests: `save::tests::a_version_5_save_loads_with_no_fight_under_way`,

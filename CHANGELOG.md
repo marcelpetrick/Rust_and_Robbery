@@ -25,6 +25,12 @@ hand-written section of this file is put above them.
   wind up 0.3 s after the first, so two blows can be under way. Two or more spread round you, a second opposite the
   first, three about a third of a circle apart, and a wall at your back moves them to your sides. A guard who sees a
   colleague fight you comes to help (WISH-068).
+- **combat:** A guard who faces you parries your sword in his approach, his stand-off and his wind-up, with a clang
+  that guards nearby hear, also through a wall; his strike, his recovery and a stagger are your openings, and his sides
+  and back are always open. Each blow of his gives one opening: after a sword wound he parries every cut until the
+  strike of his next blow. A wound makes him flinch, or stagger half a metre back once his blow has landed; arrows are
+  never parried. Your cuts are judged on the game clock, so they land the same at 10 and at 144 frames a second
+  (WISH-068).
 - **save:** Saves are version 6 and keep a fight in progress. Older saves load with no fight under way; 0.10.x refuses a
   version 6 save.
 

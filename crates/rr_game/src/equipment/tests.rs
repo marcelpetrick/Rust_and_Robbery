@@ -8,10 +8,12 @@ use crate::stealth::Noise;
 use crate::testing::{command, game_app, lean_right, place, run};
 use crate::text::tests::assert_font_safe;
 use crate::viewmodel::blow::Stroke;
+use bevy::time::TimeUpdateStrategy;
 use rr_core::ai::{AwarenessState, MAIL_SLASH_POINTS, SLASH_POINTS, THRUST_POINTS};
 use rr_core::health::Health;
 use rr_core::inventory::InventoryError;
 use rr_core::stealth::{NoiseEvent, NoiseKind};
+use std::time::Duration;
 
 fn quiver() -> Inventory {
     let mut inv = Inventory::new();
@@ -835,7 +837,14 @@ fn the_sword_wounds_an_alert_guard_and_kills_him_with_the_second_blow() {
     assert_eq!(b.points, SLASH_POINTS);
     assert!(!b.state.is_incapacitated(), "{:?}", b.state);
     assert_eq!(app.world().resource::<Mission>().0.kills, 0);
-    run(&mut app, 40);
+    // Now he fights and parries from the front (design 6.3): the second
+    // cut goes into the recovery after his blow.
+    let recovery = frames_until(&mut app, 600, |app| {
+        brain(app, g)
+            .fight
+            .is_some_and(|f| f.phase == rr_core::ai::FightPhase::Recovery)
+    });
+    assert!(recovery <= 600, "he strikes and recovers");
     let at = gerald(&mut app).1;
     place(&mut app, at + Vec3::new(1.2, 0.0, 0.0), at + Vec3::Y * 1.2);
     command(&mut app, GameCommand::Primary);
@@ -2566,7 +2575,16 @@ fn watch(app: &mut App, pin: Pin) {
                     .before(crate::guards::guard_move),
             ),
         )
-        .add_systems(Update, (snap_before.before(melee), snap_after.after(melee)));
+        .add_systems(
+            FixedUpdate,
+            (
+                snap_before
+                    .after(crate::guards::GuardUpdate)
+                    .after(crate::vitals::apply_damage)
+                    .before(melee),
+                snap_after.after(melee),
+            ),
+        );
 }
 
 /// Runs frames at `fps` for `seconds`.
@@ -3628,4 +3646,386 @@ fn a_real_sleeper_dies_from_a_cut_in_bed_and_is_only_wounded_once_awake() {
         (after.state, after.points),
         (AwarenessState::Alerted, SLASH_POINTS)
     );
+}
+
+// ---- cuts on the fixed clock: the parry and the openings (WISH-068, F3) ----
+
+/// Gerald fighting the player, who stands 1.0 m before him in the light
+/// with the sword in hand, looking at his chest. His fight is `fight` and
+/// he holds the attack token; from here on `fps` frames a second follow.
+/// Returns the app, Gerald and the game time at which his fight stands.
+fn duel_at(fps: f64, fight: rr_core::ai::Fight) -> (App, Entity, Duration) {
+    let mut app = game_app();
+    arm(&mut app, melee_kit(Equip::Sword));
+    let (g, at) = gerald(&mut app);
+    let ahead = crate::bridge::vec3(brain(&app, g).facing)
+        .with_y(0.0)
+        .normalize();
+    let me = at + ahead;
+    place(&mut app, me, at + Vec3::Y * 1.2);
+    app.world_mut().spawn((
+        Transform::from_translation(me + Vec3::new(0.0, 1.2, 0.5)),
+        GameLight {
+            id: 99,
+            kind: crate::level::blueprint::LightKind::Brazier,
+            radius: 9.0,
+            intensity: 1.0,
+            lit: true,
+        },
+    ));
+    let id = {
+        let mut b = app
+            .world_mut()
+            .get_mut::<crate::guards::GuardBrain>(g)
+            .unwrap();
+        b.0.state = AwarenessState::Pursuit;
+        b.0.suspicion = 1.0;
+        b.0.shouted = true;
+        b.0.last_known = Some(crate::bridge::v3(me));
+        b.0.fight = Some(fight);
+        b.0.id
+    };
+    app.world_mut()
+        .resource_mut::<crate::guards::AttackTokens>()
+        .0 = vec![id];
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+        1.0 / fps,
+    )));
+    let w = app.world().resource::<Time<Fixed>>().elapsed();
+    (app, g, w)
+}
+
+/// A wind-up that has just begun.
+fn wind_up() -> rr_core::ai::Fight {
+    rr_core::ai::Fight::new(rr_core::ai::FightPhase::WindUp)
+}
+
+/// A click of the attack button stamped `press` after `w`, let go 50 ms
+/// later: its slash meets a body before the player 195 ms after the press
+/// (study S4).
+fn click_at(app: &mut App, w: Duration, press: Duration) {
+    press_at(app, w, press, Duration::from_millis(50));
+}
+
+/// The attack button stamped down `press` after `w` and up `hold` later.
+fn press_at(app: &mut App, w: Duration, press: Duration, hold: Duration) {
+    let mut button = app.world_mut().resource_mut::<AttackButton>();
+    button.edges.push_back(Edge {
+        at: w + press,
+        down: true,
+    });
+    button.edges.push_back(Edge {
+        at: w + press + hold,
+        down: false,
+    });
+}
+
+/// Runs frames until at least `steps` fixed steps have passed since `w`,
+/// up to the next count on which a frame ends at 10, 30 and 144 fps alike,
+/// and checks that the last frame ends there. From the 60 fps start of
+/// [`duel_at`] the frames of 10 fps end after 6k - 1 steps and those of
+/// 30 fps after 2k - 1 (the frame time runs a few ns short of whole
+/// steps); 144 fps ends on every step.
+fn run_steps(app: &mut App, w: Duration, steps: u32) {
+    let steps = steps + (11 - steps % 6) % 6;
+    let step = app.world().resource::<Time<Fixed>>().timestep();
+    let since = |app: &App| {
+        app.world()
+            .resource::<Time<Fixed>>()
+            .elapsed()
+            .saturating_sub(w)
+    };
+    while since(app) < step * steps {
+        run(app, 1);
+    }
+    assert_eq!(since(app), step * steps, "the frames end on a step");
+}
+
+/// Contact of the cut after the start of the wind-up, in ms.
+const LEAD: u64 = 195;
+
+#[test]
+fn a_cut_is_judged_at_its_game_time_at_10_30_and_144_fps() {
+    use rr_core::ai::FightPhase::{Stagger, StandOff, Strike};
+    // Cuts that meet Gerald 20 ms each side of the start of his strike
+    // (600 ms into his wind-up), of his recovery (750 ms) and of its end
+    // (1,550 ms): parried in the wind-up and the stand-off, wounded in the
+    // strike and the recovery (design 6.3).
+    let cases = [
+        (590, false, Strike),
+        (610, true, Strike),
+        (770, true, Stagger),
+        (1530, true, Stagger),
+        (1570, false, StandOff),
+    ];
+    for (contact, wounds, then) in cases {
+        let mut seen = Vec::new();
+        for fps in [10.0, 30.0, 144.0] {
+            let (mut app, g, w) = duel_at(fps, wind_up());
+            click_at(&mut app, w, Duration::from_millis(contact - LEAD));
+            // To 20 ms past the contact, then 1 s on.
+            let at = |ms: u64| u32::try_from(ms * 60 / 1000).unwrap() + 1;
+            run_steps(&mut app, w, at(contact + 20));
+            let b = brain(&app, g);
+            assert_eq!(b.points > 0, wounds, "{contact} ms at {fps} fps: {b:?}");
+            assert_eq!(b.fight.map(|f| f.phase), Some(then), "{contact} at {fps}");
+            let hp = app.world().resource::<crate::vitals::PlayerHealth>().0.hp;
+            run_steps(&mut app, w, at(contact + 20) + 60);
+            seen.push((brain(&app, g), hp));
+        }
+        assert_eq!(seen[0], seen[1], "{contact} ms: 10 and 30 fps");
+        assert_eq!(seen[0], seen[2], "{contact} ms: 10 and 144 fps");
+    }
+}
+
+#[test]
+fn a_held_slash_a_thrust_and_a_walking_guard_are_judged_alike_at_10_30_and_144_fps() {
+    use rr_core::ai::FightPhase::{Approach, Recovery, Stagger};
+    // Study S4's other cases. A slash held 200 ms meets Gerald about
+    // 275 ms after the press, once it is let go; a hold of 400 ms thrusts,
+    // and the point meets him about 510 ms after the press. Each is
+    // parried in his wind-up (0 to 600 ms) and wounds him in his recovery
+    // (750 to 1,550 ms), where he staggers for 250 ms. A guard who walks
+    // up from 2.2 m in his approach is a moving target; he parries from
+    // the front. Each case is read at a step well inside the phase the
+    // design gives it: 983 ms in his recovery, 1,183 ms in a stagger from
+    // about 1,075 or 1,110 ms, 783 ms in the stagger after his contact at
+    // 750 ms, 583 ms in his approach.
+    let walking = rr_core::ai::Fight::new(Approach);
+    let cases = [
+        (
+            "held slash parried",
+            wind_up(),
+            1.0,
+            200,
+            200,
+            false,
+            (59, Recovery),
+        ),
+        (
+            "held slash wounds",
+            wind_up(),
+            1.0,
+            800,
+            200,
+            true,
+            (71, Stagger),
+        ),
+        (
+            "thrust parried",
+            wind_up(),
+            1.0,
+            0,
+            400,
+            false,
+            (59, Recovery),
+        ),
+        (
+            "thrust wounds",
+            wind_up(),
+            1.0,
+            600,
+            400,
+            true,
+            (71, Stagger),
+        ),
+        // 10 ms before and after the start of his strike.
+        (
+            "thrust at 590 ms",
+            wind_up(),
+            1.0,
+            80,
+            400,
+            false,
+            (59, Recovery),
+        ),
+        (
+            "thrust at 610 ms",
+            wind_up(),
+            1.0,
+            100,
+            400,
+            true,
+            (47, Stagger),
+        ),
+        (
+            "walking guard",
+            walking,
+            2.2,
+            300,
+            50,
+            false,
+            (35, Approach),
+        ),
+    ];
+    for (name, fight, metres, press, hold, wounds, (steps, then)) in cases {
+        let mut seen = Vec::new();
+        for fps in [10.0, 30.0, 144.0] {
+            let (mut app, g, w) = duel_at(fps, fight);
+            let at = app.world().get::<Transform>(g).unwrap().translation;
+            let ahead = crate::bridge::vec3(brain(&app, g).facing)
+                .with_y(0.0)
+                .normalize();
+            place(&mut app, at + ahead * metres, at + Vec3::Y * 1.2);
+            let ms = Duration::from_millis;
+            press_at(&mut app, w, ms(press), ms(hold));
+            run_steps(&mut app, w, steps);
+            let b = brain(&app, g);
+            let parry = app
+                .world()
+                .get::<crate::guards::GuardWalk>(g)
+                .unwrap()
+                .parry;
+            assert_eq!(b.points > 0, wounds, "{name} at {fps} fps: {b:?}");
+            assert_eq!(parry.is_some(), !wounds, "{name} at {fps} fps: {parry:?}");
+            assert_eq!(b.fight.map(|f| f.phase), Some(then), "{name} at {fps}");
+            if then == Approach {
+                // He was walking up when the cut met him.
+                let now = app.world().get::<Transform>(g).unwrap().translation;
+                assert!((now - at).length() > 0.3, "{name} at {fps}: {now}");
+            }
+            // Then 1 s on.
+            let hp = app.world().resource::<crate::vitals::PlayerHealth>().0.hp;
+            run_steps(&mut app, w, steps + 60);
+            seen.push((brain(&app, g), parry, hp));
+        }
+        assert_eq!(seen[0], seen[1], "{name}: 10 and 30 fps");
+        assert_eq!(seen[0], seen[2], "{name}: 10 and 144 fps");
+    }
+}
+
+#[test]
+fn the_one_wound_lock_parries_a_second_cut_in_his_strike_at_10_30_and_144_fps() {
+    use rr_core::ai::FightPhase::{Stagger, StandOff, Strike};
+    use rr_core::ai::fight::openings::Lock;
+    // The thief stands 1.0 m from Gerald, 170° off his facing; his
+    // stand-off ends 100 ms on, so his wind-up runs from 100 to 700 ms and
+    // his strike to 850 ms. A thrust held from 0 meets him at 510 ms in his
+    // wind-up, from his side, and wounds him; a click at the gate, 550 ms,
+    // cuts him at 745 ms in his strike, open from every side but for the
+    // one wound per blow: he parries it (design 6.3, study S4).
+    let mut seen = Vec::new();
+    for fps in [10.0, 30.0, 144.0] {
+        let pause = rr_core::ai::fight::PAUSE_MAX;
+        let fight = rr_core::ai::Fight {
+            elapsed: pause - 100_000,
+            pause,
+            ..rr_core::ai::Fight::new(StandOff)
+        };
+        let (mut app, g, w) = duel_at(fps, fight);
+        let at = app.world().get::<Transform>(g).unwrap().translation;
+        let ahead = crate::bridge::vec3(brain(&app, g).facing)
+            .with_y(0.0)
+            .normalize();
+        let behind = Quat::from_rotation_y(170f32.to_radians()) * ahead;
+        place(&mut app, at + behind, at + Vec3::Y * 1.2);
+        let ms = Duration::from_millis;
+        press_at(&mut app, w, ms(0), ms(400));
+        press_at(&mut app, w, ms(550), ms(50));
+        // To 683 ms: the thrust has wounded him in his wind-up.
+        run_steps(&mut app, w, 36);
+        let b = brain(&app, g);
+        let f = b.fight.unwrap();
+        assert_eq!(b.points, THRUST_POINTS, "{fps} fps: {b:?}");
+        assert_eq!(f.hurt.lock, Lock::StrikeAfterNext, "{fps} fps");
+        assert!(f.hurt.stagger_owed, "{fps} fps");
+        // To 783 ms: the cut met him in his strike and was parried.
+        run_steps(&mut app, w, 47);
+        let b = brain(&app, g);
+        let parry = app
+            .world()
+            .get::<crate::guards::GuardWalk>(g)
+            .unwrap()
+            .parry;
+        assert_eq!(b.points, THRUST_POINTS, "{fps} fps: {b:?}");
+        assert_eq!(b.fight.map(|f| f.phase), Some(Strike), "{fps} fps");
+        assert!(parry.is_some(), "{fps} fps");
+        // His contact at 850 ms brings the stagger the thrust owed him (to
+        // 983 ms).
+        run_steps(&mut app, w, 59);
+        let b = brain(&app, g);
+        assert_eq!(b.fight.map(|f| f.phase), Some(Stagger), "{fps} fps");
+        seen.push((b, parry));
+    }
+    assert_eq!(seen[0], seen[1], "10 and 30 fps");
+    assert_eq!(seen[0], seen[2], "10 and 144 fps");
+}
+
+#[test]
+fn a_tie_of_two_lethal_contacts_goes_to_the_guard() {
+    // The cut meets Gerald, whom one more slash kills, at the end of his
+    // strike, the moment his blow meets the player. When that blow kills
+    // the player, the guard's contact comes first: play ends and the cut is
+    // dropped. When the player lives through it, the same cut kills him.
+    for fps in [10.0, 30.0, 144.0] {
+        for lethal in [true, false] {
+            let (mut app, g, w) = duel_at(fps, wind_up());
+            app.world_mut()
+                .get_mut::<crate::guards::GuardBrain>(g)
+                .unwrap()
+                .0
+                .points = SLASH_POINTS;
+            let hp = if lethal { 1.0 } else { 100.0 };
+            app.world_mut()
+                .resource_mut::<crate::vitals::PlayerHealth>()
+                .0
+                .hp = hp;
+            click_at(&mut app, w, Duration::from_millis(750 - LEAD));
+            run_steps(&mut app, w, 60);
+            let b = brain(&app, g);
+            let phase = *app.world().resource::<Phase>();
+            if lethal {
+                assert_eq!(phase, Phase::Dead, "{fps} fps");
+                assert_eq!(b.points, SLASH_POINTS, "{fps} fps: the cut is dropped");
+                assert_ne!(b.state, AwarenessState::Dead, "{fps} fps");
+            } else {
+                assert_eq!(phase, Phase::Playing, "{fps} fps");
+                assert_eq!(b.state, AwarenessState::Dead, "{fps} fps");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_parry_rings_once_makes_a_clash_and_shows_on_the_guard() {
+    let (mut app, g, w) = duel_at(
+        60.0,
+        rr_core::ai::Fight {
+            pause: rr_core::ai::fight::PAUSE_MAX * 10,
+            ..rr_core::ai::Fight::new(rr_core::ai::FightPhase::StandOff)
+        },
+    );
+    click_at(&mut app, w, Duration::from_millis(100));
+    let mut sounds = Vec::new();
+    let mut clashes = 0;
+    let mut parry = None;
+    for _ in 0..30 {
+        run(&mut app, 1);
+        sounds.extend(
+            app.world_mut()
+                .resource_mut::<Messages<Sfx>>()
+                .drain()
+                .map(|s| s.sound),
+        );
+        clashes += app
+            .world_mut()
+            .resource_mut::<Messages<Noise>>()
+            .drain()
+            .filter(|n| n.0.kind == NoiseKind::Clash)
+            .count();
+        let since = app
+            .world()
+            .get::<crate::guards::GuardWalk>(g)
+            .unwrap()
+            .parry;
+        parry = parry.or(since);
+    }
+    let count = |id| sounds.iter().filter(|s| **s == id).count();
+    assert_eq!(count(SoundId::SteelClang), 1, "{sounds:?}");
+    assert_eq!(count(SoundId::BladeHit), 0, "{sounds:?}");
+    assert_eq!(clashes, 1);
+    assert_eq!(brain(&app, g).points, 0);
+    // The cut met him at 295 ms, inside the step that ends at 300 ms.
+    let since = parry.expect("the parry shows on him");
+    assert!((0.0..1.0 / 60.0).contains(&since), "{since}");
 }

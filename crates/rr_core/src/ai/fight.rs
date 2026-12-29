@@ -15,6 +15,9 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod openings;
+
+use self::openings::Hurt;
 use super::{Guard, GuardId, GuardOutput, Perception, flat_distance, pursue};
 use crate::body::{EDGE_TOLERANCE, GUARD_BLOW, GUARD_STAND_OFF};
 use crate::bow::BowState;
@@ -195,6 +198,9 @@ pub struct Fight {
     pub out_of_reach: Micros,
     /// Time since he last saw the player, carried from phase to phase.
     pub unseen: Micros,
+    /// What his wounds do to his fight (design 6.3, "Openings"), carried
+    /// from phase to phase.
+    pub hurt: Hurt,
 }
 
 impl Fight {
@@ -206,6 +212,17 @@ impl Fight {
             pause: 0,
             out_of_reach: 0,
             unseen: 0,
+            hurt: Hurt::default(),
+        }
+    }
+
+    /// The next `phase` of this fight, just begun, with what his wounds
+    /// do to it carried over.
+    #[must_use]
+    pub fn next(&self, phase: FightPhase) -> Self {
+        Self {
+            hurt: self.hurt,
+            ..Self::new(phase)
         }
     }
 
@@ -553,11 +570,12 @@ fn draw_pause(rng: &mut SplitMix64) -> Micros {
     PAUSE_MIN + u32::try_from(rng.next_u64() % span).expect("the span fits a count")
 }
 
-/// A stand-off that begins now, with its pause drawn from `rng`.
-fn stand_off(rng: &mut SplitMix64) -> Fight {
+/// A stand-off that begins now after `from`, with its pause drawn from
+/// `rng`.
+fn stand_off(from: &Fight, rng: &mut SplitMix64) -> Fight {
     Fight {
         pause: draw_pause(rng),
-        ..Fight::new(FightPhase::StandOff)
+        ..from.next(FightPhase::StandOff)
     }
 }
 
@@ -571,8 +589,10 @@ fn stand_off(rng: &mut SplitMix64) -> Fight {
 /// [`OUT_OF_REACH_LIMIT`] out of it. The first stand-off of a guard who
 /// has not shouted in this hunt calls for help (D21). He walks up in the
 /// approach ([`approach_speed`]), holds the stand-off at his run, steps
-/// after the player at his walk in the wind-up and the strike, and is
-/// rooted in the recovery and the stagger.
+/// after the player at his walk in the wind-up and the strike, is rooted in
+/// the recovery and while he flinches, and slides
+/// [`openings::STAGGER_SLIDE`] straight back from the player over a
+/// stagger.
 pub(super) fn engage(
     g: &mut Guard,
     p: &Perception,
@@ -612,7 +632,7 @@ pub(super) fn engage(
     };
     let backing = retreat(g, p);
     if fight.phase == FightPhase::Approach && in_reach && arrived(ground, backing, secs) {
-        fight = stand_off(&mut g.rng);
+        fight = stand_off(&fight, &mut g.rng);
         out.shout_alert = !g.shouted;
         g.shouted = true;
     }
@@ -623,14 +643,42 @@ pub(super) fn engage(
             fight.out_of_reach.saturating_add(dt)
         };
         if fight.out_of_reach >= OUT_OF_REACH_LIMIT {
-            fight = Fight::new(FightPhase::Approach);
+            fight = fight.next(FightPhase::Approach);
         }
     }
     let hit = in_reach && in_arc(g, p.player_pos) && p.line_of_sight;
+    // A flinch roots him for the steps it runs in (design 6.3).
+    let flinching = fight.hurt.flinch > 0;
+    let before = fight;
     out.fight = advance(&mut fight, &mut g.rng, arms.grant, dt, hit);
     fight.unseen = unseen;
     g.fight = Some(fight);
+    let staggered = match (before.phase, fight.phase) {
+        (FightPhase::Stagger, FightPhase::Stagger) => fight.elapsed - before.elapsed,
+        (FightPhase::Stagger, _) => STAGGER - before.elapsed,
+        (_, FightPhase::Stagger) => fight.elapsed,
+        _ => 0,
+    };
+    if staggered > 0 {
+        // Thrown straight back from the player: each step slides him its
+        // share of the stagger's slide, so it adds up at every frame rate.
+        // A wounded guard who has left his stagger is slowed by
+        // `tick_armed`; his slide is not.
+        let pace = if fight.phase == FightPhase::Stagger {
+            1.0
+        } else {
+            super::pace(g)
+        };
+        let away = (g.pos - p.player_pos).horizontal().normalize();
+        out.desired_move = Some(g.pos + away);
+        out.speed = openings::STAGGER_SLIDE * micros_to_secs(staggered)
+            / micros_to_secs(STAGGER)
+            / secs
+            / pace;
+        return out;
+    }
     let speed = match fight.phase {
+        _ if flinching => None,
         FightPhase::Approach => Some(approach_speed(g, p, backing)),
         FightPhase::StandOff => Some(g.params.run_speed),
         FightPhase::WindUp | FightPhase::Strike => Some(g.params.walk_speed),
@@ -648,10 +696,13 @@ pub(super) fn engage(
     out
 }
 
-/// Runs `f` on by `dt`: a wind-up begins at the moment `grant` of the
-/// step when he holds the stand-off, and each phase that runs out hands the
-/// rest of the step to the next one. Returns the boundaries reached, each
-/// at its moment of the step; a contact meets the player when `hit`.
+/// Runs `f` on by `dt`: a flinch holds the phase while it runs, a wind-up
+/// begins at the moment `grant` of the step when he holds the stand-off,
+/// and each phase that runs out hands the rest of the step to the next one.
+/// A strike that begins moves the lock of his wounds on, and a contact with
+/// a stagger owed leads into the stagger instead of the recovery
+/// ([`openings`]). Returns the boundaries reached, each at its moment of
+/// the step; a contact meets the player when `hit`.
 fn advance(
     f: &mut Fight,
     rng: &mut SplitMix64,
@@ -660,10 +711,11 @@ fn advance(
     hit: bool,
 ) -> FightCues {
     let mut cues = FightCues::default();
-    let mut now = 0;
+    let mut now = f.hurt.flinch.min(dt);
+    f.hurt.flinch -= now;
     if let Some(at) = grant.filter(|_| f.phase == FightPhase::StandOff) {
-        now = at.min(dt);
-        *f = Fight::new(FightPhase::WindUp);
+        now = now.max(at.min(dt));
+        *f = f.next(FightPhase::WindUp);
         cues.wind_up = Some(now);
     }
     loop {
@@ -681,14 +733,22 @@ fn advance(
         *f = match f.phase {
             FightPhase::WindUp => {
                 cues.strike = Some(now);
-                Fight::new(FightPhase::Strike)
+                let mut strike = f.next(FightPhase::Strike);
+                strike.hurt.lock = strike.hurt.lock.after_strike();
+                strike
             }
             FightPhase::Strike => {
                 cues.contact = Some(Contact { at: now, hit });
-                Fight::new(FightPhase::Recovery)
+                if f.hurt.stagger_owed {
+                    let mut stagger = f.next(FightPhase::Stagger);
+                    stagger.hurt.stagger_owed = false;
+                    stagger
+                } else {
+                    f.next(FightPhase::Recovery)
+                }
             }
-            FightPhase::Recovery => stand_off(rng),
-            _ => Fight::new(FightPhase::Approach),
+            FightPhase::Recovery => stand_off(f, rng),
+            _ => f.next(FightPhase::Approach),
         };
     }
 }

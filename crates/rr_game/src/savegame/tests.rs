@@ -1115,16 +1115,13 @@ fn a_quicksave_in_the_middle_of_a_fight_goes_on_as_without_the_load() {
                 .map(|_| {
                     let before = hp(app);
                     run(app, 1);
-                    let walk = app.world().get::<GuardWalk>(g).unwrap();
                     // A blow is a drop of more than a point: the idle
                     // recovery restarts at a load (WISH-023), so the health
-                    // itself may differ by its small gains. The arm comes
-                    // from the saved fight; its follow-through after a
-                    // contact is a look that a load drops (D22), so it is
-                    // left out.
+                    // itself may differ by its small gains. The time since
+                    // his last parry is a look that a load drops (D22), so
+                    // it is left out.
                     (
                         fight(app),
-                        walk.arm,
                         before - hp(app) > 1.0,
                         app.world()
                             .resource::<crate::guards::AttackTokens>()
@@ -1914,6 +1911,61 @@ fn a_quicksave_in_the_middle_of_the_second_out_of_reach_goes_on_as_without_the_l
     apply(app.world_mut(), &file);
     let with = watch(&mut app);
     assert_eq!(with, without);
+}
+
+#[test]
+fn a_quicksave_with_a_flinch_an_owed_stagger_and_a_lock_goes_on_as_without_the_load() {
+    use rr_core::ai::fight::openings::Hurt;
+    use rr_core::ai::{FightPhase, Sight, SwordBlow, Tier, hit_by_sword};
+    // Cut from his side in the pause he flinches, in the wind-up he owes a
+    // stagger; either way he is locked against the next cut (design 6.3).
+    // Saved a few steps later and loaded through the file, the game goes on
+    // step by step as without the load.
+    for (phase, after) in [(FightPhase::StandOff, 5), (FightPhase::WindUp, 3)] {
+        let mut app = game_app();
+        let g = gerald_fights(&mut app);
+        let brain = |app: &App| app.world().get::<GuardBrain>(g).unwrap().0.clone();
+        let mut steps = 0;
+        while !brain(&app)
+            .fight
+            .is_some_and(|f| f.phase == phase && f.elapsed > 0)
+        {
+            run(&mut app, 1);
+            steps += 1;
+            assert!(steps < 300, "{phase:?} never came");
+        }
+        let gf = app.world().get::<Transform>(g).unwrap().translation;
+        let side = rr_core::math::V3::new(gf.x, gf.y + 1.6, gf.z - 1.0);
+        let seen = Sight {
+            strength: 1.0,
+            bumped: false,
+        };
+        {
+            let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+            let outcome = hit_by_sword(&mut b.0, SwordBlow::Slash, Tier::Militia, side, seen);
+            assert_eq!(outcome, rr_core::ai::HitOutcome::Wounded, "{phase:?}");
+        }
+        run(&mut app, after);
+        let save = capture(app.world_mut());
+        let saved = save.guards[0].fight.expect("he fights");
+        assert_eq!(Some(saved), brain(&app).fight, "{phase:?}");
+        assert_ne!(saved.hurt, Hurt::default(), "{phase:?}");
+        let watch = |app: &mut App| {
+            let hp = |app: &App| app.world().resource::<crate::vitals::PlayerHealth>().0.hp;
+            (0..90)
+                .map(|_| {
+                    let before = hp(app);
+                    run(app, 1);
+                    (brain(app).fight, before - hp(app) > 1.0)
+                })
+                .collect::<Vec<_>>()
+        };
+        let without = watch(&mut app);
+        let file = SaveGame::from_json(&save.to_json().unwrap()).unwrap();
+        apply(app.world_mut(), &file);
+        let with = watch(&mut app);
+        assert_eq!(with, without, "{phase:?}");
+    }
 }
 
 /// A guard with a sword, id `id`, at `at`, who hunts the player at `p`.

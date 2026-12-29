@@ -1943,3 +1943,25 @@ fn a_body_lies_in_the_arc_by_its_centre_or_its_rim() {
         }
     }
 }
+
+#[test]
+fn a_blow_tells_the_moment_of_its_contact_in_the_frame() {
+    // A slash meets a guard straight ahead where its blade passes his
+    // bearing; the moment is that phase's place in the frame.
+    let one = [guard(0.0, 1.0)];
+    let pass = passage(RIGHT, 0.0);
+    let (index, s) = first_hit_at(RIGHT, pass - 0.5, pass + 0.5, &me(), &one, &open).unwrap();
+    assert_eq!(index, 0);
+    close(s, 0.5);
+    let (_, s) = first_hit_at(RIGHT, pass - 0.25, pass + 0.75, &me(), &one, &open).unwrap();
+    close(s, 0.25);
+    // A thrust and a cosh meet him at their contact.
+    for strike in [Strike::Thrust, Strike::Cosh] {
+        let (index, s) = first_hit_at(strike, 0.2, 1.8, &me(), &one, &open).unwrap();
+        assert_eq!(index, 0);
+        close(s, 0.5);
+    }
+    // No hit, no moment; and the index agrees with the plain rule.
+    assert_eq!(first_hit_at(RIGHT, -1.0, 2.0, &me(), &[], &open), None);
+    assert_eq!(whole(LEFT, &one), Some(0));
+}

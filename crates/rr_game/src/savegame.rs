@@ -722,6 +722,7 @@ pub fn apply(world: &mut World, save: &SaveGame) {
     *world.resource_mut::<Overlay>() = Overlay::None;
     world.resource_mut::<DeathCause>().0 = None;
     *world.resource_mut::<Hands>() = Hands::default();
+    world.insert_resource(crate::equipment::AttackButton::default());
     world.insert_resource(crate::viewmodel::step::ViewStep::default());
     crate::flinch::drop_flinches(world);
     // The fight goes on as saved: who holds the attack token, the raised

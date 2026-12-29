@@ -28,6 +28,9 @@ pub const STEP_ROLL_GRID: f32 = 0.01;
 /// Light a burning fire arrow on the string throws on the archer, in the
 /// units of the light field: about a third of a candle.
 pub const FIRE_ARROW_LIGHT: f32 = 0.12;
+/// Loudness of steel on steel in a parry or a block: heard about 6 m
+/// through a wall and 12 m in the open (design 6.3 and 11).
+pub const CLASH_LOUDNESS: f32 = 1.2;
 
 /// Body posture of the player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -173,6 +176,8 @@ pub enum NoiseKind {
     ChestLid,
     /// Leaves rustling around someone moving through a bush.
     Rustle,
+    /// Steel on steel: a parry or a block.
+    Clash,
 }
 
 impl NoiseKind {
@@ -190,6 +195,7 @@ impl NoiseKind {
             Self::Creak => BOARD_CREAK_LOUDNESS,
             Self::ChestLid => crate::chest::CREAK_LOUDNESS,
             Self::Rustle => crate::foliage::RUSTLE_LOUDNESS,
+            Self::Clash => CLASH_LOUDNESS,
         }
     }
 
@@ -653,6 +659,7 @@ mod tests {
             NoiseKind::Creak,
             NoiseKind::ChestLid,
             NoiseKind::Rustle,
+            NoiseKind::Clash,
         ] {
             assert!(!kind.is_lure(), "{kind:?}");
         }
@@ -680,6 +687,7 @@ mod tests {
         close(NoiseKind::Creak.default_loudness(), BOARD_CREAK_LOUDNESS);
         close(NoiseKind::ChestLid.default_loudness(), 1.0);
         close(NoiseKind::Rustle.default_loudness(), 0.375);
+        close(NoiseKind::Clash.default_loudness(), 1.2);
         close(NoiseKind::Footstep(Surface::Straw).default_loudness(), 0.3);
         close(NoiseKind::Footstep(Surface::Earth).default_loudness(), 0.22);
         let e = NoiseEvent::new(NoiseKind::Door, V3::new(1.0, 0.0, 2.0));

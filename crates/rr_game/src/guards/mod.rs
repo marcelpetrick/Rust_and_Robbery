@@ -34,11 +34,11 @@ use bevy::diagnostic::FrameCount;
 use bevy::prelude::*;
 use model::pose::{GLANCE_FADE, boredom, ease_towards};
 use model::{Limb, Look};
-use rr_core::ai::fight::{MICROS_PER_SECOND, micros_to_secs, secs_to_micros};
+use rr_core::ai::fight::secs_to_micros;
 use rr_core::ai::peg::{PegSide, peg_leg_pace, peg_legs};
 use rr_core::ai::{
-    ARRIVE_RADIUS, Arms, AwarenessState, Contact, Contender, Fight, FightPhase, Guard, GuardId,
-    GuardOutput, GuardParams, Perception, Sight, contender, sees_player, share_tokens, tick_armed,
+    ARRIVE_RADIUS, Arms, AwarenessState, Contender, Fight, FightPhase, Guard, GuardId, GuardOutput,
+    GuardParams, Perception, Sight, contender, sees_player, share_tokens, tick_armed,
 };
 use rr_core::body::{
     BODY_CONTACT, GIVE_WAY_WAIT, GUARD_BLOW, GUARD_STAND_OFF, beside_path, gives_way,
@@ -73,12 +73,6 @@ pub const GUARD_CAPSULE: Capsule = Capsule {
 /// Seconds a guard keeps feeling the player after the last step that the
 /// player's body cut short.
 pub const BUMP_MEMORY: f32 = 1.0;
-/// Seconds a guard takes to raise his weapon arm: the length of his
-/// wind-up (D4).
-pub const ARM_RAISE_TIME: f32 = rr_core::ai::fight::WIND_UP as f32 / MICROS_PER_SECOND;
-/// Seconds the arm follows through after the contact of a blow, from the
-/// contact pose back down to rest.
-pub const FOLLOW_THROUGH: f32 = 0.3;
 /// Turn rate of a guard's body in radians per second.
 pub const TURN_RATE: f32 = 4.0;
 /// Seconds between path refreshes towards a moving goal.
@@ -86,7 +80,7 @@ pub const REPATH_SECONDS: f32 = 0.75;
 
 /// The guard brain from `rr_core`.
 #[derive(Component, Debug, Clone, PartialEq)]
-#[require(LastSight)]
+#[require(LastSight, GuardWalk)]
 pub struct GuardBrain(pub Guard);
 
 /// What the guard saw of the player on his last fixed tick
@@ -178,17 +172,14 @@ pub struct GuardWalk {
     /// He has stood where the game put him (a spawn or a load) and was
     /// moved out of the player's body if he stood in it.
     pub placed: bool,
-    /// How far his weapon arm has risen, in seconds up to
-    /// [`ARM_RAISE_TIME`]: the time into his wind-up, full in his strike
-    /// (see [`arm_of`]). A load starts it at 0.
-    pub arm: f32,
-    /// Seconds of follow-through left after his last blow landed (see
-    /// [`FOLLOW_THROUGH`]).
-    pub blow: f32,
     /// Seconds since his last parry, for his pose only (D22); none when he
-    /// has not parried since he was placed. Not saved: the parry's rule
-    /// lives in his saved fight.
+    /// has not parried since he was placed. Each step ages it. Not saved:
+    /// the parry's rule lives in his saved fight.
     pub parry: Option<f32>,
+    /// His fight at the start of the fixed step that ran last: a cut in
+    /// that step is judged at its own moment from here (study S4). Not
+    /// saved; a load starts without it.
+    pub step_start: Option<Fight>,
 }
 
 /// A guard giving way to another in a narrow passage: he walks back along
@@ -1086,6 +1077,8 @@ pub fn guard_think(
             weapon: info.body.weapon,
             grant: grant.filter(|g| g.id == brain.0.id).map(|g| g.at),
         };
+        walk.step_start = brain.0.fight;
+        walk.parry = walk.parry.map(|since| since + dt);
         let out = tick_armed(&mut brain.0, &p, arms, dt);
         wake(&mut brain.0);
         *intent = intent_from(&out);
@@ -1114,42 +1107,7 @@ pub fn guard_think(
                 cause: blow.cause,
             });
         }
-        follow_blow(&mut walk, brain.0.fight.as_ref(), out.fight.contact, dt);
     }
-}
-
-/// Rounding steps of `f32` timers are far below this many seconds.
-const TIMER_ROUNDING: f32 = 1.0e-4;
-
-/// A timer of `t` seconds after `dt` more seconds, counted down to 0. A
-/// remainder below a rounding step counts as 0, so eighteen steps of
-/// 1/60 s use up 0.3 s.
-fn count_down(t: f32, dt: f32) -> f32 {
-    let left = t - dt;
-    if left > TIMER_ROUNDING { left } else { 0.0 }
-}
-
-/// How far a guard's weapon arm has risen, in seconds up to
-/// [`ARM_RAISE_TIME`]: it rises over his wind-up and is up in his strike;
-/// otherwise it is down (D4).
-pub fn arm_of(fight: Option<&Fight>) -> f32 {
-    match fight.map(|f| (f.phase, f.progress())) {
-        Some((FightPhase::WindUp, progress)) => progress * ARM_RAISE_TIME,
-        Some((FightPhase::Strike, _)) => ARM_RAISE_TIME,
-        _ => 0.0,
-    }
-}
-
-/// Moves a guard's weapon arm on by a step of `dt` seconds to his
-/// `fight`: it follows through for [`FOLLOW_THROUGH`] from a `contact`
-/// of this step, counted from its moment, and otherwise shows the blow
-/// ([`arm_of`]).
-pub fn follow_blow(walk: &mut GuardWalk, fight: Option<&Fight>, contact: Option<Contact>, dt: f32) {
-    walk.blow = match contact {
-        Some(c) => count_down(FOLLOW_THROUGH, dt - micros_to_secs(c.at)),
-        None => count_down(walk.blow, dt),
-    };
-    walk.arm = arm_of(fight);
 }
 
 /// A guard's path from `feet` to `goal` and the seconds until it is
@@ -1612,7 +1570,9 @@ type GuardQuery<'w, 's> = Query<
 /// Walks guards along their paths and turns them. Paths are planned within
 /// one budget per rendered frame ([`PLAN_BUDGET`], [`PLAN_STARTS`]), each
 /// on the grid of the guard's own floor; a guard whose search is not done
-/// yet stands still. Bodies never overlap: see [`body_step`].
+/// yet stands still. A staggered guard slides straight to his goal
+/// instead, unless a wall or a hole stops him. Bodies never overlap: see
+/// [`body_step`].
 ///
 /// # Panics
 /// Never: the planning queue holds only guards of this query.
@@ -1683,7 +1643,19 @@ pub fn guard_move(
         } else {
             intent.speed
         };
-        let walked = follow_path(feet, &mut walk.path, speed * dt);
+        // A staggered guard slides straight back from the player (design
+        // 6.2), with no path to plan; a step of the slide that would end in
+        // a wall or over a hole is not taken.
+        let staggered = brain
+            .0
+            .fight
+            .is_some_and(|f| f.phase == FightPhase::Stagger);
+        let walked = match intent.goal.filter(|_| staggered) {
+            Some(goal) => Some(follow_path(feet, &mut vec![goal], speed * dt))
+                .filter(|&slid| !in_wall(slid))
+                .unwrap_or(feet),
+            None => follow_path(feet, &mut walk.path, speed * dt),
+        };
         let me = walkers.iter().position(|w| w.entity == entity);
         let stepped = match me {
             // Only conscious guards are walkers, so a guard who is down has none.

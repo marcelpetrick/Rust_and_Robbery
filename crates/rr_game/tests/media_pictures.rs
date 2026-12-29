@@ -1919,8 +1919,10 @@ fn the_duel_needs_a_right_cut_in_its_hit_stop_and_gustav_flinching_close() {
 const DUEL_LEAD: u32 = 30;
 /// Frames the duel clip runs on after the last cut lands: about a second.
 const DUEL_AFTER: std::ops::RangeInclusive<u32> = 54..=72;
-/// Frames of the duel clip: two to five seconds.
-const DUEL_SPAN: std::ops::RangeInclusive<u32> = 120..=300;
+/// Frames of the duel clip: two to seven seconds. Since 0.11.0 the second
+/// and the third cut each wait for a recovery of Gustav's after a blow the
+/// thief stepped back from (design 6.3), so the clip holds two of his blows.
+const DUEL_SPAN: std::ops::RangeInclusive<u32> = 120..=420;
 
 /// A cut that landed in a headless run: its frame, whether it came from
 /// the right, and Gustav's state and wound points right after it.
@@ -2037,7 +2039,7 @@ fn the_duel_clip_holds_both_cuts_and_a_second_of_the_fall() {
     );
     assert!(
         DUEL_SPAN.contains(&(end - first)),
-        "duel: the clip lasts two to five seconds"
+        "duel: the clip lasts two to seven seconds"
     );
     assert!(slump >= LYING, "duel: Gustav lies on the ground at the end");
     assert_eq!(

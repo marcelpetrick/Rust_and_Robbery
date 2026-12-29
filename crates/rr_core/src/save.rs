@@ -795,6 +795,7 @@ mod tests {
         assert!(warehouse.world.encounters.met_dog);
     }
 
+    use crate::ai::fight::openings::{Hurt, Lock};
     use crate::ai::{AwarenessState, GuardId, HitZone, hit_by_arrow};
     use crate::ai::{Fight, FightPhase};
     use crate::animal::{AnimalId, AnimalKind, AnimalState, CatState, DogState};
@@ -1131,6 +1132,11 @@ mod tests {
                 pause: 612_345,
                 out_of_reach: 333_333,
                 unseen: 1_234_567,
+                hurt: Hurt {
+                    flinch: 123_456,
+                    stagger_owed: true,
+                    lock: Lock::StrikeAfterNext,
+                },
             });
             save.tokens = vec![GuardId(1)];
             save.block = Block {

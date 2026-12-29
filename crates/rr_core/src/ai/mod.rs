@@ -461,6 +461,8 @@ pub enum HitOutcome {
     Startled,
     /// Nothing happened (already down).
     NoEffect,
+    /// The guard parried a melee blow (combat design 6.3, "Openings").
+    Parried,
 }
 
 /// Sighting strength `0.0..=1.0`.
@@ -526,9 +528,13 @@ pub fn contender(guard: &Guard, perception: &Perception, weapon: Weapon, dt: f32
             f.pause
         }
     };
+    // His pause waits while he flinches (design 6.3).
     let ready = fight
         .filter(|f| able && f.phase == FightPhase::StandOff)
-        .and_then(|f| f.elapsed.saturating_add(dt).checked_sub(pause(&f)));
+        .and_then(|f| {
+            let runs = dt.saturating_sub(f.hurt.flinch);
+            f.elapsed.saturating_add(runs).checked_sub(pause(&f))
+        });
     let done = fight
         .filter(|f| f.phase == FightPhase::Strike)
         .map(|f| fight::STRIKE.saturating_sub(f.elapsed))
@@ -548,10 +554,10 @@ pub fn contender(guard: &Guard, perception: &Perception, weapon: Weapon, dt: f32
 /// strike (design 6.2).
 pub fn tick_armed(guard: &mut Guard, perception: &Perception, arms: Arms, dt: f32) -> GuardOutput {
     let mut out = think(guard, perception, arms, dt);
-    if !guard
-        .fight
-        .is_some_and(|f| f.phase.holds_token() || f.phase == FightPhase::StandOff)
-    {
+    let unhurried = |f: Fight| {
+        f.phase.holds_token() || matches!(f.phase, FightPhase::StandOff | FightPhase::Stagger)
+    };
+    if !guard.fight.is_some_and(unhurried) {
         out.speed *= pace(guard);
     }
     out.bark = out.bark.or_else(|| guard.pending_bark.take());
@@ -1148,8 +1154,15 @@ fn alarm(g: &mut Guard, kind: fn(u8) -> Bark) {
 /// body of an unaware guard comes here too): he falls at
 /// [`LETHAL_POINTS`], otherwise he raises the alarm towards `from` with
 /// a line of `kind` (D9: [`Bark::Cut`] for a sword, [`Bark::Hurt`] for an
-/// arrow).
-fn take_points(g: &mut Guard, points: u8, from: V3, kind: fn(u8) -> Bark) -> HitOutcome {
+/// arrow). In a fight the wound acts on it (design 6.3); `melee` is true
+/// for a blade, whose wound starts the one wound per blow.
+fn take_points(
+    g: &mut Guard,
+    points: u8,
+    from: V3,
+    kind: fn(u8) -> Bark,
+    melee: bool,
+) -> HitOutcome {
     g.points = g.points.saturating_add(points);
     if g.points >= LETHAL_POINTS {
         incapacitate(g, AwarenessState::Dead);
@@ -1157,6 +1170,11 @@ fn take_points(g: &mut Guard, points: u8, from: V3, kind: fn(u8) -> Bark) -> Hit
     }
     g.last_known = Some(from);
     alarm(g, kind);
+    // In a fight the wound flinches or staggers him; a `melee` wound also
+    // starts the one wound per blow (design 6.3).
+    if let Some(f) = g.fight.as_mut() {
+        fight::openings::wound(f, melee, &mut g.rng);
+    }
     HitOutcome::Wounded
 }
 
@@ -1196,7 +1214,7 @@ fn pierce(g: &mut Guard, zone: HitZone, power: f32, from: V3, sight: Sight) -> H
         _ if g.state == AwarenessState::Unconscious => kill(g),
         _ if !unaware && power < WOUNDING_DRAW => startle(g, from),
         HitZone::Head => kill(g),
-        HitZone::Body => take_points(g, BODY_ARROW_POINTS, from, Bark::Hurt),
+        HitZone::Body => take_points(g, BODY_ARROW_POINTS, from, Bark::Hurt, false),
     }
 }
 
@@ -1265,7 +1283,9 @@ pub fn hit_by_arrow(
 /// from behind ([`BEHIND_DOT`]). Any other guard, a hunting one from every
 /// side, takes [`SLASH_POINTS`] from a slash ([`MAIL_SLASH_POINTS`] through
 /// mail) and [`THRUST_POINTS`] from a thrust, and falls at
-/// [`LETHAL_POINTS`].
+/// [`LETHAL_POINTS`]. A guard in a fight parries it where his phase and
+/// the one wound per blow say so ([`HitOutcome::Parried`],
+/// [`fight::openings`]), and a wound in a fight flinches or staggers him.
 pub fn hit_by_sword(
     guard: &mut Guard,
     blow: SwordBlow,
@@ -1276,6 +1296,9 @@ pub fn hit_by_sword(
     if guard.state == AwarenessState::Dead {
         return HitOutcome::NoEffect;
     }
+    if fight::openings::parried(guard, from) {
+        return HitOutcome::Parried;
+    }
     if unaware(guard, sight, behind(guard, from)) {
         return kill(guard);
     }
@@ -1284,7 +1307,7 @@ pub fn hit_by_sword(
         SwordBlow::Slash => SLASH_POINTS,
         SwordBlow::Thrust => THRUST_POINTS,
     };
-    take_points(guard, points, from, Bark::Cut)
+    take_points(guard, points, from, Bark::Cut, true)
 }
 
 #[cfg(test)]

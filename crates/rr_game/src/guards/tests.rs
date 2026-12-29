@@ -3,6 +3,8 @@ use super::*;
 use crate::level::blueprint::practice_yard;
 use crate::text::tests::assert_font_safe;
 use bevy::time::TimeUpdateStrategy;
+use rr_core::ai::FightPhase;
+use rr_core::ai::fight::micros_to_secs;
 use rr_core::light::{AabbOccluders, NoOcclusion};
 use rr_core::stealth::NoiseKind;
 use std::collections::VecDeque;
@@ -3482,40 +3484,40 @@ fn chase_from(gap: f32) -> (App, Entity) {
     (app, g)
 }
 
+/// The weapon guard `g` holds as the rig drew it in the last frame.
+fn drawn(app: &App, g: Entity) -> model::rig::draw::GuardDraw {
+    let world = app.world();
+    let body = world
+        .get::<Children>(g)
+        .unwrap()
+        .iter()
+        .find(|c| world.get::<GuardBody>(*c).is_some())
+        .unwrap();
+    *world.get::<model::rig::draw::GuardDraw>(body).unwrap()
+}
+
 #[test]
-fn the_arm_rises_over_the_wind_up_and_follows_through_at_contact() {
+fn the_weapon_is_in_hand_through_the_blow_and_its_damage_lands_at_contact() {
     let (mut app, g) = chase_from(1.0);
-    let arm = |app: &App| {
-        let w = app.world().get::<GuardWalk>(g).unwrap();
-        (w.arm, w.blow)
-    };
     let mut wind_up = None;
-    let mut last = 0.0_f32;
     let mut contact = None;
     for frame in 1..=180_usize {
         run(&mut app, 1);
-        let (up, blow) = arm(&app);
         match brain(&app, g).fight.map(|f| f.phase) {
-            Some(FightPhase::WindUp) => {
+            Some(FightPhase::WindUp | FightPhase::Strike) => {
                 wind_up.get_or_insert(frame);
-                assert!(up >= last && up < ARM_RAISE_TIME, "frame {frame}: {up}");
-                assert!(blow.abs() < 1e-6, "frame {frame}: no blow yet");
-                last = up;
-            }
-            Some(FightPhase::Strike) => {
-                assert!((up - ARM_RAISE_TIME).abs() < 1e-6, "up in the strike: {up}");
-                assert!(blow.abs() < 1e-6, "frame {frame}: no contact yet");
+                assert!(drawn(&app, g).in_hand(), "frame {frame}: in his hand");
+                assert!(
+                    (health(&app) - 100.0).abs() < 1e-4,
+                    "frame {frame}: no blow yet"
+                );
             }
             Some(FightPhase::Recovery) => {
                 contact = Some(frame);
-                assert!(up.abs() < 1e-6, "the arm comes down: {up}");
-                assert!(blow > 0.0 && blow <= FOLLOW_THROUGH, "{blow}");
+                assert!(drawn(&app, g).in_hand(), "in his hand at the contact");
                 break;
             }
-            _ => assert!(
-                up.abs() < 1e-6 && blow.abs() < 1e-6,
-                "frame {frame}: the arm hangs before the wind-up"
-            ),
+            _ => {}
         }
     }
     let wind_up = wind_up.expect("he winds up");
@@ -3527,19 +3529,156 @@ fn the_arm_rises_over_the_wind_up_and_follows_through_at_contact() {
     );
     // The damage lands in the step of the contact.
     assert!((health(&app) - (100.0 - rr_core::ai::fight::PRACTICE_SWORD_DAMAGE)).abs() < 1e-4);
-    // It follows through for 0.3 s, 18 steps, while he recovers.
-    run(&mut app, 9);
-    let (up, half) = arm(&app);
-    assert!(
-        up.abs() < 1e-6 && half > 0.0 && half < FOLLOW_THROUGH,
-        "{half}"
-    );
-    run(&mut app, 9);
-    assert!(arm(&app).1.abs() < 1e-6, "the follow-through is over");
+}
+
+// ---- the parry and the stagger as the rig draws them (WISH-068, F3) -------
+
+/// Gerald in his stand-off before a player 1.0 m west, his weapon fully
+/// drawn.
+fn drawn_stand_off() -> (App, Entity) {
+    let (mut app, g) = rooted_fight(1.0);
+    run_until_phase(&mut app, g, FightPhase::StandOff);
+    for _ in 0..120 {
+        if (drawn(&app, g).drawn - 1.0).abs() < 1e-6 {
+            break;
+        }
+        run(&mut app, 1);
+    }
+    assert!((drawn(&app, g).drawn - 1.0).abs() < 1e-6, "drawn");
+    // He holds his stand-off while the pose is read.
+    app.world_mut()
+        .get_mut::<GuardBrain>(g)
+        .unwrap()
+        .0
+        .fight
+        .as_mut()
+        .unwrap()
+        .pause = rr_core::ai::fight::PAUSE_MAX * 10;
+    (app, g)
+}
+
+#[test]
+fn a_parry_shows_the_parry_pose() {
+    use model::pose::arm::{PARRY, READY};
+    use model::pose::fight::PARRY_TIME;
+    let (mut app, g) = drawn_stand_off();
+    run(&mut app, 1);
+    let ready = drawn(&app, g).blade.unwrap();
+    assert!((ready.angle - READY.blade).abs() < 1e-5, "{ready:?}");
+    // The parry was half its pose ago when the next step ends: the pose
+    // is at its height, and the aim at the reach is gone.
+    let step = 1.0 / 60.0;
+    app.world_mut().get_mut::<GuardWalk>(g).unwrap().parry = Some(PARRY_TIME * 0.5 - step);
+    run(&mut app, 1);
+    let parry = drawn(&app, g).blade.unwrap();
+    assert!((parry.angle - PARRY.blade).abs() < 1e-4, "{parry:?}");
+    assert!(parry.aim.abs() < 1e-6, "{parry:?}");
+    // Each step ages it: after the rest of the pose he is ready again.
+    let since = app.world().get::<GuardWalk>(g).unwrap().parry.unwrap();
+    assert!((since - PARRY_TIME * 0.5).abs() < 1e-5, "{since}");
+    run(&mut app, 11);
+    let after = drawn(&app, g).blade.unwrap();
+    assert!((after.angle - READY.blade).abs() < 1e-5, "{after:?}");
+}
+
+/// Cuts Gerald, in his recovery before a player 1.0 m west, from the
+/// front: he staggers (design 6.3). Returns where his feet stood.
+fn cut_in_his_recovery(app: &mut App, g: Entity) -> Vec3 {
+    let before = feet(app, g);
+    let from = v3(before + Vec3::new(-1.0, 1.6, 0.0));
+    let outcome = {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+        rr_core::ai::hit_by_sword(
+            &mut b.0,
+            rr_core::ai::SwordBlow::Slash,
+            rr_core::ai::Tier::Militia,
+            from,
+            Sight {
+                strength: 1.0,
+                bumped: false,
+            },
+        )
+    };
+    assert_eq!(outcome, rr_core::ai::HitOutcome::Wounded);
+    before
+}
+
+#[test]
+fn a_staggered_guard_shows_the_stagger_pose() {
+    use model::pose::arm::STAGGER;
+    let (mut app, g) = rooted_fight(1.0);
+    run_until_phase(&mut app, g, FightPhase::Recovery);
+    let before = cut_in_his_recovery(&mut app, g);
+    run(&mut app, 3);
     assert_eq!(
         brain(&app, g).fight.map(|f| f.phase),
-        Some(FightPhase::Recovery)
+        Some(FightPhase::Stagger)
     );
+    let pose = drawn(&app, g).blade.unwrap();
+    assert!((pose.angle - STAGGER.blade).abs() < 1e-4, "{pose:?}");
+    // He slides straight back from the cut, 0.5 m over the stagger.
+    run_until_phase(&mut app, g, FightPhase::Approach);
+    let back = feet(&app, g) - before;
+    let slide = rr_core::ai::fight::openings::STAGGER_SLIDE;
+    assert!((back.length() - slide).abs() < 0.01, "{back}");
+    assert!(back.x > slide - 0.01, "straight back: {back}");
+}
+
+#[test]
+fn a_staggered_guard_stops_at_a_wall_behind_him() {
+    let (mut app, g) = rooted_fight(1.0);
+    run_until_phase(&mut app, g, FightPhase::Recovery);
+    // A wall 0.3 m behind his body, across the way of his slide.
+    let gf = feet(&app, g);
+    let wall = gf.x + NAV_RADIUS + 0.3;
+    app.world_mut()
+        .resource_mut::<StaticWorld>()
+        .collision
+        .boxes
+        .push(Aabb {
+            min: Vec3::new(wall, gf.y, gf.z - 4.0),
+            max: Vec3::new(wall + 0.1, gf.y + 3.0, gf.z + 4.0),
+        });
+    cut_in_his_recovery(&mut app, g);
+    run_until_phase(&mut app, g, FightPhase::Approach);
+    let now = feet(&app, g);
+    let collision = &app.world().resource::<StaticWorld>().collision;
+    assert!(
+        !collision.overlaps(now + Vec3::Y * NAV_LOW, GUARD_CAPSULE),
+        "in the wall: {now}"
+    );
+    // He slides up to it, one step short of it at most.
+    let back = now.x - gf.x;
+    assert!(back > 0.25 && back <= 0.3, "{back}");
+}
+
+#[test]
+fn a_clash_is_heard_by_a_guard_in_the_next_room() {
+    // Gerald stands on his round; a wall runs 1 m west of him, and the
+    // clash rings on its far side, as in the next room.
+    let heard = |metres: f32| {
+        let mut app = guard_app();
+        let g = gerald_entity(&mut app);
+        let gf = feet(&app, g);
+        app.world_mut().get_mut::<GuardBrain>(g).unwrap().0.patrol = vec![v3(gf)];
+        place_player(&mut app, gf + Vec3::new(-30.0, 0.0, 0.0));
+        app.world_mut()
+            .resource_mut::<StaticWorld>()
+            .collision
+            .boxes
+            .push(Aabb {
+                min: gf + Vec3::new(-1.05, 0.0, -4.0),
+                max: gf + Vec3::new(-0.95, 3.0, 4.0),
+            });
+        run(&mut app, 2);
+        let at = gf + Vec3::new(-metres, 1.2, 0.0);
+        app.world_mut()
+            .write_message(Noise(NoiseEvent::new(NoiseKind::Clash, v3(at))));
+        run(&mut app, 2);
+        brain(&app, g).state
+    };
+    assert_eq!(heard(5.0), AwarenessState::Suspicious);
+    assert_eq!(heard(7.0), AwarenessState::Routine);
 }
 
 #[test]

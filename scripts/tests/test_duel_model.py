@@ -309,13 +309,14 @@ class RulesOfTheGame(unittest.TestCase):
     """The model's guard blow uses the constants of the game's fight rules."""
 
     SOURCE = Path(__file__).resolve().parents[2] / "crates/rr_core/src/ai/fight.rs"
+    OPENINGS = SOURCE.with_name("fight") / "openings.rs"
 
-    def constant(self, name):
-        for line in self.SOURCE.read_text(encoding="utf-8").splitlines():
+    def constant(self, name, source=SOURCE):
+        for line in source.read_text(encoding="utf-8").splitlines():
             if line.startswith(f"pub const {name}:"):
                 value = line.split("=", 1)[1].strip().rstrip(";").replace("_", "")
                 return float(value)
-        self.fail(f"no constant {name} in fight.rs")
+        self.fail(f"no constant {name} in {source.name}")
 
     def test_the_blow_times_match_the_game(self):
         for game, model in (
@@ -346,6 +347,12 @@ class RulesOfTheGame(unittest.TestCase):
         self.assertEqual(self.constant("SECOND_TOKEN_FROM"), 3)
         self.assertEqual(self.constant("PLACE_RADIUS"), duel_model.HOLD)
         self.assertEqual(self.constant("PLACE_TOLERANCE"), duel_model.PLACE_TOLERANCE)
+
+    def test_the_stagger_slide_matches_the_game(self):
+        slide = self.constant("STAGGER_SLIDE", self.OPENINGS)
+        self.assertEqual(slide, duel_model.SLIDE)
+        # The model has no flinch; the game's is the length of a stagger.
+        self.assertEqual(self.constant("FLINCH", self.OPENINGS) / 1_000_000, 0.25)
 
 
 if __name__ == "__main__":

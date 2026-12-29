@@ -14,30 +14,41 @@
 //! body lies in its arc (one whose centre lies in the arc first, then the
 //! nearest), a dummy only while no guard is in reach there, never through
 //! a wall and on one target only.
+//!
+//! The blows run on the fixed clock (study S4): [`stamp_attack`] stamps
+//! each attack press and release with the game time, [`melee`] moves the
+//! blow on in each fixed step after the guards, piece by piece between the
+//! stamped edges, and judges a cut on a guard's fight at its moment
+//! (`rr_core::ai::fight::openings`): a guard who parries it clangs and
+//! makes a clash that other guards hear. [`show_blow`] moves the drawn
+//! blow after it each frame.
 
 use crate::arrows::Arrow;
 use crate::bridge::v3;
 use crate::flinch::Wounded;
-use crate::guards::{Carried, GuardBrain, GuardInfo, LastSight, PlayerFooting, eye_of};
+use crate::guards::{Carried, GuardBrain, GuardInfo, GuardWalk, LastSight, PlayerFooting, eye_of};
 use crate::input::{Action, ActionState};
 use crate::interact::{Door, Dummy, Mission, Notify, PlayerInventory, view_forward};
 use crate::level::StaticWorld;
 use crate::player::motor::Body;
 use crate::player::{DRAWN_BOW_SPEED, GameCommand, Overlay, Phase, PlayerState, SpeedCap, aim_eye};
-use crate::sfx::{Sfx, SoundId};
-use crate::stealth::{CarriedLight, StealthUpdate};
+use crate::sfx::{Sfx, SoundId, steel_clang};
+use crate::stealth::{CarriedLight, Noise, StealthUpdate};
 use crate::viewmodel::blow::{Blow, SLASH_WIND_UP, Shown, Stroke};
 use crate::viewmodel::step::BlowLine;
 use crate::vitals::PlayerHealth;
 use bevy::prelude::*;
-use rr_core::ai::{BEHIND_DOT, HitOutcome, SwordBlow, hit_by_sword, knock_out, startle};
-use rr_core::arc::{Attacker, Kind, State, Strike, Target, WOUND_UP, first_hit};
+use rr_core::ai::fight::openings::{CutMoment, cut};
+use rr_core::ai::fight::{micros_to_secs, secs_to_micros};
+use rr_core::ai::{BEHIND_DOT, HitOutcome, Micros, SwordBlow, knock_out, startle};
+use rr_core::arc::{Attacker, Kind, State, Strike, Target, WOUND_UP, first_hit_at};
 use rr_core::bow::BowState;
 use rr_core::inventory::{ArrowKind, Equip, FoodKind, Inventory, InventoryError, ItemKind};
 use rr_core::math::V3;
 use rr_core::rng::SplitMix64;
-use rr_core::stealth::carried_light;
-use std::collections::HashMap;
+use rr_core::stealth::{NoiseEvent, NoiseKind, carried_light};
+use std::collections::{HashMap, VecDeque};
+use std::time::Duration;
 
 /// Height of a guard's chest above his feet, and of the dummy's: a blow
 /// needs a free line from the eye to the target's eye or chest.
@@ -90,6 +101,27 @@ pub struct Hands {
     pub next_from_right: bool,
     /// Seconds since the string was last let go (negative: never).
     pub since_release: f32,
+    /// What the fixed steps since the last frame did to the blow, for the
+    /// drawn blow to follow ([`show_blow`]).
+    pub view: ViewCues,
+}
+
+/// What the fixed steps did to the blow since the drawn blow last followed.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ViewCues {
+    /// The blow landed on a body.
+    pub landed: bool,
+    /// A blow started.
+    pub started: Option<Started>,
+}
+
+/// A blow that started in the fixed steps since the last frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Started {
+    /// The blow of the rules just before it started.
+    pub before: Option<Blow>,
+    /// The blow that started (none when the weapon starts none).
+    pub blow: Option<Blow>,
 }
 
 impl Default for Hands {
@@ -103,6 +135,7 @@ impl Default for Hands {
             struck: None,
             next_from_right: true,
             since_release: -1.0,
+            view: ViewCues::default(),
         }
     }
 }
@@ -461,92 +494,237 @@ pub fn use_bow(
     sfx.write(Sfx::ui(SoundId::BowRelease));
 }
 
-/// Starts, moves on and lands blackjack and sword blows. A blow starts on
-/// the attack press once [`SWING_TIME`] has passed since the last one
-/// began, even while that one still comes back; each frame of it asks the
-/// arc rule whether the weapon met a guard or a dummy, until it lands
-/// once. "From behind" is judged when it lands. The drawn blow follows,
-/// and stands still for a moment from the frame the blow lands on a body.
-/// Switching weapons, a load or the end of play drops a blow in progress
-/// and its drawing; a paused game holds both.
-#[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
-pub fn melee(
-    time: Res<Time>,
+/// A press or a release of the attack button, stamped with the game time
+/// at which it came in (study S4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Edge {
+    /// Game time of the edge, on the clock of `Time<Virtual>`.
+    pub at: Duration,
+    /// Pressed (true) or let go.
+    pub down: bool,
+}
+
+/// The attack button for the blows of the fixed steps (study S4): the
+/// edges that no fixed step has reached yet, each with its game time, and
+/// the button as the last fixed step left it. A load and a mission start
+/// empty it, as they drop the blow in progress.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct AttackButton {
+    /// Edges not reached yet, oldest first.
+    pub edges: VecDeque<Edge>,
+    /// The button is down, as the fixed steps have reached it.
+    pub held: bool,
+    /// The button was down when it was last stamped.
+    pub stamped: bool,
+    /// The turn of the view since the last fixed step, in radians
+    /// (summed from [`PlayerState::turn`] of each frame).
+    pub turn: f32,
+}
+
+/// Stamps the attack presses and releases of this frame with the game
+/// time, before the fixed steps of the frame run, so each step finds the
+/// edges that fall inside it at their own moments (study S4). An edge is
+/// stamped with the game time of the frame that reads it, as the blows
+/// were started when they ran once a frame. A paused game takes none.
+pub fn stamp_attack(
+    time: Res<Time<Virtual>>,
     mut cmds: MessageReader<GameCommand>,
     actions: Res<ActionState>,
     paused: Res<Overlay>,
+    state: Res<PlayerState>,
+    mut button: ResMut<AttackButton>,
+) {
+    let pressed = cmds.read().filter(|c| **c == GameCommand::Primary).count() > 0;
+    if paused.is_paused() {
+        return;
+    }
+    let at = time.elapsed();
+    button.turn += state.turn;
+    if pressed {
+        button.edges.push_back(Edge { at, down: true });
+        button.stamped = true;
+    }
+    if button.stamped && !actions.held(Action::Primary) {
+        button.edges.push_back(Edge { at, down: false });
+        button.stamped = false;
+    }
+}
+
+/// Where in a fixed step one piece of a blow runs, between two edges of
+/// the attack button, in microseconds from the start of the step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Piece {
+    from: Micros,
+    to: Micros,
+    step: Micros,
+}
+
+impl Piece {
+    /// The share of the step at `t` (a fixed step is never empty; the
+    /// divisor of at least 1 µs only keeps the sum finite).
+    #[allow(clippy::cast_precision_loss, reason = "a step is far below 2^24 µs")]
+    fn share(self, t: Micros) -> f32 {
+        t as f32 / self.step.max(1) as f32
+    }
+
+    /// The moment of the step at the fraction `s` of the piece.
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a fraction of a short piece"
+    )]
+    fn moment(self, s: f32) -> Micros {
+        self.from + ((self.to - self.from) as f32 * s.clamp(0.0, 1.0)).round() as Micros
+    }
+}
+
+/// Starts, moves on and lands blackjack and sword blows on the fixed
+/// clock, so a blow meets a guard's blow at its own moment of game time
+/// (study S4). A blow starts on an attack press once [`SWING_TIME`] has
+/// passed since the last one began, even while that one still comes back;
+/// each piece of a step between two edges of the button moves it on and
+/// asks the arc rule whether the weapon met a guard or a dummy, until it
+/// lands once. "From behind" is judged when it lands. Switching weapons, a
+/// load or the end of play drops a blow in progress. The drawn blow follows
+/// in [`show_blow`].
+#[allow(clippy::too_many_arguments)] // A system's parameters are its inputs.
+pub fn melee(
+    time: Res<Time>,
     phase: Res<Phase>,
     state: Res<PlayerState>,
     world: Res<StaticWorld>,
     inventory: Res<PlayerInventory>,
     mut hands: ResMut<Hands>,
+    mut button: ResMut<AttackButton>,
     mut last: ResMut<LastFrame>,
     mut targets: MeleeTargets,
     mut sfx: MessageWriter<Sfx>,
 ) {
-    let pressed = cmds.read().any(|c| *c == GameCommand::Primary);
-    if paused.is_paused() {
-        return;
-    }
-    let selected = inventory.0.selected;
+    let end = time.elapsed();
+    let start = end.saturating_sub(time.delta());
+    let step = secs_to_micros(time.delta_secs());
     let eye = aim_eye(&state, &world.collision);
-    let dt = time.delta_secs();
-    hands.swing = (hands.swing - dt).max(0.0);
-    let kept = |b: &Blow| phase.is_playing() && selected == Some(b.stroke.weapon());
-    if hands.shown.blow.is_some_and(|b| !kept(&b)) {
-        hands.shown = Shown::default();
-    }
-    if let Some(mut blow) = hands.blow {
-        if kept(&blow) {
-            let start = blow;
-            let moments = blow.advance(dt, actions.held(Action::Primary));
-            hands.blow = (!blow.done()).then_some(blow);
-            let rules = hands.blow;
-            hands.shown.follow(rules.as_ref(), dt);
-            if moments.fast && blow.stroke.weapon() == Equip::Sword {
-                sfx.write(Sfx::ui(SoundId::SwordSwing));
-            }
-            let (before, after) = phases(&start, &blow);
-            let attacker = Attacker {
-                eye_before: v3(last.eye.unwrap_or(eye)),
-                eye: v3(eye),
-                feet: targets.footing.contact.y,
-                facing: v3(view_forward(state.yaw, state.pitch)),
-                turn: state.turn,
-            };
-            let hit = (hands.struck.is_none())
-                .then(|| {
-                    let line = targets.line(&world);
-                    targets.meet(
-                        strike(blow.stroke),
-                        (before, after),
-                        &attacker,
-                        &last.feet,
-                        &line,
-                    )
-                })
-                .flatten();
-            if let Some(hit) = hit {
-                hands.struck = Some(match hit {
-                    Hit::Guard(e) | Hit::Dummy(e) => e,
-                });
-                hands.shown.land();
-                land_blow(blow.stroke, hit, &state, &mut targets, &mut sfx);
-            }
-        } else {
-            hands.blow = None;
+    let attacker = Attacker {
+        eye_before: v3(last.eye.unwrap_or(eye)),
+        eye: v3(eye),
+        feet: targets.footing.contact.y,
+        facing: v3(view_forward(state.yaw, state.pitch)),
+        turn: std::mem::take(&mut button.turn),
+    };
+    let feet = targets.feet();
+    let line = targets.line(&world);
+    let mut from = 0;
+    loop {
+        let edge = button.edges.front().copied().filter(|e| e.at <= end);
+        let to = edge.map_or(step, |e| {
+            secs_to_micros(e.at.saturating_sub(start).as_secs_f32()).min(step)
+        });
+        let piece = Piece { from, to, step };
+        let held = button.held;
+        let moved = Moved {
+            attacker: &attacker,
+            last: &last.feet,
+            now: &feet,
+            line: &line,
+        };
+        move_blow(
+            piece,
+            held,
+            *phase,
+            &inventory,
+            &state,
+            &mut hands,
+            moved,
+            &mut targets,
+            &mut sfx,
+        );
+        from = to;
+        let Some(edge) = edge else { break };
+        button.edges.pop_front();
+        button.held = edge.down;
+        if edge.down {
+            start_blow(*phase, &inventory, &mut hands);
         }
-    } else {
-        hands.shown.follow(None, dt);
     }
     last.eye = Some(eye);
-    last.feet = targets.feet();
-    let Some(weapon @ (Equip::Blackjack | Equip::Sword)) = selected else {
+    last.feet = feet;
+}
+
+/// Where the eye and the bodies stood at the start and the end of a step,
+/// and what cuts the line of a blow.
+#[derive(Clone, Copy)]
+struct Moved<'a> {
+    attacker: &'a Attacker,
+    last: &'a HashMap<Entity, Vec3>,
+    now: &'a HashMap<Entity, Vec3>,
+    line: &'a BlowLine,
+}
+
+/// Moves the blow in progress on over `piece` of a step with the button
+/// `held`, and lands it where it meets a body.
+#[allow(clippy::too_many_arguments)] // One piece of the system above.
+fn move_blow(
+    piece: Piece,
+    held: bool,
+    phase: Phase,
+    inventory: &PlayerInventory,
+    state: &PlayerState,
+    hands: &mut Hands,
+    moved: Moved,
+    targets: &mut MeleeTargets,
+    sfx: &mut MessageWriter<Sfx>,
+) {
+    let dt = micros_to_secs(piece.to - piece.from);
+    hands.swing = (hands.swing - dt).max(0.0);
+    let Some(mut blow) = hands.blow else { return };
+    if !(phase.is_playing() && inventory.0.selected == Some(blow.stroke.weapon())) {
+        hands.blow = None;
+        return;
+    }
+    let start = blow;
+    let moments = blow.advance(dt, held);
+    hands.blow = (!blow.done()).then_some(blow);
+    if moments.fast && blow.stroke.weapon() == Equip::Sword {
+        sfx.write(Sfx::ui(SoundId::SwordSwing));
+    }
+    if hands.struck.is_some() {
+        return;
+    }
+    let (a, b) = (piece.share(piece.from), piece.share(piece.to));
+    let at = |s: f32| moved.attacker.eye_before.lerp(moved.attacker.eye, s);
+    let attacker = Attacker {
+        eye_before: at(a),
+        eye: at(b),
+        turn: moved.attacker.turn * (b - a),
+        ..*moved.attacker
+    };
+    let hit = targets.meet(
+        strike(blow.stroke),
+        phases(&start, &blow),
+        &attacker,
+        (moved.last, moved.now, a, b),
+        moved.line,
+    );
+    if let Some((hit, s)) = hit {
+        hands.struck = Some(match hit {
+            Hit::Guard(e) | Hit::Dummy(e) => e,
+        });
+        hands.view.landed = true;
+        let moment = (piece.moment(s), piece.step);
+        land_blow(blow.stroke, hit, moment, state, targets, sfx);
+    }
+}
+
+/// An attack press: a blow starts when a blackjack or a sword is in hand,
+/// the gate between blows is open and the game is in play. The gate alone
+/// decides: by then the last blow only comes back (`viewmodel::blow`),
+/// and the new one starts from where it is drawn.
+fn start_blow(phase: Phase, inventory: &PlayerInventory, hands: &mut Hands) {
+    let Some(weapon @ (Equip::Blackjack | Equip::Sword)) = inventory.0.selected else {
         return;
     };
-    // The gate alone decides: by then the last blow only comes back
-    // (`viewmodel::blow`), and the new one starts from where it is drawn.
-    if !pressed || hands.swing > 0.0 || !phase.is_playing() {
+    if hands.swing > 0.0 || !phase.is_playing() {
         return;
     }
     hands.swing = SWING_TIME;
@@ -554,10 +732,44 @@ pub fn melee(
     if weapon == Equip::Sword {
         hands.next_from_right = !from_right;
     }
+    let before = hands.blow;
     hands.blow = Blow::start(weapon, from_right);
-    let started = hands.blow;
-    hands.shown.start(started);
+    hands.view.started = Some(Started {
+        before,
+        blow: hands.blow,
+    });
     hands.struck = None;
+}
+
+/// The drawn blow follows the blow of the rules each frame, and stands
+/// still for a moment from the frame the blow landed on a body; a blow the
+/// fixed steps started in this frame starts its drawing after that. A
+/// switch of weapons or the end of play drops the drawing; a paused game
+/// holds it.
+pub fn show_blow(
+    time: Res<Time>,
+    paused: Res<Overlay>,
+    phase: Res<Phase>,
+    inventory: Res<PlayerInventory>,
+    mut hands: ResMut<Hands>,
+) {
+    if paused.is_paused() {
+        return;
+    }
+    let selected = inventory.0.selected;
+    let kept = |b: &Blow| phase.is_playing() && selected == Some(b.stroke.weapon());
+    if hands.shown.blow.is_some_and(|b| !kept(&b)) {
+        hands.shown = Shown::default();
+    }
+    let cues = std::mem::take(&mut hands.view);
+    let rule = cues.started.map_or(hands.blow, |s| s.before).filter(kept);
+    hands.shown.follow(rule.as_ref(), time.delta_secs());
+    if cues.landed {
+        hands.shown.land();
+    }
+    if let Some(started) = cues.started {
+        hands.shown.start(started.blow);
+    }
 }
 
 /// Everything a blow can land on, and what it changes.
@@ -575,6 +787,7 @@ pub struct MeleeTargets<'w, 's> {
             &'static GuardInfo,
             &'static Transform,
             &'static LastSight,
+            &'static mut GuardWalk,
         ),
         Without<Carried>,
     >,
@@ -584,6 +797,7 @@ pub struct MeleeTargets<'w, 's> {
     mission: ResMut<'w, Mission>,
     notify: MessageWriter<'w, Notify>,
     wounded: MessageWriter<'w, Wounded>,
+    noises: MessageWriter<'w, Noise>,
 }
 
 impl MeleeTargets<'_, '_> {
@@ -591,7 +805,7 @@ impl MeleeTargets<'_, '_> {
     fn feet(&self) -> HashMap<Entity, Vec3> {
         self.guards
             .iter()
-            .map(|(e, _, _, at, _)| (e, at.translation))
+            .map(|(e, _, _, at, ..)| (e, at.translation))
             .chain(self.dummies.iter().map(|(e, _, at)| (e, at.translation)))
             .collect()
     }
@@ -604,28 +818,34 @@ impl MeleeTargets<'_, '_> {
     }
 
     /// What the blow meets between phase `before` and `after` of this
-    /// frame, with each body starting from where `last` saw it, along
-    /// `line`. Carried guards are not asked at all; animals never.
+    /// piece of a step, and at which fraction of the piece, along `line`.
+    /// Each body moves from where it stood at the share `a` of the step to
+    /// where it stands at the share `b`, between `last` and `now`. Carried
+    /// guards are not asked at all; animals never.
     fn meet(
         &self,
         strike: Strike,
         (before, after): (f32, f32),
         attacker: &Attacker,
-        last: &HashMap<Entity, Vec3>,
+        (last, now, a, b): (&HashMap<Entity, Vec3>, &HashMap<Entity, Vec3>, f32, f32),
         line: &BlowLine,
-    ) -> Option<Hit> {
-        let target = |e: Entity, feet: Vec3, eye: f32, kind: Kind, down: bool| Target {
-            feet_before: v3(last.get(&e).copied().unwrap_or(feet)),
-            feet: v3(feet),
-            eye,
-            chest: CHEST,
-            kind,
-            state: if down { State::Down } else { State::Up },
+    ) -> Option<(Hit, f32)> {
+        let target = |e: Entity, feet: Vec3, eye: f32, kind: Kind, down: bool| {
+            let to = now.get(&e).copied().unwrap_or(feet);
+            let from = last.get(&e).copied().unwrap_or(to);
+            Target {
+                feet_before: v3(from.lerp(to, a)),
+                feet: v3(from.lerp(to, b)),
+                eye,
+                chest: CHEST,
+                kind,
+                state: if down { State::Down } else { State::Up },
+            }
         };
         let (hits, bodies): (Vec<Hit>, Vec<Target>) = self
             .guards
             .iter()
-            .map(|(e, brain, info, at, _)| {
+            .map(|(e, brain, info, at, ..)| {
                 let feet = at.translation;
                 let eye = eye_of(Vec3::ZERO, info).y;
                 let down = brain.0.state.is_incapacitated();
@@ -640,14 +860,16 @@ impl MeleeTargets<'_, '_> {
             }))
             .unzip();
         let free = |from: V3, to: V3| line.free(from, to);
-        first_hit(strike, before, after, attacker, &bodies, &free).map(|i| hits[i])
+        first_hit_at(strike, before, after, attacker, &bodies, &free).map(|(i, s)| (hits[i], s))
     }
 }
 
-/// The `stroke` lands on `hit`; the rules are those of `rr_core::ai`.
+/// The `stroke` lands on `hit` at `at` microseconds into a fixed step of
+/// `step`; the rules are those of `rr_core::ai`.
 fn land_blow(
     stroke: Stroke,
     hit: Hit,
+    (at, step): (Micros, Micros),
     state: &PlayerState,
     t: &mut MeleeTargets,
     sfx: &mut MessageWriter<Sfx>,
@@ -657,10 +879,12 @@ fn land_blow(
     match hit {
         Hit::Guard(e) => {
             // The arc found him in this query, in this system: he is there.
-            let (_, mut brain, info, at, sighting) = t.guards.get_mut(e).expect("the arc's guard");
-            let body = at.translation + Vec3::Y * CHEST;
+            let (_, mut brain, info, feet, sighting, mut walk) =
+                t.guards.get_mut(e).expect("the arc's guard");
+            let at_feet = feet.translation;
+            let body = at_feet + Vec3::Y * CHEST;
             if weapon == Equip::Blackjack {
-                let behind = is_behind(at.translation, crate::bridge::vec3(brain.0.facing), me);
+                let behind = is_behind(at_feet, crate::bridge::vec3(brain.0.facing), me);
                 if behind && knock_out(&mut brain.0) {
                     t.mission.0.record_knockout();
                     // The fall itself is heard: `falls::watch_collapses`
@@ -682,21 +906,45 @@ fn land_blow(
                     startle(&mut brain.0, v3(me));
                 }
             } else {
-                sfx.write(Sfx::at(SoundId::BladeHit, body));
-                // The arc offers only guards on their feet, and a cut kills
-                // or wounds each of them (`rr_core::ai`): what he saw of the
-                // player on his last tick decides which; mail, read from the
-                // kit he is drawn in, turns part of a slash.
+                // The arc offers only guards on their feet, and a cut kills,
+                // wounds or is parried (`rr_core::ai`): his fight at the
+                // cut's moment and what he saw of the player on his last
+                // tick decide which; mail, read from the kit he is drawn in,
+                // turns part of a slash.
                 let blow = if matches!(stroke, Stroke::Thrust { .. }) {
                     SwordBlow::Thrust
                 } else {
                     SwordBlow::Slash
                 };
-                let outcome = hit_by_sword(&mut brain.0, blow, info.body.tier, v3(me), sighting.0);
-                if outcome == HitOutcome::Killed {
-                    t.mission.0.record_kill();
-                } else {
-                    t.wounded.write(Wounded(e));
+                let moment = CutMoment {
+                    start: walk.step_start,
+                    at,
+                    step,
+                };
+                let outcome = cut(
+                    &mut brain.0,
+                    blow,
+                    info.body.tier,
+                    v3(me),
+                    sighting.0,
+                    moment,
+                );
+                match outcome {
+                    HitOutcome::Parried => {
+                        // Steel on steel, heard by the guards around.
+                        sfx.write(steel_clang(at_feet, me));
+                        let clash = NoiseEvent::new(NoiseKind::Clash, v3(body));
+                        t.noises.write(Noise(clash));
+                        walk.parry = Some(micros_to_secs(step - at));
+                    }
+                    HitOutcome::Killed => {
+                        sfx.write(Sfx::at(SoundId::BladeHit, body));
+                        t.mission.0.record_kill();
+                    }
+                    _ => {
+                        sfx.write(Sfx::at(SoundId::BladeHit, body));
+                        t.wounded.write(Wounded(e));
+                    }
                 }
             }
         }
@@ -751,20 +999,33 @@ impl Plugin for EquipmentPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Hands>()
             .init_resource::<LastFrame>()
+            .init_resource::<AttackButton>()
             .init_resource::<AimRng>()
             .init_resource::<CarriedLight>()
+            .add_message::<Noise>()
+            .add_systems(PreUpdate, stamp_attack.after(crate::player::send_commands))
             .add_systems(
                 Update,
                 (
                     choose_equipment,
                     use_bow,
                     cap_the_step,
-                    melee,
+                    show_blow,
                     show_equipment,
                 )
                     .chain(),
             )
-            .add_systems(FixedUpdate, carry_light.before(StealthUpdate));
+            .add_systems(FixedUpdate, carry_light.before(StealthUpdate))
+            // After the guards' step: a cut is judged on the fight his brain
+            // ran through the step (study S4).
+            .add_systems(
+                FixedUpdate,
+                melee
+                    .after(crate::guards::GuardUpdate)
+                    // A guard's blow that kills the player in this step
+                    // ends play before the cut is judged.
+                    .after(crate::vitals::apply_damage),
+            );
     }
 }
 

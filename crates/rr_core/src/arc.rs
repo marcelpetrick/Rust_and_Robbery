@@ -381,6 +381,20 @@ pub fn first_hit(
     targets: &[Target],
     free: &dyn Fn(V3, V3) -> bool,
 ) -> Option<usize> {
+    first_hit_at(strike, before, after, attacker, targets, free).map(|(index, _)| index)
+}
+
+/// As [`first_hit`], with the fraction of the frame, from 0 to 1, at which
+/// the blow meets its target: the moment of the contact inside the frame
+/// (study S4).
+pub fn first_hit_at(
+    strike: Strike,
+    before: f32,
+    after: f32,
+    attacker: &Attacker,
+    targets: &[Target],
+    free: &dyn Fn(V3, V3) -> bool,
+) -> Option<(usize, f32)> {
     if !finite([before, after]) || after <= before || !attacker.is_sound() {
         return None;
     }
@@ -535,9 +549,10 @@ impl Frame<'_> {
         (beyond > 0.0 && beyond <= self.widening(c, s) + EDGE).then_some(s)
     }
 
-    /// The slash: the first target the blade meets in this frame in reach.
-    /// A dummy counts only while no guard's body lies in the arc, in reach.
-    fn sweep(&self) -> Option<usize> {
+    /// The slash: the first target the blade meets in this frame in reach,
+    /// and the fraction of the frame at which it meets it. A dummy counts
+    /// only while no guard's body lies in the arc, in reach.
+    fn sweep(&self) -> Option<(usize, f32)> {
         let mut passed: Vec<(f32, f32, &Candidate)> = self
             .candidates
             .iter()
@@ -554,14 +569,14 @@ impl Frame<'_> {
                             .iter()
                             .any(|g| g.guard && self.in_arc(g, s) && self.reachable(g, s)))
             })
-            .map(|(s, _, c)| self.shield(c, s))
+            .map(|(s, _, c)| (self.shield(c, s), s))
     }
 
     /// The thrust and the cosh: at the contact, of the bodies in the arc
     /// and in reach, a guard before a dummy, then one whose centre lies in
     /// the arc before one whose body only reaches over its rim, then the
-    /// nearest.
-    fn contact(&self) -> Option<usize> {
+    /// nearest; with the fraction of the frame at the contact.
+    fn contact(&self) -> Option<(usize, f32)> {
         if self.before >= CONTACT || CONTACT > self.after {
             return None;
         }
@@ -572,7 +587,7 @@ impl Frame<'_> {
             .filter(|c| self.in_arc(c, s) && self.reachable(c, s))
             .map(|c| (rank(c), c))
             .min_by(|(a, _), (b, _)| (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.total_cmp(&b.2)))
-            .map(|(_, c)| self.shield(c, s))
+            .map(|(_, c)| (self.shield(c, s), s))
     }
 
     /// Who takes a blow meant for `c` at the fraction `s`: the nearest body

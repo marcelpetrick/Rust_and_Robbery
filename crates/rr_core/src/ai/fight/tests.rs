@@ -42,11 +42,9 @@ fn fighter(id: u32, fight: Option<Fight>) -> Guard {
 
 fn in_phase(phase: FightPhase, elapsed: Micros, pause: Micros) -> Fight {
     Fight {
-        phase,
         elapsed,
         pause,
-        out_of_reach: 0,
-        unseen: 0,
+        ..Fight::new(phase)
     }
 }
 
@@ -193,17 +191,24 @@ fn slash_spam_never_cancels_a_wind_up() {
     let mut contact = None;
     for i in 0..20 {
         if i == 4 || i == 8 {
+            // Cuts from his side: the first wounds him, the second meets the
+            // parry of a guard wounded in this blow (one wound per blow).
             let outcome = hit_by_sword(
                 &mut guards[0],
                 SwordBlow::Slash,
                 Tier::Professional,
-                player_at(1.0, 0.0),
+                player_at(1.0, 90.0),
                 Sight {
                     strength: 1.0,
                     bumped: false,
                 },
             );
-            assert_eq!(outcome, HitOutcome::Wounded);
+            let want = if i == 4 {
+                HitOutcome::Wounded
+            } else {
+                HitOutcome::Parried
+            };
+            assert_eq!(outcome, want);
             assert_eq!(guards[0].fight.unwrap().phase, FightPhase::WindUp);
         }
         let out = step(&mut guards, &p, &mut holders, dt)[0];
@@ -211,7 +216,7 @@ fn slash_spam_never_cancels_a_wind_up() {
         contact = contact.or(out.fight.contact.map(|c| (now + c.at, c.hit)));
         now += secs_to_micros(dt);
     }
-    assert_eq!(guards[0].points, 4);
+    assert_eq!(guards[0].points, 2);
     assert_eq!(guards[0].state, AwarenessState::Pursuit);
     assert_eq!(strike, Some(600_000));
     assert_eq!(contact, Some((750_000, true)));
@@ -454,12 +459,13 @@ fn a_guard_shouts_once_per_hunt() {
     assert_eq!(g.state, AwarenessState::Pursuit);
     assert!(g.fight.is_some());
     assert_eq!(shouts(&outs), 1);
-    // Each wound is a shout of its own, inside the hunt too.
+    // Each wound is a shout of its own, inside the hunt too. The cut comes
+    // from his side, where he cannot parry.
     let wound = hit_by_sword(
         &mut g,
         SwordBlow::Slash,
         Tier::Militia,
-        p.player_pos,
+        player_at(1.0, 90.0),
         Sight {
             strength: 1.0,
             bumped: false,
@@ -847,11 +853,12 @@ fn a_dropped_guard_ends_his_fight_and_frees_the_token() {
     first.points = 3;
     let second = ready_fighter(2);
     let mut holders = vec![GuardId(1)];
+    // From his side, where his wind-up does not parry.
     let outcome = hit_by_sword(
         &mut first,
         SwordBlow::Slash,
         Tier::Militia,
-        p.player_pos,
+        player_at(1.0, 90.0),
         Sight {
             strength: 1.0,
             bumped: false,
