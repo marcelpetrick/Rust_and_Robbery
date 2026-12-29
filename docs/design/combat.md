@@ -546,12 +546,18 @@ unseen beyond 2.5 m, starts where he last saw him (review of F1b). A guard in a 
 **As built in F2 of plan v0.11.0** ([record](../reviews/v0.11.0-fight.md), section F2). One or two guards in a
 fight share one token, three or more two (`SECOND_TOKEN_FROM`); a second wind-up starts no sooner than 0.3 s after the
 first holder's (`SECOND_TOKEN_LAG`), and when a guard leaves and two are left, a blow under way runs to its end. Two or
-more guards in a fight get places on the circle of 1.0 m round the player (`fight::places`, the rule of the duel
-model): the lowest id keeps his bearing, the others spread evenly in the order of their bearings, so a second stands
-opposite the first and three stand about 120° apart. The game moves each place to the nearest cell of the guard's floor
-from which the player is within his reach (`guards::cells_in_reach`, the floor query that F6 reuses), with a free line
-to the player, not inside the stand-off and at least 0.6 m from the places given before it; of equal cells the one
-nearer the guard. A guard winds up only within 0.3 m of his place (`PLACE_TOLERANCE`). A guard who sees a colleague
+more guards in a fight get places on the circle of 1.0 m round the player (`fight::places_from`, the rule of the duel
+model round the anchor): the anchor keeps his bearing, the others spread evenly in the order of their bearings, so a
+second stands opposite the first and three stand about 120° apart. The anchor is the guard with the lowest id of those
+who reach the player from where they stand along a free line; with none in reach, the guard nearest to him. An anchor
+in reach gets no place and strikes from where he stands, as a lone guard does (review of F2). The game moves each other
+place to the nearest cell to which the guard can walk round the player (`guards::cells_round`): joined to his own cell
+(for a guard inside the stand-off also to the cell where his step out ends) over cells within 2.0 m of the player,
+no nearer than the stand-off and at least 0.6 m from the bodies of his colleagues; from which the player is within his
+reach, with a free line to him, and at least 0.6 m from the spots given before it (a place, or the feet of a guard who
+has none); of equal cells the one nearer the guard. A guard without such a cell gets no place either and strikes from
+where he stands. The floor query `guards::cells_in_reach`, which joins cells on the static grid alone, stays as built
+for keep away (F6). A guard winds up only within 0.3 m of his place (`PLACE_TOLERANCE`). A guard who sees a colleague
 in a fight takes it as that colleague's call (AI-004). Differences from 6.3:
 
 - A guard walks round to his place only in the stand-off (`fight::toward_place`, at most 90° of the circle ahead,
@@ -561,7 +567,14 @@ in a fight takes it as that colleague's call (AI-004). Differences from 6.3:
   held off by a wall or a stair, 1.6 m away and 1.6 m below (section 4.2), would otherwise never strike.
 - A place needs a free line to the player, the line of the hit. Reason: without it a place behind a short wall, reached
   round its end, drew a guard out of the fight beyond 2.5 m.
-- With no free cell in reach, and where no floor grid is loaded, the place is the point on the circle.
+- Where no floor grid is loaded (bare test worlds), the place is the point on the circle; on a grid without such a
+  cell there is none (review of F2). Reason: a place that the guard could reach on the grid only through the player's
+  body, or past a colleague's, kept him from ever striking. In a corridor 1 m wide nobody struck; at a doorway with
+  three guards the second token stayed unused.
+- The anchor is the lowest id of the guards in reach, not of all who fight as in the duel model (review of F2). Reason:
+  an anchor held behind a colleague kept the place in front for himself, so the colleague there was sent away. So no
+  state is left in which every guard in reach waits for a place: while one guard reaches the player along a free line,
+  one of those has no place and is ready after his pause, as a lone guard is.
 
 **As built in F3 of plan v0.11.0** ([record](../reviews/v0.11.0-fight.md), section F3). The openings of 6.3 live in
 `rr_core::ai::fight::openings`. From the front (±60°) a guard parries a melee blow in the approach, the stand-off and
@@ -605,6 +618,29 @@ once for each hit, in the player's head (`audio::fight`, from the `GuardEvent`s 
 block is built and comes with F3 and F5. The tip test poses the end of the strike; the frame that the game draws at
 the contact already shows the recovery up to one step in, because the fight rules move on at the boundary (record of
 the poses, "Join").
+
+**As built in F6 of plan v0.11.0** ([record](../reviews/v0.11.0-fight.md), section F6; `rr_core::ai::keep_away` and
+`rr_game::guards::keep_away`). Keep away (6.4) belongs to the hunt, not to the fight: the guard stays in pursuit, holds
+no token and no sight memory, and his keep away sits in a record of its own, `Guard.away` (`KeepAway`, saved): the
+keep-away point, the time unseen there, the time without a cell, the clock of the hunt, whether his first search said
+its line, and the give-up mark with its time. A servant or sleeper keeps away from his first sight in pursuit. An
+armed guard keeps away once no cell of his floor has reached the player for 1.0 s (`CUT_OFF_LIMIT`); in that second
+he stands and watches the player when no fight is under way; a fight under way goes on, and a blow in its wind-up or
+strike when the second runs out runs to the end of its strike before he keeps away. The game asks the floor query of F2 (`guards::cells_in_reach`) in every fixed step for each armed guard who
+hunts or holds the give-up mark (`keep_away::asks_floor`) and hands the answer over as `Perception.cut_off`; a player
+more than 1.6 m above his feet counts as out of reach too. When he starts to keep away he calls for help unless he has
+shouted in this hunt (D21), with no bark line of its own. His point is 4 m from the player straight back
+(`back_off`) until the game finds a hiding place (`keep_away::hiding_place`): the first free cell of his floor within
+10 m of walking (breadth first over the four neighbours), no nearer to the player on the ground than he stands, from
+whose centre at his eye height the player's eye is hidden. He walks there at his walk speed, facing where he saw the
+player. The ways out of D10: after 2 s unseen (`LOST_AFTER`) he searches centred at his point, with `LostTarget` only
+the first time in a hunt; a guard who cannot fight and sees the player in a search keeps away again at once, with no
+`Spotted` and no shout; an armed guard goes back to the fight once a cell reaches the player; the clock of the hunt
+(`KEEP_AWAY_LIMIT`, 20 s from the first keep away, through the searches) ends the hunt with Guarded and
+`SearchGiveUp`; a guard who fights then fights on and gives up when he would keep away again. The give-up mark is set
+whenever a hunt with keep away ends. It hides from his sight a player he cannot fight (a bump too), counts its 10 s
+(`GIVE_UP_MEMORY`) only in Routine while he does not see the player, and goes with a wound, a call or a body, and for an
+armed guard at once when he sees the player where he can fight him.
 
 ### 6.1 Who fights
 
@@ -659,8 +695,10 @@ of states with set times.
 - **Places round the player (N1).** A guard in approach or stand-off makes for the free place on the circle of 1.0 m
   round the player that lies farthest round from the other guards there: a second guard goes opposite the first, a
   third into the middle of the widest gap (three at about 120°). He walks round at his run speed and keeps 0.6 m from
-  every body; where a wall, furniture or a door frame leaves no such place, he takes the free place nearest to it. The
-  places move with the player. He winds up only within 0.3 m of his place, so the walk round (about 0.8 s to the far
+  every body; where a wall, furniture or a door frame leaves no such place, he takes the free place nearest to it.
+  A place counts only where he can walk to it round the player's body and his colleagues' (review of F2); a guard
+  with none, and the first guard in reach (the anchor), strike from where they stand, so in a corridor that the player
+  fills the guard in front strikes and one held behind him waits. The places move with the player. He winds up only within 0.3 m of his place, so the walk round (about 0.8 s to the far
   side) delays his first blow. Reason (N1, record, section 4): with every guard in front of him, a player steps back out
   of each blow and cuts each recovery, and an average player beats two guards in every modelled duel and three in 56 %.
   With the places, a second guard stands where a step back from the first leads, and he winds up out of view: two
@@ -744,7 +782,7 @@ of states with set times.
   Tests: `a_paused_game_holds_a_guard_blow`, `guard_attack_phases_hold_at_10_30_and_144_fps`,
   `a_winding_up_guard_turns_at_most_1_5_rad_per_s`.
 
-### 6.4 Keep away (0.9.0, AI-008)
+### 6.4 Keep away (0.11.0, AI-008)
 
 A guard who cannot reach the player for 1.0 s (feet more than 1.6 m apart in height, or no path to within his reach of
 section 4.2), and
@@ -758,17 +796,20 @@ target for arrows. Tests: `a_guard_below_a_ledge_calls_and_backs_out_of_sight`,
 "No path to within his reach" (N1, pass 3 point 2): the guard asks the walk grid of his own floor (`guards::floor_nav`,
 0.25 m cells) for a free cell joined to his own from which the player is within reach: 1.25 m from the cell when their
 feet differ by less than 0.3 m, 1.6 m when they differ by 0.3 to 1.6 m, and none beyond. Distances are taken from the
-cell's centre, where a path ends. He asks again with each new plan (every `REPATH_SECONDS`, 0.75 s), so a player who
-steps to the edge of a top is reached again. After 1.0 s without such a cell he keeps away. Reason: the record of
+cell's centre, where a path ends. He asks in every fixed step while he hunts or holds the give-up mark (as built in
+F6), so a player who steps to the edge of a top is reached again in the next step; a new plan alone would ask only
+while the player's nearest free cell lies in the guard's part ([reach study](../reviews/v0.11.0-reach-study.md), 3.4). After 1.0 s without such a cell he keeps away. Reason: the record of
 revision 4 (section 11) counted tops on one grid for every floor (BUG-005); N1 recounted them on the walk grid of each
 floor (record, section 6). That recount ran on `d4c81c9`, before 0.9.0 centred the cells on the quarter-metre lattice
 and opened the 1.0 m doorways (BUG-006, `2e7d656`) and the link doors (BUG-008), so the figures below come from the
-older lattice and are not verified for 0.9.0; the recount is taken again before keep away is built (0.11.0), after the
-guards walk stairs (0.11.0, Q82). In the warehouse, the tea chests keep 1.3 to 2.2 m² out of 1.6 m (farthest spot 1.9 to
-2.1 m), the hall stack and the dye crates almost none; upstairs, the one top in Fuchs's part of the mansion's upper
+older lattice. The recount for 0.11.0 ran on today's grids, before the guards walk stairs (0.12.0, D10, Q90), in the
+[reach study](../reviews/v0.11.0-reach-study.md); its figures follow in brackets. In the warehouse, the tea chests keep
+1.3 to 2.2 m² out of 1.6 m (farthest spot 1.9 to 2.1 m; now 0.25 to 0.64 m², 1.85 to 1.98 m), the hall stack and the dye crates almost none; upstairs, the one top in Fuchs's part of the mansion's upper
 floor (0.6 m high) and the two in Pieter's part of the warehouse loft (0.7 and 0.8 m) lie within 1.6 m of a free cell
-centre except for 0.14 m² and 0.08 m²; none is beyond 1.6 m of a cell's edge. Tests:
-`a_guard_keeps_away_when_no_cell_of_his_floor_reaches_the_player`, `a_player_at_the_edge_of_a_top_is_reached_again`.
+centre except for 0.14 m² and 0.08 m²; none is beyond 1.6 m of a cell's edge (now both are fully in reach, but the
+guest room top, now joined to Fuchs's part, keeps 0.60 m² beyond a centre and 0.39 m² beyond an edge). Tests:
+`a_guard_keeps_away_when_no_cell_of_his_floor_reaches_the_player`, `a_player_at_the_edge_of_a_top_is_reached_again`,
+`the_floor_query_reaches_the_edges_of_the_tops_but_not_their_middles` (the tops of the reach study on each level).
 
 ### 6.5 Diagram
 
@@ -1074,7 +1115,8 @@ while the blow still ends 0.52 s after the press. The shares are expected to mov
 a wall 6 m wide; two or three swordsmen come at him from 2 m in front, five fights each with seeded pauses, steps of
 1/60 s (`guards::tests::with_his_back_to_a_wall_two_and_three_guards_strike_from_his_sides`). No place lies in the
 wall: every wind-up comes from his front half, the places move to his sides. Two guards: 10 wind-ups, 5 of them from
-more than 45° off his front (so heard by the grunt, 6.3), dead after 2.38 to 2.55 s from the start. Three guards:
+more than 45° off his front (so heard by the grunt, 6.3), dead after 2.40 to 2.55 s from the start (review of F2;
+F2 measured 2.38 to 2.55 s). Three guards:
 15 wind-ups, 10 from more than 45°, dead after 1.93 to 2.05 s. These times include the walk in from 2 m, so they are
 longer than the table above, which starts in reach. The shares of a fighting player (blocks, steps back) are not
 measured yet: F2 has no parry, flinch, stagger or block (F3, F5), and a player with his back to the wall cannot step
@@ -1128,7 +1170,7 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 |---|---|---|
 | 068 (F1a): the blow's phases and times, the same at 10, 30 and 144 fps; one token for all guards (two from three guards since F2); the hit within reach, ±60° and a free line; damage by weapon; one shout per hunt; the ways out of a fight; a version 6 save goes on as without the load | `ai::fight::tests::guard_attack_phases_have_their_set_times`, `ai::fight::tests::guard_attack_phases_hold_at_10_30_and_144_fps`, `ai::fight::tests::slash_spam_never_cancels_a_wind_up`, `ai::fight::tests::a_strike_lands_only_within_1_25_m_and_60_degrees`, `ai::fight::tests::a_guard_walks_up_to_a_still_player_with_his_weapon_up`, `ai::fight::tests::a_paused_game_holds_a_guard_blow`, `ai::fight::tests::two_guard_sword_hits_kill_a_healthy_player`, `ai::fight::tests::three_practice_sword_hits_drop_a_healthy_player`, `ai::fight::tests::a_guard_who_starts_a_fight_calls_for_help`, `ai::fight::tests::a_guard_shouts_once_per_hunt`, `ai::fight::tests::a_player_beyond_2_5_m_is_pursued`, `ai::fight::tests::a_player_out_of_reach_for_a_second_is_approached_again`, `ai::fight::tests::a_dropped_guard_ends_his_fight_and_frees_the_token`, `ai::fight::tests::a_blow_under_way_keeps_the_token`, `ai::fight::tests::the_time_to_beat_a_still_player_matches_the_design_table`; `guards::tests::role_and_job_give_the_tier_weapon_and_damage_of_the_table`, `guards::tests::stepping_back_during_the_wind_up_avoids_the_blow`, `guards::tests::a_blow_through_a_wall_misses`, `guards::tests::a_blow_writes_its_wind_up_strike_and_hit_events_once`, `guards::tests::the_weapon_is_in_hand_through_the_blow_and_its_damage_lands_at_contact` (the raised arm's test until F3); `save::tests::a_version_5_save_loads_with_no_fight_under_way`, `savegame::tests::a_quicksave_in_the_middle_of_a_fight_goes_on_as_without_the_load`, `savegame::tests::a_loaded_token_holder_who_no_longer_fights_frees_the_token`, `savegame::tests::a_load_that_does_not_hold_a_fighting_guard_ends_his_fight` | 0.11.0, built (F1a) |
 | 068 (F1b): the approach follows a backing player and runs at a drawn bow within 4 m, which also cuts the pause; the stand-off holds 1.0 m, a wounded guard too; the wind-up and the strike step after him at 1.4 m/s, a wounded guard too, and turn at most 1.5 rad/s; the player counts as seen for 2 s in a fight, only while he is in play, and the search starts where he was last seen; braced in a fight; a version 6 save in the middle of the 2 s goes on as without the load | `ai::fight::tests::a_backpedalling_player_is_reached_within_2_s`, `ai::fight::tests::a_guard_in_stand_off_holds_a_metre_from_a_backing_player`, `ai::fight::tests::a_drawn_bow_within_4_m_cuts_the_pause`, `ai::fight::tests::a_backpedalling_archer_is_hit`, `ai::fight::tests::a_crouched_player_backing_from_the_stand_off_is_hit`, `ai::fight::tests::a_fighting_guard_refuses_the_blackjack_from_behind`, `ai::fight::tests::a_player_who_circles_a_guard_stays_seen_for_two_seconds`, `ai::fight::tests::a_fight_without_sight_for_2_s_becomes_a_search`, `ai::fight::tests::a_wounded_guard_in_stand_off_holds_a_metre_from_a_backing_player`, `ai::fight::tests::a_search_after_the_2_s_starts_where_he_last_saw_the_player`; `guards::tests::no_guard_winds_up_over_a_dead_player`, `guards::tests::a_winding_up_guard_turns_at_most_1_5_rad_per_s`, `guards::tests::a_player_who_sprints_round_the_wind_up_is_not_hit`, `guards::tests::a_blow_through_a_wall_misses`; `equipment::tests::a_backpedalling_archer_is_hit_in_the_game`; `savegame::tests::a_quicksave_in_the_middle_of_the_sight_memory_goes_on_as_without_the_load` | 0.11.0, built (F1b) |
-| 068 (F2): one token for one or two guards, two from three on, the second wind-up 0.3 s behind the first; places round the player, moved to his sides by a wall behind him, chosen from the cells of the guard's floor that reach the player; a wind-up only within 0.3 m of the place; a guard who sees a fight joins it; a version 6 save with two tokens held, or in the middle of the 1.0 s out of reach, goes on as without the load | `ai::fight::tests::two_guards_share_one_token`, `ai::fight::tests::the_token_passes_at_the_end_of_a_strike`, `ai::fight::tests::the_token_is_free_when_its_holder_falls`, `ai::fight::tests::equal_waits_give_the_token_to_the_lower_id`, `ai::fight::tests::a_third_guard_brings_a_second_token_0_3_s_behind_the_first`, `ai::fight::tests::a_guard_who_cannot_reach_his_place_leaves_the_token_free`, `ai::fight::tests::a_second_guard_takes_the_place_opposite_the_first`, `ai::fight::tests::a_third_guard_splits_the_widest_gap`, `ai::fight::tests::a_guard_walks_round_the_player_to_his_place`, `ai::fight::tests::the_time_to_beat_a_still_player_matches_the_design_table`; `guards::tests::the_floor_query_finds_the_cells_from_which_the_player_is_within_reach`, `guards::tests::a_wall_behind_the_player_moves_the_places_to_his_sides`, `guards::tests::a_guard_on_the_grid_reaches_his_place_within_0_3_m`, `guards::tests::a_guard_who_sees_a_fight_joins_it`, `guards::tests::with_his_back_to_a_wall_two_and_three_guards_strike_from_his_sides`; `savegame::tests::a_quicksave_with_two_tokens_held_loads_back_equal`, `savegame::tests::a_quicksave_in_the_middle_of_the_second_out_of_reach_goes_on_as_without_the_load` | 0.11.0, built (F2) |
+| 068 (F2): one token for one or two guards, two from three on, the second wind-up 0.3 s behind the first; places round the player, moved to his sides by a wall behind him, chosen from the cells of the guard's floor that reach the player; a wind-up only within 0.3 m of the place; a guard who sees a fight joins it; a version 6 save with two tokens held, or in the middle of the 1.0 s out of reach, goes on as without the load | `ai::fight::tests::two_guards_share_one_token`, `ai::fight::tests::the_token_passes_at_the_end_of_a_strike`, `ai::fight::tests::the_token_is_free_when_its_holder_falls`, `ai::fight::tests::equal_waits_give_the_token_to_the_lower_id`, `ai::fight::tests::a_third_guard_brings_a_second_token_0_3_s_behind_the_first`, `ai::fight::tests::a_guard_who_cannot_reach_his_place_leaves_the_token_free`, `ai::fight::tests::a_second_guard_takes_the_place_opposite_the_first`, `ai::fight::tests::a_third_guard_splits_the_widest_gap`, `ai::fight::tests::a_guard_walks_round_the_player_to_his_place`, `ai::fight::tests::the_time_to_beat_a_still_player_matches_the_design_table`; `guards::tests::the_floor_query_finds_the_cells_from_which_the_player_is_within_reach`, `guards::tests::a_wall_behind_the_player_moves_the_places_to_his_sides`, `guards::tests::a_guard_on_the_grid_reaches_his_place_within_0_3_m`, `guards::tests::a_guard_who_sees_a_fight_joins_it`, `guards::tests::with_his_back_to_a_wall_two_and_three_guards_strike_from_his_sides`; `savegame::tests::a_quicksave_with_two_tokens_held_loads_back_equal`, `savegame::tests::a_quicksave_in_the_middle_of_the_second_out_of_reach_goes_on_as_without_the_load`; review of F2: `ai::fight::tests::the_anchor_given_keeps_his_bearing`, `guards::tests::two_guards_in_a_corridor_strike_a_still_thief_from_the_front`, `guards::tests::three_guards_at_a_doorway_use_the_second_token_when_two_reach_him`, `guards::tests::three_guards_from_one_side_in_the_open_all_strike`, `guards::tests::a_guard_held_behind_a_colleague_does_not_stop_the_others`, `guards::tests::a_guard_boxed_in_by_colleagues_strikes_from_where_he_stands`, `guards::tests::places_lie_only_where_a_guard_can_walk_round_the_thief`, `guards::tests::whenever_a_guard_reaches_the_thief_one_who_reaches_him_has_no_place`, `guards::tests::the_free_line_is_asked_only_until_a_place_is_found` | 0.11.0, built (F2) |
 | 057: 0.6 m apart (±0.005 m); stand-off about 1.0 m; walk-in stops at 0.6 m; another floor does not block; a patrol post under the player does not stall; a crouched player one step below is caught | the tests of the section 5 table, one per row; the guard tests add a ±0.005 m check to each 0.6 m figure | 0.8.0 |
 | 057: on level ground a blow at 1.25 m, standing and crouched, not at 1.4 m | `a_guard_strikes_at_1_25_m_standing_and_crouched_but_not_at_1_4_m` (`body`) (new) | 0.8.0 |
 | 057 (pass 1): a player on a 1.5 m crate is caught; a hidden player who is bumped is noticed; two patrols pass in a 1.0 m door | `a_player_on_a_1_5_m_crate_is_caught` (`body`), `a_guard_who_bumps_a_hidden_player_notices_him` (`ai`), `two_patrols_meeting_in_a_one_metre_door_both_pass` (`guards`) | 0.8.0 |
@@ -1147,6 +1189,7 @@ A name with a `tests::` path exists today; a name with its module in brackets is
 | 068: a blow blocked during the wind-up | `a_block_raised_during_the_wind_up_stops_the_blow`, `timed_blocks_against_one_guard_run_out` (`equipment`) | 0.11.0 |
 | 068: a fight makes noise that guards hear | `a_clash_is_heard_by_a_guard_in_the_next_room` (`guards`) | 0.11.0 |
 | 068 (N1): two guards share one token and a third brings a second, 0.3 s behind the first; places round the player, moved to his sides by a wall behind him; a block pressed during a blow rises when it ends; keep away when no cell of the guard's floor reaches the player, and a player at the edge of a top is reached again | `two_guards_share_one_token`, `a_third_guard_brings_a_second_token_0_3_s_behind_the_first`, `a_second_guard_takes_the_place_opposite_the_first`, `a_third_guard_splits_the_widest_gap`, `a_wall_behind_the_player_moves_the_places_to_his_sides` (`ai`), `a_block_pressed_during_a_blow_rises_when_it_ends` (`equipment`), `a_guard_keeps_away_when_no_cell_of_his_floor_reaches_the_player`, `a_player_at_the_edge_of_a_top_is_reached_again` (`guards`) | 0.11.0 |
+| 068 (F6, D10): every servant in pursuit and a guard with no cell of his floor in reach for 1.0 s keep away, call once per hunt and back out of sight; the floor query reaches the edges of the tops but not their middles; the ways out of D10 (a search centred at his point, keep away again without running in, back to the fight, the clock of 20 s, the give-up mark); one alarm for a player who stays on a top for 60 s or steps in and out at its edge; the yard's retry after the spoiled sneak; a quicksave in each timer goes on as without the load | `a_servant_in_pursuit_never_takes_the_token_and_keeps_away`, `an_armed_guard_keeps_away_after_a_second_without_a_cell`, `a_fight_under_way_goes_on_while_he_counts_and_a_blow_begun_ends_before_he_keeps_away`, `a_guard_keeping_away_who_loses_the_player_searches_and_goes_back_to_his_round`, `a_search_from_keep_away_is_centred_at_the_hiding_place`, `a_guard_who_cannot_fight_you_and_finds_you_in_his_search_keeps_away_again_without_running_in`, `keep_away_gives_up_20_s_after_it_first_began_in_a_hunt`, `a_guard_who_fights_when_the_clock_runs_out_fights_on_and_gives_up_when_he_would_keep_away`, `a_search_from_keep_away_that_ends_early_sets_the_give_up_mark`, `the_give_up_mark_counts_only_on_his_round_out_of_sight`, `a_call_a_wound_or_a_body_clears_the_give_up_mark`, `a_guard_who_gave_up_starts_a_new_hunt_when_he_can_fight_you`, `a_player_at_the_edge_of_a_top_who_steps_in_and_out_raises_one_alarm`, `a_player_in_view_on_a_top_for_60_s_raises_one_alarm_when_the_clock_runs_out`, `a_player_in_view_on_a_top_for_60_s_raises_one_alarm_when_the_search_ends_early` (`ai::keep_away`), `a_save_in_the_middle_of_keep_away_round_trips` (`save`); `a_guard_below_a_ledge_calls_and_backs_out_of_sight`, `a_guard_keeps_away_when_no_cell_of_his_floor_reaches_the_player`, `a_player_at_the_edge_of_a_top_is_reached_again`, `the_floor_query_reaches_the_edges_of_the_tops_but_not_their_middles`, `the_floor_query_runs_only_for_armed_guards_who_hunt_or_hold_the_mark`, `the_hiding_place_is_the_nearest_cell_the_player_cannot_see_and_not_towards_him`, `a_quicksave_in_the_middle_of_keep_away_goes_on_as_without_the_load` (`guards::keep_away`), `the_sneak_retry_finds_gerald_on_his_round_after_he_kept_away` (`tutorial`), `the_harp_comes_back_after_a_guard_kept_away` (`audio::music`) | 0.11.0, built (F6) |
 | 072: a head hit kills an unaware guard; a body hit wounds and alerts | `a_head_hit_kills_an_unaware_guard` (`ai`), `a_body_hit_wounds_and_alerts_an_unaware_guard` | 0.10.0 |
 | 072: an alert guard survives two body hits and falls to the third | `an_alert_guard_survives_two_body_hits_and_falls_to_the_third` (`ai`) | 0.10.0 |
 | 072 (N1, D4): mail turns a slash and not a thrust; a thrust and a slash on a guard without mail give 3; each guard has the tier of his role | `mail_turns_a_slash_but_not_a_thrust` (`ai`), `a_slash_on_mail_gives_two_points_and_a_thrust_three`, `a_thrust_and_a_slash_wound_alike` (`equipment`), `each_guard_gets_the_tier_of_his_role` (`guards`) | 0.10.0 |
@@ -1297,7 +1340,7 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   hurt (Q63). N1 keeps this loop as a known limit: 1.0 to 1.4 s per arrow, 12 to 16 m of open floor and three shouts
   for three body hits (section 12; record, drafted question B; decided GO in Q77).
 - Known limits of N1 (section 12): the places of 6.3 need room round the player. In a corridor or a doorway with room
-  behind him the guards stand in front of him, and an average player who steps back beats two of them in every modelled
+  behind him the guards stand in front of him, and those who reach him strike from where they stand (review of F2), and an average player who steps back beats two of them in every modelled
   duel and three in 56 %; that is the player's answer to a crowd and is left open (Q79, decided GO on 2026-12-26). With
   his back right against a wall he cannot step back at all; that case was not modelled (record, drafted question D) and
   is measured in the game once guards attack (0.11.0), which decides it. F2 measured it against a still player (section
@@ -1338,17 +1381,19 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   | Warehouse dye crates, 2.0 × 2.0 m | 1.2 m | 1.30 to 1.63 m | 0 to 0.006 m² of 4.10 m² |
 
   The figures for the centre of the nearest free cell come from the walk grid of 0.8.0. From 0.9.0 its cells are
-  centred on the quarter-metre lattice (BUG-006), which moves each such centre by up to 0.18 m, so the upper ends of
-  the table are not verified until the recount of 0.9.0 (below) takes them again.
+  centred on the quarter-metre lattice (BUG-006), which moves each such centre by up to 0.18 m. The
+  [reach study](../reviews/v0.11.0-reach-study.md) of 0.11.0 counted them again: every farthest spot and every area
+  lies inside the ranges above, except the tea chests' area (0.64 m², below 0.68 m²); the upper ends are smaller, and
+  the tunnel roof has 7.08 m² to stand on, not 8.47 m².
 
   Out of reach both ways, as in v0.7.0: the tops more than 1.6 m up (the yard's top crate, 2.0 m, where the goblet
-  lies; the tunnel's beam, 1.71 m). Every spot in the table was out of the guard's reach in v0.7.0 too, and for a
+  lies; the tunnel's beam, 1.71 m; the yard's rampart, 4.0 m; the tops of section 3.3 of the reach study). Every spot in the table was out of the guard's reach in v0.7.0 too, and for a
   standing player each is smaller now (a player crouching on the dining table had his eyes level with the guard's, so
   v0.7.0's catch reached about 1.6 m there, as now). On the stairs no guard climbs (section 5): the treads more than 1.6 m above the floor, and the parts of
   lower treads more than 1.6 m from the foot, are out of reach of a guard below (main stair from tread 9, 1.75 m up,
   and the wall side of treads 4 to 8; servants' stair from tread 6 and parts of treads 3 to 5; warehouse stair from
-  tread 7, 1.40 m up, and part of tread 6); a guard upstairs reaches the top treads. 0.9.0 answers all of them with
-  keep away (6.4). Narrowing them before keep away needs a longer reach in the band (2.13 m closes every top here) or guards
+  tread 7, 1.40 m up, and part of tread 6); a guard upstairs reaches the top treads. 0.11.0 answers all of them with
+  keep away (6.4, F6). Narrowing them before keep away needs a longer reach in the band (2.13 m closes every top here) or guards
   who stand nearer; neither is part of this revision.
 - Found while recounting, recorded as BUG-005 in [the owner wishes](../decisions/0002-owner-wishes.md) and not
   changed here: guards plan on one grid at the ground floor's height (its 0.3 to 1.8 m band is absolute), and they keep
@@ -1359,7 +1404,7 @@ A name with a `tests::` path exists today; a name with its module in brackets is
   (record, section 6; 6.4), on `d4c81c9`, before the BUG-006 shift of the cells, so this recount is not the one of
   0.9.0 that the note above waits for; it is taken again before keep away is built (0.11.0). On that older grid, upstairs, the tops in Fuchs's and Pieter's parts are within 1.6 m of a free cell centre but
   for 0.14 m² and 0.08 m², as the record of revision 4 read them. The other tops of those floors stand in rooms whose cells the walk
-  grid does not join to the guard's route; no guard of that floor reaches a player there, and keep away (6.4) answers
+  grid does not join to the guard's route (the guest room no longer: it is joined to Fuchs's part, reach study 3.2); no guard of that floor reaches a player there, and keep away (6.4) answers
   him. On the ground floor the recount agrees with the record of revision 4 (dining table 2.10 m against 2.13 m).
 - Study N1 of [plan v0.9.0](../../plans/v0.9.0.md) (2026-12-25, [record](../reviews/v0.9.0-numbers.md)) checked the
   numbers of sections 4.3 to 4.6, 6 to 9 and 12 against seven criteria (one guard a fair fight, two a reason to run,

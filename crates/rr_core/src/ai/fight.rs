@@ -353,7 +353,18 @@ fn on_circle(player: V3, bearing: f32, radius: f32, y: f32) -> V3 {
 /// places are worked out afresh each step from where the guards stand, so
 /// nothing of them is saved (design 14).
 pub fn places(player: V3, fighters: &[(GuardId, V3)]) -> Vec<(GuardId, V3)> {
-    let Some(&(anchor, anchor_at)) = fighters.iter().min_by_key(|(id, _)| *id) else {
+    let Some(anchor) = fighters.iter().map(|(id, _)| *id).min() else {
+        return Vec::new();
+    };
+    places_from(player, anchor, fighters)
+}
+
+/// The places of [`places`] with the guard `anchor` of `fighters` keeping
+/// his bearing in place of the lowest id: the game takes for him a guard
+/// who reaches the player (combat design 6.3, review of F2). With no such
+/// guard among `fighters`, none.
+pub fn places_from(player: V3, anchor: GuardId, fighters: &[(GuardId, V3)]) -> Vec<(GuardId, V3)> {
+    let Some(&(anchor, anchor_at)) = fighters.iter().find(|(id, _)| *id == anchor) else {
         return Vec::new();
     };
     let first = bearing(player, anchor_at);

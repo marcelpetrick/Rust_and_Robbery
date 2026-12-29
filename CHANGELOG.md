@@ -31,8 +31,13 @@ hand-written section of this file is put above them.
   strike of his next blow. A wound makes him flinch, or stagger half a metre back once his blow has landed; arrows are
   never parried. Your cuts are judged on the game clock, so they land the same at 10 and at 144 frames a second
   (WISH-068).
-- **save:** Saves are version 6 and keep a fight in progress. Older saves load with no fight under way; 0.10.x refuses a
-  version 6 save.
+- **ai:** A guard who cannot reach you keeps away. A servant or sleeper who hunts you, and an armed guard who cannot get
+  within reach of you for a second, for example while you stand on a high top, calls for help once in a hunt and backs off
+  to a spot near by where you cannot see him, or 4 m from you when there is none. He searches after he has lost you for
+  2 s and gives up 20 s after he first kept away. Then he leaves you be where he cannot fight you, until 10 s of his
+  round have passed without a sight of you (AI-008, WISH-068).
+- **save:** Saves are version 6 and keep a fight in progress and a guard who keeps away. Older saves load with no fight
+  under way; 0.10.x refuses a version 6 save.
 
 ## 0.10.0 - 2026-12-28
 

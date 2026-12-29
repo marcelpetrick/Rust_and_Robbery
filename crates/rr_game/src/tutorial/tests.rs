@@ -582,3 +582,70 @@ fn the_block_hint_is_due_once_when_gerald_winds_up() {
     assert!(!block_hint_due(&tracker, true));
     assert!(!block_hint_due(&tracker, false));
 }
+
+#[test]
+fn the_sneak_retry_finds_gerald_on_his_round_after_he_kept_away() {
+    // The sneak is spoiled and the player climbs to the rampart, as the
+    // mentor says. No cell of Gerald's floor reaches him 4 m up, so Gerald
+    // keeps away until the clock of his hunt runs out, goes back on guard
+    // with the give-up mark, and the retry line comes (combat design 6.4).
+    let mut app = game_app();
+    app.world_mut().resource_mut::<Tutorial>().0.step_index = 6;
+    let g = app
+        .world_mut()
+        .query_filtered::<Entity, With<GuardBrain>>()
+        .single(app.world())
+        .unwrap();
+    let rampart = Vec3::new(18.5, 4.0, 0.0);
+    let below = Vec3::new(14.0, 0.0, 0.0);
+    place(&mut app, rampart, below + Vec3::Y * 1.6);
+    app.world_mut().spawn((
+        Transform::from_translation(rampart + Vec3::new(0.0, 1.2, 0.5)),
+        crate::level::GameLight {
+            id: 97,
+            kind: crate::level::blueprint::LightKind::Brazier,
+            radius: 9.0,
+            intensity: 1.0,
+            lit: true,
+        },
+    ));
+    let eye = {
+        let b = &app.world().get::<GuardBrain>(g).unwrap().0;
+        b.pos.y - app.world().get::<Transform>(g).unwrap().translation.y
+    };
+    *app.world_mut().get_mut::<Transform>(g).unwrap() = Transform::from_translation(below)
+        .with_rotation(Quat::from_rotation_y(crate::guards::yaw_towards(Vec3::X)));
+    {
+        let mut brain = app.world_mut().get_mut::<GuardBrain>(g).unwrap();
+        brain.0.pos = v3(below + Vec3::Y * eye);
+        brain.0.facing = rr_core::math::V3::new(1.0, 0.0, 0.0);
+        brain.0.state = AwarenessState::Pursuit;
+        brain.0.suspicion = 1.0;
+        brain.0.shouted = true;
+        brain.0.last_known = Some(v3(rampart + Vec3::Y * 1.6));
+    }
+    run(&mut app, 2);
+    assert!(app.world().resource::<LessonTracker>().spoiled);
+    let brain = |app: &App| app.world().get::<GuardBrain>(g).unwrap().0.clone();
+    let mut kept = false;
+    let retried = (0..60 * 45).find(|_| {
+        run(&mut app, 1);
+        kept |= brain(&app).away.keeping();
+        !app.world().resource::<LessonTracker>().spoiled
+    });
+    assert!(kept, "Gerald keeps away");
+    assert!(retried.is_some(), "the retry line comes: {:?}", brain(&app));
+    assert_eq!(
+        app.world().resource::<Subtitles>().current_text().unwrap(),
+        format!("Benedikt: {RETRY_LINE}")
+    );
+    let back = brain(&app);
+    assert!(!back.state.is_alert(), "{:?}", back.state);
+    assert!(back.away.mark.is_some());
+    // He does not hunt the player on the rampart again meanwhile.
+    for _ in 0..60 * 20 {
+        run(&mut app, 1);
+        assert!(!brain(&app).state.is_alert(), "{:?}", brain(&app));
+    }
+    assert_eq!(step(&app), Some(TutorialStep::SneakPastGuard));
+}

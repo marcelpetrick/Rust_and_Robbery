@@ -418,3 +418,42 @@ fn the_whole_game_plays_the_harp_at_its_level() {
         assert!(tune <= bus - 5.0, "the tune stays under {bus} dB");
     }
 }
+
+#[test]
+fn the_harp_comes_back_after_a_guard_kept_away() {
+    use rr_core::ai::KeepAway;
+    use rr_core::ai::keep_away::GIVE_UP_MEMORY;
+    let mut app = app(Screen::Game);
+    let servant = guard(&mut app, AwarenessState::Routine);
+    pass(&mut app, 2_000);
+    assert_eq!(level(&app).fade(Music::Phrases).now, 1.0);
+    let set = |app: &mut App, state, away| {
+        let mut b = app.world_mut().get_mut::<GuardBrain>(servant).unwrap();
+        b.0.state = state;
+        b.0.away = away;
+    };
+    // He keeps away: still a pursuit, so an alarm for the music.
+    let keeping = KeepAway {
+        point: Some(V3::new(0.0, 1.6, 4.0)),
+        clock: Some(0),
+        ..KeepAway::default()
+    };
+    set(&mut app, AwarenessState::Pursuit, keeping);
+    pass(&mut app, 2_000);
+    assert_eq!(level(&app).fade(Music::Phrases), Fade::default());
+    // He gave up with the give-up mark: the harp comes back after 20 s of
+    // calm, as after any search.
+    let marked = KeepAway {
+        mark: Some(GIVE_UP_MEMORY),
+        ..KeepAway::default()
+    };
+    set(&mut app, AwarenessState::Guarded, marked);
+    pass(&mut app, 19_800);
+    assert_eq!(level(&app).fade(Music::Phrases), Fade::default());
+    pass(&mut app, 2_400);
+    assert_eq!(level(&app).fade(Music::Phrases).now, 1.0);
+    // Back on his round with the mark, it plays on.
+    set(&mut app, AwarenessState::Routine, marked);
+    pass(&mut app, 2_000);
+    assert_eq!(level(&app).fade(Music::Phrases).now, 1.0);
+}

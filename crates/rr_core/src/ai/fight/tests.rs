@@ -336,9 +336,11 @@ fn an_unarmed_guard_in_pursuit_never_fights() {
     for _ in 0..30 {
         let out = tick_armed(&mut g, &near, unarmed, 0.1);
         assert_eq!(out.fight, FightCues::default());
-        assert_eq!(out.desired_move, Some(near.player_pos));
+        // He keeps away instead (combat design 6.4, F6).
+        assert_ne!(out.desired_move, Some(near.player_pos));
     }
     assert_eq!(g.fight, None);
+    assert!(g.away.keeping());
     assert_eq!(contender(&g, &near, Weapon::Unarmed, 0.1).ready, None);
 }
 
@@ -1461,6 +1463,21 @@ fn a_third_guard_splits_the_widest_gap() {
     close(place(2), 240.0);
     // So the third stands in the gap on his side, a third of a circle from
     // each of the others.
+}
+
+#[test]
+fn the_anchor_given_keeps_his_bearing() {
+    let player = V3::new(0.0, EYE, 0.0);
+    let first = player + V3::new(1.0, 0.0, 0.0);
+    let second = player + V3::new(0.0, 0.0, 1.0);
+    let fighters = [(GuardId(2), first), (GuardId(5), second)];
+    let out = places_from(player, GuardId(5), &fighters);
+    let place = |id| out.iter().find(|(g, _)| *g == GuardId(id)).unwrap().1;
+    close(bearing_deg(player, place(5)), 90.0);
+    close(bearing_deg(player, place(2)), 270.0);
+    // An anchor who does not fight, or no guard at all, gives no places.
+    assert_eq!(places_from(player, GuardId(7), &fighters), Vec::new());
+    assert_eq!(places(player, &[]), Vec::new());
 }
 
 #[test]
