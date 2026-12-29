@@ -540,3 +540,45 @@ fn gerald_waiting_at_a_post_when_the_lesson_ends_walks_to_the_first_gate_post() 
     let intent = app.world().get::<crate::guards::GuardIntent>(g).unwrap();
     assert_eq!(intent.goal, Some(gate));
 }
+
+#[test]
+fn the_block_hint_names_the_players_keys() {
+    let mut b = InputBindings::default();
+    assert_eq!(
+        block_hint(true, &b),
+        "Gerald's winding up. Hold Right Mouse to put your sword in his way, before he swings. \
+Not after. After is what bruises are for."
+    );
+    assert_eq!(
+        block_hint(false, &b),
+        "Gerald's winding up, and your hands are empty. Press 2 for the sword, then hold \
+Right Mouse to put it in his way before he swings."
+    );
+    b.rebind(
+        crate::input::Action::Cancel,
+        crate::input::Binding::Key(KeyCode::KeyQ),
+    );
+    b.rebind(
+        crate::input::Action::Slot2,
+        crate::input::Binding::Key(KeyCode::KeyX),
+    );
+    assert!(block_hint(true, &b).contains("Hold Q to put"));
+    assert!(block_hint(false, &b).contains("Press X for the sword, then hold Q to put"));
+    for line in [BLOCK_HINT, BLOCK_HINT_EMPTY_HANDED] {
+        assert_font_safe(line);
+    }
+    for sword in [true, false] {
+        assert_font_safe(&block_hint(sword, &b));
+    }
+}
+
+#[test]
+fn the_block_hint_is_due_once_when_gerald_winds_up() {
+    let mut tracker = LessonTracker::default();
+    assert!(!tracker.block_hint_shown, "each visit starts without it");
+    assert!(!block_hint_due(&tracker, false));
+    assert!(block_hint_due(&tracker, true));
+    tracker.block_hint_shown = true;
+    assert!(!block_hint_due(&tracker, true));
+    assert!(!block_hint_due(&tracker, false));
+}

@@ -2,6 +2,7 @@
 //! Tests of the gloved hands and the sleeved arms.
 
 use super::*;
+use crate::viewmodel::block::BlockView;
 use crate::viewmodel::blow::{Blow, Stroke};
 use crate::viewmodel::glove::{gloves, held_glove};
 use crate::viewmodel::pose::tests::screen_point;
@@ -95,6 +96,39 @@ fn glove_seen(equip: Equip, view: &HeldView) -> Vec<Vec3> {
         );
     }
     seen
+}
+
+/// The sword raised into the block and lowered again, shaken by a caught
+/// blow and trembling with age.
+fn block_views() -> Vec<(Equip, HeldView)> {
+    (0..=20)
+        .map(|i| {
+            let block = BlockView {
+                raised: i as f32 / 20.0,
+                age: if i % 2 == 0 { 9.0 } else { 0.0 },
+                since_caught: (i % 3 == 0).then_some(0.014),
+            };
+            (
+                Equip::Sword,
+                HeldView {
+                    block,
+                    secs: i as f32 * 0.37,
+                    ..HeldView::default()
+                },
+            )
+        })
+        .collect()
+}
+
+/// The block views and the cuts started straight out of a block.
+fn block_and_cut_views() -> Vec<(Equip, HeldView)> {
+    let mut views = block_views();
+    views.extend(
+        crate::viewmodel::block::tests::cuts_out_of_a_block()
+            .into_iter()
+            .map(|v| (Equip::Sword, v)),
+    );
+    views
 }
 
 /// Every vertex of the sleeves of a weapon's arms in camera space.
@@ -308,6 +342,7 @@ fn hands_and_arms_keep_off_the_near_plane() {
     for equip in [Equip::Sword, Equip::Blackjack] {
         views.push((equip, HeldView::default()));
     }
+    views.extend(block_and_cut_views());
     for (equip, view) in views {
         let gloves = glove_seen(equip, &view).into_iter().map(|p| ("glove", p));
         let sleeves = arms_seen(equip, &view).into_iter().map(|p| ("sleeve", p));
@@ -347,6 +382,7 @@ fn the_crosshair_stays_clear_at_rest_and_while_aiming() {
             },
         ));
     }
+    views.extend(block_and_cut_views());
     for (equip, view) in views {
         let gloves = glove_seen(equip, &view).into_iter().map(|p| ("glove", p));
         let sleeves = arms_seen(equip, &view).into_iter().map(|p| ("sleeve", p));
@@ -360,6 +396,31 @@ fn the_crosshair_stays_clear_at_rest_and_while_aiming() {
             }
         }
     }
+}
+
+#[test]
+fn the_sword_arm_reaches_the_raised_block_and_every_cut_out_of_it() {
+    let s = shoulder(false);
+    let lean = |equip: Equip, view: &HeldView| {
+        lean_needed(
+            s,
+            held_pose(equip, view).transform_point(weapon_cuff_mouth(equip)),
+        )
+    };
+    for (equip, view) in block_and_cut_views() {
+        let need = lean(equip, &view);
+        assert!(need <= LEAN_FORWARD, "leans {need} in {view:?}");
+    }
+    // The block itself keeps at least 5 cm of the lean in hand; only a
+    // lunge stretches the arm towards the limit.
+    let most = block_views()
+        .iter()
+        .map(|(equip, view)| lean(*equip, view))
+        .fold(0.0_f32, f32::max);
+    assert!(
+        most <= LEAN_FORWARD - 0.05,
+        "the block needs a lean of {most}"
+    );
 }
 
 #[test]

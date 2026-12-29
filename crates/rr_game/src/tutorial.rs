@@ -44,6 +44,13 @@ pub const RETRY_LINE: &str = "Better. Now down the ladder and past Gerald again.
 pub const SPOON_ID: &str = "lucky_spoon";
 /// Line when the yard is left with the spoon.
 pub const FAREWELL_LINE: &str = "Out with my spoon and not a whisker seen. I might even be proud.";
+/// The mentor's hint the first time Gerald winds up at the player in a
+/// visit to the yard, with the sword in hand (Q92, D23). Keys in braces
+/// are filled with the player's own ([`rr_core::journal::fill_keys`]).
+pub const BLOCK_HINT: &str = "Gerald's winding up. Hold {cancel} to put your sword in his way, before he swings. Not after. After is what bruises are for.";
+/// The same hint with the sword not in hand: it names the key that takes
+/// the sword up first.
+pub const BLOCK_HINT_EMPTY_HANDED: &str = "Gerald's winding up, and your hands are empty. Press {slot_2} for the sword, then hold {cancel} to put it in his way before he swings.";
 
 /// Tutorial progress.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -66,6 +73,9 @@ pub struct LessonTracker {
     pub announced: Option<usize>,
     /// The sneaking attempt was spoiled.
     pub spoiled: bool,
+    /// The block hint was shown in this visit. Not saved, so after a load
+    /// it may come once more.
+    pub block_hint_shown: bool,
 }
 
 /// Objectives panel shown.
@@ -151,6 +161,23 @@ pub fn step_done(step: TutorialStep, f: &Facts) -> bool {
 /// way as every journal hint ([`rr_core::journal::fill_keys`]).
 pub fn hint_for(step: TutorialStep, bindings: &InputBindings) -> String {
     rr_core::journal::lesson_hint(step, &|name| bindings.label_for_name(name))
+}
+
+/// The block hint with the player's keys, for a player with the sword in
+/// hand or not ([`BLOCK_HINT`], [`BLOCK_HINT_EMPTY_HANDED`]).
+pub fn block_hint(sword_in_hand: bool, bindings: &InputBindings) -> String {
+    let template = if sword_in_hand {
+        BLOCK_HINT
+    } else {
+        BLOCK_HINT_EMPTY_HANDED
+    };
+    rr_core::journal::fill_keys(template, &|name| bindings.label_for_name(name))
+}
+
+/// Whether the block hint is due: Gerald `winds_up` at the player and it
+/// was not shown yet in this visit.
+pub fn block_hint_due(tracker: &LessonTracker, winds_up: bool) -> bool {
+    winds_up && !tracker.block_hint_shown
 }
 
 /// The hint line: the lesson to do now, with its number, and how to do it

@@ -1480,3 +1480,65 @@ fn the_drawn_sword_and_the_kick_stand_still_while_a_hit_stops() {
     }
     assert!(frames[landed + still + 1].0.shown.blow.unwrap().t > drawn.t);
 }
+
+#[test]
+fn the_saved_block_lifts_the_sword_in_hand_and_lets_it_down() {
+    use crate::viewmodel::block::BlockView;
+    use rr_core::ai::Block;
+    let mut app = game_app();
+    {
+        let mut inventory = app.world_mut().resource_mut::<PlayerInventory>();
+        inventory.0.sword = true;
+        inventory.0.selected = Some(Equip::Sword);
+    }
+    run(&mut app, 2);
+    let up = Block {
+        raised: true,
+        age: 250_000,
+        ..Block::default()
+    };
+    app.world_mut().resource_mut::<PlayerBlock>().0 = up;
+    run(&mut app, 1);
+    let lift = app.world().resource::<BlockLift>().0;
+    assert!(
+        lift > 0.0 && lift < 1.0,
+        "it rises over several frames: {lift}"
+    );
+    // A sixtieth of a second a frame: fully up within 0.15 s.
+    run(&mut app, 9);
+    assert_eq!(app.world().resource::<BlockLift>().0, 1.0);
+    let root = root_of(&mut app, Equip::Sword);
+    let raised = HeldView {
+        block: BlockView::from_block(&up, 1.0),
+        ..shown_view(&app)
+    };
+    assert_eq!(
+        app.world().get::<Transform>(root),
+        Some(&held_pose(Equip::Sword, &raised))
+    );
+    app.world_mut().resource_mut::<PlayerBlock>().0 = Block::default();
+    // Fully down within 0.12 s and a frame.
+    run(&mut app, 9);
+    assert_eq!(app.world().resource::<BlockLift>().0, 0.0);
+    assert_eq!(
+        app.world().get::<Transform>(root),
+        Some(&held_pose(Equip::Sword, &shown_view(&app)))
+    );
+}
+
+#[test]
+fn a_pinned_pose_shows_no_block() {
+    use rr_core::ai::Block;
+    let mut app = pinned_app(Equip::Sword, Pose::Rest);
+    app.world_mut().resource_mut::<PlayerBlock>().0 = Block {
+        raised: true,
+        ..Block::default()
+    };
+    run(&mut app, 20);
+    assert_eq!(app.world().resource::<BlockLift>().0, 1.0);
+    let root = root_of(&mut app, Equip::Sword);
+    assert_eq!(
+        app.world().get::<Transform>(root),
+        Some(&held_pose(Equip::Sword, &shown_view(&app)))
+    );
+}
