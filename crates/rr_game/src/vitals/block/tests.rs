@@ -319,7 +319,7 @@ fn a_press_with_too_little_stamina_is_refused_with_a_line() {
 
 #[test]
 fn a_blocking_player_walks_at_half_speed() {
-    let walked = |blocking: bool| {
+    let walked = |blocking: bool, sprint: bool| {
         let mut app = app_with(Some(Equip::Sword));
         place(
             &mut app,
@@ -330,13 +330,34 @@ fn a_blocking_player_walks_at_half_speed() {
         run(&mut app, 2);
         assert_eq!(block(&app).raised, blocking);
         let from = app.world().resource::<PlayerState>().position();
+        press(&mut app, Action::Sprint, sprint);
         press(&mut app, Action::Forward, true);
         run(&mut app, 60);
         from.distance(app.world().resource::<PlayerState>().position())
     };
-    let (free, held) = (walked(false), walked(true));
+    let (free, held) = (walked(false, false), walked(true, false));
     assert!(free > 1.0, "{free}");
     assert!((held / free - 0.5).abs() < 0.05, "{held} of {free}");
+    // A raised block holds the sprint, as a drawn bow does.
+    let sprinting = walked(true, true);
+    assert!((sprinting - held).abs() < 1e-3, "{sprinting} and {held}");
+}
+
+#[test]
+fn a_block_pressed_after_ten_pauses_rises_at_once() {
+    let mut app = app_with(Some(Equip::Sword));
+    run(&mut app, 3);
+    for tap in 0..20 {
+        press(&mut app, Action::Pause, true);
+        run(&mut app, 1);
+        press(&mut app, Action::Pause, false);
+        run(&mut app, 1);
+        let paused = app.world().resource::<crate::player::Overlay>().is_paused();
+        assert_eq!(paused, tap % 2 == 0);
+    }
+    press(&mut app, Action::Cancel, true);
+    run(&mut app, 2);
+    assert!(block(&app).raised, "{:?}", block(&app));
 }
 
 #[test]

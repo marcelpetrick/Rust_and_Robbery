@@ -1375,6 +1375,75 @@ fn a_paused_game_holds_a_blow() {
     assert!(cut < 40, "the blow goes on and lands");
 }
 
+/// The end of each fixed step of a run, with the age of the blow of the
+/// rules then.
+#[derive(Resource, Default)]
+struct Steps(Vec<(Duration, Option<f32>)>);
+
+/// Pauses and resumes the game `pauses` times through the pause key at
+/// `fps`, then presses attack for one frame. Returns the press's moment on
+/// the fixed clock (the end of its frame), the end of the fixed step in
+/// which the blow was first under way and the blow's age then.
+fn a_press_after_pauses(fps: f64, pauses: usize) -> (Duration, Duration, f32) {
+    let mut app = swordsman();
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+        1.0 / fps,
+    )));
+    app.init_resource::<Steps>().add_systems(
+        FixedUpdate,
+        (|time: Res<Time>, hands: Res<Hands>, mut steps: ResMut<Steps>| {
+            steps.0.push((time.elapsed(), hands.blow.map(|b| b.t)));
+        })
+        .after(melee),
+    );
+    run(&mut app, 3);
+    let tap = |app: &mut App, paused: bool| {
+        set_key(app, Action::Pause, true);
+        run(app, 1);
+        set_key(app, Action::Pause, false);
+        run(app, 1);
+        assert_eq!(app.world().resource::<Overlay>().is_paused(), paused);
+    };
+    for _ in 0..pauses {
+        tap(&mut app, true);
+        tap(&mut app, false);
+    }
+    run(&mut app, 2);
+    app.world_mut().resource_mut::<Steps>().0.clear();
+    hold_primary(&mut app, true);
+    run(&mut app, 1);
+    let fixed = app.world().resource::<Time<Fixed>>();
+    let pressed = fixed.elapsed() + fixed.overstep();
+    hold_primary(&mut app, false);
+    run(&mut app, 30);
+    let steps = &app.world().resource::<Steps>().0;
+    let (end, t) = steps
+        .iter()
+        .find_map(|&(end, t)| t.map(|t| (end, t)))
+        .expect("a blow");
+    (pressed, end, t)
+}
+
+#[test]
+fn a_press_after_ten_pauses_starts_its_blow_in_the_step_of_the_press() {
+    // Each pause used to put the presses one frame later on the fixed
+    // clock: the frame in which the game pauses moves the world clock on
+    // while the fixed steps are held.
+    for fps in [60.0, 10.0] {
+        let (pressed, end, t) = a_press_after_pauses(fps, 10);
+        let step = Duration::from_secs_f64(1.0 / 60.0);
+        assert!(
+            pressed <= end && end < pressed + step,
+            "{fps} fps: pressed at {pressed:?}, the blow began in the step that ended at {end:?}"
+        );
+        let age = end.saturating_sub(pressed).as_secs_f32();
+        assert!(
+            (t - age).abs() < 1e-4,
+            "{fps} fps: {t} s old, {age} s after the press"
+        );
+    }
+}
+
 #[test]
 fn draw_creaks_follow_the_marks_once_each() {
     assert_eq!(draw_grain(0.0, 0.03), Some(SoundId::BowDrawLow));

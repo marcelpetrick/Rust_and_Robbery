@@ -7,6 +7,7 @@ use crate::ai::{
     AwarenessState, BODY_ARROW_POINTS, GuardId, GuardOutput, HitZone, LETHAL_POINTS, Perception,
     SLASH_POINTS, contender, hit_by_arrow, share_tokens, tick_armed,
 };
+use crate::bow::BowState;
 use crate::inventory::ArrowKind;
 use crate::math::tests::close;
 
@@ -321,6 +322,7 @@ fn a_cut_is_judged_at_its_moment_in_the_step() {
         tick_armed(&mut g, &p, SWORD, micros_to_secs(step));
         let moment = CutMoment {
             start,
+            grant: None,
             at: cut_at,
             step,
         };
@@ -363,6 +365,7 @@ fn a_cut_is_judged_at_its_moment_in_the_step() {
     assert!(g.fight.is_some());
     let moment = CutMoment {
         start: None,
+        grant: None,
         at: 1,
         step,
     };
@@ -382,6 +385,7 @@ fn a_cut_is_judged_at_its_moment_in_the_step() {
     g.fight = None;
     let moment = CutMoment {
         start: None,
+        grant: None,
         at: 1,
         step,
     };
@@ -398,7 +402,7 @@ fn a_cut_is_judged_at_its_moment_in_the_step() {
     );
     // The projection draws nothing from his generator.
     let g = fighter(FightPhase::Recovery, 790_000);
-    let projected = project(&g.fight.unwrap(), &g.rng, 20_000);
+    let projected = project(&g.fight.unwrap(), &g.rng, None, 20_000);
     assert_eq!(projected.phase, FightPhase::StandOff);
     assert_eq!(projected.elapsed, 10_000);
     // A cut that kills him at its moment leaves him no fight to carry on.
@@ -408,6 +412,7 @@ fn a_cut_is_judged_at_its_moment_in_the_step() {
     tick_armed(&mut g, &p, SWORD, micros_to_secs(step));
     let moment = CutMoment {
         start,
+        grant: None,
         at: 5_000,
         step,
     };
@@ -454,6 +459,7 @@ fn a_wound_before_his_grant_in_a_step_frees_the_token_until_his_new_pause_ends()
     assert_eq!(holders, vec![GuardId(1)]);
     let moment = CutMoment {
         start,
+        grant: Some(5_000),
         at: 2_000,
         step,
     };
@@ -478,4 +484,104 @@ fn a_wound_before_his_grant_in_a_step_frees_the_token_until_his_new_pause_ends()
         now += step;
         assert!(now < 2_000_000, "he never winds up again");
     }
+}
+
+#[test]
+fn a_cut_after_his_grant_in_a_step_finds_him_in_his_wind_up() {
+    // His pause ends 5 ms into a step and he takes the token there, and his
+    // grunt goes out; a cut meets him 8 ms into the same step. His wind-up
+    // began first: from the front he parries it, from the side it wounds him
+    // in the wind-up, which goes on with a stagger owed (design 6.3).
+    let p = seen_at(at(1.0, 0.0));
+    let step = 10_000;
+    let granted = |cut_at: Micros, deg: f32| {
+        let mut g = fighter(FightPhase::StandOff, PAUSE_MAX - 5_000);
+        let mut holders = Vec::new();
+        let start = g.fight;
+        let out = turn(&mut g, &p, &mut holders, step);
+        assert_eq!(out.fight.wind_up, Some(5_000));
+        let moment = CutMoment {
+            start,
+            grant: Some(5_000),
+            at: cut_at,
+            step,
+        };
+        let from = at(1.0, deg);
+        let outcome = cut(&mut g, SwordBlow::Slash, Tier::Militia, from, SEEN, moment);
+        (outcome, g, holders)
+    };
+    let (outcome, g, _) = granted(8_000, 0.0);
+    assert_eq!(outcome, HitOutcome::Parried);
+    let f = fight_of(&g);
+    assert_eq!(
+        (f.phase, f.elapsed, f.hurt),
+        (FightPhase::WindUp, 5_000, Hurt::default())
+    );
+    let wounded = Hurt {
+        flinch: 0,
+        stagger_owed: true,
+        lock: Lock::StrikeAfterNext,
+    };
+    let (outcome, mut g, mut holders) = granted(8_000, 90.0);
+    assert_eq!(outcome, HitOutcome::Wounded);
+    let f = fight_of(&g);
+    assert_eq!(
+        (f.phase, f.elapsed, f.hurt),
+        (FightPhase::WindUp, 5_000, wounded)
+    );
+    turn(&mut g, &p, &mut holders, step);
+    assert_eq!(holders, vec![GuardId(1)], "he keeps the token");
+    assert_eq!(fight_of(&g).phase, FightPhase::WindUp);
+    // At the very moment of his grant the guard comes first: his wind-up
+    // has begun.
+    let (outcome, g, _) = granted(5_000, 90.0);
+    assert_eq!(outcome, HitOutcome::Wounded);
+    let f = fight_of(&g);
+    assert_eq!(
+        (f.phase, f.elapsed, f.hurt),
+        (FightPhase::WindUp, 5_000, wounded)
+    );
+}
+
+#[test]
+fn a_flinch_holds_his_wind_up_before_a_drawn_bow_until_it_ends() {
+    // A drawn bow close by leaves him no pause (design 6.3), but the
+    // flinch still roots him: he is ready, takes the token and winds up
+    // only at the moment the flinch ends.
+    let mut p = seen_at(at(1.0, 0.0));
+    p.player_bow = BowState::Drawing { t: 0.1 };
+    let step = 10_000;
+    let flinching = |flinch: Micros| {
+        let mut g = fighter(FightPhase::StandOff, 0);
+        g.fight.as_mut().unwrap().hurt.flinch = flinch;
+        g
+    };
+    // A flinch 1 µs longer than the step: not ready in it.
+    let g = flinching(step + 1);
+    assert_eq!(
+        contender(&g, &p, Weapon::Sword, micros_to_secs(step)).ready,
+        None
+    );
+    // A flinch that ends inside the step or at its end: ready from there,
+    // and the wind-up begins as it ends.
+    for flinch in [step, 7_000] {
+        let mut g = flinching(flinch);
+        let rival = contender(&g, &p, Weapon::Sword, micros_to_secs(step));
+        assert_eq!(rival.ready, Some(step - flinch), "{flinch}");
+        let out = turn(&mut g, &p, &mut Vec::new(), step);
+        assert_eq!(out.fight.wind_up, Some(flinch), "{flinch}");
+    }
+    // A whole flinch: the wind-up begins at its end, not before.
+    let mut g = flinching(FLINCH);
+    let mut holders = Vec::new();
+    let mut now = 0;
+    let begun = loop {
+        let out = turn(&mut g, &p, &mut holders, step);
+        if let Some(at) = out.fight.wind_up {
+            break now + at;
+        }
+        now += step;
+        assert!(now < 2_000_000, "he never winds up");
+    };
+    assert_eq!(begun, FLINCH);
 }

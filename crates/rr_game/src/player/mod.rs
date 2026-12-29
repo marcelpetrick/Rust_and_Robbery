@@ -488,9 +488,9 @@ pub fn simulate_player(
         yaw: state.yaw,
         jump: intent.jump,
         crouch: intent.crouch,
-        // With the cap set nobody runs: the step, its sound and the word on
-        // screen are the walk's.
-        sprint: intent.sprint && cap.0.is_none(),
+        // With the cap set or the block raised nobody runs: the step, its
+        // sound and the word on screen are the walk's.
+        sprint: intent.sprint && cap.0.is_none() && !block.as_ref().is_some_and(|b| b.0.raised),
     };
     intent.jump = false;
     let mut body = state.body;
